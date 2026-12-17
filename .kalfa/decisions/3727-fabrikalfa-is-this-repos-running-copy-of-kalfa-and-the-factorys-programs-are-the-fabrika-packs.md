@@ -38,5 +38,5 @@ records working.
 - What happens to `fabrika/` is open in [What happens to libfabrika and the rest of fabrika/, now that Fabrika is a
   pack?](https://github.com/kamp-us/tea-fabrika/issues/3686).
 
-The full answer is on [Where does the first run happen, now that the system is one install and Fabrika is a
-pack?](https://github.com/kamp-us/tea-fabrika/issues/3685).
+The full answer is in [Where does the first run happen, now that the system is one install and Fabrika is a
+pack?](https://github.com/kamp-us/tea-fabrika/issues/3685#issuecomment-7825064958)
