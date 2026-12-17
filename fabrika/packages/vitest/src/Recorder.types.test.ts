@@ -1,7 +1,7 @@
 // Ticket 1067, fabrika/: laws R1 to R4 of .kalfa/quests/recorder-PLAN.md, the Recorder's types, and
 // R14 to R17 of its first fix round (field/runs/2026-11-15-t1067-review1.json)
 // (0579: typed against the service's interface). Only the compiler checks these: the lead's one
-// `pnpm typecheck` reads them, and Vitest does not typecheck, so each body holds type checks only
+// `turbo run typecheck` reads them, and Vitest does not typecheck, so each body holds type checks only
 // (0527). Each `@ts-expect-error` is a line that must not compile; a plant that lets it compile
 // leaves the directive unused, which fails the typecheck.
 //

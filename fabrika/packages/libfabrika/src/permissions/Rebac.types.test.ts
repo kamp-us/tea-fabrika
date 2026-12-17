@@ -1,5 +1,5 @@
 // T953 slice 1, fabrika/: the permission core's type laws L5 to L7 (.kalfa/quests/t953-PLAN.md). Compile
-// the exact bad lines; never execute them. The lead and CI run the compiler (`pnpm typecheck`);
+// the exact bad lines; never execute them. The lead and CI run the compiler (`turbo run typecheck`);
 // Vitest does not typecheck, so these bodies hold type assertions only (0527).
 //
 // The contract: `Model.ts` exports fabrika's `Model` and the `StartProgram` right; `Rebac.ts` exports

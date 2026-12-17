@@ -30,8 +30,8 @@ it("W1: on the real repo, split over `turbo run test --dry=json` covers every sc
   // Plant: make `test` depend on `typecheck` in kalfa/program/turbo.json, so its unit holds two tasks.
   const real = dry(["test"]);
   const scripts = real.tasks.filter((task) => task.command !== NONE).map((task) => task.taskId);
-  // Every task weighs the same guess and `most` is far above the units, so one job per unit shows each unit's size.
-  const result = split(real, undefined, { most: 1000, aim: 1, ignoreCache: true });
+  // Every task weighs 1 and `most` is far above the units, so one job per unit shows each unit's size.
+  const result = split(real, { most: 1000, perJob: 1, ignoreCache: true });
 
   expect(scripts.length).toBeGreaterThan(10);
   expect(result._tag, result._tag === "refused" ? result.error : "").toBe("split");

@@ -2,111 +2,54 @@ name: scheduled
 
 # The full run: every test of every package, on main's head. Pull requests and the merge queue run only the
 # plain tests their change reaches (check.yaml, turbo `--affected`); this runs everything, the integration and visual
-# tests included, at full depth. A push to main starts it when no full run on main started in the last hour, and an
-# hourly catch-up starts it on a head that is not tested: the `gate` job decides (gate.mjs). A red run opens one GitHub
-# issue labeled `ci-scheduled`, or comments on the open one, and a green run closes it (scheduled.mjs).
+# tests included, at full depth. Every push to main starts it, and a daily catch-up. GitHub's concurrency group holds
+# one run per ref and at most one waiting, so landings close together test the newest head once the running one ends.
+# A red run opens one GitHub issue labeled `ci-scheduled`, or comments on the open one, and a green run closes it
+# (scheduled.mjs).
 #
-# A run whose gate said `false` ends `success` in seconds, with `tests` and `report` skipped. GitHub lists the
-# skipped matrix as one job named `tests`, with no shard, which is how scheduled.mjs's `isFull` tells a full run.
-#
-#   what      legs   how
-#   gate      1      first; says start=true or start=false (gate.mjs)
-#   tests     3      `test` (every package's plain tests), `integration`, `visual`; turbo runs
-#                    each package's own script
-#   report    1      after the others, on any result but the gate's `false`; fails unless the run is green
+#   what           legs   how
+#   tests          3      `test` (every package's plain tests), `integration`, `visual`; turbo runs
+#                         each package's own script
+#   dead-exports   1      `lint:dead` and its ledger
+#   report         1      after the others, on any result; fails unless the run is green
 on:
-  # Every push to main asks; the gate starts the run only when none started within the gap.
+  # Every push to main.
   push:
     branches: [main]
-  # The hourly catch-up, at minute 17: GitHub delays and drops runs queued on the hour.
+  # The daily catch-up, at 03:17 UTC: at night for Europe, and at minute 17, since GitHub delays and drops runs queued
+  # on the hour. The push does the real work.
   schedule:
-    - cron: "17 * * * *"
+    - cron: "17 3 * * *"
   # By hand, on main or on a branch: the full run of that ref. Only main's run writes the issue.
   workflow_dispatch:
 
-# One run per ref at a time, and a running one is never cut short. `queue: max` lets up to 100 wait.
+# One run per ref at a time; a running one is never cut short; a newer run replaces the one waiting (GitHub's default
+# queue). So two quick pushes leave one running and one waiting, and the waiting one tests the newer head.
 concurrency:
   group: scheduled-${{ github.ref }}
-  queue: max
   cancel-in-progress: false
 
-# `actions: read` lets the gate read this workflow's runs, and no more. `contents: read` is the checkout's. The report
-# job alone takes `issues: write`, in its own map.
+# `contents: read` is the checkout's. The report job alone takes `actions: read` and `issues: write`, in its own map.
 permissions:
-  actions: read
   contents: read
 
-# The gap: no full run on main starts within this many minutes of the last one, except by hand. The gate reads it.
+# The test step's limit, written once: the step and the report read it (scheduled.mjs's LIMIT tells a time-out from a
+# red test by it). A job's limit cannot read `env`, so the tests job's own backstop is a plain number. This run puts
+# every integration test on one runner, 28 to 40 minutes, and an uncached `test` leg took up to 78 minutes, in the seven
+# full runs before the limit fell to 30 (run 48006336589 and earlier; issue 3562).
 env:
-  GAP_MINUTES: 60
+  TURBO_RUN_TIMEOUT_MINUTES: 90
 
 jobs:
-  # The gate (main's full run starts on a push to main and an hourly catch-up): whether this run starts the tests. A hand start always does; a push or the
-  # catch-up does when no full run on main started within the gap, and only on a head that is not tested
-  # (gate.mjs). The ref's workflow group holds this run, so earlier runs on main have ended
-  # before main's gate reads them. It reads runs with the workflow's own token, which cannot cancel
-  # a run, and its summary line says why. When it cannot read GitHub it fails and gives no `start`: the tests
-  # skip and the report judges the run red. No install: the runner's own Node runs gate.mjs.
-  #
-  # Every way it ends with no `start` ends the job `failure`, so the report judges the run red:
-  # each step has its own limit, which ends that step `failure`, and gate.mjs gives up loudly well
-  # inside its step's (its `DEADLINE`). The job's own limit is only a backstop past both, since a job
-  # that hits it ends `cancelled`, which the report reads as a run a person stopped (the review of
-  # pull request 1404). Nothing here continues on error.
-  gate:
-    concurrency:
-      group: scheduled-control
-      queue: max
-      cancel-in-progress: false
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      start: ${{ steps.decide.outputs.start }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 1
-        with:
-          sparse-checkout: .github/ci
-          persist-credentials: false
-      - id: decide
-        name: gate
-        timeout-minutes: 2
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: node .github/ci/gate.mjs
-
-  # The test leg's limits come from the reviewed .github/ci/config.json, as check.yaml's config job reads them: a step's
-  # output cannot set its own job's timeout, so this is a job of its own. They are the `scheduled_*` keys, which
-  # check.yaml never reads: this run puts every test on three runners and needs far longer than a pull request's split
-  # jobs, and sharing one key let the pull request limit cut it short (issue 3562). No install: the runner's own Node runs it.
-  config:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    outputs:
-      scheduled_timeout_minutes: ${{ steps.resolve.outputs.scheduled_timeout_minutes }}
-      scheduled_run_timeout_minutes: ${{ steps.resolve.outputs.scheduled_run_timeout_minutes }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          sparse-checkout: .github/ci
-          persist-credentials: false
-      - id: resolve
-        name: resolve CI config
-        run: node .github/ci/config.mjs .github/ci/config.json
-
   # Every test, in one matrix of three legs, so one `fail-fast` stops them all: `test` runs every package's plain tests,
   # `integration` every package's `test:integration`, `visual` every package's `test:visual` after chromium. Turbo runs
   # each package's own script, nothing narrowed, at full depth. Today's version (`frozen/`) is its own workspace and is
   # not installed here, as in check.yaml. Each package writes its own Vitest report, which the report job reads to name
   # the failing tests.
   tests:
-    needs: [gate, config]
-    if: needs.gate.outputs.start == 'true'
     runs-on: ubuntu-latest
-    # A backstop past the test step's own limit, which ends the step `failure`.
-    timeout-minutes: ${{ fromJSON(needs.config.outputs.scheduled_timeout_minutes) }}
+    # A backstop past the test step's own limit (TURBO_RUN_TIMEOUT_MINUTES), which ends the step `failure`.
+    timeout-minutes: 120
     strategy:
       fail-fast: true
       matrix:
@@ -124,12 +67,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # The test counts come from the same file and defaults as check.yaml's config job. Without explicit counts, turbo
-      # runs 10 tasks at once and Vitest starts a worker per core but one. That put about 20 workers on 4 cores and 38
-      # tests of unrelated laws ran into their 60 s limit (run 46408431732, ticket 2389).
-      - id: config
-        name: resolve CI config
-        run: node .github/ci/config.mjs .github/ci/config.json
 
       - uses: ./.github/actions/pnpm
 
@@ -141,13 +78,19 @@ jobs:
           sudo sh .github/ci/apt.sh update
           pnpm --filter @kampus/fabrika exec playwright install --with-deps chromium
       - name: turbo
-        timeout-minutes: ${{ fromJSON(needs.config.outputs.scheduled_run_timeout_minutes) }}
+        timeout-minutes: ${{ fromJSON(env.TURBO_RUN_TIMEOUT_MINUTES) }}
         env:
           TASKS: ${{ matrix.shard == 'test' && 'test' || format('test:{0}', matrix.shard) }}
-          CONCURRENCY: ${{ steps.config.outputs.turbo_test_concurrency }}
+          # Two tasks of two Vitest workers each on the runner's 4 cores, which #3370 measured fastest
+          # (https://github.com/kamp-us/tea-fabrika/issues/3370#issuecomment-7445157077): median job time, tasks x
+          # workers, 2x2 821 s, 1x4 880 s, 4x1 1383 s, and 2x2 swung least run to run. Tasks times workers stays at most
+          # the 4 cores. Without these counts turbo runs 10 tasks at once and Vitest starts a worker per core but one,
+          # which put about 20 workers on 4 cores and 38 tests of unrelated laws ran into their 60 s limit (run
+          # 46408431732, ticket 2389).
+          CONCURRENCY: 2
           # Vitest reads it over a `--maxWorkers` flag, so the visual leg gets none: its scripts pin one worker each.
           # Vitest takes an empty value as unset.
-          VITEST_MAX_WORKERS: ${{ matrix.shard != 'visual' && steps.config.outputs.turbo_test_max_workers || '' }}
+          VITEST_MAX_WORKERS: ${{ matrix.shard != 'visual' && '2' || '' }}
         run: |-
           pnpm exec turbo run "$TASKS" --continue --concurrency="$CONCURRENCY"
       # Each package's Vitest report, for the report job to name each failing test. After a red step too.
@@ -167,8 +110,6 @@ jobs:
   # the run red and the report opens or comments on the `ci-scheduled` issue. kamp-us/demlik#1058 asks code-graph to
   # redo only changed files.
   dead-exports:
-    needs: [gate]
-    if: needs.gate.outputs.start == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -194,8 +135,7 @@ jobs:
   # stopped by hand does nothing. On a branch it writes nothing. On both it fails unless the run is
   # green (scheduled.mjs), so a red run with no failed job, such as a leg that ended odd, still ends
   # `failure`; its failure cannot turn a run GitHub ends `cancelled` into one (probe run
-  # 43778355238). `always()`, so it runs after a red leg, as ci-required does in check.yaml, unless
-  # the gate said `false`: a skipped run proves nothing and leaves the issue as it was. The
+  # 43778355238). `always()`, so it runs after a red leg, as ci-required does in check.yaml. The
   # one job with `issues: write`, and `actions: read` to read the run's jobs and steps and find
   # the last green run: `needs` folds a matrix's legs into one result. No install: the runner's own
   # Node runs scheduled.mjs.
@@ -204,8 +144,8 @@ jobs:
       group: scheduled-control
       queue: max
       cancel-in-progress: false
-    needs: [gate, config, tests, dead-exports]
-    if: always() && needs.gate.outputs.start != 'false'
+    needs: [tests, dead-exports]
+    if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -224,7 +164,7 @@ jobs:
         with:
           pattern: results-*
           path: ${{ runner.temp }}/results
-      # Each test job's test step limit, read from the same config output as that step, so the limit stays one setting. A
+      # Each test job's test step limit, the workflow's TURBO_RUN_TIMEOUT_MINUTES as that step reads it. A
       # step that ran into it ends `failure` like a red test, and a job that ran into its backstop
       # ends `cancelled` like a leg stopped after another leg failed, so only the run time against
       # this limit tells a time-out apart (scheduled.mjs's `ending`).
@@ -233,5 +173,4 @@ jobs:
           NEEDS: ${{ toJSON(needs) }}
           RESULTS: ${{ runner.temp }}/results
           GITHUB_TOKEN: ${{ github.token }}
-          TURBO_RUN_TIMEOUT_MINUTES: ${{ needs.config.outputs.scheduled_run_timeout_minutes }}
         run: node .github/ci/scheduled.mjs

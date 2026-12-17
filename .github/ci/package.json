@@ -8,7 +8,6 @@
     "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {
-    "@kalfa/ci": "workspace:*",
     "@kalfa/quality": "workspace:*",
     "@stryker-mutator/instrumenter": "catalog:",
     "effect": "catalog:"
@@ -17,9 +16,7 @@
     "@effect/vitest": "catalog:",
     "@kalfa/quality": "workspace:*",
     "@kampus/vitest": "workspace:*",
-    "esbuild": "catalog:",
     "fast-check": "catalog:",
-    "oxc-parser": "catalog:",
     "vitest": "catalog:"
   },
   "volta": {

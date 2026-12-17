@@ -518,12 +518,6 @@
       "imports": ["kalfa-diagnostics"]
     },
     {
-      "name": "kalfa-ci-docs-only",
-      "layer": 0,
-      "paths": ["kalfa/ci/src/DocsOnly.ts"],
-      "imports": []
-    },
-    {
       "name": "kalfa-ci",
       "layer": 2,
       "paths": ["kalfa/ci/src"],

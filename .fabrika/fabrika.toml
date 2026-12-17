@@ -65,7 +65,7 @@ github = "every"
 # Each runs at a head in a fresh copy with no node_modules, so it installs first.
 [[checks.run]]
 name = "typecheck"
-run = ["sh", "-c", "pnpm install --frozen-lockfile && pnpm typecheck"]
+run = ["sh", "-c", "pnpm install --frozen-lockfile && pnpm exec turbo run typecheck"]
 
 [[checks.run]]
 name = "lint"

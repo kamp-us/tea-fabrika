@@ -1,5 +1,5 @@
 // Ticket 2057, kalfa/config (new work): SH7 of the approved plan (.kalfa/quests/kalfa-config-foreign-keys-PLAN.md), the
-// type law, written first. Only the compiler judges it: the lead's one `pnpm typecheck` reads this file, and Vitest does
+// type law, written first. Only the compiler judges it: `turbo run typecheck` reads this file, and Vitest does
 // not typecheck, so the body holds type checks only. Each `@ts-expect-error` is a line that must not compile; a plant that
 // lets it compile leaves the directive unused, which fails the typecheck. Until `Reader` exists, the import below is the red.
 //

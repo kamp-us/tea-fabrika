@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "prepare": "effect-tsgo patch --typescript",
-    "typecheck": "node scripts/typecheck.ts",
+    "typecheck": "turbo run typecheck",
     "kalfa": "pnpm --dir fabrikalfa/app exec kalfa",
     "lint": "pnpm run --no-bail \"/^lint:(?!dead$)/\"; s=$?; turbo run lint:dead --filter=// && exit $s",
     "lint-pr": "pnpm run --no-bail \"/^lint:(?!dead$)/\"",
@@ -17,7 +17,6 @@
     "lint:layers": "code-graph . --layers --layer-rules layer-rules.json",
     "lint:boundaries": "code-graph . --boundaries --ci --boundary-rules boundary-rules.json",
     "lint:dead": "GOMEMLIMIT=4GiB NODE_OPTIONS=--max-old-space-size=6144 code-graph . --unreachable --ci --node-kinds node-kinds.json",
-    "lint:twin": "node fabrika/apps/fabrika/src/exam/twin.ts",
     "lint:stylelint": "stylelint \"fabrika/**/*.css\" --ignore-pattern \"**/fixtures/**\" --ignore-pattern \"**/dist/**\"",
     "format": "oxfmt"
   },

@@ -1,5 +1,5 @@
 {
-  // The workspace root. Each package checks its own types (`pnpm typecheck`
+  // The workspace root. Each package checks its own types (`turbo run typecheck`
   // runs them all); this file is for editors and for the tools that read the
   // whole repo (structure-sweep, code-graph).
   "extends": "./kalfa/quality/tsconfig.base.json",
