@@ -1,8 +1,4 @@
 {
   "extends": "@kalfa/quality/tsconfig",
-  "compilerOptions": {
-    "allowJs": true,
-    "checkJs": true
-  },
-  "include": ["*.ts", "*.mjs"]
+  "include": ["*.ts"]
 }
