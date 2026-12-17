@@ -12,7 +12,6 @@
     "effect": "catalog:"
   },
   "devDependencies": {
-    "@effect/vitest": "catalog:",
     "@kalfa/quality": "workspace:*",
     "@kampus/vitest": "workspace:*",
     "fast-check": "catalog:",

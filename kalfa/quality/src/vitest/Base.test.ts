@@ -87,10 +87,11 @@ it("VB2 scenario: under a config that merges the base, both property engines dra
   expect(draw()).toEqual(draw(SEED));
 });
 
-// Plant: drop the json reporter or move its file. A package run then leaves no report where turbo keeps it.
-it("VB3: a package config that merges the base writes the console's report and Vitest's JSON report to .turbo/test-report.json", () => {
+// Vitest's own list holds `github-actions` on GitHub Actions and `minimal` under an agent, so a hand-written list is
+// red there. R1 and R2 (Reporters.integration.test.ts) prove what each env makes of it. Plants are in the commit body.
+it("VB3: a package config that merges the base keeps Vitest's own reporters, then writes Vitest's JSON report to .turbo/test-report.json", () => {
   const merged = mergeConfig(base, defineConfig({ test: { name: "any" } }));
-  expect(merged.test?.reporters).toEqual(["default", "json"]);
+  expect(merged.test?.reporters).toEqual([...configDefaults.reporters, "json"]);
   expect(merged.test?.outputFile).toEqual({ json: ".turbo/test-report.json" });
 });
 
