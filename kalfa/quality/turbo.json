@@ -2,7 +2,6 @@
   "$schema": "../../node_modules/turbo/schema.json",
   "extends": ["//"],
   "tasks": {
-    "transit": { "inputs": ["$TURBO_DEFAULT$", "!src/oxfmt/**"] },
-    "lint:boundaries": { "cache": false }
+    "transit": { "inputs": ["$TURBO_DEFAULT$", "!src/oxfmt/**"] }
   }
 }

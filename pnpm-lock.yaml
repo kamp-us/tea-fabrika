@@ -196,8 +196,8 @@ catalogs:
       specifier: 5.20261027.1
       version: 5.20261027.1
     '@demlik/code-graph':
-      specifier: 0.15.0
-      version: 0.15.0
+      specifier: 0.17.0
+      version: 0.17.0
     '@demlik/structure-sweep':
       specifier: 0.4.1
       version: 0.4.1
@@ -358,7 +358,7 @@ overrides:
 patchedDependencies:
   '@alchemy.run/cloudflare-runtime@2.0.0-beta.85': 14384a567c64fa21b5aa3aff50ba52e0f3e5c8ac403e5ad4e5b572fee1c62dc1
   '@alchemy.run/cloudflare@2.0.0-beta.85': 08ccd126f5ec05c2174ccac6b12c65e63f428aea3f7fcc6f0cdde0b3ed839a11
-  '@demlik/code-graph@0.15.0': b8226b3b5507a927c94211975601d571cdac9693e6bbe07b60e8c079f3176d73
+  '@demlik/code-graph@0.17.0': feb0e92fec3ec1f6e20c0f006e84eba93512e1be7841d71e52430f9dd166f14c
   '@manti-ui/react@0.13.0': 520d7a5a9bd1d87685cc28543cfe91901c23e101a365e53cdeff7f40c031eeef
   '@manti-ui/styles@0.13.0': 09f034efa447d755f779db1008ce64ea7787a3b2407951fd8c94b46513bba91e
   tsdown@0.23.8: 5bc112e042b23e1b635b2271b9a1c1583da90653495c188bc6a30b9e6e05f077
@@ -369,7 +369,7 @@ importers:
     dependencies:
       '@demlik/code-graph':
         specifier: 'catalog:'
-        version: 0.15.0(patch_hash=b8226b3b5507a927c94211975601d571cdac9693e6bbe07b60e8c079f3176d73)
+        version: 0.17.0(patch_hash=feb0e92fec3ec1f6e20c0f006e84eba93512e1be7841d71e52430f9dd166f14c)
       '@demlik/tea':
         specifier: 'catalog:'
         version: 0.40.1(effect@4.2.1)(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.23.1)
@@ -1623,10 +1623,6 @@ importers:
         version: 5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
 
   kalfa/quality:
-    dependencies:
-      yaml:
-        specifier: 'catalog:'
-        version: 2.9.1
     devDependencies:
       '@effect/platform-node':
         specifier: 'catalog:'
@@ -1889,7 +1885,7 @@ importers:
     devDependencies:
       '@demlik/code-graph':
         specifier: 'catalog:'
-        version: 0.15.0(patch_hash=b8226b3b5507a927c94211975601d571cdac9693e6bbe07b60e8c079f3176d73)
+        version: 0.17.0(patch_hash=feb0e92fec3ec1f6e20c0f006e84eba93512e1be7841d71e52430f9dd166f14c)
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
@@ -2370,8 +2366,8 @@ packages:
     engines: {node: '>=20'}
     hasBin: true
 
-  '@demlik/code-graph@0.15.0':
-    resolution: {integrity: sha512-jj+rxrbaWu0SvnvJ64psn1lqgTGEKFJFRcBPfwdobsEt8uSPyA0M8x56qH5/vXLQI3EHZfqp9m0lNXrfMb8i8g==}
+  '@demlik/code-graph@0.17.0':
+    resolution: {integrity: sha512-CkK2ofeIutw3UrTv9ITIglT6OqNR23MJA8AIkMU3n4kInINwxJ1SNgJMIHQqms1aRZiEXC2IPfBIBl05GAjniQ==}
     engines: {node: '>=20'}
     hasBin: true
 
@@ -6566,7 +6562,7 @@ snapshots:
       smol-toml: 1.9.0
       zod: 4.0.0
 
-  '@demlik/code-graph@0.15.0(patch_hash=b8226b3b5507a927c94211975601d571cdac9693e6bbe07b60e8c079f3176d73)':
+  '@demlik/code-graph@0.17.0(patch_hash=feb0e92fec3ec1f6e20c0f006e84eba93512e1be7841d71e52430f9dd166f14c)':
     dependencies:
       '@typescript/native-preview': 7.0.0-dev.20260707.2
       chalk: 5.6.2
