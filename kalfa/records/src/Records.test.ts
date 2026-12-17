@@ -1,6 +1,7 @@
 // L5 and L8 to L11 of the Records service (ticket 2268, .kalfa/quests/records-service-2268-PLAN.md): which files of a
 // kind's folder are its records and in what order, a name no kind has, a folder that is not there, and the spans. Every
-// law runs `Records.list` on a repo held in memory (Records.files.test-support.ts).
+// law runs `Records.list` on a repo held in memory (Records.files.test-support.ts). Ticket 3668's L3 and L4, at the end,
+// add globs kinds and the walk that skips what the root `.gitignore` names.
 import { expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import { Arbitrary, Array as Arr, Cause, Effect, Exit, Option, Schema, Tracer } from "effect";
@@ -16,6 +17,17 @@ import {
   SETTINGS,
   WORDS,
 } from "./Records.files.test-support.ts";
+import {
+  byCodeUnits,
+  DISK_GLOBS,
+  distinctPaths,
+  drawnFile,
+  drawnIgnore,
+  globsKind,
+  ignoreText,
+  placeFile,
+  skipped,
+} from "./Records.globs.test-support.ts";
 import { Records, UnknownKind } from "./Records.ts";
 
 const check = (fast: number, full: number) => ({
@@ -32,8 +44,6 @@ const listed = (
 
     return yield* records.list(name);
   }).pipe(Effect.provide(recordsLayer({ files, ...(vanish === undefined ? {} : { vanish }) })));
-
-const byCodeUnits = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 /** (d) One file under a kind's folder, by its shape: where it sits and whether it is a record. */
 const SHAPES = [
@@ -335,4 +345,70 @@ it.effect.prop(
       );
     }),
   check(20, 100),
+);
+
+// Plants (ticket 3668): walk without `PathFilter.restrict`, so ignored folders are listed; leave out the `.git` exclude.
+it.effect.prop(
+  "L3 property (ticket 3668): `list` of a globs kind gives exactly the files its globs keep, `!` globs too, as paths from the root in code-unit order, none inside `.git/` or a folder the root `.gitignore` names; with no `.gitignore`, only `.git/` is skipped",
+  { drawn: Arbitrary.array(drawnFile, { minLength: 1, maxLength: 12 }), ignore: drawnIgnore },
+  ({ drawn, ignore }) =>
+    Effect.gen(function* () {
+      const paths = distinctPaths(drawn.map((file) => placeFile(file)));
+      const disk: Record<string, string> = {
+        [SETTINGS]: blocks([globsKind("glossary", DISK_GLOBS)]),
+      };
+
+      for (const path of paths) {
+        disk[path] = "# A record\n";
+      }
+
+      if (Option.isSome(ignore)) {
+        disk[".gitignore"] = ignoreText(ignore.value);
+      }
+
+      const expected = paths
+        .filter((path) => !path.endsWith("/drop.md") && path !== "drop.md")
+        .filter((path) => !skipped(path, ignore))
+        .toSorted(byCodeUnits);
+      const got = yield* listed(disk, "glossary");
+
+      expect(got.map((record) => record.path)).toEqual(expected);
+    }),
+  check(50, 200),
+);
+
+// Plant (ticket 3668): restrict only globs kinds, so a folder kind lists records in ignored folders.
+it.effect.prop(
+  "L4 property (ticket 3668): `list` of a folder kind leaves out a record inside a folder the root `.gitignore` names, and with no `.gitignore` lists every record under its folder",
+  { drawn: Arbitrary.array(drawnFile, { minLength: 1, maxLength: 12 }), ignore: drawnIgnore },
+  ({ drawn, ignore }) =>
+    Effect.gen(function* () {
+      // Under the kind's folder only: `.git/` and `.claude/worktrees/` sit at the root, so they are drawn as plain.
+      const paths = distinctPaths(
+        drawn.map((file) =>
+          placeFile(
+            {
+              ...file,
+              under: file.under === ".git" || file.under === "worktree" ? "plain" : file.under,
+            },
+            HEADING_KIND.path,
+          ),
+        ),
+      ).filter((path) => path !== `${HEADING_KIND.path}README.md`);
+      const disk: Record<string, string> = { [SETTINGS]: blocks([HEADING_KIND]) };
+
+      for (const path of paths) {
+        disk[path] = "# A record\n";
+      }
+
+      if (Option.isSome(ignore)) {
+        disk[".gitignore"] = ignoreText(ignore.value);
+      }
+
+      const expected = paths.filter((path) => !skipped(path, ignore)).toSorted(byCodeUnits);
+      const got = yield* listed(disk, HEADING_KIND.name);
+
+      expect(got.map((record) => record.path)).toEqual(expected);
+    }),
+  check(50, 200),
 );

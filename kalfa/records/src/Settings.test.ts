@@ -1,6 +1,7 @@
 // L2 to L4 of the Records service (ticket 2268, .kalfa/quests/records-service-2268-PLAN.md): the one setting,
 // `records.kinds` under `[records]`, read through `Records.layer` from a repo held in memory
-// (Records.files.test-support.ts). No law reads a disk or the environment.
+// (Records.files.test-support.ts). No law reads a disk or the environment. Ticket 3668's L1 and L2, at the end, add a
+// kind that names its files with globs.
 import { expect, it } from "@effect/vitest";
 import { SettingGroup } from "@kalfa/config";
 import { runsFor } from "@kampus/vitest";
@@ -19,6 +20,14 @@ import {
   USER_SETTINGS,
   word,
 } from "./Records.files.test-support.ts";
+import {
+  brokenGlob,
+  GLOB_FAULTS,
+  globsKind,
+  goodGlob,
+  keyedKind,
+  keyedText,
+} from "./Records.globs.test-support.ts";
 import { Records } from "./Records.ts";
 
 const check = (fast: number, full: number) => ({
@@ -277,4 +286,93 @@ it.effect.prop(
       expect(misspelled.reason, "a misspelled header").toBe("missing");
     }),
   check(20, 100),
+);
+
+/** The kinds a start gives, as Records holds them, or the exit it stopped with. */
+const startExit = (files: Readonly<Record<string, string>>) =>
+  Effect.exit(
+    Effect.gen(function* () {
+      return yield* (yield* Records).kinds;
+    }).pipe(Effect.provide(recordsLayer({ files }))),
+  );
+
+// Plant (ticket 3668): make `path` optional in the folder kind, so a block with `files` and `path` starts as a folder.
+it.effect.prop(
+  "L1 property (ticket 3668): a kind block with `path` only starts as a folder kind, with `files` only as a globs kind with its globs as written; with both or neither it stops the start with one SettingsError, reason `invalid`, at a line of its block",
+  { drawn: keyedKind, before: pick([false, true]) },
+  ({ drawn, before }) =>
+    Effect.gen(function* () {
+      const other: KindText = { name: `${drawn.name}-x`, path: "other-x/", prompt: "Others." };
+      const own = keyedText(drawn);
+      const text = blocks(before ? [other, own] : [own, other]);
+      const exit = yield* startExit({ [SETTINGS]: text });
+
+      switch (drawn.keys) {
+        case "path only":
+        case "files only": {
+          expect(Exit.isSuccess(exit), String(exit)).toBe(true);
+
+          const found = Exit.isSuccess(exit)
+            ? exit.value.find((kind) => kind.name === drawn.name)
+            : undefined;
+
+          expect(found?.files).toEqual(
+            drawn.keys === "path only"
+              ? { _tag: "folder", path: `${drawn.name}/` }
+              : { _tag: "globs", globs: drawn.globs },
+          );
+          break;
+        }
+        default: {
+          const error = yield* stopped(drawn.keys, { [SETTINGS]: text });
+          const lines = blockLines(text, before ? 1 : 0);
+
+          expect(error.reason, drawn.keys).toBe("invalid");
+          expect(error.place?._tag, drawn.keys).toBe("repo");
+
+          if (error.place?._tag === "repo") {
+            expect(error.place.path).toBe(SETTINGS);
+            expect(error.place.line ?? 0).toBeGreaterThanOrEqual(lines.first);
+            expect(error.place.line ?? 0).toBeLessThanOrEqual(lines.last);
+          }
+        }
+      }
+    }),
+  check(25, 100),
+);
+
+// Plant (ticket 3668): drop the glob check, so `PathFilter` dies on the glob when Records walks.
+it.effect.prop(
+  "L2 property (ticket 3668): a globs kind of good globs starts with them as written; one bad glob among them (empty, `!` alone, a leading `/`, a `\\`, an empty, `.` or `..` part) stops the start with a SettingsError at its block, and never dies",
+  {
+    good: Arbitrary.array(goodGlob, { minLength: 1, maxLength: 4 }),
+    fault: pick(GLOB_FAULTS),
+    at: word,
+    spot: pick([0, 1, 2, 3]),
+  },
+  ({ good, fault, at, spot }) =>
+    Effect.gen(function* () {
+      const fine = yield* startExit({ [SETTINGS]: blocks([globsKind("notes", good)]) });
+
+      expect(Exit.isSuccess(fine), String(fine)).toBe(true);
+      expect(Exit.isSuccess(fine) ? fine.value[0]?.files : undefined).toEqual({
+        _tag: "globs",
+        globs: good,
+      });
+
+      const globs = [...good];
+
+      globs.splice(spot % (globs.length + 1), 0, brokenGlob(fault, good[0] ?? "a", at));
+
+      const text = blocks([globsKind("notes", globs)]);
+      const exit = yield* startExit({ [SETTINGS]: text });
+
+      expect(Exit.isFailure(exit) && Cause.hasDies(exit.cause), `${fault}: no defect`).toBe(false);
+
+      const error = yield* stopped(fault, { [SETTINGS]: text });
+
+      expect(error.reason, fault).toBe("invalid");
+      expect(error.place?._tag === "repo" ? error.place.line : undefined, fault).toBeGreaterThan(0);
+    }),
+  check(25, 100),
 );

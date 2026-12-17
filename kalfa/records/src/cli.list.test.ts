@@ -37,6 +37,7 @@ import {
   SETTINGS,
   WORDS,
 } from "./Records.files.test-support.ts";
+import { globsKind, goodGlob } from "./Records.globs.test-support.ts";
 
 const check = (fast: number, full: number) => ({
   arbitrary: { seed: 2272, runs: runsFor({ fast, full }) },
@@ -629,4 +630,44 @@ it.effect.prop(
       }
     }),
   check(15, 50),
+);
+
+// Plant (ticket 3668): run the folder check on a globs kind, so it reports `records/no-folder`.
+it.effect.prop(
+  "L6 property (ticket 3668): `records` prints a globs kind's line as its name, its globs joined by one space, and its prompt, beside folder kinds' lines as before; `records <globs kind>` with no file matching prints only its prompt and reports nothing",
+  {
+    drawn: kinds,
+    globs: Arbitrary.array(goodGlob, { minLength: 1, maxLength: 4 }),
+    at: pick([0, 1, 2, 3, 4, 5, 6]),
+  },
+  ({ drawn, globs, at }) =>
+    Effect.gen(function* () {
+      const name = "named-by-globs";
+      const own = globsKind(name, globs);
+      const all = [...drawn];
+
+      all.splice(at % (drawn.length + 1), 0, own);
+
+      // Each folder kind holds one record; nothing on the disk is named `NONE.md`, so a glob of it matches nothing.
+      const disk = { ...filled(drawn), [SETTINGS]: blocks(all) };
+      const listing = yield* run([], { files: disk });
+
+      expect(Exit.isSuccess(listing.exit), String(listing.exit)).toBe(true);
+      expect(listing.printed.map(fields)).toEqual(
+        all.map((kind) =>
+          kind === own ? [name, globs.join(" "), own.prompt] : [kind.name, kind.path, kind.prompt],
+        ),
+      );
+      expect(listing.reported).toEqual([]);
+
+      const none = globsKind(name, ["**/NONE.md"]);
+      const empty = yield* run([name], {
+        files: { ...filled(drawn), [SETTINGS]: blocks([...drawn, none]) },
+      });
+
+      expect(Exit.isSuccess(empty.exit), String(empty.exit)).toBe(true);
+      expect(empty.printed.map(fields)).toEqual([[none.prompt]]);
+      expect(empty.reported).toEqual([]);
+    }),
+  check(25, 100),
 );
