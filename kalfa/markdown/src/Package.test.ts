@@ -93,9 +93,12 @@ const docs = [
 /** One TypeScript token of a code block: its kind and its text as written. */
 type Token = { readonly kind: SyntaxKind; readonly text: string };
 
-/** A code block's tokens, comments and whitespace dropped; strings and templates stay whole. */
+/**
+ * A code block's tokens, whitespace dropped. Strings and templates stay whole, and each comment is one token with each
+ * of its lines trimmed, so its words count and its indent does not.
+ */
 const scan = (code: string): ReadonlyArray<Token> => {
-  const scanner = createScanner(true, undefined, code);
+  const scanner = createScanner(false, undefined, code);
   const found: Array<Token> = [];
   // The brace depth at which each open template substitution started: its `}` goes on with the template.
   const templates: Array<number> = [];
@@ -118,7 +121,13 @@ const scan = (code: string): ReadonlyArray<Token> => {
       templates.push(depth);
     }
 
-    found.push({ kind, text: scanner.getTokenText() });
+    if (kind === SyntaxKind.SingleLineCommentTrivia || kind === SyntaxKind.MultiLineCommentTrivia) {
+      const lines = scanner.getTokenText().split("\n");
+
+      found.push({ kind, text: lines.map((line) => line.trim()).join("\n") });
+    } else if (kind !== SyntaxKind.WhitespaceTrivia && kind !== SyntaxKind.NewLineTrivia) {
+      found.push({ kind, text: scanner.getTokenText() });
+    }
   }
 
   return found;
@@ -178,8 +187,8 @@ const CLOSERS = new Set([
 const SEPARATOR = "\u0001";
 
 /**
- * A code block as the laws compare it: its TypeScript tokens, with no comment, no whitespace and no comma before a
- * closing bracket, so a formatter's line breaks and depth do not matter while strings and templates stay whole. The
+ * A code block as the laws compare it: its TypeScript tokens and comments, with no whitespace and no comma before a
+ * closing bracket, so a formatter's line breaks and depth do not matter while strings, templates and comments stay. The
  * types file holds each import once, at its top, so a page's import statements are dropped; the file keeps its own.
  */
 const tokenText = (code: string, imports: "drop" | "keep"): string => {
