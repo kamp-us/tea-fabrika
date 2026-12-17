@@ -24,9 +24,10 @@ args.
   name is still never reused silently. The typed line `release t7` and the spelling `as t7 until done` are gone. This
   one was taken as a try.
 - A send always means one id, never a name. A name is looked up once, when the line is read, and an edge holds the id.
-  A send to an id whose process is gone is refused, and it can never land in a new process under the old name.
-- Build order: first a small check at the door, where a send carries the id it looked up and the inbox refuses it when
-  the live process has another id. Re-keying every stream by id comes later, not for the first run. The check is an
+  Once that process is gone, its inbox refuses a send it never accepted. An exact authenticated retry of an accepted
+  send gets the [original receipt](0153-an-exact-send-retry-gets-its-first-receipt.md). Neither reaches the new holder.
+- Build order: first a small check at the door, where a fresh send (0153) carries the id it looked up and the inbox
+  refuses it if the live process has another id. Re-keying every stream by id comes later, not for the first run. The check is an
   idea, not a design: nobody has designed or sized it, and it may turn out to need more of the re-keying than hoped.
 - The kernel already begins a name that is started again with nothing, on purpose: its docs say so and a law pins it. So
   the sized kernel piece "saved state kept under the same name after a kill and a fresh start" comes off the list
