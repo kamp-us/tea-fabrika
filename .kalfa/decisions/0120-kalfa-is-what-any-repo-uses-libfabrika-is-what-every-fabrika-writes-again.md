@@ -9,7 +9,8 @@ We decided one test for every file, taken in order:
    contracts, and each contract's backends for each platform (memory, ledger, Cloudflare, Node.js). Each node kind's
    runner is here, so the hands node's Node.js runner joins the Cloudflare one in `@kalfa/program`.
 2. **libfabrika**, if every Fabrika client would write it again (0045) and it needs packs or Fabrika's own words:
-   loading packs (the list, the lock, the cache, trust, a pack's setting group, 0114), rooms, the workspace.
+   the workspace. This line also gave it loading packs (the list, the lock, the cache, trust, a pack's setting group,
+   0114) and rooms. Since 0162 packs are found and loaded by `@kalfa/os`, and rooms are the kernel's.
 3. **The app**, for its own choices: which packs, which settings, its window.
 
 We chose this because it joins two tests we already trust, and the code already follows it. libfabrika shrinks to what

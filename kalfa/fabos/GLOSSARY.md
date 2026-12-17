@@ -7,8 +7,9 @@ is belongs to Identity.
 ## Language
 
 **fabOS**:
-The operating system project. fabsh is its shell. Its package name is `@kalfa/fabos`.
-_Avoid_: kalfa as the system's name, the OS
+The first name of the operating system project, and still this glossary's name. The system installs as one package,
+`@kalfa/os`, over one kernel, `@kalfa/kernel`, and fabsh is its shell.
+_Avoid_: fabOS for the system in new text, `@kalfa/fabos` (a package name that was never made), the OS
 
 **Root**:
 The top of the tree, written `/`. It is the project: another project is another tree.

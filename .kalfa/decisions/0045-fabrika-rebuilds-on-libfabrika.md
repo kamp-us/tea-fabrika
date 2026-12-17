@@ -9,3 +9,5 @@ Anyone can take `@kampus/libfabrika` alone and build a client from scratch that 
 ## Consequences
 
 The test for any file in the app is whether a from-scratch client would have to write it again. If yes, it belongs in libfabrika; if no, it may stay in the app (its choices: which programs, which settings, its window).
+
+Since 0162 the door is the kernel's, with its rules plugged in by `@kalfa/os`, and Fabrika is a pack on that system. What is left for libfabrika is open in [What happens to libfabrika and the rest of fabrika/, now that Fabrika is a pack?](https://github.com/kamp-us/tea-fabrika/issues/3686).
