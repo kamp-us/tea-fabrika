@@ -28,7 +28,7 @@ _Avoid_: program (a script is data), macro, playbook
 
 **Profile**:
 A person's own script, `profile.fab` in their home. Logging in starts the person's flow, and the profile fills it one
-line at a time.
+line at a time. A line that fails is reported and skipped, so a broken profile never stops a login.
 _Avoid_: rc file, dotfile, settings
 
 **Step**:
@@ -43,8 +43,9 @@ up.
 _Avoid_: pipe, wire, rule, handler
 
 **Cap**:
-How many times an edge may fire, written `max 3`. Every loop has one. A used-up cap stays used up, and only `per`
-refills it.
+How many times an edge may fire, written `max 3`, which counts for the whole flow. Every loop has one. A used-up cap
+stays used up, and only `per` refills it: `per @reviewer: changes` names the event that does. `then ->` says where the
+event goes once the cap is used up.
 _Avoid_: limit, retry count, budget, quota
 
 **Worst case**:
@@ -123,7 +124,7 @@ _Avoid_: import, include, require, source
 
 **`args` line**:
 The line where a script names each of its own args and borrows each type from a program's declared arg, such as
-`args --ticket build.ticket`.
+`args --ticket build.ticket`. An arg is always written `--name value`, never by position.
 _Avoid_: params, flags, options
 
 **fabsh word**:
