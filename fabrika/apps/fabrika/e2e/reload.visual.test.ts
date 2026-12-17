@@ -654,7 +654,8 @@ describe("P15 slice 1: hot reload on the real instance", () => {
                   const fs = yield* FileSystem.FileSystem;
                   yield* fs.writeFileString(
                     `${copy.home}/counter/src/view.tsx`,
-                    `export function Bad() { "use no memo"; return <div>{${Formatter.formatJson(`${sentinel} ${fakeBearer} ${copy.file}`)}}</div>; }\nglobalThis.__p15View = Bad;\n`,
+                    // A clock read in render is a Compiler finding, and "use no memo" hides none (ticket 3455).
+                    `export function Bad() { "use no memo"; return <div>{Date.now()} {${Formatter.formatJson(`${sentinel} ${fakeBearer} ${copy.file}`)}}</div>; }\nglobalThis.__p15View = Bad;\n`,
                   );
                   const run = yield* cli(copy, fakeBytes);
                   const s = yield* session(run.url, run.founder.key);
