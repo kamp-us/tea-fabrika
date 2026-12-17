@@ -130,7 +130,7 @@ experimental attributes still hold `CICD_PIPELINE_RUN_ID`, `CICD_PIPELINE_RUN_ST
   `effect-pure-domain-returns-result.md`, `effect-services-and-layers.md`, `effect-state-and-time.md`,
   `effect-swallowed-failures-leave-a-trace.md`, `effect-tests-run-in-it-effect.md` and `a-law-watches-calls-with-a-recorder.md`.
   Each was read; their rules are applied below.
-- Decisions since the first plan: 2412 to 2655. 0096 (one agent for laws and build) and 2563 (each package owns its
+- Decisions since the first plan: the ten that landed between the two plans. 0096 (one agent for laws and build) and 2563 (each package owns its
   parts) touch this plan; the rest do not.
 - Open issues 2544 and 2501 (per-package lint and layer rules) are not on main, so 2563's "a kalfa change splits its own
   rows out of the root rule files" does not bite yet; its own consequence line says "once that mechanism is on main".

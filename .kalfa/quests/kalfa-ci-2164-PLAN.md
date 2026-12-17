@@ -168,7 +168,7 @@ gate (2166), webhooks (2167), `watch` (1948, D2), the job token check of decisio
   `effect-reach-for-what-ships.md` and `effect-errors-keep-their-cause.md` (D5); the research note
   `ci-shard-time-limits.md`. Each hit was read. 1879 puts the job token check in `@kalfa/ci/github` too, and its test
   showed a pushed branch's job gets the token: not this ticket. 1833 and 1888 are Delivery's. No hit changes a call.
-- Decisions since the first plan: 2412 to 2731. 0096 (one agent writes laws and build), 2563 (each package owns its
+- Decisions since the first plan: the eleven that landed between the two plans. 0096 (one agent writes laws and build), 2563 (each package owns its
   parts) and 2655 (the App logs in with `@octokit/auth-app`) touch this plan; 2655 only through D1.
 - `kalfa/ci/GLOSSARY.md`: **Build** avoids "workflow run"; **New build** says a re-run is never an attempt of CI's
   build (R3); **Canceled** and **Failed** say a time limit is failed, never canceled (R2).
