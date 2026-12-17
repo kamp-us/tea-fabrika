@@ -1,5 +1,6 @@
 // The listing verbs, `kalfa records` and `kalfa records <kind>` (ticket 2272, .kalfa/quests/records-list-2272-PLAN.md,
-// laws L1 to L12, L15 and L16). Each law runs the `records` command with `Command.runWith` on a repo held in memory
+// laws L1 to L9, L12, L15 and L16), and ticket 3668's L8 and L9, which replace 2272's L10 and L11 when `records check`
+// goes. Each law runs the `records` command with `Command.runWith` on a repo held in memory
 // (cli.list.test-support.ts), reads the lines it wrote from `TestConsole` and what it reported from `TestDiagnostics`.
 import { expect, it } from "@effect/vitest";
 import type * as Diagnostic from "@kalfa/diagnostics/Diagnostic";
@@ -15,6 +16,7 @@ import {
   HEADING_FAULTS,
   listLayers,
   placeOf,
+  platformLayers,
   shapes,
   UNKNOWN,
   unknownName,
@@ -66,6 +68,23 @@ const run = (args: ReadonlyArray<string>, disk: Disk) =>
     const written = (yield* TestConsole.errorLines).slice(errors);
 
     return { exit, printed, written, reported };
+  });
+
+/**
+ * Runs `records ...args` as `kalfa` runs the subcommand, on its own layer (ticket 3668, law L9): only the platform,
+ * the folders and the disk are handed in, and the platform's spawner dies on any spawn.
+ */
+const runOwn = (args: ReadonlyArray<string>, disk: Disk) =>
+  Effect.gen(function* () {
+    const logs = (yield* TestConsole.logLines).length;
+    const exit = yield* Effect.exit(
+      Command.runWith(subcommand.command, { version: "0.0.0" })(args).pipe(
+        Effect.provide(Layer.merge(platformLayers(disk), TestDiagnostics.layer)),
+      ),
+    );
+    const printed = (yield* TestConsole.logLines).slice(logs).map(String);
+
+    return { exit, printed };
   });
 
 /** A report without its words: its code, severity and place. */
@@ -401,40 +420,39 @@ it.effect.prop(
   check(10, 25),
 );
 
-// Plant: read the first word as a kind before the subcommands, so `check` lists a kind.
-it.effect.prop(
-  "L10 property: `records check` runs the map check beside any kinds, printing nothing and reporting only the map's finding",
-  { drawn: kinds, notes: drawnRecords },
-  ({ drawn, notes }) =>
+// Plant (ticket 3668): keep `records/map-too-long` in the subcommand's codes.
+it.effect(
+  "L8 scenario (ticket 3668): the subcommand declares exactly `records/no-history`, `records/no-summary`, `records/no-folder` and `records/unknown-kind`; `records check` on kinds with no `check` prints nothing and reports `records/unknown-kind`, and on a kind named `check` lists it",
+  () =>
     Effect.gen(function* () {
-      const disk = filled(drawn);
+      const codes = subcommand.diagnostics.map(({ code }) => code);
 
-      notes.forEach(({ name, fault }, n) => {
-        disk[`${HEADING_KIND.path}${name}-${n}.md`] =
-          fault === "none" ? "# A note\n" : "No heading.\n";
-      });
-      disk["AGENTS.md"] = "x\n".repeat(201);
+      expect(codes.toSorted(byCodeUnits)).toEqual([
+        "records/no-folder",
+        "records/no-history",
+        "records/no-summary",
+        "records/unknown-kind",
+      ]);
 
-      const { exit, printed, reported } = yield* run(["check"], { files: disk });
+      const unknown = yield* run(["check"], { files: filled([HEADING_KIND]) });
 
-      expect(Exit.isSuccess(exit), String(exit)).toBe(true);
-      expect(printed).toEqual([]);
-      expect(reported.map(({ code }) => code)).toEqual(["records/map-too-long"]);
+      expect(Exit.isSuccess(unknown.exit), String(unknown.exit)).toBe(true);
+      expect(unknown.printed).toEqual([]);
+      expect(unknown.reported.map(shape)).toEqual([
+        { code: UNKNOWN_KIND, severity: "error", place: { _tag: "repo", path: "." } },
+      ]);
+
+      const named: KindText = { name: "check", path: "checks/", prompt: "Checks, one per day." };
+      const known = yield* run(["check"], { files: filled([HEADING_KIND, named]) });
+
+      expect(Exit.isSuccess(known.exit), String(known.exit)).toBe(true);
+      expect(known.printed.map(fields)).toEqual([
+        [named.prompt],
+        ["checks/first.md", about("checks/first.md")],
+      ]);
+      expect(known.reported).toEqual([]);
     }),
-  check(10, 25),
 );
-
-// Plants: leave `records/no-folder` off the list; declare `records/no-summary` a second time for the listing.
-it("L11 scenario: the subcommand declares `records/no-summary`, `records/no-folder` and `records/unknown-kind`, every code once, each starting with `records/`", () => {
-  const codes = subcommand.diagnostics.map(({ code }) => code);
-
-  // Ticket 3667: the search's `records/no-history` too.
-  expect(codes).toEqual(
-    expect.arrayContaining([NO_SUMMARY, NO_FOLDER, UNKNOWN_KIND, "records/no-history"]),
-  );
-  expect(new Set(codes).size).toBe(codes.length);
-  expect(codes.every((code) => code.startsWith("records/"))).toBe(true);
-});
 
 // Plant: `Console.error` each diagnostic in the handler beside its report.
 it.effect.prop(
@@ -474,7 +492,7 @@ it.effect.prop(
 
 // Plant: catch the layer's `SettingsError` in the handler and list the kinds there are.
 it.effect.prop(
-  "L15 property: on settings with a kind named `check`, `records` and `records <kind>` stop with the start's settings failure, print nothing and report nothing",
+  "L15 property: on settings with a kind named `search` (ticket 3668: no longer `check`), `records` and `records <kind>` stop with the start's settings failure, print nothing and report nothing",
   { drawn: kinds },
   ({ drawn }) =>
     Effect.gen(function* () {
@@ -483,7 +501,7 @@ it.effect.prop(
 
       disk[SETTINGS] = blocks([
         ...all,
-        { name: "check", path: "check-folder/", prompt: "Never listed." },
+        { name: "search", path: "search-folder/", prompt: "Never listed." },
       ]);
 
       for (const args of [[], [Arr.getUnsafe(all, 0).name]]) {
@@ -586,6 +604,25 @@ it.effect.prop(
 
       for (const args of [[], [kind.name], ["list", kind.name]]) {
         const { exit, printed } = yield* run(args, { files: filled(all) });
+
+        expect(Exit.isSuccess(exit), `${args.join(" ")}: ${String(exit)}`).toBe(true);
+        expect(printed.length, args.join(" ")).toBeGreaterThan(0);
+      }
+    }),
+  check(15, 50),
+);
+
+// Plant (ticket 3668): list a kind's files with `git ls-files` through the spawner.
+it.effect.prop(
+  "L9 property (ticket 3668): `records`, `records <kind>` and `records list <kind>` succeed on the subcommand's own layer, its real `History.layer` over a spawner that dies on any spawn: nothing starts a process to list",
+  { drawn: kinds, chosen: pick([0, 1, 2, 3, 4, 5]) },
+  ({ drawn, chosen }) =>
+    Effect.gen(function* () {
+      const all = some(drawn);
+      const kind = Arr.getUnsafe(all, chosen % all.length);
+
+      for (const args of [[], [kind.name], ["list", kind.name]]) {
+        const { exit, printed } = yield* runOwn(args, { files: filled(all) });
 
         expect(Exit.isSuccess(exit), `${args.join(" ")}: ${String(exit)}`).toBe(true);
         expect(printed.length, args.join(" ")).toBeGreaterThan(0);

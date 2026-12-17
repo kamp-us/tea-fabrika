@@ -255,3 +255,16 @@ export const unknownName = (
       return name.slice(0, -1);
   }
 };
+
+/**
+ * What `kalfa` itself gives a subcommand on one disk (ticket 3668, law L9): the platform, whose spawner dies on any
+ * spawn (`host`), and the folders. No `History` and no `Tracked`: the subcommand's own layer gives what it needs.
+ */
+export const platformLayers = (disk: Disk) =>
+  Layer.mergeAll(
+    Layer.succeed(FileSystem.FileSystem)(fileSystem(disk)),
+    rooted,
+    ConfigProvider.layer(ConfigProvider.fromUnknown({ KALFA_HOME: HOME, HOME: HOME_FOLDER })),
+    Layer.succeed(Subcommand.Folders)({ root: ROOT, here: ROOT }),
+    host,
+  );

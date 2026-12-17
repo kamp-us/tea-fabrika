@@ -90,7 +90,6 @@ const FAULTS = [
   "no path",
   "no prompt",
   "name of another kind",
-  "name check",
   "name list",
   "name search",
   "name with a capital",
@@ -125,8 +124,6 @@ const broken = (fault: Fault, kind: KindText, other: KindText): KindText => {
       return { ...kind, without: ["prompt"] };
     case "name of another kind":
       return { ...kind, name: other.name };
-    case "name check":
-      return { ...kind, name: "check" };
     case "name list":
       return { ...kind, name: "list" };
     case "name search":
@@ -162,15 +159,17 @@ const broken = (fault: Fault, kind: KindText, other: KindText): KindText => {
   }
 };
 
-/** What a kind named like one of the verbs must say (L18 of ticket 3667: `list` and `search` join `check`). */
+/**
+ * What a kind named like one of the verbs must say (L18 of ticket 3667: `list` and `search` joined `check`; ticket 3668:
+ * `check` is no verb anymore, so it is a name like any other).
+ */
 const RESERVED =
-  "Expected a kind name other than `check`, `list` or `search`, the verbs of `kalfa records`.";
+  "Expected a kind name other than `list` or `search`, the verbs of `kalfa records`.";
 
 /** What each fault of one kind must say after `records.kinds is not a valid value.`: the rule the schema declares, written here and never read from the code. A fault with no entry only says some rule. */
 const TAILS: Partial<Record<Fault, string>> = {
   "name of another kind":
     "Expected record kinds of different names here and in the files above it.",
-  "name check": RESERVED,
   "name list": RESERVED,
   "name search": RESERVED,
   "name with a capital": "Expected a lowercase word with single hyphens, such as `runbooks`.",
