@@ -6,7 +6,7 @@
  *
  * An ask runs in this order, and each step runs only if the one before it allowed it:
  *
- * 1. Every action the host gives for the ask (`gives`, decision 0104) is checked for the asker on the repository, and each decision is kept
+ * 1. Every action the host gives for the ask (`gives`, decision 2731) is checked for the asker on the repository, and each decision is kept
  *    before the next check. Any refusal ends the ask: no key is read and no request is sent.
  * 2. The app's permission to fetch its key is checked for `app:fabrikalfa` and kept. A refusal ends the ask the same way.
  * 3. The key is fetched through Secrets with that check's proof, the App logs in with it for this ask only, and GitHub is asked.
@@ -118,7 +118,7 @@ class MayFetch extends Permission<MayFetch>()("fabrikalfa/MayFetch", {
   permission: "fetch",
 }) {}
 
-/** The App's key: fetched only with `MayFetch`'s proof (decision 0057), from the store its route names. Not exported, as `MayFetch`. */
+/** The App's key: fetched only with `MayFetch`'s proof (decision 1796), from the store its route names. Not exported, as `MayFetch`. */
 const AppKey = Secret.make("github/app-key", { fetch: MayFetch });
 
 /**

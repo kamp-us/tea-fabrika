@@ -1,4 +1,4 @@
-// fabrika/. SQLite laws, with no driver (0062). A decision tape chooses only a move allowed by
+// fabrika/. SQLite laws, with no driver (1805). A decision tape chooses only a move allowed by
 // the calls so far. The oracle reads committed health and span rows, never the sink's model.
 import { describe, expect, it } from "@effect/vitest";
 import * as Arr from "effect/Array";

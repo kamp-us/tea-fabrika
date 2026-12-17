@@ -3997,7 +3997,7 @@ describe("P10 inputs, retries and signer", () => {
     }),
   );
 
-  // 0140 replaces the old assertion of a stored `refused` input event.
+  // 3609 replaces the old assertion of a stored `refused` input event.
   it.effect.prop(
     "p67 spoof: stamped writes are refused whole before any input id or stored body",
     { write: SpoofedWrite },
@@ -4286,7 +4286,7 @@ describe("P10 inputs, retries and signer", () => {
   );
 
   it.effect.prop(
-    "0140 bound: N stamped writes occupy exactly the rows of one and count N",
+    "3609 bound: N stamped writes occupy exactly the rows of one and count N",
     {
       writes: Arbitrary.schema(
         Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 500 })),
@@ -4335,7 +4335,7 @@ describe("P10 inputs, retries and signer", () => {
   );
 
   it.effect.prop(
-    "0140 hours: only spoofed writes count, in their closed referee hour",
+    "3609 hours: only spoofed writes count, in their closed referee hour",
     { mix: WriteMix },
     ({ mix }) =>
       Effect.gen(function* () {
@@ -4396,7 +4396,7 @@ describe("P10 inputs, retries and signer", () => {
   );
 
   it.effect.prop(
-    "0140 good: nested ids are delivered once with stamps, received entry and saved spans",
+    "3609 good: nested ids are delivered once with stamps, received entry and saved spans",
     { write: GoodWrite },
     ({ write }) =>
       Effect.gen(function* () {

@@ -369,7 +369,7 @@ No new domain word. "Published package", "Release note" and "Test release" are i
 
 1. Keep `private: true` until tea ships 1059 and 1060? Lean yes, 85%: npm refuses the install and the root entry
    cannot load.
-2. `@kalfa/ledger`: stay a dependency (packs exact), or become an optional peer, as decision 0048 makes a vendor SDK?
+2. `@kalfa/ledger`: stay a dependency (packs exact), or become an optional peer, as decision 1715 makes a vendor SDK?
    Only `/ledger` and `/view`'s types use it. Lean optional peer, 65%; slice 4's call, not this pull request's.
 
 ## What this cannot tell us

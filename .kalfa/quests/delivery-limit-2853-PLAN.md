@@ -33,7 +33,7 @@ up. No saved shape changes, and no Msg shape changes either.
 
 - `.kalfa/runbooks/write-a-next-program.md:121`: `maxDeliveries` is optional; left out, the wiring's limit, else 3.
   This plan keeps that rule exactly.
-- 0007 (supervision follows OTP, one tree per program) and 0065 (processes follow OTP's words): the supervisor is the
+- 0007 (supervision follows OTP, one tree per program) and 1811 (processes follow OTP's words): the supervisor is the
   domain object that owns restart and delivery decisions. The runner performs; it does not decide.
 - `next/AGENTS.md`: every state machine is a tea machine; a tagged value is matched. The owner's rule: domain logic
   lives in domain objects, not services. `Runner.ts` is the service; `internal/supervisor.ts` is the domain module.
@@ -264,7 +264,7 @@ follow the design reference: a verb (`capture`) or a plain word (`deliveryLimit`
 
 ## Open questions
 
-None that needs the owner: every call picks how the code does what 0007, 0065 and the domain-logic rule already say.
+None that needs the owner: every call picks how the code does what 0007, 1811 and the domain-logic rule already say.
 The one call under 80% is call 2; the lead may overrule it without a design change.
 
 Unresolved:

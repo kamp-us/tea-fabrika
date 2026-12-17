@@ -16,7 +16,7 @@ const LEFT = `{"_tag":"left","project":"p1","agent":"a1"}\n`;
 
 // C3 format. Plant: write `name` before `id` (the joined pin is red).
 it("C3 format: a joined of project p1 and agent a1 named lead, and a left of a1, are exactly the pinned texts, and read back as those changes", () => {
-  // format: decision 0085 fixes how a change is written; 1818's ruling names the two changes and their fields.
+  // format: decision 1911 fixes how a change is written; 1818's ruling names the two changes and their fields.
   const project = Schema.decodeSync(Ids.ProjectId)("p1");
   const id = Ids.AgentId.make("a1");
   const name = Ids.AgentName.make("lead");

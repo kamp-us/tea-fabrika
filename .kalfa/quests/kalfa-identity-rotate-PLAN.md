@@ -8,7 +8,7 @@ ticket is https://github.com/kamp-us/tea-fabrika/issues/2115. It builds on five 
 (https://github.com/kamp-us/tea-fabrika/pull/2836, `kalfa-identity-invite-PLAN.md`) and 2114
 (https://github.com/kamp-us/tea-fabrika/pull/2868, `kalfa-identity-recovery-PLAN.md`). The parent is
 https://github.com/kamp-us/tea-fabrika/issues/1766, with the owner's answer 7
-(https://github.com/kamp-us/tea-fabrika/issues/1766#issuecomment-7084425950). Decisions 0022, 0026, 0075, 0090 and 0091
+(https://github.com/kamp-us/tea-fabrika/issues/1766#issuecomment-7084425950). Decisions 0022, 0026, 1874, 0090 and 0091
 apply. Words: `kalfa/identity/GLOSSARY.md`. One pull request, `Closes #2115`. It touches only `kalfa/identity`, adds no
 dependency, and imports nothing new from this repository: not `@kalfa/secrets`, and the Ledger still only through
 `Errors.ts`.
@@ -77,8 +77,8 @@ None needs the owner: each picks how the code does what answer 7 already says.
   the five earlier identity plans, the sign-in plan's Q7 notes and Finding 5 in full.
 - `rg -il "rotat"`, `rg -il "stamp|sender"` and `rg -il "direct entry"` over `.kalfa/decisions .kalfa/glossary
   .kalfa/patterns .kalfa/runbooks`. Decisions read whole: 0022 (each client its own key, device keys are equal roots),
-  0026 (the gateway stamps every input), 0074 (the stores make and rotate keys), 0075 (a direct entry is a case of
-  Identity's sender), 0081. The other hits are Secrets' and Cloudflare's token rotation, not this.
+  0026 (the gateway stamps every input), 1873 (the stores make and rotate keys), 1874 (a direct entry is a case of
+  Identity's sender), 1885. The other hits are Secrets' and Cloudflare's token rotation, not this.
 - The code on main at 4983193: all of `kalfa/identity/src`, mainly `Project.ts`, `Membership.ts`, `Kept.ts`,
   `Sender.ts`, `SignIn.ts`, `internal/held.ts`, `MembershipTest.ts`, `History.test-support.ts`,
   `Recovery.test-support.ts` and `SignIn.test-support.ts`.
@@ -461,13 +461,13 @@ Unresolved, short:
 
 ## Findings
 
-1. **A direct `rotated` must not pass on a claimed sender.** Decision 0075 makes a direct entry's sender a claim
+1. **A direct `rotated` must not pass on a claimed sender.** Decision 1874 makes a direct entry's sender a claim
    signed by the command's own key, not a gateway stamp. If 2118's ledger admission handed that claimed sender to
    `apply` as `sentBy`, the stamp half of the proof would be the new key's word alone. A direct rotate would need the
-   old key's own signature, 0075's `direct` case, which this ticket does not check. Until someone designs that, 2118
-   and 2125 should pass `sentBy` only from a gateway stamp. Proof: 0075's `Sent` sketch, and the rotate path's step 4.
+   old key's own signature, 1874's `direct` case, which this ticket does not check. Until someone designs that, 2118
+   and 2125 should pass `sentBy` only from a gateway stamp. Proof: 1874's `Sent` sketch, and the rotate path's step 4.
 2. **2118's ledger log must keep `sentBy`.** A log that keeps only the signed change and its time replays a `rotated`
-   with no stamp, which `apply` refuses, so a restart fails `BadRow`. G1 (changed) turns red for such a log. 0075 puts
+   with no stamp, which `apply` refuses, so a restart fails `BadRow`. G1 (changed) turns red for such a log. 1874 puts
    the sender in Identity's slot of the entry's metadata, which fits. 2118 also picks a `rotated`'s entry id: one built
    from `next` fits, since one public key has one use. Proof: 2118's criteria on `/test` and on entry ids;
    `kalfa/ledger/src/Entry.ts` header ("who wrote it is a slot of its metadata").

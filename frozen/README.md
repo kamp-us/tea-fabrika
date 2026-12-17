@@ -1,7 +1,7 @@
 # tea-fabrika, today's version (frozen)
 
 This folder, `frozen/`, is today's version of fabrika: installed and run every day, with no new features. It is its own
-pnpm workspace with its own lockfile ([0119](../.kalfa/decisions/0119-one-top-folder-per-domain-frozen-in-its-own-workspace-kalfa-a-thin-host.md)).
+pnpm workspace with its own lockfile ([3519](../.kalfa/decisions/3519-one-top-folder-per-domain-frozen-in-its-own-workspace-kalfa-a-thin-host.md)).
 Every command below runs from this folder. What we build now is [`fabrika/`](../fabrika/AGENTS.md). Start with `pnpm install`,
 and once: `pnpm --dir adapters install --ignore-workspace --frozen-lockfile`.
 

@@ -33,7 +33,7 @@ import {
 } from "./Sshsig.test-support.ts";
 
 // p44: one signature shape, against the real `ssh-keygen`.
-// Each scenario makes its keys in its own temp folder, and the test's scope removes it (0061).
+// Each scenario makes its keys in its own temp folder, and the test's scope removes it (1802).
 const folder = Effect.acquireRelease(
   Effect.sync(() => mkdtempSync(join(tmpdir(), "p44-"))),
   (home) => Effect.sync(() => rmSync(home, { recursive: true, force: true })),

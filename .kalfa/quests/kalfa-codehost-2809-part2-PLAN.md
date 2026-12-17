@@ -336,7 +336,7 @@ None for the glossary. `HostUnreadable` is the core's word already, and the READ
 - **On GitHub the trouble is an unreadable lease read (commit) or target check (comment), 85%.** It must pass every
   earlier step and must not be at the write itself, where an unreadable answer may have applied.
 - **The comment subject moves to its own file for the line cap, 65%.** The rule says a capped file never grows, and
-  0098 and the cap list's own comment say split when touched. The other way: find about 7 lines inside
+  2563 and the cap list's own comment say split when touched. The other way: find about 7 lines inside
   `CodeHostGitHub.test-support.ts`. I did not take it: it would squeeze unrelated code for room, and the next change hits
   the same wall. If the lead prefers the squeeze, drop the new file and its import line; nothing else changes.
 

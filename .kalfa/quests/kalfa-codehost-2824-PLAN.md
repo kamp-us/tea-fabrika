@@ -66,7 +66,7 @@ says “The access token will work with both the GraphQL API and the REST API.�
 an operation-specific guarantee for `updateRefs`. The published mutation reference and SDL give no permission matrix
 for it. `contents: write` on the existing installation/grant is the only proposed permission, not a claim that it
 suffices for this mutation on all repositories or with branch rules. Keep the exact `push` guard, repository boundary,
-login, grant and permissions (`Permissions.ts`, decision [0104](../decisions/0104-a-grant-records-what-the-host-really-opens.md)).
+login, grant and permissions (`Permissions.ts`, decision [2731](../decisions/2731-a-grant-records-what-the-host-really-opens.md)).
 No `workflows`, administration, new token, scopes or fallback credentials. Keep the existing workflow-file restriction;
 REST object-post refusals stay as built. Do not promise which GraphQL status or error GitHub gives for a workflow edit
 or protection failure. Lack of public permission evidence is a residual risk, not a reason to widen a grant.
@@ -81,9 +81,9 @@ or protection failure. Lack of public permission evidence is a residual risk, no
   `Client.ts` distinguishes reads, object posts and potentially visible writes; the original failure is kept hidden.
   `HostCommit.ts`, `HostCommitTest.ts` (H1–H11) and the Code hosting glossary settle rule order and failure meaning.
   `CodeHostGitHub.ts` checks `push` before using the grant's client. Keep all of these contracts.
-- Decisions [0050](../decisions/0050-a-vendor-client-is-its-own-package.md),
-  [0058](../decisions/0058-a-vendor-client-names-no-operation.md) and
-  [0092](../decisions/0092-kalfa-github-checks-its-routes-against-octokits-types-and-sends-their-date.md) put vendor
+- Decisions [1746](../decisions/1746-a-vendor-client-is-its-own-package.md),
+  [1797](../decisions/1797-a-vendor-client-names-no-operation.md) and
+  [2039](../decisions/2039-kalfa-github-checks-its-routes-against-octokits-types-and-sends-their-date.md) put vendor
   calls behind the typed client and translation in `/github`. Current `kalfa/github/src/GitHub.ts` and
   `internal/Check.ts` expose typed REST calls, not GraphQL. Lockfile pins: `@octokit/openapi-types` 29.0.1,
   Effect and `@effect/vitest` 4.1.3, Vitest 5.1.2. The exact operation declaration, decoder, error evidence,

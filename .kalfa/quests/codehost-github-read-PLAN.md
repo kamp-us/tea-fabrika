@@ -64,9 +64,9 @@ The owner is away, so every call is taken. Four are under 80%:
 
 ## Searched first
 
-- `rg -il "codehost|code hosting|change request"` over `.kalfa/decisions .kalfa/patterns .kalfa/runbooks`: 0048, 0050,
-  0060, 0071, 0082, 0101, 0103, 0017, 0059, 0062, 0079, 0080, and two pattern docs. Read: 0047, 0048, 0050, 0060, 0063,
-  0079, 0082, 0101, 0102, 0103, `effect-errors-keep-their-cause.md`, `effect-tagged-value-is-matched.md`,
+- `rg -il "codehost|code hosting|change request"` over `.kalfa/decisions .kalfa/patterns .kalfa/runbooks`: 1715, 1746,
+  1799, 1833, 1888, 2626, 2655, 0017, 1798, 1805, 1882, 1883, and two pattern docs. Read: 1712, 1715, 1746, 1799, 1807,
+  1882, 1888, 2626, 2638, 2655, `effect-errors-keep-their-cause.md`, `effect-tagged-value-is-matched.md`,
   `package-lint-config.md`.
 - `rg -il "rate limit|ratelimit"` over decisions, patterns, research: no hit.
 - `.kalfa/glossary/GLOSSARY-MAP.md` ("GitHub is not a context", "Each context's `/github` entry point is its
@@ -269,7 +269,7 @@ joins these. `TooMany` stays the core's.
 ### Changes outside `src/github/`, each one strictly needed
 
 1. `kalfa/codehost/package.json`: the `./github` export; `@kalfa/github` as an optional peer and a dev dependency
-   (decision 0048: "A vendor's SDK is an optional peer dependency of the domain package, needed only by the entry point
+   (decision 1715: "A vendor's SDK is an optional peer dependency of the domain package, needed only by the entry point
    that uses it").
 2. `kalfa/codehost/src/Package.test.ts`: K1 changes with the manifest. No other core file and no `/memory` file
    changes.
@@ -457,4 +457,4 @@ Unresolved, short:
    allowance. The 1950 plan's lint laws L1 to L3 and L5 are not held today either. The pattern doc is out of date.
 3. **The ticket names "types from `@kalfa/secrets`".** Nothing in this ticket needs one, so `/github` does not import
    Secrets. The 1950 plan's map line "Code hosting uses Secrets for the key it asks the host with"
-   (`.kalfa/glossary/GLOSSARY-MAP.md`) predates decision 0103, which moved the key into `@kalfa/github`'s login.
+   (`.kalfa/glossary/GLOSSARY-MAP.md`) predates decision 2655, which moved the key into `@kalfa/github`'s login.

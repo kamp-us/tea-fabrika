@@ -8,7 +8,7 @@ rotating a generated signing key, two stores: memory (`@kalfa/secrets/memory`) a
 
 It imports `@kalfa/config`, `@kalfa/diagnostics` and `@kalfa/ledger`, and no other package of this repository, no Node module and no
 telemetry. The core takes from the Ledger only its six error classes, by name
-([decision 0105](../../.kalfa/decisions/0105-secrets-core-may-import-the-ledgers-error-classes.md), a law reads every import);
+([decision 2775](../../.kalfa/decisions/2775-secrets-core-may-import-the-ledgers-error-classes.md), a law reads every import);
 `@kalfa/secrets/ledger` takes the Ledger's root, and the stores take nothing of it. Its laws also import `@kalfa/permissions`, as a
 dev dependency only. It never logs and never prints:
 a console line is a place a value could land. Effect's `effect/crypto` is reached in one file only, `src/Signer.ts`.

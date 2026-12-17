@@ -35,7 +35,7 @@ const request = {
 - [Elm](https://guide.elm-lang.org/architecture/) keeps the model, updates and view separate. The test drives the existing
   runner service and lets its tea machine produce the saved journal, rather than manufacturing a reducer state.
   [Erlang/OTP supervision](https://www.erlang.org/doc/system/sup_princ.html#restart-strategy) and
-  [0065](../decisions/0065-program-processes-follow-otp.md) distinguish a replacement process from a stable name. The
+  [1811](../decisions/1811-program-processes-follow-otp.md) distinguish a replacement process from a stable name. The
   SQLite handoff is our host's work, not an OTP rule. The two process IDs must be different.
 - The lockfile and installed guides agree on Effect 4.1.3 and tea 0.31.0 (Vitest 5.1.2, fast-check 4.10.2).
   Tea's [installed idempotency reference](../../next/packages/libfabrika/node_modules/@demlik/tea/docs/reference/idempotency.md)

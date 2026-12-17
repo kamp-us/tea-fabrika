@@ -50,7 +50,7 @@ const PROCESS: string = Effect.runSync(
 
 const NAME = "counter:1";
 
-// P40: the counter's program identity in the core pack (0083). Its registered name stays NAME.
+// P40: the counter's program identity in the core pack (1889). Its registered name stays NAME.
 const PROGRAM = "fabrika/counter";
 
 const LIBRARY = "@kampus/libfabrika"; // Missing P11 exports must not prevent collecting the laws.

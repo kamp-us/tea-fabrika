@@ -617,7 +617,7 @@ it.effect.prop(
 it.effect(
   "A9 scenario: the client key, identity/client, Ed25519 accepting memory, routed to the memory store starts and generates, and the same key accepting runtime stops the start at RouteRefused place memory",
   () =>
-    // scenario: the one name and place decision 0074 sets for the client key; no other input changes what it shows.
+    // scenario: the one name and place decision 1873 sets for the client key; no other input changes what it shows.
     Effect.gen(function* () {
       const options = { algorithm: Signature.ed25519, sign: MaySign, rotate: MayRotate } as const;
       const ClientKey = SigningKey.make("identity/client", { ...options, place: "memory" });

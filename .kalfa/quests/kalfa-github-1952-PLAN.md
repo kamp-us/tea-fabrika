@@ -42,14 +42,14 @@ const read = GitHub.call(ReadNode, { id: "fixture" });
 
 - [#1753 ruling 11](https://github.com/kamp-us/tea-fabrika/issues/1753#issuecomment-7066254129) picks experimental
   `effect/graphql` with a scoped allowance and asks for document checks against GitHub's schema. Rulings 6, 9 and 13 keep
-  retry decisions at the sender, declarations with callers, and write uncertainty visible. [ADR 0058](../decisions/0058-a-vendor-client-names-no-operation.md)
-  holds: no area-specific API and no generation of a full vendor client. [0047](../decisions/0047-kalfa-is-small-libraries-usable-alone.md),
-  [0048](../decisions/0048-each-adapter-is-an-entry-point.md), [0049](../decisions/0049-kalfa-has-no-fixed-bottom.md) and
-  [0050](../decisions/0050-a-vendor-client-is-its-own-package.md) keep this boundary usable alone and translation above it.
-  [0092](../decisions/0092-kalfa-github-checks-its-routes-against-octokits-types-and-sends-their-date.md) revises the **REST** date ruling only. Do not
+  retry decisions at the sender, declarations with callers, and write uncertainty visible. [ADR 1797](../decisions/1797-a-vendor-client-names-no-operation.md)
+  holds: no area-specific API and no generation of a full vendor client. [1712](../decisions/1712-kalfa-is-small-libraries-usable-alone.md),
+  [1715](../decisions/1715-each-adapter-is-an-entry-point.md), [1724](../decisions/1724-kalfa-has-no-fixed-bottom.md) and
+  [1746](../decisions/1746-a-vendor-client-is-its-own-package.md) keep this boundary usable alone and translation above it.
+  [2039](../decisions/2039-kalfa-github-checks-its-routes-against-octokits-types-and-sends-their-date.md) revises the **REST** date ruling only. Do not
   touch the Octokit route checks or `2022-11-28` date.
 - Read the parent and ticket comments, local decisions and GraphQL/parking references, tracker searches for `1952`, `1753`,
-  `0058`, GraphQL in titles, `effect/graphql`, `GraphQL parked` and `GraphQL supersedes`, and #1952's dependency list. No
+  `1797`, GraphQL in titles, `effect/graphql`, `GraphQL parked` and `GraphQL supersedes`, and #1952's dependency list. No
   newer ruling parking or replacing this library work found. #1945, the native blocker, is closed. [#2823](https://github.com/kamp-us/tea-fabrika/pull/2823)
   deferred its own true lease to #2824, not GraphQL support to another client. The [older limit plan](kalfa-github-rate-limited-PLAN.md)
   explicitly left out GraphQL errors in a 200 body; see the scope call above. [#2529](https://github.com/kamp-us/tea-fabrika/issues/2529)
@@ -61,7 +61,7 @@ const read = GitHub.call(ReadNode, { id: "fixture" });
 - [`GitHubLive.ts`](../../kalfa/github/src/GitHubLive.ts) uses `internal/login.ts` to send, calls `limit.pass` on the raw
   reply, and wraps the logged-in send with `limit.sending`. That classifier handles 403/429 only. `internal/wire.ts`
   uses HTTP method for REST `mayHaveApplied`. `TestGitHub.layer` uses the same limit helpers and the real call decoder.
-  Keep [ADR 0063](../decisions/0063-every-kalfa-package-traces-every-step-and-spans-live-on-their-own-ledger-log.md) and the
+  Keep [ADR 1807](../decisions/1807-every-kalfa-package-traces-every-step-and-spans-live-on-their-own-ledger-log.md) and the
   [GitHubError span exception](../patterns/effect-errors-keep-their-cause.md): the outer error has no message or cause.
 
 ## How others do it
@@ -291,7 +291,7 @@ query parameters.
 
 ## Findings
 
-- Ruling 11 and ADR 0058 describe an allowance that is absent at base, though the pinned checker supports it. There is
+- Ruling 11 and ADR 1797 describe an allowance that is absent at base, though the pinned checker supports it. There is
   no upstream Effect package gap here. The missing seam is GitHub's REST-only sender and a document check, not a reason
   to patch Effect or add a second client.
 - The official SDL validates the checked example documents, not Enterprise version differences, permission gates,

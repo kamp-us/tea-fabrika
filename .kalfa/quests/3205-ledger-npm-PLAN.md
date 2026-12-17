@@ -63,7 +63,7 @@ export default defineConfig({
   `@types/x` package, so 3285's patch has nothing to do here. The unpatched build passes (tried). Nothing is brought
   from 3285 but its `LICENSE` text.
 - **The peers become `effect` (`^4.2.0`), and two optional peers:** `@cloudflare/workers-types` for `./cloudflare`,
-  and `@kalfa/transport` for `./transport`. Decision 0048 settles both: "a vendor's SDK is an optional peer dependency
+  and `@kalfa/transport` for `./transport`. Decision 1715 settles both: "a vendor's SDK is an optional peer dependency
   of the domain package, needed only by the entry point that uses it." `better-sqlite3`, `vitest` and `@effect/vitest`
   leave the peers: nothing shipped imports them (tried: the built files import only `effect`, `@kalfa/diagnostics`,
   `fast-sha256`, `@cloudflare/workers-types`, `@kalfa/transport` and `cloudflare:workers`).
@@ -126,11 +126,11 @@ Each is my call under 80%. The lead can flip one without touching the rest.
   `publish.yaml`, laws C1 to C5, R1 to R6) and its plan's Changesets section.
 - **Neighbors that touch ledger.** 3269's diff (`./transport`, the optional peer, its note, README row, P1 amendment);
   3303's diff (its manifest, `LedgerObject.ts` and `connections.ts` imports, `ledger-from-class.md`).
-- **Decisions.** [0048](../decisions/0048-each-adapter-is-an-entry-point.md) (optional peers per entry point),
-  [0110](../decisions/0110-kalfa-packages-reach-cloudflare-through-the-platform.md) (`cloudflare:workers`, no Alchemy),
-  [0051](../decisions/0051-every-version-lives-in-the-catalog.md), [0047](../decisions/0047-kalfa-is-small-libraries-usable-alone.md).
+- **Decisions.** [1715](../decisions/1715-each-adapter-is-an-entry-point.md) (optional peers per entry point),
+  [3196](../decisions/3196-kalfa-packages-reach-cloudflare-through-the-platform.md) (`cloudflare:workers`, no Alchemy),
+  [0051](../decisions/0051-every-version-lives-in-the-catalog.md), [1712](../decisions/1712-kalfa-is-small-libraries-usable-alone.md).
   `rg -il` over decisions, glossaries, patterns and runbooks for "workers-types", "optional peer",
-  "cloudflare:workers", "tracer", "publish": the hits above, and 0079 for spans; nothing more settles this.
+  "cloudflare:workers", "tracer", "publish": the hits above, and 1882 for spans; nothing more settles this.
 - **The package.** `package.json`, `tsconfig.json`, `vitest.config.ts`, `.oxlintrc.json`, `README.md`, every shipped
   file's imports, `SqliteLedger.ts`'s adapter types, `cloudflare/internal/object.ts` and its `.d.ts`,
   `Package.test.ts`, `docs/` (every line naming `/test`, the pack steps, Node 26 or `better-sqlite3`'s peer).
@@ -547,7 +547,7 @@ The pull request does not merge before 3206 once slice 4 is in (doubt 1). It end
 
 ## Words
 
-No new domain word. "Published package" is already in `kalfa/GLOSSARY.md` (3199). "The platform's module" is 0110's
+No new domain word. "Published package" is already in `kalfa/GLOSSARY.md` (3199). "The platform's module" is 3196's
 phrase and the package's own comments'; it needs no entry.
 
 ## What this cannot tell us

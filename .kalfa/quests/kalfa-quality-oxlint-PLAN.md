@@ -146,7 +146,7 @@ kalfa/quality/src/oxlint/
 
 `package.json` gains `"./oxlint": "./src/oxlint/index.ts"`, a description that names `/oxlint`, and `oxlint` and
 `@oxlint/plugins` as optional peer dependencies and dev dependencies. That is the shape it gives Stryker already, and
-decision 0048 asks it: a tool's package is a peer needed only by the entry point that uses it. The rule files import
+decision 1715 asks it: a tool's package is a peer needed only by the entry point that uses it. The rule files import
 `@oxlint/plugins` for types only and `effect` (a peer already) for `Array` and `Predicate`.
 
 Each rule file is a copy of its file in `oxlint-plugins/`, with four kinds of edit and no other:
@@ -558,7 +558,7 @@ its own diff, which is safe to run twice.
   entry point and out of the doc rule; the doubt is a second copy of nine helpers that a later ticket could fold.
 - **`RuleTester` for the rule laws; M1 for the real loading.** 90% sure. A separate integration law in the first pull
   request would test, on a temp folder, what M1 tests on our real config a pull request later.
-- **`oxlint` and `@oxlint/plugins` are optional peers and dev dependencies.** 85% sure, by decision 0048 and the
+- **`oxlint` and `@oxlint/plugins` are optional peers and dev dependencies.** 85% sure, by decision 1715 and the
   Stryker peers beside them.
 - **The five old tests split: rule laws to the package, settings laws to `quality-rules.test.ts`.** 80% sure. Our
   settings are ours to test; the package must not read our config.

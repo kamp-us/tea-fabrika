@@ -40,7 +40,7 @@ can pick the plain way; then law G4 below reads each group file's text instead.
   does not set `passWithNoTests`. Law G3 leans on this.
 - **The repo's own shape.** A shared world builder for a law suite lives in a `*.test-support.ts` file beside its tests,
   as `next/packages/libfabrika/src/node/ProgramMail.test-support.ts` does for program mail's laws. Decision
-  [0098](../decisions/0098-each-package-owns-its-own-parts.md) says each module owns its own laws and test support, and a
+  [2563](../decisions/2563-each-package-owns-its-own-parts.md) says each module owns its own laws and test support, and a
   test file that grows large is split; this split follows it.
 
 ## The shape

@@ -11,7 +11,7 @@
  * cause that is not hidden does not compile.
  */
 import * as Hidden from "@kalfa/diagnostics/Hidden";
-// The Ledger's error classes, and nothing else of it: a slot on a ledger fails with them as they are (decision 0105).
+// The Ledger's error classes, and nothing else of it: a slot on a ledger fails with them as they are (decision 2775).
 import {
   AdmissionRefused,
   BadRow,

@@ -63,7 +63,7 @@ new version at once still record two `Rotated`. Only the ledger's id dedupe (tic
 - `kalfa/transport/src/cloudflare/Gateway.ts:151-169`: a map of one `Semaphore` per connection id, made on first use. The repo's own
   "lock per key" shape. Ours keeps the state inside the lock instead of beside it, as the pattern above says.
 - Settled notes: `rg -il "concurren|race|semaphore|atomic"`, `rg -il "rotat|secrets"` over `.kalfa/decisions`, `.kalfa/glossary`,
-  `.kalfa/patterns`, `.kalfa/runbooks`. Read: 0057, 0074, 0015, the two patterns above. None decides how Secrets guards its state.
+  `.kalfa/patterns`, `.kalfa/runbooks`. Read: 1796, 1873, 0015, the two patterns above. None decides how Secrets guards its state.
 
 ## How others do it
 

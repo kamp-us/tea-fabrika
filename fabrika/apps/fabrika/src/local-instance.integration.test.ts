@@ -88,7 +88,7 @@ const filesWithoutSync = Layer.effect(
   ),
 ).pipe(Layer.provideMerge(NodeServices.layer));
 
-// A test's folder, its stubbed home and its fetch spy all go back through the test's scope (0061).
+// A test's folder, its stubbed home and its fetch spy all go back through the test's scope (1802).
 const sandbox = Effect.gen(function* () {
   const folder = yield* FileSystem.FileSystem.use((fs) =>
     fs.makeTempDirectoryScoped({ prefix: "p12-m-" }),

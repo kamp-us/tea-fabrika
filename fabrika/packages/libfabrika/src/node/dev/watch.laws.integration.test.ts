@@ -7,7 +7,7 @@
 // One Rolldown watcher per selected program, on its entry; on each `END` it runs `buildPrograms` for
 // that program and installs `{id, program, hash, source, from}`, `from: "boot"` first, then
 // `"watch"`. A bundle error is `failed {hash: null, reason: "bundle", path, line}`. Every watcher and
-// every `BUNDLE_END` and `ERROR` result is closed with the scope (0061).
+// every `BUNDLE_END` and `ERROR` result is closed with the scope (1802).
 //
 // L18 counts closes on the real Rolldown objects: `rolldown`'s `watch` is wrapped, never replaced.
 //
@@ -192,7 +192,7 @@ type Install = Parameters<Options["install"]>[0];
 
 type Failed = Parameters<Options["failed"]>[0];
 
-// 0135: the install restated here is the watcher's own parameter.
+// 3592: the install restated here is the watcher's own parameter.
 type InstallShape = {
   readonly id: string;
   readonly program: string;

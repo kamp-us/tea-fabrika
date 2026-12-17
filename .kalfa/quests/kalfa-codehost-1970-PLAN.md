@@ -70,9 +70,9 @@ and the built error contract; it is not an owner approval or a new Delivery poli
 
 The contract is the [owner-confirmed protocol](https://github.com/kamp-us/tea-fabrika/issues/1755#issuecomment-7067348440),
 [the Delivery boundary](https://github.com/kamp-us/tea-fabrika/issues/1755#issuecomment-7069940582) and the built
-[`GLOSSARY.md`](../../kalfa/codehost/GLOSSARY.md). Decisions [0048](../decisions/0048-each-adapter-is-an-entry-point.md)
-and [0050](../decisions/0050-a-vendor-client-is-its-own-package.md) put this translation in the adapter;
-[0060](../decisions/0060-delivery-lands-with-git.md) keeps landing out of it.
+[`GLOSSARY.md`](../../kalfa/codehost/GLOSSARY.md). Decisions [1715](../decisions/1715-each-adapter-is-an-entry-point.md)
+and [1746](../decisions/1746-a-vendor-client-is-its-own-package.md) put this translation in the adapter;
+[1799](../decisions/1799-delivery-lands-with-git.md) keeps landing out of it.
 
 ## Shape and resolved calls
 
@@ -102,7 +102,7 @@ with `reviewer: { id, name: login }`. Use nullable wire fields and defer validat
 state guard; the route still requires a string `state`. `COMMENTED`, `PENDING`, `DISMISSED` and any other state
 contribute no candidate, even if they have no usable account or commit. An answer with a missing or invalid
 account or commit, including `user: null`, the exact deleted-account stand-in `ghost`, or `commit_id: null`,
-is `HostUnreadable`, not an invented reviewer or silently dropped objection. [ADR 0107](../decisions/0107-a-deleted-author-is-the-ghost.md)
+is `HostUnreadable`, not an invented reviewer or silently dropped objection. [ADR 2924](../decisions/2924-a-deleted-author-is-the-ghost.md)
 defines that stand-in for authors, not a review value. Preserve an actual login such as `ghost-7`, and all valid
 historical or fork commits. Trust the request-scoped review endpoint as #1969 trusts the target route; don't
 preflight through another request or use the pull's current head to validate a historical review.
@@ -165,8 +165,8 @@ applies the same login or grant token to both streams and all pages. Existing
 `read`; nothing widens. Keep one `codehost.get` span with the core's read/repository and `vcs.change.id` or
 [`vcs.ref.head.revision`](https://opentelemetry.io/docs/specs/semconv/registry/attributes/vcs/), plus count only on
 success (after folding). Let the client own its `github.pages` and `github.call` children. No raw values, errors,
-reviewer, check, token, or payload data in attributes or events. Decisions [0063](../decisions/0063-every-kalfa-package-traces-every-step-and-spans-live-on-their-own-ledger-log.md)
-and [0079](../decisions/0079-spans-made-outside-the-app-reach-the-span-log-two-ways.md) leave the exporter to the caller.
+reviewer, check, token, or payload data in attributes or events. Decisions [1807](../decisions/1807-every-kalfa-package-traces-every-step-and-spans-live-on-their-own-ledger-log.md)
+and [1882](../decisions/1882-spans-made-outside-the-app-reach-the-span-log-two-ways.md) leave the exporter to the caller.
 
 **Settings and names (99%).** `codehost.list.most` is the only limit setting. The page size is a documented vendor
 maximum. State translation, exact name, fold and the absence of chronological evidence are not repo settings.

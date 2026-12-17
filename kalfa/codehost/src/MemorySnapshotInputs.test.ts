@@ -194,7 +194,7 @@ it.effect("MS5 scenario: the same check watch stays live beyond Delivery's defau
         Effect.forkScoped({ startImmediately: true }),
       );
       expect(yield* Deferred.isDone(ended), "second pull is still open").toBe(false);
-      yield* TestClock.adjust("11 seconds"); // ADR 0082 gives Delivery 10 seconds, not the watch.
+      yield* TestClock.adjust("11 seconds"); // ADR 1888 gives Delivery 10 seconds, not the watch.
       expect(yield* Deferred.isDone(ended), "second pull is still open after caller wait").toBe(
         false,
       );

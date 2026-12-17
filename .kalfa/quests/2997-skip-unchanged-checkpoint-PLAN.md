@@ -80,7 +80,7 @@ which replaces the second, separate compare `unchanged` makes today.
 `rg -il` over `.kalfa/decisions .kalfa/glossary .kalfa/patterns .kalfa/runbooks` for "upsert|ON CONFLICT",
 "unchanged|no-op|noop", "checkpoint", "RETURNING|rows written|rowsWritten". Hits read:
 `patterns/a-law-watches-calls-with-a-recorder.md` (a recorder for service calls; these laws watch rows, so a SQLite
-trigger is the closer tool), `patterns/effect-long-body-is-a-shelf.md` and `decisions/0080`, `0001`, `0099`, `0106`
+trigger is the closer tool), `patterns/effect-long-body-is-a-shelf.md` and `decisions/1883`, `0001`, `2523`, `2892`
 (the word "unchanged" in other senses). No decision covers how a store writes or charges a checkpoint row.
 
 ### Lanes checked

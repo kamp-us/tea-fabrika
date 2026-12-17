@@ -1,6 +1,6 @@
 // The root's Vitest config. Each workspace package runs its own tests with its own config (its `test` script, turbo's
 // `test` task); the root lists them as projects, so `vitest run <path>` from here runs any test with its package's
-// settings. Today's frozen version has its own workspace and Vitest config (`frozen/`, 0119), and this one never reads
+// settings. Today's frozen version has its own workspace and Vitest config (`frozen/`, 3519), and this one never reads
 // it. Stryker reads this config without its projects (the mutation skill's run.sh), with the test files it names.
 import { configDefaults, defineConfig } from "vitest/config";
 

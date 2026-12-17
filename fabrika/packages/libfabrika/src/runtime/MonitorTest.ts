@@ -1,7 +1,7 @@
 // Program watch (.kalfa/quests/watch-PLAN.md), fabrika/: the built-in `monitor` and `demonitor` Cmds on
 // real runners, laws M2, M3, M7, M8, M9, M10 and M15, and no driver. A runner in the module that owns a
 // driver calls `MonitorTest.suite(open)`; `open` acquires real stores in a scope and gives them back
-// when that scope closes (0061, 0062).
+// when that scope closes (1802, 1805).
 //
 // The runner, ledger, process table, mailbox, program mail, the brain's `Monitors` service and the
 // reader program are real. The watched processes have no runner: the walk plays them through the
@@ -84,7 +84,7 @@ import { ProgramRunner } from "./Runner.ts";
 /**
  * Real stores: `sql(part)` is one database per part, and `reopen` closes and reopens every part.
  * `entries(streams)` reads those streams of the `ledger` part through the ledger, in the order it took
- * them; the module that owns the ledger reads them (0062).
+ * them; the module that owns the ledger reads them (1805).
  */
 export type Store = {
   readonly sql: (part: string) => Sql;

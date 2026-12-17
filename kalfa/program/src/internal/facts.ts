@@ -2,7 +2,7 @@ import { Effect, Option, Schema } from "effect";
 
 import { Ended, Name, Pid, Place, type Where } from "./schemas.ts";
 
-/** How a pid ended, the down message's reason too: no pid ends taken over (decision 0065). */
+/** How a pid ended, the down message's reason too: no pid ends taken over (decision 1811). */
 export { Ended };
 
 /** A life is ready: its pid, its process name, its program's name, its parent when a process started it, its place and its journal key. */

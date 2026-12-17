@@ -71,13 +71,13 @@ class Ask<I> {
 `rg -il` over `.kalfa/decisions`, `.kalfa/patterns`, `.kalfa/glossary`, `.kalfa/runbooks` for "proof key",
 "ask.proof", "the proof"; then "opaque", "private field", "static block", "# field". Hits read:
 
-- `0057-secrets-checks-a-proof-is-for-this-secret.md`: a proof is checked by its `object`. Unchanged here: `make` still
+- `1796-secrets-checks-a-proof-is-for-this-secret.md`: a proof is checked by its `object`. Unchanged here: `make` still
   compares `proof.object` with `ask.object`.
-- `0104-a-grant-records-what-the-host-really-opens.md`: the proof carries the allowed actions. Unchanged.
+- `2731-a-grant-records-what-the-host-really-opens.md`: the proof carries the allowed actions. Unchanged.
 - `.kalfa/patterns/effect-services-and-layers.md`: no static member on a service class. `Ask` is a value class, not a
   service, so a static block on it keeps the pattern, as the 2663 writes plan already argued
   (`.kalfa/quests/codehost-unforgeable-writes-PLAN.md:121-123`).
-- `0080`, `0073`, `0085`, `0089`: other proofs (paging, passkeys, settings), no rule on this.
+- `1883`, `1857`, `1911`, `1981`: other proofs (paging, passkeys, settings), no rule on this.
 
 No note rules on how a module reads its own class's private state; the two in-package precedents above are the
 decided way in practice.

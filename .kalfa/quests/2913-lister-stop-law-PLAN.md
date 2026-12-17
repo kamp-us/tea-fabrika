@@ -64,7 +64,7 @@ handle, not in `StandIn.test-support.ts`.
 - Settled notes: `rg -il "stand-in|standin"`, `rg -il "backpressure|stop reading|let go"` and `rg -il "plant|property"`
   over `.kalfa/decisions`, `.kalfa/glossary`, `.kalfa/patterns`, `.kalfa/runbooks`. Hits read:
   `.kalfa/patterns/a-law-watches-calls-with-a-recorder.md` (the Recorder is `next/` only, and watches a service's calls,
-  not a stream's pulls, so it does not fit here), decisions 0096 (one agent writes the laws and the build), 0102, 0080,
+  not a stream's pulls, so it does not fit here), decisions 0096 (one agent writes the laws and the build), 2638, 1883,
   0042 (none about streams). No note decides how a law watches a stream's reads.
 
 ## How others do it
@@ -264,7 +264,7 @@ Checks: `nice -n 15 pnpm exec vitest run kalfa/git/src/internal/command.test.ts`
 - **The exit-code check rides in F38 (85%).** `Listed`'s doc says the child is let go "with no exit code asked of it", and
   no law holds that. It costs one `Ref` in the same stand-in. Under right code it never changes the answer.
 - **Law id F38 (80%).** F37 is the highest in `kalfa/git` on main. Ticket 2789 has no branch or plan on main yet; if it
-  lands an F38 first, this one takes the next free number.
+  lands an F38 first, this one takes the next law id not yet used.
 
 ## Records
 

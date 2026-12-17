@@ -20,7 +20,7 @@ const LINKED = `{"_tag":"linked","project":"p1","account":{"site":"github","id":
 
 // LK4 format. Plant: write `id` before `site` (the pin is red).
 it("LK4 format: a linked of project p1 and the github account 583231 is exactly the pinned text, and reads back as that change", () => {
-  // format: the plan's "One value traced" step 2 fixes the text; decision 0085 fixes how a change is written.
+  // format: the plan's "One value traced" step 2 fixes the text; decision 1911 fixes how a change is written.
   const project = Schema.decodeSync(Ids.ProjectId)("p1");
   const account = accountOf("github", 583231);
 

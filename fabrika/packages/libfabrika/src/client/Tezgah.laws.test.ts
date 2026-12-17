@@ -1223,7 +1223,7 @@ type Stored = "focus" | "drawn" | `optimistic${string}` | `drawn${string}`;
 const STORED = /^(focus|drawn|optimistic)/;
 
 describe("Desk S3 L23: the window stores no optimistic focus", () => {
-  // L23's type half is checked by `tsc` over this file (CI's typecheck job, 0133): a stored focus
+  // L23's type half is checked by `tsc` over this file (CI's typecheck job, 3590): a stored focus
   // beside the server state fails typecheck. The walk checks the same at run time, on every state.
   it("L23: the window's tezgah child holds the server state and the pending moves and no focus of its own, and on any walk the drawn focus is the newest pending move's to, or the server's focus when none is pending", () => {
     expectTypeOf<TezgahClient>().toHaveProperty("serverState");
@@ -1692,7 +1692,7 @@ describe("Desk S3: a split's letter carries the cursor it leaves", () => {
 });
 
 describe("Desk S3 L28: a tile lands where focus last sat in it", () => {
-  it("L28 (the window's half, 0165): after every step, lastCursor of each drawn tile is the cursor the page last said in it in that window, a null included, else the cursor tezgah's view gives the tile", () => {
+  it("L28 (the window's half, 3694): after every step, lastCursor of each drawn tile is the cursor the page last said in it in that window, a null included, else the cursor tezgah's view gives the tile", () => {
     const seen = { newer: 0, none: 0, view: 0 };
 
     /** Each drawn tile of each window lands where the page last said focus sat in it. */

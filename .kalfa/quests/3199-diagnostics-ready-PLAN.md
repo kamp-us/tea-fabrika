@@ -79,10 +79,10 @@ Each is my call under 80%. The lead can flip one without touching the rest.
 - **Ticket, bar and neighbors.** 3199; the bar (3181's answer, lines 1 to 11); the release answer (3180); 3198's
   ticket; 3197's plan (the `peers` catalog, `kalfa/effect-peers/4.2.0` and its LE9 and LE10 checks); the docs lane's
   diff (https://github.com/kamp-us/tea-fabrika/pull/3228).
-- **Decisions.** [0047](../decisions/0047-kalfa-is-small-libraries-usable-alone.md) (a kalfa package holds nothing
+- **Decisions.** [1712](../decisions/1712-kalfa-is-small-libraries-usable-alone.md) (a kalfa package holds nothing
   specific to this repo; D12 holds it), [0051](../decisions/0051-every-version-lives-in-the-catalog.md) (every version
-  in the catalog), [0098](../decisions/0098-each-package-owns-its-own-parts.md) (each package owns its config),
-  [0084](../decisions/0084-diagnostics-is-its-own-package-below-configuration.md). `rg -il` over decisions, glossary,
+  in the catalog), [2563](../decisions/2563-each-package-owns-its-own-parts.md) (each package owns its config),
+  [1906](../decisions/1906-diagnostics-is-its-own-package-below-configuration.md). `rg -il` over decisions, glossary,
   patterns and runbooks for "publish", "npm", "tarball", "tsdown", "license" found nothing more that settles this.
 - **The package.** `package.json`, `rslib.config.ts`, `tsconfig.json`, `tsconfig.build.json`, all of `src/`.
 - **Who else touches this.** Each rslib package has its own `rslib.config.ts` (cli, config, github, markdown, and the
@@ -279,7 +279,7 @@ lane documents it. Its name stays: renaming it to `/test` would break those user
 | ------------------------------------------------------------------------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------ |
 | D10 (TestDiagnostics exports three names; Hidden exports two)                               | Stays, unchanged | It pins the public API, not the manifest. No tsdown check sees a new export.                                             |
 | D11 (no repo package, no dependencies, one peer, the export lists, publishConfig's objects) | **Deleted**      | Line 8's "dependency-list test"; tsdown's checks cover the publish shape. It also fails on the new string exports (T19). |
-| D12 (no file names this repo)                                                               | Stays, narrowed  | 0047's rule, not a manifest pin. It now reads `package.json` without its `repository` field, which must name this repo.  |
+| D12 (no file names this repo)                                                               | Stays, narrowed  | 1712's rule, not a manifest pin. It now reads `package.json` without its `repository` field, which must name this repo.  |
 | D24 (README shows each place; blocks compile; carried shape)                                | Stays, unchanged | README content, not the manifest.                                                                                        |
 | D25 (from 3228, if it landed)                                                               | Stays            | See doubt 3.                                                                                                             |
 

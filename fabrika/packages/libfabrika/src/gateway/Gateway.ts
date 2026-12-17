@@ -358,7 +358,7 @@ type Options<A, RNext, RDeliver, RNotify> = {
   /**
    * Whether the program behind `process` has room for this input's message and its step, placed
    * after the `before` entries the door writes first. The door asks before it saves anything of
-   * the input, and `false` answers `quota` (0147). Left out, every input has room.
+   * the input, and `false` answers `quota` (3628). Left out, every input has room.
    */
   readonly admit?: (
     process: string,
@@ -1491,7 +1491,7 @@ const make = Effect.fnUntraced(function* <A, RNext, RDeliver, RNotify>(
     }
 
     // The program's room is asked before anything of the input is saved or recorded, so a refusal
-    // leaves no record, binding, step or span behind (0147, 0153); the caller counts it (0143).
+    // leaves no record, binding, step or span behind (3628, 3647); the caller counts it (3617).
     if (
       method === "process.send" &&
       options.admit !== undefined &&

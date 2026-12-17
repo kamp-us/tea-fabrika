@@ -1,4 +1,4 @@
-Approved by the lead agent, builds 0054, 0555, 0579, 0584, 0589, 0592, 0594; body c2e1f99b28dc
+Approved by the lead agent, builds 1787, 0555, 0579, 0584, 0589, 0592, 0594; body c2e1f99b28dc
 Plancheck-Version: 3
 
 # Plan: the mock sweep in `next/apps/fabrika/e2e`: the build prints Rolldown's warnings through Effect's `Console`, law L17 reads them with `TestConsole`, and lint refuses `vi` mocks in the folder (ticket 1067)

@@ -1,5 +1,5 @@
 /**
- * The sign-in an app gives the Ledger object's class, so the class can take the signed-in connection of decision 0076. The Ledger knows no sender: the app's
+ * The sign-in an app gives the Ledger object's class, so the class can take the signed-in connection of decision 1878. The Ledger knows no sender: the app's
  * sign-in says only whether a connection is in, and what the client reads after its hello.
  */
 import { Duration, type Effect, type Schema } from "effect";

@@ -1,4 +1,4 @@
-Approved by the lead agent, builds 0122; body dd11e6a067bb
+Approved by the lead agent, builds 3577; body dd11e6a067bb
 Plancheck-Version: 3
 
 # T753 L16 fits its 60 s bound at full depth, next/
@@ -70,15 +70,15 @@ The throwaway hacks measured:
 | Span persistence off           | 22.1 s    |
 | Both                           | 20.9 s    |
 
-The coordinator session approved option C. Option C builds decided note 0122. Its part A follows
-0122's "flushed before each call ends", and its part B builds no new design. Per 0036, the fix
+The coordinator session approved option C. Option C builds decided note 3577. Its part A follows
+3577's "flushed before each call ends", and its part B builds no new design. Per 0036, the fix
 removes the cause. Hard limits: the 60 s bound, L16, its assertions and `runsFor({ fast: 10, full:
 100 })` stay exactly as they are. No retry, skip or timeout change is allowed. The CI selection and
 workflow files the brief names are not touched.
 
 **No decision blocks either part.** I searched for a decision that would require one span
-transaction per span, or a lifecycle read per check, and found none. 0122 says "flushed before each
-call ends". 0038, 0124, 0143 and 0202 govern names, metrics, refusals and retention, not when a row
+transaction per span, or a lifecycle read per check, and found none. 3577 says "flushed before each
+call ends". 0038, 3579, 3617 and 0202 govern names, metrics, refusals and retention, not when a row
 commits. Searches: `records.ts find` with "span sink commit transaction per span", "span durable
 before end returns", "sink batch flush before call ends", "runner lifecycle status read every check"
 and "normal exit process status isLive runner", then `rg` over `.patterns/`, `direction/` and
@@ -122,7 +122,7 @@ ends outside a batch, and p98 keeps running unchanged.
     writes the batch in one transaction and holds the whole batch after a failed write").
   - The desktop brain (`desktop/BrainServiceManaged.ts:217` and `:235`): `sink.batch(observed)`,
     then `flush`.
-  - 0122's Consequences: "A record made between wakes waits in memory and is lost if the object
+  - 3577's Consequences: "A record made between wakes waits in memory and is lost if the object
     sleeps first."
 
 Installed versions read from the lockfile: `effect` 4.1.3 (patched), `@demlik/tea` 0.27.0, vitest
@@ -134,7 +134,7 @@ Effect code. No upstream package is patched.
 - **The durability trade, named.** Today, a span that ended before a hard isolate kill survives the
   kill. After A, a hard kill in the middle of a call loses all of that call's spans. A clean failure
   or a fiber interruption loses nothing, because the commit is in `Effect.ensuring`. This meets
-  0122 as written, and it matches the three places above. An object sleeps only between calls, so a sleeping object still keeps every span. The pattern row in
+  3577 as written, and it matches the three places above. An object sleeps only between calls, so a sleeping object still keeps every span. The pattern row in
   `.patterns/effect-differences-say-why.md:62` stays true.
 - **Kept as they are:**
   - Refusal counting. A batched span with its own refusal tag, or a refusal-tagged ancestor, is
@@ -196,7 +196,7 @@ Effect code. No upstream package is patched.
   them. A lint rule on `ExitReason.cases.normal` would miss a decoded reason, and a type change to
   `exit` would change the Project's RPC, which is a design call.
 - **Settings.** Neither batching nor the per-step read is a setting. Both are correctness
-  choices that 0122 and the code's own serial steps decide, and nobody would pick another value.
+  choices that 3577 and the code's own serial steps decide, and nobody would pick another value.
 - **What is lost if not recorded now:** the before and after timings and the per-case cost. They
   go into the PR and the build's field run row with the exact heads. Product data loses nothing,
   because every row is still written.
@@ -474,7 +474,7 @@ plant outcomes, the same day. Raw logs stay out of git.
 
 - A's real saving, until it runs (see "Doubt first").
 - Whether a hard isolate kill in the middle of a call ever happens often enough to matter. No law
-  here kills a real isolate. The loss is accepted by 0122, not measured.
+  here kills a real isolate. The loss is accepted by 3577, not measured.
 - B's premise holds for the code as built. A future product path that writes `normal` for another
   process would break it, and B3 catches only the paths it lists. The Project's public `exit` RPC
   is the known gap, filed below.
@@ -568,7 +568,7 @@ Cause, measured alone at full depth on a 4-core box: 36 s, CPU-bound, no timer w
 commits each ended span in its own SQLite transaction, about 1,450 per case and about 30% of CPU.
 The Runner asks the Project for its lifecycle 14 to 18 times per counter step, about 11%.
 
-Fix (plan docs/plan/quests/t753-l16-full-depth-PLAN.md, building 0122): spans of one Process or
+Fix (plan docs/plan/quests/t753-l16-full-depth-PLAN.md, building 3577): spans of one Process or
 Project call commit together before the call ends, and the Runner reads its lifecycle once per
 serial step. L16, its assertions, its run counts and the 60 s bound stay exactly as they are. Proof:
 five runs each, alone and loaded, before and after, plus the PR's CI time.

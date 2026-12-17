@@ -2,7 +2,7 @@
 
 A setting's value is text, numbers, booleans, and arrays and records of those, branded or not. A `Date`, a `Duration`, a
 `URL` or a `Map` is never a value. This was decided in
-[ADR 0089](https://github.com/kamp-us/tea-fabrika/blob/main/.kalfa/decisions/0089-a-settings-value-is-plain-data.md).
+[ADR 1981](https://github.com/kamp-us/tea-fabrika/blob/main/.kalfa/decisions/1981-a-settings-value-is-plain-data.md).
 
 ## Why
 
@@ -23,7 +23,7 @@ text and read with `Schema.URLFromString`. The check still happens at the start:
 
 The type check looks at a type's structure, not at whether it was written with `type` or `interface`. An `interface`
 with no index signature is refused, since the type alone cannot tell it from a class. But an `interface` that declares
-an index signature, such as `readonly [key: string]: number`, passes. That is not a reason to use one: ADR 0089 says to
+an index signature, such as `readonly [key: string]: number`, passes. That is not a reason to use one: ADR 1981 says to
 write a value's type as a `type` alias. Whether its rule should cover more interfaces is open in
 [#2364](https://github.com/kamp-us/tea-fabrika/issues/2364).
 

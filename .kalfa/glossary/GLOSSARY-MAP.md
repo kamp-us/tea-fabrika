@@ -115,7 +115,7 @@ words are ours. The client names no operation: each entry point declares the Git
 
 ## Relationships
 
-- **fabrika/ speaks kalfa's words where it shares a name** (decision 0111): a libfabrika folder whose subject a kalfa
+- **fabrika/ speaks kalfa's words where it shares a name** (decision 3195): a libfabrika folder whose subject a kalfa
   context has, such as `ledger` or `transport`, keeps no glossary of its own; its old names are "today's name" lines
   in the kalfa glossary until renamed.
 - **Shared names** is a shared kernel: small, used by every context, changed in a pull request that
@@ -123,7 +123,7 @@ words are ours. The client names no operation: each entry point declares the Git
 - **Ledger supplies, the rest are its customers.** Tracker, Pipeline and Program write facts to it
   and read them back.
 - **Pipeline and Tracker are partners.** A pipeline asks a question; the tracker shows it to a person.
-- **One question can appear in several places.** A flow asks with [`-> ?`](../decisions/0139-only-a-question-waits-for-a-person-a-notice-a-refusal-and-an-ended-step-never-do.md).
+- **One question can appear in several places.** A flow asks with [`-> ?`](../decisions/3606-only-a-question-waits-for-a-person-a-notice-a-refusal-and-an-ended-step-never-do.md).
   When Tracker shows it on a GitHub issue, a person can answer the same question there or in fabsh. The answer is an
   input to the flow. Conversation carries questions and answers between Tracker and chat. When a question has picks,
   the first valid pick settles it everywhere, whether made in chat, in Tracker's window, on the issue or in fabsh.
@@ -133,7 +133,7 @@ words are ours. The client names no operation: each entry point declares the Git
   From the first run, Tracker's GitHub provider shows the ticket as an issue and brings edits back for Tracker to check.
   It maps GitHub's assignees, sub-issues and dependencies to Tracker's assignee, children and blocked by. It refuses
   multiple assignees.
-- **A close vs a provider update.** Tracker reports [a close](../decisions/0158-tracker-reports-a-close-when-the-ledger-keeps-it.md)
+- **A close vs a provider update.** Tracker reports [a close](../decisions/3676-tracker-reports-a-close-when-the-ledger-keeps-it.md)
   when the Ledger keeps it. The provider confirms its own update separately. If edits conflict,
   a flow asks a person to choose. Independent edits can both stand.
 - **Tracker keeps no plans.** A plan is a record (Records'); a ticket may point at one.
@@ -144,7 +144,7 @@ words are ours. The client names no operation: each entry point declares the Git
 - **Pack vs app:** a pack (Packs) bundles programs and owns one setting group; an app (Configuration) owns all the
   settings, and Fabrika is the one app.
 - **Assign, take and reserve.** Tracker assigns a ticket to a person or agent. Hands take a task (Dispatch).
-  A flow [reserves the work it needs to do alone](../decisions/0160-a-flow-reserves-the-work-it-needs-to-do-alone.md)
+  A flow [reserves the work it needs to do alone](../decisions/3681-a-flow-reserves-the-work-it-needs-to-do-alone.md)
   through the fabrikalfa pack. A reservation for landing a ticket still leaves it open to translation.
 - **Triage vs triage:** Tracker's triage sorts filed tickets; CI's triage sorts builds the host started.
 - **Accept vs accept:** Tracker's accept is triage's yes on a ticket; Identity's accept takes up an invite.
@@ -162,10 +162,10 @@ words are ours. The client names no operation: each entry point declares the Git
   for the calls.
 - **Source control has no GitHub entry point.** A GitHub remote is a plain git remote; Code hosting hands it the
   credential, made from an access grant.
-- **Checking what goes public is no context** (decision 0059). A repo does it with its own tooling, which can fill
+- **Checking what goes public is no context** (decision 1798). A repo does it with its own tooling, which can fill
   git's pre-push hook; no kalfa package names it.
 - **`@kalfa/github` uses Secrets:** a GitHub App's key is a secret, fetched from Secrets and used to log in as the
-  App (decision 0103). The installation token it gets back is GitHub's word, said only inside a `/github` entry
+  App (decision 2655). The installation token it gets back is GitHub's word, said only inside a `/github` entry
   point; `@kalfa/codehost/github` turns it into an access grant, and no other context sees one.
 - **Pipeline hands a change request to Delivery at Ready.** Pipeline is Delivery's customer and uses Delivery's
   words as they are; Delivery never says ticket, step, plan, law or fix round. Pipeline's steps (plan, tests, build,
@@ -175,7 +175,7 @@ words are ours. The client names no operation: each entry point declares the Git
   answer for a replaced one; Pipeline decides what is next: a kept one goes back to ready at once, a stale one back to
   review, a failed one to a fix round.
 - **A person's pick on a merge question is a Delivery approval** of that patch set, counted by the approver setting.
-  For a change to CI itself, an issue comment alone cannot supply the person's review (0145, 0157).
+  For a change to CI itself, an issue comment alone cannot supply the person's review (3625, 3674).
 - **Delivery uses CI.** A change candidate lands only on a passing verdict: the verdict of the candidate's build.
   Delivery reads the verdict and never says build or check. It says job only in its job list: the jobs it asks CI
   to count, picked by the change's reach. A canceled build gives no verdict.
@@ -231,13 +231,13 @@ words are ours. The client names no operation: each entry point declares the Git
   branches and its state; Delivery adds patch sets, approvals and the queue.
 - **Merge** means three things, and none is bare: Delivery lands; Source control makes a merge commit; Code hosting
   reports a change request merged when the host shows it so. Delivery lands with git and never asks the host to
-  merge (decision 0060). For a landing by rebase or squash it moves the change request's branch first, so the host
-  still shows merged (decision 0071).
+  merge (decision 1799). For a landing by rebase or squash it moves the change request's branch first, so the host
+  still shows merged (decision 1833).
 - **Approve vs approval:** approving is a Code hosting review; Delivery's approval is read from one or handed in by a
   caller such as Pipeline. Delivery's approver setting says whose yes counts, and its carry rule alone says how long
   it covers. An agent's verdict is a Code hosting check on the commit it read, never a review.
 - **Approval vs passkey proof:** an approval is Delivery's word, a yes on one patch set. A passkey signing one message
-  gives Identity's passkey proof. Decisions 0073 and 0085 say a passkey approves a message in the everyday sense; that
+  gives Identity's passkey proof. Decisions 1857 and 1911 say a passkey approves a message in the everyday sense; that
   is a passkey proof, never an approval, and Identity's grant is not one either.
 - **Presence vs passkey proof:** presence is Transport's word, read at the gateway: whether a person or agent is
   online, away or offline. Rooms shows it and does not own it. A passkey signing one message is Identity's passkey
@@ -245,11 +245,11 @@ words are ours. The client names no operation: each entry point declares the Git
 - **Rule** in Code quality is one thing a lint looks for in a repo's files. In Code hosting, a ref rule (a limit on matching refs) is never called a bare rule.
 - **Host gate:** Code quality's host gate says whether this machine may run test files; it checks no text.
 - **Host account vs speaker vs sender.** Identity links a host account to a project member by the site's account id.
-  For [an answer on a GitHub issue](../decisions/0157-a-reply-from-a-linked-github-account-can-answer-a-flow-question.md),
+  For [an answer on a GitHub issue](../decisions/3674-a-reply-from-a-linked-github-account-can-answer-a-flow-question.md),
   the linked member counts as the sender if the link still holds and the member may answer. A link supplies no
   passkey proof.
 - **Code hosting takes a Permissions proof** by its object, and the actions it allowed, when it makes an access grant, and imports neither Permissions nor Secrets; the
-  key it asks the host with is `@kalfa/github`'s (decisions 0057, 0103).
+  key it asks the host with is `@kalfa/github`'s (decisions 1796, 2655).
 - **Access grant vs grant:** an access grant is Code hosting's short-lived host credential; a grant is Identity's
   signed entry that lets one new key in. Say "access grant" in full; a bare "grant" is Identity's.
 - **Verdict** means two things: in Delivery, whether a change candidate passed its checks; in CI, a build's passed
@@ -259,7 +259,7 @@ words are ours. The client names no operation: each entry point declares the Git
 - **Permissions checks a subject, never a sender.** It imports nothing from Identity: the app turns a sender into a
   subject, and Permissions answers what that subject may do, never who it is.
 - **A program can be a subject.** Power no person has, such as pushing as the code host's bot, is granted to one
-  program by a line in the settings file, never to a process name or to the app as a whole (0144). fabrikalfa's model
+  program by a line in the settings file, never to a process name or to the app as a whole (3618). fabrikalfa's model
   has no program type yet.
 - **Conversation reaches people.** Pipeline and Tracker speak to it, and it translates chat-app
   words into ours. `@kalfa/chat/github` implements it: a pull request's comment list is a channel, and the comments
@@ -280,7 +280,7 @@ words are ours. The client names no operation: each entry point declares the Git
 - **Event vs output:** an event (Program) is something that happened, kept each one, in order; an output (Program) is
   what is true now, and only the newest is kept. A flow's edges fire on events, and no script reads an output.
 - **Notice vs notice:** a notice (Rooms) is a line in a room's talk with no speaker; a notice (fabsh) is one of those,
-  an event that no edge took. It asks nothing: only a question (fabsh) waits for a person (0139).
+  an event that no edge took. It asks nothing: only a question (fabsh) waits for a person (3606).
 - **Refusal vs refusal vs refusal:** a refusal (Ledger) is an error that says the Ledger will not keep an entry; a
   refusal (Program) is a refused entry as the view that sent it shows it; a refusal (fabsh) is the no to one line,
   shown only to whoever sent it. Program's and fabsh's are one idea: the sender alone sees its no. The Ledger's is
@@ -294,10 +294,10 @@ words are ours. The client names no operation: each entry point declares the Git
   sender (Identity) is who an input came from. Program, Permissions and CI each avoid the word for their own thing.
 - **Name vs id vs pid:** a name (fabsh) is the label people type for an actor; an id (Program) is what a process is,
   made once at a fresh start, kept across restarts and never used again; a pid (Program) is one life under it. Saved
-  state and sends follow the id, and lifetime is dropped (0140). Program's Process name entry still says the name is
+  state and sends follow the id, and lifetime is dropped (3609). Program's Process name entry still says the name is
   the address, and it changes when the code does.
 - **Starter vs parent:** a starter (Program) is the one whose input caused a process's start, and the process acts as
-  it when no input is behind an act (0142); a parent (Program) is the process that started a child. A process handed to
+  it when no input is behind an act (3616); a parent (Program) is the process that started a child. A process handed to
   the root with `summon` (fabsh) is still its summoner's.
 - **Join vs joined:** joining (Rooms) makes someone a member of a room; joined (Identity) is the change that brings a
   human or agent into the project.
@@ -350,7 +350,7 @@ words are ours. The client names no operation: each entry point declares the Git
   to the writer's span by default.
 - **Harness vs agent:** a harness (Agents) is the maker's program we start; an agent (Identity) is who acts for a
   human. The Agent Client Protocol calls the harness an "agent" and us a "client", and we use neither word that way.
-- **No context owns a summoned agent** (decision 0066). It is Identity's join, a process Program starts under the
+- **No context owns a summoned agent** (decision 1815). It is Identity's join, a process Program starts under the
   name `<human>/<agent>`, and a session Agents opens, joined in `@kalfa/agents/program`. Program's registry is the
   only list of live agents, and Identity answers which agents a human has.
 - **Turn vs step:** a turn (Agents) is what a harness does with one prompt; a step (Program) is a process handling one
@@ -412,10 +412,10 @@ Borders that are still fuzzy, one line each.
 - **Down vs down message:** Down (Agents) is a summoned agent whose harness ended; a down message (Program) is the
   message a monitor sends.
 - **One sender vs several.** A message can have several senders behind it, and it passes only if all of them may
-  do it (0143). Identity's current Sender describes one client or agent and the human it acts for. It has yet to cover
-  several senders or a member answering through a linked account (0157).
+  do it (3617). Identity's current Sender describes one client or agent and the human it acts for. It has yet to cover
+  several senders or a member answering through a linked account (3674).
 - **Human vs user vs person:** Identity says human and avoids user and person. kalfa's tree says user and has
-  `/users`, and the flow, fabsh and tree answers and decisions 0122 to 0129 say person in plain talk. Which word wins
+  `/users`, and the flow, fabsh and tree answers and decisions 3577 to 3584 say person in plain talk. Which word wins
   where is not settled.
 - **Access vs permission:** kalfa OS says access for `read`, `write` and `use` on a room, and its answers also say a
   room's permission. A permission (Permissions) is a rule in an app's model that a step must pass a check for. Whether
@@ -427,7 +427,7 @@ Borders that are still fuzzy, one line each.
 - **Session vs session:** a session (Agents, fabsh) is one conversation with one harness. The folder tree answer also
   says a person's session for what one person's `use` lines hold at the prompt. Not settled.
 - **Terminal vs prompt:** Window says a terminal is one fabsh with its jobs. fabsh is now one process per open prompt
-  and owns nothing (0138), so it has no jobs. Window's word waits on the screen ticket.
+  and owns nothing (3595), so it has no jobs. Window's word waits on the screen ticket.
 - **Join vs `join`:** joining (Rooms) makes someone a member of a room; `join` is also the program that waits for two
   things. Fine until joining a room gets a typed spelling.
 - **Entry vs entry:** an entry (Ledger) is one item kept in a stream; an entry (kalfa OS) is one name in a room. Whether

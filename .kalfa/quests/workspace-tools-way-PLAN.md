@@ -32,7 +32,7 @@ repo lands last. Today's tooling only: repo root, `kalfa/`, `fabrikalfa/`, root 
    Markdown skipped). The second switches to the defaults and reformats, and then a one-liner lists that one. The lead
    picks. Every slice below works either way.
 2. **The root's two kalfa packages already sit outside turbo's hash.** Since #3584 (2026-12-14) the root installs the
-   published `@kalfa/cli` and `@kalfa/records` 0.1.0 from npm, and decision 0119's last bullet says so on purpose. A dry
+   published `@kalfa/cli` and `@kalfa/records` 0.1.0 from npm, and decision 3519's last bullet says so on purpose. A dry
    run today shows `hashOfInternalDependencies: ""`, and an edit to `kalfa/records/src/Listing.ts` reruns 17 command
    tasks, not 79. The ticket and spec still say both leave the root. Lean, 70%: do as the ticket says. What we gain:
    `pnpm kalfa records` runs the branch's own records code, so `kalfa records search` (a later ticket in this spec)
@@ -51,8 +51,8 @@ repo lands last. Today's tooling only: repo root, `kalfa/`, `fabrikalfa/`, root 
    columns, Markdown skipped), so those commits change no formatting. After review and the final rebase on main, its
    last commits flip the config to the defaults plus `sortImports` and run the reformat, `frozen/` included. After the
    merge, a one-line follow-up pull request lists the squash commit in `.git-blame-ignore-revs`.
-2. **Drop the root's kalfa packages,** as the ticket says. Spec 3649 is newer than 0119 and says so outright; slice 1
-   rewords 0119's last bullet. 90% sure.
+2. **Drop the root's kalfa packages,** as the ticket says. Spec 3649 is newer than 3519 and says so outright; slice 1
+   rewords 3519's last bullet. 90% sure.
 3. **Format `frozen/` too,** the owner's call. Spec story 66 puts frozen on the same root baseline, the ticket's skip
    list does not name it, and the root config is the one-line re-export. Nothing names `frozen/**`. The reformat then
    runs `pnpm --dir frozen install --frozen-lockfile` and frozen's typecheck to show it is safe.
@@ -85,16 +85,16 @@ repo lands last. Today's tooling only: repo root, `kalfa/`, `fabrikalfa/`, root 
 
 ## Settled notes this builds on
 
-- [0098](../decisions/0098-each-package-owns-its-own-parts.md): a shared module holds settings, "never a list of
+- [2563](../decisions/2563-each-package-owns-its-own-parts.md): a shared module holds settings, "never a list of
   packages or paths".
-- [0099](../decisions/0099-turborepo-on-pnpm-workspaces-with-a-self-hosted-cache.md): each tool configured the way its
+- [2523](../decisions/2523-turborepo-on-pnpm-workspaces-with-a-self-hosted-cache.md): each tool configured the way its
   docs say.
-- [0119](../decisions/0119-one-top-folder-per-domain-frozen-in-its-own-workspace-kalfa-a-thin-host.md): frozen is out of
+- [3519](../decisions/3519-one-top-folder-per-domain-frozen-in-its-own-workspace-kalfa-a-thin-host.md): frozen is out of
   the root's checks. Its last bullet ("installs published `@kalfa/cli` ... from npm") is reworded here (see the
   "Calls" section).
 - [0042](../decisions/0042-oxlint-and-oxfmt.md): oxfmt formats. It sets no width, so it stays as it is.
 - The decisions that set 120 columns, `0029-format-and-names-follow-effect` and `0039-keep-semicolons-and-es5-commas`,
-  were deleted in #1679 (`3edd6e81f`). Today's 0029 and 0039 are about other things. The only live homes of "120" are
+  were deleted in #1679 (`3edd6e81f`). Today's 0029 and 1691 are about other things. The only live homes of "120" are
   `.oxfmtrc.json`'s header, `kalfa/config/src/JsonSchema.ts:218` and the R1 example in
   `.kalfa/guidelines/practice/rules-and-records.md:40-42`. See the "Calls" section.
 - The `kalfa` command finds a subcommand only among the direct dependencies of the nearest `package.json`
@@ -128,7 +128,7 @@ export { default } from "./kalfa/quality/src/oxfmt/index.ts";
 
 ```ts
 // oxfmt on its own defaults (spec 3649): 100 columns, 2 spaces, semicolons, trailing commas, LF, sorted package.json.
-// Added: sorted imports, and what to skip by convention, never by a package's path (0098).
+// Added: sorted imports, and what to skip by convention, never by a package's path (2563).
 import { defineConfig } from "oxfmt";
 
 export default defineConfig({
@@ -245,7 +245,7 @@ class of input is a planted file named below.
    N2 and reword the header of `.github/ci/workspace.repo.test.ts`. Change the commands people type, `kalfa records` to
    `pnpm kalfa records`, in `AGENTS.md`, `.kalfa/kalfa.toml` (header and the patterns prompt) and the skills that name
    it (`guidelines/SKILL.md`, `guidelines/references/guideline-page.md`, `laws-and-build/SKILL.md`,
-   `write-pattern/SKILL.md`). Reword 0119's last bullet, with a pointer to spec 3649. Leave `kalfa/cli`'s and
+   `write-pattern/SKILL.md`). Reword 3519's last bullet, with a pointer to spec 3649. Leave `kalfa/cli`'s and
    `kalfa/records`' own docs alone: they describe the package for any repo.
 2. **The tsconfig base moves and Effect goes to its defaults.** `git mv tsconfig.base.json
    kalfa/quality/tsconfig.base.json`. Add the `./tsconfig` export. Repoint 44 `extends`. Add `@kalfa/quality:
@@ -304,7 +304,7 @@ class of input is a planted file named below.
 | `kalfa/config/src/JsonSchema.ts`                                                                                                         | `WIDTH` 100                                                                             | 2                                           |
 | Code with new Effect findings                                                                                                            | fixes                                                                                   | unknown until slice 2 runs, likely 0 to 100 |
 | `.fabrika/fabrika.toml`                                                                                                                  | the format command                                                                      | 2                                           |
-| `AGENTS.md`, `.kalfa/kalfa.toml`, 4 skill files, 3 pattern docs, `rules-and-records.md`, 0119                                            | wording                                                                                 | about 25                                    |
+| `AGENTS.md`, `.kalfa/kalfa.toml`, 4 skill files, 3 pattern docs, `rules-and-records.md`, 3519                                            | wording                                                                                 | about 25                                    |
 | `.git-blame-ignore-revs`                                                                                                                 | the follow-up pull request                                                              | 2                                           |
 | Every other tracked file, `frozen/` included                                                                                             | the reformat                                                                            | mechanical                                  |
 
@@ -319,7 +319,7 @@ today and warnings by default.
 ## Calls I made (one line each)
 
 - `pnpm kalfa` runs `fabrikalfa/app`'s copy, because that package already names `@kalfa/cli` and `@kalfa/records` as
-  `workspace:*` and runs this repo's own work (0101). The ticket that deletes `kalfa records check` must keep those two
+  `workspace:*` and runs this repo's own work (2626). The ticket that deletes `kalfa records check` must keep those two
   dev dependencies. 75%.
 - `includeSuggestionsInTsc: false` stays, since it is an output option, not a severity: otherwise 67 suggestion rules
   print into every typecheck log and never fail it. 70%.
@@ -334,7 +334,7 @@ today and warnings by default.
   holds it. 80%.
 - The R1 example edit in `rules-and-records.md` changes an example, not a rule. Still, a guideline page changes in a
   pull request the owner says yes to, so the pull request body names it. 70%.
-- 0119's bullet is reworded with a pointer to the spec, and no new ADR is written: the spec is the owner's decision,
+- 3519's bullet is reworded with a pointer to the spec, and no new ADR is written: the spec is the owner's decision,
   and the change is easy to reverse. 70%.
 - Root `vitest.config.ts` and `stylelint.config.ts` still import kalfa and fabrika files by path. They are not
   dependencies and do not touch turbo's hash. `vitest.config.ts` goes with ticket 3614's `repo` project; stylelint
@@ -368,5 +368,5 @@ No new domain word. The `kalfa/quality` glossary gets no entry for "shared confi
 ## Unresolved questions
 
 - Squash queue: one PR plus blame follow-up, or two PRs? Settled: one PR, separate commits, then the follow-up.
-- Root kalfa deps: drop (ticket) or keep npm copies (0119)? Settled: drop.
+- Root kalfa deps: drop (ticket) or keep npm copies (3519)? Settled: drop.
 - frozen: skip oxfmt or format it? Settled: formatted.

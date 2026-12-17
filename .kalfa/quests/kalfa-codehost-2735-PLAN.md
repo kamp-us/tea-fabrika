@@ -27,7 +27,7 @@ exactly what `Option` says, and the file already imports it; a two-case union (`
 with no case `Option` lacks. The 10%: the lead may prefer the union for its names.
 
 **Call 2, 90%: `layer` runs with an open guard, `() => Effect.void`, never with a stand-in grant that opens
-everything.** ADR 0104 (`.kalfa/decisions/0104-a-grant-records-what-the-host-really-opens.md`) says a grant records
+everything.** ADR 2731 (`.kalfa/decisions/2731-a-grant-records-what-the-host-really-opens.md`) says a grant records
 what the host really opens. `layer` opens nothing by itself (GitHub's own permissions on the service's login decide), so
 a made-up grant of every action, on one repository, with an expiry, would be a record that lies, and would also refuse
 every other repository. The open guard is not a grant; it is "no check here". `layer`'s reads then go through
@@ -45,7 +45,7 @@ Effects that answer plain data, with the `expect` lines kept in the test.
 **Call 4, 85%: the grant the laws use opens exactly `read`, `comment` and `push`, on the drawn repository, made by
 `grantOf` (`Grants.test-support.ts:417`).** These are the actions `granted` checks for a read, a comment and a commit
 (README: "A read needs `read` ..., a host commit needs `push` ..., a comment needs `read` and `comment`"). `grantOf`'s
-stand-in uses `AccessGrant.exactly`, so the grant records exactly these three (ADR 0104). Not `AccessGrant.ACTIONS`, as
+stand-in uses `AccessGrant.exactly`, so the grant records exactly these three (ADR 2731). Not `AccessGrant.ACTIONS`, as
 Q1 uses: the narrower grant still lets every write through, and a wider one proves nothing more.
 
 **Call 5, 75%: F2's git line gets stronger: no request of any method to a git route, not only no POST or PATCH.**
@@ -62,7 +62,7 @@ Memory fresh hosts are built on `MemoryHost.empty` and may fail, so the check is
 
 ## How others do it
 
-- **Octokit (the GitHub client ADR 0103 builds on).** One client and one request pipeline; who it sends as is an
+- **Octokit (the GitHub client ADR 2655 builds on).** One client and one request pipeline; who it sends as is an
   option, `authStrategy` and `auth`, read once when the client is made (`@octokit/auth-app@8.3.1` README, "create an
   `octokit` instance that is authenticated as an installation": `new Octokit({ authStrategy: createAppAuth, auth: { ...,
   installationId } })`). The pipeline is not copied per login. `hosting(settings, grant)` is that shape: one setup,
@@ -81,8 +81,8 @@ Memory fresh hosts are built on `MemoryHost.empty` and may fail, so the check is
 ## Searched first
 
 - `rg -il "codehost|access grant|writerOf|granted"` and `rg -il "grant|guard"` over `.kalfa/decisions`,
-  `.kalfa/glossary`, `.kalfa/patterns`, `.kalfa/runbooks`: ADR 0104 (above), 0048 (each adapter is an entry point:
-  the export list stays `granted`, `grants`, `layer`, held by K4), 0103 (Octokit auth-app). No pattern doc covers
+  `.kalfa/glossary`, `.kalfa/patterns`, `.kalfa/runbooks`: ADR 2731 (above), 1715 (each adapter is an entry point:
+  the export list stays `granted`, `grants`, `layer`, held by K4), 2655 (Octokit auth-app). No pattern doc covers
   layer setup in codehost.
 - `kalfa/codehost/README.md:503`: "`granted` is `layer` sent with one grant's secret". The fold makes the code say
   that; the README needs no change.

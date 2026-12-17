@@ -1,6 +1,6 @@
 # ADR Format
 
-ADRs live in `.kalfa/decisions/` and use sequential numbering: `0001-slug.md`, `0002-slug.md`, etc.
+ADRs live in `.kalfa/decisions/`, each named by the number of the pull request that adds it: `3712-slug.md`.
 
 Create the `.kalfa/decisions/` directory lazily: only when the first ADR is needed.
 
@@ -27,7 +27,9 @@ The code says _what_ the app does, and stays the source of truth for it. An ADR 
 
 ## Numbering
 
-Scan `.kalfa/decisions/` for the highest existing number and increment by one.
+Draft the file as `0000-<slug>.md`. Once its pull request is open, rename it with `git mv` to the pull request's
+number, with no extra zeros: `3712-slug.md`, not `03712-slug.md`. One ADR per docs pull request, so two ADRs never
+share a number, and nothing checks for a clash.
 
 ## When to offer an ADR
 

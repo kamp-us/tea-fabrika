@@ -8,7 +8,7 @@ against `origin/main` at `cd6b1d751`. Installed: effect 4.1.3, `@alchemy.run/clo
 The decided design is [3187's answer](https://github.com/kamp-us/tea-fabrika/issues/3187#issuecomment-7403487946), item 3
 (a mixed-in piece ships as functions the class calls) and item 4 (the laws stay on Alchemy test workers, which bind a
 plain class), with [3184's answer](https://github.com/kamp-us/tea-fabrika/issues/3184#issuecomment-7402455700) (the
-gateway is per-event handlers, not an Effect `Socket`). Decision 0110 is in open
+gateway is per-event handlers, not an Effect `Socket`). Decision 3196 is in open
 https://github.com/kamp-us/tea-fabrika/pull/3196: kalfa's `/cloudflare` entries use the platform's own types and never
 Alchemy. Sibling 3221 (the Ledger's object) is planned at the same time; this plan touches nothing in `kalfa/ledger`.
 
@@ -69,7 +69,7 @@ The whole idea.
 - **Effect** says how non-Effect code runs Effect services: one `ManagedRuntime` built from a Layer, called from each
   entry point (`effect/AGENTS.md:270-274`, `effect/src/ManagedRuntime.ts:120`). A plain class's methods are entry
   points, so the class holds one runtime field. Fabrika's `Project` class does this today
-  (`next/apps/fabrika/src/brain.ts:37-55`). Kalfa adds no runner of its own (decision 0100: standard tools first).
+  (`next/apps/fabrika/src/brain.ts:37-55`). Kalfa adds no runner of its own (decision 2602: standard tools first).
 - **Our own pattern:** a platform object meets our code in one place and becomes our interface there
   (`.kalfa/patterns/effect-platform-wrapped-once.md`). `internal/attachment.ts` is that place for the socket.
 
@@ -233,7 +233,7 @@ resource (no fiber, no timer), as today.
 ### Package
 
 - `package.json`: the peers are `effect` alone; `peerDependenciesMeta` goes. `@alchemy.run/cloudflare` and `alchemy`
-  stay dev dependencies at `catalog:` (the test workers deploy through them, as 0110 says). `@cloudflare/workers-types`
+  stay dev dependencies at `catalog:` (the test workers deploy through them, as 3196 says). `@cloudflare/workers-types`
   stays a dev dependency at an exact version, as ledger's P1 already holds (`kalfa/ledger/src/Package.test.ts:120-131`).
 - `tsconfig.json`: `"types": ["node", "@cloudflare/workers-types"]` (the 70% call above).
 
@@ -370,7 +370,7 @@ None for the owner. For the lead:
   https://github.com/kamp-us/tea-fabrika/issues/3206 (transport ready for npm): an optional peer, or kalfa's own
   structural types checked against the platform's by a type law. Not fixed here.
 - **R0's probe still runs on Alchemy's Effect-style Durable Object** (`platform-worker.test-support.ts:9-10`). It proves
-  platform facts and imports no product code, so it is left. If 0110 is read as "no Effect-style Alchemy object in
+  platform facts and imports no product code, so it is left. If 3196 is read as "no Effect-style Alchemy object in
   kalfa at all", it is a small follow-up of its own.
 
 ## After the plan

@@ -58,7 +58,7 @@ draws a wall step (see "What this cannot tell us").
 
 - **@octokit/auth-app 8.3.1** reads the reply's `date` header and signs again on GitHub's clock when GitHub refuses a JWT
   for its time (`dist-src/hook.js`, lines 31-40, read in `node_modules/.pnpm/@octokit+auth-app@8.3.1`). Our own client
-  does the same for logins (`kalfa/github/src/internal/login.ts`, `skewOf`; ADR 0103). So "GitHub's clock is its
+  does the same for logins (`kalfa/github/src/internal/login.ts`, `skewOf`; ADR 2655). So "GitHub's clock is its
   `date` header" is already this repo's way.
 - **HTTP.** RFC 9110 section 6.6.1: an origin server with a clock must send `Date`, in IMF-fixdate, to the whole
   second (https://www.rfc-editor.org/rfc/rfc9110#section-6.6.1, from memory, not fetched). Effect's `DateTime.make`
@@ -82,7 +82,7 @@ and `Duration.nanos` (Effect 4.1.3, the lockfile's) do every step.
 ## Searched first
 
 - `rg -il "clock skew|skew|date header|clock.*ahead|joinedAt|join time"` over `.kalfa/decisions`, `.kalfa/glossary`,
-  `.kalfa/patterns`, `.kalfa/runbooks`, `kalfa/ci/GLOSSARY.md`, `kalfa/github/README.md`: hits in ADR 0103 (auth-app
+  `.kalfa/patterns`, `.kalfa/runbooks`, `kalfa/ci/GLOSSARY.md`, `kalfa/github/README.md`: hits in ADR 2655 (auth-app
   rebuilds clock skew; we use it) and `kalfa/github/README.md` ("Clock skew", the JWT resend; `kalfa.github.skew` on
   `github.call`). Both read. Nothing settles the poll's join clock.
 - 2541's plan, read whole for its replay ruling and Findings. 2937's and 2804's plans and diffs on their branches,

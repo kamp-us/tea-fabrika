@@ -1,4 +1,4 @@
-Approved by the lead agent, builds issues 1749, 1806, 1843, 0063, 0088, 0089; body b6f9a62f4be8
+Approved by the lead agent, builds issues 1749, 1806, 1843, 1807, 1931, 1981; body b6f9a62f4be8
 Plancheck-Version: 3
 
 # Plan: edit one setting in a configuration file's text, in memory or on disk (ticket 1843)
@@ -354,7 +354,7 @@ renames nothing.
 ## What fact is lost if it is not recorded now
 
 Who changed a setting in the user file, and when. A repo file changes through a change request, which git records;
-the user file has no record at all. Slice 3's span is that record (decision 0063 makes spans entries on their own
+the user file has no record at all. Slice 3's span is that record (decision 1807 makes spans entries on their own
 ledger log): the app, the setting's name, which file, and whether the text changed. The values stay out, since a span
 never holds a value (B8's rule). Nothing else is lost: slice 1 moves code, and slice 2's pure edit stores nothing.
 
@@ -637,8 +637,8 @@ Each picks how the code does what a note already says. The three under 80% are a
 - **The pure edit names the user file `~/.demo/demo.toml`; the disk calls name it as the start does.** 80%. The pure
   call reads no environment.
 - **Spans `config.set` and `config.remove`, with `kalfa.config.app`, `kalfa.config.setting`, `kalfa.config.file` and
-  `kalfa.config.changed`.** 85%, from decision 0063's `<package>.<call>` rule. OpenTelemetry's `file.path` is not used,
-  since a full path holds a login name (decision 0088). The pure edit has no span: it is not an Effect.
+  `kalfa.config.changed`.** 85%, from decision 1807's `<package>.<call>` rule. OpenTelemetry's `file.path` is not used,
+  since a full path holds a login name (decision 1931). The pure edit has no span: it is not an Effect.
 - **Is this a setting?** No new choice is. Failing at once on a held lock has no number to set; git has no wait for
   its config lock either. The closing words, the folder rule and the link rule are part of what the call is, and the
   same for every app.
@@ -737,8 +737,8 @@ send-back already says.
 2. **Ticket 1995 rewrites messages that slice 1 moves.** Its `invalid` and `read` refusals live in `start.ts` today;
    after slice 1, `refused` is in `kalfa/config/src/internal/check.ts` and the file read in
    `kalfa/config/src/internal/place.ts`. Whichever lands second rebases.
-3. **Decision 0088 wants the error's place as data.** An edit knows exactly which file it refused (`repo` or `user`),
-   and `SettingsError` carries only the name a person reads. Adding the kind is the error ticket 0088 names, not this
+3. **Decision 1931 wants the error's place as data.** An edit knows exactly which file it refused (`repo` or `user`),
+   and `SettingsError` carries only the name a person reads. Adding the kind is the error ticket 1931 names, not this
    one.
 
 ## Amendment 1 (2026-11-22): the check stays an Effect; L2 reaches every file

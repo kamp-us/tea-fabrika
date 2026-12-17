@@ -52,7 +52,7 @@ Each is a call this plan takes and builds on. Each is under 80% sure, so it says
   `{ expectedRevision: Revision.make(0) }`. A run-time guard covers a cast (B1, class (j)). What settles it: the first
   caller's build (Program's takeover, CI's choice of a build). Before v0.0.0 dropping a brand breaks no stored data.
 - **`AdmissionRefused.reason` is text (70%).** The ticket declares the error now and raises it first in
-  https://github.com/kamp-us/tea-fabrika/issues/2085, and decision 0078 sketches `Result<void, Reason>` with no type for
+  https://github.com/kamp-us/tea-fabrika/issues/2085, and decision 1881 sketches `Result<void, Reason>` with no type for
   `Reason`. Text crosses every wire (2088's stub, 2090's connection) and holds no body. The doubt: Permissions' admission
   may want a tagged reason. What settles it: 2085's plan, which may widen the field before any admission exists.
 - **A synchronous SHA-256 comes from `fast-sha256` 1.3.0 (75%).** `EntryId.child` must be pure and never fail, and
@@ -101,13 +101,13 @@ Each slice is its own pull request, the second branched from main after the firs
 
 ## Searched first
 
-- The ticket whole. The parent 1764 with its six comments (the resolution, the gaps, decision 0078's list, the 1876
+- The ticket whole. The parent 1764 with its six comments (the resolution, the gaps, decision 1881's list, the 1876
   answer, the owner's two answers). 1899, 1920 with the owner's ruling, 1864 with both comments, 1870, 2018.
 - The sibling tickets 2083, 2084, 2085, 2086, 2087, 2088, 2089 and 2090, for what they need from this one: 2083 and 2085
   reuse the entry checks inside a transaction and an admission; 2084 fills `metadata`; 2086's `RemoteLedger.append`
   takes the same option and error; 2087, 2088 and 2090 run every law in `/test` through their own provider, so the laws
   take a provider as a parameter and assume nothing of memory.
-- Decisions 0048, 0063, 0076, 0078, 0079 and 0090 whole; 0009, 0049, 0061, 0081 and 0083 by their hits. `kalfa/AGENTS.md`,
+- Decisions 1715, 1807, 1878, 1881, 1882 and 0090 whole; 0009, 1724, 1802, 1885 and 1889 by their hits. `kalfa/AGENTS.md`,
   `kalfa/GLOSSARY.md`, `kalfa/ledger/GLOSSARY.md`, `kalfa/chat/GLOSSARY.md` (reply id).
 - `rg -il` over `.kalfa/decisions`, `.kalfa/glossary`, `.kalfa/patterns`, `.kalfa/runbooks` and `.kalfa/research` for
   "expected revision|expectedRevision|wrong expected", "entry id|EntryId", "too_big|row limit|ROW_BYTES",
@@ -441,7 +441,7 @@ export const layer: (settings?: Settings.Settings) => Layer.Layer<Ledger.Ledger>
 
 ### Spans
 
-`ledger.append` and `ledger.read` are made with `Effect.fn`, named as decision 0063 says. The core imports no Telemetry.
+`ledger.append` and `ledger.read` are made with `Effect.fn`, named as decision 1807 says. The core imports no Telemetry.
 An attribute is set only once the check for its value has passed, so a refused stream name or id never reaches a span.
 
 | Span            | Always                                                                                                                                          | Once checked                                                                                                                                               | On the answer                                                                                                                                                                                                                                                                   |
@@ -716,7 +716,7 @@ just above Diagnostics. `kalfa/AGENTS.md` already says the ledger sits below Pro
   `Equal.equals` (used for the same-body rule).
 - `kalfa/ledger/src/internal/spans.ts`: searched today's `internal/ledgerTrace.ts` (`messaging.destination.name` and a
   prefix helper; followed with `kalfa.ledger.*`) and OpenTelemetry's semantic-conventions package on npm (a Telemetry
-  import, refused by decision 0063; the names are written as text).
+  import, refused by decision 1807; the names are written as text).
 - `kalfa/ledger/src/MemoryLedger.ts`: searched `kalfa/secrets/src/MemoryStore.ts` and `kalfa/git/src/MemoryRepository.ts`
   (memory adapters built fresh per layer build with `Layer.effectContext` and `Effect.sync`; followed), Effect's
   `EventJournal.makeMemory` (an array and one write step; a model), and `Ref` (not needed: one `Effect.sync` per append
@@ -771,7 +771,7 @@ Estimate: 8 steps, $82
   `BadRow`, `StorageFailed`, `RevisionConflict`, `EntryId`, `EntryName`, `child`, `expectedRevision`, `types`: the
   protocol's, 1864's and the ticket's.
 - `expectedRevision`: EventStoreDB's and KurrentDB's word.
-- `messaging.*`, `error.type`: OpenTelemetry's. `kalfa.ledger.*`: decision 0063's form.
+- `messaging.*`, `error.type`: OpenTelemetry's. `kalfa.ledger.*`: decision 1807's form.
 - `Revision`, `Position`, `Metadata`, `Entry`: the glossary's words, as schemas.
 - `Settings`, `limits.bytes`, `defaults`: as `@kalfa/git` names its own.
 - `AppendOptions`, `ReadOptions`, `Subject`, `suite`, `spans`, `part`, `actual`: code names.

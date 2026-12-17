@@ -15,7 +15,7 @@ const LIBRARY = "@kampus/libfabrika";
 
 const TESTING = "@kampus/libfabrika/testing";
 
-/** The counter's Msg, restated by the exam and pinned to the machine's own below (0135). */
+/** The counter's Msg, restated by the exam and pinned to the machine's own below (3592). */
 const Msg = Schema.TaggedUnion({ inc: {}, dec: {}, reset: {} });
 
 type Msg = typeof Msg.Type;
@@ -120,7 +120,7 @@ describe("P11 real counter laws", () => {
             const { Program, ProgramLoader }: typeof import("@kampus/libfabrika") =
               yield* Effect.promise(() => import(LIBRARY));
 
-            // P40: the core pack is `fabrika`, so the counter's identity is `fabrika/counter` (0083).
+            // P40: the core pack is `fabrika`, so the counter's identity is `fabrika/counter` (1889).
             expect(Schema.decodeSync(Program.schema)(counter)).toMatchObject({
               name: "fabrika/counter",
               state: { v: 1 },

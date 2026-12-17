@@ -146,7 +146,7 @@ would land near 178 x (0.2 + 0.8 / 4), about 71 s. A projection only.
 
 **Settled notes searched** (`rg -il` over `.kalfa/decisions`, `.kalfa/glossary`, `.kalfa/patterns`,
 `.kalfa/runbooks`, `.kalfa/quests`, with "slow file", "fast depth", "runsFor", "split", "yieldNow", "scheduler",
-"setImmediate", "microtask"): [0098](../decisions/0098-each-package-owns-its-own-parts.md) (each module owns its test
+"setImmediate", "microtask"): [2563](../decisions/2563-each-package-owns-its-own-parts.md) (each module owns its test
 support; split a shared support file once it grows past a few hundred lines), the 2810 split plan, the 3036 plan's
 sync-scheduler checkpoints, and the 2708 slow-laws plan (profile with `--execArgv=--cpu-prof`, keep runs and timeouts).
 No decision rules on test schedulers. The map's Q1 (fast count for in-memory laws) is open, so counts stay fixed.
@@ -233,7 +233,7 @@ Why these groups: each split puts the heavy law alone or with light ones. C12 is
 The new names follow the package's `CI.<group>.test.ts` pattern with a hyphen, as `ending-recovery` and
 `stream-errors` already do.
 
-Why new support files rather than `CI.test-support.ts` (770 lines) or `CI.catchup.test-support.ts` (829 lines): 0098
+Why new support files rather than `CI.test-support.ts` (770 lines) or `CI.catchup.test-support.ts` (829 lines): 2563
 says not to grow a shared support file past a few hundred lines. Cost: two more small files. 80% sure; appending to
 `CI.test-support.ts` passes every lint too, and the lead can pick it.
 

@@ -6,8 +6,8 @@ Checked against `origin/main` at `41803e49b` (3221 merged in https://github.com/
 branch at `027cd9943` (2090, https://github.com/kamp-us/tea-fabrika/pull/3269, in the merge queue). Installed: `effect`
 4.1.3 (patched), `@cloudflare/workers-types` 5.20261027.1.
 
-Read the ticket through its comments: decision 0110 replaces "only through Alchemy (decision 0018)" with "on
-`cloudflare:workers`, served from the class 3221 landed", and decision 0079's rule that a `hands` client may not append
+Read the ticket through its comments: decision 3196 replaces "only through Alchemy (decision 0018)" with "on
+`cloudflare:workers`, served from the class 3221 landed", and decision 1882's rule that a `hands` client may not append
 to the span log is held by a law here.
 
 ## Doubts first
@@ -37,13 +37,13 @@ The owner is away and said to make the calls. Each call under 80% is here, with 
    log. So an `Open { log: "spans" }` on the class ends the connection with `ledger.serve.refused`, as an unknown log
    does in 2090. The served set is a parameter of the shared step, so adding `spans` later is one line plus its store.
    The 2090 far laws on `spans` (F10) keep running on Node's `serve`, not in workerd.
-4. **Sign-in is a class option, and Identity ships the one that refuses `hands` (70%).** Decision 0076 says "the gateway
+4. **Sign-in is a class option, and Identity ships the one that refuses `hands` (70%).** Decision 1878 says "the gateway
    stamps the sender, refuses a `hands` client, and hands the connection to `serve`", and the gateway's half lives in
-   the Ledger's class (0076, 0110). The Ledger cannot import Identity (Identity imports the Ledger;
+   the Ledger's class (1878, 3196). The Ledger cannot import Identity (Identity imports the Ledger;
    `layer-rules.json`). So `LedgerObject`'s options gain `signIn?`, a plain value with three schemas and a check; the
    Ledger knows no sender. Identity's `/ledger` entry gains `signIn`, the value an app passes, and holds the law: a
    `hands` key gets the same refusal as every other refusal. A `hands` client then opens no log at all, which holds
-   0079 ("any signed-in client except `hands` may append" to the span log) and 0076 ("every signed-in client that is
+   1882 ("any signed-in client except `hands` may append" to the span log) and 1878 ("every signed-in client that is
    not `hands` may read"). The other way: the app writes its own check, and no kalfa law holds the rule.
 
 ## The answer in five lines
@@ -66,7 +66,7 @@ The owner is away and said to make the calls. Each call under 80% is here, with 
 ## Look first: what was read
 
 - `AGENTS.md`; the ticket and its four comments; parent https://github.com/kamp-us/tea-fabrika/issues/1764 as 2090's
-  plan quotes it; decisions 0016, 0039, 0048, 0076, 0079, 0081, 0090, 0110. Tickets 2088, 2089, 2090 (its plan,
+  plan quotes it; decisions 0016, 1691, 1715, 1878, 1882, 1885, 0090, 3196. Tickets 2088, 2089, 2090 (its plan,
   `.kalfa/quests/2090-remote-ledger-PLAN.md`), 2112, 2151, 2224, 2231, 2905, 3221, 3223 (its plan on
   `origin/umut/t3223-gateway-push`), 3224. The design reference.
 - Glossaries: `kalfa/ledger/GLOSSARY.md` (ledger object, log name, command's half and app's half, parked wait, reader,
@@ -207,7 +207,7 @@ It lives in `/transport`, not `/cloudflare`, so it imports no platform module, a
 export interface ObjectOptions<List extends ReadonlyArray<AnyAdmission>, Env, C, P, A> {
   readonly admissions?: Admissions<List>;
   readonly waker: (env: Env) => Layer.Layer<Waker>;
-  /** The app's sign-in. With it the class takes the signed-in connection (decision 0076); with none, `fetch` answers 404. */
+  /** The app's sign-in. With it the class takes the signed-in connection (decision 1878); with none, `fetch` answers 404. */
   readonly signIn?: SignIn<C, P, A>;
 }
 
@@ -298,7 +298,7 @@ export const LedgerAnswer = Schema.Union([
   Schema.TaggedStruct("Refused", {}),
 ]);
 
-/** The Ledger's sign-in for a project: a fresh challenge, `SignIn.check` against the membership log, and `hands` refused (decision 0076). */
+/** The Ledger's sign-in for a project: a fresh challenge, `SignIn.check` against the membership log, and `hands` refused (decision 1878). */
 export const signIn = {
   challenge: Challenge,
   proof: Proof,
@@ -383,7 +383,7 @@ says, with real program classes failing beside the Ledger.
 | W1                    | A far wait held by the command's half asks again with the same `ref` on a `Wake` of its stream, and only for waits on that stream.                                                                                                                                                                                                                                                          | test (a hand-answering app end)              | (c), 100 runs                        | Ignore `Wake` (only the recheck ends the wait: red under a recheck of an hour).                              |
 | W2                    | With every `Wake` dropped, a far wait still answers by its recheck (`TestClock`).                                                                                                                                                                                                                                                                                                           | test                                         | (c), 50 runs                         | No recheck.                                                                                                  |
 | W3                    | On Node's `serve`, a wait asked again under one `ref` answers once, and the app's running-wait count stays at most 1.                                                                                                                                                                                                                                                                       | test (2090's recorder)                       | scenario, 50 runs                    | Take a new `ref` on each recheck and never `Interrupt` the old one.                                          |
-| I1                    | Identity's `signIn.check` answers `SignedIn { sender }` exactly for a valid proof of a live key whose sender is not `hands`. A `hands` sender, an unknown key, a revoked key, a bad signature and no project each answer the same `Refused({})`.                                                                                                                                            | test (in `kalfa/identity`)                   | (h), 100 runs                        | Let `hands` in (decisions 0076 and 0079 broken); answer an unknown key apart.                                |
+| I1                    | Identity's `signIn.check` answers `SignedIn { sender }` exactly for a valid proof of a live key whose sender is not `hands`. A `hands` sender, an unknown key, a revoked key, a bad signature and no project each answer the same `Refused({})`.                                                                                                                                            | test (in `kalfa/identity`)                   | (h), 100 runs                        | Let `hands` in (decisions 1878 and 1882 broken); answer an unknown key apart.                                |
 | C11                   | On workerd, through a real WebSocket to the class: the sign-in, then `LedgerTest.suite`, `waits` and `streams` through `layer("app")`.                                                                                                                                                                                                                                                      | integration                                  | the suites' generators, 20 runs      | Forget to forward `webSocketMessage` to the gateway.                                                         |
 | C12                   | On workerd, with `LedgerLawThrower`, `LedgerLawHanger` and `LedgerLawSpinner` in the same Worker, one hung and one spinning at the time: a far read, a far wait and a far append through the connection all answer.                                                                                                                                                                         | integration                                  | scenario                             | Build a program class's layer in the Ledger class's constructor.                                             |
 | C13                   | On workerd, a far append passes the test Worker's `Quota` admission: charged when admitted, refused under `refused/`.                                                                                                                                                                                                                                                                       | integration                                  | (e)                                  | As S6's plant.                                                                                               |
@@ -483,7 +483,7 @@ entry: "over a connection, the wake is a frame to the command's half".
 - Ticket 2091 is not marked blocked by https://github.com/kamp-us/tea-fabrika/issues/3223, but a far wait from the class
   needs its push (doubt 1). 3223's PR https://github.com/kamp-us/tea-fabrika/pull/3263 is a draft.
 - Ticket 2091's acceptance criteria still say "only through Alchemy (decision 0018)"; the comments overturn it (decision
-  0110), but the box was not reworded. 2090's plan found the same.
+  3196), but the box was not reworded. 2090's plan found the same.
 - The span log has no home on Cloudflare (doubt 3). https://github.com/kamp-us/tea-fabrika/issues/2224 and
   https://github.com/kamp-us/tea-fabrika/issues/2231 should say whether it is a second table in the Ledger's object or
   an object of its own, and how a `spans` connection signs in there. Until then the class refuses `spans`.

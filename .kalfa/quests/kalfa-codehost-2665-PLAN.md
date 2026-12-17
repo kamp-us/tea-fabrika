@@ -84,8 +84,8 @@ commits on a throwaway branch of this repository, prints only non-secret results
   cannot tell").
 - Plans: `.kalfa/quests/kalfa-codehost-2664-PLAN.md` (the rule, the H laws, both findings), `.kalfa/quests/t2662-PLAN.md`
   (grants, `granted`, the asks the real try should make: `["read", "comment"]` and `["read", "push"]`).
-- Decisions: 0104 (a grant records what the host really opens), 0092 (routes are checked against
-  `@octokit/openapi-types` 29.0.1 and sent with `2022-11-28`), 0071 (delivery pushes with a lease), 0098, 0100.
+- Decisions: 2731 (a grant records what the host really opens), 2039 (routes are checked against
+  `@octokit/openapi-types` 29.0.1 and sent with `2022-11-28`), 1833 (delivery pushes with a lease), 2563, 2602.
 - `rg -il "lease|compare.and.swap|force-with-lease"`, `rg -il "codehost|host commit"`, `rg -il "private key|app key"`
   over `.kalfa/decisions`, `.kalfa/patterns`, `.kalfa/runbooks`, `.kalfa/glossary`. Patterns read:
   `effect-crypto-through-services.md` (product hashing goes through Effect's services: this plan hashes nothing in
@@ -313,7 +313,7 @@ export const granted = (grant: AccessGrant.AccessGrant, settings: Settings.Value
 //   … writerOf("commit", (ask) => Effect.andThen(guard(ask.repository, ["push"]), ask(Commit.commit(ask))))
 ```
 
-`push` alone: on GitHub it is `contents: write`, which also reads the git data the commit reads, so decision 0104's
+`push` alone: on GitHub it is `contents: write`, which also reads the git data the commit reads, so decision 2731's
 `gives` for `["push"]` is `["push"]`, as `Permissions.ts` already says. `split`, `readError`, `loginError` and the
 `Ask` type move to a small `github/Client.ts` that both modules import, or `Commit.ts` imports them from
 `CodeHostGitHub.ts`; the build picks whichever keeps `CodeHostGitHub.ts`'s export list at `layer`, `grants`,
@@ -557,7 +557,7 @@ None for Code hosting's glossary. Every new word is GitHub's (blob, tree, ref, f
 
 - **Read the ref right before the PATCH, not GraphQL now, 80%.** The known way to a true lease on GitHub is
   `updateRefs`'s `beforeOid`, but `@kalfa/github` is a REST client whose routes are checked against
-  `@octokit/openapi-types` (decision 0092), so GraphQL is a design change of that package. Small working fix now, the
+  `@octokit/openapi-types` (decision 2039), so GraphQL is a design change of that package. Small working fix now, the
   elegant one ticketed (Findings).
 - **Whole folder trees, no `base_tree`, no `null`, 80%.** In Doubts.
 - **Only the ref step can be "may have applied", 90%.** Objects no ref points at change nothing a caller can see, and
@@ -607,7 +607,7 @@ None for the owner. The owner runs the try (held-back access: the App's key), af
   fixed here.
 - **`contents: write` likely does not open workflow files.** GitHub refuses an App's change to `.github/workflows/`
   without the `workflows` permission (recalled, not read this session; the try's step 8 records it). Then `push` on
-  GitHub does not open every path, and decision 0104 says a grant records what the host really opens. A ticket could
+  GitHub does not open every path, and decision 2731 says a grant records what the host really opens. A ticket could
   add `workflows: write` to `push`'s needs in `Permissions.ts`, or say in `gives` that it is narrower. Not fixed here.
 - **A fork's commit may pass as a parent on GitHub.** See "What this cannot tell us". A ticket could check that a
   `NewBranch` parent is reachable from one of this repository's refs (for example with `compare`), if a caller ever

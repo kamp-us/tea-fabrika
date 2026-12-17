@@ -65,7 +65,7 @@ Each is a call this plan takes and builds on. Under 80% sure, it says what would
   spans per guarded step, and a span that also wrapped the step would show the step's time as the guard's. So the guard
   runs the check's body untraced inside its own span. What would settle it: the lead's read of the ticket's sentence.
 - **The span also carries the subject, as `kalfa.permissions.subject` (75%).** The ticket names the permission and the
-  object. A span is the record of what happened (decision 0063), and without the subject a passed check does not say
+  object. A span is the record of what happened (decision 1807), and without the subject a passed check does not say
   who passed it; a subject is an id, never a secret. OpenTelemetry has no attribute namespace for authorization (its
   registry page was read; there are 88 namespaces and none is about access control), so all three are `kalfa.permissions.*`.
   What would settle it: the lead strikes the subject, and the plan loses one attribute and one assertion.
@@ -136,7 +136,7 @@ slice 2 starts the day it merges. A local copy of the classes to start sooner is
 ## Searched first
 
 - The ticket, whole. The protocol https://github.com/kamp-us/tea-fabrika/issues/1768 with all its comments (the shape,
-  what was ruled, the gaps, decision 0078's answers, 1870's name, 1903's answers), and
+  what was ruled, the gaps, decision 1881's answers, 1870's name, 1903's answers), and
   https://github.com/kamp-us/tea-fabrika/issues/1870 and https://github.com/kamp-us/tea-fabrika/issues/1903 whole.
 - The later Permissions tickets 2093, 2094, 2095, 2096, 2097 and 2098, to keep their calls out of this one and keep the
   shapes they build on, and Secrets' fit ticket https://github.com/kamp-us/tea-fabrika/issues/2108.
@@ -146,7 +146,7 @@ slice 2 starts the day it merges. A local copy of the classes to start sooner is
   https://github.com/kamp-us/tea-fabrika/issues/1758 (its `{ guard: (object) => MayReconcile.guard(bot, object) }`
   option, and its note that only an option that applies the guard to the proof's own key infers), Incidents
   https://github.com/kamp-us/tea-fabrika/issues/1759 (`{ guard }` on each call).
-- Decisions 0025, 0047, 0048, 0056, 0057, 0063, 0078, 0079 and 0091 whole. `rg -il` over `.kalfa/decisions`,
+- Decisions 0025, 1712, 1715, 1793, 1796, 1807, 1881, 1882 and 0091 whole. `rg -il` over `.kalfa/decisions`,
   `.kalfa/glossary`, `.kalfa/patterns` and `.kalfa/runbooks` for "proof|permission", "relationship|rebac" and
   "unavailable|unreachable"; every kalfa hit read. Patterns read: `effect-errors-keep-their-cause.md`,
   `effect-services-and-layers.md`, `settings.md`. The research record `.kalfa/research/rebac-rule-words.md` (the words,
@@ -325,7 +325,7 @@ export interface Proof<out P> {
   readonly [ProofTypeId]: (_: never) => P;
   readonly subject: string;
   readonly permission: string;
-  readonly object: string; // public and plain, kept for good (decision 0057)
+  readonly object: string; // public and plain, kept for good (decision 1796)
 }
 // mint: the one maker, called by a passed check. It freezes the proof and keeps it, with its class's key, in a WeakMap
 // no other file reaches. sealed(value): that entry, or none for a value mint never made. A proof is no Schema.
@@ -432,7 +432,7 @@ export const layer: <T extends Types>(model: Model<T>, relationships: ReadonlyAr
 
 The memory store behaves as the ledger store will on every edge. A real store never holds an undeclared relation, a
 subject of a type its relation does not list, a malformed reference, or two holders of a one-relation on one object,
-because the admission refuses each (decision 0078). So the memory layer refuses each in its seed and dies building, with
+because the admission refuses each (decision 1881). So the memory layer refuses each in its seed and dies building, with
 an exact message such as `memory store: book:dune has two holders of author, reader:ann and reader:bo`. The same
 relationship twice is kept once. The index is a map from object to relation to a set of subjects, so no text join can
 make two facts look alike.
@@ -626,7 +626,7 @@ No `declare const` in a test: a value a type law needs is a parameter of the hel
   exist.
 - No limit is added: no length cap on names or ids. A reference's length is bounded by the ledger store's entry size,
   which is the Ledger's setting (2082, 2,000,000 bytes by default).
-- The span names and attributes: not settings (decision 0063 names them).
+- The span names and attributes: not settings (decision 1807 names them).
 
 ## What fact is lost if not recorded now
 
@@ -654,8 +654,8 @@ Estimate: 7 steps, $70
 - The README records the model, the class, check, guard and provide, the memory store, the two errors and which
   reason a retry can help, and the spans.
 - The layer rules name decision 0091's exception, as that decision asks.
-- No decision record: the calls here pick how the code does what the protocol and decisions 0056, 0057 and 0091 say.
-  `type:id` as the reference spelling is a contract with Secrets; the lead may want it as a line in 0057's consequences.
+- No decision record: the calls here pick how the code does what the protocol and decisions 1793, 1796 and 0091 say.
+  `type:id` as the reference spelling is a contract with Secrets; the lead may want it as a line in 1796's consequences.
 
 ## What this cannot tell us
 

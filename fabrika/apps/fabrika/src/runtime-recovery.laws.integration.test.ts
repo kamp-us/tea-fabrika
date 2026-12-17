@@ -2221,7 +2221,7 @@ describe("P34c live object accounting", () => {
           yield* Effect.promise(() => w.project.info());
           const pid = yield* Effect.promise(() => w.startPoison("quota:1"));
 
-          // The window's socket on the real Connection service: the live caller that counts a refusal (0143).
+          // The window's socket on the real Connection service: the live caller that counts a refusal (3617).
           const door = yield* Effect.acquireRelease(
             Effect.promise(() => w.door()),
             (door) => Effect.promise(() => door.close()),
@@ -2277,7 +2277,7 @@ describe("P34c live object accounting", () => {
             process: { ...process, sums: null },
           });
 
-          // The door object's refusal counts (0143). The pinned clock keeps every one in SENT's hour, and
+          // The door object's refusal counts (3617). The pinned clock keeps every one in SENT's hour, and
           // a quota refusal is counted under `other`, so a count anywhere else is a wrong count.
           const refusals = () => {
             const rows = door.db.prepare("SELECT hour, refused, count FROM sums").all();
@@ -2290,7 +2290,7 @@ describe("P34c live object accounting", () => {
             };
           };
 
-          // The door object's span rows (0143: a quota refusal leaves no span rows). A refusal is only
+          // The door object's span rows (3617: a quota refusal leaves no span rows). A refusal is only
           // counted in `sums`, so neither an unsent span nor a measurements row may land for it.
           const doorRows = () => {
             const rows = counts(door.db);
@@ -2434,7 +2434,7 @@ describe("P34c live object accounting", () => {
             "the law moves the clock past the healthy mark's window",
           ).toBeLessThan(policy.backoff.resetAfterMs);
 
-          // The door's refusal counts, by the hour its frame span ended in (0143).
+          // The door's refusal counts, by the hour its frame span ended in (3617).
           const countedIn = (at: number) =>
             door.db
               .prepare("SELECT count FROM sums WHERE hour=?")

@@ -73,9 +73,9 @@ case "UnexpectedKey":
 - **Words and boundary, 95%:** the [refusal plan](kalfa-config-refusals-PLAN.md) says to name the declared rule, never
   the rejected value or a path inside it. [RF10's plan](empty-nonempty-array-PLAN.md) settled the lower-bound wording;
   use the matching Effect `at most` wording for the upper bound. Keep description/title precedence, first-issue
-  traversal, reason `invalid`, typed repo place and closing. [ADR 0088](../decisions/0088-a-diagnostics-place-says-what-kind-of-place-it-is.md)
+  traversal, reason `invalid`, typed repo place and closing. [ADR 1931](../decisions/1931-a-diagnostics-place-says-what-kind-of-place-it-is.md)
   holds the place as data. The test tuples are plain data as required by
-  [ADR 0089](../decisions/0089-a-settings-value-is-plain-data.md).
+  [ADR 1981](../decisions/1981-a-settings-value-is-plain-data.md).
 
 Neither choice is a setting. Both report what the setting's existing schema already requires; neither changes a
 schema, source, decode option, JSON Schema export, edit, or diagnostic type. No new inputs, dependencies, or API.
@@ -97,7 +97,7 @@ repo file `.demo/demo.toml` has `[sample]` on line 1 and `items = [1, 2, 3]` on 
 ## Laws
 
 Put RF12 and RF13 in `kalfa/config/src/SettingGroup.tuple-refusals.test.ts`. These laws only start a setting group,
-so [ADR 0098](../decisions/0098-each-package-owns-its-own-parts.md) places them with `SettingGroup`, not the CLI.
+so [ADR 2563](../decisions/2563-each-package-owns-its-own-parts.md) places them with `SettingGroup`, not the CLI.
 Reuse `startOn(group, app, { repo: text })`, `Reach` and `filePlace` from `SettingGroup.edit.test-support.ts`: that
 runner uses `SettingGroup.layer` and `MemoryFiles` and returns the start's `Exit`. Both files are in the
 `kalfa-config` layer; do not import `Cli.refusals.test-support.ts` from the higher `kalfa-config-cli` layer.

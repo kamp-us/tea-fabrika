@@ -127,7 +127,7 @@ output, not a law. 0594 is not reached: nothing here runs on the owner's Mac.
 ## Where a downstream project finds the archive
 
 The artifact is `kalfa-config-<sha>-attempt-<n>` on a `scheduled.yaml` run on main, kept 90 days
-(`retention-days`, a setting, 0069). It holds `kalfa-config-0.0.0.tgz` and `receipt.json`.
+(`retention-days`, a setting, 1827). It holds `kalfa-config-0.0.0.tgz` and `receipt.json`.
 
 ```sh
 # Sketch. The newest green full run on main that kept an archive.

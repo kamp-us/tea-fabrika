@@ -27,7 +27,7 @@ implemented by the strict shared resolver. This is neither an Elm state machine 
 already give the runner and people the two views they need. Plain Node reads the file, without installing anything:
 check sparsely checks out `.github/ci`, and scheduled checks out the full tree. Keep the JSON shape and schema in
 `config-value.mjs`, not in YAML or a second decoder. The lockfile pins Effect 4.1.3, fast-check 4.10.2 and Vitest 5.1.2;
-no dependency change. [ADR 0089](../decisions/0089-a-settings-value-is-plain-data.md) also favors plain data, but
+no dependency change. [ADR 1981](../decisions/1981-a-settings-value-is-plain-data.md) also favors plain data, but
 `@kalfa/config` is not needed at this no-install boundary.
 
 **Calls (95%):** Use `.github/ci/config.json`, initially `{}` plus a newline to take the existing defaults. Add an
@@ -54,11 +54,11 @@ forward without rebase, forced update or replacement PR. Re-review any changed p
 
 ## Record the decision and establish a safe base first
 
-**Call (99%):** Record a new, separately reviewed ADR using the next free number and the [ADR skill](../../.agents/skills/adr/SKILL.md).
-The owner changed a deliberate trade-off in [ADR 0099](../decisions/0099-turborepo-on-pnpm-workspaces-with-a-self-hosted-cache.md):
+**Call (99%):** Record a new, separately reviewed ADR, numbered and written by the [ADR skill](../../.agents/skills/adr/SKILL.md).
+The owner changed a deliberate trade-off in [ADR 2523](../decisions/2523-turborepo-on-pnpm-workspaces-with-a-self-hosted-cache.md):
 review and Git history now govern non-secret CI settings instead of unreviewed runtime tuning. Reversal changes both
 workflows and the operational trust boundary. In the ADR-only PR, write the new decision first and reword only the
-changed config-source sentences and variable audit/access consequence of 0099, pointing them to the new ADR. Do not
+changed config-source sentences and variable audit/access consequence of 2523, pointing them to the new ADR. Do not
 supersede the whole ADR, change its Turborepo work or turn its unaffected environment and pin rules into file settings.
 The owner ruling is the spec meanwhile, not a waiver of the separate green ADR PR or the code landing steps.
 
@@ -189,7 +189,7 @@ Neither an installed Worker grant nor a successful write is required. None of th
 | `.github/ci/config.test.ts`                                                 | Adapt the reviewed resolver laws and prove CLI and reporting boundaries.                                   |  0 (70–130 test lines) |
 | `.github/workflows/{check,scheduled}.yaml`                                  | Replace both raw bindings with the same file command. Keep other wiring untouched.                         |             6–14 total |
 | `.agents/skills/{lead,pr}/SKILL.md`, `.kalfa/runbooks/deploy-fabrikalfa.md` | Restore only current generic handoff and retire stale CI deployment guidance.                              |  0 (15–40 prose lines) |
-| `.kalfa/decisions/` new ADR and ADR 0099                                    | Separate decision-only PR, held pending a safe prerequisite.                                               |   0 (5–15 prose lines) |
+| `.kalfa/decisions/` new ADR and ADR 2523                                    | Separate decision-only PR, held pending a safe prerequisite.                                               |   0 (5–15 prose lines) |
 | `.kalfa/quests/t2530-config-unknown-key-PLAN.md`                            | Only file edited in this pass.                                                                             |                      0 |
 
 No new glossary term: **repository variable** keeps its meaning in `kalfa/codehost/GLOSSARY.md`; it is not a secret
@@ -197,7 +197,7 @@ or an environment variable. **CI config file** names the JSON file, not a new co
 
 ## Size
 
-1. Prepare the ADR and narrow 0099 amendment as one docs change, 2 files and about 30 agent minutes, excluding the
+1. Prepare the ADR and narrow 2523 amendment as one docs change, 2 files and about 30 agent minutes, excluding the
    chief's sequencing prerequisite and review. Do not publish it on the pinned unsafe base.
 2. Build the strict file cutover and current handoff together on #2797, 9 files and about 2–3 agent hours, including
    synthetic laws, plants and static revision proofs. No independently published strict-only or log-only slice.

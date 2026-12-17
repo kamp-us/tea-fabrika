@@ -1,4 +1,4 @@
-Approved by the lead agent, builds 0113, 0410, 0033, 0563, 0567, 0411 and 0579; body 54dc8f0528c9
+Approved by the lead agent, builds 3427, 0410, 0033, 0563, 0567, 0411 and 0579; body 54dc8f0528c9
 Plancheck-Version: 3
 
 ```ts
@@ -26,7 +26,7 @@ const program = Effect.gen(function* () {
 
 # Port typecheck.sh to TypeScript and Effect
 
-ticket: 766 (the 0113 ports), this slice: `scripts/typecheck.sh`
+ticket: 766 (the 3427 ports), this slice: `scripts/typecheck.sh`
 
 Writer: the plan step. Version: **today's tooling** (`scripts/`, the root `package.json`, `.github/ci`,
 lead scripts and skills). `next/` is not touched. Lead tooling is fast-tracked, and its code
@@ -44,7 +44,7 @@ with its 2026-11-15 amendment
 https://github.com/kamp-us/tea-fabrika/pull/1509), and
 (lead tooling follows `next/`'s
 rules). `records.ts resolve 0113 0410 0033` (2026-11-16): all three accepted; 0033 is amended by
-0070 and 0113. It holds (one typecheck at
+1830 and 3427. It holds (one typecheck at
 a time). Reads
 with,,,,,,,,,
 and. Each resolves as accepted
@@ -347,7 +347,7 @@ Two runs on the laptop, A (pid 4101) and B (pid 4102), `/tmp/fabrika-typecheck.l
 3. A: `named("tsgo")` is `listed { pids: [] }`: no wait. `Commands.run(PATCH)` spawns pid 4110,
    `running(some(4110))` writes `.child` = `4110\n`, it exits 0, `running(none)` removes `.child`.
    `CHECK` runs as pid 4111 the same way.
-4. A is killed with SIGKILL while 4111 runs. No finalizer runs (0061 says so; this is the guard
+4. A is killed with SIGKILL while 4111 runs. No finalizer runs (1802 says so; this is the guard
    outside the process).
 5. B's next look: label pid 4101 is `gone`; `.child` pid 4111 is running and started before
    `.child` was written: `held { pid: 4111, by: "child" }`. B waits, printing nothing more.
@@ -393,7 +393,7 @@ Notes:
   named path). A process-level form would take the machine's real lock and wait behind a real
   typecheck mid-law, which is ticket 1008's flake. The lead checked this change to E1 ("R4 gives
   every shell one fixed lock file") by hand: it is not a loosening.
-- **0113's "laws run on the test layer without a real process":** N1 to N4 do. E2 to E6, I1 to I6,
+- **3427's "laws run on the test layer without a real process":** N1 to N4 do. E2 to E6, I1 to I6,
   N5 and N6 are the small real set. N5 and N6 start real processes but only short `node`, `pgrep`
   and `ps` runs; if the tests step finds they need the `.integration.` name under
   `fabrika/integration-test-name`, they move to `scripts/typecheck.integration.test.ts`.
@@ -647,7 +647,7 @@ another package's script runs would be a fourth way.
 ```jsonc
 // scripts/tsconfig.json, sketch.
 {
-  // The typecheck's port (0113, ticket 766), lead tooling, in a program of its own. It imports no
+  // The typecheck's port (3427, ticket 766), lead tooling, in a program of its own. It imports no
   // @demlik/tea, so it needs no duplicate-package allowance: the base's one is `.agents/**` alone
   // (oxlint-plugins/duplicate-packages.test.ts). The other scripts here are not checked yet.
   "extends": "../tsconfig.base.json",

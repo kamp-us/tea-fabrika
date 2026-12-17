@@ -42,7 +42,7 @@ the owner's call, in the middle of the tests step.
 | the commit after it | S7, the plants, lint, ratchet, typecheck; this file; the second tests run row | the tests step's last commit                       |
 
 8eab399's message carries a `Co-authored-by: Claude` trailer that the commit script added. The
-tests step points out that 0161 says no trailer names a chat tool. It is left as it is, since
+tests step points out that 3682 says no trailer names a chat tool. It is left as it is, since
 history is never rewritten; the squash message is what lands on main.
 
 ## Laws

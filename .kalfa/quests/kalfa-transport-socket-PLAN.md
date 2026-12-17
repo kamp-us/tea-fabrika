@@ -51,7 +51,7 @@ clicks.pipe(
 Each is a call this plan takes and builds on. Under 80% sure, it says what would settle it.
 
 - **A value's frame uses the one method `"value"` (75%).** JSON-RPC 2.0 needs a `method` on every notification, and
-  neither decision 0039 nor the protocol names one for a value stream. One fixed word keeps `encode(schema)` a
+  neither decision 1691 nor the protocol names one for a value stream. One fixed word keeps `encode(schema)` a
   one-argument call, as the owner's sketch has it, and leaves other words (`challenge`, `hello`, `ping`) free for
   https://github.com/kamp-us/tea-fabrika/issues/2068 and https://github.com/kamp-us/tea-fabrika/issues/2069, which
   send their own frames through `Format`. `decode` refuses a frame with another method, so a hello or a ping that
@@ -97,7 +97,7 @@ the laws every socket Layer passes (https://github.com/kamp-us/tea-fabrika/issue
 - The sibling tickets 2067, 2068, 2069 and 2071, for what they will need from this one: 2067's `frame` handler reads a
   frame's trace through `Format`, 2068 sends a challenge and a hello on the same socket, 2069 puts `Stalled` into
   `socket`'s errors, and 2071's laws need a close seen by both ends and a failure that ends the stream as `SocketError`.
-- Decisions 0016, 0039, 0040, 0047, 0048, 0050, 0063 and 0079 whole; `kalfa/AGENTS.md`; `kalfa/transport/GLOSSARY.md`.
+- Decisions 0016, 1691, 0040, 1712, 1715, 1746, 1807 and 1882 whole; `kalfa/AGENTS.md`; `kalfa/transport/GLOSSARY.md`.
 - `rg -il` over `.kalfa/decisions`, `.kalfa/glossary`, `.kalfa/patterns` and `.kalfa/runbooks` for "socket",
   "traceparent|trace context|_meta", "json-rpc|jsonrpc", "frame", "in-memory|memory pair|joined sockets" and
   "integration test". Every hit read. Patterns read: `effect-errors-keep-their-cause.md`,
@@ -500,7 +500,7 @@ sentence: Transport imports no kalfa package and ranks lowest. When 2069 makes i
 
 - The method word `"value"`, the clean close code 1000, and the `traceparent` and `tracestate` rules: not settings. They
   are the wire, which both ends must agree on, so a settings file on one end could only break it.
-- Which format a place uses: not a setting. It is a Layer joined at the top beside the socket Layer, as decision 0039
+- Which format a place uses: not a setting. It is a Layer joined at the top beside the socket Layer, as decision 1691
   says, and a test passes its own.
 - The memory pair's capacity: there is none to set (see the memory pair).
 - The ping interval, and a wait for the first frame: settings, but 2069's.
@@ -562,7 +562,7 @@ sentence: Transport imports no kalfa package and ranks lowest. When 2069 makes i
   reads `RpcMessage`s; not used), `Schema.UnknownFromJsonString`, `Schema.Json` and `Schema.toCodecJson` (used), Effect's
   `HttpTraceContext.w3c` (used to read `traceparent`), `HttpTraceContext.toHeaders` (takes a whole `Span` and adds B3;
   the write is one template line instead), and npm's `@opentelemetry/core` W3C propagator (a Telemetry import, refused
-  by decision 0063).
+  by decision 1807).
 - `kalfa/transport/src/Traced.ts`: searched Effect's `Tracer.ExternalSpan` (used as the trace) and a `Traced` in the repo
   (none).
 - `kalfa/transport/src/Transport.ts`: searched `Socket.toChannelString`, `Stream.pipeThroughChannel`, `Stream.mapEffect`,
@@ -590,7 +590,7 @@ sentence: Transport imports no kalfa package and ranks lowest. When 2069 makes i
 - The memory pair is unbounded, fails a write after close, and gives 1000 for a closed scope (85%).
 - The three doubts at the top: 75%, 75%, 75%.
 - No `Traced.current` helper that reads the current span into a `Traced` (75%): no criterion asks for it, and the first
-  sender (Ledger's `/transport`, decision 0079) knows which span it wants. `## Findings` 1 keeps it.
+  sender (Ledger's `/transport`, decision 1882) knows which span it wants. `## Findings` 1 keeps it.
 
 ## Validation
 
@@ -647,7 +647,7 @@ Estimate: 4 steps, $44
 
 None.
 
-Every doubt above picks how the code does what decisions 0016 and 0039 and the protocol already say, so the lead's
+Every doubt above picks how the code does what decisions 0016 and 1691 and the protocol already say, so the lead's
 read settles it, and none goes to the owner.
 
 ## Lead's calls at signing (2026-11-23)
@@ -658,8 +658,8 @@ read settles it, and none goes to the owner.
 
 1. **No helper turns the current span into a `Traced`.** Every sender that wants its trace carried builds an
    `ExternalSpan` from `Effect.currentParentSpan` by hand. Proof: the ticket's criteria and 1767's answers name
-   `Traced` and no maker. The first sender (Ledger's `/transport`, decision 0079) should add `Traced.current(value)`, or
+   `Traced` and no maker. The first sender (Ledger's `/transport`, decision 1882) should add `Traced.current(value)`, or
    ask for it here.
-2. **The `transport.socket` span has no measures.** Decision 0063's "record wide" would put frame counts and bytes on
+2. **The `transport.socket` span has no measures.** Decision 1807's "record wide" would put frame counts and bytes on
    it, and the ticket asks for none. A later Transport ticket can add `kalfa.transport.*` attributes; before v0.0.0 no
    data is lost by waiting.

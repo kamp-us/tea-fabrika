@@ -1,4 +1,4 @@
-Approved by the lead agent, builds 0089; body 4a59df330a1f
+Approved by the lead agent, builds 1981; body 4a59df330a1f
 Plancheck-Version: 3
 
 # Plan: a type law that an interface value type is refused (ticket 1996)
@@ -9,7 +9,7 @@ https://github.com/kamp-us/tea-fabrika/pull/1922 (issue 1839), under
 [Configuration's protocol](https://github.com/kamp-us/tea-fabrika/issues/1749). Words: `kalfa/config/GLOSSARY.md`,
 unchanged.
 
-Decision 0089 (`.kalfa/decisions/0089-a-settings-value-is-plain-data.md`) says a setting's value type written as an
+Decision 1981 (`.kalfa/decisions/1981-a-settings-value-is-plain-data.md`) says a setting's value type written as an
 `interface`, `Schema.Opaque` included, does not compile at `Setting.make`, because the type cannot tell an interface
 from a class. The code does refuse it today: `NotPlain` in `kalfa/config/src/Declaration.ts` walks a record only when
 it meets `{ readonly [key: string]: unknown }`, and an interface has no implicit index signature, so it falls to the
@@ -149,7 +149,7 @@ functions are never called, as today.
 | `undefined` with `exactOptionalPropertyTypes` off                | not reachable: the repo's base tsconfig turns it on (line 8) | none     |
 | a widened type, `Schema.Codec<object>`                           | not an interface; see Findings 2                             | none     |
 
-**The run-time guard.** Decision 0089's check at group make (B17 in `.kalfa/quests/kalfa-config-declare-PLAN.md`)
+**The run-time guard.** Decision 1981's check at group make (B17 in `.kalfa/quests/kalfa-config-declare-PLAN.md`)
 accepts a value whose type was an interface, and that is right: decoded by a `Schema.Struct`, it is a plain object at run
 time, and the check freezes it deep. The interface refusal guards the type, for the day a caller's interface is
 implemented by a class. No run-time hole remains to fail loudly.
@@ -269,7 +269,7 @@ Estimate: 4 steps, $20
 
 ## Records
 
-- No new glossary term and no decision record: the rule is decision 0089's, unchanged.
+- No new glossary term and no decision record: the rule is decision 1981's, unchanged.
 
 ## What fact is lost if it is not recorded now
 
@@ -280,7 +280,7 @@ of the plant runs, in the pull request body, keeps it.
 
 - Whether plant (g) is really missed by today's T6 lines: read in the types, not compiled (the call at the top).
 - Whether a schema kind no line tries is judged right, such as `Schema.declare` with a hand-made type or a template
-  literal: decision 0089 names that doubt, and this ticket does not close it.
+  literal: decision 1981 names that doubt, and this ticket does not close it.
 - A refused interface reads as the long `NotPlainData` key in the compiler's message; whether a caller understands
   that it must write a `type` is for the README (Findings 1), not a law.
 
@@ -288,12 +288,12 @@ of the plant runs, in the pull request body, keeps it.
 
 None.
 
-Each choice picks how the test does what decision 0089 and the ticket already say.
+Each choice picks how the test does what decision 1981 and the ticket already say.
 
 ## Findings
 
 1. `kalfa/config/README.md`, "A setting's value is plain data" (line 77), does not say that a value type written as an
-   `interface` is refused and must be written as a `type`, which decision 0089's consequences say and
+   `interface` is refused and must be written as a `type`, which decision 1981's consequences say and
    `Declaration.ts`'s `NotPlain` comment says. A caller who meets the error has no guide in the README. One sentence
    fixes it; the lead may fold it into this pull request's build step or ticket it.
 2. A schema typed wide, such as `Schema.Codec<object>`, has the value type `object`. Whether `NotPlain<object>` answers

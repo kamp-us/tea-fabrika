@@ -16,7 +16,7 @@ One line of product code changes: `append` in `kalfa/program/src/cloudflare/inte
 
 Why that is the whole fix: the Ledger answers an append under a used id with another type or body as `IdReused`
 (`decide` in `kalfa/ledger/src/internal/checks.ts`, step 1 of decision
-[0078](../decisions/0078-admissions-join-as-a-list-and-run-on-every-entry.md)), and `append` already counts `IdReused`
+[1881](../decisions/1881-admissions-join-as-a-list-and-run-on-every-entry.md)), and `append` already counts `IdReused`
 as written. A `refused` and a `shown` always differ in `type`, so the catch-up's `shown` for a step whose `refused`
 landed is always `IdReused`, never a second entry. The row is then put, and the next wake has no gap.
 
@@ -77,8 +77,8 @@ the glossary drop the "may be followed by a `shown`" caveat.
   `about-the-cloudflare-runner.md`; `how-to/run-a-page-loop.md`, `run-programs-on-cloudflare.md`;
   `kalfa/program/GLOSSARY.md`; `.changeset/README.md`.
 - Settled search over `.kalfa/decisions .kalfa/glossary .kalfa/patterns .kalfa/runbooks`: "output stream|outputs/" and
-  "shown entr|refused entr" (no hits); "IdReused|reused id|idempot" and "entry id" (0052, 0076, 0078, 0081, 0105;
-  0078 step 1 is the one that rules here).
+  "shown entr|refused entr" (no hits); "IdReused|reused id|idempot" and "entry id" (0052, 1878, 1881, 1885, 2775;
+  1881 step 1 is the one that rules here).
 - Repo search for other writers or readers of the ids (`EntryName.make("shown")`, `shown:${`, `outputStream(`): only
   `outputs.ts`, its laws and the docs. `fabrika/` hits named `refused:` are unrelated test ids.
 - No new dependency or API: `child`, `EntryName` and `IdReused` are already imported.
@@ -94,7 +94,7 @@ the glossary drop the "may be followed by a `shown`" caveat.
   (Phoenix JS client docs, recalled.)
 - **Idempotency keys.** Stripe keys a request, not its result: a retry under the same key gets the first result, and the
   same key with other parameters is refused. EventStoreDB dedups appends by event id the same way. Our Ledger is that
-  rule (0078), so keying the entry by the step alone makes the Ledger itself hold "one entry per step". (Stripe API
+  rule (1881), so keying the entry by the step alone makes the Ledger itself hold "one entry per step". (Stripe API
   docs, "Idempotent requests"; EventStoreDB docs, "Idempotence"; both recalled.)
 - Option 1 of 3482 (check the stream has not moved) is the optimistic-concurrency way; the owner turned it down because
   it makes the runner track the stream's position, a fourth place that records progress.

@@ -159,7 +159,7 @@ Calls made here, each in one line:
   (`next/AGENTS.md`, "A folder of libfabrika is a module"); a data folder there would read as a module that is not one.
   The package root keeps the folder names `sshsig/` and `hands/` the old `fixtures/next/` used, so the READMEs and the
   plan notes that name them stay readable.
-- **Move, not declare** (95%). Decision 0098: a package owns its own parts, and these two folders have one reader each.
+- **Move, not declare** (95%). Decision 2563: a package owns its own parts, and these two folders have one reader each.
   The move is also the only one of the two that reaches fabrika's hash (the table above).
 - **No `next/packages/libfabrika/turbo.json`** (95%). After the move nothing is left to declare.
 - **Fabrika keeps importing libfabrika's test support** as it does. Node resolves the pnpm link to its real path, so
@@ -185,7 +185,7 @@ Calls made here, each in one line:
 
 No new test file. The move is held by the tests that already read the vectors: they fail at import if the path is
 wrong, and they are the only readers. A committed test that runs `turbo --dry=json` to check hashes would be custom
-tooling for something the move makes true by construction (decision 0100), so the hash proof is a by-hand check
+tooling for something the move makes true by construction (decision 2602), so the hash proof is a by-hand check
 recorded in the pull request body.
 
 | #   | Law                                                                                                                                  | Kind                                                                                       | Inputs                                                                                | Plant (the wrong code that turns it red)                                                                                                                   |
@@ -203,13 +203,13 @@ before and after the byte edit, then `git checkout` the file.
 
 The brief asks whether a law should hold this line for reads added later. No standard tool does: turbo does not
 sandbox, and the custom lint rule that tried (`fabrika/declared-reads`) was deleted on purpose in
-https://github.com/kamp-us/tea-fabrika/pull/2639, so a new custom check would walk that back (decision 0100).
+https://github.com/kamp-us/tea-fabrika/pull/2639, so a new custom check would walk that back (decision 2602).
 
 | Option                                                                                                             | What it catches                                                                                                                                                                    | Cost                                                                                                                                                                                                                   | Lean         |
 | ------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
 | A. Nothing new; review and this sweep                                                                              | the reads that exist today                                                                                                                                                         | none                                                                                                                                                                                                                   | **yes, 75%** |
 | B. The scheduled full run's `test` leg passes turbo's own `--force` (`.github/workflows/scheduled.yaml`, one flag) | a stale green from an undeclared read, as a red `ci-scheduled` issue within about an hour of the main push that caused it, but only once the read's file changes and breaks a test | that leg reruns every package's plain tests at full depth each run, with no cache hits; not measured (a `fast-times` labeled pull request's "whole-repo times" step runs the same forced command and would measure it) | maybe later  |
-| C. A custom check (a lint rule, a traced run, a Vitest file-system guard)                                          | new reads as they are written                                                                                                                                                      | a custom tool, against 0100 and pull request 2639                                                                                                                                                                      | no           |
+| C. A custom check (a lint rule, a traced run, a Vitest file-system guard)                                          | new reads as they are written                                                                                                                                                      | a custom tool, against 2602 and pull request 2639                                                                                                                                                                      | no           |
 
 Why A: the risk is narrow. Every cached test read today is inside its package, a declared dependency, or declared, and
 the two that were not had one reader each. The trace method above can be rerun by hand (about 45 minutes on a 4-core box,

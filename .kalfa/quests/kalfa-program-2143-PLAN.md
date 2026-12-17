@@ -5,7 +5,7 @@ Plancheck-Version: 3
 This is the kalfa packages (`kalfa/`): `@kalfa/program`, its core and its ledger entry point. It is not today's frozen
 version and not `next/`. The ticket is https://github.com/kamp-us/tea-fabrika/issues/2143. Its parent is the settled
 protocol, https://github.com/kamp-us/tea-fabrika/issues/1765, with the owner's answers from
-https://github.com/kamp-us/tea-fabrika/issues/1900, decisions 0009, 0020, 0065, 0078 and 0090, and the map's decided
+https://github.com/kamp-us/tea-fabrika/issues/1900, decisions 0009, 0020, 1811, 1881 and 0090, and the map's decided
 comments on https://github.com/kamp-us/tea-fabrika/issues/3179 (3189: the program chain to a pane; 3190: a press is an
 inbox append checked at the Ledger's object). The branch `umut/t2143-inbox-on-ledger` stacks on 2137's
 `umut/t2137-process-send` (https://github.com/kamp-us/tea-fabrika/pull/3290). It lands as one pull request, after 3290.
@@ -15,7 +15,7 @@ inbox append checked at the Ledger's object). The branch `umut/t2143-inbox-on-le
 import * as MemoryLedger from "@kalfa/ledger/memory";
 import { InboxLedger, JournalLedger, ProcessLedger } from "@kalfa/program/ledger";
 
-// The Ledger runs Program's inbox admission on every append, as it runs Identity's and Permissions' (decision 0078).
+// The Ledger runs Program's inbox admission on every append, as it runs Identity's and Permissions' (decision 1881).
 const ledger = MemoryLedger.layer(MemoryLedger.defaults, [InboxLedger.Admission]).pipe(
   Layer.provide(InboxLedger.admission),
 );
@@ -43,11 +43,11 @@ The owner is away, so each line is a lane call the lead can take or flip in the 
 1. **The send's "expectedRevision of the registry stream's head" becomes Program's inbox admission (75%).** What the
    Ledger allows, read in the code: `AppendOptions.expectedRevision` is "the revision of the stream's head the writer
    read" for the stream being appended to (`kalfa/ledger/src/Ledger.ts`), and `decide` compares it with that one
-   stream's head (`kalfa/ledger/src/internal/checks.ts`). A `RemoteLedger` has no transaction (decision 0076), and
+   stream's head (`kalfa/ledger/src/internal/checks.ts`). A `RemoteLedger` has no transaction (decision 1878), and
    decision 0090 names this exact gap: "one expected revision guards one stream ... a two-stream read there reopens
    this." So the ticket's literal shape cannot be written over a `RemoteLedger`. What the Ledger does allow is an
    admission: a synchronous rule that runs inside the append's own transaction with a handle that reads any stream
-   (decision 0078, `LedgerAdmission.ts`), on every provider, the Ledger object on Cloudflare included (`LedgerObject`
+   (decision 1881, `LedgerAdmission.ts`), on every provider, the Ledger object on Cloudflare included (`LedgerObject`
    takes `admissions`). Program ships `InboxLedger.Admission`: for an entry on `inbox/<name>`, it folds the facts on
    `processes/<name>` and refuses unless the name is live or owed a restart. The check and the append are then one
    atomic act, so a process that ends during a send makes the append fail, and the send fails `NoProcess` with
@@ -62,7 +62,7 @@ The owner is away, so each line is a lane call the lead can take or flip in the 
    - _A cross-stream `expectedRevisions` on `append`:_ a change to the Ledger's protocol, the owner's to decide.
      The cost: the app must list `InboxLedger.Admission` among its Ledger's admissions. Without it every send still
      decides right except in the race, and a press is not checked. A law in this package runs every inbox law with it
-     listed, and the README says so, as decision 0078 says each app keeps a law for Identity's and Permissions'.
+     listed, and the README says so, as decision 1881 says each app keeps a law for Identity's and Permissions'.
 2. **On the ledger, a supervised death makes the name `down`, written as `exited { ..., down: true }`, then `owed` or
    `ended` (70%).** A send on the ledger must tell live, down, owed and gone apart from the facts alone, since the
    target may run at another place. 2144 wrote `started` and `exited` only, and its plan said "if 2137's plan wants
@@ -152,7 +152,7 @@ writer's clock. Nothing in Program reads that slot back. A failed Ledger is `Pro
 
 ## How others do it
 
-- **Erlang/OTP** (decision 0065). `Name ! Msg` to a registered name looks the name up and sends in one VM step; a
+- **Erlang/OTP** (decision 1811). `Name ! Msg` to a registered name looks the name up and sends in one VM step; a
   name nobody holds raises `badarg`, and a message to a pid that has just died is dropped silently. A supervisor
   restart registers the name again. (https://www.erlang.org/doc/system/ref_man_processes.html, from memory, not
   re-read for this plan.) 1900's rule is stricter: a failed send keeps nothing, which needs the lookup and the
@@ -164,7 +164,7 @@ writer's clock. Nothing in Program reads that slot back. A failed Ledger is `Pro
 - **DynamoDB `TransactWriteItems`** carries a `ConditionCheck` on another item, checked by the server in the same
   transaction as the write (from memory). That is the admission's shape: the condition runs where the data is.
 - **Our base.** Decision 0009: an inbox is a ledger stream with many writers, deduped by id, and "who may write what is
-  a `LedgerAdmission` ... not code spread across callers". Decision 0078: admissions run on every entry, inside the
+  a `LedgerAdmission` ... not code spread across callers". Decision 1881: admissions run on every entry, inside the
   append, with a handle that reads. 3190's decided answer already puts a press's check at the Ledger's object, through
   `admissions`, before the inbox append. Issue 1876: a wake is a hint; a runner must find entries it was not woken
   for. The Ledger's glossary names that timer **Recheck**, and the Cloudflare stub already rechecks every 20 seconds
@@ -181,8 +181,8 @@ writer's clock. Nothing in Program reads that slot back. A failed Ledger is `Pro
 ## Searched first
 
 - `rg -il` over `.kalfa/decisions`, `.kalfa/glossary`, `.kalfa/patterns`, `.kalfa/runbooks` for `inbox`, `admission`,
-  `expected revision|expectedRevision`, `recheck|re-read`, `reply link|writer's clock`. Read: 0009, 0020, 0065, 0076,
-  0078, 0081, 0090.
+  `expected revision|expectedRevision`, `recheck|re-read`, `reply link|writer's clock`. Read: 0009, 0020, 1811, 1878,
+  1881, 1885, 0090.
 - Glossaries: `kalfa/program/GLOSSARY.md` (whole), `kalfa/ledger/GLOSSARY.md` (whole), `kalfa/telemetry/GLOSSARY.md`
   (Link, Trace stamp).
 - Issues: 2143, 2137 (the lead's calls), 2141 (the calls on pull-on-ask), 1765, 1900, 1764 ("the reply link and the

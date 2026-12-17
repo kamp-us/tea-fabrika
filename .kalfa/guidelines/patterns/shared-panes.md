@@ -36,13 +36,13 @@ scout's link drops                      its mark says "away"; about 10 minutes l
 - **Designed.** Each line's job belongs to whoever sent it, and each write has one signer. The pane has no writer of
   its own.
 - **Designed.** Whether a sender may send an input is a Permissions check on the sender, the same for a person and an
-  agent ([decision 0113](../../decisions/0113-people-and-agents-are-equal-callers.md)), never by which pane it came from and never by hiding a button. So
+  agent ([decision 3427](../../decisions/3427-people-and-agents-are-equal-callers.md)), never by which pane it came from and never by hiding a button. So
   "Your turn" is true in a shared pane. An agent has no permission to answer a question unless its human grants it,
   and without it gets a refusal (decided 2026-12-06). Permissions has no relation for "may send this input" yet.
 - **Designed.** An agent sends whole lines, shown whole under its name as they begin, with no typing animation. It
   never types into the person's line.
-- **Designed.** `ctrl+c` clears the person's own line and touches no process ([0138](../../decisions/0138-fabsh-is-one-process-per-open-prompt-and-it-sends-one-input-per-line.md)). `stop` or `kill` ends an agent for
-  good ([0141](../../decisions/0141-a-persons-stop-or-kill-is-final-and-a-flow-that-is-gone-for-good-takes-its-steps-with-it.md)). An
+- **Designed.** `ctrl+c` clears the person's own line and touches no process ([3595](../../decisions/3595-fabsh-is-one-process-per-open-prompt-and-it-sends-one-input-per-line.md)). `stop` or `kill` ends an agent for
+  good ([3610](../../decisions/3610-a-persons-stop-or-kill-is-final-and-a-flow-that-is-gone-for-good-takes-its-steps-with-it.md)). An
   agent's arrival and its lines never move focus. A handover is said in one line each way.
 - **Designed.** Following another pane, as Zed's follow does, is out: it keeps the person watching in one place and
   acting in another.

@@ -1,6 +1,6 @@
 // Test helpers for a typecheck law that lives in a Promise-based file (typecheck.integration.test.ts), so that file
 // need not import Effect. The file name is the one
-// code-graph reads as test support (`test-helper.ts`). Ticket 766, today's tooling (0113), following
+// code-graph reads as test support (`test-helper.ts`). Ticket 766, today's tooling (3427), following
 // fabrika/'s rules (0033).
 import { NodeServices } from "@effect/platform-node";
 import { Effect, Layer } from "effect";

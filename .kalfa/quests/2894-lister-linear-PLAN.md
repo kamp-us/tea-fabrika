@@ -212,7 +212,7 @@ timed law would be flaky at any size a test can afford (PR 2882's plan measured 
 What no law here can see: that `lister` uses `gather`. A plant that writes the spread step inline in `lister` keeps F36
 green and F37 green. The plan closes that by shape: `lister` has no step of its own; `firstEntries` is built from
 `gather` and `full`, which F36 holds. A lint rule for "no spread of an accumulator" would be a custom rule for one line,
-which decision 0100 says not to add while a law holds the rule. The review checks it.
+which decision 2602 says not to add while a law holds the rule. The review checks it.
 
 No law needs a real process; no host-only law.
 

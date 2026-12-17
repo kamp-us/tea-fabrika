@@ -4,7 +4,7 @@
  * **Details**
  *
  * It imports no kalfa package. `layer` checks its seed when it is called and throws there, so a bad seed never loads, as a bad model never loads. It
- * refuses what a real store's admission would refuse (decision 0078): a relation the object's type does not declare, a subject of a type the relation does
+ * refuses what a real store's admission would refuse (decision 1881): a relation the object's type does not declare, a subject of a type the relation does
  * not list, a malformed reference, and two holders of a one-relation on one object. The same fact twice is kept once. Its reads never fail.
  */
 import { Effect, Layer } from "effect";

@@ -64,7 +64,7 @@ Findings), and that is a new ticket, not this pull request.
   that can map a file to the wrong group.
 - **Where shared test helpers live.** A shared world builder for a law family lives in a `*.test-support.ts` beside its
   tests (`kalfa/ci/src/CI.test-support.ts`, `Slots.test-support.ts`, `next/packages/libfabrika/src/node/
-  ProgramMail.test-support.ts`). Decision [0098](../decisions/0098-each-package-owns-its-own-parts.md): each module owns
+  ProgramMail.test-support.ts`). Decision [2563](../decisions/2563-each-package-owns-its-own-parts.md): each module owns
   its own test support, and a test-support file shared by several modules is split once it grows past a few hundred
   lines.
 
@@ -74,7 +74,7 @@ Findings), and that is a new ticket, not this pull request.
 
 The helpers that two or more groups use go to a new `kalfa/ci/src/CI.world.test-support.ts`, not into
 `CI.test-support.ts`. Why: `CI.test-support.ts` is 770 lines and is already shared with three
-`src/github/GitHubBuildHost*.test.ts` files, so by 0098 it should not grow by another 200 lines of CI-only helpers. The
+`src/github/GitHubBuildHost*.test.ts` files, so by 2563 it should not grow by another 200 lines of CI-only helpers. The
 new file holds only what the CI laws use to drive CI: the world, the calls and the play loop. Cost: one more file name.
 The other way (append to `CI.test-support.ts`) also passes every lint; the lead can pick it, and then the plan below is
 the same with that file name.

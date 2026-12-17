@@ -10,7 +10,7 @@
  * permission it does not declare does not compile. `Permission<Self>()(id, { model, on, permission
  * })` is a right: its class is the context key of its proof, and `within` is its check.
  * `provide(proof)` puts a proof into an Effect's context, and `recheck` checks it again on newer
- * rows. After phoenix's capabilities (0107), with five changes: names come from the model, rewrites
+ * rows. After phoenix's capabilities (2924), with five changes: names come from the model, rewrites
  * are per permission, the store fails typed, `Denied` carries who, what and which object, and a
  * proof carries the object it checked.
  */

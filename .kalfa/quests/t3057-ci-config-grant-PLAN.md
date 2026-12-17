@@ -58,8 +58,8 @@ exact repository, and GitHub's implicit `metadata: read`. Reject extra scope for
 when the generic wider-grant setting allows it. Reject a stray Variables permission on old asks,
 including Variables read-only, which otherwise maps to no action. Keep the existing proof and
 grant import rules.
-[App login decision](../decisions/0103-the-github-app-logs-in-with-octokit-auth-app.md) ·
-[Grant scope decision](../decisions/0104-a-grant-records-what-the-host-really-opens.md)
+[App login decision](../decisions/2655-the-github-app-logs-in-with-octokit-auth-app.md) ·
+[Grant scope decision](../decisions/2731-a-grant-records-what-the-host-really-opens.md)
 
 After the live mint check confirms the field, add optional `"read" | "write"` at the typed token
 boundary. Keep Login's exact-type law against the pinned description plus this one wire-verified field.

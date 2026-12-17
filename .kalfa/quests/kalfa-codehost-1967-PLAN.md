@@ -3,7 +3,7 @@
 This is the kalfa packages (`kalfa/`): not today's frozen version and not `next/`. The ticket is
 https://github.com/kamp-us/tea-fabrika/issues/1967. Its "Amended 2026-11-30" note wins over its original text, and its
 two comments hold (a setting is plain data; `codehost.grant.lasts` is text read with `Schema.DurationFromString`,
-decision 0089). It is on the path of the map https://github.com/kamp-us/tea-fabrika/issues/2659 (job 1). One pull
+decision 1981). It is on the path of the map https://github.com/kamp-us/tea-fabrika/issues/2659 (job 1). One pull
 request, https://github.com/kamp-us/tea-fabrika/pull/2701, branch `fabrikalfa/codehost-grant-1967`: the core, `/memory`
 and `/test` of `kalfa/codehost`, with the laws run on `/memory`. `/github` stays without grants; that is
 https://github.com/kamp-us/tea-fabrika/issues/2662.
@@ -30,12 +30,12 @@ Layer.provideMerge(MemoryHost.grants(grantValues), MemoryHost.layer(host, values
 
 1. **One repository per ask, 70%.** The ticket says "some repositories". A permission check is one subject, one
    permission, one object (`kalfa/permissions/README.md`, "Make a permission"), and a Permission class is one slot in
-   an Effect's needs, so one guard gives one proof for one object. Decision 0057's reason ("one honest check on one
+   an Effect's needs, so one guard gives one proof for one object. Decision 1796's reason ("one honest check on one
    secret would open every secret") then says the object must be the one repository, and an ask of two repositories
    would need two proofs of one class, which one slot cannot hold. Job 1 needs one repository
    (https://github.com/kamp-us/tea-fabrika/issues/2411 is in this repository). A GitHub installation token covers
    repositories of one account only, so a multi-repository grant is narrow on GitHub anyway. What would change it: an
-   object for an owner (`owner:kamp-us`), which opens every repository of the owner from one check, the thing 0057
+   object for an owner (`owner:kamp-us`), which opens every repository of the owner from one check, the thing 1796
    rejected for secrets. A later many-repository ask is many asks, or its own ticket. The lead may take this call or
    send it to the owner; nothing is built on it before then.
 2. **A grant that opens less than asked is refused too, 80%.** The ticket only names "wider". A narrower grant moves
@@ -63,10 +63,10 @@ app records each grant and each permission decision.
   records; the packages do not"); 2662 (GitHub's side), 2663 (the comment, in flight), 2667 (the app records grants
   and decisions), 1954 (the narrowed installation token), 1755 (the protocol, with the original `grant(ask, key)`
   sketch and "the app's program keeps the ask and the grant's public fields").
-- Decisions 0047, 0050, 0057, 0063, 0089, 0103; `rg -il "access grant|grant"`, `"proof|object field"`,
+- Decisions 1712, 1746, 1796, 1807, 1981, 2655; `rg -il "access grant|grant"`, `"proof|object field"`,
   `"plural service|service name"` over `.kalfa/decisions`, `.kalfa/glossary`, `.kalfa/patterns`, `.kalfa/runbooks`:
-  every hit read. Nothing settles the grant's object; 0057 settles how a proof is checked.
-  `.kalfa/glossary/GLOSSARY-MAP.md` line 182 still says "Code hosting uses Secrets for the key", which 0103 ended.
+  every hit read. Nothing settles the grant's object; 1796 settles how a proof is checked.
+  `.kalfa/glossary/GLOSSARY-MAP.md` line 182 still says "Code hosting uses Secrets for the key", which 2655 ended.
 - Main at 3a86af5: all of `kalfa/codehost/src`, its README and glossary; `kalfa/secrets/src/Secret.ts`, `Name.ts`
   (`Proof`, `object`), `internal/use.ts` (`prove`), `Recorder.ts`; `kalfa/permissions/README.md` ("Record a decision",
   the reference rule), `src/Proof.ts`; `kalfa/config/src/SettingGroup.ts` (a value's field is the last word of its
@@ -98,7 +98,7 @@ app records each grant and each permission decision.
 - **Short-lived credentials** (AWS STS session policies, HashiCorp Vault leases; from memory, not read this session):
   a session's rights are capped by what was asked, and its life is the sooner of the asked time and the issuer's cap.
   That is `min(asked + lasts, host's expiry)`.
-- **Secrets in this repo** (decision 0057, `kalfa/secrets/src/internal/use.ts` `prove`): a use asks the app's proof by
+- **Secrets in this repo** (decision 1796, `kalfa/secrets/src/internal/use.ts` `prove`): a use asks the app's proof by
   a key in its requirements, reads only the proof's `object`, and dies on a mismatch before any store is asked. The
   grant does exactly this.
 - **Effect** (`node_modules/effect/AGENTS.md`, "Context.Service"): a need left in `R` does not run, which is the whole
@@ -122,7 +122,7 @@ export type Action = typeof Action.Type;
 export const Actions = Schema.Array(Action).check(Schema.isMinLength(1), inOrderNoRepeat);
 export type Actions = typeof Actions.Type;
 
-/** What the grant reads from a proof: the object the app's permission check was for. Any value with it counts (0057). */
+/** What the grant reads from a proof: the object the app's permission check was for. Any value with it counts (1796). */
 export interface Proof { readonly object: string }
 
 /** The object a permission check names for an ask of this repository: `repository:` and the path, as written. */
@@ -354,12 +354,12 @@ https://github.com/kamp-us/tea-fabrika/issues/2662.
 - **The proof's object is `repository:<path>`, 80% (with doubt 1 above).** Codehost declares it as `object(path)`, as
   Secrets declares `secret:<name>`, so the app's model has a type `repository` and checks `ask.object`. The path is
   kept exactly, letter case included, like every repository path in this package. A proof for another object is a
-  defect, never a typed error, and the host is never asked (0057, Secrets' `prove`). A path that holds `:` or `#` is a
+  defect, never a typed error, and the host is never asked (1796, Secrets' `prove`). A path that holds `:` or `#` is a
   valid repository path here but no Permissions reference, so a real Permissions check of it dies; GitHub's names
   hold neither, and the README says so.
 - **Codehost reads only `object`, never `permission`, 90%.** Which Permission class goes with which actions is the
   app's code, written once beside the ask, as a Secret's key is written beside its name. Reading `permission` would
-  make the app name its permissions after this package's actions, which 0047 rules out.
+  make the app name its permissions after this package's actions, which 1712 rules out.
 - **`AccessGrants` is its own service with its own layer function, 85%.** As `Writer` is beside `CodeHost`: a program
   that only reads or writes cannot ask for a grant, and an adapter that has none (`/github` today) offers none, with no
   stub. `grant` stays the ticket's one call. Plural like Secrets' `Secrets`, the service that gives secrets.
@@ -522,7 +522,7 @@ that law belongs to the app, where both are joined (Findings, 2667).
 | `kalfa/codehost/README.md`                       | first lines name grants; new "Access grants" (the ask, the proof and its object, the rule, failures, the span, the two settings) with "Recording an access grant and its permission decision" in the shape of "Recording a write"; the adapter's side gains `make(give, grantValues)`; the memory host's access controls and `grants`; the grant suite; "On GitHub" says it gives no access grants yet (2662) | prose                  |
 | `kalfa/codehost/GLOSSARY.md`                     | under "### Access": "Wider" and "Narrower"; "Action" keeps its list                                                                                                                                                                                                                                                                                                                                           | prose                  |
 | `kalfa/codehost/package.json`                    | the description names access grants                                                                                                                                                                                                                                                                                                                                                                           | 1                      |
-| `.kalfa/glossary/GLOSSARY-MAP.md`                | line 182, "Code hosting uses Secrets for the key ...", becomes "Code hosting takes a Permissions proof by its object" (0057, 0103)                                                                                                                                                                                                                                                                            | prose                  |
+| `.kalfa/glossary/GLOSSARY-MAP.md`                | line 182, "Code hosting uses Secrets for the key ...", becomes "Code hosting takes a Permissions proof by its object" (1796, 2655)                                                                                                                                                                                                                                                                            | prose                  |
 
 About 340 product lines and 1 100 test lines. No new dependency, script or setting file; `layer-rules.json` and
 `pnpm-lock.yaml` do not change.
@@ -567,7 +567,7 @@ says. Nothing runs on the laptop's real services; nothing needs a key.
 - How GitHub's permission list maps to these eight actions, and whether every GitHub grant comes back wider (GitHub
   always adds `metadata: read`). That is 2662's to settle and test; it may mean the app asks `read` with every grant.
 - Whether a real Permissions proof's `object` still passes this check if Permissions ever renames the field: no type
-  says so, and no law here can see it (0057's own consequence).
+  says so, and no law here can see it (1796's own consequence).
 - Whether one repository per ask is the owner's wish (doubt 1).
 - Clock skew between this process and the host: `expires` trusts the host's time as sent.
 
@@ -579,9 +579,9 @@ lead's to take or send to the owner.
 ## Findings
 
 - **The map's relationship line is stale.** `.kalfa/glossary/GLOSSARY-MAP.md` line 182 says "Code hosting uses
-  Secrets for the key it asks the host with when it makes an access grant"; decision 0103 moved the key to
+  Secrets for the key it asks the host with when it makes an access grant"; decision 2655 moved the key to
   `@kalfa/github`. This plan's files table fixes that one line, since the grant is what it describes.
-- **The app's law for the proof.** 2667 should hold the law 0057 asks for: a real Permissions proof for
+- **The app's law for the proof.** 2667 should hold the law 1796 asks for: a real Permissions proof for
   `AccessGrant.object(repository)` passes the grant, and one for another repository dies. Only the app imports both.
   https://github.com/kamp-us/tea-fabrika/issues/2667
 - **GitHub's grant needs an account.** GitHub's token answer has no bot account; 2662 must read it (the App's bot user)

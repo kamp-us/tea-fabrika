@@ -6,7 +6,7 @@ Plancheck-Version: 3
 This is the kalfa packages, a new package `kalfa/cli`. It is neither today's frozen version nor `next/`. The ticket is
 https://github.com/kamp-us/tea-fabrika/issues/2076, the first build ticket of
 [CLI's protocol](https://github.com/kamp-us/tea-fabrika/issues/1751), with
-[the owner's answers on it](https://github.com/kamp-us/tea-fabrika/issues/1751#issuecomment-7083852422) (decision 0084).
+[the owner's answers on it](https://github.com/kamp-us/tea-fabrika/issues/1751#issuecomment-7083852422) (decision 1906).
 Its blocker, https://github.com/kamp-us/tea-fabrika/issues/1917 (Diagnostics: declare a code and report through it), is
 closed and built in `kalfa/diagnostics`. Words: `kalfa/cli/GLOSSARY.md`, `kalfa/diagnostics/GLOSSARY.md` and
 `kalfa/telemetry/GLOSSARY.md` (for **Store**).
@@ -80,7 +80,7 @@ Each picks how the code does what the protocol and the ticket already say. The p
   `optionalDependencies` entry is skipped, since a package manager may leave one out on purpose. What settles it: the
   lead's read.
 - **A store module with no `layer` export is a warning, like one that fails to load (75%).** The ticket makes a store
-  that fails to load a warning and keeps the run going (decision 0079: the command still runs). A module that loads but
+  that fails to load a warning and keeps the run going (decision 1882: the command still runs). A module that loads but
   exports no Layer is the same broken store. Two stores and an entry with no `default` condition still stop the start,
   as the ticket says.
 - **`bin.ts` waits for standard output to drain before it exits (75%).** `NodeRuntime.runMain` calls `process.exit(code)`
@@ -382,7 +382,7 @@ export const around: <A>(layer: Option.Option<Layer.Layer<never, unknown, Platfo
   make no span. Then `around` builds the store's Layer in a scope of its own, runs `cli.run` (with `cli.find` inside it)
   under the tracer it gives, and closes that scope once `cli.exit` has ended, so every span reaches the store's closing
   step. A build failure of any kind (a missing client key, an app out of reach) gives no tracer and no warning (call,
-  80%: decision 0079 says the spans are dropped, and on a laptop without a key that is the normal case). A failure or
+  80%: decision 1882 says the spans are dropped, and on a laptop without a key that is the normal case). A failure or
   defect in the closing step is caught and dropped.
 - The warning for a store that fails to load: `kalfa: warning: the store in <pkg> did not load, so this run's spans are
   dropped.` on standard error, once, before the run.
@@ -452,7 +452,7 @@ Variants:
   root name ran (`kalfa.cli.root` on `cli.command`), how many errors and warnings were reported
   (`kalfa.cli.reported.errors`, `kalfa.cli.reported.warnings` on `cli.exit`), the exit code (`process.exit.code`, the
   OpenTelemetry name) and `kalfa`'s version (`kalfa.cli.version` on `cli.run`). Each `cli.print` span has the code and
-  severity. Once the store lands, these reach the span log; without it they are dropped, as decision 0079 says.
+  severity. Once the store lands, these reach the span log; without it they are dropped, as decision 1882 says.
 - Never in a span: the arguments, a message, a hint, a place's path or name, or a failure's message, since any of them
   may hold a value a person typed (K8).
 
@@ -673,7 +673,7 @@ by class when it passes 20 s.
 
 ## Calls taken
 
-Each picks how the code does what the protocol, decision 0084, decision 0079 or the ticket already say. Those under
+Each picks how the code does what the protocol, decision 1906, decision 1882 or the ticket already say. Those under
 80% are at the top.
 
 - **Three pull requests, the shape first.** 80%. The shape lands whole and small: a package can type-check its
@@ -775,7 +775,7 @@ Estimate: 11 steps, $88
 - No other new domain word: subcommand, root name, failure and exit code are CLI's; diagnostic and its parts are
   Diagnostics'; span and attribute are Telemetry's; entry point, manifest and condition are Node's.
 - `kalfa/cli/README.md`: a section per slice.
-- No decision record: the protocol and decision 0084 settled the calls, and the calls under 80% change one function each
+- No decision record: the protocol and decision 1906 settled the calls, and the calls under 80% change one function each
   before any caller exists.
 - On https://github.com/kamp-us/tea-fabrika/issues/1893, the lead notes the one-file try's answer once slice 2 lands.
 
@@ -815,7 +815,7 @@ Estimate: 11 steps, $88
    on branch `fabrikalfa/kalfa-config-1846`, line 102, says `@kalfa/config/cli` exports a plain command that `kalfa`
    mounts. This plan needs nothing from it and gives it nothing it must wait for: the mount is ticket 2081's, which
    waits on both. So slice 2 of ticket 1846 waits only on the owner's answer about `get`, not on this ticket.
-3. **The store's closing step needs its own limit.** Decision 0079 says a run with the app out of reach drops its spans
+3. **The store's closing step needs its own limit.** Decision 1882 says a run with the app out of reach drops its spans
    and still runs. `kalfa` closes the store's Layer and waits for it, so a store that waits forever for an unreachable
    app would hold the command open. The Telemetry build ticket that writes the `kalfa.spans` entry should bound that
    wait with a setting of its own.

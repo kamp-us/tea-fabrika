@@ -1,4 +1,4 @@
-// T936 slice 1, fabrika/: L3 and L4, the ledger turn's two indexed reads on node:sqlite (0062). This
+// T936 slice 1, fabrika/: L3 and L4, the ledger turn's two indexed reads on node:sqlite (1805). This
 // module owns the driver, so the laws open node:sqlite themselves, as LedgerTransaction.test.ts does.
 //
 // L3: `get(stream, id)` and `head(stream)` answer what `read(stream, 0)` holds, inside the turn that
@@ -23,7 +23,7 @@ import * as LedgerTurnEndTest from "./LedgerTurnEndTest.ts";
 import type { Line } from "./Log.ts";
 import { nodeSql } from "./NodeSqlite.ts";
 
-// A fresh in-memory node:sqlite, closed by the test's scope (0061).
+// A fresh in-memory node:sqlite, closed by the test's scope (1802).
 const memory = Effect.acquireRelease(
   Effect.sync(() => new DatabaseSync(":memory:")),
   (db) => Effect.sync(() => db.close()),

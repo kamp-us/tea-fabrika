@@ -25,7 +25,7 @@ Enter on #193    the ticket pane: Area pipeline?  a guess: the filer's   [Choose
 
 - **An area is a person's data on the project's ledger.** It is made, renamed and merged by a person, never a list in
   the program, and never read from folders. The app suggests; it never sets one. An agent has no permission to make an
-  area or choose a ticket's area unless its human grants it, a Permissions check ([decision 0113](../../decisions/0113-people-and-agents-are-equal-callers.md)).
+  area or choose a ticket's area unless its human grants it, a Permissions check ([decision 3427](../../decisions/3427-people-and-agents-are-equal-callers.md)).
 - **A ticket's area is a guess until a person chooses, and the guess says so.**
 - **Narrowing is one filter with several ways in.** The flag, the chip, the menu and a view tab all set the same field.
 - **Don't say it twice.** A view that already names an area does not repeat it on every row.

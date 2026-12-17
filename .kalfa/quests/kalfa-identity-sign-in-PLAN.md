@@ -5,8 +5,8 @@ ticket is https://github.com/kamp-us/tea-fabrika/issues/2112. Its blockers merge
 https://github.com/kamp-us/tea-fabrika/pull/2721 (plan `.kalfa/quests/kalfa-identity-keys-PLAN.md`) and 2111 in
 https://github.com/kamp-us/tea-fabrika/pull/2745 (plan `.kalfa/quests/kalfa-identity-membership-PLAN.md`). The parent is
 the settled protocol, https://github.com/kamp-us/tea-fabrika/issues/1766, with the owner's answers
-(https://github.com/kamp-us/tea-fabrika/issues/1766#issuecomment-7084425950). Decisions 0022, 0054, 0063, 0072, 0075,
-0076, 0085 and 0091 apply. Words: `kalfa/identity/GLOSSARY.md`. One pull request, `Closes #2112`. It touches only
+(https://github.com/kamp-us/tea-fabrika/issues/1766#issuecomment-7084425950). Decisions 0022, 1787, 1807, 1853, 1874,
+1878, 1911 and 0091 apply. Words: `kalfa/identity/GLOSSARY.md`. One pull request, `Closes #2112`. It touches only
 `kalfa/identity`, and uses no other kalfa package.
 
 ```ts
@@ -33,10 +33,10 @@ Each is a call under 80% that this plan builds on. None blocks the build. Each i
 - **A keyed agent's grant carries the agent's id and name (70%).** The ticket says an agent that dials in gets an agent
   sender, and an agent sender carries its id and its name. Today a `granted` of kind `agent` holds neither, so nothing
   in the project could fill them. This plan adds one optional field to `granted`, `agent: { id, name }`, present
-  exactly when the kind is `agent`, and two refusals, `AgentKnown` and `NameTaken`. It follows decision 0054 ("Identity
+  exactly when the kind is `agent`, and two refusals, `AgentKnown` and `NameTaken`. It follows decision 1787 ("Identity
   records an agent by its name ... a key is optional", "granted as 0022 says") and the glossary's Agent line (an id
   never used again, a name unique among the human's agents). The other way is a `joined` change with a key, which is
-  2116's change and reads against 0054's "granted". It changes the bytes of an agent grant only; every other change's
+  2116's change and reads against 1787's "granted". It changes the bytes of an agent grant only; every other change's
   text stays byte for byte. Before v0.0.0 a changed shape wipes the data, so nothing kept breaks.
 - **The sign-in text is a plain fixed frame, not SSHSIG (75%).** Decision 0022 names "SSHSIG's shape" for grants; 2110
   took the idea (sign exact bytes, keep them) and not the format. This plan takes SSHSIG's other idea, a namespace the
@@ -83,7 +83,7 @@ Each is a call under 80% that this plan builds on. None blocks the build. Each i
 
 - Ticket 2112 (no comments), 1766 and all its comments, 2110, 2111, 2113, 2115, 2116, 2118, 2119, 2124 and Transport's
   2070 (the waiting connection).
-- Decisions 0022, 0026, 0053, 0054, 0069, 0072, 0075, 0076, 0085 and 0086, read whole. `rg -il` over `.kalfa/decisions`,
+- Decisions 0022, 0026, 1786, 1787, 1827, 1853, 1874, 1878, 1911 and 1912, read whole. `rg -il` over `.kalfa/decisions`,
   `.kalfa/glossary`, `.kalfa/patterns`, `.kalfa/runbooks`, `.kalfa/research` and every `kalfa/*/GLOSSARY.md` for
   "sign-in|signin|sign in", "challenge|nonce", "namespace|domain separat|context string|frame", "Sender|actsFor" and
   "waiting|unknown key|not granted". Every hit in a decision or a glossary was read. None fixes what a sign-in signs.
@@ -227,10 +227,10 @@ export type Sender = typeof Sender.Type;
   - 2115 (rotate) reads `key` from the stamped sender: every sender that signed in has one.
   - 2116 (a summoned agent) makes `agent` senders with no `key`, already optional. A parent, if it needs one, is one
     more optional field.
-  - 2119 (the stamp) wraps a `Sender` in `stamped` or `direct`. Decision 0075's sketch puts `actsFor` beside the
+  - 2119 (the stamp) wraps a `Sender` in `stamped` or `direct`. Decision 1874's sketch puts `actsFor` beside the
     sender; here it is inside every case already, so the slot does not need its own.
 - A `command` sender acts for the human of its key, who is the human of the device key that granted it (answer 8). A
-  reading command and a write command sign in the same way and get the same sender (decision 0076).
+  reading command and a write command sign in the same way and get the same sender (decision 1878).
 
 ### What changes in the project
 
@@ -392,7 +392,7 @@ cannot turn red.
 - The sign-in text, the challenge's 32 bytes, the order of the check and the one refusal: no. They are the contract
   between every client and every gateway, and a setting would let one app check another way.
 - The id and name patterns: no, a wire shape.
-- The span name: no (decision 0063).
+- The span name: no (decision 1807).
 
 ## What fact is lost if it is not recorded now
 
@@ -414,7 +414,7 @@ cannot turn red.
 - `check` makes no span and `prove` makes one (80%): 2110's rule that the pure calls make none. The gateway's span is
   the app's.
 - `Sender` is a Schema `TaggedUnion` and an agent's `key` is `optionalKey` (85%). It crosses into the Ledger (2119), and
-  0054 says the key is optional.
+  1787 says the key is optional.
 - An agent grant carries `agent: { id, name }`; `AgentKnown` and `NameTaken` (70%). Doubts.
 - `Agent.key` is an `Option`, always some here (80%): 2116 adds agents with none, without a reshape.
 - "Every key above is live" is a law over every history, not a walk (75%). Doubts.
@@ -472,7 +472,7 @@ hours, most of it the model's agents and the sign-in classes), review (about 1 h
 - `kalfa/identity/GLOSSARY.md`: the words below, and two lines changed. Sender lists its four kinds and names its
   fields. Grant says a grant of kind `agent` names the agent's id and name.
 - `kalfa/identity/README.md`: as in `## Files`.
-- No decision record. Each call picks how the code does what 1766, 0022, 0054, 0075 and 0076 say. If the owner
+- No decision record. Each call picks how the code does what 1766, 0022, 1787, 1874 and 1878 say. If the owner
   overturns the agent grant's field, that is a change of the text of one change, still no decision.
 
 ## New names

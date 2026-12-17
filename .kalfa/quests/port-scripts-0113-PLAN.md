@@ -1,4 +1,4 @@
-Approved by the lead agent, builds 0113, 0589, 0033, 0040, 0587, 0524; body 3783b353e131
+Approved by the lead agent, builds 3427, 0589, 0033, 0040, 0587, 0524; body 3783b353e131
 Plancheck-Version: 3
 
 # Plan: the last fifteen shell and Python scripts become TypeScript and Effect, behind services with a test layer, and lint refuses a new one (ticket 766)
@@ -33,7 +33,7 @@ export class Commits extends Context.Service<
   }
 >()("lead/git/Commits") {}
 // GitProcess.layer runs real git through pr/command.ts's `run`; GitTest.layer answers from a
-// model in memory, so the generated cases start no process (0113's binding constraint).
+// model in memory, so the generated cases start no process (3427's binding constraint).
 
 // And the hold, a lint step: a tracked .sh or .py file fails `pnpm lint` unless it is on a list
 // that only shrinks, or carries one edge line with its reason, as .github/ci/apt.sh will.
@@ -50,7 +50,7 @@ export class Commits extends Context.Service<
      move is a plain `git mv`. `box` and `mutbox` port too: a port that keeps every command line
      and law counts as the fix 0585 allows the step runner.
   2. **The mutation container's entry is TypeScript on Node's built-ins, each use marked as an
-     edge.** 0113 allows shell only where Node does not exist yet, and Node exists in the
+     edge.** 3427 allows shell only where Node does not exist yet, and Node exists in the
      container. See S16.
   3. **`loosening.ts` reads test files with `oxc-parser`.** 0040: an existing tool before a
      hand-written one, and oxc is already our lint stack. See S13.
@@ -69,7 +69,7 @@ the leaves first (nothing on the commit path), then the commit path (the five to
 commit and push runs), then the box and mutation runner. Each port keeps its command line
 (arguments, stdout and stderr lines, exit codes); only `sh <name>.sh` becomes `node <name>.ts`, and
 every caller changes in the same integrator. A new lint step refuses any tracked `.sh` or `.py`
-file outside a list that only shrinks; `.github/ci/apt.sh` stays as 0113's edge, marked on its own
+file outside a list that only shrinks; `.github/ci/apt.sh` stays as 3427's edge, marked on its own
 line. When the last integrator and the typecheck port have landed, the list is empty and is
 deleted with its reader's list code.
 
@@ -132,7 +132,7 @@ checks), not the entry script. The branch `fabrikalfa/port-typecheck` is not on 
 - **A check that refuses file types.** ls-lint (https://ls-lint.org) checks file names per folder;
   not fetched, read from memory: it reads the work tree, not git's tracked files, so a person's
   untracked scratch `.sh` would fail their lint, and it adds a Go binary. oxlint reads only
-  JavaScript and TypeScript files (0113's context), so it cannot see a `.sh` file at all. So the
+  JavaScript and TypeScript files (3427's context), so it cannot see a `.sh` file at all. So the
   hold is a lint step over `git ls-files`, like the workflow lint step in CI's folder is.
 
 ## Existing tools
@@ -283,7 +283,7 @@ A lint step, not an oxlint rule: oxlint reads only JavaScript and TypeScript, so
 
 ```ts
 // oxlint-plugins/tracked-scripts.ts, a sketch.
-// The scripts 0113 orders ported that are still on main. Only shrinks: a port deletes its line in
+// The scripts 3427 orders ported that are still on main. Only shrinks: a port deletes its line in
 // the commit that deletes its file. When it is empty, this list and its check go.
 const NOT_YET_PORTED = [
   ".agents/skills/lead/scripts/box.sh",
@@ -299,7 +299,7 @@ type Finding =
 ```
 
 How this list differs from the lists 0524 empties: those let broken code pass a check that is on.
-This one lets a file that 0113 itself ordered ported exist until its port lands, it can only lose
+This one lets a file that 3427 itself ordered ported exist until its port lands, it can only lose
 lines (a stale entry fails lint, and a law fixes the list as a subset of the 16 files named here),
 it sits in the check's own source in the oxlint-plugins folder, an exam path, so no build step can edit
 it, and it ends empty and deleted. The one lasting exception, `apt.sh`, is not on any list: it
@@ -686,7 +686,7 @@ Estimate: 57 steps, $100
 - Whether every rule in `box.sh` and `loosening.sh` is pinned by a law. Both carry comments that
   name incidents; a rule with no law can be lost in a port without any test going red. Each slice's
   tests step lists the comments that name a rule with no law, and writes the law first.
-- How much faster CI gets. 0113 expects the process-heavy tests to shrink; this plan does not
+- How much faster CI gets. 3427 expects the process-heavy tests to shrink; this plan does not
   measure it. The integrator pull requests can name the test times before and after.
 - Whether the in-memory `GitTest` model stays honest as it grows. The real-layer set is the guard,
   and it runs on the schedule, not on every pull request.

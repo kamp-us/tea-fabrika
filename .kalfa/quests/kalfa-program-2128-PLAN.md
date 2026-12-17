@@ -122,10 +122,10 @@ stream, interrupting the fiber and `Effect.timeout` each get a law. The README, 
 
 ## Searched first
 
-- Decisions read whole: 0005, 0007, 0065 and 0068. Patterns read: `effect-swallowed-failures-leave-a-trace.md` and
+- Decisions read whole: 0005, 0007, 1811 and 1825. Patterns read: `effect-swallowed-failures-leave-a-trace.md` and
   `effect-errors-keep-their-cause.md`.
 - `rg -il` over `.kalfa/decisions .kalfa/glossary .kalfa/patterns .kalfa/runbooks` for "interrupt", "ErrorReporter",
-  "exit reason", "defect", "Effect.timeout" and "shutdown". The hits are 0005, 0007, 0052, 0057, 0065, 0068 and five
+  "exit reason", "defect", "Effect.timeout" and "shutdown". The hits are 0005, 0007, 0052, 1796, 1811, 1825 and five
   patterns; none says what a self-interrupted step is beyond the glossary's Error and Defect lines. No `experiments/`
   folder exists on main.
 - The ticket and its comment, #1765 and its last comments, #1900's last comment, PR 2403's body, its review comment
@@ -274,7 +274,7 @@ recording journal.
 - **2134 (`Tool.fail`):** slow work that fails answers through a tool, and a tool's listed error is a typed error of
   the step, so it takes E1's path with no change here.
 - **2129 (recovery):** a step cut by a hard stop or a time limit saved nothing, so after a restart it runs again from
-  the saved values, as decision 0068 says.
+  the saved values, as decision 1825 says.
 
 ## Files
 
@@ -286,7 +286,7 @@ recording journal.
 | kalfa/program/src/index.ts                       | build | 2                      | the module comment: typed errors that keep a process going are in this slice                                                                                                         |
 | kalfa/program/README.md                          | build | docs                   | "What a failed step does" rewritten (typed error, defect, self-interrupt, the reporter and its one-report-per-object rule); a new "How a process stops" section with the three stops |
 | kalfa/program/GLOSSARY.md                        | build | docs                   | the Defect line: "A failure no type expects, a step that interrupts itself among them. It stops the process."                                                                        |
-| .kalfa/decisions/0005-program-is-program-make.md | build | docs                   | reword only the `Program.errors` clause and "A typed error goes to `errors`", each with a pointer to decision 0068 and the answer on #1900                                           |
+| .kalfa/decisions/0005-program-is-program-make.md | build | docs                   | reword only the `Program.errors` clause and "A typed error goes to `errors`", each with a pointer to decision 1825 and the answer on #1900                                           |
 | kalfa/program/src/Program.test.ts                | tests | tests                  | E1, E2, E3; R1's typed-failure ending moved to E1                                                                                                                                    |
 | kalfa/program/src/Stop.test.ts                   | tests | tests                  | G1, G2, G3, new                                                                                                                                                                      |
 | kalfa/program/src/Spans.test.ts                  | tests | tests                  | S2                                                                                                                                                                                   |
@@ -346,7 +346,7 @@ Estimate: 4 steps, $40
 - `kalfa/program/README.md`: what a failed step does, and how a process stops.
 - `kalfa/program/GLOSSARY.md`: the Defect line names a step that interrupts itself.
 - `.kalfa/decisions/0005-program-is-program-make.md`: its `errors` clause reworded with pointers, as
-  `.kalfa/kalfa.toml` says a changed choice is recorded; 0068 and the answer on #1900 already made the change.
+  `.kalfa/kalfa.toml` says a changed choice is recorded; 1825 and the answer on #1900 already made the change.
 - No new decision: D1 applies the glossary's Error and Defect lines and decision 0005's "only a defect stops it". The
   pull request body repeats D1 to D4.
 
@@ -372,7 +372,7 @@ None.
 ## Findings
 
 - **Decision 0005 still says a program has a `Program.errors` pipe and "a typed error goes to `errors`".** Decision
-  0068 replaced that shape and lists `init`, `inputs` and `outputs`, and the owner's answer on #1900 says there is no
+  1825 replaced that shape and lists `init`, `inputs` and `outputs`, and the owner's answer on #1900 says there is no
   `errors` pipe. Proof: `.kalfa/decisions/0005-program-is-program-make.md`, line 3. This plan needs the reword, so it
   is in the files table; it is named here because it is a record outside the package.
 - **tea drops an interrupt-only cell with no message and no report** (`settleCellExit` in tea 0.31.0's `dist`). That

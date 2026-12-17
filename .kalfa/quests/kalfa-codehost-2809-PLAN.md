@@ -65,8 +65,8 @@ with a token that holds `workflows: write`, which records whether the App may be
   GraphQL notes at lines 114-122, the failure table, the try's steps, Calls taken, Findings), the merged pull request
   2765 (its body: "Not tried against real GitHub yet"), ticket 1952 (GraphQL in `@kalfa/github`, open), tickets 2792
   and 2793 (the core lane, open).
-- Decisions: 0104 (a grant records what the host really opens), 0058 (a vendor client names no operation; it promises
-  `effect/graphql` operations), 0092 (routes are checked against `@octokit/openapi-types` 29.0.1).
+- Decisions: 2731 (a grant records what the host really opens), 1797 (a vendor client names no operation; it promises
+  `effect/graphql` operations), 2039 (routes are checked against `@octokit/openapi-types` 29.0.1).
 - `rg -il` over `.kalfa/decisions`, `.kalfa/glossary`, `.kalfa/patterns`, `.kalfa/runbooks` and `kalfa/*/GLOSSARY.md`
   for "workflows: write", "workflow files", "workflows permission", `"workflows"`: no hit. For "updateRefs",
   "compare-and-swap", "beforeOid": no hit. For "HostUnreadable": no decision.
@@ -123,7 +123,7 @@ Two other ways were looked at and set aside:
 - **Read the ref after the PATCH, or read `GET /repos/{owner}/{repo}/activity` for the push's `before`.** Both see a
   lost move only after it is lost, and the second is not read-your-writes. Detecting is not a lease, and undoing it
   would be a second race.
-- **Send around `route`** (call the `GitHub` service with a hand-made request for `/graphql`): it breaks decision 0092's
+- **Send around `route`** (call the `GitHub` service with a hand-made request for `/graphql`): it breaks decision 2039's
   checked routes and every guarantee the client holds for a call. Not done.
 
 ### The call
@@ -135,7 +135,7 @@ above. A sketch of that follow-up, for its plan, not built here:
 
 ```ts
 // Sketch only: needs 1952's GraphQL call. Names follow effect/graphql once 1952 settles them.
-const UpdateRefs = /* a GraphQL mutation declared on Code hosting's side, as decision 0058 says */;
+const UpdateRefs = /* a GraphQL mutation declared on Code hosting's side, as decision 1797 says */;
 // moveBranch:  updateRefs({ repositoryId, refUpdates: [{ name: Ref.toRef(branch), beforeOid: parent, afterOid: made }] })
 // makeBranch:  updateRefs({ repositoryId, refUpdates: [{ name: Ref.toRef(branch), beforeOid: ZEROS, afterOid: made }] })
 // refused (GraphQLErrors) → read again, as refWrite does now → RefMoved | RefInTheWay | HostRefused
@@ -171,9 +171,9 @@ case nothing moved, the error holds GitHub's answer as its hidden cause, and it 
 code already fails the right way. What is wrong is the record: `gives(["push"])` is `["push"]`, and on GitHub `push`
 does not reach that one folder.
 
-### The call, against decision 0104
+### The call, against decision 2731
 
-Decision 0104 guards one direction: "the bot must never hold an action nobody allowed". Today's record says more than
+Decision 2731 guards one direction: "the bot must never hold an action nobody allowed". Today's record says more than
 GitHub opens, never less, so that half holds. The other half, "a grant must say which actions it really opens", is
 short by one folder. Code hosting's eight actions cannot say "push, but not CI files" (a new action is the core's), so
 the plan says it in GitHub's words where GitHub's words live: `Permissions.ts` at `push`, and the README's tables. If
@@ -325,12 +325,12 @@ README's GitHub section. "Lease" stays out of the glossary, as 2665 left it.
 
 ## Findings
 
-- **Decision 0058 describes GraphQL in `@kalfa/github` as if built.** It says each entry point declares operations "as
+- **Decision 1797 describes GraphQL in `@kalfa/github` as if built.** It says each entry point declares operations "as
   GitHub's own route text or as an `effect/graphql` operation", and that `effect/graphql` "is named in the type
   checker's `allowedExperimentalApis` list; only this package uses it". `rg -i graphql kalfa/github --type ts` finds
   only a rate-limit resource name in a test file, and `rg allowedExperimentalApis` over the repo's `*.json` and `*.ts`
-  finds nothing. Ticket 1952, which builds it, is open. A reader of 0058 alone would plan on a call that does not
-  exist, as this ticket's part 1 was written. A line in 0058's Consequences ("until 1952 lands, REST only") would fix
+  finds nothing. Ticket 1952, which builds it, is open. A reader of 1797 alone would plan on a call that does not
+  exist, as this ticket's part 1 was written. A line in 1797's Consequences ("until 1952 lands, REST only") would fix
   the record.
 - **2665's try has never run.** Pull request 2765 landed with "Not tried against real GitHub yet". Everything the try
   checks (fast-forward refusal as a 422, `%2F` in `{ref}`, base64 bytes, the grants coming back as asked) is still

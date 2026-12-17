@@ -44,8 +44,8 @@ None under 80%. Calls taken so the build can start:
 - The 2804 plan's slice 3 (sketch, A13's github half, A14, the 176,868-text probe) and the merged diff's commit
   message on main (`b20313e`).
 - `rg -il` over `.kalfa/decisions`, `.kalfa/glossary`, `.kalfa/patterns`, `.kalfa/runbooks` and `kalfa/ci/GLOSSARY.md`
-  for "lookback|look-back", "duration text", "json schema", "regex|upTo": decision 0089 (a duration is text, "checked
-  when the file is read by one pattern, so the editor's JSON Schema takes exactly what the start takes"), 0087 (not
+  for "lookback|look-back", "duration text", "json schema", "regex|upTo": decision 1981 (a duration is text, "checked
+  when the file is read by one pattern, so the editor's JSON Schema takes exactly what the start takes"), 1914 (not
   about this), `kalfa/ci/GLOSSARY.md`'s **Look-back** (no change), two pattern docs that only mention patterns in
   passing.
 - Code read on main: `kalfa/ci/src/github/{Settings,Settings.test,Settings.test-support,GitHubBuildHost,
@@ -86,7 +86,7 @@ description fix both.
   (`kalfa/config/src/internal/schema.ts:11`). (From memory of its README.) The repo already trusts the shape: config's
   law that SemVer's schema is exact holds it.
 - **Elm and Erlang/OTP** have no settings schema to copy; the nearest is Elm's decoders, which check a bound after
-  parsing, as today's bare filter does. JSON Schema cannot run a decoder, which is why decision 0089 asks for a pattern.
+  parsing, as today's bare filter does. JSON Schema cannot run a decoder, which is why decision 1981 asks for a pattern.
 - **Effect 4.1.3, read.** `Schema.isPattern` writes `{ pattern }` exactly. A filter with no `toJsonSchema` makes
   config's `loose` refuse the whole group. `Duration.toNanosUnsafe("1 week")` reads a unit with the same parser the
   setting's reader (`GitHubBuildHost.ts:118`, `Schema.DurationFromString`) uses, so the bound and the reader cannot

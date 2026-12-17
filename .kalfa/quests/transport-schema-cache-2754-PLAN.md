@@ -114,7 +114,7 @@ The whole idea.
 - `.kalfa/patterns/doc-comments.md:82-83`: internal code lives in `src/internal/` with `/** @internal */`. This plan
   adds no export to a public module, so it needs no internal file.
 - `kalfa/transport/GLOSSARY.md`: the words used here (hello, answer, note, app) are already there.
-- The rest (`0099` turbo cache, `0103` Octokit auth, `durable-objects-sleep.md`, `deploy-fabrikalfa.md`) use
+- The rest (`2523` turbo cache, `2655` Octokit auth, `durable-objects-sleep.md`, `deploy-fabrikalfa.md`) use
   "cache" for other things.
 
 ## How others do it

@@ -1,9 +1,9 @@
 // Ticket 806, slice 1, fabrika/: the checklist at the runner (L9, L10), a suite the part that owns a
-// real SQLite driver runs (0062, plan amendment A2): `RunnerTest.suite(open, fresh)`. A program may
+// real SQLite driver runs (1805, plan amendment A2): `RunnerTest.suite(open, fresh)`. A program may
 // import only the library's front, so the runner's wiring over the library's inner pieces is the
 // app's (`checklist-runner.laws.test.ts`); this file holds the laws. Each run opens three database
 // files in a fresh folder, and a reopen closes all three and opens them again.
-// Ticket 839, slice 1 (0137): L9 sends `check` with and without a note, L16 resends a letter by its
+// Ticket 839, slice 1 (3594): L9 sends `check` with and without a note, L16 resends a letter by its
 // id (p53's checklist form), L17 reads the saved letter's note and writer back (p52's checklist form).
 import { describe, expect, it } from "@effect/vitest";
 import type { Incoming, ProgramRunner } from "@kampus/libfabrika";
@@ -285,7 +285,7 @@ export const suite = (open: Open, fresh: Fresh) =>
               const refusable = items.has(input["name"] ?? "") && input["_tag"] === "add";
               const walled = step.by === "agent" && PERSON_ONLY.has(input["_tag"] ?? "");
               const bad = malformed(input);
-              // Until the 0125 code batch names its reason, a walled input is `refused` (bad_msg today).
+              // Until the 3580 code batch names its reason, a walled input is `refused` (bad_msg today).
               expect(answer._tag, `${step.by} ${Formatter.format(input)}`).toBe(
                 walled || refusable || bad ? "refused" : "accepted",
               );

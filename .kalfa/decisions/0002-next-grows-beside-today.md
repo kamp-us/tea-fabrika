@@ -1,5 +1,5 @@
 ---
-status: superseded by ADR-0119
+status: superseded by ADR-3519
 ---
 
 # The new version grows beside today's

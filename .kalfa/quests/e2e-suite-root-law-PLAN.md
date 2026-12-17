@@ -8,7 +8,7 @@ oxlint 1.90.0, vitest 5.1.x.
 
 **Doubt first (75%).** The line is a lint rule, and today oxlint reads only the root `.oxlintrc.json`
 (`lint:oxlint` runs `--disable-nested-config`). Decision
-[0098](../decisions/0098-each-package-owns-its-own-parts.md) says a package owns its lint config, but the
+[2563](../decisions/2563-each-package-owns-its-own-parts.md) says a package owns its lint config, but the
 per-package mechanism was taken out (https://github.com/kamp-us/tea-fabrika/issues/2544, closed not planned after
 https://github.com/kamp-us/tea-fabrika/pull/2639 and https://github.com/kamp-us/tea-fabrika/pull/2684: "a new
 ticket" if a package needs its own rules). So the rule goes in the root file, as one override block with three exact
@@ -326,7 +326,7 @@ No new domain word. `spawn` is Effect's and Node's. "Suite root" is already defi
   `localInstance` would have to hand out workerd's pid for the sweep.
 - **`dev()`'s 3 s force-kill equals dev.ts's own 3 s grace** (`src/settings-start.integration.test.ts:554`, `:560`;
   `dev.ts:295`). By reading only. This plan changes it to `GRACE` as part of moving `dev()` onto `spawn`.
-- **Decision 0098 and the lint config disagree today.** 0098 says a package owns its lint config; the mechanism for
+- **Decision 2563 and the lint config disagree today.** 2563 says a package owns its lint config; the mechanism for
   that was removed (issue 2544, PRs 2639 and 2684), and oxlint runs with `--disable-nested-config`. Any package rule,
   this one included, can only live in the root file until a new ticket brings per-package configs back.
 
@@ -334,7 +334,7 @@ No new domain word. `spawn` is Effect's and Node's. "Suite root" is already defi
 
 For the lead (not the owner):
 
-- Root `.oxlintrc.json` ok for a 3-path block, given 0098? Lean yes, 75%: it is the only file oxlint reads; ticket
+- Root `.oxlintrc.json` ok for a 3-path block, given 2563? Lean yes, 75%: it is the only file oxlint reads; ticket
   per-package lint separately.
 - Migrate settings-start lines 68 and 305 too? Lean yes, 85%: two lines, and the rule then holds the whole file.
 

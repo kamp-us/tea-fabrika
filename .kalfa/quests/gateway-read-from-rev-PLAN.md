@@ -69,7 +69,7 @@ Paths below are under `next/packages/libfabrika/src/` unless given in full.
   effectful paged reader. Keep the confirmed-prefix rule, not the Tasks helper or its capacity.
 
 The append-only ledger and synchronous step are settled by [0009](../decisions/0009-ledger-is-the-storage.md)
-and [0011](../decisions/0011-ledger-step-is-plain-function.md). [0078](../decisions/0078-admissions-join-as-a-list-and-run-on-every-entry.md)
+and [0011](../decisions/0011-ledger-step-is-plain-function.md). [1881](../decisions/1881-admissions-join-as-a-list-and-run-on-every-entry.md)
 keeps the ledger's own admission checks where they already run. [Durable Objects sleep](../patterns/durable-objects-sleep.md)
 explains why a new runtime starts cold. [Services and Layers](../patterns/effect-services-and-layers.md) keeps
 implementation out of contract files; [errors keep their cause](../patterns/effect-errors-keep-their-cause.md)

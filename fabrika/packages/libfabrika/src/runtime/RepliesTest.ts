@@ -1,5 +1,5 @@
 // P13 slice 1, fabrika/. Replies' database laws, a suite that the module owning a real SQLite driver
-// runs (0062): `RepliesTest.suite(database)`. Each law walks the stored replies: every move is
+// runs (1805): `RepliesTest.suite(database)`. Each law walks the stored replies: every move is
 // chosen from what the walk has stored so far, and every answer is compared with an independent
 // record of the first reply under each registered name and letter.
 import { describe, expect, it } from "@effect/vitest";

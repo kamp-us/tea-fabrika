@@ -46,13 +46,13 @@ export const Worker = Cloudflare.Worker("Fabrikalfa", { name: "fabrikalfa", main
 - **Where** (map decision 1): a new top-level `fabrikalfa/` folder in `pnpm-workspace.yaml`, its own Alchemy stack,
   shared parts as Alchemy Layers (PR https://github.com/kamp-us/tea-fabrika/pull/2651), deployed from a cloud session
   (PR https://github.com/kamp-us/tea-fabrika/pull/2644).
-- **0098, each package owns its parts:** the folder owns its `package.json`, `tsconfig.json`, `vitest.config.ts`,
+- **2563, each package owns its parts:** the folder owns its `package.json`, `tsconfig.json`, `vitest.config.ts`,
   scripts and tests. A root file gains a row only where the repo has no per-package mechanism yet and a check fails
   without it (issues 2544 and 2501 are still open). See the files table.
-- **0100 and the owner's rule:** each tool's defaults, no new scripts, wrappers or guards, no stubs. The deploy is
+- **2602 and the owner's rule:** each tool's defaults, no new scripts, wrappers or guards, no stubs. The deploy is
   Alchemy's own `alchemy deploy` in the package's `deploy` script, as turbo-cache's is.
-- **0047:** an app's own Worker, stack, settings and Layers are the app's, not kalfa's. Nothing here goes into `kalfa/`.
-- **0101, 0102, 0103:** job 1 is "act as the bot"; before it, "the app must be deployable from a cloud session" (0101,
+- **1712:** an app's own Worker, stack, settings and Layers are the app's, not kalfa's. Nothing here goes into `kalfa/`.
+- **2626, 2638, 2655:** job 1 is "act as the bot"; before it, "the app must be deployable from a cloud session" (2626,
   Consequences). This ticket is that step and nothing more.
 - **0018** (Cloudflare only through Alchemy) is written for `next/`. Its principle fits here too, so the local test
   runs the Worker through Alchemy's local dev, never through raw Miniflare (design reference: "a stated principle
@@ -248,9 +248,9 @@ subdomain replaced by `<account-subdomain>`.
 | `pnpm-workspace.yaml`                       | `- fabrikalfa` with a one-line comment: the app, neither `next/` nor today's version                                                                                                                                                                                                                                                                                                                               | 2                      |
 | `pnpm-lock.yaml`                            | the new importer, from `pnpm install`                                                                                                                                                                                                                                                                                                                                                                              | generated              |
 | `vitest.config.ts` (root)                   | `fabrikalfa` added to the projects glob, so `pnpm exec vitest run fabrikalfa/...` from the root uses the package's config                                                                                                                                                                                                                                                                                          | 1                      |
-| `boundary-rules.json`                       | only if `pnpm lint:boundaries` fails without it: a `fabrikalfa` type importing nothing, and `"fabrikalfa": "fabrikalfa"`, as PR 2651 added turbo-cache's (0098 says a root file grows only where no per-package mechanism exists; issue 2501 will move it)                                                                                                                                                         | 0 or 4                 |
+| `boundary-rules.json`                       | only if `pnpm lint:boundaries` fails without it: a `fabrikalfa` type importing nothing, and `"fabrikalfa": "fabrikalfa"`, as PR 2651 added turbo-cache's (2563 says a root file grows only where no per-package mechanism exists; issue 2501 will move it)                                                                                                                                                         | 0 or 4                 |
 | `README.md`                                 | one bullet in "What is in this repository": `fabrikalfa/`, the app that runs this repo's own work on Cloudflare, neither `next/` nor today's version, with its runbook                                                                                                                                                                                                                                             | 2                      |
-| `AGENTS.md`                                 | one sentence after "Two versions": `fabrikalfa/` is the app that runs this repo's own work (decision 0101), neither version; its words are in `fabrikalfa/GLOSSARY.md`                                                                                                                                                                                                                                             | 1                      |
+| `AGENTS.md`                                 | one sentence after "Two versions": `fabrikalfa/` is the app that runs this repo's own work (decision 2626), neither version; its words are in `fabrikalfa/GLOSSARY.md`                                                                                                                                                                                                                                             | 1                      |
 
 No `kalfa/*` package changes. The lockfile, `pnpm-workspace.yaml` and the root `vitest.config.ts` are shared with other
 lanes, so a conflict there is settled by rebasing and rerunning `pnpm install`, never by hand-editing the lockfile.
@@ -324,8 +324,8 @@ Then `pnpm format`, `pnpm lint`, the package's tests, `turbo run test --affected
 - **A tool's output file is tracked at the root.** `pr758-typecheck.out` is in git (`git ls-files` lists it, last
   touched by 5f2c49f) and holds a typecheck run's log, starting `$ sh scripts/typecheck.sh`.
 - **The root Vitest config is a central list of package folders.** `vitest.config.ts`'s `projects` names folder globs
-  (`{kalfa,next/packages,next/programs,next/apps}/*/vitest.config.ts`), the shape 0098 says a root file should not
+  (`{kalfa,next/packages,next/programs,next/apps}/*/vitest.config.ts`), the shape 2563 says a root file should not
   hold. This plan adds one name to it because no per-package way exists yet; a convention-only glob is its own ticket.
 - **turbo-cache's runbook lives in a package README.** `kalfa/turbo-cache/README.md` "## Runbook" holds deploy and
   rotate steps, while `.kalfa/kalfa.toml` puts runbooks in `.kalfa/runbooks/`. It may be on purpose, since a kalfa
-  package is usable alone (0047); noted, not judged.
+  package is usable alone (1712); noted, not judged.

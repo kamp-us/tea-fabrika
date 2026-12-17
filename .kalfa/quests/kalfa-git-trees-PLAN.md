@@ -68,7 +68,7 @@ ref (1934), read a file and edit a tree (1935).
   the fixtures `cat-file-2.40.1.json` (its recorded output already holds each commit's `tree` line) and
   `fast-import-2.40.1.json`.
 - `rg -il` over `.kalfa/decisions`, `.kalfa/glossary`, `.kalfa/patterns`, `.kalfa/runbooks` and every kalfa glossary
-  for "tree id|blob", "path", "file mode|mode", "working copy". No decision speaks to a tree's shape. Decision 0089 (a
+  for "tree id|blob", "path", "file mode|mode", "working copy". No decision speaks to a tree's shape. Decision 1981 (a
   setting's value is plain data) and the pattern `effect-crypto-through-services.md` (`Digest` as a service) hold.
 - Installed versions in the lockfile: `effect` and `@effect/vitest` 4.1.3 (patched; the patch touches neither
   `Schema` nor `Digest`), `vitest` 5.0.5. Read in the installed source: `Schema.makeFilter`, `Schema.brand`,

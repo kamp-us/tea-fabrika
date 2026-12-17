@@ -91,8 +91,8 @@ Counts from the statement probe, before and after:
 by|read by id", "ledger page|PAGE", "CREATE TABLE|tables are made|made once", "BEGIN IMMEDIATE|transactions",
 "performance|speed|per letter|cpu profile", "counted|stand-in sql", "Ledger.read|mailbox.read". Read: the hits in
 `effect-services-and-layers.md` (the ledger layers and `pages`), `effect-platform-wrapped-once.md` (`nodeSql` is the one
-border for node:sqlite), decisions 0076 (a far `Ledger` has no transaction, so its read contract crosses the wire)
-and 0083, and `.kalfa/quests/slow-laws-2708-PLAN.md` (p25's first profile). No note decides how a store makes its
+border for node:sqlite), decisions 1878 (a far `Ledger` has no transaction, so its read contract crosses the wire)
+and 1889, and `.kalfa/quests/slow-laws-2708-PLAN.md` (p25's first profile). No note decides how a store makes its
 tables or how many reads a resend takes. The `ready` flag in `ledgerStore.ts` and `ProcessStore.ts` is the shape
 already in the code, so change 3 copies it.
 
@@ -105,7 +105,7 @@ already in the code, so change 3 copies it.
   the waste.
 - **Bounded reads.** The same EventStoreDB page and Kafka's `max.poll.records`
   (https://kafka.apache.org/documentation/#consumerconfigs_max.poll.records) let a reader ask for one event. Our
-  `Ledger.read` has no count. Adding one changes the `Ledger` contract that crosses the wire (0076), so it is not in
+  `Ledger.read` has no count. Adding one changes the `Ledger` contract that crosses the wire (1878), so it is not in
   this pull request (Findings 2).
 - **Schema setup once per connection.** SQLite parses and checks `CREATE TABLE IF NOT EXISTS` every time it runs
   (https://www.sqlite.org/lang_createtable.html). The usual way is a migration step at open; this repo's way is a
@@ -333,7 +333,7 @@ Unresolved:
    `stepped` record. The open phase is 4.6 to 4.9 s of the law, about 0.9 ms per letter. Batching a catch-up into one
    journal save and one marker would change what a crash in the middle leaves, so it is a design call.
 2. **No bounded read.** A one-row read for the resend's letter check (a scratch hack: `LIMIT 1` for that read only)
-   saved another 0.6 s on top of change 1. It needs a count on `Ledger.read`, which crosses the wire (0076).
+   saved another 0.6 s on top of change 1. It needs a count on `Ledger.read`, which crosses the wire (1878).
 3. **`catchUp` loads the checkpoint before its early return** (`Runner.ts:1620-1627`): on a resend with no new mail
    the load is thrown away. Moving it after the return saved 0.5 s in a prototype, but a checkpoint that no longer
    decodes would then fail one step later than today, so it is left out.

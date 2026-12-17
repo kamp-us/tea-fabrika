@@ -87,7 +87,7 @@ Each is my call; the lead can flip one without touching the rest.
   `Closing.test-support.ts` and `IssueComment.test-support.ts` (tried, T1), which `tsc --noEmit` never shows. The
   plain test-support excludes are enough only after the rename (T2 failed before it, T5 passed after).
 - **`@kalfa/github` stays an optional peer, as `workspace:^`.** Decision
-  [0048](../decisions/0048-each-adapter-is-an-entry-point.md) settles that it is an optional peer: only `./github`
+  [1715](../decisions/1715-each-adapter-is-an-entry-point.md) settles that it is an optional peer: only `./github`
   needs it. `workspace:^` packs as `^0.0.0` today (tried, T4) and `^0.1.0` after github's first release, so a caller's
   github patch or minor inside 0.1 still fits. `workspace:*` would pack as an exact `0.1.0`. Ledger made the same call
   for its `@kalfa/transport` peer (its doubt 4). It is in `peerDependencies`, so `onlyImport` covers it; with it gone
@@ -123,10 +123,10 @@ Each is my call; the lead can flip one without touching the rest.
 - **Changesets' source.** `@changesets/assemble-release-plan` 7.1.0, what `@changesets/cli` 3.1.0 depends on (downloaded
   to a scratch folder and read): when a peer goes out of range, the dependent gets a `patch`, not a `major`
   (`determineDependents`); `workspace:^` is read as `^<old version>`.
-- **Decisions.** [0047](../decisions/0047-kalfa-is-small-libraries-usable-alone.md),
-  [0048](../decisions/0048-each-adapter-is-an-entry-point.md),
+- **Decisions.** [1712](../decisions/1712-kalfa-is-small-libraries-usable-alone.md),
+  [1715](../decisions/1715-each-adapter-is-an-entry-point.md),
   [0051](../decisions/0051-every-version-lives-in-the-catalog.md),
-  [0098](../decisions/0098-each-package-owns-its-own-parts.md). `rg -il` over decisions, glossaries, patterns and
+  [2563](../decisions/2563-each-package-owns-its-own-parts.md). `rg -il` over decisions, glossaries, patterns and
   runbooks for "optional peer", "workspace:^", "law suite", "test-support" and "codehost/test": nothing more.
 - **The package.** `package.json`, `tsconfig.json`, `vitest.config.ts`, `README.md`, `GLOSSARY.md`, every shipped
   file's imports, `src/Package.test.ts`, `src/CodeHostTest.ts` and its imports, `src/internal/lawTally.ts`, the
@@ -443,7 +443,7 @@ holder `kamp-us`) is the same file the sibling lanes ship.
 
 Each call, with how sure I am: one `neutral` block, three object entries (95%, tried); git's `tsconfig.build.json`
 (95%, tried: needed); rename the 12 law files and `lawTally.ts` to test support (95%, tried, the settled rule);
-`@kalfa/github` an optional peer at `workspace:^` (85%, 0048, ledger's call, tried pack); `vitest` and
+`@kalfa/github` an optional peer at `workspace:^` (85%, 1715, ledger's call, tried pack); `vitest` and
 `@effect/vitest` leave the peers (95%, tried); K1 deleted (95%, bar line 8); K3 narrowed (75%); note fold (80%);
 `laws.md` deleted (75%); no list edit for publish, pkg.pr.new or LE12 (90%); no `turbo.json` (85%).
 

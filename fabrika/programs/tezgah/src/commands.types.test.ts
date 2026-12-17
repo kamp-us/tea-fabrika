@@ -1,6 +1,6 @@
 // Desk S2b, fabrika/ (the desk program fabrika/tezgah, ticket named by its title): law L19 of the approved
 // plan. Written before `commands.ts`. The types are checked by `tsc` over this file (CI's typecheck
-// job, 0133); the runtime half checks the rows themselves.
+// job, 3590); the runtime half checks the rows themselves.
 //
 // The shape this law holds `commands.ts` to, from the plan's "The shape" and "Commands" (the build may
 // add more):
@@ -29,7 +29,7 @@ const PLATFORMS = ["browser", "electron", "headless"] as const;
 const OSES = ["macos", "windows", "linux", "android", "ios", "unknown"] as const;
 
 describe("L19: every tezgah command is named tezgah.<word> and carries a word and a label", () => {
-  // L19's type half is checked by `tsc` over this file (CI's typecheck job, 0133): a row that loses its
+  // L19's type half is checked by `tsc` over this file (CI's typecheck job, 3590): a row that loses its
   // name, word or label fails typecheck. The walk checks the rows each backend is shipped at run time.
   it("L19: each row is a Binding named tezgah.<word> that tezgah's did takes; the slice ships split right, split down and close, each named once with a word and a label; the rows ship to and load on every backend, and each command keeps its word wherever its keys are dropped", () => {
     expectTypeOf<Row>().toExtend<Binding>();

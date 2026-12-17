@@ -1,5 +1,5 @@
 ---
-status: amended by ADR-0106
+status: amended by ADR-2892
 ---
 
 # Every permission is one ReBAC system on Zanzibar's model

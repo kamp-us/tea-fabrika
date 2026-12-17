@@ -1,8 +1,8 @@
-// Ticket 806, slice 1, fabrika/: the checklist's laws on its real machine and declarations (0125).
+// Ticket 806, slice 1, fabrika/: the checklist's laws on its real machine and declarations (3580).
 // Every list is a walk: it folds the real reducer from its real `init` and picks each next move
 // from the items that exist at that point, so a `check` names an item that is there, an `uncheck` a
 // checked one, a `rename` a free name. L9 and L10 run at the runner, in `RunnerTest.ts`.
-// Ticket 839, slice 1 (0137): `check` carries an optional note, the walk checks checked items too,
+// Ticket 839, slice 1 (3594): `check` carries an optional note, the walk checks checked items too,
 // and L13 to L15 close ticket 847's gaps; L16 and L17 run at the runner.
 import { applyCell } from "@demlik/tea";
 import { propertyInvariant } from "@demlik/tea/pbt";

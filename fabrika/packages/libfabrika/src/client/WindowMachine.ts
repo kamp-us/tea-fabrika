@@ -225,7 +225,7 @@ export const WindowModel = Schema.Struct({
 export type WindowModel = typeof WindowModel.Type;
 
 /**
- * Returns where DOM focus last sat in `tile`, for a window on tezgah (0165): the cursor key the page
+ * Returns where DOM focus last sat in `tile`, for a window on tezgah (3694): the cursor key the page
  * last said for that tile, when it said one, else the cursor tezgah's view gives the tile.
  *
  * **Details**
@@ -2431,7 +2431,7 @@ export const windowMachineFor = <P extends AnyProgram = AnyProgram>(checks: Wind
             return [s, []];
           }
 
-          // A split moves focus off its tile, so it carries that tile's cursor (0165).
+          // A split moves focus off its tile, so it carries that tile's cursor (3694).
           const did = TezgahDid.make({
             does: split.does,
             from: split.from,

@@ -43,8 +43,8 @@ merged as `3888baef3e337c937efafe0f55621e891baccd2e`.
 - C16 in `kalfa/ci/src/CI.catchup.test.ts` checks `list` failure, a `list` that does not answer, and a failed initial
   Ledger read. It checks layer acquisition and a later `request` and `get` once the Ledger reads again. None of those
   scenes is a no-list startup with a waiting build. Preserve those checks, including `request` on the old paths.
-- [0061](../decisions/0061-ci-keeps-its-builds-on-the-ledger.md),
-  [0083](../decisions/0083-ci-chooses-and-records-a-build-in-one-ledger-transaction.md),
+- [1802](../decisions/1802-ci-keeps-its-builds-on-the-ledger.md),
+  [1889](../decisions/1889-ci-chooses-and-records-a-build-in-one-ledger-transaction.md),
   [0090](../decisions/0090-a-program-on-cloudflare-reads-decides-and-appends-with-an-expected-revision.md) and
   [the CI protocol](https://github.com/kamp-us/tea-fabrika/issues/1756) settle replay, pure selection, conditional
   append and find-or-start. `Slots.seat()` picks highest class then oldest in that class. The Ledger answers a resend

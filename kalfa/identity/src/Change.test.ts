@@ -35,7 +35,7 @@ const SIXTY_FOUR_TEXT =
 // before `kind`; write `"agent":null` on a window grant (the old pin is red); write `brings` before `human`; write `"sheet":null` on an own accept; write `seen`
 // before `sheet`; write `"device":null` on a new sheet; write `next` before `key` on a rotate.
 it("C1 format: the text of a created change, a granted change, an agent's grant, a revoked change, an invite of each kind, an accepted change with and without a sheet, a grant that names an invite, an added with and without a device, and a rotated change is exactly the pinned text, keys in field order and one line feed at the end", () => {
-  // format: decision 0085 fixes these texts; no generated input says what a text a signature covers must be.
+  // format: decision 1911 fixes these texts; no generated input says what a text a signature covers must be.
   const key = Schema.decodeSync(Ids.KeyId);
   const project = Schema.decodeSync(Ids.ProjectId)("p1");
 

@@ -75,8 +75,8 @@ spelling is red.
 ## Searched first
 
 - `rg -il "frozen|freeze"` and `rg -il "writerOf|forge law|test-support"` over `.kalfa/decisions`, `.kalfa/glossary`,
-  `.kalfa/patterns`, `.kalfa/runbooks`. Hits that bear on this: `0089-a-settings-value-is-plain-data.md` (chose `Object.freeze`
-  over a written limit), `0098-each-package-owns-its-own-parts.md` (the package's tests and support stay in it). No decision
+  `.kalfa/patterns`, `.kalfa/runbooks`. Hits that bear on this: `1981-a-settings-value-is-plain-data.md` (chose `Object.freeze`
+  over a written limit), `2563-each-package-owns-its-own-parts.md` (the package's tests and support stay in it). No decision
   speaks to where a GitHub-side law lives; F2 and F6 set the habit (`HOSTS`, both layers, one law).
 - The plans of the line: `.kalfa/quests/codehost-frozen-write-PLAN.md` (2741, the write is frozen) and
   `.kalfa/quests/codehost-memory-lint-PLAN.md` (2793, `Write` and every writer frozen; F9's table row and "Why F9 enumerates the

@@ -2,7 +2,7 @@
 
 This is the kalfa packages (`kalfa/`): `@kalfa/ci` and its new entry point `@kalfa/ci/github`. It is not `next/` and not
 today's frozen tooling. The ticket is https://github.com/kamp-us/tea-fabrika/issues/2164. Its parent is CI's protocol,
-https://github.com/kamp-us/tea-fabrika/issues/1756 (decision 0061), with the owner's answers on its gaps from
+https://github.com/kamp-us/tea-fabrika/issues/1756 (decision 1802), with the owner's answers on its gaps from
 https://github.com/kamp-us/tea-fabrika/issues/1893. Its blockers are done: 2156 landed as
 https://github.com/kamp-us/tea-fabrika/pull/2722 (plan `.kalfa/quests/kalfa-ci-2156-PLAN.md`), 2157 as
 https://github.com/kamp-us/tea-fabrika/pull/2747 (plan `.kalfa/quests/kalfa-ci-2157-PLAN.md`), and 1944, 1946 and 1956
@@ -81,7 +81,7 @@ does what 2164, 1893 and the decisions already say.
 The calls at or over 80%:
 
 - **D1. The host takes any `GitHub` service and names no login (85%).** Settled with the owner and lead on 2026-11-28
-  (the old plan's D1): decision 0058 puts logins behind the client, and `GitHub.call` sends with whatever the live Layer
+  (the old plan's D1): decision 1797 puts logins behind the client, and `GitHub.call` sends with whatever the live Layer
   logged in as. 1956 is now closed, so the app's wiring for an installation is
   `GitHubLive.layer({ login: <an installation login>, settings })`; the README says so. Phase 1 of dogfooding uses the
   owner's own token. The host never sees a token.
@@ -133,8 +133,8 @@ Each line is a fact on main today, with what it changes here.
    `layer-rules.json` and `boundary-rules.json`, checked by `pnpm lint:layers` and `pnpm lint:boundaries`. No
    `plancheck`, no `survivors.ts`, no tests-step and build-step split: one agent writes the laws, then the build, in
    that commit order. Per-package rule files (https://github.com/kamp-us/tea-fabrika/issues/2501) are still open, so
-   decision 0098's "split your rows out" does not bite yet, by its own consequence line.
-5. **Each module owns its test support** (decision 0098). The split the old review asked for is the starting shape
+   decision 2563's "split your rows out" does not bite yet, by its own consequence line.
+5. **Each module owns its test support** (decision 2563). The split the old review asked for is the starting shape
    (Files). The small generator tools (`between`, `pick`, `text`, `SEED`, `asBuildId`, `buildText`, `toCommit`,
    `toJob`, `eventually`, `HEX`, `ID_CHARS`, `LOWER`) are already exported by `kalfa/ci/src/BuildHost.test-support.ts`;
    the new files import them from there and copy none.
@@ -158,18 +158,18 @@ nothing. `cancel` fails `HostError` until 2165. A pure translation turns a GitHu
 changed after the reader joined; `list(since)` reads the runs as pages. The branch is deleted the poll after its ending
 is reported. A settings group `ci.github` holds the workflow, the branch prefix, the page size and the look-back. The
 host passes `@kalfa/ci/test` on a stand-in served by `@kalfa/github/test`. Out of scope: cancel on GitHub (2165), the
-gate (2166), webhooks (2167), `watch` (1948, D2), the job token check of decision 0077, and 2541 and 2542 (below).
+gate (2166), webhooks (2167), `watch` (1948, D2), the job token check of decision 1879, and 2541 and 2542 (below).
 
 ## Searched first
 
 - `rg -il "workflow run|build host|GITHUB_TOKEN|time limit|timeout-minutes"` and `rg -il "installation token|branch
   push|poll|rate limit"` over `.kalfa/decisions`, `.kalfa/glossary`, `.kalfa/patterns`, `.kalfa/runbooks` and
-  `.kalfa/research`: decisions 0050, 0061, 0067, 0071, 0077, 0082; the glossary map; the patterns
+  `.kalfa/research`: decisions 1746, 1802, 1816, 1833, 1879, 1888; the glossary map; the patterns
   `effect-reach-for-what-ships.md` and `effect-errors-keep-their-cause.md` (D5); the research note
-  `ci-shard-time-limits.md`. Each hit was read. 0077 puts the job token check in `@kalfa/ci/github` too, and its test
-  showed a pushed branch's job gets the token: not this ticket. 0071 and 0082 are Delivery's. No hit changes a call.
-- Decisions since the first plan: 0094 to 0104. 0096 (one agent writes laws and build), 0098 (each package owns its
-  parts) and 0103 (the App logs in with `@octokit/auth-app`) touch this plan; 0103 only through D1.
+  `ci-shard-time-limits.md`. Each hit was read. 1879 puts the job token check in `@kalfa/ci/github` too, and its test
+  showed a pushed branch's job gets the token: not this ticket. 1833 and 1888 are Delivery's. No hit changes a call.
+- Decisions since the first plan: the eleven that landed between the two plans. 0096 (one agent writes laws and build), 2563 (each package owns its
+  parts) and 2655 (the App logs in with `@octokit/auth-app`) touch this plan; 2655 only through D1.
 - `kalfa/ci/GLOSSARY.md`: **Build** avoids "workflow run"; **New build** says a re-run is never an attempt of CI's
   build (R3); **Canceled** and **Failed** say a time limit is failed, never canceled (R2).
 - PR 2494's review and two rechecks (its comments, 2026-11-29): the four faults found and fixed (step order in D3, the
@@ -343,7 +343,7 @@ The poll is `github.poll-interval`, read through `GitHub.poll`. The rate-limit b
 Each is `Effect.fn`, so `@kalfa/github`'s `github.call` and `github.pages` spans are its children. A failure adds
 `error.type` and, when there is one, `http.response.status_code` (D5). No token, body, job list, setting value or
 annotation text is an attribute. `cicd.*` and `vcs.*` are OpenTelemetry's, as the core uses them
-(`kalfa/ci/src/CI.ts`); `kalfa.ci.github.*` is decision 0063's form.
+(`kalfa/ci/src/CI.ts`); `kalfa.ci.github.*` is decision 1807's form.
 
 ## One value traced: a build started, then ended
 
@@ -508,7 +508,7 @@ Checks the agent runs: `pnpm format`, `pnpm lint` (both rule files included), th
 ## New names
 
 - OpenTelemetry's: `cicd.pipeline.run.id`, `vcs.ref.head.revision`, `vcs.ref.head.name`, `error.type`,
-  `http.response.status_code`. Ours, decision 0063's form: `kalfa.ci.github.found`, `.run`, `.runs`, `.reported`.
+  `http.response.status_code`. Ours, decision 1807's form: `kalfa.ci.github.found`, `.run`, `.runs`, `.reported`.
 - GitHub's words, kept as GitHub writes them in code and quoted in prose: "workflow run", job, step, annotation, ref,
   `head_branch`, `run_attempt`, `conclusion`.
 - For `kalfa/ci/GLOSSARY.md`:

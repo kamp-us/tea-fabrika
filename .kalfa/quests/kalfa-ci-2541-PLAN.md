@@ -50,7 +50,7 @@ whole second.
 ## Searched first
 
 - `rg -il "replay|resend|idempot|at least once|whole second"` over `.kalfa/decisions`, `.kalfa/glossary`,
-  `.kalfa/patterns`, `.kalfa/runbooks`: hits on decisions 0061 and 0083 (CI's facts on the Ledger; a restart replays
+  `.kalfa/patterns`, `.kalfa/runbooks`: hits on decisions 1802 and 1889 (CI's facts on the Ledger; a restart replays
   the entries, and the host's start finds or starts by build id). Neither says what a host's `changes` owes a late
   reader. The rest are about other packages.
 - 2156's plan (`.kalfa/quests/kalfa-ci-2156-PLAN.md`): line 293 sets `changes` as "every change after the subscriber

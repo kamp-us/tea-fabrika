@@ -1,4 +1,4 @@
-// T695, fabrika/. Runs the modules' error-cause suites on the real node:sqlite driver (0062): each
+// T695, fabrika/. Runs the modules' error-cause suites on the real node:sqlite driver (1805): each
 // suite takes a fresh `Sql`, and this module owns the driver. The span sink's laws need that
 // driver too, so they sit here: `telemetry/Sink.ts:393`, and C7 on every stored span output.
 import { DatabaseSync } from "node:sqlite";
@@ -41,7 +41,7 @@ const fresh = (): Sql => {
   return nodeSql(db);
 };
 
-/** Gives back every database a case opened when the case's scope closes (0061): `fresh` is sync. */
+/** Gives back every database a case opened when the case's scope closes (1802): `fresh` is sync. */
 const closesOpened = Effect.addFinalizer(() =>
   Effect.sync(() => {
     for (const db of opened.splice(0)) {

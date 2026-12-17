@@ -1,4 +1,4 @@
-// P41 slice 1, L3, L4, L5, L6, L8 and L11 on a real store (0062): program mail's delivery, fencing
+// P41 slice 1, L3, L4, L5, L6, L8 and L11 on a real store (1805): program mail's delivery, fencing
 // and records, and no driver. A runner in the module that owns a driver calls
 // `ProgramMailTest.suite(open)`; `open` acquires one store in a scope and gives it back when that
 // scope closes.

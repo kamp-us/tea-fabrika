@@ -10,7 +10,7 @@
 //   shipped to a browser on Linux (S2b's backend rule), so it is walked in the library's laws only.
 // - DOM focus follows desk focus: after a move, DOM focus is inside the focused tile's region.
 //   Desk focus follows DOM focus: a click on a tile, or Tab into it, focuses it (0503's lesson).
-// - L28: a tile keeps its cursor (0165). The checklist marks each row with `data-cursor="item:<name>"`;
+// - L28: a tile keeps its cursor (3694). The checklist marks each row with `data-cursor="item:<name>"`;
 //   a move that leaves a tile sends the key of the element that had DOM focus, tezgah's view keeps it
 //   on that tile, and a return to the tile puts DOM focus back on that row. When the row is gone, or
 //   the tile was never focused, DOM focus lands at the top of the tile: on no row, or on its first.
@@ -422,7 +422,7 @@ describe("L28, L30: moving between tiles in the tab, on the real brain", () => {
             "L28: back on t1, DOM focus is on the 80-character row it was left on",
           );
 
-          // L28, 0165: the cursor is where focus last sat in the tile, so a click on the focused tile's
+          // L28, 3694: the cursor is where focus last sat in the tile, so a click on the focused tile's
           // own title bar lands on the row focus is on now, the eggs row, never on the long row tezgah's
           // view still keeps from when focus last left t1.
           yield* promised(() =>
@@ -449,7 +449,7 @@ describe("L28, L30: moving between tiles in the tab, on the real brain", () => {
             "L28: a click on t1's own title bar lands on the eggs row, where focus last sat",
           );
 
-          // L28, 0165: a lost link and back lands on the row focus last sat on, the eggs row, never
+          // L28, 3694: a lost link and back lands on the row focus last sat on, the eggs row, never
           // the long row tezgah's view keeps. The lost link makes every tile inert, so DOM focus
           // leaves t1, and the return lands it where the window's own note says. Fix round 4, from
           // the recheck: the return read the view's cursor, which learns a row only when focus
@@ -465,7 +465,7 @@ describe("L28, L30: moving between tiles in the tab, on the real brain", () => {
             "L28: after a lost link and back, DOM focus is on the eggs row, where it last sat in t1",
           );
 
-          // L28, 0165: focus on t1's add box sits on no row, and that is a note too: a click on t1's
+          // L28, 3694: focus on t1's add box sits on no row, and that is a note too: a click on t1's
           // own title bar lands at its top, never on the long row tezgah's view keeps. Fix round 4,
           // from the recheck: a note of no row fell back to the view's cursor.
           yield* promised(() => list.field.focus());

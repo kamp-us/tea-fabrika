@@ -111,7 +111,7 @@ const reached = (entered: Deferred.Deferred<void>) =>
   );
 
 // Each world keeps its ledger file in its own temp folder. The law's scope closes every connection
-// the world opened, then removes the folder (0061).
+// the world opened, then removes the folder (1802).
 const folder = Effect.acquireRelease(
   Effect.sync(() => mkdtempSync(join(tmpdir(), "p17-revoke-"))),
   (path) => Effect.sync(() => rmSync(path, { recursive: true, force: true })),

@@ -49,7 +49,7 @@ Three calls are under 80%. Each lean is taken, as the lead asked, and stays here
 ## What changes, in one paragraph
 
 Slice 1 adds two raw calls, `writeCommit` and `moveRef`, and the `committer` setting, a plain record of a name and an
-email (decision 0089). `Repository.make` writes the committer into every commit, from the settings and Effect's
+email (decision 1981). `Repository.make` writes the committer into every commit, from the settings and Effect's
 clock, so the rule lives in one place for every adapter. Slice 2 adds the raw call `mergeTrees` and the helper
 `MergeCommit.mergeCommit`. `/memory` merges by whole file, comparing each path's landed `Tree.Entry` (mode and blob),
 and builds the result with the landed `MemoryRepository.tree`. `/process` runs `git merge-tree --write-tree
@@ -72,8 +72,8 @@ wait (https://github.com/kamp-us/tea-fabrika/issues/2011).
   `StandIn.test-support.ts`, `MemoryRepository.test.ts`, `ProcessRepository.integration.test.ts`; and both landed
   plans. The trees plan's table names what 1934 takes from it: `TreeId`, `MemoryRepository.tree` for a merged tree,
   `Entry` equality for the whole-file merge, `Commit.tree`.
-- Decisions 0060 (Delivery builds the candidate with git, a merge commit by default), 0071 (squash's author and
-  co-authors), 0089 (a setting's value is plain data); Delivery's glossary (Change candidate, Landing style, Failed:
+- Decisions 1799 (Delivery builds the candidate with git, a merge commit by default), 1833 (squash's author and
+  co-authors), 1981 (a setting's value is plain data); Delivery's glossary (Change candidate, Landing style, Failed:
   "could not be built"); patterns `effect-crypto-through-services.md` (the `Digest` service) and
   `effect-tagged-value-is-matched.md`. `rg -il` over `.kalfa/decisions`, `.kalfa/glossary`, `.kalfa/patterns`,
   `.kalfa/runbooks` and every kalfa glossary for "merge commit|merge-tree|three-way", "conflict", "committer",
@@ -127,7 +127,7 @@ wait (https://github.com/kamp-us/tea-fabrika/issues/2011).
 ### Slice 1: write a commit and move a ref
 
 ```ts
-// kalfa/git/src/Settings.ts, a sketch. Required, no default. Plain data (0089).
+// kalfa/git/src/Settings.ts, a sketch. Required, no default. Plain data (1981).
 export const Settings = Schema.Struct({
   limits: Limits,
   committer: Schema.Struct({ name: Commit.Name, email: Commit.Email }), // Name and Email now exported, and they refuse NUL
@@ -418,7 +418,7 @@ The trees pull request's `Tree.ts` and `internal/object.ts` are not in this tabl
   `Settings.ts` (no name rule of its own). Reused, not copied.
 - `kalfa/git/src/Repository.ts`, `Raw` and the new errors: searched the landed `make` (it already wraps every raw
   call) and Effect's `ChildProcessSpawner.make`, its model. Grown in place.
-- `kalfa/git/src/Settings.ts`, `committer`: searched `kalfa/config` (no committer shape) and decision 0089 (plain
+- `kalfa/git/src/Settings.ts`, `committer`: searched `kalfa/config` (no committer shape) and decision 1981 (plain
   data). A plain record on the existing `Settings` schema.
 - `kalfa/git/src/MemoryRepository.ts`, its new calls: searched the landed `tree` (used for the merged tree), `commit`
   and `add` (used to write a commit), `isBeside` (the ref rule) and `hasFolderOfAnother` (it says only whether, and the

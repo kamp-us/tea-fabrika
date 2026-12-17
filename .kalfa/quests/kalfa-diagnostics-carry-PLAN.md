@@ -1,11 +1,11 @@
-Approved by the lead agent, builds 0084, 0088, 0063; body 348121d51447
+Approved by the lead agent, builds 1906, 1931, 1807; body 348121d51447
 Plancheck-Version: 3
 
 # Plan: an error carries its diagnostic (ticket 1918)
 
 This is the kalfa package suite (`kalfa/diagnostics/`), new work. It is not today's frozen version and not
 `next/`. The ticket is https://github.com/kamp-us/tea-fabrika/issues/1918, a GitHub issue, so the pull request
-says `Closes #1918`. It builds decision 0084, on the package that tickets 1917 and 1929 built (both on main).
+says `Closes #1918`. It builds decision 1906, on the package that tickets 1917 and 1929 built (both on main).
 
 **One call under 80%, taken as a lean:** the reader is named `Diagnostic.fromError` (75%). It follows Effect's
 `fromX` names that answer an `Option` (`BigDecimal.fromString`). The doubt: Effect's own closest precedent, the
@@ -64,7 +64,7 @@ reporting it with exit code 1, and Configuration's errors carrying their diagnos
   https://github.com/kamp-us/tea-fabrika/issues/1890 and the owner's answers at
   https://github.com/kamp-us/tea-fabrika/issues/1751#issuecomment-7083852422, whose sketch puts a
   `get diagnostic()` on Configuration's `SettingsError`.
-- Decision 0084 whole. Decisions 0088 and 0063 as the place plan read them.
+- Decision 1906 whole. Decisions 1931 and 1807 as the place plan read them.
 - Both approved plans whole, with their amendments: `.kalfa/quests/kalfa-diagnostics-declare-PLAN.md` (its
   review sent back a service any caller could reach, and generators that missed classes of segment and text) and
   `.kalfa/quests/kalfa-diagnostics-place-PLAN.md` (its tests step and review sent back three ways a login rode
@@ -73,7 +73,7 @@ reporting it with exit code 1, and Configuration's errors carrying their diagnos
   `Diagnostic.test-support.ts`, the four test files, `README.md`, `GLOSSARY.md`, `package.json`.
 - `rg -il` over `.kalfa/decisions`, `.kalfa/glossary`, `.kalfa/patterns`, `.kalfa/runbooks`, `experiments` and the
   kalfa glossaries for "carries its own diagnostic", "carried diagnostic", "error ... diagnostic" and
-  "userMessage". Only 0084 and the CLI and Diagnostics glossaries hit; none settles a shape this plan picks.
+  "userMessage". Only 1906 and the CLI and Diagnostics glossaries hit; none settles a shape this plan picks.
 - Effect 4.1.3 with its patch, the lockfile's version: `node_modules/effect/AGENTS.md` whole;
   `src/cli/CliError.ts` (`userMessage`, `getUserMessage`, `isCliError`); `Predicate.hasProperty` (uses `in`, so it
   sees a getter on the class); `Option.some`, `Option.none`, `Option.match`; `Schema.TaggedError`; the `make` of a
@@ -168,10 +168,10 @@ carries a diagnostic. `report`'s type takes `carried.fields` as it is, since `"e
 - **A getter that throws is not caught, 80%.** A throw there is a bug in the error's own code. The command calls
   `fromError` inside an Effect, where a throw is a defect, just as `report` dies on a bad field. Catching it and
   answering `none` would hide the bug and drop the diagnostic without a word.
-- **No `cause` is followed, 80%.** Decision 0084 says "an error that carries a diagnostic". An error that wraps
+- **No `cause` is followed, 80%.** Decision 1906 says "an error that carries a diagnostic". An error that wraps
   another says itself which diagnostic it is: its getter may return its cause's. One rule, and no guess about which
   cause in a chain wins.
-- **`carry` and `fromError` have no span, 85%.** Both are pure, as `formatPlace` is; decision 0063 traces steps
+- **`carry` and `fromError` have no span, 85%.** Both are pure, as `formatPlace` is; decision 1807 traces steps
   that do work. The report's span stays the one span.
 - **Is any of this a setting? No.** The key, the severity and the reading rule are the protocol between every
   package that fails and the one command that reports. A setting would split them. The owner fixed the severity.
@@ -398,14 +398,14 @@ Estimate: 4 steps, $20
   subcommand stopped.
   _Avoid_: attached diagnostic, error diagnostic, embedded diagnostic, payload
 
-- No new decision: 0084 and the owner's two answers on the ticket hold the rulings, and this plan builds them.
+- No new decision: 1906 and the owner's two answers on the ticket hold the rulings, and this plan builds them.
 - `field/runs/` rows for each step, by the lead.
 
 ## What this cannot tell us
 
 - Whether CLI's handler fits this shape, and that a subcommand that fails this way ends with exit code 1. The
   ticket's third criterion says so, but CLI is not built: that half is CLI's ticket. This package picks no exit code.
-- Whether Configuration's `SettingsError` can build a place from its own data. Decision 0088 says it must carry where
+- Whether Configuration's `SettingsError` can build a place from its own data. Decision 1931 says it must carry where
   as data; that is Configuration's ticket, which the owner's answer on 1751 names.
 - A carried place is unchecked until it is reported. If a command prints a failed error some other way first (a log
   of the whole error, `Cause.pretty`), the error's own fields show as they are. The carried diagnostic is built by a

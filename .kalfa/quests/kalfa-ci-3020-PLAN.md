@@ -53,12 +53,12 @@ const writeEnding = (id: EntryId, fact: EndingFact) => {
    `kalfa/ledger/src/Ledger.ts`, `internal/checks.ts` (`decide`), `internal/provider.ts`, and Ledger laws C1/C2 in
    `laws/suite.ts`. Same stream, id, type and JSON-equal body returns the original `Placed`; different type/body at
    that id is `IdReused`. Metadata does not decide equality. A resend does not run admissions again
-   ([0078](../decisions/0078-admissions-join-as-a-list-and-run-on-every-entry.md)). A lost reply is not evidence of rollback.
-3. [0061](../decisions/0061-ci-keeps-its-builds-on-the-ledger.md) keeps facts on the Ledger and seating in `Slots`.
-   [0083](../decisions/0083-ci-chooses-and-records-a-build-in-one-ledger-transaction.md) as amended by
+   ([1881](../decisions/1881-admissions-join-as-a-list-and-run-on-every-entry.md)). A lost reply is not evidence of rollback.
+3. [1802](../decisions/1802-ci-keeps-its-builds-on-the-ledger.md) keeps facts on the Ledger and seating in `Slots`.
+   [1889](../decisions/1889-ci-chooses-and-records-a-build-in-one-ledger-transaction.md) as amended by
    [0090](../decisions/0090-a-program-on-cloudflare-reads-decides-and-appends-with-an-expected-revision.md) puts the
    conditional append on the _choice_ of a seat. An ending reported by the host is not such a choice; it keeps
-   its existing unconditional append and per-build ending id. [0076](../decisions/0076-a-far-read-is-a-remote-ledger-over-the-signed-in-connection.md)
+   its existing unconditional append and per-build ending id. [1878](../decisions/1878-a-far-read-is-a-remote-ledger-over-the-signed-in-connection.md)
    keeps CI on `RemoteLedger`, no transaction. The same typed protocol can serve a browser client; no new operation.
 4. [#2159](https://github.com/kamp-us/tea-fabrika/issues/2159), its [lead comment](https://github.com/kamp-us/tea-fabrika/issues/2159#issuecomment-7288441733)
    and [plan D3/F3](kalfa-ci-2159-PLAN.md) deliberately kept log-and-read-on in C10 and filed #3020 to improve it.
@@ -132,7 +132,7 @@ append-entry barrier. Build laws below should make these traces repeatable witho
 - If another copy wins with a different report or a cancel between attempts, the same per-build id returns
   `IdReused`. It is a refusal, not acknowledgment of the local report; the losing handler does not run rounds.
   The first kept ending stands. A same-fact rival gives the same `Placed`. Numbering remains in durable Ledger
-  order, not by the host clock. Trace per [0063](../decisions/0063-every-kalfa-package-traces-every-step-and-spans-live-on-their-own-ledger-log.md):
+  order, not by the host clock. Trace per [1807](../decisions/1807-every-kalfa-package-traces-every-step-and-spans-live-on-their-own-ledger-log.md):
   existing Ledger append spans record the calls; no report, body or raw cause in new diagnostics.
 
 ## Generators

@@ -170,7 +170,7 @@ build checks it against the list below).
   answer is safe to resend; revision (place in the stream) against position (place in the log); a refusal against a
   failure; no error holds a body.
 - `about-read-decide-append.md`: why a program on Cloudflare reads, decides and appends once with an expected
-  revision, and why `RemoteLedger` has no `transaction` (decisions 0076 and 0090).
+  revision, and why `RemoteLedger` has no `transaction` (decisions 1878 and 0090).
 - `about-parked-waits.md`: why a wait in the Ledger object holds nothing running, a wake is only a hint, the recheck
   catches a lost one, and what only a real deploy shows (today's README section of that name).
 - `about-stamps-and-admissions.md`: the caller's side against inside the append, and why a slot belongs to its stamp.

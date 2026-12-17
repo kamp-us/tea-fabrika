@@ -5,7 +5,7 @@ ticket is https://github.com/kamp-us/tea-fabrika/issues/2111. Its one blocker, 2
 https://github.com/kamp-us/tea-fabrika/pull/2721, and its plan is `.kalfa/quests/kalfa-identity-keys-PLAN.md`. The
 parent is the settled protocol, https://github.com/kamp-us/tea-fabrika/issues/1766, with the owner's answers
 (https://github.com/kamp-us/tea-fabrika/issues/1766#issuecomment-7084425950) and the ruling on the error's name
-(https://github.com/kamp-us/tea-fabrika/issues/1870). Decisions 0063, 0078, 0090, 0091 and 0098 apply. Words:
+(https://github.com/kamp-us/tea-fabrika/issues/1870). Decisions 1807, 1881, 0090, 0091 and 2563 apply. Words:
 `kalfa/identity/GLOSSARY.md`. One pull request, `Closes #2111`.
 
 ```ts
@@ -72,7 +72,7 @@ Each is a call under 80% that this plan builds on. None blocks the build; each i
 - Ticket 2111 (no comments), 2110 and its three comments (the timing note: a cold apply of 100 signed entries takes
   310 to 351 ms on a cloud box, about 1.4 ms per check), 2118, 2112, 2113 and 2114 (the tickets built on this one),
   1766 and all eleven of its comments, 1864 and its two comments (entry ids).
-- Decisions 0063, 0069, 0078, 0081, 0090, 0091 and 0098, read whole. `rg -il` over `.kalfa/decisions`,
+- Decisions 1807, 1827, 1881, 1885, 0090, 0091 and 2563, read whole. `rg -il` over `.kalfa/decisions`,
   `.kalfa/glossary`, `.kalfa/patterns`, `.kalfa/runbooks` and every `kalfa/*/GLOSSARY.md` for
   "membership|MembershipLog", "subscriptionref|changes stream|cache", "expected revision|expectedRevision|conflict"
   and "same change|resend|first answer|idempot". Every hit was read. None designs a membership service or a cache;
@@ -169,7 +169,7 @@ export class MembershipLog extends Context.Service<
 - The port takes no entry id. The service finds a resend itself (below), and 2118 builds the ledger entry id inside
   its adapter, which is where 2118's ticket puts that choice.
 - Why a plain log and not "append if `apply` says yes" (80%): the protocol's table gives `/ledger` three parts, the
-  log, the stamp and the admission. The admission (decision 0078) is what checks a change inside the Ledger's
+  log, the stamp and the admission. The admission (decision 1881) is what checks a change inside the Ledger's
   synchronous transaction in 2118. So the log stays plain, and decision 0090's read, decide and append once is the
   service's loop, the same on every log.
 
@@ -396,7 +396,7 @@ recorded as a `Plant:` line in the laws commit.
 ## Is this a setting?
 
 - The retry bound of 8: no. It guards against a broken loop, and no app has a reason to tune it.
-- The span names and attributes: no (decision 0063).
+- The span names and attributes: no (decision 1807).
 - T3's 3,000 ms line: no, a test bound no product code reads.
 
 ## What fact is lost if it is not recorded now

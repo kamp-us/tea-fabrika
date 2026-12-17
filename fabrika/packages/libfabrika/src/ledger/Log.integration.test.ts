@@ -93,7 +93,7 @@ const badParents = (good: string): ReadonlyArray<string> => [
 ];
 
 // Every ledger is a fresh node:sqlite file in its own temp folder. The layer's scope closes the
-// connection, then removes the folder (0061).
+// connection, then removes the folder (1802).
 const folder = Effect.acquireRelease(
   Effect.sync(() => mkdtempSync(join(tmpdir(), "p6-log-"))),
   (path) => Effect.sync(() => rmSync(path, { recursive: true, force: true })),

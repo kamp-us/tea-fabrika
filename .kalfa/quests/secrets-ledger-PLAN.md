@@ -39,7 +39,7 @@ SecretsLedger.layer; // Layer<Recorder | PublicKeys, never, RemoteLedger>
    and Identity: an entry point cannot widen the core's error type, and copies give two names for one fault. Secrets is not one of
    the five packages 0091 covers, and the protocol's entry-point table still says the core imports only `@kalfa/config`. My lean
    applies 0091's reasons to Secrets, as "a stated principle covers every case it fits" asks. The build writes it as a new decision,
-   `0105-secrets-core-may-import-the-ledgers-error-classes.md`, with the adr skill, and rewords 0091's line "Program and Transport are
+   `2775-secrets-core-may-import-the-ledgers-error-classes.md`, with the adr skill, and rewords 0091's line "Program and Transport are
    not covered" to point to it. The owner could still say no, so it goes to them before the build.
 2. **The keeping recorder also keeps the public key (75%).** A sign's first step reads and keeps public keys, so before any connection
    the keeping layer must answer both slots. It keeps the key in memory too and appends it, before the `Signed` entry, at connect. The
@@ -66,7 +66,7 @@ SecretsLedger.layer; // Layer<Recorder | PublicKeys, never, RemoteLedger>
   and `RevisionConflict` die), `kalfa/ci/src/Errors.ts:72-95`, `kalfa/ci/src/Fact.ts:7` and `:82-103` (ids by `child`, and a fact under
   another id is a broken row), `kalfa/permissions/src/Errors.ts:1-40`, `kalfa/permissions/src/Package.test.ts:135-215` (law L1: the core
   imports only the Ledger's error classes, read by `oxc-parser`).
-- Decisions 0091, 0076, 0078, 0098 (and issues 2544, 2501 and 2559, all open: no per-package lint mechanism yet), `layer-rules.json:446-462`,
+- Decisions 0091, 1878, 1881, 2563 (and issues 2544, 2501 and 2559, all open: no per-package lint mechanism yet), `layer-rules.json:446-462`,
   `boundary-rules.json:79-82`, `package.json:14` (`lint:oxlint` runs with `--disable-nested-config`).
 - Patterns: `effect-errors-keep-their-cause.md`, `effect-swallowed-failures-leave-a-trace.md`, `effect-crypto-through-services.md`,
   `effect-state-and-time.md`.
@@ -250,7 +250,7 @@ which the protocol allows (issue 1752: the gateway's own record of the sign-in i
   (`kalfa/ci/src/Fact.ts:99-103`). Skipping it instead would let a forged key in the stream read as a gap.
 - **The import line is held by the layer rules, and the names by a law.** The rows in `layer-rules.json` and `boundary-rules.json` are
   lint (`pnpm lint:layers`). Which names the core takes from the Ledger needs `allowImportNames` in `no-restricted-imports`, which
-  oxlint 1.90 has, but the root config runs with `--disable-nested-config` and decision 0098 forbids growing the root file. Per-package
+  oxlint 1.90 has, but the root config runs with `--disable-nested-config` and decision 2563 forbids growing the root file. Per-package
   lint is issue 2544, still open. So the names are a law (L13), as Permissions' L1 is. Once 2544 lands it becomes a lint rule.
 - **Is anything here a setting?** No. The stream names are a protocol between processes, and the id rule must be the same everywhere or
   dedupe breaks.
@@ -337,9 +337,9 @@ with the id it was handed, and the Ledger's own laws hold its answer. L9 (k3) is
 | `kalfa/secrets/src/internal/use.ts`                                                                           | `fromSlot` in place of `unavailable` for the slots; the `ask` path keeps `StoreFailed`                                                                          | about 20 net              |
 | `kalfa/secrets/src/Secrets.ts`, `src/Secret.ts`, `src/SigningKey.ts`                                          | `SecretsRefused` in the error unions of `fetch` and `sign`                                                                                                      | about 6                   |
 | `kalfa/secrets/package.json`                                                                                  | `@kalfa/ledger` dependency, `oxc-parser` dev dependency, `./ledger` export                                                                                      | 3                         |
-| `layer-rules.json`, `boundary-rules.json`                                                                     | the rows above (root files until issue 2501 moves them; decision 0098 allows that)                                                                              | about 8                   |
-| `.kalfa/decisions/0105-secrets-core-may-import-the-ledgers-error-classes.md`                                  | new, with the adr skill, once the owner says yes                                                                                                                | 0 (prose)                 |
-| `.kalfa/decisions/0091-...md`                                                                                 | the "Program and Transport are not covered" line points to 0105                                                                                                 | 0 (one line)              |
+| `layer-rules.json`, `boundary-rules.json`                                                                     | the rows above (root files until issue 2501 moves them; decision 2563 allows that)                                                                              | about 8                   |
+| `.kalfa/decisions/2775-secrets-core-may-import-the-ledgers-error-classes.md`                                  | new, with the adr skill, once the owner says yes                                                                                                                | 0 (prose)                 |
+| `.kalfa/decisions/0091-...md`                                                                                 | the "Program and Transport are not covered" line points to 2775                                                                                                 | 0 (one line)              |
 | `kalfa/secrets/README.md`                                                                                     | the imports line; a "The ledger" section (streams, ids, errors, keeping); "What a sign does, in order" drops "until ticket 2107"; the Recorder section's errors | 0 (prose, about 40 lines) |
 | `kalfa/secrets/GLOSSARY.md`                                                                                   | **Keeping recorder**                                                                                                                                            | 0 (prose)                 |
 | `kalfa/secrets/src/LedgerSlots.test-support.ts`                                                               | new: the ledger wrappers (fail, refuse, lost answer, resend, yield), the stand-in stamp, readers of both streams                                                | 0 (about 300 test lines)  |
@@ -355,7 +355,7 @@ every fact, a repeated one too, as it says).
 
 ## Size
 
-1. **The core's errors and slot types.** `Errors.ts`, the slot types, `fromSlot`, the unions, the decision 0105 file and 0091's line,
+1. **The core's errors and slot types.** `Errors.ts`, the slot types, `fromSlot`, the unions, the decision 2775 file and 0091's line,
    `package.json`'s dependency, the layer rows, L12's error half, L13, P1, E1, D1, D2, G1, S5. Green with no ledger use yet. About 2
    agent hours.
 2. **The strict slots.** `LedgerSlots.ts`'s `layer`, `versionId`, the test support, L1 to L8, L10, L11, the `./ledger` export, the README
@@ -388,7 +388,7 @@ No other new word. "Stream", "entry id" and "resend" are the Ledger's words, use
 - **A lost answer on the strict path leaves an entry for a use that failed.** The Ledger kept `Signed`, the answer was lost, and the
   sign gave no signature. That is how any at-least-once append behaves; "only a use that succeeded is recorded" holds for what the
   caller saw, not for every entry.
-- **A real remote ledger.** Every law runs on the memory ledger and wrappers. The transport (decision 0076) is not built, so its latency
+- **A real remote ledger.** Every law runs on the memory ledger and wrappers. The transport (decision 1878) is not built, so its latency
   and its own resends are not tested here.
 - **The `kalfa` command itself** (https://github.com/kamp-us/tea-fabrika/issues/2109) is not built. L9 tests the keeping recorder on
   its own.
@@ -406,7 +406,7 @@ No other new word. "Stream", "entry id" and "resend" are the Ledger's words, use
 
 For the owner:
 
-- Secrets' core imports Ledger error classes, like 0091? Yes → decision 0105.
+- Secrets' core imports Ledger error classes, like 0091? Yes → decision 2775.
 
 For the lead:
 

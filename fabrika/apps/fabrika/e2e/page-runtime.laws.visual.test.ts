@@ -11,7 +11,7 @@
 // `context.routeWebSocket` with no brain behind it, so the window mounts and shows that it is
 // connecting. "Up" means the root has children and a routed socket is open. "Stopped" means the root
 // has no children and the page closed every socket it dialed. Every resource (temp folder, browser,
-// context, page) is acquired in a scope (0061).
+// context, page) is acquired in a scope (1802).
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

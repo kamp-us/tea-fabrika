@@ -10,7 +10,7 @@ plus one catalog line in `pnpm-workspace.yaml` and the lockfile that `pnpm insta
 
 **Said plainly first.** Today the client knows one login, a plain token. This adds two: the App itself, and one
 installation of the App, maybe narrowed to some repositories and permissions. `@octokit/auth-app` does the hard parts
-(the JWT, the token, its cache and refresh), as decision 0103 says. Every request auth-app makes goes through our own
+(the JWT, the token, its cache and refresh), as decision 2655 says. Every request auth-app makes goes through our own
 client, so it gets our redirect rules, our headers, our spans and our test fake. A wrong key or App id stops the start
 with `LoginFailed`.
 
@@ -80,11 +80,11 @@ https://github.com/kamp-us/tea-fabrika/issues/1753's rulings.
 
 | Settled                                                               | Where                                                                            | What it decides here                                                                     |
 | --------------------------------------------------------------------- | -------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| Log in with `@octokit/auth-app`; the key is a value handed in         | decision 0103                                                                    | No JWT code of ours; `Login` takes `Redacted<string>`; no Secrets import                 |
-| The client speaks GitHub's words, has no glossary                     | decision 0050, `.kalfa/glossary/GLOSSARY-MAP.md` line 93                         | App, installation, JWT, installation token are GitHub's words; no glossary entry         |
+| Log in with `@octokit/auth-app`; the key is a value handed in         | decision 2655                                                                    | No JWT code of ours; `Login` takes `Redacted<string>`; no Secrets import                 |
+| The client speaks GitHub's words, has no glossary                     | decision 1746, `.kalfa/glossary/GLOSSARY-MAP.md` line 93                         | App, installation, JWT, installation token are GitHub's words; no glossary entry         |
 | Four logins, `LoginFailed { login, cause }` in `GitHubError`'s reason | 1753, ruling 4 and the error sketch                                              | `LoginFailed` joins the reason union; `login` is `"app" \| "installation"` today         |
 | An App or installation login is checked when the Layer is built       | 1753, ruling 12                                                                  | The Layer fails at build; a plain token is still not checked, so its Layer keeps `never` |
-| The client refreshes its own installation token                       | 1753, ruling 5, amended by 0103                                                  | auth-app's cache does it; the client keeps no token                                      |
+| The client refreshes its own installation token                       | 1753, ruling 5, amended by 2655                                                  | auth-app's cache does it; the client keeps no token                                      |
 | A narrowed token's left-out parts are not sent                        | 1954 (amended 2026-11-30)                                                        | Absent stays absent; an empty list or record cannot be built                             |
 | A cause is `Schema.Defect()` only                                     | `kalfa/quality` lint `fabrika/hidden-cause`                                      | `LoginFailed.cause` is a Defect                                                          |
 | A wrapper sets its inner failure as `cause`                           | `kalfa/quality` lint `fabrika/inner-cause`                                       | `LoginFailed` uses `cause`, not `reason`; only `GitHubError` is allowed otherwise        |
@@ -375,7 +375,7 @@ About 380 product lines and 1,000 test lines, in three slices, each landing whol
 ## Glossary
 
 No new entry. `@kalfa/github` has no glossary: its words are GitHub's own (`.kalfa/glossary/GLOSSARY-MAP.md` line 93,
-decision 0050). "Installation token" stays GitHub's word, said only here and in `@kalfa/codehost/github`
+decision 1746). "Installation token" stays GitHub's word, said only here and in `@kalfa/codehost/github`
 (`kalfa/codehost/GLOSSARY.md`, access grant).
 
 ## Boundaries with the next tickets

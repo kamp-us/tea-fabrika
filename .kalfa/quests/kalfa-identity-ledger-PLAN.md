@@ -7,9 +7,9 @@ nor today's app). Branch `fabrikalfa/kalfa-identity-ledger`, off main at 17ce878
 
 - **The check inside the transaction is an admission, not a step the log runs (75%).** The ticket says a change is
   checked and appended inside one synchronous ledger transaction. On Cloudflare, `Membership` runs in the app's object
-  and reaches the Ledger only as a `RemoteLedger`, which has no `transaction` (decisions 0076 and 0090). The one place
+  and reaches the Ledger only as a `RemoteLedger`, which has no `transaction` (decisions 1878 and 0090). The one place
   Identity's code runs inside the Ledger's own synchronous transaction on every provider is an admission (decision
-  0078, step 11 of an append). So this pull request ships two parts of `/ledger`: the log, which reads, decides and
+  1881, step 11 of an append). So this pull request ships two parts of `/ledger`: the log, which reads, decides and
   appends once with an expected revision (decision 0090, as `Membership` already does), and Identity's admission, which
   checks every entry on the membership stream against the project at the stream's head, inside the append. 1766's
   table already lists both parts under `/ledger`, and 2111's plan said "the admission is what checks a change inside
@@ -68,9 +68,9 @@ body    {"signed":{"key":"ed25519:…","body":"{\"_tag\":\"joined\",…}\n","sig
   2119 (the stamp), 2120 (the sender admission), 2132 (subagents); 2812 (slow identity test files).
 - The "Done" comment on 2111 to 2117, and the 2118 findings in every identity plan:
   `.kalfa/quests/kalfa-identity-{keys,membership,sign-in,invite,recovery,rotate,agents,accounts}-PLAN.md`.
-- Decisions 0011 (a step is a plain function), 0069 (a subagent's join is stamped), 0075 (a direct entry's sender),
-  0076, 0078 (admissions), 0081, 0090 (read, decide, append once), 0091 (the core takes only the three failure
-  classes), 0105 (Secrets' core). `rg -il "entry id|EntryId|idempoten"`, `rg -il transaction` and
+- Decisions 0011 (a step is a plain function), 1827 (a subagent's join is stamped), 1874 (a direct entry's sender),
+  1878, 1881 (admissions), 1885, 0090 (read, decide, append once), 0091 (the core takes only the three failure
+  classes), 2775 (Secrets' core). `rg -il "entry id|EntryId|idempoten"`, `rg -il transaction` and
   `rg -il "admission"` over `.kalfa/decisions`, `.kalfa/glossary`, `.kalfa/patterns`, `.kalfa/runbooks` and both
   glossaries; every hit read.
 - `kalfa/ledger` on main: `src/Ledger.ts` (`RemoteLedger`, `Ledger`, `Transaction`, `Step`), `Entry.ts`, `EntryId.ts`
@@ -120,7 +120,7 @@ export const entryId: (signed: Signed) => EntryId;
 /** The membership log on STREAM, over the RemoteLedger, so it runs in the app, in a command and in an object alike. */
 export const layer: Layer.Layer<MembershipLog, never, RemoteLedger>;
 
-/** Identity's admission: one entry in the app's list (decision 0078). 2120 adds its sender rule to this same tag. */
+/** Identity's admission: one entry in the app's list (decision 1881). 2120 adds its sender rule to this same tag. */
 export class Admission extends Context.Service<Admission, LedgerAdmission.LedgerAdmission>()(
   "@kalfa/identity/MembershipLedger.Admission",
 ) {}
@@ -237,7 +237,7 @@ const admit: LedgerAdmission.Admit = (entry, tx) => {
 - It reads `keptAt` and `sentBy` from the body, as the catch-up does, never a clock and never a metadata slot.
 - It makes no span (the Ledger's rule for admissions) and throws nothing; a refusal is its answer.
 - With no `Admission` in the app's list, the log still works, and a raw writer can put a row the project refuses on the
-  stream; `Membership` then fails `BadRow`. Decision 0078 makes each app keep a law that its list holds Identity's
+  stream; `Membership` then fails `BadRow`. Decision 1881 makes each app keep a law that its list holds Identity's
   admission.
 
 ### Spans
@@ -391,7 +391,7 @@ For `kalfa/identity/GLOSSARY.md`:
 
 - The check inside the transaction is Identity's admission, built here, extended by 2120 (75%). See the doubt.
 - Every id is `child(<tag>, <parent>)`, `joined` too (75%). See the doubt.
-- `keptAt` and `sentBy` live in the body, never in metadata (90%). A stamp replaces its slot, and 0075's direct slot is
+- `keptAt` and `sentBy` live in the body, never in metadata (90%). A stamp replaces its slot, and 1874's direct slot is
   a claim.
 - `AdmissionRefused` becomes `ChangeRefused { reason: "NotAdmitted" }` (70%). Not a failure, since a retry does not
   help, and 0091 keeps the refusal classes out of the core. The cost: the admission's key and text are only on the
@@ -400,7 +400,7 @@ For `kalfa/identity/GLOSSARY.md`:
 - `IdReused` and a `Placed` at another revision read once to tell a moved head from a clash (80%). A moved head is the
   0090 retry; a still head is Identity's own bug, and dying names it at once instead of after 8 tries.
 - The stream name is fixed, `identity/membership` (75%). One project per ledger is today's need.
-- The log uses the `RemoteLedger`, not the `Ledger` (90%): 0076 and 0090, so it runs on a stub.
+- The log uses the `RemoteLedger`, not the `Ledger` (90%): 1878 and 0090, so it runs on a stub.
 - G1 to G5 draw only kept values (80%): the port's own precondition; on the Ledger refused values share ids.
 - Entry type is the change's tag (85%), as Secrets types an entry by its fact's tag.
 
@@ -428,7 +428,7 @@ For the lead:
 2. Change `MembershipTest.ts`'s G inputs here, beside 2812's lane? Lean yes (80%): no other way passes `/test` on the
    Ledger, and it makes `MemoryLog.test.ts` faster.
 
-For the owner: none. Each call picks how the code does what 1766, 1864, 0078, 0090 and 0091 say; the two doubts are
+For the owner: none. Each call picks how the code does what 1766, 1864, 1881, 0090 and 0091 say; the two doubts are
 at the top.
 
 ## Findings
@@ -441,7 +441,7 @@ at the top.
    metadata only), `kalfa/identity/src/Kept.ts`.
 2. **The Ledger's README tells a package to wrap refusals as `<Package>Refused { reason: Refusal }`, and decision 0091
    forbids that to Identity's core.** So Identity loses the admission's key and text in `NotAdmitted`. If a caller ever
-   needs which admission said no, 0091 needs a new decision, as 0105 gave Secrets. Proof: `kalfa/ledger/README.md`
+   needs which admission said no, 0091 needs a new decision, as 2775 gave Secrets. Proof: `kalfa/ledger/README.md`
    section "Errors", decision 0091 "The import is of the error classes only", `kalfa/secrets/src/Errors.ts`
    (`SecretsRefused`).
 3. **2120's text says "the admission reads the project from the same stream as Membership".** After this pull request

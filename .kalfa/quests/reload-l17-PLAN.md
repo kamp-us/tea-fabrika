@@ -25,7 +25,7 @@ The root cause is a test fixture bug exposed by a root manifest change, not a pr
   `@alchemy.run`, `react`. `dev.ts` line 2 imports `@kalfa/config/TomlParser` since PR 1583 (2026-11-18). That import
   worked only by accident: Node fell through to the repo root's `node_modules/@kalfa/config`, which existed because
   the root `package.json` listed `@kalfa/config`.
-- https://github.com/kamp-us/tea-fabrika/pull/2546 (commit `71f65fde8`, 2026-11-29, monorepo M3, decision 0098) took
+- https://github.com/kamp-us/tea-fabrika/pull/2546 (commit `71f65fde8`, 2026-11-29, monorepo M3, decision 2563) took
   every internal package out of the root manifest. Root `node_modules/@kalfa` is gone, so the copied `dev.ts` dies at
   load with `ERR_MODULE_NOT_FOUND: Cannot find package '@kalfa/config'`, before it prints anything.
 - The test then waits 60 s for a `{"ready":` line from a process that is already dead, and keeps dev's stderr to
@@ -42,7 +42,7 @@ the whole file's result.
 The fix has two parts, both in `e2e/reload.test-support.ts`:
 
 1. The fixture's `node_modules` is one link to the app's own `node_modules`, so the copy resolves exactly what
-   `dev.ts` resolves in place. Its dependencies come from the package that owns them (0098), never from the root.
+   `dev.ts` resolves in place. Its dependencies come from the package that owns them (2563), never from the root.
 2. `nextLine` stops at the end of dev's stdout and fails with dev's exit code and the tail of its stderr. A timeout
    still fails, and names the stderr tail too.
 
@@ -128,7 +128,7 @@ In `cli`, the stdout reader feeds a `Queue.unbounded<string, Cause.Done>()` thro
 Decided here, one line each:
 
 - One link to the app's `node_modules` over a list built from its entries: the same set, no copy of the list, and the
-  repo's existing precedent (build-command). 0098 settles that the app owns the set.
+  repo's existing precedent (build-command). 2563 settles that the app owns the set.
 - A typed failure over `Effect.die` with a string: the errors carry the code and stderr as data (the
   `effect-errors-keep-their-cause` pattern).
 - Printing the stderr tail on failure is safe: the law's bearer and sentinel are made up, and the paths are the
@@ -231,7 +231,7 @@ No new domain words. `DevExited` and `DevSilent` are test-support error names, n
 
 ## Findings
 
-- None proven outside the ticket. PR 2546 removed the root's packages on purpose (0098); the fault was the fixture's
+- None proven outside the ticket. PR 2546 removed the root's packages on purpose (2563); the fault was the fixture's
   reliance on them.
 
 ## Open questions

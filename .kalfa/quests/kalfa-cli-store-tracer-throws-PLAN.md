@@ -73,10 +73,10 @@ Read, unless marked "from memory".
 ## What is settled
 
 - `rg -il "tracer|span store|kalfa.spans"` and `rg -il "never fail|swallow|broken store|exporter"` over
-  `.kalfa/decisions`, `.kalfa/glossary`, `.kalfa/patterns`, `.kalfa/runbooks`: decisions 0063 and 0079, and the
+  `.kalfa/decisions`, `.kalfa/glossary`, `.kalfa/patterns`, `.kalfa/runbooks`: decisions 1807 and 1882, and the
   patterns `effect-swallowed-failures-leave-a-trace.md`, `effect-errors-keep-their-cause.md`,
   `effect-services-and-layers.md`, `effect-tests-run-in-it-effect.md`, `effect-differences-say-why.md`. Read each.
-- Decision 0079 point 2: with the app out of reach "the spans are dropped and the command still runs". A tracer that
+- Decision 1882 point 2: with the app out of reach "the spans are dropped and the command still runs". A tracer that
   throws is a store that cannot do its job, so the same rule holds.
 - `effect-swallowed-failures-leave-a-trace.md` asks for a record before a drop. It is scoped to `next/`, and
   `store.ts:6` and `:98` already give the reason for this package: "the only place to record that a store failed ... is
@@ -301,7 +301,7 @@ and an external parent through Effect may take a round to get the expected tree 
 ## Records
 
 - `kalfa/cli/README.md`: the bullet named in Files.
-- No decision record: the lead's call and decision 0079 settle the choice, and it is one function, easy to reverse.
+- No decision record: the lead's call and decision 1882 settle the choice, and it is one function, easy to reverse.
 
 ## What this cannot tell us
 

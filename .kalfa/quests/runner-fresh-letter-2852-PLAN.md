@@ -118,7 +118,7 @@ The contract files, all four at once, main against the prototype of all four cut
 `rg -il` over `.kalfa/decisions`, `.kalfa/glossary`, `.kalfa/patterns`, `.kalfa/runbooks` for "receipt", "journal",
 "watchers", "weakmap|memoiz|reference equality|by identity", "begin immediate|read.*transaction|transactionSync". Read:
 `patterns/durable-objects-sleep.md` (its diagram already shows `publish` as "load saved membership", no transaction;
-memory may be dropped between calls, so a memo is a cache only), decisions 0009 and 0065 (the journal is a ledger
+memory may be dropped between calls, so a memo is a cache only), decisions 0009 and 1811 (the journal is a ledger
 stream; nothing on its cost), and the quests `runner-speed-2753-PLAN.md` (the `ready` flag, Findings 1 to 5),
 `runner-contract-speed-PLAN.md` (Findings 1, the source of this ticket) and `t753-l16-full-depth-PLAN.md` (lines 170 to
 177 and 505: the `status` reads for `at` stay fresh, "since `at` is the referee's clock"). No note decides how a

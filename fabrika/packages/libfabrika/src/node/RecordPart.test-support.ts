@@ -1,4 +1,4 @@
-// T641 slice 1: the stores `RecordPartTest.suite` runs on, over node:sqlite (0061, 0062). This module
+// T641 slice 1: the stores `RecordPartTest.suite` runs on, over node:sqlite (1802, 1805). This module
 // owns the driver, so the raw handle stays here: the suite sees only `Sql`, and each handle and
 // folder is acquired in a scope that gives it back.
 import type { DatabaseSync } from "node:sqlite"; // edge: the lifecycle laws watch the driver's own handle

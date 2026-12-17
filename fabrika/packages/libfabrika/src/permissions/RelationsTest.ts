@@ -1,6 +1,6 @@
-// T953 slice 1, fabrika/: law L8 of the approved plan (.kalfa/quests/t953-PLAN.md) on a real store (0062).
+// T953 slice 1, fabrika/: law L8 of the approved plan (.kalfa/quests/t953-PLAN.md) on a real store (1805).
 // A runner in the module that owns a driver calls `RelationsTest.suite(open)`; `open` acquires one
-// store in a scope and gives it back when that scope closes (0061).
+// store in a scope and gives it back when that scope closes (1802).
 //
 // The contract this law pins, from the plan's "Rows and the fold":
 //   Relations.ts: `Relations`, whose `within(turn)` answers the live tuples inside the caller's turn

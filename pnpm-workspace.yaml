@@ -1,4 +1,4 @@
-# The root workspace: kalfa/, fabrika/, fabrikalfa/ and the tooling. Today's version is frozen/, its own workspace (ADR-0119).
+# The root workspace: kalfa/, fabrika/, fabrikalfa/ and the tooling. Today's version is frozen/, its own workspace (ADR-3519).
 # fabrika/apps: the new version's app (AGENTS.md, "Two versions"). So far its exam folder.
 packages:
   - kalfa/*
@@ -19,7 +19,7 @@ packages:
   - fabrika/programs/*
   - fabrika/apps/*
   # fabrikalfa/: a folder of packages. app/ runs this repo's own work on Cloudflare, neither fabrika/ nor today's version
-  # (decision 0101), and the fabrikalfa pack joins it (decision 0120).
+  # (decision 2626), and the fabrikalfa pack joins it (decision 3549).
   - fabrikalfa/*
 
 catalog:
@@ -44,7 +44,7 @@ catalog:
   # GitHub's REST types for API version 2022-11-28, made by Octokit from GitHub's own description (kalfa/github). Held exact:
   # a bump moves what the package's type laws check, and its date law holds GitHub.apiVersion to these types.
   "@octokit/openapi-types": 29.0.1
-  # GitHub's own login for an App and its installations (kalfa/github, decision 0103). Held exact: the client hands it
+  # GitHub's own login for an App and its installations (kalfa/github, decision 2655). Held exact: the client hands it
   # its own `request`, and the adapter's cast names what this version calls.
   "@octokit/auth-app": 8.3.1
   # The app's UI (fabrika/apps/fabrika, fabrika/programs/*/window): Manti UI, Zag.js state machines and a token

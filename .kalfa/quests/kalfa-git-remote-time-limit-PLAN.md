@@ -64,8 +64,8 @@ kill = "5 seconds"
   `.kalfa/quests/kalfa-git-fetch-cut-short-PLAN.md` and `.kalfa/quests/kalfa-git-fetch-credential-PLAN.md` (slice 2's
   outline, for the file overlap below).
 - Settled search: `rg -il` over `.kalfa/decisions`, `.kalfa/glossary`, `.kalfa/patterns` and `.kalfa/runbooks` for
-  "time limit", "timeout", "remote limit" and "kill wait". Hits: decision 0071 (a wait with a time limit is a setting),
-  decision 0065 (a process's own timers), and `.kalfa/patterns/effect-state-and-time.md` ("a limit is a
+  "time limit", "timeout", "remote limit" and "kill wait". Hits: decision 1833 (a wait with a time limit is a setting),
+  decision 1811 (a process's own timers), and `.kalfa/patterns/effect-state-and-time.md` ("a limit is a
   `Context.Reference` with a default"). That pattern does not apply here: this package's rule, in `Settings.ts`'s header
   and the README, is that every limit is a required setting with no default, and the kill-wait plan kept that rule at
   the lead's signing. Nothing settled says a remote call shares the local limit.

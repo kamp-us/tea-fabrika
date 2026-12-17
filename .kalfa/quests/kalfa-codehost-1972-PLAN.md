@@ -57,12 +57,12 @@ cover the tracing and permit calls.
 [Check runs](https://docs.github.com/en/rest/checks/runs?apiVersion=2022-11-28),
 [Route checks](../../kalfa/github/src/internal/Check.ts).
 
-Use the adapter boundary from [0048](../decisions/0048-each-adapter-is-an-entry-point.md),
-[0049](../decisions/0049-kalfa-has-no-fixed-bottom.md) and
-[0050](../decisions/0050-a-vendor-client-is-its-own-package.md). The core keeps no GitHub dependency. Per
-[0060](../decisions/0060-delivery-lands-with-git.md),
-[0071](../decisions/0071-delivery-moves-a-change-requests-branch-so-the-host-shows-it-merged.md) and
-[0082](../decisions/0082-deliverys-wait-for-the-host-never-blocks-a-landing.md), Delivery may find an already closed
+Use the adapter boundary from [1715](../decisions/1715-each-adapter-is-an-entry-point.md),
+[1724](../decisions/1724-kalfa-has-no-fixed-bottom.md) and
+[1746](../decisions/1746-a-vendor-client-is-its-own-package.md). The core keeps no GitHub dependency. Per
+[1799](../decisions/1799-delivery-lands-with-git.md),
+[1833](../decisions/1833-delivery-moves-a-change-requests-branch-so-the-host-shows-it-merged.md) and
+[1888](../decisions/1888-deliverys-wait-for-the-host-never-blocks-a-landing.md), Delivery may find an already closed
 request after landing. A note still belongs there. A merged request gets no write.
 
 ## Adapter shape
@@ -201,7 +201,7 @@ so the landed helper alone cannot work with this grant. Fix that branch in `/git
   asked commit as specified there. Return the decoded host `Check`, not the requested state or a GitHub run.
   Do not add a second public writer or implement #1970's public read in this slice.
 - Guard `postCheck` with the existing action. Use the same GitHub App installation login on lookup and write.
-  Keep existing checks and statuses permissions as covered by the grant's tests. [0104](../decisions/0104-a-grant-records-what-the-host-really-opens.md)
+  Keep existing checks and statuses permissions as covered by the grant's tests. [2731](../decisions/2731-a-grant-records-what-the-host-really-opens.md)
   says the grant records what GitHub actually opens.
 - Read pages of `GET /repos/{owner}/{repo}/commits/{ref}/check-runs`, where `ref` is the exact commit id. Send
   `check_name` and `filter: "all"`, and use `GitHub.pages` so a match on a later page is found. Decode
@@ -252,8 +252,8 @@ span when a request is found. Close's private GET and note do not add public rea
 Use the existing naming for `vcs.change.id`, `vcs.change.state` and `vcs.ref.head.revision` where they apply.
 No title, description, note, check name or grant secret in span attributes or events. Inner client HTTP spans
 remain. No Telemetry import, dependency or setting.
-[0063](../decisions/0063-every-kalfa-package-traces-every-step-and-spans-live-on-their-own-ledger-log.md),
-[0079](../decisions/0079-spans-made-outside-the-app-reach-the-span-log-two-ways.md),
+[1807](../decisions/1807-every-kalfa-package-traces-every-step-and-spans-live-on-their-own-ledger-log.md),
+[1882](../decisions/1882-spans-made-outside-the-app-reach-the-span-log-two-ways.md),
 [OpenTelemetry VCS attributes](https://opentelemetry.io/docs/specs/semconv/registry/attributes/vcs/).
 
 ### Shared trace law for an instrumented adapter

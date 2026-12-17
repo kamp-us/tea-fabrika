@@ -1,4 +1,4 @@
-Approved by the lead agent, builds 0043, 0054, 0554, 0555, 0557, 0579, 0587, 0589, 0594; body 06d9e86edc54
+Approved by the lead agent, builds 0043, 1787, 0554, 0555, 0557, 0579, 0587, 0589, 0594; body 06d9e86edc54
 Plancheck-Version: 3
 
 # Plan: the mock sweep in `gateway`, `processes` and `telemetry`, in next/ (ticket 1067's sweep)

@@ -126,7 +126,7 @@ export const AgentName = Schema.String.check(Schema.isPattern(NAME)).pipe(
 export type AgentName = typeof AgentName.Type;
 
 /**
- * A site's short name, as its adapter names it and as Conversation's room text names its provider (decision 0080): `github`. A lowercase letter, then up to 31
+ * A site's short name, as its adapter names it and as Conversation's room text names its provider (decision 1883): `github`. A lowercase letter, then up to 31
  * lowercase letters, digits and `-`. Identity knows no list of sites: each adapter names its own.
  *
  * @category models

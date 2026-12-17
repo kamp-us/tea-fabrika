@@ -1,5 +1,5 @@
 // P2 to P6, K13 and L15: what the package's own files say. P2 reads the source and the root entry point, P3 the workspace file, L15 the ledger
-// entry point's imports. They run in memory on every pull request. The core stands alone (decision 0047): only the ledger entry point imports the
+// entry point's imports. They run in memory on every pull request. The core stands alone (decision 1712): only the ledger entry point imports the
 // Ledger, and no patch of the engine program ships on (decision 0046: the bump that takes the fix deletes the patch). What the package publishes (its dependencies, peers and exports)
 // is held by its build: tsdown.config.ts fails on a built import the manifest does not list, and publint and attw read the tarball pnpm packs
 // (ticket 3207; the readiness bar drops manifest tests). The words P2 looks for are written in pieces, so this file does not hold them whole.

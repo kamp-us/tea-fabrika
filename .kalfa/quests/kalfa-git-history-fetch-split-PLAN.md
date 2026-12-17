@@ -1,7 +1,7 @@
 # Plan: @kalfa/git, split History.test-support.ts and Fetch.test-support.ts (ticket 2785)
 
 This is the kalfa packages (`kalfa/git`), today's tooling. It is not `next/`. The ticket is
-https://github.com/kamp-us/tea-fabrika/issues/2785. The rule it meets is decision 0098: a test-support file shared by
+https://github.com/kamp-us/tea-fabrika/issues/2785. The rule it meets is decision 2563: a test-support file shared by
 several modules is split per module once it grows past a few hundred lines. The model is PR
 https://github.com/kamp-us/tea-fabrika/pull/2784 and its plan, `.kalfa/quests/kalfa-git-shared-laws-split-PLAN.md`.
 
@@ -39,7 +39,7 @@ Product lines: zero. No file outside `kalfa/git` but `.oxlintrc.json`.
   --staticParse=false --json` per file, and an all-blocks compare where one block (`failure`) was rewrapped by the
   formatter after `export` was added, "same tokens". This plan expects the same and compares with whitespace collapsed.
 - `rg -il` over `.kalfa/decisions`, `.kalfa/patterns`, `.kalfa/runbooks`, `.kalfa/glossary` for "re-export",
-  "barrel", "index file", "test-support". Hits read: decision 0098 (split per module past a few hundred lines; review
+  "barrel", "index file", "test-support". Hits read: decision 2563 (split per module past a few hundred lines; review
   checks shape); `patterns/doc-comments.md` (Effect's `index.ts` is a barrel of `export * as X`, private code sits in
   `internal/`); the others name test-support files in passing.
 - `.oxlintrc.json`: `max-lines` is `["error", 1000]` (line 5), all lines counted. Line 67: "Delete an entry when its
@@ -93,7 +93,7 @@ are cut at a block boundary: the diff section (2183-3162, 980 lines) and the reb
 | `History.squash.test-support.ts`       | 4365-4621     | Squash model and carrier, against-git cases                                                           | 270   |
 | `History.test-support.ts`              | header        | index: header, 12 `export { ... } from` lists                                                         | 200   |
 
-This follows 0098's "per module": reads is `readFile`/`readText`, tree-edits is `editTree`, diffs is `diff`, merges is
+This follows 2563's "per module": reads is `readFile`/`readText`, tree-edits is `editTree`, diffs is `diff`, merges is
 `MergeCommit`, rebase and squash are theirs, writes is `writeCommit` and the ref moves.
 
 **Cross-file helpers.** A word scan (comments and strings stripped) finds these private names used by a later part;
@@ -319,7 +319,7 @@ word for splitting runs across machines).
 - **Keep both old paths as indexes (90%).** 35 and 12 importers, `HistoryTest.ts` and `RepositoryTest.ts` need no
   edit, and the import line every law file has stays true. Nothing found argues the other way.
 - **No `git mv` (90%).** No piece keeps half of either file.
-- **Cut History at its own section banners (85%).** The sections are already the module lines 0098 asks for, and
+- **Cut History at its own section banners (85%).** The sections are already the module lines 2563 asks for, and
   keeping each section whole keeps the blocks in the order a reader knows. The two big sections are cut at a declaration
   boundary, never inside a block.
 - **Fetch groups follow today's law order (90%).** F1 F2 F9 | F21 | F3 F4 F5 | F6 F7 F8. A regrouping by number would
@@ -345,7 +345,7 @@ The process integration files run in CI only; L1 covers their names through `vit
 
 ## Open questions
 
-None for the owner. D1 is the lead's pick inside decision 0098; either way no law changes.
+None for the owner. D1 is the lead's pick inside decision 2563; either way no law changes.
 
 ## Findings
 

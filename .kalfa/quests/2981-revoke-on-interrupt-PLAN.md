@@ -95,8 +95,8 @@ over `.kalfa/decisions`, `.kalfa/glossary`, `.kalfa/patterns`, `.kalfa/runbooks`
 - `.kalfa/patterns/effect-tests-run-in-it-effect.md`: fork the program with `Effect.forkChild`, drive the
   `TestClock`, and `Fiber.interrupt` it. G12 and P7 use that shape.
 - `.kalfa/patterns/effect-services-and-layers.md`: only names `interrupt` in passing; nothing on masks.
-- **0063** (each finished span is a Ledger entry): why call 4 adds no key.
-- 0103 (the App logs in with `@octokit/auth-app`), 0097, 0015, 0050: tokens and secrets, nothing on interrupts.
+- **1807** (each finished span is a Ledger entry): why call 4 adds no key.
+- 2655 (the App logs in with `@octokit/auth-app`), 2486, 0015, 1746: tokens and secrets, nothing on interrupts.
 - The 2711 plan's calls 2 to 4 stand: `onError` (not `tapError`), the revoke never changes the outcome, GitHub revokes
   on its own failures after the token. This plan keeps all three and moves where `onError` is put in place.
 

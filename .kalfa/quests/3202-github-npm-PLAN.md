@@ -77,7 +77,7 @@ export default defineConfig({
 - **`@octokit/openapi-types` moves to `dependencies`, at its exact catalog pin.** On the base the build fails on it,
   as the bar predicted: `@octokit/openapi-types is imported in internal/Check.d.ts but is not included in
   deps.onlyImport option` (T1). The exact pin stays: decision
-  [0092](../decisions/0092-kalfa-github-checks-its-routes-against-octokits-types-and-sends-their-date.md) ties the
+  [2039](../decisions/2039-kalfa-github-checks-its-routes-against-octokits-types-and-sends-their-date.md) ties the
   route types to one REST date, so a caller must get exactly those types.
 - **The live entry bundles for a Worker** the way wrangler bundles one, `@octokit/auth-app` included, with no `node:`
   import (T5). This is evidence for the pull request, not a new law: config's Worker law (W1) exists to hold its
@@ -100,11 +100,11 @@ export default defineConfig({
   and branch (`publish.yaml`, `check.yaml`'s release job, `.changeset/config.json`, `.changeset/README.md`,
   `release.repo.test.ts`, `changesets.repo.test.ts`); config's plan and its finished package; git's, markdown's and
   transport's diffs (tsdown configs, manifests, `Package.test.ts` / K2, LE12 commit 58f8e9573).
-- **Decisions.** [0047](../decisions/0047-kalfa-is-small-libraries-usable-alone.md) (P2's rule),
-  [0048](../decisions/0048-each-adapter-is-an-entry-point.md) (optional peers are for what one entry point needs),
+- **Decisions.** [1712](../decisions/1712-kalfa-is-small-libraries-usable-alone.md) (P2's rule),
+  [1715](../decisions/1715-each-adapter-is-an-entry-point.md) (optional peers are for what one entry point needs),
   [0051](../decisions/0051-every-version-lives-in-the-catalog.md),
-  [0092](../decisions/0092-kalfa-github-checks-its-routes-against-octokits-types-and-sends-their-date.md) (the exact
-  types pin), [0110](../decisions/0110-kalfa-packages-reach-cloudflare-through-the-platform.md). `rg -il` over
+  [2039](../decisions/2039-kalfa-github-checks-its-routes-against-octokits-types-and-sends-their-date.md) (the exact
+  types pin), [3196](../decisions/3196-kalfa-packages-reach-cloudflare-through-the-platform.md). `rg -il` over
   decisions, glossaries, patterns and runbooks for "optional peer", "tsdown", "openapi-types", "published package",
   "license" and "/test entr": nothing more.
 - **The package.** `package.json`, `rslib.config.ts`, `tsconfig.json`, `tsconfig.build.json`, `turbo.json`,
@@ -121,7 +121,7 @@ export default defineConfig({
   no runner, ship as ordinary entries (`effect/testing`). A fake that is plain Effect code is an ordinary entry here too.
 - **Octokit.** `@octokit/types` 18.0.0 lists `@octokit/openapi-types` (`^29.0.1`) in `dependencies`, not
   `devDependencies`, for the same reason as line 4: its published `.d.ts` imports it. It takes a range; github keeps
-  the exact pin for 0092's reason.
+  the exact pin for 2039's reason.
 - **This repo.** The four finished lanes, copied whole. The only github-specific lines are the entry map and the
   dependency move.
 
@@ -234,7 +234,7 @@ Not run: the integration laws (`GitHubLive.integration.test.ts`, `Login.integrat
   auth-app are pinned exact in the catalog, and the README and the types reference name the types' version". It keeps
   `catalogVersion`, the exact-version match, the README and `types.md` version checks, and auth-app at 8.3.1. It drops
   `Manifest`, `manifest()`, `QUALITY`, `devOnly` and every `found.*` assert. (Bar line 8 deletes manifest pins; these
-  lines pin the catalog and the docs to 0092's version, which no build check holds.)
+  lines pin the catalog and the docs to 2039's version, which no build check holds.)
 - **P2** reads each file through a `textOf` as git's K2 does: `package.json` with `repository` removed, `LICENSE` with
   its `Copyright ` line removed, every other file whole. Its title and header comment say so.
 - **P4** still reads `manifest().files` for `docs`. With `manifest()` gone, it reads the `files` array with a small
@@ -389,7 +389,7 @@ letter, the other way is written out above. The license (MIT, holder `kamp-us`) 
 ship; if the owner picks another, all kalfa packages change together, not this one alone.
 
 Each call, with how sure I am: all five entries `neutral` (95%, tried); `@octokit/openapi-types` in `dependencies` at
-its exact pin (95%, tried, 0092); `build` is plain `tsdown`, GQ7 stays in `test` (85%); P1 cut down, not deleted whole
+its exact pin (95%, tried, 2039); `build` is plain `tsdown`, GQ7 stays in `test` (85%); P1 cut down, not deleted whole
 (75%); P4's `files` assert dropped (70%, builder may keep it); `tsconfig.build.json` deleted (90%, T2 built without
 it); no `sideEffects` field and no Worker law, as git, markdown and transport (80%); the Login.Injected note stays (85%);
 no list edit for publish or pkg.pr.new (90%).
@@ -403,7 +403,7 @@ no list edit for publish or pkg.pr.new (90%).
    This is config's plan Finding 1 again, for a second package.
 2. **`graphql` is pinned outside the catalog.** `kalfa/github/package.json` has `"graphql": "16.15.0"`, where 0051
    wants `catalog:`. A dev dependency, so it never ships.
-3. **Decision 0048's consequence and `@octokit/auth-app`.** 0048 says a vendor's SDK is an optional peer, needed only
+3. **Decision 1715's consequence and `@octokit/auth-app`.** 1715 says a vendor's SDK is an optional peer, needed only
    by the entry that uses it. `@octokit/auth-app` is a plain dependency here, used only by `./live` (through
-   `internal/login.ts`). github is itself the vendor's client rather than a domain package's adapter, so 0048 may not
+   `internal/login.ts`). github is itself the vendor's client rather than a domain package's adapter, so 1715 may not
    reach it; nothing says which. Today a caller of only the root or `./test` installs auth-app too.

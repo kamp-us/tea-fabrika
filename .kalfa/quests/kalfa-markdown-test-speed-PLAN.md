@@ -75,7 +75,7 @@ default `true`). That is not cut here, since it changes which data a run draws. 
   plain files, one `it.effect.prop` per law, and no group machinery. I follow it: a lost law shows as a missing title,
   which law T1 catches.
 - **This package's shape.** Shared test parts live in a `*.test-support.ts` beside the tests (decision
-  [0098](../decisions/0098-each-package-owns-its-own-parts.md)). A file over 1,000 lines needs a lint exception, and
+  [2563](../decisions/2563-each-package-owns-its-own-parts.md)). A file over 1,000 lines needs a lint exception, and
   `Frontmatter.set.test-support.ts` already has one at 1,507 that this plan must not grow.
 - **yaml reads in three stages.** yaml's `parseDocument` runs its `Lexer`, then its `Parser` (a token tree, the "CST"),
   then its `Composer`, which builds the nodes. yaml exports each stage (`Lexer` and `CST` from `yaml`, read in

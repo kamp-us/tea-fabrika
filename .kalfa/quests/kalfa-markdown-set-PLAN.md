@@ -1,4 +1,4 @@
-Approved by the lead agent, builds 0087, 0063, 0047, 0049; body fdf1b8abbdcd
+Approved by the lead agent, builds 1914, 1807, 1712, 1724; body fdf1b8abbdcd
 Plancheck-Version: 3
 
 # Plan: @kalfa/markdown, set values in a file's frontmatter and keep every other byte (ticket 1927)
@@ -69,8 +69,8 @@ keys below the top level, keeping the old value's quote style, and Records' own 
   edit of one key: "every other line and comment stays as it was", and "the whole edited text is
   checked ... before any text comes back", which this plan's check after the edit copies); the answer
   on https://github.com/kamp-us/tea-fabrika/issues/1909 (its "what this cannot tell us" says it never
-  tried whether yaml keeps comments and key order when one field is set); decisions 0087, 0089, 0063,
-  0047 and 0049.
+  tried whether yaml keeps comments and key order when one field is set); decisions 1914, 1981, 1807,
+  1712 and 1724.
 - The landed package whole: `kalfa/markdown/src/Frontmatter.ts`, its laws, test support, type laws and
   package laws, the README, the glossary and the manifest; the approved plan
   `.kalfa/quests/kalfa-markdown-frontmatter-PLAN.md`. Its review rounds: the pull request says the review
@@ -81,7 +81,7 @@ keys below the top level, keeping the old value's quote style, and Records' own 
   back for a generator that missed a class the plan named. So this plan names every class by id, lists
   its members as concrete strings, and gives each id a plant.
 - `rg -il` over `.kalfa/decisions`, `.kalfa/glossary`, `.kalfa/patterns`, `.kalfa/runbooks` and the kalfa
-  glossaries for "frontmatter", "every other line", "keep comments" and "one key". Only 0087 and the
+  glossaries for "frontmatter", "every other line", "keep comments" and "one key". Only 1914 and the
   glossaries touch this; none settles how a value is replaced.
 - Installed versions in `pnpm-lock.yaml`: `yaml` 2.9.1, `effect` and `@effect/vitest` 4.1.3, `vitest`
   5.0.5. In yaml 2.9.1: `dist/parse/cst.d.ts` (`CollectionItem` with `start`, `key`, `sep`, `value`;
@@ -146,7 +146,7 @@ repo ran or changed. Each fact is a trial result.
   comment stays", and the whole edited text is checked before any text comes back.
 - **Elm** (from memory): a pure function from text to `Result Error String`; nothing here runs or waits,
   so no Erlang/OTP answer applies. `set` is an Effect only because the caller's Schema may need services
-  to decode or encode, the same reason `read` is one (decision 0063 names the span).
+  to decode or encode, the same reason `read` is one (decision 1807 names the span).
 
 ## The shape
 
@@ -367,7 +367,7 @@ no rule row; the 1926 lint laws L1 to L4 hold the new code as they hold the old.
 Electron app, a real OS process or socket, or a real signal, so none is host-only and none waits on the
 owner's Mac. No law is a `*.integration.test.ts` file. E1 is a fixed input written in the test, labeled
 `scenario`; no fixture stands in for a tool's output. No secret flows through the package, so no law is
-a `[secrets]` law; E8 keeps file text out of the span, as decision 0063 keeps message text out by
+a `[secrets]` law; E8 keeps file text out of the span, as decision 1807 keeps message text out by
 default. 1926's laws F1 to F13, T1, P1 and P2 must stay green: `parse` gains a way to hand back the
 yaml document, and the reading does not change.
 
@@ -420,10 +420,10 @@ where new keys go, what it refuses), and the README and the pull request body re
   cannot be fixed with `set`; `write` remains for that.
 - **An Effect with the span `markdown.frontmatter.set`, 85%.** Decoding and encoding may need the
   Schema's services, as `read`'s decoding does; the name follows `markdown.frontmatter.read`.
-- **Top-level keys only, and no removal, 85%.** The ticket says keys; decision 0087 says Records "sets
+- **Top-level keys only, and no removal, 85%.** The ticket says keys; decision 1914 says Records "sets
   fields". Removal is not asked, and `exactOptionalPropertyTypes` keeps `undefined` out of `values`.
 - **The new value's text is written by the package's one writer, not in the old value's style, 80%.**
-  One writer keeps one reading for both directions (0087). A plain `word` set to the text `true` must be
+  One writer keeps one reading for both directions (1914). A plain `word` set to the text `true` must be
   quoted anyway. A later ticket can keep a quote style where it is safe.
 - **Inline places get one line and flow style; Below places get block style, 80%.** A value typed on
   its key's line stays on it, a value typed below stays below.
@@ -437,8 +437,8 @@ where new keys go, what it refuses), and the README and the pull request body re
   `keyText`, `quoted`, `WRITE`); a second module would have to export them. The file grows to about
   510 lines.
 - **Is any of this a setting? No.** The line break, the place rules and the writer must be the same for
-  every caller, or two tools write one file two ways, the reason 0087 gives the package one reading. No
-  setting is declared, so decision 0089 does not apply.
+  every caller, or two tools write one file two ways, the reason 1914 gives the package one reading. No
+  setting is declared, so decision 1981 does not apply.
 
 ## Validation
 
@@ -475,8 +475,8 @@ No new domain word: Frontmatter, Fence and Body are in the glossary, and the pla
 ## Records
 
 - `kalfa/markdown/README.md`: `set`, its rules, and the `edit` reason, in the build.
-- No glossary term, no decision record: decision 0087 holds that one package owns the reading, and the
-  ticket and this plan pick how a set keeps the rest. 0087's line "Whether it keeps comments and key
+- No glossary term, no decision record: decision 1914 holds that one package owns the reading, and the
+  ticket and this plan pick how a set keeps the rest. 1914's line "Whether it keeps comments and key
   order when one field is set was not tried" is answered by the trial above; see Findings.
 - No pattern doc: Records is the first caller and shows whether "set data in a file a person types"
   needs one.
@@ -498,8 +498,8 @@ None.
 
 ## Findings
 
-1. **Decision 0087 still says set was not tried.** Its consequence "Whether it keeps comments and key
-   order when one field is set was not tried" (`.kalfa/decisions/0087-a-record-is-data-on-top-and-free-text-below.md`)
+1. **Decision 1914 still says set was not tried.** Its consequence "Whether it keeps comments and key
+   order when one field is set was not tried" (`.kalfa/decisions/1914-a-record-is-data-on-top-and-free-text-below.md`)
    is answered: yaml's own document set keeps comments and key order but reflows folded blocks, flow
    lists and comment gaps (the ticket's trial and this plan's). The README records how `set` keeps them.
    Whether a decision's consequence line gets updated is the lead's call; no ticket asked here.

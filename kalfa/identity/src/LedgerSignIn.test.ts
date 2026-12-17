@@ -30,7 +30,7 @@ const pick = <A>(list: ReadonlyArray<A>, at: number): A => {
   return found;
 };
 
-// I1. Plant: let `hands` in (decisions 0076 and 0079 broken: the hands key is answered SignedIn); answer an unknown key apart from a refusal; skip the
+// I1. Plant: let `hands` in (decisions 1878 and 1882 broken: the hands key is answered SignedIn); answer an unknown key apart from a refusal; skip the
 // signature check (a bad signature of a key that is in is let in).
 it.effect.prop(
   "I1 Identity's signIn.check answers SignedIn with the sender exactly for a valid proof of a live key whose sender is not hands; a hands sender, an unknown key, a revoked key, a key of no client kind, a bad signature and no project yet each answer the same Refused; and issue gives a challenge, a new one each time",

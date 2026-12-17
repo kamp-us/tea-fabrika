@@ -82,7 +82,7 @@ const closing =
   repository by GitHub's repository id. `@kalfa/github` runs GraphQL through `GitHub.call` since
   [3130](https://github.com/kamp-us/tea-fabrika/pull/3130), and its `GitHubGraphQL.document.test.ts` checks each
   declaration with `graphql`'s `buildSchema` and `validate` against the pinned SDL. Decision
-  [0058](../decisions/0058-a-vendor-client-names-no-operation.md) says each domain's `/github` entry point declares
+  [1797](../decisions/1797-a-vendor-client-names-no-operation.md) says each domain's `/github` entry point declares
   its own GraphQL operations, with a Schema for only the fields it reads: that is what `github/Closing.ts` does.
 
 ## The shape
@@ -473,8 +473,8 @@ The **Read** entry's list gains "or the issues change requests close".
 - **3218's files table misses three files**: `CodeHost.test-support.ts` (`truthfulReads`, `lying`, `longReads`),
   `CodeHost.types.test.ts` and `ContextMap.test.ts` each build a whole `Read.Reads`, so 3218's two new members must be
   added there too or typecheck fails.
-- **Decision 0058 says only `@kalfa/github` uses `effect/graphql`.** After this pull request `@kalfa/codehost/github`
-  declares GraphQL operations too, as 0058's own rule asks. The sentence is out of date, not the rule.
+- **Decision 1797 says only `@kalfa/github` uses `effect/graphql`.** After this pull request `@kalfa/codehost/github`
+  declares GraphQL operations too, as 1797's own rule asks. The sentence is out of date, not the rule.
 - **Recorder helpers drop GraphQL.** `recorded` in `github/CodeHostGitHub.test-support.ts` and `pagesInOrder` in
   `github/Client.ts` build services with `send` and `poll` only, so a GraphQL call through them is refused. Not a bug
   today; the closing fake keeps its own recorder.

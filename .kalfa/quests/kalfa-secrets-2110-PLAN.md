@@ -50,7 +50,7 @@ The owner is away, so each is a call this plan takes and builds on.
 - **The brief names ticket 2110, and this plan is for 2053 (90%).** https://github.com/kamp-us/tea-fabrika/issues/2110
   is "Identity: a project's keys, signed and applied in one pure value", in `kalfa/identity/`. Everything else in the
   brief is Secrets: the quest name `kalfa-secrets-2110`, the package `kalfa/secrets`, "slices already landed", decision
-  0047, which the Secrets plan cites. Only 2053 has landed slices in `kalfa/secrets`, and its README says "Signing comes
+  1712, which the Secrets plan cites. Only 2053 has landed slices in `kalfa/secrets`, and its README says "Signing comes
   in later slices of the same ticket (https://github.com/kamp-us/tea-fabrika/issues/2053)". If the lead meant Identity's
   2110, this plan is the wrong one and 2110 needs its own; nothing here touches `kalfa/identity`.
 - **What the approved plan's slice 4 held is not built here (80%).** Slice 2's pull request re-cut 2053 to three
@@ -92,7 +92,7 @@ The owner is away, so each is a call this plan takes and builds on.
 - Pull requests 2058 and 2312, whole: slice 2 changed `Holds.read` to take the secret name, re-raises a throwing store
   as a hidden `StoreFailed`, and calls the ticket three slices.
 - The approved plan `.kalfa/quests/kalfa-secrets-sign-PLAN.md`, whole.
-- Decisions 0047, 0057 and 0063 whole; 0074 for the place of a laptop key. `rg -il` over `.kalfa/decisions`,
+- Decisions 1712, 1796 and 1807 whole; 1873 for the place of a laptop key. `rg -il` over `.kalfa/decisions`,
   `.kalfa/glossary`, `.kalfa/patterns` and `.kalfa/runbooks` for "signing key|private key|public key",
   "extractable|webcrypto|crypto", "redact", "rotat". Read every kalfa hit, and the pattern
   `effect-crypto-through-services.md` (ask for the service, let the edge provide it).
@@ -300,7 +300,7 @@ declarations of one name still die, whatever their kinds.
 Every call checks, before any store is asked, that the declaration is in `declared` by reference and that the proof's
 `object` equals `object(name)`, else it dies naming them, as fetch does on main. Each is one span made with `Effect.fn`
 (`secrets.sign`, `secrets.public-key`, `secrets.public-keys`) with `kalfa.secrets.name`, `kalfa.secrets.store` and,
-once known, `kalfa.secrets.version`, and no other attribute (decision 0063).
+once known, `kalfa.secrets.version`, and no other attribute (decision 1807).
 
 - **sign:** call the routed store's `sign`; `Missing` is `SecretMissing { secret, store, item, reason }`. If this
   process has not seen the version for this name: `PublicKeys.read(name)`; if the version is not there, record

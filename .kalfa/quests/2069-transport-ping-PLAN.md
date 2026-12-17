@@ -17,7 +17,7 @@ The decided design:
   can forget its challenge, and "`connect` failing as `Stalled` after a wait would cover the wrong one; whether
   `connect` has such a wait is the ping ticket's plan to say, as a setting."
 - [3187's answer](https://github.com/kamp-us/tea-fabrika/issues/3187#issuecomment-7403487946), item 3: "The keepalive
-  need 9 wants is native `ctx.setWebSocketAutoResponse`", set by kalfa's gateway, no Alchemy (decision 0110).
+  need 9 wants is native `ctx.setWebSocketAutoResponse`", set by kalfa's gateway, no Alchemy (decision 3196).
 - Decision 0040: a ping is a frame, never a WebSocket-level ping, and CI gets a browser test once the protocol exists.
 
 **Calls under 80%, taken as leans (doubt first):**

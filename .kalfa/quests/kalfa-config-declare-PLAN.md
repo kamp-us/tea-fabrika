@@ -1,4 +1,4 @@
-Approved by the lead agent, builds issues 1749, 1806 and 1839, 0063, 0047; body 43e1842605bd
+Approved by the lead agent, builds issues 1749, 1806 and 1839, 1807, 1712; body 43e1842605bd
 Plancheck-Version: 3
 
 # Plan: declare a setting with a pipe, group it, and read it from the files
@@ -342,7 +342,7 @@ export class SettingsError extends Schema.TaggedError<SettingsError>()("Settings
 ### The start
 
 `SettingGroup.layer(group, { version, repo })` runs this once, in a span named `config.layer`
-(decision 0063), with the attribute `kalfa.config.app`. No value goes in the span.
+(decision 1807), with the attribute `kalfa.config.app`. No value goes in the span.
 
 1. Read `<repo>/.<app>/<app>.toml`, named `.<app>/<app>.toml`. A missing file counts as empty. Any
    other read failure is `read`, naming the file and never its text. A TOML error is `syntax`, with
@@ -653,7 +653,7 @@ Each picks how the code does what a note already says.
   each file checked whole first through the JSON codec, as today. 85% sure.
 - **A new `SettingsError` with `file` and `line` fields.** 80% sure. Today's class says "instance"
   and lacks `missing`, and old callers keep it. The fields let a law, and later 1846's list and
-  decision 0084's diagnostic, read the place without parsing text.
+  decision 1906's diagnostic, read the place without parsing text.
 - **`origins(group)` is a new public call.** 75% sure. It is not in the protocol's sketch, but
   "records its origin" needs a reader, and 1845 and 1846 read the same thing. The doubt: 1846 might
   rather read origins through its own command; then this call stays as the plain call under it.
@@ -663,7 +663,7 @@ Each picks how the code does what a note already says.
 - **The minimum version is read with `Schema.SemVerFromString`.** 85% sure. Effect ships it
   ("reach for what ships"), and it orders prerelease versions, which today's three-number compare
   does not.
-- **The span is `config.layer` with `kalfa.config.app`.** 85% sure, from decision 0063's
+- **The span is `config.layer` with `kalfa.config.app`.** 85% sure, from decision 1807's
   `<package>.<call>` rule. No value goes in a span (B8).
 - **`null` and `undefined` are not plain data** (Amendment 1). 85% sure. The owner's list names
   neither, no file or variable can write either, and `Schema.optionalKey` already says "a key that

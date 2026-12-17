@@ -72,10 +72,10 @@ program.pipe(Effect.provide(CodehostGit.credentials)); // later, ticket 1968: fr
   https://github.com/kamp-us/tea-fabrika/issues/1940 (push: "a remote that is not there" is its own refusal; a delete
   push of a ref "the fetch proved gone") and https://github.com/kamp-us/tea-fabrika/issues/1968 (Code hosting fills the
   slot from an access grant, and runs on `/memory`).
-- Decisions: 0047 (a kalfa package usable alone), 0048 (an adapter is an entry point), 0050 ("a GitHub remote is plain
-  git with a credential"; Source control has no GitHub entry point), 0059 (the pre-push hook stays git's word).
+- Decisions: 1712 (a kalfa package usable alone), 1715 (an adapter is an entry point), 1746 ("a GitHub remote is plain
+  git with a credential"; Source control has no GitHub entry point), 1798 (the pre-push hook stays git's word).
   `rg -il "credential|askpass"` and `rg -il "fetch"` over `.kalfa/decisions`, `.kalfa/glossary`, `.kalfa/patterns`,
-  `.kalfa/runbooks` and `docs`: only 0050 and the glossary map speak of a credential, and no decision says how git
+  `.kalfa/runbooks` and `docs`: only 1746 and the glossary map speak of a credential, and no decision says how git
   gets one beyond the parent's ruling.
 - Plans: `.kalfa/quests/kalfa-git-kill-wait-PLAN.md` (landed with 2325) and `.kalfa/quests/kalfa-git-rebase-PLAN.md`
   (on branch `fabrikalfa/kalfa-git-rebase`, with that pull request's whole diff as the review saw it: 13 files).
@@ -651,7 +651,7 @@ How this plan stays clear:
   which a browser and Node both have, behind the control character check it needs; no npm package was searched for a
   git URL rule, since the rule is this package's own refusal list and not a general parser.
 - `kalfa/git/src/Credentials.ts`: searched `kalfa/` for a credential or slot service (`rg -n "Credential|Redacted"`).
-  `@kalfa/secrets` holds secrets by name and signs with them; it ranks above Configuration and would break 0047's rule
+  `@kalfa/secrets` holds secrets by name and signs with them; it ranks above Configuration and would break 1712's rule
   that Source control imports no kalfa package. Effect's `Redacted` and `Schema.Redacted` hold the password.
 - The fresh git directory: `fs.makeTempDirectory`, `fs.remove` and `fs.rename` in our own `acquireRelease`; not
   `makeTempDirectoryScoped`, whose release cannot be bounded (it dies on a failed remove). git's own `init`,

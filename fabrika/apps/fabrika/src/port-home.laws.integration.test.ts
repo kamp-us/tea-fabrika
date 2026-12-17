@@ -1018,7 +1018,7 @@ describe("T502 law 5, a saved home opens under this build, fabrika/", () => {
   );
 
   // vector: one home saved by a build before the code store, since only such a build can write a
-  // home whose descriptors name code it never kept (T833, the fix round's law 1; 0093's label).
+  // home whose descriptors name code it never kept (T833, the fix round's law 1; 2350's label).
   it.live.skipIf(writing)(
     "vector: a home saved before the code store opens each process on this build's code, with one code.loaded from open with was set, and every record it writes names that code",
     () => reopenedOnItsCode.pipe(Effect.provide(services)),
@@ -1026,7 +1026,7 @@ describe("T502 law 5, a saved home opens under this build, fabrika/", () => {
   );
 
   // vector: one checkpoint saved by a build before the code store, at a lower state version than
-  // this law's counter, since only an older build can write it (T833's upgrade case; 0093's label).
+  // this law's counter, since only an older build can write it (T833's upgrade case; 2350's label).
   it.live.skipIf(writing)(
     "vector: a checkpoint saved before the code store upgrades on this build's code, and state.upgraded and every line after it name that code",
     () => upgradedOnItsCode.pipe(Effect.provide(services)),

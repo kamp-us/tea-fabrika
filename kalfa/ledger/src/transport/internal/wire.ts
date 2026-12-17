@@ -15,7 +15,7 @@ import { Entry, NewEntry, Placed, Revision } from "../../Entry.ts";
 import { EmptyTypes, Failure, Refusal } from "../../Errors.ts";
 
 /**
- * Which log a connection reads and appends to: the app's own, or the span log (decision 0079).
+ * Which log a connection reads and appends to: the app's own, or the span log (decision 1882).
  *
  * @category models
  */

@@ -51,7 +51,7 @@ script and were not run.
   J14 in `runtime/internal/supervisor.begin.laws.test.ts`), so the runner must hand it an idle journal.
 - **This repo.** 2952's plan (`.kalfa/quests/booted-stuck-init-PLAN.md`) settled one `abandon` helper used by `booted`
   and `step`, and its law shape: a stand-in store that fails one recovery save, enumerated cases. This plan reuses
-  both. 0065 (`.kalfa/decisions/0065-program-processes-follow-otp.md`) says process management follows OTP.
+  both. 1811 (`.kalfa/decisions/1811-program-processes-follow-otp.md`) says process management follows OTP.
 
 ## The shape
 

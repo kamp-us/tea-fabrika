@@ -59,9 +59,9 @@ object, its proof's actions, or because it is not a real ask at all, ends a span
   entry, `end(endTime, exit)` keeps the exit in `status`; nothing copies the cause into attributes. So a died span's
   attributes are exactly what the code annotated. `dist/internal/effect.js:2869`: `Effect.fn` gives the span a stack
   frame through the context, not as an attribute.
-- Decisions: [0057](../decisions/0057-secrets-checks-a-proof-is-for-this-secret.md) (a proof for another object is a
-  defect, before the host is asked), [0104](../decisions/0104-a-grant-records-what-the-host-really-opens.md) (the
-  proof must cover `gives`), [0063](../decisions/0063-every-kalfa-package-traces-every-step-and-spans-live-on-their-own-ledger-log.md)
+- Decisions: [1796](../decisions/1796-secrets-checks-a-proof-is-for-this-secret.md) (a proof for another object is a
+  defect, before the host is asked), [2731](../decisions/2731-a-grant-records-what-the-host-really-opens.md) (the
+  proof must cover `gives`), [1807](../decisions/1807-every-kalfa-package-traces-every-step-and-spans-live-on-their-own-ledger-log.md)
   (every step traced; spans live on their own log). None says when a grant's span gets its attributes; this plan
   decides nothing new.
 - Searches: `rg -il "span"`, `"proof"`, `"annotateCurrentSpan|before the (proof|check)"` over `.kalfa/decisions`,
@@ -145,7 +145,7 @@ Every plant above names at least one of these ids.
 | `kalfa/codehost/src/AccessGrant.ts`      | In `make`, move the `annotateCurrentSpan` line below the actions check and above `// Before the host is asked`. `make`'s doc: "The span holds ..." becomes "Once the proof passes, the span holds ...; a grant that dies before that leaves them off." The header's span sentence, if it has one: it does not today, so no header change | 1 moved, about 2 doc lines changed |
 | `kalfa/codehost/src/AccessGrant.test.ts` | `grantOnStandIn` runs under `traced` and returns the `codehost.grant` span; a small `codehostKeys(span)` helper; G5 extended with (x) and (f) and the span lines, name and plant comment updated; G8 gets its one span line; header line 1 to 2 says G5 also holds when the span names the ask                                           | 0 (tests, about +60)               |
 
-No glossary word: "look-alike" lives only in a test. No decision: the order follows 0057 and the `kalfa/secrets`
+No glossary word: "look-alike" lives only in a test. No decision: the order follows 1796 and the `kalfa/secrets`
 neighbor.
 
 ## Size

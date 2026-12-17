@@ -95,7 +95,7 @@ An agent goes through this list and tells the owner what is missing.
    pnpm --dir frozen fabrika           # builds, then opens the app
    ```
 
-   Today's version lives in `frozen/`, its own workspace (0119). After the pull, the old `apps/`, `packages/` and
+   Today's version lives in `frozen/`, its own workspace (3519). After the pull, the old `apps/`, `packages/` and
    `programs/` folders at the root keep only ignored build output (`node_modules`, `dist`): delete them once the new
    app runs.
 

@@ -109,7 +109,7 @@ Secrets' guard (2108), and the app's records (2667).
   `Errors.ts`, `Permission.ts`, `Proof.ts`, `Reference.ts`, `Store.ts`, `MemoryStore.ts`, `internal/walk.ts`, its
   `declare.ts` diff (`remember` and `recall`) and its package.json diff. What is taken and what is not is in "Reused
   from the earlier build".
-- Decisions 0047, 0048, 0056, 0057, 0063, 0078, 0091, 0098, 0100 whole. `rg -il` over `.kalfa/decisions`,
+- Decisions 1712, 1715, 1793, 1796, 1807, 1881, 0091, 2563, 2602 whole. `rg -il` over `.kalfa/decisions`,
   `.kalfa/glossary`, `.kalfa/patterns`, `.kalfa/runbooks` for "proof|permission", "relationship|rebac" and
   "unavailable|unreachable"; every kalfa hit read. Patterns read: `effect-errors-keep-their-cause.md`,
   `package-lint-config.md` (stale, see Findings).
@@ -142,7 +142,7 @@ Secrets' guard (2108), and the app's records (2667).
   `Effect.catchReason`, is `PermissionsUnavailable`, as Secrets' `SecretsUnavailable` already does in this repo.
 - **Wide events** (design reference, Honeycomb and Stripe's canonical log lines): one record per decision with every
   field the caller knows. Here the fields are plain data on both answers, and the app writes the record (map 2659's
-  lean, decision 0047: a package usable alone writes no ledger entry).
+  lean, decision 1712: a package usable alone writes no ledger entry).
 - **Today's code** (`next/packages/libfabrika/src/permissions/`, read as a map only): a `WeakMap` of minted proofs
   (`internal/proof.ts`) and a visited set that ends a loop (`internal/evaluate.ts`). Rethought, not copied.
 
@@ -232,7 +232,7 @@ export interface Proof<in out P> {
   readonly [ProofTypeId]: (_: P) => P;
   readonly subject: string;
   readonly permission: string;
-  readonly object: string; // public and plain, kept for good (decision 0057)
+  readonly object: string; // public and plain, kept for good (decision 1796)
 }
 // mint(seal, fields): the one maker, called by a passed check. It freezes a plain object of the three fields and keeps
 // it in a WeakMap with the class that made it. sealed(value): that class, or undefined. A proof is no Schema.
@@ -296,7 +296,7 @@ export const layer: <T extends Types>(model: Model<T>, relationships: ReadonlyAr
 The port fails with `PermissionsUnavailable` itself, as 2097's criterion reads ("a `Result` whose failure is
 `PermissionsUnavailable` carrying the Ledger's failure as its `reason`"); the memory store never fails. `layer` checks
 the seed when it is called and throws, with an exact message, on what a real store's admission would refuse (decision
-0078): a relation the object's type does not declare, a subject type the relation does not list, a malformed
+1881): a relation the object's type does not declare, a subject type the relation does not list, a malformed
 reference, two holders of a one-relation on one object. The same fact twice is kept once.
 
 ### The walk
@@ -438,7 +438,7 @@ run in a helper, and each refused line sits in a thunk under `@ts-expect-error`.
 ## Settings
 
 None. The reference rule is the contract with every package that spells an object (Secrets' `secret:<name>`), so a
-setting would let a file change which references exist. Span names and attributes follow decision 0063.
+setting would let a file change which references exist. Span names and attributes follow decision 1807.
 
 ## What fact is lost if not recorded now
 

@@ -32,7 +32,7 @@ Enter              one fact, labeled {add: [1, 3], drop: []}, by the person
 - **A typed value is a field or a link.** A person, a ticket, a date, a number or an ordered level is its own fact.
 - **A label is a number with a name.** People make and set it. An agent has no permission to make or set a label
   unless its human grants it, and may add a guess when it files. Who may send which input is a Permissions check, the
-  same for a person and an agent ([decision 0113](../../decisions/0113-people-and-agents-are-equal-callers.md), decided 2026-12-06).
+  same for a person and an agent ([decision 3427](../../decisions/3427-people-and-agents-are-equal-callers.md), decided 2026-12-06).
 - **A label that grows a job leaves the labels.** It becomes its own concept and keeps its numbers.
 
 ## Rules

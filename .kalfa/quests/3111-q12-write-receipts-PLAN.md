@@ -25,7 +25,7 @@ const w = yield * world(QuotaRunnerTest.defaults, clock);
   time input, not the supervisor transition. The installed `@demlik/tea` 0.31.0 `docs/how-to/make-durable.md`, section 5,
   gives the matching host pattern: keep absolute deadlines in saved state and let the host deliver the next due alarm.
 - [Erlang/OTP](https://www.erlang.org/doc/system/sup_princ.html#max_intensity) confines restarts with a count in a
-  period. [0007](../decisions/0007-otp-supervision-per-program.md) and [0065](../decisions/0065-program-processes-follow-otp.md)
+  period. [0007](../decisions/0007-otp-supervision-per-program.md) and [1811](../decisions/1811-program-processes-follow-otp.md)
   keep supervision and its policy separate. They do not prescribe this journal's reset; the source does. Keep fabrika's
   saved policy and alarm path as described in [Durable Objects sleep](../patterns/durable-objects-sleep.md).
 - The [Effect test pattern](../patterns/effect-tests-run-in-it-effect.md) normally uses `TestClock`. The two object

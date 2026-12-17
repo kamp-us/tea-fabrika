@@ -1,4 +1,4 @@
-Approved by the lead agent, builds 0063, ticket 2018, amended; body ee0f761adf99
+Approved by the lead agent, builds 1807, ticket 2018, amended; body ee0f761adf99
 Plancheck-Version: 3
 
 # Plan: errors that carry an inner failure set it as their cause (ticket 2018)
@@ -50,7 +50,7 @@ field and passes. `GitHubError` keeps no cause, by its own approved law, under a
 - `rg -il` over `.kalfa/decisions .kalfa/glossary .kalfa/patterns .kalfa/runbooks` for "cause", "Unavailable",
   "this.reason" and "reason union": the one pattern that governs is `.kalfa/patterns/effect-errors-keep-their-cause.md`
   (keep the cause; a family of cases is one error whose `reason` is a union of tagged errors). It says nothing of a
-  wrapper's JavaScript cause, and its "Holds it" says no check holds a dropped cause. Decision 0063 (every kalfa package
+  wrapper's JavaScript cause, and its "Holds it" says no check holds a dropped cause. Decision 1807 (every kalfa package
   traces every step) is why the span's exception matters. No decision speaks against a wrapper's cause.
 - `kalfa/ledger/README.md:66-67` already prescribes `class ChatUnavailable { reason: Failure }` with
   `override readonly cause = this.reason`, and `kalfa/ledger/src/Errors.test.ts:220-235` pins it.

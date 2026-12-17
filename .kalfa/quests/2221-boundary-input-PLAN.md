@@ -27,8 +27,8 @@ application's resource file](https://www.erlang.org/doc/apps/kernel/application.
 not a callback, and no Elm or OTP process is needed. [pnpm list](https://pnpm.io/cli/list) documents `--recursive`,
 `--depth -1` and `--json` for listing workspace projects only. Verified this command on pinned pnpm 12.16.1: it emits
 project paths and includes the root, which isn't a declaration owner. Use pnpm rather than reproducing workspace globs
-or reading installed links or the lockfile as the package census. [0098](../decisions/0098-each-package-owns-its-own-parts.md)
-puts each declaration in its package; [0100](../decisions/0100-skills-say-what-good-looks-like.md) keeps enforcement in the
+or reading installed links or the lockfile as the package census. [2563](../decisions/2563-each-package-owns-its-own-parts.md)
+puts each declaration in its package; [2602](../decisions/2602-skills-say-what-good-looks-like.md) keeps enforcement in the
 existing tool. The current root script and rules, Quality package, and lint repo laws match `origin/main` (`8fa82554b`)
 at the preserved pin. Code Graph is patched 0.15.0 in `pnpm-lock.yaml`. Its native gate already owns B11/B12/B19 and
 its `--json` report exposes `passed`, `scopesChecked`, `unrecorded` and `pruned`; do not implement another graph check.

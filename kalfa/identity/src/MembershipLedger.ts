@@ -13,10 +13,10 @@
  *
  * The admission runs inside the Ledger's synchronous transaction, on the log as it is without the entry. It holds the project at the stream's head and
  * trusts it only while the stream still holds the entry it last let in, at that revision; otherwise it reads the stream again from the start. A membership
- * entry is let in exactly when `apply` takes it, on that project. An app puts it in its Ledger's list (decision 0078).
+ * entry is let in exactly when `apply` takes it, on that project. An app puts it in its Ledger's list (decision 1881).
  *
  * `signIn` is the sign-in an app gives the Ledger object's class (`@kalfa/ledger/cloudflare`'s `LedgerObject`), so each connection to the Ledger signs in
- * against the membership log on that very Ledger, and a `hands` key opens no log (decisions 0076 and 0079).
+ * against the membership log on that very Ledger, and a `hands` key opens no log (decisions 1878 and 1882).
  */
 import {
   child,
@@ -263,7 +263,7 @@ const caughtUp = (base: Memo, tx: Transaction): Option.Option<Memo> => {
 };
 
 /**
- * Identity's admission: one entry in the app's list (decision 0078). It checks every entry on `STREAM` and lets every other stream's in.
+ * Identity's admission: one entry in the app's list (decision 1881). It checks every entry on `STREAM` and lets every other stream's in.
  *
  * @category services
  */
@@ -345,9 +345,9 @@ type LedgerSigned =
 const REFUSED: LedgerSigned = { _tag: "Refused", answer: { _tag: "Refused" } };
 
 /**
- * The Ledger object's sign-in for a project (decision 0076), the value an app passes as `LedgerObject(settings, { ..., signIn })`: a fresh challenge of 32
+ * The Ledger object's sign-in for a project (decision 1878), the value an app passes as `LedgerObject(settings, { ..., signIn })`: a fresh challenge of 32
  * random bytes for each connection, and `SignIn.check` against the membership log on the Ledger the object runs beside. A `hands` sender is refused, so it
- * opens no log at all (decisions 0076 and 0079); so are an unknown key, a key that is out, a bad signature and a project not created yet, each with the same
+ * opens no log at all (decisions 1878 and 1882); so are an unknown key, a key that is out, a bad signature and a project not created yet, each with the same
  * refusal that names no reason. A membership log that cannot be read dies, so the gateway ends the connection as a failed handler.
  *
  * @category sign-in

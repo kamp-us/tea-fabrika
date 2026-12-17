@@ -50,7 +50,7 @@ yield * settle;
 - Settled notes: `rg -il` over `.kalfa/decisions`, `.kalfa/glossary`, `.kalfa/patterns`, `.kalfa/runbooks` and
   `kalfa/git/GLOSSARY.md` for `readTogether|withOther`, `stand-in|standin|stand in`, `settle|pollUnsafe|yieldNow` and
   `deadlock|side by side`. The hits (`a-law-watches-calls-with-a-recorder.md`, `effect-differences-say-why.md`,
-  decisions 0080, 0102, 0104 and others) use the words in other senses. Nothing settles how a stand-in stream waits.
+  decisions 1883, 2638, 2731 and others) use the words in other senses. Nothing settles how a stand-in stream waits.
 
 ## How others do it
 

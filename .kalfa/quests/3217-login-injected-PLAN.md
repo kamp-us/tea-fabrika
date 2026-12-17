@@ -44,7 +44,7 @@ const live = GitHubLive.layer({ login: new GitHub.Login.Injected(), settings });
   oxfmt formats no Markdown here). `minor`: a new export on a `0.x` package. The 15% doubt: the lead may prefer to hold the note
   until 3198 lands; then this item drops and nothing else moves.
 - **Call 6, 80%: the how-to's code is pinned by a law that runs the same lines (H17), not by a check that compares texts.** The
-  package has no tool that compiles a Markdown block, and adding one is custom tooling (0100). The laws-and-build agent writes H17
+  package has no tool that compiles a Markdown block, and adding one is custom tooling (2602). The laws-and-build agent writes H17
   first and copies its two layers into the page, renaming only the test's stand-ins. The doubt: the page can drift from the law
   later. Ticket 3211 (the package's docs) is the place to decide whether doc samples get compiled.
 - **The how-to page names no repo, issue or `.kalfa/` path.** Package law P2 (`src/Package.test.ts`) reads every file git lists in

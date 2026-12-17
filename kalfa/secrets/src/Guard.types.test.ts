@@ -13,7 +13,7 @@ import * as Secret from "./Secret.ts";
 import type * as Secrets from "./Secrets.ts";
 
 // G1. Plant: leave `SecretsRefused` out of `Secret`'s error type; in `kalfa/permissions/src/Proof.ts` rename `object` to `target` (`Secret.make(..., { fetch: MayFetchSecret })` stops
-// compiling, decision 0057); in `Secret.ts` drop `I` from the needs (the "another class" line is red); in `Permission.ts` type `guard`'s
+// compiling, decision 1796); in `Secret.ts` drop `I` from the needs (the "another class" line is red); in `Permission.ts` type `guard`'s
 // needs with `R` in place of `Exclude<R, Self>` (the services line is red).
 const guardTypes = () => {
   const TurnKey = Secret.make("transport/turn-key", { fetch: MayFetchSecret });

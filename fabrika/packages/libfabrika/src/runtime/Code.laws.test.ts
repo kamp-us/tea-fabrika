@@ -54,7 +54,7 @@ type Msg = {
 
 type Cmd = { readonly _tag: string; readonly [key: string]: unknown };
 
-// 0135: the restated shapes below are pinned to the module's own types.
+// 3592: the restated shapes below are pinned to the module's own types.
 type Loaded = {
   readonly program: ProgramName;
   readonly hash: string;

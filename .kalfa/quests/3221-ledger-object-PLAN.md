@@ -8,7 +8,7 @@ its Cloudflare entry, `fabrikalfa/`. Not `next/`.
 1. **fabrikalfa is in scope, by force.** `fabrikalfa/src/worker.ts:16` imports `layer`, `serve`, `stub` and `Calls`
    from `@kalfa/ledger/cloudflare` and runs them in an Alchemy Effect-style class. Every change the ticket asks for
    breaks that file's types, so `turbo run typecheck --affected` fails unless fabrikalfa changes in the same pull
-   request. The plan keeps fabrikalfa on Alchemy (0110 lets apps deploy through Alchemy) and changes about 40 of its
+   request. The plan keeps fabrikalfa on Alchemy (3196 lets apps deploy through Alchemy) and changes about 40 of its
    lines: its `Records` class serves `serve`'s promises through Alchemy's bridge, and its stub reaches the native
    namespace. Merging deploys nothing; the next hand deploy (`.kalfa/runbooks/deploy-fabrikalfa.md`) carries it. Sure: 85%.
 2. **The admissions argument.** The decided spelling is `LedgerObject(settings, admissions)`, but an admission is a
@@ -35,8 +35,8 @@ its Cloudflare entry, `fabrikalfa/`. Not `next/`.
 ## Look first: what was read
 
 - `AGENTS.md`, the ticket, its three decided answers (3187, 3182, 3188), the map 3179, the order 3193, and decision
-  0110 on `origin/umut/adr-0110-plain-cloudflare`
-  (`.kalfa/decisions/0110-kalfa-packages-reach-cloudflare-through-the-platform.md`). Decisions 0076 and 0090; pattern
+  3196 on `origin/umut/adr-0110-plain-cloudflare`
+  (`.kalfa/decisions/3196-kalfa-packages-reach-cloudflare-through-the-platform.md`). Decisions 1878 and 0090; pattern
   `.kalfa/patterns/effect-platform-wrapped-once.md`; runbook `deploy-fabrikalfa.md`; the research
   `.kalfa/research/ledger-plain-durable-object.md`; the 2088 plan `.kalfa/quests/kalfa-ledger-2088-PLAN.md`.
 - Code on main (`cd6b1d751`): every file in `kalfa/ledger/src/cloudflare/`, `kalfa/ledger/README.md` (The Ledger on
@@ -79,7 +79,7 @@ its Cloudflare entry, `fabrikalfa/`. Not `next/`.
 
 - **Erlang/OTP.** A library that owns a process whole ships the process and takes only configuration: an app starts
   `mnesia` or a `supervisor` with child specs and writes none of its loop. A behaviour (`gen_server`) is the other
-  kind, where the app writes callbacks. 0110's split is the same: the Ledger's object is the first kind (a class the
+  kind, where the app writes callbacks. 3196's split is the same: the Ledger's object is the first kind (a class the
   app only names), Transport's gateway the second (functions the app's class calls).
 - **Cloudflare.** The Agents SDK ships a base class an app extends and binds (`class MyAgent extends Agent<Env>`, then
   `[[durable_objects.bindings]] class_name = "MyAgent"` and `new_sqlite_classes`,
@@ -324,7 +324,7 @@ byte-stream rule in Node; C2 and C8 prove workerd agrees.
 | `kalfa/ledger/src/cloudflare/internal/storage.ts`                                                                          | the two-line native adapter; `thrownOf` and `runSyncExitWith` go                                                                                                                                 | ~+10 / -30             |
 | `kalfa/ledger/src/cloudflare/internal/wire.ts`                                                                             | optional `traceparent` on the four calls                                                                                                                                                         | ~+5                    |
 | `kalfa/ledger/src/cloudflare/Stub.ts`                                                                                      | promises and byte streams, the error table above, `traceparent`                                                                                                                                  | ~+50 / -25             |
-| `kalfa/ledger/src/cloudflare/index.ts`                                                                                     | exports `LedgerObject`, `LedgerClass`, `Storage`; doc points at 0110, not 0018                                                                                                                   | ~+5 / -5               |
+| `kalfa/ledger/src/cloudflare/index.ts`                                                                                     | exports `LedgerObject`, `LedgerClass`, `Storage`; doc points at 3196, not 0018                                                                                                                   | ~+5 / -5               |
 | `kalfa/ledger/package.json`                                                                                                | drop Alchemy's two peers and their meta; keep them as dev dependencies                                                                                                                           | ~-12                   |
 | `kalfa/ledger/vitest.config.ts`                                                                                            | `mergeConfig(base, { resolve: { alias: { "cloudflare:workers": <stand-in> } } })`                                                                                                                | ~+8                    |
 | `kalfa/ledger/README.md`, `GLOSSARY.md`                                                                                    | the Cloudflare section rewritten (the wrangler binding, the class, the factory's arguments, the stub over `env`); the opening's Alchemy peer sentence goes                                       | docs                   |
@@ -369,8 +369,8 @@ code names.
   turns async, switch to `ctx.blockConcurrencyWhile`. Sure: 75%.
 - The admission layer takes no requirements and cannot fail (`Layer.Layer<Ids>`): an app that needs more builds it
   first. Sure: 70%; see doubt 2.
-- Node loads the entry through a Vitest alias of `cloudflare:workers` in each package's own config (0098), not a
-  second entry point (0110: one entry per package). Sure: 80%.
+- Node loads the entry through a Vitest alias of `cloudflare:workers` in each package's own config (2563), not a
+  second entry point (3196: one entry per package). Sure: 80%.
 - The patch hunk is dropped in this pull request, since its comment would be false and it has no user (finding 5). Sure:
   75%. If 3222 touches the same patch file first, rebase over it.
 - The changeset note is written in Changesets' format though Changesets is not set up yet (3198 open): `changeset

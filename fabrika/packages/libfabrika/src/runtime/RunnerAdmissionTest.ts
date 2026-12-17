@@ -1,4 +1,4 @@
-// P13 slice 2, fabrika/. Runtime laws take real stores from the module that owns their driver (0062).
+// P13 slice 2, fabrika/. Runtime laws take real stores from the module that owns their driver (1805).
 import { applyCell } from "@demlik/tea";
 import { Machine } from "@demlik/tea/effect";
 import { describe, expect } from "@effect/vitest";
