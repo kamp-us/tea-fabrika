@@ -43,4 +43,6 @@ frozen/         today's version: apps/ packages/ programs/ adapters/ bin/ fixtur
 
 - Two lockfiles and two catalogs. Frozen's pins drift from the root's, by design (0051 holds inside each workspace).
 - The root's custom checks (lint, layers, boundaries, dead exports, stylelint) no longer read frozen.
+- oxlint is the exception: since ticket 3660 it runs on its own defaults over the whole repo, `frozen/` included
+  (spec https://github.com/kamp-us/tea-fabrika/issues/3649).
 - This replaces 0002, which keeps its text and gets `status: superseded by ADR-3519`.
