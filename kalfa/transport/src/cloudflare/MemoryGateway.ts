@@ -73,7 +73,7 @@ class Accepted {
         );
       }
 
-      if (encoder.encode(tag).length > TAG_BYTES) {
+      if (TAG_BYTES < encoder.encode(tag).length) {
         throw new RangeError(`a tag holds at most ${TAG_BYTES} bytes`);
       }
 
