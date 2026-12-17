@@ -170,8 +170,9 @@ export const deleted = Setting.make("search.deleted", Schema.Boolean).pipe(
 const Folders = Schema.Array(Folder);
 
 /**
- * `search.left-out`: folders from the repo root whose deleted records the search leaves out. A file writes a list; a
- * variable or a flag writes the same list as JSON text, as `'[]'`, since the settings engine reads their text whole.
+ * `search.left-out`: folders whose deleted records the search leaves out, each counted from the top of the repo a
+ * deleted path is in: the root's repo, and each private kind's own repo alike. A file writes a list; a variable or a flag
+ * writes the same list as JSON text, as `'[]'`, since the settings engine reads their text whole.
  *
  * @category settings
  */
@@ -180,7 +181,7 @@ export const leftOut = Setting.make(
   Schema.Union([Folders, Schema.fromJsonString(Folders)]),
 ).pipe(
   Setting.withDescription(
-    "Folders, from the repo root and each ending in `/`, whose deleted records `kalfa records search` leaves out.",
+    "Folders, each ending in `/`, whose deleted records `kalfa records search` leaves out, counted from the top of each repo it reads: the root's and each private kind's.",
   ),
   Setting.withDefault([]),
 );

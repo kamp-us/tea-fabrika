@@ -3,19 +3,19 @@
 1. Pick two or three wordings for the thing you are about to plan or ask: its name, an old name, a number.
 2. Run the search:
 
-   ```text
-   kalfa records search shelf 0042
-   ```
+```text
+kalfa records search shelf 0042
+```
 
 3. Read the output, one group per kind, then the deleted records:
 
-   ```text
-   [decisions]
-   .kalfa/decisions/0213-one-shelf-per-team.md	7	One shelf per team, and each team names its own
-   3 more
-   [deleted records]
-   .kalfa/decisions/0042-shelves-are-shared.md	a1b2c3d	git show a1b2c3d^:.kalfa/decisions/0042-shelves-are-shared.md
-   ```
+```text
+[decisions]
+.kalfa/decisions/0213-one-shelf-per-team.md	7	One shelf per team, and each team names its own
+3 more
+[deleted records]
+.kalfa/decisions/0042-shelves-are-shared.md	a1b2c3d	git show a1b2c3d^:.kalfa/decisions/0042-shelves-are-shared.md
+```
 
 4. Read every hit. When one says a thing was dropped or moved, read the ticket it names.
 

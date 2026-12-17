@@ -74,7 +74,7 @@ const NoFolder = Diagnostic.make("records/no-folder", {
 
 const NoHistory = Diagnostic.make("records/no-history", {
   explain:
-    "`kalfa records search` could not read the repo's git history: git did not start, or did not answer for the repo's remotes, a private kind's repo or its deleted files. The search still lists the records it found, and leaves out its deleted group. A warning: it never fails the search.",
+    "`kalfa records search` could not ask git something it needed: git did not start, or did not answer. With no remotes it cannot tell which of your private kinds are for this repo, so it leaves them out. With no deleted files, from this repo or a private kind's, it leaves out its deleted group. The message names what was left out. The search still lists every other record it found. A warning: it never fails the search.",
 });
 
 const UnknownKindCode = Diagnostic.make("records/unknown-kind", {
@@ -344,13 +344,23 @@ const list = Command.make(
 /** The deleted group's heading: two words, so no kind name can be it. */
 const DELETED = "deleted records";
 
-/** A folder as a person reads it: `~/...` when under home, else as it is. */
-const shownFolder = (folder: string, home: Option.Option<string>): string =>
-  Option.match(home, {
-    onNone: () => folder,
-    onSome: (at) =>
-      folder === at ? "~" : folder.startsWith(`${at}/`) ? `~${folder.slice(at.length)}` : folder,
-  });
+/**
+ * A folder as a person reads it: `~/...` when under home, else as it is. `homes` is home as `HOME` names it and its real
+ * path: git names a repo's top by its real path, so a home reached through a link is matched by the folder it points to.
+ */
+const shownFolder = (folder: string, homes: ReadonlyArray<string>): string => {
+  const home = homes.find((at) => folder === at || folder.startsWith(`${at}/`));
+
+  return home === undefined ? folder : `~${folder.slice(home.length)}`;
+};
+
+/** What a search left out because git could not answer, as a message says it. */
+const leftOutText = (privateKinds: boolean, deleted: boolean): string =>
+  privateKinds && deleted
+    ? "your private kinds and its deleted records"
+    : privateKinds
+      ? "your private kinds, since it could not tell which are for this repo"
+      : "its deleted records";
 
 /** Reports a searched kind whose folder is not there, as a warning: a search goes on. */
 const missingFolder = (kind: RecordKind) => {
@@ -393,16 +403,25 @@ const runSearch = Effect.fnUntraced(function* (wordings: ReadonlyArray<Search.Wo
   const records = yield* Records;
   const history = yield* History;
   const values = records.searching;
+  const fs = yield* FileSystem.FileSystem;
   const home = yield* Config.option(Config.String("HOME")).pipe(
     Effect.orElseSucceed(() => Option.none<string>()),
   );
+  // Home as `HOME` names it, and its real path, which git names a top by when home is reached through a link.
+  const homes = Option.isNone(home)
+    ? []
+    : Arr.dedupe([
+        home.value,
+        yield* fs.realPath(home.value).pipe(Effect.orElseSucceed(() => home.value)),
+      ]);
   const folded = Search.folded(wordings);
   const nothing = Effect.succeed(Result.succeed<ReadonlyArray<never>>([]));
 
   // The root's remotes, then the reads, while git lists the root's deletions.
   const [{ found, remotesRead }, rootGone] = yield* Effect.all(
     [
-      Effect.result(history.remotes(root)).pipe(
+      // The remotes only tell which private kinds are this repo's: with none named, git is not asked.
+      (values.privateKinds ? Effect.result(history.remotes(root)) : nothing).pipe(
         Effect.flatMap((remotes) =>
           records
             .search(
@@ -438,22 +457,26 @@ const runSearch = Effect.fnUntraced(function* (wordings: ReadonlyArray<Search.Wo
     { concurrency: "unbounded" },
   );
 
-  const readAll =
-    remotesRead &&
-    Result.isSuccess(rootGone) &&
-    tops.every(Result.isSuccess) &&
-    otherGone.every(({ gone }) => Result.isSuccess(gone));
+  // What git's failures left out: the private kinds when the remotes failed, and the deleted group when any read it
+  // needs failed. A private kind's deleted records cannot be known without its kind, so failed remotes take both.
+  const privateOut = !remotesRead;
+  const deletedOut =
+    values.deleted &&
+    (privateOut ||
+      Result.isFailure(rootGone) ||
+      !tops.every(Result.isSuccess) ||
+      !otherGone.every(({ gone }) => Result.isSuccess(gone)));
 
   const kept = (path: string) =>
     Search.holds(path, folded) && !Search.leftOut(path, values.leftOut);
   const gone: ReadonlyArray<GoneLine> =
-    readAll && values.deleted
+    values.deleted && !deletedOut
       ? [
           ...Result.getOrElse(rootGone, () => [])
             .filter(({ path }) => kept(path))
             .map(({ path, commit }) => ({ path, commit, show: `git show ${commit}^:${path}` })),
           ...otherGone.flatMap(({ top, gone: list }) => {
-            const shown = shownFolder(top, home);
+            const shown = shownFolder(top, homes);
 
             return Result.getOrElse(list, () => [])
               .filter(({ path }) => kept(path))
@@ -486,12 +509,14 @@ const runSearch = Effect.fnUntraced(function* (wordings: ReadonlyArray<Search.Wo
     { discard: true },
   );
 
-  if (!readAll) {
+  if (privateOut || deletedOut) {
     yield* Diagnostics.report(NoHistory, {
       severity: "warning",
-      message: "Git could not be read, so the search left out its deleted records.",
+      message: `Git could not be read, so the search left out ${leftOutText(privateOut, deletedOut)}.`,
       place: { _tag: "repo", path: "." },
-      hint: "Check that git runs here, then search again; `--search.deleted false` skips the deleted records.",
+      hint: deletedOut
+        ? "Check that git runs here, then search again; `--search.deleted false` skips the deleted records."
+        : "Check that git runs here and this repo has a remote, then search again.",
     });
   }
 });

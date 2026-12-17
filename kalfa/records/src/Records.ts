@@ -59,6 +59,8 @@ export class UnknownKind extends Schema.TaggedError<
  * @category models
  */
 export interface Searching {
+  /** Whether the user file names any private kind, so a search asks git for the repo's remotes. */
+  readonly privateKinds: boolean;
   readonly deleted: boolean;
   readonly leftOut: ReadonlyArray<string>;
   readonly lines: number;
@@ -269,7 +271,12 @@ const make = (repo: string) =>
       kinds: Effect.succeed(kinds).pipe(Effect.withSpan("records.kinds")),
       list,
       search,
-      searching: { deleted: settings.deleted, leftOut: settings.leftOut, lines: settings.lines },
+      searching: {
+        privateKinds: settings.repos.some((entry) => entry.kinds.length > 0),
+        deleted: settings.deleted,
+        leftOut: settings.leftOut,
+        lines: settings.lines,
+      },
     });
   });
 

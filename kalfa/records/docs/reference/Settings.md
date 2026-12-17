@@ -62,10 +62,11 @@ left-out = [".kalfa/quests/"]
 lines = 15
 ```
 
-| Key        | Meaning                                                                                                       |
-| ---------- | ------------------------------------------------------------------------------------------------------------- |
-| `deleted`  | Whether the search lists deleted records whose path holds a wording. Defaults to `true`.                      |
-| `left-out` | Folders, from the repo root and each ending in `/`, whose deleted records are left out. Defaults to `[]`.     |
-| `lines`    | The most lines each group shows, a whole number from 1; a last line `N more` counts the rest. Defaults to 15. |
+| Key        | Meaning                                                                                                                        |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `deleted`  | Whether the search lists deleted records whose path holds a wording. Defaults to `true`.                                       |
+| `left-out` | Folders, each ending in `/`, whose deleted records are left out, counted from the top of each repo searched. Defaults to `[]`. |
+| `lines`    | The most lines each group shows, a whole number from 1; a last line `N more` counts the rest. Defaults to 15.                  |
 
-A variable or a flag writes `left-out` as JSON text, as `KALFA_SEARCH_LEFT_OUT='[]'` or `--search.left-out '[]'`.
+A `left-out` folder applies to the root's repo and to each private kind's own repo alike, each from its own top. A
+variable or a flag writes `left-out` as JSON text, as `KALFA_SEARCH_LEFT_OUT='[]'` or `--search.left-out '[]'`.
