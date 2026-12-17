@@ -110,7 +110,7 @@ catch one spelling (spread) and miss `Object.assign({}, w)`, a wrapper or a `Pro
 
 ## Searched first
 
-- `rg -il "frozen|object\.freeze"` over `.kalfa/decisions`, `.kalfa/glossary`, `.kalfa/patterns`, `.kalfa/runbooks`: decision 0089
+- `rg -il "frozen|object\.freeze"` over `.kalfa/decisions`, `.kalfa/glossary`, `.kalfa/patterns`, `.kalfa/runbooks`: decision 1981
   (freeze, not a written limit) bears on it; the runbook hit is `--frozen-lockfile`, not this.
 - `rg -il "shared (law|suite)|adapter (law|suite)|contract test|/test"` over decisions and patterns: no decision says where a
   shared adapter law lives. `effect-tests-run-in-it-effect.md` sets `it.effect.prop` with the shared seed, which the suites use.

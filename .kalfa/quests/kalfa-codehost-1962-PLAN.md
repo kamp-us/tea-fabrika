@@ -43,8 +43,8 @@ separates the typed question from the state that answers it. There is no Elm par
 mailbox here. Take one observation from the existing memory cell or one logical GitHub call. Use Effect Schema
 and the existing `Read` dispatch and GitHub client, not an alternate transport. The `kalfa/codehost` and
 `kalfa/github` importers in `pnpm-lock.yaml` use Effect and `@effect/vitest` 4.1.3, Vitest 5.1.2 and TypeScript 7.0.2;
-GitHub's route types come from `@octokit/openapi-types` 29.0.1. [ADRs 0048](../decisions/0048-each-adapter-is-an-entry-point.md)
-and [0050](../decisions/0050-a-vendor-client-is-its-own-package.md) keep provider words in the adapter.
+GitHub's route types come from `@octokit/openapi-types` 29.0.1. [ADRs 1715](../decisions/1715-each-adapter-is-an-entry-point.md)
+and [1746](../decisions/1746-a-vendor-client-is-its-own-package.md) keep provider words in the adapter.
 
 [GitHub's GET repository docs](https://docs.github.com/en/rest/repos/repos?apiVersion=2022-11-28#get-a-repository)
 list Metadata (read) for admission with a fine-grained login, and say that viewing merge-related settings requires
@@ -78,7 +78,7 @@ it does not require a complete settings value from a read-only grant.
 existing `HostRefused` `grant` or `expired`, with zero requests. Use only the login already on the supplied
 `GitHub` service or the already supplied grant; the operation never acquires, retries with a different login,
 writes, or widens authority. As with existing reads, the vendor client still manages its own transport and login
-lifecycle. [ADR 0104](../decisions/0104-a-grant-records-what-the-host-really-opens.md) keeps the check and record on
+lifecycle. [ADR 2731](../decisions/2731-a-grant-records-what-the-host-really-opens.md) keeps the check and record on
 what a grant actually opens, not on inferred response fields. Neither change `NEEDS`, `gives`, `opened` or the
 proof check nor require `push`, `putHostSettings` or administration. An ordinary grant can pass its local guard
 and still get an incomplete 200 or a refusal from GitHub. Existing sufficiently authorized login plus a complete
@@ -130,8 +130,8 @@ encoding, and an own `false` is a valid proposal. `differences` stays pure and i
 for the settings path. End one `codehost.get` span with `kalfa.codehost.read: "hostSettings"` and the exact
 `kalfa.codehost.repository` only, no events or exit payload, then replay the original result outside the span.
 Do not route through the already-traced exported memory reader. Use the installed Effect APIs, not a new tracer
-or exporter. [ADR 0063](../decisions/0063-every-kalfa-package-traces-every-step-and-spans-live-on-their-own-ledger-log.md)
-requires the step to be traced and secrets to stay out; [ADR 0079](../decisions/0079-spans-made-outside-the-app-reach-the-span-log-two-ways.md)
+or exporter. [ADR 1807](../decisions/1807-every-kalfa-package-traces-every-step-and-spans-live-on-their-own-ledger-log.md)
+requires the step to be traced and secrets to stay out; [ADR 1882](../decisions/1882-spans-made-outside-the-app-reach-the-span-log-two-ways.md)
 leaves routing to the program. `vcs.repository.name` is a name, not this full path, and `vcs.ref.head.name` is
 not the configured default branch ([OpenTelemetry VCS registry](https://opentelemetry.io/docs/specs/semconv/registry/attributes/vcs/)).
 
@@ -155,7 +155,7 @@ its hidden cause for deliberate caller inspection. Check every native span, not 
 
 These choices are protocol and privacy bounds, not `fabrika.toml` settings. No new durable data is stored. The
 value and typed read can be used in a browser; only the existing adapter supplies transport and authority.
-[ADR 0060](../decisions/0060-delivery-lands-with-git.md) still keeps landing with git, regardless of the observed
+[ADR 1799](../decisions/1799-delivery-lands-with-git.md) still keeps landing with git, regardless of the observed
 auto-merge allowance.
 
 ## One value traced

@@ -63,7 +63,7 @@ type Row = SpanRow;
 
 /** A folder of its own, and every file opened in it. The sink asks for a part's file with a plain
  *  call, so each file is opened into the scope that asked for the folder: that scope closes each
- *  one, last opened first, then removes the folder (0061). */
+ *  one, last opened first, then removes the folder (1802). */
 const folder = Effect.gen(function* () {
   const scope = yield* Effect.scope;
 
@@ -1659,7 +1659,7 @@ describe("p99, tags hold names, ids and numbers; a message only in content", () 
 });
 
 // T705 (0037, 0046): the held and failed flags become one machine, and the public calls keep their
-// behavior. The walk reads what the calls so far have done before it picks the next one (0093);
+// behavior. The walk reads what the calls so far have done before it picks the next one (2350);
 // the history it keeps is of spans ended, commits that landed and flushes tried, never the machine.
 const Nat = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1000 }));
 
@@ -1693,7 +1693,7 @@ const callsFrom = (seen: Seen): ReadonlyArray<Public> => {
 };
 
 /** One walk's own object file, in a folder of its own, closed and removed when the walk's scope
- *  ends (0061), so 100 runs never hold 100 open files. */
+ *  ends (1802), so 100 runs never hold 100 open files. */
 const walkHome = Effect.gen(function* () {
   const dir = yield* Effect.acquireRelease(
     Effect.sync(() => mkdtempSync(join(tmpdir(), "t705-sink-"))),

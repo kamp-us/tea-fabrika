@@ -4,12 +4,12 @@ Plancheck-Version: 3
 
 Ticket: https://github.com/kamp-us/tea-fabrika/issues/2917, found while planning https://github.com/kamp-us/tea-fabrika/issues/2890
 (merged as https://github.com/kamp-us/tea-fabrika/pull/2916). Version: `fabrikalfa/`, neither `next/` nor today's frozen version
-(decision 0101). effect and `@effect/vitest` 4.1.3 as in `pnpm-lock.yaml`, fast-check 4.10.2. Built on main as it is: draft
+(decision 2626). effect and `@effect/vitest` 4.1.3 as in `pnpm-lock.yaml`, fast-check 4.10.2. Built on main as it is: draft
 https://github.com/kamp-us/tea-fabrika/pull/2879 is not merged, and this plan neither needs nor copies its files. The pull request says
 `Closes #2917`.
 
 The law runs in fabrikalfa because fabrikalfa is the one place allowed to import both packages. `@kalfa/codehost` may not import
-`@kalfa/permissions` (its law K1 in `kalfa/codehost/src/Package.test.ts`, decision 0057), so codehost's V12 only copies Permissions' id rule
+`@kalfa/permissions` (its law K1 in `kalfa/codehost/src/Package.test.ts`, decision 1796), so codehost's V12 only copies Permissions' id rule
 (`^[^\s#:]+$` under `u`). The ticket calls that law V11; in the code it is V12 (`kalfa/codehost/src/Values.test.ts`), and V11 is the
 drawn actions law (Findings 1).
 
@@ -35,7 +35,7 @@ yield * MayRead.check("asker:lead", ask.object).pipe(Effect.provide(empty)); // 
 - **Property tests over the real thing.** QuickCheck, which Erlang's PropEr and Elm's `elm-test` fuzzers follow, draws inputs and checks a
   property of the real code rather than a copy of a rule. Effect's own form is `Arbitrary.schema`, which draws from the schema's own rule
   and pattern; codehost's V12 already samples `RepositoryPath` that way.
-- **This repo already settled it.** Decision 0057 ("Consequences"): Secrets reads a proof by its `object` field without importing
+- **This repo already settled it.** Decision 1796 ("Consequences"): Secrets reads a proof by its `object` field without importing
   Permissions, and "a law in Secrets' tests that builds a real Permissions proof closes that gap". `kalfa/secrets/package.json` lists
   `@kalfa/permissions` as a dev dependency for exactly that, and `kalfa/secrets/README.md` (line 54) says only its `Guard*` laws import it.
   The 2890 plan (`.kalfa/quests/codehost-actions-path-alphabet-PLAN.md`, "What this plan cannot tell") named fabrikalfa as where the real
@@ -179,7 +179,7 @@ room. If CI is slow, the builder may raise this one test's timeout, never shrink
 | `pnpm-lock.yaml`                        | the two links in fabrikalfa's importer, from `pnpm install`                                               | 0                         |
 | `kalfa/codehost/src/Values.test.ts`     | one comment line above V12: the real check of this agreement is fabrikalfa's P1 and P2                    | 0 (comment)               |
 
-Dev, not runtime, dependencies: only a test imports them on main today (decision 0098: each package owns its parts). PR 2879 adds both
+Dev, not runtime, dependencies: only a test imports them on main today (decision 2563: each package owns its parts). PR 2879 adds both
 as runtime `dependencies`. Whichever pull request lands second keeps the runtime entries and drops the dev ones. That and the lockfile are
 the only overlap with 2879: this plan touches none of its files and takes no law id it uses.
 

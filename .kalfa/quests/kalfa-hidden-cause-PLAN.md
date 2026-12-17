@@ -10,7 +10,7 @@ at `6621f252e`, unless it names the Ledger branch (https://github.com/kamp-us/te
 
 **One call under 80%, taken as a lean:** the shared schema lives in `@kalfa/diagnostics`, as `Hidden.Cause` in a new
 `Hidden` module (75%). Diagnostics ranks lowest (layer 0), imports nothing, and is already the package a typed error
-uses to say what it reports (decision 0084: "a typed error may carry its own diagnostic"). The doubt: it gives the
+uses to say what it reports (decision 1906: "a typed error may carry its own diagnostic"). The doubt: it gives the
 Ledger its first kalfa import, which the Ledger's approved plan refuses today (its law P1 and its rank law L3, layer 0),
 and it widens Diagnostics' context from "what a diagnostic is" to "what an error shows". What would settle it: the
 owner's yes to the Ledger importing Diagnostics, the one open question at the end. A no means a new, tiny package
@@ -33,7 +33,7 @@ the fixed text `<redacted>` and reads back as an empty hidden cause. Secrets' tw
 `fabrika/hidden-cause`, refuses `Schema.Redacted(` in a kalfa error class's fields and any `cause` that is not
 `Schema.Defect()` or `Hidden.Cause`, so no package brings the old shape back and no package keeps its own copy. The
 leak laws of Secrets and Configuration now also write each error with `Schema.toCodecJson`, alone and inside an
-`Exit`. A second slice moves Configuration's `SnapshotError` to `Hidden.Cause`, the import decision 0084 already gave
+`Exit`. A second slice moves Configuration's `SnapshotError` to `Hidden.Cause`, the import decision 1906 already gave
 Configuration.
 
 ## Searched first
@@ -43,8 +43,8 @@ Configuration.
   refuses a `Redacted` value; not about causes), `.kalfa/patterns/settings.md` (uses `toCodecJson` for settings,
   no cause), `.kalfa/patterns/effect-errors-keep-their-cause.md` (the two cause forms, both `Schema.Defect()`). The
   settled-search tool found no decision on a hidden cause.
-- Decisions that bind the home: 0049 (a package imports only packages ranked below it), 0047 (each package usable
-  alone), 0084 (Diagnostics ranks below Configuration, and "Configuration gains its first kalfa import" from it),
+- Decisions that bind the home: 1724 (a package imports only packages ranked below it), 1712 (each package usable
+  alone), 1906 (Diagnostics ranks below Configuration, and "Configuration gains its first kalfa import" from it),
   0091 (Permissions and Identity import the Ledger's error classes; it states "The Ledger's core imports no kalfa
   package, so no cycle forms").
 - `layer-rules.json` at head: `kalfa-diagnostics`, `kalfa-git`, `kalfa-markdown`, `kalfa-transport` at layer 0,
@@ -367,7 +367,7 @@ Slice 1 unless a row says slice 2. `Product lines expected` counts product code;
 | boundary-rules.json                                    | tests | tests                  | the same two edges in `libraryTypes`                                                                                                                                                                                                                                                                |
 | oxlint-plugins/layers.test.ts                          | tests | tests                  | no change expected: no row is added and no layer moves; the tests step runs it to confirm                                                                                                                                                                                                           |
 | pnpm-lock.yaml                                         | tests | tests                  | one `pnpm install --offline` after each manifest change                                                                                                                                                                                                                                             |
-| kalfa/AGENTS.md                                        | build | docs                   | "Secrets ... imports only it" becomes "imports Configuration and Diagnostics"; slice 2: Configuration imports Diagnostics, as 0084 says                                                                                                                                                             |
+| kalfa/AGENTS.md                                        | build | docs                   | "Secrets ... imports only it" becomes "imports Configuration and Diagnostics"; slice 2: Configuration imports Diagnostics, as 1906 says                                                                                                                                                             |
 | .kalfa/patterns/effect-errors-keep-their-cause.md      | build | docs                   | a third row in its table: a cause that may quote a value is `Hidden.Cause` in kalfa                                                                                                                                                                                                                 |
 
 If PR 2314 (the Ledger) is on main when slice 1's build starts, the rule fires three times in
@@ -436,7 +436,7 @@ If PR 2314 (the Ledger) is on main when slice 1's build starts, the rule fires t
    back.
 2. Slice 2, Configuration's `SnapshotError`: 7 lines of product code (`Snapshot.ts` 5, the two manifests 2), plus
    the rule rows and the Configuration import block (about 6, tests) and C2 to C4. It lands whole: Configuration
-   takes the import 0084 gave it, and its packed archive installs beside Diagnostics'.
+   takes the import 1906 gave it, and its packed archive installs beside Diagnostics'.
 
 About 5 agent hours across both slices, 75% sure: the rule's import resolution and its generated-file law, both in
 the tests step, are the long part. The steps are tests, build and review for each slice, plus one likely send-back
@@ -469,7 +469,7 @@ Estimate: 8 steps, $64
 
 - `.kalfa/patterns/effect-errors-keep-their-cause.md` gains a row: a cause that may quote a value is `Hidden.Cause`
   (kalfa), and its JSON form.
-- No new decision: the ticket and decisions 0049 and 0084 hold the rulings. If the owner says yes to the open
+- No new decision: the ticket and decisions 1724 and 1906 hold the rulings. If the owner says yes to the open
   question, the lead records the Ledger's import beside 0091 with the adr skill, since 0091 states the Ledger imports
   no kalfa package.
 
@@ -507,7 +507,7 @@ Estimate: 8 steps, $64
 ## Open questions
 
 1. Ledger imports Diagnostics for the shared hidden cause, its first kalfa import (moves to layer 1)? Lean yes, 75%:
-   one copy, a dependency-free package below it, the same edge 0084 gave Configuration.
+   one copy, a dependency-free package below it, the same edge 1906 gave Configuration.
 
 ## Findings
 
@@ -525,7 +525,7 @@ Estimate: 8 steps, $64
 ## Lead's calls at signing (2026-11-23)
 
 - (a) The Ledger imports `@kalfa/diagnostics` for `Hidden.Cause` and moves to layer 1. This answers the open question
-  above: yes. The rank order puts Diagnostics below the Ledger, and decision 0084 gave Configuration the same edge, so
+  above: yes. The rank order puts Diagnostics below the Ledger, and decision 1906 gave Configuration the same edge, so
   there is one copy and no new package. The lead's call, 85%.
 - (b) Slice 1 goes first: it is the leak fix.
 - (c) The Ledger branch (PR 2314) and the Configuration refusals plan (PR 2319) take `Hidden.Cause` after slice 1 lands,

@@ -87,6 +87,11 @@ _Avoid_: uncovered, untested
 
 ### Lint
 
+**Baseline**:
+The oxlint settings every config in a repo starts from, shared from this package. It sets how oxlint fails (warnings
+fail, a disable comment that quiets nothing fails) and turns on no rule of its own.
+_Avoid_: base config, preset, shared rules, recommended
+
 **Rule**:
 One thing a lint looks for in a repo's files. A rule belongs here only if any repo could use it, or if what is
 specific to one repo is a setting.

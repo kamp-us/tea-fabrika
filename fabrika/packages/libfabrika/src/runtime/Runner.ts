@@ -222,7 +222,7 @@ const CommandFields = {
   ),
 };
 
-/** A Cmd is dispatched, or its answer is saved and waits for room to be mailed (0147). */
+/** A Cmd is dispatched, or its answer is saved and waits for room to be mailed (3628). */
 const Dispatched = Schema.Union([
   Schema.Struct({ ...CommandFields, state: Schema.Literal("dispatched") }),
   Schema.Struct({ ...CommandFields, state: Schema.Literal("waiting_answer"), answer: Schema.Json }),
@@ -303,7 +303,7 @@ const HOST = new Set([SEND, SEND_CHUNKS, START_CHILD, STOP_CHILD, EXIT, HANDS, M
 /** This life still owes a host Cmd (a send, a send_chunks, a start_child, a stop_child, an exit,
  *  a monitor, a demonitor, or a hands Cmd the Project has not saved yet): the next alarm tries it
  *  again. A hands task that only waits on the hands is owed nothing: a wake or a due asks it again
- *  (0105). */
+ *  (2775). */
 const owesHostCmd = (cmds: ReadonlyArray<Dispatched>): boolean =>
   Arr.some(
     cmds,

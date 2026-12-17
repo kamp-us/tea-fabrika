@@ -1,6 +1,6 @@
-// P42 slice 1 (ticket 770): the start piece's suite on node:sqlite (0062). This module owns the
+// P42 slice 1 (ticket 770): the start piece's suite on node:sqlite (1805). This module owns the
 // driver, so it acquires the store's folder and handle in a scope, and the scope gives both back
-// (0061). `probe.open` counts the handles still open, for L13.
+// (1802). `probe.open` counts the handles still open, for L13.
 // Edge: Effect has no node:sqlite driver.
 import type { DatabaseSync } from "node:sqlite";
 

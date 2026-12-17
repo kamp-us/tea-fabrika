@@ -11,7 +11,7 @@
 //
 // The walk is fast-check's `fc.commands`: write a new task, read a task written, overwrite a task
 // written, read a task never written, and save a value that is no entry, each picked only where the
-// model allows it (0093). The memory store is the oracle, and the model checks it too.
+// model allows it (2350). The memory store is the oracle, and the model checks it too.
 //
 // Plant, run once and undone (recorded in the tests step's field row): leave out the `PRIMARY KEY`,
 // so an overwrite adds a second row.

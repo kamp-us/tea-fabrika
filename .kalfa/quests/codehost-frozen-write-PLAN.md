@@ -20,8 +20,8 @@ Reflect.ownKeys(w).toSorted(); // ["answered", "attributes", "name"]
 ## The calls
 
 **Call 1, 95%: freeze each write at the end of its constructor, and its `attributes` first.** The ticket's "done when"
-says this, the reviewer checked it in a scratch copy, and decision 0089 already chose `Object.freeze` over a written
-limit for the same kind of fault (`.kalfa/decisions/0089-a-settings-value-is-plain-data.md:10`). An attribute's value
+says this, the reviewer checked it in a scratch copy, and decision 1981 already chose `Object.freeze` over a written
+limit for the same kind of fault (`.kalfa/decisions/1981-a-settings-value-is-plain-data.md:10`). An attribute's value
 is a string, number or boolean, so a shallow freeze of `attributes` is a whole one. Private `#ask` is not touched by
 freeze, so its assignment before the freeze is unaffected.
 
@@ -62,12 +62,12 @@ to undo.
   It reads span attributes only: `withSpan` copies `options.attributes` key by key into the span
   (`node_modules/effect/dist/internal/effect.js:2793`), so a frozen `attributes` is safe to hand it.
 - **In this repo:** `kalfa/config` freezes values and class instances it hands out
-  (`kalfa/config/src/internal/frozen.ts:29`, `kalfa/config/src/internal/live.ts:46`), under decision 0089.
+  (`kalfa/config/src/internal/frozen.ts:29`, `kalfa/config/src/internal/live.ts:46`), under decision 1981.
 
 ## Searched first
 
 `rg -il "object\.freeze|frozen|freeze"` and `rg -il "unrepresentable|run-time guard"` over `.kalfa/decisions`,
-`.kalfa/glossary`, `.kalfa/patterns` and `.kalfa/runbooks`. The one hit that bears on this is decision 0089 (freeze,
+`.kalfa/glossary`, `.kalfa/patterns` and `.kalfa/runbooks`. The one hit that bears on this is decision 1981 (freeze,
 not a limit on paper). Map https://github.com/kamp-us/tea-fabrika/issues/2659 decision 4 ("record wide": a ledger
 record for each bot write) is the rule a lying record breaks. The previous plan,
 `.kalfa/quests/codehost-unforgeable-writes-PLAN.md`, set the `#` field and the one-class-per-kind shape this keeps.

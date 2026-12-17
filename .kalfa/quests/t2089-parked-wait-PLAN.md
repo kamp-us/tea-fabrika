@@ -63,13 +63,13 @@ The owner is asleep and said to make the calls. Each call under 80% is here, wit
     `ctx.waitUntil`; an alarm for retry. This plan takes the first two and leaves the alarm out (call 6).
   - `.kalfa/patterns/effect-swallowed-failures-leave-a-trace.md` and `effect-services-and-layers.md` (they name
     `Doorbell`): a dropped failure leaves a span; a service is a `Context.Service` with a Layer.
-- Decisions read: 0076 (the Ledger in its own class, no program code), 0090 (read, decide, conditional append), 0063
-  and 0079 (spans, tracer off makes none), 0048 (each adapter an entry point), 0098 (each package owns its parts).
-  Decision 0110 (kalfa reaches Cloudflare through the platform's own types) is on the branch
+- Decisions read: 1878 (the Ledger in its own class, no program code), 0090 (read, decide, conditional append), 1807
+  and 1882 (spans, tracer off makes none), 1715 (each adapter an entry point), 2563 (each package owns its parts).
+  Decision 3196 (kalfa reaches Cloudflare through the platform's own types) is on the branch
   `umut/adr-0110-plain-cloudflare` and in https://github.com/kamp-us/tea-fabrika/issues/3187; it is 3221's, and this
   plan stays inside what both shapes allow.
 - Issues read: 2089, its parent 1764 and its comments, 1876's resolution (rules 1 and 2, "For the cuts"), 2082 (span
-  rules), 2088 and its closing comment, 2090, 2091 (and its 0110 comment), 2140, 2146, 3221, 1920.
+  rules), 2088 and its closing comment, 2090, 2091 (and its 3196 comment), 2140, 2146, 3221, 1920.
 - Code read on main: `kalfa/ledger/src/cloudflare/*` (all), `src/SqliteLedger.ts`, `src/internal/provider.ts`
   (`wait`, `Book.grown`), `src/internal/spans.ts`, `src/internal/checks.ts` (`isName`, `badAfter`), `src/laws/waits.ts`
   (W1 to W5), `src/Wait.test-support.ts`, `src/Settings.ts`, the README's "The Ledger on Cloudflare". Today's

@@ -45,7 +45,7 @@ Measured on main with a scratch probe (Node's `module.registerHooks`, a `load` h
   `internal/flags.ts` runs `CommandSpec.resolve` at load, which is a side effect of our module, and
   `kalfa/config/package.json` has no `sideEffects` field, so a bundler keeps it, and plain Node (tests, `vitest`,
   `wrangler dev` without bundling) loads it every time.
-- **ADR 0048** (`.kalfa/decisions/0048-each-adapter-is-an-entry-point.md`): an adapter is an entry point named for what
+- **ADR 1715** (`.kalfa/decisions/1715-each-adapter-is-an-entry-point.md`): an adapter is an entry point named for what
   it adapts to, and what it needs is "needed only by the entry point that uses it". `Cli` is the entry that adapts
   Configuration to `effect/cli`; `flags` adapts a group to `effect/cli` flags.
 - **Erlang/OTP.** `application:get_env/2` is the core read. Command-line `-App Key Value` arguments are parsed by
@@ -273,15 +273,15 @@ kalfa/config/src/SettingGroup.flags.test.ts`, then `nice -n 15 pnpm exec turbo r
 
 ## Words
 
-No new domain word. "Root entry" and "entry point" are package words, used as `kalfa/AGENTS.md` and ADR 0048 use them.
+No new domain word. "Root entry" and "entry point" are package words, used as `kalfa/AGENTS.md` and ADR 1715 use them.
 
 ## Calls taken
 
-Each picks how the code does what the ticket, the protocol's "command code stays out of a Worker" or ADR 0048 already
+Each picks how the code does what the ticket, the protocol's "command code stays out of a Worker" or ADR 1715 already
 says. None is under 80%.
 
 - **`flags` and `Flags` move to `@kalfa/config/Cli`; `FlagValues` stays on `SettingGroup`.** 85% sure. The ticket
-  prefers it, the protocol keeps command code out of a Worker, ADR 0048 puts what an adapter needs in its own entry,
+  prefers it, the protocol keeps command code out of a Worker, ADR 1715 puts what an adapter needs in its own entry,
   and Effect's own `cli` depends on `Config`, not the reverse. `FlagValues` is `layer`'s input and loads nothing. Cost:
   the protocol's named call `SettingGroup.flags` becomes `Cli.flags`; there are no callers outside the package and it
   is unpublished, so nothing breaks but our own tests and docs. Keeping `flags` on the root with only a lazy `kept`

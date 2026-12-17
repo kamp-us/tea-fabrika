@@ -24,7 +24,7 @@ type ColdLoad = {
 - [Erlang/OTP
   `gen_statem`](https://www.erlang.org/doc/apps/stdlib/gen_statem.html#keep_state_and_data-keep_state_and_data-actions)
   lets the state handler answer `keep_state_and_data`. The sender does not decide whether the event changes state. [ADR
-  0065](../decisions/0065-program-processes-follow-otp.md) and [the T2958 plan](runner-swapped-idle-PLAN.md) lead to the
+  1811](../decisions/1811-program-processes-follow-otp.md) and [the T2958 plan](runner-swapped-idle-PLAN.md) lead to the
   same split here.
 - The repo's [Durable Object pattern](../patterns/durable-objects-sleep.md) separates a wake's in-memory runner from its
   saved rows. Use a new scoped runner over the same in-memory SQLite, not a second call on a live runner. Effect and

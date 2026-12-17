@@ -24,7 +24,7 @@ installed `docs/explanation/durability-model.md` starts restoration at the last 
 before checking for an interruption. A `ProgramDown` reply alone does not prove a commit.
 
 [OTP](https://www.erlang.org/doc/system/sup_princ.html#maximum-restart-intensity) separates exit from restart, as do
-repo decisions [0007](../decisions/0007-otp-supervision-per-program.md) and [0065](../decisions/0065-program-processes-follow-otp.md).
+repo decisions [0007](../decisions/0007-otp-supervision-per-program.md) and [1811](../decisions/1811-program-processes-follow-otp.md).
 Rebuilding a Runner discards its memory, not its stored process identity. On main, the existing init law does not cut
 at `after_observation`, and [`RunnerSupervision.integration.test.ts`](../../next/packages/libfabrika/src/runtime/RunnerSupervision.integration.test.ts)
 already cuts there for a fresh update.

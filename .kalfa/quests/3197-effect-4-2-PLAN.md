@@ -67,7 +67,7 @@ Each of these is my call, under 80%. The lead can flip any one without touching 
 - **Decisions.** [0051](../decisions/0051-every-version-lives-in-the-catalog.md) (every version in the catalog,
   `catalog:<name>` for the frozen one), [0002](../decisions/0002-next-grows-beside-today.md) (two versions side by
   side), [0046](../decisions/0046-we-build-on-kampus-libraries.md) (a bump that carries the fix deletes the patch),
-  [0098](../decisions/0098-each-package-owns-its-own-parts.md) (each package owns its config and tests). `rg -il` over
+  [2563](../decisions/2563-each-package-owns-its-own-parts.md) (each package owns its config and tests). `rg -il` over
   decisions, glossary, patterns and runbooks for "catalog", "peer range", "peerDependenc", "low end", "frozen", "pin
   bump" found nothing that settles a peers catalog or a low-end run. The last bump plan,
   [effect-413-PLAN.md](./effect-413-PLAN.md), moved all three versions together; it had no OpenTelemetry major in it.

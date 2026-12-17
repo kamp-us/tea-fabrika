@@ -39,7 +39,6 @@
   "scripts": {
     "build": "tsdown",
     "prepack": "tsdown",
-    "lint": "oxlint --deny-warnings -c .oxlintrc.json src",
     "test": "vitest run --exclude '**/*.visual.test.*'",
     "test:integration": "vitest run --config vitest.integration.config.ts",
     "typecheck": "tsc --noEmit -p ."
@@ -61,7 +60,6 @@
     "alchemy": "catalog:",
     "better-sqlite3": "catalog:",
     "effect": "catalog:",
-    "oxlint": "catalog:",
     "publint": "catalog:",
     "tsdown": "catalog:",
     "typescript": "catalog:",

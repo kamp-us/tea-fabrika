@@ -211,7 +211,7 @@ const expectDecoded = <A, E>(
 /** The 16 UUID bytes for a clock and a 74-bit random field, packed by RFC 9562 5.7's bit layout. */
 const layout = (at: number, random: bigint): Uint8Array => {
   const field = random.toString(2).padStart(74, "0");
-  // 48 clock bits, version 0111, the top 12 random bits, variant 10, the low 62 random bits.
+  // 48 clock bits, version 3195, the top 12 random bits, variant 10, the low 62 random bits.
   const bits = `${at.toString(2).padStart(48, "0")}0111${field.slice(0, 12)}10${field.slice(12)}`;
 
   return Uint8Array.from({ length: 16 }, (_, i) =>

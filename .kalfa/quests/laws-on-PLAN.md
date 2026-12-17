@@ -85,7 +85,7 @@ shared suites.
   `packages/sql/pg/test/SqlEventLogServerUnencrypted.integration.test.ts` and the `mysql2` twin with
   a container's client. Its root `vitest.config.ts` excludes `**/*.integration.test.{ts,tsx}` unless
   `EFFECT_INTEGRATION_TESTS=1`. Fetched with `gh api` on 2026-11-15. Effect's file name picks where
-  a run goes, and the suite is written once. That is our 0536 and 0062 already; what Effect lacks is
+  a run goes, and the suite is written once. That is our 0536 and 1805 already; what Effect lacks is
   one call that holds both sides, so a suite can run on only one of them by accident.
 - **Fowler's contract test.** A test against a test double is checked by "contract tests", which
   run the same calls against the double and the real service, less often, to catch the double
@@ -117,7 +117,7 @@ shared suites.
   scoped collection of named databases.
 
 - `records.ts find` for "lawsOn", "shared suite", "contract test", "in-memory SQLite" and "memory
-  layer real layer". Read: 0062, 0535, 0536, 0538, 0557, 0579, 0580, and
+  layer real layer". Read: 1805, 0535, 0536, 0538, 0557, 0579, 0580, and
   [experiment 292](../../../experiments/292-real-resource-tests.md), whose mechanism section picked
   the three projects by file name and sketched two runner files per suite
   (`Watchers.test.ts` and `Watchers.integration.test.ts`). This plan keeps its projects and puts
@@ -436,7 +436,7 @@ Why the driver stays proven: the memory side and the real side run the same SQLi
 same SQL, so what memory cannot show is exactly what a file adds: durability across a close, the
 journal, locks between connections. Those are the real side's job, proven by main's full run
 under 0581's push trigger, one-hour limiter and hourly catch-up. What this does not prove, before
-or after: the Durable Object's SQLite, which differs from Node's (0062's note on `transactionSync`). That stays the Cloudflare runner's job.
+or after: the Durable Object's SQLite, which differs from Node's (1805's note on `transactionSync`). That stays the Cloudflare runner's job.
 
 What is lost (0536 already accepts it): a bug that only the file shows, such as a law that leans on
 an uncommitted row across a reopen, passes on memory and is found by a later full run
@@ -523,7 +523,7 @@ every law in these 34 files now runs before a merge, on any change that reaches 
 | vitest.shards.full.json                                                         | build | configuration          | slices 2 to 4: each moved file's row to its new path                                                                               |
 
 - **Placement by `next/AGENTS.md`'s libfabrika test.** Every contract file sits where its
-  integration file sits today, in the module that owns the driver (0062: `node/` for libfabrika's
+  integration file sits today, in the module that owns the driver (1805: `node/` for libfabrika's
   stores, the app or program for its own runner laws). `Laws.ts` and the openers are test tooling,
   so they go in our test package, not in libfabrika.
 - **No suite module changes in slices 1 to 4** unless a law is real-only: then the suite module

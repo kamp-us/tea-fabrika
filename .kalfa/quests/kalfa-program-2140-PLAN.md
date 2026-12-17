@@ -83,7 +83,7 @@ in the same layer dies. The memory ledger runs every law.
   the stream's head is still at that revision, else `WrongExpectedVersion`, and the client reads again and retries. An
   event's id makes a resend idempotent. This plan is that, one event per write.
 - **Erlang/OTP.** `disk_log` and Mnesia keep a process's data; a process whose storage fails crashes, and its
-  supervisor restarts it (decision 0065). That is why a Ledger failure ends the life here and is not retried inside:
+  supervisor restarts it (decision 1811). That is why a Ledger failure ends the life here and is not retried inside:
   the restart policy (2135) is the one place that decides how often to try again.
 - **Akka Persistence (from memory, not re-read).** A journal plugin persists each event with a sequence number per
   persistence id, and a failed persist stops the actor; recovery replays from the journal. One persistence id per live
@@ -106,9 +106,9 @@ in the same layer dies. The memory ledger runs every law.
 
 - `rg -il` for "expected revision", "expectedRevision", "journal on the ledger", "JournalLedger", "Unavailable" over
   `.kalfa/decisions`, `.kalfa/glossary`, `.kalfa/patterns`, `.kalfa/runbooks`. Read: 0090 (read, decide, one
-  conditional append, a caller bounds its retries), 0091 and 0105 (only Permissions, Identity and Secrets cores may
-  import the Ledger's error classes; Program's core stays free), 0076 (`RemoteLedger` has no transaction), 0063 (spans
-  go to the tracer, on their own log), 0083 and 0081 (other users of the expected revision), and the pattern
+  conditional append, a caller bounds its retries), 0091 and 2775 (only Permissions, Identity and Secrets cores may
+  import the Ledger's error classes; Program's core stays free), 1878 (`RemoteLedger` has no transaction), 1807 (spans
+  go to the tracer, on their own log), 1889 and 1885 (other users of the expected revision), and the pattern
   `effect-errors-keep-their-cause.md` (`override readonly cause = this.reason`).
 - Issues: 1870 (`<Package>Unavailable` wraps all three failures, never retry `BadRow`), 1864 (an id is unique per
   stream, built from the act's id plus a fixed name), 2129's ticket and plan.
@@ -194,7 +194,7 @@ export const layer: (settings?: Settings) => Layer.Layer<Journal, never, RemoteL
   else adds it and removes it in the open's finalizer, so it frees when the process's stream ends.
 - `open` captures the caller's context once (`Effect.context()`, which carries the app's tracer) and the adapter runs
   each Ledger call with `Effect.runPromiseExitWith(context)`. So the Ledger's own `ledger.read` and `ledger.append`
-  spans go to the app's tracer, and no span is ever an entry on a journal stream (decision 0063).
+  spans go to the app's tracer, and no span is ever an entry on a journal stream (decision 1807).
 - The settings are decoded when the layer is built; a bad count dies there, naming `conflicts`, as the Ledger's
   `limits.bytes` does.
 

@@ -1,4 +1,4 @@
-// `pnpm typecheck`: the patch and every package's type check, ported from typecheck.sh to TypeScript and Effect (0113, ticket 766). The program is in
+// `pnpm typecheck`: the patch and every package's type check, ported from typecheck.sh to TypeScript and Effect (3427, ticket 766). The program is in
 // `typecheck/Typecheck.ts`. This file loads it with one dynamic import, so a worktree whose
 // node_modules cannot load Effect gets one line and exit 1 rather than a stack. The commands sit
 // here. Today's tooling, following fabrika/'s rules (0033).

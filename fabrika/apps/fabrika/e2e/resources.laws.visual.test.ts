@@ -2,7 +2,7 @@
 // the first-window suite, whose fixture (`p14.test-support.ts`) keeps the same trace and faults. The browser suite runs as a child
 // process, and this supervising process checks what only an outside process can: the child exits
 // on its own after success, a setup failure, a test failure or an interruption, and leaves no owned
-// browser process, server listener or temp home behind (0061). Later browser suites reuse it.
+// browser process, server listener or temp home behind (1802). Later browser suites reuse it.
 //
 // The child is `one-file.visual.test.ts`'s S1.5 suite. Its fixture appends one JSON row per acquisition
 // and release to `P14_E2E_TRACE`, and takes `P14_E2E_FAULT` (`{at, kind}`): fail setup right after

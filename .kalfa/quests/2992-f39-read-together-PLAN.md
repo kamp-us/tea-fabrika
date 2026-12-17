@@ -65,7 +65,7 @@ const [outPulls, errPulls] =
   `Fiber.pollUnsafe` (`Fiber.ts:88`).
 - Settled notes: `rg -il "readTogether|stand-in|standin"` and `rg -il "chunk|side by side"` over `.kalfa/decisions`,
   `.kalfa/glossary`, `.kalfa/patterns`, `.kalfa/runbooks`. Hits (`a-law-watches-calls-with-a-recorder.md`,
-  `effect-crypto-through-services.md`, decisions 0080 and 0102) say nothing on how a stand-in stream reads.
+  `effect-crypto-through-services.md`, decisions 1883 and 2638) say nothing on how a stand-in stream reads.
 - Law numbers: the highest in `kalfa/git` is F39; no plan in `.kalfa/quests` uses F40.
 
 ## How others do it

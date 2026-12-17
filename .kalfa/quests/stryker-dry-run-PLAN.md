@@ -50,9 +50,9 @@ Doubts, each below 80%:
   (the pipeline's step list, nothing on this) and `.kalfa/research/custom-tooling-inventory.md`, which says the old
   mutation tooling goes and "one plain mutation workflow" stays. This plan keeps that: one module of about 70 lines,
   and Stryker decides what a mutant is.
-- [0100](../decisions/0100-skills-say-what-good-looks-like.md): custom tooling only where no tool holds the line.
+- [2602](../decisions/2602-skills-say-what-good-looks-like.md): custom tooling only where no tool holds the line.
   Stryker's schema has no option that holds it; the probe is Stryker's own instrumenter.
-- [0098](../decisions/0098-each-package-owns-its-own-parts.md): the module, its test and its new dependency live in
+- [2563](../decisions/2563-each-package-owns-its-own-parts.md): the module, its test and its new dependency live in
   `.github/ci`, the package that owns CI's scripts.
 - `.kalfa/quests/kalfa-quality-stryker-PLAN.md`: an older plan that asked Stryker's instrumenter for mutants first;
   `kalfa/quality/src/stryker` no longer exists.

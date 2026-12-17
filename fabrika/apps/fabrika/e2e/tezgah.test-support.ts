@@ -2,7 +2,7 @@
 // end-to-end law reads, on top of `p14.test-support.ts`'s scoped resources. tezgah's own view, read
 // from the real brain by a granted reader as any client reads it; the tab's drawn workspace, read by
 // role and accessible name as a person or a screen reader meets it; the keys a person presses; and
-// the shots, taken only when `SHOTS` names a folder, never into the repo (0160).
+// the shots, taken only when `SHOTS` names a folder, never into the repo (3681).
 import { join } from "node:path";
 
 import * as Layout from "@kampus/libfabrika/tezgah/Layout";
@@ -409,7 +409,7 @@ export const processId = (r: Reader, name: string) =>
   });
 
 /** Where DOM focus is in a tab: the name of the tile region holding it (null outside every tile),
- *  the `data-cursor` key of the nearest element around it that carries one (0165), and the first
+ *  the `data-cursor` key of the nearest element around it that carries one (3694), and the first
  *  `data-cursor` key in that region, the top of the tile. */
 type DomFocus = {
   readonly region: string | null;

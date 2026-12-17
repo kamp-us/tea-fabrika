@@ -1,4 +1,4 @@
-// fabrika/, 0140. Only the platform and project answer are fake. The call handler and sink are real.
+// fabrika/, 3609. Only the platform and project answer are fake. The call handler and sink are real.
 // node:sqlite is the edge: Effect has no synchronous in-memory SQLite handle.
 
 import { DatabaseSync } from "node:sqlite";
@@ -441,7 +441,7 @@ it.effect.prop(
 );
 
 it.effect.prop(
-  "0140 bound A2: failed archives add no rows per reserved completion, and sums count every refusal",
+  "3609 bound A2: failed archives add no rows per reserved completion, and sums count every refusal",
   {
     count: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 500 })),
     archiveFailure: Schema.Literals(["unreachable", "mismatch"]),

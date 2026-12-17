@@ -32,7 +32,7 @@ The owner is away. Each call under 80% is here, with its lean; the lead answers 
    that matters (the object reading and pushing) then sits in the trace of the append that caused it, and the pushed
    frame carries its `transport.push` trace (3223's call), so a page's render can link to the write.
 3. **No cap on follows per connection in v1 (70%).** Every connection is a signed-in member, a project is one trust zone
-   (decision 0076), parked waits have no cap either, and a connection's rows go when it closes. A cap is a setting the
+   (decision 1878), parked waits have no cap either, and a connection's rows go when it closes. A cap is a setting the
    day a real page needs one.
 4. **No `types` filter and no "caught up" marker on a follow in v1 (70%).** The view follows a whole output stream
    (`shown` and `refused`), and the layout stream whole. KurrentDB tells a catch-up subscriber when it has caught up;
@@ -77,7 +77,7 @@ The owner is away. Each call under 80% is here, with its lean; the lead answers 
 - Settled check: `rg -il` over `.kalfa/decisions`, `.kalfa/glossary`, `.kalfa/patterns`, `.kalfa/runbooks` and the
   context glossaries for "follow", "subscri", "tail", "newest", "latest". Hits: Ledger's glossary (`Wait` avoids
   "subscription"), Program's (`Monitor` avoids "subscription"), the glossary map (head vs HEAD). No decision covers a
-  follow. Decisions 0076 (far reads are a remote ledger), 0090 (the Ledger's object runs no program code) and 0110 (the
+  follow. Decisions 1878 (far reads are a remote ledger), 0090 (the Ledger's object runs no program code) and 3196 (the
   platform's own module) stand and are kept.
 - Follow-ups read and stayed inside: 3323 (the class's ping is a fixed 30 seconds; untouched), 3282 (a push to a
   closing connection; a follow's push there is skipped, and the connection's rows go when it closes), 3281 (workerd
@@ -413,7 +413,7 @@ No other new word. "Push" is Transport's. `ledger_follows` and `ledger.push` are
 
 ## Calls made here
 
-- **`follow` is a member of `RemoteLedger`, given by every provider (85%).** Decision 0076: read code asks for
+- **`follow` is a member of `RemoteLedger`, given by every provider (85%).** Decision 1878: read code asks for
   `RemoteLedger`, so a view's read code runs the same on the memory ledger in a test and over a connection in a page.
   Cost: fakes built from scratch add one line (five files).
 - **Over a connection, the object pushes the entries, not a wake (80%).** A follow built from far waits needs the

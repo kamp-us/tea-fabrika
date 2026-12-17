@@ -1,19 +1,19 @@
-Approved by the lead agent, builds 0088, 0084, 0063; body 7c85d7c6fb1c
+Approved by the lead agent, builds 1931, 1906, 1807; body 7c85d7c6fb1c
 Plancheck-Version: 3
 
 # Plan: a diagnostic's place says what kind of place it is (ticket 1929)
 
 This is the kalfa package suite (`kalfa/diagnostics/`), new work. It is not today's frozen version and
 not `next/`. The ticket is https://github.com/kamp-us/tea-fabrika/issues/1929, a GitHub issue, so the
-pull request says `Closes #1929`. It builds decision 0088.
+pull request says `Closes #1929`. It builds decision 1931.
 
 **This pull request changes a package that another pull request makes.** The branch
 `fabrikalfa/kalfa-diagnostics-place` starts from the parent branch `fabrikalfa/kalfa-diagnostics-declare`
 at its reviewed head (pull request https://github.com/kamp-us/tea-fabrika/pull/1921, ticket
 https://github.com/kamp-us/tea-fabrika/issues/1917). Its pull request is stacked on that branch, and is
-rebased onto main once the parent lands. Until then two things live only on main: decision 0088 itself
-(`git show origin/main:.kalfa/decisions/0088-a-diagnostics-place-says-what-kind-of-place-it-is.md`) and
-the new Place entry in `kalfa/diagnostics/GLOSSARY.md`. Both steps read 0088 from main. The glossary
+rebased onto main once the parent lands. Until then two things live only on main: decision 1931 itself
+(`git show origin/main:.kalfa/decisions/1931-a-diagnostics-place-says-what-kind-of-place-it-is.md`) and
+the new Place entry in `kalfa/diagnostics/GLOSSARY.md`. Both steps read 1931 from main. The glossary
 entry arrives with the rebase; the two edits touch different lines, so git merges them on its own.
 
 **Two calls under 80%, taken because the owner is away:**
@@ -57,7 +57,7 @@ environment variable and a flag take a name, and neither takes a line or a colum
 home folder and no environment, imports no kalfa package and no Node module, and adds no span. `report`,
 the service, `TestDiagnostics` and the lint rows do not change, except the span's one attribute (call 2
 above). Nothing calls the package yet (`rg -l "@kalfa/diagnostics"` finds only the package itself, the root
-manifest and decision 0084), so no caller moves.
+manifest and decision 1906), so no caller moves.
 
 ## Searched first
 
@@ -67,7 +67,7 @@ manifest and decision 0084), so no caller moves.
   one (2026-11-22) decides that an error carries its declared code and its fields unchecked, and the
   handler calls `Diagnostics.report`. This plan leaves that work to 1918: it only changes what the
   `place` field holds, which 1918's carried fields then use as they are.
-- Decisions 0088 (from main), 0084 and 0063, whole. `kalfa/diagnostics/GLOSSARY.md` on this branch and on
+- Decisions 1931 (from main), 1906 and 1807, whole. `kalfa/diagnostics/GLOSSARY.md` on this branch and on
   main. The parent's approved plan with its amendment, `.kalfa/quests/kalfa-diagnostics-declare-PLAN.md`,
   and every file it built under `kalfa/diagnostics/`.
 - Configuration's plan for https://github.com/kamp-us/tea-fabrika/issues/1839, read only from its own
@@ -78,7 +78,7 @@ manifest and decision 0084), so no caller moves.
   `kalfa/config/GLOSSARY.md` (Flag, Environment variable, User configuration, Origin).
 - `rg -il` over `.kalfa/decisions`, `.kalfa/glossary`, `.kalfa/patterns`, `.kalfa/runbooks` and each kalfa
   glossary for "home folder|home directory", "environment variable", "login name|absolute path", "flag
-  name" and "place". Only 0088 settles a place; Configuration's glossary settles the words flag,
+  name" and "place". Only 1931 settles a place; Configuration's glossary settles the words flag,
   environment variable and origin in its own context.
 - Effect 4.1.3 with its patch, the lockfile's version, in `node_modules/effect`: `Schema.TaggedStruct`,
   `Schema.Union`, `Schema.toTaggedUnion` (with `match`, `cases` and `guards`), `Schema.optionalKey`,
@@ -95,11 +95,11 @@ manifest and decision 0084), so no caller moves.
 - **Cargo** records where a config value came from as one of three kinds: a path, an environment variable
   or a command-line option (`Definition::Path`, `Environment`, `Cli` in
   https://github.com/rust-lang/cargo/blob/master/crates/cargo-util-config/src/definition.rs, cited by
-  0088). Its messages read "environment variable `CARGO_X`" and "--config cli option". That is the
-  four-kind shape here and the text form for the two named kinds. From 0088's citation and memory; not
+  1931). Its messages read "environment variable `CARGO_X`" and "--config cli option". That is the
+  four-kind shape here and the text form for the two named kinds. From 1931's citation and memory; not
   fetched for this plan.
 - **git** `config --show-origin` prints an origin type and a value: `file:<path>`, `command line:`,
-  `standard input:` (https://git-scm.com/docs/git-config, cited by 0088). From memory.
+  `standard input:` (https://git-scm.com/docs/git-config, cited by 1931). From memory.
 - **SARIF 2.1.0** keeps paths relative to a named base (`uriBaseId`, such as `%SRCROOT%`) so a log names no
   machine, and says why absolute paths stay out. `$NAME/...` is the same idea, with the base named by a
   shell variable. From memory, not fetched.
@@ -211,15 +211,15 @@ edit: a caller writes `_tag`, and an environment place with `line: 3` does not c
   the home folder", "an environment variable", "a command-line flag"); `environment` is Cargo's word.
   `{ _tag: "environment", name: "DEMO_INSTANCE_PORT" }` reads as a sentence. Not `env`: Configuration's
   glossary lists it under _Avoid_.
-- **A repo path's first part may not start with `~` at all, not only be `~`, 80%.** Decision 0088 refuses a
+- **A repo path's first part may not start with `~` at all, not only be `~`, 80%.** Decision 1931 refuses a
   first part that is `~` or starts with `$`. A shell reads `~someone/x` as that login's home, so a repo
-  path `~someone/.demo/demo.toml` would print a login name and pass as a home file, which 0088 refuses the
-  `~` case for. This refuses more than 0088 names and contradicts nothing in it. A part that starts with
+  path `~someone/.demo/demo.toml` would print a login name and pass as a home file, which 1931 refuses the
+  `~` case for. This refuses more than 1931 names and contradicts nothing in it. A part that starts with
   `~` or `$` deeper in the path stays good: `docs/~/x` and `a/$HOME/b` are folders in the repo.
 - **A home path needs one part after its start, 85%.** The ticket says "with good parts after it", and a
   place is a file: `~` alone and `$DEMO_HOME` alone are refused, though Configuration's snapshot accepts
   them as file origins (Findings, 3).
-- **`$NAME` and an environment variable's name follow the shell's name rule, 85%.** 0088 says a reader's
+- **`$NAME` and an environment variable's name follow the shell's name rule, 85%.** 1931 says a reader's
   shell expands `$NAME`, and only a shell name expands. Lowercase is allowed (`$xdg_config_home`), since
   the shell allows it. The brace form `${NAME}/` is refused: it adds nothing a person needs, and loosening
   later breaks no saved data.
@@ -238,7 +238,7 @@ edit: a caller writes `_tag`, and an environment place with `line: 3` does not c
   `_tag`. A repo path may hold spaces, so `environment variable X` is also a legal repo path's text; the
   data still tells them apart (What this cannot tell us).
 - **`formatPlace` is a pure function in `Diagnostic.ts`, with no span, 85%.** The ticket gives the package
-  a text form and keeps printing CLI's. Decision 0063 traces each step; a pure string function is no step
+  a text form and keeps printing CLI's. Decision 1807 traces each step; a pure string function is no step
   that does work, and a span would need it to become an Effect. The name is a verb, as Effect's
   `DateTime.format` and `Duration.format`.
 - **Is any of this a setting? No.** The kinds, their rules and their text are the protocol every package
@@ -350,7 +350,7 @@ host-only and none waits on the owner's Mac. No law is a `*.integration.test.ts`
 | kalfa/diagnostics/src/Diagnostics.ts             | build | 3                      | the span gains `kalfa.diagnostics.place.type`; the doc example's place gains `_tag: "repo"`                                                                                                                                                                               |
 | kalfa/diagnostics/README.md                      | build | docs                   | the Place bullet becomes a short section: the four kinds, one example of each (home twice), the text forms, the refused forms, and that the package reads no home folder and no environment; every existing example's place gains `_tag: "repo"`                          |
 | kalfa/diagnostics/src/TestDiagnostics.ts         | build | 0                      | no change                                                                                                                                                                                                                                                                 |
-| kalfa/diagnostics/GLOSSARY.md                    | build | docs                   | no change on this branch: the Place entry decision 0088 wrote arrives from main with the rebase, and this plan coins no domain word                                                                                                                                       |
+| kalfa/diagnostics/GLOSSARY.md                    | build | docs                   | no change on this branch: the Place entry decision 1931 wrote arrives from main with the rebase, and this plan coins no domain word                                                                                                                                       |
 | kalfa/diagnostics/package.json                   | tests | tests                  | no change: no new export path                                                                                                                                                                                                                                             |
 | kalfa/diagnostics/src/Diagnostic.test-support.ts | tests | tests                  | the classes above: repo parts whose first part never starts with `~` or `$`, home parts, variable names, flag names, logins and home roots, the breaks of each kind, and `anyPlace`, which `goodFields` and `brokenPlace` now draw from                                   |
 | kalfa/diagnostics/src/Diagnostic.test.ts         | tests | tests                  | D2 rewritten; D18 to D23 new; D3 widened                                                                                                                                                                                                                                  |
@@ -414,19 +414,19 @@ Estimate: 4 steps, $20
   that other context.
 - `name`: the key for an environment variable's or a flag's name, the glossary's own word.
 - `Diagnostic.formatPlace`: a place's plain-text form.
-- `kalfa.diagnostics.place.type`: the span attribute, in decision 0063's form; `type` as OpenTelemetry's
+- `kalfa.diagnostics.place.type`: the span attribute, in decision 1807's form; `type` as OpenTelemetry's
   `error.type` uses it, for a class of thing.
 
 ## Records
 
-- No new decision: 0088 holds the ruling. The two calls under 80% at the top are the lead's to keep or
+- No new decision: 1931 holds the ruling. The two calls under 80% at the top are the lead's to keep or
   drop; neither needs a decision file.
-- The glossary's Place entry is main's, from the pull request that recorded 0088. No new term.
+- The glossary's Place entry is main's, from the pull request that recorded 1931. No new term.
 - `field/runs/` rows for each step, by the lead.
 
 ## What this cannot tell us
 
-- Whether Configuration can build each kind from its `SettingsError` without parsing text. 0088 says it
+- Whether Configuration can build each kind from its `SettingsError` without parsing text. 1931 says it
   must carry where as data; that is Configuration's error ticket.
 - Whether CLI's printer wants exactly these text forms. CLI is not built.
 - Whether a flag should be named with its dashes (call 1).
@@ -435,7 +435,7 @@ Estimate: 4 steps, $20
 - The text form escapes nothing. A part of a path may hold a control character (Findings, 2).
 - A home path's parts may still hold a login name a caller chose, such as `~/someone/notes.md`. The package
   refuses an absolute path and `~login`; it cannot know what the words after the start mean.
-- Whether 0088's "first part is `~`" was meant to allow `~someone/` as a repo path. This plan refuses it
+- Whether 1931's "first part is `~`" was meant to allow `~someone/` as a repo path. This plan refuses it
   (80%).
 
 ## Open questions
@@ -467,7 +467,7 @@ The two calls under 80% are at the top, each with what would settle it.
 
 The tests step found that `isRepoPath` above accepts a Windows drive path written with forward slashes: `C:`, then
 `Users`, then a login, then `.demo/demo.toml`, since `C:` is a good part. That path is absolute and names a login,
-which decision 0088 refuses. This amendment wins over the sections above where they differ.
+which decision 1931 refuses. This amendment wins over the sections above where they differ.
 
 - `isRepoPath` also refuses a first part that is one ASCII letter followed by `:` (`C:`, `c:`). A deeper part such as
   `docs/C:/x` stays good, as `~` and `$` do. `isHomePath` already refuses it, since its start is neither `~` nor `$NAME`.

@@ -319,7 +319,6 @@ const bodilessAndBrand = () => {
   const zen = GitHub.route(ZEN, { body: "text" });
   const made: typeof zen = zen;
   // @ts-expect-error the literal has no brand
-  // oxlint-disable-next-line anti-slop-effect/no-manual-tagged-construction -- the law writes the look-alike a hand would write
   const literal: typeof zen = { _tag: "Route", route: ZEN, method: "GET", path: "/zen" };
 
   expectTypeOf([ok, both, contributors, made, literal]).toBeArray();

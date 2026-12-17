@@ -94,7 +94,7 @@ needs only the asked actions.
 1. `gives` holds every asked action and is a valid `Actions` (no repeat, ACTIONS order), else the grant dies: a wrong
    `gives` is a fault in the adapter.
 2. The proof: `object` is `object(repository)` exactly (as today), and `proof.actions` holds every action in `gives`,
-   else the grant dies naming the object and the missing actions, and the host is never asked (decision 0057's rule,
+   else the grant dies naming the object and the missing actions, and the host is never asked (decision 1796's rule,
    widened from the object to the actions).
 3. The clock is read, then the host is asked.
 4. Repositories: exactly the asked one (`repositories`), as today.
@@ -243,8 +243,8 @@ passing `gives`.
    `kalfa/github/src/internal/login.ts`) asks one fixed narrowing when its Layer is built, hands back only a bearer,
    and lets auth-app keep and reuse the token. A grant needs a new narrowing for each ask and GitHub's whole answer
    (permissions, repositories, `expires_at`). So `grants` needs a `GitHub` service logged in as the App
-   (`Login.App`): auth-app still signs every JWT (decision 0103 holds), and this entry point declares
-   `POST /app/installations/{installation_id}/access_tokens` itself, as decision 0058 says each caller does ("two
+   (`Login.App`): auth-app still signs every JWT (decision 2655 holds), and this entry point declares
+   `POST /app/installations/{installation_id}/access_tokens` itself, as decision 1797 says each caller does ("two
    callers that read the same thing each declare it"). **No file of `kalfa/github` changes.** If the lead wants the
    login path instead: `kalfa/github/src/internal/login.ts` would export an installation-token ask that gives the
    whole answer, and `kalfa/github/src/GitHub.ts` or `Login.ts` would re-export it. Both are files PR 2707 changes, and
@@ -253,9 +253,9 @@ passing `gives`.
 ## Searched first
 
 - `rg -il` over `.kalfa/decisions`, `.kalfa/glossary`, `.kalfa/patterns`, `.kalfa/runbooks` for "installation
-  token", "access grant", "app-permissions|pull_requests", "wider": hits are 0050 (the token becomes a grant only
-  inside `@kalfa/codehost/github`), 0103 (auth-app logs in; the check sits at the grant), `GLOSSARY-MAP.md:105-114`
-  and `:182-185`, and 0078 (not about this). Read all of them. 0058: the client names no operation.
+  token", "access grant", "app-permissions|pull_requests", "wider": hits are 1746 (the token becomes a grant only
+  inside `@kalfa/codehost/github`), 2655 (auth-app logs in; the check sits at the grant), `GLOSSARY-MAP.md:105-114`
+  and `:182-185`, and 1881 (not about this). Read all of them. 1797: the client names no operation.
 - `kalfa/codehost/GLOSSARY.md`, "Access": a grant "says which actions it really opens"; **Wider** is "an action that
   was not asked"; the GitHub word is said only where GitHub's own thing is meant.
 - The 1967 plan, `.kalfa/quests/kalfa-codehost-1967-PLAN.md`: its "cannot tell" list leaves to 2662 "how GitHub's
@@ -658,7 +658,7 @@ No file of `kalfa/github` changes. No manifest changes: `@kalfa/github` is alrea
 ### Glossary words
 
 None new. Every word a caller of `/github` sees is already in `kalfa/codehost/GLOSSARY.md` (access grant, action,
-expires, wider, narrower). GitHub's words (installation, permission, token, bot) stay inside `src/github/`, as 0050
+expires, wider, narrower). GitHub's words (installation, permission, token, bot) stay inside `src/github/`, as 1746
 says. `gives` is a test-suite field, not a domain word.
 
 ## Size

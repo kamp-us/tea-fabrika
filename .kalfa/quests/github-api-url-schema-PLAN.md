@@ -44,7 +44,7 @@ built from named parts as `kalfa/config/src/internal/duration.ts` builds Duratio
 a dotted IPv4 address, then an optional port from 1 to 65535, then an optional path of RFC 3986 path characters and
 `%` escapes. It gets a title and a description, so a refused value at start says "github.api-url is not an https
 address" and how to write one, where today it says "is not a valid value. Its schema names no rule." The value stays
-plain text, as decision 0089 says, and `GitHubLive.layer` still joins it in front of each request path with
+plain text, as decision 1981 says, and `GitHubLive.layer` still joins it in front of each request path with
 `HttpClientRequest.prependUrl` (`kalfa/github/src/GitHubLive.ts:67`). A new law writes the JSON Schema of a group of
 `GitHubSettings.all` for both files and reads it back, as codehost's C1 does.
 
@@ -54,8 +54,8 @@ plain text, as decision 0089 says, and `GitHubLive.layer` still joins it in fron
   https://github.com/kamp-us/tea-fabrika/pull/2769; keep the rule and the type; say how a URL rule gets an exact JSON
   Schema form, proved by a hand probe; stay inside `kalfa/github`.
 - `rg -il` over `.kalfa/decisions`, `.kalfa/glossary`, `.kalfa/patterns`, `.kalfa/runbooks` for "json schema",
-  "url|address", "isPattern|makeFilter|loosen": decision 0089 (a URL setting is text, checked with
-  `Schema.URLFromString`, decoded where it is read), `.kalfa/patterns/settings.md`, decision 0087 (not about this).
+  "url|address", "isPattern|makeFilter|loosen": decision 1981 (a URL setting is text, checked with
+  `Schema.URLFromString`, decoded where it is read), `.kalfa/patterns/settings.md`, decision 1914 (not about this).
   `kalfa/github` has no glossary; `kalfa/config/GLOSSARY.md` has no word for an address.
 - Plans: `github-duration-text-PLAN.md` (its Findings 1 and 2 are this ticket), `kalfa-github-token-PLAN.md` (where
   the `ADDRESS` rule and classes (k), (l), (m) come from).

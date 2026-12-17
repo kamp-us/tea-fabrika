@@ -247,7 +247,7 @@ export class ProcessManager extends Context.Service<
           lineFor({ ...from, by: caller.by }, { ...event, asked: from.by });
 
         // Every write here is charged: a recovery write to the process it recovers, a process's own
-        // call to its program, and the brain's own housekeeping to no program (0147).
+        // call to its program, and the brain's own housekeeping to no program (3628).
         const accounted = <A>(run: () => A, recovery?: string): A => {
           if (quotas === undefined) {
             return run();

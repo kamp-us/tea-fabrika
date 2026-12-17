@@ -1,6 +1,6 @@
-// P39 slice 1: the store the tasks module's laws run on, on node:sqlite (0062). This module owns the
+// P39 slice 1: the store the tasks module's laws run on, on node:sqlite (1805). This module owns the
 // driver, so it acquires each store in a scope and the scope gives the folder and the file back
-// (0061). TasksLedger.integration.test.ts and TasksDiscovery.integration.test.ts each run one suite
+// (1802). TasksLedger.integration.test.ts and TasksDiscovery.integration.test.ts each run one suite
 // over it, so CI can run them on different machines.
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";

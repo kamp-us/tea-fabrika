@@ -1,4 +1,4 @@
-Approved by the lead agent, builds 0585, 0556, 0557, 0113, 0069; body 31dbd98896b7
+Approved by the lead agent, builds 0585, 0556, 0557, 3427, 1827; body 31dbd98896b7
 Plancheck-Version: 3
 
 # Plan: fabrika's settings engine becomes @kalfa/config, named by its app, so kalfa tooling reads .kalfa and KALFA_* (ticket 1076)
@@ -40,7 +40,7 @@ get|set`, and the `Kalfa` app other kalfa packages declare their settings with.
 ## Searched first
 
 - `records.ts find` for "settings engine app name", "settings file toml environment precedence",
-  "kalfa config package" and "leak words file path": 0086 (settings are declared once), 0069
+  "kalfa config package" and "leak words file path": 1912 (settings are declared once), 1827
   (choices are settings), the settings note, 0556, 0557 and the new 0585 are the records that
   govern this. No record names an app-scoped engine; 0585 is the first.
 - and
@@ -82,7 +82,7 @@ get|set`, and the `Kalfa` app other kalfa packages declare their settings with.
 - **c12 (unjs)** takes the tool's `name` at the load, `loadConfig({ name: "kalfa" })`, and derives
   each file name from it. **cosmiconfig** does the same with its `moduleName`, `cosmiconfig("kalfa")`,
   which looks for `.kalfarc`, `kalfa.config.js` and a `package.json` field. We take their idea, one
-  name makes every file name, and leave out their search: our two files are fixed by 0086. From
+  name makes every file name, and leave out their search: our two files are fixed by 1912. From
   their docs as I know them; not fetched in this session.
 - **`git config get|set` and `npm config get|set`** are the known shape for a settings command:
   `get` prints one value, `set` writes one key into one file, chosen by a flag (`--global`,
@@ -334,7 +334,7 @@ amendment overrides the F1 row and the Files table's "import lines only" for tha
 
 ## Calls taken
 
-Each picks how the code does what 0585 or 0086 already says, so each is mine to decide.
+Each picks how the code does what 0585 or 1912 already says, so each is mine to decide.
 
 - **Generalize in place first, then move.** The engine cannot be moved as it is: `Files.ts`
   imports `Declarations.ts`, which stays in libfabrika, so a straight move would make the package
@@ -481,7 +481,7 @@ Estimate: 11 steps, $55
 - Whether one lowercase word is enough for every app we will make. A tool with two words in its
   name would have to join them.
 - Whether `kalfa config set` is a command people reach for, or whether they edit `.kalfa/kalfa.toml`
-  by hand. 0086 already left the same question open for `fabrika settings`.
+  by hand. 1912 already left the same question open for `fabrika settings`.
 - How `kalfa config` finds every installed package's declarations. That is the cli plan's.
 - Whether the binding pattern in `Fabrika.ts` reads well to an agent copying it for a third app. The
   second user, the ci plan, will show it.
@@ -490,7 +490,7 @@ Estimate: 11 steps, $55
 
 None.
 
-Each choice above applies 0585 or 0086. The one lean the owner may want to see, `@kalfa/cli` as its
+Each choice above applies 0585 or 1912. The one lean the owner may want to see, `@kalfa/cli` as its
 own plan, was asked for in the brief and is answered in its own section.
 
 ## Findings

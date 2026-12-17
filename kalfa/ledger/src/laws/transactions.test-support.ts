@@ -485,7 +485,6 @@ export const transactions = <E>(name: string, subject: Subject<E>, options: Suit
                     Effect.forEach(
                       done,
                       (each) =>
-                        // oxlint-disable-next-line fabrika/no-promises -- edge: waits on the signal that the late append was made, which never rejects.
                         Effect.tryPromise({
                           try: () => each,
                           catch: (cause) => new Errors.Unreachable({ cause: Redacted.make(cause) }),

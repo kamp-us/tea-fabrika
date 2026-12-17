@@ -1,4 +1,3 @@
-// oxlint-disable-next-line no-restricted-imports -- edge: the signed comment ask uses the typed Code hosting writer (X1)
 import { CodeHost, Comment, Issue, Write } from "@kalfa/codehost";
 import type { RemoteLedger } from "@kalfa/ledger";
 import { DateTime, Effect, Match, Schema } from "effect";

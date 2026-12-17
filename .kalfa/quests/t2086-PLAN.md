@@ -10,7 +10,7 @@ https://github.com/kamp-us/tea-fabrika/pull/2673) are merged. One pull request, 
 the ticket.
 
 It adds two calls, `wait` and `streams`, to the memory ledger with their laws, and declares `RemoteLedger`, the Ledger
-without `transaction` (decision 0076). The ticket says "tags" in places; main's word is entry "types"
+without `transaction` (decision 1878). The ticket says "tags" in places; main's word is entry "types"
 (`ReadOptions.types`), and this plan uses main's word. The earlier attempt (closed
 https://github.com/kamp-us/tea-fabrika/pull/2472, branch `fabrikalfa/kalfa-ledger-2086`, no merge base with main) was
 read for ideas only. It was built before 2083 and drops `transaction`, so nothing of it is merged or rebased.
@@ -45,7 +45,7 @@ const program = Effect.gen(function* () {
 ## Doubts
 
 Each is a call this plan takes. Each is under 80% sure, so it says what would settle it. None is the owner's: each picks
-how the code does what issue 1764's protocol, issue 1876's resolution and decision 0076 already say.
+how the code does what issue 1764's protocol, issue 1876's resolution and decision 1878 already say.
 
 - **D1. `streams` promises no order (75%).** The ticket asks for each matching name once, and only matching names.
   SQLite compares UTF-8 bytes and JavaScript compares UTF-16 units, which differ above U+E000, so a promised sort would
@@ -73,15 +73,15 @@ how the code does what issue 1764's protocol, issue 1876's resolution and decisi
   this package), https://github.com/kamp-us/tea-fabrika/issues/2087 and https://github.com/kamp-us/tea-fabrika/issues/2088
   (run every law in `/test`), https://github.com/kamp-us/tea-fabrika/issues/2090 (its command half gives `RemoteLedger`
   alone, and "every law for `append`, `read`, `wait` and `streams` in `/test` passes through the two halves").
-- Decisions 0076 and 0090 whole, 0063 for spans, 0098 (each package owns its parts), 0048 (each adapter is an entry
+- Decisions 1878 and 0090 whole, 1807 for spans, 2563 (each package owns its parts), 1715 (each adapter is an entry
   point). `rg -il` over `.kalfa/decisions .kalfa/glossary .kalfa/patterns .kalfa/runbooks` for "remoteledger|remote
-  ledger", "wait\(|waiter|wake" and "streams\(|list streams|SubscriptionRef|PubSub". Ledger hits: 0076, 0079, 0081,
-  0083, 0090, each of which says a `RemoteLedger` has no `transaction` and read code asks for it. The patterns read:
+  ledger", "wait\(|waiter|wake" and "streams\(|list streams|SubscriptionRef|PubSub". Ledger hits: 1878, 1882, 1885,
+  1889, 0090, each of which says a `RemoteLedger` has no `transaction` and read code asks for it. The patterns read:
   `effect-services-and-layers.md` (a service's type is written out; the key is the package, the file, then `.Name`) and
   `effect-state-and-time.md` (state many fibers touch is one ref, changed in one modify).
 - The closed PR https://github.com/kamp-us/tea-fabrika/pull/2472, its plan and its three reviews. The first review found
   the fault this plan's W4 is built around (a woken waiter's code ran inside the append); the recheck accepted the
-  `Effect.yieldNow` fix; the third asked whether new law families belong in their own files (decision 0098 does not
+  `Effect.yieldNow` fix; the third asked whether new law families belong in their own files (decision 2563 does not
   require it, but it is tidier, and here it also keeps this lane out of 2084's way).
 - The code on main 45e3fbf5: every product file under `kalfa/ledger/src/`, `README.md`, `GLOSSARY.md`, `LedgerTest.ts`'s
   `Subject`, `suite`, `transactions` and `spans`, the D1 type law (`keyof Service` is `"append" | "read" |
@@ -128,7 +128,7 @@ how the code does what issue 1764's protocol, issue 1876's resolution and decisi
 // kalfa/ledger/src/Ledger.ts, a sketch of what changes. AppendOptions, ReadOptions, Head, Transaction and Step stay.
 
 /**
- * The Ledger as a client reaches it over a connection: append, read, wait and streams, and no transaction (decision 0076).
+ * The Ledger as a client reaches it over a connection: append, read, wait and streams, and no transaction (decision 1878).
  * A package's read code asks for this, so it runs the same in the app and in a command. A layer that gives the Ledger gives this too, as the same ledger.
  *
  * @category services
@@ -245,7 +245,7 @@ return Context.make(Ledger, ledger).pipe(Context.add(RemoteLedger, ledger)); // 
 
 ### Spans
 
-By the rules of #2082 and decision 0063: made with `Effect.fn`, OpenTelemetry's names first, `kalfa.ledger.*` for the
+By the rules of #2082 and decision 1807: made with `Effect.fn`, OpenTelemetry's names first, `kalfa.ledger.*` for the
 rest, an attribute set only once the check for its value has passed.
 
 | Span             | From its first moment                                                                           | Once checked                                                         | On the answer                                  |
@@ -338,7 +338,7 @@ Every property law runs in memory under `it.effect.prop`, with the runs its row 
 | Law                                                                                                                                                                                                                                                                                                                                                                                                 | Kind          | Generator                                       | Plant (product code that turns it red)                                                                                                                                                                                                                                                   | Where                                            |
 | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
 | D1 (amended): `Ledger`'s keys are exactly `append`, `read`, `wait`, `streams` and `transaction`; `wait(stream, after)` is `Effect<Revision, Failure>` and `streams(prefix)` is `Stream<string, Failure>`; a wait with a plain number for `after`, a wait with no `after` and a list with no prefix do not compile                                                                                   | type          | none: the compiler checks every value of a type | give `wait` the error `EmptyTypes \| Failure`; type `after` as `number`; answer `Stream<string, never>` from `streams`; leave `wait` off the service                                                                                                                                     | `kalfa/ledger/src/Ledger.types.test.ts`          |
-| D7: `RemoteLedger`'s keys are exactly `append`, `read`, `wait` and `streams`, each the same type as `Ledger`'s (`append` with `expectedRevision` and `RevisionConflict`); calling `transaction` on it does not compile; `Ledger["Service"]` is assignable to it; `MemoryLedger.layer()` is `Layer<Ledger \| RemoteLedger>`; a `Layer<Ledger>` is no `Subject`, and a `Subject` is a `RemoteSubject` | type          | none, as D1                                     | add `transaction` to RemoteLedger's type (the `@ts-expect-error` line compiles); type its `read` error as `Failure`, as 0076's sketch did; type `layer` as `Layer<Ledger>`; type the Subject's layer as `Layer<Ledger, E>`                                                               | `kalfa/ledger/src/Ledger.types.test.ts`          |
+| D7: `RemoteLedger`'s keys are exactly `append`, `read`, `wait` and `streams`, each the same type as `Ledger`'s (`append` with `expectedRevision` and `RevisionConflict`); calling `transaction` on it does not compile; `Ledger["Service"]` is assignable to it; `MemoryLedger.layer()` is `Layer<Ledger \| RemoteLedger>`; a `Layer<Ledger>` is no `Subject`, and a `Subject` is a `RemoteSubject` | type          | none, as D1                                     | add `transaction` to RemoteLedger's type (the `@ts-expect-error` line compiles); type its `read` error as `Failure`, as 1878's sketch did; type `layer` as `Layer<Ledger>`; type the Subject's layer as `Layer<Ledger, E>`                                                               | `kalfa/ledger/src/Ledger.types.test.ts`          |
 | E1 (amended): the root gives `RemoteLedger`, the very one `Ledger.ts` makes                                                                                                                                                                                                                                                                                                                         | test, example | none: one module at head                        | export a second `RemoteLedger` made again                                                                                                                                                                                                                                                | `kalfa/ledger/src/Package.test.ts`               |
 | W1: a wait answers at once when the stream is already past `after`: with no append after it, it answers `r` with `after < r <= head`. 300 runs                                                                                                                                                                                                                                                      | test          | `waits` (a)                                     | skip the value now and wait only for the next change (drop the replayed state): (a) never answers, the law's timeout fires                                                                                                                                                               | `kalfa/ledger/src/LedgerTest.ts`, `waits`        |
 | W2: a wait answers once the stream grows past `after`: a wait at or past the head answers only after the append that takes the head past `after`, with `after < r <= head`, and its own read right after the answer holds `r`; appends to other streams, and appends to the waited stream that keep nothing, never answer it. 300 runs                                                              | test          | `waits` (b), (c), (d)                           | answer on the first append to the stream, whatever its revision: (b), an `after` of head plus 2 answers too soon; wake on any append and answer the stream's head: (c); match the waited stream with `startsWith`: (c); answer the head plus 1 when a call to the stream is refused: (d) | `kalfa/ledger/src/LedgerTest.ts`, `waits`        |
@@ -382,7 +382,7 @@ through its two halves with no change. `MemoryLedger.test.ts` calls both. G1 and
 ## What fact is lost if it is not recorded now
 
 None. `wait` and `streams` keep nothing, so the log is the same with or without them. A wait's span is the record that
-someone waited and for how long, and decision 0063 already keeps spans.
+someone waited and for how long, and decision 1807 already keeps spans.
 
 ## Files
 
@@ -460,10 +460,10 @@ send the laws back once.
 
 ## New names
 
-- `RemoteLedger` (`Ledger.ts`): decision 0076's name and the glossary's "Remote ledger".
+- `RemoteLedger` (`Ledger.ts`): decision 1878's name and the glossary's "Remote ledger".
 - `wait`, `streams`: the protocol's names (1764's resolution).
-- `ledger.wait`, `ledger.streams`: decision 0063's `<package>.<call>` form.
-- `kalfa.ledger.prefix`, `kalfa.ledger.stream_count`: decision 0063's form; OpenTelemetry has neither.
+- `ledger.wait`, `ledger.streams`: decision 1807's `<package>.<call>` form.
+- `kalfa.ledger.prefix`, `kalfa.ledger.stream_count`: decision 1807's form; OpenTelemetry has neither.
 - `RemoteSubject`, `LedgerTest.waits`, `LedgerTest.streams`: the `/test` entry point's, named for what they take and the
   calls they cover, as `transactions` is.
 - `list`, `isText`, `waitStart`, `streamsStart`: internal code names.
@@ -475,7 +475,7 @@ No new domain word, so no glossary change.
 - `kalfa/ledger/README.md` records `wait`, `streams` and `RemoteLedger`: what each answers, that a wait is woken only
   after the keep and never runs reader code inside an append, that `streams` promises no order, and that every full
   provider gives both keys.
-- No decision record: every rule here is the protocol's (1764), 1876's or decision 0076's.
+- No decision record: every rule here is the protocol's (1764), 1876's or decision 1878's.
 
 ## What this cannot tell us
 
@@ -491,7 +491,7 @@ No new domain word, so no glossary change.
 
 ## Open questions
 
-None for the owner. D1 to D3 pick how the code does what the protocol, 1876 and 0076 already say; the lead's read
+None for the owner. D1 to D3 pick how the code does what the protocol, 1876 and 1878 already say; the lead's read
 settles them.
 
 ## Findings
@@ -501,9 +501,9 @@ settles them.
   (https://github.com/kamp-us/tea-fabrika/pull/2673): `Checks.shown` in `kalfa/ledger/src/internal/checks.ts` wraps
   `Inspectable.toStringUnknown` in `Result.try` and never throws, and `read` and the step's `read` use it. It can be
   closed, with that link.
-- Decision 0076's sketch types `read` as `Stream<Entry, Failure>` and `append` with no options. Main's `read` also fails
+- Decision 1878's sketch types `read` as `Stream<Entry, Failure>` and `append` with no options. Main's `read` also fails
   with `EmptyTypes`, and decision 0090 added `expectedRevision`. The sketch says it was not type-checked, so nothing is
-  wrong, but a reader of 0076 alone gets the old types. That is the lead's call, not this plan's.
+  wrong, but a reader of 1878 alone gets the old types. That is the lead's call, not this plan's.
 - Issue https://github.com/kamp-us/tea-fabrika/issues/2417 (a deep body overflows the resend compare) stays open and is
   not touched here: neither `wait` nor `streams` reaches `decide`.
 - 2090 needs "every law for `append` and `read`" to run through a `RemoteLedger` alone, but `suite` asks for `Ledger`.

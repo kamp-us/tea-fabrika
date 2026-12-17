@@ -68,8 +68,8 @@ these calls from git's raw list in `/process`, where the reader keeps it apart (
   `internal/object.ts`, `Tree.ts`, `Settings.ts`, `RepositoryTest.ts` (S9 wants one `git.` span per call; S10 pins
   the service's keys), `History.test-support.ts`, `ProcessSeed.test-support.ts`, `StandIn.test-support.ts`.
 - Delivery's words and rulings: `kalfa/delivery/GLOSSARY.md` (**Carry rule**, **Kept**: "the approved changes apply to
-  the base unchanged"), decision 0066 (the carry rule's default is `kept`: "an old approval must not cover different
-  changes") and decision 0060 (Delivery builds the candidate with git).
+  the base unchanged"), decision 1819 (the carry rule's default is `kept`: "an old approval must not cover different
+  changes") and decision 1799 (Delivery builds the candidate with git).
 - `rg -il` over `.kalfa/decisions`, `.kalfa/glossary`, `.kalfa/patterns`, `.kalfa/runbooks` and every kalfa
   glossary for "patch.id|patchId", "diff", "carry rule|carries approval", "remerge". Only the hits above bear on this.
 - Effect 4.1.3 (the lockfile's version) in the installed source: `effect/process` (`ChildProcess.pipeTo`, and the
@@ -95,7 +95,7 @@ these calls from git's raw list in `/process`, where the reader keeps it apart (
   `git diff-tree -p A B | git patch-id` names the change. `git cherry` and `git rebase` use patch ids to find a
   commit that is already upstream. Run by hand above.
 - **Gerrit** carries a vote across a new patch set when the change is a trivial rebase: the same edit on a new parent.
-  Decision 0066 picked that for Delivery. From memory, not fetched.
+  Decision 1819 picked that for Delivery. From memory, not fetched.
 - **GitHub** keeps an approval when a pull request's diff against its merge base did not change. From memory, not
   fetched; it is why the range here is measured from the merge base.
 - **Gitaly** (GitLab's git service) parses git's own diff output and stops at limits on files, lines and bytes. From
@@ -229,7 +229,7 @@ neither:
 
 Patch ids never match across adapters, so no law compares them across adapters; each law relates ids from one adapter.
 
-### The spans (decision 0063)
+### The spans (decision 1807)
 
 | Call         | Span               | Attributes                                                                                                                                   |
 | ------------ | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -448,7 +448,7 @@ already held by the overrides and the Effect block).
   commit)`, still one raw call, and rebase (1936) can use it to skip a commit already upstream. A root commit has no
   parent and no patch id here.
 - **No context lines and whitespace kept: `-U0` and `--verbatim`, 80%.** The glossary says a patch id comes "from
-  the lines added and removed and not from where they sit", which is `-U0`. Decision 0066 says an old approval must
+  the lines added and removed and not from where they sit", which is `-U0`. Decision 1819 says an old approval must
   not cover different changes, and an indentation change is a different change, so whitespace counts. Run by hand:
   `--stable` cannot join `--verbatim`, and `diff-tree`'s fixed path order makes that safe.
 - **`/process` asks git for the lines, and `/memory` has its own Myers, 80%.** The owner put diff among the raw calls
@@ -532,7 +532,7 @@ Estimate: 8 steps, $80
 
 - **Patch id** keeps its words and gains one sentence in slice 1: "Whitespace and a line's end count; the lines around
   a change do not; a patch id compares only with ids the same adapter gave."
-- No new decision: the owner's answers on 1750 and decision 0066 hold the design, and every call above is cheap to
+- No new decision: the owner's answers on 1750 and decision 1819 hold the design, and every call above is cheap to
   change before the first release. No pattern doc.
 
 ## What this cannot tell us

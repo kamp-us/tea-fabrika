@@ -25,7 +25,7 @@ import { counted, OverCap } from "./work.test-support.ts";
 // linear Array method by its receiver's length, and `concat`, `flat` and `flatMap` by their result's
 // length too, so `[].concat(list, [s])` and `[list, [s]].flat()` cost the list they copy. That sees
 // the copies of the index's own arrays, which a record that counts its reads cannot. The count is
-// the same on every run (0065).
+// the same on every run (1811).
 //
 // Counted on main and on ec39c211's parent, which copied a parent's list for each child:
 //
@@ -38,7 +38,7 @@ import { counted, OverCap } from "./work.test-support.ts";
 //
 // Over the law's six sizes, main gives 0.79 to 0.96. The bar is 2x, and a cap of 100 units per span
 // (main spends about 4) stops a squared walk early: L1b trips it at n = 250 already.
-// Not counted, and accepted (0065): a hand `while` loop, an index loop that does arithmetic on `i`.
+// Not counted, and accepted (1811): a hand `while` loop, an index loop that does arithmetic on `i`.
 // `typescript/prefer-for-of` in .oxlintrc.json catches the plain index loop.
 
 const RUN = "r-long";

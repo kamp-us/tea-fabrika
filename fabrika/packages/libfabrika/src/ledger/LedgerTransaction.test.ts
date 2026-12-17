@@ -16,7 +16,7 @@ import * as LedgerTransactionSql from "./LedgerTransactionSql.ts";
 import type { Line } from "./Log.ts";
 import { nodeSql } from "./NodeSqlite.ts";
 
-// A fresh in-memory node:sqlite, closed by the test's scope (0061).
+// A fresh in-memory node:sqlite, closed by the test's scope (1802).
 const memory = Effect.acquireRelease(
   Effect.sync(() => new DatabaseSync(":memory:")),
   (db) => Effect.sync(() => db.close()),

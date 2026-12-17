@@ -1,4 +1,4 @@
-Approved by the lead agent, builds 0054, 0555, 0579, 0584, 0589 and 0594; body 73a7ed3a4d31
+Approved by the lead agent, builds 1787, 0555, 0579, 0584, 0589 and 0594; body 73a7ed3a4d31
 Plancheck-Version: 3
 
 # Plan: the mock sweep in `next/programs/pipeline` (ticket 1067, a later slice of the Recorder plan)
@@ -279,9 +279,9 @@ What was read first, in the installed `@demlik/tea` 0.25.0 `dist/`, with today's
   `fromTransport`'s two close failures and its dropped send.
 - Not read, since this session cannot reach `kamp-us/demlik`: its `.decisions/` (an earlier ADR is cited
   by the sink's doc) and `.patterns/`. The tests step reads them before it writes the patch, and the
-  pull request names what it read and why the sink alone does not cover these sites, as 0054 binds.
+  pull request names what it read and why the sink alone does not cover these sites, as 1787 binds.
 
-**Amendment (2026-11-15): read now, as 0054 binds.** `kamp-us/demlik` was read at `e328d1e`
+**Amendment (2026-11-15): read now, as 1787 binds.** `kamp-us/demlik` was read at `e328d1e`
 (2026-11-16), its `.decisions/` (36 records) and `.patterns/`, and the published `@demlik/tea`
 0.27.0 package's `dist/`:
 

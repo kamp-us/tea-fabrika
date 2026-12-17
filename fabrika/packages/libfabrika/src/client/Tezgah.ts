@@ -279,7 +279,7 @@ export const tezgahMachine = Machine.make({
 });
 
 /** One pending focus move over a view: the workspace that holds `to` focuses it, and `from`'s tile
- *  shows the cursor the move left on it, as tezgah will once it takes the move (0165, 0167). */
+ *  shows the cursor the move left on it, as tezgah will once it takes the move (3694, 0167). */
 const applyFocus = (view: TezgahView | null, mutation: Mutation): TezgahView | null =>
   view === null
     ? null

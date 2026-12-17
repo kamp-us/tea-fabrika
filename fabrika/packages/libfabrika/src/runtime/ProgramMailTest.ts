@@ -1,7 +1,7 @@
 // P41 slices 1 and 2, fabrika/ (tickets 744 and 764): two real runners exchange a request and its answer through durable
 // mailboxes, and no driver. A runner in the module that owns a driver calls
 // `ProgramMailTest.suite(open)`; `open` acquires real stores and the scoped alarm driver in a scope
-// and gives them back when that scope closes (0061, 0062).
+// and gives them back when that scope closes (1802, 1805).
 //
 // The runner, mailbox, ledger transactions, process table and both program machines are real. Time
 // moves only when a saved alarm fires, and every fault lands at a reachable boundary: a mail save,
@@ -1779,7 +1779,7 @@ const alarmLaw = (open: Effect.Effect<Store, never, Scope.Scope>, stopped: boole
   );
 
 /**
- * M6, by 0528 and 0105: mail read while one of the timer's own sends is in flight makes a write, a
+ * M6, by 0528 and 2775: mail read while one of the timer's own sends is in flight makes a write, a
  * Cmd that is not a host Cmd. The write runs, or the timer keeps an alarm until it does: clearing
  * the mail wake never leaves a write behind with no alarm.
  */

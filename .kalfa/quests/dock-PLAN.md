@@ -1,4 +1,4 @@
-Approved by the lead agent, builds 0061, 0178, 0069, 0533; body 04a1130dfd55
+Approved by the lead agent, builds 1802, 0178, 1827, 0533; body 04a1130dfd55
 Plancheck-Version: 3
 
 # Plan: an agent's helper processes run as Node, never as an app in the Dock, and each one ends when its agent does, in today's version
@@ -378,7 +378,7 @@ The owner reads these before any run on his Mac.
 
 ## Is this a setting?
 
-0069 asks it of each new choice:
+1827 asks it of each new choice:
 
 - **The switch on a helper: no.** No person would choose a Dock icon per helper. It is what the
   binary needs to be Node, and the direction note already says so.
@@ -447,7 +447,7 @@ Estimate: 4 steps, $14
   rebuilds from nothing later, so that is lost; the plan accepts it, since the reason is the fact a
   person asks for.
 - No `.decisions/` file: the calls here build the direction note (`the-gui-is-electron-first.md`,
-  lines 123 to 126), T1, 0061 and 0178, and pick how the code does it.
+  lines 123 to 126), T1, 1802 and 0178, and pick how the code does it.
 - No glossary row: `ELECTRON_RUN_AS_NODE` is Electron's own name.
 - `field/runs/` rows for each step, written by the lead.
 

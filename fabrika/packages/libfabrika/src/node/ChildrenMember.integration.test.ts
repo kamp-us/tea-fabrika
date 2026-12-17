@@ -1,5 +1,5 @@
-// T953 slice 2, fabrika/: the member start's suite (L10 to L15, L20) on node:sqlite (0062). This module owns
-// the driver, so it acquires the store's folder and handle in a scope, and the scope gives both back (0061).
+// T953 slice 2, fabrika/: the member start's suite (L10 to L15, L20) on node:sqlite (1805). This module owns
+// the driver, so it acquires the store's folder and handle in a scope, and the scope gives both back (1802).
 import { NodeServices } from "@effect/platform-node";
 import * as TestDatabase from "@kampus/vitest/TestDatabase";
 import * as Effect from "effect/Effect";

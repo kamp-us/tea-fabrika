@@ -641,7 +641,7 @@ describe("Desk S4: a window folds at its own size, records each change of its fo
   });
 
   it("L32: a fold is never stored in the window's model nor sent to tezgah: no model or wire key names one, a size Msg changes only the model's size and writes nothing, and every letter to tezgah carries only did's keys", () => {
-    // L32's type half is checked by `tsc` over this file (CI's typecheck job, 0133): a key that names a
+    // L32's type half is checked by `tsc` over this file (CI's typecheck job, 3590): a key that names a
     // fold or a strip on the window's model, its tezgah link, its tezgah child or tezgah's wire shapes
     // fails typecheck. The walk checks the same at run time, on every state.
     expectTypeOf<Extract<keyof WindowModel, Folded>>().toEqualTypeOf<never>();

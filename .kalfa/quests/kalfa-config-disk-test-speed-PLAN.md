@@ -42,7 +42,7 @@ that would save about 20 to 25 percent; it is not planned here.
   group files (`next/packages/libfabrika/src/node/QuotaRunner.{charges,full,replay,timers}.test.ts`) over one
   `QuotaRunner.test-support.ts`. The ticket names it as the model.
 - **This package's shape.** A law suite's shared parts live in a `*.test-support.ts` beside its tests (decision
-  [0098](../decisions/0098-each-package-owns-its-own-parts.md): each module owns its own laws and test support, and a
+  [2563](../decisions/2563-each-package-owns-its-own-parts.md): each module owns its own laws and test support, and a
   large file is split). The disk laws already have one, `SettingGroup.disk.test-support.ts` (517 lines), whose own head
   says it is "what the laws of the disk calls share". Sibling files show the plain shape: `Cli.places.test.ts` over
   `Cli.places.test-support.ts`, and `SettingGroup.disk.window.test.ts`.

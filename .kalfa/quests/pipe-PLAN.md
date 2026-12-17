@@ -1,4 +1,4 @@
-Approved by the lead agent, builds 0549, 0550, 0551, 0553, 0109, 0579, 0582, 0586, 0594; body c768265cd4b8
+Approved by the lead agent, builds 0549, 0550, 0551, 0553, 3173, 0579, 0582, 0586, 0594; body c768265cd4b8
 Plancheck-Version: 3
 
 # Plan: a program can pipe one program's output to another program's input, and the reader gets the writer's whole current value, newest wins, in next/
@@ -90,7 +90,7 @@ Searched on 2026-11-15 in `.decisions/`, `direction/`, `.glossary/TERMS.md`, `ex
   before any start), 0551 (the brain checks the member and records the pipe), 0553 (every value
   travels one way underneath, as items in chunk messages, and a program never sees the wrapping; it
   landed on main on 2026-11-15 as [pull request 1350](https://github.com/kamp-us/tea-fabrika/pull/1350)),
-  0109 (a pipe is saved program mail, in chunks, with a cap, and a program can be piped with no
+  3173 (a pipe is saved program mail, in chunks, with a cap, and a program can be piped with no
   shell present), 0260 (an output is a model value, `null` is nothing to send), 0170 and 0531 (a
   check is against the member behind the cause, carried down), 0526 (one ReBAC model, relation
   rows), 0214 (`_tag`), 0209 (Effect Schema), 0547 (message, never letter), 0546 (quest), 0536 and
@@ -666,7 +666,7 @@ export const Checkpoint = Schema.Struct({
 ## One value traced: `tracker` piped to `outline` by a parent program
 
 A parent program, `lab:1` (life `process_P`), has a member `M` behind its input: a person's message
-at its inbox pos 41 asks it to pipe and start two programs. This is the no-shell case 0109 names,
+at its inbox pos 41 asks it to pipe and start two programs. This is the no-shell case 3173 names,
 and the shape the law S1 runs with two test programs. tracker's `rows` output is a list of 1,200
 rows of about 180 bytes, about 216 KB.
 
@@ -1035,7 +1035,7 @@ below is decided by this plan.
    fabsh's built-ins, and that plan follows it as written. It waits on this plan and on fabsh v1's
    reader and job-control slices in [the current plan](https://github.com/kamp-us/tea-fabrika/pull/1434).
    an earlier decision keeps PRs 1232 and 1254 parked; this later slice builds neither branch.
-   Following 0159 as written settles the question this plan's first draft asked about whether
+   Following 3678 as written settles the question this plan's first draft asked about whether
    built-ins come first.
 3. **Third: programs with tiles in one line.** The job's scope and a `stop_job` Cmd, Ctrl-C from any
    tile stopping the whole job reader first, one mark per line in tezgah, and the
@@ -1065,7 +1065,7 @@ below is decided by this plan.
    about 1,240 (Runner 220, PipesLedger 200, Fit 170, Pipes 90, pipeTable 70, Program 70, the
    Project calls 60, Pipe 60, pipeFold 60, ProcessManager 45, Piped 35, pipeItems 35, the rest under
    30 each), and Amendment A-Fits adds 105 (Fit 80, Program 20, Execution 5), plus the suites. It
-   lands whole: S1 runs the whole vehicle with no shell, as 0109 says a program can be piped.
+   lands whole: S1 runs the whole vehicle with no shell, as 3173 says a program can be piped.
 
 About 6 agent hours across the steps, 60% sure. The doubt is the runner, on both ends now: owed
 output sends, newest wins and the first value of a life sit in the hardest part of `Runner.ts`,

@@ -61,7 +61,7 @@ keeps the `SettingsError` tag, `invalid` reason, place and closing separate. The
 `@effect/vitest` 4.1.3, Vitest 5.1.2 and fast-check 4.10.2. No package change.
 
 The search for branch prefixes, workflow file names, schema patterns and refusal words found
-[decision 0089](../decisions/0089-a-settings-value-is-plain-data.md): settings remain branded plain data and the
+[decision 1981](../decisions/1981-a-settings-value-is-plain-data.md): settings remain branded plain data and the
 editor's schema must take exactly what start takes. [The settings pattern](../patterns/settings.md) is `next/` only.
 [CI's glossary](../../kalfa/ci/GLOSSARY.md) and [the settings table](../../kalfa/ci/README.md) keep their names.
 No new domain word or `_Avoid_` entry. Is the new wording a setting? No: it explains a fixed rule, not a choice.

@@ -1,6 +1,6 @@
 /**
  * The Ledger object: the Ledger on a Durable Object's own SQLite, the four calls its class answers, and the class an app extends. Nothing of any program runs
- * in it (decisions 0076 and 0090), and it reaches the platform through the platform's own module and types (decision 0110).
+ * in it (decisions 1878 and 0090), and it reaches the platform through the platform's own module and types (decision 3196).
  */
 import type * as cf from "@cloudflare/workers-types";
 import { Gateway, Hibernation } from "@kalfa/transport/cloudflare";
@@ -191,7 +191,6 @@ export const serve: Effect.Effect<Calls, never, RemoteLedger | ParkedWaits> = Ef
     const ledger = yield* RemoteLedger;
     const parked = yield* ParkedWaits;
     const context = yield* Effect.context<RemoteLedger | ParkedWaits>();
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the platform calls an object's method and awaits its promise
     const answer = Effect.runPromiseWith(context);
 
     return {
@@ -201,13 +200,11 @@ export const serve: Effect.Effect<Calls, never, RemoteLedger | ParkedWaits> = Ef
             const read = yield* decodeAppend(call);
             const entry = yield* parsedEntry(read);
             // The id and the revision go on as sent: the Ledger checks them again, and answers BadEntry for one that is no id or no revision.
-            // oxlint-disable-next-line fabrika/no-type-assertions -- edge: a wire's text handed on unbranded, for the Ledger's own check (step 2)
             const id = read.id as EntryId;
             const options =
               read.expectedRevision === undefined
                 ? undefined
-                : // oxlint-disable-next-line fabrika/no-type-assertions -- edge: a wire's number handed on unbranded, for the Ledger's own check (step 7)
-                  { expectedRevision: read.expectedRevision as Revision };
+                : { expectedRevision: read.expectedRevision as Revision };
 
             return yield* encodeAppended(
               yield* Effect.exit(
@@ -220,10 +217,8 @@ export const serve: Effect.Effect<Calls, never, RemoteLedger | ParkedWaits> = Ef
         answer(
           Effect.map(decodeRead(call), (read) => {
             // An empty list goes on as sent: the Ledger answers EmptyTypes for it.
-            // oxlint-disable-next-line fabrika/no-type-assertions -- edge: a wire's list handed on as sent, for the Ledger's own check
             const options: ReadOptions | undefined =
               read.types === undefined ? undefined : ({ types: read.types } as ReadOptions);
-            // oxlint-disable-next-line fabrika/no-type-assertions -- edge: a wire's number handed on unbranded, for the Ledger's own check
             const entries = ledger.read(read.stream, read.after as Revision, options);
 
             return byteLines(
@@ -241,7 +236,6 @@ export const serve: Effect.Effect<Calls, never, RemoteLedger | ParkedWaits> = Ef
               return yield* encodeWaited(Exit.die(reserved(read.reader)));
             }
 
-            // oxlint-disable-next-line fabrika/no-type-assertions -- edge: a wire's number handed on unbranded, for the parked wait's own check
             const waited = parked.wait(read.reader, read.stream, read.after as Revision);
 
             return yield* encodeWaited(yield* Effect.exit(underCaller(waited, read.traceparent)));
@@ -316,7 +310,7 @@ export interface ObjectOptions<
 > {
   readonly admissions?: Admissions<List>;
   readonly waker: (env: Env) => Layer.Layer<Waker>;
-  /** The app's sign-in. With it the class takes the signed-in connection (decision 0076); with none, `fetch` answers 404. */
+  /** The app's sign-in. With it the class takes the signed-in connection (decision 1878); with none, `fetch` answers 404. */
   readonly signIn?: SignIn<C, P, A>;
 }
 
@@ -335,7 +329,6 @@ const NO_SOCKETS: Sockets = {
 
 /** The socket slots over a built gateway: `fetch` takes a WebSocket upgrade only, and answers 426 to any other request. */
 const socketsOf = (held: Gateway["Service"]): Sockets => {
-  // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the platform calls an object's slot and awaits its promise
   const run = <A>(effect: Effect.Effect<A>) => Effect.runPromise(effect);
 
   return {
@@ -368,7 +361,6 @@ const started = <
   waker: Layer.Layer<Waker>,
   signIn: SignIn<C, P, A> | undefined,
 ): Calls & Sockets =>
-  // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the platform's constructor is synchronous, and the Ledger's build is too
   Effect.runSync(
     Effect.gen(function* () {
       const scope = Scope.makeUnsafe();

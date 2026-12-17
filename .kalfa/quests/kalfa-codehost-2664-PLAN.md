@@ -74,8 +74,8 @@ branch or a file through `CodeHost` (no ticket asks; see "After WriteMayHaveAppl
   the lean "the app records; the packages do not"), https://github.com/kamp-us/tea-fabrika/issues/1963 (the write
   errors: "Only `WriteMayHaveApplied` means the write may have applied, so read back before a retry; every other error
   means nothing changed. A read can never fail with it."), 1969, 2663, 2665 and 2670. None has comments.
-- Decisions 0017 (one protocol, every user a client), 0047 (usable alone), 0048 (an adapter is an entry point), 0050,
-  0060 (no merge call: this write is a commit, never a merge), 0101.
+- Decisions 0017 (one protocol, every user a client), 1712 (usable alone), 1715 (an adapter is an entry point), 1746,
+  1799 (no merge call: this write is a commit, never a merge), 2626.
 - `rg -il "codehost|code host|lease|host commit|WriteMayHaveApplied"` over `.kalfa/decisions`, `.kalfa/glossary`,
   `.kalfa/patterns`, `.kalfa/runbooks`, `.kalfa/research`. `WriteMayHaveApplied` is in no file. The quest plans
   `kalfa-codehost-1950-PLAN.md` (the read shape this mirrors) and `kalfa-git-edit-PLAN.md` (the `Edit` rules this

@@ -40,7 +40,7 @@ const PID = "process_01m6v5270hf3c8x2q7w9z4k5mn";
 
 const DAY = 86_400_000;
 
-// The exam's own statement of the view, pinned to the schema's type (0135).
+// The exam's own statement of the view, pinned to the schema's type (3592).
 type View = {
   readonly items: ReadonlyArray<{
     readonly name: string;

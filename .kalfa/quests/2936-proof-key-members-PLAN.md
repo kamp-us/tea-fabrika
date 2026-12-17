@@ -70,7 +70,7 @@ expectTypeOf<Leaks>().toEqualTypeOf<never>();   // red, and the error names the 
 - `.kalfa/patterns/effect-services-and-layers.md`: no static member on a service class (line 37). So a static on
   `AccessGrants` is already against the pattern, but nothing checks it (see Findings): the walk is the first check.
 - `.kalfa/patterns/a-law-watches-calls-with-a-recorder.md`: about run-time laws, nothing on type laws.
-- Decision 0057 (a proof is checked by its object) and 0104 (the proof carries the allowed actions) are why a proof
+- Decision 1796 (a proof is checked by its object) and 2731 (the proof carries the allowed actions) are why a proof
   is `{ object, actions }`, the shape the walk looks for. Unchanged.
 
 No note rules on how a type law walks a module. Calls below are the code's own pick.

@@ -34,7 +34,7 @@ const from = {
   build: "b-7c1d073",
 } as const;
 
-// A fresh in-memory node:sqlite, closed by the scope it is opened in (0061).
+// A fresh in-memory node:sqlite, closed by the scope it is opened in (1802).
 const memory = Effect.acquireRelease(
   Effect.sync(() => new DatabaseSync(":memory:")),
   (db) =>

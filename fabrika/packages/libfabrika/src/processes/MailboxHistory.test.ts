@@ -19,7 +19,7 @@ const Tag = Schema.TaggedUnion({
   add: {},
 });
 
-// Each world's own scope closes its database (0061).
+// Each world's own scope closes its database (1802).
 const memory = Effect.acquireRelease(
   Effect.sync(() => new DatabaseSync(":memory:")),
   (db) => Effect.sync(() => db.close()),

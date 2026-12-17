@@ -32,16 +32,16 @@ Sketch of the direction, not a shipped flow or an API:
    place instead of sending it to a different screen. The point is to keep nearby work findable without giving it all
    the same amount of space.
 3. **Keeping custom tooling alive became work in its own right.**
-   [ADR 0100](../decisions/0100-skills-say-what-good-looks-like.md) records repeat repairs to homegrown gates and
+   [ADR 2602](../decisions/2602-skills-say-what-good-looks-like.md) records repeat repairs to homegrown gates and
    wrappers, including a landing check that forced a full rerun after a docs-only change. Use standard GitHub, CI and
    lint features where they hold the line; skills describe good work rather than reenacting tool checks.
    [#2605](https://github.com/kamp-us/tea-fabrika/issues/2605) maps that cleanup. The standard-tools ruling came after
-   ADR 0047. It records a tooling correction, not the cause of the whole architecture: the
+   ADR 1712. It records a tooling correction, not the cause of the whole architecture: the
    [side-by-side rewrite](../decisions/0002-next-grows-beside-today.md) kept the daily tracker available, and the
    [library/client split](../decisions/0045-fabrika-rebuilds-on-libfabrika.md) addressed repeated CLI calls and brittle
    exit-code handling.
 4. **Kalfa is the reusable layer, not a renamed factory.**
-   [ADR 0047](../decisions/0047-kalfa-is-small-libraries-usable-alone.md) chooses small Effect libraries, one domain
+   [ADR 1712](../decisions/1712-kalfa-is-small-libraries-usable-alone.md) chooses small Effect libraries, one domain
    each, each usable alone. Apps compose packages and adapters at the top and own their settings and policy. Read
    [#1706](https://github.com/kamp-us/tea-fabrika/issues/1706) for the package map and
    [#1859](https://github.com/kamp-us/tea-fabrika/issues/1859) for decisions found while cutting the builds. A settled
@@ -49,9 +49,9 @@ Sketch of the direction, not a shipped flow or an API:
 5. **fabrikalfa is the proving app; new Fabrika benefits from what holds up.** The build order in
    [#2605](https://github.com/kamp-us/tea-fabrika/issues/2605) is libraries, then fabrikalfa using them for this repo's
    real work, then `next/` using what it needs.
-   [ADR 0101](../decisions/0101-fabrikalfa-exists-so-we-can-leave-github.md) explains why: the repo should own its work
+   [ADR 2626](../decisions/2626-fabrikalfa-exists-so-we-can-leave-github.md) explains why: the repo should own its work
    data and be able to replace GitHub. Standard GitHub features bridge the gap until a job moves behind kalfa's
-   interfaces. [ADR 0102](../decisions/0102-land-is-fabrikalfas-last-job.md) puts landing last and keeps GitHub's
+   interfaces. [ADR 2638](../decisions/2638-land-is-fabrikalfas-last-job.md) puts landing last and keeps GitHub's
    merge queue in use until then. The [Worker deploy record](../runbooks/deploy-fabrikalfa.md) shows a
    real deployed app, not completion of
    [the first bot job or board feed](https://github.com/kamp-us/tea-fabrika/issues/2659). Real repo work is how the app
@@ -104,7 +104,7 @@ no dead control or placeholder. The owner still chooses the design.
 
 **The shared-shell direction:** humans and agents are peers in the work, not holders of identical authority. A possible
 v0 is `fabsh` itself as a program, rather than starting with a whole new desktop.
-ADR 0036 (since replaced by [ADR 0155](../decisions/0155-the-line-being-typed-lives-in-a-program-on-the-windows-node-and-fabsh-takes-only-the-finished-line.md)) already settles the regular-program shape: a submitted line
+ADR 0036 (since replaced by [ADR 3653](../decisions/3653-the-line-being-typed-lives-in-a-program-on-the-windows-node-and-fabsh-takes-only-the-finished-line.md)) already settles the regular-program shape: a submitted line
 is saved input, not every key or a real terminal's bytes. Take pipes and job control from the
 [Unix shell](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html), process coordination and
 supervision from [Erlang/OTP](https://www.erlang.org/doc/system/design_principles.html), and typed ports from Fabrika. A
@@ -123,15 +123,15 @@ part of the work.
 [parked shell plan](https://github.com/kamp-us/tea-fabrika/blob/c6d378400bc71fc616b0581128e130b575d41d1b/docs/plan/quests/fabsh-v1-PLAN.md)
 distinguishes `summon` (bring in an agent), `@name` (address someone) and shell `join` (enter a shared conversation).
 Shell `join` is not the same operation as joining a project.
-[The shared project admission decision](../decisions/0053-humans-and-agents-join-the-same-way.md) and
-[summon composition](../decisions/0066-agents-is-a-harness-session-and-a-summoned-agent-is-glue.md) explain how a person
+[The shared project admission decision](../decisions/1786-humans-and-agents-join-the-same-way.md) and
+[summon composition](../decisions/1815-agents-is-a-harness-session-and-a-summoned-agent-is-glue.md) explain how a person
 and an agent can be named peers without inheriting each other's powers. In the direction for this brief, a context fork
 starts a separate thread with selected context; a connector brings an outside client or surface into the same work.
 Neither a fork nor a connector is a new grant. Shell, GUI, chat and API are modalities; who sent an input and what it
 may do still get checked independently. The forms of forks and connectors are not settled here.
 
 **Inspectability, not just execution.**
-[ADR 0063](../decisions/0063-every-kalfa-package-traces-every-step-and-spans-live-on-their-own-ledger-log.md) calls for
+[ADR 1807](../decisions/1807-every-kalfa-package-traces-every-step-and-spans-live-on-their-own-ledger-log.md) calls for
 a trace of every kalfa step, with spans on their own ledger log and secret values kept out. Extend that goal to tool
 use: a new person or agent should be able to see what ran, why it was allowed or refused, and where it stopped. Today's
 [MCP tools](../../frozen/packages/fabrika/src/mcp/tools.ts) and [trace view](../../frozen/programs/trace/README.md) are precedents,
@@ -168,7 +168,7 @@ blind comparison.
 | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Not on main means never tried.                                                                       | Check the closed maps [#1706](https://github.com/kamp-us/tea-fabrika/issues/1706), [#1859](https://github.com/kamp-us/tea-fabrika/issues/1859) and [#2605](https://github.com/kamp-us/tea-fabrika/issues/2605), then the [parked PR index](https://github.com/kamp-us/tea-fabrika/issues/2629), exact branch and closing comment. A parked branch is evidence, not a patch to merge verbatim.                                               |
 | A prototype, approved plan, screenshot or source review means the feature shipped or the design won. | Check merge status and the tests that actually ran at that head. Use [#2607](https://github.com/kamp-us/tea-fabrika/issues/2607) to understand the board's question and [#2671](https://github.com/kamp-us/tea-fabrika/issues/2671) for the owner's hosted UI rulings, not a prototype as a specification.                                                                                                                                  |
-| Standard tools first means stay on GitHub forever, or the read-only UI means no more actions.        | Read [0100](../decisions/0100-skills-say-what-good-looks-like.md), [0101](../decisions/0101-fabrikalfa-exists-so-we-can-leave-github.md), [0102](../decisions/0102-land-is-fabrikalfas-last-job.md) and the dated [#2671 comments](https://github.com/kamp-us/tea-fabrika/issues/2671#issuecomment-7303313928). The bridge and the destination are different; so are the first UI and the wider app.                                        |
+| Standard tools first means stay on GitHub forever, or the read-only UI means no more actions.        | Read [2602](../decisions/2602-skills-say-what-good-looks-like.md), [2626](../decisions/2626-fabrikalfa-exists-so-we-can-leave-github.md), [2638](../decisions/2638-land-is-fabrikalfas-last-job.md) and the dated [#2671 comments](https://github.com/kamp-us/tea-fabrika/issues/2671#issuecomment-7303313928). The bridge and the destination are different; so are the first UI and the wider app.                                        |
 | Ask the owner again because the issue body calls something open.                                     | Read dated amendments and comments, the decisions, glossaries and source first, as the [design reference](../guidelines/practice/designing.md) requires. [#2659's dated comment](https://github.com/kamp-us/tea-fabrika/issues/2659#issuecomment-7267715146) answers its three stale map questions. In #2671 the early route question is answered; the human-login question is not. Bring only a design choice those sources cannot settle. |
 
 For how work is run, start at the [chief-of-staff skill](../../.agents/skills/chief-of-staff/SKILL.md),

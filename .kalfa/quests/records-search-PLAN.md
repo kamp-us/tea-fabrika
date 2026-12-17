@@ -396,7 +396,7 @@ Run on a cloud box, from a full clone, with scratch files named `t3667-*` outsid
 4. **The `git grep` check:** `git grep -n -E 'rg -il|diff-filter=D|experiments/' -- .agents/skills AGENTS.md
    .kalfa/guidelines/practice/designing.md` prints nothing.
 5. **The sealed pack-words test (paid).** Steps:
-   - Make the sealed copy: a full clone checked out at `aaeeb576d` (before 0114 brought the pack design back), every
+   - Make the sealed copy: a full clone checked out at `aaeeb576d` (before 3430 brought the pack design back), every
      other ref, the remote and the reflog removed, then `git gc --prune=now`, so no later commit is reachable. Overlay
      this pull request's `kalfa/records/` and the four wording changes (C15). Check by hand that
      `pnpm kalfa records search pack` there lists the old pack records in its deleted group.

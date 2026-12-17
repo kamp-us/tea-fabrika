@@ -50,10 +50,10 @@ Each call below is mine to make inside a settled note; each is under or near 80%
 ## Searched first
 
 - `rg -il "cloudflare|worker secret|secret binding|version_metadata"` over `.kalfa/decisions`, `.kalfa/glossary`,
-  `.kalfa/patterns`, `.kalfa/runbooks` and `kalfa/`: hits are decision 0048 (each adapter is an entry point named for
+  `.kalfa/patterns`, `.kalfa/runbooks` and `kalfa/`: hits are decision 1715 (each adapter is an entry point named for
   what it adapts to, a vendor SDK is an optional peer), `.kalfa/glossary/fabrikalfa/GLOSSARY.md` (the app is a Worker)
   and patterns about Durable Objects and the platform. None settles how a store reads a Worker's env.
-- Decision 0103 (`.kalfa/decisions/0103-*.md`): the App key is fetched as a value and handed to `@octokit/auth-app`;
+- Decision 2655 (`.kalfa/decisions/2655-*.md`): the App key is fetched as a value and handed to `@octokit/auth-app`;
   Secrets' `sign` is off the login path.
 - The protocol, https://github.com/kamp-us/tea-fabrika/issues/1752#issuecomment-7059929815: `/cloudflare` is
   "Cloudflare's secrets; holds", imports no kalfa package; `/env` is the separate store "through Effect's
@@ -311,13 +311,13 @@ _Avoid_: deployment (that picks which versions serve), release, revision
 
 ## Calls taken
 
-- The entry point is `/cloudflare`, file `CloudflareStore.ts`, beside `MemoryStore.ts` (decision 0048; the
+- The entry point is `/cloudflare`, file `CloudflareStore.ts`, beside `MemoryStore.ts` (decision 1715; the
   protocol's table).
 - The store reads a Worker's env, not `Config`: the protocol gives `Config` to `/env`.
 - The env and the version come in through one service, `WorkerVersion`, because one isolate has one of each and they
   always belong together. The app wires it in one line from what the runtime hands it.
 - No Cloudflare types package: `object` is all the store needs, and it keeps `/cloudflare` free of a vendor SDK
-  (decision 0048 makes one an optional peer; none is needed).
+  (decision 1715 makes one an optional peer; none is needed).
 - No `index.ts` export: an app that uses Cloudflare imports the entry point, as it does `/memory`.
 - `place` is `memory` (70%; it decides nothing, since a store without `signs` never meets the place check).
 

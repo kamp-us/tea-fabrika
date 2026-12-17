@@ -1,6 +1,6 @@
 // P14 slice 2, fabrika/ (ticket 828): the checklist window's contract, law L20's checklist half (type) of
 // the approved plan. Written before `window.tsx` and `tile.ts`. The types are checked by `tsc` over this
-// file (CI's typecheck job, 0133); the runtime half checks that the registration hands back its parts.
+// file (CI's typecheck job, 3590); the runtime half checks that the registration hands back its parts.
 //
 // The shape these checks hold the code to, from the plan:
 // - `checklistWindow = defineWindow(checklist, {data: checklistView, View, keys: {}, tile, refused})`.

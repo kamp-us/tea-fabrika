@@ -63,7 +63,7 @@ for (const entry of entries) {
   wake; a busy pane writing fewer entries is a later ticket if storage numbers ask (the map's "how long pane outputs are
   kept" fog).
 - **C3. Entry ids are `child("shown" | "refused", deliveryId)`, appended with no expected revision (85%).** As
-  `appendFact` does: one place writes one pid's entries, and the id makes a resend safe (decision 0078 step 1: a resend
+  `appendFact` does: one place writes one pid's entries, and the id makes a resend safe (decision 1881 step 1: a resend
   gets the first answer, a reused id with another body is `IdReused`). `child` hashes an id past 255 characters, so a
   255-character delivery id still makes a valid entry id. `IdReused` on an output append counts as written: appends are
   in order and a failed one ends the life, so an entry under that id means every earlier end was written too.
@@ -113,9 +113,9 @@ for (const entry of entries) {
   (`Refusal = BadEntry | IdReused | TooBig | AdmissionRefused | RevisionConflict`), `EntryId.ts` (`child` hashes past
   the limit).
 - `effect` 4.2.0 from `pnpm-workspace.yaml`'s catalog: `Cause.findError`, `Cause.isFailReason`, `Schema.toCodecJson`.
-- Decisions 0009, 0076, 0078, 0090, 0098, 0110. Settled search: `rg -il` over `.kalfa/decisions .kalfa/glossary
+- Decisions 0009, 1878, 1881, 0090, 2563, 3196. Settled search: `rg -il` over `.kalfa/decisions .kalfa/glossary
   .kalfa/patterns .kalfa/runbooks` for "shown entr|refused entr|output stream|outputs/" (no hits) and
-  "idempot|resend|same id" (0052, 0073, 0076, 0078; 0078 is the one that rules here).
+  "idempot|resend|same id" (0052, 1857, 1878, 1881; 1881 is the one that rules here).
 - Docs: `kalfa/program/docs/` reference `streams.md`, `view.md`, `cloudflare.md`; explanation `about-views.md`,
   `about-the-cloudflare-runner.md`; how-to `run-a-page-loop.md`, `run-programs-on-cloudflare.md`,
   `handle-step-errors.md`. `kalfa/program/GLOSSARY.md`. `.changeset/README.md` and

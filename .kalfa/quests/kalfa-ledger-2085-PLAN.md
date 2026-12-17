@@ -40,7 +40,7 @@ const quota = Layer.succeed(
   }),
 );
 
-// The app hands the provider's layer its list, in its order (decision 0078).
+// The app hands the provider's layer its list, in its order (decision 1881).
 const ledger = MemoryLedger.layer(defaults, [Identity, Permissions, Presence, Quota]).pipe(
   // Layer<Ledger, never, Identity | ... | Quota>
   Layer.provide(quota) /* ...each package's own layer */,
@@ -54,10 +54,10 @@ const ledger = MemoryLedger.layer(defaults, [Identity, Permissions, Presence, Qu
 
 Each is a call this plan takes and builds on, under 80% sure, with what would settle it. Review answers each.
 
-- **D1. An admission gets the entry without its place (75%).** Decision 0078's sketch says `admit(entry: Entry, tx)`.
+- **D1. An admission gets the entry without its place (75%).** Decision 1881's sketch says `admit(entry: Entry, tx)`.
   An `Entry` holds `revision`, `position` and `arrivedAt`, and an admission runs before the entry has a place: what it
   appends (a charge) is placed first, and Permissions' check must fold the relationships as they stand without this
-  change (decision 0078: "the first holder passes only when the object has no holder yet"). So `admit` gets an
+  change (decision 1881: "the first holder passes only when the object has no holder yet"). So `admit` gets an
   `Incoming`: the stream, id, type, body and metadata the entry will be kept with, read back from the checked text. No
   admission named so far (Identity's signature, Permissions, the presence line, a quota) reads a revision or a position.
   Datomic's transaction functions work the same way: they see the database before the transaction (recalled, not looked
@@ -74,19 +74,19 @@ Each is a call this plan takes and builds on, under 80% sure, with what would se
   throws, and the transaction fails with that refusal whatever the step then does. The ticket says "a refusal undoes the
   whole transaction" and that the `Result` inside carries only `BadEntry`, `TooBig` and `IdReused`; this is the one way
   both hold even for a step that catches everything. What settles it: the first step that wants to try an append and go
-  on without it, which would need a decision first (0078 point 3 says no).
+  on without it, which would need a decision first (1881 point 3 says no).
 
 ## Searched first
 
 - The ticket whole, and its one comment. Its parents: 1764's protocol line (`LedgerAdmission`: "a tag plus a Layer with
   one synchronous `admit(entry)`, run inside the append's transaction so a quota charge commits with the entry") and its
   comment 7075232884 pointing to 1865; the owner's answers on 1764's gaps (comment 7084116974: the step stays
-  synchronous, and 0078's admissions keep running inside the synchronous append); 1865's resolution (comment 7075232206:
+  synchronous, and 1881's admissions keep running inside the synchronous append); 1865's resolution (comment 7075232206:
   "How the list is spelled in Effect (one tag holding a list, or a tag per admission) is the build plan's").
-- Decisions 0047, 0075, 0078 and 0090, whole. `rg -il "admission|admit"` and `rg -il "candidate"` over
+- Decisions 1712, 1874, 1881 and 0090, whole. `rg -il "admission|admit"` and `rg -il "candidate"` over
   `.kalfa/decisions`, `.kalfa/glossary`, `.kalfa/patterns`, `.kalfa/runbooks`, `.kalfa/research` and every
-  `kalfa/*/GLOSSARY.md`: every hit read. 0076 (a far append passes the app's admission like any other; admission code
-  runs inside the Ledger's object), 0081 (Program's admission check on a kill), 0052, 0061 and 0009 mention it in passing
+  `kalfa/*/GLOSSARY.md`: every hit read. 1878 (a far append passes the app's admission like any other; admission code
+  runs inside the Ledger's object), 1885 (Program's admission check on a kill), 0052, 1802 and 0009 mention it in passing
   and change nothing here. "Candidate" is Delivery's word (change candidate), so this plan does not use it.
 - Issue 2433 (open doubt: `AdmissionRefused.reason` is text, to be settled by this plan) and 2672 (the word).
 - The 2083 and 2084 plans whole (`.kalfa/quests/kalfa-ledger-2083-PLAN.md`, `kalfa-ledger-2084-PLAN.md`), and 2086's
@@ -104,9 +104,9 @@ Each is a call this plan takes and builds on, under 80% sure, with what would se
   That is `admit(entry, tx)` with a charge, and D1's "before" view.
 - **PostgreSQL BEFORE triggers and CHECK constraints** (recalled): every one must pass, they run in a fixed order
   (triggers by name), the first error aborts the whole statement and the transaction, and a trigger's own writes roll
-  back with it. The order changes only which error comes back, as 0078 says.
+  back with it. The order changes only which error comes back, as 1881 says.
 - **Firestore security rules** (recalled): every write is judged against the stored data and the incoming one, and all
-  rules must allow it. A direct client write passes the same rules, as 0078's every-entry line says.
+  rules must allow it. A direct client write passes the same rules, as 1881's every-entry line says.
 - **Erlang/OTP `mnesia:transaction/1`** (recalled): `mnesia:abort(Reason)` undoes everything and the caller gets
   `{aborted, Reason}` with the reason as plain data. `AdmissionRefused { admission, reason }` is that answer, named.
 - **Effect** (read in 4.1.3): a service is a `Context.Service` class and its implementation a `Layer`; a list of
@@ -160,12 +160,12 @@ Calls, each with the note it follows:
 - **The admission's name is its tag's `key`** (90%). `AdmissionRefused.admission` is that text; a package keys its tag
   as 2086 keys `RemoteLedger` (`"@kalfa/<package>/<file>.<Name>"`).
 - **`reason` stays text** (85%), which settles https://github.com/kamp-us/tea-fabrika/issues/2433. The `Refusal` union is
-  a schema in the core, which imports no package (0047), so a tagged reason would have to be one shape every package
+  a schema in the core, which imports no package (1712), so a tagged reason would have to be one shape every package
   shares, and a refusal already names whose rule it was. A package that wants a code word makes its reason that word.
   The README says a reason is short text a person reads and holds no body or metadata, as no refusal does.
 - **No tag maker and no layer helper** (85%): `Context.Service`, `Layer.succeed` and `Layer.effect` are the tools, and
   `admit` is a plain function with nothing per call to merge (it runs where the log is, not in the caller's fiber).
-- **`admit` answers a `Result`, never throws to refuse** (85%): decision 0078's sketch. Anything thrown is the
+- **`admit` answers a `Result`, never throws to refuse** (85%): decision 1881's sketch. Anything thrown is the
   package's defect.
 
 ### Where admissions sit in one append
@@ -175,7 +175,7 @@ The README's steps, with the new ones in bold. Steps 1 to 10 do not change.
 1. to 8. `Checks.check`: the stream, the id, the entry, the type, the body, the metadata, the expected revision, the size
    (`BadEntry`, `TooBig`). No admission runs on an entry these refuse.
 2. and 10. `Checks.decide` on the log as it is: a resend answers the first `Placed`, a reused id is `IdReused`, a moved
-   head is `RevisionConflict`. No admission runs for any of them, so nothing is charged twice (0078 point 1), and a
+   head is `RevisionConflict`. No admission runs for any of them, so nothing is charged twice (1881 point 1), and a
    writer that must read again hears it before any rule spends work on an entry that cannot be kept.
 3. **The admissions, in the app's order, on the log as it is without this entry.** Each gets its own copy of the
    `Incoming` and a handle that works only while its `admit` runs. Its reads see the log with the earlier admissions'
@@ -275,7 +275,7 @@ few separable lines, so whichever lands second rebases by hand in minutes:
 | `MemoryLedger.test.ts`, `Package.test.ts`, README | appended lines, E1 amended, new sections                                                           | appended lines, a new E2 (E1 untouched), a new README section after "Stamps" and the step list                                                                                                                                                                                |
 
 Once both land, a memory build gives one service under `Ledger` and `RemoteLedger`, so a far append runs the same list
-(decision 0076 point 4). No law of this plan needs `RemoteLedger`; 2088's stub runs `admissions` through its own subject.
+(decision 1878 point 4). No law of this plan needs `RemoteLedger`; 2088's stub runs `admissions` through its own subject.
 
 ## One value traced: a bot's 100th and 101st comments
 
@@ -398,7 +398,7 @@ LedgerTest.admissions(
 
 - The list of admissions: no. It is Layers the app composes in code; leaving one out must fail to compile (R2), and a
   setting cannot name a Layer.
-- The order: no, the list's order, in code (0078: the app's order).
+- The order: no, the list's order, in code (1881: the app's order).
 - A quota's number: yes, but the app's, read through its own settings into its admission's layer. Not built here.
 - The suites' runs and timeout: yes, already, as `SuiteOptions`.
 
@@ -489,8 +489,8 @@ _Avoid_: Candidate (Delivery's word), draft, pending entry, proposal
 ## Records
 
 - `kalfa/ledger/README.md` records admissions and the new steps 11 and 12.
-- No decision record: the shape is decision 0078 and 1764's line, and the rest picks how the code does what they say.
-  D1 is the one place that reads 0078's sketch (`Entry`) narrower; if review takes D1, the README says why, with a
+- No decision record: the shape is decision 1881 and 1764's line, and the rest picks how the code does what they say.
+  D1 is the one place that reads 1881's sketch (`Entry`) narrower; if review takes D1, the README says why, with a
   pointer to this plan.
 - The lead closes https://github.com/kamp-us/tea-fabrika/issues/2433 with the `reason` call once this lands.
 
@@ -498,7 +498,7 @@ _Avoid_: Candidate (Delivery's word), draft, pending entry, proposal
 
 - Nothing here was built or type-checked. The default for a generic `admissions` parameter may need an overload; the
   build picks the spelling.
-- Whether a read of 10,000 relationships inside every admission is fast enough: Permissions' build measures it (0078).
+- Whether a read of 10,000 relationships inside every admission is fast enough: Permissions' build measures it (1881).
   The memory ledger parses an `Incoming` once per admission, which a 2 MB body makes slow; no admission so far reads a
   large body.
 - How a savepoint per append behaves in 2087's SQLite and inside 2088's `transactionSync`: their plans say.
@@ -506,8 +506,8 @@ _Avoid_: Candidate (Delivery's word), draft, pending entry, proposal
 
 ## Open questions
 
-None for the owner. Every call picks how the code does what decision 0078, 1764's line and the ticket already say.
-D1 is the one to read closely: it gives an admission the entry without the place 0078's sketch types it with.
+None for the owner. Every call picks how the code does what decision 1881, 1764's line and the ticket already say.
+D1 is the one to read closely: it gives an admission the entry without the place 1881's sketch types it with.
 
 ## Findings
 

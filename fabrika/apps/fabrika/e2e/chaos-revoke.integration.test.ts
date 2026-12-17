@@ -360,7 +360,6 @@ const served = Effect.gen(function* () {
     // P14 slice 2: the app's table lists `fabrika/checklist` itself.
     programs,
     files: [],
-    ledger: [],
     chaos: false,
   });
 

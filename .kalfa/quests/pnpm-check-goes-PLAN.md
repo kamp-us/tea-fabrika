@@ -43,7 +43,7 @@ ticket is what makes a later `*.repo.test.*` file run nowhere. Everything else f
   included. That is what makes the CI plan pick the moved `split` test on a `turbo.json` change. Evidence E4 proves it.
 - **Vitest.** `forceRerunTriggers`: a changed file matching one reruns every test file
   (https://vitest.dev/config/#forcereruntriggers). Our base adds the repo's rule files to Vitest's defaults.
-- **Decision 0098** (each package owns its own tests and config) and **0099** (Turborepo picks the tasks a change
+- **Decision 2563** (each package owns its own tests and config) and **2523** (Turborepo picks the tasks a change
   reaches) are why the tests move into packages instead of staying in a root project.
 - **Effect peers.** Effect's own packages declare `^` on a minor and do not test the bottom of the range. The ticket's
   answer took that trade; this plan does not reopen it.

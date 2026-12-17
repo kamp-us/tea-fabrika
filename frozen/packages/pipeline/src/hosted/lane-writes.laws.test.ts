@@ -18,7 +18,7 @@ import * as realGate from "./idempotency.ts";
 // test fakes both under them (vitest's fake timers) and moves the clock on by hand. Nothing sleeps
 // on this machine's clock.
 //
-// Each law was seen to fail on a planted mistake, run once and not kept (decision 0093): the
+// Each law was seen to fail on a planted mistake, run once and not kept (decision 2350): the
 // plants and the laws each one broke are in the run row that took them out of this file. Before
 // lane 18 the code broke three laws, kept as known bugs. The fix turned two red. The third,
 // `gateWaitsForRenew`, kept failing because its world never renewed the lease; its world was

@@ -46,7 +46,7 @@ documents. `@kalfa/codehost/github` deletes `isRateLimit` (`kalfa/codehost/src/g
 
 - `rg -il "rate.limit|ratelimited|retry-after"` and `"retries|backoff"` over `.kalfa/decisions`, `.kalfa/glossary`,
   `.kalfa/patterns`, `.kalfa/runbooks`. Hits read:
-  - Decision 0058 (`.kalfa/decisions/0058-a-vendor-client-names-no-operation.md`): rate-limit waits and retries sit
+  - Decision 1797 (`.kalfa/decisions/1797-a-vendor-client-names-no-operation.md`): rate-limit waits and retries sit
     behind the client's three calls, the same for every operation. This plan puts the detection there, under `send`.
   - `.kalfa/patterns/effect-reach-for-what-ships.md` and `effect-state-and-time.md` (both `next/`-scoped, the spirit
     applies): use what Effect ships before a hand parser; time comes from `Clock` or `DateTime.now`, so a law runs on

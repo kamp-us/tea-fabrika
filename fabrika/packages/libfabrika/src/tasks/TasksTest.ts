@@ -1,6 +1,6 @@
-// P39 slice 1, L1 to L8 on a real store (0062): the laws, and no driver. A runner in the module that
+// P39 slice 1, L1 to L8 on a real store (1805): the laws, and no driver. A runner in the module that
 // owns a driver calls `TasksTest.suite(open)`; `open` acquires one store in a scope and gives it back
-// when that scope closes. Each law walks a decision tape (0093): every cell is read against the tasks
+// when that scope closes. Each law walks a decision tape (2350): every cell is read against the tasks
 // the fold has saved so far, so a retry names a saved request, a start names a real assignment and a
 // cut lands on a transition that is legal there. The oracle is this file's own record of what each
 // call was given and answered, never the product's machine.

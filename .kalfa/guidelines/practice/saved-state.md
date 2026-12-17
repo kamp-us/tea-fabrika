@@ -53,7 +53,7 @@ a saved state says v 4; the code knows 1 to 3    code.refused (newer): the proce
   pane says "Saved by a newer fabrika." and offers Restart after an update. There is no downgrade (decided
   2026-11-08; `code.refused` with reason `newer`).
 - **Designed.** Before the first release, a change to a saved shape wipes the old data and starts fresh, with no
-  upgrade step ([decision 0108](../../decisions/0108-before-the-first-release-a-saved-shape-change-wipes-the-data.md)).
+  upgrade step ([decision 3154](../../decisions/3154-before-the-first-release-a-saved-shape-change-wipes-the-data.md)).
   `fabrika/` still holds a numbered chain of named upgrades (`fabrika/packages/libfabrika/src/runtime/Program.ts`), which
   no change adds to until then.
 

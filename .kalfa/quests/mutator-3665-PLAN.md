@@ -97,10 +97,10 @@ every package. `--config` names the one file that does the work. 85% sure.
   excludes, upload `.mutator/report`.
 - [3613](https://github.com/kamp-us/tea-fabrika/issues/3613): `mutants.ts` and `step-env.ts` are dead code either way.
 - [3605](https://github.com/kamp-us/tea-fabrika/issues/3605)'s resolution: the glossary words, word for word.
-- Decision [0100](../decisions/0100-skills-say-what-good-looks-like.md): standard tools first; a custom piece only
+- Decision [0100](../decisions/2602-skills-say-what-good-looks-like.md): standard tools first; a custom piece only
   where no tool holds the line. The shared Vitest config is the one new piece, and Vitest's config is the tool's own
   place for it.
-- Decision [0098](../decisions/0098-each-package-owns-its-own-parts.md) and the spec: shared tool configs live in
+- Decision [0098](../decisions/2563-each-package-owns-its-own-parts.md) and the spec: shared tool configs live in
   `@kalfa/quality`.
 - Settled-record search (`rg -il` over decisions, glossary, patterns, runbooks and guidelines, for "stryker",
   "mutant", "mutation test", "visual test", "integration law"): no decision covers mutation tooling; the one runbook

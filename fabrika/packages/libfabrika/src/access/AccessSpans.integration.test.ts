@@ -107,7 +107,7 @@ const SIG_MARK = "sig-marker-3f71";
 const MARKS = [M_MARK, SAW_MARK, SIG_MARK];
 
 // Every ledger is a fresh node:sqlite file in its own temp folder. The scope that opens it closes
-// the connection, then removes the folder (0061).
+// the connection, then removes the folder (1802).
 const folder = Effect.acquireRelease(
   Effect.sync(() => mkdtempSync(join(tmpdir(), "p9-spans-"))),
   (path) => Effect.sync(() => rmSync(path, { recursive: true, force: true })),

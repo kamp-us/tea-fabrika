@@ -101,7 +101,7 @@ negations, and law CI5 holds them.
   processes, so this plan checks what actually runs.
 - Elm and Erlang/OTP have no counterpart: build caching is outside them.
 
-Decision 0099 is the rule this follows: turbo picks what runs and replays unchanged tasks from the cache. Decision 0098
+Decision 2523 is the rule this follows: turbo picks what runs and replays unchanged tasks from the cache. Decision 2563
 (each package owns its parts) argues for moving tests into packages over time; Q2 names the one move that pays now.
 
 ## The shape

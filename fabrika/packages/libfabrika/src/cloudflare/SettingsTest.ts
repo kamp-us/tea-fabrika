@@ -1,4 +1,4 @@
-// T753, fabrika/. A caller supplies real entry points, storage and output collectors (0062).
+// T753, fabrika/. A caller supplies real entry points, storage and output collectors (1805).
 import { describe, expect } from "@effect/vitest";
 import { Effect, Exit, Option, type Scope } from "effect";
 import * as fc from "fast-check";

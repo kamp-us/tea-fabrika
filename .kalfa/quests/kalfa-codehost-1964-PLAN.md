@@ -54,8 +54,8 @@ No app, CI, grant, review, watch, snapshot, git or live-host work.
   the intended effect of a repeat. [GitHub Checks](https://docs.github.com/en/rest/checks/runs) creates by
   `head_sha` and updates by provider run ID. The package promises the effect of setting one named check on one
   repository's commit, not that the underlying POST is inherently safe to retry. Keep provider IDs, lookup,
-  permissions and translation at the edge (decisions [0048](../decisions/0048-each-adapter-is-an-entry-point.md)
-  and [0050](../decisions/0050-a-vendor-client-is-its-own-package.md)). The private code in PR #3066 already
+  permissions and translation at the edge (decisions [1715](../decisions/1715-each-adapter-is-an-entry-point.md)
+  and [1746](../decisions/1746-a-vendor-client-is-its-own-package.md)). The private code in PR #3066 already
   looks up then creates or updates, under a permit on that writer. Its live behavior is not evidence for this plan.
 - The [owner-confirmed protocol](https://github.com/kamp-us/tea-fabrika/issues/1755#issuecomment-7067348440)
   and its [value sketch](https://github.com/kamp-us/tea-fabrika/issues/1755#issuecomment-7067348682) settle the
@@ -124,13 +124,13 @@ declare const postCheck: (
   not an ambiguous write or a generic refusal. The adapter owns the evidence needed to tell a missing commit
   from a hidden repository or a refusal.
 - Write one named `codehost.postCheck` span per run using `writerOf`. Record `vcs.ref.head.revision` for the
-  requested commit, as in decision [0079](../decisions/0079-spans-made-outside-the-app-reach-the-span-log-two-ways.md),
+  requested commit, as in decision [1882](../decisions/1882-spans-made-outside-the-app-reach-the-span-log-two-ways.md),
   and `kalfa.codehost.repository` as on existing writers. On success record the returned state as
   `kalfa.codehost.check.state`; do not call it `vcs.change.state`, which describes a change request. Leave free-form
   check names out of both span and recorded write metadata. No grant secrets or hidden causes in new attributes
   or events. Readback uses the existing `codehost.get` path from #1955, not a new tracing policy.
   [VCS names](https://opentelemetry.io/docs/specs/semconv/registry/attributes/vcs/) ·
-  [Decision 0063](../decisions/0063-every-kalfa-package-traces-every-step-and-spans-live-on-their-own-ledger-log.md)
+  [Decision 1807](../decisions/1807-every-kalfa-package-traces-every-step-and-spans-live-on-their-own-ledger-log.md)
 - After implementation, give #1972 these names from `@kalfa/codehost`: `Check.CheckPost` (schema and input
   type), `Check.Check` (the held result), `Check.postCheck`, `CodeHost.PostCheckWriter`, and `Errors.PostCheckError`.
   The definite error is `new NoSuchCommit({ id: commit })` from `@kalfa/git/Repository`. From

@@ -101,7 +101,7 @@ the value itself can be closed.
 
 - `rg -il` over `.kalfa/decisions`, `.kalfa/glossary`, `.kalfa/patterns`, `.kalfa/runbooks` for "forge|forged",
   "static block|#private|private field|unforgeable|capabilit", and "test control|memory host|in-memory|test
-  double|stand-in". The "forge" hits (0063, 0065, 0070, 0074, 0075, 0078, 0093) are about keys, admissions and
+  double|stand-in". The "forge" hits (1807, 1811, 1830, 1873, 1874, 1881, 2350) are about keys, admissions and
   verdicts, not this. "capabilit" hits 0044 and `GLOSSARY-MAP.md:253`, where "capability" is an Identity word, so
   this plan does not use it as a name. No note rules on test controls.
 - `.kalfa/patterns/effect-services-and-layers.md` (a `next/` pattern, read as guidance): a service is a

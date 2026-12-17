@@ -5,7 +5,7 @@ Plancheck-Version: 3
 This is the kalfa packages (`kalfa/`): `@kalfa/program`, its core and its ledger entry point. It is not today's frozen
 version and not `next/`. The ticket is https://github.com/kamp-us/tea-fabrika/issues/2144. Its parent is the settled
 protocol, https://github.com/kamp-us/tea-fabrika/issues/1765, with the owner's answers from
-https://github.com/kamp-us/tea-fabrika/issues/1900, and decision 0065 (processes follow OTP). The branch
+https://github.com/kamp-us/tea-fabrika/issues/1900, and decision 1811 (processes follow OTP). The branch
 `umut/t2144-facts-on-ledger` stacks on 2136's branch `umut/t2136-process-registry`
 (https://github.com/kamp-us/tea-fabrika/pull/3274, in the merge queue) with origin/main merged in, so 2136's registry,
 2140's `JournalLedger` and 2086's `streams` and `wait` are all here. It lands as one pull request, after 3274.
@@ -55,7 +55,7 @@ brief. The ones under 80% come first.
    handed to 2138 ("What later tickets need from this"), written at the points the registry already changes a name's
    life. 2138 then reads the reasons this writes, and adds the `Down` message.
 4. **The `exited` fact's reason is narrower than `ExitReason`: `normal`, `shutdown`, `killed` or `defect` (75%).**
-   Decision 0065 says "The exit reason `taken_over` is seen only in the Supervisor's records", and a takeover keeps the
+   Decision 1811 says "The exit reason `taken_over` is seen only in the Supervisor's records", and a takeover keeps the
    pid, so no pid exits as taken over. `noproc` is an answer to a monitor or a link, never how a pid ended (glossary,
    **Exit reason**). So the fact's schema refuses both, and an invalid fact cannot be written.
 5. **The fold: the newest `started` on a stream is the live one, unless its pid has an `exited` (75%).** Two places
@@ -110,7 +110,7 @@ Ledger is `ProgramUnavailable` with the failure as its `reason`. Time and sender
 
 ## How others do it
 
-- **Erlang/OTP** (decision 0065). `global:register_name/2` keeps one cluster-wide name table; `global:whereis_name/1`
+- **Erlang/OTP** (decision 1811). `global:register_name/2` keeps one cluster-wide name table; `global:whereis_name/1`
   answers a pid or `undefined`, on any node. When a node goes down, `global` removes the names its pids held. A pid
   ends with one exit reason, and `erlang:monitor` delivers it in `{'DOWN', Ref, process, Pid, Reason}`, where `noproc`
   is the answer for a pid that is gone, not a way to end. (https://www.erlang.org/doc/apps/kernel/global.html and
@@ -132,8 +132,8 @@ Ledger is `ProgramUnavailable` with the failure as its `reason`. Time and sender
 
 - `rg -il` for "exited", "started fact", "registry", "processes/", "place", "where a process runs", "exit reason",
   "taken_over" over `.kalfa/decisions`, `.kalfa/glossary`, `.kalfa/patterns`, `.kalfa/runbooks` and
-  `kalfa/program/GLOSSARY.md`. Read: decisions 0007, 0009, 0065, 0066 (Agents reads Program's registry, no second
-  list), 0076, 0090, 0091; `GLOSSARY-MAP.md`; the Program and Ledger glossaries; the pattern
+  `kalfa/program/GLOSSARY.md`. Read: decisions 0007, 0009, 1811, 1815 (Agents reads Program's registry, no second
+  list), 1878, 0090, 0091; `GLOSSARY-MAP.md`; the Program and Ledger glossaries; the pattern
   `effect-errors-keep-their-cause.md`.
 - Issues: 1765 and 1900 with every comment; 2136, 2137, 2138 (with 2139's `ExitReason` comment), 2142 and 2143, each
   for the shape it reads from this one; 1864 (an id from the act's id plus a fixed name); 1870 (`<Package>Unavailable`).
@@ -178,7 +178,7 @@ export const NoProc = Schema.TaggedStruct("noproc", {});
 export const ExitReason = Schema.Union([Normal, Shutdown, Killed, Defect, TakenOver, NoProc]);
 
 // internal/facts.ts
-/** How a pid ended, as a fact says it: a takeover keeps the pid (0065), and noproc is an answer, not an end. */
+/** How a pid ended, as a fact says it: a takeover keeps the pid (1811), and noproc is an answer, not an end. */
 export const Ended = Schema.Union([Normal, Shutdown, Killed, Defect]);
 
 export const Started = Schema.TaggedStruct("started", {
@@ -529,12 +529,12 @@ the lead, with its lean.
 
 ## Findings
 
-1. **The glossary's Exit reason lists `taken_over` as how a process ended; decision 0065 says it is seen only in the
+1. **The glossary's Exit reason lists `taken_over` as how a process ended; decision 1811 says it is seen only in the
    Supervisor's records and the pid is kept.** Proof: `kalfa/program/GLOSSARY.md` (**Exit reason**, **Taken over**) and
-   `.kalfa/decisions/0065-program-processes-follow-otp.md` (Consequences). This plan follows 0065 for the `exited` fact
+   `.kalfa/decisions/1811-program-processes-follow-otp.md` (Consequences). This plan follows 1811 for the `exited` fact
    (doubt 4); the glossary line wants 2142's wording.
 2. **Nothing keeps other writers out of `processes/`.** Today's version lets only the brain write it
-   (`next/packages/libfabrika/src/processes/Process.ts`, line 129). In `@kalfa/program` the guard is the app's (0065),
+   (`next/packages/libfabrika/src/processes/Process.ts`, line 129). In `@kalfa/program` the guard is the app's (1811),
    but no app admission for `processes/` or `supervisor/` exists or is ticketed.
 3. **The test suite still says "place" for a process's part of a journal.** `kalfa/program/src/laws/journal.ts`
    (`places`, "J5 property: places do not mix"), `laws/support.ts` (`placeOf`, `isPlace`) and `laws/tools.ts`. These are

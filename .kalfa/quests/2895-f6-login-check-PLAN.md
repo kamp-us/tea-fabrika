@@ -58,8 +58,8 @@ line maps `out.requests` through `stepOf`. Same check, one source.
 
 ## Searched first
 
-- `rg -il "test-support"` and `rg -il "login"` over `.kalfa/decisions`, `.kalfa/patterns`: decision 0098 says each module owns its
-  own test support, split once a shared file grows past a few hundred lines. `Apps.test-support.ts` is 128 lines and grows by about 20. Nothing rules where a GitHub app check lives. 0103 and 0028 are about how the app logs in, not about tests.
+- `rg -il "test-support"` and `rg -il "login"` over `.kalfa/decisions`, `.kalfa/patterns`: decision 2563 says each module owns its
+  own test support, split once a shared file grows past a few hundred lines. `Apps.test-support.ts` is 128 lines and grows by about 20. Nothing rules where a GitHub app check lives. 2655 and 0028 are about how the app logs in, not about tests.
 - The line's plans: `.kalfa/quests/2829-codehost-test-cleanups-PLAN.md` (F7 over both hosts, the login check, its Findings name
   this gap), `.kalfa/quests/kalfa-codehost-2735-PLAN.md` (made `granted` and `HOSTS`).
 - `.oxlintrc.json:5`: 1,000-line cap, no override for either test file.

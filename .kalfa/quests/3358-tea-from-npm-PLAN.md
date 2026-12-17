@@ -78,7 +78,7 @@ package and no `fabrikalfa/` file imports tea) was checked name by name against 
 `import { ... } from "@demlik/tea..."` name looked up in the subpath's `.d.ts` exports). Only `answerOf` is missing:
 `kalfa/program/src/internal/process.ts` and `kalfa/program/src/internal/answers.test.ts`. (The scan also flags
 `forAll` in `next/apps/fabrika/src/exam/laws-scan.integration.test.ts`; that file's tea imports are text it scans, and
-0.31.0 flags it the same.) Neither repo imports `@demlik/tea/resilience` or `@demlik/tea/work-queue`, so the ADR 0047
+0.31.0 flags it the same.) Neither repo imports `@demlik/tea/resilience` or `@demlik/tea/work-queue`, so the ADR 1712
 concept exports (demlik#1057, #1043, #1044, #1048, #1055) break nothing here.
 
 The breaks the changelog names, against what we use:

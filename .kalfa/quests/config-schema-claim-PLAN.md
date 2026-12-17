@@ -45,8 +45,8 @@ Schema.makeFilter(uniqueByName, { toJsonSchema: () => ({ uniqueItems: true }) })
   bug while probing ci's jobs.
 - `rg -il` over `.kalfa/decisions`, `.kalfa/glossary`, `.kalfa/patterns`, `.kalfa/runbooks`, `kalfa/config/README.md`
   and `kalfa/config/GLOSSARY.md` for "json schema", "toJsonSchema|ajv", "editor's|editor schema",
-  "single source|one tree". Hits: decision 0089 ("the editor's JSON Schema takes exactly what the start takes", the
-  rule this ticket guards), 0087 (records' JSON Schema, not this), `.kalfa/patterns/settings.md` (`next/` only),
+  "single source|one tree". Hits: decision 1981 ("the editor's JSON Schema takes exactly what the start takes", the
+  rule this ticket guards), 1914 (records' JSON Schema, not this), `.kalfa/patterns/settings.md` (`next/` only),
   config's README (sections "The schema and the reference" and on duration text). No glossary word covers this.
 - Code read on main (`b20313e`, the branch base): `kalfa/config/src/JsonSchema.ts`, `src/internal/schema.ts`,
   `src/internal/check.ts` (`rule`, line 196), `src/SettingGroup.text.test.ts` (W1, X1, X1b, X2, X3),

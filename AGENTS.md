@@ -9,18 +9,19 @@ in a chat or an agent's memory is in the wrong place: write it here.
 
 **Standard tools first.** Use each tool's defaults and its own configuration (GitHub, Vitest, Turborepo, oxlint, pnpm,
 git). Custom tooling is added only as a kalfa package or part of one, and only where no tool holds the line
-([0100](./.kalfa/decisions/0100-skills-say-what-good-looks-like.md)). Each package owns its own config, scripts and
-tests ([0098](./.kalfa/decisions/0098-each-package-owns-its-own-parts.md)).
+([2602](./.kalfa/decisions/2602-skills-say-what-good-looks-like.md)). Each package owns its own config, scripts and
+tests ([2563](./.kalfa/decisions/2563-each-package-owns-its-own-parts.md)).
 
 **Two versions.** `fabrika/` is what we build; read [`fabrika/AGENTS.md`](./fabrika/AGENTS.md) before you touch it.
 Older records call it `next/`. `frozen/` is today's version: its own pnpm workspace
 (`pnpm --dir frozen install --frozen-lockfile`), kept running for daily use, and nothing builds on it; the root's checks
-and CI never read it
-([0119](./.kalfa/decisions/0119-one-top-folder-per-domain-frozen-in-its-own-workspace-kalfa-a-thin-host.md)). A search
+and CI never read it, except oxlint, which lints it too
+([3519](./.kalfa/decisions/3519-one-top-folder-per-domain-frozen-in-its-own-workspace-kalfa-a-thin-host.md),
+[3649](https://github.com/kamp-us/tea-fabrika/issues/3649)). A search
 finds both, so check each file's path and say which version a claim is about. If your brief does not say which version,
 new work is `fabrika/`. Until `fabrika/`'s Electron window is back, a small visual tryout in today's app is allowed; its
 lesson goes into `fabrika/`, rethought. `fabrikalfa/` is a folder of packages, neither version: `app/` runs this repo's own work
-([0101](./.kalfa/decisions/0101-fabrikalfa-exists-so-we-can-leave-github.md)); its words are in
+([2626](./.kalfa/decisions/2626-fabrikalfa-exists-so-we-can-leave-github.md)); its words are in
 [`fabrikalfa/GLOSSARY.md`](./fabrikalfa/GLOSSARY.md).
 
 ## Finish your task
@@ -62,8 +63,8 @@ Run the narrowest check that covers the change; a change to Markdown alone needs
 the records checks and the format check, since the other passes never read Markdown. Fix a lint finding in the code, never by switching its rule off. Never run a test on
 the laptop that sends a real signal, calls `launchctl` or starts Electron.
 
-On a pull request, CI's lint skips the three passes that read the whole repo (`lint:dead`, `lint:layers`,
-`lint:boundaries`); the merge queue and main run all but `lint:dead`, which runs after merge in main's scheduled run.
+On a pull request and in the merge queue, CI's lint runs every pass but `lint:dead`, which reads the whole repo and
+runs after merge in main's scheduled run.
 So a green pull request does not prove `pnpm lint`: run it yourself before you call a code change done.
 
 ## This repo is public

@@ -1,4 +1,4 @@
-Approved by the lead agent, builds 0043, 0054, 0555, 0557, 0579, 0587, 0589, 0594; body 4b96ac49a338
+Approved by the lead agent, builds 0043, 1787, 0555, 0557, 0579, 0587, 0589, 0594; body 4b96ac49a338
 Plancheck-Version: 3
 
 # Plan: the mock sweep in libfabrika's top `src/` files (`Id`, `Id.cause`, `check`), in next/

@@ -823,7 +823,7 @@ This one plan covers every slice; the lead approves it once, and each slice's br
     [the lead tooling fast track](../../../.agents/skills/lead/SKILL.md#lead-tooling-is-fast-tracked)
     (call 5).
   - No owner read before a merge: 0168's fast track and.
-  - A red typecheck or lint in a test file after a lead merge of main: the lead fixes it under 0144. A native stacked child follows 0004 instead.
+  - A red typecheck or lint in a test file after a lead merge of main: the lead fixes it under 3618. A native stacked child follows 0004 instead.
 - **Field rows:** one per step, the same day, as every hand-run step.
 
 ## Files

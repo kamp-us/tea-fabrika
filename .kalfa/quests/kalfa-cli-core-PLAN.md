@@ -44,7 +44,7 @@ export const main = (args: ReadonlyArray<string>) =>
 
 ## Calls under 80%, read these first
 
-Each picks how the code does what the ticket and decision 0079 already say. The plan takes each lean and goes on.
+Each picks how the code does what the ticket and decision 1882 already say. The plan takes each lean and goes on.
 
 - **A store that does not load prints `kalfa: warning: <message>` (75%).** The ticket asks for "a warning on standard
   error" and gives no shape. The owner's answer on the ticket fixed `kalfa: <message>` for a failure, and a warning is
@@ -54,7 +54,7 @@ Each picks how the code does what the ticket and decision 0079 already say. The 
   line, so the lead may hold it for the owner. Separable: only `warning` in `kalfa/cli/src/internal/print.ts` and the
   pinned text in K27 change.
 - **A tracer whose own span calls throw is not guarded (75%).** The ticket's failing tracer is one that "cannot reach
-  its store": decision 0079 names a missing client key and an app out of reach. Those fail when the Layer builds, or in
+  its store": decision 1882 names a missing client key and an app out of reach. Those fail when the Layer builds, or in
   the store's background sender and its closing step, and K27 covers each. A tracer whose `span()` or `end()` throws in
   the middle of a run would end the run 2. Wrapping every span call costs an indirection on every span of every run, for
   a fault of a store package we write ourselves. What settles it: the lead's read. Separable: one function in
@@ -142,12 +142,12 @@ export const around: <A>(layer: Option.Option<Layer.Layer<unknown, unknown, Plat
 
 - `around` takes only `Tracer.Tracer` from the built context (`Context.getOption`) and runs `run` under
   `Effect.withTracer`. The store's other services, such as the `Exporter.Flusher` Effect's OTLP Layer gives, or a
-  `Console` a store might give, never reach a handler (call, 85%: decision 0079 makes the store a place for spans only,
+  `Console` a store might give, never reach a handler (call, 85%: decision 1882 makes the store a place for spans only,
   and a store that swapped a subcommand's `Console` would change what it prints).
 - A refused read, two stores, or a store with no `default` condition all give no tracer and become the refusal that
   `cli.find` fails with inside `cli.run`, so every refusal still prints one `kalfa: <message>` line and ends 2 from the
   one place that picks exit codes. Order: the read, then `pick`, then `load`.
-- A dependency may have both `kalfa.cli` and `kalfa.spans`: it is a subcommand and the store (call, 90%: decision 0079
+- A dependency may have both `kalfa.cli` and `kalfa.spans`: it is a subcommand and the store (call, 90%: decision 1882
   puts `kalfa trace` and the span log store in one package, `@kalfa/telemetry`).
 - Loading the store makes no span, since there is no tracer yet. No new span and no new attribute (call, 80%: the store
   knows itself, so a `kalfa.cli.store` attribute tells it nothing).
@@ -202,7 +202,7 @@ Variants:
 
 ## What fact is lost if it is not recorded now
 
-- Every span of a run: without the store they are dropped, as decision 0079 says. With it, the spans slice 2 added
+- Every span of a run: without the store they are dropped, as decision 1882 says. With it, the spans slice 2 added
   (which packages loaded, which root name ran, how many errors and warnings, the exit code, `kalfa`'s version) reach the
   span log for the first time.
 - That a store did not load: the warning line is the only record, since its spans are the ones dropped.
@@ -319,7 +319,7 @@ The ticket's other criteria closed with slices 1 and 2. When this slice lands th
 
 ## Calls taken
 
-Each picks how the code does what the ticket and decision 0079 already say. Those under 80% are at the top.
+Each picks how the code does what the ticket and decision 1882 already say. Those under 80% are at the top.
 
 - **One pull request.** 85%. About 120 product lines; the store lands whole or not at all.
 - **Only the tracer reaches the run.** 85%. Under "The shape".
@@ -375,7 +375,7 @@ Estimate: 4 steps, $32
   spans go for one run. A direct dependency names the entry point that builds it in its `kalfa.spans` field; with none,
   the spans go nowhere." _Avoid_: span store, exporter, sink, backend. Its line links Telemetry's glossary for the word.
 - `kalfa/cli/README.md`: the section "The store".
-- No decision record: decision 0079 and the ticket settle every call here, and the calls under 80% each change one
+- No decision record: decision 1882 and the ticket settle every call here, and the calls under 80% each change one
   function before any store package exists.
 
 ## What this cannot tell us
@@ -395,7 +395,7 @@ None.
 
 ## Findings
 
-1. **A store package must bound its own closing step.** Decision 0079 says a run with the app out of reach drops its
+1. **A store package must bound its own closing step.** Decision 1882 says a run with the app out of reach drops its
    spans and still runs. `kalfa` waits for the store's closing step, as OpenTelemetry's shutdown does, so a store that
    waits forever for the app would hold the command open. Effect's `OtlpTracer.layer` has `shutdownTimeout` for this.
    The Telemetry build ticket that writes the `kalfa.spans` entry should take a time limit from a setting. This was the

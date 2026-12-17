@@ -561,8 +561,7 @@ const servedAndMemory = (texture: Drawn<typeof serveTexture>) =>
             { type: call.type, body: JSON.parse(call.body), metadata: JSON.parse(call.metadata) },
             call.expectedRevision === undefined
               ? undefined
-              : // oxlint-disable-next-line fabrika/no-type-assertions -- edge: a revision sent past its brand, as the wire carries it
-                { expectedRevision: call.expectedRevision as Revision },
+              : { expectedRevision: call.expectedRevision as Revision },
           ),
         );
 
@@ -635,9 +634,7 @@ const servedAndMemory = (texture: Drawn<typeof serveTexture>) =>
         Stream.runCollect(
           memory.read(
             call.stream,
-            // oxlint-disable-next-line fabrika/no-type-assertions -- edge: a revision sent past its brand, as the wire carries it
             call.after as Revision,
-            // oxlint-disable-next-line fabrika/no-type-assertions -- edge: types sent as the wire carries them, empty included
             call.types === undefined
               ? undefined
               : { types: call.types as [string, ...Array<string>] },
@@ -734,7 +731,6 @@ it.effect.prop(
 
       for (const bad of BAD_CALLS) {
         // A rejection is a defect here, and an answer of any kind a success: the call must reject.
-        // oxlint-disable-next-line fabrika/no-type-assertions -- edge: a call sent past the wire's types, as another object can send one
         const exit = yield* Effect.exit(Effect.promise(() => calls[bad.call](bad.value as never)));
 
         expect(answerKind(exit), `${bad.call} ${JSON.stringify(bad.value)}: dies`).toBe("defect");

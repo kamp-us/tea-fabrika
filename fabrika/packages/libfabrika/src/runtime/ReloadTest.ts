@@ -861,7 +861,7 @@ const NAME = "counter:1";
 // Each run opens real SQLite files and runners; 100 runs took about 10 to 40 s on a laptop.
 const TIMEOUT = 300_000;
 
-// The oracle's own answer shape, pinned to the public schema (0135).
+// The oracle's own answer shape, pinned to the public schema (3592).
 const SwapAnswer = Schema.TaggedUnion({
   same: {},
   swapped: { was: Schema.String },
@@ -878,7 +878,7 @@ expectTypeOf<(typeof Swapped.cases)["refused"]["Type"]["reason"]>().toEqualTypeO
   "shape" | "newer" | "load"
 >();
 
-// 0135: the swap request restated here is pinned to the runner's own parameter.
+// 3592: the swap request restated here is pinned to the runner's own parameter.
 type SwapRequest = { readonly load: string; readonly program: string; readonly hash: string };
 
 expectTypeOf<Parameters<Session["runner"]["swap"]>[0]>().toEqualTypeOf<SwapRequest>();
@@ -1014,7 +1014,7 @@ const inWorld = <A, E>(
     }),
   );
 
-// Fact bodies are read back as JSON: these shapes are the plan's, pinned to the runtime record (0135).
+// Fact bodies are read back as JSON: these shapes are the plan's, pinned to the runtime record (3592).
 type SwappedFact = { readonly program: string; readonly hash: string; readonly was: string };
 
 type RefusedFact = {

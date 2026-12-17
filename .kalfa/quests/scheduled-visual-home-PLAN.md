@@ -98,7 +98,7 @@ Calls I made, each with its note:
 - **The rule lives in `Home.ts`, not `Setup.ts`.** `Home.ts` is the one place that says what a fresh home keeps; its
   doc already promises "a toolchain's home … is kept". `Setup.ts` only passes the host. 95%.
 - **`kalfa/quality` may name `PLAYWRIGHT_BROWSERS_PATH`.** Pull request 2567's body says the setup "names no app and no
-  repo path". A tool's own variable is neither, and decision 0100 (use each tool's own setting) points here. 85%; the
+  repo path". A tool's own variable is neither, and decision 2602 (use each tool's own setting) points here. 85%; the
   doubt is only whether the owner reads "no app" more widely. If so, the fallback is option E, same laws.
 - **The host is a parameter, not read inside.** `freshHome(env, temp, host)` with `host = { platform, homedir }`, so the
   laws can pass a platform this machine is not, and a `HOME`-less case. `Setup.ts` passes `process.platform` and

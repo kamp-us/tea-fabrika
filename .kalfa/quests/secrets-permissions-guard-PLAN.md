@@ -15,7 +15,7 @@ check, guard and provide (https://github.com/kamp-us/tea-fabrika/pull/2674) and 
 import { Model, Permission, Relation } from "@kalfa/permissions";
 import * as PermissionsMemory from "@kalfa/permissions/memory";
 import { Secret } from "@kalfa/secrets";
-// The whole idea, a sketch. The model is made up by the test, as decision 0056 asks: Permissions names no app.
+// The whole idea, a sketch. The model is made up by the test, as decision 1793 asks: Permissions names no app.
 import { Effect } from "effect";
 
 const vault = Model.make("vault")
@@ -50,7 +50,7 @@ MayFetchSecret.check("person:ann", TurnKey.object).pipe(
 );
 ```
 
-The product code of Secrets does not change: the fit was designed in (decision 0057, `Name.Proof`, `Secret.make`'s
+The product code of Secrets does not change: the fit was designed in (decision 1796, `Name.Proof`, `Secret.make`'s
 `fetch` key) and type-checked on a stand-in in Permissions' `Guard.types.test.ts` (G2). This pull request makes it
 real: Secrets' own laws build a real Permissions proof, so a change on either side that breaks the fit turns a
 Secrets law red. What changes is laws, one dev dependency, the two lint configs that must know the new edge, and the
@@ -81,7 +81,7 @@ None under 80%. The calls, each with how sure I am:
   files too (no `testFiles` key in that file, and B12 is not among the rules `testFiles` turns off), so a test import
   is red without it. The codehost precedent does the same for `kalfa-github`. The core-only line stays with the layers.
 - **No helper for "check, record, provide" in Secrets (90%).** The brief bars wrappers the ticket does not ask for, the
-  map's lean is "the app records; the packages do not" (decision 0047), and Permissions' README already shows the
+  map's lean is "the app records; the packages do not" (decision 1712), and Permissions' README already shows the
   shape. The app writes it in https://github.com/kamp-us/tea-fabrika/issues/2667. This ticket's law proves the shape
   composes with a fetch.
 - **A store that cannot answer (`PermissionsUnavailable`) is checked by type here, not by a run (80%).** Making one at
@@ -92,7 +92,7 @@ None under 80%. The calls, each with how sure I am:
 ## Searched first
 
 - The ticket, its amendment, the map 2659 whole, the settled comment, tickets 2092 (closed), 2093, 2667 and 2687.
-- Decisions 0047, 0056, 0057, 0091, 0098, 0103 whole. `rg -il` over `.kalfa/decisions`, `.kalfa/glossary`,
+- Decisions 1712, 1793, 1796, 0091, 2563, 2655 whole. `rg -il` over `.kalfa/decisions`, `.kalfa/glossary`,
   `.kalfa/patterns`, `.kalfa/runbooks` for "proof|guard", "arrow", "record wide|decision record"; every kalfa hit read.
 - `kalfa/secrets`: `README.md`, `GLOSSARY.md`, `package.json`, `src/Secret.ts`, `src/Name.ts`, `src/internal/use.ts`,
   `src/Fetch.test-support.ts`, `src/Fetch.test.ts`, `src/Secret.types.test.ts`, `src/Package.test.ts`; the exports of
@@ -114,11 +114,11 @@ None under 80%. The calls, each with how sure I am:
 - **Effect 4.1.3** (read): a `Context.Service` class is the key of a slot in `R`; `Effect.provideService` removes it.
   A guard is that, after a check. Nothing new.
 - **Zanzibar and SpiceDB** (`.kalfa/research/rebac-rule-words.md`): a check names one subject, one permission and one
-  object. Decision 0057's object compare is the "for this resource and no other" half.
+  object. Decision 1796's object compare is the "for this resource and no other" half.
 - **Decision logs** (from memory, not fetched): Open Policy Agent's host writes one decision log entry per query, the
   allowed and the denied, with the input and the result. Honeycomb's wide events and Stripe's canonical log lines
   (the design reference) say the same: one record per decision, every field known. Here the app writes it from the
-  three plain fields both answers carry, and the libraries stay usable alone (decision 0047).
+  three plain fields both answers carry, and the libraries stay usable alone (decision 1712).
 
 ## The shape
 
@@ -224,7 +224,7 @@ valid, distinct names whose segments are drawn.
 
 | Law                                                                                                                                                                                                                                                         | Kind                 | Inputs                                 | Plant (the wrong rule that turns it red)                                                                                                                                                                                                                                                                                                                | File                |
 | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
-| G1 the guard's type: errors gain `Denied` and `PermissionsUnavailable`, the proof key leaves, `RelationshipStore` joins; `provide` leaves only `Secrets`; another class's guard leaves the key; a non-secret object does not compile                        | type                 | none: a type law has no run-time input | in `kalfa/permissions/src/Proof.ts` rename `object` to `target`: `Secret.make(..., { fetch: MayFetchSecret })` stops compiling (decision 0057); in `Secret.ts` drop `I` from the needs: the "another class" line is red; in `Permission.ts` type `guard`'s result with `R` in place of `Exclude<R, Self>`: the services line is red                     | Guard.types.test.ts |
+| G1 the guard's type: errors gain `Denied` and `PermissionsUnavailable`, the proof key leaves, `RelationshipStore` joins; `provide` leaves only `Secrets`; another class's guard leaves the key; a non-secret object does not compile                        | type                 | none: a type law has no run-time input | in `kalfa/permissions/src/Proof.ts` rename `object` to `target`: `Secret.make(..., { fetch: MayFetchSecret })` stops compiling (decision 1796); in `Secret.ts` drop `I` from the needs: the "another class" line is red; in `Permission.ts` type `guard`'s result with `R` in place of `Exclude<R, Self>`: the services line is red                     | Guard.types.test.ts |
 | G2 allowed: a guarded fetch gives the store's value, hidden and labeled with the name, asks the store once, and Secrets writes exactly one `Fetched`                                                                                                        | test                 | (a)                                    | in `kalfa/permissions/src/Proof.ts` rename `object` to `target` in `mint`: the fetch dies (`the proof is for undefined`), red at run time too; in `use.ts` record the fact twice: two facts, red; in `Permission.ts` make `guard` provide the proof under no key (`Effect.as(step)` with the slot left empty): the fetch cannot find its proof, red     | Guard.test.ts       |
 | G3 refused: a guarded fetch fails `Denied` with the subject, `fetch` and this secret's object, asks no store and Secrets writes no fact                                                                                                                     | test                 | (b) (c) (d) (e)                        | in `kalfa/permissions/src/internal/walk.ts` skip the object match: (c) fetches; skip the subject match: (d) fetches; take any relation of the type: (e) fetches; in `Permission.ts` make `guard` run the step whatever the check answers: the store is asked                                                                                            | Guard.test.ts       |
 | G4 another secret's proof: a guard or a check-and-provide on another declared secret's object, whose check passes, dies with a defect naming both objects, asks no store and writes no fact                                                                 | test                 | (f) (g)                                | in `use.ts` drop `prove`: (f) fetches the wrong value; compare with `startsWith`: one direction of (g) fetches; compare only after the read: the store is asked; fail with a typed error in place of `Effect.die`: the defect check is red                                                                                                              | Guard.test.ts       |
@@ -242,7 +242,7 @@ this size.
 | -------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
 | A fetch with the guard type-checks: errors gain `Denied` and `PermissionsUnavailable`, the proof leaves, `RelationshipStore` takes its place | G1                         |
 | ~~The same for a signing key's `sign`~~                                                                                                      | dropped by the amendment   |
-| A law builds a real Permissions proof, so a rename of its `object` breaks a Secrets test (decision 0057)                                     | G1 (compile), G2 (run)     |
+| A law builds a real Permissions proof, so a rename of its `object` breaks a Secrets test (decision 1796)                                     | G1 (compile), G2 (run)     |
 | A proof from a guard on another secret stops the fetch as a defect                                                                           | G4                         |
 | A denied check records nothing (Secrets records nothing; the app records the decision)                                                       | G3, W1                     |
 | An arrow test model: a new admin fetches with no write per secret                                                                            | moves to 2093 (see Doubts) |
@@ -299,7 +299,7 @@ About 450 test lines, about 25 lines of config and docs, no product code. One ag
 Checks at the end: `pnpm format`, `pnpm lint`, `nice -n 15 pnpm exec vitest run kalfa/secrets/src/Guard.test.ts
 kalfa/secrets/src/Guard.types.test.ts kalfa/secrets/src/Package.test.ts --maxWorkers=3`, then the affected tests,
 `pnpm check` and `pnpm typecheck`. The affected run must include `@kalfa/secrets` when only `kalfa/permissions`
-changes: that is the point of decision 0057's law.
+changes: that is the point of decision 1796's law.
 
 ## What this cannot tell us
 
@@ -308,7 +308,7 @@ changes: that is the point of decision 0057's law.
 - The record laws prove the app's shape composes; they do not prove 2667 writes it. 2667's own "A refused ask writes a
   refused record" test does.
 - `Effect.provideService(MayFetchSecret, forged)` still puts an unsealed value in the slot, and Secrets accepts any
-  value with the right `object` (decision 0057 leaves the seal to Permissions; its README says only `provide` and
+  value with the right `object` (decision 1796 leaves the seal to Permissions; its README says only `provide` and
   `guard` check it). No law here closes that.
 
 ## Open questions

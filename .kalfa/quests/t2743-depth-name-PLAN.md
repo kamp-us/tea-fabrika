@@ -82,7 +82,7 @@ None under 80%. The two closest calls:
 - A dry run on this box with both names set to `full`: `configured` lists only `FABRIKA_TEST_DEPTH=a18b…`. The kalfa
   name is stripped today, which is the ticket's comment, seen.
 - Settled notes: `rg -il` for test depth, the two names, `runsFor`, `globalEnv`, strict env, repo test, over
-  `.kalfa/decisions`, `glossary`, `patterns`, `runbooks`. One hit: decision 0099 (turbo on pnpm, its own settings
+  `.kalfa/decisions`, `glossary`, `patterns`, `runbooks`. One hit: decision 2523 (turbo on pnpm, its own settings
   first). Nothing decides the depth name beyond the kalfa-quality-vitest plan and ticket 2235.
 - `.github/ci/config.mjs` is not touched (open pull request https://github.com/kamp-us/tea-fabrika/pull/2797 owns it).
   Depth is not a `CI_CONFIG` key and does not become one.

@@ -1,6 +1,6 @@
 /**
  * The Ledger object's connections: the gateway's three handlers that sign a connection in with the app's sign-in, then answer the remote ledger's wire on it
- * against the object's own Ledger (decision 0076). The object sleeps between frames, so all a connection holds lives in its note: waiting for its hello,
+ * against the object's own Ledger (decision 1878). The object sleeps between frames, so all a connection holds lives in its note: waiting for its hello,
  * signed in, or opened on a log.
  *
  * **Details**
@@ -107,7 +107,6 @@ export const gateway = <C extends Plain, P extends Plain, A extends Plain>(
           if (call._tag === "Follow") {
             const follows = yield* Follows;
             const followed = yield* Effect.exit(
-              // oxlint-disable-next-line fabrika/no-type-assertions -- edge: a wire's number handed on unbranded, for the follow's own check
               follows.follow(
                 readerOf(connection.id),
                 call.ref,
@@ -132,7 +131,6 @@ export const gateway = <C extends Plain, P extends Plain, A extends Plain>(
           }
 
           const parked = yield* ParkedWaits;
-          // oxlint-disable-next-line fabrika/no-type-assertions -- edge: a wire's number handed on unbranded, for the parked wait's own check
           const waited = yield* Effect.exit(
             parked.wait(readerOf(connection.id), call.stream, call.after as Revision),
           );

@@ -58,10 +58,10 @@ copied from GitHub's description text. A new law G11 covers the next link. A new
 
 - `rg -il "query string|query list|urlparams|repeated key|\[\]="` and `rg -il "kalfa/github|@kalfa/github"` over
   `.kalfa/decisions`, `.kalfa/glossary`, `.kalfa/patterns`, `.kalfa/runbooks`, `.kalfa/research`. Hits read:
-  - `.kalfa/decisions/0092-kalfa-github-checks-its-routes-against-octokits-types-and-sends-their-date.md`: routes are
+  - `.kalfa/decisions/2039-kalfa-github-checks-its-routes-against-octokits-types-and-sends-their-date.md`: routes are
     checked against `@octokit/openapi-types` 29.0.1, and the client sends `2022-11-28`. Followed: the new route in I3 is
     checked the same way, and its key `cwes` is in 29.0.1.
-  - `.kalfa/decisions/0050-a-vendor-client-is-its-own-package.md` and `0058-a-vendor-client-names-no-operation.md`: the
+  - `.kalfa/decisions/1746-a-vendor-client-is-its-own-package.md` and `1797-a-vendor-client-names-no-operation.md`: the
     client names no operation. Followed: `GET /advisories` is declared only inside the integration law.
   - `.kalfa/glossary/GLOSSARY-MAP.md` lines 92-95: GitHub is not a context, so this ticket adds no glossary word.
   - `.kalfa/patterns/effect-errors-keep-their-cause.md`: no bearing; no error changes here.

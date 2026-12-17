@@ -67,7 +67,7 @@ The owner is away. Each is a lane call the lead can take or flip in the build br
    admission.
 3. **The "no runtime Ledger, no React" check is a test, like L15 beside it, not an oxlint rule (65%).** The design
    reference says a check on the shape of code is a lint rule. But `@kalfa/program` has no oxlint config of its own
-   (decision 0098 says each package owns its config), and the root `.oxlintrc.json`'s `no-restricted-imports` override
+   (decision 2563 says each package owns its config), and the root `.oxlintrc.json`'s `no-restricted-imports` override
    for these files would have to copy the root's whole ban list, since an override replaces the rule's options. L15
    (`kalfa/program/src/Package.test.ts`) already guards the ledger entry the same way. I did not check whether oxlint's
    `no-restricted-imports` takes `allowTypeImports`. If the lead prefers lint, it is one override in `.oxlintrc.json`
@@ -136,7 +136,7 @@ The owner is away. Each is a lane call the lead can take or flip in the build br
   tile machine (decided), and types `keys` by input tag instead of `"<program>.<input>"` strings.
 - **Effect RPC** (`effect/unstable/rpc`, recalled): an `RpcGroup` of schemas is shared by client and server, and
   handlers live only on the server. The view here takes the program value, steps and all; see Findings.
-- **The Ledger's own admissions** (read: `kalfa/ledger/docs/reference/LedgerAdmission.md`, decision 0078, and
+- **The Ledger's own admissions** (read: `kalfa/ledger/docs/reference/LedgerAdmission.md`, decision 1881, and
   Identity's `kalfa/identity/src/MembershipLedger.ts`, `Admission` and `admission`): a plain
   `Context.Service<Self, LedgerAdmission>()(key)` tag, a `Layer.sync`, a synchronous `admit` that reads through `tx` and
   answers a `Result`. Identity imports `Revision.make` from the Ledger at runtime; this entry may not, see "Underneath".

@@ -1,5 +1,5 @@
 ---
-status: superseded by ADR-0049
+status: superseded by ADR-1724
 ---
 
 # The bottom is four layers: Ledger, Program, Transport, Identity

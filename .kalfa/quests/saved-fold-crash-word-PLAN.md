@@ -28,7 +28,7 @@ scratch copy, and says so in the pull request.
 
 - **Erlang/OTP.** An exit reason says where a process died, and a supervisor and a log read it; a wrong reason is a
   wrong report, not a cosmetic slip (OTP Design Principles, "Supervisor Behaviour", restart and exit reasons).
-  Decision 0065 (`.kalfa/decisions/0065-program-processes-follow-otp.md`) says process management follows OTP here.
+  Decision 1811 (`.kalfa/decisions/1811-program-processes-follow-otp.md`) says process management follows OTP here.
 - **Mutation testing.** The ticket's check (swap one argument, see if any test fails) is a hand-run mutant, as
   Stryker and PIT run them automatically: a surviving mutant marks a missing test. This plan kills that one mutant.
 - **This repo.** T2853 L5 already holds the throw side of the same phase split, with the same world and generators.

@@ -58,11 +58,11 @@ The owner is away, so every call is taken. Two are under 80%:
   `target = "main"` in its settings).
 - The tickets this one blocks, for what they need from it: 1955, 1957, 1961, 1962, 1963, 1967, 1969,
   2248, 2264 and 2283 (all open).
-- Decisions 0047, 0048, 0050, 0055, 0060, 0063 and 0079, read whole.
+- Decisions 1712, 1715, 1746, 1788, 1799, 1807 and 1882, read whole.
 - `rg -il` over `.kalfa/decisions`, `.kalfa/glossary`, `.kalfa/patterns`, `.kalfa/runbooks` and every
   `kalfa/*/GLOSSARY.md` for "change request id", "numeric id", "host account", "codehost", "read value" and
   "correlated|as unknown as". Hits: Identity's glossary (an outside account is known by its numeric id,
-  never its login), decision 0055, Code hosting's and the map's glossary, 0017, 0060, 0079. No note
+  never its login), decision 1788, Code hosting's and the map's glossary, 0017, 1799, 1882. No note
   settles the shape of a read value or a change request id.
 - The code as built on main: `kalfa/git/src/` (`CommitId.ts`, `Ref.ts`, `Settings.ts`, `Repository.ts`'s
   `Raw` and `make`, `MemoryRepository.ts`'s plain `Store` and `MemoryStore` service, `RepositoryTest.ts`),
@@ -568,7 +568,7 @@ Every law runs in memory on every pull request.
 - **A read's kind is its `name`, not `kind`, 80%.** The design reference keeps `kind` for today's code only.
 - **A description the host has none of is `""`, 80%.** GitHub's `body` is null then; "no text" and "empty
   text" mean the same to every caller here.
-- **Spans hold no title, description or account, 85%** (decision 0063: message text stays out of spans by
+- **Spans hold no title, description or account, 85%** (decision 1807: message text stays out of spans by
   default; an account is a person's).
 - **Three entry points and a root index, as `kalfa/secrets`, 85%.** The GitHub entry point comes with 1969.
 - **Is any of this a setting?** `codehost.list.most` is, with its default of 500. Not settings: the list

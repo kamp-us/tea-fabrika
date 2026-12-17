@@ -12,7 +12,7 @@ triage comment narrowed it. The review-skill item stays on the ticket, so this p
   "overrides": [
     // Today's version (0002): frozen, nothing builds on it, it goes away job by job. Not split.
     { "files": ["apps/fabrika/e2e.ts"], "rules": { "max-lines": ["error", 3563] } },
-    // next/, kalfa/ and CI tooling: split when next touched (0098).
+    // next/, kalfa/ and CI tooling: split when next touched (2563).
     {
       "files": ["next/apps/fabrika/src/door.integration.test.ts"],
       "rules": { "max-lines": ["error", 6365] },
@@ -21,13 +21,13 @@ triage comment narrowed it. The review-skill item stays on the ticket, so this p
 }
 ```
 
-**Doubt at the top (75%).** 0098 says a package's lint config lives in its own folder, "never listed in a root file",
+**Doubt at the top (75%).** 2563 says a package's lint config lives in its own folder, "never listed in a root file",
 and review sends back a diff that grows a central file. This list names 131 paths in the root config. My call: keep it
 in the root. Each entry is a debt marker with a cap, not a setting a package owns, and it is deleted when its file is
 split. The other way, a nested `.oxlintrc.json` per package, means dropping `--disable-nested-config` from
 `lint:oxlint`, and each nested file must `extends` the root (oxlint uses the nearest config, it does not merge on its
 own). That changes how every file is linted, for about 21 files whose only job is a list of debts, and the brief keeps
-the lint command as it is. If the lead reads 0098 the other way, it is a design call for the owner, and the
+the lint command as it is. If the lead reads 2563 the other way, it is a design call for the owner, and the
 reviewer should be told which reading the lead took so the pull request is not sent back on it.
 
 ## How others do it
@@ -52,7 +52,7 @@ p99 2,191. Largest `*.config.*` file: 109 lines.
   room to spare. 131 entries: 49 in today's frozen version (apps 18, packages 27, programs 4), 82 living (next 46,
   kalfa 34, `.github/ci` 2); 103 of the 131 are tests or test support.
   Against 1,500: 52 entries, a list about 40% as long, but 79 files between 1,000 and 1,500 would be free to grow to
-  1,500 unseen, and 0098 already wants shared test support split "past a few hundred lines". The rule's job is to
+  1,500 unseen, and 2563 already wants shared test support split "past a few hundred lines". The rule's job is to
   stop growth, so the lower limit does more of it. Cost: about 210 config lines after `pnpm format` versus about 85. Lower than 1,000 (say 700, p90) lists about 250 files, more list than rule.
 - **Count every line** (no `skipBlankLines`, no `skipComments`): the number then matches `wc -l` and the rule's own
   message, so a cap is easy to check by hand. One line, my call.
@@ -61,7 +61,7 @@ p99 2,191. Largest `*.config.*` file: 109 lines.
 - **One entry per file, exact path, cap = size today.** Never a glob: a glob would free every sibling file. A later
   entry wins over the root rule for its file (checked in a scratch run: a file at its cap passes, cap plus one fails).
 - **Two group comments**, not 131 reasons: today's frozen version under 0002 (`apps/`, `packages/`, `programs/`), and
-  the rest (`next/`, `kalfa/`, `.github/`) to split when next touched under 0098. `.oxlintrc.json` already takes `//`
+  the rest (`next/`, `kalfa/`, `.github/`) to split when next touched under 2563. `.oxlintrc.json` already takes `//`
   comments the way `.oxfmtrc.json` does; checked in the scratch run.
 - **Rows sorted by path** inside each group, so a regenerated list diffs cleanly.
 
@@ -156,11 +156,11 @@ None new. "Cap" in prose means an entry's `max`; no glossary entry, since no cod
 
 ## Findings
 
-- `.kalfa/decisions/0098-each-package-owns-its-own-parts.md`, Consequences: "splits its own package's rows out of the
+- `.kalfa/decisions/2563-each-package-owns-its-own-parts.md`, Consequences: "splits its own package's rows out of the
   root lint config ... onto the per-package mechanism ... (issues 2544 and 2501)". Issue 2544 closed as not planned on
   2026-11-30: #2639 made lint plain oxlint and #2684 deleted the per-package configs, so that mechanism is gone. The
   line, and "Until a lint rule enforces it (issue 2559)", read as if they still hold. Not fixed here.
 
 ## Open questions
 
-- Root list vs per-package nested configs, given 0098? Lean root, 75%.
+- Root list vs per-package nested configs, given 2563? Lean root, 75%.

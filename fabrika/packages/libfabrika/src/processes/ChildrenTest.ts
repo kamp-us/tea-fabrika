@@ -1,6 +1,6 @@
 // P42 slice 1, fabrika/ (ticket 770): the start piece's laws L1 to L6, L11 and L13 on a real store
-// (0062). A runner in the module that owns a driver calls `ChildrenTest.suite(open)`; `open` acquires
-// one store in a scope and gives it back when that scope closes (0061).
+// (1805). A runner in the module that owns a driver calls `ChildrenTest.suite(open)`; `open` acquires
+// one store in a scope and gives it back when that scope closes (1802).
 //
 // The contract these laws pin, from the approved plan's opening block and Files table:
 //   Children.ts: `StartGrant` ({source, to}: programs), `Child` ({id, name, code, requester, input?}),

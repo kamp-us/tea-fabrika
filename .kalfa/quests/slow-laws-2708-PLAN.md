@@ -151,7 +151,7 @@ Times are Vitest's own, for the law alone, on this 4-core box. Profiled times ru
 - `kalfa/quality/src/vitest/Base.ts`: one 60 s limit for every test, and "a test does not raise its own limit".
 - `.kalfa/patterns/effect-reach-for-what-ships.md`: use what Effect ships (`Arr.dedupe` below).
 - `kalfa/turbo-cache/README.md:92-99`: a cloud box's cache misses, a separate issue.
-- The other hits (decisions 0065, 0072, 0075, 0076, 0078, 0079, 0080, 0093) use "timeout" about product timers, not
+- The other hits (decisions 1811, 1853, 1874, 1878, 1881, 1882, 1883, 2350) use "timeout" about product timers, not
   test limits.
 
 ## How others do it

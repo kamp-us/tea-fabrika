@@ -5,7 +5,7 @@ Plancheck-Version: 3
 This is the kalfa packages (`kalfa/`), new work: `@kalfa/program`. It is not today's frozen version and not `next/`.
 The ticket is https://github.com/kamp-us/tea-fabrika/issues/2141. Its parent is the settled protocol,
 https://github.com/kamp-us/tea-fabrika/issues/1765, with the owner's answers from
-https://github.com/kamp-us/tea-fabrika/issues/1900, and decision 0065 (processes follow OTP), which already rules the
+https://github.com/kamp-us/tea-fabrika/issues/1900, and decision 1811 (processes follow OTP), which already rules the
 timer's shape. The branch `umut/t2141-timers` stacks on 2136's branch `umut/t2136-process-registry`
 (https://github.com/kamp-us/tea-fabrika/pull/3274, in the merge queue), with 2127 (init) and 2140 (the journal on the
 ledger) merged. It lands as one pull request, after 2136.
@@ -100,13 +100,13 @@ span of the step that started it.
 
 ## How others do it
 
-- **Erlang/OTP** (decision 0065 takes its words). `erlang:start_timer(Time, Dest, Msg, Options)` answers a `TimerRef`
+- **Erlang/OTP** (decision 1811 takes its words). `erlang:start_timer(Time, Dest, Msg, Options)` answers a `TimerRef`
   and later sends `{timeout, TimerRef, Msg}`; `{abs, true}` makes `Time` a point, else it is a length; a negative
   length is `badarg`. `erlang:cancel_timer(TimerRef)` answers the time left, or `false` when the timer already fired
   or never was, and never fails. Each call makes a new timer, so many may run at once; there is no repeating
   `start_timer` (`timer:send_interval` is a separate library). A timer belongs to the runtime and dies with the node.
   (From https://www.erlang.org/doc/apps/erts/erlang.html, read from memory, not re-read for this plan.) This plan
-  takes the ref, the answer-less cancel, many timers and no repeat. It differs where 0065 rules: no target and no
+  takes the ref, the answer-less cancel, many timers and no repeat. It differs where 1811 rules: no target and no
   message of its own, the timeout carries the point, and the timer lives with the saved state, not the pid.
 - **Elm.** A timer is a subscription the program derives from its Model (`Time.every`), or a one-shot
   `Process.sleep |> Task.perform`. The Model is the truth and the runtime arms what it says. This plan does the same at
@@ -128,12 +128,12 @@ span of the step that started it.
   the same idea on tea's log. (From memory.)
 - **Our base.** 1900 rules the Durable Object runner: no in-memory timer, one alarm at the earliest timer, and a wake
   runs what is due. That runner is a later ticket; this plan keeps the Model's timer list readable for it, and decision
-  0065's `kalfa program ps` "shows each process's next timeout, read from its journal".
+  1811's `kalfa program ps` "shows each process's next timeout, read from its journal".
 
 ## Searched first
 
 - `rg -il "timer"`, `"timeout"`, `"alarm"`, `"Clock"` over `.kalfa/decisions`, `.kalfa/glossary`, `.kalfa/patterns`,
-  `.kalfa/runbooks`. Read: decision 0065 (the timer's whole shape: own process only, ref and time, lives with the saved
+  `.kalfa/runbooks`. Read: decision 1811 (the timer's whole shape: own process only, ref and time, lives with the saved
   state, no repeat, late once), 0007 (no timer restarts), `GLOSSARY-MAP.md` ("when work starts on a timer is
   Program's"), the patterns `effect-state-and-time.md` (time from `Clock`, a repeat is a `Schedule`) and
   `durable-objects-sleep.md`. The Program glossary already has **Timer** and **Timeout**.
@@ -370,7 +370,7 @@ No host-only law: every law runs on the memory journal, or the journal on `@kalf
 
 - **The Durable Object runner (`@kalfa/program/cloudflare`, 1900):** the Model's `timers`, in start order, are what it
   reads to set its one alarm; `fired` is the message a wake dispatches for each due timer. No in-memory sleep there.
-- **`kalfa program ps` (decision 0065):** a process's next timeout is `earliest(model)`, read from its journal.
+- **`kalfa program ps` (decision 1811):** a process's next timeout is `earliest(model)`, read from its journal.
 - **2137 (send):** if a send in `init` becomes allowed, give init a fixed use key so its timer's ref is saved (doubt 2);
   and decide whether a send may carry a `Timeout` (Findings 1).
 - **2138 (monitors):** `Program.Listed<Down>` on `monitor` fits as it is; the inbox's `Event` takes a third case if a

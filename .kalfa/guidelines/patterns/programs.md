@@ -107,9 +107,9 @@ Esc               at the inbox's top level: focus goes back to t1, by the focus 
   ([decision 0020](../../decisions/0020-programs-meet-by-mail.md)). Each program also runs alone, from its args.
 - **Designed.** A program has three public things and its states are private. An input is a request, sent to one
   process. An event is something that happened, kept in order for whoever listens. An output is what is true now,
-  worked out from states, and only the newest is kept ([0131](../../decisions/0131-a-program-emits-events-and-a-flow-hears-each-one-in-order.md)).
+  worked out from states, and only the newest is kept ([3588](../../decisions/3588-a-program-emits-events-and-a-flow-hears-each-one-in-order.md)).
 - **Designed.** A flow wires one event to one input with an edge, and hears each event of its steps, in order. Two
-  reviews with the same notes are two events ([0131](../../decisions/0131-a-program-emits-events-and-a-flow-hears-each-one-in-order.md), [0132](../../decisions/0132-a-flow-is-data-steps-and-edges-with-no-if-while-or-for.md)).
+  reviews with the same notes are two events ([3588](../../decisions/3588-a-program-emits-events-and-a-flow-hears-each-one-in-order.md), [3589](../../decisions/3589-a-flow-is-data-steps-and-edges-with-no-if-while-or-for.md)).
 - **Designed.** An edge is checked like a TypeScript call when the flow reads it: the event must carry every field the
   input takes, by name. Every message is also checked against the receiver's inputs at its door.
 - **Designed.** A program must not emit the same event twice for one thing that happened. A flow never drops
@@ -143,10 +143,10 @@ Esc               at the inbox's top level: focus goes back to t1, by the focus 
   (`compare`, as Unix's `diff`).
 - **Designed.** Small letters, about 2 to 9 of them, no abbreviation. The length is advice, since two good names break
   it.
-- **Designed.** None of fabsh's six words, nor `use` or `from`, can be a program's name ([0141](../../decisions/0141-a-persons-stop-or-kill-is-final-and-a-flow-that-is-gone-for-good-takes-its-steps-with-it.md), [0127](../../decisions/0127-a-bare-name-means-exactly-one-program-and-every-other-name-comes-in-with-use.md)), and no
+- **Designed.** None of fabsh's six words, nor `use` or `from`, can be a program's name ([3610](../../decisions/3610-a-persons-stop-or-kill-is-final-and-a-flow-that-is-gone-for-good-takes-its-steps-with-it.md), [3582](../../decisions/3582-a-bare-name-means-exactly-one-program-and-every-other-name-comes-in-with-use.md)), and no
   pipeline step, stream or state word already has it. A bare name means exactly one program. One word is the fabsh
   word, the title, the start of the pane's accessible name, and the key open or focus matches on. Its full name is
-  `<pack>/<program>` ([decision 0114](../../decisions/0114-a-pack-is-a-dependency-a-project-lists-pins-and-locks.md)).
+  `<pack>/<program>` ([decision 3430](../../decisions/3430-a-pack-is-a-dependency-a-project-lists-pins-and-locks.md)).
 - **Built.** A program's full name is checked as two parts, `<pack>/<program>`
   (`fabrika/packages/libfabrika/src/packs/ProgramName.ts`). It still takes capital letters and underscores, which the
   rule above does not.

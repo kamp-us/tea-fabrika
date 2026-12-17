@@ -101,7 +101,7 @@ into `Unavailable`.
 
 ## Searched first
 
-- **Decision 0092** (`.kalfa/decisions/0092-kalfa-github-checks-its-routes-against-octokits-types-and-sends-their-date.md`),
+- **Decision 2039** (`.kalfa/decisions/2039-kalfa-github-checks-its-routes-against-octokits-types-and-sends-their-date.md`),
   read whole: the client sends `2022-11-28`, and "Let a setting pick the date" was rejected. So the ticket's
   `github.api-version` setting (default `2026-03-10`) is gone, not built: the header is `GitHub.apiVersion`. The
   ticket's text is behind the decision (Findings).
@@ -601,7 +601,7 @@ Each under 80% is also at the top, under Doubts.
 - **Two slices, `call` first, 85%.** The brief asks for slices under about 300 lines; one would be about 440. Slice 1
   lands whole on its own: callers' tests can use text routes and the new reasons on the fake before the live Layer
   exists.
-- **No `github.api-version` setting, 95%.** Decision 0092 rejected a setting for the date and replaced ruling 7's
+- **No `github.api-version` setting, 95%.** Decision 2039 rejected a setting for the date and replaced ruling 7's
   default. The header is `GitHub.apiVersion`, which law V1 holds to the types.
 - **`github.poll-interval` is declared now, 80%.** The service needs a `poll` value now, ruling 7 named the setting and
   its 30 s default, and a limit is a setting. Ticket 1948 reads it. Leaving it to 1948 would mean a 30 s constant here.
@@ -643,9 +643,9 @@ Each under 80% is also at the top, under Doubts.
 - **I1 reads anonymously and skips on GitHub's limit, 85%.** The lead's call 4. It asks `GET /rate_limit` first, which
   GitHub does not count, so a used-up limit is seen before any read, and a mid-run limit answer is told apart from
   every other 403 by GitHub's own message.
-- **No glossary, 90%.** The glossary map says GitHub is not a context, and decision 0050 keeps GitHub's words here. Every
+- **No glossary, 90%.** The glossary map says GitHub is not a context, and decision 1746 keeps GitHub's words here. Every
   new name is a code name or GitHub's own word (New names).
-- **Is any of this a setting?** The address, the poll interval and the redirect limit are. The date is not (decision 0092). The default
+- **Is any of this a setting?** The address, the poll interval and the redirect limit are. The date is not (decision 2039). The default
   media type and the version header are GitHub's protocol, the same for every caller. The `User-Agent` could be (Doubts,
   item 2). The `token68` grammar is RFC 6750's. No size, count or length is fixed in code (plant (d) holds that for text).
 
@@ -690,7 +690,7 @@ No new domain word, so no glossary entry.
 - No `GLOSSARY.md` (above), no pattern doc and no decision. The choices here are cheap to change before callers exist.
 - The README records the live Layer, the settings, where the token goes and what never shows it, and the real read's
   result.
-- The ticket's acceptance criterion on `github.api-version` is behind decision 0092. The lead can edit the ticket text
+- The ticket's acceptance criterion on `github.api-version` is behind decision 2039. The lead can edit the ticket text
   (Findings, item 1).
 
 ## What this cannot tell us
@@ -717,8 +717,8 @@ Every choice above is decided by a note or taken as a call. The calls under 80% 
 
 ## Findings
 
-1. **The ticket's text names a setting decision 0092 rejected.** Proof: the second acceptance criterion says
-   `github.api-version (default 2026-03-10)`, and decision 0092's third considered option rejects a setting for the date.
+1. **The ticket's text names a setting decision 2039 rejected.** Proof: the second acceptance criterion says
+   `github.api-version (default 2026-03-10)`, and decision 2039's third considered option rejects a setting for the date.
    The lead can strike that criterion on https://github.com/kamp-us/tea-fabrika/issues/1945.
 2. **Node's `fetch` writes a bad header's value into its error message.** Proof: `new Request(url, { headers: {
    authorization: "Bearer abc\ndef" } })` throws `Headers.append: "Bearer abc\ndef" is an invalid header value.` (Node

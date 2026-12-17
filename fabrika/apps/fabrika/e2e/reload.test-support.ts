@@ -2,7 +2,7 @@
 // counter (the real `fabrika/programs/counter` files are only read), a scoped home with its own key and
 // port, the instance built and started as dev.ts does it with the copy selected, the watcher on the
 // copy, and P12's browser protocol driver. Every folder, instance, watcher, child and browser is
-// acquired in a scope and given back by it (0061).
+// acquired in a scope and given back by it (1802).
 import { execFileSync } from "node:child_process";
 
 import { build } from "@kampus/libfabrika/build";
@@ -59,7 +59,7 @@ export const fixture = Effect.gen(function* () {
   const pkg = path.join(home, "counter");
   yield* fs.makeDirectory(path.join(pkg, "src"), { recursive: true });
   // The app's own node_modules, so a copy of dev.ts here resolves each package as dev.ts does in
-  // place (0098), and never needs the root's packages through Node's walk up the parent folders.
+  // place (2563), and never needs the root's packages through Node's walk up the parent folders.
   yield* fs.symlink(path.join(APP, "node_modules"), path.join(home, "node_modules"));
 
   yield* fs.writeFileString(
@@ -89,7 +89,7 @@ export const fixtureBuild = Effect.fnUntraced(function* (
   const counter = { name: PROGRAM, package: copy.file, export: "program" };
   const watch = { root: copy.home, entry: `${APP}/src/brain.ts`, programs: [counter] };
   const programs = [...Arr.filter(selected, (p) => p.name !== PROGRAM), counter];
-  const built = yield* build({ ...watch, programs, out, files: [], ledger: [], chaos: false });
+  const built = yield* build({ ...watch, programs, out, files: [], chaos: false });
 
   return { ...built, watch };
 });

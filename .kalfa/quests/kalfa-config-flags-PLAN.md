@@ -1,4 +1,4 @@
-Approved by the lead agent, builds issues 1749, 1806, 1840, 0088, 0089, 0063; body 3caad9261bfa
+Approved by the lead agent, builds issues 1749, 1806, 1840, 1931, 1981, 1807; body 3caad9261bfa
 Plancheck-Version: 3
 
 # Plan: one command-line flag per setting, from its group
@@ -206,7 +206,7 @@ const sources = [
 - **Precedence** is the glossary's: flag, environment variable, repo configuration, user configuration, default. The
   first source that holds the setting gives its value and its origin, as today.
 - **A flag's origin is `{ _tag: "flag", name: "--instance.port" }`,** the flag as written, which is the kind of place
-  decision 0088 names. `Origin`'s `flag` case already exists in `Sources.ts`.
+  decision 1931 names. `Origin`'s `flag` case already exists in `Sources.ts`.
 - **A refused flag is `invalid`,** through 1839's `refused`, which names a non-file origin by its name and never shows
   the value: `--instance.port is not a valid value.` It has no `file` and no `line`, as a variable's fault has none. It
   never falls back to a weaker source or the default.
@@ -357,7 +357,7 @@ top.
 - **The `flags` option of `layer` is optional.** 85% sure. A test, a worker or a program with no command line has no
   flags, and a missing option means no flag was given; the type still holds the names when it is given.
 - **A flag's name is the setting's name, origin `--<name>`.** 90% sure. The glossary's Flag, today's libfabrika
-  command, and decision 0088's flag place, written `--instance.port`.
+  command, and decision 1931's flag place, written `--instance.port`.
 - **An empty flag text is a value.** 80% sure. The reason is under "Reading a flag". The doubt is the other way's
   consistency with the environment; F5 and F7 pin each side.
 - **A file-only setting gets no flag here, and a hand-built flag for it stops the start with `scope`.** 80% sure.
@@ -396,7 +396,7 @@ Estimate: 6 steps, $50
 ## Records
 
 - No new glossary term; the entries named under Files cover it.
-- No decision record. Each call applies the protocol, the glossary or decision 0088, and none is hard to undo before
+- No decision record. Each call applies the protocol, the glossary or decision 1931, and none is hard to undo before
   1847 and 1848 move a caller.
 - No pattern doc. `.kalfa/patterns/settings.md` still describes today's shape until 1849.
 - On ticket 1842, the lead notes that its first criterion ("no flag is made for a file-only setting") lands here, with
@@ -421,7 +421,7 @@ Estimate: 6 steps, $50
 None.
 
 Every choice above picks how the code does what the ticket, the protocol, 1806's rulings, the glossary or decision
-0088 already says.
+1931 already says.
 
 ## Findings
 
@@ -429,7 +429,7 @@ Every choice above picks how the code does what the ticket, the protocol, 1806's
    file or a flag" ([issue 1997](https://github.com/kamp-us/tea-fabrika/issues/1997)). After this plan a flag's text
    is read exactly as a variable's, so a flag cannot set a table either, and 1997's ruling covers both. The lead may
    add a line to 1997.
-2. **No open ticket makes `SettingsError` carry its place as data.** Decision 0088's consequences say Configuration's
+2. **No open ticket makes `SettingsError` carry its place as data.** Decision 1931's consequences say Configuration's
    error must say where it came from as data (the repo file, the user file, a variable or a flag). The `SettingsError`
    in `kalfa/config/src/internal/error.ts` has `file` and `line` only, so a variable's or a flag's fault names its
    place in the message alone. Proof: the open `Config:` tickets (1841 to 1849, 1995 to 1997) and a search for

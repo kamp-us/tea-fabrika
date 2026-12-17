@@ -1,4 +1,4 @@
-Approved by the lead agent, builds 0109, 0103, 0069, 0159, 0526, 0536; body fa9d12a11a1b
+Approved by the lead agent, builds 3173, 2655, 1827, 3678, 0526, 0536; body fa9d12a11a1b
 Plancheck-Version: 3
 
 # Plan: pipe plumbing, the inbox cap, `full`, chunked sends and their two settings (ticket 1041)
@@ -46,7 +46,7 @@ reader tells a whole value from a cut one by each letter's `part` (`id`, `seq`, 
   ([GenStage](https://gen-stage.hexdocs.pm/GenStage.html), fetched for 258).
   **Where we leave OTP and why:** an OTP mailbox lives in memory and dies with the process. Ours is
   saved on the ledger and read again after a restart, so a fast writer and a slow reader grow an
-  inbox without end in one 10 GB object (experiment 258, "What it tells us"). 0109 decided the cap.
+  inbox without end in one 10 GB object (experiment 258, "What it tells us"). 3173 decided the cap.
 - **Unix pipes: a small byte buffer, and a full one blocks the writer.** "Since Linux 2.6.11, the
   pipe capacity is 16 pages (i.e., 65,536 bytes ...)", and "If the pipe is full, then a write will
   block or fail" with `O_NONBLOCK` (`EAGAIN`)
@@ -126,7 +126,7 @@ export const Acked = Schema.TaggedStruct("acked", { process: ProcessId, pos: Rev
 readonly ack: (process: string, pos: Rev, from: From) => Effect.Effect<void, Failure>;
 ```
 
-- The brain binds the name from the live process, never from a parameter (as 0103 binds a sender).
+- The brain binds the name from the live process, never from a parameter (as 2655 binds a sender).
   A life that is no longer its name's live process changes nothing. A `pos` at or behind the newest
   ack changes nothing. So the ack only moves forward.
 - The entry's id is `<process>/acked/<pos>`, so a repeat is one line.
@@ -236,7 +236,7 @@ export const mailChunk = Setting.make("mail.chunk", {
   measured.
 - Not settings, and why: the retry wait of a waiting `send_chunks` is the supervision policy's
   backoff, a program fact (the settings note's table, row "restart policy"); the ack cadence is
-  plumbing (0086, S1).
+  plumbing (1912, S1).
 
 ## One value traced: a send that fills an inbox
 
@@ -388,7 +388,7 @@ workerd and sockets, so it runs on the schedule.
 | next/apps/fabrika/src/settings-generated.test.ts                            | tests | none                   | not changed: its laws cover the new declarations                                                                                          |
 
 **Must not touch:** shell syntax or `fabsh`; how a program's declared `outputs` reach another
-program (0159 lists it as not decided); anything drawn; the host's mail grants and
+program (3678 lists it as not decided); anything drawn; the host's mail grants and
 `ProgramMailLedger.ts`'s `related` rule (0526 moves mail grants into one permission system);
 `ledger/` (the two index reads use the turn's existing `read` and `head`).
 
@@ -409,7 +409,7 @@ Each is the lead's call, taken while the owner is away, on the owner's rule for 
 more: build it).
 
 1. The cap counts every unread entry in the inbox, as its newest pos minus the acked pos, not bytes
-   and not only peer letters. 0109 decided "a cap on unread letters"; one count by index is O(1).
+   and not only peer letters. 3173 decided "a cap on unread letters"; one count by index is O(1).
    85%.
 2. The reader's runner acks through the brain onto a brain-only stream, after its checkpoint save.
    Kafka's committed offset with generation fencing; TCP's cumulative ACK. 85%.
@@ -422,13 +422,13 @@ more: build it).
    90%.
 7. On `full` the brain wakes the reader, so a lost ack cannot leave a writer stuck. 85%.
 8. A chunked send is a new host Cmd, `send_chunks`, that the runner cuts and delivers, and that waits
-   on `full` on the existing owed-host-Cmd retry. 0109: "inside a's runner", and "the writer side
+   on `full` on the existing owed-host-Cmd retry. 3173: "inside a's runner", and "the writer side
    owns the chunking"; Unix's blocking write. 80%.
 9. A chunk is a letter, with its transport facts in a nested `part: { id, seq, last }`. WebSocket's
    FIN, RFC 2046's `message/partial`. 80%.
 10. The reader knows the end from `last`, not from a total: a stream has no known total. 80%.
 11. The chunk size is bytes of the encoded letter, written as a byte size. The row cap is bytes, and
-    0109 says the chunk stays under it. 85%.
+    3173 says the chunk stays under it. 85%.
 12. An item too big for one chunk is `too_big`, and nothing is sent. 80%.
 13. A mail Cmd to a target waits behind an earlier waiting one to that target: OTP's order per pair
     (`otp.md`, row 19). 85%.
@@ -438,14 +438,14 @@ more: build it).
 16. Both settings are `["repo"]` and reload on restart: a project's limit, as the settings note's
     table puts the record cap in the repo's file. 85%.
 17. The right for two programs on one line is left out (open question below). 0526 forbids a list
-    beside the one permission system, and 0159 leaves the wiring that would write the right
+    beside the one permission system, and 3678 leaves the wiring that would write the right
     undecided. 85% that it does not follow from decided notes.
 18. Two pull requests, the measurement first: each is read whole on its own (a measurement and its
     rule; code and its laws), and the plumbing's defaults cite the measurement. 80%.
 
 ## Doubts, under 80%
 
-- **A plain `send` answers `full` (75%).** The other reading of 0109's "answers `full`, and the
+- **A plain `send` answers `full` (75%).** The other reading of 3173's "answers `full`, and the
   sender waits" is that every send waits in the runner, as `send_chunks` does. The ticket's "in
   words the sender can act on" points at the program hearing it. What settles it: the first
   program that sends plain mail into a full inbox, or the owner's word.
@@ -500,7 +500,7 @@ Estimate: 6 steps, $43
 ## Records
 
 - What is lost if not recorded now: who read how far, and when. The ack row keeps it from the first
-  read. A `full` answer saves nothing on the ledger, by 0109; its who, when and counts live on the
+  read. A `full` answer saves nothing on the ledger, by 3173; its who, when and counts live on the
   span only.
 - `.glossary/TERMS.md`, `direction/follows/otp.md` and `docs/plan/tier-1.md`, as in the files
   table, in pull request 2.

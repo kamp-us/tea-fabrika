@@ -2,7 +2,7 @@
 
 Ticket: https://github.com/kamp-us/tea-fabrika/issues/2711, found in the review of
 https://github.com/kamp-us/tea-fabrika/pull/2701. Its blocker, https://github.com/kamp-us/tea-fabrika/issues/2662, is
-closed (decision 0104, merged in https://github.com/kamp-us/tea-fabrika/pull/2725). Version: today's tooling,
+closed (decision 2731, merged in https://github.com/kamp-us/tea-fabrika/pull/2725). Version: today's tooling,
 `kalfa/codehost` only, no `next/` file. Checked against main at `1496de7`. Installed: effect 4.1.3 (patched),
 `@octokit/openapi-types` 29.0.1 (`pnpm-lock.yaml`). One pull request; it says `Closes #2711`.
 
@@ -61,7 +61,7 @@ return yield * check(ask, answer, bounds).pipe(Effect.onError(() => revoked(answ
   (`@octokit/openapi-types` 29.0.1, `apps/revoke-installation-access-token`, read). A 401 means GitHub no longer takes
   the token, which is the goal. Any other failure maps through `readError` as a read's does
   (`kalfa/codehost/src/github/Client.ts:92`).
-- **Call 6, decided by the lead: the outcome goes on the span only, not into `GrantRefused`.** Decision 0063 says each
+- **Call 6, decided by the lead: the outcome goes on the span only, not into `GrantRefused`.** Decision 1807 says each
   finished span is a Ledger entry and every trace is kept by default, so the span already puts the outcome on the Ledger.
   No field is added to `GrantRefused`: its Schema, its JSON (N6 pins its keys) and the record fabrikalfa keeps
   (https://github.com/kamp-us/tea-fabrika/pull/2879, `GrantFailed`) stay as they are.
@@ -103,13 +103,13 @@ return yield * check(ask, answer, bounds).pipe(Effect.onError(() => revoked(answ
 `rg -il "revoke|revocation"`, `rg -il "access grant|installation token|GrantRefused"` over `.kalfa/decisions`,
 `.kalfa/glossary`, `.kalfa/patterns`, `.kalfa/runbooks` and `kalfa/codehost/GLOSSARY.md`. Bearing on this:
 
-- **0104** (a grant records what the host really opens): the record carries what the host made; this plan keeps
+- **2731** (a grant records what the host really opens): the record carries what the host made; this plan keeps
   `GrantRefused.answered` as it is and adds the revoke's outcome to the span.
-- **0103** (the App logs in with `@octokit/auth-app`): the check and the record sit at the grant step, which is where
+- **2655** (the App logs in with `@octokit/auth-app`): the check and the record sit at the grant step, which is where
   the revoke runs.
 - **The glossary's "Expires"** lists _revoked_ as a word to avoid for running out of time. A new entry, **Revoke**,
   says what revoking is, so the two stay apart.
-- 0070, 0072, 0085, 0022 use "revoke" for Identity's keys, another context. No conflict.
+- 1830, 1853, 1911, 0022 use "revoke" for Identity's keys, another context. No conflict.
 
 ## How others do it
 
@@ -370,7 +370,7 @@ _Avoid_: cancel, delete, invalidate, expire, kill
 
 None left. Both were answered by the lead:
 
-1. Revoke outcome: span only. Decision 0063 puts every finished span on the Ledger, so no `GrantRefused` field.
+1. Revoke outcome: span only. Decision 1807 puts every finished span on the Ledger, so no `GrantRefused` field.
 2. N9 skips N8: fine. Law ids only need to be unique.
 
 ## Findings

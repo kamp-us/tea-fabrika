@@ -106,7 +106,7 @@ Settled notes searched (`rg -il` over `.kalfa/decisions`, `.kalfa/glossary`, `.k
 "tsgo|pnpm patch|patchedDependencies" and "out of memory|OOM|SIGKILL|EPIPE|exit cause"). Read:
 [0046](../decisions/0046-we-build-on-kampus-libraries.md) (patch with `pnpm patch`, file upstream the same day, the bump
 deletes the patch), [0051](../decisions/0051-every-version-lives-in-the-catalog.md) (`catalog:` for the new dev
-dependency; the patch names the exact version). The other hits (0037, 0080, the glossary map, the Effect pattern) do
+dependency; the patch names the exact version). The other hits (0037, 1883, the glossary map, the Effect pattern) do
 not touch this. Nothing settled on child-process death.
 
 ## The shape

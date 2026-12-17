@@ -204,11 +204,9 @@ const makeStandIn = (encoding: Encoding = "UTF-8"): StandIn => {
     },
   };
 
-  // oxlint-disable-next-line fabrika/no-type-assertions -- edge: a stand-in for the platform's storage, with only the members the Ledger reaches
   const platform = storage as unknown as cf.DurableObjectStorage;
   const raw: Pick<cf.DurableObjectState, "storage" | "id" | "waitUntil"> = {
     storage: platform,
-    // oxlint-disable-next-line fabrika/no-type-assertions -- edge: a stand-in for the platform's object id, which the Ledger never reads
     id: {
       name: "stand-in",
       toString: () => "stand-in",
@@ -221,7 +219,6 @@ const makeStandIn = (encoding: Encoding = "UTF-8"): StandIn => {
 
   return {
     storage: platform,
-    // oxlint-disable-next-line fabrika/no-type-assertions -- edge: a stand-in for the platform's object state, with only the members a Ledger object reads
     state: raw as unknown as cf.DurableObjectState,
     rows: () =>
       db

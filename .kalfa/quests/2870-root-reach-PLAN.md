@@ -107,8 +107,8 @@ control case. Don't add a new checkout rule about compiler diagnostics or exit c
 
 This is a test of compiler behavior, not a new rule about source shape. `no-restricted-imports` can ban an import
 spelling but cannot show which source file a particular TypeScript program includes and why. Retaining the existing
-law follows [0098](../decisions/0098-each-package-owns-its-own-parts.md); using standard Vitest, Node and compiler
-APIs follows [0100](../decisions/0100-skills-say-what-good-looks-like.md). No setting or domain word is added.
+law follows [2563](../decisions/2563-each-package-owns-its-own-parts.md); using standard Vitest, Node and compiler
+APIs follows [2602](../decisions/2602-skills-say-what-good-looks-like.md). No setting or domain word is added.
 
 ## Generators
 

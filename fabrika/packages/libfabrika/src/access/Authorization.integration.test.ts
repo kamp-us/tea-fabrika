@@ -61,7 +61,7 @@ beforeEach(() =>
 const checks = { seed: 119120, numRuns: runsFor({ fast: 4, full: 35 }) };
 
 // Every world is a node:sqlite file in its own temp folder. The scope of one property run closes
-// the connection, then removes the folder (0061).
+// the connection, then removes the folder (1802).
 const folder = Effect.acquireRelease(
   Effect.sync(() => mkdtempSync(join(tmpdir(), "p17-auth-"))),
   (path) => Effect.sync(() => rmSync(path, { recursive: true, force: true })),

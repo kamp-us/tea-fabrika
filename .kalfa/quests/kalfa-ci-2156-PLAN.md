@@ -2,8 +2,8 @@
 
 This is the kalfa packages (`kalfa/`), today's tooling: not `next/` and not the frozen `packages/`. The ticket is
 https://github.com/kamp-us/tea-fabrika/issues/2156. Its parent is CI's protocol,
-https://github.com/kamp-us/tea-fabrika/issues/1756 (decision 0061), with the owner's answers on its gaps in that issue's
-last comment (from https://github.com/kamp-us/tea-fabrika/issues/1893). It builds decisions 0083 and 0090 (read, decide,
+https://github.com/kamp-us/tea-fabrika/issues/1756 (decision 1802), with the owner's answers on its gaps in that issue's
+last comment (from https://github.com/kamp-us/tea-fabrika/issues/1893). It builds decisions 1889 and 0090 (read, decide,
 one conditional append), the entry id ruling https://github.com/kamp-us/tea-fabrika/issues/1864 and the error ruling
 https://github.com/kamp-us/tea-fabrika/issues/1870. Its blockers (2082, 1932, 1839) are closed, and so is 2086, which put
 `RemoteLedger` on main. Words: `kalfa/ci/GLOSSARY.md`; new words are under `## New names`.
@@ -40,7 +40,7 @@ const live = CI.layer(values, Repository.make("kamp-us/tea-fabrika")).pipe(
 ## Doubts, read first
 
 Each is a call this plan takes and builds on, under 80% sure, with what would settle it. None goes to the owner: each
-picks how the code does what the protocol, 0083, 0090, 1864, 1870 and 1893 already say. D1 to D4, D6 and D7 are the
+picks how the code does what the protocol, 1889, 0090, 1864, 1870 and 1893 already say. D1 to D4, D6 and D7 are the
 first plan's, still true on today's main; D5 is re-grounded.
 
 - **D1. A run of conflicts past the bound fails as `CiUnavailable` whose `reason` is the last `RevisionConflict`
@@ -107,7 +107,7 @@ Each line is a fact on main today, with what it changes here.
    then the build, in that commit order). The first plan's L1 (`oxlint-plugins/layers.test.ts`) and its `.oxlintrc.json`
    override for `DocsOnly.ts` are dropped. The import rules stay with `pnpm lint:layers` and `pnpm lint:boundaries`,
    which still run `code-graph` over `layer-rules.json` and `boundary-rules.json`. Those are root files: see Q1.
-6. **Each module owns its own test support** (decision 0098). The first plan reached this only in a late split; here the
+6. **Each module owns its own test support** (decision 2563). The first plan reached this only in a late split; here the
    split is the starting shape (Files).
 7. **The `.github/ci/changes.mjs` the README names is gone** (deleted in `322bdc52`, https://github.com/kamp-us/tea-fabrika/pull/2572).
    Nothing outside `kalfa/ci` imports `DocsOnly` today (Findings). `DocsOnly.ts` stays import-free all the same, as the
@@ -125,14 +125,14 @@ experimental attributes still hold `CICD_PIPELINE_RUN_ID`, `CICD_PIPELINE_RUN_ST
 ## Searched first
 
 - `rg -il "slot|seating|seat |build host|BuildHost" .kalfa/decisions .kalfa/glossary .kalfa/patterns .kalfa/runbooks`,
-  `rg -il "expectedRevision|RemoteLedger|conflict"` and `rg -il "admission|request id"`: decisions 0061, 0063, 0076,
-  0081, 0083, 0090, the glossary map, the patterns `effect-errors-keep-their-cause.md`,
+  `rg -il "expectedRevision|RemoteLedger|conflict"` and `rg -il "admission|request id"`: decisions 1802, 1807, 1878,
+  1885, 1889, 0090, the glossary map, the patterns `effect-errors-keep-their-cause.md`,
   `effect-pure-domain-returns-result.md`, `effect-services-and-layers.md`, `effect-state-and-time.md`,
   `effect-swallowed-failures-leave-a-trace.md`, `effect-tests-run-in-it-effect.md` and `a-law-watches-calls-with-a-recorder.md`.
   Each was read; their rules are applied below.
-- Decisions since the first plan: 0094 to 0103. 0096 (one agent for laws and build) and 0098 (each package owns its
+- Decisions since the first plan: the ten that landed between the two plans. 0096 (one agent for laws and build) and 2563 (each package owns its
   parts) touch this plan; the rest do not.
-- Open issues 2544 and 2501 (per-package lint and layer rules) are not on main, so 0098's "a kalfa change splits its own
+- Open issues 2544 and 2501 (per-package lint and layer rules) are not on main, so 2563's "a kalfa change splits its own
   rows out of the root rule files" does not bite yet; its own consequence line says "once that mechanism is on main".
 - Sibling tickets 2157, 2158, 2159 and 2164 are open; their scope lines above are unchanged.
 
@@ -269,7 +269,7 @@ Declared with `Setting.make(...).pipe(Setting.withDefault(...), Setting.withDesc
 `kalfa/codehost/src/Settings.ts` does; a group refuses a setting with no description. `all` is the four, and
 `Values = Pick<SettingGroup.Values<typeof all>, "classes" | "slots" | "jobs" | "conflicts">`: a group names each value
 by the last word of its setting's name (`kalfa/config/src/SettingGroup.ts`, `Field`). Every value is plain data
-(decision 0089). The description of `ci.classes` says "seated", not "admitted".
+(decision 1981). The description of `ci.classes` says "seated", not "admitted".
 
 ### The host seam and the memory host (slice 2)
 
@@ -359,7 +359,7 @@ the fiber reads on; a failure of `changes` itself logs one warning and stops the
 | `ci.start`   | `cicd.pipeline.run.id`, `vcs.ref.head.revision`                                                                              |
 
 Each is `Effect.fn`, so a failure sets the span's error; no job list, body or setting value is an attribute. The core
-imports no Telemetry (decision 0063).
+imports no Telemetry (decision 1807).
 
 ## One value traced: a request seated, then passed
 
@@ -385,7 +385,7 @@ conflicts 10. The host holds commit `c1`. The stream `ci/r` is empty. The ledger
 ## Generators
 
 Every generator is an Effect `Arbitrary`. Each lives in the test support of the module whose law reads it (decision
-0098). Each law draws its whole class: every run makes one value of every class the law names. A class aimed at one
+2563). Each law draws its whole class: every run makes one value of every class the law names. A class aimed at one
 check passes every check before it. The classes are the first plan's, with its signed widenings folded in.
 
 - `Settings.test-support.ts`, settings: (a) settings the schema takes: 1 to 5 classes, 1 to 4 slots, 1 to 5 jobs with
@@ -489,7 +489,7 @@ No law is host-only: every one runs on the memory ledger and the memory host, on
 ## Is this a setting?
 
 - Classes, their rank, the slot count, the jobs and which count, the conflict bound: yes, the `ci` group above.
-- The repository: no, a layer argument. The layer is made for one repository (protocol ruling 8, decision 0061: "One
+- The repository: no, a layer argument. The layer is made for one repository (protocol ruling 8, decision 1802: "One
   repository has one CI"); a setting could name a repository the app does not run.
 - The stream name `ci/<repository>` and the entry names `build`, `seated`, `ended`: no. They are the stored shape; a
   setting on one copy would hide the other copy's entries.
@@ -591,7 +591,7 @@ fails in CI.
 - `EmptyTypes` from a read is a defect (90%): CI never passes `types`.
 - One pull request of two slices (80%): the first attempt put both slices on one pull request, and the old code makes
   each slice a port. The lead may split them into two pull requests at the slice line with no change to this plan.
-- "Fact" is CI's word for one thing that happened to a build (80%), as the ticket and decision 0061 use it; the entry is
+- "Fact" is CI's word for one thing that happened to a build (80%), as the ticket and decision 1802 use it; the entry is
   where it is kept.
 
 ## Validation
@@ -617,7 +617,7 @@ attempt sent back once.
 ## New names
 
 - OpenTelemetry's: `cicd.pipeline.run.id`, `cicd.pipeline.run.state`, `cicd.pipeline.result`, `vcs.ref.head.revision`,
-  `error.type`, read in the installed semantic conventions 1.43.0. `kalfa.ci.*`: decision 0063's form.
+  `error.type`, read in the installed semantic conventions 1.43.0. `kalfa.ci.*`: decision 1807's form.
 - The Ledger's: `RemoteLedger`, `expectedRevision`, `RevisionConflict`, `IdReused`, `TooBig`, `AdmissionRefused`,
   `Unreachable`, `StorageFailed`, `BadRow`, `EmptyTypes`. `CiUnavailable`, `CiRefused`: 1870's form.
 - The protocol's and the ticket's: `CI`, `BuildHost`, `Slots`, `Read`, `request`, `get`, `holds`, `start`, `cancel`,
@@ -650,7 +650,7 @@ attempt sent back once.
 - `kalfa/ci/README.md` records the calls, the facts and their id sources, the round, the errors and that a caller who
   retries checks the reason first, since a retry never helps after `BadRow` (1870), the settings, the spans, that a host
   serves one repository, and that until 2157 a request naming only jobs that do not count passes whatever they do (D7).
-- No decision record: every rule here is the protocol's, 0061's, 0083's, 0090's, 1864's, 1870's or 1893's, or the
+- No decision record: every rule here is the protocol's, 1802's, 1889's, 0090's, 1864's, 1870's or 1893's, or the
   owner's one-host choice, which the README and the seam's doc hold.
 
 ## What this cannot tell us
@@ -674,7 +674,7 @@ attempt sent back once.
    keeps to other lanes: the `kalfa-ci` row in `boundary-rules.json`, two rows and a root in `layer-rules.json`, the
    `kalfa/ci` importer in `pnpm-lock.yaml`, and one rank sentence in `kalfa/AGENTS.md` (Files, the paragraph under the
    table). May this pull request make them? Lean: yes (85%). Each is a few lines that only describe this package, the
-   lockfile one is written by pnpm, and decision 0098 asks for exactly these rows until 2501 and 2544 move them beside
+   lockfile one is written by pnpm, and decision 2563 asks for exactly these rows until 2501 and 2544 move them beside
    the package. Cost of no: `pnpm lint:boundaries` and the frozen install fail, so the pull request cannot land until
    the owning lane makes the same edits.
 

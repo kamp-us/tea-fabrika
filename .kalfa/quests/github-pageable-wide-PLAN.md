@@ -60,7 +60,7 @@ refusal where it gave `unknown`.
 ## What is settled, and what it decides here
 
 `rg -il "pageable|widened route|AnyRoute"` and `rg -il "refused|ts-expect-error|type law"` over `.kalfa/decisions`,
-`.kalfa/glossary`, `.kalfa/patterns`, `.kalfa/runbooks` find nothing on this check; the hits are about unrelated paging (0080)
+`.kalfa/glossary`, `.kalfa/patterns`, `.kalfa/runbooks` find nothing on this check; the hits are about unrelated paging (1883)
 or general Effect shapes. The rule comes from the 1946 plan, `.kalfa/quests/kalfa-github-pages-PLAN.md:362`: "a widened
 `GitHub.AnyRoute` does not" compile. This plan makes the code meet it.
 

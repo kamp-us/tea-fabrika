@@ -1,5 +1,5 @@
 // P1, P2, L1, L2 and L3: what the package's own files say. P1 reads the manifest at head, P2 the root entry point, L1, L2 and L3 each file's imports and
-// the globals it reads. They run in memory on every pull request. The package stands nearly alone (decision 0047): it depends on the signature library, held
+// the globals it reads. They run in memory on every pull request. The package stands nearly alone (decision 1712): it depends on the signature library, held
 // at an exact version, and on the Ledger, whose three error classes the core takes by name in one file (decision 0091). `/memory` and `/test` import no
 // package of this repository. The words these laws look for are written in pieces, so this file does not hold them whole.
 import { existsSync, readdirSync, readFileSync } from "node:fs";

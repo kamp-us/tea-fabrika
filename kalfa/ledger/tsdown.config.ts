@@ -31,7 +31,7 @@ export default defineConfig({
   // `cloudflare:workers` stays an import as written, as a Node built-in does under `platform: 'node'`.
   inputOptions: { external: [PLATFORM] },
   // `neverBundle` keeps every package import as written, so `onlyImport` sees a dev dependency instead of a copy of
-  // it in `dist/node_modules/`. The platform's module is allowed too; L2 in .oxlintrc.json keeps it to one file.
+  // it in `dist/node_modules/`. The platform's module is allowed too.
   deps: {
     neverBundle: true,
     onlyImport: [

@@ -34,7 +34,7 @@ const app = SqliteLedger.layer(SqliteLedger.fromNodeSqlite(new DatabaseSync("app
 ]);
 const spans = SqliteLedger.layer(SqliteLedger.fromBetterSqlite3(new Database("spans.db")));
 
-// Two ledgers in one app: each part is handed its own (decision 0063's separate span log).
+// Two ledgers in one app: each part is handed its own (decision 1807's separate span log).
 const program = Effect.gen(function* () {
   const ledger = yield* Ledger;
   return yield* ledger.append("ci/requests", EntryId.make("req-1"), {
@@ -61,14 +61,14 @@ None under 80%. The two lowest calls, each with its doubt:
 
 ## Searched first
 
-- `rg -il "sqlite|synchronous|optional peer" .kalfa/decisions .kalfa/glossary .kalfa/patterns .kalfa/runbooks`: 0048 (an
-  adapter is an entry point; a vendor's SDK is an optional peer), 0061 (CI on the ledger, nothing on storage), the
+- `rg -il "sqlite|synchronous|optional peer" .kalfa/decisions .kalfa/glossary .kalfa/patterns .kalfa/runbooks`: 1715 (an
+  adapter is an entry point; a vendor's SDK is an optional peer), 1802 (CI on the ledger, nothing on storage), the
   patterns `effect-platform-wrapped-once.md`, `effect-errors-keep-their-cause.md`, `effect-services-and-layers.md`,
   `effect-pure-domain-returns-result.md`, `effect-tests-run-in-it-effect.md`.
-- `rg -il "diagnostics|kalfa package"`: 0084 (Diagnostics imports no kalfa package), 0088, `kalfa/AGENTS.md` ("The Ledger
+- `rg -il "diagnostics|kalfa package"`: 1906 (Diagnostics imports no kalfa package), 1931, `kalfa/AGENTS.md` ("The Ledger
   imports Diagnostics for `Hidden.Cause` and no other kalfa package"), and `layer-rules.json` row `kalfa-ledger`
   (`"imports": ["kalfa-diagnostics"]`).
-- Decisions 0047, 0048, 0063, 0076, 0078, 0090, 0098, read whole.
+- Decisions 1712, 1715, 1807, 1878, 1881, 0090, 2563, read whole.
 - Code read on main at `1265256`: all of `kalfa/ledger/src` (`MemoryLedger.ts`, `internal/checks.ts`,
   `internal/admissions.ts`, `internal/spans.ts`, `Ledger.ts`, `Errors.ts`, `Entry.ts`, `LedgerAdmission.ts`, `Settings.ts`,
   `Package.test.ts`, `MemoryLedger.test.ts`, the subject types and B4 in `LedgerTest.ts`), `README.md`, `GLOSSARY.md`, and
@@ -98,7 +98,7 @@ reaches it only through `Errors.ts`, as it reaches `/memory`. The package keeps 
   `drizzle-orm/durable-sqlite`) because each imports its driver. Here no adapter imports its driver: each is typed by the
   few calls it makes, so both live in `/sqlite` and neither driver loads unless the caller made one. (Recalled.)
 - **Effect SQL** has `@effect/sql-sqlite-node` and friends, all asynchronous: a client call is an `Effect`. A ledger
-  transaction is a synchronous step (decision 0078, "this holds while the append stays synchronous"), so Effect SQL does
+  transaction is a synchronous step (decision 1881, "this holds while the append stays synchronous"), so Effect SQL does
   not fit, as today's `NodeSqlite.ts` already notes.
 - **Erlang/OTP**: one process owns a table and serializes every write to it (a `gen_server` over `ets` or `dets`). Here
   the one JavaScript thread and a synchronous port give the same: nothing else runs between `BEGIN` and `COMMIT`.
@@ -466,7 +466,7 @@ as an atomic call has left it so far, which is what `MemoryLedger.ts` already ca
 
 ## Calls taken
 
-- **Two adapters in one entry point, typed by the calls they make (85%).** Decision 0048 wants a vendor SDK as an
+- **Two adapters in one entry point, typed by the calls they make (85%).** Decision 1715 wants a vendor SDK as an
   optional peer needed only where it is used. A structural adapter loads nothing, so one `/sqlite` holds both, and Q3
   proves the real classes fit. Cost: a driver's API change shows in Q3, not in the caller's types.
 - **The ledger never owns the database (90%).** As `NodeSqlite.ts` today: the app opens, closes and places the file.
@@ -486,7 +486,7 @@ suite's time alone and under turbo in the pull request, for issue 2708.
 ## Records
 
 - `kalfa/ledger/GLOSSARY.md`: **Database**.
-- No decision: every choice here follows 0048, 0063, 0076, 0078 and 0090, and each is easy to change while only tests
+- No decision: every choice here follows 1715, 1807, 1878, 1881 and 0090, and each is easy to change while only tests
   use the SQLite ledger.
 - No pattern doc: `effect-platform-wrapped-once.md` already says a platform is wrapped once; the README's provider
   section says how a provider uses `internal/provider.ts`.
@@ -516,7 +516,7 @@ None for the owner. One for the lead:
 - **Two builds over one database are not caught.** Each hears only its own appends in `wait`, and a step of one calling
   the other gets `StorageFailed` from a nested `BEGIN`. Nothing detects it.
 - **No lint holds "no Node module" for the Ledger's product files.** The README promises it, and the package's own lint
-  config cannot hold it while `lint:oxlint` runs with `--disable-nested-config` (root `package.json`) and decision 0098
+  config cannot hold it while `lint:oxlint` runs with `--disable-nested-config` (root `package.json`) and decision 2563
   keeps rules out of the root `.oxlintrc.json`. It waits on issues 2544 and 2501.
 - **The ticket's "It imports no kalfa package" predates the Diagnostics edge** (`kalfa/ledger/src/Errors.ts` imports
   `@kalfa/diagnostics/Hidden`). The plan reads it as "adds no kalfa package"; the ticket text could say so.

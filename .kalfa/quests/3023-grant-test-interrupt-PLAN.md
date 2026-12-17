@@ -41,10 +41,10 @@ const exit =
 2. **Keep the original schedule and test evidence (99%).** The [#2981 plan](2981-revoke-on-interrupt-PLAN.md) and the
    as-built G12 and P7 establish when a grant stops and what gets revoked. The repo's
    [Effect testing pattern](../patterns/effect-tests-run-in-it-effect.md) documents the same test clock approach for
-   `next/`. Decisions [0048](../decisions/0048-each-adapter-is-an-entry-point.md) and
-   [0050](../decisions/0050-a-vendor-client-is-its-own-package.md) keep GitHub out of the core. Decisions
-   [0103](../decisions/0103-the-github-app-logs-in-with-octokit-auth-app.md) and
-   [0104](../decisions/0104-a-grant-records-what-the-host-really-opens.md) remain unchanged: nothing here alters a
+   `next/`. Decisions [1715](../decisions/1715-each-adapter-is-an-entry-point.md) and
+   [1746](../decisions/1746-a-vendor-client-is-its-own-package.md) keep GitHub out of the core. Decisions
+   [2655](../decisions/2655-the-github-app-logs-in-with-octokit-auth-app.md) and
+   [2731](../decisions/2731-a-grant-records-what-the-host-really-opens.md) remain unchanged: nothing here alters a
    permission check, a secret, or how an answer is issued or revoked. There is no setting: both durations come from
    existing test inputs, and their relationship does not vary by environment.
 

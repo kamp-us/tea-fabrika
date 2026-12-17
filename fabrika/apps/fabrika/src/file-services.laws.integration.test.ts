@@ -31,7 +31,6 @@ import * as fc from "fast-check";
 import { expect, vi } from "vitest";
 
 import { build } from "./build.ts";
-import { Row } from "./exam/compiler.ts";
 
 class ImportError extends Schema.TaggedError<ImportError, { readonly brand: unique symbol }>()(
   "ImportError",
@@ -309,12 +308,6 @@ vi.mock("@kampus/libfabrika/node/build", async (original) => ({
     }),
 }));
 
-vi.mock("./exam/compiler.ts", async (original) => ({
-  ...(await original<typeof import("./exam/compiler.ts")>()),
-  compile: (_file: string, code: string) => ({ code }),
-  check: () => [],
-}));
-
 // The instance records each start's options, so a law sees the port it was started with.
 const instances = vi.hoisted(() => Array.of<{ readonly port: number }>());
 
@@ -353,7 +346,6 @@ const recorded = (
 
   const files = new Map([
     [source, text],
-    [join(root, "compiler-ledger.json"), "[]"],
     [join(out, "brain.mjs"), "last good"],
   ]);
 
@@ -504,26 +496,13 @@ for (const failed of [false, true]) {
           const reads = Arr.flatMap(w.calls, ([call, file]) =>
             call === "read" ? [String(file)] : [],
           );
+          // Ticket 3660: the build reads no Compiler ledger; the listed source is its first read.
+          expect(Arr.filter(reads, (file) => file === source)).toEqual([source]);
           expect(
-            Arr.filter(
-              reads,
-              (file) => file === source || file === join(root, "compiler-ledger.json"),
-            ),
-          ).toEqual([source, join(root, "compiler-ledger.json")]);
+            Arr.filter(reads, (file) => Str.endsWith("compiler-ledger.json")(file)),
+            "the build reads no Compiler ledger",
+          ).toEqual([]);
           expect(w.calls[0]).toEqual(["read", source]);
-          expect(w.calls[1]).toEqual(["read", join(root, "compiler-ledger.json")]);
-
-          const ledgerRead = Option.getOrThrow(
-            Arr.findFirstIndex(
-              w.calls,
-              ([call, file]) => call === "read" && file === join(root, "compiler-ledger.json"),
-            ),
-          );
-
-          expect(
-            Arr.every(w.calls.slice(0, ledgerRead), ([call]) => call === "read"),
-            "only reads come before the compiler ledger read",
-          ).toBe(true);
           const styles = Arr.filter(reads, (file) => Str.endsWith(".css")(file));
           expect(new Set(styles).size, "the tab's stylesheets are read through FileSystem").toBe(3);
           const lastRead = Arr.findLastIndex(w.calls, ([call]) => call === "read");
@@ -745,7 +724,7 @@ it("L11: no failed settings load reaches the instance write, the build or the in
       Effect.runPromise(
         Effect.scoped(
           Effect.gen(function* () {
-            // The temp folder and the process state this law changes are given back by its scope (0061).
+            // The temp folder and the process state this law changes are given back by its scope (1802).
             const folder = yield* disk.makeTempDirectoryScoped({ prefix: "t664-dev-load-" });
 
             const argv = process.argv;
@@ -858,50 +837,6 @@ it("dev without saved settings reports settings for each missing required value"
       },
     ),
     { seed: 119120, numRuns: runsFor({ fast: 3, full: 15 }) },
-  );
-});
-
-it("build returns BuildError for malformed compiler ledger bytes supplied by FileSystem", async () => {
-  const encoded = Schema.fromJsonString(Schema.Array(Row));
-
-  const invalid = fc
-    .oneof(
-      fc.string(),
-      fc.jsonValue().map((value) => JSON.stringify(value)),
-    )
-    .filter((text) => !Schema.is(encoded)(text));
-
-  await fc.assert(
-    fc.asyncProperty(invalid, async (raw) => {
-      const folder = await tempFolder("p12-ledger-fs-"),
-        source = join(folder, "view.tsx");
-
-      const w = recorded(folder, source, "export const view = 1;", false);
-      w.files.set(join(root, "compiler-ledger.json"), raw);
-      await writeText(source, "export const view = 1;");
-
-      try {
-        const exit = await Effect.runPromiseExit(
-          build({ out: w.out, files: [source] }).pipe(Effect.provide(w.layer)),
-        );
-        expect(Exit.isFailure(exit)).toBe(true);
-        const cause = Exit.isFailure(exit) ? exit.cause : Cause.empty;
-        expect(Cause.hasDies(cause)).toBe(false);
-        expect(Cause.hasFails(cause)).toBe(true);
-        expect(Cause.findErrorOption(cause)).toMatchObject({
-          _tag: "Some",
-          value: { _tag: "BuildError", reason: "read" },
-        });
-        expect(Arr.filter(w.calls, ([call]) => call === "write" || call === "rename")).toEqual([]);
-      } finally {
-        await removeFolder(folder);
-      }
-    }),
-    {
-      seed: 119120,
-      numRuns: runsFor({ fast: 5, full: 20 }),
-      examples: [["{"], ["null"], ['[{"file":17}]']],
-    },
   );
 });
 

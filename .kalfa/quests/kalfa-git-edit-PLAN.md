@@ -275,7 +275,7 @@ The shared laws draw none of these, and the README names them beside the landed 
    folder no change touches as it is, and writes a changed folder again in git's normal form. The memory adapter holds
    only normal trees.
 
-### The spans (decision 0063)
+### The spans (decision 1807)
 
 | Call       | Span             | Attributes                                                                                                                          |
 | ---------- | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------- |

@@ -56,7 +56,7 @@ class SpanFault extends Schema.TaggedError<SpanFault, { readonly brand: unique s
 const SEED = 119120; // the shared seed (AGENTS.md), so a red run repeats
 
 // Every object is a fresh node:sqlite file in its own temp folder. The scope that asked for it
-// closes the connection, then removes the folder (0061).
+// closes the connection, then removes the folder (1802).
 const folder = Effect.acquireRelease(
   Effect.sync(() => mkdtempSync(join(tmpdir(), "p37-health-"))),
   (path) => Effect.sync(() => rmSync(path, { recursive: true, force: true })),

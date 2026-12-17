@@ -79,7 +79,7 @@ name is 1 to 64 letters, digits, `-` and `_`, unique among its human's agents th
 ## Summoned agents
 
 An agent is one of two cases. A **keyed** agent dials in on its own with a key of kind `agent`, let in by a grant, and is here while
-its key is in. A **summoned** agent is brought in by a key of kind `human` with one signed change, and holds no key (decision 0054):
+its key is in. A **summoned** agent is brought in by a key of kind `human` with one signed change, and holds no key (decision 1787):
 
 ```text
 {"_tag":"joined","project":"p1","agent":{"id":"a1","name":"lead"}}\n   // signed by a key of kind human: the agent acts for its human
@@ -109,7 +109,7 @@ A human links an account on another site, such as GitHub, by authorizing our app
 - The account is the site's short name and the site's own number for it, 1 to 2^53 - 1. Never a login name, which can change and be
   reused, and never a token. A body with a `login`, `token`, `human` or `agent` field is `NotAChange`, so a `linked` names no human:
   the link goes to the signer's. A key of kind `agent` that signs one is `NotHuman`, so no link ever names an agent.
-- A link is here while the key that signed its `linked` is in (decision 0070's rule for a device's agents). So a revoke, by either
+- A link is here while the key that signed its `linked` is in (decision 1830's rule for a device's agents). So a revoke, by either
   human, a start-over and a recovery each take that key's links away with no code of their own. The account and the site are then free
   to link again, from a key that is in. An old device's good links go with it, and the human links again from another device.
 - An account is in at most one link that is here, of any human: a second is `AccountKnown`, never a replace. A human has at most one
@@ -371,7 +371,7 @@ stamp.
 connection to the Ledger signs in against the membership log on that very Ledger. `issue` draws a challenge of 32 random bytes for each connection.
 `check` reads the project through the `RemoteLedger` and runs `SignIn.check`: a sender of a client kind is answered `SignedIn` with its `sender`
 (`LedgerAnswer`); a `hands` sender, an unknown or revoked key, a bad signature and no project yet each get the same `Refused`, which names no reason.
-A `hands` key opens no log at all (decisions 0076 and 0079). A membership log that cannot be read dies, so the connection ends as a failed handler. The
+A `hands` key opens no log at all (decisions 1878 and 1882). A membership log that cannot be read dies, so the connection ends as a failed handler. The
 shape fits the Ledger's `SignIn` as it is; Identity's product files import nothing of the Ledger's transport.
 
 **What each Ledger answer becomes.**

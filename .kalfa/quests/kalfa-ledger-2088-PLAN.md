@@ -29,7 +29,7 @@ import { defaults, EntryId, RemoteLedger, Revision } from "@kalfa/ledger";
 import * as LedgerCloudflare from "@kalfa/ledger/cloudflare";
 import { Effect, Layer } from "effect";
 
-// The app's class. It runs the Ledger and nothing of any program (decisions 0076 and 0090).
+// The app's class. It runs the Ledger and nothing of any program (decisions 1878 and 0090).
 export class AppLedger extends Cloudflare.DurableObject<AppLedger, LedgerCloudflare.Calls>()(
   "AppLedger",
 ) {}
@@ -94,8 +94,8 @@ Four calls are under 80%. Each has a probe or a law that settles it, and slice 2
 
 - `rg -il "durable object|alchemy|workerd|object call|stub" .kalfa/decisions .kalfa/glossary .kalfa/patterns .kalfa/runbooks`
   and `rg -il "RpcDurableObject|jsrpc|RpcGroup"` over the same: 0014 (the ledger seals, never shards), 0018 (Cloudflare
-  only through Alchemy; a gap is patched and reported), 0048 (an adapter is an entry point; a vendor SDK is an optional
-  peer), 0076 (the Ledger and the gateway's half in a class of their own), 0090 (read, decide, one append with an
+  only through Alchemy; a gap is patched and reported), 1715 (an adapter is an entry point; a vendor SDK is an optional
+  peer), 1878 (the Ledger and the gateway's half in a class of their own), 0090 (read, decide, one append with an
   expected revision), the patterns `durable-objects-sleep.md` and `effect-platform-wrapped-once.md`. Nothing names an RPC
   system.
 - The issues the ticket points at: 1876 (rules 1 and 2 on the append, the required failing-class test, the 70% doubt on
@@ -123,7 +123,7 @@ Four calls are under 80%. Each has a probe or a law that settles it, and slice 2
   `Service/method`, `server.address` when known, `error.type` when it failed; a streaming call's span lasts the stream's
   life.
 - The lint caps: `.oxlintrc.json` caps `kalfa/ledger/src/LedgerTest.ts` at 5,578 lines, under the line "next/, kalfa/ and
-  CI tooling: split when next touched (0098)".
+  CI tooling: split when next touched (2563)".
 
 ## How others do it
 
@@ -470,7 +470,7 @@ run unchanged. Runs are few, as Transport's are: one fresh `Ledgers` object per 
 ## Lint
 
 - No new rule. No lint can hold "no `cloudflare:*` import" in this package: `lint:oxlint` runs with
-  `--disable-nested-config` and decision 0098 keeps package rules out of the root config, the same gap 2087's plan found
+  `--disable-nested-config` and decision 2563 keeps package rules out of the root config, the same gap 2087's plan found
   for Node modules (issues 2544 and 2501). The review holds it, and P1 keeps the platform's types a dev dependency.
 - `LedgerTest.ts` is capped at 5,578 lines "split when next touched". This change edits `suite`, so slice 1 splits it.
 
@@ -493,7 +493,7 @@ already runs (`MemoryLedger.test.ts`, `SqliteLedger.test.ts`). No law is dropped
 Nothing of an entry: the row is `/sqlite`'s, and its eight columns stay. The stub's span records who called (the
 caller's trace) and which object answered (`server.address`); the Ledger object's spans hold the rest. The one fact this
 wire drops is the caller's object name: the Ledger object does not know which object called. A ledger entry's writer is
-a stamp's slot (decision 0078), so it is recorded where it belongs, by the caller's stamps.
+a stamp's slot (decision 1881), so it is recorded where it belongs, by the caller's stamps.
 
 ## Files
 
@@ -560,7 +560,7 @@ idea, so they get no entry.
 ## Calls taken
 
 - **The app owns the class; the package gives `layer`, `serve` and `stub` (80%).** Transport's gateway does the same, and
-  decision 0076 puts the gateway's half of the far Ledger in the Ledger's class, so the class's shape is the app's to
+  decision 1878 puts the gateway's half of the far Ledger in the Ledger's class, so the class's shape is the app's to
   compose. Cost: "no program code in the Ledger's class" is the app's to keep; C7 shows it on the fixture.
 - **Workers RPC through Alchemy's class methods, with every answer an `Exit` written by a schema (80%).** Not
   `RpcDurableObject`: its client makes an undecodable answer a defect, and the ticket asks for `BadRow`. Cost: the
@@ -586,7 +586,7 @@ lines go in the pull request.
 ## Records
 
 - `kalfa/ledger/GLOSSARY.md`: **Ledger object**, **Stub**.
-- No decision: the choices follow 0018, 0048, 0076, 0078 and 0090, and each is easy to change while no app runs it. If R1
+- No decision: the choices follow 0018, 1715, 1878, 1881 and 0090, and each is easy to change while no app runs it. If R1
   sends the wait back to rings, that change needs one.
 - The upstream Alchemy issue for `transactionSync`, filed the day the patch lands, named in `pnpm-workspace.yaml`.
 
@@ -613,9 +613,9 @@ For the lead:
 
 ## Findings
 
-- **A spinning program may block the Ledger object in production too.** Decision 0076 says `--direct` covers a program that
+- **A spinning program may block the Ledger object in production too.** Decision 1878 says `--direct` covers a program that
   spins. Objects of one Worker can share an isolate, and a spin holds its thread until the CPU limit resets it. Not
-  verified; a Ledger in its own Worker (0076's "each app's choice") would remove the doubt. Proof: none yet; R4 and
+  verified; a Ledger in its own Worker (1878's "each app's choice") would remove the doubt. Proof: none yet; R4 and
   question 1.
 - **A big read can reset the Ledger object (D3).** `/sqlite` reads a whole stream in one `SELECT`
   (`kalfa/ledger/src/SqliteLedger.ts`, `ENTRIES`), and the core holds the list (`internal/provider.ts`, `take`). A reset

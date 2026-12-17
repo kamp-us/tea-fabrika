@@ -138,9 +138,9 @@ the package, the id of the step it follows.
 
 - `rg -il "delivery id|deliveryid"`, `rg -il "metadata slot|sender slot|Identity.sender"` and
   `rg -il "idempoten.*key|message id|envelope"` over `.kalfa/decisions`, `.kalfa/glossary`, `.kalfa/patterns` and
-  `.kalfa/runbooks`: no hit. `rg -il "sender|metadata"` over `.kalfa/decisions` found 0026, 0052, 0065, 0069, 0072,
-  0075, 0076, 0077, 0081. Read 0052 (a Tool's key, so the outside side can tell a repeat), 0075 (the sender is
-  Identity's slot, a `stamped` or `direct` shape) and 0065 (OTP's words); none rules the delivery id's form.
+  `.kalfa/runbooks`: no hit. `rg -il "sender|metadata"` over `.kalfa/decisions` found 0026, 0052, 1811, 1827, 1853,
+  1874, 1878, 1879, 1885. Read 0052 (a Tool's key, so the outside side can tell a repeat), 1874 (the sender is
+  Identity's slot, a `stamped` or `direct` shape) and 1811 (OTP's words); none rules the delivery id's form.
 - The rulings: 1765's resolution ("The step's delivery id and metadata are an internal service that only `Tool` and
   `Identity.sender` read"), 1764's ("Metadata: named slots, one per package"; "the reply link and the writer's clock
   to Program"), and 3190's point 3.

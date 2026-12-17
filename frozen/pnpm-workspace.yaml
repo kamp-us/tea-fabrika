@@ -1,4 +1,4 @@
-# Today's version, frozen (ADR-0119): its own pnpm workspace and lockfile, installed and run every day, with no new
+# Today's version, frozen (ADR-3519): its own pnpm workspace and lockfile, installed and run every day, with no new
 # features. The root's workspace never sees it. Every version still lives in a catalog here (0051).
 packages:
   - apps/*

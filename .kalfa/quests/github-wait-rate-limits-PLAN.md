@@ -89,9 +89,9 @@ export const sending = (
 Searched `.kalfa/decisions`, `.kalfa/glossary`, `.kalfa/patterns`, `.kalfa/runbooks` for `rate.limit|ratelimited|retry-after|longest-wait|longest wait`
 and `retries|backoff|Schedule|wait out`. Read every hit.
 
-- **Decision 0058** (`.kalfa/decisions/0058-a-vendor-client-names-no-operation.md`): "rate-limit waits, retries ... is the
+- **Decision 1797** (`.kalfa/decisions/1797-a-vendor-client-names-no-operation.md`): "rate-limit waits, retries ... is the
   same for every operation and sits behind the three calls." So the wait is in the client, not in each caller's service.
-- **Decision 0089** (`.kalfa/decisions/0089-a-settings-value-is-plain-data.md`) and the ticket's second comment:
+- **Decision 1981** (`.kalfa/decisions/1981-a-settings-value-is-plain-data.md`) and the ticket's second comment:
   `github.longest-wait` is text such as `"15 minutes"`, checked with `Schema.DurationFromString` when the file is read and
   decoded with the same schema where the package reads it. `github.poll-interval` is the model (`Settings.ts`).
 - **The 2677 plan's calls that this ticket picks up**: `until` is GitHub's time with no margin, and "the margin belongs
@@ -105,7 +105,7 @@ and `retries|backoff|Schedule|wait out`. Read every hit.
 
 Three places were possible. The plan chose the third; fix round 1 moved the live client's wait one step up (below).
 
-1. **In each caller's service** (codehost and the rest): rejected by decision 0058. Every caller would write it again.
+1. **In each caller's service** (codehost and the rest): rejected by decision 1797. Every caller would write it again.
 2. **In `call` and `pages`, around `github.send` in `GitHub.ts`'s `read`.** This needs the longest wait inside `call`,
    which knows only the `GitHub` service. So the service would gain a `longestWait` field, and every value of the
    service must carry it, which includes the two services `internal/login.ts` builds (`withToken`, `withApp`): that file

@@ -1,9 +1,9 @@
 // T695, fabrika/. The door's storage and its SYN-cookie keys keep the failure they translate (decision
 // 0043 rule 12). A suite on any `Sql`, read through its module as `GatewayCauseTest.suite(law, harness)`;
-// the module that owns the driver runs it (0062).
+// the module that owns the driver runs it (1805).
 //
 // Ticket 921 slice 1: both files fail with `GatewayError`, the error of the service they serve
-// (0055), and its tagged reason keeps the fault from below (0119). This is the plan's law 8 for the
+// (1788), and its tagged reason keeps the fault from below (3519). This is the plan's law 8 for the
 // two files: every plant below builds the error without its `cause`. The laws read the error by
 // its `_tag`, so the harness hands in no error class.
 //
@@ -90,7 +90,7 @@ const throwingWhenArmed = (sql: Sql, armed: { readonly on: boolean }, failure: o
 });
 
 /**
- * What an error keeps beneath it: the cause under its tagged reason (0119), or its own. A cause that
+ * What an error keeps beneath it: the cause under its tagged reason (3519), or its own. A cause that
  * is no object is nothing beneath, as neither caller reads one.
  */
 const beneath = (error: object | undefined): object | undefined => {

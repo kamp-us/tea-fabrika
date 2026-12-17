@@ -10,7 +10,7 @@
  *   below names it.
  *
  * This file imports nothing, not even a Node module or a type: it is a pure function of path strings, so any runtime,
- * a browser tab included, runs it as it is. A block in the root `.oxlintrc.json` holds that.
+ * a browser tab included, runs it as it is. No lint rule holds that since ticket 3660; its laws and review do.
  */
 
 /**

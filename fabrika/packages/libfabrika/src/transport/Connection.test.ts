@@ -1,6 +1,6 @@
 // T703, fabrika/. The connection driver keeps its save and callback order while a tea machine owns
 // its busy state and waits (0037, 0046). Callbacks only: no database, no runtime. Each walk reads
-// the saved attachment and the pending callbacks before it picks the next move (0093).
+// the saved attachment and the pending callbacks before it picks the next move (2350).
 import { describe, expect, it } from "@effect/vitest";
 import * as Arr from "effect/Array";
 import * as Deferred from "effect/Deferred";
@@ -270,7 +270,7 @@ it.effect.prop(
 );
 
 it.effect.prop(
-  "0140 frame: only a reserved answer tags the enclosing frame for counting instead of saving",
+  "3609 frame: only a reserved answer tags the enclosing frame for counting instead of saving",
   {
     kind: Schema.Literals(["reserved", "bad_input", "ok"]),
     id: Schema.String,

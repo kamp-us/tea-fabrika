@@ -1,4 +1,4 @@
-Approved by the lead agent, builds 0054, 0555, 0579, 0584, 0589 and 0594; body 5b83e3719c18
+Approved by the lead agent, builds 1787, 0555, 0579, 0584, 0589 and 0594; body 5b83e3719c18
 Plancheck-Version: 3
 
 # The mock sweep in `oxlint-plugins/`: its one `vi.fn` becomes a plain list, and the folder is locked at zero

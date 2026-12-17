@@ -818,7 +818,6 @@ it.effect.prop(
           { id: "an after that is text", call: { stream: "a/b", after: "0", reader: "program-1" } },
           { id: "null", call: null },
         ]) {
-          // oxlint-disable-next-line fabrika/no-type-assertions -- edge: a call sent past the wire's types, as another object can send one
           const exit = yield* Effect.exit(Effect.promise(() => calls.wait(bad.call as never)));
 
           expect(answerKind(exit), `${bad.id}: dies`).toBe("defect");
@@ -826,7 +825,6 @@ it.effect.prop(
         }
 
         for (const bad of BAD_READERS) {
-          // oxlint-disable-next-line fabrika/no-type-assertions -- edge: a reader sent past its type, as a caller from JavaScript may
           const exit = yield* Effect.exit(
             parked.wait(bad.call["reader"] as string, "a/b", Revision.make(0)),
           );
@@ -839,7 +837,6 @@ it.effect.prop(
         }
 
         for (const after of BAD_AFTERS) {
-          // oxlint-disable-next-line fabrika/no-type-assertions -- edge: an after sent past its type, as a caller from JavaScript may
           const exit = yield* Effect.exit(parked.wait("program-1", "a/b", after as Revision));
 
           expect(

@@ -1,4 +1,4 @@
-Approved by the lead agent, builds 0047, 0079; body be7513ead47e
+Approved by the lead agent, builds 1712, 1882; body be7513ead47e
 Plancheck-Version: 3
 
 # Plan: test helpers from `@kalfa/quality/vitest` (ticket 2234)
@@ -91,7 +91,7 @@ other:
    then never meet. Their types do not meet either: each package's `Recorded<I>` has its own unique symbol.
 3. **Doc comments neutral.** The copies cite old decision numbers (0535, 0538, 0554, 0579), ticket numbers, an
    experiment, "the 3-hour schedule" and the repo's lint rule names. None of those is a decision in
-   `.kalfa/decisions/`, and a kalfa package is usable in any repo (decision 0047). Each reason stays in words; the
+   `.kalfa/decisions/`, and a kalfa package is usable in any repo (decision 1712). Each reason stays in words; the
    numbers and our paths go. Example, `Depth.ts`'s module block:
 
 ```ts
@@ -151,7 +151,7 @@ through.
   #2235's criterion, not this one.
 - Spans: none of the four helpers makes one. `Recorder` uses `Effect.andThen`, `Ref` and `Stream.unwrap`, never
   `Effect.fn` with a name or `withSpan`; `TestDatabase` uses `Effect.acquireRelease`, `Effect.sync` and `Effect.try`.
-  V5 holds it. Vitest's own spans are #2246's (decision 0079).
+  V5 holds it. Vitest's own spans are #2246's (decision 1882).
 
 ## The try: does vitest's list mode give back an option set on a law?
 

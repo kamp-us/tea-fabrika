@@ -67,7 +67,7 @@ Not worth a change.
   `.kalfa/quests/kalfa-git-memory-split-PLAN.md` against the same Vitest.
 - **This package splits by part already.** `MemoryRepository.<part>.test.ts` (https://github.com/kamp-us/tea-fabrika/pull/2859
   and the memory split before it) and `SharedLaws.<part>.test-support.ts`. Decision
-  [0098](../decisions/0098-each-package-owns-its-own-parts.md): a test file shared by several parts is split per part
+  [2563](../decisions/2563-each-package-owns-its-own-parts.md): a test file shared by several parts is split per part
   once it grows past a few hundred lines. The new files take the memory files' part names where they match: `diffs`,
   `writes`, `rebase`, `files`, `tree-edits`.
 - **Precedent for the order "cut, then split":** `.kalfa/quests/kalfa-markdown-test-speed-PLAN.md` (ticket 2813) cut

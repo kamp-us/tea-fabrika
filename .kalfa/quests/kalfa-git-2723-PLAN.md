@@ -67,13 +67,13 @@ git's own rule. No export changes: C2 reads the fields through the exported `Lim
   changed. This ticket is that change.
 - `rg -il "duration text|DurationFromString|imports no kalfa"` over `.kalfa/decisions`, `.kalfa/glossary`,
   `.kalfa/patterns`, `.kalfa/runbooks`, each `kalfa/*/GLOSSARY.md` and `kalfa/AGENTS.md`. Read:
-  - Decision 0089: a duration is text, "checked when the file is read by one pattern, so the editor's JSON Schema takes
+  - Decision 1981: a duration is text, "checked when the file is read by one pattern, so the editor's JSON Schema takes
     exactly what the start takes", and "a length of time is `@kalfa/config`'s `Setting.DurationText`". Git's copy now
     meets the first part; C2 makes the second true in effect (see Findings 1).
-  - Decision 0047: each kalfa package usable alone. `kalfa/AGENTS.md` line 19: "Source control (`@kalfa/git`) imports
+  - Decision 1712: each kalfa package usable alone. `kalfa/AGENTS.md` line 19: "Source control (`@kalfa/git`) imports
     no kalfa package". K1 in `kalfa/git/src/Package.test.ts` checks it. All unchanged.
   - `kalfa/config/GLOSSARY.md`, "Duration text", _Avoid_: "time text".
-  - 0079, 0084, 0091, 0105 matched on "imports"; none rules on git or durations.
+  - 1882, 1906, 0091, 2775 matched on "imports"; none rules on git or durations.
 - Code read on this branch (main at `a03d07f`): `kalfa/git/src/Settings.ts`; `kalfa/config/src/internal/duration.ts`,
   `Declaration.ts` re-export, `JsonSchema.ts` (`make` throws on a bare `makeFilter`), `DurationText.test.ts` (D1 to D4)
   and `DurationText.test-support.ts` (the classes); `kalfa/codehost/src/Settings.ts` and `Settings.test.ts` (C1, the
@@ -279,7 +279,7 @@ None for the owner. None for the lead: the brief's scope is met with no new expo
 
 ## Findings
 
-1. **Decision 0089 reads as if there is one schema.** Its Consequences say "A length of time is `@kalfa/config`'s
+1. **Decision 1981 reads as if there is one schema.** Its Consequences say "A length of time is `@kalfa/config`'s
    `Setting.DurationText`". After this ticket, git holds an equal copy of it, held by C2, and the comment in
    `Settings.ts` says why. A decision changes only by a new decision (`.kalfa/kalfa.toml`, decisions), and this is a
    detail of how the rule is held, not a new choice, so no ADR. Left as it is.

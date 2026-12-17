@@ -90,7 +90,7 @@ export const inboxLine = Effect.fnUntraced(function* (input: Incoming, build: st
  * Whether the program behind `process` would take this input's message and its step now, placed
  * after the `before` entries the door writes first, asked by the door before it saves anything of
  * the input. A name that is not live, or a message its inbox already took, is taken: the door's
- * own answer for it stands (0147).
+ * own answer for it stands (3628).
  *
  * @category getters
  */

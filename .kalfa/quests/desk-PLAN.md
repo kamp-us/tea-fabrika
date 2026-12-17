@@ -1,4 +1,4 @@
-Approved by the lead agent, builds 0159, 0274, 0277, 0167, 0278, 0272, 0165, 0276, 0170, 0526, 0531; body bd7fc90ffecb
+Approved by the lead agent, builds 3678, 0274, 0277, 0167, 0278, 0272, 3694, 0276, 0170, 0526, 0531; body bd7fc90ffecb
 Plancheck-Version: 3
 
 # Plan: The desk program fabrika/tezgah: split, close, move between tiles with the prefix key, in next/
@@ -29,7 +29,7 @@ This builds two things from [Tier 1, the four primitives first](docs/plan/tier-1
 3. **S2b, the browser tab.** The tab draws the workspace from tezgah. `C-b %`, `C-b "` and `C-b x` work, the close asks y/n, and a split with no room is refused in words. This is the first thing the owner sees.
 4. **S3, moving between tiles.** `C-b o`, `C-b ;`, the arrows, `h j k l`, F6 where the backend has it, and a click all move focus at once. The brain confirms each move, and a tile keeps its cursor.
 5. **S4, a smaller window.** A smaller second window folds tiles under 220x120 into strips.
-6. **S5, the Electron app.** The same e2e suite and shots run in Electron, once P19 slice 3 (the Electron client) lands. The row counts as done only after S5 (0159's third amendment).
+6. **S5, the Electron app.** The same e2e suite and shots run in Electron, once P19 slice 3 (the Electron client) lands. The row counts as done only after S5 (3678's third amendment).
 
 ## How others do it
 
@@ -51,12 +51,12 @@ This builds two things from [Tier 1, the four primitives first](docs/plan/tier-1
 
 Each of these was read whole:
 
-- 0159 and its amendments: the desk comes now.
+- 3678 and its amendments: the desk comes now.
 - 0279's amendment: the fixed layout ends.
 - 0274: tezgah's state is a process in the brain.
 - 0277: the layout is in percent, one per workspace; focus is mirrored; the viewer folds.
 - 0167: focus and cursor move optimistically; layout changes wait for the server.
-- 0165: each tile keeps a cursor.
+- 3694: each tile keeps a cursor.
 - 0278: each window runs the prefix itself, and a binding on a key the backend cannot have fails at load.
 - 0272: the router's six steps.
 - 0267: one `commands` field, names that carry their program's name, and a mode read from state.
@@ -272,7 +272,7 @@ The settled notes were checked first for each item. The lane goes on with each l
 - The window says "No room to split t1" in the polite region and sends nothing.
 - A smaller second window folds instead (S4, 0277).
 
-**Focus moves are optimistic now. 0167 and 0159 decide that.** The open parts of 0167 get these leans:
+**Focus moves are optimistic now. 0167 and 3678 decide that.** The open parts of 0167 get these leans:
 
 - **Matching an answer to a move (75%):** a pending mutation is one letter, matched by its letter id. It is dropped once its reply has come and a view at or past the reply's revision has arrived.
 - **Offline (70%):** an offline window keeps its pending mutations. Its letters are already resent on redial.
@@ -537,7 +537,7 @@ Each shot is looked at, and the pull request says what squeezes, breaks or looks
 
 - 2026-11-14 (lead, after S2b's first review): the room check measures drawn tiles, never bare percent shares. `Layout.rects` takes the gap the frame draws between parts (`rects(layout, size, {gap})`): each container gives each part its percent of what is left after its own `parts - 1` gaps, so nested containers lose their own gaps too. The window's `size` Msg is the area the parts are laid out in, inside the frame's outer padding. The gap is one number in libfabrika (4px, 0492's divider), and Tuval's frame draws its divider and padding from that same number, so the drawing and the check can never drift apart. L18 measures drawn tiles; S4's fold (L31) reuses it.
 
-- 2026-11-14 (lead, after S3's tests step): (1) a pending move is matched by its letter and dropped once its reply has come and a view whose `rev` is at or past the reply's inbox position (`accepted.pos`) has arrived; a view's `rev` counts inbox positions, never ledger revisions. (2) A click or a Tab into another tile is the command `tezgah.focus` with `via {_tag: "click"}` and no key row; the window's Msg for it is `focus {tile, cursor}`. (3) Every letter that moves focus off a tile carries that tile's cursor, a split included, and tezgah stores it on `from`, since 0165 says returning to a tile never resets it to the top; a close carries none, its tile is gone. (4) Next and previous wrap, as tmux does; a direction with no neighbor does nothing; a tie for the most overlap goes to the tile first in reading order (the lead's lean, 70%). (5) A refused move is dropped when its refusal arrives, since tezgah's state did not change; it writes `focus {letter, result: "overridden"}` (the lead's lean, 75%). (6) The focus rows of the commands table are checked in `next/programs/tezgah/src/program.laws.test.ts`. (7) The real screen reader run of the cursor is owed after S3, by a person, on the Mac.
+- 2026-11-14 (lead, after S3's tests step): (1) a pending move is matched by its letter and dropped once its reply has come and a view whose `rev` is at or past the reply's inbox position (`accepted.pos`) has arrived; a view's `rev` counts inbox positions, never ledger revisions. (2) A click or a Tab into another tile is the command `tezgah.focus` with `via {_tag: "click"}` and no key row; the window's Msg for it is `focus {tile, cursor}`. (3) Every letter that moves focus off a tile carries that tile's cursor, a split included, and tezgah stores it on `from`, since 3694 says returning to a tile never resets it to the top; a close carries none, its tile is gone. (4) Next and previous wrap, as tmux does; a direction with no neighbor does nothing; a tie for the most overlap goes to the tile first in reading order (the lead's lean, 70%). (5) A refused move is dropped when its refusal arrives, since tezgah's state did not change; it writes `focus {letter, result: "overridden"}` (the lead's lean, 75%). (6) The focus rows of the commands table are checked in `next/programs/tezgah/src/program.laws.test.ts`. (7) The real screen reader run of the cursor is owed after S3, by a person, on the Mac.
 
 - 2026-11-14 (lead, after S3's first review): (1) a dropped move's row says what the person saw: `overridden` when tezgah refused it, or when dropping it moves the drawn focus (a jump back); `kept` otherwise, so a window's own earlier move that its next move superseded is `kept`. Every dropped move gets its row, as before. (2) `CursorKey` holds any key a view gives: at most 256 characters, so the checklist's `item:<name>` (up to 85) always fits; tezgah and the window read the same schema, and a longer key a future view gives is its own bug, refused at that view. (3) A pending move's states are one tagged union, `waiting {n}`, `sent {letter}` and `answered {letter, pos, ms}`, never two nullable fields.
 
@@ -616,7 +616,7 @@ Each shot is looked at, and the pull request says what squeezes, breaks or looks
 
   (5) **`next-tezgah` is on layer 5,** with imports `next-processes` and `next-shared`, in `layer-rules.json` (the merge commit set it). The permission core put `next-permissions` on layer 3, under `next-processes`, so every module from `next-processes` up moved up one: processes 3 to 4, tezgah 4 to 5, runtime 5 to 6, client 6 to 7. tezgah keeps its place one above `next-processes`, whose `ProcessName` it takes, and it imports nothing new. The scenario "Desk S2a tezgah takes processes and Id; only the client, the entry and the window reach it" in the app's exam layer law keeps its edges, and that file does not change.
 
-  (6) **Two old asks are closed.** May tezgah hold a start grant until the core lands: no. 0170 says the desk and `fabsh` hold no start permission of their own, and the ask is moot now, since the check reads the window letter's sender. Where focus lands after a close: the next open tile in reading order, on that tile's cursor, and at the top only for a tile that never had focus (`direction/tile-guidelines.md`, "Where focus lands"; 0165).
+  (6) **Two old asks are closed.** May tezgah hold a start grant until the core lands: no. 0170 says the desk and `fabsh` hold no start permission of their own, and the ask is moot now, since the check reads the window letter's sender. Where focus lands after a close: the next open tile in reading order, on that tile's cursor, and at the top only for a tile that never had focus (`direction/tile-guidelines.md`, "Where focus lands"; 3694).
 
   (7) **No new open question.** Searched `.decisions/` (0026, 0025), `.glossary/TERMS.md` (`permission`, `grant`, `tezgah`), `direction/` (`tile-guidelines.md`, `the-desktop-layer.md`) and the plan docs (`docs/plan/tier-1.md`, `docs/plan/lanes/t953-PLAN.md`) for the start check, the test world's rows and the layer move. Each choice here builds a decided note. Open question 1 stands as it was.
 

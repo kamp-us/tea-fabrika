@@ -57,7 +57,7 @@ const SENT = "2026-11-07T21:10:01.204Z";
 
 const LETTER = "letter_01m6v5270hetdrt4r8h9vvjwjr";
 
-// Every ledger is a fresh node:sqlite database in memory, closed by its layer's scope (0061). Never a
+// Every ledger is a fresh node:sqlite database in memory, closed by its layer's scope (1802). Never a
 // file: each send is one transaction, and on a file each one waits for the disk to sync. The page law
 // sends about 17,000 letters, so on CI's disk it took 36 to 60 s of waiting that no law here reads
 // (ticket 544). No law in this file closes a ledger and opens it again.

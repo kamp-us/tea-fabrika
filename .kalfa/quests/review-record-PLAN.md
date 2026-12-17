@@ -1,4 +1,4 @@
-Approved by the lead agent, builds 0093, 0066, amended; body d118ebb87a93
+Approved by the lead agent, builds 2350, 1819, amended; body d118ebb87a93
 Plancheck-Version: 3
 
 # Plan: a review verdict is a record on the reviewed head, and the merge gate reads it (ticket 2338)
@@ -6,7 +6,7 @@ Plancheck-Version: 3
 This is today's lead tooling (`.agents/skills/lead/scripts/`), run on our own laptop. It is not `next/`, and it is not
 product. The ticket is https://github.com/kamp-us/tea-fabrika/issues/2338, on the wayfinder map
 https://github.com/kamp-us/tea-fabrika/issues/2336. The governing decision is
-`.kalfa/decisions/0093-a-review-verdict-is-a-record-on-the-reviewed-head-and-ci-required-reads-it-on-the-queue.md`, and
+`.kalfa/decisions/2350-a-review-verdict-is-a-record-on-the-reviewed-head-and-ci-required-reads-it-on-the-queue.md`, and
 its research is `.kalfa/research/review-and-merge-gates.md`. Ticket 2339 (the `ci-required` step and the ruleset moving
 to `ALLGREEN`) is a separate pull request and is out of scope here. This plan fixes the record's shape so 2339 can read
 it as it stands.
@@ -15,7 +15,7 @@ it as it stands.
 `deployments`, `pull_requests` and `workflows` (write) and `metadata` (read). It has no `checks` and no `statuses`. The
 owner's ruling is to write the record with the existing token and add an App permission only if truly needed later. The
 existing token is the lead's own `gh` login, which can create a commit status and cannot create a check run (only an App
-can). So the carrier is a commit status with the context `review`. 0093 named a status as its fallback, and this plan
+can). So the carrier is a commit status with the context `review`. 2350 named a status as its fallback, and this plan
 takes it as the way.
 
 Two slices, each its own pull request. Slice 1 only writes and reads the record. Slice 2 makes the merge gate
@@ -42,7 +42,7 @@ const refusal =
 - **The gate stops a forgotten review, not a lying lead and not a forged status.** Two gaps, both known. The lead's
   `--reviewed <sha>` is the lead's own word that a review read that head, and nothing checks it. And anyone with write
   access can post a commit status named `review`. The status carries its `creator`, which this pull request keeps and does
-  not judge. Pinning the login is 2339's job (see "What 2339 reads"). 0093 already says the gate stops a mistake, not an
+  not judge. Pinning the login is 2339's job (see "What 2339 reads"). 2350 already says the gate stops a mistake, not an
   attack.
 - **A carry walks first parents, 90%.** I checked on this repo's own branches that a merge of main into a branch has the
   branch as its first parent and main as its second: for GitHub's own "Merge branch 'main' into ..." commits
@@ -85,7 +85,7 @@ run (https://github.com/kamp-us/tea-fabrika/issues/2340), and any change to what
 
 ## Searched first
 
-- The ticket and its one comment (the owner's ruling of 2026-11-26), decision 0093 whole, and the research file whole.
+- The ticket and its one comment (the owner's ruling of 2026-11-26), decision 2350 whole, and the research file whole.
   The research was read on 2026-11-26 from GitHub's own docs and API description; I did not fetch those pages again. Each
   GitHub fact below says "per the research" or "from memory".
 - `pr/Gate.ts`, `Gate.test.ts`, `Queue.ts` (`add`), `Arm.ts` (`arm`, `docsOnly`), `Merge.ts` (`admin`, `Route`, `Done`),
@@ -97,12 +97,12 @@ run (https://github.com/kamp-us/tea-fabrika/issues/2340), and any change to what
 - `kalfa/git/README.md` and `Repository.ts`: `rangePatchId`, `isAncestor`, `mergeBases`, `readCommit`, `readRefs`, `diff`;
   `kalfa/git/src/Settings.ts`.
 - `kalfa/delivery/GLOSSARY.md` (**Approval**, **Carry rule**, **Kept**, **Stale**) and `kalfa/codehost/GLOSSARY.md`
-  (**Review**, **Approve**). Decision 0066 chose the carry rule `kept`: an approval covers a new changeset when its changes
+  (**Review**, **Approve**). Decision 1819 chose the carry rule `kept`: an approval covers a new changeset when its changes
   are the same, which is Gerrit's way. This plan builds that rule for today's tooling.
 - `rg -il` over `.kalfa/decisions`, `.kalfa/glossary`, `.kalfa/patterns`, `.kalfa/runbooks` and the kalfa glossaries for
   "review record|approval|verdict", "commit status|check run", "override|bypass", "patch-id|patch id" and "admin merge".
-  The hits that bear on this are 0093 and 0066, the Delivery glossary and `.kalfa/quests/kalfa-git-diff-PLAN.md`. Nothing
-  else settles how a record carries over a merge of main, which 0093 leaves to this plan.
+  The hits that bear on this are 2350 and 1819, the Delivery glossary and `.kalfa/quests/kalfa-git-diff-PLAN.md`. Nothing
+  else settles how a record carries over a merge of main, which 2350 leaves to this plan.
 - Facts read on 2026-11-26 with `gh api` and `git` on this repo, read-only: recent pull request heads (2349, 2350, 2351)
   have no commit statuses at all, only check runs, so the reader has no real status of ours to learn its shape from
   (see R5); and the three first-parent checks above.
@@ -162,7 +162,7 @@ export const Reviewed = Schema.Struct({
   files: Schema.Array(Schema.String),
   names: Schema.Array(Schema.String),
 });
-// 0093 settles the two trees; the owner's later ruling adds the root config files, so ROOT_CONFIG is part of REVIEWED.
+// 2350 settles the two trees; the owner's later ruling adds the root config files, so ROOT_CONFIG is part of REVIEWED.
 // ROOT_CONFIG's entries, in words: the root package manifest and the lockfile (`files`), the check workflow (`files`), the
 // layer rules file (`files`), the oxlint plugin folder (`trees`), and the root tsconfig and vitest files (`names`, as
 // `tsconfig*` and `vitest*.ts`). The build writes each with its exact repo path.
@@ -334,7 +334,7 @@ second comment is posted.
 **The override's state is `failure`, not `error`, 80%.** GitHub's two bad states both fail a required status. `failure`
 says "no approval, on purpose"; `error` says the tool broke, and the lead's tooling reads a broken write as a refusal, so
 `error` would be confused with a fault. We never write `error` or `pending`, and the reader treats every state but
-`success` as no approval. The cost: a red status on a pull request that merged on purpose, which is the loudness 0093 asks.
+`success` as no approval. The cost: a red status on a pull request that merged on purpose, which is the loudness 2350 asks.
 
 ### What 2339 reads, and what it must do that this pull request does not
 
@@ -374,13 +374,13 @@ is the one login that may write it**. Three notes for 2339's plan:
 ## The rules the code takes, each with its note
 
 1. **Which pull requests need a review: any path the head changes against its merge base, a move counted at both ends,
-   that matches `REVIEWED`**: the trees `next/` and `kalfa/` (0093, the owner's ruling) and the root config files
+   that matches `REVIEWED`**: the trees `next/` and `kalfa/` (2350, the owner's ruling) and the root config files
    (`ROOT_CONFIG`: the owner's later ruling, see Records). The paths come from git,
    which has no cut list and a failed read fails the gate. A merged pull request is never refused (as every other check
    does for `land.ts check` and `replay.ts`).
 2. **Only a `pass` approves.** An `override` on the head never approves, for the queue or for an admin merge. An admin
    merge with no approval needs `--override-review <reason>` every time; the reason is written, then the merge asked.
-3. **Carry across a merge of main: kept** (0066, Gerrit's way), with nothing typed. `land.ts review <pr>` with no
+3. **Carry across a merge of main: kept** (1819, Gerrit's way), with nothing typed. `land.ts review <pr>` with no
    `--reviewed` starts at the head and walks first parents, only through commits the pull request adds to main, reading the
    statuses of each, until it finds the nearest approval; it reuses that approval's `reviewed` and the first record's
    comment. It then writes a status on the head only when `rangePatchId` of main..`reviewed` equals `rangePatchId` of
@@ -438,11 +438,11 @@ first comment. GitHub gives the time (`created_at`) and who posted it (`creator`
 
 ## Is this a setting?
 
-- **The two trees and the root config set** (`REVIEWED`, `ROOT_CONFIG`): no. They are the owner's rules, the trees in 0093
+- **The two trees and the root config set** (`REVIEWED`, `ROOT_CONFIG`): no. They are the owner's rules, the trees in 2350
   and the root config set in his later ruling.
   Lead tooling has no settings file, and a rule that changes goes through a decision. They are one exported named value
   each so the laws draw any `Reviewed`, and 2339 reads the same one.
-- **The context `review`** (`CONTEXT`): no. It is the name 0093 gives the record; 2339 reads the same constant.
+- **The context `review`** (`CONTEXT`): no. It is the name 2350 gives the record; 2339 reads the same constant.
 - **`@kalfa/git`'s limits and committer** (`pr/ReviewGit.ts`): constants, because lead tooling has no settings file and no
   one needs to change them: files 3000 to match GitHub, the rest generous. A call over a limit fails and never cuts.
 - **The caps** (`reviewer` 300, `reason` 128): constants of the schema. The reason's cap is not a taste: it is the 140
@@ -545,7 +545,7 @@ Slice 1 first. A file touched in both slices has a row for each. Slice 2 branche
 | 1     | .agents/skills/lead/scripts/pr/ReviewGit.ts                                                                      | build | 25                     | the `@kalfa/git` process layer on the main checkout, with its limits                                                                                                                                                                                                                                                                    |
 | 1     | .agents/skills/lead/scripts/land.ts                                                                              | build | 50                     | the `review` command, the `review` check literal, header text, `queueServices` gains the layers                                                                                                                                                                                                                                         |
 | 1     | .agents/skills/lead/SKILL.md                                                                                     | build | docs                   | the scripts table row for `land.ts review`; step 9 says to record the verdict, one line, and nothing the code checks                                                                                                                                                                                                                    |
-| 1     | .kalfa/decisions/0093-a-review-verdict-is-a-record-on-the-reviewed-head-and-ci-required-reads-it-on-the-queue.md | lead  | docs                   | the "Not decided here" carry bullet says it is settled and where; the lines that say a check run and "with the bot token it already has (the one `botpush.mjs` mints)" say a commit status written with the lead's `gh` login, with a pointer to this plan, and one line that the root config files need a review too; only those lines |
+| 1     | .kalfa/decisions/2350-a-review-verdict-is-a-record-on-the-reviewed-head-and-ci-required-reads-it-on-the-queue.md | lead  | docs                   | the "Not decided here" carry bullet says it is settled and where; the lines that say a check run and "with the bot token it already has (the one `botpush.mjs` mints)" say a commit status written with the lead's `gh` login, with a pointer to this plan, and one line that the root config files need a review too; only those lines |
 | 1     | .agents/skills/lead/scripts/pr/ReviewsTest.ts                                                                    | tests | tests                  | the in-memory layer: a world of statuses by head, a `calls` list, failing reads and writes by name                                                                                                                                                                                                                                      |
 | 1     | .agents/skills/lead/scripts/pr/Review.test.ts                                                                    | tests | tests                  | R1 to R4, T1                                                                                                                                                                                                                                                                                                                            |
 | 1     | .agents/skills/lead/scripts/pr/ReviewsGh.test.ts                                                                 | tests | tests                  | R5, R6 and the vector                                                                                                                                                                                                                                                                                                                   |
@@ -606,14 +606,14 @@ Slice 1 first. A file touched in both slices has a row for each. Slice 2 branche
 - **The gate reads the status on the head and never recomputes the patch id, 85%.** The writer proved the match once, on
   a head that cannot change. A recompute in the gate would need the head fetched and git run on every path, for no new
   fact. 2339 may recompute in CI if it wants a second proof; the status holds the id for it.
-- **The gate asks git for the paths itself, 85%.** 0093's header comment in `Gate.ts` said `Ask` would grow the files and
+- **The gate asks git for the paths itself, 85%.** 2350's header comment in `Gate.ts` said `Ask` would grow the files and
   each path would pass its own. A path that passes the wrong list skips the check, so the gate reads them through
   `Changes`, which is one of its `Needs`. The header comment is updated. This drops GitHub's 3000-file cut and the
   rename gap, and costs a git read on every path.
 - **Three ways: queue, arm, admin, 90%.** `check` is the queue way: it says what the queue will say, which is
   the point of a preflight. `arm` is its own way because it refuses even with an approval (the holes above).
 - **No sev exemption, 80%.** A sev fix that touches a reviewed path still needs `--override-review` with a short reason.
-  The point of 0093 is that the bypass is loud; a flag is a few seconds. A docs-only or tooling-only sev fix is `exempt`.
+  The point of 2350 is that the bypass is loud; a flag is a few seconds. A docs-only or tooling-only sev fix is `exempt`.
 - **An override is state `failure`, not `error`, 80%** (the table above).
 - **The override is written right before the pinned squash, 90%.** Written right after the gate, it would log an
   override for a merge that then refused (a moved head, a red `ci-required`, an occupied queue), a false line in the
@@ -706,16 +706,16 @@ glossary's own and are used as they stand.
   approval, and makes the landing loud and attributable.
   _Avoid_: bypass, waiver, skip, force, exception
 
-- Decision 0093: slice 1 rewords its one "Not decided here" bullet on the carry rule to say it is settled and where the
+- Decision 2350: slice 1 rewords its one "Not decided here" bullet on the carry rule to say it is settled and where the
   rule lives (`pr/Review.ts`, this plan), and rewords the lines that name a check run as the carrier, and the line "with
   the bot token it already has", to say a commit status written with the lead's `gh` login. No new decision: the carry
-  rule is 0066's `kept`, the carrier is 0093's own fallback, and a rule that code checks keeps its why in a comment
+  rule is 1819's `kept`, the carrier is 2350's own fallback, and a rule that code checks keeps its why in a comment
   beside the check.
 - **Decided note: the root config files need a review (the owner, 2026-11-27).** The set is the root package manifest, the
   lockfile, the root tsconfig files, the oxlint plugin folder, the layer rules file, the root vitest files and the check
   workflow. The reason it is written down here: a lockfile or manifest change moves what every reviewed file runs on, and
-  the lint rules, layer rules, vitest files and workflow are what keep the gate honest (0093 itself says a pull request
-  can drop its own gate by editing the workflow). Slice 1's reword of 0093 adds one line for it, written by the lead with
+  the lint rules, layer rules, vitest files and workflow are what keep the gate honest (2350 itself says a pull request
+  can drop its own gate by editing the workflow). Slice 1's reword of 2350 adds one line for it, written by the lead with
   the adr skill, and `ROOT_CONFIG` in `Review.ts` is its code. 2339 reads the same `REVIEWED` value.
 - No pattern doc, no runbook. A runbook for an override is written the first time one is done for real.
 

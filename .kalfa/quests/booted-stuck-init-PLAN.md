@@ -46,8 +46,8 @@ The saves the re-arming stand-in saw with `abandon` before init:
   `runtime/internal/supervisor.begin.laws.test.ts`), so the runner must hand it an idle journal.
 - **This repo.** `step` (`Runner.ts:1316-1324`) already abandons a pending `checking` or `stepping` attempt before its
   begin, with the comment "Pending work here belongs to a failed live call; a reopened runner has already captured
-  its interruption in ensure." `booted` is the one begin that skipped it. 0065
-  (`.kalfa/decisions/0065-program-processes-follow-otp.md`) says process management follows OTP.
+  its interruption in ensure." `booted` is the one begin that skipped it. 1811
+  (`.kalfa/decisions/1811-program-processes-follow-otp.md`) says process management follows OTP.
 
 ## The shape
 

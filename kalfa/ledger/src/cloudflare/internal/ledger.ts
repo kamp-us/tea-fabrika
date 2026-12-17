@@ -82,7 +82,6 @@ export const objectLayer = <const Admissions extends ReadonlyArray<AnyAdmission>
           // The work runs in the context of the write that handed it over, so a wake's span is in the writer's trace and its clock is the write's.
           const background = (work: Effect.Effect<void>) =>
             Effect.flatMap(Effect.context<never>(), (context) =>
-              // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the platform's `waitUntil` takes a promise, kept after the call answered
               Effect.sync(() => state.waitUntil(Effect.runPromiseWith(context)(work))),
             );
           const inner = yield* Ledger;

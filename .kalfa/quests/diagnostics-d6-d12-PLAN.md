@@ -68,7 +68,7 @@ const files = listed.split("\0").filter((file) => file !== "");
 - In the package folder, `git check-ignore -v` names `.gitignore:22 .turbo`, `.gitignore:1 node_modules` and
   `.gitignore:2 dist`, and the git list is the 22 files the package holds.
 - Settled notes searched (`git ls-files`, `check-ignore`, `gitignore`, `spawn`, `integration`): only the pattern
-  above speaks to this. Decision 0100 (tools hold the line) and the owner's rules of 2026-11-29 (each tool's
+  above speaks to this. Decision 2602 (tools hold the line) and the owner's rules of 2026-11-29 (each tool's
   defaults, no new scripts or wrappers, plain git) decide the rest.
 
 ## How others do it

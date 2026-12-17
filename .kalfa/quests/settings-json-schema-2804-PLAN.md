@@ -30,7 +30,7 @@ One call is under 80%, and four are lane calls the lead should see. Leans are ta
   Without it, the ticket's "each package has a law that writes its group's JSON Schema" is not met for `@kalfa/ci`.
   The fix is one pattern, probed exact (below). The other way: its own ticket, and slice 3 drops out whole.
 - **The file shape changes from a list to a table, 85%.** `ci.jobs` and `secrets.routes` become TOML tables keyed by
-  name. This is the one exact form (see "Why a table"). Decision 0089 rules out the looser one: "the editor's JSON
+  name. This is the one exact form (see "Why a table"). Decision 1981 rules out the looser one: "the editor's JSON
   Schema takes exactly what the start takes". No file in the repo sets either setting, and no app joins either group
   (searched). A person who wrote the old list shape gets a clear refusal at start.
 - **The lane grows by four small edits, 85% to 90%.** Each is needed, and each is named in the files table:
@@ -67,8 +67,8 @@ One call is under 80%, and four are lane calls the lead should see. Leans are ta
   https://github.com/kamp-us/tea-fabrika/pull/2933, https://github.com/kamp-us/tea-fabrika/pull/2803 (A4), plan
   `github-api-url-schema-PLAN.md`.
 - `rg -il` over `.kalfa/decisions`, `.kalfa/glossary`, `.kalfa/patterns`, `.kalfa/runbooks` for "json schema",
-  "jsonschema|loosen", "unique|distinct|makeFilter": decision 0089 (the rule above), `.kalfa/patterns/settings.md`
-  (`next/` only), 0087 and 0034 (not about this). Glossaries: `kalfa/ci/GLOSSARY.md` (Job), `kalfa/secrets/GLOSSARY.md`
+  "jsonschema|loosen", "unique|distinct|makeFilter": decision 1981 (the rule above), `.kalfa/patterns/settings.md`
+  (`next/` only), 1914 and 0034 (not about this). Glossaries: `kalfa/ci/GLOSSARY.md` (Job), `kalfa/secrets/GLOSSARY.md`
   (Route). No word changes.
 - Code read on main (`b06ff82`, branch base): `kalfa/ci/src/{Settings,Settings.test,Settings.test-support,Fact,Build,
   CI,Slots}.ts`, `kalfa/ci/src/github/Settings.ts`, `kalfa/secrets/src/{Settings,Settings.test,Name,Fetch.test-support,
@@ -120,7 +120,7 @@ Every other setting of these groups names its rule today (`ci.classes` twice: "E
 - **Config's writer, read.** `kalfa/config/src/JsonSchema.ts:21` (`loose`) refuses a filter with no `toJsonSchema`, or
   one that answers with an array (lossy). An object answer passes, so a filter can lie: `toJsonSchema: () => ({
   uniqueItems: true })` passes the writer and writes a schema the start disagrees with. Probed: the editor takes
-  `[{lint, true}, {lint, false}]`, the start refuses it. That is the looser form 0089 rules out.
+  `[{lint, true}, {lint, false}]`, the start refuses it. That is the looser form 1981 rules out.
 
 ## Why a table: the shapes, probed
 
@@ -128,7 +128,7 @@ Every other setting of these groups names its rule today (`ci.classes` twice: "E
 | ------------------------------------------------------------------- | ------------ | -------------------------------------------------------------- | ---------------------- |
 | Today: list, two bare filters                                       | throws       | n/a                                                            | the bug                |
 | List, "counts" as `contains`, uniqueness kept bare                  | throws       | n/a                                                            | uniqueness has no form |
-| List, uniqueness annotated `{ uniqueItems: true }`                  | written      | no: a name twice with two `counts` is taken by the editor only | refused by 0089        |
+| List, uniqueness annotated `{ uniqueItems: true }`                  | written      | no: a name twice with two `counts` is taken by the editor only | refused by 1981        |
 | Table keyed by name, `not` over `additionalProperties` for "counts" | written      | yes, every class probed                                        | **chosen**             |
 
 For secrets the same table works: `propertyNames` (the name's pattern and `maxLength`) and `additionalProperties`

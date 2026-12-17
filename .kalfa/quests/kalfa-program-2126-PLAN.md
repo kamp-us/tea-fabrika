@@ -9,7 +9,7 @@ suite's longest chain (2126, 2128, 2129, 2133, 2136, 2137, 2143, 2149, then Agen
 protocol, https://github.com/kamp-us/tea-fabrika/issues/1765 (closed), with the owner's answers on its gaps from
 https://github.com/kamp-us/tea-fabrika/issues/1900, the journal ruling from
 https://github.com/kamp-us/tea-fabrika/issues/1783 and the named-states ruling from
-https://github.com/kamp-us/tea-fabrika/issues/1813 (decision 0068). The folder `kalfa/program/` holds only
+https://github.com/kamp-us/tea-fabrika/issues/1813 (decision 1825). The folder `kalfa/program/` holds only
 `GLOSSARY.md` on main, so no slice has landed and the whole ticket is left. It lands as one pull request.
 
 ```ts
@@ -59,7 +59,7 @@ Each is a call this plan takes and builds on. Under 80% sure, it says what would
   the run loop (`## What 2128 needs from this`). What would settle it: the lead's read of the two tickets.
 - **Spans: `program.run` per process, `program.step` per step, `program.outputs` per outputs run, and `program.read`,
   `program.set` and `program.update` per state call (70%).** The ticket says "each step and each exported call". A
-  read is `yield* Seen`, a yield and not a call, but it runs our code each time, and decision 0063 says every step is
+  read is `yield* Seen`, a yield and not a call, but it runs our code each time, and decision 1807 says every step is
   traced. The cost is many small spans in a busy program. `State.make`, `Program.make`, `Program.inputs` and
   `Program.outputs` make no span: each returns a plain value, not an Effect, so there is nothing to time. What would
   settle it: the lead strikes the read span, which is one line and one assertion.
@@ -68,7 +68,7 @@ Each is a call this plan takes and builds on. Under 80% sure, it says what would
   step that parent. This is read from the docs, not run. If it does not hold, the build passes the run span to the cell
   with `Effect.withParentSpan`. Law S1 holds it either way.
 - **The one type assertion is on a `Context` value, never on an Effect (75%).** A step's states leave its requirements
-  the way `Effect.scoped` removes `Scope`, but a program lists no states (decision 0068), so no code can provide each
+  the way `Effect.scoped` removes `Scope`, but a program lists no states (decision 1825), so no code can provide each
   one by key. The run provides one internal service that serves every state, and narrows the requirements with
   `Effect.provideContext` of a context typed for the step's states. The repo's tsconfig turns on Effect's
   `unsafeEffectTypeAssertion`, which refuses a cast that narrows an Effect's requirements, so no Effect, Stream or Layer
@@ -102,17 +102,17 @@ journal (2140) and every other entry point.
   value an Effect, so `yield* Seen` works on a plain declaration. `Effect.fn` takes a generator; a step does too.
   `KeyValueStore.layerMemory` is where the name `Journal.layerMemory` comes from (ruled on 1783).
 - **React's `useState`** was the owner's first picture (1813). Its rule of finding a state by call order was rejected
-  by decision 0068: a saved value must survive two lines being swapped, so a state is found by its name.
+  by decision 1825: a saved value must survive two lines being swapped, so a state is found by its name.
 - **Effect's own `effect/workflow`** (`Workflow`, `Activity`, in 4.1.3) records each named step's result for one
-  durable function. It has no messages, no per-process state and no view, and decisions 0005 and 0068 put tea
+  durable function. It has no messages, no per-process state and no view, and decisions 0005 and 1825 put tea
   underneath, so it is not used. Its `Activity` idea returns with tools in 2133.
 
 ## Searched first
 
-- Decisions read whole: 0005, 0007, 0046, 0047, 0048, 0051, 0052, 0063, 0065 and 0068 in `.kalfa/decisions/`.
+- Decisions read whole: 0005, 0007, 0046, 1712, 1715, 0051, 0052, 1807, 1811 and 1825 in `.kalfa/decisions/`.
 - `rg -il` over `.kalfa/decisions .kalfa/glossary .kalfa/patterns .kalfa/runbooks` for "named state", "State.make",
-  "journal", "layerMemory", "program.step" and "outputs": the hits are 0034 (an older use of "state"), 0052, 0065,
-  0068 and the glossary map; none settles anything this plan calls open. There is no `experiments/` folder on main.
+  "journal", "layerMemory", "program.step" and "outputs": the hits are 0034 (an older use of "state"), 0052, 1811,
+  1825 and the glossary map; none settles anything this plan calls open. There is no `experiments/` folder on main.
 - Program's glossary, `kalfa/program/GLOSSARY.md`: Program, Process, Args, State, Input, Message, Output, Error,
   Defect, Step and Journal are used as it defines them.
 - tea 0.31.0's shipped `AGENTS.md`, `docs/how-to/run-on-the-effect-engine.md`, `docs/reference/effect.md`,
@@ -273,7 +273,7 @@ export interface Opened {
 - `Journal` is a plain service with no default (1783), so a program run without one does not compile (law T1).
 - Inside, `Opened` holds a tea `Store` of the Model. `layerMemory` opens tea's own `memoryStore()` per open, so this
   ticket writes no Promise edge. 2129 and 2140 change what `Opened` holds (tea's logged store over a log), not its
-  public shape. An adapter is an entry point of this package (decision 0048), so no outside code needs to build one.
+  public shape. An adapter is an entry point of this package (decision 1715), so no outside code needs to build one.
 
 ### Underneath (`kalfa/program/src/internal/`)
 
@@ -312,7 +312,7 @@ const Step = Schema.TaggedStruct("step", {
   outputs. It also keeps, for the whole process, which declaration object first used each name. A second, different
   declaration with a name already used is a defect at its first touch, with the message
   `program <program>: two states are named <state>`. This is the run-time half of law T3: the types cannot see two
-  declarations with one name and one type, and a program lists no states (decision 0068), so the defect cannot come at
+  declarations with one name and one type, and a program lists no states (decision 1825), so the defect cannot come at
   the program's start, as the ticket's criterion first hoped. It comes at the first read or write of the second one.
 - **tea's `onError`** is given a sink that turns any report into a defect of the stream. tea's default sink rethrows
   and ends the whole Node process, which a library must never do.
@@ -389,7 +389,7 @@ a helper, and its `it` names it.
 
 | Criterion                                                                                                                                                    | Laws       |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------- |
-| The hacker's program, in decision 0068's shape, runs with imports only from `effect` and `@kalfa/program` and one `Effect.provide(Journal.layerMemory)` line | R8, T1     |
+| The hacker's program, in decision 1825's shape, runs with imports only from `effect` and `@kalfa/program` and one `Effect.provide(Journal.layerMemory)` line | R8, T1     |
 | A program run with no journal does not compile                                                                                                               | T1         |
 | Two declarations with one name in one program do not compile; else a defect, and the ticket says so                                                          | T3, R2     |
 | A `set` or `update` inside outputs does not compile                                                                                                          | T4         |
@@ -485,7 +485,7 @@ body and the README say so.
   step writes to states.
 - `Opened`: one process's place in a journal, opaque. A code name, not exported from the root.
 - Span names `program.run`, `program.step`, `program.outputs`, `program.read`, `program.set`, `program.update`, and
-  attributes `kalfa.program.name` and `kalfa.program.state`: decision 0063's `<package>.<call>` and `kalfa.<package>.*`
+  attributes `kalfa.program.name` and `kalfa.program.state`: decision 1807's `<package>.<call>` and `kalfa.<package>.*`
   forms; OpenTelemetry has no standard attribute for a program or a state.
 - Internal only, never exported: the tea tags `input`, `stepped` and `step`, the error `StepFailed`, and the step's
   buffer service.
@@ -517,7 +517,7 @@ Estimate: 4 steps, $48
 
 - `kalfa/program/README.md`, new: how a program, a state, outputs and the journal are written, and the clash defect.
 - `kalfa/AGENTS.md`: the rank sentence.
-- No decision: every choice here applies decisions 0063 and 0068 and the rulings on 1765, 1783, 1813 and 1900. The
+- No decision: every choice here applies decisions 1807 and 1825 and the rulings on 1765, 1783, 1813 and 1900. The
   calls in `## Doubts, at the top` are this pull request's, and the pull request body repeats them.
 
 ## What this cannot tell us
@@ -536,8 +536,8 @@ None.
 
 ## Findings
 
-- **The ticket's criterion 3 asks for a defect "at the program's start", which decision 0068 rules out:** a program
-  lists no states, so nothing at the start knows them. Proof: decision 0068's Consequences, "A program lists no states".
+- **The ticket's criterion 3 asks for a defect "at the program's start", which decision 1825 rules out:** a program
+  lists no states, so nothing at the start knows them. Proof: decision 1825's Consequences, "A program lists no states".
   This plan puts the defect at the first touch of the second declaration and says so in `## Acceptance criteria and
   their laws`; the ticket's text could be corrected to match.
 - **1813's reading that "the values a step starts with are current" needs the run to send tea one message at a

@@ -335,7 +335,7 @@ is `JSON.stringify` of the value encoded by `Schema.toCodecJson(setting.schema)`
 
 ### Outcomes and exit codes
 
-The command picks no exit code: `kalfa` does (`kalfa/cli/GLOSSARY.md`, **Exit code**; decision 0084). Each run ends in
+The command picks no exit code: `kalfa` does (`kalfa/cli/GLOSSARY.md`, **Exit code**; decision 1906). Each run ends in
 one of three named outcomes, and each has its laws.
 
 | Outcome                                                    | Standard output                      | Under `kalfa`                                                   | Laws           |

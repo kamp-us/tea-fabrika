@@ -100,7 +100,7 @@ PermissionsMemory.layer(model, [
   store is read.
 - **`check(subject, object)`** gives a **proof** or fails `Denied`. A store that cannot answer fails `PermissionsUnavailable`.
 - **A proof** is frozen and has three plain public fields, `subject`, `permission` and `object`, kept for good, since other packages read `object`
-  (decision 0057). Only a check of its class makes one: a copy, a literal or the proof of another class is none. Its type, `Proof<MayEdit>`, is
+  (decision 1796). Only a check of its class makes one: a copy, a literal or the proof of another class is none. Its type, `Proof<MayEdit>`, is
   invariant in its class, and no object literal can be typed as one. A proof is no Schema.
 - **`guard(subject, object)`** checks, then provides the proof under the class, so the class leaves the step's needs and the store joins them.
   A denied or unavailable check never runs the step.

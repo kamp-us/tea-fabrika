@@ -32,10 +32,10 @@ Effect.updateContext(Effect.suspend(port), (caller: Context.Context<never>) => C
 
 - `rg -il "secrets"`, `"parent span|parentspan"`, `"provideContext|context the (layer|start) took"` over `.kalfa/decisions`,
   `.kalfa/glossary`, `.kalfa/patterns`, `.kalfa/runbooks`, `kalfa/secrets`. Read:
-  - [0063](../decisions/0063-every-kalfa-package-traces-every-step-and-spans-live-on-their-own-ledger-log.md): every
+  - [1807](../decisions/1807-every-kalfa-package-traces-every-step-and-spans-live-on-their-own-ledger-log.md): every
     kalfa package traces every step with Effect's own `Effect.withSpan` and `Effect.fn`. A store's spans that float under
-    an ended start span break "every step is traced" in a trace viewer. This plan builds 0063; it decides nothing new.
-  - [0057](../decisions/0057-secrets-checks-a-proof-is-for-this-secret.md): the proof checks run before any store is
+    an ended start span break "every step is traced" in a trace viewer. This plan builds 1807; it decides nothing new.
+  - [1796](../decisions/1796-secrets-checks-a-proof-is-for-this-secret.md): the proof checks run before any store is
     asked. Untouched: `ask` still runs after `prove`.
   - [effect-services-and-layers](../patterns/effect-services-and-layers.md): "compose, never build", and a service
     captures a needed service with `yield*`. Secrets cannot `yield*` its stores' needs one by one: they are a generic
@@ -110,7 +110,7 @@ compiles, and the result's `R` is `never`.
 - **Elm** has no tracing and no ambient context, so it gives no answer here.
 
 All three agree: resources from the owner, trace context from the caller. The plain Effect way fits the stated goal
-(0063), so nothing custom.
+(1807), so nothing custom.
 
 ## The options, weighed
 
@@ -256,7 +256,7 @@ and no `ask`, so they cannot see nesting. The rule belongs to the core, beside T
 
 ## Is this a setting?
 
-No. Which context wins is not a choice an app makes. It is the one rule that makes 0063's traces true.
+No. Which context wins is not a choice an app makes. It is the one rule that makes 1807's traces true.
 
 ## What fact is lost if it is not recorded now
 

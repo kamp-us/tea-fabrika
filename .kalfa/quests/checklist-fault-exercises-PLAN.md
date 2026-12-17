@@ -1,4 +1,4 @@
-Approved by the lead agent, builds current typed checklist proof and 0093/0594; body eb7d2a7f7b5d
+Approved by the lead agent, builds current typed checklist proof and 2350/0594; body eb7d2a7f7b5d
 Plancheck-Version: 3
 
 # Checklist1126 remaining fault groups
@@ -22,7 +22,7 @@ The lead approved this bounded amendment and its fixed vectors before constructi
 
 Elm waits for the actual command answer; Erlang receives a matching message. Effect4.1.3 supplies the existing Deferred result and scoped child execution. Sources: https://guide.elm-lang.org/effects/ and https://www.erlang.org/doc/system/expressions.html#receive and https://github.com/Effect-TS/effect/blob/effect%404.1.3/packages/effect/src/Deferred.ts and https://github.com/Effect-TS/effect/blob/effect%404.1.3/packages/effect/src/Effect.ts .
 
-Read0093 and0061 again: faults run once and are removed, and held resources are released by scope. Read-only settled search was checked. The parent rules0036,0052,0061,0093,0069 still apply. No new setting or owner policy. A closed execution case is not a product setting.
+Read0093 and0061 again: faults run once and are removed, and held resources are released by scope. Read-only settled search was checked. The parent rules0036,0052,1802,2350,1827 still apply. No new setting or owner policy. A closed execution case is not a product setting.
 
 Installed forkChild has startImmediately. Its implementation evaluates that child before returning the handle. The probes use actual callback entry, a Deferred release and one pending-child snapshot. No sleep, repeated yield count or stability polling. These source facts do not replace actual scheduling proof.
 

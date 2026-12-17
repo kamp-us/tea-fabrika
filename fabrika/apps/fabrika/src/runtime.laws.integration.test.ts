@@ -135,7 +135,7 @@ type Open = (trace?: string, build?: string, options?: WorldOptions) => ReturnTy
  * with no other, and the law's abort (its timeout) interrupts the body, so the scope still closes.
  * After the abort, `stopOnAbort` ends the fast-check run before a shrink opens anything, and the
  * body's own `open` refuses once its run has ended, since the body's promise runs on past the close.
- * A law that hangs keeps nothing open for the next one (0061).
+ * A law that hangs keeps nothing open for the next one (1802).
  */
 const owned = (body: (open: Open) => Promise<void>, signal: AbortSignal) =>
   Effect.runPromise(
@@ -215,7 +215,7 @@ interface WorldOptions {
 // its spy in place, so a later world that read the method again would wrap that spy in itself.
 const buildLayer = Layer.buildWithMemoMap;
 
-// A world is opened in a scope, and that scope alone closes it (0061).
+// A world is opened in a scope, and that scope alone closes it (1802).
 const world = async (
   scope: Scope.Scope,
   trace = TRACE,
@@ -492,7 +492,7 @@ const world = async (
   };
 };
 
-// The L4/L8 world, opened in the running walk's own scope (0061).
+// The L4/L8 world, opened in the running walk's own scope (1802).
 const openWorld = (starts?: ReadonlyArray<typeof StartGrant.Type>) =>
   Effect.flatMap(Effect.scope, (scope) =>
     Effect.promise(() => world(scope, TRACE, "counter-b", starts === undefined ? {} : { starts })),

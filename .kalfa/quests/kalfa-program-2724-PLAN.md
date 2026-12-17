@@ -57,7 +57,7 @@ crash.
 - `.kalfa/decisions/0007-otp-supervision-per-program.md`: "A stop fails the stream with the defect's cause, so a parent
   supervisor hears it." Still true: the stream fails with that cause, its Fails elected to Dies. A supervisor that reads
   `Cause.hasDies` or `Cause.defects` gets more, not less.
-- `.kalfa/decisions/0068-a-programs-state-is-named-states-declared-once.md`: the clash is a defect. Not touched.
+- `.kalfa/decisions/1825-a-programs-state-is-named-states-declared-once.md`: the clash is a defect. Not touched.
 - `.kalfa/patterns/effect-errors-keep-their-cause.md` and `effect-swallowed-failures-leave-a-trace.md`: keep the cause,
   hide nothing. Electing keeps every reason and its value, so nothing is hidden.
 
