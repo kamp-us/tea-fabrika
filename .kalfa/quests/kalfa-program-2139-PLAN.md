@@ -105,7 +105,7 @@ still owns the old parent's children, "until links, 2139, exist".
 
 `rg -il` over `.kalfa/decisions`, `.kalfa/glossary`, `.kalfa/patterns`, `.kalfa/runbooks` for `trap.?exit`, `exit
 signal`, `exit reason`, `process.exit`, `link`, `monitor`, `noproc`, `taken_over`: hits in decision 1811 (read
-whole), 0066 (agents; no rule on links), `GLOSSARY-MAP.md`, and `durable-objects-sleep.md` (unrelated). Also read:
+whole), 1815 (agents; no rule on links), `GLOSSARY-MAP.md`, and `durable-objects-sleep.md` (unrelated). Also read:
 decision 0007, `kalfa/program/GLOSSARY.md` (Exit reason, Exit signal, Link, Monitor, Child), the README's
 "Processes", 2136's plan and PR body, 2136/2137/2138's issues and comments, and the exit reason shape agreed at
 https://github.com/kamp-us/tea-fabrika/issues/2138#issuecomment-7421570022. 2137, 2138, 2141 and 2144 have no plan or

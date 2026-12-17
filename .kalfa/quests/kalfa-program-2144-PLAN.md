@@ -132,7 +132,7 @@ Ledger is `ProgramUnavailable` with the failure as its `reason`. Time and sender
 
 - `rg -il` for "exited", "started fact", "registry", "processes/", "place", "where a process runs", "exit reason",
   "taken_over" over `.kalfa/decisions`, `.kalfa/glossary`, `.kalfa/patterns`, `.kalfa/runbooks` and
-  `kalfa/program/GLOSSARY.md`. Read: decisions 0007, 0009, 1811, 0066 (Agents reads Program's registry, no second
+  `kalfa/program/GLOSSARY.md`. Read: decisions 0007, 0009, 1811, 1815 (Agents reads Program's registry, no second
   list), 1878, 0090, 0091; `GLOSSARY-MAP.md`; the Program and Ledger glossaries; the pattern
   `effect-errors-keep-their-cause.md`.
 - Issues: 1765 and 1900 with every comment; 2136, 2137, 2138 (with 2139's `ExitReason` comment), 2142 and 2143, each

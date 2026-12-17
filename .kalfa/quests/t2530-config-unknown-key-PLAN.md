@@ -54,7 +54,7 @@ forward without rebase, forced update or replacement PR. Re-review any changed p
 
 ## Record the decision and establish a safe base first
 
-**Call (99%):** Record a new, separately reviewed ADR using the next free number and the [ADR skill](../../.agents/skills/adr/SKILL.md).
+**Call (99%):** Record a new, separately reviewed ADR, numbered and written by the [ADR skill](../../.agents/skills/adr/SKILL.md).
 The owner changed a deliberate trade-off in [ADR 2523](../decisions/2523-turborepo-on-pnpm-workspaces-with-a-self-hosted-cache.md):
 review and Git history now govern non-secret CI settings instead of unreviewed runtime tuning. Reversal changes both
 workflows and the operational trust boundary. In the ADR-only PR, write the new decision first and reword only the

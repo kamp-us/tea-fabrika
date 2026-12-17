@@ -350,7 +350,7 @@ words are ours. The client names no operation: each entry point declares the Git
   to the writer's span by default.
 - **Harness vs agent:** a harness (Agents) is the maker's program we start; an agent (Identity) is who acts for a
   human. The Agent Client Protocol calls the harness an "agent" and us a "client", and we use neither word that way.
-- **No context owns a summoned agent** (decision 0066). It is Identity's join, a process Program starts under the
+- **No context owns a summoned agent** (decision 1815). It is Identity's join, a process Program starts under the
   name `<human>/<agent>`, and a session Agents opens, joined in `@kalfa/agents/program`. Program's registry is the
   only list of live agents, and Identity answers which agents a human has.
 - **Turn vs step:** a turn (Agents) is what a harness does with one prompt; a step (Program) is a process handling one

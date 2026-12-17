@@ -1,4 +1,4 @@
-Approved by the lead agent, builds 2350, 0066, amended; body d118ebb87a93
+Approved by the lead agent, builds 2350, 1819, amended; body d118ebb87a93
 Plancheck-Version: 3
 
 # Plan: a review verdict is a record on the reviewed head, and the merge gate reads it (ticket 2338)
@@ -97,11 +97,11 @@ run (https://github.com/kamp-us/tea-fabrika/issues/2340), and any change to what
 - `kalfa/git/README.md` and `Repository.ts`: `rangePatchId`, `isAncestor`, `mergeBases`, `readCommit`, `readRefs`, `diff`;
   `kalfa/git/src/Settings.ts`.
 - `kalfa/delivery/GLOSSARY.md` (**Approval**, **Carry rule**, **Kept**, **Stale**) and `kalfa/codehost/GLOSSARY.md`
-  (**Review**, **Approve**). Decision 0066 chose the carry rule `kept`: an approval covers a new changeset when its changes
+  (**Review**, **Approve**). Decision 1819 chose the carry rule `kept`: an approval covers a new changeset when its changes
   are the same, which is Gerrit's way. This plan builds that rule for today's tooling.
 - `rg -il` over `.kalfa/decisions`, `.kalfa/glossary`, `.kalfa/patterns`, `.kalfa/runbooks` and the kalfa glossaries for
   "review record|approval|verdict", "commit status|check run", "override|bypass", "patch-id|patch id" and "admin merge".
-  The hits that bear on this are 2350 and 0066, the Delivery glossary and `.kalfa/quests/kalfa-git-diff-PLAN.md`. Nothing
+  The hits that bear on this are 2350 and 1819, the Delivery glossary and `.kalfa/quests/kalfa-git-diff-PLAN.md`. Nothing
   else settles how a record carries over a merge of main, which 2350 leaves to this plan.
 - Facts read on 2026-11-26 with `gh api` and `git` on this repo, read-only: recent pull request heads (2349, 2350, 2351)
   have no commit statuses at all, only check runs, so the reader has no real status of ours to learn its shape from
@@ -380,7 +380,7 @@ is the one login that may write it**. Three notes for 2339's plan:
    does for `land.ts check` and `replay.ts`).
 2. **Only a `pass` approves.** An `override` on the head never approves, for the queue or for an admin merge. An admin
    merge with no approval needs `--override-review <reason>` every time; the reason is written, then the merge asked.
-3. **Carry across a merge of main: kept** (0066, Gerrit's way), with nothing typed. `land.ts review <pr>` with no
+3. **Carry across a merge of main: kept** (1819, Gerrit's way), with nothing typed. `land.ts review <pr>` with no
    `--reviewed` starts at the head and walks first parents, only through commits the pull request adds to main, reading the
    statuses of each, until it finds the nearest approval; it reuses that approval's `reviewed` and the first record's
    comment. It then writes a status on the head only when `rangePatchId` of main..`reviewed` equals `rangePatchId` of
@@ -709,7 +709,7 @@ glossary's own and are used as they stand.
 - Decision 2350: slice 1 rewords its one "Not decided here" bullet on the carry rule to say it is settled and where the
   rule lives (`pr/Review.ts`, this plan), and rewords the lines that name a check run as the carrier, and the line "with
   the bot token it already has", to say a commit status written with the lead's `gh` login. No new decision: the carry
-  rule is 0066's `kept`, the carrier is 2350's own fallback, and a rule that code checks keeps its why in a comment
+  rule is 1819's `kept`, the carrier is 2350's own fallback, and a rule that code checks keeps its why in a comment
   beside the check.
 - **Decided note: the root config files need a review (the owner, 2026-11-27).** The set is the root package manifest, the
   lockfile, the root tsconfig files, the oxlint plugin folder, the layer rules file, the root vitest files and the check

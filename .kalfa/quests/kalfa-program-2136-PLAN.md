@@ -150,7 +150,7 @@ name and the pid. Nothing in the core checks who may start: a guard pipes onto t
 
 - `rg -il "startChild|whereis|terminateChild"`, `"exit reason|taken_over|noproc"`, `"registry"`, `"process name"`,
   `"pid"`, `"already_present|NotChild"` over `.kalfa/decisions`, `.kalfa/glossary`, `.kalfa/patterns`,
-  `.kalfa/runbooks` and `kalfa/program/GLOSSARY.md`. Read: decisions 1811, 0066, 0007, 0009; the Program glossary;
+  `.kalfa/runbooks` and `kalfa/program/GLOSSARY.md`. Read: decisions 1811, 1815, 0007, 0009; the Program glossary;
   `GLOSSARY-MAP.md` (Program's registry is Agents' list).
 - Earlier plans' hand-offs to 2136: 2127 (typed init failure), 2128 (the exit mapping lean: input ends `normal`,
   interrupt `killed`, defect `defect`), 2133 (put the process name in the tool key), 2135 (the typed-init lean, process

@@ -396,7 +396,7 @@ second record. Set the queue to `ALLGREEN`. Keep admin bypass but make it loud.
    - different: post nothing. The pull request needs a new review.
      This is Gerrit's `TRIVIAL_REBASE` rule (same diff, no conflict work), computed on the change's own diff. It is slightly
      looser than Gerrit's: Gerrit's rule counts context lines, and a patch id does not. The queue's own test run is the
-     backstop, because it tests the merged result. This is the same `kept` rule decision 0066 already chose, and
+     backstop, because it tests the merged result. This is the same `kept` rule decision 1819 already chose, and
      `.kalfa/quests/kalfa-git-diff-PLAN.md` already builds its comparison (`rangePatchId`), so the lead can ship the check first
      with `git patch-id --verbatim` and swap in `@kalfa/git` later.
 5. **Enforce in CI where the queue is.** Add a step to `ci-required` in `.github/workflows/check.yaml`, on `merge_group` only:
@@ -449,7 +449,7 @@ Ruleset: `required_approving_review_count: 1`, `dismiss_stale_reviews_on_push: t
 stale-dismissal. It needs no workflow code, and the verdict is a first-class review object with a reviewer, a commit and a
 time. Why it is not my pick: the docs do not say an App's approval counts, and two hints say it may not (section 2); the docs list "clicks **Update branch**" as a diff
 change, so our own merge of main may dismiss it with no carry rule we control; the merge queue does not re-judge reviews on its
-commit; and GitHub has no `kept` rule, which decision 0066 chose on purpose. If a scratch-repo test shows an App's approval
+commit; and GitHub has no `kept` rule, which decision 1819 chose on purpose. If a scratch-repo test shows an App's approval
 counts and survives a clean merge of main, this route is much cheaper and I would switch to it.
 
 ### 5.5 Confidence and what would change it
