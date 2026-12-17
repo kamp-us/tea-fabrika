@@ -119,7 +119,8 @@ name: mutation
 # config is every package's tests at once), and `frozen/` is its own workspace, so it is never picked. mutator's
 # sources are each package's TypeScript and JavaScript, less test support, configs, fixtures and built files (it
 # leaves out tests, type declarations and node_modules by itself). Each package's tests run with its own Vitest
-# config less its integration and visual laws (kalfa/quality's vitest.mutation.config.ts), as its `test` script does.
+# config less its integration and visual laws (kalfa/quality's vitest.mutation.config.ts), even where its `test` script
+# runs an integration law, as .github/ci's does: a mutation run starts no real thing.
 #
 # It never blocks a merge: no ruleset requires this check, and with no `--fail-on-survived` or `--threshold-break` a
 # survivor still exits 0. Undetected mutants are warnings on the diff; each package's report is the `mutation`
@@ -193,7 +194,8 @@ const VISUAL_GLOB = "**/*.visual.test.?(c|m)[jt]s?(x)";
 
 /**
  * A package's mutation config, from its default config: the same settings with its integration and visual laws left
- * out, as its `test` script runs it. mutator runs each package's tests with it (`--config`).
+ * out, even where the package's own config keeps an integration law in its plain run. mutator runs each package's
+ * tests with it (`--config`).
  *
  * @category config
  */
@@ -343,8 +345,8 @@ once read. This PR never carries the scratch commit, so nothing has to be revert
   30 mutants in `.github/ci`. Its incremental cache key is per pull request, so the first push restored nothing. Its
   numbers and PR A's go in the PR body side by side with PR B's.
 - **Visual laws stay out, on a host that cannot run them.** A second push to PR B (after its timing is read) changes
-  one line in `kalfa/transport/src/Browser.ts`, which `Browser.visual.test.ts` imports. The mutation runner has no
-  Playwright browser. Green means the visual law was never collected. Its red is the benchmark's #3273 row: the same
+  one line in `kalfa/transport/src/cloudflare/MemoryGateway.ts`, which `Browser.visual.test.ts` imports. The mutation
+  runner has no Playwright browser. Green means the visual law was never collected. Its red is the benchmark's #3273 row: the same
   run without the exclusion stopped on the missing browser. Re-running that red is not needed.
 - **The artifact** holds one `mutation.json` per package that ran, under its package's path.
 - **Advisory**: the line has no `--fail-on-survived`, `--threshold-break` or `--critical`, and PR B's survivor leaves

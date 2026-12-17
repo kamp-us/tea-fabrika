@@ -101,7 +101,8 @@ export const integration = (config: ViteUserConfig): ViteUserConfig => ({
 
 /**
  * A package's mutation config, from its default config: the same settings with its integration and visual laws left
- * out, as its `test` script runs it. mutator runs each package's tests with it (`--config`).
+ * out, even where the package's own config keeps an integration law in its plain run. mutator runs each package's
+ * tests with it (`--config`).
  *
  * @category config
  */

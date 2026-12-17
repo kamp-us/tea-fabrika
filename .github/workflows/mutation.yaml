@@ -6,7 +6,8 @@ name: mutation
 # config is every package's tests at once), and `frozen/` is its own workspace, so it is never picked. mutator's
 # sources are each package's TypeScript and JavaScript, less test support, configs, fixtures and built files (it leaves
 # out tests, type declarations and node_modules by itself). Each package's tests run with its own Vitest config less its
-# integration and visual laws (kalfa/quality's vitest.mutation.config.ts), as its `test` script does.
+# integration and visual laws (kalfa/quality's vitest.mutation.config.ts), even where its `test` script runs an
+# integration law, as .github/ci's does: a mutation run starts no real thing.
 #
 # It never blocks a merge: no ruleset requires this check, and with no `--fail-on-survived` or `--threshold-break` a
 # survivor still exits 0. Undetected mutants are warnings on the diff; each package's report is the `mutation` artifact.
