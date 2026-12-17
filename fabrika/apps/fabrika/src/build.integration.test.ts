@@ -147,7 +147,10 @@ const plants = [
     'import {useRef} from "react"; export const Tip = () => {const r = useRef(1); return <b>{r.current}</b>;}',
   ],
   ["purity error", "export const Tip = () => <b>{Date.now()}</b>;"],
-  ["unlisted directive", 'export const Tip = () => {"use no memo"; return <b>ok</b>;}'],
+  [
+    "directive over a finding",
+    'import {useRef} from "react"; export const Tip = () => {"use no memo"; const r = useRef(1); return <b>{r.current}</b>;}',
+  ],
 ] as const;
 
 describe("P12 Rolldown build", () => {
@@ -177,7 +180,7 @@ describe("P12 Rolldown build", () => {
           );
         }),
       );
-      const options = { out, files: [], ledger: [], programs: { "fabrika/counter": program } };
+      const options = { out, files: [], programs: { "fabrika/counter": program } };
       await runNode(build(options));
       const before = await disk(snapshot(out));
       await disk(fs.writeFileString(file, source));
@@ -189,35 +192,6 @@ describe("P12 Rolldown build", () => {
     });
   }
 
-  law(
-    "Compiler ledger rows use the same repo-relative paths as discovered inputs",
-    async ({ name }) => {
-      const { build } = await import("./build.ts");
-
-      const folder = await home(),
-        file = join(folder, `${name}.tsx`),
-        root = resolve(import.meta.dirname, "../../../..");
-
-      await disk(
-        fs.writeFileString(
-          file,
-          'export const Tip = () => {"use no memo"; return <b>approved</b>;}',
-        ),
-      );
-      const inRepo = relative(root, file);
-
-      const result = await runNode(
-        Effect.exit(
-          build({
-            out: join(folder, "dist"),
-            ledger: [{ file: inRepo, fn: "Tip", reason: "fixture approval" }],
-          }),
-        ).pipe(Effect.provide(discovery([inRepo]))),
-      );
-
-      expect(result).toMatchObject({ _tag: "Success" });
-    },
-  );
   law(
     "default discovery checks a view without publishing siblings and custom modules export program",
     async ({ name, label }) => {
@@ -284,7 +258,7 @@ describe("P12 Rolldown build", () => {
         out = join(h, "dist");
 
       await disk(fs.writeFileString(file, clean));
-      const options = { out, files: [file], ledger: [] };
+      const options = { out, files: [file] };
       const good = await runNode(build(options));
       expect(good).toMatchObject({ build: expect.any(String) });
       const before = await disk(snapshot(out));
@@ -298,35 +272,54 @@ describe("P12 Rolldown build", () => {
       }
     },
   );
-  law(
-    "Compiler plant: checking transformed files misses a stale ledger row or deleted input",
-    async ({ name }) => {
-      const { build } = await import("./build.ts");
+  it('L5: the build refuses a view the Compiler reports on and publishes nothing, with or without "use no memo", and builds a clean one', async () => {
+    const { build } = await import("./build.ts");
 
-      const h = await home(),
-        file = join(h, `${name}.tsx`),
-        out = join(h, "dist");
+    const views = fc.record({
+      // A component name: a capital, then the hex of a uuid.
+      component: fc.uuid().map((id) => `V${id.replaceAll("-", "")}`),
+      finding: fc.boolean(),
+      directive: fc.boolean(),
+    });
 
-      await disk(fs.writeFileString(file, clean));
-      await runNode(build({ out, files: [file], ledger: [] }));
-      const before = await disk(snapshot(out));
+    await fc.assert(
+      fc.asyncProperty(views, async ({ component, finding, directive }) => {
+        try {
+          const h = await home(),
+            file = join(h, `${component}.tsx`),
+            out = join(h, "dist");
 
-      for (const stale of [file, join(h, "gone.tsx")]) {
-        const result = await runNode(
-          Effect.result(
-            build({
-              out,
-              files: [file],
-              ledger: [{ file: stale, fn: "Tip", reason: "test plant" }],
-            }),
-          ),
-        );
+          await disk(fs.writeFileString(file, clean));
+          await runNode(build({ out, files: [file] }));
+          const before = await disk(snapshot(out));
 
-        expect(result).toMatchObject(refused("compiler"));
-        expect(await disk(snapshot(out))).toEqual(before);
-      }
-    },
-  );
+          const body = finding
+            ? "const r = useRef(1); return <b>{r.current}</b>;"
+            : "return <b>{p.text}</b>;";
+          const view = `import {useRef} from "react"; export const ${component} = (p: {text: string}) => {${directive ? '"use no memo"; ' : ""}${body}}`;
+          await disk(fs.writeFileString(file, view));
+          const result = await runNode(Effect.result(build({ out, files: [file] })));
+
+          if (finding) {
+            expect(result, view).toMatchObject(refused("compiler"));
+            expect(await disk(snapshot(out)), view).toEqual(before);
+          } else {
+            expect(result, view).toMatchObject({ _tag: "Success" });
+          }
+        } finally {
+          await removeAll(homes.splice(0));
+        }
+      }),
+      {
+        seed: 119120,
+        numRuns: runsFor({ fast: 4, full: 8 }),
+        examples: [
+          [{ component: "Tip", finding: false, directive: true }],
+          [{ component: "Tip", finding: true, directive: true }],
+        ],
+      },
+    );
+  });
   lawAfter(
     "sealed program plant: generated source must execute without host imports or ambient bindings",
     // The build takes nothing from the generated input, so it runs once; each run bundles its own copy.
@@ -402,7 +395,7 @@ describe("P12 Rolldown build", () => {
       const seen = { calls: 0 };
 
       const built = await runNode(
-        build({ out, ledger: [] }).pipe(
+        build({ out }).pipe(
           Effect.provide(
             discovery(
               Arr.map([good, test, dependency], (file) => relative(root, file)),
@@ -419,9 +412,7 @@ describe("P12 Rolldown build", () => {
       await disk(fs.writeFileString(good, plants[0][1]));
 
       const failed = await runNode(
-        Effect.result(build({ out, ledger: [] })).pipe(
-          Effect.provide(discovery([relative(root, good)])),
-        ),
+        Effect.result(build({ out })).pipe(Effect.provide(discovery([relative(root, good)]))),
       );
 
       expect(failed).toMatchObject(refused("compiler"));
@@ -431,14 +422,12 @@ describe("P12 Rolldown build", () => {
     "discovery asks for the files the compiler lint reads, so the two never name different folders",
     async () => {
       const { build } = await import("./build.ts");
-      const { sourceFiles } = await import("./exam/compiler.ts");
+      const { sourceFiles } = await import("./sources.ts");
 
       const folder = await home(),
         seen: { calls: number; asked: Array<PathFilter.Input> } = { calls: 0, asked: [] };
 
-      await runNode(
-        build({ out: join(folder, "dist"), ledger: [] }).pipe(Effect.provide(discovery([], seen))),
-      );
+      await runNode(build({ out: join(folder, "dist") }).pipe(Effect.provide(discovery([], seen))));
 
       expect(seen.asked, "default discovery asked once").toHaveLength(1);
 
@@ -506,9 +495,7 @@ describe("P12 Rolldown build", () => {
       );
 
       // Effect.result catches typed failures only. A defect escapes this law.
-      const result = await runNode(
-        Effect.result(build({ out, ledger: [] })).pipe(Effect.provide(failing)),
-      );
+      const result = await runNode(Effect.result(build({ out })).pipe(Effect.provide(failing)));
       expect(calls).toBeGreaterThan(0);
       expect(result).toMatchObject(refused("read"));
       expect(await disk(snapshot(out))).toEqual(before);
@@ -593,7 +580,7 @@ describe("P14 slice 2, L18: the app's build carries the tab", () => {
             // fresh folder with no output yet, and each run's first pick copies it.
             const first = yield* fs.makeTempDirectoryScoped({ prefix: "p14-first-" });
             const shared = join(first, "dist");
-            const original = yield* build({ out: shared, ledger: [] });
+            const original = yield* build({ out: shared });
             yield* holdsTheTab(original);
             // So the copy is the whole publication: nothing is left beside the output.
             expect(yield* fs.readDirectory(first), "the build leaves nothing beside out").toEqual([
@@ -647,8 +634,8 @@ describe("P14 slice 2, L18: the app's build carries the tab", () => {
 
                             const attempt =
                               move === "compiler"
-                                ? build({ out, ledger: [], files: [source] })
-                                : build({ out, ledger: [] }).pipe(Effect.provide(failing(move)));
+                                ? build({ out, files: [source] })
+                                : build({ out }).pipe(Effect.provide(failing(move)));
 
                             const result = yield* Effect.result(attempt);
                             seen.failed++;
@@ -668,7 +655,7 @@ describe("P14 slice 2, L18: the app's build carries the tab", () => {
                             continue;
                           }
 
-                          yield* holdsTheTab(yield* build({ out, ledger: [] }));
+                          yield* holdsTheTab(yield* build({ out }));
                           seen.built++;
                           good = yield* snapshot(out);
                         }

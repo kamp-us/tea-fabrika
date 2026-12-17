@@ -42,7 +42,7 @@ import type { RolldownOutput, RolldownOptions, OutputOptions } from "rolldown";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { BuildError } from "../../runtime/Built.ts";
-import { check } from "./compiler.ts";
+import { compile } from "./compiler.ts";
 
 type Asset = { readonly hash: string; readonly type: string; readonly body: string };
 
@@ -177,11 +177,6 @@ type Options = {
     readonly export: string;
   }[];
   readonly files: readonly string[];
-  readonly ledger?: readonly {
-    readonly file: string;
-    readonly fn: string;
-    readonly reason: string;
-  }[];
   readonly chaos: boolean;
 };
 
@@ -254,7 +249,6 @@ const fixture = (name: string, value: string) => {
     entry: join(home, "src/brain.ts"),
     programs: [{ name: "p16/counter", package: "@p16/compiler", export: "program" }],
     files: [],
-    ledger: [],
     chaos: false,
   };
 
@@ -290,30 +284,25 @@ afterEach(() => {
 
 describe("P16 assets and Compiler", () => {
   it(
-    "outside metadata plants: malformed package and Compiler-ledger JSON fail in the typed channel",
+    "outside metadata plant: malformed package JSON fails in the typed channel",
     { timeout: buildTimeout(4) },
     () =>
       fc.assert(
-        fc.asyncProperty(values, fc.constantFrom("manifest", "ledger"), async (value, kind) => {
+        fc.asyncProperty(values, async (value) => {
           const f = fixture("View", value);
           previous(f, value);
-          writeFileSync(join(f.home, "compiler-ledger.json"), "[]");
-
-          const file =
-            kind === "manifest"
-              ? join(f.home, "programs/compiler/package.json")
-              : join(f.home, "compiler-ledger.json");
-
-          writeFileSync(file, `{${JSON.stringify(value)}`);
-          const { ledger: _ledger, ...options } = f.options;
+          writeFileSync(
+            join(f.home, "programs/compiler/package.json"),
+            `{${JSON.stringify(value)}`,
+          );
 
           const result = await Effect.runPromise(
-            Effect.result((await load()).build(options)).pipe(Effect.provide(NodeServices.layer)),
+            Effect.result((await load()).build(f.options)).pipe(Effect.provide(NodeServices.layer)),
           );
 
           expect(result).toMatchObject({
             _tag: "Failure",
-            failure: { _tag: "BuildError", reason: kind === "manifest" ? "table" : "read" },
+            failure: { _tag: "BuildError", reason: "table" },
           });
           expect(readFileSync(join(f.options.out, "brain.mjs"), "utf8")).toBe(value);
         }),
@@ -623,7 +612,7 @@ describe("P16 assets and Compiler", () => {
         fc.asyncProperty(
           names,
           values,
-          fc.constantFrom("ref", "clock", "directive", "stale"),
+          fc.constantFrom("ref", "clock", "directive"),
           async (name, value, kind) => {
             const f = fixture(name, value),
               good = `last-good-${value}`;
@@ -637,23 +626,20 @@ describe("P16 assets and Compiler", () => {
                   `import {useRef} from 'react'; export const ${name}=()=>{const r=useRef(1);return <b>{r.current}</b>}`,
               ),
               Match.when("clock", () => `export const ${name}=()=> <b>{Date.now()}</b>`),
-              Match.when(
-                "directive",
+              // Ticket 3660: "use no memo" hides no finding from the build.
+              Match.orElse(
                 () =>
-                  `export const ${name}=()=>{'use no memo';return <b>{${JSON.stringify(value)}}</b>}`,
+                  `import {useRef} from 'react'; export const ${name}=()=>{'use no memo';const r=useRef(1);return <b>{r.current}</b>}`,
               ),
-              Match.orElse(() => `export const ${name}=()=> <b>{${JSON.stringify(value)}}</b>`),
             );
 
-            const path = "programs/compiler/window.tsx",
-              ledger =
-                kind === "stale" ? [{ file: path, fn: name, reason: "planted stale row" }] : [];
-
-            expect(check(new Map([[path, source]]), ledger).length).toBeGreaterThan(0);
+            expect(compile("programs/compiler/window.tsx", source).findings.length).toBeGreaterThan(
+              0,
+            );
             writeFileSync(f.file, source);
 
             const result = await Effect.runPromise(
-              Effect.result((await load()).build({ ...f.options, ledger })).pipe(
+              Effect.result((await load()).build(f.options)).pipe(
                 Effect.provide(NodeServices.layer),
               ),
             );
@@ -668,25 +654,21 @@ describe("P16 assets and Compiler", () => {
         { ...runs, numRuns: runsFor({ fast: 3, full: 8 }) },
       ),
   );
-  it("Compiler plants run independently against the moved real check for every refusal", () => {
+  it("Compiler plants run independently against the real compile step for every refusal", () => {
     fc.assert(
       fc.property(names, values, (name, value) => {
         const clean = `export const ${name}=(p:{text:string})=><b>{p.text+${JSON.stringify(value)}}</b>`;
         const file = "fabrika/view.tsx";
 
-        expect(check(new Map([[file, clean]]), [])).toEqual([]);
+        expect(compile(file, clean).findings).toEqual([]);
 
         for (const source of [
           `export const ${name}=()=> <b>{Date.now()}</b>`,
-          `export const ${name}=()=>{'use no memo';return <b>x</b>}`,
+          `import {useRef} from 'react';export const ${name}=()=>{'use no memo';const r=useRef(1);return <b>{r.current}</b>}`,
           `import {useRef} from 'react';export const ${name}=()=>{const r=useRef(1);return <b>{r.current}</b>}`,
         ]) {
-          expect(check(new Map([[file, source]]), []).length).toBeGreaterThan(0);
+          expect(compile(file, source).findings.length).toBeGreaterThan(0);
         }
-
-        expect(
-          check(new Map([[file, clean]]), [{ file, fn: name, reason: "plant" }]).length,
-        ).toBeGreaterThan(0);
       }),
       { ...runs, numRuns: 12 },
     );
@@ -1399,7 +1381,6 @@ const windowWalk = Effect.fn("p40.windowWalk")(function* (tape: ReadonlyArray<nu
     root: home,
     entry: path.join(home, "src/brain.ts"),
     files: [],
-    ledger: [],
     chaos: false,
   };
 
