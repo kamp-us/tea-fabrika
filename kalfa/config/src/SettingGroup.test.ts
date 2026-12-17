@@ -183,7 +183,6 @@ const touched = Effect.map(Recorder.calls(FileSystem.FileSystem), (calls) =>
 
 const environment = (vars: Readonly<Record<string, string>> = {}) => ({ HOME, ...vars });
 
-/** The start on a scene: the exit, the paths the file system was asked about, the spans and the log lines. */
 /** A group on these memory files, read with the test's environment. */
 const inMemory = (group: Group, files: Readonly<Record<string, string>>) =>
   SettingGroup.layer(group, { version: VERSION, repo: ROOT }).pipe(
@@ -191,6 +190,7 @@ const inMemory = (group: Group, files: Readonly<Record<string, string>>) =>
     Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromEnv({ env: environment() }))),
   );
 
+/** The start on a scene: the exit, the paths the file system was asked about, the spans and the log lines. */
 const start = (group: Group, scene: Scene) => {
   const spans: Array<Tracer.Span> = [];
   const logs: Array<string> = [];

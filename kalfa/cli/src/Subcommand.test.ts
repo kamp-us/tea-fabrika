@@ -24,12 +24,13 @@ import {
 } from "./Subcommand.test-support.ts";
 import * as Subcommand from "./Subcommand.ts";
 
-/** What `make` did with a name: the subcommand it built, or the value it threw. Building the command is outside the try. */
+/** The second copy of Subcommand.ts did not load, so K11 cannot compare the two. */
 class SecondCopyFailed extends Schema.TaggedError<SecondCopyFailed, { readonly brand: unique symbol }>()(
   "SecondCopyFailed",
   { message: Schema.String, cause: Schema.Defect() },
 ) {}
 
+/** What `make` did with a name: the subcommand it built, or the value it threw. Building the command is outside the try. */
 const attempt = (name: string): { readonly built: Subcommand.Subcommand | undefined; readonly thrown: unknown } => {
   const command = Command.make(name);
 
