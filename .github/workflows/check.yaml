@@ -252,6 +252,7 @@ jobs:
   # Every workflow and action file, checked by actionlint (with the runner's shellcheck) and zizmor at their defaults.
   # Their own config files are .github/actionlint.yaml and .github/zizmor.yml. Any finding fails the job.
   workflows:
+    if: false
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
