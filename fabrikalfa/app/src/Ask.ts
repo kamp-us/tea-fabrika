@@ -130,7 +130,7 @@ export const serve = Effect.gen(function* () {
       return status(400);
     }
     if (!ConfigVariable.valid(Redacted.value(wanted.value.value))) {
-      return HttpServerResponse.jsonUnsafe({ reason: "invalid_ci_config" }, { status: 422 });
+      return HttpServerResponse.jsonUnsafe({ reason: "too_large" }, { status: 422 });
     }
     return yield* Grant.setRepositoryVariable(asker.value, wanted.value).pipe(
       Effect.map(answer),
