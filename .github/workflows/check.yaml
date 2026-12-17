@@ -209,7 +209,17 @@ jobs:
         # As the test step's: the affected run's 30 minutes, rounded up.
         timeout-minutes: 30
         run: pnpm exec turbo run typecheck --affected --summarize
-      # The root's own checks (records, skills, workflows, layers and the rest). Which passes run is the root
+      # lychee for `lint:links`, pinned as text-rules.yaml pins gitleaks: one version, written here only. lychee is not on
+      # npm. Its options are in lychee.toml. The release tarball holds a `lychee-<target>/` folder with the binary.
+      # TODO(3668): pin the tarball's sha256. This step prints it; once read from a trusted run, replace the print with
+      # `echo "<sha256>  $RUNNER_TEMP/lychee.tar.gz" | sha256sum -c -` so a changed download fails the job.
+      - name: lychee
+        run: |-
+          curl -sSfL -o "$RUNNER_TEMP/lychee.tar.gz" https://github.com/lycheeverse/lychee/releases/download/lychee-v0.24.2/lychee-x86_64-unknown-linux-gnu.tar.gz
+          sha256sum "$RUNNER_TEMP/lychee.tar.gz"
+          tar -xzf "$RUNNER_TEMP/lychee.tar.gz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/lychee-x86_64-unknown-linux-gnu" >> "$GITHUB_PATH"
+      # The root's own checks (links, skills, workflows, layers and the rest). Which passes run is the root
       # `package.json`'s: `lint-pr` on a pull request, `lint-queue` in the merge queue and on main. `lint:dead` and its
       # ledger run after merge, in scheduled.yaml's `dead-exports` job: any code change reruns it whole, so it stays off
       # the queue's path.
