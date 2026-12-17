@@ -40,7 +40,8 @@ land-7>
 ```
 
 Ada and noor are people. scout and forge are agents. t7, t8 and t9 are flows, each a ticket's run. Two questions wait
-on ada in the rows above her prompt. Tab on the empty prompt fills `@t7 fix`, the answer to the top one.
+on ada in the rows above her prompt. Tab on the empty prompt fills `@t7 fix`, the answer to the top one, and a second
+Tab fills `@t8 raise`.
 
 ## S1: for the first run, the pane is an old school terminal
 
@@ -158,19 +159,22 @@ on ada in the rows above her prompt. Tab on the empty prompt fills `@t7 fix`, th
 
 ## S7: a waiting question is held above the prompt, with a key
 
-- **Means:** A question prints once in the log, and while it waits on you it is also held on a row above the prompt.
-  The row says the line that answers it, who else may answer and how long it has waited. At most three waiting
-  questions get a row, oldest first, since they are a queue and Tab answers the top one. When more wait, the last row
-  counts the rest. The number is a setting that starts at 3. Tab on an empty prompt fills the top row's answer; Enter
-  sends it. An answer names the question it answers, with a short form when only one is open. Once anyone answers, the
-  row goes.
+- **Means:** A question prints once in the log, and while it waits on you it is also held on a row above the prompt. The
+  row says the line that answers it, who else may answer and how long it has waited. At most three waiting questions get
+  a row, oldest first, since they are a queue and Tab starts at the top one. When more wait, the last row counts the
+  rest. The number is a setting that starts at 3. Tab on an empty prompt steps through the waiting questions: each Tab
+  writes the next one's answer into the line and lights its row, Shift+Tab goes back, and past either end the line is
+  empty again. Escape clears the line, and Enter sends what is in it. When the lit question has no row, the rows slide
+  to keep it in view. An answer names the question it answers, with a short form when only one is open. Once anyone
+  answers, the row goes.
 - **Why:** GitLab: "The pipeline shows a status of blocked."
   ([the shared room](https://github.com/kamp-us/tea-fabrika/blob/7f34c35b8f6b2aff655eb95af34a490792b4ee50/.kalfa/research/fabsh-screen-makers.md)).
 - **Example:** five questions wait on ada at once. Three get a row, and the last counts the other two:
   `? <tab> @t7 fix   noor may too   waiting 129m`, `?       @t8 raise   only you may   waiting 112m`,
-  `?       @t9 retry   only you may   waiting 84m   +2 more`. She presses Tab and Enter. t7's row goes, the rest move
-  up, and t10's question takes the third row: `?       @t10 retry   only you may   waiting 66m   +1 more`. The hard
-  case: noor answers t7 while `@t7 fix` sits in ada's line.
+  `?       @t9 retry   only you may   waiting 84m   +2 more`. Noor may answer t7 too, so ada presses Tab twice: her line
+  reads `@t8 raise`, and the `<tab>` mark and the accent sit on t8's row. Two more Tabs write `@t10 retry`, and the rows
+  slide to t8, t9 and t10 so that the lit one shows. She goes back with Shift+Tab to `@t8 raise` and presses Enter. t8's
+  row goes, and t7's still waits for her or noor. The hard case: noor answers t7 while `@t7 fix` sits in ada's line.
 - **Linear:** an agent session has the state `awaitingInput`. We differ: the answer is typed at the prompt where the
   question was asked.
 - **Elm or OTP:** an OTP process waiting in `receive` is healthy, and `waiting` is a state its list shows.
@@ -316,25 +320,28 @@ on ada in the rows above her prompt. Tab on the empty prompt fills `@t7 fix`, th
 
 ## S16: only the question that Tab answers wears your turn
 
-- **Means:** The "your turn" accent goes on one place: the waiting question that Tab on an empty prompt answers, the
-  top row. Any other question that waits on you keeps its `?` and its words, and stays plain. In the try, when the
-  top question goes, the next one moves up and takes the accent.
+- **Means:** The "your turn" accent goes on one place: the waiting question that Tab answers. At rest that is the top
+  row, where Tab starts, and its `<tab>` mark is quiet. While a person steps with Tab, it is the row whose answer is in
+  the line, and its mark is lit. Any other question that waits on you keeps its `?` and its words, and stays plain. In
+  the try, when the top question goes, the next one moves up and takes the accent.
 - **Why:** the US rule for flight deck alerts: "Use of the colors red, amber, and yellow on the flight deck for
   functions other than flightcrew alerting must be limited and must not adversely affect flightcrew alerting."
   ([color in terminal tools](https://github.com/kamp-us/tea-fabrika/blob/b2d06168fafd90b8942d313c12f27d2a559070d5/.kalfa/research/color-in-terminal-tools.md)).
-- **Example:** of ada's two rows, only `? <tab> @t7 fix` wears the accent; `?       @t8 raise` is plain. Once she
-  answers t7, the t8 row moves up and takes it.
+- **Example:** of ada's two rows, only `? <tab> @t7 fix` wears the accent; `?       @t8 raise` is plain. A second Tab
+  moves the mark and the accent to t8's row, and t7's turns plain. Once she answers t7, the t8 row moves up and takes
+  it.
 - **Linear:** No Linear answer: we read nothing in Linear's docs on how many actions in a view wear its accent.
-- **Elm or OTP:** the accent is a function of one value in the model, the oldest waiting question.
+- **Elm or OTP:** the accent is a function of two values in the model: the waiting questions and the line.
 - **WCAG:** 1.4.1 Use of Color: `<tab>` and the words say which question the key answers. The VoiceOver run spoke the
   `<tab>` row's words, not its color. Needs a run in fabrika's own pane.
 
 ## S17: Tab fills what is sure, and Enter is exact
 
 - **Means:** Tab fills what is sure: the whole word when one fits, and the shared start when several do. When the list
-  opens on Tab, a second Tab shows it. Typing narrows an open list, and Escape goes back to the line as it was. Tab
-  forgives a capital and writes the real name. Enter runs only what is in the line and never guesses: `@Scout` is
-  refused with one guess. A new name gets no list, only a hint.
+  opens on Tab, a second Tab shows it. On an empty line Tab steps through the waiting questions instead (S7). Typing
+  narrows an open list, and Escape goes back to the line as it was. Tab forgives a capital and writes the real name.
+  Enter runs only what is in the line and never guesses: `@Scout` is refused with one guess. A new name gets no list,
+  only a hint.
 - **Why:** fish: "If it finds exactly one possibility, it inserts it. If it finds more, it inserts the longest
   unambiguous part and then opens a menu"
   ([completion at a prompt](https://github.com/kamp-us/tea-fabrika/blob/af78eb1d94329f7b6194588be7779306179df21d/.kalfa/research/fabsh-completion.md)).
