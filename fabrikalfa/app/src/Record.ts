@@ -9,7 +9,8 @@
  * Each entry has a child of the ask ID, its record tag and its JSON body. Grants keep only `Given`.
  */
 // oxlint-disable-next-line no-restricted-imports -- edge: the app's ledger reuses Code hosting's schemas; this file asks for no grant (X1)
-import { AccessGrant, ChangeRequest, Comment, Errors, Issue, RepositoryPath } from "@kalfa/codehost";
+import { AccessGrant } from "@kalfa/codehost";
+import { ChangeRequest, Comment, Errors, Issue, RepositoryPath } from "@kalfa/codehost";
 import { child, EntryId, EntryName, type Failure, type Refusal, RemoteLedger, type Revision } from "@kalfa/ledger";
 import { Effect, Match, Schema } from "effect";
 import * as SecureRandom from "effect/crypto/SecureRandom";
