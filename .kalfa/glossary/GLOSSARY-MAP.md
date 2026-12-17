@@ -75,9 +75,9 @@ moves the line here if it does.
   severity, the alerts that open and resolve it, its fixes, and paging the people who run it.
 - **Secrets** ([`kalfa/secrets/GLOSSARY.md`](../../kalfa/secrets/GLOSSARY.md)): a value few may read, known to others only by its name;
   fetched, or used to sign without leaving.
-- **Conversation** ([`kalfa/chat/GLOSSARY.md`](../../kalfa/chat/GLOSSARY.md)): hearing and answering people in a room:
-  of a chat app someone else runs, of a pull request's comments (the comments under a line of code included), or of an
-  app's own rooms.
+- **Conversation** ([`kalfa/chat/GLOSSARY.md`](../../kalfa/chat/GLOSSARY.md)): hearing and answering people in a channel:
+  of a chat app someone else runs, or of a pull request's comments (the comments under a line of code included). Not
+  the system's rooms.
 - **fabOS** ([`kalfa/fabos/GLOSSARY.md`](../../kalfa/fabos/GLOSSARY.md)): the one tree a project is shown as: rooms, the
   kinds of thing in them, and who may read, write and use them.
 - **fabsh** ([`kalfa/fabsh/GLOSSARY.md`](../../kalfa/fabsh/GLOSSARY.md)): fabOS's shell and its language: lines,
@@ -261,15 +261,15 @@ words are ours. The client names no operation: each entry point declares the Git
   program by a line in the settings file, never to a process name or to the app as a whole (0144). fabrikalfa's model
   has no program type yet.
 - **Conversation reaches people.** Pipeline and Tracker speak to it, and it translates chat-app
-  words into ours. `@kalfa/chat/github` implements it: a pull request's comment list is a room, and the comments
+  words into ours. `@kalfa/chat/github` implements it: a pull request's comment list is a channel, and the comments
   under one line of code are a thread in it.
 - **Conversation keeps what it hears and says on the Ledger.** A reply is recorded before it is sent.
-- **Fabrika's rooms implement Conversation and add membership and fork.** libfabrika is one more Conversation
-  provider, beside each chat app's, and lives in libfabrika: a kalfa package imports no app, so an app plugs its own
-  rooms in from outside. Rooms is built from Conversation's words, the way Code hosting is built from Source
-  control's. A fork starts empty.
-- **Room vs room vs room:** a room (fabOS) is a container in a project's tree; a room (Rooms) is that same room seen
-  as a talk, with members; a room (Conversation) is any place people talk, a chat app's included.
+- **Fabrika's rooms are not Conversation's.** Nothing implements Conversation in the first run, and `kalfa/chat`
+  stays out. An outside chat app, or a pull request's comments, may later come in as a program that posts to a room.
+  A room has its own words in fabOS and Rooms, and a fork starts empty.
+- **Room vs channel:** a room (fabOS) is a container in a project's tree, and Rooms is that same room seen as a talk,
+  with members; a channel (Conversation) is a place people talk in a chat app someone else runs, or a pull request's
+  comment list. They are two things.
 - **Root vs root program:** the root (fabOS) is the top of a project's tree, `/`; the root program (fabOS) is the
   process that owns every process no flow owns.
 - **Prompt vs prompt:** a prompt (Agents) is the text sent to a session to start a turn; a prompt (fabsh) is where one
@@ -301,11 +301,11 @@ words are ours. The client names no operation: each entry point declares the Git
 - **A member vs a speaker:** a member (Rooms) is in a room; a speaker (Conversation) said one message. A speaker on a
   relayed message, such as someone answering in a chat app, need not be a member.
 - **A review is Code hosting's; the talk under it is Conversation's.** Approving or asking for changes is Code
-  hosting's. A comment thread under a line of code is a Conversation thread, in the pull request's room, whose anchor Code hosting's words fill in
+  hosting's. A comment thread under a line of code is a Conversation thread, in the pull request's channel, whose anchor Code hosting's words fill in
   (file, line, commit).
 - **Comment vs reply.** Code hosting calls text posted on an issue or a change request a comment. It is one write
   with no marker, which the app records. In [the first run](https://github.com/kamp-us/tea-fabrika/issues/3468#issuecomment-7472010024),
-  Tracker takes over issue comments. A reply is a message Conversation posts into a room or a thread. Conversation
+  Tracker takes over issue comments. A reply is a message Conversation posts into a channel or a thread. Conversation
   records it on the Ledger before sending it and knows it again by its reply id.
   How a reply reaches GitHub is https://github.com/kamp-us/tea-fabrika/issues/2182, parked.
 - **Speaker vs sender.** A speaker (Conversation) is the human or agent behind a chat account. An unknown speaker
