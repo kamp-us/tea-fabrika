@@ -16,6 +16,9 @@ is linked; the others have no other home yet.
   goal, say so in one line, and let the owner pick. Never hide it behind a custom design.
 - **Our base first.** When tea, the ledger, a lease or a grant already solves a problem, open with "here is how we do
   this". Caution borrowed from another system comes with a concrete failure you checked in ours.
+- **In a redesign, every serious branch goes on the table,** each with what it would undo. A record of today's shape
+  is evidence, never the tiebreaker. Ask first whether the boundaries are right, what should merge and what should
+  split. Only then fit the new piece in.
 - **Fast by default.** Every default is the fast path; a slower path is a named fallback. CI runners are the scarce
   thing kalfa manages, so a design that costs an extra or repeated build says so and fixes it.
 - **Every limit is a setting.** A limit a script or check enforces is a flag or a config value read through
@@ -122,7 +125,7 @@ is linked; the others have no other home yet.
 
 ## Check what is settled first
 
-`AGENTS.md` says how: search the records with two or three wordings and read every hit. Two rules go past the search.
+`AGENTS.md` says how: search the records with two or three wordings and read every hit. Three rules go past the search.
 
 **A stated principle covers every case it fits:** apply an owner ruling's principle to each case it decides, not only
 the one it came with. Only a case it truly cannot decide becomes a question.
@@ -133,6 +136,9 @@ the owner in one line with its sources, so a no undoes it. That holds for a ques
 labelled to ask as well. For chat, rooms, notifications and bots, check Discord first, then the
 others. Ask only when the sources disagree, or when the pick is the owner's by these rules, such as
 what a person sees.
+
+**A question names what it read.** Each question to the owner names the records you read for it and the gap they
+leave. With no gap to name, the records are the answer.
 
 ## Writing a design document
 
