@@ -8,7 +8,7 @@ import { Effect, Option, PathFilter, Predicate, Schema } from "effect";
 import type { Heading } from "mdast";
 import { toString } from "mdast-util-to-string";
 
-import { KindName, KindPath } from "./Settings.ts";
+import { HomePath, KindName, KindPath } from "./Settings.ts";
 
 /**
  * A record's one line in its kind's list: trimmed text that is not blank.
@@ -30,8 +30,9 @@ const isTitle = (part: Markdown.Document["children"][number]): part is Heading =
   part.type === "heading" && part.depth === 1;
 
 /**
- * One kind of record a repo keeps: its name, its folder from the repo root, its prompt, and the frontmatter value its
- * records' summaries come from, or none for the first level-one heading.
+ * One kind of record a repo keeps: its name, its folder from the repo root (or, for a private kind, under home, as
+ * `~/notes/`), its prompt, and the frontmatter value its records' summaries come from, or none for the first level-one
+ * heading.
  *
  * @category models
  */
@@ -39,7 +40,7 @@ export class RecordKind extends Schema.Class<RecordKind, { readonly brand: uniqu
   "@kalfa/records/RecordKind",
 )({
   name: KindName,
-  path: KindPath,
+  path: Schema.Union([KindPath, HomePath]),
   prompt: Schema.String,
   summary: Schema.Option(Schema.String),
 }) {

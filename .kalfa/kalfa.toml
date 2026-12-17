@@ -45,3 +45,8 @@ prompt = "The research format in the `research` skill: one file per question, an
 name = "retro"
 path = ".kalfa/retro/"
 prompt = "The retro format in the `retro` skill: one file per session worth learning from."
+
+# What `pnpm kalfa records search` shows. Old plans are left out of its deleted records: a plan describes work, not what
+# is settled. To see them, run with `--search.left-out '[]'`.
+[search]
+left-out = ["docs/plan/", ".kalfa/quests/"]
