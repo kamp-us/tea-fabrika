@@ -428,7 +428,10 @@ it.effect.prop(
 it("L11 scenario: the subcommand declares `records/no-summary`, `records/no-folder` and `records/unknown-kind`, every code once, each starting with `records/`", () => {
   const codes = subcommand.diagnostics.map(({ code }) => code);
 
-  expect(codes).toEqual(expect.arrayContaining([NO_SUMMARY, NO_FOLDER, UNKNOWN_KIND]));
+  // Ticket 3667: the search's `records/no-history` too.
+  expect(codes).toEqual(
+    expect.arrayContaining([NO_SUMMARY, NO_FOLDER, UNKNOWN_KIND, "records/no-history"]),
+  );
   expect(new Set(codes).size).toBe(codes.length);
   expect(codes.every((code) => code.startsWith("records/"))).toBe(true);
 });
@@ -526,4 +529,67 @@ it.effect.prop(
       expect(spans.map((span) => span.name)).toContain("records.kinds");
     }),
   check(10, 25),
+);
+
+// Plant: print the prompt first.
+it.effect.prop(
+  "L17 property (ticket 3667): `records list <kind>` prints exactly the lines `records <kind>` prints after its prompt line, and reports the same, for a known kind, a kind with no folder and a name no kind has",
+  {
+    drawn: kinds,
+    chosen: pick([0, 1, 2, 3, 4, 5]),
+    notes: drawnRecords,
+    how: pick(["known", "no folder", "unknown"] as const),
+  },
+  ({ drawn, chosen, notes, how }) =>
+    Effect.gen(function* () {
+      const all = some(drawn);
+      const kind = Arr.getUnsafe(all, chosen % all.length);
+      const disk = filled(all);
+
+      notes.forEach(({ name, fault }, n) => {
+        disk[`${kind.path}${name}-${n}.md`] =
+          fault === "none" ? withSummary(kind, about(name)) : withoutSummary(kind, fault);
+      });
+
+      if (how === "no folder") {
+        for (const path of Object.keys(disk)) {
+          if (path.startsWith(kind.path)) {
+            delete disk[path];
+          }
+        }
+      }
+
+      const name = how === "unknown" ? `${kind.name}-not` : kind.name;
+
+      if (how === "unknown" && all.some((each) => each.name === name)) {
+        return;
+      }
+
+      const listed = yield* run([name], { files: disk });
+      const bare = yield* run(["list", name], { files: disk });
+
+      expect(Exit.isSuccess(bare.exit), String(bare.exit)).toBe(true);
+      expect(bare.printed).toEqual(how === "unknown" ? [] : listed.printed.slice(1));
+      expect(bare.reported).toEqual(listed.reported);
+    }),
+  check(25, 100),
+);
+
+// Plant: ask `History` for the root's remotes in the kinds' list.
+it.effect.prop(
+  "L19 property (ticket 3667): `records`, `records <kind>` and `records list <kind>` run with a `History` that dies on any call, so no listing verb reads git history",
+  { drawn: kinds, chosen: pick([0, 1, 2, 3, 4, 5]) },
+  ({ drawn, chosen }) =>
+    Effect.gen(function* () {
+      const all = some(drawn);
+      const kind = Arr.getUnsafe(all, chosen % all.length);
+
+      for (const args of [[], [kind.name], ["list", kind.name]]) {
+        const { exit, printed } = yield* run(args, { files: filled(all) });
+
+        expect(Exit.isSuccess(exit), `${args.join(" ")}: ${String(exit)}`).toBe(true);
+        expect(printed.length, args.join(" ")).toBeGreaterThan(0);
+      }
+    }),
+  check(15, 50),
 );

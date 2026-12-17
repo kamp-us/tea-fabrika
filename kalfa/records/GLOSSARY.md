@@ -28,6 +28,25 @@ What `kalfa records <kind>` prints: the kind's prompt, then one line per record 
 records` alone prints the list of kinds.
 _Avoid_: index, catalog, table of contents
 
+**Wording**:
+One argument to `kalfa records search`: plain text, case ignored, never a pattern.
+_Avoid_: query, pattern, term (a term is a glossary entry)
+
+**Hit**:
+A record a wording is found in, with how many times. `kalfa records search` lists a kind's hits, those whose summary
+holds a wording first.
+_Avoid_: match, result
+
+**Deleted record**:
+A record's old path that git names as deleted, a renamed file's old path included, found in the repo's history with
+the commit that deleted it. `kalfa records search` lists them last.
+_Avoid_: removed record, archived record, old record
+
+**Private kind**:
+A record kind a person names in their own settings file for one repo, matched by its git remote, whose folder is under
+their home. Only the search reads it.
+_Avoid_: personal kind, user kind, local kind
+
 **Data**:
 The facts a record holds for code to read, such as a decision's status. They sit in the record's frontmatter, and
 the rest of the record is free text for people.
