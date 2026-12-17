@@ -22,6 +22,11 @@ The programs for agent pipelines (the pipeline, the codehost process, CI's verdi
 writing). A project that wants them lists the pack; Fabrika runs it and stays out of that layer.
 _Avoid_: plugin, Fabrika's core
 
+**Reservation**:
+The work one flow has to itself until it ends for good. Two flows can work on the same ticket when one reserves
+landing it and the other reserves translating it.
+_Avoid_: assignment (Tracker's), claim, lease, lock
+
 **Health check**:
 `GET /health` on the fabrikalfa Worker: it answers that the Worker is up and the commit it runs. It is read-only and
 needs no token.

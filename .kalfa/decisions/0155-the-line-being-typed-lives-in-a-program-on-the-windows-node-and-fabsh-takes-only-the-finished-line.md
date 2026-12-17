@@ -26,8 +26,8 @@ measured 14 ms where a round trip measured 95 ms at 80 ms of delay.
 - The test for any value: if only one person needs it until they send it, it is this kind of state. If someone else
   needs it, or a restart has to keep it, it is an input to the far program.
 - Typing fires no edge, since only an event does. The two programs are joined the way any two are, by an edge in a
-  flow script from the near program's event to fabsh's input (0132). What carries it between the two nodes is not
-  decided here.
+  flow script from the near program's event to fabsh's input (0132). fabsh runs on the person's own computer too, so
+  the finished line reaches it with no network (0161).
 - Tab and the faint guess are worked out on the window's node from the rows and names it already holds, as
   [fabsh's screen](../guidelines/programs/fabsh-screen.md) says. The text being typed is sent nowhere.
 - A closed prompt loses its line. Bringing a typed line back after a reload is the window manager's, which already

@@ -7,6 +7,8 @@ Ledger to start as simple as possible.
 
 ## Consequences
 
+- Since 0161 the one Ledger is the team's, and each computer keeps a ledger of its own beside it. Where this record says
+  the whole project, read the team's computer.
 - A child room's path is its entry in its parent. Its store is the one Ledger, in streams named by the child's own id,
   so there is nothing to mount: in the first build a child has neither a store of its own nor its parent's as a separate
   object.

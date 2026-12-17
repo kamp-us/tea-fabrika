@@ -7,8 +7,9 @@ is belongs to Identity.
 ## Language
 
 **fabOS**:
-The operating system project. fabsh is its shell. Its package name is `@kalfa/fabos`.
-_Avoid_: kalfa as the system's name, the OS
+The first name of the operating system project, and still this glossary's name. The system installs as one package,
+`@kalfa/os`, over one kernel, `@kalfa/kernel`, and fabsh is its shell.
+_Avoid_: fabOS for the system in new text, `@kalfa/fabos` (a package name that was never made), the OS
 
 **Root**:
 The top of the tree, written `/`. It is the project: another project is another tree.
@@ -55,8 +56,13 @@ projects is two users.
 _Avoid_: account, member, global user
 
 **Home**:
-A **user**'s **room** under `/users`. The user's agents sit under it.
+A **user**'s **room** under `/users`, written `~` by its owner. The user's agents sit under it, and each of the user's
+computers is a **mount** in it, at `computers/<computer>`.
 _Avoid_: profile (a `profile.fab` is a file in it), user folder
+
+**Mount**:
+A computer's own tree, shown as a **room** in the tree of the computer it is in. What is in it stays where it was.
+_Avoid_: copy, sync, share, link
 
 **Access**:
 What someone may do with a **room**: **read**, **write** and **use**. It lives with the room, and a check finds it by
