@@ -1,0 +1,70 @@
+// land.fab
+// Ticket 7 needs a footer fix and a screenshot. A merge proves the fix.
+// Start from ticket7.fab. The caller handles both possible results below.
+
+from /packs/fabrikalfa use build, ci, review, deliver, verify_merge, close
+
+// What the caller supplies at the start.
+args   --ticket build.ticket
+       --builder build.by
+       --reviewer review.by
+
+// When review asks a person, the caller can send fix { notes }.
+inputs fix builder.fix
+
+// Proposed. Borrow the two event types from the imported close program.
+// closed    { closure }       identifies the recorded close of this ticket.
+// remaining { ticket, count } says how many criteria are still open.
+results close.closed, close.remaining
+
+// The arrows pass fields with matching names. Read the input shapes below.
+// builder.fix { notes }        ci.check { head }        reviewer.check { head }
+// merger.ready { head }        evidence.check { head }  closer.close { evidence }
+//
+// Name the six steps. "close" is the program. "closer" is this step.
+build --ticket $ticket --by $builder as builder
+ci as ci
+review --by $reviewer as reviewer
+deliver as merger
+verify_merge --ticket $ticket as evidence
+close --ticket $ticket as closer
+
+// Build, check and review. Ask after two automatic review fixes.
+@builder: pushed    -> @ci.check
+@builder: stuck     -> stopped!
+@ci: passed         -> @reviewer.check
+@ci: failed         -> @builder.fix { notes: why } max 3 per @reviewer: changes
+                       then -> stopped!
+@ci: canceled       -> stopped!
+@reviewer: changes  -> @builder.fix max 2 then -> ?
+@reviewer: approved -> @merger.ready
+@reviewer: stuck    -> stopped!
+
+// The merge gives us a commit. Check which criterion that commit satisfies.
+@merger: landed     -> @evidence.check
+@merger: failed     -> @builder.fix { notes: why } max 1
+                       then -> stopped!
+@merger: replaced   -> @ci.check max 3
+                       then -> stopped!
+@merger: withdrawn  -> stopped!
+
+// Tracker takes the checked evidence and evaluates the whole ticket.
+@evidence: verified -> @closer.close
+@evidence: rejected -> stopped!
+
+// Both lines for a given event fire together. Tell the caller, then finish.
+// The screenshot was already there. Tracker recorded the close.
+@closer: closed     -> closed { closure: closure }
+@closer: closed     -> done!
+
+// The screenshot is missing. The merge counted. The ticket stays open.
+@closer: remaining  -> remaining { ticket: ticket, count: count }
+@closer: remaining  -> done!
+
+// The evidence went stale, or Tracker could not record it.
+@closer: changed    -> stopped!
+@closer: failed     -> stopped!
+
+// With just the merge, t7 emits remaining { ticket: 7, count: 1 }, then done.
+// With both criteria met, t7 emits closed { closure: ticket/7/entry/26 }, then done.
+// If review asks, the caller can pass in fix { notes: "Restore the footer link" }.

@@ -18,7 +18,7 @@ const verify = (name, fields) =>
     inputs: { check: fields },
     events: { verified: { evidence }, rejected: why },
   });
-const programs = {
+export const programs = {
   ...declarations,
   verify_merge: verify("verify_merge", { head: F.commit }),
   verify_print: verify("verify_print", { order: F.text }),
@@ -39,12 +39,12 @@ const programs = {
 // a send to an observer. Its field kinds come from the source, never the chosen public name.
 const quoted = (text) => text.replace(/^from (\S+) use /gm, 'from "$1" use ');
 const report = (data, declarations, file) => check(data, declarations, { file }).map((d) => d.message);
-function expose(name, text) {
+export function expose(name, text, registryPrograms = programs, given = starts[name]) {
   const old = lines(quoted(text))
     .map((line) => line.replace(/-> (\w+) (\{.*\})$/u, "-> @observer.$1 $2"))
     .join("\n");
   const script = parse(old);
-  const step = (id) => programs[script.steps.find((s) => s.name === id).program];
+  const step = (id) => registryPrograms[script.steps.find((s) => s.name === id).program];
   const exports = {};
   const imports = script.uses.flatMap((u) => u.names);
   for (const s of script.steps) if (!imports.includes(s.program)) throw Error("Missing import: " + s.program);
@@ -57,13 +57,13 @@ function expose(name, text) {
     );
   }
   const observer = declare("observer", { args: {}, inputs: exports, events: {} });
-  const registry = { ...programs, observer };
+  const registry = { ...registryPrograms, observer };
   const data = resolve(
     { ...script, steps: [...script.steps, { program: "observer", name: "observer", args: {} }] },
-    starts[name],
+    given,
     registry,
   );
-  const args = Object.fromEntries(script.args.map((a) => [a.name, programs[a.like.program].args[a.like.arg]]));
+  const args = Object.fromEntries(script.args.map((a) => [a.name, registryPrograms[a.like.program].args[a.like.arg]]));
   const inputs = Object.fromEntries(script.inputs.map((i) => [i.name, step(i.to).inputs[i.input]]));
   const visible = declare(name, { args, inputs, events: { ...exports, done: {}, stopped: why } });
   return { data, visible, diagnostics: report(data, registry, true) };
@@ -75,37 +75,11 @@ function room(land, line = "@t7: closed -> @news.publish", destination = program
   return { data, diagnostics: report(data, registry, false) };
 }
 const explain = (label, result) => console.log(label, result.diagnostics.join(" / ") || "accepted");
-const land = expose("land", load("land"));
-const meteor = expose("meteor", load("meteor"));
-const listener = room(land);
-explain("land", land);
-explain("meteor", meteor);
-explain("room listens to closed", listener);
-explain("use done as closure", room(land, "@t7: done -> @news.publish"));
-explain("use an open ticket id as closure", room(land, "@t7: remaining -> @news.publish { closure: ticket }"));
-const renamed = expose(
-  "land",
-  load("land").replace(
-    "@closer: closed     -> closed { closure: closure }",
-    "@merger: landed -> closed { closure: head }",
-  ),
-);
-explain("rename a commit to closure and call the event closed", room(renamed));
-explain(
-  "skip the evidence check",
-  expose("land", load("land").replace("@evidence.check", "@closer.close { evidence: head }")),
-);
-explain("forget a Tracker outcome", expose("land", load("land").replace(/^@closer: remaining.*$/gm, "")));
-explain(
-  "unsafe control, publish takes no fields",
-  room(land, "@t7: done -> @news.publish", { ...programs.announce, inputs: { publish: {} } }),
-);
-
 // This local proposal checks only these two scripts. Every unconditional success
 // shares a trigger with exactly one promised and correctly typed public result.
 // No claims about arbitrary graph reachability, caps, or a step actually finishing.
 const outcomes = programs.close.events;
-function successfulResults(flow, choices) {
+export function successfulResults(flow, choices, expected = outcomes) {
   const { data, visible } = flow;
   const diagnostics = [];
   for (const edge of data.edges) {
@@ -121,41 +95,70 @@ function successfulResults(flow, choices) {
       continue;
     }
     const event = same[0].target.input;
-    for (const [key, field] of Object.entries(outcomes[event])) {
+    for (const [key, field] of Object.entries(expected[event])) {
       if (visible.events[event]?.[key]?.kind !== field.kind)
         diagnostics.push(event + " needs " + key + " of type " + field.kind);
     }
   }
   return { diagnostics };
 }
-const either = ["closed", "remaining"];
-explain("success means closed or remaining in land", successfulResults(land, either));
-explain("success means closed in meteor", successfulResults(meteor, ["closed"]));
-explain("promise closure on every land success", successfulResults(land, ["closed"]));
-const missing = expose("land", load("land").replace(/^@closer: remaining +-> remaining.*$/gm, ""));
-explain("old check when a path only says done", missing);
-explain("proposed check when a path only says done", successfulResults(missing, either));
-const loose = expose("meteor", load("meteor").replace("remaining  -> stopped!", "remaining  -> done!"));
-explain("accidentally finish a partial order", successfulResults(loose, ["closed"]));
 
-// Drive the last branch by hand with the original step handler. Values below stand for
-// a Ledger entry, one open criterion, or a recorded print. No GitHub call or printing.
-function finish(name, flow, event, fields) {
-  const heard = { from: "closer", event, seq: 1, fields };
-  const child = handle(flow.data, first, heard);
-  const output = child.actions.map((a) => (a._tag === "end" ? a.ending : [a.input, a.fields]));
-  console.log(name, event, "->", JSON.stringify(output));
-  if (name !== "land") return;
-  const publication = child.actions.find((a) => a.to === "observer");
-  if (publication?.input !== "closed") return;
-  const sent = { from: "t7", event: publication.input, seq: 1, fields: publication.fields };
-  const delivery = handle(listener.data, first, sent);
-  const replay = handle(listener.data, delivery.state, sent);
-  const count = (result) => result.actions.filter((a) => a._tag === "send").length;
-  console.log("news.publish sends", count(delivery), "same event again", count(replay));
+if (import.meta.main) {
+  const land = expose("land", load("land"));
+  const meteor = expose("meteor", load("meteor"));
+  const listener = room(land);
+  explain("land", land);
+  explain("meteor", meteor);
+  explain("room listens to closed", listener);
+  explain("use done as closure", room(land, "@t7: done -> @news.publish"));
+  explain("use an open ticket id as closure", room(land, "@t7: remaining -> @news.publish { closure: ticket }"));
+  const renamed = expose(
+    "land",
+    load("land").replace(
+      "@closer: closed     -> closed { closure: closure }",
+      "@merger: landed -> closed { closure: head }",
+    ),
+  );
+  explain("rename a commit to closure and call the event closed", room(renamed));
+  explain(
+    "skip the evidence check",
+    expose("land", load("land").replace("@evidence.check", "@closer.close { evidence: head }")),
+  );
+  explain("forget a Tracker outcome", expose("land", load("land").replace(/^@closer: remaining.*$/gm, "")));
+  explain(
+    "unsafe control, publish takes no fields",
+    room(land, "@t7: done -> @news.publish", { ...programs.announce, inputs: { publish: {} } }),
+  );
+
+  const either = ["closed", "remaining"];
+  explain("success means closed or remaining in land", successfulResults(land, either));
+  explain("success means closed in meteor", successfulResults(meteor, ["closed"]));
+  explain("promise closure on every land success", successfulResults(land, ["closed"]));
+  const missing = expose("land", load("land").replace(/^@closer: remaining +-> remaining.*$/gm, ""));
+  explain("old check when a path only says done", missing);
+  explain("proposed check when a path only says done", successfulResults(missing, either));
+  const loose = expose("meteor", load("meteor").replace("remaining  -> stopped!", "remaining  -> done!"));
+  explain("accidentally finish a partial order", successfulResults(loose, ["closed"]));
+
+  // Drive the last branch by hand with the original step handler. Values below stand for
+  // a Ledger entry, one open criterion, or a recorded print. No GitHub call or printing.
+  function finish(name, flow, event, fields) {
+    const heard = { from: "closer", event, seq: 1, fields };
+    const child = handle(flow.data, first, heard);
+    const output = child.actions.map((a) => (a._tag === "end" ? a.ending : [a.input, a.fields]));
+    console.log(name, event, "->", JSON.stringify(output));
+    if (name !== "land") return;
+    const publication = child.actions.find((a) => a.to === "observer");
+    if (publication?.input !== "closed") return;
+    const sent = { from: "t7", event: publication.input, seq: 1, fields: publication.fields };
+    const delivery = handle(listener.data, first, sent);
+    const replay = handle(listener.data, delivery.state, sent);
+    const count = (result) => result.actions.filter((a) => a._tag === "send").length;
+    console.log("news.publish sends", count(delivery), "same event again", count(replay));
+  }
+  finish("land", land, "remaining", { ticket: "7", count: 1 });
+  finish("land", land, "closed", { closure: "ticket/7/entry/26" });
+  finish("meteor", meteor, "remaining", { ticket: "42", count: 1 });
+  finish("meteor", meteor, "closed", { closure: "ticket/42/entry/8" });
+  finish("land", land, "changed", { why: "Noor reopened a criterion" });
 }
-finish("land", land, "remaining", { ticket: "7", count: 1 });
-finish("land", land, "closed", { closure: "ticket/7/entry/26" });
-finish("meteor", meteor, "remaining", { ticket: "42", count: 1 });
-finish("meteor", meteor, "closed", { closure: "ticket/42/entry/8" });
-finish("land", land, "changed", { why: "Noor reopened a criterion" });

@@ -1,0 +1,41 @@
+land accepted
+meteor accepted
+ticket7 accepted
+
+Three deliberately broken edits
+ticket7 [@t7: done -> @news.publish] publish needs closure, and done carries no closure
+land @closer: remaining -> done! needs one of closed
+land @closer: remaining -> done! needs one of closed, remaining
+
+Screenshot missing
+builder pushed -> @ci.check {"head":"c11"}
+ci passed -> @reviewer.check {"head":"c11"}
+reviewer approved -> @merger.ready {"head":"c11"}
+merger landed -> @evidence.check {"head":"c11"}
+evidence verified -> @closer.close {"evidence":"ticket/7/merge/c11"}
+closer remaining -> emit remaining {"ticket":"7","count":1} and done!
+t7 remaining -> @followup.request {"ticket":"7","count":1}
+same event again -> additional sends 0
+t7 done -> emit land_finished {}
+followup sent -> done!
+
+Screenshot already attached
+builder pushed -> @ci.check {"head":"c11"}
+ci passed -> @reviewer.check {"head":"c11"}
+reviewer approved -> @merger.ready {"head":"c11"}
+merger landed -> @evidence.check {"head":"c11"}
+evidence verified -> @closer.close {"evidence":"ticket/7/merge/c11"}
+closer closed -> emit closed {"closure":"ticket/7/entry/26"} and done!
+t7 closed -> @news.publish {"closure":"ticket/7/entry/26"}
+same event again -> additional sends 0
+t7 done -> emit land_finished {}
+news published -> done!
+
+Noor reopened the criterion while the merge was in flight
+builder pushed -> @ci.check {"head":"c11"}
+ci passed -> @reviewer.check {"head":"c11"}
+reviewer approved -> @merger.ready {"head":"c11"}
+merger landed -> @evidence.check {"head":"c11"}
+evidence verified -> @closer.close {"evidence":"ticket/7/merge/c11"}
+closer changed -> stopped!
+t7 stopped -> stopped!

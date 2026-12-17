@@ -1,0 +1,30 @@
+// ticket7.fab
+// In /public/land-7 run these two lines at the prompt.
+// from . use ticket7
+// ticket7 as footer
+
+from . use land
+from /packs/fabrikalfa use announce, remind
+
+// A person answers a review question with the outer flow's public input.
+// @footer fix --notes "Restore the footer link"
+inputs fix t7.fix
+
+announce as news
+remind as followup
+land --ticket 7 --builder @forge --reviewer @scout as t7
+
+// publish takes { closure }. request takes { ticket, count }.
+@t7: closed      -> @news.publish
+@t7: remaining   -> @followup.request
+@t7: stopped     -> stopped!
+
+// Report that land finished. Wait for the notification before ending this flow.
+@t7: done        -> land_finished
+@news: published -> done!
+@news: failed    -> stopped!
+@followup: sent  -> done!
+@followup: failed -> stopped!
+
+// The following line would fail checking. done has no closure to give publish.
+// @t7: done -> @news.publish
