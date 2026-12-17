@@ -36,8 +36,6 @@ export default defineConfig({
     ],
     projects: [
       "{kalfa,fabrika/packages,fabrika/programs,fabrika/apps}/*/vitest.config.ts",
-      // The effect low end, one folder per version (kalfa/effect-peers/<X.Y.0>).
-      "kalfa/effect-peers/*/vitest.config.ts",
       "fabrikalfa/*/vitest.config.ts",
       "{.github/ci,scripts}/vitest.config.ts",
       { extends: true, test: { name: "repo", include: ["**/*.repo.test.{ts,tsx}"] } },
