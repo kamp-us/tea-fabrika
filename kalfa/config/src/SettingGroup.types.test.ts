@@ -1,6 +1,6 @@
 // Ticket 1839, kalfa/config (new work): T1 to T5 of the approved plan (.kalfa/quests/kalfa-config-declare-PLAN.md),
 // the type laws, written first. They settle the plan's riskiest doubt: whether a live setting stays a different type
-// from a restart setting through `.pipe`. Only the compiler judges them: the lead's one `pnpm typecheck` reads this
+// from a restart setting through `.pipe`. Only the compiler judges them: `turbo run typecheck` reads this
 // file, and Vitest does not typecheck, so each body holds type checks only. Each `@ts-expect-error` is a line that
 // must not compile; a plant that lets it compile leaves the directive unused, which fails the typecheck.
 //

@@ -331,7 +331,10 @@ layer(Layer.mergeAll(deployed, FetchHttpClient.layer), {
       Effect.gen(function* () {
         const before = (yield* seenNow).length;
         const input = { _tag: "SetRepositoryVariable", repository: REPOSITORY, name: "CI_CONFIG" };
-        const invalid = yield* call("POST", "/grants", { ...input, value: '{"stale":1}' });
+        const invalid = yield* call("POST", "/grants", {
+          ...input,
+          value: "a".repeat(48 * 1024 + 1),
+        });
         expect(invalid.status).toBe(422);
         expect((yield* seenNow).length).toBe(before);
 

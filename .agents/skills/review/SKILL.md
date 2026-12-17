@@ -74,6 +74,6 @@ answer line.
 ## Ground rules
 
 - Start every git command in the worktree. Start no subagents, and leave CI, the ready flag and the merge to the lead.
-- Run tests one file at a time, by path. Skip `pnpm typecheck`: the build ran it on this head. Judge a test that sends
+- Run tests one file at a time, by path. Skip `turbo run typecheck`: the build ran it on this head. Judge a test that sends
   a real signal or starts Electron by reading it.
 - Never print a key or the npm, pnpm or environment settings.

@@ -59,39 +59,46 @@ it.effect.prop(
   runs,
 );
 
+// (v) values up to the limit: any string, text of 1 to 4 byte characters, and texts that once failed CI's schema. (w)
+// values 1 to 4 bytes past the limit, filled with 1, 2 or 3 byte characters, so a count of characters and of bytes
+// disagree.
+const LIMIT = 48 * 1024;
+
 it.effect.prop(
-  "V2: invalid replacements stop before the key fetch or host call",
+  "V2: any text up to 48 KiB in UTF-8, JSON or not, reaches the write; one byte more stops before the key fetch or host call",
   {
-    n: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 }))),
+    any: Arbitrary.schema(Schema.String),
+    text: Arbitrary.array(Law.pick(["a", " ", "{", "\u00e9", "\u20ac", "\u{1F600}"]), {
+      maxLength: 64,
+    }).pipe(Arbitrary.map((characters) => characters.join(""))),
+    listed: Law.pick([
+      "{",
+      "null",
+      "[]",
+      '{"unknown_1":1}',
+      '{"__proto__":1}',
+      '{"turbo_timeout_minutes":"90"}',
+    ]),
+    fill: Law.pick(["a", "\u00e9", "\u20ac"]),
+    extra: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 4 }))),
   },
-  ({ n }) =>
+  ({ any, text, listed, fill, extra }) =>
     Effect.gen(function* () {
-      for (const value of [
-        "{",
-        "null",
-        "[]",
-        String(n),
-        `{"unknown_${n}":1}`,
-        '{"__proto__":1}',
-        '{"constructor":1}',
-        '{"bad\u2603":1}',
-        '{"turbo_timeout_minutes":"90"}',
-        '{"turbo_timeout_minutes":0}',
-        `{"turbo_timeout_minutes":${n}.5}`,
-        '{"turbo_api":"http://test.invalid"}',
-        '{"turbo_team":"Wrong"}',
-        '{"turbo_run_timeout_minutes":90}',
-        '{"turbo_times_timeout_minutes":90}',
-        '{"turbo_test_max_workers":3}',
-        `{"turbo_api":"https://test.invalid/${"a".repeat(49152)}"}`,
-      ]) {
+      for (const value of [any, text, listed].filter((each) => each.length > 0)) {
         const run = yield* post(ask(value));
-        expect(run.status).toBe(422);
-        expect(run.reads).toBe(0);
-        expect(run.entries).toEqual([]);
-        expect(run.seen).toEqual([]);
-        expect(run.body).not.toContain(value === "{" ? "unknown_" : value);
+        expect(run.status, value).toBe(200);
+        expect(routes(run)).toContain(create);
       }
+
+      const width = new TextEncoder().encode(fill).byteLength;
+      const over = fill.repeat(Math.floor(LIMIT / width)) + "a".repeat((LIMIT % width) + extra);
+      expect(new TextEncoder().encode(over).byteLength).toBe(LIMIT + extra);
+      const run = yield* post(ask(over));
+      expect(run.status).toBe(422);
+      expect(run.reads).toBe(0);
+      expect(run.entries).toEqual([]);
+      expect(run.seen).toEqual([]);
+      expect(run.body).not.toContain(over);
     }),
   runs,
 );

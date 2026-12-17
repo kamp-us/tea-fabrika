@@ -1,7 +1,7 @@
 // Ticket 1843, slice 1, kalfa/config (new work): T8 of the approved plan (.kalfa/quests/kalfa-config-edit-PLAN.md), the
 // type law, written first. The file format (how an app's configuration files are written; TOML is the only one) lives
 // inside the package, and no name of the root entry's `Setting` or `SettingGroup` is one. Only the compiler judges it:
-// the lead's one `pnpm typecheck` reads this file, and Vitest does not typecheck, so each body holds type checks only.
+// `turbo run typecheck` reads this file, and Vitest does not typecheck, so each body holds type checks only.
 // Each `@ts-expect-error` is a line that must not compile; a plant that lets it compile leaves the directive unused,
 // which fails the typecheck.
 //

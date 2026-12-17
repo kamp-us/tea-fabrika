@@ -1,6 +1,6 @@
 // Ticket 1061, slice 2, fabrika/. Law K1: tea's types key a Msg, a Cmd and a Cmd's answer on `_tag`
 // (demlik 949, patched in `patches/@demlik__tea@0.27.0.patch`). The type checker
-// reads this law; Vitest does not typecheck, so the lead and CI run it with `pnpm typecheck`.
+// reads this law; Vitest does not typecheck, so the lead and CI run it with `turbo run typecheck`.
 // Plants: (a) drop the patch's `.d.ts` hunks, and the tagged machine below fails to compile;
 // (b) keep `Extract<M, { type: K }>` in core's `Reducer`, and a handler's Msg loses its fields;
 // (c) keep `Cmd<T>`'s `readonly type`, and the answer's `cmd._tag` fails.

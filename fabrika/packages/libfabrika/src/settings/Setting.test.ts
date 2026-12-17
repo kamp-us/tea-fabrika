@@ -160,7 +160,7 @@ describe("L1, a Setting remains a Config", () => {
 
 describe("L2, metadata is required, scope is nonempty, and the decoded type is kept", () => {
   it("type: a declaration missing metadata or with an empty scope does not compile", () => {
-    // Compiled by `pnpm typecheck`, never run: each call below must be refused by the compiler.
+    // Compiled by `turbo run typecheck`, never run: each call below must be refused by the compiler.
     const refused = () => [
       // @ts-expect-error scope is required.
       Setting.make("a.b", {

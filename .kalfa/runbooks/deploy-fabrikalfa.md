@@ -77,9 +77,8 @@ commit is live. This records the deploy first run for real on 2026-11-30, from a
 
 ## CI config
 
-CI reads `.github/ci/config.json` from the reviewed revision, not the `CI_CONFIG` repository variable.
-Validate it locally with `node .github/ci/config.mjs .github/ci/config.json`. There is no variable to set
-for deployment or cutover.
+CI's numbers are written in the workflow files (`.github/workflows/`), each beside its reason (decision 3714). No
+workflow reads the `CI_CONFIG` repository variable, so there is no variable to set for deployment or cutover.
 
 ### Recover a pending legacy variable write
 
