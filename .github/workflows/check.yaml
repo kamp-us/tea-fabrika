@@ -263,6 +263,7 @@ jobs:
           "$(go env GOPATH)/bin/actionlint"
       - name: zizmor
         run: pipx run zizmor==1.33.1 .
+      - run: exit 1
 
   # The release checks (ticket 3198). A pull request or queue group that changes a published kalfa package's shipped
   # files carries a release note (Changesets' own `status --since`, with the patterns in .changeset/config.json). A pull
