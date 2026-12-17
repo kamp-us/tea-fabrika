@@ -173,14 +173,12 @@ fc.assert(property, { seed, numRuns: runsFor({ fast: 10, full: 100 }) });
 ## Formatter settings
 
 `@kalfa/quality/oxfmt` is the oxfmt configuration a repo's own `oxfmt.config.ts` spreads. Oxfmt has no `extends`, so the
-repo's file imports it and adds the paths only that repo has; this module names no package and no path. The root names
-no workspace package, so this repo imports it by path:
+repo's file imports it, and may add the paths only that repo has; this module names no package and no path. The root
+names no workspace package, so this repo re-exports it by path:
 
 ```ts
 // oxfmt.config.ts
-import shared from "./kalfa/quality/src/oxfmt/index.ts";
-
-export default { ...shared, ignorePatterns: [...shared.ignorePatterns, "frozen/**"] };
+export { default } from "./kalfa/quality/src/oxfmt/index.ts";
 ```
 
 Its edit reruns this package's own tasks and no dependent's: `kalfa/quality/turbo.json` keeps `src/oxfmt/**` out of

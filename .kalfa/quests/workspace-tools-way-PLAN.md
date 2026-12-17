@@ -39,13 +39,10 @@ repo lands last. Today's tooling only: repo root, `kalfa/`, `fabrikalfa/`, root 
    works the day it merges, with no npm release first. What it costs: the command people type at the root becomes
    `pnpm kalfa ...`. If the lead keeps the npm copies instead, slice 1 shrinks to the `lint:boundaries` move, and
    N1 and N3 already prove the first acceptance criterion.
-3. **`frozen/` stays out of oxfmt.** Lean, 70%. Decision 0119 says the root's checks never read `frozen/`. It has no
-   scripts to typecheck or test a reformat of its 984 `.ts` files, and it gets deleted once `fabrika/` replaces it.
-   But the ticket's skip list does not name it, and spec story 66 puts frozen "on the same root baseline" (ticket 3660
-   does that for oxlint). Keeping frozen out takes one repo path in the root's config. So the root's oxfmt config is
-   three short lines, not one (see "The shape"). Decision 0098 forbids a path list in a shared module, so `frozen/**`
-   cannot go into `@kalfa/quality`. If the lead wants frozen formatted, drop that line and run `pnpm --dir frozen
-   install --frozen-lockfile` and `pnpm --dir frozen exec tsc --noEmit -p .` after the reformat.
+3. **Settled: `frozen/` is formatted** (the owner's call). Spec story 66 puts frozen on the same root baseline, and
+   the ticket's skip list does not name it. No config names `frozen/**`, so the root's oxfmt config is the one-line
+   re-export (see "The shape"). The reformat then runs `pnpm --dir frozen install --frozen-lockfile` and
+   `pnpm --dir frozen exec tsc --noEmit -p .` to show it is safe. (The draft's lean, 70%, was to keep frozen out.)
 
 ## Lead's answers to the doubts (lead's calls, not the owner's)
 
@@ -56,9 +53,9 @@ repo lands last. Today's tooling only: repo root, `kalfa/`, `fabrikalfa/`, root 
    merge, a one-line follow-up pull request lists the squash commit in `.git-blame-ignore-revs`.
 2. **Drop the root's kalfa packages,** as the ticket says. Spec 3649 is newer than 0119 and says so outright; slice 1
    rewords 0119's last bullet. 90% sure.
-3. **Format `frozen/` too.** Spec story 66 puts frozen on the same root baseline, the ticket's skip list does not
-   name it, and the root config stays one line. The owner agreed. The reformat then runs `pnpm --dir frozen install --frozen-lockfile` and
-   frozen's typecheck to show the reformat is safe. 70% sure.
+3. **Format `frozen/` too,** the owner's call. Spec story 66 puts frozen on the same root baseline, the ticket's skip
+   list does not name it, and the root config is the one-line re-export. Nothing names `frozen/**`. The reformat then
+   runs `pnpm --dir frozen install --frozen-lockfile` and frozen's typecheck to show it is safe.
 
 ## How others do it
 
@@ -121,12 +118,10 @@ repo lands last. Today's tooling only: repo root, `kalfa/`, `fabrikalfa/`, root 
 "devDependencies": { /* no @kalfa/cli, no @kalfa/records */ }
 ```
 
-**`oxfmt.config.ts`** at the root (sketch; three lines because of doubt 3):
+**`oxfmt.config.ts`** at the root (one line, since frozen is formatted, doubt 3):
 
 ```ts
-import shared from "./kalfa/quality/src/oxfmt/index.ts";
-
-export default { ...shared, ignorePatterns: [...(shared.ignorePatterns ?? []), "frozen/**"] };
+export { default } from "./kalfa/quality/src/oxfmt/index.ts";
 ```
 
 **`kalfa/quality/src/oxfmt/index.ts`** (sketch):
@@ -236,7 +231,7 @@ class of input is a planted file named below.
 | L7 | oxfmt is on its defaults plus sorted imports, in code and in Markdown | lint | `pnpm lint:format` | A 101-column TS line, an unsorted import pair, a Markdown list written with `*`, and a `package.json` with `scripts` above `name` each fail. The same 101-column line under `fabrika/apps/fabrika/fixtures/` passes |
 | L8 | `pnpm lint-prose` now catches badly formatted Markdown | lint | `pnpm lint-prose` | The `*` list plant from L7 fails it |
 | L9 | `kalfa/config` writes JSON the way the formatter prints it | test (existing) | `turbo run test --filter=@kalfa/config` | Leave `WIDTH = 120`: a schema array that is 101 to 120 columns wide prints on one line, and `oxfmt --check` on the written file fails (show it once in a scratch file) |
-| L10 | frozen is untouched | shown | `git diff --stat origin/main -- frozen` is empty | Drop `"frozen/**"`: the reformat touches about 1,000 frozen files |
+| L10 | frozen is formatted and its typecheck passes after `pnpm --dir frozen install --frozen-lockfile` | shown | `pnpm lint:format` reads frozen's files, and `pnpm --dir frozen exec tsc --noEmit -p .` passes after the reformat | Put `"frozen/**"` back in the root config: oxfmt reads about 1,000 fewer files |
 | L11 | `git blame` skips the reformat | shown, after the follow-up | `git blame --ignore-revs-file .git-blame-ignore-revs kalfa/cli/src/bin.ts` names the earlier authors | Leave the SHA out: the reformat commit shows on every changed line |
 | L12 | `pnpm lint` is no slower | shown | the median of 3, before and after | none: a measurement |
 
@@ -306,7 +301,7 @@ class of input is a planted file named below.
 | `.fabrika/fabrika.toml` | the format command | 2 |
 | `AGENTS.md`, `.kalfa/kalfa.toml`, 4 skill files, 3 pattern docs, `rules-and-records.md`, 0119 | wording | about 25 |
 | `.git-blame-ignore-revs` | the follow-up pull request | 2 |
-| Every other tracked file outside `frozen/` | the reformat | mechanical |
+| Every other tracked file, `frozen/` included | the reformat | mechanical |
 
 ## Size
 
@@ -367,6 +362,6 @@ No new domain word. The `kalfa/quality` glossary gets no entry for "shared confi
 
 ## Unresolved questions
 
-- Squash queue: one PR plus blame follow-up, or two PRs?
-- Root kalfa deps: drop (ticket) or keep npm copies (0119)?
-- frozen: skip oxfmt or format it?
+- Squash queue: one PR plus blame follow-up, or two PRs? Settled: one PR, separate commits, then the follow-up.
+- Root kalfa deps: drop (ticket) or keep npm copies (0119)? Settled: drop.
+- frozen: skip oxfmt or format it? Settled: formatted.
