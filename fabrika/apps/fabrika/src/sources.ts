@@ -1,6 +1,6 @@
 /**
- * The files of the new version that the Compiler checks, named once for the build and for `pnpm lint:compiler`, so a
- * folder that moves cannot leave one of them matching nothing.
+ * The files of the new version that the React Compiler compiles in the build beyond those a bundle reaches, named once
+ * here, so a folder that moves cannot leave the filter matching nothing.
  */
 import { PathFilter } from "effect";
 

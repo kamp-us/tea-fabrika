@@ -1,8 +1,8 @@
 /**
  * The one-file build: every selected program as a sealed Worker Loader module, every window
  * script, chunk and stylesheet, the tab's script and page, and the brain that carries them all as
- * text. Nothing is published until every bundle and the Compiler check pass; a failure keeps the
- * last good file.
+ * text. Nothing is published until every bundle passes and the React Compiler reports nothing; a
+ * failure keeps the last good file.
  *
  * Disk and paths go through Effect's `FileSystem` and `Path`, which the caller provides.
  */
@@ -32,7 +32,7 @@ import {
   hash,
 } from "../../runtime/Built.ts";
 import { bundle, bundlePrograms } from "./bundle.ts";
-import { check, compile, Row } from "./compiler.ts";
+import { compile, type Finding } from "./compiler.ts";
 import { inlineStylesheet } from "./css.ts";
 
 export {
@@ -80,15 +80,13 @@ export type Built = {
 export type Options = {
   /** The folder the build is swapped into. The brain is published as `<out>/brain.mjs`. */
   readonly out: string;
-  /** Where the Compiler ledger lives, and what its paths and the bundles' module ids are relative to. */
+  /** What the reported paths and the bundles' module ids are relative to. */
   readonly root: string;
   /** The brain's entry module. Package names resolve from its folder. */
   readonly entry: string;
   readonly programs: ReadonlyArray<Selection>;
   /** `.tsx` files the Compiler checks beyond those the bundles reach. Only brain.mjs is published. */
   readonly files?: ReadonlyArray<string>;
-  /** The Compiler ledger. Read from `<root>/compiler-ledger.json` when absent. */
-  readonly ledger?: ReadonlyArray<Row>;
   /** Recorded on the build's span. The build reads it nowhere else. */
   readonly chaos: boolean;
   /** The tab's window: its entry module, built as one script at `/window.js`, and its
@@ -477,22 +475,27 @@ const publish = Effect.fn("build.emit")(function* (
   return digest;
 });
 
+/** Where each file the Compiler reported on is, by its path from the root and the line of each finding. */
+const reported = (findings: ReadonlyMap<string, ReadonlyArray<Finding>>) =>
+  Arr.flatMap([...findings], ([file, found]) =>
+    Arr.map(found, ({ line }) => ({ path: file, line })),
+  );
+
 /**
  * Builds every selected program as a sealed Worker Loader module, the same bundles a start and
  * every saved-file rebuild use, and returns each program's built source by name.
  *
  * **Details**
  *
- * Every `.tsx` file a bundle reaches goes through the React Compiler check, against
- * `options.ledger` or the root's `compiler-ledger.json` when one exists. A finding fails with a
- * `BuildError` of reason `compiler` whose cause lists each finding's path and line. When given,
- * `inputs` receives every module's text by its id, and `reached`, once the check passes, each
- * checked `.tsx` file's text by its path from the root.
+ * Every `.tsx` file a bundle reaches is compiled once by the React Compiler, and any diagnostic it
+ * reports fails with a `BuildError` of reason `compiler` whose cause lists each finding's path and
+ * line. When given, `inputs` receives every module's text by its id, and `reached`, once the
+ * Compiler reported nothing, each compiled `.tsx` file's text by its path from the root.
  *
  * @category constructors
  */
 export const buildPrograms = Effect.fn("build.programs")(function* (
-  options: Pick<Options, "root" | "entry" | "programs" | "ledger">,
+  options: Pick<Options, "root" | "entry" | "programs">,
   reached?: Map<string, string>,
   inputs?: Map<string, string>,
 ) {
@@ -502,6 +505,7 @@ export const buildPrograms = Effect.fn("build.programs")(function* (
   const root = yield* fs.realPath(options.root).pipe(Effect.orElseSucceed(() => options.root));
   const entry = yield* fs.realPath(options.entry).pipe(Effect.orElseSucceed(() => options.entry));
   const files = new Map<string, string>();
+  const findings = new Map<string, ReadonlyArray<Finding>>();
 
   const compiler: Plugin = {
     name: "fabrika-program-compiler",
@@ -516,24 +520,14 @@ export const buildPrograms = Effect.fn("build.programs")(function* (
         return;
       }
 
-      files.set(path.relative(root, id), code);
+      const file = path.relative(root, id);
+      const compiled = compile(id, code);
+      files.set(file, code);
+      findings.set(file, compiled.findings);
 
-      return { code: compile(id, code).code };
+      return { code: compiled.code };
     },
   };
-
-  const ledgerFile = path.join(root, "compiler-ledger.json");
-
-  const ledger =
-    options.ledger ??
-    ((yield* fs.exists(ledgerFile))
-      ? yield* fs
-          .readFileString(ledgerFile)
-          .pipe(
-            Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(Row)))),
-            Effect.mapError(fail("read")),
-          )
-      : []);
 
   const programs = yield* bundlePrograms({
     root: path.dirname(entry),
@@ -544,16 +538,10 @@ export const buildPrograms = Effect.fn("build.programs")(function* (
     ),
   });
 
-  const findings = check(
-    files,
-    Arr.filter(ledger, (row) => files.has(row.file)),
-  );
+  const cause = reported(findings);
 
-  if (findings.length > 0) {
-    return yield* BuildError.make({
-      reason: "compiler",
-      cause: Arr.map(findings, ({ file, line }) => ({ path: file, line })),
-    });
+  if (cause.length > 0) {
+    return yield* BuildError.make({ reason: "compiler", cause });
   }
 
   for (const [file, text] of files) {
@@ -570,7 +558,7 @@ export const buildPrograms = Effect.fn("build.programs")(function* (
  *
  * **Details**
  *
- * Nothing is published until every bundle and the React Compiler check pass. The new folder is
+ * Nothing is published until every bundle passes and the React Compiler reports nothing. The new folder is
  * written beside `out` and swapped in, and a failure or an interruption at any point of the swap
  * puts the last good one back. It fails with a `BuildError` whose `reason` names the step: `table`
  * (a repeated program name, a name that is not `pack/program`, or a bad export name), `read`,
@@ -578,9 +566,9 @@ export const buildPrograms = Effect.fn("build.programs")(function* (
  *
  * **Gotchas**
  *
- * The Compiler check covers every `.tsx` file a bundle reached and every file in `options.files`.
- * One finding fails the whole build as `compiler`, and the error does not list the findings: run
- * the check alone to read them.
+ * The Compiler compiles every `.tsx` file a bundle reached and every file in `options.files`. One
+ * finding fails the whole build as `compiler`, and the error's cause lists each finding's path and
+ * line.
  *
  * @category constructors
  */
@@ -599,29 +587,20 @@ export const build = Effect.fn("build.build")(function* (options: Options) {
     return yield* BuildError.make({ reason: "table" });
   }
 
-  // Rolldown names modules by their real paths, so the ledger's relative paths start from the real
-  // root. A path the disk cannot resolve is used as given: reading through it fails on its own.
+  // Rolldown names modules by their real paths, so the reported paths start from the real root. A
+  // path the disk cannot resolve is used as given: reading through it fails on its own.
   const real = (file: string) => fs.realPath(file).pipe(Effect.orElseSucceed(() => file));
   const root = yield* real(options.root);
   const from = path.dirname(yield* real(options.entry));
-  // Listed files and every file a bundle reaches go through the one Compiler check.
-  // A listed file keeps the path it was listed by, as the ledger's rows name it.
-  const files = new Map<string, string>();
+  // Listed files and every file a bundle reaches are compiled once each, and what the Compiler
+  // reported is kept by the file's path. A listed file keeps the path it was listed by.
+  const findings = new Map<string, ReadonlyArray<Finding>>();
 
   for (const listed of options.files ?? []) {
     const file = path.resolve(options.root, listed);
     const text = yield* fs.readFileString(file).pipe(Effect.mapError(fail("read")));
-    files.set(path.relative(options.root, file), text);
+    findings.set(path.relative(options.root, file), compile(file, text).findings);
   }
-
-  const ledger =
-    options.ledger ??
-    (yield* fs
-      .readFileString(path.join(options.root, "compiler-ledger.json"))
-      .pipe(
-        Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(Row)))),
-        Effect.mapError(fail("read")),
-      ));
 
   const compiler: Plugin = {
     name: "fabrika-compiler",
@@ -630,9 +609,10 @@ export const build = Effect.fn("build.build")(function* (options: Options) {
         return;
       }
 
-      files.set(path.relative(root, id), code);
+      const compiled = compile(id, code);
+      findings.set(path.relative(root, id), compiled.findings);
 
-      return { code: compile(id, code).code };
+      return { code: compiled.code };
     },
   };
 
@@ -646,10 +626,11 @@ export const build = Effect.fn("build.build")(function* (options: Options) {
     }
   }
 
-  const programs = yield* buildPrograms(
-    { root: options.root, entry: options.entry, programs: options.programs, ledger },
-    files,
-  );
+  const programs = yield* buildPrograms({
+    root: options.root,
+    entry: options.entry,
+    programs: options.programs,
+  });
 
   // A segment holds no `.`, so `pack.program` names one generated file per qualified name. The
   // window's entry keeps the whole name, so it is emitted at `/pack/program.js`.
@@ -721,9 +702,11 @@ export const build = Effect.fn("build.build")(function* (options: Options) {
     "\n",
   );
 
-  // Every module a bundle reached is in `files` now: check them all, and the ledger for stale rows.
-  if (check(files, ledger).length > 0) {
-    return yield* BuildError.make({ reason: "compiler" });
+  // Every `.tsx` a bundle reached, and every listed file, has been compiled now.
+  const cause = reported(findings);
+
+  if (cause.length > 0) {
+    return yield* BuildError.make({ reason: "compiler", cause });
   }
 
   const size = (bodies: ReadonlyArray<string>) =>

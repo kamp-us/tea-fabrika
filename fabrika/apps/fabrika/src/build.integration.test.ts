@@ -419,7 +419,7 @@ describe("P12 Rolldown build", () => {
     },
   );
   law(
-    "discovery asks for the files the compiler lint reads, so the two never name different folders",
+    "discovery asks for the files sources.ts names, so the build and its filter never name different folders",
     async () => {
       const { build } = await import("./build.ts");
       const { sourceFiles } = await import("./sources.ts");

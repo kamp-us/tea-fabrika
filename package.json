@@ -17,7 +17,6 @@
     "lint:layers": "code-graph . --layers --layer-rules layer-rules.json",
     "lint:boundaries": "turbo run lint:boundaries --filter=@kalfa/quality",
     "lint:dead": "GOMEMLIMIT=4GiB NODE_OPTIONS=--max-old-space-size=6144 code-graph . --unreachable --ci --node-kinds node-kinds.json",
-    "lint:compiler": "node fabrika/apps/fabrika/src/exam/compiler.ts",
     "lint:twin": "node fabrika/apps/fabrika/src/exam/twin.ts",
     "lint:stylelint": "stylelint \"fabrika/**/*.css\" --ignore-pattern \"**/fixtures/**\" --ignore-pattern \"**/dist/**\"",
     "format": "oxfmt"

@@ -1,4 +1,4 @@
-// B3 (ticket 3197): `pnpm lint:compiler` reads the files its filter keeps. On effect 4.2 `FileSystem.glob` takes one
+// B3 (ticket 3197): the build's file filter keeps the files the Compiler must see. On effect 4.2 `FileSystem.glob` takes one
 // `PathFilter.Input`, so the filter is a named value, judged here on generated paths with `PathFilter.excludes`, the
 // same test `glob` runs on each path it walks.
 import { describe, expect, it } from "@effect/vitest";
@@ -6,7 +6,7 @@ import { runsFor } from "@kampus/vitest";
 import { PathFilter } from "effect";
 import * as fc from "fast-check";
 
-import { sourceFiles } from "./compiler.ts";
+import { sourceFiles } from "./sources.ts";
 
 const runs = { numRuns: runsFor({ fast: 100, full: 1000 }) };
 
@@ -51,7 +51,7 @@ const elsewhere = fc.oneof(
 
 const excluded = (path: ReadonlyArray<string>) => PathFilter.excludes(sourceFiles, path.join("/"));
 
-describe("B3: the compiler lint's file filter", () => {
+describe("B3: the build's file filter", () => {
   it("B3: keeps every .tsx under fabrika/ below no dot-named folder and no node_modules, and nothing else", () => {
     fc.assert(
       fc.property(kept, (path) => {
