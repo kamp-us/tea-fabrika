@@ -4,7 +4,7 @@
 //
 // Plants, one per law (run once, never kept):
 // - L1: widen `list`'s error to `UnknownKind | PlatformError`: the exact-type line fails.
-// - L13: merge a layer that needs `Tracked` into `Records.layer`: the exact-services line fails. Ticket 3667: drop the
+// - L13: merge a layer that needs a process spawner into `Records.layer`: the exact-services line fails. Ticket 3667: drop the
 //   `flags` option, so `kalfa records search` cannot hand its flags to the start: the exact-options line fails.
 import { expectTypeOf, it } from "@effect/vitest";
 import type { SettingGroup } from "@kalfa/config";

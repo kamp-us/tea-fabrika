@@ -23,12 +23,6 @@ Kinds join as you go down. The root's file names the kinds every folder sees, an
 package can keep notes that move with it. Two kinds never share a name, and none sits inside another's folder, so a record
 belongs to one kind and a path says which.
 
-## Why the checks live here too
-
-The checks (the map's length and the runbooks' shape) read the same files the kinds name, and report through the same
-Diagnostics, so one command answers both "what do we have" and "is it in shape". They are not settings: the map's 200
-lines come from Claude Code's memory guide, and a runbook's headings are what an on-call person needs in a hurry.
-
 ## What it costs
 
 A repo's kinds are read from files at each run, so a typo is found when a verb starts, at its line, and not when a record

@@ -1,8 +1,7 @@
 # Records
 
 `import { Records } from "@kalfa/records/Records"`. Also public: `@kalfa/records/RecordKind` (the kind),
-`@kalfa/records/Search` (wordings and hits), `@kalfa/records/History` (git's view, for a search), and
-`@kalfa/records/Finding` (the one union of the checks' findings).
+`@kalfa/records/Search` (wordings and hits) and `@kalfa/records/History` (git's view, for a search).
 
 ## The service
 

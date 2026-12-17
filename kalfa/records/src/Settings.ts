@@ -13,10 +13,10 @@ import { Setting, SettingGroup } from "@kalfa/config";
 import { Schema } from "effect";
 
 /** The verbs of `kalfa records`, which no kind may be named, so `kalfa records <word>` reads one way. */
-const VERBS: ReadonlyArray<string> = ["check", "list", "search"];
+const VERBS: ReadonlyArray<string> = ["list", "search"];
 
 /**
- * A kind's name: a lowercase word with single hyphens, as `runbooks`. Never `check`, `list` or `search`, the verbs of
+ * A kind's name: a lowercase word with single hyphens, as `runbooks`. Never `list` or `search`, the verbs of
  * `kalfa records`.
  *
  * @category models
@@ -26,8 +26,7 @@ export const KindName = Schema.String.check(
     message: "Expected a lowercase word with single hyphens, such as `runbooks`.",
   }),
   Schema.makeFilter((name: string) => !VERBS.includes(name), {
-    message:
-      "Expected a kind name other than `check`, `list` or `search`, the verbs of `kalfa records`.",
+    message: "Expected a kind name other than `list` or `search`, the verbs of `kalfa records`.",
   }),
 ).pipe(Schema.brand("@kalfa/records/KindName"));
 

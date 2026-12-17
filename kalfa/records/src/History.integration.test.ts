@@ -15,7 +15,6 @@ import { TestConsole } from "effect/testing";
 
 import { records } from "./cli.ts";
 import { History } from "./History.ts";
-import { Tracked } from "./Tracked.ts";
 
 const ODD = "my ünlü file.md";
 
@@ -70,7 +69,6 @@ it.live(
             TestDiagnostics.layer,
             TestConsole.layer,
             Layer.succeed(Subcommand.Folders)({ root: real, here: real }),
-            Layer.succeed(Tracked, { files: Effect.succeed([]) }),
             ConfigProvider.layer(ConfigProvider.fromUnknown({ KALFA_HOME: home, HOME: home })),
           ),
         ),

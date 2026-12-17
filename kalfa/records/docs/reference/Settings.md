@@ -23,7 +23,7 @@ prompt = "One file per operation done by hand."
 
 | Key       | Meaning                                                                       |
 | --------- | ----------------------------------------------------------------------------- |
-| `name`    | A lowercase word with single hyphens, never `check`, `list` or `search`.      |
+| `name`    | A lowercase word with single hyphens, never `list` or `search`.               |
 | `path`    | The kind's folder, from the folder that holds the file. Ends in `/`, no `./`. |
 | `summary` | Optional. The frontmatter value that is each record's summary.                |
 | `prompt`  | The kind's rules in plain words.                                              |

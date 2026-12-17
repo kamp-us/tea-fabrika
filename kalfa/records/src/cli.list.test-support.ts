@@ -4,11 +4,21 @@
 //
 // `listLayers(disk, here)` is what `kalfa` gives the `records` command, on one disk (Records.files.test-support.ts): its file
 // system, a `Path` whose relative paths start at the repo root, as `kalfa` roots a subcommand's, the user's folder at
-// `HOME`, the tracked files (every file of the disk under the root) and the host `Command.runWith` asks for. Its
+// `HOME` and the host `Command.runWith` asks for. Its
 // `History` dies on any call, since only `search` may read git history (ticket 3667, law L19); a search law hands in
 // its own stand-in and the variables it sets.
 import * as Subcommand from "@kalfa/cli/Subcommand";
-import { Arbitrary, ConfigProvider, Effect, FileSystem, Layer, Path } from "effect";
+import {
+  Arbitrary,
+  ConfigProvider,
+  Effect,
+  FileSystem,
+  Layer,
+  Path,
+  Stdio,
+  Terminal,
+} from "effect";
+import { ChildProcessSpawner } from "effect/process";
 
 import { History } from "./History.ts";
 import {
@@ -20,8 +30,6 @@ import {
   ROOT,
   WORDS,
 } from "./Records.files.test-support.ts";
-import { host } from "./Records.test-support.ts";
-import { Tracked } from "./Tracked.ts";
 
 /** `Path` with relative paths from the repo root. */
 const rooted = Layer.effect(
@@ -31,7 +39,25 @@ const rooted = Layer.effect(
   ),
 ).pipe(Layer.provide(Path.layer));
 
-const byCodeUnits = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+/** What `Command.runWith` asks of its host, none of which a command may use: a terminal, the streams and a spawner. */
+const host = Layer.mergeAll(
+  Stdio.layerTest({}),
+  Layer.succeed(
+    Terminal.Terminal,
+    Terminal.make({
+      columns: Effect.succeed(80),
+      rows: Effect.succeed(24),
+      size: Effect.die("unused"),
+      readInput: Effect.die("unused"),
+      readLine: Effect.die("unused"),
+      display: () => Effect.void,
+    }),
+  ),
+  Layer.succeed(
+    ChildProcessSpawner.ChildProcessSpawner,
+    ChildProcessSpawner.make(() => Effect.die("unused")),
+  ),
+);
 
 /** The home folder `~` names, `$HOME`: not the user's settings folder, `$KALFA_HOME`. */
 export const HOME_FOLDER = "/house";
@@ -54,11 +80,6 @@ export const listLayers = (
     readonly env?: Readonly<Record<string, string>>;
   } = {},
 ) => {
-  const tracked = Object.keys(disk.files)
-    .filter((path) => !path.startsWith("/"))
-    .sort(byCodeUnits)
-    .map((path) => ({ path, symlink: false }));
-
   return Layer.mergeAll(
     Layer.succeed(FileSystem.FileSystem)(fileSystem(disk)),
     rooted,
@@ -66,7 +87,6 @@ export const listLayers = (
       ConfigProvider.fromUnknown({ KALFA_HOME: HOME, HOME: HOME_FOLDER, ...options.env }),
     ),
     options.history ?? noHistory,
-    Layer.succeed(Tracked, { files: Effect.succeed(tracked) }),
     // The folders `kalfa` gives every subcommand: the repo's root, and the folder it ran in.
     Layer.succeed(Subcommand.Folders)({ root: ROOT, here }),
     host,

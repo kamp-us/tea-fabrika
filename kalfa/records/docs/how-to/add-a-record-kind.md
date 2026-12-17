@@ -11,7 +11,7 @@ prompt = "One decision per file: the choice, why, and what it costs."
 ```
 
 2. Pick the fields by these rules:
-   - `name` is a lowercase word with single hyphens, never `check`, and no other kind in the repo has it.
+   - `name` is a lowercase word with single hyphens, never `list` or `search`, and no other kind in the repo has it.
    - `path` is written from the folder that holds the file, which is the repo's root for the root's file. It ends in `/`,
      has no `./`, and no kind's folder sits inside another's.
    - `summary` names the frontmatter value that is each record's summary. Leave it out to use the text of the body's
