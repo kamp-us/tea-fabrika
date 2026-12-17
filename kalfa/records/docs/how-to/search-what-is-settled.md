@@ -4,24 +4,24 @@
 2. Run the search:
 
 ```text
-kalfa records search pack 0063
+kalfa records search shelf 0042
 ```
 
 3. Read the output, one group per kind, then the deleted records:
 
 ```text
 [decisions]
-.kalfa/decisions/3613-packs.md	7	A pack is a dependency a project lists, pins and locks
+.kalfa/decisions/0213-one-shelf-per-team.md	7	One shelf per team, and each team names its own
 3 more
 [deleted records]
-.kalfa/decisions/0063-packs-are-programs.md	a1b2c3d	git show a1b2c3d^:.kalfa/decisions/0063-packs-are-programs.md
+.kalfa/decisions/0042-shelves-are-shared.md	a1b2c3d	git show a1b2c3d^:.kalfa/decisions/0042-shelves-are-shared.md
 ```
 
 A kind's line is the record's path, how many times the wordings occur in it, and its summary. Records whose summary
 holds a wording come first. A deleted line is the old path, the commit that deleted it, and the command that prints
 its last text: run it to read the record. 4. Read every hit. When one says a thing was dropped or moved, read the ticket it names.
 
-To see every line of a group, raise the cap for one run: `kalfa records search --search.lines 1000 pack`. To leave the
+To see every line of a group, raise the cap for one run: `kalfa records search --search.lines 1000 shelf`. To leave the
 deleted records out, add `--search.deleted false`.
 
 ## Your own kinds
