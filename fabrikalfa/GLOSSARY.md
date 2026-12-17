@@ -1,12 +1,13 @@
 # fabrikalfa
 
-The brand for this repo's own work: its GitHub bot, its service and its pack.
+This repo's team computer: our running copy of kalfa, and the GitHub bot it acts as.
 
 ## Language
 
 **fabrikalfa**:
-The brand for this repo's own work. It names three things: its GitHub bot, its service and its pack.
-_Avoid_: kalfa, Fabrika
+This repo's team computer: our running copy of kalfa, with our settings, people and history. It also names the
+**GitHub bot** it acts as and the **service** it is deployed as.
+_Avoid_: kalfa (the system any team can run), Fabrika (the factory pack), the fabrikalfa pack
 
 **GitHub bot**:
 The identity fabrikalfa acts as on GitHub. Its pushes and comments show as `fabrikalfa[bot]`. It logs in as a GitHub
@@ -16,11 +17,6 @@ _Avoid_: fabrikalfa (bare, when the identity is meant), the bot account, fabrika
 **Service**:
 The fabrikalfa we deploy: a Cloudflare Worker and its Durable Objects that run this repo's own work.
 _Avoid_: the app, the bot
-
-**fabrikalfa pack**:
-The programs for agent pipelines (the pipeline, the codehost process, CI's verdict, the agent's
-writing). A project that wants them lists the pack; Fabrika runs it and stays out of that layer.
-_Avoid_: plugin, Fabrika's core
 
 **Reservation**:
 The work one flow has to itself until it ends for good. Two flows can work on the same ticket when one reserves

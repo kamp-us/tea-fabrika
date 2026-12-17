@@ -2,7 +2,7 @@
 
 On 2026-11-17 libfabrika was to join kalfa's contracts: the ledger on Durable Objects, the journal on the ledger, the
 supervisor with records. Since then kalfa has shipped those itself (`@kalfa/program`'s `JournalLedger`,
-`SupervisorLedger` and Cloudflare runner, 3196), and fabrikalfa must run its pack before Fabrika can load one (3480).
+`SupervisorLedger` and Cloudflare runner, 3196), and fabrikalfa must run a pack before any code can load one.
 We decided one test for every file, taken in order:
 
 1. **kalfa**, if a repo with no packs and no Fabrika could use it alone (1712): the six core pieces (3460), the
@@ -18,18 +18,20 @@ that is the aim, not a cost.
 
 ## Consequences
 
-- **fabrikalfa's service runs its pack with no loading code.** To the service the pack is one root program: its
-  Worker binds kalfa's Cloudflare runner to it and hands in Layers (the GitHub backends, secrets, the pack's settings).
-  When Fabrika loads packs, only that entry is replaced.
-- **The pack is its own package,** `fabrikalfa/fabrika-pack/` (`@fabrikalfa/fabrika-pack`, private until Fabrika loads
-  remote packs). Its pack name is `fabrikalfa`, so its programs are `fabrikalfa/<program>`. It imports kalfa only,
-  never the service or libfabrika; the service depends on it, never the reverse. The folder name says which host
-  loads it.
+- **fabrikalfa runs the pack with no loading code.** Its Worker imports the pack, binds kalfa's Cloudflare runner and
+  hands in Layers (the GitHub backends, secrets, the pack's settings). When packs are found and loaded (3688), only
+  that entry is replaced. This line said that to the service the pack is one root program. The root program is
+  kalfa's now, as [Where does the first run happen, now that the system is one install and Fabrika is a
+  pack?](https://github.com/kamp-us/tea-fabrika/issues/3685) rules.
+- **The pack is its own package,** `@kalfa/fabrika`. Its pack name is `fabrika`, so its programs are
+  `fabrika/<program>`. It imports only `@kalfa/program` (3688); fabrikalfa depends on it, never the reverse. This
+  line named a fabrikalfa pack in `fabrikalfa/fabrika-pack/`, which the same ticket replaced with the one factory
+  pack.
 - **`pack.toml` is Fabrika's, and the `kalfa` field in `package.json` is kalfa's.** A pack names its programs in
   `pack.toml` (3430). The `kalfa` field holds only what kalfa's host reads.
 - **Records is a kalfa package, not a core piece.** It moves back to `kalfa/records/` and keeps `@kalfa/records`; any
   repo can use it, since its kinds come from that repo's configuration. This amends 3519's line that records is a
-  fabrikalfa package, and `fabrikalfa/` holds only the service and the pack.
+  fabrikalfa package, and `fabrikalfa/` holds only the service.
 
 ## Considered Options
 
