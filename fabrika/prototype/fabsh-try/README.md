@@ -71,7 +71,8 @@ theme's own colors, as before.
   opens in place there. The history above the prompt is intact afterward.
 - **A printed row cannot be repainted.** A color that must leave again (a state, your turn) can only sit on the rows
   above the prompt and in look-back, and with `--fold=on` on the newest row. A color that stays true (who, which
-  flow, a result at that moment) can stay in the history.
+  flow, a result at that moment) can stay in the history. Ruled by the owner on 2026-12-16: in a row that never changes,
+  `running` and `started` print plain, and an end result such as `passed` or `failed` keeps its color.
 - **The grammar is the settled one.** `#` says to the room, `@name` first sends an input, and a bare name is refused
   with one guess (decision 0150).
 

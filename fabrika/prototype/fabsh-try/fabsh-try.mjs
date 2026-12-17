@@ -191,9 +191,11 @@ function fmt(ev, tail = "", pad = 0, o = {}) {
   if (ev.loud === "hum" || ev.loud === "note") {
     const hum = ev.loud === "hum", rich = hum && full();
     const c = o.live && hum && color !== "off" && stateHue(ev.text);
-    // rich: the flow's name has its own color, and a result word keeps its color for good, as a fact about that moment
+    // rich: the flow's name has its own color, and an end result keeps its color for good, as a fact about that moment
     const nm = rich ? sgr(flowHue(ev.who), name) : dim(name);
-    const body = rich ? text.replace(/\b(passed|done|merged|raised|failed|stopped|running|started)\b/g, (m) => `\x1b[22;${stateHue(m)}m${m}\x1b[39;2m`) : text;
+    // ruled 2026-12-16: in a row that never changes, running and started print plain; an end result keeps its color
+    const words = o.live ? /\b(passed|done|merged|raised|failed|stopped|running|started)\b/g : /\b(passed|done|merged|raised|failed|stopped)\b/g;
+    const body = rich ? text.replace(words, (m) => `\x1b[22;${stateHue(m)}m${m}\x1b[39;2m`) : text;
     return dim(`${time}  `) + nm + dim("  ") + (c ? sgr(c, ev.sign) : dim(ev.sign)) + dim(`  ${body}`);
   }
   const who = ev.who === ME ? bold(hue(nameHue(ev.who), name)) : hue(nameHue(ev.who), name);
