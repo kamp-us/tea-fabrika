@@ -1,5 +1,5 @@
-// P17b slice 1, fabrika/. The driver owns handles; this suite owns real-ledger read laws (0062).
-// The tests step's field row records the failing plants for all nine laws (0093).
+// P17b slice 1, fabrika/. The driver owns handles; this suite owns real-ledger read laws (1805).
+// The tests step's field row records the failing plants for all nine laws (2350).
 // Answer letters, shown program state and URLs belong to later slices.
 import { describe, expect, it } from "@effect/vitest";
 import * as Arbitrary from "effect/Arbitrary";

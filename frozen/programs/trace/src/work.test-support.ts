@@ -1,7 +1,7 @@
 // Counted work, for laws that say how a walk grows (ticket 649). Today's version. A clock read on a
 // shared runner gave a correct `childrenOf` a false red, so a speed law counts the steps the code
-// takes through the built-ins instead: the same number on every machine (0052, 0065). Its gaps are
-// written down and accepted (0065): a hand `while` loop, an index loop that does arithmetic on `i`,
+// takes through the built-ins instead: the same number on every machine (0052, 1811). Its gaps are
+// written down and accepted (1811): a hand `while` loop, an index loop that does arithmetic on `i`,
 // `Object.values`, `String` methods and typed arrays are not counted. `typescript/prefer-for-of`
 // catches the plain index loop. The shape is PR 803's `scripts/effect-arbitrary.test.ts`: wrap,
 // count, restore.

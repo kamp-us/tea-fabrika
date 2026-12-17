@@ -3,7 +3,7 @@
 // and pnpm, and node linked under a name of the law's own for a compiler pnpm did not start or a
 // language server. Each law names a compiler of its own, so a real typecheck on the same machine
 // never holds up a law, and a law never holds up a real one. These laws start processes, so under 0584 they are `.integration.` and run in the full run.
-// Ticket 766 ported the script to `scripts/typecheck.ts` (0113); these laws start it with node.
+// Ticket 766 ported the script to `scripts/typecheck.ts` (3427); these laws start it with node.
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

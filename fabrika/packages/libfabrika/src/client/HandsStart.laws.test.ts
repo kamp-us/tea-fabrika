@@ -175,7 +175,7 @@ const walk = (tape: Tape, focus: Focus, done: Set<string>) =>
       const stopped = yield* Deferred.isDone(s.stopped);
       const held = yield* Deferred.isDone(s.paused);
       const open = Arr.filter(b.all(), (j) => j.phase !== "finished");
-      // A new task is asked for a process only when that process has no open task (0093): two open
+      // A new task is asked for a process only when that process has no open task (2350): two open
       // tasks of one process wedge `tasks.take` (finding 2026-11-15-jobs-take-ambiguous-wedges).
       const free = Arr.filter(
         tape.processes,

@@ -1,7 +1,7 @@
 // Ticket 762, amendment A2, fabrika/. A process's first turn is the runner's `init`, OTP's init/1:
 // a start alone, or a restart alone, loads the program and arms the object's one alarm.
 // Real runner, manager and ledger; only the alarm is a recording double. The driver's module runs
-// RunnerInitTest.suite(files), acquiring each world's database files in its own scope (0062, 0061).
+// RunnerInitTest.suite(files), acquiring each world's database files in its own scope (1805, 1802).
 import { Machine } from "@demlik/tea/effect";
 import { describe, expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
@@ -73,7 +73,7 @@ const wake = fc.option(fc.nat({ max: 1_000_000_000_000 }), { nil: null });
 /** One store whose Sql follows the current handle when its file is reopened. */
 export type Database = { readonly sql: Sql; readonly reopen: () => void };
 
-/** The same init laws on the real database driver supplied by its owning module (0062). */
+/** The same init laws on the real database driver supplied by its owning module (1805). */
 export const suite = (
   files: Effect.Effect<
     (name: string) => Effect.Effect<Database, never, Scope.Scope>,

@@ -1,7 +1,7 @@
 // P39 slice 3 (ticket 1040), fabrika/: a program's `hands` Cmd becomes a saved task, and its result comes
 // back as one answer letter. The laws, and no driver: a runner in the module that owns a driver calls
 // `RunnerHandsTest.suite(open)`; `open` acquires real stores in a scope and gives them back when that
-// scope closes (0061, 0062).
+// scope closes (1802, 1805).
 //
 // The runner, mailbox, process table, checkpoint store, task store and the Project's `HandsTasksLive`
 // are real. The hands are this file: they take, start and finish a task through `Tasks`, as slice 2's

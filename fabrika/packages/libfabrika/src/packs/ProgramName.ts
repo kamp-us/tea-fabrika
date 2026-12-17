@@ -1,5 +1,5 @@
 /**
- * A program's identity (0083): its pack and its name in that pack, as `pack/program`. Pure data, no
+ * A program's identity (1889): its pack and its name in that pack, as `pack/program`. Pure data, no
  * platform, so the Node builder, the built tables and a browser client read one schema.
  */
 import * as Schema from "effect/Schema";

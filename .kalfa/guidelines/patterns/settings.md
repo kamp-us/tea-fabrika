@@ -62,7 +62,7 @@ $ fabrika settings
 - **Built.** A byte size is written with its unit, such as `"64 KiB"` or `"1 GB"`. A bare number is refused.
 - **Designed.** A program's settings belong to its pack, under `[pack.<name>.settings]`, declared by the pack as one
   setting group. A program reads only its own pack's settings. The core pack's are `[pack.fabrika.settings]`.
-  A program has no settings of its own ([decision 0114](../../decisions/0114-a-pack-is-a-dependency-a-project-lists-pins-and-locks.md),
+  A program has no settings of its own ([decision 3430](../../decisions/3430-a-pack-is-a-dependency-a-project-lists-pins-and-locks.md),
   decided 2026-12-06).
 
 ### Which value wins
@@ -97,7 +97,7 @@ $ fabrika settings
   changed it, when" is kept while the file stays the source.
 - **Designed.** An agent sets values through flags or its own home's file. It has no permission to write the repo's
   `.fabrika/` or a person's file unless its human grants it. That is a Permissions check, the same for every caller
-  ([decision 0113](../../decisions/0113-people-and-agents-are-equal-callers.md), decided 2026-12-06), not a rule that refuses agents.
+  ([decision 3427](../../decisions/3427-people-and-agents-are-equal-callers.md), decided 2026-12-06), not a rule that refuses agents.
 - **Designed.** A settings program in a pane, with search, comes when the window has programs. Every field's error is
   in text (WCAG 3.3.1).
 

@@ -21,7 +21,7 @@ const ChecklistWindow = ({ data, press, tile: own, send, refusal }: Props) => {
       ) : (
         <ul className="checklist-items">
           {Arr.map(data.items, (item) => (
-            // The row's cursor key: a return to the tile lands DOM focus back on this row (0165).
+            // The row's cursor key: a return to the tile lands DOM focus back on this row (3694).
             <li className="checklist-row" key={item.name} data-cursor={`item:${item.name}`}>
               <Checkbox
                 checked={item.state === "checked"}

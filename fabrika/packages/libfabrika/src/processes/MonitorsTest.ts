@@ -1,6 +1,6 @@
 // Program watch (.kalfa/quests/watch-PLAN.md), fabrika/: laws M1, M4, M5 and M6 of the approved plan, on
-// a real store (0062). A runner in the module that owns a driver calls `MonitorsTest.suite(open)`;
-// `open` acquires one store in a scope (0061).
+// a real store (1805). A runner in the module that owns a driver calls `MonitorsTest.suite(open)`;
+// `open` acquires one store in a scope (1802).
 //
 // The contract these laws pin, from the plan's "The service and its permission":
 //   Monitors.ts: `Monitors.monitor(watch, from)`, where `watch` is `{ id, name, watcher }` and the

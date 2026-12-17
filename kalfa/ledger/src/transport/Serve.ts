@@ -14,7 +14,7 @@ import { Answer, type Call, Refd, Sent, type Log } from "./internal/wire.ts";
 const SERVED: ReadonlySet<Log> = new Set(["app", "spans"]);
 
 /**
- * The two logs the app's half serves, each as a RemoteLedger: the app's own log and the span log (decision 0079).
+ * The two logs the app's half serves, each as a RemoteLedger: the app's own log and the span log (decision 1882).
  *
  * @category services
  */
@@ -40,7 +40,7 @@ export class Logs extends Context.Service<Logs, { readonly [L in Log]: RemoteLed
     );
 }
 
-/** What one call runs under: the far caller's trace when the frame carried one, and on the span log no tracer at all (decision 0079). */
+/** What one call runs under: the far caller's trace when the frame carried one, and on the span log no tracer at all (decision 1882). */
 const under =
   (log: Log, trace: Traced<unknown>["trace"]) =>
   <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
@@ -101,7 +101,7 @@ export const serve: Effect.Effect<void, never, Socket.Socket | Format | Logs> = 
         case "Answer":
           return Effect.as(offer(decided.answer), true);
         case "Drop":
-          // The span log keeps no record of its own connection (decision 0079).
+          // The span log keeps no record of its own connection (decision 1882).
           return Effect.as(
             Option.contains(opened, "spans") ? Effect.void : event("ledger.serve.dropped"),
             true,

@@ -30,7 +30,7 @@ notes and what to look hardest at.
      each call the builder took that the plan did not spell out, with your own percentage. Search `.kalfa/decisions/`
      for the words the diff touches and say whether it walks any back.
    - **Ownership.** Each part sits with the package that owns it
-     ([0098](../../../.kalfa/decisions/0098-each-package-owns-its-own-parts.md)): a central file kept, created or grown
+     ([2563](../../../.kalfa/decisions/2563-each-package-owns-its-own-parts.md)): a central file kept, created or grown
      where a package should own its part is a blocker, even when behavior is identical.
    - **The laws reach every way in.** For each law in the plan, list each public call, cut point and saved state, and
      check each. Each class the plan names is drawn by a generator, not a few examples. A fixed test is fine only under

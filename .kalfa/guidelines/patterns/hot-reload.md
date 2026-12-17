@@ -49,7 +49,7 @@ a save with a typo        code.failed (bundle), with the line; nothing reaches a
   that fit, swap (`fabrika/packages/libfabrika/src/runtime/ProcessStore.ts`).
 - **Designed.** Before the first release, a Restart after a refusal starts the process fresh, and nobody writes an
   upgrade for the old shape
-  ([decision 0108](../../decisions/0108-before-the-first-release-a-saved-shape-change-wipes-the-data.md)).
+  ([decision 3154](../../decisions/3154-before-the-first-release-a-saved-shape-change-wipes-the-data.md)).
 
 ### A bad save
 

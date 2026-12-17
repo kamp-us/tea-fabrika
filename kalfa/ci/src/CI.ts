@@ -583,7 +583,7 @@ export const layer = (
               ? yield* host.list(from.value).pipe(Effect.mapError(unavailableHost))
               : [];
 
-            // A running build the host does not list was never started (0083): start it, from the fold before any keep, so a build a keep's round
+            // A running build the host does not list was never started (1889): start it, from the fold before any keep, so a build a keep's round
             // seats is started by that round alone.
             const onHost = new Set<string>(listed.map((each) => each.build));
             const missing = running.filter((seat) => !onHost.has(seat.work.build));

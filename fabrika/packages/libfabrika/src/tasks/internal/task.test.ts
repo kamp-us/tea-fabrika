@@ -1,5 +1,5 @@
 // P39 slice 1, L2 to L5 and L7 on the task machine itself (0037, 0046): its real `init` and its real
-// update, one Msg at a time. Every law walks a decision tape (0093): each cell is read against the
+// update, one Msg at a time. Every law walks a decision tape (2350): each cell is read against the
 // phase the fold has reached, so a retry repeats the saved request, a start names the real
 // assignment or a near miss of it, and a finish answers a real start. The expected state is this
 // file's own reading of the plan's states table, never the machine.

@@ -32,7 +32,7 @@ const SEED = 119120;
 
 const CAP = 80;
 
-// The exam's own statement of the tile's Model, pinned to the schema's type (0135).
+// The exam's own statement of the tile's Model, pinned to the schema's type (3592).
 type Tile = { readonly draft: string };
 
 expectTypeOf<Tile>().toEqualTypeOf<typeof tile.model.Type>();

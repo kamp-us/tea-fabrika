@@ -1,6 +1,6 @@
 /**
  * The Ledger object: the Ledger on a Durable Object's own SQLite, the four calls its class answers, and the class an app extends. Nothing of any program runs
- * in it (decisions 0076 and 0090), and it reaches the platform through the platform's own module and types (decision 0110).
+ * in it (decisions 1878 and 0090), and it reaches the platform through the platform's own module and types (decision 3196).
  */
 import type * as cf from "@cloudflare/workers-types";
 import { Gateway, Hibernation } from "@kalfa/transport/cloudflare";
@@ -316,7 +316,7 @@ export interface ObjectOptions<
 > {
   readonly admissions?: Admissions<List>;
   readonly waker: (env: Env) => Layer.Layer<Waker>;
-  /** The app's sign-in. With it the class takes the signed-in connection (decision 0076); with none, `fetch` answers 404. */
+  /** The app's sign-in. With it the class takes the signed-in connection (decision 1878); with none, `fetch` answers 404. */
   readonly signIn?: SignIn<C, P, A>;
 }
 

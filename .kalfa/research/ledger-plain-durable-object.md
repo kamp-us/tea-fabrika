@@ -186,7 +186,7 @@ All of these are `cloudflare:workers` and `DurableObjectState` methods. Alchemy 
   `cloudflare:*` ... everything ... goes through Alchemy. A gap in Alchemy is patched locally and reported upstream."
   A plain entry point imports `cloudflare:workers` types and the platform's own classes. The map already lists this
   clash (https://github.com/kamp-us/tea-fabrika/issues/3179, Notes).
-- **Decisions 0076 and 0090** are not touched: the plain class still runs no program code and answers data only.
+- **Decisions 1878 and 0090** are not touched: the plain class still runs no program code and answers data only.
 - **`index.ts`'s doc** says the entry point "reaches the platform only through Alchemy ... an optional peer". A plain
   entry point could sit beside it (for example a second export path) so an app chooses, or replace it. That is a design
   call for the map, not a fact.

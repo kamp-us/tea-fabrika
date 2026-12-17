@@ -3,7 +3,7 @@
 How Fabrika bundles programs: a project lists the packs it wants, pins each one and locks what it took, the way Cargo
 and Go handle dependencies. Packs are Fabrika's word, never kalfa's: kalfa gives pieces that work alone and know how to
 work together, and Fabrika bundles them into packs. Decision
-[0114](../../../../../.kalfa/decisions/0114-a-pack-is-a-dependency-a-project-lists-pins-and-locks.md) holds the why.
+[3430](../../../../../.kalfa/decisions/3430-a-pack-is-a-dependency-a-project-lists-pins-and-locks.md) holds the why.
 
 Each word is **designed**, decided with no code yet, unless the entry says **built**.
 

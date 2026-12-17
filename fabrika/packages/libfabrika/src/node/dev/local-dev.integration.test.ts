@@ -31,7 +31,7 @@ class ControlFault extends Schema.TaggedError<ControlFault, { readonly brand: un
 
 const SEED = 119120;
 
-// Each run has its own scope, so the folder a run opens goes away when the run ends (0061).
+// Each run has its own scope, so the folder a run opens goes away when the run ends (1802).
 const runNode = <A, E>(
   work: Effect.Effect<A, E, FileSystem.FileSystem | Path.Path | Scope.Scope>,
 ) => Effect.runPromise(work.pipe(Effect.scoped, Effect.provide(NodeServices.layer)));

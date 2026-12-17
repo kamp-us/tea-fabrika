@@ -1,10 +1,10 @@
 // P15 slice 1, fabrika/. The CodeStore's database laws, a suite that the module owning a real SQLite
-// driver runs (0062): `CodeStoreTest.suite(database)`. Law L13 of the approved plan: each walk picks
+// driver runs (1805): `CodeStoreTest.suite(database)`. Law L13 of the approved plan: each walk picks
 // put, get, corrupt and reopen from what it has stored so far, and every answer is compared with the
 // walk's own record of each hash's first bytes.
 //
 // Test contract (the plan's shapes): `CodeStore.ts` holds the contract only, `CodeStore` with `put`
-// and `get` and `CodeStoreError` (tagged `Storage` or `BadRow`, 0119). `CodeStoreSql.layer(sql)` is its layer, one
+// and `get` and `CodeStoreError` (tagged `Storage` or `BadRow`, 3519). `CodeStoreSql.layer(sql)` is its layer, one
 // table `code (hash PRIMARY KEY, source TEXT)`. `get` decodes through `BuiltProgram`, so a row whose
 // bytes no longer hash to its key fails `bad_row`; it never reads as absent or as the wrong bytes.
 import { describe, expect, it } from "@effect/vitest";

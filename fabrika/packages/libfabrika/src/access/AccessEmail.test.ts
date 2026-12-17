@@ -1,4 +1,4 @@
-// P36, fabrika/: 0138 applies the email addition and its drops in one Access fold.
+// P36, fabrika/: 3595 applies the email addition and its drops in one Access fold.
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 
@@ -129,7 +129,7 @@ const initial = (flow: Flow): ReadonlyArray<MemberEvent> => [
 // P36 is not built. Its laws land before its build, the way P8's did (docs/plan/tier-1.md, row
 // P8): a law is skipped, named "not built: P36", only while every P36 source is absent. Once one
 // exists, every law runs on the real module and fails until the build is whole. Source presence,
-// never a caught import error. This module sits below `email/`, so it keeps the list itself (0062):
+// never a caught import error. This module sits below `email/`, so it keeps the list itself (1805):
 // P36's new files, and the two names P36 adds to this module's own files.
 const FILES = [
   "../email/Email.ts",
@@ -342,7 +342,7 @@ it.prop(
 
 // Plants after build: special email rank; under the email key; hide it from Access.keys.
 it.prop(
-  "not built: P36 / 0138 an email-added device has the same member shape as device and sheet recovery",
+  "not built: P36 / 3595 an email-added device has the same member shape as device and sheet recovery",
   { flow: MembershipFlow },
   ({ flow }, ctx) => {
     started(ctx);
@@ -396,7 +396,7 @@ it.prop(
 
 // Plants after build: refuse Remove for email roots; permit an email-signed revoke.
 it.prop(
-  "not built: P36 / 0138 any other live person may Remove an email-added root and all its descendants",
+  "not built: P36 / 3595 any other live person may Remove an email-added root and all its descendants",
   { flow: MembershipFlow },
   ({ flow }, ctx) => {
     started(ctx);

@@ -275,7 +275,7 @@ const directTexture = Arbitrary.all({
 
 // F8. Plant: make the command's half add the head of its last read as `expectedRevision` (the second append is refused with RevisionConflict).
 it.effect.prop(
-  "F8 direct writes, decision 0081: two command halves on two connections each read the stream, then each appends its own id with no expected revision; both are placed and both entries are kept",
+  "F8 direct writes, decision 1885: two command halves on two connections each read the stream, then each appends its own id with no expected revision; both are placed and both entries are kept",
   { texture: directTexture },
   ({ texture }) =>
     Effect.scoped(

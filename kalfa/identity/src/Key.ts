@@ -163,7 +163,7 @@ interface Summoned {
   readonly id: AgentId;
   readonly name: AgentName;
   readonly human: HumanId;
-  /** Only none fits: a summoned agent holds no key (decision 0054). */
+  /** Only none fits: a summoned agent holds no key (decision 1787). */
   readonly key: Option.Option<never>;
   readonly summonedBy: KeyId;
   /** The key that signed its `left`, once one did. */

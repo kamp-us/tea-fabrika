@@ -13,7 +13,7 @@ import * as Permissions from "./index.ts";
 import * as PermissionsMemory from "./MemoryStore.ts";
 
 // The one package of this repository a kalfa package may name as a dev dependency, and only there: the shared test
-// settings its vitest.config.ts merges (the owner's yes of 2026-11-28; decisions 0098 and 0047).
+// settings its vitest.config.ts merges (the owner's yes of 2026-11-28; decisions 2563 and 1712).
 const QUALITY = ["@kal", "fa/quality"].join("");
 
 /** The dev dependencies but the shared test settings. */

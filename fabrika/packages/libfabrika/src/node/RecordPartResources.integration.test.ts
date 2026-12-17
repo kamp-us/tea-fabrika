@@ -1,5 +1,5 @@
 // T641 slice 1, R3 to R6: the Node stores behind `RecordPartTest.suite` give back each handle and
-// folder they acquire (0061). The laws watch the real handles, files and finalizer order.
+// folder they acquire (1802). The laws watch the real handles, files and finalizer order.
 import { NodeFileSystem } from "@effect/platform-node";
 import { describe, expect, expectTypeOf, it } from "@effect/vitest";
 import * as Arr from "effect/Array";

@@ -1,5 +1,5 @@
 // P40 slice 1, fabrika/. A program's identity is `pack/program`: exactly two segments, each in the
-// builder's segment alphabet, at most 256 characters in all (0083). Builder contract:
+// builder's segment alphabet, at most 256 characters in all (1889). Builder contract:
 // `packs/ProgramName.ts` exports the `ProgramName` schema, pure and platform-free.
 //
 // The law walks a name. A decision tape is folded through the current valid name: an even step

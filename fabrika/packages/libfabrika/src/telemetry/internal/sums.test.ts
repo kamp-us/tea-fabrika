@@ -1,4 +1,4 @@
-// fabrika/, 0140. The real sink on SQLite, through SpanSink's public calls.
+// fabrika/, 3609. The real sink on SQLite, through SpanSink's public calls.
 // node:sqlite is the edge: Effect has no synchronous in-memory SQLite handle.
 import { DatabaseSync } from "node:sqlite";
 
@@ -50,7 +50,7 @@ const failingTransactions = (
   },
 });
 
-describe("0140 sums", () => {
+describe("3609 sums", () => {
   it.effect.prop(
     "T843 sink: failed rate counts are reported, coalesce while held, then land once per piece and hour (50 runs)",
     { count: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1000 })) },

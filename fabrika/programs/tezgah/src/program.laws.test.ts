@@ -1003,7 +1003,7 @@ describe("Desk S2a L9: tezgah refuses what names nothing", () => {
   );
 });
 
-// Desk S3, fabrika/: law L27, each tile's cursor (0165), and the focus moves' rows in tezgah's one
+// Desk S3, fabrika/: law L27, each tile's cursor (3694), and the focus moves' rows in tezgah's one
 // commands table, on the real program through the same `stepper`. Written before tezgah takes a
 // focus move. The shape these laws hold `program.ts` and `commands.ts` to, from the plan's "The
 // shape" and "The lead's lean" (the build may add more):
@@ -1022,7 +1022,7 @@ describe("Desk S2a L9: tezgah refuses what names nothing", () => {
 //   view shows until a move leaves that tile again. Nothing else changes and no Cmd is asked.
 // - Plan amendment 9, point 3: every letter that moves focus off a tile carries that tile's cursor,
 //   a split included. A split's `did {does, from, via, tile, cursor}` is taken as before, and tezgah
-//   stores `cursor` on `from` at once, so a return to `from` never resets it to the top (0165). A
+//   stores `cursor` on `from` at once, so a return to `from` never resets it to the top (3694). A
 //   close carries none: its tile is gone. A letter with no `cursor` key leaves the cursor as it was.
 // - `refuse`: `missing` for a `to` that is not on `from`'s workspace (an unknown tile, or another
 //   workspace's), as for an unknown `from`. A refusal changes nothing.
@@ -1345,7 +1345,7 @@ describe("Desk S3: focus moves at the program", () => {
                 }
 
                 // Every tile's cursor is the one the last move that left it carried, through splits,
-                // closes and other moves alike; a tile no move left has none (0165).
+                // closes and other moves alike; a tile no move left has none (3694).
                 for (const t of w.view.tiles) {
                   seen.kept += cursors.has(t.id) && cursors.get(t.id) !== null ? 1 : 0;
                   expect(t.cursor, `S3: ${t.id}'s cursor after ${e?.move ?? c.kind}`).toBe(

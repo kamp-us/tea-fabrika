@@ -67,7 +67,7 @@ const URL = "https://fabrika.test/entry/project-socket";
 
 // A test's databases live in one temp folder. A disk opens and reopens its file with plain calls, so
 // each connection is acquired into the scope that asked for the disks, which closes every one, then
-// removes the folder (0061).
+// removes the folder (1802).
 const disks = Effect.gen(function* () {
   const scope = yield* Effect.scope;
   const top = yield* FileSystem.FileSystem.use((fs) =>

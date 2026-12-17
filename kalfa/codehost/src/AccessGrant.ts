@@ -9,7 +9,7 @@
  * does not give it back. What the host gives for an ask (`gives`) is known
  * before it is asked: the asked actions and every one it cannot give apart from them. The grant reads the proof's `object`, which must be
  * `object(repository)` exactly, and its `actions`, which must hold every action the host gives; any other proof is a fault in the code and dies
- * before the host is asked (decision 0057).
+ * before the host is asked (decision 1796).
  *
  * The host's answer is then checked in a fixed order, the same on every host: it opens exactly the asked repository, every asked action, no action
  * outside what the host gives unless `codehost.grant.wider` allows it, and it is not already out of time. Its expiry is the sooner of the host's own and

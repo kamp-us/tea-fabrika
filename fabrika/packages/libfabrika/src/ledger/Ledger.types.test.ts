@@ -50,7 +50,7 @@ it.effect.prop(
       expectTypeOf(checkTypes).toBeFunction(); // The function above stays uncalled.
       expect(Object.hasOwn(Ledger, "sql")).toBe(false);
       expect(Object.hasOwn(Ledger, "remote")).toBe(false);
-      // The SQL layer needs a database, which stays out of ledger/ (0062); tsc checks its type above.
+      // The SQL layer needs a database, which stays out of ledger/ (1805); tsc checks its type above.
       const ledger = yield* Ledger.pipe(Effect.provide(LedgerRemote.layer(stub, { reader })));
       expect(ledger.append).toBeTypeOf("function");
       expect(ledger.read).toBeTypeOf("function");

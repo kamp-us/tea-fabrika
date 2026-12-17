@@ -356,7 +356,7 @@ type Update =
 
 // A case's disks: one temp folder and every connection opened in it. A world opens its files as
 // its layers ask for them, with plain calls, so each file is opened into the scope that holds the
-// disks: that scope closes the connections, last opened first, then removes the folder (0061).
+// disks: that scope closes the connections, last opened first, then removes the folder (1802).
 const disks = Effect.gen(function* () {
   const scope = yield* Effect.scope;
   const fs = yield* FileSystem.FileSystem;

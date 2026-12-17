@@ -4,7 +4,7 @@
 // says the prefix, the close ask, a refused split and the status messages of one burst (0504) in its
 // two live regions, made at boot. Desk focus follows DOM focus, and DOM focus follows desk focus
 // (0503's lesson): a click or Tab into a tile tells the window, and a move lands DOM focus on the
-// tile's cursor (0165). A focus move says nothing in either live region (the tile guidelines);
+// tile's cursor (3694). A focus move says nothing in either live region (the tile guidelines);
 // `aria-current` shows it. The page folds what does not fit at its own size (0277): `fold` of the
 // drawn workspace at the window's size, worked out on each draw and never kept. Tab onto a strip
 // moves no desk focus, since a strip is in no tile; Enter or a click on one focuses its tile, so it
@@ -388,7 +388,7 @@ const Desk = (props: PageProps) => {
       ? undefined
       : Option.getOrUndefined(Arr.findFirst(view.tiles, (t) => t.id === space?.focus));
 
-  /** Where DOM focus last sat in a tile: the one answer both landings read (0165). */
+  /** Where DOM focus last sat in a tile: the one answer both landings read (3694). */
   const cursor = (t: TezgahTile) => lastCursor(tie, t);
   useFocusIn(send);
   useFollow(area, {

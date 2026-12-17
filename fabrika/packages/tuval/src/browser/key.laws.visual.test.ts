@@ -13,7 +13,7 @@
 // A browser context is one profile and each page in it a tab. Each generated move is chosen from the
 // key the profile stores now: a read by a tab, a removal and Ask again by a tab with the removed key,
 // a stale Ask again that names a key no longer stored, a read while the store fails, and a persistence
-// claim. The browser, each context and each page are acquired in a scope (0061).
+// claim. The browser, each context and each page are acquired in a scope (1802).
 import { describe, expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import * as Arr from "effect/Array";

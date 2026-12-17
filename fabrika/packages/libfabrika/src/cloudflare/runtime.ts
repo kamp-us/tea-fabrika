@@ -404,7 +404,7 @@ export interface ProjectDoorOptions {
   readonly notify: (client: string, news: News) => Effect.Effect<void, LedgerError>;
   readonly deliver: (process: string, input: Incoming) => Effect.Effect<Sent, LedgerError>;
   /**
-   * Whether the program behind `process` has room for this input, asked before it is saved (0147).
+   * Whether the program behind `process` has room for this input, asked before it is saved (3628).
    * `before` counts the entries the door writes ahead of the message, so the trial measures the
    * message at the place it will land.
    */
@@ -1079,7 +1079,7 @@ const projectLogic = Effect.fn("project.init")(function* (
     ),
   );
 
-  // `mail.unread`, read at the brain's edge with the start's other settings (0086).
+  // `mail.unread`, read at the brain's edge with the start's other settings (1912).
   const cap = checked.values.mailUnread;
 
   const mail = yield* ProgramMail.pipe(
@@ -2157,7 +2157,7 @@ const projectLogic = Effect.fn("project.init")(function* (
       { concurrency: 1, discard: true },
     ),
   );
-  // The call's spans land in one commit before the call answers (0122); `complete` then flushes them.
+  // The call's spans land in one commit before the call answers (3577); `complete` then flushes them.
   const batched = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     SpanSink.use((sink) => sink.batch(effect));
 
@@ -2752,7 +2752,7 @@ const processLogic = Effect.fnUntraced(function* (
     loader = workerLoader(env.LOADER, programs, (hash) => rpc(p.code(hash)));
 
   const saved = yield* processDescriptor(ctx);
-  // The name's own accounts and fault slot, kept beside its data in this object's SQLite (0147).
+  // The name's own accounts and fault slot, kept beside its data in this object's SQLite (3628).
   const accounting = yield* ProjectQuotas.process(sql, saved.name, checked.values);
   const ledger = LedgerRemote.layer(stub, { reader: saved.id });
   const base = Layer.mergeAll(ledger, recordingLayer(sql, env, project, saved.id));
@@ -2931,7 +2931,7 @@ const processLogic = Effect.fnUntraced(function* (
     {
       policy: defaultPolicy,
       recovery: { sql, name: saved.name, capacity: 1024 ** 3, accounting },
-      // `mail.chunk`, read at the brain's edge with the start's other settings (0086).
+      // `mail.chunk`, read at the brain's edge with the start's other settings (1912).
       chunk: checked.values.mailChunk,
     },
   ).pipe(Layer.provide(dependencies), Layer.provide(Layer.succeedContext(services)));
@@ -2945,7 +2945,7 @@ const processLogic = Effect.fnUntraced(function* (
 
   const attributed = <A, E, R>(work: Effect.Effect<A, E, R>) =>
     Effect.suspend(() =>
-      // One batch for the whole call, inside the runner's own flush, which commits it first (0122).
+      // One batch for the whole call, inside the runner's own flush, which commits it first (3577).
       sink
         .batch(work)
         .pipe(Effect.annotateSpans({ "fab.process": active }), Effect.provideContext(services)),

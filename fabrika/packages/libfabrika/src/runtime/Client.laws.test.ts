@@ -58,7 +58,7 @@ const SEED = 119120;
 
 const opts = { seed: SEED, numRuns: 300 };
 
-// The exam's own statement of the shapes it walks, each pinned to the schema's type (0135).
+// The exam's own statement of the shapes it walks, each pinned to the schema's type (3592).
 type Dating = {
   readonly _tag: "dating";
   readonly n: number;

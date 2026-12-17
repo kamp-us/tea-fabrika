@@ -1,7 +1,7 @@
 // P1, E1 and L13: what the package's own files say. P1 reads the manifest at head, E1 the root entry point, L13 each source file's imports. They run
 // in memory on every pull request. The package stands alone (decision on small libraries usable alone): it names three other packages of this
 // repository, the settings engine, the diagnostics package that holds the hidden cause and the Ledger, and no other, but Permissions, which only its
-// laws import (ticket 2108). The core takes only the Ledger's error classes (decision 0105); `/ledger` takes the Ledger's root. The words P1 and L13
+// laws import (ticket 2108). The core takes only the Ledger's error classes (decision 2775); `/ledger` takes the Ledger's root. The words P1 and L13
 // look for are written in pieces, so this file does not hold them whole.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { builtinModules } from "node:module";
@@ -22,7 +22,7 @@ import * as SigningKey from "./SigningKey.ts";
 import * as Store from "./Store.ts";
 
 // The one package of this repository a kalfa package may name as a dev dependency, and only there: the shared test
-// settings its vitest.config.ts merges (the owner's yes of 2026-11-28; decisions 0098 and 0047).
+// settings its vitest.config.ts merges (the owner's yes of 2026-11-28; decisions 2563 and 1712).
 const QUALITY = ["@kal", "fa/quality"].join("");
 
 // The one package of this repository Secrets' laws may import, and only as a dev dependency: Permissions, whose real proof the guard laws build.
@@ -172,7 +172,7 @@ it("E4 scenario: the root entry point gives the Signature, Signer, SigningKey an
   expect(MemoryStore.publicKeys, "the memory entry point's slot").toBeDefined();
 });
 
-/** The names the core may import from the Ledger: its error classes, and nothing else (decision 0105). */
+/** The names the core may import from the Ledger: its error classes, and nothing else (decision 2775). */
 const LEDGER_NAMES = [
   "AdmissionRefused",
   "BadRow",

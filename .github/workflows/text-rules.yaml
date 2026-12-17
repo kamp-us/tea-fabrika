@@ -1,4 +1,4 @@
-# Decision 0097's two text rules (no em dash, no real home folder path), as gitleaks rules in .gitleaks.toml, over every
+# Decision 2486's two text rules (no em dash, no real home folder path), as gitleaks rules in .gitleaks.toml, over every
 # file of the checkout. It has no path filter, so a pull request of plans alone, which starts no check.yaml run, is read
 # too. The binary is pinned and built as check.yaml builds actionlint: the gitleaks action needs a license key for an
 # organization's repository. Any finding fails the job.

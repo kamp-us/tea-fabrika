@@ -54,7 +54,7 @@ const unboundedJson = Arbitrary.schema(
 const PROCESS = Effect.runSync(processId);
 
 // Every store is a fresh node:sqlite file in its own temp folder. The test's scope closes the
-// connection, then removes the folder (0061).
+// connection, then removes the folder (1802).
 const storeFile = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;

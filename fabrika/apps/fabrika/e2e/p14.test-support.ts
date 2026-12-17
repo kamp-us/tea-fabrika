@@ -1,5 +1,5 @@
 // P14 slice 2, fabrika/ (ticket 828): the first-window suite's resources, each acquired in one Effect scope
-// before any setup step can fail (0061). The temp home with its person key, the port, the real `dev.ts`
+// before any setup step can fail (1802). The temp home with its person key, the port, the real `dev.ts`
 // instance, the headless browser, each profile (a browser context) and each tab (a page), released by
 // the scope in reverse order.
 //

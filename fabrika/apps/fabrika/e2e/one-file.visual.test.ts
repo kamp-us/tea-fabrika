@@ -272,7 +272,7 @@ describe("P16 real browser from a copied one-file build", () => {
 
 // P14 slice 1 (ticket 698): S1.5 and the scoped browser fixture S1.6 supervises. The real counter
 // window, built into a tab by libfabrika's public build, served from the real local brain at `/`, in
-// headless Chromium. Every resource is acquired in one Effect scope (0061): the temp home, the
+// headless Chromium. Every resource is acquired in one Effect scope (1802): the temp home, the
 // server, the browser, its context and its page, each released by the scope in reverse order.
 //
 // `resources.laws.test.ts` runs this file as a child process. It sets `P14_E2E_TRACE` to a file this

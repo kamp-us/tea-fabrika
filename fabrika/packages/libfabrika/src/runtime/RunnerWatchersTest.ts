@@ -1,4 +1,4 @@
-// fabrika/, W2/W6. No driver imports: Node supplies the scoped database and lower services (0062).
+// fabrika/, W2/W6. No driver imports: Node supplies the scoped database and lower services (1805).
 import { Machine } from "@demlik/tea/effect";
 import { describe, expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";

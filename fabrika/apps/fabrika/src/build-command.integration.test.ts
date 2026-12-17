@@ -4,7 +4,7 @@ import { describe, expect, it } from "@effect/vitest";
 import { Effect, Exit, FileSystem, Path, Stream } from "effect";
 import { ChildProcess } from "effect/process";
 
-// The test's scope removes the folder when the test ends (0061).
+// The test's scope removes the folder when the test ends (1802).
 const fixture = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;

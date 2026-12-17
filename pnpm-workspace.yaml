@@ -1,4 +1,4 @@
-# The root workspace: kalfa/, fabrika/, fabrikalfa/ and the tooling. Today's version is frozen/, its own workspace (ADR-0119).
+# The root workspace: kalfa/, fabrika/, fabrikalfa/ and the tooling. Today's version is frozen/, its own workspace (ADR-3519).
 # fabrika/apps: the new version's app (AGENTS.md, "Two versions"). So far its exam folder.
 packages:
   - kalfa/*
@@ -19,7 +19,7 @@ packages:
   - fabrika/programs/*
   - fabrika/apps/*
   # fabrikalfa/: a folder of packages. app/ runs this repo's own work on Cloudflare, neither fabrika/ nor today's version
-  # (decision 0101), and the fabrikalfa pack joins it (decision 0120).
+  # (decision 2626), and the fabrikalfa pack joins it (decision 3549).
   - fabrikalfa/*
 
 catalog:
@@ -28,7 +28,7 @@ catalog:
   alchemy: 2.0.0-beta.85
   # The tests' JSON Schema validator (P25 slice 1), the version the lockfile already holds through the MCP SDK.
   ajv: 8.20.0
-  "@demlik/code-graph": 0.15.0
+  "@demlik/code-graph": 0.17.0
   "@demlik/structure-sweep": 0.4.1
   # fabrika/, the root (tooling) and @kalfa/program, which ships it as an exact dependency. 0.28.0 keys a Msg on `_tag`
   # (demlik#966); 0.40.0 peers effect ^4.2.0 (demlik#1059) and keeps a cell's answers mid-run with `Cmd.answers`
@@ -44,7 +44,7 @@ catalog:
   # GitHub's REST types for API version 2022-11-28, made by Octokit from GitHub's own description (kalfa/github). Held exact:
   # a bump moves what the package's type laws check, and its date law holds GitHub.apiVersion to these types.
   "@octokit/openapi-types": 29.0.1
-  # GitHub's own login for an App and its installations (kalfa/github, decision 0103). Held exact: the client hands it
+  # GitHub's own login for an App and its installations (kalfa/github, decision 2655). Held exact: the client hands it
   # its own `request`, and the adapter's cast names what this version calls.
   "@octokit/auth-app": 8.3.1
   # The app's UI (fabrika/apps/fabrika, fabrika/programs/*/window): Manti UI, Zag.js state machines and a token
@@ -198,7 +198,9 @@ patchedDependencies:
   # belong to another file.
   # tea-fabrika#3502: a folder below the scan root with its own pnpm-workspace.yaml (frozen/) is another workspace, so
   # its files are not scanned (https://github.com/kamp-us/demlik/issues/1074).
-  "@demlik/code-graph@0.15.0": patches/@demlik__code-graph@0.15.0.patch
+  # kamp-us/demlik#1045: configFiles and configImports, a package's config files may import what
+  # its src/ may not (lint:boundaries).
+  "@demlik/code-graph@0.17.0": patches/@demlik__code-graph@0.17.0.patch
   # Alchemy's prebuilt-bundle watcher serves again on every watch event, changed or not. macOS
   # reports a late event for a folder made just before the watch began, so a Mac replaced the
   # brain's workerd soon after a start, and after the three-replacement brake too. The patch

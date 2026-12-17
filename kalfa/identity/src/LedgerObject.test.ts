@@ -18,7 +18,7 @@ import { CLASSES, expectedFor, validProof } from "./SignIn.test-support.ts";
 /** The stream a signed-in client appends to. */
 const STREAM = "e1/s";
 
-// E1. Plant: let `hands` in (decisions 0076 and 0079 broken: a hands key is let in and its append is kept).
+// E1. Plant: let `hands` in (decisions 1878 and 1882 broken: a hands key is let in and its append is kept).
 it.live.prop(
   "E1 on the Ledger object's class with Identity's signIn, a valid proof of each class of key of the fixture: a live key of a client kind is answered SignedIn with its sender and its append is kept; a hands key, a key that is out and an unknown key are answered Refused, and nothing they send is kept",
   { scene: sceneTexture },

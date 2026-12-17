@@ -39,7 +39,7 @@ const FOCUS = [
   "tezgah.focus_down",
 ] as const;
 
-/** The cursor a letter leaves on `from` (0165): the `data-cursor` key of the element that had DOM
+/** The cursor a letter leaves on `from` (3694): the `data-cursor` key of the element that had DOM
  *  focus there, or null. A letter with no `cursor` key leaves `from`'s cursor as it was. */
 const Leaves = Schema.optionalKey(Schema.NullOr(Workspace.CursorKey));
 
