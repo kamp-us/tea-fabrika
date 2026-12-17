@@ -298,14 +298,15 @@ started, has not started yet, ended, or ran out of restarts.
 _Avoid_: Not found, dead letter, `noproc` (a monitor's exit reason)
 
 **Registry**:
-The list of live processes: each process name with its pid, its place and its program, folded from
+The list of live processes: each process name with its pid, its computer and its program, folded from
 the facts streams.
 _Avoid_: Directory, process table, lookup; `ProcessManager` (fabrika/'s today's name)
 
-**Place**:
-Where a process runs, such as one browser tab or one server. The app names its places; a program
-never reads one. Each `started` fact says its place.
-_Avoid_: Host, node, location; place for a process's part of a journal (say its journal)
+**Computer**:
+Anything that runs processes and keeps their journals, such as one browser tab, one Mac or one server. A computer can
+have computers inside. The app names its computers; a program never reads one. Each `started` fact says its computer.
+_Avoid_: Node, host, machine, location; place (today's name in the code, `Process.Place`, until it is renamed),
+or place for a process's part of a journal (say its journal)
 
 **Process fact**:
 One of the entries written about one pid on its facts stream: `started` when the life is ready (its
@@ -317,7 +318,7 @@ _Avoid_: Lifecycle event, history entry, record (the restart log's)
 
 **Facts stream**:
 The Ledger stream that holds one process name's facts, `processes/<process name>`. The registry is
-folded from these streams, so every place reads the same list.
+folded from these streams, so every computer reads the same list.
 _Avoid_: Registry stream, process stream, history
 
 **Journal key**:
@@ -431,7 +432,7 @@ still be recovered.
 _Avoid_: Recovery budget, headroom; `RecoveryReserveExhausted` (fabrika/'s today's name for running out of it)
 
 **Runner**:
-A Durable Object that hosts processes at one place, `RunnerObject` in `@kalfa/program/cloudflare`.
+A Durable Object that hosts processes as one computer, `RunnerObject` in `@kalfa/program/cloudflare`.
 It keeps nothing in memory between wakes: each process's journal and inbox are on the Ledger, and
 the runner's own storage holds one row per process and one alarm.
 _Avoid_: Worker (the platform's word for the script), host, server

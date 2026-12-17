@@ -16,9 +16,9 @@ core pieces, and every other context, program or word is built from them:
 
 A **node** is where processes run: one running kalfa runtime in one environment, such as workerd, Node.js or a browser
 tab. Every node has the same base: it runs processes, keeps their journals on a ledger of its own, has an identity and
-talks to other nodes. Nodes differ only in what they can do. The brain is a node that can schedule programs, and
-it is workerd everywhere. Hands are nodes that can run git or touch files, and a window is a browser node that can show
-things. Any node runs a program's process (0154). Each environment fills the same contracts with its own backend, the way react-dom runs React,
+talks to other nodes. Nodes differ only in what they can do. A node is called a **computer** since 0161, and
+brain and hands are kinds of work there, not kinds of node. A window is a browser node that can show things. Any node
+runs a program's process (0154). Each environment fills the same contracts with its own backend, the way react-dom runs React,
 as 0049 already says of each place's runner.
 
 We chose this because the goal needs only these, and a context that brings its own copy of one makes two things to
@@ -54,7 +54,7 @@ like any other.
   Dispatch shrinks to picking a node that can do the work.
 - **The hands client is an ordinary process** on its hands node, and keeps its steps in Program's journal on that node's
   own ledger. A ledger kept in a file on the machine is that node's backend.
-- **Place becomes node:** Program's glossary, `Process.Place` and the stored `started` facts are renamed in a later build
-  ticket, and the Shared names' Platform line says "Node.js".
+- **Place becomes computer** (0161; this line said node): `Process.Place` and the stored `started` facts are renamed in a
+  later build ticket, and the Shared names' Platform line says "Node.js".
 - A contract with no code yet (Tracker, Delivery, Agents, Chat, Incidents, Reconciliation) gets code only when a built-in
   program needs it.

@@ -16,18 +16,18 @@ forces a second way to hold state wherever the brain is too far away.
 
 ## Consequences
 
-- 0044 is deleted. These lines of it stand and are moved here unchanged in meaning. The brain is workerd everywhere, the
-  laptop included. Work on a machine (files, git, Docker, agents, keys, a terminal) is asked for by a message and answered
-  by a message, so every step stays a message and every process can be watched and replayed. Each set of hands says
-  what it `has` and the work says what it `needs`; that says what a client can do, never what it may do, which is
-  decided on the ledger. The hands always connect to the brain, never the reverse, because a Worker cannot connect to a
-  laptop.
+- 0044 is deleted. These lines of it stand and are moved here unchanged in meaning, but for two that
+  0161 changed. A team's computer is workerd (0161). Work on a machine (files, git, Docker, agents, keys, a terminal) is
+  asked for by a message and answered by a message, so every step stays a message and every process can be watched and
+  replayed. Each set of hands says what it `has` and the work says what it `needs`; that says what a client can do,
+  never what it may do, which is decided on the ledger. Every computer connects to the one it is in, never the reverse
+  (0161), because a Worker cannot connect to a laptop.
 - A browser tab runs processes like any node. It still has no git, so work that needs git never goes to it.
 - `@kalfa/program` has a runner for workerd and one for tests. A runner for Node.js and one for a browser tab are new
   work.
-- Not decided here: how two nodes reach each other, where a node that is not the brain keeps its processes' journals,
-  and how a flow script says which node a step runs on. That is [How do two nodes reach each other, and where does a
-  node that is not the brain keep its journals?](https://github.com/kamp-us/tea-fabrika/issues/3651).
+- How two nodes reach each other, where a node that is not the brain keeps its processes' journals, and how a flow
+  script says which node a step runs on are decided in 0161, which also calls a node a computer. The talk is in [How do
+  two nodes reach each other, and where does a node that is not the brain keep its journals?](https://github.com/kamp-us/tea-fabrika/issues/3651).
 - 0116's two lines that leaned on 0044 are changed to match.
 
 The talk that led here is in [Where does fabsh's half-typed line live: in the fabsh process, or in the
