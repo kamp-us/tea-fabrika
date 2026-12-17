@@ -1,0 +1,1299 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Who closes the ticket? · fabsh</title>
+<style>
+*{box-sizing:border-box}body{background:#f5f4ed;color:#172522;margin:0;font:15px/1.48 system-ui,sans-serif;--green:#096650;--line:#d5d9cf}
+main{max-width:1150px;margin:auto;padding:30px 28px}header,.row,nav,.controls,.steps{display:flex;align-items:center;gap:9px;flex-wrap:wrap}header,.row{justify-content:space-between}header{border-bottom:1px solid var(--line);padding-bottom:15px}header b{font-size:20px;letter-spacing:-.8px}small,h2,header span,dt{font:600 11px/1.5 ui-monospace,monospace;letter-spacing:1.15px;text-transform:uppercase;color:#53655e}
+h1{font:normal clamp(32px,4vw,46px)/1.08 Georgia,serif;letter-spacing:-1.5px;margin:25px 0 7px}
+h2{margin:0 0 11px}p{margin:6px 0 16px;color:#43564e;max-width:86ch}nav{margin:19px 0 14px}button,select{font:inherit;font-size:13px;cursor:pointer;padding:7px 11px;color:inherit;border:1px solid #ced6ce;background:#fffefa;border-radius:7px}
+button:hover{border-color:var(--green);color:var(--green)}button.active,button.main{background:var(--green);border-color:var(--green);color:white}
+button:disabled{cursor:default;opacity:.48}button:focus-visible,summary:focus-visible{outline:3px solid #459d7f;outline-offset:3px}
+nav button{font:600 15px ui-monospace,monospace;padding:11px 19px}nav span{color:#5b6a61;font-size:13px}
+.grid{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:16px;align-items:start}
+section{min-width:0;background:#fffefa;border:1px solid var(--line);border-radius:13px;padding:20px}
+.steps{gap:6px}.steps button{border:none;background:#f0f2eb}.steps button.active{background:#d2eee2;color:#074d39}
+h3{font-family:Georgia,serif;font-size:24px;font-weight:normal;margin:19px 0 6px;line-height:1.2}
+#sequence{display:grid;gap:4px;max-height:315px;overflow:auto;margin:14px 0}#sequence button{text-align:left;border:1px solid transparent}#sequence b{display:inline-block;width:34px;font:12px ui-monospace,monospace}
+#sequence button.current{border-color:#73a997;color:var(--green);font-weight:650;background:#f2faf6}
+#sequence button.past{color:#59766c}
+.row button{font-weight:550}.controls{gap:6px}details{margin-top:16px;border-top:1px solid var(--line);padding-top:14px}summary{cursor:pointer;font-weight:620;color:var(--green);font-size:14px}details p{font-size:13px}
+dl{margin:0 0 14px;display:grid;grid-template-columns:1fr 1fr;gap:12px}dl div{border-top:1px solid var(--line);padding-top:9px;min-width:0}dd{margin:2px 0;overflow-wrap:anywhere;font-size:17px;font-weight:530}#latest{background:#e3f1e9;color:#144e3f;border-radius:6px;font-size:14px;padding:12px;overflow-wrap:anywhere}pre{background:#132823;color:#e5eee9;padding:16px;border-radius:8px;font:13px/1.6 ui-monospace,monospace;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;margin:10px 0 0}#log{max-height:226px;min-height:86px}#source{white-space:pre;overflow-wrap:normal}
+footer{font-size:12px;color:#59655e;margin:20px 0}#reset{margin-left:auto}#pocket{display:none}label{font-size:13px}select{margin-left:6px}
+@media(max-width:760px){main{padding:14px}#pocket{display:block;background:#e3f1e9;color:#144e3f;border-radius:6px;padding:9px 10px;font-size:13px;overflow-wrap:anywhere}#source{white-space:pre-wrap;overflow-wrap:anywhere}.grid{grid-template-columns:1fr}section{padding:14px}#sequence{max-height:140px}nav span{width:100%;order:4}header span{font-size:10px}dd{font-size:15px}}
+</style>
+<main>
+<header><b>fabsh / Tracker</b><span>Throwaway prototype · Offline</span></header>
+<h1>Who closes the ticket?</h1>
+<p>Can one close step serve a pull request and a meteor flipbook? Try a lost reply or a late change of mind. The flow decides when to close. Tracker reports what happened.</p>
+<nav><button id="land">land.fab</button><button id="meteor">meteor.fab</button><span id="intro"></span><label>Simulate<select id="provider"><option value="github">GitHub issues</option><option value="ledger">A ledger file</option></select></label><button id="reset">Reset</button></nav>
+<div class="grid">
+<section>
+<h2>Choose a run</h2><div id="tabs" class="steps"></div><h3 id="title"></h3><p id="guide"></p>
+<div class="row"><button class="main" id="next">Next step</button><small id="progress"></small><button id="all">Play full run</button></div>
+<p id="pocket"></p><div id="sequence"></div>
+<details open><summary>Try another action</summary><p>Press any button, even out of order. Reset to return to the guided run.</p><div id="actions" class="controls"></div></details>
+</section>
+<section><h2 id="heading">Ticket</h2><dl id="facts"></dl>
+<p id="latest" role="status"></p>
+<div class="row"><small>Messages · newest last</small><button id="back">Undo last step</button></div>
+<pre id="log"></pre><details><summary id="store">Storage</summary><pre id="stored"></pre></details><details open><summary id="script">Flow</summary><pre id="source"></pre></details></section>
+</div>
+<footer>In memory only. The original flow prototype handles the arrows, caps and budget. Buttons simulate the programs, account checks, prices, GitHub and the print shop. Restart reloads a snapshot. The simulated issue accepts an unconditional update. The simulated ledger checks for a reopen when appending. Neither uses a live service. Real providers may lack a reliable history.</footer>
+</main>
+<script>
+const demo=(()=>{const {declarations,scripts,starts}={"declarations":{"build":{"name":"build","args":{"ticket":{"kind":"ticket"},"by":{"kind":"agent"}},"inputs":{"fix":{"notes":{"kind":"text"}}},"events":{"pushed":{"head":{"kind":"commit"}},"stuck":{"why":{"kind":"text"}}}},"ci":{"name":"ci","args":{},"inputs":{"check":{"head":{"kind":"commit"}}},"events":{"passed":{"head":{"kind":"commit"}},"failed":{"why":{"kind":"text"}},"canceled":{"account":{"kind":"text"}}}},"review":{"name":"review","args":{"by":{"kind":"agent"}},"inputs":{"check":{"head":{"kind":"commit"}}},"events":{"approved":{"head":{"kind":"commit"}},"changes":{"head":{"kind":"commit"},"notes":{"kind":"text"}},"stuck":{"why":{"kind":"text"}}}},"deliver":{"name":"deliver","args":{},"inputs":{"ready":{"head":{"kind":"commit"}},"yes":{}},"events":{"landed":{"head":{"kind":"commit"}},"failed":{"why":{"kind":"text"}},"replaced":{"head":{"kind":"commit"}},"withdrawn":{"account":{"kind":"text"}}}},"close":{"name":"close","args":{"ticket":{"kind":"ticket"}},"inputs":{"close":{}},"events":{"closed":{"ticket":{"kind":"ticket"}},"changed":{"why":{"kind":"text"}},"overwrote":{"why":{"kind":"text"}},"failed":{"why":{"kind":"text"}}}},"comment":{"name":"comment","args":{"ticket":{"kind":"ticket"}},"inputs":{"comment":{"key":{"kind":"text"},"body":{"kind":"text"}}},"events":{"posted":{"key":{"kind":"text"}},"failed":{"why":{"kind":"text"}}}},"camera":{"name":"camera","args":{"roof":{"kind":"text"}},"inputs":{},"events":{"captured":{"meteor":{"kind":"text"},"clip":{"kind":"text"}},"missed":{"why":{"kind":"text"}}}},"match":{"name":"match","args":{},"inputs":{"west":{"meteor":{"kind":"text"},"clip":{"kind":"text"}},"east":{"meteor":{"kind":"text"},"clip":{"kind":"text"}}},"events":{"pair":{"meteor":{"kind":"text"},"west":{"kind":"text"},"east":{"kind":"text"}},"mismatch":{"why":{"kind":"text"}}}},"choose":{"name":"choose","args":{"ticket":{"kind":"ticket"},"judge":{"kind":"text"}},"inputs":{"ask":{"meteor":{"kind":"text"},"west":{"kind":"text"},"east":{"kind":"text"}},"published":{"key":{"kind":"text"}}},"events":{"offered":{"key":{"kind":"text"},"body":{"kind":"text"}},"picked":{"order":{"kind":"text"},"clip":{"kind":"text"}},"expired":{"why":{"kind":"text"}},"declined":{"why":{"kind":"text"}}}},"print":{"name":"print","args":{},"inputs":{"print":{"order":{"kind":"text"},"clip":{"kind":"text"}}},"events":{"printed":{"order":{"kind":"text"}},"uncertain":{"order":{"kind":"text"}},"failed":{"why":{"kind":"text"}}}},"receipt":{"name":"receipt","args":{},"inputs":{"lookup":{"order":{"kind":"text"}}},"events":{"printed":{"order":{"kind":"text"}},"unknown":{"why":{"kind":"text"}}}}},"scripts":{"land":"// land.fab: one ticket to a merged pull request\nfrom \"/packs/fabrikalfa\" use build, ci, review, deliver, close\n\n// A run names two agents, one to build and one to review. review refuses to start with an agent that already builds.\nargs --ticket build.ticket\n     --builder build.by\n     --reviewer review.by\n\n// NOT RULED: the spelling of this line. It mirrors the args line: the script's own input, then where it goes inside.\n// Fields fit by name, as on an edge. A mapping is written where the two ends differ: inputs fix builder.fix { notes: why }\ninputs fix builder.fix\n\nbuild --ticket $ticket --by $builder as builder\nci as ci\nreview --by $reviewer as reviewer\ndeliver as merger\nclose --ticket $ticket as ticket\n\n@builder: pushed    -> @ci.check\n@builder: stuck     -> stopped!\n@reviewer: stuck    -> stopped!\n@ci: passed         -> @reviewer.check\n@ci: failed         -> @builder.fix { notes: why } max 3 per @reviewer: changes\n                       then -> stopped!\n@ci: canceled       -> stopped!\n@reviewer: changes  -> @builder.fix max 2 then -> ?\n@reviewer: approved -> @merger.ready\n@merger: landed     -> @ticket.close\n@merger: failed     -> @builder.fix { notes: why } max 1\n                       then -> stopped!\n@merger: replaced   -> @ci.check max 3\n                       then -> stopped!\n@merger: withdrawn  -> stopped!\n\n@ticket: closed     -> done!\n@ticket: changed    -> stopped!\n@ticket: overwrote  -> stopped!\n@ticket: failed     -> stopped!\n","meteor":"// One ticket is an order for one flipbook. Both cameras must see the same meteor.\nfrom \"/packs/observatory\" use camera, match, choose, print, receipt\nfrom \"/packs/fabrikalfa\" use comment, close\n\nargs --ticket close.ticket\n     --judge choose.judge\n\ncamera --roof west as west\ncamera --roof east as east\nmatch as sky\nchoose --ticket $ticket --judge $judge as proof\ncomment --ticket $ticket as wall\nprint as press\nreceipt as orders\nclose --ticket $ticket as ticket\n\n@west: captured    -> @sky.west\n@east: captured    -> @sky.east\n@west: missed      -> stopped!\n@east: missed      -> stopped!\n@sky: pair         -> @proof.ask\n@sky: mismatch     -> stopped!\n@proof: offered    -> @wall.comment max 1 then -> stopped!\n@wall: posted      -> @proof.published\n@wall: failed      -> stopped!\n@proof: picked     -> @press.print\n@proof: expired    -> stopped!\n@proof: declined   -> stopped!\n@press: printed    -> @ticket.close\n@press: uncertain  -> @orders.lookup\n@press: failed     -> stopped!\n@orders: printed   -> @ticket.close\n@orders: unknown   -> stopped!\n@ticket: closed    -> done!\n@ticket: changed   -> stopped!\n@ticket: overwrote  -> stopped!\n@ticket: failed    -> stopped!\n"},"starts":{"land":{"ticket":"7","builder":"forge","reviewer":"scout"},"meteor":{"ticket":"42","judge":"noor"}}};
+// PROTOTYPE, throwaway, never merged. From the text of a `.fab` script, or one typed line, to flow data.
+//
+// One reader for both: a script is its lines read top to bottom, and a typed line is a script of one line. A line that
+// starts with white space carries on the line before it. `//` starts a comment.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+/**
+ * `inputs fix builder.fix`: an input the script itself takes, and the step's input it goes to. It is shaped like the
+ * `args` line. NOT RULED: the exact spelling of this line. A mapping is written as on an edge, `{ notes: why }`, and
+ * names the step's field first.
+ */
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+/** A target as written: the mapping holds only what the line wrote. `resolve` fills the rest from the declarations. */
+
+
+
+
+
+class ParseError extends Error {
+                    name = "ParseError";
+}
+
+/** The logical lines of a text: comments gone, a line that starts with white space joined to the one before. */
+const lines = (text        )                        => {
+  const joined                = [];
+  for (const raw of text.split("\n")) {
+    const line = raw.replace(/\/\/.*$/u, "").trimEnd();
+    if (line.trim() === "") continue;
+    if (/^\s/u.test(line) && joined.length > 0) joined[joined.length - 1] += ` ${line.trim()}`;
+    else joined.push(line.trim());
+  }
+  return joined;
+};
+
+const target = (text        , line        )        => {
+  const word = text.trim();
+  if (word === "?") return { _tag: "hole" };
+  if (word === "done!" || word === "stopped!") return { _tag: "end", ending: word === "done!" ? "done" : "stopped" };
+  if (word === "done" || word === "stopped") throw new ParseError(`[${line}] an ending takes a bang: ${word}!`);
+  const send = /^@([\w/-]+)\.(\w+)(?:\s*\{(.*)\})?$/u.exec(word);
+  if (send === null) throw new ParseError(`[${line}] the right of an arrow is @name.input, done!, stopped! or ?, not: ${word}`);
+  const wrote = Object.fromEntries(
+    (send[3] ?? "")
+      .split(",")
+      .map((pair) => pair.trim())
+      .filter((pair) => pair !== "")
+      .map((pair) => pair.split(":").map((part) => part.trim())                    ),
+  );
+  return { _tag: "send", to: send[1] , input: send[2] , wrote };
+};
+
+const edge = (line        , id        )                          => {
+  const whole = /^@([\w/-]+):\s*(\w+)\s*->\s*(.+)$/u.exec(line);
+  if (whole === null) throw new ParseError(`[${line}] an edge reads @name: event -> target`);
+  const [main, then] = whole[3] .split(/\s+then\s*->\s*/u)                                ;
+  const capped = /^(.+?)\s+max\s+(\d+)(?:\s+per\s+@([\w/-]+):\s*(\w+))?$/u.exec(main);
+  if (capped === null && then !== undefined) throw new ParseError(`[${line}] then needs a cap before it`);
+  if (capped !== null && then === undefined) throw new ParseError(`[${line}] a cap needs a then: where the event goes once it is used up`);
+  return {
+    id,
+    from: whole[1] ,
+    event: whole[2] ,
+    text: line.replace(/\s+/gu, " "),
+    target: target(capped === null ? main : capped[1] , line),
+    cap:
+      capped === null
+        ? null
+        : {
+            max: Number(capped[2]),
+            per: capped[3] === undefined ? null : { step: capped[3], event: capped[4]  },
+            then: target(then , line),
+          },
+  };
+};
+
+const flags = (words                       , line        )                         => {
+  const found                         = {};
+  for (let at = 0; at < words.length; at += 2) {
+    const flag = words[at] ;
+    const value = words[at + 1];
+    if (!flag.startsWith("--") || value === undefined) throw new ParseError(`[${line}] args are spelled --name value`);
+    found[flag.slice(2)] = value;
+  }
+  return found;
+};
+
+const step = (line        )       => {
+  const words = line.split(/\s+/u);
+  const as = words.indexOf("as");
+  // PICK: a name is optional, so a step with no `as` is taken and gets its program's name. Nothing in a file can then
+  // tell two unnamed steps of one program apart, so the checker's taken-name rule catches the second.
+  const name = as === -1 ? words[0]  : words[as + 1];
+  if (name === undefined || (as !== -1 && as !== words.length - 2)) throw new ParseError(`[${line}] as takes one name, at the end`);
+  return { program: words[0] , name, args: flags(words.slice(1, as === -1 ? undefined : as), line) };
+};
+
+const argLines = (line        )                         => {
+  const found                 = [];
+  const pattern = /--(\w+)\s+(\w+)\.(\w+)(?:\s*=\s*(\S+))?/gu;
+  for (const match of line.matchAll(pattern)) {
+    found.push({ name: match[1] , like: { program: match[2] , arg: match[3]  }, fallback: match[4] ?? null });
+  }
+  if (found.length === 0) throw new ParseError(`[${line}] an args line reads --name program.arg`);
+  return found;
+};
+
+const pairs = (text        )                         =>
+  Object.fromEntries(
+    text
+      .split(",")
+      .map((pair) => pair.trim())
+      .filter((pair) => pair !== "")
+      .map((pair) => pair.split(":").map((part) => part.trim())                    ),
+  );
+
+const inputLines = (line        )                           => {
+  const found                   = [];
+  const pattern = /(\w+)\s+([\w-]+)\.(\w+)(?:\s*\{([^}]*)\})?/gu;
+  for (const match of line.slice("inputs ".length).matchAll(pattern)) {
+    found.push({ name: match[1] , to: match[2] , input: match[3] , wrote: pairs(match[4] ?? ""), text: `inputs ${match[0].replace(/\s+/gu, " ")}` });
+  }
+  if (found.length === 0) throw new ParseError(`[${line}] an inputs line reads: inputs name step.input`);
+  return found;
+};
+
+/** Reads a script's text. */
+const parse = (text        )         => {
+  const uses             = [];
+  const args                 = [];
+  const inputs                   = [];
+  const steps              = [];
+  const edges                                 = [];
+  for (const line of lines(text)) {
+    const use = /^from\s+"([^"]+)"\s+use\s+(.+)$/u.exec(line);
+    if (use !== null) uses.push({ folder: use[1] , names: use[2] .split(",").map((name) => name.trim()) });
+    else if (line.startsWith("args ")) args.push(...argLines(line));
+    // Like `args`, the word starts a line of its own, so no program can be named `inputs`.
+    else if (line.startsWith("inputs ")) inputs.push(...inputLines(line));
+    else if (line.startsWith("@")) edges.push(edge(line, `e${edges.length + 1}`));
+    else steps.push(step(line));
+  }
+  return { uses, args, inputs, steps, edges };
+};
+
+/**
+ * A script and the args it was started with become flow data: `$name` in a step line is filled in, and each send's
+ * mapping is made whole, so every field the input takes names the event field that fills it.
+ */
+const resolve = (script        , given                                  , programs              )           => {
+  const values                         = {};
+  for (const arg of script.args) {
+    const value = given[arg.name] ?? arg.fallback;
+    if (value === null) throw new ParseError(`the script needs --${arg.name}`);
+    values[arg.name] = value;
+  }
+  for (const name of Object.keys(given)) {
+    if (!script.args.some((arg) => arg.name === name)) throw new ParseError(`the script takes no --${name}`);
+  }
+  const steps = script.steps.map((one) => ({
+    ...one,
+    args: Object.fromEntries(
+      Object.entries(one.args).map(([flag, value]) => {
+        if (!value.startsWith("$")) return [flag, value];
+        const filled = values[value.slice(1)];
+        if (filled === undefined) throw new ParseError(`${value} is not one of the script's args`);
+        return [flag, filled];
+      }),
+    ),
+  }));
+  const whole = (loose       )         => {
+    if (loose._tag !== "send") return loose;
+    const program = steps.find((one) => one.name === loose.to)?.program;
+    const input = program === undefined ? undefined : programs[program]?.inputs[loose.input];
+    // An unknown step or input keeps the written mapping; the checker names the mistake.
+    const fields = input === undefined ? Object.keys(loose.wrote) : Object.keys(input);
+    return { _tag: "send", to: loose.to, input: loose.input, take: Object.fromEntries(fields.map((field) => [field, loose.wrote[field] ?? field])) };
+  };
+  const edges = script.edges.map((one) => ({
+    ...one,
+    target: whole(one.target),
+    cap: one.cap === null ? null : { ...one.cap, then: whole(one.cap.then) },
+  }));
+  // A flow's input is made whole the same way: every field the step's input takes names the field that fills it.
+  const inputs = script.inputs.map((one) => {
+    const program = steps.find((step) => step.name === one.to)?.program;
+    const inner = program === undefined ? undefined : programs[program]?.inputs[one.input];
+    const fields = inner === undefined ? Object.keys(one.wrote) : [...new Set([...Object.keys(inner), ...Object.keys(one.wrote)])];
+    return { name: one.name, to: one.to, input: one.input, text: one.text, take: Object.fromEntries(fields.map((field) => [field, one.wrote[field] ?? field])) };
+  });
+  // The budget is a room setting, not the script's: the flow that starts the script fills it in.
+  return { steps, edges, inputs, budget: null };
+};
+
+// PROTOTYPE, throwaway, never merged. A flow's data, and the pure part of running it.
+//
+// `handle` is the whole of what a flow does with one event: it takes the data, the flow's state and one heard event,
+// and gives the new state and the list of things to do. `answer` is the same for one input a person or an agent sends
+// to the flow itself. No Effect, no process: the flow program in flow.ts only saves the state and does the list. The
+// checker and the worst case below read the same data.
+
+
+// ── the data ────────────────────────────────────────────────────────────────
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+/**
+ * One input the flow itself takes, and where it goes inside: `inputs fix builder.fix`. Nothing outside a flow sends to
+ * its steps, so this line is the only way in. `take` says which field of the flow's input fills each field of the
+ * step's input, as on an edge.
+ */
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+const empty           = { steps: [], edges: [], inputs: [], budget: null };
+
+/**
+ * The one event the runner makes for a step, which no program declares: the step is gone for good.
+ * PLACEHOLDER name, the design has not named it.
+ */
+const ENDED = "ended";
+const endedFields = { reason: { kind: "text" } }         ;
+
+// ── the state and the reducers ──────────────────────────────────────────────
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+const first            = { used: {}, seen: {}, holes: [], gone: {}, ended: null, costs: {}, budget: null, asking: null, held: [] };
+
+const open = (state           )                      => state.holes.filter((hole) => hole.answeredBy === null);
+const showHole = (hole      ) => `@${hole.from}: ${hole.event} -> ?`;
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+const fill = (take                                  , fields        )         =>
+  Object.fromEntries(Object.entries(take).map(([input, event]) => [input, fields[event]                   ]));
+
+/** One heard event in, the new state and what to do out. */
+const handle = (
+  data          ,
+  state           ,
+  heard            ,
+)                                                                         => {
+  if (state.ended !== null) {
+    return { state, actions: [{ _tag: "note", note: `dropped: the flow has ended ${state.ended.ending}` }] };
+  }
+  // The runner's `ended` has no number: a step is gone once, so a second one is dropped by the `gone` list.
+  const runnerMade = heard.event === ENDED;
+  if (runnerMade && state.gone[heard.from] !== undefined) {
+    return { state, actions: [{ _tag: "note", note: `dropped: ${heard.from} was already gone` }] };
+  }
+  if (!runnerMade && heard.seq <= (state.seen[heard.from] ?? 0)) {
+    return { state, actions: [{ _tag: "note", note: `dropped: event #${heard.seq} of ${heard.from} was handled before` }] };
+  }
+
+  const used                         = { ...state.used };
+  const holes              = [...state.holes];
+  const gone                         = runnerMade ? { ...state.gone, [heard.from]: String(heard.fields["reason"]) } : { ...state.gone };
+  const actions                = [];
+  let ended                     = null;
+
+  // A cap named after this event is full again, before any edge on the event fires.
+  for (const edge of data.edges) {
+    if (edge.cap?.per?.step === heard.from && edge.cap.per.event === heard.event && (used[edge.id] ?? 0) > 0) {
+      used[edge.id] = 0;
+      actions.push({ _tag: "note", note: `the cap of [${edge.text}] is full again` });
+    }
+  }
+
+  const dig = (edge             , to               , note        ) => {
+    const hole       = { id: holes.length + 1, from: heard.from, event: heard.event, fields: heard.fields, edge: edge?.id ?? null, to, answeredBy: null };
+    holes.push(hole);
+    actions.push({ _tag: "hole", hole, note });
+  };
+
+  const go = (edge             , target        , note        ) => {
+    if (target._tag === "send") {
+      // A send to a step that is gone is never lost silently: it is a hole, and a person decides.
+      if (gone[target.to] !== undefined) dig(edge, target.to, `${target.to} is gone (${gone[target.to]}), so nothing can take ${target.input}`);
+      else actions.push({ _tag: "send", to: target.to, input: target.input, fields: fill(target.take, heard.fields), note });
+    } else if (target._tag === "hole") {
+      // The hole remembers where the event was going before the cap ran out, so an answer sent there closes it.
+      dig(edge, edge !== null && edge.target._tag === "send" ? edge.target.to : null, note);
+    } else if (ended === null) {
+      // PICK: `stopped!` takes `why` from the event when it carries one, and from the edge's own words when not.
+      const said = typeof heard.fields["why"] === "string" ? (heard.fields["why"]          ) : null;
+      const own = note !== "" ? note : runnerMade ? `${heard.from} ended (${gone[heard.from]})` : `${heard.from}: ${heard.event}`;
+      ended = { ending: target.ending, why: target.ending === "stopped" ? (said ?? own) : null };
+    }
+  };
+
+  const taking = data.edges.filter((edge) => edge.from === heard.from && edge.event === heard.event);
+  if (taking.length === 0) go(null, { _tag: "hole" }, "no edge takes this event");
+
+  for (const edge of taking) {
+    if (edge.cap === null) {
+      go(edge, edge.target, "");
+    } else if ((used[edge.id] ?? 0) < edge.cap.max) {
+      used[edge.id] = (used[edge.id] ?? 0) + 1;
+      go(edge, edge.target, `cap ${used[edge.id]} of ${edge.cap.max}`);
+    } else {
+      go(edge, edge.cap.then, `${heard.from}: ${heard.event} came after its cap of ${edge.cap.max} was used up`);
+    }
+  }
+
+  // Both edges fire first, then an ending takes effect.
+  const done = ended                      ;
+  if (done !== null) actions.push({ _tag: "end", ending: done.ending, why: done.why, note: "" });
+
+  // The budget question waits: no new turn starts, so every send is held until a person answers. An ending still ends.
+  // PICK: the flow holds every send, a ci check too, and not only those that start an agent's turn.
+  const held = [...state.held];
+  const out = actions.map((action)         => {
+    if (action._tag !== "send" || state.asking === null) return action;
+    held.push(action);
+    const fields = Object.entries(action.fields).map(([k, v]) => `${k}: ${v}`).join(", ");
+    return { _tag: "note", note: `held: ${action.to}.${action.input}${fields === "" ? "" : ` { ${fields} }`}, no new turn starts while the budget question waits` };
+  });
+
+  const seen = runnerMade ? state.seen : { ...state.seen, [heard.from]: heard.seq };
+  return { state: { ...state, used, seen, holes, gone, ended: done, held }, actions: out };
+};
+
+// ── the budget ──────────────────────────────────────────────────────────────
+
+/** One agent turn's cost, as its step tells the flow when the turn ends. Null: its harness reports none. */
+
+
+
+
+
+
+const dollars = (amount        ) => `$${amount.toFixed(2)}`;
+
+/** What the run has spent: the sum of the costs that were reported, and the turns whose cost was not. */
+const spentOf = (state           ) => {
+  const all = Object.entries(state.costs);
+  const total = Math.round(all.reduce((sum, [, cost]) => sum + (cost ?? 0), 0) * 100) / 100;
+  return { total, unreported: all.filter(([, cost]) => cost === null).map(([id]) => id) };
+};
+
+/** The run's spending as a person reads it. A cost that was not reported is named, never counted as zero. */
+const showSpent = (state           ) => {
+  const { total, unreported } = spentOf(state);
+  const of = state.budget === null ? "" : ` of ${dollars(state.budget)}`;
+  if (unreported.length === 0) return `spent ${dollars(total)}${of}`;
+  return `spent at least ${dollars(total)}${of}; ${unreported.join(", ")} not reported, not counted as $0`;
+};
+
+/**
+ * One turn's cost in. The budget is checked here, when a turn has ended, and never in the middle of one. When the total
+ * passes the budget, the flow asks a person once, and holds every send until the answer. A turn id seen before is not
+ * billed twice: a step started again after a crash rejoins its turn.
+ */
+const spend = (
+  state           ,
+  paid          ,
+)                                                                                                                           => {
+  const id = `${paid.from} turn ${paid.turn}`;
+  if (id in state.costs) return { state, actions: [{ _tag: "note", note: `not billed twice: ${id} was counted before` }] };
+  const next            = { ...state, costs: { ...state.costs, [id]: paid.cost } };
+  const check = { _tag: "note", note: `budget check: ${showSpent(next)}` }         ;
+  const { total } = spentOf(next);
+  if (next.budget === null || total <= next.budget || next.asking !== null || next.ended !== null) return { state: next, actions: [check] };
+  return {
+    state: { ...next, asking: { spent: total, budget: next.budget } },
+    actions: [check, { _tag: "ask", note: `${dollars(total)} spent of ${dollars(next.budget)}. Go on?` }],
+  };
+};
+
+/** PLACEHOLDER name: the input that answers the budget question, `budget --amount 20`. The design has not named it. */
+const BUDGET = "budget";
+
+/** Who sent an input. STAND-IN: the package carries no sender, so it travels as plain data in the message. */
+
+
+
+
+
+/** One input sent to the flow itself: its name, its fields, who sent it and the line as typed. */
+
+
+
+
+
+
+
+
+
+
+
+
+
+/**
+ * One input to the flow itself in, the new state and what to do out. A hole is the flow's question, so the answer
+ * comes to the flow: an input from a person closes the hole that was waiting to send to the same step, and an input
+ * from an agent is refused while any hole is open.
+ */
+const answer = (
+  data          ,
+  state           ,
+  said      ,
+)                                                                        => {
+  const refuse = (why        ) => ({ state, replies: [{ _tag: "refused", why }         ] });
+  if (state.ended !== null) return refuse(`the flow has ended ${state.ended.ending}`);
+  if (said.name === BUDGET) return answerBudget(state, said);
+  if (state.asking !== null) return refuse(`it waits on its budget question, and no new turn starts while it waits`);
+  const input = data.inputs.find((one) => one.name === said.name);
+  if (input === undefined) {
+    const takes = data.inputs.map((one) => one.name).join(", ");
+    return refuse(`it takes no input ${said.name}${takes === "" ? ": this script takes no inputs at all" : `, only ${takes}`}`);
+  }
+  const waiting = open(state);
+  if (waiting.length > 0 && said.by.kind === "agent") {
+    return refuse(`it is waiting on a person at [${waiting.map(showHole).join("], [")}], and an agent cannot fill a hole`);
+  }
+  const wanted = Object.values(input.take);
+  for (const field of wanted) if (said.fields[field] === undefined) return refuse(`${said.name} needs --${field}`);
+  for (const field of Object.keys(said.fields)) if (!wanted.includes(field)) return refuse(`${said.name} takes no --${field}`);
+  // PICK: a person's input for a step that is gone is refused with words. An edge's send to a gone step is a hole.
+  if (state.gone[input.to] !== undefined) return refuse(`${input.to} is gone (${state.gone[input.to]}), so nothing can take ${said.name}`);
+
+  const replies               = [{ _tag: "send", to: input.to, input: input.input, fields: fill(input.take, said.fields) }];
+  const closing = waiting.filter((hole) => hole.to === input.to);
+  for (const hole of closing) replies.push({ _tag: "answered", hole, by: said.by.name });
+  if (closing.length === 0 && waiting.length > 0) {
+    const many = waiting.length === 1 ? "1 hole stays open" : `${waiting.length} holes stay open`;
+    replies.push({ _tag: "note", note: `${many}: none was waiting to send to ${input.to}` });
+  }
+  const holes = state.holes.map((hole) => (closing.includes(hole) ? { ...hole, answeredBy: said.by.name } : hole));
+  return { state: { ...state, holes }, replies };
+};
+
+/**
+ * The answer to the budget question: a person names a new amount, and the held sends go out. Stopping the run is
+ * `stop`, as for any hole. Changing the budget when nothing asks waits: the design has not built it.
+ */
+const answerBudget = (state           , said      )                                                                        => {
+  const refuse = (why        ) => ({ state, replies: [{ _tag: "refused", why }         ] });
+  if (state.asking === null) return refuse("no budget question is open, and changing the budget on the line waits");
+  if (said.by.kind === "agent") return refuse("it is waiting on a person, and an agent cannot answer the budget question");
+  const amount = Number(said.fields["amount"]);
+  if (!Number.isFinite(amount)) return refuse(`${BUDGET} needs --amount, in dollars`);
+  if (amount <= state.asking.spent) return refuse(`${dollars(amount)} is not more than the ${dollars(state.asking.spent)} spent: name more, or stop the flow`);
+  const replies               = [
+    { _tag: "note", note: `[budget question] answered by ${said.by.name}: go on, the budget is ${dollars(amount)}` },
+    ...state.held.map((send) => ({ _tag: "send", to: send.to, input: send.input, fields: send.fields, note: "held until the answer" })         ),
+  ];
+  return { state: { ...state, budget: amount, asking: null, held: [] }, replies };
+};
+
+// ── the checker ─────────────────────────────────────────────────────────────
+
+
+
+
+
+
+
+
+const errors = (found                           ) => found.filter((one) => one.level === "error");
+const warnings = (found                           ) => found.filter((one) => one.level === "warning");
+
+
+
+/** Checks one script's data against the declarations of the programs it uses. A file leaves no event without a line. */
+const check = (data          , programs              , options                            )                            => {
+  const found                    = [];
+  const no = (code        , message        ) => void found.push({ code, message, level: "error" });
+  const warn = (code        , message        ) => void found.push({ code, message, level: "warning" });
+  const stepOf = (name        ) => data.steps.find((step) => step.name === name);
+  const declarationOf = (name        ) => {
+    const step = stepOf(name);
+    return step === undefined ? undefined : programs[step.program];
+  };
+  /** A step's events: what its program declares, and the runner's own `ended`. */
+  const eventOf = (name        , event        ) => (event === ENDED ? endedFields : declarationOf(name)?.events[event]);
+
+  const names = new Set        ();
+  for (const step of data.steps) {
+    if (names.has(step.name)) no("name-taken", `the name ${step.name} is taken`);
+    names.add(step.name);
+    const declaration = programs[step.program];
+    if (declaration === undefined) {
+      no("unknown-program", `no program ${step.program}`);
+      continue;
+    }
+    for (const flag of Object.keys(step.args)) {
+      if (!(flag in declaration.args)) no("unknown-flag", `${step.program} takes no --${flag}`);
+    }
+    for (const arg of Object.keys(declaration.args)) {
+      if (!(arg in step.args) && !(declaration.optional ?? []).includes(arg)) no("missing-arg", `${step.program} needs --${arg}`);
+    }
+  }
+
+  const fits = (edge      , target        , eventFields                                            ) => {
+    if (target._tag !== "send") return;
+    const input = declarationOf(target.to)?.inputs[target.input];
+    if (stepOf(target.to) === undefined) return no("unknown-step", `[${edge.text}] no step ${target.to}`);
+    if (input === undefined) return no("unknown-input", `[${edge.text}] ${target.to} takes no input ${target.input}`);
+    for (const [field, wants] of Object.entries(input)) {
+      const source = target.take[field] ?? field;
+      const has = eventFields[source];
+      if (has === undefined) no("edge-does-not-fit", `[${edge.text}] ${target.input} needs ${field}, and ${edge.event} carries no ${source}`);
+      else if (has.kind !== wants.kind) no("edge-does-not-fit", `[${edge.text}] ${field} is a ${wants.kind}, and ${source} is a ${has.kind}`);
+    }
+  };
+
+  for (const edge of data.edges) {
+    const fields = eventOf(edge.from, edge.event);
+    if (stepOf(edge.from) === undefined) no("unknown-step", `[${edge.text}] no step ${edge.from}`);
+    else if (fields === undefined) no("unknown-event", `[${edge.text}] ${edge.from} emits no ${edge.event}`);
+    else {
+      fits(edge, edge.target, fields);
+      if (edge.cap !== null) fits(edge, edge.cap.then, fields);
+    }
+    if (edge.cap?.per != null && eventOf(edge.cap.per.step, edge.cap.per.event) === undefined) {
+      no("unknown-event", `[${edge.text}] per names ${edge.cap.per.step}: ${edge.cap.per.event}, which nothing emits`);
+    }
+  }
+
+  // The flow's own inputs: each goes to one input of one step, and every field that input takes is filled.
+  const taken = new Set        ();
+  for (const input of data.inputs) {
+    if (taken.has(input.name)) no("input-taken", `[${input.text}] the script already takes an input ${input.name}`);
+    taken.add(input.name);
+    const inner = declarationOf(input.to)?.inputs[input.input];
+    if (stepOf(input.to) === undefined) no("unknown-step", `[${input.text}] no step ${input.to}`);
+    else if (inner === undefined) no("unknown-input", `[${input.text}] ${input.to} takes no input ${input.input}`);
+    else {
+      for (const field of Object.keys(input.take)) {
+        if (!(field in inner)) no("unknown-field", `[${input.text}] ${input.to}.${input.input} has no field ${field}`);
+      }
+    }
+  }
+
+  if (options.file) {
+    for (const step of data.steps) {
+      // The runner's `ended` needs no line: with none, a step that is gone is a hole.
+      for (const event of Object.keys(programs[step.program]?.events ?? {})) {
+        if (!data.edges.some((edge) => edge.from === step.name && edge.event === event)) {
+          no("event-without-line", `@${step.name}: ${event} has no line`);
+        }
+      }
+    }
+    // A `-> ?` waits for a person, and a person can only send what the script takes. With no input that reaches the
+    // step the event was going to, the only answer left is to stop the flow.
+    for (const edge of data.edges) {
+      const asks = edge.target._tag === "hole" || edge.cap?.then._tag === "hole";
+      if (!asks) continue;
+      const to = edge.target._tag === "send" ? edge.target.to : null;
+      const reachable = to === null ? data.inputs.length > 0 : data.inputs.some((input) => input.to === to);
+      if (!reachable) {
+        warn("hole-without-answer", `[${edge.text}] a person can only answer this -> ? by stopping the flow: the script takes no input${to === null ? "" : ` that goes to ${to}`}`);
+      }
+    }
+  }
+
+  // Every loop has a cap: with the capped edges taken out, no path leads from a step back to itself.
+  const arcs = data.edges.filter((edge) => edge.cap === null && edge.target._tag === "send");
+  const reaches = (from        , to        , walked             )          =>
+    arcs.some((edge) => {
+      const next = (edge.target                  ).to;
+      if (edge.from !== from || walked.has(edge.id)) return false;
+      return next === to || reaches(next, to, new Set([...walked, edge.id]));
+    });
+  for (const step of data.steps) {
+    if (reaches(step.name, step.name, new Set())) no("loop-without-cap", `a loop through ${step.name} has no cap`);
+  }
+
+  return found;
+};
+
+// ── the worst case, two ways ────────────────────────────────────────────────
+
+/**
+ * The worst case from the edges alone: how many times each capped edge can fire. An edge with `per` gets its `max`
+ * once, and once more for each time the event named after `per` can be taken by a capped edge (the count stops at a
+ * hole, and a cap with no such bound is "no bound").
+ */
+const worstCase = (data          )                                                                                           => {
+  const times = (edge      , walked                       )         => {
+    if (edge.cap === null) return Number.POSITIVE_INFINITY;
+    if (walked.includes(edge.id)) return Number.POSITIVE_INFINITY;
+    const per = edge.cap.per;
+    if (per === null) return edge.cap.max;
+    const refilling = data.edges.filter((other) => other.from === per.step && other.event === per.event);
+    const refills = refilling.length === 0 ? Number.POSITIVE_INFINITY : Math.max(...refilling.map((other) => times(other, [...walked, edge.id])));
+    return edge.cap.max * (1 + refills);
+  };
+  const parts = data.edges.filter((edge) => edge.cap !== null).map((edge) => ({ edge, times: times(edge, []) }));
+  return { total: parts.reduce((sum, part) => sum + part.times, 0), parts };
+};
+
+/**
+ * The worst case by trying every run: each input a step gets is answered by any one of the events its program can
+ * emit, and the search keeps the run with the most sends through capped edges. It stops at an ending and at a hole.
+ * It walks one message at a time, which is all `land.fab` needs: no event there fires two sends.
+ */
+const worstCaseBySearch = (data          , programs              , start        )                                                                 => {
+  const capped = new Set(data.edges.filter((edge) => edge.cap !== null).map((edge) => edge.id));
+  const seen = new Map                                                      ();
+
+  const walk = (state           , at        , depth        )                                               => {
+    const key = `${at}|${JSON.stringify(state.used)}`;
+    const known = seen.get(key);
+    if (known !== undefined) return known;
+    if (depth > 500) throw new Error("the search does not end: a loop has no cap");
+
+    let best                                               = { most: 0, run: [] };
+    const declaration = programs[data.steps.find((step) => step.name === at) .program] ;
+    for (const event of Object.keys(declaration.events)) {
+      const before = state.used;
+      const fields = Object.fromEntries(Object.keys(declaration.events[event] ).map((field) => [field, "x"]));
+      const next = handle(data, { ...state, seen: {} }, { from: at, seq: 1, event, fields });
+      const fired = Object.keys(next.state.used).filter((id) => capped.has(id) && (next.state.used[id] ?? 0) > (before[id] ?? 0)).length;
+      const send = next.actions.find((action) => action._tag === "send");
+      const stop = next.actions.some((action) => action._tag === "end" || action._tag === "hole") || send === undefined;
+      const rest = stop ? { most: 0, run: [] } : walk(next.state, (send                  ).to, depth + 1);
+      if (fired + rest.most >= best.most) best = { most: fired + rest.most, run: [`${at}: ${event}`, ...rest.run] };
+    }
+    seen.set(key, best);
+    return best;
+  };
+
+  return walk(first, start, 0);
+};
+
+// Throwaway. The scenario supplies the outside facts about a ticket and its one-copy order.
+// Two deliberately small in-memory substitutes. Each object models one ticket.
+// The issue has mutable fields and a timeline. The ledger file only grows.
+function observe(s) {
+  const host = s.host;
+  if (host.issue) {
+    const issue = host.issue;
+    s.status = issue.state === "open" ? "open" : issue.state_reason === "completed" ? "done" : "canceled";
+    s.opening = 1 + host.timeline.filter((x) => x.event === "reopened").length;
+    s.notes = Object.fromEntries(host.comments.map((c) => [c.marker, c.body]));
+  } else {
+    s.status = "open";
+    s.opening = 1;
+    s.notes = {};
+    for (const line of host.file) {
+      if (line.note) s.notes[line.note] = line.text;
+      else {
+        if (line.status === "open") s.opening++;
+        s.status = line.status;
+      }
+    }
+  }
+}
+function setStatus(s, status) {
+  const host = s.host;
+  if (host.issue) {
+    host.issue =
+      status === "open"
+        ? { state: "open", state_reason: "reopened" }
+        : { state: "closed", state_reason: status === "done" ? "completed" : "not_planned" };
+    host.timeline.push({ event: status === "open" ? "reopened" : "closed" });
+  } else host.file.push({ status });
+  observe(s);
+}
+function initial(provider = "github") {
+  const host =
+    provider === "github" ? { issue: { state: "open", state_reason: null }, timeline: [], comments: [] } : { file: [] };
+  const s = {
+    host,
+    seen: 1,
+    writes: 0,
+    west: null,
+    east: null,
+    matched: false,
+    waiting: null,
+    choice: null,
+    questions: 0,
+    orders: {},
+    prints: 0,
+    cost: 0,
+    unconfirmed: false,
+  };
+  observe(s);
+  return s;
+}
+
+// In memory, an unchanged title can still belong to a new opening.
+// A provider unable to tell what happened must report uncertainty.
+function changed(s) {
+  if (s.seen !== s.opening) return ["changed", { why: "Reopened since this run began" }];
+  if (s.status === "canceled") return ["changed", { why: "Canceled by someone else" }];
+  return null;
+}
+function readClose(s, ticket) {
+  return (
+    changed(s) ?? (s.status === "done" ? ["closed", { ticket }] : ["failed", { why: "Cannot confirm the last close" }])
+  );
+}
+function closeTicket(s, ticket, mode = "normal") {
+  if (mode === "unknown" || changed(s) || s.status === "done") return readClose(s, ticket);
+  if (mode === "race") {
+    // Someone closes and reopens after the last read, before the write.
+    setStatus(s, "done");
+    setStatus(s, "open");
+    // Only the simulated ledger checks the opening in the same operation as the append.
+    if (s.host.file) return readClose(s, ticket);
+  }
+  setStatus(s, "done");
+  s.writes++;
+  if (changed(s)) return ["overwrote", { why: "The stale write closed a reopened ticket. A person needs to check." }];
+  return mode === "lost" ? null : readClose(s, ticket);
+}
+function capture(s, roof, meteor, clip) {
+  if (s.matched || s[roof]) return null;
+  s[roof] = { meteor, clip };
+  if (!s.west || !s.east) return null;
+  if (s.west.meteor !== s.east.meteor) return ["mismatch", { why: "Different meteors" }];
+  s.matched = true;
+  return ["pair", { meteor, west: s.west.clip, east: s.east.clip }];
+}
+function ask(s, ticket, judge, pair) {
+  if (s.waiting || s.choice) return null;
+  const id = "q-" + ticket + "-" + s.opening + "-" + ++s.questions;
+  s.waiting = { id, judge, pair, ticket, price: 8, published: false };
+  const body =
+    judge +
+    ", choose west or east for " +
+    pair.meteor +
+    " before 02:15. One copy costs $8. Use " +
+    id +
+    " to confirm west, east or skip.";
+  return ["offered", { key: id, body }];
+}
+// A generic Tracker operation. Posting the same note twice should return the same receipt.
+function comment(s, { key, body }, mode = "normal") {
+  if (mode === "failed") return ["failed", { why: "Cannot confirm the comment" }];
+  if (s.notes[key] && s.notes[key] !== body) return ["failed", { why: "Changed text for an existing comment" }];
+  if (!s.notes[key]) {
+    if (s.host.issue) s.host.comments.push({ marker: key, body });
+    else s.host.file.push({ note: key, text: body });
+    observe(s);
+  }
+  return ["posted", { key }];
+}
+// Identity and explicit confirmation are inputs from the simulation, never read from the comment text.
+function pick(s, { id, person, side, verified, confirmed }) {
+  const q = s.waiting;
+  if (!q?.published || id !== q.id || !verified || person !== q.judge || s.status !== "open" || s.seen !== s.opening)
+    return null;
+  if (!["west", "east", "skip"].includes(side) || (side !== "skip" && !confirmed)) return null;
+  s.waiting = null;
+  s.choice = side;
+  // A reopened ticket gets a fresh question. It still buys only one copy in this shop.
+  return side === "skip"
+    ? ["declined", { why: "No print requested" }]
+    : ["picked", { clip: q.pair[side], order: "book-" + q.ticket }];
+}
+function press(s, { clip, order }, mode = "normal") {
+  if (s.orders[order] && s.orders[order] !== clip) return ["failed", { why: "Order already names another clip" }];
+  if (mode === "unknown") s.unconfirmed = true;
+  if (!s.orders[order] && !s.unconfirmed) {
+    s.orders[order] = clip;
+    s.prints++;
+    s.cost += 8;
+  }
+  return mode === "normal" && !s.unconfirmed ? ["printed", { order }] : ["uncertain", { order }];
+}
+function lookup(s, order) {
+  if (!s.orders[order]) return ["unknown", { why: "No receipt. Check the press before trying again." }];
+  s.unconfirmed = false;
+  return ["printed", { order }];
+}
+// A person starts the same order again. Keep the store's receipts and the ticket's history.
+function startAgain(s) {
+  return {
+    ...structuredClone(s),
+    seen: s.opening,
+    west: null,
+    east: null,
+    matched: false,
+    waiting: null,
+    choice: null,
+  };
+}
+
+// The page uses the prototype parser and routing functions. A button supplies an outside result.
+const scenarios = {
+  land: [
+    [
+      "Retry a build",
+      "A red build costs a fix. The reviewer sees the new commit. A later change sends it through checks again.",
+      "push fail push pass approve replace pass approve land close",
+    ],
+    [
+      "Lost reply",
+      "GitHub closes the ticket. The response goes missing. Read back the result before doing anything else.",
+      "push pass approve land lose restart check",
+    ],
+    [
+      "Noor reopens",
+      "Try to undo a deliberate reopen with a stale request. Compare a blind retry with reading the ticket first.",
+      "push pass approve land lose reopen check",
+    ],
+    [
+      "Budget on GitHub",
+      "A fix goes past $3. The budget question goes out separately. Scout tries to answer, then Ada raises the limit. A late reply changes nothing.",
+      "push fail push fake raise late pass approve land close",
+    ],
+    ["Cancel CI", "Cancel the first CI build. A late success must leave the ticket open.", "push cancel pass"],
+    [
+      "Blocked question",
+      "Try posting the budget question through an ordinary arrow like the one in meteor.fab. The paused flow holds the comment. Send it separately to let Ada answer.",
+      "push fail push raise outside raise pass approve land close",
+    ],
+    [
+      "Mid-write reopen",
+      "Someone closes and reopens just after the last read. Play with each provider. Did the old write change the ticket before Tracker noticed?",
+      "push pass approve land race",
+    ],
+  ],
+  meteor: [
+    [
+      "A meteor in stereo",
+      "Two roofs see M17. Noor chooses one view for an $8 flipbook. Look for the receipt before the ticket closes.",
+      "west east eastPick print close",
+    ],
+    [
+      "Lost print reply",
+      "The press makes one book, then goes quiet. Look up the same order after a restart.",
+      "east west eastPick lostPrint restart receipt close",
+    ],
+    [
+      "Two replies",
+      "The west camera reports twice. An old reply, an unconfirmed pick and a second choice arrive. Watch what reaches the press.",
+      "west west east old unverified eastPick westPick print close",
+    ],
+    ["Different skies", "One camera sees M17, the other sees M18. There is no pair to offer.", "west wrong"],
+    [
+      "No receipt",
+      "The shop cannot confirm the order. Leave it for a person. A second print could cost another $8.",
+      "west east westPick unknown receipt",
+    ],
+    [
+      "Past the deadline",
+      "At 02:15 the choice expires. A late reply cannot order a book.",
+      "east west deadline eastPick",
+    ],
+    [
+      "A new choice",
+      "The shop already printed east. Noor reopens the order, starts a fresh run and asks for west. Two questions, one order, no second bill.",
+      "west east eastPick print lose reopen check again west east old westPick print",
+    ],
+    ["Skip the print", "Noor declines in fabsh. A later GitHub choice cannot change that.", "east west skip eastPick"],
+  ],
+};
+const labels = {
+  push: "Builder pushes",
+  fail: "CI fails",
+  pass: "CI passes",
+  cancel: "Cancel CI",
+  approve: "Scout approves",
+  replace: "New commit arrives",
+  land: "Merge",
+  outside: "Post separately",
+  fake: "Scout tries to raise",
+  raise: "Ada raises to $20 on GitHub",
+  late: "Ada replies in fabsh",
+  again: "Start fresh run",
+  skip: "Noor skips in fabsh",
+  west: "West sees M17",
+  east: "East sees M17",
+  wrong: "East sees M18",
+  old: "Old GitHub reply",
+  unverified: "Unconfirmed pick",
+  eastPick: "Noor picks east on GitHub",
+  westPick: "Noor picks west in fabsh",
+  deadline: "Reach 02:15",
+  print: "Print one copy",
+  lostPrint: "Print, lose reply",
+  unknown: "Press goes offline",
+  receipt: "Look up order",
+  race: "Reopen during close",
+  close: "Close ticket",
+  lose: "Close, lose reply",
+  restart: "Restart flow",
+  reopen: "Noor reopens",
+  check: "Read back ticket",
+  blind: "Retry blindly",
+};
+const common = "close lose restart reopen check blind race";
+const actions = {
+  land: "push fail pass approve replace land cancel outside fake raise late " + common,
+  meteor:
+    "west east wrong old unverified eastPick westPick skip deadline print lostPrint unknown receipt again " + common,
+};
+function setup(key, index, provider = "github") {
+  const data = resolve(parse(scripts[key]), starts[key], declarations);
+  const errors = check(data, declarations, { file: true });
+  if (errors.length) throw Error(JSON.stringify(errors));
+  const meter = key === "land" && [3, 5].includes(index);
+  return {
+    key,
+    data,
+    f: { ...first, budget: meter ? 3 : 50 },
+    s: initial(provider),
+    seq: {},
+    log: [],
+    head: 0,
+    turn: 0,
+    ready: key === "land" ? "builder.start" : "cameras",
+    fields: {},
+    waitingOn: null,
+    blocked: meter && index === 5,
+    order: null,
+    ticket: starts[key].ticket,
+  };
+}
+function advance(previous, button) {
+  const m = button === "restart" ? JSON.parse(JSON.stringify(previous)) : structuredClone(previous);
+  const s = m.s;
+  const log = (msg) => m.log.push(msg);
+  const sends = (list) => {
+    for (const a of list) {
+      if (a._tag === "send") {
+        m.ready = a.to + "." + a.input;
+        m.fields = a.fields;
+        if (m.ready === "sky.east" || m.ready === "sky.west") {
+          const pair = capture(s, a.input, a.fields.meteor, a.fields.clip);
+          m.ready = "cameras";
+          if (pair) fire("sky", ...pair);
+        } else if (m.ready === "proof.ask") {
+          const offer = ask(s, m.ticket, "noor", a.fields);
+          if (offer) fire("proof", ...offer);
+        } else if (m.ready === "wall.comment") {
+          fire("wall", ...comment(s, a.fields));
+        } else if (m.ready === "proof.published" && s.waiting?.id === a.fields.key) {
+          s.waiting.published = true;
+          m.ready = "Noor’s choice";
+          log("Ticket " + m.ticket + " · " + s.notes[a.fields.key]);
+        }
+      }
+      if (a._tag === "end") m.ready = a.ending;
+      if (a._tag === "hole") m.ready = "question";
+    }
+  };
+  function fire(from, event, fields = {}) {
+    const seq = (m.seq[from] = (m.seq[from] ?? 0) + 1);
+    const result = handle(m.data, m.f, { from, event, fields, seq });
+    m.f = result.state;
+    const outgoing = result.actions
+      .map((a) =>
+        a._tag === "send" ? a.to + "." + a.input : a._tag === "end" ? a.ending + "!" : a._tag === "hole" ? "?" : a.note,
+      )
+      .join(" · ");
+    log("@" + from + " " + event + " " + Object.values(fields).join(" ") + " → " + outgoing);
+    sends(result.actions);
+    if (m.f.asking) m.ready = "budget";
+  }
+  function postBudget() {
+    const [event] = comment(s, m.waitingOn);
+    if (event === "posted") log("Ticket " + m.ticket + " · " + m.waitingOn.body);
+  }
+  function charge(from, cost) {
+    const result = spend(m.f, { from, turn: ++m.turn, cost });
+    m.f = result.state;
+    if (result.actions.some((a) => a._tag === "ask")) {
+      const key = "budget-" + m.ticket + "-" + m.turn;
+      m.waitingOn = {
+        key,
+        body: "Ada, $" + m.f.asking.spent + " spent. Raise the budget to $20? Reply to " + key + ".",
+      };
+      if (!m.blocked) postBudget();
+      else {
+        // A comparison only. Reuse meteor's comment arrow under the same pause, outside the live run.
+        const data = resolve(parse(scripts.meteor), { ...starts.meteor, ticket: m.ticket }, declarations);
+        const probe = handle(
+          data,
+          { ...first, asking: m.f.asking },
+          { from: "proof", seq: 1, event: "offered", fields: m.waitingOn },
+        );
+        log("Ordinary arrow · " + probe.actions[0].note);
+      }
+    }
+  }
+  const at = (...places) => places.includes(m.ready);
+  if (button === "restart") {
+    log("Resumed the saved flow. Outside work kept its original IDs.");
+  } else if (button === "reopen" && s.status === "done") {
+    setStatus(s, "open");
+    log("Noor reopened ticket " + m.ticket + ". Its title is unchanged.");
+  } else if (button === "again" && m.key === "meteor" && m.f.ended && s.status === "open" && s.opening !== s.seen) {
+    const next = setup("meteor", 0, s.host.file ? "ledger" : "github");
+    next.s = startAgain(s);
+    next.log = [...m.log, "New run for ticket " + m.ticket + ". Keep the receipt for book-" + m.ticket + "."];
+    return next;
+  } else if (m.f.ended) log("The flow ended. No new work.");
+  else if (button === "push" && at("builder.start", "builder.fix")) {
+    charge("builder", 2);
+    fire("builder", "pushed", { head: "c" + ++m.head });
+  } else if (at("ci.check") && ["pass", "fail", "cancel"].includes(button)) {
+    if (button === "pass") fire("ci", "passed", { head: m.fields.head });
+    else if (button === "fail") fire("ci", "failed", { why: "Test failed" });
+    else fire("ci", "canceled", { account: "noor" });
+  } else if (button === "approve" && at("reviewer.check")) {
+    charge("reviewer", 1);
+    fire("reviewer", "approved", { head: m.fields.head });
+  } else if (at("merger.ready") && button === "replace") fire("merger", "replaced", { head: "c" + ++m.head });
+  else if (at("merger.ready") && button === "land") fire("merger", "landed", { head: m.fields.head });
+  else if (button === "outside" && m.f.asking) {
+    postBudget();
+  } else if (["raise", "fake", "late"].includes(button)) {
+    if (!m.f.asking || !m.waitingOn) {
+      log("No open budget question. Ignore the reply.");
+      return m;
+    }
+    if (button !== "late" && !s.notes[m.waitingOn.key]) {
+      log("No question on the ticket yet. The comment is waiting too.");
+      return m;
+    }
+    const who = button === "fake" ? "scout" : "ada";
+    const r = answer(m.data, m.f, {
+      name: "budget",
+      by: { kind: who === "scout" ? "agent" : "person", name: who },
+      fields: { amount: 20 },
+      line: "@t7 budget --amount 20",
+    });
+    m.f = r.state;
+    log(
+      who +
+        " · " +
+        (r.replies.some((a) => a._tag === "refused")
+          ? "No valid pick. Nothing changed."
+          : "$20 confirmed. Release the waiting send."),
+    );
+    if (!r.state.asking) m.waitingOn = null;
+    sends(r.replies);
+  } else if (at("cameras") && ["west", "east", "wrong"].includes(button)) {
+    const side = button === "west" ? "west" : "east";
+    const meteor = button === "wrong" ? "M18" : "M17";
+    fire(side, "captured", { meteor, clip: side + "-" + meteor });
+  } else if (button === "deadline" && s.waiting) {
+    s.waiting = null;
+    fire("proof", "expired", { why: "No choice by 02:15" });
+  } else if (["old", "unverified", "westPick", "eastPick", "skip"].includes(button)) {
+    const r = pick(s, {
+      id: button === "old" ? (Object.keys(s.notes).find((id) => id !== s.waiting?.id) ?? "old") : s.waiting?.id,
+      verified: true,
+      person: "noor",
+      side: button === "skip" ? "skip" : button === "westPick" ? "west" : "east",
+      confirmed: button !== "unverified",
+    });
+    if (r) {
+      log(labels[button].replace("GitHub", s.host.file ? "the ledger" : "GitHub") + " · Accepted.");
+      fire("proof", ...r);
+    } else
+      log(
+        labels[button].replace("GitHub", s.host.file ? "the ledger" : "GitHub") + " · No valid pick. Nothing changed.",
+      );
+  } else if (at("press.print") && ["print", "lostPrint", "unknown"].includes(button)) {
+    m.order = m.fields.order;
+    fire("press", ...press(s, m.fields, button === "print" ? "normal" : button === "unknown" ? "unknown" : "lost"));
+  } else if (at("orders.lookup") && button === "receipt") fire("orders", ...lookup(s, m.fields.order));
+  else if (at("ticket.close") && button === "race") {
+    log("Noor closed and reopened the ticket between our read and write.");
+    fire("ticket", ...closeTicket(s, m.ticket, "race"));
+  } else if (at("ticket.close") && ["close", "lose"].includes(button)) {
+    const r = closeTicket(s, m.ticket, button === "lose" ? "lost" : "normal");
+    if (r) fire("ticket", ...r);
+    else {
+      m.ready = "read back";
+      log("Ticket closed. The reply went missing.");
+    }
+  } else if (at("read back") && button === "check") {
+    fire("ticket", ...readClose(s, m.ticket));
+  } else if (at("read back") && button === "blind") {
+    log("Unsafe example · send the old close again without checking.");
+    s.seen = s.opening;
+    fire("ticket", ...closeTicket(s, m.ticket));
+  } else log(labels[button] + " · No matching work waiting.");
+  return m;
+}
+
+return {setup,advance,labels,scenarios,actions,scripts,spentOf}})()
+</script>
+<script>
+const el=id=>document.getElementById(id)
+const {setup,advance,labels,scenarios,actions,scripts,spentOf}=demo
+let key='land',index=0,trail=[],turns=[],list=[]
+const localize=text=>el('provider').value==='ledger'?text.replaceAll('GitHub','the ledger'):text
+const tag=(text,cls,fn)=>{const b=document.createElement('button');b.textContent=localize(text);b.className=cls;b.onclick=fn;return b}
+function apply(id){turns.push(id);trail.push(advance(trail.at(-1),id));draw()}
+function select(k,i){
+  key=k;index=i;turns=[];trail=[setup(k,i,el('provider').value)]
+  const [title,guide,order]=scenarios[key][i]
+  list=order.split(' ')
+  el('land').className=k==='land'?'active':''
+  el('meteor').className=k==='meteor'?'active':''
+  el('intro').textContent=k==='land'?'Ada · forge builds, scout reviews':'Noor · Two roofs, one $8 flipbook'
+  el('title').textContent=localize(title)
+  el('guide').textContent=localize(guide)
+  el('tabs').replaceChildren(...scenarios[key].map(([n],j)=>tag(n,i===j?'active':'',()=>select(k,j))))
+  el('actions').replaceChildren(...actions[k].split(' ').map(id=>tag(labels[id],'',()=>apply(id))))
+  el('source').textContent=scripts[k]
+  el('script').textContent='Read '+k+'.fab'
+  draw()
+}
+function draw(){
+  const m=trail.at(-1),s=m.s
+  const n=turns.length
+  const custom=turns.some((a,j)=>list[j]!==a)
+  el('sequence').replaceChildren(...list.map((id,j)=>{
+    const b=tag(labels[id],!custom && j===n?'current':!custom && j<n?'past':'',()=>apply(id))
+    const marker=document.createElement('b')
+    marker.textContent=!custom && j<n?'✓':String(j+1).padStart(2,'0')
+    b.prepend(marker)
+    return b
+  }))
+  const current=el('sequence').querySelector('.current')
+  if(current) el('sequence').scrollTop=Math.max(0,current.offsetTop-el('sequence').firstChild.offsetTop-52)
+  el('next').disabled=custom||n>=list.length
+  el('progress').textContent=custom?'Free play':n+' of '+list.length
+  el('back').disabled=!n
+  el('heading').textContent='Ticket '+m.ticket+' · '+(key==='land'?'land-7 / t7':'Night shift')
+  const fields=[['Ticket',s.status+' · opening '+s.opening],['Flow',m.ready],['Close writes',s.writes],['Spent',key==='land'?'$'+spentOf(m.f).total+' of $'+m.f.budget:s.unconfirmed?'Unknown':'$'+s.cost]]
+  if(key==='meteor') fields.push(['Roof footage',[s.west?.meteor||'…',s.east?.meteor||'…'].join(' / ')],['Questions posted',Object.keys(s.notes).length],['Noor’s choice',s.choice||'None'],['Books printed',s.unconfirmed?'Unknown':s.prints],['Question',s.waiting?.id||'None'],['Order',m.order||'None'])
+  else fields.push(['Commit',m.head?'c'+m.head:'None'],['Paid turns',m.turn],['Waiting sends',m.f.held.length],['Budget question',m.f.asking?s.notes[m.waitingOn.key]?'Posted for Ada':'Held in flow':'None'])
+  el('facts').replaceChildren(...fields.map(([t,v])=>{const d=document.createElement('div'),a=document.createElement('dt'),b=document.createElement('dd');a.textContent=t;b.textContent=v;d.append(a,b);return d}))
+  el('latest').textContent=m.log.at(-1)||'Ready. Start with Next step or try the full run.'
+  el('pocket').textContent='Ticket '+m.ticket+' · '+s.status+' · '+fields[3][1]+' · '+el('latest').textContent
+  el('store').textContent=s.host.issue?'See the issue and its timeline':'See the ledger file'
+  el('stored').textContent=JSON.stringify(s.host.issue?s.host:s.host.file,null,2)
+  el('log').textContent=m.log.map((l,i)=>String(i+1).padStart(2,'0')+'  '+l).join('\n')||'Waiting for the first event.'
+  el('log').scrollTop=el('log').scrollHeight
+}
+el('land').onclick=()=>select('land',0)
+el('meteor').onclick=()=>select('meteor',0)
+el('provider').onchange=()=>select(key,index)
+el('reset').onclick=()=>select(key,index)
+el('back').onclick=()=>{if(turns.length){trail.pop();turns.pop();draw()}}
+el('next').onclick=()=>apply(list[turns.length])
+el('all').onclick=()=>{select(key,index);for(const action of list)apply(action)}
+select('land',0)
+</script>
+</html>

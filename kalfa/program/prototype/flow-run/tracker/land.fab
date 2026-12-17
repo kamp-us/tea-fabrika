@@ -1,0 +1,38 @@
+// land.fab: one ticket to a merged pull request
+from "/packs/fabrikalfa" use build, ci, review, deliver, close
+
+// A run names two agents, one to build and one to review. review refuses to start with an agent that already builds.
+args --ticket build.ticket
+     --builder build.by
+     --reviewer review.by
+
+// NOT RULED: the spelling of this line. It mirrors the args line: the script's own input, then where it goes inside.
+// Fields fit by name, as on an edge. A mapping is written where the two ends differ: inputs fix builder.fix { notes: why }
+inputs fix builder.fix
+
+build --ticket $ticket --by $builder as builder
+ci as ci
+review --by $reviewer as reviewer
+deliver as merger
+close --ticket $ticket as ticket
+
+@builder: pushed    -> @ci.check
+@builder: stuck     -> stopped!
+@reviewer: stuck    -> stopped!
+@ci: passed         -> @reviewer.check
+@ci: failed         -> @builder.fix { notes: why } max 3 per @reviewer: changes
+                       then -> stopped!
+@ci: canceled       -> stopped!
+@reviewer: changes  -> @builder.fix max 2 then -> ?
+@reviewer: approved -> @merger.ready
+@merger: landed     -> @ticket.close
+@merger: failed     -> @builder.fix { notes: why } max 1
+                       then -> stopped!
+@merger: replaced   -> @ci.check max 3
+                       then -> stopped!
+@merger: withdrawn  -> stopped!
+
+@ticket: closed     -> done!
+@ticket: changed    -> stopped!
+@ticket: overwrote  -> stopped!
+@ticket: failed     -> stopped!

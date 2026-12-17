@@ -1,0 +1,37 @@
+// One ticket is an order for one flipbook. Both cameras must see the same meteor.
+from "/packs/observatory" use camera, match, choose, print, receipt
+from "/packs/fabrikalfa" use comment, close
+
+args --ticket close.ticket
+     --judge choose.judge
+
+camera --roof west as west
+camera --roof east as east
+match as sky
+choose --ticket $ticket --judge $judge as proof
+comment --ticket $ticket as wall
+print as press
+receipt as orders
+close --ticket $ticket as ticket
+
+@west: captured    -> @sky.west
+@east: captured    -> @sky.east
+@west: missed      -> stopped!
+@east: missed      -> stopped!
+@sky: pair         -> @proof.ask
+@sky: mismatch     -> stopped!
+@proof: offered    -> @wall.comment max 1 then -> stopped!
+@wall: posted      -> @proof.published
+@wall: failed      -> stopped!
+@proof: picked     -> @press.print
+@proof: expired    -> stopped!
+@proof: declined   -> stopped!
+@press: printed    -> @ticket.close
+@press: uncertain  -> @orders.lookup
+@press: failed     -> stopped!
+@orders: printed   -> @ticket.close
+@orders: unknown   -> stopped!
+@ticket: closed    -> done!
+@ticket: changed   -> stopped!
+@ticket: overwrote  -> stopped!
+@ticket: failed    -> stopped!

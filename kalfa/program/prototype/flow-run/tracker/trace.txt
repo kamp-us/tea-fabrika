@@ -1,0 +1,1594 @@
+Budget counterexample ask → held: wall.comment { key: q1, body: Raise the budget? }, no new turn starts while the budget question waits
+land all edges fit · cap total 15
+meteor all edges fit · cap total 1
+One general ticket program also reporting edits and assignment @ticket: edited has no line / @ticket: assigned has no line · cap total 15
+Shared close needing ticket from landed [@merger: landed -> @ticket.close] close needs ticket, and landed carries no ticket · cap total 15
+
+land.fab {}
+builder  opens forge's session for ada in t7
+t7       starts builder from build: started
+t7       starts ci from ci: started
+reviewer opens scout's session for ada in t7
+t7       starts reviewer from review: started
+t7       starts merger from deliver: started
+t7       starts ticket from close: started
+builder  forge's turn 1 ends: done, $2.00
+builder  emits pushed { head: a1 }   #1
+t7       hears builder's turn 1 cost: $2.00
+          budget check: spent $2.00
+t7       hears builder: pushed { head: a1 }   #1
+          -> ci.check { head: a1 }
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+ci       got check { head: a1 }
+ci       emits passed { head: a1 }   #1
+t7       hears ci: passed { head: a1 }   #1
+          -> reviewer.check { head: a1 }
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+reviewer got check { head: a1 }
+reviewer scout's turn 1 ends: approved, $1.00
+reviewer emits approved { head: a1 }   #1
+t7       hears reviewer's turn 1 cost: $1.00
+          budget check: spent $3.00
+t7       hears reviewer: approved { head: a1 }   #1
+          -> merger.ready { head: a1 }
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+merger   got ready { head: a1 }
+merger   emits landed { head: a1 }   #1
+t7       hears merger: landed { head: a1 }   #1
+          -> ticket.close
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+ticket   emits closed { ticket: 7 }   #1
+t7       hears ticket: closed { ticket: 7 }   #1
+          -> done!
+t7       emits done   #1
+          builder: ended
+          ci: ended
+          reviewer: ended
+          merger: ended
+          ticket: ended
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+Outside 7 {"host":{"issue":{"state":"closed","state_reason":"completed"},"timeline":[{"event":"closed"}],"comments":[]},"seen":1,"writes":1,"west":null,"east":null,"matched":false,"waiting":null,"choice":null,"questions":0,"orders":{},"prints":0,"cost":0,"unconfirmed":false,"status":"done","opening":1,"notes":{}}
+
+land.fab {"plan":{"ci":["failed"],"reviewer":["changes"],"merger":["replaced"]}}
+builder  opens forge's session for ada in t7
+t7       starts builder from build: started
+t7       starts ci from ci: started
+reviewer opens scout's session for ada in t7
+t7       starts reviewer from review: started
+t7       starts merger from deliver: started
+t7       starts ticket from close: started
+builder  forge's turn 1 ends: done, $2.00
+builder  emits pushed { head: a1 }   #1
+t7       hears builder's turn 1 cost: $2.00
+          budget check: spent $2.00
+t7       hears builder: pushed { head: a1 }   #1
+          -> ci.check { head: a1 }
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+ci       got check { head: a1 }
+ci       emits failed { why: check: post.spec.ts:41 expected 2, got 3 }   #1
+t7       hears ci: failed { why: check: post.spec.ts:41 expected 2, got 3 }   #1
+          -> builder.fix { notes: check: post.spec.ts:41 expected 2, got 3 }   cap 1 of 3
+          caps: ci:failed 1/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+builder  got fix { notes: check: post.spec.ts:41 expected 2, got 3 }
+builder  forge's turn 2 ends: done, $2.00
+builder  emits pushed { head: a2 }   #2
+t7       hears builder's turn 2 cost: $2.00
+          budget check: spent $4.00
+t7       hears builder: pushed { head: a2 }   #2
+          -> ci.check { head: a2 }
+          caps: ci:failed 1/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+ci       got check { head: a2 }
+ci       emits passed { head: a2 }   #2
+t7       hears ci: passed { head: a2 }   #2
+          -> reviewer.check { head: a2 }
+          caps: ci:failed 1/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+reviewer got check { head: a2 }
+reviewer scout's turn 1 ends: changes, $1.00
+reviewer emits changes { head: a2, notes: rename the flag }   #1
+t7       hears reviewer's turn 1 cost: $1.00
+          budget check: spent $5.00
+t7       hears reviewer: changes { head: a2, notes: rename the flag }   #1
+          the cap of [@ci: failed -> @builder.fix { notes: why } max 3 per @reviewer: changes then -> stopped!] is full again
+          -> builder.fix { notes: rename the flag }   cap 1 of 2
+          caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
+builder  got fix { notes: rename the flag }
+builder  forge's turn 3 ends: done, $2.00
+builder  emits pushed { head: a3 }   #3
+t7       hears builder's turn 3 cost: $2.00
+          budget check: spent $7.00
+t7       hears builder: pushed { head: a3 }   #3
+          -> ci.check { head: a3 }
+          caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
+ci       got check { head: a3 }
+ci       emits passed { head: a3 }   #3
+t7       hears ci: passed { head: a3 }   #3
+          -> reviewer.check { head: a3 }
+          caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
+reviewer got check { head: a3 }
+reviewer scout's turn 2 ends: approved, $1.00
+reviewer emits approved { head: a3 }   #2
+t7       hears reviewer's turn 2 cost: $1.00
+          budget check: spent $8.00
+t7       hears reviewer: approved { head: a3 }   #2
+          -> merger.ready { head: a3 }
+          caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
+merger   got ready { head: a3 }
+          (a commit t7 did not make arrives on the branch, on top of a3)
+merger   emits replaced { head: a3x }   #1
+t7       hears merger: replaced { head: a3x }   #1
+          -> ci.check { head: a3x }   cap 1 of 3
+          caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 1/3
+ci       got check { head: a3x }
+ci       emits passed { head: a3x }   #4
+t7       hears ci: passed { head: a3x }   #4
+          -> reviewer.check { head: a3x }
+          caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 1/3
+reviewer got check { head: a3x }
+reviewer scout's turn 3 ends: approved, $1.00
+reviewer emits approved { head: a3x }   #3
+t7       hears reviewer's turn 3 cost: $1.00
+          budget check: spent $9.00
+t7       hears reviewer: approved { head: a3x }   #3
+          -> merger.ready { head: a3x }
+          caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 1/3
+merger   got ready { head: a3x }
+merger   emits landed { head: a3x }   #2
+t7       hears merger: landed { head: a3x }   #2
+          -> ticket.close
+          caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 1/3
+ticket   emits closed { ticket: 7 }   #1
+t7       hears ticket: closed { ticket: 7 }   #1
+          -> done!
+t7       emits done   #1
+          builder: ended
+          ci: ended
+          reviewer: ended
+          merger: ended
+          ticket: ended
+          caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 1/3
+Outside 7 {"host":{"issue":{"state":"closed","state_reason":"completed"},"timeline":[{"event":"closed"}],"comments":[]},"seen":1,"writes":1,"west":null,"east":null,"matched":false,"waiting":null,"choice":null,"questions":0,"orders":{},"prints":0,"cost":0,"unconfirmed":false,"status":"done","opening":1,"notes":{}}
+
+land.fab {"plan":{"ci":["canceled"]}}
+builder  opens forge's session for ada in t7
+t7       starts builder from build: started
+t7       starts ci from ci: started
+reviewer opens scout's session for ada in t7
+t7       starts reviewer from review: started
+t7       starts merger from deliver: started
+t7       starts ticket from close: started
+builder  forge's turn 1 ends: done, $2.00
+builder  emits pushed { head: a1 }   #1
+t7       hears builder's turn 1 cost: $2.00
+          budget check: spent $2.00
+t7       hears builder: pushed { head: a1 }   #1
+          -> ci.check { head: a1 }
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+ci       got check { head: a1 }
+ci       emits canceled { account: noor-gh }   #1
+t7       hears ci: canceled { account: noor-gh }   #1
+          -> stopped!   why: ci: canceled
+t7       emits stopped { why: ci: canceled }   #1
+          builder: ended
+          ci: ended
+          reviewer: ended
+          merger: ended
+          ticket: ended
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+Outside 7 {"host":{"issue":{"state":"open","state_reason":null},"timeline":[],"comments":[]},"seen":1,"writes":0,"west":null,"east":null,"matched":false,"waiting":null,"choice":null,"questions":0,"orders":{},"prints":0,"cost":0,"unconfirmed":false,"status":"open","opening":1,"notes":{}}
+
+land.fab {"before":"done","plan":{"ci":["canceled"]}}
+builder  opens forge's session for ada in t7
+t7       starts builder from build: started
+t7       starts ci from ci: started
+reviewer opens scout's session for ada in t7
+t7       starts reviewer from review: started
+t7       starts merger from deliver: started
+t7       starts ticket from close: started
+builder  forge's turn 1 ends: done, $2.00
+builder  emits pushed { head: a1 }   #1
+t7       hears builder's turn 1 cost: $2.00
+          budget check: spent $2.00
+t7       hears builder: pushed { head: a1 }   #1
+          -> ci.check { head: a1 }
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+ci       got check { head: a1 }
+ci       emits canceled { account: noor-gh }   #1
+t7       hears ci: canceled { account: noor-gh }   #1
+          -> stopped!   why: ci: canceled
+t7       emits stopped { why: ci: canceled }   #1
+          builder: ended
+          ci: ended
+          reviewer: ended
+          merger: ended
+          ticket: ended
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+Outside 7 {"host":{"issue":{"state":"closed","state_reason":"completed"},"timeline":[{"event":"closed"}],"comments":[]},"seen":1,"writes":0,"west":null,"east":null,"matched":false,"waiting":null,"choice":null,"questions":0,"orders":{},"prints":0,"cost":0,"unconfirmed":false,"status":"done","opening":1,"notes":{}}
+
+land.fab {"plan":{"ci":["passed+passed"],"reviewer":["changes","changes"]}}
+builder  opens forge's session for ada in t7
+t7       starts builder from build: started
+t7       starts ci from ci: started
+reviewer opens scout's session for ada in t7
+t7       starts reviewer from review: started
+t7       starts merger from deliver: started
+t7       starts ticket from close: started
+builder  forge's turn 1 ends: done, $2.00
+builder  emits pushed { head: a1 }   #1
+t7       hears builder's turn 1 cost: $2.00
+          budget check: spent $2.00
+t7       hears builder: pushed { head: a1 }   #1
+          -> ci.check { head: a1 }
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+ci       got check { head: a1 }
+ci       emits passed { head: a1 }   #1
+ci       emits passed { head: a1 }   #2
+t7       hears ci: passed { head: a1 }   #1
+          -> reviewer.check { head: a1 }
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+t7       hears ci: passed { head: a1 }   #2
+          -> reviewer.check { head: a1 }
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+reviewer got check { head: a1 }
+reviewer scout's turn 1 ends: changes, $1.00
+reviewer emits changes { head: a1, notes: rename the flag }   #1
+reviewer got check { head: a1 }
+reviewer scout's turn 2 ends: changes, $1.00
+reviewer emits changes { head: a1, notes: rename the flag }   #2
+t7       hears reviewer's turn 1 cost: $1.00
+          budget check: spent $3.00
+t7       hears reviewer: changes { head: a1, notes: rename the flag }   #1
+          -> builder.fix { notes: rename the flag }   cap 1 of 2
+          caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
+t7       hears reviewer's turn 2 cost: $1.00
+          budget check: spent $4.00
+builder  got fix { notes: rename the flag }
+builder  forge's turn 2 ends: done, $2.00
+builder  emits pushed { head: a2 }   #2
+t7       hears reviewer: changes { head: a1, notes: rename the flag }   #2
+          -> builder.fix { notes: rename the flag }   cap 2 of 2
+          caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
+t7       hears builder's turn 2 cost: $2.00
+          budget check: spent $6.00
+builder  got fix { notes: rename the flag }
+builder  forge's turn 3 ends: done, $2.00
+builder  emits pushed { head: a3 }   #3
+t7       hears builder: pushed { head: a2 }   #2
+          -> ci.check { head: a2 }
+          caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
+t7       hears builder's turn 3 cost: $2.00
+          budget check: spent $8.00
+ci       got check { head: a2 }
+ci       emits passed { head: a2 }   #3
+t7       hears builder: pushed { head: a3 }   #3
+          -> ci.check { head: a3 }
+          caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
+t7       hears ci: passed { head: a2 }   #3
+          -> reviewer.check { head: a2 }
+          caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
+ci       got check { head: a3 }
+ci       emits passed { head: a3 }   #4
+reviewer got check { head: a2 }
+reviewer scout's turn 3 ends: approved, $1.00
+reviewer emits approved { head: a2 }   #3
+t7       hears ci: passed { head: a3 }   #4
+          -> reviewer.check { head: a3 }
+          caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
+t7       hears reviewer's turn 3 cost: $1.00
+          budget check: spent $9.00
+reviewer got check { head: a3 }
+reviewer scout's turn 4 ends: approved, $1.00
+reviewer emits approved { head: a3 }   #4
+t7       hears reviewer: approved { head: a2 }   #3
+          -> merger.ready { head: a2 }
+          caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
+t7       hears reviewer's turn 4 cost: $1.00
+          budget check: spent $10.00
+merger   got ready { head: a2 }
+merger   emits landed { head: a2 }   #1
+t7       hears reviewer: approved { head: a3 }   #4
+          -> merger.ready { head: a3 }
+          caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
+t7       hears merger: landed { head: a2 }   #1
+          -> ticket.close
+          caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
+merger   got ready { head: a3 }
+merger   emits landed { head: a3 }   #2
+ticket   emits closed { ticket: 7 }   #1
+t7       hears merger: landed { head: a3 }   #2
+          -> ticket.close
+          caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
+t7       hears ticket: closed { ticket: 7 }   #1
+          -> done!
+t7       emits done   #1
+ticket   emits closed { ticket: 7 }   #2
+          builder: ended
+          ci: ended
+          reviewer: ended
+          merger: ended
+          ticket: ended
+          caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
+t7       hears ticket: closed { ticket: 7 }   #2
+          dropped: the flow has ended done
+          caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
+Outside 7 {"host":{"issue":{"state":"closed","state_reason":"completed"},"timeline":[{"event":"closed"}],"comments":[]},"seen":1,"writes":1,"west":null,"east":null,"matched":false,"waiting":null,"choice":null,"questions":0,"orders":{},"prints":0,"cost":0,"unconfirmed":false,"status":"done","opening":1,"notes":{}}
+
+land.fab {"restart":true}
+builder  opens forge's session for ada in t7
+t7       starts builder from build: started
+t7       starts ci from ci: started
+reviewer opens scout's session for ada in t7
+t7       starts reviewer from review: started
+t7       starts merger from deliver: started
+t7       starts ticket from close: started
+builder  forge's turn 1 ends: done, $2.00
+builder  emits pushed { head: a1 }   #1
+t7       hears builder's turn 1 cost: $2.00
+          budget check: spent $2.00
+t7       hears builder: pushed { head: a1 }   #1
+          -> ci.check { head: a1 }
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+ci       got check { head: a1 }
+ci       emits passed { head: a1 }   #1
+t7       hears ci: passed { head: a1 }   #1
+          -> reviewer.check { head: a1 }
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+reviewer got check { head: a1 }
+reviewer scout's turn 1 ends: approved, $1.00
+reviewer emits approved { head: a1 }   #1
+t7       hears reviewer's turn 1 cost: $1.00
+          budget check: spent $3.00
+t7       hears reviewer: approved { head: a1 }   #1
+          -> merger.ready { head: a1 }
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+merger   got ready { head: a1 }
+merger   emits landed { head: a1 }   #1
+t7       hears merger: landed { head: a1 }   #1
+          -> ticket.close
+          !! the flow's process dies here (after the first send), and its supervisor starts it again
+t7       hears merger: landed { head: a1 }   #1
+          -> ticket.close
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+ticket   emits closed { ticket: 7 }   #1
+t7       hears ticket: closed { ticket: 7 }   #1
+          -> done!
+t7       emits done   #1
+          builder: ended
+          ci: ended
+          reviewer: ended
+          merger: ended
+          ticket: ended
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+Outside 7 {"host":{"issue":{"state":"closed","state_reason":"completed"},"timeline":[{"event":"closed"}],"comments":[]},"seen":1,"writes":1,"west":null,"east":null,"matched":false,"waiting":null,"choice":null,"questions":0,"orders":{},"prints":0,"cost":0,"unconfirmed":false,"status":"done","opening":1,"notes":{}}
+
+land.fab {"close":"lost"}
+builder  opens forge's session for ada in t7
+t7       starts builder from build: started
+t7       starts ci from ci: started
+reviewer opens scout's session for ada in t7
+t7       starts reviewer from review: started
+t7       starts merger from deliver: started
+t7       starts ticket from close: started
+builder  forge's turn 1 ends: done, $2.00
+builder  emits pushed { head: a1 }   #1
+t7       hears builder's turn 1 cost: $2.00
+          budget check: spent $2.00
+t7       hears builder: pushed { head: a1 }   #1
+          -> ci.check { head: a1 }
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+ci       got check { head: a1 }
+ci       emits passed { head: a1 }   #1
+t7       hears ci: passed { head: a1 }   #1
+          -> reviewer.check { head: a1 }
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+reviewer got check { head: a1 }
+reviewer scout's turn 1 ends: approved, $1.00
+reviewer emits approved { head: a1 }   #1
+t7       hears reviewer's turn 1 cost: $1.00
+          budget check: spent $3.00
+t7       hears reviewer: approved { head: a1 }   #1
+          -> merger.ready { head: a1 }
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+merger   got ready { head: a1 }
+merger   emits landed { head: a1 }   #1
+t7       hears merger: landed { head: a1 }   #1
+          -> ticket.close
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+Tracker  close accepted, reply lost
+ticket   emits closed { ticket: 7 }   #1
+t7       hears ticket: closed { ticket: 7 }   #1
+          -> done!
+t7       emits done   #1
+          builder: ended
+          ci: ended
+          reviewer: ended
+          merger: ended
+          ticket: ended
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+Outside 7 {"host":{"issue":{"state":"closed","state_reason":"completed"},"timeline":[{"event":"closed"}],"comments":[]},"seen":1,"writes":1,"west":null,"east":null,"matched":false,"waiting":null,"choice":null,"questions":0,"orders":{},"prints":0,"cost":0,"unconfirmed":false,"status":"done","opening":1,"notes":{}}
+
+land.fab {"close":"lost","reopen":true}
+builder  opens forge's session for ada in t7
+t7       starts builder from build: started
+t7       starts ci from ci: started
+reviewer opens scout's session for ada in t7
+t7       starts reviewer from review: started
+t7       starts merger from deliver: started
+t7       starts ticket from close: started
+builder  forge's turn 1 ends: done, $2.00
+builder  emits pushed { head: a1 }   #1
+t7       hears builder's turn 1 cost: $2.00
+          budget check: spent $2.00
+t7       hears builder: pushed { head: a1 }   #1
+          -> ci.check { head: a1 }
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+ci       got check { head: a1 }
+ci       emits passed { head: a1 }   #1
+t7       hears ci: passed { head: a1 }   #1
+          -> reviewer.check { head: a1 }
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+reviewer got check { head: a1 }
+reviewer scout's turn 1 ends: approved, $1.00
+reviewer emits approved { head: a1 }   #1
+t7       hears reviewer's turn 1 cost: $1.00
+          budget check: spent $3.00
+t7       hears reviewer: approved { head: a1 }   #1
+          -> merger.ready { head: a1 }
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+merger   got ready { head: a1 }
+merger   emits landed { head: a1 }   #1
+t7       hears merger: landed { head: a1 }   #1
+          -> ticket.close
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+Tracker  close accepted, reply lost
+Noor     reopens the ticket before the read
+ticket   emits changed { why: Reopened since this run began }   #1
+t7       hears ticket: changed { why: Reopened since this run began }   #1
+          -> stopped!   why: Reopened since this run began
+t7       emits stopped { why: Reopened since this run began }   #1
+          builder: ended
+          ci: ended
+          reviewer: ended
+          merger: ended
+          ticket: ended
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+Outside 7 {"host":{"issue":{"state":"open","state_reason":"reopened"},"timeline":[{"event":"closed"},{"event":"reopened"}],"comments":[]},"seen":1,"writes":1,"west":null,"east":null,"matched":false,"waiting":null,"choice":null,"questions":0,"orders":{},"prints":0,"cost":0,"unconfirmed":false,"status":"open","opening":2,"notes":{}}
+
+land.fab {"close":"unknown"}
+builder  opens forge's session for ada in t7
+t7       starts builder from build: started
+t7       starts ci from ci: started
+reviewer opens scout's session for ada in t7
+t7       starts reviewer from review: started
+t7       starts merger from deliver: started
+t7       starts ticket from close: started
+builder  forge's turn 1 ends: done, $2.00
+builder  emits pushed { head: a1 }   #1
+t7       hears builder's turn 1 cost: $2.00
+          budget check: spent $2.00
+t7       hears builder: pushed { head: a1 }   #1
+          -> ci.check { head: a1 }
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+ci       got check { head: a1 }
+ci       emits passed { head: a1 }   #1
+t7       hears ci: passed { head: a1 }   #1
+          -> reviewer.check { head: a1 }
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+reviewer got check { head: a1 }
+reviewer scout's turn 1 ends: approved, $1.00
+reviewer emits approved { head: a1 }   #1
+t7       hears reviewer's turn 1 cost: $1.00
+          budget check: spent $3.00
+t7       hears reviewer: approved { head: a1 }   #1
+          -> merger.ready { head: a1 }
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+merger   got ready { head: a1 }
+merger   emits landed { head: a1 }   #1
+t7       hears merger: landed { head: a1 }   #1
+          -> ticket.close
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+ticket   emits failed { why: Cannot confirm the last close }   #1
+t7       hears ticket: failed { why: Cannot confirm the last close }   #1
+          -> stopped!   why: Cannot confirm the last close
+t7       emits stopped { why: Cannot confirm the last close }   #1
+          builder: ended
+          ci: ended
+          reviewer: ended
+          merger: ended
+          ticket: ended
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+Outside 7 {"host":{"issue":{"state":"open","state_reason":null},"timeline":[],"comments":[]},"seen":1,"writes":0,"west":null,"east":null,"matched":false,"waiting":null,"choice":null,"questions":0,"orders":{},"prints":0,"cost":0,"unconfirmed":false,"status":"open","opening":1,"notes":{}}
+
+land.fab {"before":"done"}
+builder  opens forge's session for ada in t7
+t7       starts builder from build: started
+t7       starts ci from ci: started
+reviewer opens scout's session for ada in t7
+t7       starts reviewer from review: started
+t7       starts merger from deliver: started
+t7       starts ticket from close: started
+builder  forge's turn 1 ends: done, $2.00
+builder  emits pushed { head: a1 }   #1
+t7       hears builder's turn 1 cost: $2.00
+          budget check: spent $2.00
+t7       hears builder: pushed { head: a1 }   #1
+          -> ci.check { head: a1 }
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+ci       got check { head: a1 }
+ci       emits passed { head: a1 }   #1
+t7       hears ci: passed { head: a1 }   #1
+          -> reviewer.check { head: a1 }
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+reviewer got check { head: a1 }
+reviewer scout's turn 1 ends: approved, $1.00
+reviewer emits approved { head: a1 }   #1
+t7       hears reviewer's turn 1 cost: $1.00
+          budget check: spent $3.00
+t7       hears reviewer: approved { head: a1 }   #1
+          -> merger.ready { head: a1 }
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+merger   got ready { head: a1 }
+merger   emits landed { head: a1 }   #1
+t7       hears merger: landed { head: a1 }   #1
+          -> ticket.close
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+ticket   emits closed { ticket: 7 }   #1
+t7       hears ticket: closed { ticket: 7 }   #1
+          -> done!
+t7       emits done   #1
+          builder: ended
+          ci: ended
+          reviewer: ended
+          merger: ended
+          ticket: ended
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+Outside 7 {"host":{"issue":{"state":"closed","state_reason":"completed"},"timeline":[{"event":"closed"}],"comments":[]},"seen":1,"writes":0,"west":null,"east":null,"matched":false,"waiting":null,"choice":null,"questions":0,"orders":{},"prints":0,"cost":0,"unconfirmed":false,"status":"done","opening":1,"notes":{}}
+
+land.fab {"before":"canceled"}
+builder  opens forge's session for ada in t7
+t7       starts builder from build: started
+t7       starts ci from ci: started
+reviewer opens scout's session for ada in t7
+t7       starts reviewer from review: started
+t7       starts merger from deliver: started
+t7       starts ticket from close: started
+builder  forge's turn 1 ends: done, $2.00
+builder  emits pushed { head: a1 }   #1
+t7       hears builder's turn 1 cost: $2.00
+          budget check: spent $2.00
+t7       hears builder: pushed { head: a1 }   #1
+          -> ci.check { head: a1 }
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+ci       got check { head: a1 }
+ci       emits passed { head: a1 }   #1
+t7       hears ci: passed { head: a1 }   #1
+          -> reviewer.check { head: a1 }
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+reviewer got check { head: a1 }
+reviewer scout's turn 1 ends: approved, $1.00
+reviewer emits approved { head: a1 }   #1
+t7       hears reviewer's turn 1 cost: $1.00
+          budget check: spent $3.00
+t7       hears reviewer: approved { head: a1 }   #1
+          -> merger.ready { head: a1 }
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+merger   got ready { head: a1 }
+merger   emits landed { head: a1 }   #1
+t7       hears merger: landed { head: a1 }   #1
+          -> ticket.close
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+ticket   emits changed { why: Canceled by someone else }   #1
+t7       hears ticket: changed { why: Canceled by someone else }   #1
+          -> stopped!   why: Canceled by someone else
+t7       emits stopped { why: Canceled by someone else }   #1
+          builder: ended
+          ci: ended
+          reviewer: ended
+          merger: ended
+          ticket: ended
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+Outside 7 {"host":{"issue":{"state":"closed","state_reason":"not_planned"},"timeline":[{"event":"closed"}],"comments":[]},"seen":1,"writes":0,"west":null,"east":null,"matched":false,"waiting":null,"choice":null,"questions":0,"orders":{},"prints":0,"cost":0,"unconfirmed":false,"status":"canceled","opening":1,"notes":{}}
+
+land.fab {"together":true}
+builder  opens forge's session for ada in t7
+t7       starts builder from build: started
+builder  opens forge's session for ada in t8
+t8       starts builder from build: started
+t7       starts ci from ci: started
+t8       starts ci from ci: started
+reviewer opens scout's session for ada in t7
+t7       starts reviewer from review: started
+reviewer opens scout's session for ada in t8
+t8       starts reviewer from review: started
+t7       starts merger from deliver: started
+t8       starts merger from deliver: started
+t7       starts ticket from close: started
+t8       starts ticket from close: started
+builder  forge's turn 1 ends: done, $2.00
+builder  emits pushed { head: a1 }   #1
+builder  forge's turn 1 ends: done, $2.00
+builder  emits pushed { head: a1 }   #1
+t7       hears builder's turn 1 cost: $2.00
+          budget check: spent $2.00
+t8       hears builder's turn 1 cost: $2.00
+          budget check: spent $2.00
+t7       hears builder: pushed { head: a1 }   #1
+          -> ci.check { head: a1 }
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+t8       hears builder: pushed { head: a1 }   #1
+          -> ci.check { head: a1 }
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+ci       got check { head: a1 }
+ci       emits passed { head: a1 }   #1
+ci       got check { head: a1 }
+ci       emits passed { head: a1 }   #1
+t7       hears ci: passed { head: a1 }   #1
+          -> reviewer.check { head: a1 }
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+t8       hears ci: passed { head: a1 }   #1
+          -> reviewer.check { head: a1 }
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+reviewer got check { head: a1 }
+reviewer scout's turn 1 ends: approved, $1.00
+reviewer emits approved { head: a1 }   #1
+reviewer got check { head: a1 }
+reviewer scout's turn 1 ends: approved, $1.00
+reviewer emits approved { head: a1 }   #1
+t7       hears reviewer's turn 1 cost: $1.00
+          budget check: spent $3.00
+t8       hears reviewer's turn 1 cost: $1.00
+          budget check: spent $3.00
+t7       hears reviewer: approved { head: a1 }   #1
+          -> merger.ready { head: a1 }
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+t8       hears reviewer: approved { head: a1 }   #1
+          -> merger.ready { head: a1 }
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+merger   got ready { head: a1 }
+merger   emits landed { head: a1 }   #1
+merger   got ready { head: a1 }
+merger   emits landed { head: a1 }   #1
+t7       hears merger: landed { head: a1 }   #1
+          -> ticket.close
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+t8       hears merger: landed { head: a1 }   #1
+          -> ticket.close
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+ticket   emits closed { ticket: 7 }   #1
+ticket   emits changed { why: Reopened since this run began }   #1
+t7       hears ticket: closed { ticket: 7 }   #1
+          -> done!
+t7       emits done   #1
+t8       hears ticket: changed { why: Reopened since this run began }   #1
+          -> stopped!   why: Reopened since this run began
+t8       emits stopped { why: Reopened since this run began }   #1
+          builder: ended
+          builder: ended
+          ci: ended
+          ci: ended
+          reviewer: ended
+          reviewer: ended
+          merger: ended
+          merger: ended
+          ticket: ended
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+          ticket: ended
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+Outside 7 {"host":{"issue":{"state":"closed","state_reason":"completed"},"timeline":[{"event":"closed"}],"comments":[]},"seen":1,"writes":1,"west":null,"east":null,"matched":false,"waiting":null,"choice":null,"questions":0,"orders":{},"prints":0,"cost":0,"unconfirmed":false,"status":"done","opening":1,"notes":{}}
+Outside 8 {"host":{"issue":{"state":"open","state_reason":"reopened"},"timeline":[{"event":"closed"},{"event":"reopened"}],"comments":[]},"seen":1,"writes":0,"west":null,"east":null,"matched":false,"waiting":null,"choice":null,"questions":0,"orders":{},"prints":0,"cost":0,"unconfirmed":false,"status":"open","opening":2,"notes":{}}
+
+land.fab {"twice":true}
+builder  opens forge's session for ada in t7
+t7       starts builder from build: started
+builder  opens forge's session for ada in second
+second   starts builder from build: started
+t7       starts ci from ci: started
+second   starts ci from ci: started
+reviewer opens scout's session for ada in t7
+t7       starts reviewer from review: started
+reviewer opens scout's session for ada in second
+second   starts reviewer from review: started
+t7       starts merger from deliver: started
+second   starts merger from deliver: started
+t7       starts ticket from close: started
+second   starts ticket from close: started
+builder  forge's turn 1 ends: done, $2.00
+builder  emits pushed { head: a1 }   #1
+builder  forge's turn 1 ends: done, $2.00
+builder  emits pushed { head: a1 }   #1
+t7       hears builder's turn 1 cost: $2.00
+          budget check: spent $2.00
+second   hears builder's turn 1 cost: $2.00
+          budget check: spent $2.00
+t7       hears builder: pushed { head: a1 }   #1
+          -> ci.check { head: a1 }
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+second   hears builder: pushed { head: a1 }   #1
+          -> ci.check { head: a1 }
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+ci       got check { head: a1 }
+ci       emits passed { head: a1 }   #1
+ci       got check { head: a1 }
+ci       emits passed { head: a1 }   #1
+t7       hears ci: passed { head: a1 }   #1
+          -> reviewer.check { head: a1 }
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+second   hears ci: passed { head: a1 }   #1
+          -> reviewer.check { head: a1 }
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+reviewer got check { head: a1 }
+reviewer scout's turn 1 ends: approved, $1.00
+reviewer emits approved { head: a1 }   #1
+reviewer got check { head: a1 }
+reviewer scout's turn 1 ends: approved, $1.00
+reviewer emits approved { head: a1 }   #1
+t7       hears reviewer's turn 1 cost: $1.00
+          budget check: spent $3.00
+second   hears reviewer's turn 1 cost: $1.00
+          budget check: spent $3.00
+t7       hears reviewer: approved { head: a1 }   #1
+          -> merger.ready { head: a1 }
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+second   hears reviewer: approved { head: a1 }   #1
+          -> merger.ready { head: a1 }
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+merger   got ready { head: a1 }
+merger   emits landed { head: a1 }   #1
+merger   got ready { head: a1 }
+merger   emits landed { head: a1 }   #1
+t7       hears merger: landed { head: a1 }   #1
+          -> ticket.close
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+second   hears merger: landed { head: a1 }   #1
+          -> ticket.close
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+ticket   emits closed { ticket: 7 }   #1
+ticket   emits closed { ticket: 7 }   #1
+t7       hears ticket: closed { ticket: 7 }   #1
+          -> done!
+t7       emits done   #1
+second   hears ticket: closed { ticket: 7 }   #1
+          -> done!
+second   emits done   #1
+          builder: ended
+          builder: ended
+          ci: ended
+          ci: ended
+          reviewer: ended
+          reviewer: ended
+          merger: ended
+          merger: ended
+          ticket: ended
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+          ticket: ended
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+Outside 7 {"host":{"issue":{"state":"closed","state_reason":"completed"},"timeline":[{"event":"closed"}],"comments":[]},"seen":1,"writes":1,"west":null,"east":null,"matched":false,"waiting":null,"choice":null,"questions":0,"orders":{},"prints":0,"cost":0,"unconfirmed":false,"status":"done","opening":1,"notes":{}}
+
+land.fab {"close":"race"}
+builder  opens forge's session for ada in t7
+t7       starts builder from build: started
+t7       starts ci from ci: started
+reviewer opens scout's session for ada in t7
+t7       starts reviewer from review: started
+t7       starts merger from deliver: started
+t7       starts ticket from close: started
+builder  forge's turn 1 ends: done, $2.00
+builder  emits pushed { head: a1 }   #1
+t7       hears builder's turn 1 cost: $2.00
+          budget check: spent $2.00
+t7       hears builder: pushed { head: a1 }   #1
+          -> ci.check { head: a1 }
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+ci       got check { head: a1 }
+ci       emits passed { head: a1 }   #1
+t7       hears ci: passed { head: a1 }   #1
+          -> reviewer.check { head: a1 }
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+reviewer got check { head: a1 }
+reviewer scout's turn 1 ends: approved, $1.00
+reviewer emits approved { head: a1 }   #1
+t7       hears reviewer's turn 1 cost: $1.00
+          budget check: spent $3.00
+t7       hears reviewer: approved { head: a1 }   #1
+          -> merger.ready { head: a1 }
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+merger   got ready { head: a1 }
+merger   emits landed { head: a1 }   #1
+t7       hears merger: landed { head: a1 }   #1
+          -> ticket.close
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+ticket   emits overwrote { why: The stale write closed a reopened ticket. A person needs to check. }   #1
+t7       hears ticket: overwrote { why: The stale write closed a reopened ticket. A person needs to check. }   #1
+          -> stopped!   why: The stale write closed a reopened ticket. A person needs to check.
+t7       emits stopped { why: The stale write closed a reopened ticket. A person needs to check. }   #1
+          builder: ended
+          ci: ended
+          reviewer: ended
+          merger: ended
+          ticket: ended
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+Outside 7 {"host":{"issue":{"state":"closed","state_reason":"completed"},"timeline":[{"event":"closed"},{"event":"reopened"},{"event":"closed"}],"comments":[]},"seen":1,"writes":1,"west":null,"east":null,"matched":false,"waiting":null,"choice":null,"questions":0,"orders":{},"prints":0,"cost":0,"unconfirmed":false,"status":"done","opening":2,"notes":{}}
+
+land.fab {"provider":"ledger","ticket":"JUL-7"}
+builder  opens forge's session for ada in t7
+t7       starts builder from build: started
+t7       starts ci from ci: started
+reviewer opens scout's session for ada in t7
+t7       starts reviewer from review: started
+t7       starts merger from deliver: started
+t7       starts ticket from close: started
+builder  forge's turn 1 ends: done, $2.00
+builder  emits pushed { head: a1 }   #1
+t7       hears builder's turn 1 cost: $2.00
+          budget check: spent $2.00
+t7       hears builder: pushed { head: a1 }   #1
+          -> ci.check { head: a1 }
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+ci       got check { head: a1 }
+ci       emits passed { head: a1 }   #1
+t7       hears ci: passed { head: a1 }   #1
+          -> reviewer.check { head: a1 }
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+reviewer got check { head: a1 }
+reviewer scout's turn 1 ends: approved, $1.00
+reviewer emits approved { head: a1 }   #1
+t7       hears reviewer's turn 1 cost: $1.00
+          budget check: spent $3.00
+t7       hears reviewer: approved { head: a1 }   #1
+          -> merger.ready { head: a1 }
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+merger   got ready { head: a1 }
+merger   emits landed { head: a1 }   #1
+t7       hears merger: landed { head: a1 }   #1
+          -> ticket.close
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+ticket   emits closed { ticket: JUL-7 }   #1
+t7       hears ticket: closed { ticket: JUL-7 }   #1
+          -> done!
+t7       emits done   #1
+          builder: ended
+          ci: ended
+          reviewer: ended
+          merger: ended
+          ticket: ended
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+Outside JUL-7 {"host":{"file":[{"status":"done"}]},"seen":1,"writes":1,"west":null,"east":null,"matched":false,"waiting":null,"choice":null,"questions":0,"orders":{},"prints":0,"cost":0,"unconfirmed":false,"status":"done","opening":1,"notes":{}}
+
+land.fab {"provider":"ledger","ticket":"JUL-7","close":"race"}
+builder  opens forge's session for ada in t7
+t7       starts builder from build: started
+t7       starts ci from ci: started
+reviewer opens scout's session for ada in t7
+t7       starts reviewer from review: started
+t7       starts merger from deliver: started
+t7       starts ticket from close: started
+builder  forge's turn 1 ends: done, $2.00
+builder  emits pushed { head: a1 }   #1
+t7       hears builder's turn 1 cost: $2.00
+          budget check: spent $2.00
+t7       hears builder: pushed { head: a1 }   #1
+          -> ci.check { head: a1 }
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+ci       got check { head: a1 }
+ci       emits passed { head: a1 }   #1
+t7       hears ci: passed { head: a1 }   #1
+          -> reviewer.check { head: a1 }
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+reviewer got check { head: a1 }
+reviewer scout's turn 1 ends: approved, $1.00
+reviewer emits approved { head: a1 }   #1
+t7       hears reviewer's turn 1 cost: $1.00
+          budget check: spent $3.00
+t7       hears reviewer: approved { head: a1 }   #1
+          -> merger.ready { head: a1 }
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+merger   got ready { head: a1 }
+merger   emits landed { head: a1 }   #1
+t7       hears merger: landed { head: a1 }   #1
+          -> ticket.close
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+ticket   emits changed { why: Reopened since this run began }   #1
+t7       hears ticket: changed { why: Reopened since this run began }   #1
+          -> stopped!   why: Reopened since this run began
+t7       emits stopped { why: Reopened since this run began }   #1
+          builder: ended
+          ci: ended
+          reviewer: ended
+          merger: ended
+          ticket: ended
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+Outside JUL-7 {"host":{"file":[{"status":"done"},{"status":"open"}]},"seen":1,"writes":0,"west":null,"east":null,"matched":false,"waiting":null,"choice":null,"questions":0,"orders":{},"prints":0,"cost":0,"unconfirmed":false,"status":"open","opening":2,"notes":{}}
+
+meteor.fab {}
+night    starts west from camera: started
+night    starts east from camera: started
+night    starts sky from match: started
+night    starts proof from choose: started
+night    starts wall from comment: started
+night    starts press from print: started
+night    starts orders from receipt: started
+night    starts ticket from close: started
+west     emits captured { meteor: M17, clip: west-M17 }   #1
+east     emits captured { meteor: M17, clip: east-M17 }   #1
+night    hears west: captured { meteor: M17, clip: west-M17 }   #1
+          -> sky.west { meteor: M17, clip: west-M17 }
+          caps: proof:offered 0/1
+night    hears east: captured { meteor: M17, clip: east-M17 }   #1
+          -> sky.east { meteor: M17, clip: east-M17 }
+          caps: proof:offered 0/1
+sky      emits pair { meteor: M17, west: west-M17, east: east-M17 }   #1
+night    hears sky: pair { meteor: M17, west: west-M17, east: east-M17 }   #1
+          -> proof.ask { meteor: M17, west: west-M17, east: east-M17 }
+          caps: proof:offered 0/1
+proof    emits offered { key: q-42-1-1, body: noor, choose west or east for M17 before 02:15. One copy costs $8. Use q-42-1-1 to confirm west, east or skip. }   #1
+night    hears proof: offered { key: q-42-1-1, body: noor, choose west or east for M17 before 02:15. One copy costs $8. Use q-42-1-1 to confirm west, east or skip. }   #1
+          -> wall.comment { key: q-42-1-1, body: noor, choose west or east for M17 before 02:15. One copy costs $8. Use q-42-1-1 to confirm west, east or skip. }   cap 1 of 1
+          caps: proof:offered 1/1
+wall     emits posted { key: q-42-1-1 }   #1
+night    hears wall: posted { key: q-42-1-1 }   #1
+          -> proof.published { key: q-42-1-1 }
+          caps: proof:offered 1/1
+GitHub   scout q-42-1-1 west confirmed → ignored
+GitHub   noor q-42-1-1-old west confirmed → ignored
+GitHub   noor q-42-1-1 east unconfirmed → ignored
+GitHub   noor q-42-1-1 east confirmed → accepted
+proof    emits picked { clip: east-M17, order: book-42 }   #2
+fabsh    noor q-42-1-1 west confirmed → ignored
+night    hears proof: picked { clip: east-M17, order: book-42 }   #2
+          -> press.print { order: book-42, clip: east-M17 }
+          caps: proof:offered 1/1
+press    emits printed { order: book-42 }   #1
+night    hears press: printed { order: book-42 }   #1
+          -> ticket.close
+          caps: proof:offered 1/1
+ticket   emits closed { ticket: 42 }   #1
+night    hears ticket: closed { ticket: 42 }   #1
+          -> done!
+night    emits done   #1
+          west: ended
+          east: ended
+          sky: ended
+          proof: ended
+          wall: ended
+          press: ended
+          orders: ended
+          ticket: ended
+          caps: proof:offered 1/1
+Outside 42 {"host":{"issue":{"state":"closed","state_reason":"completed"},"timeline":[{"event":"closed"}],"comments":[{"marker":"q-42-1-1","body":"noor, choose west or east for M17 before 02:15. One copy costs $8. Use q-42-1-1 to confirm west, east or skip."}]},"seen":1,"writes":1,"west":{"meteor":"M17","clip":"west-M17"},"east":{"meteor":"M17","clip":"east-M17"},"matched":true,"waiting":null,"choice":"east","questions":1,"orders":{"book-42":"east-M17"},"prints":1,"cost":8,"unconfirmed":false,"status":"done","opening":1,"notes":{"q-42-1-1":"noor, choose west or east for M17 before 02:15. One copy costs $8. Use q-42-1-1 to confirm west, east or skip."}}
+
+meteor.fab {"echo":true,"print":"lost"}
+night    starts west from camera: started
+night    starts east from camera: started
+night    starts sky from match: started
+night    starts proof from choose: started
+night    starts wall from comment: started
+night    starts press from print: started
+night    starts orders from receipt: started
+night    starts ticket from close: started
+west     emits captured { meteor: M17, clip: west-M17 }   #1
+west     emits captured { meteor: M17, clip: west-M17 }   #2
+east     emits captured { meteor: M17, clip: east-M17 }   #1
+night    hears west: captured { meteor: M17, clip: west-M17 }   #1
+          -> sky.west { meteor: M17, clip: west-M17 }
+          caps: proof:offered 0/1
+night    hears west: captured { meteor: M17, clip: west-M17 }   #2
+          -> sky.west { meteor: M17, clip: west-M17 }
+          caps: proof:offered 0/1
+night    hears east: captured { meteor: M17, clip: east-M17 }   #1
+          -> sky.east { meteor: M17, clip: east-M17 }
+          caps: proof:offered 0/1
+sky      emits pair { meteor: M17, west: west-M17, east: east-M17 }   #1
+night    hears sky: pair { meteor: M17, west: west-M17, east: east-M17 }   #1
+          -> proof.ask { meteor: M17, west: west-M17, east: east-M17 }
+          caps: proof:offered 0/1
+proof    emits offered { key: q-42-1-1, body: noor, choose west or east for M17 before 02:15. One copy costs $8. Use q-42-1-1 to confirm west, east or skip. }   #1
+night    hears proof: offered { key: q-42-1-1, body: noor, choose west or east for M17 before 02:15. One copy costs $8. Use q-42-1-1 to confirm west, east or skip. }   #1
+          -> wall.comment { key: q-42-1-1, body: noor, choose west or east for M17 before 02:15. One copy costs $8. Use q-42-1-1 to confirm west, east or skip. }   cap 1 of 1
+          caps: proof:offered 1/1
+wall     emits posted { key: q-42-1-1 }   #1
+night    hears wall: posted { key: q-42-1-1 }   #1
+          -> proof.published { key: q-42-1-1 }
+          caps: proof:offered 1/1
+GitHub   scout q-42-1-1 west confirmed → ignored
+GitHub   noor q-42-1-1-old west confirmed → ignored
+GitHub   noor q-42-1-1 east unconfirmed → ignored
+GitHub   noor q-42-1-1 east confirmed → accepted
+proof    emits picked { clip: east-M17, order: book-42 }   #2
+fabsh    noor q-42-1-1 west confirmed → ignored
+night    hears proof: picked { clip: east-M17, order: book-42 }   #2
+          -> press.print { order: book-42, clip: east-M17 }
+          caps: proof:offered 1/1
+press    emits uncertain { order: book-42 }   #1
+night    hears press: uncertain { order: book-42 }   #1
+          -> orders.lookup { order: book-42 }
+          caps: proof:offered 1/1
+orders   emits printed { order: book-42 }   #1
+night    hears orders: printed { order: book-42 }   #1
+          -> ticket.close
+          caps: proof:offered 1/1
+ticket   emits closed { ticket: 42 }   #1
+night    hears ticket: closed { ticket: 42 }   #1
+          -> done!
+night    emits done   #1
+          west: ended
+          east: ended
+          sky: ended
+          proof: ended
+          wall: ended
+          press: ended
+          orders: ended
+          ticket: ended
+          caps: proof:offered 1/1
+Outside 42 {"host":{"issue":{"state":"closed","state_reason":"completed"},"timeline":[{"event":"closed"}],"comments":[{"marker":"q-42-1-1","body":"noor, choose west or east for M17 before 02:15. One copy costs $8. Use q-42-1-1 to confirm west, east or skip."}]},"seen":1,"writes":1,"west":{"meteor":"M17","clip":"west-M17"},"east":{"meteor":"M17","clip":"east-M17"},"matched":true,"waiting":null,"choice":"east","questions":1,"orders":{"book-42":"east-M17"},"prints":1,"cost":8,"unconfirmed":false,"status":"done","opening":1,"notes":{"q-42-1-1":"noor, choose west or east for M17 before 02:15. One copy costs $8. Use q-42-1-1 to confirm west, east or skip."}}
+
+meteor.fab {"mismatch":true}
+night    starts west from camera: started
+night    starts east from camera: started
+night    starts sky from match: started
+night    starts proof from choose: started
+night    starts wall from comment: started
+night    starts press from print: started
+night    starts orders from receipt: started
+night    starts ticket from close: started
+west     emits captured { meteor: M17, clip: west-M17 }   #1
+east     emits captured { meteor: M18, clip: east-M18 }   #1
+night    hears west: captured { meteor: M17, clip: west-M17 }   #1
+          -> sky.west { meteor: M17, clip: west-M17 }
+          caps: proof:offered 0/1
+night    hears east: captured { meteor: M18, clip: east-M18 }   #1
+          -> sky.east { meteor: M18, clip: east-M18 }
+          caps: proof:offered 0/1
+sky      emits mismatch { why: Different meteors }   #1
+night    hears sky: mismatch { why: Different meteors }   #1
+          -> stopped!   why: Different meteors
+night    emits stopped { why: Different meteors }   #1
+          west: ended
+          east: ended
+          sky: ended
+          proof: ended
+          wall: ended
+          press: ended
+          orders: ended
+          ticket: ended
+          caps: proof:offered 0/1
+Outside 42 {"host":{"issue":{"state":"open","state_reason":null},"timeline":[],"comments":[]},"seen":1,"writes":0,"west":{"meteor":"M17","clip":"west-M17"},"east":{"meteor":"M18","clip":"east-M18"},"matched":false,"waiting":null,"choice":null,"questions":0,"orders":{},"prints":0,"cost":0,"unconfirmed":false,"status":"open","opening":1,"notes":{}}
+
+meteor.fab {"timeout":true}
+night    starts west from camera: started
+night    starts east from camera: started
+night    starts sky from match: started
+night    starts proof from choose: started
+night    starts wall from comment: started
+night    starts press from print: started
+night    starts orders from receipt: started
+night    starts ticket from close: started
+west     emits captured { meteor: M17, clip: west-M17 }   #1
+east     emits captured { meteor: M17, clip: east-M17 }   #1
+night    hears west: captured { meteor: M17, clip: west-M17 }   #1
+          -> sky.west { meteor: M17, clip: west-M17 }
+          caps: proof:offered 0/1
+night    hears east: captured { meteor: M17, clip: east-M17 }   #1
+          -> sky.east { meteor: M17, clip: east-M17 }
+          caps: proof:offered 0/1
+sky      emits pair { meteor: M17, west: west-M17, east: east-M17 }   #1
+night    hears sky: pair { meteor: M17, west: west-M17, east: east-M17 }   #1
+          -> proof.ask { meteor: M17, west: west-M17, east: east-M17 }
+          caps: proof:offered 0/1
+proof    emits offered { key: q-42-1-1, body: noor, choose west or east for M17 before 02:15. One copy costs $8. Use q-42-1-1 to confirm west, east or skip. }   #1
+night    hears proof: offered { key: q-42-1-1, body: noor, choose west or east for M17 before 02:15. One copy costs $8. Use q-42-1-1 to confirm west, east or skip. }   #1
+          -> wall.comment { key: q-42-1-1, body: noor, choose west or east for M17 before 02:15. One copy costs $8. Use q-42-1-1 to confirm west, east or skip. }   cap 1 of 1
+          caps: proof:offered 1/1
+wall     emits posted { key: q-42-1-1 }   #1
+night    hears wall: posted { key: q-42-1-1 }   #1
+          -> proof.published { key: q-42-1-1 }
+          caps: proof:offered 1/1
+proof    emits expired { why: No answer by 02:15 }   #2
+night    hears proof: expired { why: No answer by 02:15 }   #2
+          -> stopped!   why: No answer by 02:15
+night    emits stopped { why: No answer by 02:15 }   #1
+          west: ended
+          east: ended
+          sky: ended
+          proof: ended
+          wall: ended
+          press: ended
+          orders: ended
+          ticket: ended
+          caps: proof:offered 1/1
+Outside 42 {"host":{"issue":{"state":"open","state_reason":null},"timeline":[],"comments":[{"marker":"q-42-1-1","body":"noor, choose west or east for M17 before 02:15. One copy costs $8. Use q-42-1-1 to confirm west, east or skip."}]},"seen":1,"writes":0,"west":{"meteor":"M17","clip":"west-M17"},"east":{"meteor":"M17","clip":"east-M17"},"matched":true,"waiting":null,"choice":null,"questions":1,"orders":{},"prints":0,"cost":0,"unconfirmed":false,"status":"open","opening":1,"notes":{"q-42-1-1":"noor, choose west or east for M17 before 02:15. One copy costs $8. Use q-42-1-1 to confirm west, east or skip."}}
+
+meteor.fab {"print":"unknown"}
+night    starts west from camera: started
+night    starts east from camera: started
+night    starts sky from match: started
+night    starts proof from choose: started
+night    starts wall from comment: started
+night    starts press from print: started
+night    starts orders from receipt: started
+night    starts ticket from close: started
+west     emits captured { meteor: M17, clip: west-M17 }   #1
+east     emits captured { meteor: M17, clip: east-M17 }   #1
+night    hears west: captured { meteor: M17, clip: west-M17 }   #1
+          -> sky.west { meteor: M17, clip: west-M17 }
+          caps: proof:offered 0/1
+night    hears east: captured { meteor: M17, clip: east-M17 }   #1
+          -> sky.east { meteor: M17, clip: east-M17 }
+          caps: proof:offered 0/1
+sky      emits pair { meteor: M17, west: west-M17, east: east-M17 }   #1
+night    hears sky: pair { meteor: M17, west: west-M17, east: east-M17 }   #1
+          -> proof.ask { meteor: M17, west: west-M17, east: east-M17 }
+          caps: proof:offered 0/1
+proof    emits offered { key: q-42-1-1, body: noor, choose west or east for M17 before 02:15. One copy costs $8. Use q-42-1-1 to confirm west, east or skip. }   #1
+night    hears proof: offered { key: q-42-1-1, body: noor, choose west or east for M17 before 02:15. One copy costs $8. Use q-42-1-1 to confirm west, east or skip. }   #1
+          -> wall.comment { key: q-42-1-1, body: noor, choose west or east for M17 before 02:15. One copy costs $8. Use q-42-1-1 to confirm west, east or skip. }   cap 1 of 1
+          caps: proof:offered 1/1
+wall     emits posted { key: q-42-1-1 }   #1
+night    hears wall: posted { key: q-42-1-1 }   #1
+          -> proof.published { key: q-42-1-1 }
+          caps: proof:offered 1/1
+GitHub   scout q-42-1-1 west confirmed → ignored
+GitHub   noor q-42-1-1-old west confirmed → ignored
+GitHub   noor q-42-1-1 east unconfirmed → ignored
+GitHub   noor q-42-1-1 east confirmed → accepted
+proof    emits picked { clip: east-M17, order: book-42 }   #2
+fabsh    noor q-42-1-1 west confirmed → ignored
+night    hears proof: picked { clip: east-M17, order: book-42 }   #2
+          -> press.print { order: book-42, clip: east-M17 }
+          caps: proof:offered 1/1
+press    emits uncertain { order: book-42 }   #1
+night    hears press: uncertain { order: book-42 }   #1
+          -> orders.lookup { order: book-42 }
+          caps: proof:offered 1/1
+orders   emits unknown { why: No receipt. Check the press before trying again. }   #1
+night    hears orders: unknown { why: No receipt. Check the press before trying again. }   #1
+          -> stopped!   why: No receipt. Check the press before trying again.
+night    emits stopped { why: No receipt. Check the press before trying again. }   #1
+          west: ended
+          east: ended
+          sky: ended
+          proof: ended
+          wall: ended
+          press: ended
+          orders: ended
+          ticket: ended
+          caps: proof:offered 1/1
+Outside 42 {"host":{"issue":{"state":"open","state_reason":null},"timeline":[],"comments":[{"marker":"q-42-1-1","body":"noor, choose west or east for M17 before 02:15. One copy costs $8. Use q-42-1-1 to confirm west, east or skip."}]},"seen":1,"writes":0,"west":{"meteor":"M17","clip":"west-M17"},"east":{"meteor":"M17","clip":"east-M17"},"matched":true,"waiting":null,"choice":"east","questions":1,"orders":{},"prints":0,"cost":0,"unconfirmed":true,"status":"open","opening":1,"notes":{"q-42-1-1":"noor, choose west or east for M17 before 02:15. One copy costs $8. Use q-42-1-1 to confirm west, east or skip."}}
+
+meteor.fab {"fabshFirst":true}
+night    starts west from camera: started
+night    starts east from camera: started
+night    starts sky from match: started
+night    starts proof from choose: started
+night    starts wall from comment: started
+night    starts press from print: started
+night    starts orders from receipt: started
+night    starts ticket from close: started
+west     emits captured { meteor: M17, clip: west-M17 }   #1
+east     emits captured { meteor: M17, clip: east-M17 }   #1
+night    hears west: captured { meteor: M17, clip: west-M17 }   #1
+          -> sky.west { meteor: M17, clip: west-M17 }
+          caps: proof:offered 0/1
+night    hears east: captured { meteor: M17, clip: east-M17 }   #1
+          -> sky.east { meteor: M17, clip: east-M17 }
+          caps: proof:offered 0/1
+sky      emits pair { meteor: M17, west: west-M17, east: east-M17 }   #1
+night    hears sky: pair { meteor: M17, west: west-M17, east: east-M17 }   #1
+          -> proof.ask { meteor: M17, west: west-M17, east: east-M17 }
+          caps: proof:offered 0/1
+proof    emits offered { key: q-42-1-1, body: noor, choose west or east for M17 before 02:15. One copy costs $8. Use q-42-1-1 to confirm west, east or skip. }   #1
+night    hears proof: offered { key: q-42-1-1, body: noor, choose west or east for M17 before 02:15. One copy costs $8. Use q-42-1-1 to confirm west, east or skip. }   #1
+          -> wall.comment { key: q-42-1-1, body: noor, choose west or east for M17 before 02:15. One copy costs $8. Use q-42-1-1 to confirm west, east or skip. }   cap 1 of 1
+          caps: proof:offered 1/1
+wall     emits posted { key: q-42-1-1 }   #1
+night    hears wall: posted { key: q-42-1-1 }   #1
+          -> proof.published { key: q-42-1-1 }
+          caps: proof:offered 1/1
+GitHub   scout q-42-1-1 west confirmed → ignored
+GitHub   noor q-42-1-1-old west confirmed → ignored
+GitHub   noor q-42-1-1 east unconfirmed → ignored
+fabsh    noor q-42-1-1 west confirmed → accepted
+proof    emits picked { clip: west-M17, order: book-42 }   #2
+GitHub   noor q-42-1-1 east confirmed → ignored
+night    hears proof: picked { clip: west-M17, order: book-42 }   #2
+          -> press.print { order: book-42, clip: west-M17 }
+          caps: proof:offered 1/1
+press    emits printed { order: book-42 }   #1
+night    hears press: printed { order: book-42 }   #1
+          -> ticket.close
+          caps: proof:offered 1/1
+ticket   emits closed { ticket: 42 }   #1
+night    hears ticket: closed { ticket: 42 }   #1
+          -> done!
+night    emits done   #1
+          west: ended
+          east: ended
+          sky: ended
+          proof: ended
+          wall: ended
+          press: ended
+          orders: ended
+          ticket: ended
+          caps: proof:offered 1/1
+Outside 42 {"host":{"issue":{"state":"closed","state_reason":"completed"},"timeline":[{"event":"closed"}],"comments":[{"marker":"q-42-1-1","body":"noor, choose west or east for M17 before 02:15. One copy costs $8. Use q-42-1-1 to confirm west, east or skip."}]},"seen":1,"writes":1,"west":{"meteor":"M17","clip":"west-M17"},"east":{"meteor":"M17","clip":"east-M17"},"matched":true,"waiting":null,"choice":"west","questions":1,"orders":{"book-42":"west-M17"},"prints":1,"cost":8,"unconfirmed":false,"status":"done","opening":1,"notes":{"q-42-1-1":"noor, choose west or east for M17 before 02:15. One copy costs $8. Use q-42-1-1 to confirm west, east or skip."}}
+
+meteor.fab {"decline":true}
+night    starts west from camera: started
+night    starts east from camera: started
+night    starts sky from match: started
+night    starts proof from choose: started
+night    starts wall from comment: started
+night    starts press from print: started
+night    starts orders from receipt: started
+night    starts ticket from close: started
+west     emits captured { meteor: M17, clip: west-M17 }   #1
+east     emits captured { meteor: M17, clip: east-M17 }   #1
+night    hears west: captured { meteor: M17, clip: west-M17 }   #1
+          -> sky.west { meteor: M17, clip: west-M17 }
+          caps: proof:offered 0/1
+night    hears east: captured { meteor: M17, clip: east-M17 }   #1
+          -> sky.east { meteor: M17, clip: east-M17 }
+          caps: proof:offered 0/1
+sky      emits pair { meteor: M17, west: west-M17, east: east-M17 }   #1
+night    hears sky: pair { meteor: M17, west: west-M17, east: east-M17 }   #1
+          -> proof.ask { meteor: M17, west: west-M17, east: east-M17 }
+          caps: proof:offered 0/1
+proof    emits offered { key: q-42-1-1, body: noor, choose west or east for M17 before 02:15. One copy costs $8. Use q-42-1-1 to confirm west, east or skip. }   #1
+night    hears proof: offered { key: q-42-1-1, body: noor, choose west or east for M17 before 02:15. One copy costs $8. Use q-42-1-1 to confirm west, east or skip. }   #1
+          -> wall.comment { key: q-42-1-1, body: noor, choose west or east for M17 before 02:15. One copy costs $8. Use q-42-1-1 to confirm west, east or skip. }   cap 1 of 1
+          caps: proof:offered 1/1
+wall     emits posted { key: q-42-1-1 }   #1
+night    hears wall: posted { key: q-42-1-1 }   #1
+          -> proof.published { key: q-42-1-1 }
+          caps: proof:offered 1/1
+GitHub   scout q-42-1-1 west confirmed → ignored
+GitHub   noor q-42-1-1-old west confirmed → ignored
+GitHub   noor q-42-1-1 east unconfirmed → ignored
+fabsh    noor q-42-1-1 skip confirmed → accepted
+proof    emits declined { why: No print requested }   #2
+GitHub   noor q-42-1-1 east confirmed → ignored
+fabsh    noor q-42-1-1 west confirmed → ignored
+night    hears proof: declined { why: No print requested }   #2
+          -> stopped!   why: No print requested
+night    emits stopped { why: No print requested }   #1
+          west: ended
+          east: ended
+          sky: ended
+          proof: ended
+          wall: ended
+          press: ended
+          orders: ended
+          ticket: ended
+          caps: proof:offered 1/1
+Outside 42 {"host":{"issue":{"state":"open","state_reason":null},"timeline":[],"comments":[{"marker":"q-42-1-1","body":"noor, choose west or east for M17 before 02:15. One copy costs $8. Use q-42-1-1 to confirm west, east or skip."}]},"seen":1,"writes":0,"west":{"meteor":"M17","clip":"west-M17"},"east":{"meteor":"M17","clip":"east-M17"},"matched":true,"waiting":null,"choice":"skip","questions":1,"orders":{},"prints":0,"cost":0,"unconfirmed":false,"status":"open","opening":1,"notes":{"q-42-1-1":"noor, choose west or east for M17 before 02:15. One copy costs $8. Use q-42-1-1 to confirm west, east or skip."}}
+
+meteor.fab {"comment":"failed"}
+night    starts west from camera: started
+night    starts east from camera: started
+night    starts sky from match: started
+night    starts proof from choose: started
+night    starts wall from comment: started
+night    starts press from print: started
+night    starts orders from receipt: started
+night    starts ticket from close: started
+west     emits captured { meteor: M17, clip: west-M17 }   #1
+east     emits captured { meteor: M17, clip: east-M17 }   #1
+night    hears west: captured { meteor: M17, clip: west-M17 }   #1
+          -> sky.west { meteor: M17, clip: west-M17 }
+          caps: proof:offered 0/1
+night    hears east: captured { meteor: M17, clip: east-M17 }   #1
+          -> sky.east { meteor: M17, clip: east-M17 }
+          caps: proof:offered 0/1
+sky      emits pair { meteor: M17, west: west-M17, east: east-M17 }   #1
+night    hears sky: pair { meteor: M17, west: west-M17, east: east-M17 }   #1
+          -> proof.ask { meteor: M17, west: west-M17, east: east-M17 }
+          caps: proof:offered 0/1
+proof    emits offered { key: q-42-1-1, body: noor, choose west or east for M17 before 02:15. One copy costs $8. Use q-42-1-1 to confirm west, east or skip. }   #1
+night    hears proof: offered { key: q-42-1-1, body: noor, choose west or east for M17 before 02:15. One copy costs $8. Use q-42-1-1 to confirm west, east or skip. }   #1
+          -> wall.comment { key: q-42-1-1, body: noor, choose west or east for M17 before 02:15. One copy costs $8. Use q-42-1-1 to confirm west, east or skip. }   cap 1 of 1
+          caps: proof:offered 1/1
+wall     emits failed { why: Cannot confirm the comment }   #1
+night    hears wall: failed { why: Cannot confirm the comment }   #1
+          -> stopped!   why: Cannot confirm the comment
+night    emits stopped { why: Cannot confirm the comment }   #1
+          west: ended
+          east: ended
+          sky: ended
+          proof: ended
+          wall: ended
+          press: ended
+          orders: ended
+          ticket: ended
+          caps: proof:offered 1/1
+Outside 42 {"host":{"issue":{"state":"open","state_reason":null},"timeline":[],"comments":[]},"seen":1,"writes":0,"west":{"meteor":"M17","clip":"west-M17"},"east":{"meteor":"M17","clip":"east-M17"},"matched":true,"waiting":{"id":"q-42-1-1","judge":"noor","pair":{"meteor":"M17","west":"west-M17","east":"east-M17"},"ticket":"42","price":8,"published":false},"choice":null,"questions":1,"orders":{},"prints":0,"cost":0,"unconfirmed":false,"status":"open","opening":1,"notes":{}}
+
+meteor.fab {"provider":"ledger","ticket":"ORION-42","echo":true,"print":"lost"}
+night    starts west from camera: started
+night    starts east from camera: started
+night    starts sky from match: started
+night    starts proof from choose: started
+night    starts wall from comment: started
+night    starts press from print: started
+night    starts orders from receipt: started
+night    starts ticket from close: started
+west     emits captured { meteor: M17, clip: west-M17 }   #1
+west     emits captured { meteor: M17, clip: west-M17 }   #2
+east     emits captured { meteor: M17, clip: east-M17 }   #1
+night    hears west: captured { meteor: M17, clip: west-M17 }   #1
+          -> sky.west { meteor: M17, clip: west-M17 }
+          caps: proof:offered 0/1
+night    hears west: captured { meteor: M17, clip: west-M17 }   #2
+          -> sky.west { meteor: M17, clip: west-M17 }
+          caps: proof:offered 0/1
+night    hears east: captured { meteor: M17, clip: east-M17 }   #1
+          -> sky.east { meteor: M17, clip: east-M17 }
+          caps: proof:offered 0/1
+sky      emits pair { meteor: M17, west: west-M17, east: east-M17 }   #1
+night    hears sky: pair { meteor: M17, west: west-M17, east: east-M17 }   #1
+          -> proof.ask { meteor: M17, west: west-M17, east: east-M17 }
+          caps: proof:offered 0/1
+proof    emits offered { key: q-ORION-42-1-1, body: noor, choose west or east for M17 before 02:15. One copy costs $8. Use q-ORION-42-1-1 to confirm west, east or skip. }   #1
+night    hears proof: offered { key: q-ORION-42-1-1, body: noor, choose west or east for M17 before 02:15. One copy costs $8. Use q-ORION-42-1-1 to confirm west, east or skip. }   #1
+          -> wall.comment { key: q-ORION-42-1-1, body: noor, choose west or east for M17 before 02:15. One copy costs $8. Use q-ORION-42-1-1 to confirm west, east or skip. }   cap 1 of 1
+          caps: proof:offered 1/1
+wall     emits posted { key: q-ORION-42-1-1 }   #1
+night    hears wall: posted { key: q-ORION-42-1-1 }   #1
+          -> proof.published { key: q-ORION-42-1-1 }
+          caps: proof:offered 1/1
+Ledger   scout q-ORION-42-1-1 west confirmed → ignored
+Ledger   noor q-ORION-42-1-1-old west confirmed → ignored
+Ledger   noor q-ORION-42-1-1 east unconfirmed → ignored
+Ledger   noor q-ORION-42-1-1 east confirmed → accepted
+proof    emits picked { clip: east-M17, order: book-ORION-42 }   #2
+fabsh    noor q-ORION-42-1-1 west confirmed → ignored
+night    hears proof: picked { clip: east-M17, order: book-ORION-42 }   #2
+          -> press.print { order: book-ORION-42, clip: east-M17 }
+          caps: proof:offered 1/1
+press    emits uncertain { order: book-ORION-42 }   #1
+night    hears press: uncertain { order: book-ORION-42 }   #1
+          -> orders.lookup { order: book-ORION-42 }
+          caps: proof:offered 1/1
+orders   emits printed { order: book-ORION-42 }   #1
+night    hears orders: printed { order: book-ORION-42 }   #1
+          -> ticket.close
+          caps: proof:offered 1/1
+ticket   emits closed { ticket: ORION-42 }   #1
+night    hears ticket: closed { ticket: ORION-42 }   #1
+          -> done!
+night    emits done   #1
+          west: ended
+          east: ended
+          sky: ended
+          proof: ended
+          wall: ended
+          press: ended
+          orders: ended
+          ticket: ended
+          caps: proof:offered 1/1
+Outside ORION-42 {"host":{"file":[{"note":"q-ORION-42-1-1","text":"noor, choose west or east for M17 before 02:15. One copy costs $8. Use q-ORION-42-1-1 to confirm west, east or skip."},{"status":"done"}]},"seen":1,"writes":1,"west":{"meteor":"M17","clip":"west-M17"},"east":{"meteor":"M17","clip":"east-M17"},"matched":true,"waiting":null,"choice":"east","questions":1,"orders":{"book-ORION-42":"east-M17"},"prints":1,"cost":8,"unconfirmed":false,"status":"done","opening":1,"notes":{"q-ORION-42-1-1":"noor, choose west or east for M17 before 02:15. One copy costs $8. Use q-ORION-42-1-1 to confirm west, east or skip."}}
+
+meteor.fab {"provider":"ledger","ticket":"ORION-42","close":"lost","reopen":true}
+night    starts west from camera: started
+night    starts east from camera: started
+night    starts sky from match: started
+night    starts proof from choose: started
+night    starts wall from comment: started
+night    starts press from print: started
+night    starts orders from receipt: started
+night    starts ticket from close: started
+west     emits captured { meteor: M17, clip: west-M17 }   #1
+east     emits captured { meteor: M17, clip: east-M17 }   #1
+night    hears west: captured { meteor: M17, clip: west-M17 }   #1
+          -> sky.west { meteor: M17, clip: west-M17 }
+          caps: proof:offered 0/1
+night    hears east: captured { meteor: M17, clip: east-M17 }   #1
+          -> sky.east { meteor: M17, clip: east-M17 }
+          caps: proof:offered 0/1
+sky      emits pair { meteor: M17, west: west-M17, east: east-M17 }   #1
+night    hears sky: pair { meteor: M17, west: west-M17, east: east-M17 }   #1
+          -> proof.ask { meteor: M17, west: west-M17, east: east-M17 }
+          caps: proof:offered 0/1
+proof    emits offered { key: q-ORION-42-1-1, body: noor, choose west or east for M17 before 02:15. One copy costs $8. Use q-ORION-42-1-1 to confirm west, east or skip. }   #1
+night    hears proof: offered { key: q-ORION-42-1-1, body: noor, choose west or east for M17 before 02:15. One copy costs $8. Use q-ORION-42-1-1 to confirm west, east or skip. }   #1
+          -> wall.comment { key: q-ORION-42-1-1, body: noor, choose west or east for M17 before 02:15. One copy costs $8. Use q-ORION-42-1-1 to confirm west, east or skip. }   cap 1 of 1
+          caps: proof:offered 1/1
+wall     emits posted { key: q-ORION-42-1-1 }   #1
+night    hears wall: posted { key: q-ORION-42-1-1 }   #1
+          -> proof.published { key: q-ORION-42-1-1 }
+          caps: proof:offered 1/1
+Ledger   scout q-ORION-42-1-1 west confirmed → ignored
+Ledger   noor q-ORION-42-1-1-old west confirmed → ignored
+Ledger   noor q-ORION-42-1-1 east unconfirmed → ignored
+Ledger   noor q-ORION-42-1-1 east confirmed → accepted
+proof    emits picked { clip: east-M17, order: book-ORION-42 }   #2
+fabsh    noor q-ORION-42-1-1 west confirmed → ignored
+night    hears proof: picked { clip: east-M17, order: book-ORION-42 }   #2
+          -> press.print { order: book-ORION-42, clip: east-M17 }
+          caps: proof:offered 1/1
+press    emits printed { order: book-ORION-42 }   #1
+night    hears press: printed { order: book-ORION-42 }   #1
+          -> ticket.close
+          caps: proof:offered 1/1
+Tracker  close accepted, reply lost
+Noor     reopens the ticket before the read
+ticket   emits changed { why: Reopened since this run began }   #1
+night    hears ticket: changed { why: Reopened since this run began }   #1
+          -> stopped!   why: Reopened since this run began
+night    emits stopped { why: Reopened since this run began }   #1
+          west: ended
+          east: ended
+          sky: ended
+          proof: ended
+          wall: ended
+          press: ended
+          orders: ended
+          ticket: ended
+          caps: proof:offered 1/1
+Outside ORION-42 {"host":{"file":[{"note":"q-ORION-42-1-1","text":"noor, choose west or east for M17 before 02:15. One copy costs $8. Use q-ORION-42-1-1 to confirm west, east or skip."},{"status":"done"},{"status":"open"}]},"seen":1,"writes":1,"west":{"meteor":"M17","clip":"west-M17"},"east":{"meteor":"M17","clip":"east-M17"},"matched":true,"waiting":null,"choice":"east","questions":1,"orders":{"book-ORION-42":"east-M17"},"prints":1,"cost":8,"unconfirmed":false,"status":"open","opening":2,"notes":{"q-ORION-42-1-1":"noor, choose west or east for M17 before 02:15. One copy costs $8. Use q-ORION-42-1-1 to confirm west, east or skip."}}
+
+meteor.fab {"close":"lost","reopen":true}
+night    starts west from camera: started
+night    starts east from camera: started
+night    starts sky from match: started
+night    starts proof from choose: started
+night    starts wall from comment: started
+night    starts press from print: started
+night    starts orders from receipt: started
+night    starts ticket from close: started
+west     emits captured { meteor: M17, clip: west-M17 }   #1
+east     emits captured { meteor: M17, clip: east-M17 }   #1
+night    hears west: captured { meteor: M17, clip: west-M17 }   #1
+          -> sky.west { meteor: M17, clip: west-M17 }
+          caps: proof:offered 0/1
+night    hears east: captured { meteor: M17, clip: east-M17 }   #1
+          -> sky.east { meteor: M17, clip: east-M17 }
+          caps: proof:offered 0/1
+sky      emits pair { meteor: M17, west: west-M17, east: east-M17 }   #1
+night    hears sky: pair { meteor: M17, west: west-M17, east: east-M17 }   #1
+          -> proof.ask { meteor: M17, west: west-M17, east: east-M17 }
+          caps: proof:offered 0/1
+proof    emits offered { key: q-42-1-1, body: noor, choose west or east for M17 before 02:15. One copy costs $8. Use q-42-1-1 to confirm west, east or skip. }   #1
+night    hears proof: offered { key: q-42-1-1, body: noor, choose west or east for M17 before 02:15. One copy costs $8. Use q-42-1-1 to confirm west, east or skip. }   #1
+          -> wall.comment { key: q-42-1-1, body: noor, choose west or east for M17 before 02:15. One copy costs $8. Use q-42-1-1 to confirm west, east or skip. }   cap 1 of 1
+          caps: proof:offered 1/1
+wall     emits posted { key: q-42-1-1 }   #1
+night    hears wall: posted { key: q-42-1-1 }   #1
+          -> proof.published { key: q-42-1-1 }
+          caps: proof:offered 1/1
+GitHub   scout q-42-1-1 west confirmed → ignored
+GitHub   noor q-42-1-1-old west confirmed → ignored
+GitHub   noor q-42-1-1 east unconfirmed → ignored
+GitHub   noor q-42-1-1 east confirmed → accepted
+proof    emits picked { clip: east-M17, order: book-42 }   #2
+fabsh    noor q-42-1-1 west confirmed → ignored
+night    hears proof: picked { clip: east-M17, order: book-42 }   #2
+          -> press.print { order: book-42, clip: east-M17 }
+          caps: proof:offered 1/1
+press    emits printed { order: book-42 }   #1
+night    hears press: printed { order: book-42 }   #1
+          -> ticket.close
+          caps: proof:offered 1/1
+Tracker  close accepted, reply lost
+Noor     reopens the ticket before the read
+ticket   emits changed { why: Reopened since this run began }   #1
+night    hears ticket: changed { why: Reopened since this run began }   #1
+          -> stopped!   why: Reopened since this run began
+night    emits stopped { why: Reopened since this run began }   #1
+          west: ended
+          east: ended
+          sky: ended
+          proof: ended
+          wall: ended
+          press: ended
+          orders: ended
+          ticket: ended
+          caps: proof:offered 1/1
+Outside 42 {"host":{"issue":{"state":"open","state_reason":"reopened"},"timeline":[{"event":"closed"},{"event":"reopened"}],"comments":[{"marker":"q-42-1-1","body":"noor, choose west or east for M17 before 02:15. One copy costs $8. Use q-42-1-1 to confirm west, east or skip."}]},"seen":1,"writes":1,"west":{"meteor":"M17","clip":"west-M17"},"east":{"meteor":"M17","clip":"east-M17"},"matched":true,"waiting":null,"choice":"east","questions":1,"orders":{"book-42":"east-M17"},"prints":1,"cost":8,"unconfirmed":false,"status":"open","opening":2,"notes":{"q-42-1-1":"noor, choose west or east for M17 before 02:15. One copy costs $8. Use q-42-1-1 to confirm west, east or skip."}}
+
+meteor.fab {"secondRun":"same clip"}
+night    starts west from camera: started
+night    starts east from camera: started
+night    starts sky from match: started
+night    starts proof from choose: started
+night    starts wall from comment: started
+night    starts press from print: started
+night    starts orders from receipt: started
+night    starts ticket from close: started
+west     emits captured { meteor: M17, clip: west-M17 }   #1
+east     emits captured { meteor: M17, clip: east-M17 }   #1
+night    hears west: captured { meteor: M17, clip: west-M17 }   #1
+          -> sky.west { meteor: M17, clip: west-M17 }
+          caps: proof:offered 0/1
+night    hears east: captured { meteor: M17, clip: east-M17 }   #1
+          -> sky.east { meteor: M17, clip: east-M17 }
+          caps: proof:offered 0/1
+sky      emits pair { meteor: M17, west: west-M17, east: east-M17 }   #1
+night    hears sky: pair { meteor: M17, west: west-M17, east: east-M17 }   #1
+          -> proof.ask { meteor: M17, west: west-M17, east: east-M17 }
+          caps: proof:offered 0/1
+proof    emits offered { key: q-42-2-2, body: noor, choose west or east for M17 before 02:15. One copy costs $8. Use q-42-2-2 to confirm west, east or skip. }   #1
+night    hears proof: offered { key: q-42-2-2, body: noor, choose west or east for M17 before 02:15. One copy costs $8. Use q-42-2-2 to confirm west, east or skip. }   #1
+          -> wall.comment { key: q-42-2-2, body: noor, choose west or east for M17 before 02:15. One copy costs $8. Use q-42-2-2 to confirm west, east or skip. }   cap 1 of 1
+          caps: proof:offered 1/1
+wall     emits posted { key: q-42-2-2 }   #1
+night    hears wall: posted { key: q-42-2-2 }   #1
+          -> proof.published { key: q-42-2-2 }
+          caps: proof:offered 1/1
+GitHub   scout q-42-2-2 west confirmed → ignored
+GitHub   noor q-42-1-1 west confirmed → ignored
+GitHub   noor q-42-2-2 east unconfirmed → ignored
+GitHub   noor q-42-2-2 east confirmed → accepted
+proof    emits picked { clip: east-M17, order: book-42 }   #2
+fabsh    noor q-42-2-2 west confirmed → ignored
+night    hears proof: picked { clip: east-M17, order: book-42 }   #2
+          -> press.print { order: book-42, clip: east-M17 }
+          caps: proof:offered 1/1
+press    emits printed { order: book-42 }   #1
+night    hears press: printed { order: book-42 }   #1
+          -> ticket.close
+          caps: proof:offered 1/1
+ticket   emits closed { ticket: 42 }   #1
+night    hears ticket: closed { ticket: 42 }   #1
+          -> done!
+night    emits done   #1
+          west: ended
+          east: ended
+          sky: ended
+          proof: ended
+          wall: ended
+          press: ended
+          orders: ended
+          ticket: ended
+          caps: proof:offered 1/1
+Outside 42 {"host":{"issue":{"state":"closed","state_reason":"completed"},"timeline":[{"event":"closed"},{"event":"reopened"},{"event":"closed"}],"comments":[{"marker":"q-42-1-1","body":"noor, choose west or east for M17 before 02:15. One copy costs $8. Use q-42-1-1 to confirm west, east or skip."},{"marker":"q-42-2-2","body":"noor, choose west or east for M17 before 02:15. One copy costs $8. Use q-42-2-2 to confirm west, east or skip."}]},"seen":2,"writes":2,"west":{"meteor":"M17","clip":"west-M17"},"east":{"meteor":"M17","clip":"east-M17"},"matched":true,"waiting":null,"choice":"east","questions":2,"orders":{"book-42":"east-M17"},"prints":1,"cost":8,"unconfirmed":false,"status":"done","opening":2,"notes":{"q-42-1-1":"noor, choose west or east for M17 before 02:15. One copy costs $8. Use q-42-1-1 to confirm west, east or skip.","q-42-2-2":"noor, choose west or east for M17 before 02:15. One copy costs $8. Use q-42-2-2 to confirm west, east or skip."}}
+
+meteor.fab {"secondRun":"other clip","fabshFirst":true}
+night    starts west from camera: started
+night    starts east from camera: started
+night    starts sky from match: started
+night    starts proof from choose: started
+night    starts wall from comment: started
+night    starts press from print: started
+night    starts orders from receipt: started
+night    starts ticket from close: started
+west     emits captured { meteor: M17, clip: west-M17 }   #1
+east     emits captured { meteor: M17, clip: east-M17 }   #1
+night    hears west: captured { meteor: M17, clip: west-M17 }   #1
+          -> sky.west { meteor: M17, clip: west-M17 }
+          caps: proof:offered 0/1
+night    hears east: captured { meteor: M17, clip: east-M17 }   #1
+          -> sky.east { meteor: M17, clip: east-M17 }
+          caps: proof:offered 0/1
+sky      emits pair { meteor: M17, west: west-M17, east: east-M17 }   #1
+night    hears sky: pair { meteor: M17, west: west-M17, east: east-M17 }   #1
+          -> proof.ask { meteor: M17, west: west-M17, east: east-M17 }
+          caps: proof:offered 0/1
+proof    emits offered { key: q-42-2-2, body: noor, choose west or east for M17 before 02:15. One copy costs $8. Use q-42-2-2 to confirm west, east or skip. }   #1
+night    hears proof: offered { key: q-42-2-2, body: noor, choose west or east for M17 before 02:15. One copy costs $8. Use q-42-2-2 to confirm west, east or skip. }   #1
+          -> wall.comment { key: q-42-2-2, body: noor, choose west or east for M17 before 02:15. One copy costs $8. Use q-42-2-2 to confirm west, east or skip. }   cap 1 of 1
+          caps: proof:offered 1/1
+wall     emits posted { key: q-42-2-2 }   #1
+night    hears wall: posted { key: q-42-2-2 }   #1
+          -> proof.published { key: q-42-2-2 }
+          caps: proof:offered 1/1
+GitHub   scout q-42-2-2 west confirmed → ignored
+GitHub   noor q-42-1-1 west confirmed → ignored
+GitHub   noor q-42-2-2 east unconfirmed → ignored
+fabsh    noor q-42-2-2 west confirmed → accepted
+proof    emits picked { clip: west-M17, order: book-42 }   #2
+GitHub   noor q-42-2-2 east confirmed → ignored
+night    hears proof: picked { clip: west-M17, order: book-42 }   #2
+          -> press.print { order: book-42, clip: west-M17 }
+          caps: proof:offered 1/1
+press    emits failed { why: Order already names another clip }   #1
+night    hears press: failed { why: Order already names another clip }   #1
+          -> stopped!   why: Order already names another clip
+night    emits stopped { why: Order already names another clip }   #1
+          west: ended
+          east: ended
+          sky: ended
+          proof: ended
+          wall: ended
+          press: ended
+          orders: ended
+          ticket: ended
+          caps: proof:offered 1/1
+Outside 42 {"host":{"issue":{"state":"open","state_reason":"reopened"},"timeline":[{"event":"closed"},{"event":"reopened"}],"comments":[{"marker":"q-42-1-1","body":"noor, choose west or east for M17 before 02:15. One copy costs $8. Use q-42-1-1 to confirm west, east or skip."},{"marker":"q-42-2-2","body":"noor, choose west or east for M17 before 02:15. One copy costs $8. Use q-42-2-2 to confirm west, east or skip."}]},"seen":2,"writes":1,"west":{"meteor":"M17","clip":"west-M17"},"east":{"meteor":"M17","clip":"east-M17"},"matched":true,"waiting":null,"choice":"west","questions":2,"orders":{"book-42":"east-M17"},"prints":1,"cost":8,"unconfirmed":false,"status":"open","opening":2,"notes":{"q-42-1-1":"noor, choose west or east for M17 before 02:15. One copy costs $8. Use q-42-1-1 to confirm west, east or skip.","q-42-2-2":"noor, choose west or east for M17 before 02:15. One copy costs $8. Use q-42-2-2 to confirm west, east or skip."}}

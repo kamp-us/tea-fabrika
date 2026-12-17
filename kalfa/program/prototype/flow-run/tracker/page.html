@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Who closes the ticket? · fabsh</title>
+<style>
+*{box-sizing:border-box}body{background:#f5f4ed;color:#172522;margin:0;font:15px/1.48 system-ui,sans-serif;--green:#096650;--line:#d5d9cf}
+main{max-width:1150px;margin:auto;padding:30px 28px}header,.row,nav,.controls,.steps{display:flex;align-items:center;gap:9px;flex-wrap:wrap}header,.row{justify-content:space-between}header{border-bottom:1px solid var(--line);padding-bottom:15px}header b{font-size:20px;letter-spacing:-.8px}small,h2,header span,dt{font:600 11px/1.5 ui-monospace,monospace;letter-spacing:1.15px;text-transform:uppercase;color:#53655e}
+h1{font:normal clamp(32px,4vw,46px)/1.08 Georgia,serif;letter-spacing:-1.5px;margin:25px 0 7px}
+h2{margin:0 0 11px}p{margin:6px 0 16px;color:#43564e;max-width:86ch}nav{margin:19px 0 14px}button,select{font:inherit;font-size:13px;cursor:pointer;padding:7px 11px;color:inherit;border:1px solid #ced6ce;background:#fffefa;border-radius:7px}
+button:hover{border-color:var(--green);color:var(--green)}button.active,button.main{background:var(--green);border-color:var(--green);color:white}
+button:disabled{cursor:default;opacity:.48}button:focus-visible,summary:focus-visible{outline:3px solid #459d7f;outline-offset:3px}
+nav button{font:600 15px ui-monospace,monospace;padding:11px 19px}nav span{color:#5b6a61;font-size:13px}
+.grid{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:16px;align-items:start}
+section{min-width:0;background:#fffefa;border:1px solid var(--line);border-radius:13px;padding:20px}
+.steps{gap:6px}.steps button{border:none;background:#f0f2eb}.steps button.active{background:#d2eee2;color:#074d39}
+h3{font-family:Georgia,serif;font-size:24px;font-weight:normal;margin:19px 0 6px;line-height:1.2}
+#sequence{display:grid;gap:4px;max-height:315px;overflow:auto;margin:14px 0}#sequence button{text-align:left;border:1px solid transparent}#sequence b{display:inline-block;width:34px;font:12px ui-monospace,monospace}
+#sequence button.current{border-color:#73a997;color:var(--green);font-weight:650;background:#f2faf6}
+#sequence button.past{color:#59766c}
+.row button{font-weight:550}.controls{gap:6px}details{margin-top:16px;border-top:1px solid var(--line);padding-top:14px}summary{cursor:pointer;font-weight:620;color:var(--green);font-size:14px}details p{font-size:13px}
+dl{margin:0 0 14px;display:grid;grid-template-columns:1fr 1fr;gap:12px}dl div{border-top:1px solid var(--line);padding-top:9px;min-width:0}dd{margin:2px 0;overflow-wrap:anywhere;font-size:17px;font-weight:530}#latest{background:#e3f1e9;color:#144e3f;border-radius:6px;font-size:14px;padding:12px;overflow-wrap:anywhere}pre{background:#132823;color:#e5eee9;padding:16px;border-radius:8px;font:13px/1.6 ui-monospace,monospace;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;margin:10px 0 0}#log{max-height:226px;min-height:86px}#source{white-space:pre;overflow-wrap:normal}
+footer{font-size:12px;color:#59655e;margin:20px 0}#reset{margin-left:auto}#pocket{display:none}label{font-size:13px}select{margin-left:6px}
+@media(max-width:760px){main{padding:14px}#pocket{display:block;background:#e3f1e9;color:#144e3f;border-radius:6px;padding:9px 10px;font-size:13px;overflow-wrap:anywhere}#source{white-space:pre-wrap;overflow-wrap:anywhere}.grid{grid-template-columns:1fr}section{padding:14px}#sequence{max-height:140px}nav span{width:100%;order:4}header span{font-size:10px}dd{font-size:15px}}
+</style>
+<main>
+<header><b>fabsh / Tracker</b><span>Throwaway prototype · Offline</span></header>
+<h1>Who closes the ticket?</h1>
+<p>Can one close step serve a pull request and a meteor flipbook? Try a lost reply or a late change of mind. The flow decides when to close. Tracker reports what happened.</p>
+<nav><button id="land">land.fab</button><button id="meteor">meteor.fab</button><span id="intro"></span><label>Simulate<select id="provider"><option value="github">GitHub issues</option><option value="ledger">A ledger file</option></select></label><button id="reset">Reset</button></nav>
+<div class="grid">
+<section>
+<h2>Choose a run</h2><div id="tabs" class="steps"></div><h3 id="title"></h3><p id="guide"></p>
+<div class="row"><button class="main" id="next">Next step</button><small id="progress"></small><button id="all">Play full run</button></div>
+<p id="pocket"></p><div id="sequence"></div>
+<details open><summary>Try another action</summary><p>Press any button, even out of order. Reset to return to the guided run.</p><div id="actions" class="controls"></div></details>
+</section>
+<section><h2 id="heading">Ticket</h2><dl id="facts"></dl>
+<p id="latest" role="status"></p>
+<div class="row"><small>Messages · newest last</small><button id="back">Undo last step</button></div>
+<pre id="log"></pre><details><summary id="store">Storage</summary><pre id="stored"></pre></details><details open><summary id="script">Flow</summary><pre id="source"></pre></details></section>
+</div>
+<footer>In memory only. The original flow prototype handles the arrows, caps and budget. Buttons simulate the programs, account checks, prices, GitHub and the print shop. Restart reloads a snapshot. The simulated issue accepts an unconditional update. The simulated ledger checks for a reopen when appending. Neither uses a live service. Real providers may lack a reliable history.</footer>
+</main>
+<script>
+/*MODULE*/
+</script>
+<script>
+const el=id=>document.getElementById(id)
+const {setup,advance,labels,scenarios,actions,scripts,spentOf}=demo
+let key='land',index=0,trail=[],turns=[],list=[]
+const localize=text=>el('provider').value==='ledger'?text.replaceAll('GitHub','the ledger'):text
+const tag=(text,cls,fn)=>{const b=document.createElement('button');b.textContent=localize(text);b.className=cls;b.onclick=fn;return b}
+function apply(id){turns.push(id);trail.push(advance(trail.at(-1),id));draw()}
+function select(k,i){
+  key=k;index=i;turns=[];trail=[setup(k,i,el('provider').value)]
+  const [title,guide,order]=scenarios[key][i]
+  list=order.split(' ')
+  el('land').className=k==='land'?'active':''
+  el('meteor').className=k==='meteor'?'active':''
+  el('intro').textContent=k==='land'?'Ada · forge builds, scout reviews':'Noor · Two roofs, one $8 flipbook'
+  el('title').textContent=localize(title)
+  el('guide').textContent=localize(guide)
+  el('tabs').replaceChildren(...scenarios[key].map(([n],j)=>tag(n,i===j?'active':'',()=>select(k,j))))
+  el('actions').replaceChildren(...actions[k].split(' ').map(id=>tag(labels[id],'',()=>apply(id))))
+  el('source').textContent=scripts[k]
+  el('script').textContent='Read '+k+'.fab'
+  draw()
+}
+function draw(){
+  const m=trail.at(-1),s=m.s
+  const n=turns.length
+  const custom=turns.some((a,j)=>list[j]!==a)
+  el('sequence').replaceChildren(...list.map((id,j)=>{
+    const b=tag(labels[id],!custom && j===n?'current':!custom && j<n?'past':'',()=>apply(id))
+    const marker=document.createElement('b')
+    marker.textContent=!custom && j<n?'✓':String(j+1).padStart(2,'0')
+    b.prepend(marker)
+    return b
+  }))
+  const current=el('sequence').querySelector('.current')
+  if(current) el('sequence').scrollTop=Math.max(0,current.offsetTop-el('sequence').firstChild.offsetTop-52)
+  el('next').disabled=custom||n>=list.length
+  el('progress').textContent=custom?'Free play':n+' of '+list.length
+  el('back').disabled=!n
+  el('heading').textContent='Ticket '+m.ticket+' · '+(key==='land'?'land-7 / t7':'Night shift')
+  const fields=[['Ticket',s.status+' · opening '+s.opening],['Flow',m.ready],['Close writes',s.writes],['Spent',key==='land'?'$'+spentOf(m.f).total+' of $'+m.f.budget:s.unconfirmed?'Unknown':'$'+s.cost]]
+  if(key==='meteor') fields.push(['Roof footage',[s.west?.meteor||'…',s.east?.meteor||'…'].join(' / ')],['Questions posted',Object.keys(s.notes).length],['Noor’s choice',s.choice||'None'],['Books printed',s.unconfirmed?'Unknown':s.prints],['Question',s.waiting?.id||'None'],['Order',m.order||'None'])
+  else fields.push(['Commit',m.head?'c'+m.head:'None'],['Paid turns',m.turn],['Waiting sends',m.f.held.length],['Budget question',m.f.asking?s.notes[m.waitingOn.key]?'Posted for Ada':'Held in flow':'None'])
+  el('facts').replaceChildren(...fields.map(([t,v])=>{const d=document.createElement('div'),a=document.createElement('dt'),b=document.createElement('dd');a.textContent=t;b.textContent=v;d.append(a,b);return d}))
+  el('latest').textContent=m.log.at(-1)||'Ready. Start with Next step or try the full run.'
+  el('pocket').textContent='Ticket '+m.ticket+' · '+s.status+' · '+fields[3][1]+' · '+el('latest').textContent
+  el('store').textContent=s.host.issue?'See the issue and its timeline':'See the ledger file'
+  el('stored').textContent=JSON.stringify(s.host.issue?s.host:s.host.file,null,2)
+  el('log').textContent=m.log.map((l,i)=>String(i+1).padStart(2,'0')+'  '+l).join('\n')||'Waiting for the first event.'
+  el('log').scrollTop=el('log').scrollHeight
+}
+el('land').onclick=()=>select('land',0)
+el('meteor').onclick=()=>select('meteor',0)
+el('provider').onchange=()=>select(key,index)
+el('reset').onclick=()=>select(key,index)
+el('back').onclick=()=>{if(turns.length){trail.pop();turns.pop();draw()}}
+el('next').onclick=()=>apply(list[turns.length])
+el('all').onclick=()=>{select(key,index);for(const action of list)apply(action)}
+select('land',0)
+</script>
+</html>
