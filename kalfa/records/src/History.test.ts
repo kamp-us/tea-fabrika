@@ -102,7 +102,7 @@ const LOG = [
 // Plants: drop `--no-renames`; keep every deletion of a path; keep the oldest deletion of a path.
 it.effect.prop(
   "L11 property: `deleted` runs exactly `git -C <top> log --diff-filter=D --no-renames --name-only -z --format=%x01%h -- *.md` and reads its output into one deletion per path, the newest, newest first",
-  { list: commits, top: pick(["/repo", "/home/me/notes"]) },
+  { list: commits, top: pick(["/repo", "/house/notes"]) },
   ({ list, top }) =>
     Effect.gen(function* () {
       const git = spawner(() => ({ code: 0, stdout: printed(list) }));

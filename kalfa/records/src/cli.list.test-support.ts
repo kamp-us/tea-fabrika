@@ -34,7 +34,7 @@ const rooted = Layer.effect(
 const byCodeUnits = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 /** The home folder `~` names, `$HOME`: not the user's settings folder, `$KALFA_HOME`. */
-export const HOME_FOLDER = "/home/me";
+export const HOME_FOLDER = "/house";
 
 /** A `History` that dies on any call: the listing verbs never read git history. */
 const noHistory = Layer.succeed(History)(
