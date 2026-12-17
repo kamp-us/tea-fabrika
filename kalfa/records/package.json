@@ -1,7 +1,7 @@
 {
   "name": "@kalfa/records",
   "version": "0.1.1",
-  "description": "The repo's records: the Records service lists each record kind and its records with their summaries, `kalfa records` prints those lists, and the checks on the map of instruction files and the runbooks.",
+  "description": "The repo's records: the Records service lists each record kind and its records with their summaries and finds the records a wording is in, `kalfa records` prints those lists and searches, and the checks on the map of instruction files and the runbooks.",
   "homepage": "https://github.com/kamp-us/tea-fabrika/tree/main/kalfa/records#readme",
   "license": "MIT",
   "repository": {
@@ -20,8 +20,10 @@
   "exports": {
     "./cli": "./src/cli.ts",
     "./Finding": "./src/Finding.ts",
+    "./History": "./src/History.ts",
     "./RecordKind": "./src/RecordKind.ts",
     "./Records": "./src/Records.ts",
+    "./Search": "./src/Search.ts",
     "./Settings": "./src/Settings.ts",
     "./package.json": "./package.json"
   },
@@ -29,8 +31,10 @@
     "exports": {
       "./cli": "./dist/cli.js",
       "./Finding": "./dist/Finding.js",
+      "./History": "./dist/History.js",
       "./RecordKind": "./dist/RecordKind.js",
       "./Records": "./dist/Records.js",
+      "./Search": "./dist/Search.js",
       "./Settings": "./dist/Settings.js",
       "./package.json": "./package.json"
     },
@@ -40,6 +44,7 @@
     "build": "tsdown",
     "prepack": "tsdown",
     "test": "vitest run --exclude '**/*.{visual,repo}.test.*'",
+    "test:integration": "vitest run --config vitest.integration.config.ts",
     "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {

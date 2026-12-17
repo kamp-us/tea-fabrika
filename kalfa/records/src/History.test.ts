@@ -26,7 +26,7 @@ const spawner = (answer: (args: ReadonlyArray<string>) => Reply) => {
   const layer = Layer.succeed(ChildProcessSpawner.ChildProcessSpawner)(
     ChildProcessSpawner.make((command) =>
       Effect.sync(() => {
-        const args = ChildProcess.isStandardCommand(command) ? command.args : [];
+        const args = ChildProcess.isStandardCommand(command) ? command.args.map(String) : [];
 
         calls.push(args);
 
@@ -194,11 +194,11 @@ it.effect("scenario: a git that cannot start fails each call with a `HistoryErro
     const errors = yield* Effect.gen(function* () {
       const history = yield* History;
 
-      return yield* Effect.all(
-        [history.top("/repo"), history.remotes("/repo"), history.deleted("/repo")].map((call) =>
-          Effect.flip(call).pipe(Effect.map((error) => error._tag)),
-        ),
-      );
+      return yield* Effect.all([
+        Effect.flip(history.top("/repo")),
+        Effect.flip(history.remotes("/repo")),
+        Effect.flip(history.deleted("/repo")),
+      ]).pipe(Effect.map((errors) => errors.map((error) => error._tag)));
     }).pipe(Effect.provide(History.layer.pipe(Layer.provide(failing))));
 
     expect(errors).toEqual(["HistoryError", "HistoryError", "HistoryError"]);

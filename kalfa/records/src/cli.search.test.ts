@@ -279,7 +279,7 @@ it.effect.prop(
         })),
       );
       // The more line is there only when lines were left out.
-      expect(printed.filter((line) => / more$/u.test(line)).length).toBe(
+      expect(printed.filter((line) => line.endsWith(" more")).length).toBe(
         expected.filter(({ n }) => n > max).length,
       );
     }),

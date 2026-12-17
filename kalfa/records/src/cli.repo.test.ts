@@ -12,6 +12,7 @@ import { Command } from "effect/cli";
 import { TestConsole } from "effect/testing";
 
 import { records } from "./cli.ts";
+import { History } from "./History.ts";
 import { Tracked } from "./Tracked.ts";
 
 const repo = join(import.meta.dirname, "../../..");
@@ -32,6 +33,14 @@ const layer = Layer.mergeAll(
   rooted,
   // Only `check` reads the tracked files, and this law runs no check.
   Layer.succeed(Tracked, { files: Effect.die("the listing reads no tracked files") }),
+  // Only `search` reads git history, and this law runs no search.
+  Layer.succeed(History)(
+    History.of({
+      top: () => Effect.die("the listing reads no history"),
+      remotes: () => Effect.die("the listing reads no history"),
+      deleted: () => Effect.die("the listing reads no history"),
+    }),
+  ),
   ConfigProvider.layer(ConfigProvider.fromUnknown({ KALFA_HOME: join(repo, ".kalfa", "no-home") })),
   // The folders `kalfa` gives every subcommand: this run is at the repo's root.
   Layer.succeed(Subcommand.Folders)({ root: repo, here: repo }),
