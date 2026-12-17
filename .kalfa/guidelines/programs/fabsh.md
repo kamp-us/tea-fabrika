@@ -3,12 +3,11 @@ summary: fabsh's language as it stands, with what each kind of line means, one c
 ---
 
 **Proposed 2026-12-16.** Written again from the decisions and ticket answers of 2026-12-10 to 2026-12-16. It replaces
-the page approved on 2026-12-06, whose pipes, bare input words, `dismiss`, `agents` and `#room` prefixes are gone.
+the page approved on 2026-12-06.
 
 This page says what a person or an agent types in fabsh, and what a `.fab` file holds. How it looks is on
 [fabsh's screen](./fabsh-screen.md). What each word means is in [fabsh's glossary](../../../kalfa/fabsh/GLOSSARY.md).
-Where this page and an older ticket answer differ, this page is right: the answers were written while the design
-moved, and "Older spellings" below lists what to stop copying. Every rule here is **designed**: no fabsh code and no
+Where this page and an older ticket answer differ, this page is right. Every rule here is **designed**: no fabsh code and no
 flow code is on main.
 
 ## The one script
@@ -158,8 +157,7 @@ any other word      a program to start    the room's flow   build --ticket 7 --b
 - A name is a label. A process is its id: saved state and sends follow the id, a restart keeps it, and a fresh start
   under an old name is a new process that begins with nothing. A name is looked up once, when the line is read
   ([0140](../../decisions/0140-a-process-is-its-id-saved-state-and-sends-follow-it-and-a-name-is-only-a-label.md)).
-- A name is free the moment its process is gone for good, and the event `released` says so. There is no `release`
-  line and no `as t7 until done` ([0140](../../decisions/0140-a-process-is-its-id-saved-state-and-sends-follow-it-and-a-name-is-only-a-label.md)).
+- A name is free the moment its process is gone for good, and the event `released` says so. ([0140](../../decisions/0140-a-process-is-its-id-saved-state-and-sends-follow-it-and-a-name-is-only-a-label.md)).
 - A name lives in a flow or at the top. A room scopes no names. Lookup goes the flow's own steps, then the top
   ([0137](../../decisions/0137-a-name-is-a-label-an-id-is-made-once-and-a-restart-keeps-the-id.md)).
 - You send to a name in the place where it was given. A name started at a room's prompt takes inputs from whoever
@@ -227,34 +225,13 @@ any other word      a program to start    the room's flow   build --ticket 7 --b
   A line that fails is reported and skipped, so a broken profile never stops a login
   ([What is a flow's data, and does a ticket's run run as one flow?](https://github.com/kamp-us/tea-fabrika/issues/3494#issuecomment-7670136886)).
 - An agent lives under its person, at `/users/<user>/agents/<agent>`. Its model and effort are whatever its person
-  set. Changing them is a typed input to the agent that asks first, and `summon` has no model or effort slot
+  set. Changing them is a typed input to the agent that asks first
   ([What is fabsh as a program that turns a line into a flow?](https://github.com/kamp-us/tea-fabrika/issues/3508#issuecomment-7679648304)).
 - Whatever a process does for an input, it does as that input's sender, and a message carries everyone behind it
   ([0133](../../decisions/0133-whatever-a-process-does-for-an-input-it-does-as-that-inputs-sender.md), [0143](../../decisions/0143-a-message-carries-everyone-behind-it-and-it-passes-only-if-all-of-them-may-do-it.md)).
 - An agent's mode is ask by default: what it wires waits for its person's yes. Answering a question, setting a mode,
   changing access and changing an agent's config are permissions that start off for agents. The first language has no
   spelling for setting one ([0149](../../decisions/0149-no-rule-in-fabsh-names-a-kind-of-member-the-four-things-closed-to-agents-become-permissions-that-start-off.md)).
-
-## Older spellings, and what replaced each
-
-These are still in ticket answers and in a few decisions' examples. None of them is current.
-
-```text
-you may find                         write instead                    why
-from "/project/kamp-us/packs/x" use  from /packs/x use                no quotes; the root is the project
-land ... short for flow land.fab     use land, then land ...          a bare name never finds a file
-@t7/builder fix                      @t7 fix, with an inputs line     a flow takes its own inputs
-as t7 until done, release t7         as t7                            a name is free when its process is gone
-green, red                           passed, failed                   ci's words
-merge as merger, merged, conflict    deliver as merger, landed, ...   Delivery's words
-hole                                 question, notice, refusal, ended four things had one word
-dismiss, agents, jobs, tell          stop or kill, ps                 six words
-a | b                                edges                            no pipe in the first language
-split right, a bare input word       @name input                      a typed input starts with @name
-#bug-17 @scout ...                   # @scout ..., typed in that room a # line posts to its own room
-summon claude haiku high as scout    summon <program> as <name>       an agent's person sets model and effort
---builder forge                      --builder @forge                 a name carries @
-```
 
 ## What this page cannot tell us
 
@@ -265,11 +242,8 @@ summon claude haiku high as scout    summon <program> as <name>       an agent's
   design has written a script from a cold start.
 - Still takes: an edge that sends to a gone step shows a notice, and a `-> ?` in a script with no `inputs` line is a
   checker error.
-- How a person joins or forks a room from a line is not designed. The older `join` and `fork` lines are not among the
-  six words.
+- How a person joins or forks a room from a line is not designed.
 - With no `$( )`, a value sent by hand is copied off the screen. The first run will tell whether that hurts.
 - Whether a name that is free at once needs a guard: someone types `@t7 fix` a minute after a rerun and reaches the
   new run.
-- The rules the 2026-12-06 page had on one parse that colors, Tab and refusals all read, on exact name matching and on
-  kept-back names (`all`, `here`, `everyone`, `me`) were not ruled again. The screen page carries Tab and refusals;
-  the rest is unsaid.
+- Not ruled: whether a name must match exactly, and which names are kept back.
