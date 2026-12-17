@@ -82,7 +82,10 @@ export const goodGlob = Arbitrary.all({
   not: pick([false, false, true]),
 }).pipe(Arbitrary.map(({ parts, not }) => `${not ? "!" : ""}${parts.join("/")}`));
 
-/** (b) The six faults of a glob: empty, `!` alone, a leading `/`, a `\`, and an empty, `.` or `..` part. */
+/**
+ * (b) The faults of a glob: empty, `!` alone, a leading `/`, a `\`, an empty, `.` or `..` part, and a brace that
+ * expands to a `..` part, which only `PathFilter` itself sees.
+ */
 export const GLOB_FAULTS = [
   "empty",
   "! alone",
@@ -91,6 +94,7 @@ export const GLOB_FAULTS = [
   "empty part",
   ". part",
   ".. part",
+  "brace to ..",
 ] as const;
 
 /** (b) A good glob broken one way. Each is still a string, so it reaches the glob check. */
@@ -112,6 +116,8 @@ export const brokenGlob = (fault: (typeof GLOB_FAULTS)[number], good: string, at
       return `${at}/./${bare}`;
     case ".. part":
       return `${at}/../${bare}`;
+    case "brace to ..":
+      return `{..,${at}}/${bare}`;
   }
 };
 

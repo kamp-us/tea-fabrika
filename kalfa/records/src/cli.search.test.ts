@@ -801,7 +801,7 @@ it.effect.prop(
 
 // Plant (ticket 3668): search only folder kinds, so a globs kind reads no file.
 it.effect.prop(
-  "L7 property (ticket 3668): a wording found only in a file a globs kind keeps, two to four folders deep, is one hit in that kind's group, with its path from the root; the same file under a folder the root `.gitignore` names is no hit",
+  "L7 property (ticket 3668): a wording found only in a file a globs kind keeps, two to four folders deep, is one hit in that kind's group, with its path from the root; the same file under a folder the root `.gitignore` names is no hit, and neither is a folder kind's record under such a folder",
   { drawn: wordingDraw, ignoredCopy: pick([false, true]) },
   ({ drawn: { folders, ignored, stem }, ignoredCopy }) =>
     Effect.gen(function* () {
@@ -817,7 +817,13 @@ it.effect.prop(
           ]),
           "folder-kind/a.md": "# A note\n",
           ".gitignore": `${ignored}\n`,
-          ...(ignoredCopy ? { [hidden]: `# Hidden\n\n${wording}\n` } : {}),
+          ...(ignoredCopy
+            ? {
+                [hidden]: `# Hidden\n\n${wording}\n`,
+                // A folder kind's record under an ignored folder is no hit either.
+                [`folder-kind/${ignored}/b.md`]: `# Hidden note\n\n${wording}\n`,
+              }
+            : {}),
           [kept]: `# Words\n\n${wording}\n`,
         },
       };

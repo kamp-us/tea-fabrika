@@ -343,14 +343,13 @@ it.effect.prop(
 
 // Plant (ticket 3668): drop the glob check, so `PathFilter` dies on the glob when Records walks.
 it.effect.prop(
-  "L2 property (ticket 3668): a globs kind of good globs starts with them as written; one bad glob among them (empty, `!` alone, a leading `/`, a `\\`, an empty, `.` or `..` part) stops the start with a SettingsError at its block, and never dies",
+  "L2 property (ticket 3668): a globs kind of good globs starts with them as written; one bad glob among them (empty, `!` alone, a leading `/`, a `\\`, an empty, `.` or `..` part, a brace that expands to `..`), each fault in turn, stops the start with a SettingsError at its block, and never dies",
   {
     good: Arbitrary.array(goodGlob, { minLength: 1, maxLength: 4 }),
-    fault: pick(GLOB_FAULTS),
     at: word,
     spot: pick([0, 1, 2, 3]),
   },
-  ({ good, fault, at, spot }) =>
+  ({ good, at, spot }) =>
     Effect.gen(function* () {
       const fine = yield* startExit({ [SETTINGS]: blocks([globsKind("notes", good)]) });
 
@@ -360,19 +359,25 @@ it.effect.prop(
         globs: good,
       });
 
-      const globs = [...good];
+      for (const fault of GLOB_FAULTS) {
+        const globs = [...good];
 
-      globs.splice(spot % (globs.length + 1), 0, brokenGlob(fault, good[0] ?? "a", at));
+        globs.splice(spot % (globs.length + 1), 0, brokenGlob(fault, good[0] ?? "a", at));
 
-      const text = blocks([globsKind("notes", globs)]);
-      const exit = yield* startExit({ [SETTINGS]: text });
+        const text = blocks([globsKind("notes", globs)]);
+        const exit = yield* startExit({ [SETTINGS]: text });
 
-      expect(Exit.isFailure(exit) && Cause.hasDies(exit.cause), `${fault}: no defect`).toBe(false);
+        expect(Exit.isFailure(exit) && Cause.hasDies(exit.cause), `${fault}: no defect`).toBe(
+          false,
+        );
 
-      const error = yield* stopped(fault, { [SETTINGS]: text });
+        const error = yield* stopped(fault, { [SETTINGS]: text });
 
-      expect(error.reason, fault).toBe("invalid");
-      expect(error.place?._tag === "repo" ? error.place.line : undefined, fault).toBeGreaterThan(0);
+        expect(error.reason, fault).toBe("invalid");
+        expect(error.place?._tag === "repo" ? error.place.line : undefined, fault).toBeGreaterThan(
+          0,
+        );
+      }
     }),
   check(25, 100),
 );
