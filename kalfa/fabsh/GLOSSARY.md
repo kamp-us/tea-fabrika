@@ -108,8 +108,8 @@ There are no bare input words.
 _Avoid_: command, slash command, tell
 
 **`#` line**:
-A line that starts with `#` and posts a message to the room. A quiet comment starts with `//`.
-_Avoid_: comment, chat line, say
+A line that starts with `#` and makes a **post** (Rooms' word) in the room. A quiet comment starts with `//`.
+_Avoid_: comment, chat line, say, a message to the room
 
 **Mention**:
 An `@name` inside a `#` line, and the input `mention` that it sends. A process hears it only if its declared inputs

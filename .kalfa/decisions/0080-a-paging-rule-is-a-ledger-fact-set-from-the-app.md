@@ -28,3 +28,4 @@ This replaces ruling 10's place for the rule and the `[incidents.paging]` part o
 - With the Ledger down, no rule can be changed. Paging needs the Ledger too, so nothing new is lost.
 - Until another chat app has a provider, the paging room is one standing issue on the code host, and every incident's pages share its flat list.
 - Not tested: the lookup from a human to an account is read from Identity's design. Nothing here was typed or run.
+- Since 0163 Conversation's place in a chat app is called a channel. Where this record says room, read channel.
