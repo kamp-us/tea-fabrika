@@ -5,7 +5,7 @@ that a program has three public things, and that its states are private. An inpu
 inbox, and each one is kept, in order. An event is something that happened: whoever listens gets it, and each one is
 kept, in order. An output is what is true now, worked out from private state: whoever looks gets it, and only the newest
 is kept. A program emits events, a flow wires events to inputs, and a flow hears each event of its steps, in order.
-Outputs stay as 0121 has them. We chose this so that two reviews with the same notes are two events, and a `green`
+Outputs stay as 0121 has them. We chose this so that two reviews with the same notes are two events, and a `passed`
 followed at once by a new check is not lost.
 
 ## Considered Options
@@ -21,7 +21,7 @@ followed at once by a new check is not lost.
 
 - A program's states are private, the way a React component's state is. Nothing outside reads them. The cost: no edge
   can fire on an in-between moment unless the program emits an event for it.
-- `@ci: green -> @reviewer.check` reads: when ci emits green, send reviewer the input check. The verb in code is `emit`.
+- `@ci: passed -> @reviewer.check` reads: when ci emits passed, send reviewer the input check. The verb in code is `emit`.
 - Two edges on one event are allowed, since an event is for whoever listens. A handled event is never handled twice, so
   a restart sends nothing a second time.
 - A flow's own `done` and `stopped`, and any bare word on the right of one of its arrows, are its events too, so another

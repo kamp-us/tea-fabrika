@@ -26,10 +26,10 @@ only delivers a fact, and a wait that changed the sender would wash it away.
   ada    $ land --ticket 7 as t7      t7 and its steps: started by ada
   ci       gets check                 as ada
            the code host runs the checks for four minutes
-  ci       emits green                as ada
+  ci       emits passed               as ada
   reviewer gets check                 as ada
   noor     approves
-  merger   gets queue                 as noor
+  merger   gets ready                 as noor
   ```
 
 - The cost of the first rule: the kernel has to keep the sender with the waiting work. If the asker is removed from the

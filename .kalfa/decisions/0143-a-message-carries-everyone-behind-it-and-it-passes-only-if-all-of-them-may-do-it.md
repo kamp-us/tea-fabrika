@@ -18,8 +18,8 @@ whoever writes an edge acts as whoever's event fires it, and an agent could answ
   later made answering a permission that starts off for agents, so the trace is a room where it is off):
 
   ```text
-  scout  $ @ci: green -> @t7.fix      (scout is ada's agent)
-  ci       emits green                as ada
+  scout  $ @ci: passed -> @t7.fix     (scout is ada's agent)
+  ci       emits passed               as ada
   t7       gets fix                   as ada + scout
            refused: scout is an agent, and an agent cannot answer a question
   ```

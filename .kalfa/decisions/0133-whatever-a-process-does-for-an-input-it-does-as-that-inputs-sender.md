@@ -17,8 +17,7 @@ its events.
 - A read made while handling an input is checked as that input's sender. So an agent asked by someone other than its
   person reads only what both may read, and being refused there is the permission working. 0143 made this one rule for
   every message: it carries everyone behind it, and it passes only if all of them may do it.
-- An input that is refused does not wait: only its sender is told no (0139, which replaced the line that it becomes a
-  hole). A person who wants it done sends it as themselves, and so vouches for it.
+- An input that is refused does not wait: only its sender is told no (0139). A person who wants it done sends it as themselves, and so vouches for it.
 - A program's own outside power, such as a bot's token for the code host, is a different check. 0144 named who it asks
   about: the program, by a line in the settings file, never a process name or the app as a whole.
 - The project is the trust boundary, as an Erlang cluster is. Getting in is hard and proves who you are, which is
@@ -26,7 +25,7 @@ its events.
   good enough for the first design and gets fixed forward.
 - An agent's mode is ask by default: what it wires waits for a person's yes. Auto lifts that, per room and per agent.
   Who may set a mode is part of the permission rules, and the first language has no spelling for setting one.
-- Four things start closed to agents in any mode: answering a question (0139's word for filling a hole), setting a mode,
+- Four things start closed to agents in any mode: answering a question (0139), setting a mode,
   changing who has access to a room, and changing an agent's config, its own included. 0149 replaced the line that they
   are closed for good: each is a permission, set per room, and a person who holds it can turn it on for an agent. Only an
   agent's person may change its config, and someone let in to use the agent can use it, not change it.
