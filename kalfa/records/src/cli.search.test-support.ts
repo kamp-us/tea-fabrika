@@ -234,7 +234,7 @@ export const ranked = (hits: ReadonlyArray<Expected>): ReadonlyArray<Expected> =
 
 // ---- record text and generators
 
-/** The wordings a law draws from: plain words, a phrase, non-ASCII letters, and regex characters. */
+/** The wordings a law draws from: plain words, a phrase, non-ASCII letters, regex characters, and one that overlaps itself. */
 export const WORDINGS = [
   "notes",
   "tea",
@@ -249,13 +249,17 @@ export const WORDINGS = [
   "[y]",
   "(z)",
   "a\\b",
+  "xx",
 ] as const;
 
 /** Words a heading summary may hold: none that Markdown reads as markup. */
 const PLAIN = ["notes", "tea", "shelf", "order", "drafts", "çay", "Ünlü", "a.b", "plain"] as const;
 
-/** Text that a regex built from a wording would match and the wording itself does not. */
-const DECOYS = ["axb", "xx", "y", "z", "ab", "teashelf", "cay", "unlu", "plain", "words"] as const;
+/**
+ * Text that a regex built from a wording would match and the wording itself does not, and `xxx`, where `xx` occurs once
+ * without overlap and twice with it.
+ */
+const DECOYS = ["axb", "xx", "xxx", "y", "z", "ab", "teashelf", "cay", "unlu", "plain", "words"] as const;
 
 /** A word in one of three cases. */
 const cased = <const A extends string>(words: ReadonlyArray<A>) =>
