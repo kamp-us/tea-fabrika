@@ -89,13 +89,16 @@ interface Found {
   readonly shown: string;
 }
 
-// How many records are read at once, as the old checks' tracked reads do.
+// How many records are read at once.
 const READS = 16;
 
 const byPath = Order.mapInput(Order.String, (record: Record) => record.path);
 
-/** A record's text, or none when its file went away after the folder was walked. Any other fault is a defect. */
-const readRecord = (fs: FileSystem.FileSystem, file: string) =>
+/**
+ * A file's text, or none when it is not there: a record that went away after the walk, or a repo with no `.gitignore`.
+ * Any other fault is a defect.
+ */
+const readIfThere = (fs: FileSystem.FileSystem, file: string) =>
   fs.readFileString(file).pipe(
     Effect.asSome,
     Effect.catchReason("PlatformError", "NotFound", () => Effect.succeedNone),
@@ -127,14 +130,6 @@ const clash = (origin: SettingGroup.Origins<typeof Settings.all>["records.repos"
       ? { place: { _tag: "home" as const, path: origin.file, line: origin.line } }
       : {}),
   });
-
-/** A file's text, or none when it is not there. Any other fault is a defect. */
-const readIfThere = (fs: FileSystem.FileSystem, file: string) =>
-  fs.readFileString(file).pipe(
-    Effect.asSome,
-    Effect.catchReason("PlatformError", "NotFound", () => Effect.succeedNone),
-    Effect.orDie,
-  );
 
 /**
  * What a walk from the repo root skips: `.git`, a folder or a worktree's `.git` file, and what the root `.gitignore`
@@ -268,7 +263,7 @@ const make = (repo: string) =>
       const hits = yield* Effect.forEach(
         found,
         Effect.fnUntraced(function* ({ file, shown }: Found) {
-          const text = yield* readRecord(fs, file);
+          const text = yield* readIfThere(fs, file);
 
           if (Option.isNone(text)) {
             return Option.none();
@@ -327,7 +322,7 @@ const make = (repo: string) =>
       const records = yield* Effect.forEach(
         found,
         Effect.fnUntraced(function* (relative: string) {
-          const text = yield* readRecord(fs, path.join(repo, relative));
+          const text = yield* readIfThere(fs, path.join(repo, relative));
 
           if (Option.isNone(text)) {
             return Option.none();
