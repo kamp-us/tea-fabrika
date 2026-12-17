@@ -693,9 +693,8 @@ export const run = (world: World, args: ReadonlyArray<string>) => {
           ChildProcessSpawner.ChildProcessSpawner,
           ChildProcessSpawner.make(() => Effect.die("unused")),
         ),
-      ),
+      ).pipe(Layer.provideMerge(Logger.layer([logger]))),
     ),
-    Effect.provide(Logger.layer([logger])),
     Effect.provideService(References.MinimumLogLevel, "All"),
     Effect.provideService(Tracer.Tracer, tracer),
   );

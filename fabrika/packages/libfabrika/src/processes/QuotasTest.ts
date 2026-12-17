@@ -172,8 +172,7 @@ const world = Effect.fnUntraced(function* (
   return {
     legacyInput: (name: string, id: string, text: string) =>
       Mailbox.use((m) => m.send(name, id, Msg.cases.input.make({ text }), from())).pipe(
-        Effect.provide(Mailbox.layer),
-        Effect.provide(bare),
+        Effect.provide(Mailbox.layer.pipe(Layer.provideMerge(bare))),
       ),
     store,
     run,

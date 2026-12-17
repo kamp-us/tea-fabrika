@@ -23,7 +23,7 @@ import * as Diagnostic from "@kalfa/diagnostics/Diagnostic";
 import * as Diagnostics from "@kalfa/diagnostics/Diagnostics";
 import * as TestDiagnostics from "@kalfa/diagnostics/TestDiagnostics";
 import { runsFor } from "@kampus/vitest";
-import { ConfigProvider, Effect, Exit, Option, Schema } from "effect";
+import { ConfigProvider, Effect, Exit, Option, Schema, Layer } from "effect";
 import {
   BAD_IDS,
   badPlaces,
@@ -330,9 +330,12 @@ const startOn = (setting: Setting.Any, text: string, value: unknown) => {
 
     return { value, values, origins };
   }).pipe(
-    Effect.provide(SettingGroup.layer(group, { version: "1.0.0", repo: "/work" })),
-    Effect.provide(MemoryFiles.layer({ files: { "/work/.aa/aa.toml": `${text}\n` } })),
-    Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { HOME: "/people/one" } }))),
+    Effect.provide(
+      SettingGroup.layer(group, { version: "1.0.0", repo: "/work" }).pipe(
+        Layer.provideMerge(MemoryFiles.layer({ files: { "/work/.aa/aa.toml": `${text}\n` } })),
+        Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { HOME: "/people/one" } }))),
+      ),
+    ),
   );
 };
 

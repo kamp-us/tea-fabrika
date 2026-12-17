@@ -6,6 +6,7 @@ import * as Layer from "effect/Layer";
 import * as Match from "effect/Match";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
+import * as TestClock from "effect/testing/TestClock";
 import * as fc from "fast-check";
 import * as Id from "./Id.ts";
 
@@ -99,6 +100,10 @@ export const bytes =
   (byte: number) =>
   (size: number): Uint8Array =>
     new Uint8Array(size).fill(byte);
+
+/** The generator over bytes all `byte`, on the test clock, with `more` fed in after. */
+export const clockedGenerator = <A, E, R>(byte: number, more: Layer.Layer<A, E, R>) =>
+  generatorWith(bytes(byte)).pipe(Layer.provideMerge(TestClock.layer()), Layer.provideMerge(more));
 
 /** A random source that throws `failure`, as a platform with no entropy left does. */
 export const throws = (failure: unknown) => (): never => {

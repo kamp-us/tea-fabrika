@@ -673,8 +673,7 @@ export const onDisk = (
         ? SettingGroup.set(group, setting, call.value, "repo", { repo: disk.repo })
         : SettingGroup.remove(group, setting, "repo", { repo: disk.repo })
     ).pipe(
-      Effect.provide(held.layer),
-      Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { ...disk.env } }))),
+      Effect.provide(Layer.provideMerge(held.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: disk.env })))),
       Effect.exit,
     );
 

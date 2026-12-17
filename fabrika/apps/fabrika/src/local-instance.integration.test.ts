@@ -199,10 +199,13 @@ it.live.prop(
       const result = yield* Effect.scoped(
         startDev({ build: "quota-start", brain: "unused.mjs", programs: {} }, config),
       ).pipe(
-        Effect.provide(fetchClient(fetched)),
-        Effect.provide(ProcessIdGenerator.layer),
-        Effect.provide(SecureRandom.layerWebCrypto),
-        Effect.provide(filesWithoutSync),
+        Effect.provide(
+          fetchClient(fetched).pipe(
+            Layer.provideMerge(ProcessIdGenerator.layer),
+            Layer.provideMerge(SecureRandom.layerWebCrypto),
+            Layer.provideMerge(filesWithoutSync),
+          ),
+        ),
         Effect.result,
       );
 
@@ -255,11 +258,14 @@ it.live.prop(
             const fixture = yield* RecordWireTest.startupFixture(config);
 
             yield* Effect.scoped(startDev({ build, brain: "unused.mjs", programs: {} }, fixture)).pipe(
-              Effect.provide(fetchClient(fetched)),
-              Effect.provide(ProcessIdGenerator.layer),
-              Effect.provide(SecureRandom.layerWebCrypto),
-              Effect.provide(quietMemory),
-              Effect.provide(filesWithoutSync),
+              Effect.provide(
+                fetchClient(fetched).pipe(
+                  Layer.provideMerge(ProcessIdGenerator.layer),
+                  Layer.provideMerge(SecureRandom.layerWebCrypto),
+                  Layer.provideMerge(quietMemory),
+                  Layer.provideMerge(filesWithoutSync),
+                ),
+              ),
             );
           }
 
@@ -325,11 +331,14 @@ it.live.prop(
       }).pipe(
         Effect.ensuring(Deferred.succeed(release, undefined)),
         Effect.scoped,
-        Effect.provide(fetchClient(fetched)),
-        Effect.provide(ProcessIdGenerator.layer),
-        Effect.provide(SecureRandom.layerWebCrypto),
-        Effect.provide(quietMemory),
-        Effect.provide(NodeServices.layer),
+        Effect.provide(
+          fetchClient(fetched).pipe(
+            Layer.provideMerge(ProcessIdGenerator.layer),
+            Layer.provideMerge(SecureRandom.layerWebCrypto),
+            Layer.provideMerge(quietMemory),
+            Layer.provideMerge(NodeServices.layer),
+          ),
+        ),
       );
       expect(kill).not.toHaveBeenCalled();
     }),
@@ -390,10 +399,15 @@ it.live.prop(
         // libfabrika's start waits for its own listener's event: a listener put in its place hangs here.
         Effect.timeout("30 seconds"),
         Effect.scoped,
-        Effect.provide(FetchHttpClient.layer.pipe(Layer.provide(Layer.succeed(FetchHttpClient.Fetch, fetched)))),
-        Effect.provide(SecureRandom.layerWebCrypto),
-        Effect.provide(quietMemory),
-        Effect.provide(filesWithoutSync),
+        Effect.provide(
+          FetchHttpClient.layer
+            .pipe(Layer.provide(Layer.succeed(FetchHttpClient.Fetch, fetched)))
+            .pipe(
+              Layer.provideMerge(SecureRandom.layerWebCrypto),
+              Layer.provideMerge(quietMemory),
+              Layer.provideMerge(filesWithoutSync),
+            ),
+        ),
       );
 
       expect(heard, "the caller's listener heard the start").toEqual([

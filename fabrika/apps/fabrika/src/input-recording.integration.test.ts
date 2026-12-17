@@ -6,7 +6,7 @@ import * as SshsigTest from "@kampus/libfabrika/transport/Sshsig.test-support";
 import { ConnectionId } from "@kampus/libfabrika/workers/bindings";
 import { runsFor } from "@kampus/vitest";
 import { localState } from "alchemy/State/LocalState";
-import { Array as Arr, String as Str, Effect, FileSystem, Formatter, Path, PathFilter, Schema } from "effect";
+import { Array as Arr, String as Str, Effect, FileSystem, Formatter, Path, PathFilter, Schema, Layer } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import * as fc from "fast-check";
@@ -380,9 +380,9 @@ it("A13: built boxes and the real instance record selected metadata across refus
     fc.asyncProperty(fc.array(fc.noBias(fc.nat()), { minLength: 20, maxLength: 28 }), (tape) =>
       Effect.runPromise(
         Effect.scoped(walk(tape, reached)).pipe(
-          Effect.provide(SecureRandom.layerWebCrypto),
-          Effect.provide(localState()),
-          Effect.provide(NodeServices.layer),
+          Effect.provide(
+            SecureRandom.layerWebCrypto.pipe(Layer.provideMerge(localState()), Layer.provideMerge(NodeServices.layer)),
+          ),
         ),
       ),
     ),

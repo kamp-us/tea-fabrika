@@ -1,7 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import type * as GitHub from "@kalfa/github";
 import * as GitHubTest from "@kalfa/github/test";
-import { DateTime, Effect, Redacted } from "effect";
+import { DateTime, Effect, Redacted, Layer } from "effect";
 import * as Check from "../Check.ts";
 import { SEED, withMost } from "../CodeHost.test-support.ts";
 import * as CodeHost from "../CodeHost.ts";
@@ -58,9 +58,12 @@ it.effect.prop(
             routes.map(() => GRANT_SECRET),
           );
         }).pipe(
-          Effect.provide(CodeHostGitHub.granted(grant, withMost(5))),
           Effect.provide(
-            recorded(GitHubTest.layer([lookup, raw(update, status, JSON.stringify(completed))], NEVER_WAIT)),
+            CodeHostGitHub.granted(grant, withMost(5)).pipe(
+              Layer.provideMerge(
+                recorded(GitHubTest.layer([lookup, raw(update, status, JSON.stringify(completed))], NEVER_WAIT)),
+              ),
+            ),
           ),
         );
       }
@@ -99,8 +102,9 @@ it.effect.prop(
           list,
         ]);
       }).pipe(
-        Effect.provide(CodeHostGitHub.layer(withMost(5))),
-        Effect.provide(recorded(GitHubTest.layer(answers, NEVER_WAIT))),
+        Effect.provide(
+          CodeHostGitHub.layer(withMost(5)).pipe(Layer.provideMerge(recorded(GitHubTest.layer(answers, NEVER_WAIT)))),
+        ),
       );
     }),
   RUNS,

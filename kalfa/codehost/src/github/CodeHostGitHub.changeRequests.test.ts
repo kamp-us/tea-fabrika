@@ -1,6 +1,6 @@
 import { expect, it } from "@effect/vitest";
 import * as GitHubTest from "@kalfa/github/test";
-import { DateTime, Effect, Option, Redacted, Result } from "effect";
+import { DateTime, Effect, Option, Redacted, Result, Layer } from "effect";
 import { TestClock } from "effect/testing";
 import { changeScene, changeWorld } from "../ChangeRequest.test-support.ts";
 import * as ChangeRequest from "../ChangeRequest.ts";
@@ -86,8 +86,11 @@ it.effect.prop(
           );
           return { ...trace, requests: yield* sent };
         }).pipe(
-          Effect.provide(CodeHostGitHub.granted(each.grant, withMost(10))),
-          Effect.provide(recorded(GitHubTest.layer(replies, NEVER_WAIT))),
+          Effect.provide(
+            CodeHostGitHub.granted(each.grant, withMost(10)).pipe(
+              Layer.provideMerge(recorded(GitHubTest.layer(replies, NEVER_WAIT))),
+            ),
+          ),
         );
         expect(word(result.answer)).toBe(each.outcome);
         expect(result.requests.map(({ route }) => route)).toEqual(each.routes);
@@ -170,8 +173,11 @@ it.effect.prop(
           const answer = yield* Effect.result(ChangeRequests.open(repository, ask));
           return { answer, requests: yield* sent };
         }).pipe(
-          Effect.provide(CodeHostGitHub.granted(grant, withMost(10))),
-          Effect.provide(recorded(GitHubTest.layer([reply], NEVER_WAIT))),
+          Effect.provide(
+            CodeHostGitHub.granted(grant, withMost(10)).pipe(
+              Layer.provideMerge(recorded(GitHubTest.layer([reply], NEVER_WAIT))),
+            ),
+          ),
         );
         expect(word(result.answer)).toBe(expected);
         expect(result.requests.map(({ route }) => route)).toEqual([CREATE]);

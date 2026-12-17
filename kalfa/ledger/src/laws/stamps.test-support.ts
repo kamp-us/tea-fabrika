@@ -837,8 +837,11 @@ export const stamps = <E>(name: string, subject: Subject<E>, options: SuiteOptio
             }).pipe(
               // A span of the caller's own around the flow, so what the wrapper writes on the caller's span is seen too.
               Effect.withSpan("test.flow"),
-              Effect.provide(wrapped(LedgerMiddleware.wrap(Left, Right), secretScripts(secret).layer, flow.limit)),
-              Effect.provide(log.layer),
+              Effect.provide(
+                wrapped(LedgerMiddleware.wrap(Left, Right), secretScripts(secret).layer, flow.limit).pipe(
+                  Layer.provideMerge(log.layer),
+                ),
+              ),
               Effect.provideService(References.MinimumLogLevel, "All"),
               Effect.withTracer(watch.tracer),
             );

@@ -3,7 +3,7 @@
 // each leave one `Rotated` and one `PublicKey` per name and version. The ids make the second `Rotated` a resend the Ledger answers once.
 import { expect, it } from "@effect/vitest";
 import { RemoteLedger } from "@kalfa/ledger";
-import { Arbitrary, Effect, Exit } from "effect";
+import { Arbitrary, Effect, Exit, Layer } from "effect";
 import {
   type AppendCall,
   type Answer,
@@ -113,7 +113,9 @@ it.effect.prop(
           yield* contents.putKey("key", ring.key(2));
 
           return yield* then(inner, contents);
-        }).pipe(Effect.provide(memoryLedger), Effect.provide(MemoryStore.layer({ keys: { key: ring.key(1) } })));
+        }).pipe(
+          Effect.provide(memoryLedger.pipe(Layer.provideMerge(MemoryStore.layer({ keys: { key: ring.key(1) } })))),
+        );
 
       count(`processes ${processes}`);
       count(`keep ${how}`);

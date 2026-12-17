@@ -1,6 +1,6 @@
 {
   // W1's check: the base's strict settings, with the platform's global types in place of Node's.
-  "extends": "../../tsconfig.base.json",
+  "extends": "@kalfa/quality/tsconfig",
   "compilerOptions": {
     "erasableSyntaxOnly": true,
     "lib": ["ES2023"],

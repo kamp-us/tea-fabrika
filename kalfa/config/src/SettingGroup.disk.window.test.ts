@@ -4,7 +4,7 @@
 // today pass the group without its window to the check and fail `unknown` at that key. Written before the fix.
 import { expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
-import { ConfigProvider, Effect, Exit, Match } from "effect";
+import { ConfigProvider, Effect, Exit, Match, Layer } from "effect";
 import { SettingGroup } from "./index.ts";
 import * as MemoryFiles from "./MemoryFiles.test-support.ts";
 import {
@@ -113,8 +113,9 @@ it.effect.prop(
                 ? SettingGroup.set(group, setting, next, file, options)
                 : SettingGroup.remove(group, setting, file, options)
               ).pipe(
-                Effect.provide(disk.layer),
-                Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { HOME } }))),
+                Effect.provide(
+                  disk.layer.pipe(Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { HOME } })))),
+                ),
               ),
             );
 

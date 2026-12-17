@@ -1,7 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import * as GitHub from "@kalfa/github";
 import * as GitHubTest from "@kalfa/github/test";
-import { DateTime, Effect, Option, Redacted, Result } from "effect";
+import { DateTime, Effect, Option, Redacted, Result, Layer } from "effect";
 import { TestClock } from "effect/testing";
 import type { Action } from "../AccessGrant.ts";
 import * as Author from "../Author.ts";
@@ -45,8 +45,11 @@ const underGrant = <A, E>(
       const trace = yield* traced(Effect.result(call));
       return { ...trace, requests: yield* sent };
     }).pipe(
-      Effect.provide(CodeHostGitHub.granted(grant, withMost(options.most ?? 1000))),
-      Effect.provide(recorded(GitHubTest.layer(replies, NEVER_WAIT))),
+      Effect.provide(
+        CodeHostGitHub.granted(grant, withMost(options.most ?? 1000)).pipe(
+          Layer.provideMerge(recorded(GitHubTest.layer(replies, NEVER_WAIT))),
+        ),
+      ),
     );
   });
 

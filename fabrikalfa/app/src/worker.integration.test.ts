@@ -115,16 +115,19 @@ const deployLocal = Effect.fnUntraced(function* (value: string | undefined) {
 
   const deployed = yield* deploy({ stack, stage: "local", dev: true, scope: yield* Effect.scope }).pipe(
     // Only for the type: `deploy`'s type asks for a State, but the stack's own state layer wins at run time (alchemy/src/Stack.ts, `make`).
-    Effect.provide(localState()),
     Effect.provide(
-      Layer.mergeAll(
-        Layer.succeed(AlchemyContext, { dotAlchemy: path.join(home, ".alchemy"), dev: true, adopt: false }),
-        Layer.succeed(ArtifactStore, createArtifactStore()),
-        Interaction.layerNonInteractive(),
-        AuthProvidersLive,
-        // Read the environment as it is now, as Alchemy's CLI does when it starts (alchemy/src/Cli/main.ts). Effect's default provider copies
-        // `process.env` once per process, so a second deploy here would see the first one's commit.
-        ConfigProvider.layer(ConfigProvider.fromEnv()),
+      localState().pipe(
+        Layer.provideMerge(
+          Layer.mergeAll(
+            Layer.succeed(AlchemyContext, { dotAlchemy: path.join(home, ".alchemy"), dev: true, adopt: false }),
+            Layer.succeed(ArtifactStore, createArtifactStore()),
+            Interaction.layerNonInteractive(),
+            AuthProvidersLive,
+            // Read the environment as it is now, as Alchemy's CLI does when it starts (alchemy/src/Cli/main.ts). Effect's default provider copies
+            // `process.env` once per process, so a second deploy here would see the first one's commit.
+            ConfigProvider.layer(ConfigProvider.fromEnv()),
+          ),
+        ),
       ),
     ),
     Effect.exit,

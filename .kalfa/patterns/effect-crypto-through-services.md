@@ -124,10 +124,9 @@ test, so a law patches the global with `vi.spyOn`. The opposite mistake is to mo
 
 ## Holds it
 
-- Effect's checker, on at `error`: `globalRandomInEffect` (`tsconfig.base.json:47`), which refuses
-  `Math.random` inside an Effect, and, for `fabrika/` alone, `cryptoRandomUUID` and
-  `cryptoRandomUUIDInEffect` (`tsconfig.base.json:78-79`), the checks for the global
-  `crypto.randomUUID`.
+- Not Effect's checker any more: it runs at Effect's own defaults (`kalfa/quality/tsconfig.base.json`, spec 3649), and
+  `globalRandomInEffect` (`Math.random` inside an Effect), `cryptoRandomUUID` and `cryptoRandomUUIDInEffect` (the
+  global `crypto.randomUUID`) are off there, so `tsc` no longer refuses them. Review asks.
 - The mock lock in `.oxlintrc.json`, a pair of oxlint's own rules over libfabrika's top files
   (`src/*`) and `gateway/**`, `processes/**` and `telemetry/**`, refuses `vi.fn`, `vi.mock`,
   `vi.doMock`, `vi.spyOn` and `vi.stubEnv`, so a law there cannot patch `crypto.subtle` or

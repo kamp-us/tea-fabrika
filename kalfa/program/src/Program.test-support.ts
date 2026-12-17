@@ -22,6 +22,7 @@ import {
   Result,
   Schema,
   Stream,
+  Layer,
 } from "effect";
 import { Journal, Program, State } from "./index.ts";
 import { between, pick } from "./laws/support.test-support.ts";
@@ -584,8 +585,7 @@ export const execute = (make: (reads: Array<Array<number>>) => Run, messages: Re
         }),
       ),
       Stream.runDrain,
-      Effect.provide(world.layer),
-      Effect.provide(ear.layer),
+      Effect.provide(world.layer.pipe(Layer.provideMerge(ear.layer))),
       Effect.exit,
     );
 
@@ -626,8 +626,7 @@ export const launch = (hold: Hold, messages: ReadonlyArray<Go>, limit?: Duration
     );
 
     const fiber = yield* (limit === undefined ? drained : drained.pipe(Effect.timeout(limit))).pipe(
-      Effect.provide(world.layer),
-      Effect.provide(ear.layer),
+      Effect.provide(world.layer.pipe(Layer.provideMerge(ear.layer))),
       Effect.forkScoped,
     );
 

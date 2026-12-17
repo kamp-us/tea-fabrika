@@ -107,8 +107,7 @@ const deployed = Layer.effect(
     });
 
     const snapshot = yield* Settings.snapshot.pipe(
-      Effect.provide(Law.settingsLayer(settingsOf(token))),
-      Effect.provide(Digest.layerWebCrypto),
+      Effect.provide(Law.settingsLayer(settingsOf(token)).pipe(Layer.provideMerge(Digest.layerWebCrypto))),
     );
     const Cloudflare = yield* load(() => import("@alchemy.run/cloudflare"));
     const Alchemy = yield* load(() => import("alchemy"));
@@ -132,15 +131,18 @@ const deployed = Layer.effect(
     );
 
     const outputs = yield* deploy({ stack, stage: "local", dev: true, scope: yield* Effect.scope }).pipe(
-      Effect.provide(localState()),
       Effect.provide(
-        Layer.mergeAll(
-          Layer.succeed(AlchemyContext, { dotAlchemy: path.join(home, ".alchemy"), dev: true, adopt: false }),
-          Layer.succeed(ArtifactStore, createArtifactStore()),
-          Interaction.layerNonInteractive(),
-          AuthProvidersLive,
-          ConfigProvider.layer(
-            ConfigProvider.fromUnknown({ FABRIKALFA_COMMIT: COMMIT, FABRIKALFA_SETTINGS: snapshot }),
+        localState().pipe(
+          Layer.provideMerge(
+            Layer.mergeAll(
+              Layer.succeed(AlchemyContext, { dotAlchemy: path.join(home, ".alchemy"), dev: true, adopt: false }),
+              Layer.succeed(ArtifactStore, createArtifactStore()),
+              Interaction.layerNonInteractive(),
+              AuthProvidersLive,
+              ConfigProvider.layer(
+                ConfigProvider.fromUnknown({ FABRIKALFA_COMMIT: COMMIT, FABRIKALFA_SETTINGS: snapshot }),
+              ),
+            ),
           ),
         ),
       ),

@@ -4,7 +4,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import * as Diagnostic from "@kalfa/diagnostics/Diagnostic";
 import * as TestDiagnostics from "@kalfa/diagnostics/TestDiagnostics";
-import { Effect, Exit, Layer, Ref, Result } from "effect";
+import { Effect, Exit, Layer, Ref, Result, Schema } from "effect";
 import { Command } from "effect/cli";
 import * as fc from "fast-check";
 import {
@@ -25,6 +25,11 @@ import {
 import * as Subcommand from "./Subcommand.ts";
 
 /** What `make` did with a name: the subcommand it built, or the value it threw. Building the command is outside the try. */
+class SecondCopyFailed extends Schema.TaggedError<SecondCopyFailed, { readonly brand: unique symbol }>()(
+  "SecondCopyFailed",
+  { message: Schema.String, cause: Schema.Defect() },
+) {}
+
 const attempt = (name: string): { readonly built: Subcommand.Subcommand | undefined; readonly thrown: unknown } => {
   const command = Command.make(name);
 
@@ -125,7 +130,7 @@ describe("K11, make and isSubcommand at run time", () => {
 
         const second: typeof Subcommand = yield* Effect.tryPromise({
           try: () => import(specifier),
-          catch: (cause) => new Error("the second copy of Subcommand.ts did not load", { cause }),
+          catch: (cause) => SecondCopyFailed.make({ message: "the second copy of Subcommand.ts did not load", cause }),
         });
 
         expect(second.make, "the second copy is another module").not.toBe(Subcommand.make);

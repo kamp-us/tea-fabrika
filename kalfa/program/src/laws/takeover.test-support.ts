@@ -163,8 +163,7 @@ const feed = (run: Run, opened: Opened) =>
           outputs.push(output);
         }),
       ),
-      Effect.provide(on(opened)),
-      Effect.provide(ErrorReporter.layer([])),
+      Effect.provide(on(opened).pipe(Layer.provideMerge(ErrorReporter.layer([])))),
       Effect.exit,
       Effect.forkScoped,
     );

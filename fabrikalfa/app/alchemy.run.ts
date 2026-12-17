@@ -42,9 +42,12 @@ export default Alchemy.Stack(
   Effect.gen(function* () {
     const settings = yield* snapshot;
     const worker = yield* Fabrikalfa.pipe(
-      Effect.provide(Worker),
       Effect.provide(
-        ConfigProvider.layerAdd(ConfigProvider.fromUnknown({ FABRIKALFA_SETTINGS: settings }), { asPrimary: true }),
+        Worker.pipe(
+          Layer.provideMerge(
+            ConfigProvider.layerAdd(ConfigProvider.fromUnknown({ FABRIKALFA_SETTINGS: settings }), { asPrimary: true }),
+          ),
+        ),
       ),
     );
 

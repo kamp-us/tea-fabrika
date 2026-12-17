@@ -3,7 +3,7 @@
 // line that must not compile sits in a thunk the helper never calls, with its `@ts-expect-error` above it, so a refusal that stops being a compile
 // error fails `tsc` as an unused directive. Every refusal is one line, so the directive sits on the line the compiler blames. The programs are made up.
 import { expectTypeOf, it } from "@effect/vitest";
-import { Context, Effect, Schedule, Schema, Stream } from "effect";
+import { Context, Effect, Schedule, Schema, Stream, Layer } from "effect";
 import { Journal, Process, Program, State, Supervisor } from "./index.ts";
 import { SupervisorMemory } from "./SupervisorMemory.ts";
 
@@ -65,8 +65,7 @@ const dualTypes = () => {
 
   const provided = stream.pipe(
     Stream.runDrain,
-    Effect.provide(Journal.layerMemory),
-    Effect.provide(SupervisorMemory.layer),
+    Effect.provide(Journal.layerMemory.pipe(Layer.provideMerge(SupervisorMemory.layer))),
   );
 
   expectTypeOf<Effect.Services<typeof provided>>().toEqualTypeOf<never>();

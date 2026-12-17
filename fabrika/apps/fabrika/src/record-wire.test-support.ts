@@ -3,7 +3,7 @@ import { NodeServices } from "@effect/platform-node";
 import * as StartsTest from "@kampus/libfabrika/settings/StartsTest";
 import { SinkError } from "@kampus/libfabrika/telemetry/Sink";
 import * as SshsigTest from "@kampus/libfabrika/transport/Sshsig.test-support";
-import { Effect, FileSystem, Path, Schema } from "effect";
+import { Effect, FileSystem, Path, Schema, Layer } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { SuiteRoot } from "../e2e/suite-root.test-support.ts";
@@ -66,6 +66,5 @@ export const recordWire = Effect.fnUntraced(
       }),
     )).instance;
   },
-  Effect.provide(SecureRandom.layerWebCrypto),
-  Effect.provide(NodeServices.layer),
+  Effect.provide(SecureRandom.layerWebCrypto.pipe(Layer.provideMerge(NodeServices.layer))),
 );

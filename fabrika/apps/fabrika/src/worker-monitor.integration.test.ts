@@ -25,6 +25,7 @@ import {
   DateTime,
   Option,
   Record as Rec,
+  Layer,
 } from "effect";
 import { SecureRandom } from "effect/crypto";
 
@@ -323,9 +324,9 @@ const world = async (test: (instance: Instance, fixture: Fixture) => Promise<voi
         );
       }).pipe(
         Effect.scoped,
-        Effect.provide(localState()),
-        Effect.provide(SecureRandom.layerWebCrypto),
-        Effect.provide(NodeServices.layer),
+        Effect.provide(
+          localState().pipe(Layer.provideMerge(SecureRandom.layerWebCrypto), Layer.provideMerge(NodeServices.layer)),
+        ),
       );
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );

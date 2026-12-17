@@ -17,6 +17,7 @@ import {
   DateTime,
   Formatter,
   Option,
+  Layer,
 } from "effect";
 import { SecureRandom } from "effect/crypto";
 
@@ -25,6 +26,10 @@ import { expect, it } from "vitest";
 import { noTracking, scopedEnv } from "./env.test-support.ts";
 import { heldPort } from "./port.test-support.ts";
 import * as RecordWireTest from "./record-wire.test-support.ts";
+
+/** The local state layer with Node's crypto and services fed in, as the dev stack runs it. */
+const onNode = <A, E, R>(layer: Layer.Layer<A, E, R>) =>
+  layer.pipe(Layer.provideMerge(SecureRandom.layerWebCrypto), Layer.provideMerge(NodeServices.layer));
 
 /** The key of each Msg, Cmd and answer these laws write or expect, made by a schema.
  *  A law hands over only the fields it reads, so a case holds the key alone. */
@@ -341,12 +346,7 @@ const world = async (
             },
           }),
         );
-      }).pipe(
-        Effect.scoped,
-        Effect.provide(localState()),
-        Effect.provide(SecureRandom.layerWebCrypto),
-        Effect.provide(NodeServices.layer),
-      );
+      }).pipe(Effect.scoped, Effect.provide(onNode(localState())));
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 };
@@ -765,12 +765,7 @@ const checklistWorld = async (
             ),
         }),
       );
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(localState()),
-      Effect.provide(SecureRandom.layerWebCrypto),
-      Effect.provide(NodeServices.layer),
-    ),
+    }).pipe(Effect.scoped, Effect.provide(onNode(localState()))),
   );
 };
 
@@ -1052,11 +1047,6 @@ it("scenario: T1041 L14, a repo file's mail.unread = 2 makes the third unread le
         expect(await send(3), "L14: once the reader read, a resend of the third letter lands").toBe("queued");
         expect(await letters(), "the resend is saved").toEqual([1, 2, 3]);
       });
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(localState()),
-      Effect.provide(SecureRandom.layerWebCrypto),
-      Effect.provide(NodeServices.layer),
-    ),
+    }).pipe(Effect.scoped, Effect.provide(onNode(localState()))),
   );
 }, 180_000);

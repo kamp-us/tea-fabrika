@@ -400,8 +400,13 @@ interface Options {
 /** Runs one process on the values, on its own memory journal, with the WebCrypto it is given. */
 export const feed = (values: ReadonlyArray<Tap | Program.Delivery<Tap>>, options: Options = { init: false }) =>
   oneProcess(values, options).pipe(
-    Effect.provide(Journal.layerMemory),
-    Effect.provide(options.crypto === undefined ? WebCrypto.layer(globalThis.crypto) : WebCrypto.layer(options.crypto)),
+    Effect.provide(
+      Journal.layerMemory.pipe(
+        Layer.provideMerge(
+          options.crypto === undefined ? WebCrypto.layer(globalThis.crypto) : WebCrypto.layer(options.crypto),
+        ),
+      ),
+    ),
   );
 
 /** Runs two processes of one program side by side, under one memory journal. */
@@ -424,8 +429,7 @@ export const feedLabelled = (values: ReadonlyArray<Tap | Program.Delivery<Tap>>)
     const exit = yield* streamOf(values).pipe(
       labelled(taps(reads)),
       Stream.runForEach((one) => Effect.sync(() => shown.push(one))),
-      Effect.provide(Journal.layerMemory),
-      Effect.provide(hearing().layer),
+      Effect.provide(Journal.layerMemory.pipe(Layer.provideMerge(hearing().layer))),
       Effect.exit,
     );
 

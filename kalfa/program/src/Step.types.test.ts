@@ -64,8 +64,7 @@ const stepTypes = () => {
   const provided = Stream.make(Refresh.make({})).pipe(
     board(),
     Stream.runDrain,
-    Effect.provide(Journal.layerMemory),
-    Effect.provide(silent),
+    Effect.provide(Journal.layerMemory.pipe(Layer.provideMerge(silent))),
   );
 
   expectTypeOf<Stream.Services<typeof stream>>().toEqualTypeOf<Source | HttpClient.HttpClient | Journal>();

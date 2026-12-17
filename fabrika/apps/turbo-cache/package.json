@@ -15,6 +15,7 @@
     "effect": "catalog:"
   },
   "devDependencies": {
+    "@kalfa/quality": "workspace:*",
     "@types/node": "catalog:",
     "typescript": "catalog:"
   },

@@ -285,9 +285,12 @@ export const setOn = (scene: Scene, view: ReturnType<typeof MemoryFiles.hooked>,
   return SettingGroup.set(scene.group, scene.setting, value, scene.file, { repo: scene.repo }).pipe(
     Effect.exit,
     Effect.map((exit) => ({ answer: answer(exit), logs: [...logs], spans })),
-    Effect.provide(view.layer),
-    Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { ...scene.env } }))),
-    Effect.provide(Logger.layer([logger])),
+    Effect.provide(
+      view.layer.pipe(
+        Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { ...scene.env } }))),
+        Layer.provideMerge(Logger.layer([logger])),
+      ),
+    ),
     Effect.provideService(References.MinimumLogLevel, "All"),
     Effect.provideService(Tracer.Tracer, tracer),
   );

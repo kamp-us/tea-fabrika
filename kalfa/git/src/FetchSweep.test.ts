@@ -340,8 +340,11 @@ const play = (world: World, wrong: How = {}) =>
         return context;
       }),
     ).pipe(
-      Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { PATH: "/usr/bin:/bin" } }))),
-      Effect.provide(Logger.layer([Logger.tracerLogger])),
+      Effect.provide(
+        ConfigProvider.layer(ConfigProvider.fromEnv({ env: { PATH: "/usr/bin:/bin" } })).pipe(
+          Layer.provideMerge(Logger.layer([Logger.tracerLogger])),
+        ),
+      ),
       Effect.result,
     );
 

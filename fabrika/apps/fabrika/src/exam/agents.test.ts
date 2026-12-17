@@ -287,13 +287,18 @@ const declared = (inputs: ReadonlyArray<InputDeclaration>) => {
   });
 };
 
+class ImportError extends Schema.TaggedError<ImportError, { readonly brand: unique symbol }>()("ImportError", {
+  message: Schema.String,
+  cause: Schema.Defect(),
+}) {}
+
 const bindTools = Effect.fnUntraced(function* () {
   const moduleName = "@kampus/libfabrika/mcp/Tools";
 
   // edge: JavaScript dynamic import loads only the law whose product file exists.
   const toolsModule: typeof import("@kampus/libfabrika/mcp/Tools") = yield* Effect.tryPromise({
     try: () => import(/* @vite-ignore */ moduleName),
-    catch: (cause) => new Error("Tools import failed", { cause }),
+    catch: (cause) => ImportError.make({ message: "Tools import failed", cause }),
   });
 
   const binding: Pick<Bridge, "tools" | "hidden"> = {

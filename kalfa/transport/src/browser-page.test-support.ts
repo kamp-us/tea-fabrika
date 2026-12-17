@@ -2,7 +2,7 @@
 // `BrowserSocket.layerWebSocket`, the browser's own `WebSocket`. It sets one global, `transportCase`, which connects to the URL it is given,
 // sends the values, waits, and reports the answer, the values read back and how the chain stood. It imports no test tool.
 import { BrowserSocket } from "@effect/platform-browser";
-import { Cause, Duration, Effect, Exit, Option, Predicate, Schema, Stream } from "effect";
+import { Cause, Duration, Effect, Exit, Option, Predicate, Schema, Stream, Layer } from "effect";
 import { Socket } from "effect/socket";
 import { Answer, Challenge, PageReport, Proof, signed, Value } from "./browser-wire.test-support.ts";
 import { Format, Transport } from "./index.ts";
@@ -58,7 +58,10 @@ const transportCase = (url: string, values: ReadonlyArray<string>, every: number
     yield* Effect.sleep(Duration.millis(wait));
 
     return Schema.encodeSync(PageReport)({ answer: connected.answer, read, ended: standing(chain.pollUnsafe()) });
-  }).pipe(Effect.scoped, Effect.provide(BrowserSocket.layerWebSocket(url)), Effect.provide(Format.layerJsonRpc));
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(BrowserSocket.layerWebSocket(url).pipe(Layer.provideMerge(Format.layerJsonRpc))),
+  );
 
 Object.assign(globalThis, {
   transportCase: (url: string, values: ReadonlyArray<string>, every: number, wait: number) =>

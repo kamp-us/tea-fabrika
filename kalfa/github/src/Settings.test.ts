@@ -177,9 +177,12 @@ const started = (files: Readonly<Record<string, string>>, env: Readonly<Record<s
   });
 
   return group.pipe(
-    Effect.provide(SettingGroup.layer(group, { version: "1.0.0", repo: ROOT })),
-    Effect.provide(Layer.merge(Layer.succeed(FileSystem.FileSystem)(disk), Path.layer)),
-    Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { ...env } }))),
+    Effect.provide(
+      SettingGroup.layer(group, { version: "1.0.0", repo: ROOT }).pipe(
+        Layer.provideMerge(Layer.merge(Layer.succeed(FileSystem.FileSystem)(disk), Path.layer)),
+        Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { ...env } }))),
+      ),
+    ),
     Effect.exit,
   );
 };

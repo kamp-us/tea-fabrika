@@ -16,14 +16,17 @@ const group = SettingGroup.make("demo", ...CodeHostSettings.all);
 /** The group's start on an environment held in memory and no file at all. */
 const started = (env: Readonly<Record<string, string>>) =>
   group.pipe(
-    Effect.provide(SettingGroup.layer(group, { version: "1.0.0", repo: "/work" })),
     Effect.provide(
-      Layer.merge(
-        Layer.succeed(FileSystem.FileSystem)(FileSystem.makeNoop({ exists: () => Effect.succeed(false) })),
-        Path.layer,
+      SettingGroup.layer(group, { version: "1.0.0", repo: "/work" }).pipe(
+        Layer.provideMerge(
+          Layer.merge(
+            Layer.succeed(FileSystem.FileSystem)(FileSystem.makeNoop({ exists: () => Effect.succeed(false) })),
+            Path.layer,
+          ),
+        ),
+        Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { ...env } }))),
       ),
     ),
-    Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { ...env } }))),
     Effect.exit,
   );
 

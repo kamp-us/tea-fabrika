@@ -437,6 +437,5 @@ export const onLedger = (users: ReadonlyArray<string>) =>
   Stream.fromIterable(users.map((user) => Lookup.make({ user }))).pipe(
     github(),
     Stream.runDrain,
-    Effect.provide(JournalLedger.layer()),
-    Effect.provide(MemoryLedger.layer()),
+    Effect.provide(JournalLedger.layer().pipe(Layer.provideMerge(MemoryLedger.layer()))),
   );

@@ -399,8 +399,7 @@ it.effect(
             }),
           ),
           Stream.runDrain,
-          Effect.provide(world.layer),
-          Effect.provide(ear.layer),
+          Effect.provide(world.layer.pipe(Layer.provideMerge(ear.layer))),
           Effect.forkScoped,
         );
 
