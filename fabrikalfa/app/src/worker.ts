@@ -87,7 +87,6 @@ export const RecordsLive = Records.make(
         yield* Scope.make(),
       ).pipe(Effect.orDie);
       const calls = yield* ledgerCalls.pipe(Effect.provide(built));
-      // oxlint-disable-next-line fabrika/no-promises -- edge: the Ledger object's calls answer promises, and Alchemy's bridge runs Effects
       const lifted = <A>(answer: () => Promise<A>) => Effect.promise(answer);
       const served: Served = {
         append: (call) => lifted(() => calls.append(call)),
@@ -160,7 +159,6 @@ export const program = (http: Layer.Layer<HttpClient.HttpClient>) =>
     };
   }).pipe(Effect.provide(Layer.mergeAll(RecordsLive, Cloudflare.Workers.VersionMetadataBinding)));
 
-// oxlint-disable-next-line import/no-default-export -- edge: Alchemy's generated Worker entry imports `main`'s default export (makeEffectVirtualEntry in @alchemy.run/cloudflare's Workers/Sources/Rolldown.ts)
 export default Fabrikalfa.make(
   { name: "fabrikalfa", main: import.meta.url, compatibility: { date: "2026-10-12" } },
   program(FetchHttpClient.layer),

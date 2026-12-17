@@ -751,9 +751,7 @@ describe("P16 copied-file real instance, serial", () => {
           { build } = await import("./build.ts");
 
         const built = await Effect.runPromise(
-          build({ out: path.join(h, "dist"), files: [], ledger: [] }).pipe(
-            Effect.provide(NodeServices.layer),
-          ),
+          build({ out: path.join(h, "dist"), files: [] }).pipe(Effect.provide(NodeServices.layer)),
         );
 
         const source = await disk((fs) => fs.readFileString(built.brain));
@@ -807,7 +805,6 @@ describe("P16 copied-file real instance, serial", () => {
             build({
               out: path.join(h, "dist"),
               files: [],
-              ledger: [],
               programs: Rec.fromEntries(
                 Array.from({ length: (n % 3) + 1 }, (_, i) => [`p33/sealed-${i}`, file]),
               ),
@@ -945,7 +942,7 @@ describe("P16 copied-file real instance, serial", () => {
             { SuiteRoot } = await import("../e2e/suite-root.test-support.ts");
 
           const built = await Effect.runPromise(
-            build({ out: path.join(h, "dist"), files: [], ledger: [] }).pipe(
+            build({ out: path.join(h, "dist"), files: [] }).pipe(
               Effect.provide(NodeServices.layer),
             ),
           );

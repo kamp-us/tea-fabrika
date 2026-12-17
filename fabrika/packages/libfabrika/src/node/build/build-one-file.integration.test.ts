@@ -102,7 +102,6 @@ it(
                 root: home,
                 entry: path.join(home, "src/brain.ts"),
                 files: [],
-                ledger: [],
                 chaos: false,
                 programs: [{ name: "p13/counter", package: "@p40/counter", export: "program" }],
               });
@@ -192,7 +191,6 @@ type Build = {
     readonly entry: string;
     readonly programs: readonly Selection[];
     readonly files: readonly string[];
-    readonly ledger: readonly unknown[];
     readonly chaos: boolean;
     readonly tab?: { readonly entry: string; readonly styles: readonly string[] };
   }) => Effect.Effect<Built, BuildFailure>;
@@ -265,7 +263,6 @@ const fixture = (value: string, count = 1) => {
       entry: join(home, "src/brain.ts"),
       programs,
       files: [],
-      ledger: [],
       chaos: false,
     },
   };
@@ -1538,7 +1535,6 @@ const p40Walk = Effect.fn("p40.walk")(function* (tape: ReadonlyArray<number>) {
     root: home,
     entry: path.join(home, "src/brain.ts"),
     files: [],
-    ledger: [],
     chaos: false,
   };
   const markers = new Map<string, string>();

@@ -58,7 +58,6 @@ const build = (Class: ReturnType<typeof RunnerObject>, name: string) => {
   const { ctx, writes } = stateNamed(name);
 
   try {
-    // oxlint-disable-next-line fabrika/no-type-assertions -- test: a made-up object state holds only what the build reads
     new Class(ctx as never, {});
 
     return { thrown: undefined, writes };
@@ -87,7 +86,6 @@ it("R18 scenario: the constructor throws, naming it, for a name that is no place
     },
     {
       what: "a supervised program",
-      // oxlint-disable-next-line fabrika/no-type-assertions -- test: a supervised program that got past the types, as plain JavaScript would pass it
       made: build(RunnerObject({ programs: [supervised as never], ledger }), "place-a"),
       says: "issues/3343",
     },

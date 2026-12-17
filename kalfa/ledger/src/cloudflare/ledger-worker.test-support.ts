@@ -173,7 +173,6 @@ export class LedgerLaws extends DurableObject<Env> {
   constructor(ctx: cf.DurableObjectState, env: Env) {
     super(ctx, env);
 
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the platform's constructor is synchronous, and the Ledger's build is too
     const exit = Effect.runSyncExit(builtFor(ctx, env));
 
     if (Exit.isFailure(exit)) {
@@ -200,7 +199,6 @@ export class LedgerLaws extends DurableObject<Env> {
   }
 
   step(spec: typeof StepSpec.Encoded) {
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the fixture's step is the platform's call, and a transaction is synchronous
     const exit = Effect.runSyncExit(
       this.#built.ledger.transaction((tx) => {
         for (const id of spec.ids) {
@@ -219,7 +217,6 @@ export class LedgerLaws extends DurableObject<Env> {
   }
 
   walk(spec: typeof WalkSpec.Encoded) {
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the fixture's step is the platform's call, and a transaction is synchronous
     const exit = Effect.runSyncExit(
       this.#built.ledger.transaction((tx) => {
         const pages: Array<ReadonlyArray<number>> = [];
@@ -391,7 +388,6 @@ export class LedgerLawThrower extends DurableObject<unknown> {
 }
 
 /** A call the platform holds open forever, which only a promise that never settles gives. */
-// oxlint-disable-next-line fabrika/no-promises -- edge: a call that never answers is what the Hanger is
 const never = (): Promise<never> => new Promise<never>(() => undefined);
 
 /** A class whose `hang` and `woken` never answer. */
@@ -465,7 +461,6 @@ export class LedgerLawCallers extends DurableObject<Env> {
   constructor(ctx: cf.DurableObjectState, env: Env) {
     super(ctx, env);
 
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the platform's constructor is synchronous, and a Reader's build is too
     this.#reader = Effect.runSync(
       Effect.map(
         Layer.buildWithScope(Reader.layer(ctx.id.name ?? "caller"), Scope.makeUnsafe()),
@@ -476,7 +471,6 @@ export class LedgerLawCallers extends DurableObject<Env> {
 
   /** A wake from a Ledger object, handed to this object's reader. */
   woken(call: unknown): Promise<void> {
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the platform's call; the reader takes it at once
     return Effect.runPromise(this.#reader.woken(call));
   }
 
@@ -523,21 +517,18 @@ export class LedgerLawCallers extends DurableObject<Env> {
     }).pipe(Layer.provide(Layer.succeed(Reader.Reader, this.#reader)));
     /** An Effect over the stub, run as the calls run. */
     const answer = <A>(effect: Effect.Effect<A, never, RemoteLedger | ParkedWaits>): Promise<A> =>
-      // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: a plain class's call
       Effect.runPromise(
         effect.pipe(
           Effect.provide(remote),
           Effect.provideService(Scheduler.PreventSchedulerYield, true),
         ),
       );
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: a plain class's call; `serve` over a stub is built at once
     const calls = Effect.runSync(
       serve.pipe(
         Effect.provide(remote),
         Effect.provideService(Scheduler.PreventSchedulerYield, true),
       ),
     );
-    // oxlint-disable-next-line fabrika/no-type-assertions -- edge: the wire's call as the Node side sent it; serve decodes it
     const call = body as never;
 
     switch (method) {
@@ -549,7 +540,6 @@ export class LedgerLawCallers extends DurableObject<Env> {
           Effect.gen(function* () {
             const read = yield* Schema.decodeUnknownEffect(WholeWait)(body).pipe(Effect.orDie);
             const ledger = yield* RemoteLedger;
-            // oxlint-disable-next-line fabrika/no-type-assertions -- edge: the wire's number as the Node side's stub checked it
             const waited = yield* Effect.exit(ledger.wait(read.stream, read.after as Revision));
 
             return yield* encodeWaited(
@@ -562,7 +552,6 @@ export class LedgerLawCallers extends DurableObject<Env> {
           Effect.gen(function* () {
             const read = yield* Schema.decodeUnknownEffect(ParkCall)(body).pipe(Effect.orDie);
             const waits = yield* ParkedWaits;
-            // oxlint-disable-next-line fabrika/no-type-assertions -- edge: the wire's number handed on, for the stub's own check
             const parked = yield* Effect.exit(
               waits.wait(read.reader, read.stream, read.after as Revision),
             );
@@ -604,7 +593,6 @@ const respondPlaced = ({ at, answer }: Placed): cf.Response => {
   return response;
 };
 
-// oxlint-disable-next-line import/no-default-export -- edge: workerd loads a module Worker by its default export (1797)
 export default {
   async fetch(request: cf.Request, env: Env): Promise<cf.Response> {
     const [, route, name, target, object, method] = new URL(request.url).pathname.split("/");

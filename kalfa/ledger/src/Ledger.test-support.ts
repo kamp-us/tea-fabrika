@@ -2896,15 +2896,12 @@ export const asyncStep =
     let release = (): void => {};
 
     done.push(
-      // oxlint-disable-next-line fabrika/no-promises -- edge: the law waits on this signal, which resolves when the late append was made and never rejects.
       new Promise<void>((resolve) => {
         release = resolve;
       }),
     );
 
-    // oxlint-disable-next-line fabrika/no-promises -- edge: the step this law hands the ledger is the async one it must refuse.
     const answer = (async () => {
-      // oxlint-disable-next-line fabrika/no-promises -- edge: the await is what makes this step async.
       await Promise.resolve();
 
       try {

@@ -47,7 +47,6 @@ const realClearInterval = globalThis.clearInterval;
 
 // The platform's timer calls, wrapped at module load so each handle is counted while it is alive: a timeout until it fires or is cleared, an
 // interval until it is cleared.
-// oxlint-disable-next-line fabrika/no-type-assertions -- test: the wrapper keeps the platform's own signature
 globalThis.setTimeout = ((
   handler: (...args: Array<unknown>) => void,
   delay?: number,
@@ -63,13 +62,11 @@ globalThis.setTimeout = ((
   return handle;
 }) as typeof setTimeout;
 
-// oxlint-disable-next-line fabrika/no-type-assertions -- test: the wrapper keeps the platform's own signature
 globalThis.clearTimeout = ((handle: Parameters<typeof clearTimeout>[0]) => {
   alive.delete(handle);
   realClearTimeout(handle);
 }) as typeof clearTimeout;
 
-// oxlint-disable-next-line fabrika/no-type-assertions -- test: the wrapper keeps the platform's own signature
 globalThis.setInterval = ((
   handler: (...args: Array<unknown>) => void,
   delay?: number,
@@ -82,7 +79,6 @@ globalThis.setInterval = ((
   return handle;
 }) as typeof setInterval;
 
-// oxlint-disable-next-line fabrika/no-type-assertions -- test: the wrapper keeps the platform's own signature
 globalThis.clearInterval = ((handle: Parameters<typeof clearInterval>[0]) => {
   alive.delete(handle);
   realClearInterval(handle);
@@ -266,7 +262,6 @@ export class TestRunner extends Base {
       Layer.provide(Reader.layer(`state-${place}`)),
     );
 
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: a plain class's call
     return Effect.runPromise(
       Effect.gen(function* () {
         const ledger = yield* RemoteLedger;
@@ -316,7 +311,6 @@ export class Callers extends DurableObject<Env> {
   constructor(ctx: cf.DurableObjectState, env: Env) {
     super(ctx, env);
 
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the platform's constructor is synchronous, and the reader builds at once
     this.#reader = Effect.runSync(
       Effect.map(
         Layer.buildWithScope(Reader.layer(`node-${ctx.id.name ?? "caller"}`), Scope.makeUnsafe()),
@@ -330,9 +324,7 @@ export class Callers extends DurableObject<Env> {
     const remote = stub(this.env.LEDGERS, object).pipe(
       Layer.provide(Layer.succeed(Reader.Reader, this.#reader)),
     );
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: a plain class's call; `serve` over a stub is built at once
     const calls: Calls = Effect.runSync(serve.pipe(Effect.provide(remote)));
-    // oxlint-disable-next-line fabrika/no-type-assertions -- edge: the wire's call as the Node side sent it; serve decodes it
     const call = body as never;
     const answer = await (async (): Promise<unknown> => {
       switch (method) {
@@ -376,7 +368,6 @@ const AT = "x-answered-at";
 /** The header that names the line a call came on. */
 const LINE = "x-line";
 
-// oxlint-disable-next-line import/no-default-export -- edge: workerd loads a module Worker by its default export (1797)
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const [, route, first, second, third, fourth] = new URL(request.url).pathname
@@ -408,10 +399,8 @@ export default {
           return response;
         }
         case "start":
-          // oxlint-disable-next-line fabrika/no-type-assertions -- edge: the law's start call, which the object decodes
           return respond(await runnerOf(env, first ?? "").start((await request.json()) as never));
         case "probe":
-          // oxlint-disable-next-line fabrika/no-type-assertions -- edge: the law's probe, which the object decodes
           return respond(await runnerOf(env, first ?? "").probe((await request.json()) as never));
         case "state":
           return respond(await runnerOf(env, first ?? "").state(second ?? ""));

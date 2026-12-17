@@ -28,7 +28,8 @@ libfabrika.
 ## What lint holds
 
 `pnpm lint` runs oxlint's recommended rules ([`.oxlintrc.json`](../.oxlintrc.json)) over `fabrika/**`,
-as over the rest of the repo. Two rules of `pnpm lint:layers` do not say the fix. A module imports only from lower layers: it prints `[upward]`, and the fix is in
+as over the rest of the repo. A package with a `.tsx` view adds the React Compiler rules in its own
+`.oxlintrc.json` (`@kalfa/quality/oxlint/react`); the build fails on the same findings. Two rules of `pnpm lint:layers` do not say the fix. A module imports only from lower layers: it prints `[upward]`, and the fix is in
 .
 A part imports only the parts its row in `layer-rules.json` lists, and every library and tuval file
 has a row (a row's `imports`, and `roots`).

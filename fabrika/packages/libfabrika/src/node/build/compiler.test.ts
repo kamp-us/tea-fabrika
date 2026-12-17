@@ -1,17 +1,16 @@
-// The React Compiler check (exam item 13, C1 and C5): every skip and purity finding fails, and the
-// one way out is `"use no memo"` with a ledger row.
-// These laws were the exam's (fabrika/apps/fabrika/src/exam/compiler.test.ts) until 0591 moved them beside
-// the check they read, which `pnpm lint:compiler` and the build share. Each view is a fixed input: the
-// eight planted views of the exam, each a case of the check's findings. Plant: ignore `"use no memo"`
-// with no row, and the no-row law fails.
-
+// L4 (ticket 3660): `compile` answers the code and a finding for each diagnostic the React Compiler reported, with its
+// line counted in characters, and none for a view that compiles. `"use no memo"` does not hide a finding: the build
+// fails on what the Compiler says, and nothing on top (ticket 3455). The views are fixed, one per Compiler case; the
+// lines before a view are drawn, so the line count is checked past any text.
+import { runsFor } from "@kampus/vitest";
 import * as Arr from "effect/Array";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 
-import { check, type Row } from "./compiler.ts";
+import { compile } from "./compiler.ts";
 
-const at = (file: string, text: string, ledger: readonly Row[] = []) =>
-  Arr.map(check(new Map([[file, text]]), ledger), (f) => `${f.fn}:${f.line} ${f.reason}`);
+const at = (text: string) =>
+  Arr.map(compile("fabrika/a.tsx", text).findings, (f) => `${f.line} ${f.reason}`);
 
 const CLEAN = Arr.join(
   [
@@ -35,7 +34,7 @@ const REF_IN_RENDER = Arr.join(
   "\n",
 );
 
-const NAMED = Arr.join(
+const NO_MEMO_REF_IN_RENDER = Arr.join(
   [
     'import {useRef} from "react";',
     "export const Tip = () => {",
@@ -47,47 +46,44 @@ const NAMED = Arr.join(
   "\n",
 );
 
-const ROW: Row = { file: "fabrika/a.tsx", fn: "Tip", reason: "a planted row" };
+/** Comment lines of any text, none of which ends the comment or the line early. */
+const prefix = fc.array(
+  fc
+    .string({ unit: "grapheme", maxLength: 40 })
+    .filter((s) => !/[\n\r\u2028\u2029]/u.test(s))
+    .map((s) => `// ${s}`),
+  { maxLength: 6 },
+);
 
-describe("the compile step's check", () => {
-  it("scenario: passes a view that compiles", () => {
-    expect(at("fabrika/a.tsx", CLEAN)).toEqual([]);
+const runs = { numRuns: runsFor({ fast: 30, full: 300 }) };
+
+describe("L4: the compile step's findings", () => {
+  it("scenario: a view that compiles has no finding, and its code", () => {
+    const out = compile("fabrika/a.tsx", CLEAN);
+
+    expect(out.findings).toEqual([]);
+    expect(out.code).toContain("_c(");
   });
 
-  it("scenario: fails a skipped function, with its reason and line", () => {
-    expect(at("fabrika/a.tsx", REF_IN_RENDER)).toEqual(["Tip:4 Cannot access refs during render"]);
-  });
-
-  it('scenario: passes a function named with "use no memo" and a ledger row', () => {
-    expect(at("fabrika/a.tsx", NAMED, [ROW])).toEqual([]);
-  });
-
-  it('scenario: fails "use no memo" with no row', () => {
-    expect(at("fabrika/a.tsx", NAMED)).toEqual([
-      expect.stringMatching(/^Tip:5 Cannot access refs/),
-      expect.stringMatching(/^Tip:2 "use no memo" with no row/),
+  it("scenario: a clock read in render is a finding at its line", () => {
+    expect(at("export const Clock = () => <b>{Date.now()}</b>;")).toEqual([
+      expect.stringMatching(/^1 Cannot call impure function during render/),
     ]);
   });
 
-  it("scenario: fails a stale row: no directive now, or no file", () => {
-    expect(at("fabrika/a.tsx", CLEAN, [ROW])).toEqual([
-      expect.stringMatching(/^Tip:0 a stale row in compiler-ledger.json: this function/),
-    ]);
-    expect(at("fabrika/a.tsx", CLEAN, [{ ...ROW, file: "fabrika/gone.tsx" }])).toEqual([
-      expect.stringMatching(/^Tip:0 a stale row in compiler-ledger.json: its file is gone/),
-    ]);
-  });
-
-  it("scenario: fails a clock read in render", () => {
-    const text = Arr.join(["export const Clock = () => <b>{Date.now()}</b>;"], "\n");
-    expect(at("fabrika/a.tsx", text)).toEqual([
-      expect.stringMatching(/^Clock:1 Cannot call impure function during render/),
-    ]);
-  });
-
-  it("scenario: counts lines in characters, not bytes, past non-ASCII text", () => {
-    const text = Arr.join(["// Görünüm: çok satırlı bir açıklama ✨", REF_IN_RENDER], "\n");
-    expect(at("fabrika/a.tsx", text)).toEqual(["Tip:5 Cannot access refs during render"]);
+  it('a ref read in render is a finding at its line, past any text before it, with or without "use no memo"', () => {
+    fc.assert(
+      fc.property(
+        prefix,
+        fc.constantFrom([REF_IN_RENDER, 4] as const, [NO_MEMO_REF_IN_RENDER, 5] as const),
+        (lines, [view, line]) => {
+          expect(at(Arr.join([...lines, view], "\n"))).toEqual([
+            `${lines.length + line} Cannot access refs during render`,
+          ]);
+        },
+      ),
+      { ...runs, examples: [[["// Görünüm: çok satırlı bir açıklama ✨"], [REF_IN_RENDER, 4]]] },
+    );
   });
 
   it("scenario: compiles a dropped store value with no word, so one-store-hook must hold it", () => {
@@ -104,6 +100,6 @@ describe("the compile step's check", () => {
       "\n",
     );
 
-    expect(at("fabrika/a.tsx", text)).toEqual([]);
+    expect(at(text)).toEqual([]);
   });
 });

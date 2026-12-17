@@ -52,7 +52,6 @@ type Build = {
       readonly export: string;
     }[];
     readonly files: readonly string[];
-    readonly ledger: readonly unknown[];
     readonly chaos: boolean;
   }) => Effect.Effect<unknown, BuildFailure, FileSystem.FileSystem | Path.Path>;
 };
@@ -236,7 +235,6 @@ const refusedBuild = async (home: string) => {
     entry: join(home, "brain.ts"),
     programs: [{ name: "p16/css", package: "@p16/css", export: "program" }],
     files: [],
-    ledger: [],
     chaos: false,
   }).pipe(Effect.result, Effect.provide(NodeServices.layer));
 

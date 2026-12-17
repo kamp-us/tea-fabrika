@@ -107,7 +107,6 @@ export const gateway = <C extends Plain, P extends Plain, A extends Plain>(
           if (call._tag === "Follow") {
             const follows = yield* Follows;
             const followed = yield* Effect.exit(
-              // oxlint-disable-next-line fabrika/no-type-assertions -- edge: a wire's number handed on unbranded, for the follow's own check
               follows.follow(
                 readerOf(connection.id),
                 call.ref,
@@ -132,7 +131,6 @@ export const gateway = <C extends Plain, P extends Plain, A extends Plain>(
           }
 
           const parked = yield* ParkedWaits;
-          // oxlint-disable-next-line fabrika/no-type-assertions -- edge: a wire's number handed on unbranded, for the parked wait's own check
           const waited = yield* Effect.exit(
             parked.wait(readerOf(connection.id), call.stream, call.after as Revision),
           );

@@ -128,8 +128,7 @@ size, not a list:
   `fabrika/packages/libfabrika/src/client/Journal.ts:58` and `fabrika/apps/fabrika/dev.ts:22`. Each
   becomes required or `Schema.optional` once its call sites are read. The other causes are
   58 required and 14 `Schema.optional`.
-- 27 `mapError(() =>` and 80 `catch: () =>`, `catch: fail` or `catch: unreachable`. For example
-  `fabrika/apps/fabrika/src/exam/compiler.ts:17` drops the read failure and keeps only the path.
+- 27 `mapError(() =>` and 80 `catch: () =>`, `catch: fail` or `catch: unreachable`.
 - 13 `catchIf` calls, some with an `instanceof` guard.
 
 ## Why it is not obvious

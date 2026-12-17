@@ -426,7 +426,6 @@ const windowBuild = Effect.fnUntraced(function* (window: string, tab?: string) {
     entry: path.join(home, "src/brain.ts"),
     programs: [{ name: "p8/win", package: "@p8/win", export: "program" }],
     files: [],
-    ledger: [],
     chaos: false,
     ...(tab === undefined ? {} : { tab: { entry, styles: [style] } }),
   });

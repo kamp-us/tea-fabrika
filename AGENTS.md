@@ -15,8 +15,9 @@ tests ([2563](./.kalfa/decisions/2563-each-package-owns-its-own-parts.md)).
 **Two versions.** `fabrika/` is what we build; read [`fabrika/AGENTS.md`](./fabrika/AGENTS.md) before you touch it.
 Older records call it `next/`. `frozen/` is today's version: its own pnpm workspace
 (`pnpm --dir frozen install --frozen-lockfile`), kept running for daily use, and nothing builds on it; the root's checks
-and CI never read it
-([3519](./.kalfa/decisions/3519-one-top-folder-per-domain-frozen-in-its-own-workspace-kalfa-a-thin-host.md)). A search
+and CI never read it, except oxlint, which lints it too
+([3519](./.kalfa/decisions/3519-one-top-folder-per-domain-frozen-in-its-own-workspace-kalfa-a-thin-host.md),
+[3649](https://github.com/kamp-us/tea-fabrika/issues/3649)). A search
 finds both, so check each file's path and say which version a claim is about. If your brief does not say which version,
 new work is `fabrika/`. Until `fabrika/`'s Electron window is back, a small visual tryout in today's app is allowed; its
 lesson goes into `fabrika/`, rethought. `fabrikalfa/` is a folder of packages, neither version: `app/` runs this repo's own work

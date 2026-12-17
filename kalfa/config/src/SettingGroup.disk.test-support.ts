@@ -225,7 +225,6 @@ export const seedFor = (
 // ---------------------------------------------------------------------------------------------
 
 const refusal = (tag: typeof Refusal.Type, method: string, path: string) =>
-  // oxlint-disable-next-line fabrika/no-hand-tag -- edge: Effect PlatformError requires its own system error tag
   PlatformError.systemError({ _tag: tag, module: "FileSystem", method, pathOrDescriptor: path });
 
 /** The read of a file refused. */

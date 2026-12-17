@@ -206,7 +206,6 @@ const make = Effect.gen(function* () {
     // The buffer the import takes, which is zeroed with the first one once the import is done.
     const taken = der.slice();
 
-    // oxlint-disable-next-line fabrika/no-promises -- edge: WebCrypto answers only with a Promise
     const imported = Effect.tryPromise({
       try: () =>
         crypto.subtle.importKey("pkcs8", taken, importParams[algorithm.name], false, ["sign"]),
@@ -233,7 +232,6 @@ const make = Effect.gen(function* () {
   });
 
   const generate = Effect.fnUntraced(function* (algorithm: Signature.Algorithm) {
-    // oxlint-disable-next-line fabrika/no-promises -- edge: WebCrypto answers only with a Promise
     const made = yield* Effect.tryPromise({
       // Not extractable: WebCrypto keeps the private key, and no code of ours can turn it into bytes. A public key can always be exported.
       try: () =>
@@ -245,7 +243,6 @@ const make = Effect.gen(function* () {
       return yield* broken("was made as one key, not a pair");
     }
 
-    // oxlint-disable-next-line fabrika/no-promises -- edge: WebCrypto answers only with a Promise
     const spki = yield* Effect.tryPromise({
       try: () => crypto.subtle.exportKey("spki", made.publicKey),
       catch: () => new Broken({ step: "could not show its public key" }),

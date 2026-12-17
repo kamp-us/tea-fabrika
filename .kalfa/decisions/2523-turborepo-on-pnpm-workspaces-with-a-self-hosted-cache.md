@@ -13,5 +13,7 @@ Settings that vary between the laptop, an agent box and CI, or get tuned, come f
 
 ## Consequences
 
+- oxlint is the one exception to a `lint` task per package: it runs once from the root, `pnpm lint:oxlint`, and each
+  file takes its nearest config (spec https://github.com/kamp-us/tea-fabrika/issues/3649).
 - Changes to CI's numbers are reviewed and recorded in Git (see [ADR 3173](./3173-ci-settings-are-reviewed-and-versioned.md); since [ADR 3714](./3714-ci-numbers-live-in-the-workflow-that-uses-them.md), in the workflow files).
 - Per-file timing tables kept in git go away. If timing data is still needed, CI keeps it in its own cache, not in a commit.

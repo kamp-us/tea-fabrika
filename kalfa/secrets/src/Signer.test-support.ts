@@ -480,7 +480,6 @@ export const watchedCrypto = (real: Crypto): { readonly crypto: Crypto; readonly
     const [format] = args;
     const exported = real.subtle.exportKey(...args);
 
-    // oxlint-disable-next-line fabrika/no-promises -- edge: the watch reads the answer of WebCrypto as it passes, and the answer has to stay a Promise for the caller
     return exported.then((body) => {
       // A `jwk` answers with an object, which holds no buffer to watch.
       if (format === "pkcs8" && body instanceof ArrayBuffer) {
