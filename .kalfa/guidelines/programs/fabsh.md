@@ -19,7 +19,7 @@ they are right.
 fabsh, the shell in `fabrika/`: its lines, completion, how an input is typed by name, how a line opens panes, and the
 lines that summon and talk to agents. A typed fabsh word is one of the four equal ways to send an input, beside a
 binding, a palette pick and an agent's tool call ([0113](../../decisions/0113-people-and-agents-are-equal-callers.md)).
-fabsh is a regular program ([0036](../../decisions/0036-shell-is-a-regular-program.md)). Each rule says **Built** when
+fabsh is a regular program ([0155](../../decisions/0155-the-line-being-typed-lives-in-a-program-on-the-windows-node-and-fabsh-takes-only-the-finished-line.md)). Each rule says **Built** when
 `fabrika/` has it, or **Designed** when it is decided with no `fabrika/` code yet. fabsh is not in `fabrika/` yet: a new pane
 shows another program until it lands.
 
@@ -47,9 +47,10 @@ fabsh$ dismiss scout
 
 ### Lines and the grammar
 
-- **Designed.** fabsh is an ordinary process with its line editor state in its model. The window draws a typed letter
-  at once and the process confirms it. A submitted line is a saved input; keys typed mid-line are not. A real terminal
-  program in a pane streams its bytes through and never saves them.
+- **Designed.** fabsh is an ordinary process that takes one input, the finished line. The line being typed is the
+  state of a program on the window's node, so a typed letter shows at once, and nothing typed before Enter is saved or
+  sent ([0155](../../decisions/0155-the-line-being-typed-lives-in-a-program-on-the-windows-node-and-fabsh-takes-only-the-finished-line.md),
+  2026-12-16). A real terminal program in a pane streams its bytes through and never saves them.
 - **Designed.** The parse gives every span of a line a role: a verb, a keyword, an agent, a setting, a new name, a
   name that refers, the words sent to an agent, or unknown with its reason. Colors, Tab, the refusal's caret and the
   did-you-mean all read that one list; nothing reads the line with a pattern of its own.

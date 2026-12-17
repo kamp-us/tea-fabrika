@@ -1,6 +1,6 @@
 # fabsh is one process per open prompt, and it sends one input per line
 
-0036 made fabsh a regular process whose submitted line is a saved input, and 0113 has every way of asking end as one
+fabsh is a regular process whose submitted line is a saved input (0155, and 0036 before it), and 0113 has every way of asking end as one
 input sent to one process. We decided that there is one fabsh process per open prompt. The submitted line is its one
 saved input. fabsh checks the line and sends exactly one input onward, as the line's sender. The receiver does the work
 and owns what it starts, so fabsh starts nothing, owns nothing and wires nothing. The answer builds on both of those

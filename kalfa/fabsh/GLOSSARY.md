@@ -12,6 +12,8 @@ _Avoid_: the CLI, the terminal, fab
 
 **Prompt**:
 Where one person types lines. Each open prompt is one fabsh process, and closing it ends that process and nothing else.
+The line being typed is kept where it is typed, reaches fabsh only when it is finished, and is gone when the prompt
+closes.
 _Avoid_: terminal, console, pane; a prompt in Agents' sense, which is the text sent to a session
 
 **Line**:
