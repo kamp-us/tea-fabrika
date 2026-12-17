@@ -28,7 +28,7 @@ catalog:
   alchemy: 2.0.0-beta.85
   # The tests' JSON Schema validator (P25 slice 1), the version the lockfile already holds through the MCP SDK.
   ajv: 8.20.0
-  "@demlik/code-graph": 0.15.0
+  "@demlik/code-graph": 0.17.0
   "@demlik/structure-sweep": 0.4.1
   # fabrika/, the root (tooling) and @kalfa/program, which ships it as an exact dependency. 0.28.0 keys a Msg on `_tag`
   # (demlik#966); 0.40.0 peers effect ^4.2.0 (demlik#1059) and keeps a cell's answers mid-run with `Cmd.answers`
@@ -197,7 +197,9 @@ patchedDependencies:
   # belong to another file.
   # tea-fabrika#3502: a folder below the scan root with its own pnpm-workspace.yaml (frozen/) is another workspace, so
   # its files are not scanned (https://github.com/kamp-us/demlik/issues/1074).
-  "@demlik/code-graph@0.15.0": patches/@demlik__code-graph@0.15.0.patch
+  # kamp-us/demlik#1045: configFiles and configImports, a package's config files may import what
+  # its src/ may not (lint:boundaries).
+  "@demlik/code-graph@0.17.0": patches/@demlik__code-graph@0.17.0.patch
   # Alchemy's prebuilt-bundle watcher serves again on every watch event, changed or not. macOS
   # reports a late event for a folder made just before the watch began, so a Mac replaced the
   # brain's workerd soon after a start, and after the three-replacement brake too. The patch
