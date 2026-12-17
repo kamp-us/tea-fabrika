@@ -16,6 +16,7 @@ import * as Subcommand from "@kalfa/cli/Subcommand";
 import { Effect, FileSystem, Layer, Path, PlatformError, Schema, Stdio, Terminal } from "effect";
 import { ChildProcessSpawner } from "effect/process";
 
+import { History } from "./History.ts";
 import { Tracked } from "./Tracked.ts";
 
 export const ROOT = "/repo";
@@ -89,8 +90,22 @@ export const host = Layer.mergeAll(
   ),
 );
 
+/** A `History` no verb here may ask: only `search` reads git history, and these laws do not search. */
+const noHistory = Layer.succeed(History)(
+  History.of({
+    top: () => Effect.die(new Error("History.top was called")),
+    remotes: () => Effect.die(new Error("History.remotes was called")),
+    deleted: () => Effect.die(new Error("History.deleted was called")),
+  }),
+);
+
 export const cliLayers = (root: string, files: Files) =>
-  Layer.mergeAll(world(root, files), host, Layer.succeed(Subcommand.Folders)({ root, here: root }));
+  Layer.mergeAll(
+    world(root, files),
+    host,
+    noHistory,
+    Layer.succeed(Subcommand.Folders)({ root, here: root }),
+  );
 
 /** Words for a name or a line of prose. */
 const WORDS = [

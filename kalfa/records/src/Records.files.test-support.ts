@@ -46,6 +46,8 @@ export interface Disk {
   readonly vanish?: ReadonlyArray<string>;
   /** Folders from the root whose listing is refused, as a folder with no read permission is. */
   readonly locked?: ReadonlyArray<string>;
+  /** Absolute folders that are links, each to the folder it resolves to, as `/home` to `/var/home`. `realPath` follows them. */
+  readonly links?: Readonly<Record<string, string>>;
 }
 
 const absolute = (path: string) => (path.startsWith("/") ? path : `${ROOT}/${path}`);
@@ -148,6 +150,15 @@ export const fileSystem = (disk: Disk): FileSystem.FileSystem => {
         : text === undefined
           ? Effect.fail(fault("NotFound", "stat", path))
           : Effect.succeed(info("File", text.length));
+    },
+    // A path under a link resolves through it; any other path is its own real path.
+    realPath: (path) => {
+      const at = normal(path);
+      const link = Object.entries(disk.links ?? {}).find(
+        ([from]) => at === from || at.startsWith(`${from}/`),
+      );
+
+      return Effect.succeed(link === undefined ? at : `${link[1]}${at.slice(link[0].length)}`);
     },
     // No link is held: Node reads a path that is no link as `Unknown`.
     readLink: (path) => {

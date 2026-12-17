@@ -122,21 +122,10 @@ is linked; the others have no other home yet.
 
 ## Check what is settled first
 
-Before any question to the owner, design question, recommendation
-or plan, search `.kalfa/decisions/`, each context's `GLOSSARY.md`, `experiments/` and the plan for the
-topic. Start with `rg -il "<words>"` over those folders (and `.kalfa/patterns/`, `.kalfa/runbooks/`),
-in two or three wordings, then read every hit and look for what a word search cannot see: the plan, long note bodies, and other wordings. For a name read off code, search the name and a plain wording of what it does, in every glossary,
-not only the one its folder suggests; when a hit says a thing was dropped or moved and names a ticket, read that ticket
-for the reason. Search what the record cleanups deleted too: a short decision or a missing glossary word often had a
-long, worked-out version once. `git log --diff-filter=D --name-only --format= -- '*.md' | sort -u | rg -i "<words>"`
-finds the files, and `git show <commit>^:<path>` reads one from the commit that deleted it. That holds for a question an agent's plan raises and for a pull request you walk: compare its
-shape with the note it says it builds, and name any place it walks a decision back. A claim about
-how a piece runs comes from reading that piece's note now, never from a summary. A settled note is
-evidence, not a tiebreaker: nothing from before experiment 107 (the first run on a repo other than
-demlik) is trusted without a test, and in a redesign every serious branch goes on the table, with
-what it would undo. **A stated principle covers every case it fits:** apply an owner ruling's
-principle to each case it decides, not only the one it came with. Only a case it truly cannot decide
-becomes a question.
+`AGENTS.md` says how: search the records with two or three wordings and read every hit. Two rules go past the search.
+
+**A stated principle covers every case it fits:** apply an owner ruling's principle to each case it decides, not only
+the one it came with. Only a case it truly cannot decide becomes a question.
 
 **The known way is not a question.** When the industry's way, our code and the glossary all give the
 same answer, do not ask the owner. Take that answer, write it down where the question lives, and tell

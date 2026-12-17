@@ -8,8 +8,16 @@ import pkg from "./package.json" with { type: "json" };
 const manifest: { readonly dependencies?: object; readonly peerDependencies?: object } = pkg;
 
 export default defineConfig({
-  // The package's public face, the same five names as `exports`; `devExports` writes both export maps from it.
-  entry: ["src/Finding.ts", "src/RecordKind.ts", "src/Records.ts", "src/Settings.ts", "src/cli.ts"],
+  // The package's public face, the same seven names as `exports`; `devExports` writes both export maps from it.
+  entry: [
+    "src/Finding.ts",
+    "src/History.ts",
+    "src/RecordKind.ts",
+    "src/Records.ts",
+    "src/Search.ts",
+    "src/Settings.ts",
+    "src/cli.ts",
+  ],
   platform: "neutral",
   // The type build reads the shipped source only, so a test file's type that cannot be named never fails it.
   tsconfig: "tsconfig.build.json",

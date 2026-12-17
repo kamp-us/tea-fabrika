@@ -1,18 +1,23 @@
 /**
- * Records' one setting group: app `kalfa`, the `[records]` table of the repo's `.kalfa/kalfa.toml`, and in it the repo's
- * record kinds, one `[[records.kinds]]` block each.
+ * Records' one setting group, app `kalfa`: the `[records]` table, with the repo's record kinds and a person's private
+ * kinds, and the `[search]` table, with what `kalfa records search` shows.
  *
  * **Details**
  *
  * A kind is a name, a folder, a prompt and, when its records' summaries come from their frontmatter, the name of that
- * value. The kinds are the repo's own, so only the repo file sets them, and only a file: a variable, a flag or the user
- * file that names them stops the start. They have no default: a repo that runs Records names its kinds.
+ * value. The repo's kinds are the repo's own, so only the repo file sets them, and only a file: a variable, a flag or the
+ * user file that names them stops the start. They have no default: a repo that runs Records names its kinds. A private
+ * kind is a person's own, named in the user file for the repo whose remote its entry names, its folder under home.
  */
 import { Setting, SettingGroup } from "@kalfa/config";
 import { Schema } from "effect";
 
+/** The verbs of `kalfa records`, which no kind may be named, so `kalfa records <word>` reads one way. */
+const VERBS: ReadonlyArray<string> = ["check", "list", "search"];
+
 /**
- * A kind's name: a lowercase word with single hyphens, as `runbooks`. Never `check`, the verb of `kalfa records check`.
+ * A kind's name: a lowercase word with single hyphens, as `runbooks`. Never `check`, `list` or `search`, the verbs of
+ * `kalfa records`.
  *
  * @category models
  */
@@ -20,8 +25,9 @@ export const KindName = Schema.String.check(
   Schema.isPattern(/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u, {
     message: "Expected a lowercase word with single hyphens, such as `runbooks`.",
   }),
-  Schema.makeFilter((name: string) => name !== "check", {
-    message: "Expected a kind name other than `check`, the verb of `kalfa records check`.",
+  Schema.makeFilter((name: string) => !VERBS.includes(name), {
+    message:
+      "Expected a kind name other than `check`, `list` or `search`, the verbs of `kalfa records`.",
   }),
 ).pipe(Schema.brand("@kalfa/records/KindName"));
 
@@ -56,6 +62,21 @@ const Folder = Schema.String.check(
  * @category models
  */
 export const KindPath = Folder.pipe(Schema.brand("@kalfa/records/KindPath"));
+
+/** A private kind's folder: `~/`, then a folder as a repo kind writes one, as `~/notes/`. */
+const HomeFolder = Schema.String.check(
+  Schema.makeFilter((path: string) => path.startsWith("~/") && isFolder(path.slice(2)), {
+    message:
+      "Expected a folder under your home that starts with `~/` and ends in `/`, such as `~/notes/`.",
+  }),
+);
+
+/**
+ * A private kind's folder under the person's home, as `~/notes/`. Records reads it under `HOME`.
+ *
+ * @category models
+ */
+export const HomePath = HomeFolder.pipe(Schema.brand("@kalfa/records/HomePath"));
 
 /** Text that is trimmed and not blank. */
 const Said = Schema.Trimmed.check(Schema.isNonEmpty());
@@ -103,12 +124,89 @@ export const kinds = Setting.make(
   ),
 );
 
+/** One private kind as the user file writes it: a kind whose folder is under home. */
+const PrivateKindSetting = Schema.Struct({
+  name: KindName,
+  path: HomeFolder,
+  prompt: Said,
+  summary: Schema.optionalKey(Said),
+});
+
+/**
+ * `records.repos`: a person's private kinds, grouped under the repo each applies to, named by one of its git remotes.
+ * Only the user file sets it. Only `kalfa records search` reads it.
+ *
+ * @category settings
+ */
+export const repos = Setting.make(
+  "records.repos",
+  Schema.Array(
+    Schema.Struct({
+      remote: Said,
+      kinds: Schema.Array(PrivateKindSetting).check(distinctNames),
+    }),
+  ),
+).pipe(
+  Setting.withDescription(
+    "Your private record kinds, by repo: each entry names a git remote of the repo and the kinds, under your home, that `kalfa records search` reads there.",
+  ),
+  Setting.withDefault([]),
+  Setting.files(["user"]),
+  Setting.fileOnly,
+);
+
+/**
+ * `search.deleted`: whether `kalfa records search` lists the deleted records whose path holds a wording.
+ *
+ * @category settings
+ */
+export const deleted = Setting.make("search.deleted", Schema.Boolean).pipe(
+  Setting.withDescription(
+    "Whether `kalfa records search` lists the deleted records, read from git, whose path holds a wording.",
+  ),
+  Setting.withDefault(true),
+);
+
+const Folders = Schema.Array(Folder);
+
+/**
+ * `search.left-out`: folders whose deleted records the search leaves out, each counted from the top of the repo a
+ * deleted path is in: the root's repo, and each private kind's own repo alike. A file writes a list; a variable or a flag
+ * writes the same list as JSON text, as `'[]'`, since the settings engine reads their text whole.
+ *
+ * @category settings
+ */
+export const leftOut = Setting.make(
+  "search.left-out",
+  Schema.Union([Folders, Schema.fromJsonString(Folders)]),
+).pipe(
+  Setting.withDescription(
+    "Folders, each ending in `/`, whose deleted records `kalfa records search` leaves out, counted from the top of each repo it reads: the root's and each private kind's.",
+  ),
+  Setting.withDefault([]),
+);
+
+/**
+ * `search.lines`: the most lines a group of `kalfa records search` shows before its `N more` line.
+ *
+ * @category settings
+ */
+export const lines = Setting.make(
+  "search.lines",
+  Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
+).pipe(
+  Setting.withDescription(
+    "The most lines each group of `kalfa records search` shows; a line `N more` counts the rest.",
+  ),
+  Setting.withDefault(15),
+);
+
 /**
  * Every setting of Records, for a reader that joins the app's groups.
  *
  * @category settings
  */
-export const all = [kinds] as const;
+export const all = [kinds, repos, deleted, leftOut, lines] as const;
 
 /**
  * Records' setting group.

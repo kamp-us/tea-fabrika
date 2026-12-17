@@ -4,13 +4,15 @@
 //
 // Plants, one per law (run once, never kept):
 // - L1: widen `list`'s error to `UnknownKind | PlatformError`: the exact-type line fails.
-// - L13: merge a layer that needs `Tracked` into `Records.layer`: the exact-services line fails.
+// - L13: merge a layer that needs `Tracked` into `Records.layer`: the exact-services line fails. Ticket 3667: drop the
+//   `flags` option, so `kalfa records search` cannot hand its flags to the start: the exact-options line fails.
 import { expectTypeOf, it } from "@effect/vitest";
 import type { SettingGroup } from "@kalfa/config";
 import type { Effect, FileSystem, Layer, Option, Path } from "effect";
 
 import type { RecordKind, Summary } from "./RecordKind.ts";
 import { type Record, Records, type UnknownKind } from "./Records.ts";
+import type * as Settings from "./Settings.ts";
 
 it("L1 type: `kinds` is an Effect of the kinds with no error and no services, `list` takes any name and fails only with UnknownKind, and both summaries are Options", () => {
   type Service = Records["Service"];
@@ -23,7 +25,7 @@ it("L1 type: `kinds` is an Effect of the kinds with no error and no services, `l
   expectTypeOf<Record["summary"]>().toEqualTypeOf<Option.Option<Summary>>();
 });
 
-it("L13 type: `Records.layer(options)` needs exactly FileSystem and Path and fails only with SettingsError", () => {
+it("L13 type: `Records.layer(options)` needs exactly FileSystem and Path, fails only with SettingsError, and takes the flags of Records' settings", () => {
   expectTypeOf(Records.layer({ version: "1.0.0" })).toEqualTypeOf<
     Layer.Layer<Records, SettingGroup.SettingsError, FileSystem.FileSystem | Path.Path>
   >();
@@ -31,5 +33,6 @@ it("L13 type: `Records.layer(options)` needs exactly FileSystem and Path and fai
     readonly version: string;
     readonly repo?: string;
     readonly here?: string;
+    readonly flags?: SettingGroup.FlagValues<typeof Settings.all>;
   }>();
 });
