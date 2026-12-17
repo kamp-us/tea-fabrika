@@ -811,10 +811,11 @@ it.effect.prop(
       const disk = {
         files: {
           [SETTINGS]: blocks([
-            { name: "notes", path: "notes/", prompt: "Notes." },
+            // A folder no drawn folder can be, so the kept file is never one of this kind's records too.
+            { name: "notes", path: "folder-kind/", prompt: "Notes." },
             globsKind("glossary", ["**/GLOSSARY.md"]),
           ]),
-          "notes/a.md": "# A note\n",
+          "folder-kind/a.md": "# A note\n",
           ".gitignore": `${ignored}\n`,
           ...(ignoredCopy ? { [hidden]: `# Hidden\n\n${wording}\n` } : {}),
           [kept]: `# Words\n\n${wording}\n`,
