@@ -6,8 +6,8 @@ description: Record one owner decision as an ADR in `.kalfa/decisions/`. Use on 
 # adr
 
 Decisions live in `.kalfa/decisions/`, one file each, named by the number of the pull request that adds it:
-`3712-slug.md`. Numbers 0001 to 0096 are older; they came in batches and keep their numbers. The format is the ADR format in the `domain-modeling` skill: a title, then one to three sentences of context, what we
-decided and why. Read the ADR format (`.agents/skills/domain-modeling/ADR-FORMAT.md`) before you write one (that file
+`3712-slug.md`. Numbers 0001 to 0096 are older; they came in batches and keep their numbers. The format is the ADR
+format in the `domain-modeling` skill: a title, then one to three sentences of context, what we decided and why. Read the ADR format (`.agents/skills/domain-modeling/ADR-FORMAT.md`) before you write one (that file
 lands with the domain-modeling skill).
 
 Write an ADR only when all three hold: the decision is hard to reverse, a reader of the code would

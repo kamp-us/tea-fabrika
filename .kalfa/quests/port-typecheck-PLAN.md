@@ -647,7 +647,7 @@ another package's script runs would be a fourth way.
 ```jsonc
 // scripts/tsconfig.json, sketch.
 {
-  // The typecheck's port (0113, ticket 766), lead tooling, in a program of its own. It imports no
+  // The typecheck's port (3427, ticket 766), lead tooling, in a program of its own. It imports no
   // @demlik/tea, so it needs no duplicate-package allowance: the base's one is `.agents/**` alone
   // (oxlint-plugins/duplicate-packages.test.ts). The other scripts here are not checked yet.
   "extends": "../tsconfig.base.json",

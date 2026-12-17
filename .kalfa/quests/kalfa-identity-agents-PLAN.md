@@ -121,7 +121,7 @@ export interface Summoned {
   readonly id: AgentId;
   readonly name: AgentName;
   readonly human: HumanId;
-  readonly key: Option.Option<never>; // only none fits: a summoned agent holds no key (0054)
+  readonly key: Option.Option<never>; // only none fits: a summoned agent holds no key (1787)
   readonly summonedBy: KeyId;
   readonly leftBy: Option.Option<KeyId>; // the key that signed its `left`
 }

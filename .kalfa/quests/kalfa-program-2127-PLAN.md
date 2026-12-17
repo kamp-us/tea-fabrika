@@ -124,7 +124,7 @@ child of `program.run`. Out of scope: recovery of an init cut by a crash on a sa
 - Decisions read whole: 0005 and 1825. 1825 lists `init`, `inputs` and `outputs`, and its "Program.make(name, { args
   })`with optional`Program.init`" is the shape here.
 - `rg -il` over `.kalfa/decisions .kalfa/glossary .kalfa/patterns .kalfa/runbooks` for "Program.init", "init runs" and
-  "\binit\b": hits are 0005, 0068, `runbooks/write-a-next-program.md` (today's `next/` machines, tea's own `init`) and
+  "\binit\b": hits are 0005, 1825, `runbooks/write-a-next-program.md` (today's `next/` machines, tea's own `init`) and
   `patterns/effect-services-and-layers.md` (a runtime built at app start). None settles anything this plan calls open.
 - The rulings on 1765, 1783, 1813 and 1900, read for init. 1813 is the one that rules it: "Init is an optional pipe,
   `Program.init`. It runs once per process before the first message, can set states and use tools, and a failure stops

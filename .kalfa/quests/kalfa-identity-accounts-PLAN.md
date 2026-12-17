@@ -89,7 +89,7 @@ project.accounts(h1)                           // ReadonlyArray<OutsideAccount>:
 
 ```ts
 // Ids.ts
-/** A site's short name, as the adapter names it and as Conversation's channel text names its provider (0080): `github`. */
+/** A site's short name, as the adapter names it and as Conversation's channel text names its provider (1883): `github`. */
 export const Site = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,31}$/u)).pipe(
   Schema.brand("@kalfa/identity/Site"),
 );

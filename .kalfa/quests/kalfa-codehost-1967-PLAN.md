@@ -122,7 +122,7 @@ export type Action = typeof Action.Type;
 export const Actions = Schema.Array(Action).check(Schema.isMinLength(1), inOrderNoRepeat);
 export type Actions = typeof Actions.Type;
 
-/** What the grant reads from a proof: the object the app's permission check was for. Any value with it counts (0057). */
+/** What the grant reads from a proof: the object the app's permission check was for. Any value with it counts (1796). */
 export interface Proof { readonly object: string }
 
 /** The object a permission check names for an ask of this repository: `repository:` and the path, as written. */

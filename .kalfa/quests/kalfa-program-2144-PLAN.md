@@ -178,7 +178,7 @@ export const NoProc = Schema.TaggedStruct("noproc", {});
 export const ExitReason = Schema.Union([Normal, Shutdown, Killed, Defect, TakenOver, NoProc]);
 
 // internal/facts.ts
-/** How a pid ended, as a fact says it: a takeover keeps the pid (0065), and noproc is an answer, not an end. */
+/** How a pid ended, as a fact says it: a takeover keeps the pid (1811), and noproc is an answer, not an end. */
 export const Ended = Schema.Union([Normal, Shutdown, Killed, Defect]);
 
 export const Started = Schema.TaggedStruct("started", {

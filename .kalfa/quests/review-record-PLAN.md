@@ -162,7 +162,7 @@ export const Reviewed = Schema.Struct({
   files: Schema.Array(Schema.String),
   names: Schema.Array(Schema.String),
 });
-// 0093 settles the two trees; the owner's later ruling adds the root config files, so ROOT_CONFIG is part of REVIEWED.
+// 2350 settles the two trees; the owner's later ruling adds the root config files, so ROOT_CONFIG is part of REVIEWED.
 // ROOT_CONFIG's entries, in words: the root package manifest and the lockfile (`files`), the check workflow (`files`), the
 // layer rules file (`files`), the oxlint plugin folder (`trees`), and the root tsconfig and vitest files (`names`, as
 // `tsconfig*` and `vitest*.ts`). The build writes each with its exact repo path.

@@ -135,7 +135,7 @@ export const ExitReason = Schema.TaggedUnion({
   shutdown: {},        // the run ended well after terminateChild (later: 2139's exit(pid, shutdown)) asked
   killed: {},          // the fiber was interrupted: the shutdown time ran out, or the scope closed
   defect: { class: Schema.String },   // the same shape as Supervisor.Defect, which now re-exports this case
-  taken_over: {},      // 2142's; seen only in the Supervisor's records (0065)
+  taken_over: {},      // 2142's; seen only in the Supervisor's records (1811)
 });
 
 /** A monitor's answer when the name had no live process. Never an exit reason. */

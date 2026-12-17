@@ -49,7 +49,7 @@ const read = GitHub.call(ReadNode, { id: "fixture" });
   [2039](../decisions/2039-kalfa-github-checks-its-routes-against-octokits-types-and-sends-their-date.md) revises the **REST** date ruling only. Do not
   touch the Octokit route checks or `2022-11-28` date.
 - Read the parent and ticket comments, local decisions and GraphQL/parking references, tracker searches for `1952`, `1753`,
-  `0058`, GraphQL in titles, `effect/graphql`, `GraphQL parked` and `GraphQL supersedes`, and #1952's dependency list. No
+  `1797`, GraphQL in titles, `effect/graphql`, `GraphQL parked` and `GraphQL supersedes`, and #1952's dependency list. No
   newer ruling parking or replacing this library work found. #1945, the native blocker, is closed. [#2823](https://github.com/kamp-us/tea-fabrika/pull/2823)
   deferred its own true lease to #2824, not GraphQL support to another client. The [older limit plan](kalfa-github-rate-limited-PLAN.md)
   explicitly left out GraphQL errors in a 200 body; see the scope call above. [#2529](https://github.com/kamp-us/tea-fabrika/issues/2529)

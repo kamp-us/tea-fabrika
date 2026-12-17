@@ -208,7 +208,7 @@ const catchUp = Effect.fn("ci.catchUp")(function* () {
   // nothing runs: no host call; the span says 0, 0, 0
   const listed = Option.isSome(from) ? yield* host.list(from.value).pipe(Effect.mapError(unavailableHost)) : [];
   const onHost = new Set(listed.map((each) => each.build));
-  // Heal first, from the fold before any keep: a running build the host does not list was never started (0083).
+  // Heal first, from the fold before any keep: a running build the host does not list was never started (1889).
   const missing = running builds of folded.slots whose build is not in onHost; // sketch
   for (const work of missing) yield* start(work).pipe(Effect.mapError(unavailableHost)); // its own ci.start span
   let facts = 0;

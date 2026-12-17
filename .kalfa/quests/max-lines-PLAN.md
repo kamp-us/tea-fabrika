@@ -12,7 +12,7 @@ triage comment narrowed it. The review-skill item stays on the ticket, so this p
   "overrides": [
     // Today's version (0002): frozen, nothing builds on it, it goes away job by job. Not split.
     { "files": ["apps/fabrika/e2e.ts"], "rules": { "max-lines": ["error", 3563] } },
-    // next/, kalfa/ and CI tooling: split when next touched (0098).
+    // next/, kalfa/ and CI tooling: split when next touched (2563).
     {
       "files": ["next/apps/fabrika/src/door.integration.test.ts"],
       "rules": { "max-lines": ["error", 6365] },

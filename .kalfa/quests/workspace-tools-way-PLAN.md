@@ -128,7 +128,7 @@ export { default } from "./kalfa/quality/src/oxfmt/index.ts";
 
 ```ts
 // oxfmt on its own defaults (spec 3649): 100 columns, 2 spaces, semicolons, trailing commas, LF, sorted package.json.
-// Added: sorted imports, and what to skip by convention, never by a package's path (0098).
+// Added: sorted imports, and what to skip by convention, never by a package's path (2563).
 import { defineConfig } from "oxfmt";
 
 export default defineConfig({

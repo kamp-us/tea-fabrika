@@ -11,7 +11,7 @@ gets one top folder and that today's version leaves the root's workspace:
 ```text
 kalfa/          @kalfa/* libraries, and the kalfa command's host
 fabrika/        the new version (named next/ until its own move): apps/ packages/ programs/
-fabrikalfa/     a folder of packages: app/ is today's fabrikalfa, and the fabrikalfa pack (0120)
+fabrikalfa/     a folder of packages: app/ is today's fabrikalfa, and the fabrikalfa pack (3549)
 frozen/         today's version: apps/ packages/ programs/ adapters/ bin/ fixtures/; its own pnpm workspace and lockfile,
                 still installed and run every day, with no new features
 .agents/  .github/  scripts/  patches/      tooling

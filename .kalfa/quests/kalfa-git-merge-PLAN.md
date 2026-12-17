@@ -127,7 +127,7 @@ wait (https://github.com/kamp-us/tea-fabrika/issues/2011).
 ### Slice 1: write a commit and move a ref
 
 ```ts
-// kalfa/git/src/Settings.ts, a sketch. Required, no default. Plain data (0089).
+// kalfa/git/src/Settings.ts, a sketch. Required, no default. Plain data (1981).
 export const Settings = Schema.Struct({
   limits: Limits,
   committer: Schema.Struct({ name: Commit.Name, email: Commit.Email }), // Name and Email now exported, and they refuse NUL

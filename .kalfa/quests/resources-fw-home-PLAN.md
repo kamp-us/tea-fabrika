@@ -179,7 +179,7 @@ export { default } from "../vitest.config.ts";
 ```
 
 ```ts
-// next/apps/fabrika/vitest.config.ts: the package's own config adds the globalSetup (0098: the package owns it).
+// next/apps/fabrika/vitest.config.ts: the package's own config adds the globalSetup (2563: the package owns it).
 export default mergeConfig(base, { test: { globalSetup: ["./e2e/run-root.global-setup.ts"] } });
 ```
 

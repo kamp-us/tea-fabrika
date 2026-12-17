@@ -184,7 +184,7 @@ export const layer: <Self, Name extends string, Slot extends string, R>(
   fill: Effect.Effect<(entry: NewEntry) => Option.Option<Schema.Json>, never, R>,
 ) => Layer.Layer<Self, never, R>
 
-/** One tag's stamp, read now: for a package that builds an entry by hand (a direct entry, 0075) or a test. */
+/** One tag's stamp, read now: for a package that builds an entry by hand (a direct entry, 1874) or a test. */
 export const stamp: <Self>(tag: ServiceClass<Self, string, string, unknown>) => Effect.Effect<Stamp, never, Self>
 
 /** The Ledger with these stamps, in this order, on every append and on every append inside a transaction. */

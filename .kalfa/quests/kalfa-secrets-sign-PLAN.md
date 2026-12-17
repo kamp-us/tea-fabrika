@@ -275,7 +275,7 @@ export const StoreId = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9]*(-[a
   Schema.brand("@kalfa/secrets/StoreId"),
 );
 
-/** What Secrets reads from a proof: the object its check was for. Any value with this field counts (0057). */
+/** What Secrets reads from a proof: the object its check was for. Any value with this field counts (1796). */
 export interface Proof {
   readonly object: string;
 }

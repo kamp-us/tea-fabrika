@@ -290,7 +290,7 @@ TypeScript 7's limit, not a choice; the working folder is where the command runs
 How the values reach a run today, on `main`, where `@kalfa/config` does not exist:
 
 ```ts
-// .github/ci/plants.ts (the edge), a sketch. Order as 0086: environment, then the repo's
+// .github/ci/plants.ts (the edge), a sketch. Order as 1912: environment, then the repo's
 // values, then each Config's default. No machine reads a file; the edge hands values in.
 const repo = ConfigProvider.fromUnknown({
   quality: { stryker: { catalog: import.meta.filename, nice: 15, ignore: [".claude", "runs"] } },

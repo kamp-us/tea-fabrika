@@ -53,7 +53,7 @@ Each call below is mine to make inside a settled note; each is under or near 80%
   `.kalfa/patterns`, `.kalfa/runbooks` and `kalfa/`: hits are decision 1715 (each adapter is an entry point named for
   what it adapts to, a vendor SDK is an optional peer), `.kalfa/glossary/fabrikalfa/GLOSSARY.md` (the app is a Worker)
   and patterns about Durable Objects and the platform. None settles how a store reads a Worker's env.
-- Decision 2655 (`.kalfa/decisions/0103-*.md`): the App key is fetched as a value and handed to `@octokit/auth-app`;
+- Decision 2655 (`.kalfa/decisions/2655-*.md`): the App key is fetched as a value and handed to `@octokit/auth-app`;
   Secrets' `sign` is off the login path.
 - The protocol, https://github.com/kamp-us/tea-fabrika/issues/1752#issuecomment-7059929815: `/cloudflare` is
   "Cloudflare's secrets; holds", imports no kalfa package; `/env` is the separate store "through Effect's

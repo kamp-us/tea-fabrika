@@ -8,7 +8,7 @@ today: push, publish, gate, merge -> leakgrep.sh (keys, home and temp paths, em 
 after: keys -> GitHub secret scanning and push protection (on already, nothing built here)
        em dash -> fabrika/no-em-dash, home path -> fabrika/no-home-path, both in pnpm lint and CI
        Markdown and every other tracked text file -> tracked-text.ts, called by lint.ts, same matchers
-       private words, canvas links, temp paths, per-commit and PR-text reads -> dropped (0097)
+       private words, canvas links, temp paths, per-commit and PR-text reads -> dropped (2486)
 ```
 
 Version: today's lead tooling, the lint layer and `AGENTS.md`; no `next/` code. Decision:

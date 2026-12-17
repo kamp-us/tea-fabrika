@@ -33,7 +33,7 @@ export class Commits extends Context.Service<
   }
 >()("lead/git/Commits") {}
 // GitProcess.layer runs real git through pr/command.ts's `run`; GitTest.layer answers from a
-// model in memory, so the generated cases start no process (0113's binding constraint).
+// model in memory, so the generated cases start no process (3427's binding constraint).
 
 // And the hold, a lint step: a tracked .sh or .py file fails `pnpm lint` unless it is on a list
 // that only shrinks, or carries one edge line with its reason, as .github/ci/apt.sh will.
@@ -283,7 +283,7 @@ A lint step, not an oxlint rule: oxlint reads only JavaScript and TypeScript, so
 
 ```ts
 // oxlint-plugins/tracked-scripts.ts, a sketch.
-// The scripts 0113 orders ported that are still on main. Only shrinks: a port deletes its line in
+// The scripts 3427 orders ported that are still on main. Only shrinks: a port deletes its line in
 // the commit that deletes its file. When it is empty, this list and its check go.
 const NOT_YET_PORTED = [
   ".agents/skills/lead/scripts/box.sh",
