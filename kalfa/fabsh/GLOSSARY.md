@@ -134,6 +134,21 @@ Starting a process and handing it to the root program, so it outlives the flow t
 ends it for good.
 _Avoid_: spawn, launch, start (what a step does); dismiss, the dropped word for ending a summoned process
 
+**Loudness**:
+How much one line concerns one reader, worked out for each reader: a hum (a flow's step), a say (talk and typed lines),
+a tell (told to you alone) or a call (a **Question** that waits on you). The line's text is the same for everyone.
+_Avoid_: priority, severity, level, notification
+
+**Waiting row**:
+The row above the **Prompt** that holds a **Question** while it waits on you, with the **Line** that answers it and who
+else may answer.
+_Avoid_: toast, banner, notification, pinned message
+
+**Faint guess**:
+The rest of a **Line** that fabsh shows after the cursor, taken from your own earlier lines first and then from the
+room's. It is never sent unless you take it.
+_Avoid_: autocomplete, suggestion, ghost text, hint
+
 **Room's flow**:
 The one flow a room has, which everyone in the room builds together: each step or edge typed there adds to it.
 _Avoid_: channel bot, room script, room program
