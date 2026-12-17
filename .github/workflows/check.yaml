@@ -16,12 +16,8 @@ on:
   push:
     branches:
       - main
-  # A pull request that changes only signed plans starts no run (ticket 988). GitHub compares the whole pull request
-  # with its base, so a later push of any other path starts the run.
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
-    paths-ignore:
-      - .kalfa/quests/*.md
   # GitHub's merge queue tests each group on a temporary branch and takes a required check only from this event.
   merge_group:
     types: [checks_requested]

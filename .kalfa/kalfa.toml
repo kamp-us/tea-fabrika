@@ -31,11 +31,6 @@ summary = "summary"
 prompt = "One file per operation done by hand, such as a sev or a wipe of the dev and test homes. Read that operation's file before you do it. A runbook is written the first time its operation is done for real."
 
 [[records.kinds]]
-name = "quests"
-path = ".kalfa/quests/"
-prompt = "One plan per ticket, approved before its laws are written. The laws-and-build agent and the review read it as the contract."
-
-[[records.kinds]]
 name = "research"
 path = ".kalfa/research/"
 summary = "summary"

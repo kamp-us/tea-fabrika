@@ -1,7 +1,7 @@
 // L17 of the Records service (ticket 2268, fix round 1): the heading summary's cost. A record's body can be long (the
-// quests are 13 MB in all), and its summary needs only its first level-one heading, so the reader hands the Markdown
-// parser no more of a body than the text through that heading's line. The parser is watched by wrapping
-// `@kalfa/markdown`'s `parse`, which this file alone does.
+// largest plan, when plans were records, ran to 190 KB), and its summary needs only its first level-one heading, so
+// the reader hands the Markdown parser no more of a body than the text through that heading's line. The parser is
+// watched by wrapping `@kalfa/markdown`'s `parse`, which this file alone does.
 import { expect, it } from "@effect/vitest";
 import * as Markdown from "@kalfa/markdown/Markdown";
 import { runsFor } from "@kampus/vitest";
