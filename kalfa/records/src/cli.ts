@@ -1,7 +1,7 @@
 /**
  * `./cli`: the `records` subcommand that `kalfa` finds through this package's `kalfa.cli` field:
  *
- *   kalfa records                         the record kinds, one line each: name, folder, prompt
+ *   kalfa records                         the record kinds, one line each: name, folder or globs, prompt
  *   kalfa records <kind>                  the kind's prompt, then one line per record: path, summary
  *   kalfa records list <kind>             the kind's record lines, without the prompt
  *   kalfa records search <wording>...     the records the wordings are found in, by kind, then the deleted ones
@@ -97,12 +97,12 @@ const unknown = (name: string, kinds: ReadonlyArray<RecordKind>) =>
         : `The kinds are ${named(kinds)}.`,
   });
 
-/** True when the kind's folder is there and is a folder. A path that is not there, or names a file, is not. */
-const hasFolder = Effect.fnUntraced(function* (kind: RecordKind) {
+/** True when the folder is there and is a folder. A path that is not there, or names a file, is not. */
+const hasFolder = Effect.fnUntraced(function* (folder: string) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
 
-  return yield* fs.stat(path.resolve(kind.path)).pipe(
+  return yield* fs.stat(path.resolve(folder)).pipe(
     Effect.map((info) => info.type === "Directory"),
     Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(false)),
     Effect.orDie,
@@ -144,18 +144,23 @@ const showKind = Effect.fnUntraced(function* (name: string, prompt: boolean) {
     return yield* unknown(name, kinds);
   }
 
-  const there = yield* hasFolder(kind);
+  // A globs kind has no folder to check: no file matching is an empty list.
+  const missing = yield* Option.match(kind.folder, {
+    onNone: () => Effect.succeedNone,
+    onSome: (folder) =>
+      Effect.map(hasFolder(folder), (there) => (there ? Option.none() : Option.some(folder))),
+  });
 
   if (prompt) {
     yield* Console.log(escape(kind.prompt));
   }
 
-  if (!there) {
+  if (Option.isSome(missing)) {
     return yield* Diagnostics.report(NoFolder, {
       severity: "error",
       message: `The folder of the record kind \`${kind.name}\` is not there, or is a file.`,
       // A kind's folder ends in `/`, which a place does not.
-      place: at(kind.path.slice(0, -1)).place,
+      place: at(missing.value.slice(0, -1)).place,
       hint: "Make the folder, or name the folder its records are in as the kind's `path` in `.kalfa/kalfa.toml`.",
     });
   }
@@ -236,9 +241,9 @@ const leftOutText = (privateKinds: boolean, deleted: boolean): string =>
       ? "your private kinds, since it could not tell which are for this repo"
       : "its deleted records";
 
-/** Reports a searched kind whose folder is not there, as a warning: a search goes on. */
-const missingFolder = (kind: RecordKind) => {
-  const bare = kind.path.slice(0, -1);
+/** Reports a searched kind whose folder, `folder` as written, is not there, as a warning: a search goes on. */
+const missingFolder = (kind: RecordKind, folder: string) => {
+  const bare = folder.slice(0, -1);
   const place: Diagnostic.Place = bare.startsWith("~/")
     ? Diagnostic.Place.cases.home.make({ path: bare })
     : at(bare).place;
@@ -316,7 +321,9 @@ const runSearch = Effect.fnUntraced(function* (wordings: ReadonlyArray<Search.Wo
   );
 
   // Each private kind's repo, once, then its deletions: the root's repo is read already.
-  const privateFolders = found.filter(({ kind, there }) => there && kind.path.startsWith("~/"));
+  const privateFolders = found.filter(
+    ({ kind, there }) => there && Option.exists(kind.folder, (folder) => folder.startsWith("~/")),
+  );
   const tops = values.deleted
     ? yield* Effect.forEach(privateFolders, ({ folder }) => Effect.result(history.top(folder)), {
         concurrency: "unbounded",
@@ -377,9 +384,12 @@ const runSearch = Effect.fnUntraced(function* (wordings: ReadonlyArray<Search.Wo
     );
   }
 
+  // Only a folder kind can be missing its folder: a globs kind is always there.
   yield* Effect.forEach(
-    found.filter(({ there }) => !there),
-    ({ kind }) => missingFolder(kind),
+    found.flatMap(({ kind, there }) =>
+      there ? [] : Option.toArray(Option.map(kind.folder, (folder) => ({ kind, folder }))),
+    ),
+    ({ kind, folder }) => missingFolder(kind, folder),
     { discard: true },
   );
 

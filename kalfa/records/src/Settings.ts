@@ -4,13 +4,13 @@
  *
  * **Details**
  *
- * A kind is a name, a folder, a prompt and, when its records' summaries come from their frontmatter, the name of that
- * value. The repo's kinds are the repo's own, so only the repo file sets them, and only a file: a variable, a flag or the
+ * A kind is a name, which files are its records (a folder of its own, or globs), a prompt and, when its records'
+ * summaries come from their frontmatter, the name of that value. The repo's kinds are the repo's own, so only the repo file sets them, and only a file: a variable, a flag or the
  * user file that names them stops the start. They have no default: a repo that runs Records names its kinds. A private
  * kind is a person's own, named in the user file for the repo whose remote its entry names, its folder under home.
  */
 import { Setting, SettingGroup } from "@kalfa/config";
-import { Schema } from "effect";
+import { Array as Arr, PathFilter, Schema } from "effect";
 
 /** The verbs of `kalfa records`, which no kind may be named, so `kalfa records <word>` reads one way. */
 const VERBS: ReadonlyArray<string> = ["list", "search"];
@@ -80,27 +80,100 @@ export const HomePath = HomeFolder.pipe(Schema.brand("@kalfa/records/HomePath"))
 /** Text that is trimmed and not blank. */
 const Said = Schema.Trimmed.check(Schema.isNonEmpty());
 
-/** One kind as the settings file writes it. A key it does not name stops the start. */
-const KindSetting = Schema.Struct({
+/**
+ * A glob from the folder of the file that names it, `!` first to leave files out: after the `!`, not empty, no leading
+ * `/`, no `\`, and no empty, `.` or `..` part. These are the patterns `PathFilter` refuses by dying, so a bad glob stops
+ * the start instead.
+ */
+const isGlob = (glob: string): boolean => {
+  const bare = glob.startsWith("!") ? glob.slice(1) : glob;
+
+  return bare !== "" && !bare.startsWith("/") && bare.split("/").every(isSegment) && compiles(bare);
+};
+
+/**
+ * Whether `PathFilter` takes the glob. It dies on a pattern it refuses, such as a brace that expands to a `..` part,
+ * which the rule above cannot see; the start asks first, so such a glob is a fault in the file, not a crash.
+ */
+const compiles = (glob: string): boolean => {
+  try {
+    PathFilter.select([glob]);
+
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+const Glob = Schema.String.check(
+  Schema.makeFilter(isGlob, {
+    message:
+      "Expected a glob from this file's folder, `!` first to leave files out, such as `**/GLOSSARY.md`.",
+  }),
+);
+
+/** The keys of one kind as the settings file writes it. A key it does not name stops the start. */
+const KindKeys = Schema.Struct({
   name: KindName,
   // Not branded: a nested file's folder is added to it, and what that makes is checked as a folder again.
-  path: Folder,
+  path: Schema.optionalKey(Folder),
+  files: Schema.optionalKey(Schema.NonEmptyArray(Glob)),
   prompt: Said,
   summary: Schema.optionalKey(Said),
 });
 
-type KindSetting = typeof KindSetting.Type;
+type KindKeys = typeof KindKeys.Type;
+
+/** A kind whose records are the `.md` files of a folder of its own. */
+type FolderKind = KindKeys & { readonly path: string; readonly files?: never };
+
+/** A kind whose records are the files its globs name, from anywhere below the file that names it. */
+type GlobsKind = KindKeys & {
+  readonly files: readonly [string, ...Array<string>];
+  readonly path?: never;
+};
+
+const exactlyOne = (kind: KindKeys): kind is FolderKind | GlobsKind =>
+  (kind.path === undefined) !== (kind.files === undefined);
+
+/**
+ * One kind as the settings file writes it: its records are the `.md` files of a folder of its own (`path`), or the
+ * files its globs name (`files`), exactly one of the two, so both keys or neither stops the start.
+ */
+const KindSetting = KindKeys.pipe(
+  Schema.refine(exactlyOne, {
+    message:
+      "Expected a kind with exactly one of `path`, a folder of its own, and `files`, a list of globs.",
+  }),
+);
+
+/**
+ * One kind as the settings file writes it, once the start has checked it: a folder kind or a globs kind.
+ *
+ * @category models
+ */
+export type KindSetting = typeof KindSetting.Type;
 
 const distinctNames = Schema.makeFilter(
   (list: ReadonlyArray<KindSetting>) => new Set(list.map((kind) => kind.name)).size === list.length,
   { message: "Expected record kinds of different names here and in the files above it." },
 );
 
+// Only folder kinds are judged: a globs kind has no folder, and its records may sit anywhere.
 const apart = Schema.makeFilter(
-  (list: ReadonlyArray<KindSetting>) =>
-    list.every((kind, n) => list.every((other, m) => n === m || !other.path.startsWith(kind.path))),
+  (list: ReadonlyArray<KindSetting>) => {
+    const folders = list.flatMap((kind) => (kind.path === undefined ? [] : [kind.path]));
+
+    return folders.every((folder, n) =>
+      folders.every((other, m) => n === m || !other.startsWith(folder)),
+    );
+  },
   { message: "Expected record kinds in different folders, none inside another." },
 );
+
+/** A glob written from `folder`, written from the root: the folder goes after a leading `!`. */
+const under = (folder: string, glob: string): string =>
+  glob.startsWith("!") ? `!${folder}${glob.slice(1)}` : `${folder}${glob}`;
 
 /**
  * `records.kinds`: the repo's record kinds, in the order the file writes them.
@@ -112,14 +185,19 @@ export const kinds = Setting.make(
   Schema.Array(KindSetting).check(distinctNames, apart),
 ).pipe(
   Setting.withDescription(
-    "The repo's record kinds: each one's name, folder, prompt and the frontmatter value its summary comes from.",
+    "The repo's record kinds: each one's name, its folder or the globs that name its files, its prompt and the frontmatter value its summary comes from.",
   ),
   Setting.files(["repo"]),
   Setting.fileOnly,
   Setting.joined,
-  // A nested file writes a kind's folder from its own folder: `fabrikalfa/app/` plus `.kalfa/notes/`.
+  // A nested file writes a kind's folder and globs from its own folder: `fabrikalfa/app/` plus `.kalfa/notes/`, and
+  // `!a.md` there becomes `!fabrikalfa/app/a.md`.
   Setting.relative((list, folder) =>
-    list.map((kind) => ({ ...kind, path: `${folder}${kind.path}` })),
+    list.map((kind) =>
+      kind.files === undefined
+        ? { ...kind, path: `${folder}${kind.path}` }
+        : { ...kind, files: Arr.map(kind.files, (glob) => under(folder, glob)) },
+    ),
   ),
 );
 

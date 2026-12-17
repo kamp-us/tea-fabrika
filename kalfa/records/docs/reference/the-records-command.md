@@ -4,7 +4,7 @@
 package's `package.json` lets `kalfa` find it from a package that lists this one.
 
 ```text
-kalfa records                        every record kind: name, folder, prompt
+kalfa records                        every record kind: name, folder or globs, prompt
 kalfa records <kind>                 one kind's prompt, then its records: path, summary
 kalfa records list <kind>            one kind's records, without the prompt
 kalfa records search <wording>...    the records the wordings are in, by kind, then the deleted ones
@@ -12,7 +12,8 @@ kalfa records search <wording>...    the records the wordings are in, by kind, t
 
 ## The listing
 
-`kalfa records` prints one line per kind, in the settings file's order: its name, its folder and its prompt.
+`kalfa records` prints one line per kind, in the settings file's order: its name, its folder (or its globs, joined by one
+space) and its prompt.
 `kalfa records <kind>` prints the kind's prompt, then one line per record, in path order: its path from the repo root and
 its summary. Run from inside a folder, both verbs also list the kinds that folder's file, and each file above it, name.
 

@@ -1,6 +1,6 @@
 /**
- * A record kind: one kind of record a repo keeps, with the two rules it owns, which files of its folder are its records
- * and where a record's summary comes from.
+ * A record kind: one kind of record a repo keeps, with the two rules it owns, which files are its records and where a
+ * record's summary comes from.
  */
 import * as Frontmatter from "@kalfa/markdown/Frontmatter";
 import * as Markdown from "@kalfa/markdown/Markdown";
@@ -30,9 +30,36 @@ const isTitle = (part: Markdown.Document["children"][number]): part is Heading =
   part.type === "heading" && part.depth === 1;
 
 /**
- * One kind of record a repo keeps: its name, its folder from the repo root (or, for a private kind, under home, as
- * `~/notes/`), its prompt, and the frontmatter value its records' summaries come from, or none for the first level-one
- * heading.
+ * Which files are a kind's records: the `.md` files of a folder of its own, from the repo root (or, for a private kind,
+ * under home, as `~/notes/`), or the files a list of globs names, from the repo root.
+ *
+ * @category models
+ */
+export const Files = Schema.Union([
+  Schema.TaggedStruct("folder", { path: Schema.Union([KindPath, HomePath]) }),
+  Schema.TaggedStruct("globs", { globs: Schema.NonEmptyArray(Schema.String) }),
+]);
+
+export type Files = typeof Files.Type;
+
+/**
+ * The records of a folder, as paths from the walk's root, `scope` being the folder from that root (`""` for the root
+ * itself): every `.md` file at any depth, dot names too, but the folder's own `README.md`. A folder whose name ends in
+ * `.md` is no record, though the files inside it may be.
+ */
+const inFolder = (scope: string): PathFilter.PathFilter => {
+  const at = scope === "" ? {} : { scope };
+
+  return PathFilter.select([
+    PathFilter.include("**/*.md", { ...at, dot: true }),
+    PathFilter.exclude("**/*.md", { ...at, directoryOnly: true, subtree: "self" }),
+    PathFilter.exclude("README.md", at),
+  ]);
+};
+
+/**
+ * One kind of record a repo keeps: its name, which files are its records, its prompt, and the frontmatter value its
+ * records' summaries come from, or none for the first level-one heading.
  *
  * @category models
  */
@@ -40,22 +67,27 @@ export class RecordKind extends Schema.Class<RecordKind, { readonly brand: uniqu
   "@kalfa/records/RecordKind",
 )({
   name: KindName,
-  path: Schema.Union([KindPath, HomePath]),
+  files: Files,
   prompt: Schema.String,
   summary: Schema.Option(Schema.String),
 }) {
+  /** The records of any folder, as paths from that folder: a private kind's folder is walked this way. */
+  static readonly folderRecords = inFolder("");
+
   /**
-   * Which files under a kind's folder are its records: every `.md` file at any depth, dot names too, but the folder's
-   * own `README.md`. A folder whose name ends in `.md` is no record, though the files inside it may be.
+   * The paths a walk from the repo root keeps: a folder kind's `.md` files under its folder, at any depth, dot names
+   * too, but its own `README.md`; a globs kind's globs, whose wildcards match dot names too.
    */
-  static readonly files = PathFilter.select(
-    [
-      "**/*.md",
-      PathFilter.exclude("**/*.md", { directoryOnly: true, subtree: "self" }),
-      "!README.md",
-    ],
-    { dot: true },
-  );
+  get select(): PathFilter.PathFilter {
+    return this.files._tag === "folder"
+      ? inFolder(this.files.path.slice(0, -1))
+      : PathFilter.select(this.files.globs, { dot: true });
+  }
+
+  /** The kind's folder, for a folder kind; none for a globs kind, whose records may sit anywhere. */
+  get folder(): Option.Option<string> {
+    return this.files._tag === "folder" ? Option.some(this.files.path) : Option.none();
+  }
 
   /**
    * A record's summary from its whole text. Never fails: a missing, blank or non-text value, no frontmatter, a

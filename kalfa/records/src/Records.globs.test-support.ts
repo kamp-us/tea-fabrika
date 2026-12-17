@@ -47,8 +47,16 @@ export const keyedKind = Arbitrary.all({
   }),
 });
 
+/** (a) One draw of `keyedKind`. */
+interface KeyedKind {
+  readonly name: string;
+  readonly prompt: string;
+  readonly keys: KeySet;
+  readonly globs: ReadonlyArray<string>;
+}
+
 /** (a) The kind block a draw writes. */
-export const keyedText = ({ name, prompt: text, keys, globs }: typeof keyedKind.Type): KindText => {
+export const keyedText = ({ name, prompt: text, keys, globs }: KeyedKind): KindText => {
   const files = { files: tomlList(globs) };
 
   switch (keys) {
@@ -131,6 +139,16 @@ export const drawnFile = Arbitrary.all({
   ignored: pick(IGNORED_WORDS),
 });
 
+/** (c) One draw of `drawnFile`. */
+interface DrawnFile {
+  readonly folders: ReadonlyArray<string>;
+  readonly name: string;
+  readonly under: (typeof UNDER)[number];
+  readonly nested: boolean;
+  readonly worktree: string;
+  readonly ignored: string;
+}
+
 /** (c) A root `.gitignore`: none, or one that names some of the skipped folders. */
 export const drawnIgnore = Arbitrary.schema(
   Schema.Option(
@@ -142,10 +160,14 @@ export const drawnIgnore = Arbitrary.schema(
   ),
 );
 
-export type Ignore = typeof drawnIgnore.Type;
+export type Ignore = Option.Option<{
+  readonly nodeModules: boolean;
+  readonly worktrees: boolean;
+  readonly words: ReadonlyArray<(typeof IGNORED_WORDS)[number]>;
+}>;
 
 /** (c) A drawn file's path from the root, under `base` (`""` for the root). */
-export const placeFile = (file: typeof drawnFile.Type, base = ""): string => {
+export const placeFile = (file: DrawnFile, base = ""): string => {
   const rest = [...file.folders, file.name].join("/");
   const first = file.nested && file.folders.length > 0 ? `${file.folders[0]}/` : "";
 

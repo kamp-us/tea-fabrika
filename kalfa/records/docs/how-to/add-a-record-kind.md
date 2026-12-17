@@ -14,6 +14,9 @@ prompt = "One decision per file: the choice, why, and what it costs."
    - `name` is a lowercase word with single hyphens, never `list` or `search`, and no other kind in the repo has it.
    - `path` is written from the folder that holds the file, which is the repo's root for the root's file. It ends in `/`,
      has no `./`, and no kind's folder sits inside another's.
+   - Or, when the records sit beside the code they describe, write `files` in place of `path`: a list of globs from the
+     same folder, such as `files = ["**/GLOSSARY.md"]`. A glob that starts with `!` leaves files out. A kind writes one of
+     the two, never both.
    - `summary` names the frontmatter value that is each record's summary. Leave it out to use the text of the body's
      first level-one heading.
    - `prompt` says in plain words what goes in a record of this kind and how to write one. It is the one place that

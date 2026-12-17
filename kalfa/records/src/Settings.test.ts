@@ -42,7 +42,7 @@ const started = (files: Readonly<Record<string, string>>, env?: Readonly<Record<
 
     return found.map((kind) => ({
       name: kind.name,
-      path: kind.path,
+      path: Option.getOrUndefined(kind.folder),
       prompt: kind.prompt,
       summary: Option.getOrUndefined(kind.summary),
     }));

@@ -7,7 +7,7 @@
 // `.kalfa/<name>/` in a nested file, written from the file's own folder. Each kind holds 0 to 3 records. The oracle is
 // written from the draw: the folder each kind has from the root is its file's folder and its written path.
 import type { SettingGroup } from "@kalfa/config";
-import { ConfigProvider, Effect, Exit, FileSystem, Layer, Path, Schema } from "effect";
+import { ConfigProvider, Effect, Exit, FileSystem, Layer, Option, Path, Schema } from "effect";
 
 import {
   blocks,
@@ -136,7 +136,11 @@ export const kindsFrom = (disk: Disk, here: string) =>
     const records = yield* Records;
     const kinds = yield* records.kinds;
 
-    return kinds.map(({ name, path, prompt }) => ({ name, path, prompt }));
+    return kinds.map(({ name, folder, prompt }) => ({
+      name,
+      path: Option.getOrUndefined(folder),
+      prompt,
+    }));
   }).pipe(Effect.provide(layerAt(disk, here)));
 
 /** The paths of a kind's records, in the order Records gives them. */

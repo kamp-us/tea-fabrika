@@ -1,12 +1,13 @@
 # Glossary map
 
-This is the map of the project's words. It names the contexts, says where each context's glossary
-will live, and says how the contexts relate. It defines no term. The rule for it is.
+This is the map of the project's words. It says how the contexts relate, and names the contexts that
+have no glossary yet. It defines no term. The rule for it is.
 
 **Draft.** This context list is being checked with Event Storming on real flows. Borders may move.
 
-Each context gets its own `GLOSSARY.md` when its words are decided, and not before. Twenty-nine exist so
-far: Window, Keys, Tracker, Rooms, Packs, fabrikalfa, Shared names, Ledger, Program, Identity, Transport, Permissions, Delivery, Incidents, Reconciliation, Secrets, CI, Source control, Conversation, Code hosting, Configuration, Diagnostics, CLI, Code quality, Telemetry, Agents, Markdown, kalfa OS and fabsh. Its shape is in the `domain-modeling` skill's
+Each context gets its own `GLOSSARY.md` when its words are decided, and not before.
+`pnpm kalfa records glossary` lists every context's `GLOSSARY.md`, each opening with one line on what its
+context is. Its shape is in the `domain-modeling` skill's
 [`GLOSSARY-FORMAT.md`](../../.agents/skills/domain-modeling/GLOSSARY-FORMAT.md), adapted for this repo in
 [PR 1668](https://github.com/kamp-us/tea-fabrika/pull/1668). In short:
 
@@ -23,90 +24,18 @@ _Avoid_: the words to use instead
 ```
 
 Each term is a `**Term**:` line, its meaning, and an `_Avoid_:` line, with no blank line inside the
-term. When a glossary is made, its line below becomes a link, in the same pull request. The old
+term. When a context's glossary is made, its line below goes, in the same pull request. The old
 file, about 700 lines and 460 terms, is in git history. It is not a source: the words get decided
 again, one context at a time.
 
-The paths below are leans. A glossary may land beside the code it names, and its pull request
-moves the line here if it does.
-
 ## Contexts
 
-- **fabrikalfa** ([`fabrikalfa/GLOSSARY.md`](../../fabrikalfa/GLOSSARY.md)): the app that runs this repo's own
-  work, and the GitHub App identity it acts as. An app, not a kalfa package.
-- **Shared names** ([`kalfa/GLOSSARY.md`](../../kalfa/GLOSSARY.md)): the few words every context
-  uses with one meaning, such as stream, platform and replica. A small shared kernel.
-- **Ledger** ([`kalfa/ledger/GLOSSARY.md`](../../kalfa/ledger/GLOSSARY.md)): the record of facts, and the
-  waits and transactions built on it.
-- **Program** ([`kalfa/program/GLOSSARY.md`](../../kalfa/program/GLOSSARY.md)): what a program is,
-  how it runs as processes, and what happens when one fails.
+The contexts with no glossary yet, each with where its glossary would live:
+
 - **Dispatch** (`kalfa/dispatch/GLOSSARY.md`): handing machine work to hands: tasks, the hands that take them by what
   they have, and each task's states.
 - **Pipeline** (`fabrika/programs/pipeline/GLOSSARY.md`): the steps a ticket goes through from filed to
   merged.
-- **Tracker** ([`kalfa/tracker/GLOSSARY.md`](../../kalfa/tracker/GLOSSARY.md)): tickets as a person sees them: triage,
-  statuses, assignees, links, criteria and done, and questions put to a person, in Linear's words. The built-in
-  tracker program speaks them.
-- **Records** ([`kalfa/records/GLOSSARY.md`](../../kalfa/records/GLOSSARY.md)): the docs a repo's
-  agents read: each record kind, where it lives and what goes in it.
-- **Markdown** ([`kalfa/markdown/GLOSSARY.md`](../../kalfa/markdown/GLOSSARY.md)): a Markdown file as a
-  thing code reads and writes: its frontmatter, its body, and the body as a tree.
-- **Window** ([`kalfa/window/GLOSSARY.md`](../../kalfa/window/GLOSSARY.md)): what a person sees and works in: a window
-  on one project, its workspaces and panes, the window manager that lays them out, and the chassis around them.
-  Fabrika's window and the ops dashboard both speak it.
-- **Keys** ([`kalfa/keys/GLOSSARY.md`](../../kalfa/keys/GLOSSARY.md)): how a key a person presses becomes one input
-  sent to one process: bindings, key tables, the prefix key, modes and the key order.
-- **Delivery** ([`kalfa/delivery/GLOSSARY.md`](../../kalfa/delivery/GLOSSARY.md)): getting a change request onto
-  main safely, in an order we choose.
-- **CI** ([`kalfa/ci/GLOSSARY.md`](../../kalfa/ci/GLOSSARY.md)): one CI execution for one commit (a build), its
-  pieces (jobs), and choosing which builds start first (priority class, slot, seating, floor, triage).
-- **Identity** ([`kalfa/identity/GLOSSARY.md`](../../kalfa/identity/GLOSSARY.md)): who is acting:
-  keys, clients, and the humans and agents they act for, in one project, and who is behind an outside account.
-- **Transport** ([`kalfa/transport/GLOSSARY.md`](../../kalfa/transport/GLOSSARY.md)): how values
-  move between two places: socket, connection, gateway and frame.
-- **Permissions** ([`kalfa/permissions/GLOSSARY.md`](../../kalfa/permissions/GLOSSARY.md)): what a
-  subject may do: relations, relationships, permissions built by union, intersection and arrow, checks and roles.
-- **Configuration** ([`kalfa/config/GLOSSARY.md`](../../kalfa/config/GLOSSARY.md)): the values an app's programs run
-  with, read from flags, environment variables and two files, and where each one came from. It never reads a host.
-- **Reconciliation** ([`kalfa/reconciliation/GLOSSARY.md`](../../kalfa/reconciliation/GLOSSARY.md)): the
-  project's kalfa config says what should be true (desired state), it is compared with what is live,
-  and drift is reported or reconciled.
-- **Incidents** ([`kalfa/incidents/GLOSSARY.md`](../../kalfa/incidents/GLOSSARY.md)): an incident and its
-  severity, the alerts that open and resolve it, its fixes, and paging the people who run it.
-- **Secrets** ([`kalfa/secrets/GLOSSARY.md`](../../kalfa/secrets/GLOSSARY.md)): a value few may read, known to others only by its name;
-  fetched, or used to sign without leaving.
-- **Conversation** ([`kalfa/chat/GLOSSARY.md`](../../kalfa/chat/GLOSSARY.md)): hearing and answering people in a channel:
-  of a chat app someone else runs, or of a pull request's comments (the comments under a line of code included). Not
-  the system's rooms.
-- **kalfa OS** ([`kalfa/fabos/GLOSSARY.md`](../../kalfa/fabos/GLOSSARY.md)): the one tree a project is shown as: rooms, the
-  kinds of thing in them, and who may read, write and use them.
-- **fabsh** ([`kalfa/fabsh/GLOSSARY.md`](../../kalfa/fabsh/GLOSSARY.md)): kalfa's shell and its language: lines,
-  scripts, steps, edges, caps and endings, the question, the notice and the refusal, and the six words fabsh knows by
-  itself. Built on Program's event and flow.
-- **Rooms** ([`fabrika/packages/libfabrika/src/rooms/GLOSSARY.md`](../../fabrika/packages/libfabrika/src/rooms/GLOSSARY.md)):
-  Fabrika's own rooms: who is a member, joining, leaving and forking, and the lines that show who is here and what
-  they are doing. The path waits on mapping Fabrika's own words, and may move.
-- **Packs** ([`fabrika/packages/libfabrika/src/packs/GLOSSARY.md`](../../fabrika/packages/libfabrika/src/packs/GLOSSARY.md)):
-  how Fabrika bundles programs: a project lists, pins and locks each pack as a dependency. Fabrika's word, never
-  kalfa's; built from Configuration's, Program's and Source control's words.
-- **Source control** ([`kalfa/git/GLOSSARY.md`](../../kalfa/git/GLOSSARY.md)): git itself, in git's own words:
-  repository, ref, commit, push, rebase. Not GitHub.
-- **Code hosting** ([`kalfa/codehost/GLOSSARY.md`](../../kalfa/codehost/GLOSSARY.md)): what a remote host adds on top of git: a proposal
-  to merge one ref into another, reviews, the host's checks, its rules, and access grants
-  (short-lived credentials the host gives out). Built from Source control's words.
-- **Diagnostics** ([`kalfa/diagnostics/GLOSSARY.md`](../../kalfa/diagnostics/GLOSSARY.md)): what a package reports
-  about a place, for an agent to act on: a diagnostic's code, severity, message, place and hint.
-- **CLI** ([`kalfa/cli/GLOSSARY.md`](../../kalfa/cli/GLOSSARY.md)): the `kalfa` command, which finds each
-  package's subcommand, and the contract every subcommand keeps: root name, failure and exit code. It prints
-  Diagnostics' diagnostics.
-- **Code quality** ([`kalfa/quality/GLOSSARY.md`](../../kalfa/quality/GLOSSARY.md)): what a repo's tests are
-  built from (laws, depth, recorder, stub, test database), and the checks that show its code and tests are good:
-  plants and lint rules.
-- **Telemetry** ([`kalfa/telemetry/GLOSSARY.md`](../../kalfa/telemetry/GLOSSARY.md)): what every step of every kalfa
-  package did: traces made of spans, the trace stamp and build stamp on ledger entries, and where spans are kept.
-- **Agents** ([`kalfa/agents/GLOSSARY.md`](../../kalfa/agents/GLOSSARY.md)): starting a coding harness and talking to
-  it, in the Agent Client Protocol's words: session, prompt, turn, update, stop reason. Also the words of a summoned
-  agent: summon, dismiss, closed and subagent.
 
 GitHub is not a context. `@kalfa/github` is an Effect client for GitHub's API in GitHub's own words, and it
 implements no context's interface. Each context that reaches GitHub translates in its own entry point

@@ -1,6 +1,6 @@
 /**
  * The lines `kalfa records`, `kalfa records <kind>` and `kalfa records search` print: a kind's line,
- * `name<TAB>folder<TAB>prompt`, a record's line, `path<TAB>summary`, and a search's group heading, hit line, deleted
+ * `name<TAB>files<TAB>prompt`, a record's line, `path<TAB>summary`, and a search's group heading, hit line, deleted
  * line and `N more` line, each field escaped so no text can break its line, add a field or rewrite a terminal.
  */
 import { Option } from "effect";
@@ -42,11 +42,16 @@ export const escape = (text: string): string =>
 const line = (fields: ReadonlyArray<string>): string => fields.map(escape).join("\t");
 
 /**
- * A kind's line in `kalfa records`: its name, its folder and its prompt.
+ * A kind's line in `kalfa records`: its name, its folder or its globs joined by one space, and its prompt.
  *
  * @category formatting
  */
-export const kindLine = (kind: RecordKind): string => line([kind.name, kind.path, kind.prompt]);
+export const kindLine = (kind: RecordKind): string =>
+  line([
+    kind.name,
+    kind.files._tag === "folder" ? kind.files.path : kind.files.globs.join(" "),
+    kind.prompt,
+  ]);
 
 /**
  * A record's line in `kalfa records <kind>`: its path and its summary, the summary empty when it has none.

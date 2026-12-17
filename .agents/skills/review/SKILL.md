@@ -46,7 +46,7 @@ notes and what to look hardest at.
    - **Existing tools first.** Each helper the diff adds duplicates nothing in the repo, its packages or npm. Search
      for each one yourself.
    - **Names.** Each new name is the industry's word or a short everyday one and matches its context's `GLOSSARY.md`
-     (the contexts are in `.kalfa/glossary/GLOSSARY-MAP.md`). Each new domain word has a glossary entry with an
+     (`kalfa records` names the kind that lists every context's `GLOSSARY.md`). Each new domain word has a glossary entry with an
      `_Avoid_:` line. Say where the code is hard to read and why.
    - **Finished.** No stub, dead button or "(not yet)".
    - Each point under "Look hardest at", answered: holds or not, and why.
