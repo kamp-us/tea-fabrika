@@ -4,10 +4,13 @@
 //
 // `listLayers(disk, here)` is what `kalfa` gives the `records` command, on one disk (Records.files.test-support.ts): its file
 // system, a `Path` whose relative paths start at the repo root, as `kalfa` roots a subcommand's, the user's folder at
-// `HOME`, the tracked files (every file of the disk under the root) and the host `Command.runWith` asks for.
+// `HOME`, the tracked files (every file of the disk under the root) and the host `Command.runWith` asks for. Its
+// `History` dies on any call, since only `search` may read git history (ticket 3667, law L19); a search law hands in
+// its own stand-in and the variables it sets.
 import * as Subcommand from "@kalfa/cli/Subcommand";
 import { Arbitrary, ConfigProvider, Effect, FileSystem, Layer, Path } from "effect";
 
+import { History } from "./History.ts";
 import {
   type Disk,
   fileSystem,
@@ -30,8 +33,27 @@ const rooted = Layer.effect(
 
 const byCodeUnits = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
+/** The home folder `~` names, `$HOME`: not the user's settings folder, `$KALFA_HOME`. */
+export const HOME_FOLDER = "/home/me";
+
+/** A `History` that dies on any call: the listing verbs never read git history. */
+export const noHistory = Layer.succeed(History)(
+  History.of({
+    top: () => Effect.die(new Error("History.top was called")),
+    remotes: () => Effect.die(new Error("History.remotes was called")),
+    deleted: () => Effect.die(new Error("History.deleted was called")),
+  }),
+);
+
 /** What `kalfa` gives the `records` command, on one disk. */
-export const listLayers = (disk: Disk, here: string = ROOT) => {
+export const listLayers = (
+  disk: Disk,
+  here: string = ROOT,
+  options: {
+    readonly history?: Layer.Layer<History>;
+    readonly env?: Readonly<Record<string, string>>;
+  } = {},
+) => {
   const tracked = Object.keys(disk.files)
     .filter((path) => !path.startsWith("/"))
     .sort(byCodeUnits)
@@ -40,7 +62,10 @@ export const listLayers = (disk: Disk, here: string = ROOT) => {
   return Layer.mergeAll(
     Layer.succeed(FileSystem.FileSystem)(fileSystem(disk)),
     rooted,
-    ConfigProvider.layer(ConfigProvider.fromUnknown({ KALFA_HOME: HOME })),
+    ConfigProvider.layer(
+      ConfigProvider.fromUnknown({ KALFA_HOME: HOME, HOME: HOME_FOLDER, ...options.env }),
+    ),
+    options.history ?? noHistory,
     Layer.succeed(Tracked, { files: Effect.succeed(tracked) }),
     // The folders `kalfa` gives every subcommand: the repo's root, and the folder it ran in.
     Layer.succeed(Subcommand.Folders)({ root: ROOT, here }),
@@ -61,7 +86,7 @@ export const fields = (line: string) => line.split("\t").map(unescape);
 
 // A YAML double-quoted string: every character outside printable ASCII, and `"` and `\`, written as an escape, so a
 // tab, a line break, U+2028 or a character outside the first plane reads back as itself.
-const yamlQuote = (text: string) =>
+export const yamlQuote = (text: string) =>
   `"${[...text]
     .map((character) => {
       const point = character.codePointAt(0) ?? 0;
