@@ -14,8 +14,8 @@ One person who belongs to a project, acting through keys of kind `human`. fabOS'
 _Avoid_: person, account, member; user outside fabOS's tree; person (fabrika/'s today's name, as an id and as a key's rank)
 
 **Client**:
-A browser tab, app window, agent bridge, a machine that runs tasks, or the `kalfa` command on a device, signed in
-with its own key.
+A browser tab, app window, agent bridge, a computer (Program's word), or the `kalfa` command on a device, signed in
+with its own key. A computer signs in once for every process on it.
 _Avoid_: who, session, connection, user
 
 **Client key**:
@@ -23,15 +23,15 @@ The key pair one client signs in with; Secrets keeps its private key, and only i
 _Avoid_: identity, credential
 
 **Kind**:
-What a key acts as: `human` (lets keys in and removes them), `window`, `agent`, `hands` or `command` (sign in as a client), `passkey` (approves one message and nothing else), `recovery` (the sheet), or `email` (the app's own key, which signs an `added` only after a right email code).
-_Avoid_: rank, role, as, type, person key, device key, root key; `Rank`, `as`, `Role` (fabrika/'s today's names)
+What a key acts as: `human` (lets keys in and removes them), `window`, `agent`, `computer` or `command` (sign in as a client), `passkey` (approves one message and nothing else), `recovery` (the sheet), or `email` (the app's own key, which signs an `added` only after a right email code).
+_Avoid_: hands (today's name in the code for `computer`, until it is renamed), rank, role, as, type, person key, device key, root key; `Rank`, `as`, `Role` (fabrika/'s today's names)
 
 **Device**:
 One machine a human owns, holding a key of kind `human`; every device is an equal root, so dropping one never drops another.
-_Avoid_: machine, computer, host
+_Avoid_: machine, host, computer (Program's word for anything that runs processes; a device is named for the `human` key it holds)
 
 **Agent**:
-Something that acts for a human, with a name unique among that human's agents, and can do no more than its human may. An agent that another agent summoned has a parent, acts for its parent's human, and has a name unique among its parent's agents. Its writes are its own, never its human's. A summoned agent holds no key, and the brain stamps its writes; an agent that dials in on its own signs in with a key of kind `agent`. No agent holds a key of kind `human`. An agent's id names the entry that joined it and is never used again; its name can be.
+Something that acts for a human, with a name unique among that human's agents, and can do no more than its human may. An agent that another agent summoned has a parent, acts for its parent's human, and has a name unique among its parent's agents. Its writes are its own, never its human's. A summoned agent holds no key, and the computer it runs on stamps its writes; an agent that dials in on its own signs in with a key of kind `agent`. No agent holds a key of kind `human`. An agent's id names the entry that joined it and is never used again; its name can be.
 _Avoid_: bot, assistant, delegate, a bare `for` (name the field for what it means: `actsFor`)
 
 **Summoned agent**:
@@ -99,7 +99,7 @@ The new key answering an invite: signed by the new key, carrying the invite key'
 _Avoid_: knock, claim, redeem
 
 **Own invite**:
-An invite a human makes for a key of their own, of kind human, window, hands or command; once granted it adds the key to the same human with no start-over.
+An invite a human makes for a key of their own, of kind human, window, computer or command; once granted it adds the key to the same human with no start-over.
 _Avoid_: self-invite, device code, pairing
 
 **Start over**:
@@ -111,7 +111,7 @@ A signed change with the time the membership log kept it at, and the sender the 
 _Avoid_: stored, saved, entry (the Ledger's), record
 
 **Join**:
-A human or agent coming into a project. A human joins when the key from their accepted invite is granted; an agent joins when a human summons it, in one step. When an agent summons one, the join carries the brain's stamp and no signature, since a summoned agent holds no key. Joining a talk is Conversation's, not this.
+A human or agent coming into a project. A human joins when the key from their accepted invite is granted; an agent joins when a human summons it, in one step. When an agent summons one, the join carries the stamp of the computer it runs on and no signature, since a summoned agent holds no key. Joining a talk is Conversation's, not this.
 _Avoid_: enroll, onboard, sign up; enrollment (fabrika/'s today's name)
 
 **Leave**:
@@ -127,7 +127,7 @@ A client replacing its own key with a new one in one signed entry. The new key k
 _Avoid_: renew, roll, re-key
 
 **Revoke**:
-A signed entry that takes a key out, together with every client key (of kind window, agent, hands or command) it let in and every agent it summoned. A key of kind human it let in stays: the human's own keys are equal roots.
+A signed entry that takes a key out, together with every client key (of kind window, agent, computer or command) it let in and every agent it summoned. A key of kind human it let in stays: the human's own keys are equal roots.
 _Avoid_: drop, remove, delete, ban
 
 **Ceremony**:
@@ -135,9 +135,10 @@ How a human signed a grant, revoke or `added`: the way it was done (a match code
 _Avoid_: saw (too near **Seen**), context, method alone; `Saw`, `Took`, `AddSaw` (fabrika/'s today's names)
 
 **Sender**:
-The client or summoned agent an input came from, stamped by the gateway or the brain and never claimed by the input itself.
+The client or summoned agent an input came from, stamped by the gateway or by the computer it came from, and never claimed by the input itself. A stamp from another
+computer is taken only for the person that computer's key acts for, or one of their agents.
 On a direct entry no gateway ran: the command names itself as the sender and signs the entry with its client key.
-It is one of four kinds, `window`, `hands`, `command` or `agent`, each with `actsFor`; the first three name their `key`, and an
+It is one of four kinds, `window`, `computer`, `command` or `agent`, each with `actsFor`; the first three name their `key`, and an
 agent its `id`, its `name` and, when it signs in with one, its `key`.
 _Avoid_: writer, signer, author, who, a bare `by` (a field names what was done: `sentBy`, `createdBy`); `Writer`, `Who`,
 `Session` (fabrika/'s today's names; fabrika/'s `person` case is a `window` sender). Filling it in is Identity's stamp

@@ -30,7 +30,8 @@ review --by $reviewer as reviewer
 deliver as merger
 
 @builder: pushed    -> @ci.check
-@builder: stuck     -> stopped!
+@builder: stuck     -> @builder.fix { notes: why } max 1
+                       then -> stopped!
 @ci: passed         -> @reviewer.check
 @ci: failed         -> @builder.fix { notes: why } max 3 per @reviewer: changes
                        then -> stopped!
@@ -229,12 +230,14 @@ any other word      a program to start    the room's flow   build --ticket 7 --b
 - A used-up cap stays used up. Only `per` refills one: `per @reviewer: changes` gives three fresh fixes each time the
   reviewer asks for changes.
 - fabsh prints a flow's worst case in one line when the flow starts. It counts rounds, not dollars, and it is
-  `unknown` unless whatever refills a cap must itself stop or ask. For the script above a hand count gives 12 fixes
+  `unknown` unless whatever refills a cap must itself stop or ask. For the script above a hand count gives 13 fixes
   and 3 more checks. No checker has counted it.
 - A program must not emit the same event twice for one thing that happened. The flow never drops look-alike events,
   and the caps are the net under a program that repeats itself.
 - No step retries by itself. A turn that ends with no answer makes the step emit `stuck { why }`, and a retry is a
-  capped edge.
+  capped edge. A computer that restarts in the middle of a turn ends that turn this way too. `land.fab` gives a stuck
+  builder one more turn, in the same folder and conversation
+  ([the hands answer](https://github.com/kamp-us/tea-fabrika/issues/3516#issuecomment-7805084955)).
 
 ### Endings, questions and notices
 
