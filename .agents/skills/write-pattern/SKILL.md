@@ -18,8 +18,7 @@ describe.
 flowchart TD
   start["a shape you relied on, or a doc that looks wrong"] --> owns{"does .kalfa/patterns/ own it?"}
   owns -- "it is a why" --> routed["routed: .kalfa/decisions/ via the adr skill"]
-  owns -- "it is a word" --> routedWord["routed: the context's GLOSSARY.md, found in .kalfa/glossary/GLOSSARY-MAP.md"]
-  owns -- "it is a measurement" --> routedExp["routed: experiments/"]
+  owns -- "it is something else" --> routedKind["routed: the record kind whose prompt fits"]
   owns -- "it is a shape" --> bar{"clears the bar in the patterns prompt?"}
   bar -- no --> declined["declined: write nothing"]
   bar -- yes --> exists{"a doc already covers it?"}
@@ -31,14 +30,8 @@ flowchart TD
 
 ## 1. Check that `.kalfa/patterns/` owns it
 
-Four places sit next to each other, and material often arrives in the wrong one's clothes:
-
-| Place                                                              | Holds                        |
-| ------------------------------------------------------------------ | ---------------------------- |
-| `.kalfa/patterns/`                                                 | how the code is shaped now   |
-| `.kalfa/decisions/`                                                | why, and its history         |
-| `.kalfa/glossary/GLOSSARY-MAP.md` and each context's `GLOSSARY.md` | what a word means            |
-| `experiments/` and `field/`                                        | what was measured, on a date |
+`.kalfa/patterns/` says how the code is shaped now, and material often arrives in another kind's clothes.
+`kalfa records` lists the kinds; pick the one whose prompt fits.
 
 The mix-up that really happens is **the why**. A pattern doc that argues why a choice was made has
 swallowed a decision, and the swallowed copy is the one that rots: the decision file is kept, your

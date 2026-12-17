@@ -17,9 +17,7 @@ and sends a new design call to the owner. The plan carries no approval line.
 2. Read the code the plan changes, and its neighbors, on main. Check every API against the version in
    `pnpm-lock.yaml`. Before you change a package (tea, demlik, Manti, Effect, Alchemy), read its decisions and
    source, and name what you found.
-3. Check what is settled: `rg -il "<words>" .kalfa/decisions .kalfa/glossary .kalfa/patterns .kalfa/runbooks`, in
-   two or three wordings, and read every hit.
-4. Lead with the known way: how the makers do it (Elm and Erlang/OTP first, then Effect and the industry). Cite what
+3. Lead with the known way: how the makers do it (Elm and Erlang/OTP first, then Effect and the industry). Cite what
    you read. Before a new helper, look for one in the repo, its installed packages and npm.
 
 ## What the plan holds
