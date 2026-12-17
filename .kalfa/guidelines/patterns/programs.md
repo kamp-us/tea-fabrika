@@ -1,24 +1,11 @@
 ---
-summary: How a program is built and how programs meet, from its one job, location and pane requests to pipes, what it gets for free and its name.
+summary: How a program is built and how programs meet, from its one job, location and pane requests to events and inputs, what it gets for free and its name.
 ---
 
 **Approved 2026-12-06.** Carries the design approved on 2026-11-02, 2026-11-03, 2026-11-06 and 2026-11-15, in today's words.
 
-**Replaced in part, noted 2026-12-14. Not yet written again.** Five decisions changed how programs meet and what a name
-means. Where "Programs meet on pipes" or "A program's name" below differs from them, the decisions are right.
-
-- [0132](../../decisions/0132-a-flow-is-data-steps-and-edges-with-no-if-while-or-for.md): the first flow language has
-  no pipe, and edges do all the wiring.
-- [0131](../../decisions/0131-a-program-emits-events-and-a-flow-hears-each-one-in-order.md): an edge joins one event to
-  one input, and a flow hears each event in order, where a rule below has the newest whole value win.
-- [0127](../../decisions/0127-a-bare-name-means-exactly-one-program-and-every-other-name-comes-in-with-use.md): a bare
-  name means exactly one program.
-- [0138](../../decisions/0138-fabsh-is-one-process-per-open-prompt-and-it-sends-one-input-per-line.md) and
-  [0141](../../decisions/0141-a-persons-stop-or-kill-is-final-and-a-flow-that-is-gone-for-good-takes-its-steps-with-it.md):
-  fabsh keeps six words that no program may take.
-
 How a program is built and how programs meet: one job, a location, how a program asks for a pane, how a person gets
-back, how programs join on pipes, what every program gets for free, and its name. What is inside one pane is
+back, how programs meet on events and inputs, what every program gets for free, and its name. What is inside one pane is
 [window and chassis](../components/window-and-chassis.md); how a key reaches an input is [keys](../foundations/keys.md);
 where a person places a program's views is [customization](./customization.md); the palette's one index is
 [palette and picker](../components/palette-and-picker.md). The words are the
@@ -45,7 +32,7 @@ Esc               at the inbox's top level: focus goes back to t1, by the focus 
   a side.
 - **Nothing opens or takes focus without a person's press.**
 - **The way back is one key, the same in every program.**
-- **Programs meet on pipes and sends, never by import.**
+- **Programs meet on edges and sends, never by import.**
 - **A program writes its states, its views and its inputs.** The rest comes from the window manager and the kit.
 
 ## Rules
@@ -113,25 +100,27 @@ Esc               at the inbox's top level: focus goes back to t1, by the focus 
 - **Designed.** Back inside a pane walks that pane's own locations. The two scopes, inside a pane and between panes,
   are one key each, the same in every program.
 
-### Programs meet on pipes
+### Programs meet on events and inputs
 
-- **Designed.** A program never imports another program. It reaches another by a pipe that a line wires, by a send to
-  a process name, or by asking the window manager to open a pane
+- **Designed.** A program never imports another program. It reaches another by an edge that a flow holds, by a send to
+  a process, or by asking the window manager to open a pane
   ([decision 0020](../../decisions/0020-programs-meet-by-mail.md)). Each program also runs alone, from its args.
-- **Designed.** Inside one line, the next program follows on the pipe: `inbox | ticket`. Across lines, a ticket goes
-  by an open, since a pipe joins one chain and cannot fan in (decided 2026-11-02).
-- **Designed.** A pipe has no fit check: each value is checked against the reader's inputs at its door, as every
-  message is. Each kind of row is tagged with `_tag`, so a drawer matches every kind and the compiler finds a drawer
+- **Designed.** A program has three public things and its states are private. An input is a request, sent to one
+  process. An event is something that happened, kept in order for whoever listens. An output is what is true now,
+  worked out from states, and only the newest is kept ([0131](../../decisions/0131-a-program-emits-events-and-a-flow-hears-each-one-in-order.md)).
+- **Designed.** A flow wires one event to one input with an edge, and hears each event of its steps, in order. Two
+  reviews with the same notes are two events ([0131](../../decisions/0131-a-program-emits-events-and-a-flow-hears-each-one-in-order.md), [0132](../../decisions/0132-a-flow-is-data-steps-and-edges-with-no-if-while-or-for.md)).
+- **Designed.** An edge is checked like a TypeScript call when the flow reads it: the event must carry every field the
+  input takes, by name. Every message is also checked against the receiver's inputs at its door.
+- **Designed.** A program must not emit the same event twice for one thing that happened. A flow never drops
+  look-alike events, so the program is where a repeat is caught
+  ([Does land.fab run as designed when a real flow program runs it in memory?](https://github.com/kamp-us/tea-fabrika/issues/3573#issuecomment-7691007060)).
+- **Designed.** A program never retries inside a step. It emits an event that says what went wrong, with a `why`, and
+  a flow's capped edge decides whether to try again.
+- **Designed.** Each kind of row is tagged with `_tag`, so a drawer matches every kind and the compiler finds a drawer
   that misses a new one.
-- **Designed.** A pipe is an edge in a flow, and the flow hears each child's whole current value, the newest winning
-  ([decision 0121](../../decisions/0121-flow-replaces-the-runtime-pipe.md)).
-- **Designed.** A tree goes flat on a pipe: rows depth first, each naming the row above it in `parent`. A program
-  builds the tree again in its own states, and a row whose parent is missing goes to the top.
-- **Designed.** A drawer has nothing of its own. `outline` with nothing piped in says "No rows yet. Pipe some in:
-  tracker | outline."
-- **Designed.** A filter is a program, rows in and rows out, and never reads around the pipe. A row left upstream
-  shows as a stub, "Ticket 143", never a made-up title.
 - **Designed.** A fold two programs need moves below both, into the package that owns their facts.
+- **Designed.** How a script wires programs, and one whole script, is on [fabsh](../programs/fabsh.md).
 
 ### What every program gets
 
@@ -154,7 +143,8 @@ Esc               at the inbox's top level: focus goes back to t1, by the focus 
   (`compare`, as Unix's `diff`).
 - **Designed.** Small letters, about 2 to 9 of them, no abbreviation. The length is advice, since two good names break
   it.
-- **Designed.** No fabsh built-in, pipeline step, stream or state word already has the name. One word is the fabsh
+- **Designed.** None of fabsh's six words, nor `use` or `from`, can be a program's name ([0141](../../decisions/0141-a-persons-stop-or-kill-is-final-and-a-flow-that-is-gone-for-good-takes-its-steps-with-it.md), [0127](../../decisions/0127-a-bare-name-means-exactly-one-program-and-every-other-name-comes-in-with-use.md)), and no
+  pipeline step, stream or state word already has it. A bare name means exactly one program. One word is the fabsh
   word, the title, the start of the pane's accessible name, and the key open or focus matches on. Its full name is
   `<pack>/<program>` ([decision 0114](../../decisions/0114-a-pack-is-a-dependency-a-project-lists-pins-and-locks.md)).
 - **Built.** A program's full name is checked as two parts, `<pack>/<program>`
@@ -170,6 +160,7 @@ Esc               at the inbox's top level: focus goes back to t1, by the focus 
 
 ## What this page cannot tell us
 
+- How one program hands rows to another (a tree, a filter, a drawer with nothing to draw yet) is not designed.
 - Nothing ran in the app. The design was tried in a browser sketch of the window manager, not in `fabrika/`, which has no
   open yet.
 - No screen reader has run. The order of a focus move and a polite status needs VoiceOver and NVDA.
