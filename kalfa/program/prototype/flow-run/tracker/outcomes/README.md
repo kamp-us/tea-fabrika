@@ -31,6 +31,43 @@ Run `node check.mjs` here after installing the workspace. The [trace](trace.txt)
 4. Feeding the last events to the earlier handler produced the outcomes in the table. Replaying the same close
    event at the room produced no second send. The listener belongs to the room and outlives the child flow.
 
+## Can the types express this already?
+
+[The TypeScript comparison](result.mts) uses the same Effect library as the project. It considers the successful
+result only. The branches still use fabsh events and endings in the drafts. Run this in the example directory.
+
+```sh
+pnpm exec tsc --ignoreConfig --module nodenext --target esnext --noEmit --strict result.mts
+```
+
+Both callers compile. To try the six failures, append the following to a scratch copy beside `result.mts` and check
+that file. They cover using a field before checking the result, substituting a commit or ticket number, completing
+a partial order, failing to report a result, and adding a new result without handling it.
+
+```ts
+const Commit = Schema.String.pipe(Schema.brand("git.commit"));
+declare const commit: typeof Commit.Type;
+declare const ticket: typeof Ticket.Type;
+declare const success: Land;
+declare const partial: typeof Remaining.Type;
+publish(success.closure);
+publish(commit);
+publish(ticket);
+const incomplete: Meteor = partial;
+const noResult: Land = undefined;
+const extended = Schema.Union([Closed, Remaining, Schema.TaggedStruct("canceled", {ticket: Ticket})]);
+function unfinished(r: typeof extended.Type) {
+  switch (r._tag) {
+    case "closed": return publish(r.closure);
+    case "remaining": return r.count;
+    default: return r satisfies never;
+  }
+}
+```
+
+This is a comparison with the proposed flow rule. The TypeScript compiler does not read fabsh here. The types alone
+cannot verify a record against the Ledger.
+
 ## Limits
 
 The [language](https://github.com/kamp-us/tea-fabrika/blob/main/.kalfa/guidelines/programs/fabsh.md)
