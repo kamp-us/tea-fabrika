@@ -1,6 +1,6 @@
 # A user belongs to one project, and the project is the root of the tree
 
-fabOS, the operating system project, shows a project as one tree of paths. We decided that the root `/` is the project:
+kalfa (0162; this line said fabOS), the operating system project, shows a project as one tree of paths. We decided that the root `/` is the project:
 there is no `/project/<name>`, and another project is another tree. A user belongs to one project, so a person in two
 projects is two users, with two homes and two sets of agents. We chose this because each project's Ledger runs on its
 own (0010), and no central database of any kind is in scope. The model is Slack's, one user per project, not Discord's.

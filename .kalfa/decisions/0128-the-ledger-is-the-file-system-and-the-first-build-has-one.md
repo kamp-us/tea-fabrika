@@ -1,6 +1,6 @@
 # The Ledger is the file system, and the first build has one for the whole project
 
-The rooms of fabOS's tree (0123) hold messages and files, and something has to store them. We decided that the Ledger,
+The rooms of kalfa's tree (0123, and 0162; this line said fabOS's) hold messages and files, and something has to store them. We decided that the Ledger,
 an append-only log with one order across every stream, is the file system, and that the first build has one Ledger for
 the whole project. Decision 0014, which says the Ledger is never sharded by stream, stands untouched. We chose one
 Ledger to start as simple as possible.

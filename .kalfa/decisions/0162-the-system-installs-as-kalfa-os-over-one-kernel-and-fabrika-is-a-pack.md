@@ -22,11 +22,15 @@ by any code that holds the kernel, and because the tree, rooms and the door are 
   factory pack. The system is useful before any factory is listed.
 - **fabOS** as the system's name: dropped. It is also the name of a German research project on an operating system
   for factories, and the `@fabos` scope on npm belongs to someone else.
+- **kalfa OS** as the only name, never bare kalfa: dropped. It is two words in every sentence, so it stays as the
+  long form.
 - The plain package name `kalfa`: not possible. npm refuses it as too similar to `karma`, so every package stays
   under the `@kalfa` scope.
 
 ## Consequences
 
+- **The system is called kalfa,** and kalfa OS where it has to be told apart from the loose packages. The word now
+  means two things: small libraries any repo can use alone (0047), and the system built from them.
 - **Only `@kalfa/os` holds the kernel.** A pack's programs, fabsh and the window import `@kalfa/program` alone.
 - **The door is a service the kernel needs and never provides.** A build with no door does not compile, so the type
   checker holds the rule. A rule of this kind is settled the same way from here on.

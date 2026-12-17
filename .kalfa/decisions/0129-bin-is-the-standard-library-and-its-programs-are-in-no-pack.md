@@ -1,6 +1,6 @@
 # `/bin` is the standard library, and its programs are in no pack
 
-Decisions 0019 and 0114 say every program is in a pack. fabOS has programs every user needs before any pack is listed,
+Decisions 0019 and 0114 say every program is in a pack. kalfa (0162; this line said fabOS) has programs every user needs before any pack is listed,
 such as fabsh itself, `flow` and `join`. We decided that `/bin` is the standard library, like a real `/bin`: it is what
 every user has once the system is installed, only the system writes it, and its programs are in no pack. The word pack
 stays Fabrika's word for a bundle a project lists. A script still brings a `/bin` program in the way it brings in any
