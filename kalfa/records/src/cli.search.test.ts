@@ -596,11 +596,15 @@ const PRIVATE_PLACES = [
   { path: "~/in-root/", top: ROOT, shown: undefined },
 ] as const;
 
-// Plants: ask only the root; ask once per kind.
+// Plants: ask only the root; ask once per kind. Fix round 1: drop the wording filter, or the left-out filter, on another
+// repo's deleted paths; compare a top with `HOME` alone, not its real path.
 it.effect.prop(
-  "L16 property: the deleted group asks git once for each distinct top among the root and the searched private kinds' folders, and a line from another top names its path and its show command with that top",
-  { chosen: Arbitrary.array(pick([0, 1, 2, 3, 4]), { minLength: 1, maxLength: 5 }) },
-  ({ chosen }) =>
+  "L16 property: the deleted group asks git once for each distinct top among the root and the searched private kinds' folders; a line from another top names its path and its show command with that top written `~/...`, even when home is a link; and another top's paths pass the same wording and left-out filters, each counted from its own top",
+  {
+    chosen: Arbitrary.array(pick([0, 1, 2, 3, 4]), { minLength: 1, maxLength: 5 }),
+    linked: pick([false, true]),
+  },
+  ({ chosen, linked }) =>
     Effect.gen(function* () {
       const places = Arr.dedupe(chosen).map((n) => Arr.getUnsafe(PRIVATE_PLACES, n));
       const kinds = places.map((place, n) => ({
@@ -609,7 +613,7 @@ it.effect.prop(
         prompt: "Mine.",
       }));
       const files: Record<string, string> = {
-        [SETTINGS]: blocks([ONE_KIND]),
+        [SETTINGS]: `${blocks([ONE_KIND])}\n[search]\nleft-out = [".kalfa/quests/"]\n`,
         "k0/plain.md": "# Plain\n",
         [USER_SETTINGS]: reposText([{ remote: REMOTE, kinds }]),
       };
@@ -618,6 +622,12 @@ it.effect.prop(
         files[`${HOME_FOLDER}/${place.path.slice(2)}plain.md`] = "# Plain\n";
       }
 
+      // Git names a top by its real path: under a linked home, the folder the link points to.
+      const REAL_HOME = "/var/house";
+      const real = (top: string) =>
+        linked && top.startsWith(`${HOME_FOLDER}/`)
+          ? `${REAL_HOME}${top.slice(HOME_FOLDER.length)}`
+          : top;
       const tops: Record<string, string> = {};
       const deleted: Record<string, ReadonlyArray<Deletion>> = {
         [ROOT]: [new Deletion({ path: "old/tea-root.md", commit: commitOf(1) })],
@@ -625,18 +635,23 @@ it.effect.prop(
 
       for (const place of places) {
         if (place.top !== undefined) {
-          tops[`${HOME_FOLDER}/${place.path.slice(2, -1)}`] = place.top;
+          tops[`${HOME_FOLDER}/${place.path.slice(2, -1)}`] = real(place.top);
 
           if (place.top !== ROOT) {
-            deleted[place.top] = [
+            deleted[real(place.top)] = [
               new Deletion({ path: "gone/tea-mine.md", commit: commitOf(place.top.length) }),
+              // Holds no wording.
+              new Deletion({ path: "gone/plain-mine.md", commit: commitOf(2) }),
+              // Under the left-out folder, counted from this top.
+              new Deletion({ path: ".kalfa/quests/tea-plan.md", commit: commitOf(3) }),
             ];
           }
         }
       }
 
       const history = standIn({ remotes: [REMOTE], tops, deleted });
-      const { exit, printed } = yield* run(["search", "tea"], { files }, history.layer);
+      const disk = linked ? { files, links: { [HOME_FOLDER]: REAL_HOME } } : { files };
+      const { exit, printed } = yield* run(["search", "tea"], disk, history.layer);
       const others = Arr.dedupeWith(
         places.flatMap((place) => (place.top === undefined || place.top === ROOT ? [] : [place])),
         (a, b) => a.top === b.top,
@@ -644,7 +659,7 @@ it.effect.prop(
 
       expect(Exit.isSuccess(exit), String(exit)).toBe(true);
       expect(history.calls.deleted.toSorted(byCodeUnits)).toEqual(
-        [ROOT, ...others.map((place) => place.top)].toSorted(byCodeUnits),
+        [ROOT, ...others.map((place) => real(place.top))].toSorted(byCodeUnits),
       );
       expect(deletedGroup(printed)?.lines).toEqual([
         ["old/tea-root.md", commitOf(1), `git show ${commitOf(1)}^:old/tea-root.md`],
@@ -662,18 +677,22 @@ it.effect.prop(
   check(30, 120),
 );
 
-// Plant: let the failure end the handler.
+// Plant: let the failure end the handler. Fix round 1: name only the deleted records in the warning; skip the private
+// kinds without a word; ask git for remotes when the user file names no private kind.
 it.effect.prop(
-  "L20 property: when git cannot be read (the top, the remotes or the deletions), the kinds' groups still print, the deleted group is left out, one `records/no-history` warning is reported, and the run succeeds",
+  "L20 property: when git cannot be read (the top, the remotes or the deletions), the search succeeds, prints every group git's failure did not take, and reports one `records/no-history` warning exactly when something was left out, naming what: the private kinds when the remotes failed, the deleted records when any history read failed with the deleted group on",
   {
     drawn: drawnKinds,
     words: wordings,
     fails: pick(["top", "remotes", "deleted"] as const),
     deletions: deletedPaths,
+    deletedOn: pick([true, false]),
+    withPrivate: pick([true, false]),
   },
-  ({ drawn, words, fails, deletions }) =>
+  ({ drawn, words, fails, deletions, deletedOn, withPrivate }) =>
     Effect.gen(function* () {
       const all = [...words, "tea"];
+      const args = ["search", ...(deletedOn ? [] : ["--search.deleted", "false"]), ...all];
       const git: Git = {
         remotes: [REMOTE],
         tops: { [`${HOME_FOLDER}/notes`]: `${HOME_FOLDER}/notes` },
@@ -681,31 +700,34 @@ it.effect.prop(
           [ROOT]: [...deletions, new Deletion({ path: "old/tea.md", commit: commitOf(3) })],
         },
       };
-      const disk = diskOf(drawn, "", mineFiles);
-      const clean = yield* run(["search", ...all], disk, standIn(git).layer, ALL_LINES);
-      const broken = yield* run(
-        ["search", ...all],
-        disk,
-        standIn({ ...git, fails: [fails] }).layer,
-        ALL_LINES,
+      const disk = diskOf(drawn, "", withPrivate ? mineFiles : {});
+      const clean = yield* run(args, disk, standIn(git).layer, ALL_LINES);
+      const broken = yield* run(args, disk, standIn({ ...git, fails: [fails] }).layer, ALL_LINES);
+      // The remotes are asked only for private kinds, and a top only for a private kind's deleted records.
+      const privateOut = withPrivate && fails === "remotes";
+      const deletedOut =
+        deletedOn &&
+        (fails === "deleted" || (withPrivate && (fails === "remotes" || fails === "top")));
+      const kept = groups(clean.printed).filter(
+        (group) =>
+          !(privateOut && group.heading === "[mine]") && !(deletedOut && group.heading === DELETED),
       );
-      const kept = kindGroups(clean.printed).filter(
-        (group) => fails !== "remotes" || group.heading !== "[mine]",
-      );
+      const warnings = broken.reported.filter(({ code }) => code === NO_HISTORY);
 
       expect(Exit.isSuccess(broken.exit), String(broken.exit)).toBe(true);
       expect(groups(broken.printed)).toEqual(kept);
-      // A drawn kind with no record has no folder, which is its own warning; history gives exactly one.
-      expect(
-        broken.reported
-          .filter(({ code }) => code === NO_HISTORY)
-          .map(({ code, severity }) => ({ code, severity })),
-      ).toEqual([{ code: NO_HISTORY, severity: "warning" }]);
-      expect(broken.reported.map(({ code }) => code).toSorted()).toEqual(
-        [...clean.reported.map(({ code }) => code), NO_HISTORY].toSorted(),
+      expect(warnings.map(({ severity }) => severity)).toEqual(
+        privateOut || deletedOut ? ["warning"] : [],
       );
+      // A drawn kind with no record has no folder, which is its own warning, the same in both runs.
+      expect(broken.reported.filter(({ code }) => code !== NO_HISTORY)).toEqual(clean.reported);
+
+      for (const { message } of warnings) {
+        expect(message.includes("private kinds"), message).toBe(privateOut);
+        expect(message.includes("deleted records"), message).toBe(deletedOut);
+      }
     }),
-  check(30, 150),
+  check(40, 200),
 );
 
 // Plant: drop the `Wording` check, so every record hits.
