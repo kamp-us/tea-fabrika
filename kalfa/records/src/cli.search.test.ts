@@ -65,7 +65,7 @@ const diskOf = (
   drawn: ReadonlyArray<DrawnKind>,
   more = "",
   extra: Record<string, string> = {},
-) => ({
+): { files: Record<string, string> } => ({
   files: { [SETTINGS]: settings(drawn, more), ...kindFiles(drawn), ...extra },
 });
 
@@ -100,7 +100,7 @@ it.effect.prop(
       expect(
         kindGroups(printed).map(({ heading, lines }) => [
           heading,
-          lines.map((line) => line[0]).toSorted(byCodeUnits),
+          lines.map((line) => line[0] ?? "").toSorted(byCodeUnits),
         ]),
       ).toEqual(
         expectedGroups(drawn, words).map(({ heading, hits }) => [
@@ -335,7 +335,7 @@ it.effect.prop(
   ({ wording, literal }) =>
     Effect.gen(function* () {
       const kind: KindText = { name: "alpha", path: "k0/", prompt: "Kind 0." };
-      const files = {
+      const files: Record<string, string> = {
         [SETTINGS]: blocks([kind]),
         "k0/plain.md": `# Plain\n\n${DECOY_BODY}${literal ? `${wording}\n` : ""}`,
       };
@@ -579,7 +579,7 @@ it.effect.prop(
       expect(
         groups(printed)
           .find((group) => group.heading === "[mine]")
-          ?.lines.map((line) => line[0])
+          ?.lines.map((line) => line[0] ?? "")
           .toSorted(byCodeUnits),
       ).toEqual(expected.toSorted(byCodeUnits));
       expect(printed.some((line) => line.includes(HOME_FOLDER))).toBe(false);
@@ -695,16 +695,22 @@ it.effect.prop(
 
       expect(Exit.isSuccess(broken.exit), String(broken.exit)).toBe(true);
       expect(groups(broken.printed)).toEqual(kept);
-      expect(broken.reported.map(({ code, severity }) => ({ code, severity }))).toEqual([
-        { code: NO_HISTORY, severity: "warning" },
-      ]);
+      // A drawn kind with no record has no folder, which is its own warning; history gives exactly one.
+      expect(
+        broken.reported
+          .filter(({ code }) => code === NO_HISTORY)
+          .map(({ code, severity }) => ({ code, severity })),
+      ).toEqual([{ code: NO_HISTORY, severity: "warning" }]);
+      expect(broken.reported.map(({ code }) => code).toSorted()).toEqual(
+        [...clean.reported.map(({ code }) => code), NO_HISTORY].toSorted(),
+      );
     }),
   check(30, 150),
 );
 
 // Plant: drop the `Wording` check, so every record hits.
 it.effect.prop(
-  "L21 property: a blank or all-space wording, alone or beside a good one, ends the run with effect/cli's invalid-value error and prints and reports nothing",
+  "L21 property: a blank or all-space wording, alone or beside a good one, ends the run with effect/cli's invalid-value error, lists no record and reports nothing",
   { blank: pick(["", "  ", "\t", " \t "]), beside: pick([undefined, "tea"]) },
   ({ blank, beside }) =>
     Effect.gen(function* () {
@@ -713,7 +719,8 @@ it.effect.prop(
       const { exit, printed, reported } = yield* run(args, { files }, standIn({}).layer);
 
       expect(tags(exit)).toContain("InvalidValue");
-      expect(printed).toEqual([]);
+      // effect/cli prints its help for a bad value; no group and no record line is printed.
+      expect(printed.some((line) => line === "[alpha]" || line.startsWith("k0/"))).toBe(false);
       expect(reported).toEqual([]);
     }),
   check(10, 30),
