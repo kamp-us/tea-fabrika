@@ -2,18 +2,18 @@
 summary: fabsh's language as it stands, with what each kind of line means, one current land.fab, the six words, names, caps, endings and questions; read it before you write a .fab line, an example or a plan that types into fabsh.
 ---
 
-**Approved 2026-12-16.** Written again from the decisions and ticket answers of 2026-12-10 to 2026-12-16. It replaces
-the page approved on 2026-12-06.
+**Approved 2026-12-17.** Adds the `outputs` line and shows how another flow uses `done`. The rest follows the
+page approved on 2026-12-16.
 
 This page says what a person or an agent types in fabsh, and what a `.fab` file holds. How it looks is on
 [fabsh's screen](./fabsh-screen.md). What each word means is in [fabsh's glossary](../../../kalfa/fabsh/GLOSSARY.md).
 Where this page and an older ticket answer differ, this page is right. Every rule here is **designed**: no fabsh code and no
 flow code is on main.
 
-## The one script
+## The land script
 
-Copy this file, and no other, when you need an example. Ada and noor are people, forge and scout are ada's agents, and
-the room is `/public/land-7`.
+Use this version of `land.fab` in examples. Ada and Noor are people. `@forge` and `@scout` are Ada's agents.
+The room is `/public/land-7`.
 
 ```text
 // land.fab: one ticket to a merged pull request
@@ -23,6 +23,7 @@ args   --ticket build.ticket
        --builder build.by
        --reviewer review.by
 inputs fix builder.fix
+outputs head
 
 build --ticket $ticket --by $builder as builder
 ci as ci
@@ -60,8 +61,8 @@ That is 12 events and 12 edges, one each. Sources: [0132](../../decisions/0132-a
 [What is Delivery's interface as a program, with GitHub's merge queue as its first backend?](https://github.com/kamp-us/tea-fabrika/issues/3514#issuecomment-7726180681)
 and
 [What does an agent need to do one step of the run?](https://github.com/kamp-us/tea-fabrika/issues/3515#issuecomment-7730424536).
-The spelling of the `inputs` line is a lean, and so is this file as one piece: each answer changed a few lines, and
-nobody has run the file as it stands here.
+The spelling of the `inputs` line is still a lean. The `outputs` line names the commit that `land` promises on
+success. Only `landed` leads to `done!` here, so `head` has the type that `deliver` gives it.
 
 A sitting in that room, traced. What fabsh prints is not designed, so the right column says what happens in plain
 words:
@@ -88,6 +89,36 @@ land-7> land --ticket 7 --builder @forge --reviewer @scout as t7
           an edge someone typed onto the old t7 does not reach it
 ```
 
+## A caller that uses the commit
+
+Suppose we want to check that commit again after landing. This second script starts `land` as `t7` and passes the
+commit to CI. It also forwards a person's fix to `t7` if review asks for help.
+
+```text
+// check_after_land.fab
+from . use land
+from /packs/fabrikalfa use ci
+
+inputs fix t7.fix
+
+ci as after
+land --ticket 7 --builder @forge --reviewer @scout as t7
+
+@t7: done        -> @after.check
+@t7: stopped     -> stopped!
+@after: passed   -> done!
+@after: failed   -> stopped!
+@after: canceled -> stopped!
+```
+
+1. In `land.fab`, `merger` emits `landed { head: c11 }`. The arrow to `done!` ends `t7` successfully.
+2. The caller hears `done { head: c11 }` once. Its first arrow sends `check { head: c11 }` to `after`.
+3. If `after` passes, the caller emits its own `done`. It declared no outputs, so this event carries no fields.
+
+Remove `outputs head` from `land.fab` and the caller fails its check. The input `check` needs `head`.
+Change the `withdrawn` arrow in `land.fab` to `done!` while keeping `outputs head` and the script itself fails its
+check. `withdrawn` carries `account` and cannot supply `head`.
+
 ## Principles
 
 - **Borrow whole from Unix, Erlang and Discord.** Each open question was settled by asking what each of the three does.
@@ -104,10 +135,10 @@ land-7> land --ticket 7 --builder @forge --reviewer @scout as t7
 
 ### A line
 
-- fabsh is the shell and also its language, as bash is. A file in it ends in `.fab`. One line is one input: fabsh
-  checks it and sends exactly one input onward, as the line's sender. fabsh starts nothing, owns nothing and wires
+- fabsh is the shell and also its language, as bash is. A file in it ends in `.fab`. At the prompt, fabsh checks
+  each submitted line and sends one input as the line's sender. fabsh starts nothing, owns nothing and wires
   nothing ([0138](../../decisions/0138-fabsh-is-one-process-per-open-prompt-and-it-sends-one-input-per-line.md)).
-- The first thing on a line tells what it is, and each kind has one receiver ([0138](../../decisions/0138-fabsh-is-one-process-per-open-prompt-and-it-sends-one-input-per-line.md)):
+- At the prompt, the first word or sign tells who gets the line ([0138](../../decisions/0138-fabsh-is-one-process-per-open-prompt-and-it-sends-one-input-per-line.md)):
 
 ```text
 starts with         it is                 goes to           example
@@ -164,9 +195,21 @@ any other word      a program to start    the room's flow   build --ticket 7 --b
   for seeing (`ps`, `/proc`, the log), never for sending ([0125](../../decisions/0125-a-name-started-in-a-room-is-open-and-what-a-script-started-is-closed.md)).
 - A script names its own args on an `args` line and borrows each type from a program's declared arg:
   `args --ticket build.ticket`. It names the inputs it takes, and where each one goes inside, on an `inputs` line:
-  `inputs fix builder.fix`. So a script has the parts a program has: args, inputs and events ([0125](../../decisions/0125-a-name-started-in-a-room-is-open-and-what-a-script-started-is-closed.md)).
+  `inputs fix builder.fix` ([0125](../../decisions/0125-a-name-started-in-a-room-is-open-and-what-a-script-started-is-closed.md)).
 - A flow names two agents, one to build and one to review, and `review` refuses an agent that already builds in that
   room for that person ([0148](../../decisions/0148-a-flow-names-two-agents-one-to-build-and-one-to-review-and-review-refuses-the-builder.md)).
+
+### Outputs
+
+- A caller sees the [same four parts](../../decisions/0156-a-programs-declaration-is-four-maps-from-a-name-to-a-plain-schema.md)
+  for a script as for any other program. They are args, inputs, events and outputs.
+- The optional `outputs` line names the fields the flow promises when it succeeds. In `land.fab`, `outputs head`
+  promises one field. The checker looks at every arrow to `done!`, including a `then -> done!` after a cap.
+  Every event taking such an arrow must supply every named field.
+- Each field gets its type from the events that can finish the flow successfully. If two cases can succeed, a
+  caller using that field must accept both. If only one case can succeed, the caller can rely on that case.
+- The flow keeps the values when it finishes. Its [`done` event carries those values](../../decisions/0159-a-flows-done-event-carries-its-declared-outputs.md).
+  A later change cannot alter them. An edge still listens to an event. It never reads a step's current output.
 
 ### Edges, caps and the worst case
 
@@ -193,8 +236,8 @@ any other word      a program to start    the room's flow   build --ticket 7 --b
 ### Endings, questions and notices
 
 - `done` is success. `stopped` is an error the author planned for, with one optional field, `why`. A script writes
-  them with a bang, on the right of an arrow only: `-> done!` and `-> stopped!`. Another flow wires onto the bare
-  word: `@t7: done -> ...`.
+  them with a bang, on the right of an arrow only: `-> done!` and `-> stopped!`. The caller listens for `done` or `stopped` without
+  the bang. In `@t7: done -> @after.check`, the event comes from the one `done!` in `land.fab`.
 - Only a question waits for a person. A script writes it `-> ?`, and the answer is a typed input to that flow, such as
   `@t7 fix` ([0139](../../decisions/0139-only-a-question-waits-for-a-person-a-notice-a-refusal-and-an-ended-step-never-do.md)).
 - A notice is an event that no edge took. It is a plain line in the room and blocks no one ([0139](../../decisions/0139-only-a-question-waits-for-a-person-a-notice-a-refusal-and-an-ended-step-never-do.md)).
@@ -234,7 +277,8 @@ any other word      a program to start    the room's flow   build --ticket 7 --b
 
 ## What this page cannot tell us
 
-- Nothing here is built or run. One earlier `land.fab` ran in memory with fake programs; the file above has not.
+- The [output experiment](https://github.com/kamp-us/tea-fabrika/blob/0b5c067d9009313386e8fba30b39ef05930117c9/kalfa/program/prototype/flow-run/tracker/outputs/README.md)
+  used simulated events. It cannot show that a real run delivers `done` after a crash.
 - Three spellings are leans, not rulings: the `inputs` line, a default on an `args` line (the screen page's
   `land --ticket 8 as t8` needs one), and what `ps` prints for a process.
 - The bar was that a person understands the language in 15 minutes and an agent from one prompt. Nobody outside the
