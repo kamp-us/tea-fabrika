@@ -5,8 +5,8 @@ import { expect, it } from "vitest";
 import { matrix, split } from "./split.ts";
 
 // Today's CI, serving both versions. Covers split.ts, the plan job's split of turbo's test tasks over parallel test
-// jobs (ticket 3552, laws S1 to S9 of .kalfa/quests/3552-PLAN.md; W1 and W2 read the real repo, so they are
-// split.repo.test.ts). The input is turbo's `--dry=json` as the job reads it, a times file and the three settings. The
+// jobs (ticket 3552, laws S1 to S9 of .kalfa/quests/3552-PLAN.md; W1 reads the real repo, so it is
+// split.turbo.test.ts). The input is turbo's `--dry=json` as the job reads it, a times file and the three settings. The
 // oracle is a model written here: a task's reach by a plain walk, units as the connected pieces of the "reaches a script
 // task" relation, and each task's weight from the times, the median or 60. Every time is a whole number of seconds, so
 // every sum is exact. Plants are in the commit body.
