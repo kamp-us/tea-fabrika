@@ -1,5 +1,0 @@
-{
-  "type": "kalfa-records",
-  "imports": ["kalfa-cli", "kalfa-config", "kalfa-diagnostics", "kalfa-markdown", "fabrika-vitest"],
-  "pure": false
-}

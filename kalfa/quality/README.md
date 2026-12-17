@@ -193,10 +193,3 @@ the hash its dependents read, and `pnpm lint` checks every file with the new set
 `tsc` at Effect's own default severities: a warning fails the typecheck, and a new finding is fixed in the code, never
 turned off. `allowedUnstableApis` names each unstable Effect module used on purpose. A package adds only an allow list of
 its own, such as `allowedExperimentalApis`, in a plugin entry of the same name; its other settings come from here.
-
-## Boundary declarations
-
-`pnpm lint:boundaries` gives Code Graph the root rules plus declarations from the workspace packages pnpm lists. A
-package below a `libraryRoots` directory can opt in with `boundary-rules.json` at its package root: `type` is a fresh
-lowercase, hyphen-separated ID, `imports` lists permitted library type IDs, and `pure` is a boolean. No file means no
-local mapping. Code Graph still decides which imports cross a boundary.

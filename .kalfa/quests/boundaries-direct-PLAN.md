@@ -88,27 +88,42 @@ keep each new type next to its kin):
 {
   "libraryTypes": {
     // ...the 23 types today, unchanged...
-    "kalfa-ledger": { "imports": ["kalfa-diagnostics", "kalfa-quality", "kalfa-transport"], "pure": false },
+    "kalfa-ledger": {
+      "imports": ["kalfa-diagnostics", "kalfa-quality", "kalfa-transport"],
+      "pure": false,
+    },
     "kalfa-records": {
-      "imports": ["kalfa-cli", "kalfa-config", "kalfa-diagnostics", "kalfa-markdown", "fabrika-vitest"],
-      "pure": false
+      "imports": [
+        "kalfa-cli",
+        "kalfa-config",
+        "kalfa-diagnostics",
+        "kalfa-markdown",
+        "fabrika-vitest",
+      ],
+      "pure": false,
     },
     "kalfa-telemetry": { "imports": ["kalfa-ledger"], "pure": false },
     "fabrikalfa-app": {
       "imports": [
-        "kalfa-codehost", "kalfa-config", "kalfa-github", "kalfa-ledger",
-        "kalfa-permissions", "kalfa-quality", "kalfa-secrets", "kalfa-telemetry"
+        "kalfa-codehost",
+        "kalfa-config",
+        "kalfa-github",
+        "kalfa-ledger",
+        "kalfa-permissions",
+        "kalfa-quality",
+        "kalfa-secrets",
+        "kalfa-telemetry",
       ],
-      "pure": false
-    }
+      "pure": false,
+    },
   },
   "libraries": {
     // ...the 27 rows today, unchanged...
     "kalfa/ledger": "kalfa-ledger",
     "kalfa/records": "kalfa-records",
     "kalfa/telemetry": "kalfa-telemetry",
-    "fabrikalfa/app": "fabrikalfa-app"
-  }
+    "fabrikalfa/app": "fabrikalfa-app",
+  },
   // libraryRoots, acrossDeployables, configFiles, configImports: unchanged
 }
 ```
@@ -152,14 +167,14 @@ Testing Decisions ask for ("no new test code", planted breaks shown in the pull 
 inputs: the input classes of B11, B12 and B19 belong to code-graph's own suite, and our side has no code left to feed
 them. Each plant is made by hand in the working tree, run, shown, and reverted.
 
-| # | Law | Kind | Plant that turns it red |
-|---|---|---|---|
-| L1 | `pnpm lint:boundaries` on the head exits 0, and its script is a direct code-graph run that names `boundary-rules.json` | lint | (a) `kalfa/telemetry/src/*.ts` imports `@kalfa/records`: B12, exit non-zero. (b) delete the `"kalfa/records"` row from `libraries`: B11. Both rows came from folded files, so a fold that lost a row or an import shows here. (c) drop `--boundary-rules boundary-rules.json` from the script: exit 0 on plant (a), which is why the flag is load-bearing |
-| L2 | The config-file exemption still holds on 0.17.0 | lint | (d) a `kalfa/git/src/*.ts` file imports `@kalfa/quality/vitest`: B12 (`src/` may not, config files may). (e) once, remove the code-graph entry from `patchedDependencies` and `pnpm install`: about 39 B12 findings on `vitest.config.ts` and its siblings (the research's count; recount) |
-| L3 | `lint-pr` runs `lint:layers` and `lint:boundaries` | lint | (a) again, through `pnpm run lint-pr`: red. (f) a layer break, such as an upward import inside `fabrika/packages/libfabrika`, through `pnpm run lint-pr`: `[upward]`, red. Today both pass `lint-pr` green |
-| L4 | B19 and the ledger still gate | lint | (g) a new relative import from one workspace into another, such as `kalfa/git/src/*.ts` importing `../../config/src/index.ts`: B19, red, since the ledger does not name it |
-| L5 | The carried patch's layers and dead parts still hold on 0.17.0 | test | Existing laws, run as they are: `scripts/code-graph-tsgo-exit.test.ts`, `scripts/code-graph-tsgo-exit.integration.test.ts`, `fabrika/apps/fabrika/src/exam/unreachable.integration.test.ts`. Their plant is a dropped hunk of the patch (for example the `tsgo-exit.js` files): red. The two integration files send real signals or run the real tool on planted trees: cloud box or CI only, never the laptop |
-| L6 | `pnpm lint:layers` stays green on 0.17.0 | lint | (f) above |
+| #   | Law                                                                                                                    | Kind | Plant that turns it red                                                                                                                                                                                                                                                                                                                                                                                        |
+| --- | ---------------------------------------------------------------------------------------------------------------------- | ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| L1  | `pnpm lint:boundaries` on the head exits 0, and its script is a direct code-graph run that names `boundary-rules.json` | lint | (a) `kalfa/telemetry/src/*.ts` imports `@kalfa/records`: B12, exit non-zero. (b) delete the `"kalfa/records"` row from `libraries`: B11. Both rows came from folded files, so a fold that lost a row or an import shows here. (c) drop `--boundary-rules boundary-rules.json` from the script: exit 0 on plant (a), which is why the flag is load-bearing                                                      |
+| L2  | The config-file exemption still holds on 0.17.0                                                                        | lint | (d) a `kalfa/git/src/*.ts` file imports `@kalfa/quality/vitest`: B12 (`src/` may not, config files may). (e) once, remove the code-graph entry from `patchedDependencies` and `pnpm install`: about 39 B12 findings on `vitest.config.ts` and its siblings (the research's count; recount)                                                                                                                     |
+| L3  | `lint-pr` runs `lint:layers` and `lint:boundaries`                                                                     | lint | (a) again, through `pnpm run lint-pr`: red. (f) a layer break, such as an upward import inside `fabrika/packages/libfabrika`, through `pnpm run lint-pr`: `[upward]`, red. Today both pass `lint-pr` green                                                                                                                                                                                                     |
+| L4  | B19 and the ledger still gate                                                                                          | lint | (g) a new relative import from one workspace into another, such as `kalfa/git/src/*.ts` importing `../../config/src/index.ts`: B19, red, since the ledger does not name it                                                                                                                                                                                                                                     |
+| L5  | The carried patch's layers and dead parts still hold on 0.17.0                                                         | test | Existing laws, run as they are: `scripts/code-graph-tsgo-exit.test.ts`, `scripts/code-graph-tsgo-exit.integration.test.ts`, `fabrika/apps/fabrika/src/exam/unreachable.integration.test.ts`. Their plant is a dropped hunk of the patch (for example the `tsgo-exit.js` files): red. The two integration files send real signals or run the real tool on planted trees: cloud box or CI only, never the laptop |
+| L6  | `pnpm lint:layers` stays green on 0.17.0                                                                               | lint | (f) above                                                                                                                                                                                                                                                                                                                                                                                                      |
 
 Dropped on purpose, by the ticket: the duplicate JSON key guard. Shown, not fixed: a `"kalfa/records"` key written
 twice in `libraries` passes silently, last one wins (research section 3). It comes back only through the bar in
@@ -229,21 +244,21 @@ checks it after merge.
 
 ## Files
 
-| File | Change | Product lines expected |
-|---|---|---|
-| `package.json` | `lint-pr` regex; `lint:boundaries` direct | 2 changed |
-| `boundary-rules.json` | 4 types and 4 library rows folded in | about +30 |
-| `fabrikalfa/app/boundary-rules.json`, `kalfa/ledger/boundary-rules.json`, `kalfa/records/boundary-rules.json`, `kalfa/telemetry/boundary-rules.json` | deleted | -27 |
-| `kalfa/quality/src/boundaries/` (`bin.ts`, `Input.ts`, `bin.test.ts`, `bin.integration.test.ts`, `Input.test.ts`) | deleted | -773 |
-| `kalfa/quality/package.json` | drop the `lint:boundaries` script and the `yaml` dependency | -4 |
-| `kalfa/quality/turbo.json` | drop the `lint:boundaries` task | -1 |
-| `kalfa/quality/README.md` | delete "Boundary declarations" (lines 197 to 202): the rules are code-graph's own file now, documented by code-graph | -6 |
-| `pnpm-workspace.yaml` | catalog 0.17.0; patched key and path; one comment line for demlik#1045 | 3 changed, +1 |
-| `patches/@demlik__code-graph@0.15.0.patch` | `git mv` to `@demlik__code-graph@0.17.0.patch`; `chunk-HMGUJVD6` to `chunk-JD5BRTUG` (3 lines) | 3 changed |
-| `pnpm-lock.yaml` | written by `pnpm install` (version, patch hash, `yaml` leaves `kalfa/quality`) | generated |
-| `scripts/code-graph-session.d.ts`, `fabrika/apps/fabrika/src/exam/unreachable.integration.test.ts` | comments that name "0.15.0" say "0.17.0"; the code they describe is unchanged in 0.17.0 | 7 comment lines |
-| `.kalfa/decisions/2563-each-package-owns-its-own-parts.md` | one exception line; the Consequences line drops `boundary-rules.json` | +1, 1 changed |
-| `AGENTS.md` | the "On a pull request" sentence | 2 changed |
+| File                                                                                                                                                 | Change                                                                                                               | Product lines expected |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- | ---------------------- |
+| `package.json`                                                                                                                                       | `lint-pr` regex; `lint:boundaries` direct                                                                            | 2 changed              |
+| `boundary-rules.json`                                                                                                                                | 4 types and 4 library rows folded in                                                                                 | about +30              |
+| `fabrikalfa/app/boundary-rules.json`, `kalfa/ledger/boundary-rules.json`, `kalfa/records/boundary-rules.json`, `kalfa/telemetry/boundary-rules.json` | deleted                                                                                                              | -27                    |
+| `kalfa/quality/src/boundaries/` (`bin.ts`, `Input.ts`, `bin.test.ts`, `bin.integration.test.ts`, `Input.test.ts`)                                    | deleted                                                                                                              | -773                   |
+| `kalfa/quality/package.json`                                                                                                                         | drop the `lint:boundaries` script and the `yaml` dependency                                                          | -4                     |
+| `kalfa/quality/turbo.json`                                                                                                                           | drop the `lint:boundaries` task                                                                                      | -1                     |
+| `kalfa/quality/README.md`                                                                                                                            | delete "Boundary declarations" (lines 197 to 202): the rules are code-graph's own file now, documented by code-graph | -6                     |
+| `pnpm-workspace.yaml`                                                                                                                                | catalog 0.17.0; patched key and path; one comment line for demlik#1045                                               | 3 changed, +1          |
+| `patches/@demlik__code-graph@0.15.0.patch`                                                                                                           | `git mv` to `@demlik__code-graph@0.17.0.patch`; `chunk-HMGUJVD6` to `chunk-JD5BRTUG` (3 lines)                       | 3 changed              |
+| `pnpm-lock.yaml`                                                                                                                                     | written by `pnpm install` (version, patch hash, `yaml` leaves `kalfa/quality`)                                       | generated              |
+| `scripts/code-graph-session.d.ts`, `fabrika/apps/fabrika/src/exam/unreachable.integration.test.ts`                                                   | comments that name "0.15.0" say "0.17.0"; the code they describe is unchanged in 0.17.0                              | 7 comment lines        |
+| `.kalfa/decisions/2563-each-package-owns-its-own-parts.md`                                                                                           | one exception line; the Consequences line drops `boundary-rules.json`                                                | +1, 1 changed          |
+| `AGENTS.md`                                                                                                                                          | the "On a pull request" sentence                                                                                     | 2 changed              |
 
 Not touched: `.github/workflows/check.yaml` (ticket 3663), `boundary-ledger.json` (stays as is), `layer-rules.json`,
 `kalfa/quality/src/vitest/Base.ts` (its `**/boundary-rules.json` rerun trigger still matches the root file).
