@@ -1,65 +1,8 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   // How oxlint fails, shared: warnings fail, and a disable comment that quiets nothing fails.
-  // Rules are oxlint's own defaults. A package with views adds the React file in its own .oxlintrc.json.
+  // Rules are oxlint's own defaults. A package adds what it needs in its own .oxlintrc.json, which extends this one.
   "extends": ["./kalfa/quality/src/oxlint/baseline.json"],
-  // oxlint reads the skip list only from this file, never from one it extends.
-  "ignorePatterns": ["**/fixtures/**", "**/experiments/results/**", ".claude/**"],
-  "overrides": [
-    // The one hand-set ban kept (ticket 3660). fabrikalfa X1 (ticket 2667): only src/Grant.ts asks for an access grant,
-    // joins the GitHub grant adapter or logs in as the App, so no other module can make its own proof key and skip the
-    // app's checks. No other module may declare a secret, start Secrets, or reach the Worker's env, where the App's key is.
-    // Grant.ts, Ask.ts and worker.ts pass with a disable comment that says why. It stays in oxlint because it is a rule on
-    // files: code-graph's boundary rules hold only edges between packages, so they cannot hold it. Tests are left out.
-    {
-      "files": ["fabrikalfa/app/src/**"],
-      "excludeFiles": ["**/*.test.*", "**/*.test-support.ts", "**/*Test.ts", "**/*.fixture.ts"],
-      "rules": {
-        "no-restricted-imports": [
-          "error",
-          {
-            "paths": [
-              {
-                "name": "@kalfa/codehost/github",
-                "message": "Only fabrikalfa/app/src/Grant.ts joins the GitHub grant adapter, behind the app's checks (ticket 2667, X1). Ask for a grant through Grant.grant."
-              },
-              {
-                "name": "@kalfa/codehost",
-                "importNames": ["AccessGrant"],
-                "message": "Only fabrikalfa/app/src/Grant.ts asks for an access grant, behind the app's checks (ticket 2667, X1). Ask for a grant through Grant.grant."
-              },
-              {
-                "name": "@kalfa/github/live",
-                "message": "Only fabrikalfa/app/src/Grant.ts logs in as the App, after the asker's checks and the key's (ticket 2667, X1). Ask for a grant through Grant.grant."
-              },
-              {
-                "name": "@kalfa/github",
-                "importNames": ["Login"],
-                "message": "Only fabrikalfa/app/src/Grant.ts builds the App's login, after the asker's checks and the key's (ticket 2667, X1). Ask for a grant through Grant.grant."
-              },
-              {
-                "name": "@kalfa/secrets",
-                "importNames": ["Secret", "Secrets"],
-                "message": "Only fabrikalfa/app/src/Grant.ts declares a secret or starts Secrets: a declaration of its own would fetch the App's key past the grant's checks (ticket 2667, X1)."
-              },
-              {
-                "name": "@kalfa/secrets/cloudflare",
-                "importNames": ["WorkerVersion", "layer", "store"],
-                "message": "The Cloudflare store reads the Worker's env, where the App's key is: only Grant.ts, Ask.ts and worker.ts reach it (ticket 2667, X1)."
-              },
-              {
-                "name": "cloudflare:workers",
-                "message": "This module hands out the Worker's env, where the App's key is: fabrikalfa reaches the platform through Alchemy, and the env only in worker.ts (ticket 2667, X1)."
-              },
-              {
-                "name": "@alchemy.run/cloudflare",
-                "importNames": ["WorkerEnvironment"],
-                "message": "WorkerEnvironment is the Worker's env, where the App's key is: only worker.ts reads it (ticket 2667, X1)."
-              }
-            ]
-          }
-        ]
-      }
-    }
-  ]
+  // oxlint reads the skip list only from a file's nearest config, never through extends: each package config repeats it.
+  "ignorePatterns": ["**/fixtures/**", "**/experiments/results/**", ".claude/**"]
 }
