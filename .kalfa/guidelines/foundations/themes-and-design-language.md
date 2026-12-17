@@ -60,15 +60,16 @@ the status bar, once          "Imported Nord as nord-fabrika: 3 colors changed t
 
 - **Built.** The top bar, the status bar and each pane's title bar are monospace, like a terminal's status line.
 - **Designed.** A program's view and what opens over the panes use the sans. Monospace is only for what a person
-  types.
+  types. For the first run, fabsh's pane is an exception: one fixed-width font at one size, the person's own, like an
+  old school terminal ([fabsh's screen](../programs/fabsh-screen.md), decided 2026-12-15).
 
 ### Color meanings
 
 - **Designed.** The accent says only "your turn". Done, running and stuck are the state colors. The six pipe colors
   mark pipes and nothing else. Closed has no hue: it is the quiet gray, and the word says closed.
-- **Designed.** Each agent gets its own color, picked from its name out of a swatch of colors that each pass 3:1 in
-  both looks, with no state hue and no accent. The person may change it; a swatch name is stored, never a value. The
-  color sits only inside the agent's mark and its presence label.
+- **Designed.** Every actor gets a color, people and agents alike: a person holds a hue, and what they started wears
+  a shade of it, with no state hue and no accent ([0151](../../decisions/0151-an-actors-color-comes-from-the-person-who-started-it-a-hue-per-person-and-a-shade-for-each-thing-they-started.md), decided 2026-12-16). The person may change it; a swatch name is stored, never a value. The
+  color sits on the actor's name, and for an agent inside its mark and its presence label.
 
 ### Themes
 

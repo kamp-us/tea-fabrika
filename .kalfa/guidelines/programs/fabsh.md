@@ -55,7 +55,9 @@ fabsh$ dismiss scout
   did-you-mean all read that one list; nothing reads the line with a pattern of its own.
 - **Designed.** Color is never the only cue: an unknown name also gets a word, read by a screen reader.
 - **Designed.** Mono is only for what a person types or reads as code: the line, a program's name, a path, a usage.
-  fabsh's own sentences are sans (2026-11-02).
+  fabsh's own sentences are sans (2026-11-02). For the first run, fabsh's pane is an exception: it is one fixed-width
+  font at one size, the person's own, and fabsh's own sentences are in it too (2026-12-15). How it looks is on
+  [fabsh's screen](./fabsh-screen.md).
 - **Designed.** A pipe in a line, `a | b`, is shell syntax over the same saved messages programs send each other, one
   message per chunk, never a second unsaved lane (2026-11-11, now [0020](../../decisions/0020-programs-meet-by-mail.md)).
 - **Designed.** A start from a line is checked against the person whose line caused it. fabsh holds no permission of
@@ -115,9 +117,10 @@ fabsh$ dismiss scout
   turn, not the agent; `ctrl+z` holds the turn at the agent's next ask. An ask that needs a person holds the turn and
   says so.
 - **Designed.** A line that starts with `#room` says where: `#bug-17 @scout why did this stall?` asks scout there, for
-  everyone in the room. `join #bug-17` only makes you a member; the prompt stays `fabsh$`. `@scout` alone talks in your
-  room of two with scout. `fork #bug-17 as bar at "footer"` makes a new room from the newest message holding those
-  words, and records where it came from.
+  everyone in the room. `join #bug-17` only makes you a member; the prompt stays as it was. For the first run the prompt
+  names the pane's room, as in `land-7>` ([fabsh's screen](./fabsh-screen.md), decided 2026-12-16). `@scout` alone talks
+  in your room of two with scout. `fork #bug-17 as bar at "footer"` makes a new room from the newest message holding
+  those words, and records where it came from.
 - **Designed.** A turn's progress is a polite status outside the terminal, updated at most every few seconds, and its
   reply is said once, when whole, never each piece.
 
@@ -128,5 +131,5 @@ fabsh$ dismiss scout
 - No screen reader has run on the status and reply regions.
 - How fabsh looks (where the line sits, what an answer and a running line show) has a proposal with four drawn
   designs, never picked ([pull request 1254](https://github.com/kamp-us/tea-fabrika/pull/1254), closed). Its rules
-  are not carried here.
+  are not carried here. How fabsh looks is on [fabsh's screen](./fabsh-screen.md).
 - How a line in a long room talk feels with the `#room` prefix on every line is untested.

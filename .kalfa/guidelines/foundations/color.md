@@ -23,9 +23,10 @@ a seventh pipe        sky again, with its own letter G; the letter tells the two
 ## Principles
 
 - **Every color is one of a few kinds, and each kind brings its own second cue.** Gray is the default. A state color
-  comes with its word, a pipe color with its letter, and an agent's color with its mark's shape and name. An agent's color may reuse a pipe's hue, since it sits
-  only in the agent's small mark and name tag, never on a wash or an edge; its exact shade may differ, and the brand
-  work in the family language picks it later (decided 2026-12-06).
+  comes with its word, a pipe color with its letter, and an actor's color with its name, and an agent's also with its
+  mark's shape. An agent's color may reuse a pipe's hue, since it sits only on the agent's name, small mark and name
+  tag, never on a wash or an edge; its exact shade may differ, and the brand work in the family language picks it later
+  (decided 2026-12-06). A person holds a hue, and an actor they started wears a shade of it ([0151](../../decisions/0151-an-actors-color-comes-from-the-person-who-started-it-a-hue-per-person-and-a-shade-for-each-thing-they-started.md), decided 2026-12-16).
 - **Gray and tint climb the same ladder.** A plain pane goes from subtle gray to active gray; a pipe goes from subtle
   tint to active tint, by the same steps.
 - **Every value is a Radix step used for that step's job.** A step used for another job is a bend, written down with
