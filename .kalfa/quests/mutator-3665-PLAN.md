@@ -151,12 +151,20 @@ jobs:
           --config "$GITHUB_WORKSPACE/kalfa/quality/vitest.mutation.config.ts"
           --include "**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"
           --exclude "**/*.test-support.*" --exclude "**/*.config.*" --exclude "**/fixtures/**" --exclude "dist/**"
-      # Every package that ran left its report, also when a later one failed.
+      # Every package that ran left its report, also when a later one failed. They are gathered into one folder first,
+      # under each package's path: an upload glob such as `**/.mutator/report/` follows pnpm's workspace links, so it
+      # found the one report of a run 652 times and walked every node_modules for 5 minutes. find follows no link.
+      - if: ${{ !cancelled() }}
+        name: gather reports
+        run: |
+          mkdir -p "$RUNNER_TEMP/mutation"
+          find . -name node_modules -prune -o -type d -path '*/.mutator/report' -print \
+            | xargs -r -I{} cp -r --parents {} "$RUNNER_TEMP/mutation"
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mutation
-          path: "**/.mutator/report/"
+          path: ${{ runner.temp }}/mutation
           include-hidden-files: true
           if-no-files-found: ignore
 ```
@@ -165,6 +173,10 @@ jobs:
   The awk pathspec decided which changes count; pnpm's ignore patterns now do that at the package level, and
   mutator's `--include`/`--exclude` at the file level.
 - `include-hidden-files: true` is needed: `upload-artifact` leaves out dot folders such as `.mutator/` by default.
+- Amendment after PR B's first run: the upload does not glob the checkout. `**/.mutator/report/` followed pnpm's
+  workspace links (`<pkg>/node_modules/@kalfa/quality` points at `kalfa/quality`), so one report was found by 652
+  paths, 43 MB, after a 5 min 29 s walk. A `find` that prunes `node_modules` and follows no link copies each report,
+  under its package's path, into one temp folder, and that folder is uploaded.
 - Checked on main's last commit (`54247f2`, 30 projects changed): these four ignore patterns leave one project,
   `.github/ci`, the only one with a changed source file. The brace pattern `**/*.{d.ts,config.*}` picks the same as
   two separate flags.
@@ -411,7 +423,8 @@ agent hours, most of it waiting on the two evidence runs.
   pathspec, at the package level, so a docs or test change runs no package's tests (75%).
 - Pin `@mizchi/mutator` 0.5.9, the newest, exact as the other 0.x tools in the catalog (85%).
 - No `.mutator` cache in CI: the ticket drops the incremental cache; every run is cold, as the benchmark ran (90%).
-- Upload with `if: !cancelled()` and `include-hidden-files: true` (90%).
+- Gather the reports with `find` into one temp folder, then upload it with `if: !cancelled()` and
+  `include-hidden-files: true` (90%).
 - Two scratch pull requests instead of a scratch commit on this branch: the diffs are the same size by construction,
   and this branch never carries a commit to revert (75%; the lead may prefer one PR).
 - Leave `kalfa/identity`'s L1 comments, test data strings and research records as they are (85%).
