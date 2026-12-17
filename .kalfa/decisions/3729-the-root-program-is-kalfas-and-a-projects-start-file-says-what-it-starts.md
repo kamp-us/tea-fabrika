@@ -19,8 +19,9 @@ runs in it, and because it needs no new idea beyond `summon`.
 
 - **Listing a pack starts nothing.** A project that lists the Fabrika pack and leaves out its lines has no Tracker on
   its first `land`.
-- **The root remembers what it did with each line.** A deploy never brings back what a person stopped (3610), and a
-  plain `summon` would, since a name is free the moment its process is gone for good (3609).
+- **The root remembers what it did with each line.** A person's `stop` is final (3610), and a deploy never brings back
+  what a person stopped ([the runner answer](https://github.com/kamp-us/tea-fabrika/issues/3510#issuecomment-7795680063)).
+  A plain `summon` would, since a name is free the moment its process is gone for good (3609).
 - **The first build takes only `summon` lines.** Starting a new process on a schedule is built right after the first
   run, and it is designed before that run, so that what the root keeps for a line already fits it.
 - **Not decided.** The file's name and place, who stands behind a line, what a changed line does to a running process,
