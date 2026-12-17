@@ -104,7 +104,7 @@ no dead control or placeholder. The owner still chooses the design.
 
 **The shared-shell direction:** humans and agents are peers in the work, not holders of identical authority. A possible
 v0 is `fabsh` itself as a program, rather than starting with a whole new desktop.
-[ADR 0036](../decisions/0036-shell-is-a-regular-program.md) already settles the regular-program shape: a submitted line
+ADR 0036 (since replaced by [ADR 0155](../decisions/0155-the-line-being-typed-lives-in-a-program-on-the-windows-node-and-fabsh-takes-only-the-finished-line.md)) already settles the regular-program shape: a submitted line
 is saved input, not every key or a real terminal's bytes. Take pipes and job control from the
 [Unix shell](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html), process coordination and
 supervision from [Erlang/OTP](https://www.erlang.org/doc/system/design_principles.html), and typed ports from Fabrika. A

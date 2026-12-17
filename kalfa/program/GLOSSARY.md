@@ -343,7 +343,8 @@ _Avoid_: Expired, elapsed, ripe
 
 **View**:
 What draws one process's outputs, and the inputs it may send back, defined once per program with
-`define`. It holds no state of its own: one person's selection or scroll is never the program's.
+`define`. What one person holds and has not sent, such as a selection, a scroll or a line being typed, is never
+that program's: it is the state of another program, one that runs where the view is drawn.
 _Avoid_: Window, widget, component, pane (Window's), tile; page (the Ledger's), `Page` (today's name for what one
 viewer knows of a view)
 
