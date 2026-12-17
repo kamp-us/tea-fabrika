@@ -271,14 +271,16 @@ Tab fills `@t8 raise`.
 ## S13: a working sign passes
 
 - **Means:** A sign that someone is typing or working is a few still words that go away by themselves. It is never an
-  event and never enters the log. People and agents both get one. It sits only on a row that can be repainted (S14).
+  event and never enters the log. People and agents both get one. An agent's sign also carries a clock that says how
+  long it has been working, as in `scout working 12s` (decided 2026-12-16). It sits only on a row that can be repainted (S14).
 - **Why:** Discord's typing sign "expires after 10 seconds", and Apple: "All progress indicators are transient"
   ([the shared room](https://github.com/kamp-us/tea-fabrika/blob/7f34c35b8f6b2aff655eb95af34a490792b4ee50/.kalfa/research/fabsh-screen-makers.md)).
 - **Example:** the case that breaks it: `01:59 scout # @noor yes, c11 line 41. reviewing it now` is a promise kept in
   the log. Once scout has stopped, the row still says it is reviewing.
 - **Linear:** an ephemeral activity "will be replaced when the next activity arrives".
 - **Elm or OTP:** a value in the view only, never in the model's history.
-- **WCAG:** 2.2.2 Pause, Stop, Hide and 2.3.3 Animation from Interactions: still words, no motion. The try has no
+- **WCAG:** 2.2.2 Pause, Stop, Hide and 2.3.3 Animation from Interactions: still words, no motion. The
+  clock is a number repainted in place, and how often it may change without failing 2.2.2 is not checked. The try has no
   working sign, so the VoiceOver run heard none; it did speak a repainted row again each time it changed. Needs a run
   in fabrika's own pane.
 
