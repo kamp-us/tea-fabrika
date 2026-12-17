@@ -90,9 +90,9 @@ project.accounts(h1)                           // ReadonlyArray<OutsideAccount>:
 ```ts
 // Ids.ts
 /** A site's short name, as the adapter names it and as Conversation's channel text names its provider (0080): `github`. */
-export const Site = Schema.String.check(
-  Schema.isPattern(/^[a-z][a-z0-9-]{0,31}$/u),
-).pipe(Schema.brand("@kalfa/identity/Site"));
+export const Site = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,31}$/u)).pipe(
+  Schema.brand("@kalfa/identity/Site"),
+);
 /** The site's own number for an account: a whole number from 1 to 2^53 - 1. Never a login name. */
 export const AccountId = Schema.Int.check(
   Schema.isGreaterThan(0),
@@ -193,37 +193,25 @@ export const Authorizing = Schema.TaggedUnion({
 });
 
 /** The adapter's one stream: show, then authorized. It holds the token inside and answers no token. */
-export type Authorize = Stream.Stream<
-  Authorizing,
-  NotAuthorized | AccountsUnavailable
->;
+export type Authorize = Stream.Stream<Authorizing, NotAuthorized | AccountsUnavailable>;
 
 export class Accounts extends Context.Service<
   Accounts,
   {
     readonly site: Site;
-    readonly authorize: Stream.Stream<
-      Authorizing,
-      NotAuthorized | AccountsUnavailable
-    >;
+    readonly authorize: Stream.Stream<Authorizing, NotAuthorized | AccountsUnavailable>;
   }
 >()("@kalfa/identity/Accounts") {
   /** Wraps an adapter: one `identity.authorize` span per run, the order checked, the account rebuilt from its two fields. */
-  static make(adapter: {
-    readonly site: Site;
-    readonly authorize: Authorize;
-  }): Accounts["Service"];
+  static make(adapter: { readonly site: Site; readonly authorize: Authorize }): Accounts["Service"];
 }
 
 // Errors.ts
 /** The person said no, or the code ran out. Final: run it again. */
-export class NotAuthorized extends Schema.TaggedError<NotAuthorized>()(
-  "NotAuthorized",
-  {
-    site: Site,
-    reason: Schema.Literals(["denied", "expired"]),
-  },
-) {}
+export class NotAuthorized extends Schema.TaggedError<NotAuthorized>()("NotAuthorized", {
+  site: Site,
+  reason: Schema.Literals(["denied", "expired"]),
+}) {}
 /** The site could not answer. Worth a retry. 2121 turns GitHub's `GitHubError` and `RateLimited` into this. */
 export class AccountsUnavailable extends Schema.TaggedError<AccountsUnavailable>()(
   "AccountsUnavailable",
@@ -255,7 +243,7 @@ submits. No ticket builds that command yet (Finding 2).
 
 - `@kalfa/identity/memory` gives `accounts(site)`: a `Layer<Accounts | MemorySite>`. `MemorySite` is a control
   service, as codehost's `MemoryHost` is: `script(answer)` queues what the fake site answers next (`authorize { id,
-token }`, `deny`, `expire`, `unreachable`, `rateLimited`). Each `authorize` run takes the next answer; none left is a
+  token }`, `deny`, `expire`, `unreachable`, `rateLimited`). Each `authorize` run takes the next answer; none left is a
   defect. On `authorize` it shows a fixed code and address, holds the token, looks the id up by the token (as a real
   site does), drops the token, and answers. It goes through `Accounts.make`.
 - `@kalfa/identity/test` gives `accounts(name, subject, options)`, beside `suite`, as `CodeHostTest` gives
