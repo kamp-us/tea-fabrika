@@ -91,7 +91,7 @@ _Avoid_: later, defer, postpone, park; `later` (today's name)
 ### Who is on it
 
 **Assignee**:
-The one person or agent responsible for a **Ticket**, if anyone. Assignment alone never reserves the **Ticket** for a run.
+The one person or agent responsible for a **Ticket**, if anyone. Assignment alone never reserves the **Ticket** for a flow.
 _Avoid_: owner, claimant, holder, worker, hands (Dispatch's)
 
 **Assign**:

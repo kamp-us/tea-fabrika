@@ -126,7 +126,8 @@ words are ours. The client names no operation: each entry point declares the Git
 - **One question can appear in several places.** A flow asks with [`-> ?`](../decisions/0139-only-a-question-waits-for-a-person-a-notice-a-refusal-and-an-ended-step-never-do.md).
   When Tracker shows it on a GitHub issue, a person can answer the same question there or in fabsh. The answer is an
   input to the flow. Conversation carries questions and answers between Tracker and chat. When a question has picks,
-  the first valid pick settles it everywhere, whether made in chat, in Tracker's window, on the issue or in fabsh. Other chat text is talk.
+  the first valid pick settles it everywhere, whether made in chat, in Tracker's window, on the issue or in fabsh.
+  Other chat text is talk.
 - **Ticket vs issue.** Tracker keeps each ticket's history on the
   [project's Ledger](../decisions/0031-tickets-live-on-our-ledger.md). Only Ledger members can file or edit a ticket.
   From the first run, Tracker's GitHub provider shows the ticket as an issue and brings edits back for Tracker to check.
@@ -140,7 +141,7 @@ words are ours. The client names no operation: each entry point declares the Git
 - **Pack vs app:** a pack (Packs) bundles programs and owns one setting group; an app (Configuration) owns all the
   settings, and Fabrika is the one app.
 - **Assign vs take.** Tracker assigns a ticket to a person or agent. Hands take a task (Dispatch).
-  A flow decides which other runs can work on the same ticket at the same time.
+  Each flow decides which other flows may work on the ticket at the same time.
 - **Triage vs triage:** Tracker's triage sorts filed tickets; CI's triage sorts builds the host started.
 - **Accept vs accept:** Tracker's accept is triage's yes on a ticket; Identity's accept takes up an invite.
 - **Evidence vs proof:** evidence (Tracker) shows a criterion is met; a proof (Permissions, Identity) is signed and
