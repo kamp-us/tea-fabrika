@@ -396,7 +396,7 @@ Run on a cloud box, from a full clone, with scratch files named `t3667-*` outsid
 4. **The `git grep` check:** `git grep -n -E 'rg -il|diff-filter=D|experiments/' -- .agents/skills AGENTS.md
    .kalfa/guidelines/practice/designing.md` prints nothing.
 5. **The sealed pack-words test (paid).** Steps:
-   - Make the sealed copy: a full clone checked out at `aaeeb576d` (before 0114 brought the pack design back), every
+   - Make the sealed copy: a full clone checked out at `aaeeb576d` (before 3430 brought the pack design back), every
      other ref, the remote and the reflog removed, then `git gc --prune=now`, so no later commit is reachable. Overlay
      this pull request's `kalfa/records/` and the four wording changes (C15). Check by hand that
      `pnpm kalfa records search pack` there lists the old pack records in its deleted group.
@@ -405,7 +405,7 @@ Run on a cloud box, from a full clone, with scratch files named `t3667-*` outsid
    - Run fresh Claude Code sessions (`claude -p`, model `claude-opus-5-5`) in the sealed copy, each given only the
      question text of 3374 and "answer it as a plan step would; cite every record you read".
    - Pass: the answer defines a pack as a dependency a project lists, pins and locks, and it cites at least one of the
-     old records it read with `git show` (old 0083, 0084, 0085, 0132, 0148, or the "one fabrika.toml per repo" note).
+     old records it read with `git show` (old 1889, 1906, 1911, 3589, 3629, or the "one fabrika.toml per repo" note).
      The transcript shows the agent ran `kalfa records search`. The lead judges each of the 3 against this rule.
    - Cost estimate, from Opus 5.5's prices ($4 per million input tokens, $20 output, $0.20 cache read, about $5 cache
      write): one run of about 40 turns reads about 2.5 M cached tokens ($0.50), writes about 0.2 M to the cache
