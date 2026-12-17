@@ -1,0 +1,8 @@
+# lychee's options for `pnpm lint:links`, which hands it every tracked Markdown file, so this file holds only what to
+# check. Offline: a web link, an issue or a pull request is never fetched (decided in ticket 3452). Each linked file
+# and heading anchor must exist.
+offline = true
+include_fragments = "anchor-only"
+no_progress = true
+# GitHub's line marks on a Markdown file (`x.md#L12`), which lychee would read as a heading.
+exclude = ['\.md#L[0-9]']

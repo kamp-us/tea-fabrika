@@ -59,8 +59,10 @@ Every machine runs these same commands; its limits and its cache come from its o
 A cloud box reads the remote cache that CI writes (`TURBO_API`, `TURBO_TEAM`, `TURBO_CACHE=local:rw,remote:r`), so
 its end check replays what CI already ran; the token's runbook is [kalfa/turbo-cache](./kalfa/turbo-cache/README.md).
 A new worktree runs `pnpm install --frozen-lockfile` before any check; a linked `node_modules` is not enough.
+`pnpm lint` and `pnpm lint-prose` run lychee, which is not on npm: install the version `check.yaml`'s lychee step
+pins, once per machine (its release binary, or `cargo install lychee@<version> --locked`).
 Run the narrowest check that covers the change; a change to Markdown alone needs only `pnpm lint-prose`, which runs
-the records checks and the format check, since the other passes never read Markdown. Fix a lint finding in the code, never by switching its rule off. Never run a test on
+lychee's link check and the format check, since the other passes never read Markdown. Fix a lint finding in the code, never by switching its rule off. Never run a test on
 the laptop that sends a real signal, calls `launchctl` or starts Electron.
 
 On a pull request and in the merge queue, CI's lint runs every pass but `lint:dead`, which reads the whole repo and

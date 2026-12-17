@@ -103,8 +103,9 @@ a reader   -> reads the home; git log is its history; the comment or the record 
   ([memory docs](https://code.claude.com/docs/en/memory)).
 - **Example:** `node .agents/skills/lead/scripts/records.ts resolve 0146` prints
   `0146  superseded  live: no friction before a merge`.
-- **Held by:**: a link check in
-  `pnpm lint` that resolves each link in those files. Built by [the build plan](https://github.com/kamp-us/tea-fabrika/blob/54247f2a0abdc0151f1dd08df926632a4e0811f8/.kalfa/quests/rules-and-records-build-PLAN.md).
+- **Held by:** lychee (`lint:links` in `pnpm lint` and `pnpm lint-prose`, options in `lychee.toml`)
+  holds that the target exists: each link in a tracked Markdown file lands on a file and a heading
+  that exist. Nothing holds that the target is still in force; the review reads that.
 - **Breaks today:** `AGENTS.md:210` says 0023 "lists the differences", and that list
   is stale.
 

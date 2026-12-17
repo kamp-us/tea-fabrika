@@ -46,7 +46,7 @@ Rules:
   (`ledgerStore.ts:7-8`), "SYN cookies keep an unproved connection out of storage"
   (`gateway/GatewayNonce.ts:6`), "a timer fiber is what 'a wait is data' forbids. Nothing is
   dropped." (`telemetry/Sink.ts:5-6`).
-- **Point at the record when one decided it.** A decision number such as `` (as
+- **Point at the record when one decided it.** A decision number such as `(0095)` (as
   `ledger/internal/ledgerPages.ts:1` does) or a standard such as `(RFC 4987, section 3.6)`
   (`GatewayNonce.ts:6`). Never a plan code: a stranger cannot read `P6`
   ([doc-comments.md](./doc-comments.md)).
