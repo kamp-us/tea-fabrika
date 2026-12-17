@@ -10,7 +10,7 @@ const RepoPath = NonEmpty.check(
       !posix.isAbsolute(path) &&
       path !== ".." &&
       !path.startsWith("../") &&
-      !path.endsWith("/") &&
+      !path.endsWith("/") && !path.includes(" ") &&
       !path.includes("\\") &&
       !path.includes("\0") &&
       posix.normalize(path) === path,
