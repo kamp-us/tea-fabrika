@@ -47,3 +47,9 @@ it("format: valid JSON uses JSON's whitespace and key spelling", () => {
     '{\r"libraryRoots"\r:\r["kalfa"],"libraries":{},"libraryTypes":{},"other":[{"a\\/b":1,"a\\\\/b":2,"\\ud800":3,"\u2028":4}]}';
   expect(assemble({ ...root, text }, [])).toEqual(JSON.parse(text));
 });
+
+it("t3665 scratch: a library root holding a space is refused", () => {
+  const rules = JSON.parse(root.text);
+  const text = JSON.stringify({ ...rules, libraryRoots: ["has space"] });
+  expect(() => assemble({ ...root, text }, [])).toThrow();
+});
