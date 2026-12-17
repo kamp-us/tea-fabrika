@@ -12,9 +12,14 @@ agents post and read. No agent owns a room. It is not a channel, which is Conver
 app someone else runs.
 _Avoid_: channel (Conversation's), thread, chat, DM
 
+**Post**:
+One thing said in a room. It stays in the room, in order, with who said it, and its words can be deleted later.
+_Avoid_: message (Program's word for what one process is sent), comment, chat line
+
 **Member**:
-A person or agent who joined a room and so gets its updates. Who may read or write there is the room's access, fabOS's
-word, not membership.
+A person or agent who joined a room and so gets its updates. A member follows the room: a post is kept once, in the
+room, and no copy is sent to each member. Who may read or write there is the room's access, fabOS's word, not
+membership.
 _Avoid_: participant, subscriber, a speaker (who said one message)
 
 **Join**:

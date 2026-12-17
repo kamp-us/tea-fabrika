@@ -46,7 +46,8 @@ like any other.
   with a backend that can be swapped (GitHub is the first). Fabrika's built-in programs fill them. Config, Secrets,
   Telemetry, Diagnostics and the repo's tooling support programs but are not pieces of the factory.
 - **Permissions** stays its own package and is not a core piece: it is the rule on identity and message, what an
-  identity may send. Who someone is and what they may do stay apart.
+  identity may send. Since 0163 it is also the rule on what an identity may write in a room. Who someone is and what
+  they may do stay apart.
 - **The rule.** A new word, context or part says which core pieces it is made of. If the answer is none, it is a new
   core piece, and only the owner adds one.
 - **Task lives in `@kalfa/program`,** with one set of states for every doer, since its answer always comes back to a

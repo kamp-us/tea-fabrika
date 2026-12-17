@@ -270,6 +270,9 @@ words are ours. The client names no operation: each entry point declares the Git
 - **Room vs channel:** a room (fabOS) is a container in a project's tree, and Rooms is that same room seen as a talk,
   with members; a channel (Conversation) is a place people talk in a chat app someone else runs, or a pull request's
   comment list. They are two things.
+- **Post vs message:** a post (Rooms) is one thing said in a room, kept in the room for whoever follows it; a message
+  (Program) is what one process is sent, kept in that process's inbox; a message (Conversation) is one thing a
+  speaker said in a channel. A mention is the message a post sends to the process it names.
 - **Root vs root program:** the root (fabOS) is the top of a project's tree, `/`; the root program (fabOS) is the
   process that owns every process no flow owns.
 - **Prompt vs prompt:** a prompt (Agents) is the text sent to a session to start a turn; a prompt (fabsh) is where one
