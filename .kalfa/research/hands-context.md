@@ -32,7 +32,7 @@ them. Details in [Place](#side-question-the-place-a-process-runs).
 ## What Fabrika needs (today's code, `next/`)
 
 Read from `next/packages/libfabrika/src/tasks/Task.ts`, `tasks/Tasks.ts`, `runtime/Hands.ts`,
-`client/HandsMachine.ts`, `node/client/CommandsNode.ts` and [ADR 0044](../decisions/0044-programs-run-in-the-brain.md).
+`client/HandsMachine.ts`, `node/client/CommandsNode.ts` and ADR 0044, since replaced by [ADR 0154](../decisions/0154-a-program-runs-on-any-node-and-a-window-is-a-node-that-runs-one.md), which keeps its lines on hands.
 
 - A program yields the `hands` Cmd with one closed command. The runner saves it as a task **request** and answers the
   program when the result is **collected** (`runtime/Hands.ts`). To Program this is one deferred tool call.
