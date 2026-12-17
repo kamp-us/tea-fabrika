@@ -1,14 +1,16 @@
 # Rooms
 
-Fabrika's own rooms: named talks whose members are people and agents. Rooms is one Conversation provider, built from
-Conversation's words, and adds who is a member, joining, leaving and forking, and the lines that show who is here.
+Fabrika's own rooms: named talks whose members are people and agents, with who is a member, joining, leaving and
+forking, and the lines that show who is here. Rooms is not a Conversation provider: a room and Conversation's channel
+are two things.
 
 ## Language
 
 **Room**:
 A room in fabOS's sense, seen as a talk: a named place in a project's tree, such as `/public/land-7`, where people and
-agents post and read. No agent owns a room. It is a room in Conversation's sense too.
-_Avoid_: channel, thread, chat, DM
+agents post and read. No agent owns a room. It is not a channel, which is Conversation's word for a place in a chat
+app someone else runs.
+_Avoid_: channel (Conversation's), thread, chat, DM
 
 **Member**:
 A person or agent who joined a room and so gets its updates. Who may read or write there is the room's access, fabOS's
