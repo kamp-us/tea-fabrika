@@ -171,7 +171,7 @@ words are ours. The client names no operation: each entry point declares the Git
   answer for a replaced one; Pipeline decides what is next: a kept one goes back to ready at once, a stale one back to
   review, a failed one to a fix round.
 - **A person's pick on a merge question is a Delivery approval** of that patch set, counted by the approver setting.
-  The question is Tracker's.
+  For a change to CI itself, an issue comment alone cannot supply the person's review (0145, 0157).
 - **Delivery uses CI.** A change candidate lands only on a passing verdict: the verdict of the candidate's build.
   Delivery reads the verdict and never says build or check. It says job only in its job list: the jobs it asks CI
   to count, picked by the change's reach. A canceled build gives no verdict.
@@ -240,8 +240,10 @@ words are ours. The client names no operation: each entry point declares the Git
   proof, never presence.
 - **Rule** in Code quality is one thing a lint looks for in a repo's files. In Code hosting, a ref rule (a limit on matching refs) is never called a bare rule.
 - **Host gate:** Code quality's host gate says whether this machine may run test files; it checks no text.
-- **Host account vs speaker vs sender:** a host account is a name the host knows; Identity says who is behind it through
-  a link, as it does for Conversation's speaker. A sender is only the client or summoned agent the gateway or the brain stamped.
+- **Host account vs speaker vs sender.** Identity links a host account to a project member by the site's account id.
+  For [an answer on a GitHub issue](../decisions/0157-a-reply-from-a-linked-github-account-can-answer-a-flow-question.md),
+  the linked member counts as the sender if the link still holds and the member may answer. A link supplies no
+  passkey proof.
 - **Code hosting takes a Permissions proof** by its object, and the actions it allowed, when it makes an access grant, and imports neither Permissions nor Secrets; the
   key it asks the host with is `@kalfa/github`'s (decisions 0057, 0103).
 - **Access grant vs grant:** an access grant is Code hosting's short-lived host credential; a grant is Identity's
@@ -303,9 +305,9 @@ words are ours. The client names no operation: each entry point declares the Git
   Tracker takes over issue comments. A reply is a message Conversation posts into a room or a thread. Conversation
   records it on the Ledger before sending it and knows it again by its reply id.
   How a reply reaches GitHub is https://github.com/kamp-us/tea-fabrika/issues/2182, parked.
-- **Speaker vs sender:** a sender (Identity) is the client or summoned agent the gateway or the brain stamped; a speaker (Conversation) is the human
-  or agent Identity knows behind a chat app's account (Conversation's word for the name a chat app knows someone by). An unknown speaker may ask for nothing, which Permissions
-  enforces.
+- **Speaker vs sender.** A speaker (Conversation) is the human or agent behind a chat account. An unknown speaker
+  may ask for nothing. A sender (Identity) is who an input came from. The words of a reply cannot establish who
+  sent it.
 - **Feature vs capability:** a feature is what a Conversation provider may offer, such as starting a thread; a capability
   (Identity) is what a client can do.
 - **When work starts on a timer is Program's.** There is no Scheduling context.
@@ -403,9 +405,9 @@ Borders that are still fuzzy, one line each.
 
 - **Down vs down message:** Down (Agents) is a summoned agent whose harness ended; a down message (Program) is the
   message a monitor sends.
-- **One sender vs several:** a sender (Identity) is one client or summoned agent, with the human it acts for. A
-  message can have several senders behind it, and it passes only if all of them may do it (0143). Identity's entry
-  describes one name today, and it changes when the code does.
+- **One sender vs several.** A message can have several senders behind it, and it passes only if all of them may
+  do it (0143). Identity's current Sender describes one client or agent and the human it acts for. It has yet to cover
+  several senders or a member answering through a linked account (0157).
 - **Human vs user vs person:** Identity says human and avoids user and person. fabOS's tree says user and has
   `/users`, and the flow, fabsh and tree answers and decisions 0122 to 0129 say person in plain talk. Which word wins
   where is not settled.
