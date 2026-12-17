@@ -92,10 +92,10 @@ index ca219b3da8c2745f7f5fa5e66b7e60c2b90a688c..f83a3b088ec48a71ace2faf912ab06d2
      }
    };
  }
-diff --git a/dist/chunk-HMGUJVD6.js b/dist/chunk-HMGUJVD6.js
-index 727df930b766f22b8d6ddc05221fc07dd7773ba3..9324dcd998d98f340b9fd2108b28fdb7108a6259 100644
---- a/dist/chunk-HMGUJVD6.js
-+++ b/dist/chunk-HMGUJVD6.js
+diff --git a/dist/chunk-JD5BRTUG.js b/dist/chunk-JD5BRTUG.js
+index 77e2c2f53ba1e14a11af9447930fca34a8e98904..b388b79a0ed1fc8e732d7db4a0bd285525f73078 100644
+--- a/dist/chunk-JD5BRTUG.js
++++ b/dist/chunk-JD5BRTUG.js
 @@ -108,7 +108,11 @@ var LIBRARY_KEYS = {
    libraries: z3.record(z3.string().min(1), z3.string().min(1)).default({}),
    libraryRoots: z3.array(z3.string().min(1)).default([]),
@@ -110,7 +110,7 @@ index 727df930b766f22b8d6ddc05221fc07dd7773ba3..9324dcd998d98f340b9fd2108b28fdb7
  function declaresLibraries(rules) {
    return Object.keys(rules.libraryTypes).length > 0 || Object.keys(rules.libraries).length > 0 || rules.libraryRoots.length > 0 || rules.worldLibraries.length > 0 || Object.keys(rules.allowImportNames).length > 0;
 diff --git a/dist/chunk-HQJ7I5LA.js b/dist/chunk-HQJ7I5LA.js
-index c14cd79cda063f23b39409db3ca39f3847cc4de4..dc1f36c6c13f252f13f4335b80fbedec845c1546 100644
+index c14cd79cda063f23b39409db3ca39f3847cc4de4..af36653d346a03fd7296176d38d67bdafca4c91d 100644
 --- a/dist/chunk-HQJ7I5LA.js
 +++ b/dist/chunk-HQJ7I5LA.js
 @@ -425,9 +425,20 @@ function listedUnder(listing, rootAbsolute) {
@@ -136,7 +136,7 @@ index c14cd79cda063f23b39409db3ca39f3847cc4de4..dc1f36c6c13f252f13f4335b80fbedec
  var EXCLUDED_SEGMENTS = /* @__PURE__ */ new Set(["node_modules", "vendor", "dist", ".next", "__generated__"]);
  function isSourceFile(rel) {
 diff --git a/dist/index.js b/dist/index.js
-index b81bf353943b40291ef6810324da31fb49234092..e82ade6a5f4ad93ca4b192ff30f65df9d80cdb49 100755
+index 6f81b7ddc3f7be6eff39b064633867ec21b1f9e9..530cbf5feeaaf31d6303870d4d99e765c80636e9 100755
 --- a/dist/index.js
 +++ b/dist/index.js
 @@ -728,6 +728,35 @@ function inRepoFile(realRoot, resolved) {
@@ -251,7 +251,7 @@ index b81bf353943b40291ef6810324da31fb49234092..e82ade6a5f4ad93ca4b192ff30f65df9
  }).strict();
  
  // src/schema/clusters.ts
-@@ -2808,6 +2868,12 @@ function resolveLayerRules(file, report) {
+@@ -2811,6 +2871,12 @@ function resolveLayerRules(file, report) {
      report(issue);
      return null;
    }
@@ -264,7 +264,7 @@ index b81bf353943b40291ef6810324da31fb49234092..e82ade6a5f4ad93ca4b192ff30f65df9
    return rules;
  }
  function resolveCommentCeilings(file, report) {
-@@ -4380,8 +4446,25 @@ function reaches(ctx) {
+@@ -4383,8 +4449,25 @@ function reaches(ctx) {
    }
    return { found: [...byDir.values()], undeclared };
  }
@@ -290,7 +290,7 @@ index b81bf353943b40291ef6810324da31fb49234092..e82ade6a5f4ad93ca4b192ff30f65df9
    const importerType = libraryTypeOf(ctx.libraries, ctx.importer);
    if (importerType === null || importerType.imports.includes(reach.type)) return false;
    return !isLicensed(ctx.libraries, ctx.importer, reach.dir, reach.specifiers, ctx.file);
-@@ -4427,7 +4510,7 @@ function judgeLibraries(libraries, scope, file, zone) {
+@@ -4430,7 +4513,7 @@ function judgeLibraries(libraries, scope, file, zone) {
    const { found, undeclared } = reaches(ctx);
    const imports = found.flatMap((reach) => reachViolation(ctx, reach) ?? []);
    return {
@@ -299,7 +299,7 @@ index b81bf353943b40291ef6810324da31fb49234092..e82ade6a5f4ad93ca4b192ff30f65df9
      unjudged: importer === null ? 0 : undeclared.size
    };
  }
-@@ -6061,11 +6144,26 @@ function runBoundaryGate(args) {
+@@ -6064,11 +6147,26 @@ function runBoundaryGate(args) {
  // src/cli.ts
  import fs13 from "fs";
  import { Command } from "commander";
@@ -326,7 +326,7 @@ index b81bf353943b40291ef6810324da31fb49234092..e82ade6a5f4ad93ca4b192ff30f65df9
  function outputTo(destination) {
    return (payload) => {
      if (destination !== void 0) {
-@@ -6501,7 +6599,15 @@ function discoverInFile2(unit) {
+@@ -6504,7 +6602,15 @@ function discoverInFile2(unit) {
    const { syntax, file } = unit;
    const found = syntax.program.body.flatMap((statement) => declaredIn(syntax, statement));
    if (found.length === 0) return [];
@@ -343,7 +343,7 @@ index b81bf353943b40291ef6810324da31fb49234092..e82ade6a5f4ad93ca4b192ff30f65df9
    const locals = localExportNames(syntax);
    const isTest = isTestFile(file);
    return withOrdinals(file, found).map(({ found: f, id, joinKey: joinKey2 }) => ({
-@@ -8448,7 +8554,10 @@ function withholdCalledByWithheld(verdict, calledByWithheld) {
+@@ -8504,7 +8610,10 @@ function withholdCalledByWithheld(verdict, calledByWithheld) {
    return { withheld: { id, reason: "called-by-withheld" } };
  }
  function judge(fn, refs, surface, isTestLike, usesUnknownFiles) {
@@ -355,7 +355,7 @@ index b81bf353943b40291ef6810324da31fb49234092..e82ade6a5f4ad93ca4b192ff30f65df9
      return { withheld: { id: fn.id, reason: "test-support-surface" } };
    }
    if (surface.has(fn.file)) {
-@@ -8551,7 +8660,9 @@ function usedElsewhere(symbol, evidence) {
+@@ -8607,7 +8716,9 @@ function usedElsewhere(symbol, evidence) {
    return (evidence.wholeModuleUsers.get(symbol.file)?.size ?? 0) > 0;
  }
  function isCandidate(symbol, scope) {
@@ -366,7 +366,7 @@ index b81bf353943b40291ef6810324da31fb49234092..e82ade6a5f4ad93ca4b192ff30f65df9
  }
  function findUnusedExports(symbols, evidence, scope) {
    const out = [];
-@@ -11035,7 +11146,24 @@ function compile(layer, pattern) {
+@@ -11091,7 +11202,24 @@ function compile(layer, pattern) {
  }
  function compileMatchers(layers) {
    const matchers = [];
@@ -392,7 +392,7 @@ index b81bf353943b40291ef6810324da31fb49234092..e82ade6a5f4ad93ca4b192ff30f65df9
      const imports = layer.imports === void 0 ? null : new Set(layer.imports);
      for (const pattern of layer.paths) {
        matchers.push(compile({ name: layer.name, rank, imports }, pattern));
-@@ -11052,7 +11180,7 @@ function layerOf(repoRelPath, matchers) {
+@@ -11108,7 +11236,7 @@ function layerOf(repoRelPath, matchers) {
    if (winner === void 0) return null;
    for (const rival of matchers.slice(at + 1)) {
      if (compareSpecificity(winner.specificity, rival.specificity) !== 0) break;
@@ -401,7 +401,7 @@ index b81bf353943b40291ef6810324da31fb49234092..e82ade6a5f4ad93ca4b192ff30f65df9
        throw new LayerTieError(repoRelPath, [winner.pattern, rival.pattern]);
      }
    }
-@@ -11065,6 +11193,7 @@ function directionOf(from, to) {
+@@ -11121,6 +11249,7 @@ function directionOf(from, to) {
  }
  function ruleBroken(from, to) {
    if (from.rank > to.rank) return "upward";
@@ -409,7 +409,7 @@ index b81bf353943b40291ef6810324da31fb49234092..e82ade6a5f4ad93ca4b192ff30f65df9
    if (from.rank === to.rank || from.imports === null || from.imports.has(to.name)) return null;
    return "outside-imports";
  }
-@@ -11106,9 +11235,17 @@ function analyzeLayers(loaded, repoRoot, rules) {
+@@ -11162,9 +11291,17 @@ function analyzeLayers(loaded, repoRoot, rules) {
    const census = emptyCensus();
    const violations = [];
    const unresolved = [];
@@ -427,7 +427,7 @@ index b81bf353943b40291ef6810324da31fb49234092..e82ade6a5f4ad93ca4b192ff30f65df9
      for (const spec of specifiersOf(unit)) {
        const target = resolveTarget2(from, spec.value);
        if (target.kind === "external") {
-@@ -11127,7 +11264,7 @@ function analyzeLayers(loaded, repoRoot, rules) {
+@@ -11183,7 +11320,7 @@ function analyzeLayers(loaded, repoRoot, rules) {
        census[direction]++;
        if (fromLayer === null || toLayer === null) continue;
        const rule = ruleBroken(fromLayer, toLayer);
@@ -436,7 +436,7 @@ index b81bf353943b40291ef6810324da31fb49234092..e82ade6a5f4ad93ca4b192ff30f65df9
        violations.push({
          from,
          fromLine: spec.line,
-@@ -11143,11 +11280,12 @@ function analyzeLayers(loaded, repoRoot, rules) {
+@@ -11199,11 +11336,12 @@ function analyzeLayers(loaded, repoRoot, rules) {
    }
    return {
      layers: rules.layers.map((l) => l.name),
@@ -451,7 +451,7 @@ index b81bf353943b40291ef6810324da31fb49234092..e82ade6a5f4ad93ca4b192ff30f65df9
    };
  }
  
-@@ -11260,9 +11398,20 @@ function verdictLines(result, importsDeclared) {
+@@ -11316,9 +11454,20 @@ function verdictLines(result, importsDeclared) {
    }
    return lines;
  }
@@ -473,7 +473,7 @@ index b81bf353943b40291ef6810324da31fb49234092..e82ade6a5f4ad93ca4b192ff30f65df9
    if (json) {
      const wire = (edges) => report.importsDeclared ? edges : edges.map(({ rule: _rule, ...edge }) => edge);
      return {
-@@ -11276,7 +11425,8 @@ function renderLayers(report, allowed, json, pretty) {
+@@ -11332,7 +11481,8 @@ function renderLayers(report, allowed, json, pretty) {
            passed: result.passed,
            undeclared: wire(result.undeclared),
            stale: result.stale,
@@ -483,7 +483,7 @@ index b81bf353943b40291ef6810324da31fb49234092..e82ade6a5f4ad93ca4b192ff30f65df9
          },
          pretty
        ),
-@@ -11286,7 +11436,8 @@ function renderLayers(report, allowed, json, pretty) {
+@@ -11342,7 +11492,8 @@ function renderLayers(report, allowed, json, pretty) {
    const lines = [
      ...headerLines(report),
      ...report.violations.map((edge) => edgeLine(edge, report.importsDeclared)),
@@ -493,7 +493,7 @@ index b81bf353943b40291ef6810324da31fb49234092..e82ade6a5f4ad93ca4b192ff30f65df9
    ];
    return { stdout: lines.join("\n"), exitCode };
  }
-@@ -13220,7 +13371,8 @@ function runUnreachableGate(gate, graph, out) {
+@@ -13276,7 +13427,8 @@ function runUnreachableGate(gate, graph, out) {
  }
  
  // src/index.ts
@@ -503,7 +503,7 @@ index b81bf353943b40291ef6810324da31fb49234092..e82ade6a5f4ad93ca4b192ff30f65df9
    const resolved = path35.resolve(targetPath);
    let stat;
    try {
-@@ -13526,5 +13678,5 @@ defineProgram().action((targetPath, opts, command) => {
+@@ -13582,5 +13734,5 @@ defineProgram().action((targetPath, opts, command) => {
    }
    emit(`${renderSummary(graph, pretty)}
  `);
