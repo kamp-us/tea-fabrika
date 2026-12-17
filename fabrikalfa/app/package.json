@@ -8,7 +8,7 @@
     "deploy": "FABRIKALFA_COMMIT=$(git rev-parse HEAD) alchemy deploy alchemy.run.ts --stage prod --yes",
     "lint:records": "kalfa records check",
     "lint:runbooks": "kalfa records check runbook",
-    "test": "vitest run --exclude '**/*.{visual,repo}.test.*'",
+    "test": "vitest run --exclude '**/*.visual.test.*'",
     "test:integration": "vitest run --config vitest.integration.config.ts",
     "typecheck": "tsc --noEmit -p ."
   },
