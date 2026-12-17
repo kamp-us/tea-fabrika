@@ -60,7 +60,7 @@ decision's reason as "below the bar", which is true and answers the wrong questi
 
 Most material that feels like a pattern is not one. **Declining is the most useful thing this skill
 does**: a corpus grows by adding, and nobody removes a doc. The bar lives in
-the `patterns` prompt, which `kalfa records patterns` prints first. Apply it as written, and
+the `patterns` prompt, which `pnpm kalfa records patterns` prints first. Apply it as written, and
 soften nothing. In short, there are two ways in:
 
 - **A shape in use:** real source and tests here show a reusable shape and where it stops. No
@@ -75,7 +75,7 @@ are below the bar. Writing nothing is a correct result.
 ## 3. Read the library before you add to it
 
 ```sh
-kalfa records patterns
+pnpm kalfa records patterns
 ```
 
 It lists each doc by the `where` in its own frontmatter. Open the docs near your shape and read their `when`. A doc

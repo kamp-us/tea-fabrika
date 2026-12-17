@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
-import { lstatSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { isAbsolute, join, normalize, relative, sep } from "node:path";
+import { dirname, isAbsolute, join, normalize, relative, sep } from "node:path";
 import { Schema } from "effect";
 import { assemble } from "./Input.ts";
 
@@ -130,4 +130,8 @@ export function runBoundaries(cwd: string, edge = nodeEdge): number {
   }
 }
 
-if (import.meta.main) process.exitCode = runBoundaries(process.cwd());
+/** The nearest folder at or above `from` that holds a pnpm-workspace.yaml: the workspace whose rules this checks. */
+const workspaceRoot = (from: string): string =>
+  existsSync(join(from, "pnpm-workspace.yaml")) || dirname(from) === from ? from : workspaceRoot(dirname(from));
+
+if (import.meta.main) process.exitCode = runBoundaries(workspaceRoot(process.cwd()));

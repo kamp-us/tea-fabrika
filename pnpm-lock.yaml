@@ -216,12 +216,6 @@ catalogs:
     '@effect/vitest':
       specifier: 4.2.1
       version: 4.2.1
-    '@kalfa/cli':
-      specifier: 0.1.0
-      version: 0.1.0
-    '@kalfa/records':
-      specifier: 0.1.0
-      version: 0.1.0
     '@manti-ui/react':
       specifier: 0.13.0
       version: 0.13.0
@@ -408,12 +402,6 @@ importers:
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
-      '@kalfa/cli':
-        specifier: 'catalog:'
-        version: 0.1.0(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.3.0))(effect@4.2.1)
-      '@kalfa/records':
-        specifier: 'catalog:'
-        version: 0.1.0(@kalfa/cli@0.1.0(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.3.0))(effect@4.2.1))(effect@4.2.1)
       '@stryker-mutator/core':
         specifier: 'catalog:'
         version: 10.1.1(@types/node@26.6.6)
@@ -2476,6 +2464,7 @@ packages:
   '@demlik/structure-sweep@0.4.1':
     resolution: {integrity: sha512-TKAvDnLs3g5vAYfgbwu8lZESvfFz/3WfBbWzNWU6/5sKNuuxChyLYMkmZVAqhU9EvDAhANJb5tx11o0NB50iCw==}
     engines: {node: '>=20'}
+    deprecated: 'No longer maintained: this package was removed from the demlik repo. @demlik/tea/jev stays.'
     hasBin: true
 
   '@demlik/tea@0.23.0':
@@ -3149,34 +3138,6 @@ packages:
 
   '@jridgewell/trace-mapping@0.3.31':
     resolution: {integrity: sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw==}
-
-  '@kalfa/cli@0.1.0':
-    resolution: {integrity: sha512-13nmppMil+6wbdPE0ODemCFn4lhfWPxt/UTsiglJH7qt8kP0vIoz25rrycd1KTS6lg84rIEfv9m8qBEeEPfUVQ==}
-    hasBin: true
-    peerDependencies:
-      '@effect/platform-node': ^4.2.0
-      effect: ^4.2.0
-
-  '@kalfa/config@0.2.0':
-    resolution: {integrity: sha512-YnbUxUcMy2sC1Y3wY15Wpk/sv0lHLPEfZt9TpFYwjcGj81sgN9bSg4dd60Tf62eIEtRploKNfsnibDUCcAlM1Q==}
-    peerDependencies:
-      effect: ^4.2.0
-
-  '@kalfa/diagnostics@0.1.1':
-    resolution: {integrity: sha512-wOfredL7xySCA3n4PMUdCc/6in1y7k91oyaS2KoaVGEw+Xqt2agWYAcRNLgEl+dpmw5T1OlDncQPUNsRHTsPHw==}
-    peerDependencies:
-      effect: ^4.2.0
-
-  '@kalfa/markdown@0.1.1':
-    resolution: {integrity: sha512-KvNooFMkJsR0eO1NFKJwEoeS+vfJeqki+UZWuiK/wNX7by9bx2s9MmG0xrJSSxHSLXk4koBt9b+rTU0M0jOVJw==}
-    peerDependencies:
-      effect: ^4.2.0
-
-  '@kalfa/records@0.1.0':
-    resolution: {integrity: sha512-pFxIbGcr37av64M7swULm2tbxtAW4VPyVoW6WjeRCn9VJOeioHg2Ki7JGaKpoV7FbKMSPffIWnP7YzNXT6Q7ng==}
-    peerDependencies:
-      '@kalfa/cli': ^0.1.0
-      effect: ^4.2.0
 
   '@loaderkit/resolve@1.0.6':
     resolution: {integrity: sha512-G8FdIoF5CypfwmD9rl8BXod5HDn8JqB0CCNBXDTaRZ+yRYhARrrSToX1zg1zy9jX3zLqigsELwhT4gNtkdQAUg==}
@@ -5023,6 +4984,7 @@ packages:
   dts-resolver@3.0.0:
     resolution: {integrity: sha512-1T1f+z+4tl9XD+m+0HBgWoL/nm0bOIffyWaUuUSBlFg/86IWvfx+wjNaO/ybU0AJzG9/Mi5hBUgGV6zCmWEN7Q==}
     engines: {node: ^22.18.0 || >=24.0.0}
+    deprecated: 'Deprecated: oxc-resolver now has a built-in .d.ts resolver. Use ResolverFactory#resolveDtsSync from oxc-resolver >= 11.25.0 instead. See https://github.com/sxzz/dts-resolver#migration'
     peerDependencies:
       oxc-resolver: '>=11.0.0'
     peerDependenciesMeta:
@@ -7262,50 +7224,6 @@ snapshots:
     dependencies:
       '@jridgewell/resolve-uri': 3.1.2
       '@jridgewell/sourcemap-codec': 1.6.0
-
-  '@kalfa/cli@0.1.0(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.3.0))(effect@4.2.1)':
-    dependencies:
-      '@effect/platform-node': 4.2.1(effect@4.2.1)(redis@6.3.0)
-      '@kalfa/diagnostics': 0.1.1(effect@4.2.1)
-      effect: 4.2.1
-
-  '@kalfa/config@0.2.0(effect@4.2.1)':
-    dependencies:
-      '@decimalturn/toml-patch': 3.3.2
-      '@kalfa/diagnostics': 0.1.1(effect@4.2.1)
-      ajv: 8.20.0
-      effect: 4.2.1
-      toml-eslint-parser: 1.0.3
-
-  '@kalfa/diagnostics@0.1.1(effect@4.2.1)':
-    dependencies:
-      effect: 4.2.1
-
-  '@kalfa/markdown@0.1.1(effect@4.2.1)':
-    dependencies:
-      '@types/mdast': 4.0.4
-      effect: 4.2.1
-      mdast-util-from-markdown: 2.1.0
-      mdast-util-gfm: 3.1.0
-      micromark-extension-gfm: 3.0.0
-      yaml: 2.9.1
-    transitivePeerDependencies:
-      - supports-color
-
-  '@kalfa/records@0.1.0(@kalfa/cli@0.1.0(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.3.0))(effect@4.2.1))(effect@4.2.1)':
-    dependencies:
-      '@kalfa/cli': 0.1.0(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.3.0))(effect@4.2.1)
-      '@kalfa/config': 0.2.0(effect@4.2.1)
-      '@kalfa/diagnostics': 0.1.1(effect@4.2.1)
-      '@kalfa/markdown': 0.1.1(effect@4.2.1)
-      effect: 4.2.1
-      mdast-util-from-markdown: 2.1.0
-      mdast-util-gfm: 3.1.0
-      mdast-util-to-string: 4.0.0
-      micromark-extension-gfm: 3.0.0
-      yaml: 2.9.1
-    transitivePeerDependencies:
-      - supports-color
 
   '@loaderkit/resolve@1.0.6':
     dependencies:
