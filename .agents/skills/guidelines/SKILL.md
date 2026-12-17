@@ -14,7 +14,8 @@ then into a build in the app. It ends with:
 - one guideline page, whose status line says **Proposed DATE.** and, on the owner's yes,
   **Approved DATE.**;
 - one docs-only pull request, and a walk in chat that ends in a yes or a no;
-- on a yes, the build plan the same day, as a quest.
+- on a yes, the build plan the same day, as a quest. A study that is a ticket on a map that only
+  plans ends at the approved page.
 
 The steps run in order. A brief that asks for a bolder result puts that ambition into the principles
 and the designs; it never skips a step or brings a design before its principles.
@@ -211,6 +212,11 @@ on one throwaway branch, pushed and kept out of main. Copy the shots the page li
 
 An approved page is done when the app shows it, so every study ends here.
 
+**A study run as a ticket on a wayfinder map stops at step 11 while that map only plans.** The map
+cuts its build work once every ticket is answered, from all the answers together, so a plan written
+earlier is drawn on answers that are still open. Put what the build must close in the ticket's
+resolution, and leave the plan to the map.
+
 - The same day as the merge, write the build plan with the plan skill. It is saved as a `quests`
   record, and it names the prototype branch.
 - The plan picks which principles get codified, from each one's kind. A codified principle goes
@@ -221,7 +227,7 @@ An approved page is done when the app shows it, so every study ends here.
   free, then one review, as for every pull request.
 - The build folds the pick in properly, as the prototype skill says: rewritten, not promoted.
 
-**Done when** the quest is saved and the owner answered it.
+**Done when** the quest is saved and the owner answered it, or the study's map holds the plan.
 
 ## Changing an approved page
 
