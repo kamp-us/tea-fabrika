@@ -1,0 +1,34 @@
+Linux child process simulation, scripted local harness
+PASS live end R1 => done R1 { starts: 1, inspections: 0 }
+PASS drop running => done R1 { starts: 1, inspections: 1 }
+PASS drop end R1 => done R1 { starts: 1, inspections: 1 }
+PASS drop lost => lost - { starts: 1, inspections: 1 }
+PASS drop unknown => started - { starts: 1, inspections: 1 }
+PASS kill-start unknown => started - { starts: 1, inspections: 1 }
+PASS kill-result end R1 => done R1 { starts: 1, inspections: 0 }
+EXPECTED FAIL retry drop unknown => started - { starts: 2, inspections: 1 }
+PASS crash before commit, initially allowed same target => 12 retries: receipt-1
+PASS crash before commit, initially allowed then replaced => 12 retries: NoProcess
+PASS crash before commit, initially denied same target => 12 retries: receipt-1
+PASS crash before commit, initially denied then replaced => 12 retries: NoProcess
+PASS crash after commit, initially allowed same target => 12 retries: receipt-1
+PASS crash after commit, initially allowed then replaced => 12 retries: receipt-1
+PASS crash after commit, initially denied same target => 12 retries: Denied
+PASS crash after commit, initially denied then replaced => 12 retries: Denied
+PASS {"claims":100,"oldWon":43,"moves":57,"dispatches":53,"cancellations":47} plus both serial orders for move and cancel
+Counterexample when only the job id is checked: Ada queued a reply, Noor took over, then Ada won.
+Counterexample in shared folder => replacement committed: old turn
+PASS separate worktrees => replacement committed: replacement
+PASS 0 Ada 36 states, 576 event checks, 0 approval transitions
+PASS 0 Noor 36 states, 576 event checks, 0 approval transitions
+PASS 0 Ada/Noor 36 states, 576 event checks, 0 approval transitions
+PASS 1 Ada 108 states, 3240 event checks, 6 approval transitions
+PASS 1 Noor 108 states, 3240 event checks, 6 approval transitions
+PASS 1 Ada/Noor 108 states, 3240 event checks, 12 approval transitions
+PASS 2 Ada 216 states, 9504 event checks, 18 approval transitions
+PASS 2 Noor 216 states, 9504 event checks, 18 approval transitions
+PASS 2 Ada/Noor 216 states, 9504 event checks, 36 approval transitions
+PASS 3 Ada 360 states, 20880 event checks, 36 approval transitions
+PASS 3 Noor 360 states, 20880 event checks, 36 approval transitions
+PASS 3 Ada/Noor 360 states, 20880 event checks, 72 approval transitions
+102600 total event checks. Includes unreachable-in-land overlaps for shared allowance stress.

@@ -1,0 +1,931 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Can Ada safely retry? · Node.js runner</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #f7f7f2;
+      color: #172f2e;
+      font:
+        16px/1.5 system-ui,
+        sans-serif;
+    }
+    main {
+      max-width: 1120px;
+      margin: auto;
+      padding: 32px 30px 48px;
+    }
+    header,
+    .row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+    .tag,
+    dt,
+    .count,
+    small {
+      font:
+        600 12px/1.5 ui-monospace,
+        monospace;
+      text-transform: uppercase;
+      letter-spacing: 0.075em;
+      color: #43635f;
+    }
+    .tag {
+      display: flex;
+      gap: 9px;
+      align-items: center;
+    }
+    .tag::before {
+      content: "";
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      background: #067369;
+    }
+    h1 {
+      font:
+        normal clamp(35px, 5vw, 56px)/1.06 Georgia,
+        serif;
+      letter-spacing: -0.04em;
+      margin: 22px 0 8px;
+    }
+    p {
+      margin: 0 0 12px;
+      max-width: 78ch;
+    }
+    button {
+      font: inherit;
+      font-size: 14px;
+      font-weight: 550;
+      border: 1px solid #c2cfc9;
+      color: inherit;
+      background: white;
+      padding: 9px 14px;
+      border-radius: 7px;
+      cursor: pointer;
+      min-height: 40px;
+    }
+    select,
+    input {
+      font: inherit;
+      background: white;
+      color: inherit;
+      padding: 6px;
+      border: 1px solid #b1c1ba;
+      border-radius: 5px;
+    }
+    label {
+      font-size: 14px;
+    }
+    #settings {
+      margin: 0;
+      border-top: none;
+      padding: 0;
+    }
+    #settings .options {
+      display: flex;
+      gap: 14px;
+      flex-wrap: wrap;
+      align-items: center;
+      margin: 10px 0 16px;
+    }
+    #settings[hidden] {
+      display: none;
+    }
+    button:hover {
+      border-color: #057268;
+      background: #ebf6f1;
+    }
+    button:focus-visible {
+      outline: 3px solid #057268;
+      outline-offset: 3px;
+    }
+    nav {
+      display: flex;
+      gap: 4px 18px;
+      flex-wrap: wrap;
+      border-bottom: 1px solid #b7c6c2;
+      margin: 20px 0;
+    }
+    nav button {
+      padding: 12px 1px;
+      border: 0;
+      background: none;
+      border-bottom: 3px solid transparent;
+      border-radius: 0;
+    }
+    nav button[aria-pressed="true"] {
+      border-color: #067369;
+      color: #00665b;
+    }
+    h2 {
+      font-size: 17px;
+      margin: 0 0 8px;
+      font-weight: 650;
+    }
+    h3 {
+      font-size: 18px;
+      font-weight: 650;
+      margin: 0 0 12px;
+    }
+    .cards {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+    }
+    article {
+      background: #fff;
+      border: 1px solid #d6ddd9;
+      padding: 18px 20px;
+      border-radius: 12px;
+    }
+    dl {
+      margin: 0;
+    }
+    dl div {
+      padding: 8px 0;
+      display: flex;
+      gap: 6px;
+      justify-content: space-between;
+      align-items: baseline;
+      border-top: 1px solid #e7ebe8;
+    }
+    dt {
+      font-size: 11px;
+      letter-spacing: 0.04em;
+    }
+    dd {
+      text-align: right;
+      margin: 0;
+      font-size: 15px;
+      font-weight: 550;
+    }
+    .changed {
+      color: #006b5d;
+      background: #ddf4eb;
+    }
+    #note {
+      margin: 12px 0 20px;
+      border-left: 4px solid #067369;
+      background: #e2f2eb;
+      padding: 12px 16px;
+      min-height: 50px;
+    }
+    .steps,
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .steps button {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+    .steps span {
+      font-family: monospace;
+      opacity: 0.75;
+    }
+    .steps button[aria-current="step"] {
+      background: #075f56;
+      color: #fff;
+      border-color: #075f56;
+    }
+    .steps button.past {
+      color: #44645c;
+      background: #e2eee8;
+    }
+    #intro,
+    #trail,
+    footer {
+      color: #45605c;
+      font-size: 14px;
+    }
+    #trail {
+      line-height: 1.75;
+      padding-left: 24px;
+    }
+    details {
+      border-top: 1px solid #c8d3cd;
+      margin-top: 22px;
+      padding-top: 14px;
+    }
+    summary {
+      cursor: pointer;
+      font-weight: 620;
+      padding: 4px 0;
+    }
+    .actions {
+      padding-top: 10px;
+    }
+    footer {
+      margin-top: 28px;
+      max-width: 84ch;
+    }
+    @media (max-width: 775px) {
+      main {
+        padding: 18px 16px;
+      }
+      .cards {
+        grid-template-columns: 1fr;
+        gap: 6px;
+      }
+      article {
+        padding: 10px 12px;
+      }
+      h3 {
+        font-size: 15px;
+        margin: 0 0 4px;
+      }
+      dl div {
+        padding: 3px 0;
+      }
+      dd {
+        font-size: 14px;
+      }
+      nav {
+        margin: 12px 0;
+        gap: 0 15px;
+      }
+      nav button {
+        padding: 6px 0;
+      }
+      .tag,
+      small {
+        font-size: 10px;
+      }
+      .steps button {
+        padding: 8px;
+      }
+      #note {
+        margin: 8px 0 15px;
+      }
+      .row {
+        flex-wrap: wrap;
+      }
+    }
+    #guide {
+      display: flex;
+      gap: 12px;
+      align-items: center;
+      justify-content: space-between;
+      margin: 16px 0 18px;
+    }
+    #next {
+      background: #075f56;
+      color: white;
+      padding: 11px 20px;
+      min-width: 180px;
+      text-align: center;
+      font-size: 16px;
+    }
+    #next:hover {
+      background: #004942;
+    }
+    #next:focus-visible {
+      outline-offset: 3px;
+    }
+    #guide p {
+      margin: 0;
+    }
+    #guide h2 {
+      margin: 0 0 3px;
+    }
+    #count {
+      display: block;
+      text-align: right;
+      margin: 0 0 5px;
+    }
+    #note {
+      font-size: 17px;
+    }
+    summary {
+      color: #28564f;
+    }
+    details {
+      margin-top: 12px;
+      padding-top: 8px;
+    }
+    @media (max-width: 775px) {
+      #guide {
+        flex-direction: column-reverse;
+        align-items: stretch;
+        gap: 9px;
+      }
+      #next {
+        width: 100%;
+      }
+      #count {
+        text-align: left;
+      }
+      #note {
+        font-size: 16px;
+      }
+      #cards {
+        grid-template-columns: 1fr;
+      }
+      #cards article {
+        padding: 8px 12px;
+      }
+      #cards dl {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 1px 10px;
+      }
+      dl div {
+        display: block;
+      }
+      dd {
+        text-align: left;
+      }
+      #cards h3 {
+        margin-bottom: 2px;
+      }
+      nav {
+        gap: 1px 12px;
+      }
+      header button {
+        font-size: 13px;
+        padding: 4px 8px;
+      }
+    }
+  </style>
+  <main>
+    <header>
+      <div class="tag">Node.js runner · simulation</div>
+      <button id="reset">↺ Reset</button>
+    </header>
+    <h1>Can Ada safely retry?</h1>
+    <p>
+      Ada’s agent goes quiet while fixing ticket 7. Follow one step at a time to see when it’s safe
+      to continue.
+    </p>
+    <nav id="cases" aria-label="Scenarios"></nav>
+    <details id="settings" hidden>
+      <summary>Experiment with recovery settings</summary>
+      <div class="options">
+        <label
+          >Recovery
+          <select id="recovery">
+            <option value="fresh">Fresh folder</option>
+            <option value="reuse">Wait for safe reuse</option>
+          </select></label
+        >
+        <label
+          >Replacement limit
+          <input id="limit" type="number" min="0" step="1" value="1" style="width: 5em"
+        /></label>
+        <label
+          >Approver
+          <select id="approver">
+            <option>Ada</option>
+            <option>Noor</option>
+          </select></label
+        >
+        <small>Proposed options · Changing a setting resets this case.</small>
+      </div>
+    </details>
+    <section class="cards" id="cards" aria-label="Current state"></section>
+    <div id="note" role="status" aria-live="polite"></div>
+    <div id="guide">
+      <div>
+        <h2 id="title"></h2>
+        <p id="intro"></p>
+      </div>
+      <div><span class="count" id="count"></span><button id="next"></button></div>
+    </div>
+    <details id="timeline">
+      <summary>Jump to a step</summary>
+      <div class="steps" id="steps"></div>
+    </details>
+    <details id="free">
+      <summary>Try any action</summary>
+      <div class="actions" id="actions"></div>
+    </details>
+    <details>
+      <summary>Event history</summary>
+      <ol id="trail"></ol>
+    </details>
+    <footer>
+      Design experiment · All work is simulated locally. The middle panel reveals what happened
+      outside the runner. Ada only knows what her computer recorded or the harness can confirm. A
+      receipt means the team saved a message. The flow decides whether to use it.
+    </footer>
+  </main>
+  <script id="model">
+    const initial = (offline, options = {}) => ({
+      ...options,
+      canRead: false,
+      changed: false,
+      approved: false,
+      retired: false,
+      offline,
+      online: !offline,
+      awake: true,
+      local: offline ? "No request" : "Started",
+      truth: offline ? "Idle" : "Running",
+      starts: offline ? 0 : 1,
+      owner: offline ? "Free" : "Ada · A",
+      receipt: false,
+      seen: false,
+      applied: "Waiting",
+      submitted: false,
+      sent: false,
+      replied: false,
+    });
+    function step(old, action) {
+      const s = { ...old };
+      const say = (message) => [s, message];
+      const refuse = (message) => [old, message];
+      const connected = s.online && s.awake;
+      const saved = ["Done", "Interrupted"].includes(s.local);
+      if (action === "approve" || action === "approveNoor") {
+        const who = action === "approve" ? "Ada" : "Noor";
+        if (s.approver !== who)
+          return refuse(who + " is not authorized to approve this replacement.");
+        if (s.approved)
+          return refuse("This approval has already been used. A second click cannot start a turn.");
+        if (!connected || s.local !== "Unknown" || s.owner !== "Ada · A" || s.applied !== "Waiting")
+          return refuse("Approval needs a connected runner and the original unresolved ask.");
+        if (s.limit < 1)
+          return refuse("This run allows no replacement. Wait for evidence or stop the run.");
+        s.approved = true;
+        if (s.recovery === "reuse") {
+          return say(
+            "Approved, but the original might still write. Wait for evidence of its end before reusing its folder.",
+          );
+        }
+        s.owner = "Ada · B";
+        s.retired = true;
+        s.starts++;
+        return say(
+          "B starts in a fresh session from the last accepted commit. A may still cost money. Its folder stays available for recovery.",
+        );
+      }
+      if (action === "reuse") {
+        if (
+          !connected ||
+          s.recovery !== "reuse" ||
+          !s.approved ||
+          s.retired ||
+          s.owner !== "Ada · A" ||
+          s.applied !== "Waiting"
+        )
+          return refuse("There is no pending approval to reuse this folder.");
+        if (s.local === "Done")
+          return refuse("A result is available. The replacement is no longer needed.");
+        if (s.local !== "Interrupted")
+          return refuse("The original writer may still be active. No second start.");
+        s.owner = "Ada · B";
+        s.retired = true;
+        s.starts++;
+        return say(
+          "The old writer has stopped. B can use its folder. The same interruption cannot also spend a retry.",
+        );
+      }
+      if (action === "change") {
+        if (!s.submitted || s.sent)
+          return refuse("First submit a launch that has not yet left this computer.");
+        s.changed = true;
+        return say("The team changed the script. Ada’s saved request still names the old version.");
+      }
+      if (action === "noor") {
+        if (s.owner !== "Free") return refuse("The team already recorded a start for this name.");
+        s.owner = "Noor";
+        return say("Noor starts t7 in land-7. Ada’s offline wait reserves no name.");
+      }
+      if (action === "submit") {
+        if (s.submitted || !s.awake || s.online)
+          return refuse("This example starts with one offline launch. Reset to try it again.");
+        s.submitted = true;
+        s.local = "Waiting · r7";
+        return say(
+          "Ada presses Enter. The request is saved on her computer. Only Ada can see or cancel it.",
+        );
+      }
+      if (action === "cancel") {
+        if (!s.awake) return refuse("Wake Ada’s computer first.");
+        if (s.sent)
+          return refuse("Already dispatched. Canceling a request cannot stop a process by name.");
+        if (!["Waiting · r7", "Review required"].includes(s.local))
+          return refuse("There is no waiting request to cancel.");
+        s.local = "Canceled";
+        return say("Ada cancels r7 before dispatch. Waking or reconnecting cannot send it.");
+      }
+      if (action === "connect") {
+        if (!s.awake) return refuse("Wake the runner first.");
+        s.online = true;
+        return say(
+          "The team is reachable. The connection alone tells us nothing about a turn’s outcome.",
+        );
+      }
+      if (action === "dispatch") {
+        if (s.local === "Canceled")
+          return refuse("Nothing leaves Ada’s computer. The cancellation survived sleep.");
+        if (!connected || s.local !== "Waiting · r7")
+          return refuse("Only a connected, uncanceled request can leave.");
+        if (s.changed) {
+          s.local = "Review required";
+          return say("The script changed. Nothing launches until Ada reviews the new request.");
+        }
+        s.sent = true;
+        if (s.owner !== "Free") {
+          s.local = "Name taken";
+          return say(
+            "Only Ada sees “t7 is taken.” Her launch ends here. Noor’s work is untouched.",
+          );
+        }
+        s.owner = "Ada";
+        s.local = "Started t7";
+        return say(
+          "The team accepts Ada’s start. This example assumes the exact request is still valid and authorized.",
+        );
+      }
+      if (action === "pause") {
+        if (!s.awake) return refuse("The runner is already paused.");
+        s.awake = false;
+        s.canRead = false;
+        s.online = false;
+        return say(
+          "Ada’s computer sleeps. In this case the socket closes. Silence alone cannot end a turn.",
+        );
+      }
+      if (action === "wake") {
+        if (s.awake) return refuse("The runner is already awake.");
+        s.awake = true;
+        if (s.offline)
+          return say(
+            s.local === "Canceled"
+              ? "The cancellation is still saved."
+              : "The saved launch has not left this computer.",
+          );
+        if (!s.offline && !saved) s.local = "Unknown";
+        return say(
+          saved
+            ? "The saved outcome is still available. Only delivery might need a retry."
+            : "Ada reopens the same record. A missing answer proves nothing about the harness.",
+        );
+      }
+      if (action === "finish" || action === "lose") {
+        if (s.truth !== "Running") return refuse("This turn already ended.");
+        s.truth = action === "finish" ? "Done" : "Interrupted";
+        return say(
+          action === "finish"
+            ? "The harness has a result. The runner still needs evidence of it."
+            : "The harness has ended without an answer. The runner must learn that before it can report stuck.",
+        );
+      }
+      if (action === "inspect") {
+        if (!s.awake) return refuse("Ada’s computer is asleep.");
+        s.local = s.truth;
+        if (s.retired)
+          return say(
+            "This evidence concerns only the old turn A. Its answer can no longer advance the run.",
+          );
+        if (s.local === "Running")
+          return say(
+            "Ada finds the original turn still running. Rejoin it without starting another.",
+          );
+        return say(
+          s.local === "Done"
+            ? "Ada saves the original result and its pending send together."
+            : "The interruption is confirmed. Save one stuck report. Only the flow can authorize a retry.",
+        );
+      }
+      if (action === "guess") {
+        if (
+          s.local !== "Unknown" ||
+          s.starts > 1 ||
+          s.applied === "Stopped" ||
+          s.owner !== "Ada · A"
+        )
+          return refuse("This deliberately unsafe choice needs an unresolved turn.");
+        s.starts++;
+        return say(
+          "Unsafe policy started a second turn. The first turn may still write files or incur charges. Reset to try waiting.",
+        );
+      }
+      if (action === "send") {
+        if (!connected || !saved)
+          return refuse("Sending requires a saved outcome and a connection.");
+        s.canRead = true;
+        if (s.receipt)
+          return say("The same request gets its original receipt. No new inbox entry is written.");
+        s.receipt = true;
+        return say("The team keeps one report for ask A. The reply has not reached Ada yet.");
+      }
+      if (action === "drop") {
+        if (!s.canRead || s.seen || !connected)
+          return refuse("First send a report and leave its receipt unconfirmed.");
+        s.online = false;
+        s.canRead = false;
+        return say(
+          "The connection drops before the receipt reaches Ada. The team still has the report.",
+        );
+      }
+      if (action === "confirm") {
+        if (!connected || !s.canRead)
+          return refuse("A connection and a saved team receipt are required.");
+        s.seen = true;
+        return say(
+          "Ada can stop sending. The receipt alone says nothing about what the flow decided.",
+        );
+      }
+      if (action === "move") {
+        if (s.owner !== "Ada · A" || s.applied !== "Waiting" || s.approved)
+          return refuse("Only a pending ask can move.");
+        s.owner = "Noor · B";
+        return say(
+          "Future case. A person gives Noor a fresh ask B. Ada’s files and conversation stay with Ada.",
+        );
+      }
+      if (action === "stop") {
+        if (s.applied !== "Waiting") return refuse("The flow already acted.");
+        s.applied = "Stopped";
+        return say(
+          "The team stops this run. That cannot guarantee the harness stopped or refund work.",
+        );
+      }
+      if (action === "apply" || action === "unsafe") {
+        if (!s.receipt) return refuse("The team has no report to process.");
+        if (s.replied) return refuse("The flow already handled this delivery once.");
+        s.replied = true;
+        if (s.applied === "Stopped") return say("A stopped flow never advances on a late result.");
+        if (s.retired && action === "apply")
+          return say(
+            "A’s late answer cannot push changes, use a retry or advance B. Only its cost and history remain relevant.",
+          );
+        if (s.owner !== "Ada · A" && action === "apply")
+          return say(
+            "The receipt stands, but A is no longer current. The flow ignores Ada’s reply and waits for Noor.",
+          );
+        s.applied = s.local === "Done" ? "Used A" : "Stuck · A";
+        if (s.owner !== "Ada · A")
+          return say(
+            "Unsafe policy accepted Ada’s stale result for Noor’s work. The job id was unchanged.",
+          );
+        return say(
+          s.local === "Done"
+            ? "The flow uses Ada’s result once."
+            : "One confirmed interruption reaches the flow. Its own retry limit still applies.",
+        );
+      }
+      return refuse("Unknown action.");
+    }
+  </script>
+  <script>
+    const actions = {
+      pause: "Sleep",
+      wake: "Wake",
+      connect: "Reconnect",
+      finish: "Finish turn",
+      lose: "Interrupt turn",
+      inspect: "Check harness",
+      send: "Send report",
+      drop: "Lose receipt",
+      confirm: "Read receipt",
+      apply: "Check & use report",
+      move: "Move to Noor",
+      stop: "Stop run",
+      guess: "Retry blindly",
+      unsafe: "Check job only",
+      approve: "Ada approves",
+      approveNoor: "Noor approves",
+      reuse: "Reuse folder",
+      change: "Change script",
+      submit: "Submit land",
+      noor: "Noor starts t7",
+      cancel: "Cancel r7",
+      dispatch: "Dispatch on reconnect",
+    };
+    const cases = [
+      [
+        "Sleep & wake",
+        "A missing answer",
+        "After waking up, Ada checks whether the original turn is still running. No new work starts.",
+        ["pause", "wake", "inspect", "finish", "inspect", "connect", "send", "apply"],
+      ],
+      [
+        "Lost receipt",
+        "One report, two sends",
+        "The team keeps the message just before the socket closes. Watch the number of inbox entries when Ada retries.",
+        ["finish", "inspect", "send", "drop", "connect", "send", "confirm", "apply"],
+      ],
+      [
+        "Late answer",
+        "When a receipt is not enough",
+        "Future move. Deliver Ada’s report, then give Noor the job before the flow reads it. Compare “Check & use report” with “Check job only”.",
+        ["finish", "inspect", "send", "move", "apply"],
+      ],
+      [
+        "Interrupted turn",
+        "Evidence of an interrupted turn",
+        "Compare what Ada sees on wake with the first case. She learns about the interruption only when the harness confirms it.",
+        ["pause", "lose", "wake", "inspect", "connect", "send", "apply"],
+      ],
+      [
+        "Replacement",
+        "An approved replacement",
+        "A replacement needs explicit approval. Both turns may cost money. The original cost is unknown.",
+        ["pause", "wake", "connect", "approve", "finish", "inspect", "send", "apply"],
+      ],
+      [
+        "Name taken",
+        "One flow, two starts",
+        "Ada submits first while offline. Noor reaches the team first. Reconnecting triggers the dispatch step automatically in the design.",
+        ["submit", "noor", "connect", "dispatch"],
+      ],
+      [
+        "Script changed",
+        "An old instruction meets new code",
+        "The launch waits on Ada’s computer. Change the script before reconnecting. The team cannot silently run different code.",
+        ["submit", "change", "connect", "dispatch"],
+      ],
+      [
+        "Cancel offline",
+        "A cancellation that survives sleep",
+        "Ada cancels the saved request before the runner reconnects. Reconnecting gives the runner nothing to send.",
+        ["submit", "cancel", "pause", "wake", "connect", "dispatch"],
+      ],
+    ];
+    const scenarioState = () =>
+      initial(choice >= 5, {
+        limit: Math.max(0, Math.floor(Number($("limit").value)) || 0),
+        recovery: $("recovery").value,
+        approver: $("approver").value,
+      });
+    const scenarioSteps = () => {
+      const main = cases[choice][3];
+      if (choice !== 4) return main;
+      const yes = state.approver === "Ada" ? "approve" : "approveNoor";
+      const start = ["pause", "wake", "connect", yes];
+      if (!state.limit) return start;
+      return start.concat(
+        state.recovery === "reuse"
+          ? ["reuse", "lose", "inspect", "reuse"]
+          : ["finish", "inspect", "send", "apply"],
+      );
+    };
+    const $ = (id) => document.getElementById(id);
+    const button = (name, fn) => {
+      const b = document.createElement("button");
+      b.textContent = name;
+      b.onclick = fn;
+      return b;
+    };
+    let choice, state, position;
+    function render(previous, message) {
+      const s = state;
+      const cards = [
+        [
+          "Ada’s computer",
+          ["Runner", s.awake ? "Awake" : "Asleep"],
+          ["Team connection", s.online ? "Connected" : "Offline"],
+          [s.offline ? "Request" : "Turn A record", s.local],
+          ["Receipt", s.seen ? "Confirmed" : s.offline ? "—" : "None seen"],
+        ],
+        [
+          "Behind the scenes",
+          [
+            s.offline ? "Script" : "Turn A",
+            s.offline ? (s.changed ? "Changed" : "Unchanged") : s.truth,
+          ],
+          ["Turns started", s.starts],
+          ["Extra starts", Math.max(0, s.starts - 1)],
+          ["Simulation cost", "$0"],
+        ],
+        [
+          "Team · land-7",
+          ["Holds t7", s.offline ? s.owner : s.applied === "Stopped" ? "Free" : "Ada’s run"],
+          ["Current ask", s.offline ? "—" : s.owner],
+          ["Reports kept", Number(s.receipt)],
+          ["Flow", s.offline ? (s.owner === "Free" ? "No start" : "Running") : s.applied],
+        ],
+      ];
+      const old = Array.from($("cards").querySelectorAll("dd"), (dd) => dd.textContent);
+      let index = 0;
+      $("cards").replaceChildren(
+        ...cards.map(([heading, ...pairs]) => {
+          const article = document.createElement("article"),
+            title = document.createElement("h3"),
+            list = document.createElement("dl");
+          title.textContent = heading;
+          for (const [key, value] of pairs) {
+            const line = document.createElement("div"),
+              term = document.createElement("dt"),
+              desc = document.createElement("dd");
+            term.textContent = key;
+            desc.textContent = value;
+            if (previous && old[index] !== desc.textContent) desc.className = "changed";
+            index++;
+            line.append(term, desc);
+            list.append(line);
+          }
+          article.append(title, list);
+          return article;
+        }),
+      );
+      $("note").textContent = message;
+      const steps = scenarioSteps();
+      $("count").textContent =
+        position < 0
+          ? "Free play"
+          : position === steps.length
+            ? "Complete"
+            : position + 1 + " of " + steps.length;
+      $("next").textContent =
+        position < 0
+          ? "Restart case"
+          : position === steps.length
+            ? "Replay case"
+            : actions[steps[position]] + "  →";
+      for (const [i, b] of Array.from($("steps").children).entries()) {
+        b.setAttribute("aria-current", position === i ? "step" : "false");
+        b.className = i < position ? "past" : "";
+      }
+    }
+    function perform(action, guided) {
+      const before = state;
+      const [next, message] = step(before, action);
+      state = next;
+      position = guided ? position + 1 : -1;
+      const item = document.createElement("li");
+      item.textContent = actions[action] + " · " + message;
+      $("trail").prepend(item);
+      render(before, message);
+    }
+    function jump(n) {
+      // A numbered step always replays its scenario from the beginning.
+      state = scenarioState();
+      position = 0;
+      $("trail").replaceChildren();
+      for (let i = 0; i <= n; i++) perform(scenarioSteps()[i], true);
+    }
+    function reset(index) {
+      choice = index;
+      state = scenarioState();
+      position = 0;
+      const [, title, intro] = cases[index];
+      const sequence = scenarioSteps();
+      $("settings").hidden = index !== 4;
+      Array.from($("cases").children).forEach((b, i) =>
+        b.setAttribute("aria-pressed", String(i === index)),
+      );
+      $("title").textContent = title;
+      $("intro").textContent = intro;
+      $("steps").replaceChildren(
+        ...sequence.map((action, i) => {
+          const b = button(actions[action], () => jump(i));
+          const label = document.createElement("span");
+          label.textContent = i + 1;
+          b.prepend(label);
+          return b;
+        }),
+      );
+      const subset = state.offline
+        ? ["submit", "noor", "cancel", "pause", "wake", "connect", "change", "dispatch"]
+        : choice === 4
+          ? [
+              "pause",
+              "wake",
+              "connect",
+              "approve",
+              "approveNoor",
+              "reuse",
+              "finish",
+              "lose",
+              "inspect",
+              "send",
+              "apply",
+              "stop",
+            ]
+          : Object.keys(actions).slice(0, 14);
+      $("actions").replaceChildren(
+        ...subset.map((a) => button(actions[a], () => perform(a, false))),
+      );
+      $("trail").replaceChildren();
+      render(
+        null,
+        state.offline
+          ? "Ada is offline. The team has no record of t7 yet."
+          : "The builder in t7 has asked Ada’s agent to fix ticket 7. One turn is running.",
+      );
+    }
+    cases.forEach(([label], i) => $("cases").append(button(label, () => reset(i))));
+    for (const field of ["recovery", "limit", "approver"]) $(field).onchange = () => reset(choice);
+    $("next").onclick = () => {
+      if (position < 0 || position === scenarioSteps().length) reset(choice);
+      else perform(scenarioSteps()[position], true);
+    };
+    $("reset").onclick = () => reset(choice);
+    reset(0);
+  </script>
+</html>
