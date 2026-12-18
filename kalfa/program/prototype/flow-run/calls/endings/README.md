@@ -22,3 +22,35 @@ The adapter reads the proposed output cases and turns each event site into a uni
 The adapter's public event map contains declared finals and ordinary events. There are no implicit `done` or `stopped` events. Its `visible.finals` map is experiment data for inspecting the typed final cases. The experiment does not propose a fifth public Program map.
 
 This trial checks declarations and projects supplied sample values. It uses the old compiler's fixture types, which are limited to named kinds and their declared parent types. It does not validate real payload schemas, run actors, save an event, deliver it, or end a running script. Tracker and GitHub are project fixtures. The registry and original checker remain unchanged.
+
+## Recovering a saved ending
+
+Run the recovery trial with Node 26.13.0 from the checkout root. The script also works from other directories.
+
+```sh
+node kalfa/program/prototype/flow-run/calls/endings/recovery.mjs
+```
+
+The trial uses the reader and land files above. It adds an explicit `stopped { }` output and an
+`@lookup: ended -> stopped!` route to land in memory. The caller chooses to stop on this route so the
+trial can see what happens when a terminal exit reaches it. There is no default stopped output.
+
+The sender stores the first terminal event and a pending delivery in one SQLite transaction. It has no knowledge
+of the caller's routes. A notice wakes the sender by child identity. The saved event determines what it delivers,
+even if the notice reports a different event. The receiver has a separate SQLite database. It looks up the child's
+local name and uses the compiled caller route. It records acceptance and the requested action together, keyed by
+the delivery ID, and the sender records the acknowledgement separately.
+
+The trial saves `found!`, closes both databases, and tries to save a terminal defect. It also saves a permanent
+shutdown first and tries to save `found!` after reopening. Both conflicting saves are refused. It varies notice
+order, repeats notices, reopens before and after delivery, and resends after acceptance but before acknowledgement.
+It also closes the sender with an uncommitted ending and delivery. Reopening shows that both writes rolled back.
+
+All 33 cases passed, with 98 paired database reopenings, 32 refused conflicting saves and 104 duplicate deliveries
+ignored. The receiver recorded requests for 16 builder writes and 17 stops. The databases are created in a new system temporary
+directory whose path the script prints.
+
+The trial assumes stable child and delivery identities and a receiver that commits acceptance and the requested
+action together. It uses serial transactions. No real child or builder is running, no transport is exercised, and
+the recorded actions are never executed. Closing and reopening SQLite shows transaction rollback and persistence.
+Actual process failures, concurrent writers, and execution of an action after acceptance still need testing.
