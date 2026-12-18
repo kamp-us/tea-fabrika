@@ -37,7 +37,7 @@ Sketch of the direction, not a shipped flow or an API:
    lint features where they hold the line; skills describe good work rather than reenacting tool checks.
    [#2605](https://github.com/kamp-us/tea-fabrika/issues/2605) maps that cleanup. The standard-tools ruling came after
    ADR 1712. It records a tooling correction, not the cause of the whole architecture: the
-   [side-by-side rewrite](../decisions/0002-next-grows-beside-today.md) kept the daily tracker available, and the
+   [side-by-side rewrite](../decisions/3519-one-top-folder-per-domain-frozen-in-its-own-workspace-kalfa-a-thin-host.md) kept the daily tracker available, and the
    [library/client split](../decisions/0045-fabrika-rebuilds-on-libfabrika.md) addressed repeated CLI calls and brittle
    exit-code handling.
 4. **Kalfa is the reusable layer, not a renamed factory.**

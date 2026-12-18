@@ -45,4 +45,4 @@ frozen/         today's version: apps/ packages/ programs/ adapters/ bin/ fixtur
 - The root's custom checks (lint, layers, boundaries, dead exports, stylelint) no longer read frozen.
 - oxlint is the exception: since ticket 3660 it runs on its own defaults over the whole repo, `frozen/` included
   (spec https://github.com/kamp-us/tea-fabrika/issues/3649).
-- This replaces 0002, which keeps its text and gets `status: superseded by ADR-3519`.
+- This replaces 0002, which is deleted. Git keeps it.

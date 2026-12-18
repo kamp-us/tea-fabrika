@@ -32,6 +32,4 @@ exactly one place, its ticket".
 - The records settings already keep a ruling that is not built on the tracker, as a spec. When a map clears, `/to-spec`
   cuts that spec, and it lists the decisions again.
 - The glossary does not change: a settled word goes into its glossary the turn it settles.
-- **Not changed here:** how a decision file that already exists changes when part of it goes out of date. Three places
-  give three rules for it, and which one stands is open. Which of the two a later ruling edits, once a spec is cut from
-  an answer, is open too.
+- **Not changed here:** which of the two a later ruling edits, once a spec is cut from an answer, is open.

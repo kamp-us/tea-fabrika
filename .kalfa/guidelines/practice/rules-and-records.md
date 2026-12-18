@@ -42,18 +42,18 @@ a reader   -> reads the home; git log is its history; the comment or the record 
 
 ## R2: a rule changes where it lives, and no record patches another
 
-- **Kind:** lint.
+- **Kind:** taste.
 - **Means:** A change to a rule edits its home, in the same pull request as its why. A record
   gets no `## Amendments` section, no "the rest still holds" line and no "carried forward" copy.
-  A record whose why was reversed is superseded whole.
+  A record that is partly out of date is edited in place. A record whose why was reversed is
+  deleted in the pull request that adds the record replacing it (R4).
 - **Why:** consolidated law keeps "The latest available revised version of the legislation
   incorporating changes", and the amending act stays as enacted
   ([legislation.gov.uk](https://www.legislation.gov.uk/help)).
 - **Example:** changed when
   the full run starts by editing `.github/workflows/scheduled.yaml` (`cron: "17 * * * *"`).
-- **Held by:**: a records check in
-  `pnpm lint`, in `@kalfa/records`, that fails those headings and lines in `.kalfa/decisions/`. Built by
-  [the build plan](https://github.com/kamp-us/tea-fabrika/blob/54247f2a0abdc0151f1dd08df926632a4e0811f8/.kalfa/quests/rules-and-records-build-PLAN.md).
+- **Held by:** the review. The records check that failed those headings is no longer in
+  `pnpm lint`.
 - **Breaks today:** `the merge line runs changed tests a schedule runs all:89`,
   an `## Amendments` section, while its title at `:3` still says "every 3 hours";
   `next follows effects code style:40`, "the rest of this file still holds".
@@ -75,34 +75,40 @@ a reader   -> reads the home; git log is its history; the comment or the record 
 - **Breaks today:** `next follows effects code style:12` names `effect@4.1.2`;
   the lockfile pins `effect@4.1.3`.
 
-## R4: a record is accepted or superseded, and its status is data
+## R4: a record in the folder is in force, and a replaced one is deleted
 
-- **Kind:** lint.
-- **Means:** A record's status has two cases: `accepted`, or `superseded` with the one record that
-  replaced it. There is no "amended in part": a partial change edits the rule's home (R2), and the
-  new record says in its context what it changed. The status is a Schema, not Markdown links in a
-  string.
-- **Why:** MADR's status is "proposed | rejected | accepted | deprecated | …", or a superseded-by line
-  naming the newer ADR ([MADR](https://adr.github.io/madr/)); Nygard's reversed record is kept and you "mark
-  it as superseded" ([Nygard](https://cognitect.com/blog/2011/11/15/documenting-architecture-decisions)).
-- **Example:** `a pull request lands only on ci that saw main:4`, a whole
-  reversal: `status: superseded by [0162](0162-no-friction-before-a-merge.md)`.
-- **Held by:**: the frontmatter
-  Schema in `@kalfa/records`, checked by `pnpm lint`. Built by [the build plan](https://github.com/kamp-us/tea-fabrika/blob/54247f2a0abdc0151f1dd08df926632a4e0811f8/.kalfa/quests/rules-and-records-build-PLAN.md).
-- **Breaks today:** 116 records say `amended-in-part`, such as
-  `the merge line runs changed tests a schedule runs all:4`, with five links;
-  `twelve agents at once:4` is patched by a record that is itself superseded.
+- **Kind:** taste.
+- **Means:** Every record in `.kalfa/decisions/` is in force. A record that a new one replaces is
+  deleted in the pull request that adds the new one, and the new one says what it replaces. A
+  record that is partly out of date is edited in place, in the pull request that changes what it
+  explains. A record says only what holds now: it carries no status, and Git keeps what it said
+  before. A decision whose work is only planned is not in the folder: it lives on its ticket
+  ([3731](../../decisions/3731-while-work-is-planned-a-decision-lives-on-its-ticket.md)).
+- **Why:** the ADR format this repo copies says to "write a new ADR for the new decision, list the
+  old approach in its Considered Options" and to "delete the old ADR. Git keeps it"
+  ([ADR format](../../../.agents/skills/domain-modeling/ADR-FORMAT.md)).
+- **Example:** `kalfa has no fixed bottom:11` says it "replaces the four-bottom-layers decision",
+  and that older record is deleted.
+- **Held by:** the review, which says when a change leaves a decision file out of date.
+  `pnpm kalfa records search` lists a deleted record whose file name holds a searched word, with
+  the `git show` command that prints it.
+- **Breaks today:** four records carry a status: `amended by` on
+  `one rebac permission system:2`, `a review verdict is a record on the reviewed head:2` and
+  `one top folder per domain:2`, and `proposed` on
+  `secrets core may import the ledgers error classes:2`. Others hold a pointer from the earlier
+  rule, such as "since decision 0095" at `a review verdict is a record on the reviewed head:21`.
+  None was swept when this rule landed.
 
 ## R5: every link lands on a live home
 
 - **Kind:** lint.
 - **Means:** No instruction file, plan file, pattern doc, glossary row or code comment links a
-  superseded record. A link meant to state a rule goes to the rule's home, not to a record that
+  record that was replaced. A link meant to state a rule goes to the rule's home, not to a record that
   once held it.
 - **Why:** "if two instructions contradict each other, Claude may pick one arbitrarily"
   ([memory docs](https://code.claude.com/docs/en/memory)).
-- **Example:** `node .agents/skills/lead/scripts/records.ts resolve 0146` prints
-  `0146  superseded  live: no friction before a merge`.
+- **Example:** a Markdown link to `.kalfa/decisions/0002-next-grows-beside-today.md`, a record
+  that was deleted, fails `lint:links`.
 - **Held by:** lychee (`lint:links` in `pnpm lint` and `pnpm lint-prose`, options in `lychee.toml`)
   holds that the target exists: each link in a tracked Markdown file lands on a file and a heading
   that exist. Nothing holds that the target is still in force; the review reads that.

@@ -16,8 +16,6 @@ guideline in the docs, or nothing to record.
 
 A decision file lands in the pull request that builds what it explains: the code, or for a rule the file that holds
 the rule. While work is still being planned, a decision's one home is the answer on its ticket, and no file is written.
-Where the records settings say to write a new decision before an old one's lines are reworded, that answer is the new
-decision.
 
 Every line of a decision is the owner's ruling or a fact you checked. A guess of your own (an order, a limit, what may
 come later) goes on the ticket as an open point.
