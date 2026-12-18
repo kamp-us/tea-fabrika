@@ -360,9 +360,9 @@ step, or at the next start when the process was not running.
 _Avoid_: Expired, elapsed, ripe
 
 **View**:
-What draws one process's outputs, and the inputs it may send back, defined once per program with
-`define`. What one person holds and has not sent, such as a selection, a scroll or a line being typed, is never
-that program's: it is the state of another program, one that runs where the view is drawn.
+One of several ways to draw a process's outputs and send its inputs back, each written independently under the
+same permissions, with an optional default supplied by the program. Another program where the view is drawn
+holds what one person has yet to send, such as a line being typed.
 _Avoid_: Window, widget, component, pane (Window's), tile; page (the Ledger's), `Page` (today's name for what one
 viewer knows of a view)
 
