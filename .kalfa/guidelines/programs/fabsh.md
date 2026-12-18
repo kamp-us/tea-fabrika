@@ -146,8 +146,8 @@ asked for changes a third time, the person would have no way to send a fix. Chan
   work out the type from its uses.
 - **A flow is data.** Steps and edges, with no `if`, `while` or `for`, so a checker can read a whole flow before it
   runs.
-- **A script leaves nothing open silently.** Every event has a line, every automatic loop has a cap, and only a
-  question waits for a person.
+- **A script leaves nothing open silently.** Every declared event has a line. The runner's `ended`
+  event has a rule of its own. Every automatic loop has a cap, and only a question waits for a person.
 - **The prompt is the person's.** An agent never types into it, and no process holds it.
 
 ## Rules
@@ -301,8 +301,8 @@ outputs found   { brief }
 - For each ending, the checker infers its field types from the events that can take its final arrows. If several
   routes give different compatible cases, the caller using that field must accept all those cases. Its type does
   not depend on routes to other endings.
-- A flow keeps the declared field values when it finishes. Its one final event carries those values and drops all
-  other fields. A later change cannot alter them. An edge listens to an event and never reads a step's current output.
+- When a final arrow fires, the flow saves the declared field values. Its one final answer carries those values and drops
+  all other fields. A later change cannot alter them. An edge listens to an event and never reads a step's current output.
   This generalizes the earlier [`done` guarantee](../../decisions/3678-a-flows-done-event-carries-its-declared-outputs.md)
   to each declared ending ([ending outputs ruling](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7835951184)).
 
@@ -314,8 +314,9 @@ outputs found   { brief }
   ([ending rule](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7835757651)).
 - An automatic send is checked like a TypeScript call. The event must carry every field the input takes, by name,
   and extra fields are dropped. Where the two ends differ the edge writes the mapping: `{ notes: why }` ([3589](https://github.com/kamp-us/tea-fabrika/issues/3494#issuecomment-7670136886)).
-- A script has a line for every event its steps can emit, and the checker refuses a file with one missing and names
-  it. At a prompt lines arrive one by one, so an event may have no edge yet. It is then a notice ([3589](https://github.com/kamp-us/tea-fabrika/issues/3494#issuecomment-7670136886), [3606](https://github.com/kamp-us/tea-fabrika/issues/3573#issuecomment-7691007060)).
+- A script handles every declared event and final answer its steps can emit. The checker names any missing line
+  and refuses the file. A line for the runner's `ended` event is optional. At a prompt lines arrive one by one, so
+  an event may have no edge yet. It is then a notice ([3589](https://github.com/kamp-us/tea-fabrika/issues/3494#issuecomment-7670136886), [3606](https://github.com/kamp-us/tea-fabrika/issues/3573#issuecomment-7691007060)).
 - Two edges on one event are allowed. The flow handles the event in one go and never twice.
 - A loop is an edge that points back. Every automatic loop needs a cap. A cap is optional when every trip back
   needs a fresh answer from a person. The checker follows paths through called scripts too. Any way back that
@@ -355,14 +356,34 @@ outputs found   { brief }
   declare a public input that reaches the exact destination named by each question. In `land.fab` that input is
   `fix`, and a caller may expose it as `repair`. Sending the same fields to an unrelated step does not count.
   The flow checks permission and the exact open question when the answer arrives.
-- A notice is an event that no edge took. It is a plain line in the room and blocks no one ([3606](https://github.com/kamp-us/tea-fabrika/issues/3573#issuecomment-7691007060)).
-- A step that is gone for good emits `ended`, with Program's exit reason. A room's flow shows a notice, and a room
-  never stops. The earlier rule for an unhandled `ended` in a script picked `stopped` with a reason. Now that a script
-  declares its own final answers, the replacement for that fallback remains open
-  ([earlier rule](https://github.com/kamp-us/tea-fabrika/issues/3573#issuecomment-7691007060),
-  [ending rule](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7835757651)).
-- A flow is gone for good on any final event, `stop` or `kill`. Its steps end then, last started first, each
-  asked first and then killed. A restart leaves them alone ([3610](https://github.com/kamp-us/tea-fabrika/issues/3607#issuecomment-7695866684)).
+- A notice is an event that no edge in the room's flow took, shown as a plain line in the room. A notice blocks no
+  one ([3606](https://github.com/kamp-us/tea-fabrika/issues/3573#issuecomment-7691007060)).
+- When a step is gone for good, the runner reports `ended { reason }`, with Program's exit reason. This happens
+  when its restarts run out or someone stops or kills it. A crash that still allows a restart takes no such route.
+  The rule applies to named calls and ordinary steps.
+  A script may handle `ended` by writing a line for it, such as `@lookup: ended -> interrupted!` with
+  `interrupted { reason }` declared in its outputs.
+- If a step ends without a saved final answer and the script has no line for `ended`, the script and its remaining
+  steps end. Its caller hears `ended { reason }` in turn, until a script handles it or the room's flow shows a notice
+  saying what ended and why. The room stays open. The checker knows this route at each level. Only an explicit
+  final arrow produces a script's declared answer. The runner never chooses an output name for the script. If
+  `lookup` runs out of restarts before answering, neither of its two reply lines runs. Unless landing handles
+  `ended`, it ends too. The builder gets no brief and the shared Tracker keeps running.
+  [Progress 21](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7837069057) replaces the
+  [earlier `stopped { why }` fallback](https://github.com/kamp-us/tea-fabrika/issues/3573#issuecomment-7691007060).
+- For the same step id, the first final result saved wins, even across restarts. The result and its delivery id stay
+  the same across retries. The caller acts on it once, whatever order the notices arrive in. An exit after a final
+  answer was saved stays visible for debugging and can neither fire an `ended` arrow nor end the caller by default.
+  If the permanent exit was saved first, a late answer does nothing. An unfinished save does not count. An ordinary
+  `found` event leaves the call open, as does a crash the step can recover from. A fresh process with the same name
+  has a different id
+  ([Progress 22](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7837368056)).
+- In the reader example, suppose landing declares `stopped {}` and adds `@lookup: ended -> stopped!`. If the reader
+  saves `found!` for ticket 7 at revision 2 and crashes, landing sends that brief to the builder once, even if the
+  exit notice arrives first and the reply arrives twice. If the permanent exit was saved first, only the stop line
+  runs, and the late reply never reaches the builder. The same rule applies to named calls and scripts.
+- A flow is gone for good on any final event, an unhandled exit of an unanswered step as above, `stop` or `kill`.
+  Its steps end then, last started first, each asked first and then killed. A restart leaves them alone ([3610](https://github.com/kamp-us/tea-fabrika/issues/3607#issuecomment-7695866684)).
 
 ### The seven words
 
@@ -425,9 +446,11 @@ summon listener --repo kamp-us/tea-fabrika as github
   `failed { why }`. Real actor execution, payload validation and delivery after a crash remain unverified.
   Compatibility with `outputs head`, scripts with no declaration, whether an ordinary event can share an ending's
   name, and how TypeScript declares the same promise remain open.
-- The named call experiment saved a simulated result in memory. It cannot yet tell how the runner handles a saved
-  result followed by a failing exit. Matching replies end to end and the cost of a child remain unverified. How programs
-  declare the replies to an input within the four maps remains open
+- The [SQLite trial](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7837248603) checked the first saved
+  result with separate databases, repeated deliveries and reopening both databases. It recorded requested actions
+  without running them. Real process failures, delivery between computers and running a builder after recovery
+  remain unverified. Matching replies end to end, who supplied a matching reply and the cost of a child remain open.
+  How programs declare replies within the four maps remains open
   ([named call ruling](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7834488143)).
 - How TypeScript programs declare required project names and how callers learn which names their steps require remain
   open. Project names are kept for the project, but how the checker handles a local step with such a name is still open
