@@ -132,8 +132,9 @@ their values when the flow finishes.
 _Avoid_: results, return value, an event to wait for
 
 **fabsh word**:
-One of the six words fabsh knows by itself: `ps`, `summon`, `stop`, `kill`, `help` and `exit`. A word is not a
-program, so it adds nothing to a flow, and no program can take its name.
+One of the six words fabsh knows by itself: `ps`, `summon`, `stop`, `kill`, `help` and `exit`. A word sends an input to
+something that always exists and leaves nothing in the room's flow, so no program can take its name. A line that starts
+a process that becomes a **step** is a program's, such as `schedule`, and is no word.
 _Avoid_: builtin, command, keyword
 
 **Summon**:

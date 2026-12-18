@@ -1,22 +1,25 @@
 # fabrikalfa
 
-This repo's team computer: our running copy of kalfa, and the GitHub bot it acts as.
+The GitHub bot this project's programs act as on GitHub, and the service that still carries its name.
 
 ## Language
 
 **fabrikalfa**:
-This repo's team computer: our running copy of kalfa, with our settings, people and history. It also names the
-**GitHub bot** it acts as and the **service** it is deployed as.
-_Avoid_: kalfa (the system any team can run), Fabrika (the factory pack), the fabrikalfa pack
+The name of the **GitHub bot** and nothing more: the GitHub App this project's programs act as on GitHub, shown as
+`fabrikalfa[bot]`.
+_Avoid_: the team computer, our running copy of kalfa (it has the project's name, a value in `.kalfa/kalfa.toml` or the
+repo's name when the file sets none); kalfa (the system any team can run), Fabrika (the factory pack), the fabrikalfa
+pack
 
 **GitHub bot**:
-The identity fabrikalfa acts as on GitHub. Its pushes and comments show as `fabrikalfa[bot]`. It logs in as a GitHub
-App.
-_Avoid_: fabrikalfa (bare, when the identity is meant), the bot account, fabrikalfa GitHub App
+The identity this project's programs act as on GitHub. It logs in as a GitHub App named **fabrikalfa**, so its pushes
+and comments show as `fabrikalfa[bot]`.
+_Avoid_: the bot account, fabrikalfa GitHub App
 
 **Service**:
-The fabrikalfa we deploy: a Cloudflare Worker and its Durable Objects that run this repo's own work.
-_Avoid_: the app, the bot
+The Cloudflare Worker and its Durable Objects that run this repo's own work. It is still deployed as `fabrikalfa`,
+since its saved history hangs off that name, until a planned move.
+_Avoid_: the app, the bot; fabrikalfa (it names the **GitHub bot**, and the Worker keeps it for now)
 
 **Reservation**:
 The work one flow has to itself until it ends for good. Two flows can work on the same ticket when one reserves
@@ -34,7 +37,7 @@ token's SHA-256. Tying an asker to Identity's people waits for a later job.
 _Avoid_: user, caller, client, principal, requester
 
 **Record**:
-One fact fabrikalfa keeps on its ledger stream about something asked of it: a permission decision, a grant, or a write. It says who asked, for what, and the result, and never a token, key or JWT. The Ledger calls it an entry.
+One fact the **service** keeps on its ledger stream about something asked of it: a permission decision, a grant, or a write. It says who asked, for what, and the result, and never a token, key or JWT. The Ledger calls it an entry.
 _Avoid_: audit event, log line, event, entry (the Ledger's word for any kept item)
 
 **Ask id**:
