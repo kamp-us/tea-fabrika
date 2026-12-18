@@ -19,11 +19,15 @@
 // refused with one guess.
 // Run: node fabsh-try.mjs [live|lines] [--fast] [--ids] [--stop=N] [--color=off|state|names|accents|all|rich|tokens|tokens-light|family|family-light]
 //        [--list=below|over|row|inline] [--open=tab|at|all] [--guess=room|own|off] [--busy] [--questions=N] [--fold=off|on] [--pick=cycle|top] [--two]
+import { appendFileSync } from "node:fs";
 const out = process.stdout, inp = process.stdin;
 const args = process.argv.slice(2);
 const opt = (k, d) => args.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3) ?? d;
 let mode = args.includes("lines") ? "lines" : "live";
 const FAST = args.includes("--fast"), IDS = args.includes("--ids"), STOP = Number(opt("stop", 400));
+// Added for ghostty-tile phase 2 (see its README). --keylog=PATH appends every chunk of input the program gets, as one JSON
+// string per line. --bpaste asks the terminal for bracketed paste. --demo prints a few tall blocks at the start.
+const KEYLOG = opt("keylog", ""), BPASTE = args.includes("--bpaste"), DEMO = args.includes("--demo");
 const COLORS = ["off", "state", "names", "accents", "all", "rich", "tokens", "tokens-light", "family", "family-light"];
 let color = process.env.NO_COLOR ? "off" : opt("color", "family");
 const PLACES = ["below", "over", "row", "inline"], OPENS = ["tab", "at", "all"], GUESSES = ["room", "own", "off"];
@@ -74,7 +78,7 @@ const w = (s) => out.write(s);
 
 const ME = "ada", ROOM = "land-7", PROMPT = `${ROOM}> `;
 const SIX = ["ps", "summon", "stop", "kill", "help", "exit"];          // fabsh's own words
-const PROGRAMS = ["land", "log", "live", "lines", "look", "color", "list", "open", "guess", "fold", "pick"];   // programs; all but the first two are the try's own switches
+const PROGRAMS = ["land", "log", "live", "lines", "look", "color", "list", "open", "guess", "fold", "pick", "flood", "tall", "long", "styles"];   // programs; all but the first two are the try's own switches
 const WORDS = new Set([...SIX, ...PROGRAMS]);
 const NAMES = new Set(["ada", "noor", "scout", "forge"]);
 // a name is lower case: a capital at Enter is refused, with the real name as the one guess
@@ -326,6 +330,45 @@ function print(ev) {
   last = flow ? { flow, n: 0, id: blockId, ev } : null;
   drawLive();
 }
+// Added for ghostty-tile phase 2: blocks that are not cut to the width, so the terminal wraps and reflows them.
+//   flood N: N lines in one write, as blocks of 1 or 3 lines. tall N: one block of N lines. long: one block, one
+//   239 character line. styles: one block that shows bold, italic, underline, colors, a wide character and an emoji.
+let floodN = 0;
+function rawBlocks(kind, N) {
+  const block = (who, loud, lines) =>
+    (IDS ? `\x1b]7770;block=${++blockId};from=${who};loud=${loud}\x1b\\` : "") +
+    lines.join("\r\n") +
+    "\r\n";
+  const filler = (j) =>
+    j % 7 === 3 ? "宽字 emoji 😀 done" : j % 11 === 5 ? "long ".repeat(30).trimEnd() : "step ok";
+  const line = (j) =>
+    `\x1b[2m${hhmm(clock)}\x1b[0m  flood ${String(j).padStart(5, "0")}  ${filler(j)}`;
+  let s = "";
+  if (kind === "flood")
+    for (let i = 0, r = 0; r < N; i++) {
+      const k = Math.min(i % 5 === 4 ? 3 : 1, N - r),
+        lines = Array.from({ length: k }, () => line(floodN++));
+      s += block("flood", i % 13 === 12 ? "ask" : i % 3 === 0 ? "say" : "hum", lines);
+      r += k;
+    }
+  else if (kind === "tall")
+    s = block(
+      "tall",
+      "say",
+      Array.from({ length: N }, (_, i) => `\x1b[36mtall\x1b[0m line ${i + 1} of ${N}`),
+    );
+  else if (kind === "long") s = block("long", "say", [`LONG ${"0123456789 ".repeat(21)}end`]);
+  else
+    s = block("styles", "say", [
+      "\x1b[1mbold\x1b[0m \x1b[3mitalic\x1b[0m \x1b[4munderline\x1b[0m \x1b[9mstrike\x1b[0m \x1b[7minverse\x1b[0m \x1b[2mfaint\x1b[0m",
+      "\x1b[38;5;208mC256\x1b[0m \x1b[38;2;10;200;30mTRUE\x1b[0m \x1b[41;97m red bg \x1b[0m \x1b[1;3;4;38;2;255;120;0mall three\x1b[0m",
+      "AB宽字CD emoji 😀 end",
+    ]);
+  const up = Math.max(0, liveDrawn - 1 - under);
+  w("\r" + (up ? `\x1b[${up}A` : "") + "\x1b[J" + s);
+  last = null;
+  drawLive();
+}
 function say(ev) {
   tape.push(ev); clock = Math.max(clock, ev.m);
   if (/^t\d+$/.test(ev.who)) NAMES.add(ev.who);
@@ -443,6 +486,8 @@ function submit() {
     if (/^[1-9]$/.test(arg ?? "")) { maxq = Number(arg); tell(`try: questions ${maxq}. at most ${maxq} waiting questions get a row`); }
     else refuse("questions takes a number from 1 to 9");
   } else if (word === "look") openLook();
+  else if (["flood", "tall", "long", "styles"].includes(word))
+    rawBlocks(word, Math.min(20000, Number(arg) || 20));
   else if (word === "summon" || word === "land") refuse(`this try has no ${word}`);
   else refuse(`no program ${word} here`);
 }
@@ -453,7 +498,22 @@ function follow() { // open at | all: the list opens and closes by itself as you
   const more = c.list.length > 1 || (c.list.length === 1 && c.list[0] !== cur);   // a list of the word you already typed says nothing
   comp = !quiet && cur && more && (openOn === "all" || cur[0] === "@") ? { orig: input, open: true, auto: true } : null;
 }
+let pasting = false; // bracketed paste: a newline in the paste is a space in the line, never Enter
 function key(k) {
+  if (k === "\x1b[200~") {
+    pasting = true;
+    return;
+  }
+  if (k === "\x1b[201~") {
+    pasting = false;
+    return redraw();
+  }
+  if (pasting) {
+    if (k === "\r" || k === "\n") k = " ";
+    if (k < " " || k[0] === "\x1b") return;
+    input += k;
+    return;
+  }
   if (k === "\x03" || k === "\x04") return quit();
   if (look) return lookKey(k);
   if (k === "\x1b[5~") return openLook();
@@ -468,10 +528,12 @@ function key(k) {
   else if (k >= " " && k[0] !== "\x1b") { input += k; if (!comp?.open) comp = null; follow(); }   // typing narrows an open list
   redraw();
 }
-function quit() { if (look) w("\x1b[?25h\x1b[?1049l"); clearLive(); w("\x1b[0m"); inp.setRawMode(false); process.exit(0); }
+function quit() { if (look) w("\x1b[?25h\x1b[?1049l"); clearLive(); w("\x1b[0m" + (BPASTE ? "\x1b[?2004l" : "")); inp.setRawMode(false); process.exit(0); }
 
 inp.setRawMode(true); inp.setEncoding("utf8");
-inp.on("data", (d) => { for (const k of d.match(/\x1b\[[0-9;]*[A-Za-z~]|\x1b|[\s\S]/gu) ?? []) key(k); });
+inp.on("data", (d) => { if (KEYLOG) appendFileSync(KEYLOG, JSON.stringify(d) + "\n"); for (const k of d.match(/\x1b\[[0-9;]*[A-Za-z~]|\x1b|[\s\S]/gu) ?? []) key(k); });
 out.on("resize", () => { cols = out.columns; rows = out.rows; last = null; if (look) drawLook(); else { w("\r\x1b[J"); drawLive(); } });
+if (BPASTE) w("\x1b[?2004h");
 say(E(clock, "to you", "·", "fabsh-try, a throwaway. type help. PgUp looks back. ctrl+d leaves", "note"));
+if (DEMO) { rawBlocks("styles"); rawBlocks("long"); rawBlocks("tall", 12); }
 (function tick() { if (n < STOP || pending.length) { const e = next(); landed_by(e); say(e); } setTimeout(tick, FAST ? 120 : n < SCRIPT.length ? 900 : 2600); })();

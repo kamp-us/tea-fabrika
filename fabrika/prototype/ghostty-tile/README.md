@@ -1,9 +1,9 @@
-# ghostty-tile, phase 1 of a throwaway prototype
+# ghostty-tile, phases 1 and 2 of a throwaway prototype
 
 Not product code. It answers one question from
 [the ticket](https://github.com/kamp-us/tea-fabrika/issues/3633): can a wrapper of our own around Ghostty's core
 (libghostty-vt, built for the web) draw fabsh in a tile? Phase 1 draws nothing. It asks whether the core works from
-JavaScript at all. It has no tests and no dependencies, and nothing imports it. A later phase imports `core.mjs`.
+JavaScript at all. Phase 2 (at the end of this file) draws fabsh-try in a tile. It has no tests and no dependencies, and nothing imports it. A later phase imports `core.mjs`.
 
 ```sh
 node fabrika/prototype/ghostty-tile/check-core.mjs                              # the checks in Node
@@ -198,3 +198,190 @@ installed or read.
 - Memory over a long session, and the cost of many tracked markers (each adds bookkeeping to every write), are not
   measured.
 - Only the tag `vt-1.1.0` was tried. No newer commit.
+
+---
+
+# Phase 2: draw fabsh in a tile
+
+Phase 2 draws rows as real DOM text, folds blocks, and wires keys, paste and the wheel to a real program in a real
+pty. It adds no dependency. Nothing outside `fabrika/prototype/` changed.
+
+## Try it
+
+```sh
+node fabrika/prototype/ghostty-tile/tile.mjs            # prints: [tile] open http://127.0.0.1:<port>/
+node fabrika/prototype/ghostty-tile/tile.mjs --port=7633
+node fabrika/prototype/ghostty-tile/check-tile.mjs      # headless Chromium, 23 cases, about 90 s
+```
+
+The page shows the tile (80 by 28) running `fabsh-try --ids` in line mode, a state panel, and the buttons "print 500
+rows", "burst 5000 rows", "narrow (40)", "normal (80)", "wide (100)", "fold the oldest block", "small scrollback
+(prune)" and "restart program". Click a block's first row to fold it. The server listens on 127.0.0.1 only and checks
+the `Host` and `Origin` headers, so another website cannot type into the pty. The check starts its own server, drives
+the page with real key presses, clipboard paste and wheel, saves three screenshots next to this file
+(`screenshot-tile-styles.png`, `screenshot-tile-fold.png`, `screenshot-tile-lookback.png`), and stops the browser, the
+server and the pty by pid.
+
+Last run: 23 passed, 0 failed (headless Chromium 156, Playwright 1.64.1, Node 26, Python 3.14).
+
+## Answers
+
+**A. Can the tile draw rows as real DOM text? Yes.**
+
+- A wrapped line copies as one line: a 239-character line over 3 rows copied with Meta+C as 239 characters and no
+  newline (the tile's copy handler joins rows by the wrap flags).
+- Wide characters and emoji land in the right columns: each wide cell is an inline block of `calc(var(--cw) * 2)`, and
+  the measured DOM columns were A=0 B=1 宽=2 字=4 C=6 D=7 😀=15, as the grid says. The fixed width is what keeps
+  the columns right: a glyph from a fallback font has its own width.
+- Bold, italic, faint, underline, strike, inverse, 256 colors, truecolor, a colored background and the cursor all show
+  (computed styles checked, screenshot saved).
+- Own scroll over the whole history, drawing only the rows near the viewport: 6,200 rows in all, 43 to 58 rows in the
+  DOM at the top, middle and end.
+- Draw time: a burst of 5,000 rows (`flood 5000`, about 680 KB in about 1,150 chunks) gave 926 frames, a mean of
+  1.3 ms and a worst of 2.4 ms per frame. Feeding the bytes took about 80 ms. Block bookkeeping took at most 1.6 ms.
+  Reading 60 rows through the render state took 0.0024 ms a row. The grid-ref path from phase 1 took 0.053 ms a row,
+  so the render state is about 22 times cheaper for reading many rows.
+
+**B. Can a fold be rows the tile does not draw, far up the history? Yes.**
+
+- Block #4 (12 rows) at row 7, with 6,700 rows below it: after the click the DOM shows row 7, one line "11 rows
+  hidden (tall)", then row 19, which is where the next block starts. No row from inside the block is drawn. A hash of
+  the text and wrap flags of terminal rows 0 to 6,630 is the same before and after.
+- Resize: a block with one 239-character line, then 80, 40, 100, 80 columns. It is 3, 6, 3, 3 rows. The fold hides
+  2, 5, 2, 2 rows, covers the same logical line, and the row after the fold is the next block's first row each time.
+  The tall block hides 11 rows at every width.
+- A fold while rows arrive: folded block #4638 (6 rows), 381 more blocks arrived, and the rows around the fold
+  were the same before and after.
+- A marker lost to pruning: with a 30-line scrollback limit, history went from 7,488 to 45 rows and 4,993 of 5,047
+  markers were lost (a prefix, the oldest). The tile drops those blocks' folds (3 of them) and a fold on a surviving
+  block stays. Wrong text under a surviving block: 0.
+- The alternate screen (fabsh look-back, PgUp): the tile draws only the alternate screen, draws no fold rows, keeps
+  the folds in its state, and shows them again after `q`.
+- The newest block cannot be folded. Its last rows are the program's live rows (the prompt), so folding would hide the
+  thing the person types into. The tile says "still open".
+
+**C. Do keys, paste and the wheel reach the program? Yes, with one caveat on the wheel.**
+
+- Typed a line while 12 blocks arrived, then Enter: the program got the exact bytes. Tab, Backspace, Shift+Tab
+  (`\x1b[Z`), Escape and the arrows all did the right thing in the program. Ctrl+D ended it and the tile said "exited
+  with 0".
+- PgUp sent `\x1b[5~`, the program went to the alternate screen and drew look-back, and `q` came back.
+- Paste of two lines: when the program has not asked for bracketed paste, the core's encoder turns the newline into
+  `\r` and the program ran the first line. After the program asked (mode 2004), the program got
+  `\x1b[200~echo one\nhelp\x1b[201~` and nothing ran.
+- Wheel on the main screen scrolls the tile's own history and sends nothing. On the alternate screen it sends arrow
+  keys (6 up gave 6 `\x1b[A`). With mouse tracking on, the core's mouse encoder gives `\x1b[<64;x;yM` and
+  `\x1b[<65;x;yM`.
+- The caveat: the mouse tracking case is a dry run. fabsh-try never turns tracking on, so the real program never saw
+  a mouse report. The encoder output is checked, the round trip is not.
+- The tile resizes the pty with itself (a `size` message to the bridge, which sets the window size).
+
+**D. How loud is a line? Mapped, not heard.**
+
+- `hum` goes to a region with `aria-live="off"`, `note` and `say` to `polite`, `ask` to `assertive`. After a flood
+  the counts were none 723, polite 424, assertive 2, and wrong region 0.
+- A block is announced when it closes or after a 150 ms settle. In a flood only the newest 5 are announced and the
+  rest are counted as "not read" (3,920 in the run). The state panel prints what went where.
+- No screen reader was run. This says where text goes, not how it sounds.
+
+## What I wrote, in lines
+
+| File                         | Lines           | What                                                                          |
+| ---------------------------- | --------------- | ----------------------------------------------------------------------------- |
+| `view.mjs`                   | 746             | the tile: draw, fold, keys, paste, wheel, announce, panel, the test hooks     |
+| `core.mjs`                   | 837 (437 added) | render-state reader, key encoder, mouse encoder, paste, mode and scroll calls |
+| `tile.mjs`                   | 159             | server: static files, hand-written WebSocket, Host and Origin guard           |
+| `bridge.py`                  | 84              | Python `pty` bridge: fork, window size, resize, hang up on exit               |
+| `tile.html`                  | 242             | page, CSS, buttons, panel, three live regions                                 |
+| `check-tile.mjs`             | 830             | the 23 cases, screenshots, cleanup by pid                                     |
+| `../fabsh-try/fabsh-try.mjs` | +65 -3          | see below                                                                     |
+
+The tile itself (`view.mjs`, `tile.html`, and the 437 core lines) is about 1,400 lines. The server and bridge are
+about 240. The check is the largest file.
+
+Flags and words added to `fabsh-try.mjs` (the base behavior is unchanged):
+
+- `--keylog=PATH` appends the bytes of each stdin chunk, as JSON, to a file. The check reads it to see what the
+  program really got.
+- `--bpaste` asks for bracketed paste (`\x1b[?2004h`) and handles `\x1b[200~ ... \x1b[201~` (newlines inside become a
+  space, and the paste is not submitted). It switches it off again on quit.
+- `--demo` prints three raw blocks at the start: `styles`, `long` and `tall`.
+- Words you can type: `flood N` (N rows in one write, in blocks of 1 or 3 rows, with wide characters and a few
+  150-character rows), `tall N`, `long` (one 239-character line), `styles` (every style, wide characters, emoji).
+
+## Surprises
+
+- **`ghostty_wasm_take_opaque` empties its slot.** Reuse a handle and you must write it back first. I did not, and the
+  second row of every read had wrong styles and empty grapheme text. It looked like a render bug.
+- **The core does not decide wheel to arrows.** It gives you the modes and a mouse encoder. The host decides: own
+  scroll on the main screen, mouse reports when tracking is on, arrow keys on the alternate screen when mode 1007 is
+  on (and 1007 is on by default).
+- **Pruning goes a page at a time.** A 30-line limit took history from 7,488 to 45 rows and killed 4,993 markers at
+  once, not one by one. A fold UI has to expect a whole run of blocks to turn "lost" in one write.
+- **The unknown-sequence callback forces the tile to split writes.** The callback may not touch the terminal, so the
+  tile cuts the byte stream right after each `OSC 7770` terminator, writes the piece, and then puts the marker on the
+  cursor row. A partial sequence at a chunk end is held for the next chunk. Cost in the burst: 3,955 markers in 15 to
+  22 ms, which is small.
+- **Each callback shape needs its own trampoline.** `write_pty` and the others are not wired. The tile gets no
+  answers to terminal queries (cursor position, device attributes) because nothing sends them back.
+- **The newest block cannot fold.** See B. It is a rule the design needs, and it is not obvious until the live row
+  sits under the block's text.
+- **fabsh-try rows never wrap on their own** (its `cut()` truncates to the width). Wrapped rows only come from the
+  new `long` word and from reflow after narrowing. A real shell would wrap everywhere.
+- **The pty turns `\r\n` into `\r\r\n`.** Harmless here.
+- **Cell width is a measured float.** 80 columns came out as 79 until I added 1 px of slack, and 28 rows came out as
+  27 until I counted the 2 px border in the tile height. A cell grid built from text width needs this care.
+- **The tile replaces only the rows that changed** each frame, not the whole list. I did not measure the whole-list
+  version, so I cannot say how much this saves.
+- **Not handled:** IME and any text input that is not a keydown, hyperlinks (the core knows the link target, the tile
+  does not draw it), selection past the drawn window (the browser can only select what is in the DOM), and scroll
+  anchoring when automatic pruning shifts rows under the reader.
+- **A click can be lost** if the row is redrawn between press and release. The check clicks again, up to 6 times.
+  It happened in the check while rows were arriving. Folding on `pointerdown`, or pausing redraw while a press is
+  down, would probably fix it. Not tried.
+
+## What the core made easy
+
+- Reading rows. The render state gives, for each row, cells, styles, colors, wrap flags and a stable row id. The tile
+  reads only what it draws and does not keep a copy of the grid.
+- Tracked markers. A marker moves with its row through scroll, resize and reflow, and says when its row was pruned.
+  That is the whole fold anchor. The tile keeps no row numbers of its own.
+- Key and mouse encoding that follows the program's modes (application cursor keys, mouse tracking, alternate scroll),
+  and paste encoding with the bracketed case.
+- Reflow. Narrowing to 40 columns and back moved the markers and the wrap flags correctly with no code from us.
+
+## What `ghostty-web` gave for free that we wrote
+
+From the class list of `ghostty-web` 0.4.0 in `frozen/` (I read the type file, not the code, so this is the list, not
+a review): `CanvasRenderer`, `SelectionManager`, `InputHandler`, `KeyEncoder`, `FitAddon`, `LinkDetector`,
+`UrlRegexProvider`, `Terminal`. We wrote our own versions of the first five, in about 1,400 lines, and not the last
+three.
+
+- **Renderer.** DOM rows with fixed-width wide cells, style classes, a cursor overlay, a sizer for own scroll, and a
+  draw window. `ghostty-web` draws to a canvas, so it needs none of this. It also does not get what DOM text gives: browser
+  selection, copy, find in page, and text for a screen reader.
+- **Selection and copy.** The browser does it for DOM text. We wrote only the wrap-joining copy handler.
+- **Input.** Key events to bytes with the encoder, paste, wheel rules, focus. About 150 lines.
+- **Fit.** Measure a cell, compute columns and rows, resize the terminal and the pty.
+- **Not written:** links and URL detection.
+- **Not in `ghostty-web` at all:** blocks, folds, live regions, a pty bridge.
+
+## What this cannot tell us
+
+- No screen reader was run. D says where text goes, not what a person hears. How a screen reader treats
+  rows that come and go as the window scrolls is untested.
+- One browser, one engine: headless Chromium 156. Not Safari, not Firefox, not the window's own Electron (never
+  started here). Font fallback for wide characters and emoji is the thing most likely to differ.
+- A fake shell. fabsh-try is a program we wrote for this. A real shell, `vim`, `less`, `tmux`, a program that asks
+  terminal queries, one that turns on mouse tracking: none ran. The mouse path is a dry run.
+- One pty at one size. No two tiles, no drag-to-resize while output flows, no tab hidden for an hour.
+- Draw time is for Chromium on a fast laptop with the window not under load. A slow machine, a high-DPI screen or a
+  CPU throttle was not tried. The mean frame cost is the DOM write plus the render-state read, and both scale with the
+  window (about 50 rows), not with history.
+- Memory over a long session. The run reached 7,500 rows and about 5,000 markers. A day of output was not tried.
+- Folds are lost on reload. They live in the tile, not the terminal.
+- IME, accessibility focus order, touch, and a right-to-left line were not tried.
+- The check mixes real input (keys, clipboard, wheel) with page hooks (`window.__tile`) for reading state. A bug in a
+  hook would hide a bug in the tile. The keylog from the program itself is the independent witness for what keys sent.
+- The server and bridge are a demo: one pty per page load, no authentication beyond the Host and Origin check, and no
+  limit on what the program can do as the person who started the server.

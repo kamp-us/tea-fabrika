@@ -1,0 +1,242 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>ghostty-tile, phase 2</title>
+<style>
+  :root {
+    --rh: 18px;
+    --cw: 8.4px;
+    --pad: 18px;
+  }
+  * {
+    box-sizing: border-box;
+  }
+  body {
+    margin: 0;
+    padding: 12px 16px;
+    background: #0b0c0f;
+    color: #c9ccd3;
+    font:
+      12px/1.5 ui-monospace,
+      Menlo,
+      Monaco,
+      monospace;
+  }
+  h1 {
+    margin: 0 0 8px;
+    font-size: 13px;
+    font-weight: 600;
+    color: #e6e8ee;
+  }
+  #buttons {
+    margin-bottom: 10px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  button {
+    font: inherit;
+    color: #c9ccd3;
+    background: #181a20;
+    border: 1px solid #2c3039;
+    border-radius: 4px;
+    padding: 3px 9px;
+    cursor: pointer;
+  }
+  button:hover {
+    background: #20232b;
+  }
+  main {
+    display: flex;
+    gap: 16px;
+    align-items: flex-start;
+  }
+  #tile {
+    flex: none;
+    height: calc(28 * var(--rh) + 2px);
+    overflow-y: auto;
+    overflow-x: hidden;
+    position: relative;
+    background: #0d0e11;
+    color: #d8dae0;
+    border: 1px solid #2c3039;
+    font:
+      14px/var(--rh) ui-monospace,
+      Menlo,
+      Monaco,
+      monospace;
+    outline: none;
+    scrollbar-gutter: stable;
+  }
+  #tile:focus {
+    border-color: #4a6fd6;
+  }
+  #sizer {
+    position: relative;
+  }
+  #rows {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+  }
+  .row,
+  .fold {
+    height: var(--rh);
+    line-height: var(--rh);
+    padding-left: var(--pad);
+    white-space: pre;
+    position: relative;
+  }
+  .row.blk::before {
+    position: absolute;
+    left: 4px;
+    color: #5d6577;
+    font-size: 11px;
+  }
+  .row.blk.can {
+    cursor: pointer;
+  }
+  .row.blk.can::before {
+    content: "▾";
+  }
+  .row.blk.can.folded::before {
+    content: "▸";
+    color: #e0b34a;
+  }
+  .fold {
+    color: #e0b34a;
+    background: #17140c;
+    cursor: pointer;
+    user-select: none;
+    font-style: italic;
+  }
+  .c {
+    display: inline-block;
+    overflow: visible;
+    white-space: pre;
+    vertical-align: top;
+  }
+  .b {
+    font-weight: 700;
+  }
+  .i {
+    font-style: italic;
+  }
+  .f {
+    opacity: 0.6;
+  }
+  #cursor {
+    position: absolute;
+    width: var(--cw);
+    height: var(--rh);
+    pointer-events: none;
+    outline: 1px solid #d8dae0;
+  }
+  #tile:focus #cursor {
+    background: rgba(216, 218, 224, 0.85);
+  }
+  aside {
+    flex: 1;
+    min-width: 360px;
+  }
+  #state {
+    margin: 0;
+    padding: 8px 10px;
+    background: #12141a;
+    border: 1px solid #2c3039;
+    border-radius: 4px;
+    white-space: pre-wrap;
+    word-break: break-all;
+    font-size: 11.5px;
+    line-height: 1.45;
+  }
+  #live {
+    margin-top: 10px;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+  }
+  #live h2 {
+    margin: 0 0 3px;
+    font-size: 11px;
+    font-weight: 600;
+    color: #8b93a7;
+  }
+  #live div.region {
+    min-height: 34px;
+    max-height: 90px;
+    overflow: hidden;
+    background: #12141a;
+    border: 1px solid #2c3039;
+    border-radius: 4px;
+    padding: 3px 6px;
+    font-size: 11px;
+  }
+</style>
+<h1>
+  ghostty-tile, phase 2 &mdash; libghostty-vt vt-1.1.0 draws fabsh-try as DOM text (throwaway)
+</h1>
+<div id="buttons">
+  <button id="b-flood">print 500 rows</button>
+  <button id="b-burst">burst 5000 rows</button>
+  <button id="b-narrow">narrow (40 cols)</button>
+  <button id="b-normal">normal (80)</button>
+  <button id="b-wide">wide (100)</button>
+  <button id="b-fold">fold the oldest block</button>
+  <button id="b-prune">small scrollback (prune)</button>
+  <button id="b-restart">restart program</button>
+</div>
+<main>
+  <div id="tile" tabindex="0" role="log" aria-label="fabsh-try terminal">
+    <div id="sizer">
+      <div id="rows"></div>
+      <div id="cursor" aria-hidden="true"></div>
+    </div>
+  </div>
+  <aside>
+    <pre id="state">starting...</pre>
+    <div id="live">
+      <div>
+        <h2>none (aria-live off)</h2>
+        <div class="region" id="live-none" aria-live="off"></div>
+      </div>
+      <div>
+        <h2>polite</h2>
+        <div class="region" id="live-polite" aria-live="polite"></div>
+      </div>
+      <div>
+        <h2>assertive</h2>
+        <div class="region" id="live-assertive" aria-live="assertive" role="alert"></div>
+      </div>
+    </div>
+  </aside>
+</main>
+<script type="module">
+  import { startTile } from "./view.mjs";
+  const $ = (id) => document.getElementById(id);
+  const q = new URLSearchParams(location.search);
+  const tile = await startTile({
+    tile: $("tile"),
+    sizer: $("sizer"),
+    rowsEl: $("rows"),
+    cursorEl: $("cursor"),
+    panel: $("state"),
+    regions: { none: $("live-none"), polite: $("live-polite"), assertive: $("live-assertive") },
+    wasm: q.get("wasm") ?? "ghostty-vt-1.1.0-small.wasm",
+    flags: ["fast", "bpaste", "demo"].filter((k) => q.has(k)),
+  });
+  window.__tile = tile;
+  const button = (id, fn) => ($(id).onclick = () => (fn(), tile.focus())); // keys keep going to the tile
+  button("b-flood", () => tile.typeLine("flood 500"));
+  button("b-burst", () => {
+    tile.resetStats();
+    tile.typeLine("flood 5000");
+  });
+  button("b-narrow", () => tile.setCols(40));
+  button("b-normal", () => tile.setCols(80));
+  button("b-wide", () => tile.setCols(100));
+  button("b-fold", () => tile.foldOldest());
+  button("b-prune", () => tile.prune(30));
+  button("b-restart", () => location.reload());
+  tile.focus();
+</script>
