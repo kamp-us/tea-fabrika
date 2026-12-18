@@ -187,7 +187,7 @@ words are ours. The client names no operation: each entry point declares the Git
 - **Permissions checks a subject, never a sender.** It imports nothing from Identity: the app turns a sender into a
   subject, and Permissions answers what that subject may do, never who it is.
 - **A program can be a subject.** Power no person has, such as pushing as the code host's bot, is granted to one
-  program by a line in the settings file, never to a process name or to the app as a whole (3618). fabrikalfa's model
+  program by a line in the settings file, never to a process name or to the app as a whole (3618). The service's model
   has no program type yet.
 - **Conversation reaches people.** Pipeline and Tracker speak to it, and it translates chat-app
   words into ours. `@kalfa/chat/github` implements it: a pull request's comment list is a channel, and the comments
