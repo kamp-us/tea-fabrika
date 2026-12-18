@@ -7,18 +7,42 @@
 .tile{position:absolute;border:1px solid #3a4146;background:#191d20;border-radius:5px;overflow:hidden;cursor:pointer;display:flex;flex-direction:column;min-height:0;padding:0;text-align:left;color:#e3e7e9;font:13px var(--mono);overflow-wrap:anywhere}
 .tile:hover{border-color:#75828c}.tile:focus-visible{outline:1px solid white;z-index:1}.tile.focus{border-color:var(--ink);box-shadow:inset 0 0 0 1px #85e5bf33;background:#192322}.tile.focus .head{background:#203731;color:var(--ink)}.head{width:100%;background:#23282c;display:flex;gap:7px;align-items:center;padding:8px 10px;color:#d8dfe5;line-height:16px}.head strong{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px}.head small{margin-left:auto;white-space:nowrap;font-size:11px}.content{padding:12px;overflow:auto;width:100%;flex:1;line-height:1.6;scrollbar-width:thin}.content b{font-weight:500;color:#f2f5f6}.ok{color:var(--ink)}.warn{color:#ffc182}.line{display:block;color:#abb6be;font-size:12px;margin-top:5px}.log{border-left:1px solid #435351;padding:2px 0 2px 12px;margin-top:12px;font-size:12px;line-height:1.9}.log div:last-child{color:var(--ink)}.pending{color:#9aa4ad}.strip{align-items:center;justify-content:center;white-space:nowrap;background:#24292d;font-size:11px;gap:4px;flex-direction:row}.vertical{writing-mode:vertical-rl}.strip span{overflow:hidden;text-overflow:ellipsis;max-height:100%;max-width:100%}.data{font:12px var(--mono);padding:11px 0;color:var(--dim)}#trace{border:1px solid var(--line);background:#191d20;border-radius:9px;padding:14px 16px}.events{display:flex;gap:5px;overflow:auto;margin-top:13px}.events button{flex:1;font:12px var(--mono);border:none;border-top:3px solid #424a50;border-radius:0;text-align:left;padding:8px 6px;color:#afb9c0;min-width:72px;background:transparent}.events .past{border-color:#48846f}.events .current{border-color:var(--ink);color:var(--ink);background:#22332e}.events button:hover{background:#30363a}.events small{display:block;margin-top:4px}#edge{font:14px var(--mono);color:var(--ink)}details{margin-top:14px;border-top:1px solid var(--line);padding-top:12px}summary{cursor:pointer;color:#c3cbd1}pre{font:12px/1.6 var(--mono);overflow:auto;color:#aec4ce}#hint{font-size:12px;line-height:1.6;margin:12px 0}.tight .content{padding:6px 9px;font-size:12px}.tight .head{padding:5px 8px}.tight .line{margin-top:2px}.nested{color:#9eb7b0;font-size:11px;font-weight:400}.tile.focus .nested{color:#94bfb0}
 @media(max-width:740px){main{padding:14px 10px}.bar{gap:8px}.stage{min-height:0}.data{gap:5px}button,select{padding:7px 9px}.group{gap:4px}.events button{min-width:80px}#trace{padding:12px}h1{font-size:16px}.tag{font-size:10px}.head small{font-size:10px}}
+
+body{--ink:#edeef0;--dim:#b0b4ba;background:#111113}
+button[aria-pressed=true],.events .current{background:#303136;border-color:#696e77;color:#edeef0}
+button.primary,button.primary:hover{background:#e2e4e8;color:#111113}
+#width,input{accent-color:#b0b4ba!important}
+.stage,#desk{background:#0c0d0e}
+.tile,.tile.focus{--rest:#d8f4f609;--active:#ddeaf814;--ring:#dfebfd6d;background:#111113;border-color:#272a2d;box-shadow:none}
+.A,.tile.A{--rest:#1171fb18;--active:#1184fc33;--ring:#1db2fea9}
+.B,.tile.B{--rest:#f420bb12;--active:#fe37cc29;--ring:#ff68c8a2}
+.tile.focus{border-color:var(--ring)}
+.tile .head,.legend span{background:var(--rest);color:#edeef0}
+.tile.focus .head{background:var(--active);color:#edeef0}
+.tile.strip{background:linear-gradient(var(--rest),var(--rest)),#111113}
+.tile:hover:not(.focus){border-color:#696e77}
+.head strong{font-weight:400}.focus .head strong{font-weight:500}
+.tile .markslot,.legend b{font:500 12px var(--mono);color:#fcfdffef;flex:none;text-align:center;min-width:10px}
+.head small{margin:0;flex:none}.head .tid{margin-left:auto}
+.head .ok{color:#71d083}.head .warn{color:#ff9592}.head .running{color:#ffca16}
+.tile .head .nested{color:#b0b4ba}.legend{gap:8px}.legend span{padding:4px 7px;border-radius:3px}
+.tile:not(.plain) .content{font-family:system-ui,sans-serif}
+.events .past{border-color:#73777d}
+.strip.vertical{font-size:10px;gap:2px}.strip.vertical span:last-child{min-height:0}
+@media(max-width:580px){.data{font-size:11px}.head{gap:4px}}
 </style>
 <main>
-<header><div><div class="row"><svg class="mark" viewBox="0 0 26 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="1" y="2" width="24" height="20" rx="3"/><path d="M11 2v20m0-10h14"/></svg><h1>land.fab</h1><span class="dim">/</span> Flow projection <span class="tag">PROTOTYPE</span></div><p>Can you follow a nested run as panes open and fold? Try clicking a pane to stay there.</p></div>
+<header><div><div class="row"><svg class="mark" viewBox="0 0 26 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="1" y="2" width="24" height="20" rx="3"/><path d="M11 2v20m0-10h14"/></svg><h1>land.fab</h1><span class="dim">/</span> Flow projection <span class="tag">PROTOTYPE</span></div><p>Follow the work as each step opens its own pane. Try clicking a pane to stay there.</p></div>
 <div class="group"><label for="route">Run</label><select id="route"><option>Clean pass</option><option>CI fails once</option><option>Review requests changes</option><option>CI canceled</option></select><button id="reset" title="Start over">↺ Reset</button></div></header>
 <div class="bar"><div class="group"><button id="play" class="primary">▶ Play</button><button id="prev" title="Previous event">←</button><button id="next">Step →</button><select id="speed" aria-label="Playback speed"><option value="3400">1×</option><option value="1700">2×</option><option value="850">4×</option></select><button id="follow" aria-pressed="true">◎ Follow</button></div>
 <div class="group"><button id="nest" aria-pressed="true">⑂ Nested builder</button><button id="expand">Collapse</button><input id="width" aria-label="Workspace width" title="Drag to change width" type="range" style="width:95px;accent-color:var(--ink)" min="280" max="1300" value="1300"><select id="size" aria-label="Workspace size"><option>Fit window</option><option>Tablet · 760 × 420</option><option>Small · 390 × 220</option><option>Tiny · 320 × 180</option></select></div></div>
+<div class="data" style="padding:0 0 10px"><span id="startup"></span><label><input type="checkbox" id="all" style="accent-color:var(--ink)"> Show all panes at launch</label></div>
 <div class="stage"><div id="desk"></div></div>
-<div class="data"><span id="metrics"></span><span id="watch"></span></div>
+<div class="data"><span id="metrics"></span><span class="row legend"><span class="A"><b>A</b> land</span><span id="legendB" class="B"><b>B</b> builder</span></span><span id="watch"></span></div>
 <section id="trace"><div class="data" style="padding:0"><span id="edge" aria-live="polite"></span><span id="counter"></span></div><div id="events" class="events"></div></section>
 <p id="hint">Space plays or pauses. ← → step through events. Reset starts at the prompt. Click a strip to unfold it. Follow returns to the active step. All work is simulated.</p>
 <details><summary>Inspect layout and flow state</summary><pre id="tree"></pre></details>
-<details><summary>Read land.fab and prototype assumptions</summary><p>The main script comes from the fabsh language page. The demo follows selected edges, with simulated events and a hypothetical three-step builder. It uses Tezgah’s actual split, focus, fold and drawn functions. The projection chooses columns in script order and balances their shares. No commands run.</p><pre id="source"></pre></details>
+<details><summary>Read land.fab and prototype assumptions</summary><p>The main script comes from the fabsh language page. The demo follows selected edges, with simulated events and a hypothetical three-step builder. It uses Tezgah’s actual split, focus, fold and drawn functions. Only visited steps appear by default. Retries reuse panes. The projection chooses columns in script order and balances their shares. A and B try one pipe mark per flow. The parent and child marks are a proposal. No commands run.</p><pre id="source"></pre></details>
 </main>
 <script>
 // Tezgah Layout.ts and Fold.ts bundled at 994fc6703 for offline use.
@@ -63,6 +87,10 @@ const edges=Object.fromEntries(Array.from(source.matchAll(/^@(\w+): (\w+)\s+-> (
 const inner=['research','implement','verify']
 function trace(route,nested){
  let out=[{id:'fabsh',step:'fabsh',line:'land-7 › Ready to start',attempt:1}],step=steps[0],attempt=1,line='land --ticket 7 --builder @forge --reviewer @scout as t7'
+ if(nested){
+   out.push({id:'builder',step:'builder',line,attempt,enter:true})
+   line='@builder › start research'
+ }
  while(steps.includes(step)){
    const event=({builder:'pushed',ci:route===3?'canceled':route===1&&attempt===1?'failed':'passed',reviewer:route===2&&attempt===1?'changes':'approved',merger:'landed'})[step]
    for(const id of step==='builder'&&nested?inner:[step]){
@@ -79,27 +107,40 @@ function trace(route,nested){
  out.push({id:'fabsh',step:'fabsh',attempt,line,end:line.includes('done!')?'Landed':'Stopped'})
  return out
 }
-function project(open,target,size,ready){
- let w={layout:'fabsh',recent:['fabsh'],focus:'fabsh'}
- if(ready)return {w,strips:new Set(),boxes:Tezgah.drawn(w,size,new Set())}
- const [build,ci,review,merge]=steps
- w=Tezgah.split(w,'fabsh','row',build)
- w=Tezgah.split(w,build,'row',ci)
- w=Tezgah.split(w,ci,'column',review)
- w=Tezgah.split(w,review,'column',merge)
- if(open){
-   w.layout.parts[1].inner=inner[0]
-   w=Tezgah.split(w,inner[0],'column',inner[1])
-   w=Tezgah.split(w,inner[1],'column',inner[2])
+// Recursively project only the visited branches. A one-child group needs no split.
+function project(open,target,size,history,all){
+ const reached=new Set(history.flatMap(e=>[e.step,e.id]))
+ const [builder,...rest]=steps
+ const group=(dir,...parts)=>({dir,parts})
+ const tree=group('row','fabsh',open?{id:builder,children:group('column',...inner)}:builder,group('column',...rest))
+ const visible=id=>id==='fabsh'||history.length>1&&(all||reached.has(id))
+ function visit(node){
+   if(typeof node==='string')return visible(node)?node:null
+   if(node.children)return visible(node.id)?visit(node.children)||node.id:null
+   const kids=node.parts.map(visit).filter(Boolean)
+   if(kids.length<2)return kids[0]||null
+   return {dir:node.dir,parts:kids.map(inner=>({inner,percent:100/kids.length}))}
  }
- // Equal sibling shares after expanding in place. Activity never changes this tree.
- const balance=n=>{if(n.parts)for(const p of n.parts){p.percent=100/n.parts.length;balance(p.inner)}}
+ const layout=visit(tree)
+ // Replay splits at the original leaf. Balance siblings once the subtree exists.
+ const first=n=>typeof n==='string'?n:first(n.parts[0].inner)
+ let w={layout:first(layout),recent:[],focus:first(layout)}
+ function split(n){
+   if(typeof n==='string')return
+   for(let j=1;j<n.parts.length;j++)w=Tezgah.split(w,first(n.parts[j-1].inner),n.dir,first(n.parts[j].inner))
+   for(const p of n.parts)split(p.inner)
+ }
+ split(layout)
+ function balance(n){if(n.parts)for(const p of n.parts){p.percent=100/n.parts.length;balance(p.inner)}}
  balance(w.layout)
- w=Tezgah.focus({...w,recent:[]},target)
+ const ids=Tezgah.drawn(w,size,new Set())
+ if(target==='builder'&&!ids.has(target))target=inner.find(x=>ids.has(x))
+ if(!ids.has(target))target=inner.includes(target)&&ids.has(builder)?builder:'fabsh'
+ w=Tezgah.focus(w,target)
  const strips=Tezgah.fold(w,size)
  return {w,strips,boxes:Tezgah.drawn(w,size,strips)}
 }
-let nested=true,open=true,follow=true,i=1,manual='fabsh',playing=false,timer,run=trace(0,true)
+let nested=true,open=true,follow=true,i=0,manual='fabsh',playing=false,timer,run=trace(0,true)
 const desk=$('desk')
 const names={fabsh:'fabsh',builder:'builder',research:'research',implement:'implement',verify:'verify',ci:'ci',reviewer:'reviewer',merger:'merger'}
 function state(id){
@@ -109,6 +150,7 @@ function state(id){
  const active=matches(now)
  const flag=last?.event
  if(i===0)return ['Ready','ok','›',1]
+ if(now.enter&&$('all').checked&&id===inner[0])return ['Starting','ok','●',1]
  if(active)return [now.end||'Running',now.end==='Stopped'?'warn':'ok',now.end?'■':'●',now.attempt]
  if(id==='fabsh')return ['Watching','','›',1]
  if(!last)return ['Waiting','pending','○',1]
@@ -117,6 +159,8 @@ function state(id){
  return [flag||'Done','ok','✓',last.attempt]
 }
 function body(id,label,n){
+ if(id==='builder'&&run[i].enter)return '<b>Entering builder.fab</b><span class="line">Research → implement → verify</span><span class="line">Opening the first child…</span>'
+ if(id==='fabsh'&&i===0)return '<b>land-7</b><div class="line">$ land --ticket 7 --builder @forge --reviewer @scout as t7</div><div class="log">Press Play to start the flow.<br>Steps start in order. Work begins after all four are ready.<br>' + ($('all').checked?'All panes will appear at launch.':'Each pane opens on its first work input.')+'</div>'
  if(id==='fabsh')return '<b>land-7</b> <span class="dim">/ @t7</span><div class="line">$ land --ticket 7 --builder @forge --reviewer @scout as t7</div><div class="log">'+run.slice(0,i+1).map((e,k)=>'<div>'+String(k+1).padStart(2,'0')+' &nbsp;'+(e.end||'@'+e.id)+' '+(k<i?e.event||'✓':'←')+'</div>').join('')+'</div>'
  if(label==='Waiting')return '<span class="pending">Waiting for '+({ci:'a commit',reviewer:'CI to pass',merger:'approval',implement:'research',verify:'an edit'}[id]||'input')+'</span>'
  if(label==='Ready')return 'Ready';const commit=n===1?'c10':'c11',active=label==='Running'
@@ -133,33 +177,41 @@ function body(id,label,n){
 }
 function focusPane(id){manual=id;follow=false;render();desk.querySelector('.focus').focus({preventScroll:true})}
 function render(){
- const now=run[i],active=now.step==='builder'&&!open?'builder':now.id
- const target=i===0?'fabsh':follow?active:manual
+ const now=run[i],active=now.enter&&open&&$('all').checked?inner[0]:now.step==='builder'&&!open?'builder':now.id
+ const all=$('all').checked
  const size={width:desk.clientWidth,height:desk.clientHeight}
- const {w,strips,boxes}=project(open,target,size,i===0)
+ const {w,strips,boxes}=project(open,follow?active:manual,size,run.slice(0,i+1),all)
+ const target=w.focus
+ if(!follow)manual=target
+ $('startup').textContent=!i?'Waiting to launch':now.end?'Run ended · panes kept for inspection':'Started in order  ·  '+steps.map(id=>id===now.step?'['+id+']':id).join(' → ')+'   /   '+(now.enter?'Entering builder':now.id+' working')
  const restore=desk.contains(document.activeElement)
  desk.replaceChildren()
  for(const [id,r] of boxes){
    const [label,color,icon,n]=state(id),folded=strips.has(id)
-   const tile=document.createElement('button')
-   tile.className='tile '+(id===target?'focus ':'')+(folded?'strip '+(r.width<40?'vertical':''):'')+(r.height<152?' tight':'')
+   const group=id==='fabsh'?'plain':inner.includes(id)?'B':'A'
+   const tile=document.createElement(folded?'button':'section')
+   if(!folded){tile.tabIndex=0;tile.setAttribute('role','region');if(id===target)tile.setAttribute('aria-current','true');tile.onkeydown=e=>{if(e.key==='Enter')focusPane(id)}}
+   tile.className='tile '+group+' '+(id===target?'focus ':'')+(folded?'strip '+(r.width<40?'vertical':''):'')+(r.height<152?' tight':'')
    tile.style.cssText='left:'+r.x+'px;top:'+r.y+'px;width:'+r.width+'px;height:'+r.height+'px'
-   tile.setAttribute('aria-label',(folded?'Open ':'Focus ')+id+' · '+label)
+   tile.setAttribute('aria-label',(folded?'Open ':'')+id+' · '+label+' · '+group)
    tile.title=id+' · '+label
-   const badge='<span class="'+color+'">'+icon+'</span>'
-   tile.innerHTML=folded?badge+'<span>'+id+'</span>':'<span class="head">'+badge+'<strong>'+(inner.includes(id)?'<span class="nested">builder / </span>':'')+names[id]+'</strong><small class="'+color+'">'+label+'</small></span><span class="content">'+body(id,label,n)+'</span>'
+   const badge='<span class="markslot">'+(group==='plain'?'·':group)+'</span>'
+   const tid=['fabsh',...steps,...inner].indexOf(id)+1
+   const tone=label==='Running'||label==='Starting'?'running':color
+   tile.innerHTML=folded?badge+'<span>'+id+'</span>':'<header class="head">'+badge+'<strong>'+(inner.includes(id)&&r.width>300?'<span class="nested">builder / </span>':'')+names[id]+'</strong><small class="'+tone+'">'+label+'</small><small class="tid">t'+tid+'</small></header><span class="content">'+body(id,label,n)+'</span>'
    tile.onclick=()=>focusPane(id)
    desk.append(tile)
    if(id==='fabsh'&&!folded){let c=tile.lastChild;c.scrollTop=c.scrollHeight}
  }
  if(restore)desk.querySelector('.focus')?.focus({preventScroll:true})
+ $('legendB').hidden=!nested||!open
  $('metrics').textContent=size.width+' × '+size.height+'  ·  '+(boxes.size-strips.size)+' open  ·  '+strips.size+' folded'
  $('watch').textContent=(follow?'Following ':'Pinned to ')+target+(!follow?'  ·  Active '+active:'')
- $('play').textContent=playing?'Ⅱ Pause':now.end?'↻ Replay':'▶︎ Play'
+ $('play').textContent=playing?'Ⅱ Pause':now.end?'↻ Replay':'▷ Play'
  $('prev').disabled=i===0;$('next').disabled=!!now.end
  $('follow').setAttribute('aria-pressed',follow)
  $('nest').setAttribute('aria-pressed',nested)
- $('expand').disabled=!nested;$('expand').textContent=open?'Collapse':'Expand'
+ $('expand').disabled=!nested||!i||(!all&&i===1);$('expand').textContent=open?'Collapse':'Expand'
  $('edge').textContent=now.line.replace(/ +/g,' ')
  $('counter').textContent=(now.end||'Attempt '+now.attempt)+'  ·  '+(i+1)+' / '+run.length
  $('events').replaceChildren(...run.map((e,k)=>{
@@ -180,12 +232,13 @@ function tick(){
 }
 function seek(k){i=Math.max(0,Math.min(k,run.length-1));playing=false;tick()}
 function reset(){follow=true;open=nested;run=trace($('route').selectedIndex,nested);seek(0)}
-$('play').onclick=()=>{if(run[i].end){i=0;follow=true};playing=!playing;tick()}
+$('play').onclick=()=>{if(run[i].end){i=0;follow=true};if(!playing&&i===0)i=1;playing=!playing;tick()}
 $('prev').onclick=()=>seek(i-1);$('next').onclick=()=>seek(i+1)
 $('speed').onchange=tick;$('reset').onclick=reset;$('route').onchange=reset
 $('follow').onclick=()=>{if(follow)manual=run[i].step==='builder'&&!open?'builder':run[i].id;follow=!follow;render()}
 $('nest').onclick=()=>{nested=!nested;reset()}
 $('expand').onclick=()=>{open=!open;if(!open&&inner.includes(manual))manual='builder';else if(open&&manual==='builder')manual=run[i].step==='builder'?run[i].id:'verify';render()}
+$('all').onchange=render
 $('size').onchange=()=>{
  const [width,height]=[[],[760,420],[390,220],[320,180]][$('size').selectedIndex]
  $('width').value=width||$('width').max;desk.style.width=width?'min(100%, '+width+'px)':''
