@@ -63,6 +63,14 @@ remain outside this check.
 
 The project root in the example reuses Tracker, starts its configured line when stopped and refuses a missing line. A new process taking the same name gets a different identity. An old reply cannot answer a request to that new process.
 
+## Could the named call be a child actor?
+
+The proposal is to let `@tracker read --ticket $ticket as lookup` start a local child for one call, with all callers still sharing Tracker. [The actor comparison](actor.ts) swaps the named request for an ordinary fixture step with zero public inputs and the same `found` and `missing` events. It preserves the public interface, questions and all 16 edges.
+
+A child can also have an `ended` route. The trial shows that `found` can start the builder, then `ended` can wrongly stop land. One possible fix is to choose and record one final outcome per call, then route it once. After a restart, a recorded outcome must still win even if the exit notice arrives first. Stopping the child cannot undo a recorded close. See the [Tracker discussion](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7798860193).
+
+A child would reuse ordinary step wiring, but it adds one process and a lifetime to manage for every call. The trial compiles a fixture and simulates choosing the first outcome in memory. It does not start a child, save an outcome or test a restart.
+
 ## Repeat the checks
 
 With the workspace installed and Node 26, run these commands from `kalfa/program/prototype/flow-run`.
@@ -72,6 +80,7 @@ With the workspace installed and Node 26, run these commands from `kalfa/program
 node calls/check.ts
 node calls/order.ts
 node calls/names.ts
+node calls/actor.ts
 node calls/races.mjs
 ```
 

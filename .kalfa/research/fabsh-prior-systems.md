@@ -164,6 +164,7 @@ behavior after a root program crash untested.
 Read on 2026-12-18 for the [Tracker question](https://github.com/kamp-us/tea-fabrika/issues/3511).
 
 - Erlang/OTP's `gen_server:send_request/4` takes a server address and associates a caller-chosen label with the request id used to retrieve its reply. [OTP reference](https://www.erlang.org/doc/apps/stdlib/gen_server.html#send_request/4).
+- Akka can give each request a child actor that gathers replies from several actors, sends the combined result and stops itself. Akka recommends `ask` for a single reply with a timeout. [Akka per session child actor](https://doc.akka.io/libraries/akka-core/current/typed/interaction-patterns.html#per-session-child-actor).
 - Bash identifies running jobs by job number and rejects command-name matches that could refer to several jobs. [Bash manual, section 7.1](https://www.gnu.org/software/bash/manual/bash.pdf#page=132).
 - Discord mentions carry a user id that survives changes to the displayed name, while replies refer to a message id. [Discord mention rendering](https://discord.com/blog/how-discord-renders-rich-messages-on-the-android-app), [message references](https://docs.discord.com/developers/resources/message#message-reference-structure).
 
