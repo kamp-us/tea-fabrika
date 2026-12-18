@@ -30,6 +30,17 @@ The id the sender gives a turn. The same id is the same turn, so a prompt sent a
 and never starts a second one.
 _Avoid_: key, request id, idempotency key
 
+**Unknown turn**:
+A **turn** the **harness** cannot confirm as running or ended. In the design, the caller sees the uncertainty
+and waits for evidence or a person's choice without using a retry.
+_Avoid_: failed turn, `stuck` (what a step reports after a confirmed interruption)
+
+**Replacement turn**:
+In the design, a new **turn** in place of an **unknown turn**, with explicit approval from a person the
+**starter** selects. Existing permissions still apply, and the agent's recovery setting determines which
+**session** and folder the new turn uses.
+_Avoid_: automatic retry, restart, move
+
 **Update**:
 One thing a harness said or did during a turn, as it happened: a piece of its message, a tool call, a plan.
 _Avoid_: event, chunk, message, notification
