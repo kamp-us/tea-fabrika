@@ -87,9 +87,18 @@ _Avoid_: cursor (a text caret), scroll position, page; `cursor`, `CursorKey` (to
 ### The window manager
 
 **Window manager**:
-The program that keeps each workspace's layout, focus and view states for one human, and starts and stops the
-processes its panes show. Fabrika's is named tezgah.
+The program that keeps each workspace's layout, focus and view states for one person. It can start and stop its
+own processes and show processes owned by a flow. The existing window manager in `fabrika/` is named tezgah.
 _Avoid_: desk, compositor, desktop, tezgah (a name, not the word)
+
+**Flow projection**:
+One person's layout of the panes that show a running flow, including flows inside it. The window manager
+keeps the person's arrangements as the work changes, and closing the panes leaves the flow running. **Designed.**
+_Avoid_: flow graph, process tree
+
+**Follow**:
+Show a running process on one's own screen and track its activity. Following a flow uses its **flow projection**. **Designed.**
+_Avoid_: start, attach (a window to a workspace)
 
 **Attach**:
 A window starting to show a workspace. **Detach** is the window stopping; the workspace and its processes go on.

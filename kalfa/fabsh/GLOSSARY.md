@@ -99,7 +99,8 @@ _Avoid_: address, handle, alias; id, which is what a process is (Program)
 
 **Released**:
 The event every name has for the moment its process is gone for good. A local name is then free to take again, while
-a project name stays reserved for its project. It is separate from any ending, and a name is never reused silently.
+a project name stays reserved for its project and `root` stays reserved for the root program. The event is separate
+from any ending, and a name is never reused silently.
 _Avoid_: freed, expired, closed; `release`, which is no typed line
 
 **Typed input**:
@@ -139,7 +140,7 @@ event emitted when the flow finishes carries the declared fields for that answer
 _Avoid_: results, return value, an event to wait for
 
 **fabsh word**:
-One of the six words fabsh knows by itself: `ps`, `summon`, `stop`, `kill`, `help` and `exit`. A word sends an input to
+One of the seven words fabsh knows by itself: `ps`, `summon`, `stop`, `kill`, `help`, `exit` and `restart`. A word sends an input to
 something that always exists and leaves nothing in the room's flow, so no program can take its name. A line that starts
 a process that becomes a **step** is a program's, such as `schedule`, and is no word.
 _Avoid_: builtin, command, keyword

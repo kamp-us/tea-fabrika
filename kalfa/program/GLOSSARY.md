@@ -67,9 +67,14 @@ again.
 _Avoid_: Committed, acked, done, settled
 
 **Restart**:
-A supervised process stopped by a defect starting again on its own journal, under the same process
-name, by its restart policy. The step that died runs again first.
+A supervised **process** starting again after a **defect** with the same **process name** and **journal** but a
+new **pid**, running the failed **step** first. In the design, it also keeps its **id**.
 _Avoid_: Retry, respawn, reboot
+
+**Manual restart**:
+In the design, one more attempt a person approves with a **passkey** after kalfa's **root program** runs out
+of automatic **restarts**. A person's `stop` or `kill` is final.
+_Avoid_: Fresh start, reset
 
 **Delivery id**:
 The id of the message a step handles. A runner hands in the inbox entry's id; a plain stream's message gets a new one
@@ -88,9 +93,9 @@ whole.
 _Avoid_: Headers, envelope, context, notes
 
 **Restart policy**:
-How often and how soon a stopped process starts again. It is a `Schedule`, given where the program
-is supervised. It counts again from zero once a restarted process gets past the step it ran again.
-When it runs out, the process stops and waits for a person.
+The `Schedule` given where the **program** is supervised, setting how often and how soon its **process**
+restarts automatically before it waits for a person.
+The count resets only when the failed **step** succeeds or returns a typed **error**.
 _Avoid_: Retry policy, backoff
 
 **Supervisor**:
@@ -253,8 +258,9 @@ started, not a step in this glossary's sense.
 _Avoid_: Pipeline, workflow, graph, state machine, pipe; run as a noun (the verb stays: a script runs)
 
 **Child**:
-A process another process started, or the app. Its parent is known by process name, so a parent
-that restarts still owns it.
+A **process** another process or the app started. Today the memory runner knows the parent by **process name**.
+In the design, ownership follows the parent's **id** across **restarts**, so reusing its name gives no claim
+on its children.
 _Avoid_: Subprocess, worker
 
 **Starter**:
@@ -274,9 +280,9 @@ spec says.
 _Avoid_: Grace period, timeout, deadline
 
 **Awaiting restart**:
-A supervised process name between a life's death on a defect and its restart policy's answer. It
-has no live pid, and a send to it waits for the answer: a yes makes a restart owed, a no ends the
-name. On the Ledger, its `exited` fact says so, and an `owed` or `ended` fact gives the answer.
+A supervised **process** with no live **pid** while its **restart policy** decides after a **defect**.
+A **send** waits for that answer. A yes makes a **restart owed**. In the design, a no leaves the
+**root program** waiting for a **manual restart**.
 _Avoid_: Down (today's name, and the `down` field of the `exited` fact; "down" is only the monitor's message), dying,
 crashed
 
@@ -313,6 +319,12 @@ _Avoid_: Ask (Agents' today's name), request, RPC
 What a fresh send fails with when its name has no live process and no restart is owed: the name never
 started, has not started yet, ended, or ran out of restarts.
 _Avoid_: Not found, dead letter, `noproc` (a monitor's exit reason)
+
+**Waiting summon**:
+In the design, a new `summon` the caller saves for the asker to see or cancel while the **root program** needs
+a **manual restart**. The wait comes before dispatch and gives no **receipt**. On recovery the caller sends
+automatically with the original **sender**, whose permissions the receiving **computer** checks again at admission.
+_Avoid_: Pending send, retry, waiting press
 
 **Registry**:
 The list of live processes: each process name with its pid, its computer and its program, folded from
@@ -360,9 +372,9 @@ step, or at the next start when the process was not running.
 _Avoid_: Expired, elapsed, ripe
 
 **View**:
-What draws one process's outputs, and the inputs it may send back, defined once per program with
-`define`. What one person holds and has not sent, such as a selection, a scroll or a line being typed, is never
-that program's: it is the state of another program, one that runs where the view is drawn.
+One of several ways to draw a process's outputs and send its inputs back, each written independently under the
+same permissions, with an optional default supplied by the program. Another program where the view is drawn
+holds what one person has yet to send, such as a line being typed.
 _Avoid_: Window, widget, component, pane (Window's), tile; page (the Ledger's), `Page` (today's name for what one
 viewer knows of a view)
 

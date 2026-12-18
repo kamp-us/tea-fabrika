@@ -1,5 +1,5 @@
 ---
-summary: fabsh's language as it stands, with what each kind of line means, one current land.fab, the six words, names, caps, endings and questions; read it before you write a .fab line, an example or a plan that types into fabsh.
+summary: fabsh's language as it stands, with what each kind of line means, one current land.fab, the seven words, names, caps, endings and questions; read it before you write a .fab line, an example or a plan that types into fabsh.
 ---
 
 **Proposed 2026-12-18.**
@@ -167,7 +167,7 @@ line                         it is                 goes to            example
 #                            a message             the room           # @scout is the footer fix in c11?
 //                           a quiet comment       nobody             // try the footer first
 from or use                  names brought in      this prompt        from /bin use join
-one of six words             a fabsh word          see below          stop @t7
+one of seven words           a fabsh word          see below          restart @root
 any other first word         a program to start    the room's flow    build --ticket 7 --by @forge as builder
 ```
 
@@ -224,7 +224,8 @@ any other first word         a program to start    the room's flow    build --ti
 - A name emits `released` the moment its process is gone for good. A local name is then free to take again. A project
   name stays reserved for the project after its process ends
   ([3609](https://github.com/kamp-us/tea-fabrika/issues/3607#issuecomment-7695866684),
-  [start file](https://github.com/kamp-us/tea-fabrika/issues/3725#issuecomment-7833320642)).
+  [start file](https://github.com/kamp-us/tea-fabrika/issues/3725#issuecomment-7833320642)). The process name `root`
+  stays [reserved for kalfa's root program](https://github.com/kamp-us/tea-fabrika/issues/3645#issuecomment-7835821175).
 - A name lives in a flow or at the top. A room scopes no names. Lookup goes the flow's own steps, then the top
   ([3594](https://github.com/kamp-us/tea-fabrika/issues/3494#issuecomment-7670136886)).
 - You send to a name in the place where it was given. A name started at a room's prompt takes inputs from whoever
@@ -283,9 +284,10 @@ outputs found   { brief }
 - In the [16-edge landing experiment](https://github.com/kamp-us/tea-fabrika/blob/d1b55906e8b84c12a4d50b9ca058d06e9237cc5e/kalfa/program/prototype/flow-run/calls/endings/land.fab),
   the caller starts `read_ticket --ticket $ticket as lookup`. Here `@lookup: found -> @builder.write` passes the brief
   to the builder, and `@lookup: missing -> missing!` ends landing with its own declared `missing { why }` answer.
-  The caller chooses what to do on `missing`. The experiment uses separate writer and publisher steps and declares
-  six endings: `landed { head }`, `missing { why }`, `failed { why }`, `canceled { account }`, `replaced { head }`
-  and `withdrawn { account }`. The split and inline forms keep all 16 edges, the caps and the question. If the reader dies before answering, the caller has no evidence that the ticket is missing.
+  The caller chooses what to do on `missing`. The experiment uses separate writer and publisher steps. Its six
+  endings are `landed { head }`, `missing { why }`, `failed { why }`, `canceled { account }`, `replaced { head }`
+  and `withdrawn { account }`. The split and inline forms keep all 16 edges, the caps and the question. If the reader
+  dies before answering, the caller has no evidence that the ticket is missing.
 
 ### Outputs
 
@@ -362,16 +364,24 @@ outputs found   { brief }
 - A flow is gone for good on any final event, `stop` or `kill`. Its steps end then, last started first, each
   asked first and then killed. A restart leaves them alone ([3610](https://github.com/kamp-us/tea-fabrika/issues/3607#issuecomment-7695866684)).
 
-### The six words
+### The seven words
 
-- fabsh knows six words: `ps`, `summon`, `stop`, `kill`, `help` and `exit`. A word is not a program, so it adds
-  nothing to a flow, and no program can take its name ([3610](https://github.com/kamp-us/tea-fabrika/issues/3607#issuecomment-7695866684)).
+- fabsh knows seven words: `ps`, `summon`, `stop`, `kill`, `help`, `exit` and `restart`. A word adds nothing to a flow,
+  and no program can take its name ([3610](https://github.com/kamp-us/tea-fabrika/issues/3607#issuecomment-7695866684)).
 - The test for a word: a word sends an input to something that always exists and leaves nothing in the room's flow.
   `summon` sends the root program an input that carries a step. A program line starts a process that becomes a step. So
-  `summon` stays a word, `schedule` is a program in `/bin`, and the six stay six ([3725](https://github.com/kamp-us/tea-fabrika/issues/3725#issuecomment-7833320642)).
+  `summon` stays a word and `schedule` is a program in `/bin` ([3725](https://github.com/kamp-us/tea-fabrika/issues/3725#issuecomment-7833320642)).
+- After the root program runs out of automatic restarts, [`restart @root`](https://github.com/kamp-us/tea-fabrika/issues/3645#issuecomment-7835821175)
+  asks the protected service for one more attempt. The service takes the request even when the root program
+  cannot take an input. A person approves the attempt with a passkey.
 - `summon <program> as <name>` starts a process and hands it to the root program, so it outlives the flow that
   summoned it. It is quiet when the same program already holds the name, so a profile read at every login does not
   fail on day two ([3592](https://github.com/kamp-us/tea-fabrika/issues/3494#issuecomment-7670136886)).
+- While the root program needs a manual restart, a new `summon` that needs it [waits on the asker's Mac](https://github.com/kamp-us/tea-fabrika/issues/3645#issuecomment-7835761025).
+  Only the asker sees a line like `to you · waiting for root · stop --request r7`. Closing the prompt leaves the request
+  waiting. It can run while the asker is away. If it still waits on return, fabsh shows it again.
+- [`stop --request r7`](https://github.com/kamp-us/tea-fabrika/issues/3645#issuecomment-7835821175) cancels only that wait.
+  If the request already left, fabsh says so and stops no process.
 - A project's start file is `/etc/start.fab` in the tree and `.kalfa/etc/start.fab` in the repo. It is the one place
   where a project's names are made, with `summon` lines, and every line there needs `as <name>`. At a deploy the root
   program starts each new name once ([3725](https://github.com/kamp-us/tea-fabrika/issues/3725#issuecomment-7833320642)):
