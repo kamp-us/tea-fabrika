@@ -1,0 +1,5 @@
+{
+  "extends": "../../../kalfa/quality/tsconfig.base.json",
+  "compilerOptions": { "allowJs": true, "checkJs": false },
+  "include": ["service*.ts"]
+}
