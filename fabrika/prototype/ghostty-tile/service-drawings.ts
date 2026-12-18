@@ -1,15 +1,15 @@
 /**
- * Two drawings, each written once against `TerminalCore`. Neither imports a layer or `core.mjs`,
+ * Two drawings, each written once against `Terminal`. Neither imports a layer or `core.mjs`,
  * and neither knows what is under the service.
  */
 import { Effect, Option, Ref, Stream } from "effect";
 import type { Scope } from "effect";
 
-import { TerminalCore, type TerminalError } from "./service.ts";
+import { Terminal, type TerminalError } from "./service.ts";
 
 /** Drawing one: the last `count` lines of the screen as plain text, one per line, with their numbers. */
 export const lastRows = Effect.fn("drawings.lastRows")(function* (count: number) {
-  const core = yield* TerminalCore;
+  const core = yield* Terminal;
   const total = (yield* core.scrollbackRows) + (yield* core.rows);
   const out: Array<string> = [];
 
@@ -52,9 +52,9 @@ const show = ({ block, text }: BlockLine): string =>
  * it asks the terminal where each marker is and what is on that line. It never makes a marker and
  * never frees one.
  */
-export const blocks: Effect.Effect<Blocks, TerminalError, TerminalCore | Scope.Scope> = Effect.gen(
+export const blocks: Effect.Effect<Blocks, TerminalError, Terminal | Scope.Scope> = Effect.gen(
   function* () {
-    const core = yield* TerminalCore;
+    const core = yield* Terminal;
     const seen = yield* Ref.make<
       ReadonlyArray<{ readonly block: number; readonly markerId: number }>
     >([]);

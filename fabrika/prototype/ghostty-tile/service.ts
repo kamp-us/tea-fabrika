@@ -78,8 +78,8 @@ export interface OscSequence {
  *
  * @category services
  */
-export class TerminalCore extends Context.Service<
-  TerminalCore,
+export class Terminal extends Context.Service<
+  Terminal,
   {
     readonly write: (data: string | Uint8Array) => Effect.Effect<void, TerminalError>;
     readonly resize: (cols: number, rows: number) => Effect.Effect<void, TerminalError>;
@@ -110,4 +110,4 @@ export class TerminalCore extends Context.Service<
     /** The id of each marker that goes: pruned or disposed. Once per marker. */
     readonly onMarkerDispose: Effect.Effect<Stream.Stream<number>, never, Scope.Scope>;
   }
->()("@kampus/prototype-ghostty-tile/service.TerminalCore") {}
+>()("@kampus/prototype-ghostty-tile/service.Terminal") {}

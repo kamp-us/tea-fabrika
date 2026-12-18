@@ -1,11 +1,11 @@
 /**
- * `TerminalCore` over Ghostty's core, through `core.mjs`. The terminal and the call's scratch memory
+ * `Terminal` over Ghostty's core, through `core.mjs`. The terminal and the call's scratch memory
  * are acquired in scopes, so closing the layer frees them. The layer owns every marker.
  */
 import { Effect, Layer, Option, PubSub, Stream } from "effect";
 
 import type { loadGhostty } from "./core.mjs";
-import { type Line, type OscSequence, TerminalCore, TerminalError } from "./service.ts";
+import { type Line, type OscSequence, Terminal, TerminalError } from "./service.ts";
 
 type Binding = Awaited<ReturnType<typeof loadGhostty>>;
 type Mark = ReturnType<ReturnType<Binding["terminal"]>["track"]>;
@@ -36,7 +36,7 @@ const binding = (cause: unknown) => TerminalError.make({ reason: "binding", caus
 const topic = <A>() => Effect.acquireRelease(PubSub.unbounded<A>(), PubSub.shutdown);
 
 /**
- * Layer that provides `TerminalCore` over one new Ghostty terminal.
+ * Layer that provides `Terminal` over one new Ghostty terminal.
  *
  * **Details**
  *
@@ -49,12 +49,9 @@ const topic = <A>() => Effect.acquireRelease(PubSub.unbounded<A>(), PubSub.shutd
  *
  * @category layers
  */
-export const layer = (
-  ghostty: Binding,
-  options: Options,
-): Layer.Layer<TerminalCore, TerminalError> =>
+export const layer = (ghostty: Binding, options: Options): Layer.Layer<Terminal, TerminalError> =>
   Layer.effect(
-    TerminalCore,
+    Terminal,
     Effect.gen(function* () {
       const osc = yield* topic<Heard>();
       const parsed = yield* topic<void>();

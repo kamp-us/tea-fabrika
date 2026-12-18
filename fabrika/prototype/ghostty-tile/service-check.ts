@@ -9,7 +9,7 @@ import { loadGhostty } from "./core.mjs";
 import { blocks, type Blocks, lastRows } from "./service-drawings.ts";
 import * as FakeCore from "./service-fake.ts";
 import * as GhosttyCore from "./service-ghostty.ts";
-import { type OscSequence, TerminalCore, type TerminalError } from "./service.ts";
+import { type OscSequence, Terminal, type TerminalError } from "./service.ts";
 
 // ---- the wasm module, with its create and free calls counted at the boundary ----
 
@@ -67,7 +67,7 @@ const chunks = Array.from({ length: Math.ceil(300 / 7) }, (_, c) =>
 
 // ---- small helpers over the service ----
 
-type Layers = Layer.Layer<TerminalCore, TerminalError>;
+type Layers = Layer.Layer<Terminal, TerminalError>;
 
 /** Wait until `ok` holds. True when it did, false when `limit` ran out first. */
 const waitFor = (ok: Effect.Effect<boolean>, limit: "3 seconds" | "500 millis" = "3 seconds") =>
@@ -90,21 +90,21 @@ const settle = Effect.forEach(Array.from({ length: 10 }), () => Effect.yieldNow,
 
 const textAt = (y: number) =>
   Effect.gen(function* () {
-    const core = yield* TerminalCore;
+    const core = yield* Terminal;
     return Option.map(yield* core.getLine("screen", y), (l) => l.translateToString(true));
   });
 
 /** What the marker's line holds now: its text, or none when the marker is gone. */
 const markerText = (id: number) =>
   Effect.gen(function* () {
-    const core = yield* TerminalCore;
+    const core = yield* Terminal;
     const y = yield* core.markerLine(id);
     return Option.isNone(y) ? Option.none<string>() : yield* textAt(y.value);
   });
 
 /** Every line of the screen as text, history first. */
 const dumpScreen = Effect.gen(function* () {
-  const core = yield* TerminalCore;
+  const core = yield* Terminal;
   const total = (yield* core.scrollbackRows) + (yield* core.rows);
   const out: Array<string> = [];
   for (let y = 0; y < total; y++) out.push(Option.getOrElse(yield* textAt(y), () => "!none"));
@@ -142,7 +142,7 @@ const snap = (view: Blocks) =>
   });
 
 const program = Effect.gen(function* () {
-  const core = yield* TerminalCore;
+  const core = yield* Terminal;
   const heard: Array<OscSequence> = [];
   const resizes: Array<{ readonly cols: number; readonly rows: number }> = [];
   const parsed: Array<void> = [];
@@ -205,7 +205,7 @@ const mainRun = (layer: Layers) =>
 const slowRun = (layer: Layers) =>
   Effect.scoped(
     Effect.gen(function* () {
-      const core = yield* TerminalCore;
+      const core = yield* Terminal;
       const view = yield* blocks;
       for (const chunk of chunks) yield* core.write(chunk);
       yield* core.resize(40, 24);
@@ -221,7 +221,7 @@ const slowRun = (layer: Layers) =>
 const resizeBetween = (layer: Layers, end: "ST" | "BEL", to: number) =>
   Effect.scoped(
     Effect.gen(function* () {
-      const core = yield* TerminalCore;
+      const core = yield* Terminal;
       const heard: Array<OscSequence> = [];
       yield* collect(yield* core.registerOscHandler(7770), heard);
       // Long lines first, so that narrowing reflows a lot above the marker.
@@ -251,7 +251,7 @@ const resizeBetween = (layer: Layers, end: "ST" | "BEL", to: number) =>
 const cutRun = (layer: Layers, parts: ReadonlyArray<Uint8Array>) =>
   Effect.scoped(
     Effect.gen(function* () {
-      const core = yield* TerminalCore;
+      const core = yield* Terminal;
       const heard: Array<OscSequence> = [];
       yield* collect(yield* core.registerOscHandler(7770), heard);
       for (const part of parts) yield* core.write(part);
@@ -307,7 +307,7 @@ const cutAll = async (
 const bulk = (layer: Layers) =>
   Effect.scoped(
     Effect.gen(function* () {
-      const core = yield* TerminalCore;
+      const core = yield* Terminal;
       const heard: Array<OscSequence> = [];
       const disposed: Array<number> = [];
       yield* collect(yield* core.registerOscHandler(7770), heard);
@@ -365,7 +365,7 @@ const bulk = (layer: Layers) =>
 const goneKinds = (layer: Layers) =>
   Effect.scoped(
     Effect.gen(function* () {
-      const core = yield* TerminalCore;
+      const core = yield* Terminal;
       const heard: Array<OscSequence> = [];
       const disposed: Array<number> = [];
       yield* collect(yield* core.registerOscHandler(7770), heard);
@@ -400,7 +400,7 @@ const goneKinds = (layer: Layers) =>
 const known = (layer: Layers) =>
   Effect.scoped(
     Effect.gen(function* () {
-      const core = yield* TerminalCore;
+      const core = yield* Terminal;
       const per: Record<number, Array<OscSequence>> = { 2: [], 8: [], 7770: [] };
       for (const ident of [2, 8, 7770]) {
         yield* collect(yield* core.registerOscHandler(ident), per[ident] ?? []);
@@ -434,7 +434,7 @@ const known = (layer: Layers) =>
 const oddly = (layer: Layers, bytes: string) =>
   Effect.scoped(
     Effect.gen(function* () {
-      const core = yield* TerminalCore;
+      const core = yield* Terminal;
       const heard: Array<OscSequence> = [];
       yield* collect(yield* core.registerOscHandler(7770), heard);
       const before = now();
@@ -462,7 +462,7 @@ const lifecycle = (layer: Layers, order: Close) =>
     const session = yield* Effect.provide(
       Effect.scoped(
         Effect.gen(function* () {
-          const core = yield* TerminalCore;
+          const core = yield* Terminal;
           const heard: Array<OscSequence> = [];
           yield* collect(yield* core.registerOscHandler(7770), heard);
           yield* core.write([1, 2, 3].map((n) => `${note(n)}row ${n}\r\n`).join(""));

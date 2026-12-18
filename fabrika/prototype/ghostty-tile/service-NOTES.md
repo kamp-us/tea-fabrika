@@ -5,13 +5,13 @@ replaces the first try's notes. The first try's three problems are in "What chan
 
 ## The answer
 
-**Yes, and the contract got simpler where it mattered.** A `TerminalCore` service that says nothing about WebAssembly is
+**Yes, and the contract got simpler where it mattered.** A `Terminal` service that says nothing about WebAssembly is
 filled by two layers (Ghostty, and a 169-line array-of-lines fake). Two drawings, written once, run over both.
 
 The three changes the owner asked for all held:
 
 1. **The names are xterm.js's, then libghostty's.** The name table below has one row per public name, with the file and
-   line in the reference where the name is. Three names are ours (`TerminalCore`, `TerminalError` and its reason `binding`), and each row says why.
+   line in the reference where the name is. Two names are ours (`TerminalError` and its reason `binding`), and each row says why.
 2. **A gone marker is one state.** `markerLine(id)` gives a line or none. Pruned, disposed and never existed all give
    none. No error for a gone marker is left. A drawing holds an id and never frees one.
 3. **The wrapper pins while it writes.** `write` is a loop over `ghostty_terminal_vt_write_until`. At the end of an OSC
@@ -40,7 +40,7 @@ the same):
 
 ## The contract
 
-`service.ts`, 113 lines. One service, `TerminalCore`, key `@kampus/prototype-ghostty-tile/service.TerminalCore`.
+`service.ts`, 113 lines. One service, `Terminal`, key `@kampus/prototype-ghostty-tile/service.Terminal`.
 
 ```ts
 write(data)  resize(cols, rows)  cols  rows  scrollbackRows
@@ -65,32 +65,32 @@ TerminalError reason = disposed | binding
 References are in the worktree root, under `.ghostty-src/` (a local checkout of both references, not committed).
 `xterm` is `.ghostty-src/xterm-6.0.0.d.ts`. `libghostty` is `.ghostty-src/include/ghostty/vt/`.
 
-| Name                                                   | From                  | Where in the reference                                                                                            |
-| ------------------------------------------------------ | --------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `write`                                                | both, same word       | xterm `:1253`; libghostty `terminal.h:3293` (`ghostty_terminal_vt_write`)                                         |
-| `resize`                                               | both, same word       | xterm `:1034`; libghostty `terminal.h:3206` (`ghostty_terminal_resize`)                                           |
-| `cols`, `rows`                                         | both                  | xterm `:836`, `:829`; libghostty `terminal.h:2674`, `:2681` (`TERMINAL_DATA_COLS`, `_ROWS`)                       |
-| `scrollbackRows`                                       | libghostty            | `terminal.h:2799` (`TERMINAL_DATA_SCROLLBACK_ROWS`). xterm has no name for the count (see below)                  |
-| `getLine`                                              | xterm                 | `IBuffer.getLine` `:1548`                                                                                         |
-| `PointTag`, and `active` `viewport` `screen` `history` | libghostty            | `point.h:77` (`GhosttyPointTag`); the four tags `:66`, `:69`, `:72`, `:75`                                        |
-| `Line`                                                 | xterm, shortened      | `IBufferLine` `:1596`. Named for what `getLine` returns                                                           |
-| `Line.wrap`                                            | libghostty            | `screen.h:281` (`ROW_DATA_WRAP`): this row goes on in the next row                                                |
-| `Line.wrapContinuation`                                | libghostty            | `screen.h:288` (`ROW_DATA_WRAP_CONTINUATION`): this row goes on from the row above                                |
-| `Line.translateToString(trimRight?)`                   | xterm                 | `IBufferLine.translateToString` `:1632`. libghostty has no row text                                               |
-| `registerOscHandler(ident)`                            | xterm                 | `IParser.registerOscHandler` `:1864` (on `parser` `:852`; we drop the `parser.`)                                  |
-| `OscSequence`                                          | libghostty, shortened | `GhosttyTerminalUnknownOscSequence` `terminal.h:637`                                                              |
-| `OscSequence.data`                                     | xterm                 | the callback's `data` `:1864`. It is what follows `ident;`. libghostty's `content` keeps the number               |
-| `OscSequence.terminator`, `"ST"`, `"BEL"`              | libghostty            | `terminal.h:657` (`terminator`); `osc.h:122`, `:125` (`OSC_TERMINATOR_ST`, `_BEL`)                                |
-| `OscSequence.markerId`                                 | xterm, joined         | `IMarker` `:483` and its `id` `:487`. `markerId` says it is an id and not an object                               |
-| `markerLine(id)`                                       | xterm, joined         | `IMarker.line` `:493`. Ours gives none where xterm gives -1                                                       |
-| `disposeMarker(id)`                                    | xterm, joined         | `IDisposable.dispose` `:467`, as `IMarker` extends it `:483`                                                      |
-| `onWriteParsed`                                        | xterm                 | `Terminal.onWriteParsed` `:976`                                                                                   |
-| `onResize`                                             | xterm                 | `Terminal.onResize` `:983`, same `{ cols, rows }`                                                                 |
-| `onMarkerDispose`                                      | xterm, joined         | `IMarker.onDispose` `:503`. On the terminal, so the name says which thing is disposed                             |
-| `scrollback` (layer option)                            | xterm                 | `ITerminalOptions.scrollback` `:251`. Same meaning as libghostty's `SCROLLBACK_MAX_LINES` `terminal.h:2373`       |
-| `TerminalError.reason` `disposed`                      | xterm                 | `Terminal.dispose` `:1205`: "once the terminal is disposed it should not be used again"                           |
-| `TerminalCore`                                         | **ours**              | Both libraries say `Terminal` (xterm `:813`, libghostty `types.h:196`). The brief fixed `TerminalCore`; see below |
-| `TerminalError`, `TerminalError.reason` `binding`      | **ours**              | Neither library has an error for "the layer under the service threw"                                              |
+| Name                                                   | From                  | Where in the reference                                                                                      |
+| ------------------------------------------------------ | --------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `write`                                                | both, same word       | xterm `:1253`; libghostty `terminal.h:3293` (`ghostty_terminal_vt_write`)                                   |
+| `resize`                                               | both, same word       | xterm `:1034`; libghostty `terminal.h:3206` (`ghostty_terminal_resize`)                                     |
+| `cols`, `rows`                                         | both                  | xterm `:836`, `:829`; libghostty `terminal.h:2674`, `:2681` (`TERMINAL_DATA_COLS`, `_ROWS`)                 |
+| `scrollbackRows`                                       | libghostty            | `terminal.h:2799` (`TERMINAL_DATA_SCROLLBACK_ROWS`). xterm has no name for the count (see below)            |
+| `getLine`                                              | xterm                 | `IBuffer.getLine` `:1548`                                                                                   |
+| `PointTag`, and `active` `viewport` `screen` `history` | libghostty            | `point.h:77` (`GhosttyPointTag`); the four tags `:66`, `:69`, `:72`, `:75`                                  |
+| `Line`                                                 | xterm, shortened      | `IBufferLine` `:1596`. Named for what `getLine` returns                                                     |
+| `Line.wrap`                                            | libghostty            | `screen.h:281` (`ROW_DATA_WRAP`): this row goes on in the next row                                          |
+| `Line.wrapContinuation`                                | libghostty            | `screen.h:288` (`ROW_DATA_WRAP_CONTINUATION`): this row goes on from the row above                          |
+| `Line.translateToString(trimRight?)`                   | xterm                 | `IBufferLine.translateToString` `:1632`. libghostty has no row text                                         |
+| `registerOscHandler(ident)`                            | xterm                 | `IParser.registerOscHandler` `:1864` (on `parser` `:852`; we drop the `parser.`)                            |
+| `OscSequence`                                          | libghostty, shortened | `GhosttyTerminalUnknownOscSequence` `terminal.h:637`                                                        |
+| `OscSequence.data`                                     | xterm                 | the callback's `data` `:1864`. It is what follows `ident;`. libghostty's `content` keeps the number         |
+| `OscSequence.terminator`, `"ST"`, `"BEL"`              | libghostty            | `terminal.h:657` (`terminator`); `osc.h:122`, `:125` (`OSC_TERMINATOR_ST`, `_BEL`)                          |
+| `OscSequence.markerId`                                 | xterm, joined         | `IMarker` `:483` and its `id` `:487`. `markerId` says it is an id and not an object                         |
+| `markerLine(id)`                                       | xterm, joined         | `IMarker.line` `:493`. Ours gives none where xterm gives -1                                                 |
+| `disposeMarker(id)`                                    | xterm, joined         | `IDisposable.dispose` `:467`, as `IMarker` extends it `:483`                                                |
+| `onWriteParsed`                                        | xterm                 | `Terminal.onWriteParsed` `:976`                                                                             |
+| `onResize`                                             | xterm                 | `Terminal.onResize` `:983`, same `{ cols, rows }`                                                           |
+| `onMarkerDispose`                                      | xterm, joined         | `IMarker.onDispose` `:503`. On the terminal, so the name says which thing is disposed                       |
+| `scrollback` (layer option)                            | xterm                 | `ITerminalOptions.scrollback` `:251`. Same meaning as libghostty's `SCROLLBACK_MAX_LINES` `terminal.h:2373` |
+| `TerminalError.reason` `disposed`                      | xterm                 | `Terminal.dispose` `:1205`: "once the terminal is disposed it should not be used again"                     |
+| `Terminal`                                             | both                  | xterm `:813`, libghostty `types.h:196`. Effect has a `Terminal` of its own, for the other end; see below    |
+| `TerminalError`, `TerminalError.reason` `binding`      | **ours**              | Neither library has an error for "the layer under the service threw"                                        |
 
 "Joined" means an xterm name plus a word that says what it belongs to, because our call is on the terminal and xterm's
 is on the marker.
@@ -111,8 +111,9 @@ Effect says the same thing, and it ends with the scope as xterm's `IDisposable` 
   registered, so the number is noise.
 - **Text of a line: xterm's `translateToString`.** libghostty has no row text, only cells. The cost is a function on a
   value that is otherwise plain data. It closes over a string, no handle.
-- **The service's own name: `TerminalCore`, kept.** Both libraries call the thing `Terminal`. The brief names the contract
-  `TerminalCore`, so I kept it. Renaming it `Terminal` is one word in five files, and the service key changes.
+- **The service's own name: `Terminal`.** Both libraries call the thing `Terminal`, and the owner ruled for it on
+  2026-12-17. Effect ships a `Terminal` service too. That one is what a program uses to talk to the terminal it runs in.
+  Ours is the terminal itself. The same name in two contexts is fine: a file that needs both renames one on import.
 - **A disposed terminal: xterm's `disposed`.** The first try said `closed`, which is Effect's word for a scope. The
   contract talks about a terminal, so xterm's word fits. The risk is a reader mixing "disposed marker" (gives none) with
   "disposed terminal" (an error). The doc comment says which is which.

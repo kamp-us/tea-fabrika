@@ -1,11 +1,11 @@
 /**
- * `TerminalCore` with no WebAssembly: lines in an array. It wraps nothing, prunes nothing and knows
+ * `Terminal` with no WebAssembly: lines in an array. It wraps nothing, prunes nothing and knows
  * one escape code, an OSC (`ESC ]` up to `ESC \` or BEL), which it reports when watched. Everything
  * else is text. Its only job is to show that the contract can be filled another way.
  */
 import { Effect, Layer, Option, PubSub, Stream } from "effect";
 
-import { type Line, type OscSequence, TerminalCore, TerminalError } from "./service.ts";
+import { type Line, type OscSequence, Terminal, TerminalError } from "./service.ts";
 
 interface Heard extends OscSequence {
   readonly ident: number;
@@ -16,7 +16,7 @@ const topic = <A>() => Effect.acquireRelease(PubSub.unbounded<A>(), PubSub.shutd
 const CONTENT = /^(\d+)(?:;(.*))?$/s;
 
 /**
- * Layer that provides `TerminalCore` over an array of lines.
+ * Layer that provides `Terminal` over an array of lines.
  *
  * **Details**
  *
@@ -30,9 +30,9 @@ const CONTENT = /^(\d+)(?:;(.*))?$/s;
 export const layer = (options: {
   readonly cols: number;
   readonly rows: number;
-}): Layer.Layer<TerminalCore> =>
+}): Layer.Layer<Terminal> =>
   Layer.effect(
-    TerminalCore,
+    Terminal,
     Effect.gen(function* () {
       const osc = yield* topic<Heard>();
       const parsed = yield* topic<void>();
