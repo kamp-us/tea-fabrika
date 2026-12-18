@@ -53,7 +53,7 @@ export interface Call {
   readonly input: string;
   readonly args: Readonly<Record<string, string>>;
 }
-export interface Request {
+interface Request {
   readonly fields: Fields;
   readonly replies: Readonly<Record<string, Fields>>;
 }

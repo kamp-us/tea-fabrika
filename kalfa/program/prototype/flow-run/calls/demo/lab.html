@@ -1,0 +1,1325 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Tracker · Read ticket</title>
+    <style>
+      /*
+ * fabrika's tokens: the built-in themes' colors,
+ * the type scale, spacing, shape and motion, then Manti's --manti-*
+ * tokens set from them, so a Manti part looks like the rest of a
+ * window and nothing of Manti's own palette shows.
+ *
+ * The colors and Manti's tokens are generated: each color is one file in tokens/color, what it is
+ * for, what it sits on and the contrast it must reach, and Manti's are tokens/manti.toml. The token
+ * build (src/build/tokens.ts, run as pnpm tokens) writes them into the two marked regions below,
+ * and themes.ts reads the same values from theme-colors.ts. pnpm lint fails when a region differs
+ * from what the TOML gives. The rest of this file is written by hand.
+ *
+ * Radix 3.0.0, gray slate, accent indigo: every color is a Radix step, used for that step's job
+ * (color principles, principle 5), or a bend its file names with its reason. Each is
+ * light-dark(<fabrika-light>, <fabrika>), so a window follows the system's look.
+ *
+ * What each color means is held strictly: the accent means "your turn" and nothing else; red means
+ * stuck or broken; amber running; green done. A line or a fill token is never a text color.
+ *
+ * It is unlayered, so it wins over Manti's layered defaults without !important. An app loads it
+ * after Manti's stylesheet and before its own rules.
+ */
+      :root {
+        color-scheme: light dark;
+
+        /* @generated colors from tokens/color by pnpm tokens: edit the TOML, never this */
+        /* The design's backgrounds. */
+        --scrim: light-dark(#00000066, #00000099); /* light black a6; dark black a8 */
+        --surface: light-dark(#fcfcfd, #111113); /* slate 1 */
+        --surface-card: light-dark(#f0f0f3, #212225); /* slate 3 */
+        --surface-hover: light-dark(#0000330f, #ddeaf814); /* slate a3 */
+        --surface-raised: light-dark(#fcfcfd, #18191b); /* light slate 1; dark slate 2 */
+        --surface-selected: light-dark(#0009321f, #d9edfe25); /* slate a5 */
+        --surface-sunken: light-dark(#f9f9fb, #0c0d0e); /* light slate 2; dark a bend */
+        --turn-fill: #3e63dd; /* indigo 9 */
+        --turn-fill-hover: light-dark(#3358d4, #5472e4); /* indigo 10 */
+
+        /* The design's borders. */
+        --border: light-dark(#00002f26, #d6ebfd30); /* slate a6 */
+        --border-faint: light-dark(#00002d17, #d3edf81d); /* slate a4, a bend */
+        --border-strong: light-dark(#00062e32, #d9edff40); /* slate a7 */
+        --focus: light-dark(#00051d74, #dfebfd6d); /* slate a9, a bend */
+        --wire: light-dark(#00083046, #d9edff5d); /* slate a8 */
+
+        /* The design's text. */
+        --done: light-dark(#203c25, #71d083); /* light grass 12; dark grass 11 */
+        --running: light-dark(#4f3422, #ffca16); /* light amber 12; dark amber 11 */
+        --stuck: light-dark(#641723, #ff9592); /* light red 12; dark red 11 */
+        --text-faint: light-dark(#0007149f, #f1f7feb5); /* slate a11 */
+        --text-primary: light-dark(#1c2024, #edeef0); /* slate 12 */
+        --turn-fg: #ffffff; /* a bend */
+        --turn-text: light-dark(#002bb7c5, #9eb1ff); /* light indigo a11; dark indigo 11 */
+
+        /* The design's names for other tokens. */
+        --closed: var(--text-faint);
+
+        /* The tile's backgrounds. */
+        --tile-wash: light-dark(#00005506, #d8f4f609); /* slate a2 */
+
+        /* The tile's names for other tokens. */
+        --tile-edge: var(--border-faint);
+        --tile-edge-hover: var(--border-strong);
+        --tile-edge-loud: var(--text-faint);
+        --tile-edge-on: var(--focus);
+        --tile-text: var(--text-faint);
+        --tile-text-on: var(--text-primary);
+        --tile-wash-on: var(--surface-hover);
+        /* @end generated colors */
+
+        /*
+	 * Type: Inter for the UI, mono only for typed things. The scale is px: each size is the number
+	 * its name says (Linear's body is 13px, macOS's 13pt). Not rem: today's app's root is 14px, so a
+	 * rem size drew 12.5% small (tracker ticket 108).
+	 */
+        --font: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+        --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+        --fs-title: 22px;
+        --fs-head: 15px;
+        --fs-body: 13px;
+        --fs-prose: 14px;
+        --fs-small: 12px;
+        --fs-micro: 11px;
+
+        /* Room, shape and motion. */
+        --s-1: 4px;
+        --s-2: 8px;
+        --s-3: 12px;
+        --s-4: 16px;
+        --s-5: 20px;
+        --s-6: 24px;
+        --s-8: 32px;
+        --s-10: 40px;
+        --r-sm: 4px;
+        --r: 6px;
+        --r-lg: 8px;
+        --r-xl: 12px;
+        --row-h: 32px;
+        --row-2h: 44px;
+        --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+        --fast: 120ms;
+
+        /* @generated manti from tokens/manti.toml by pnpm tokens: edit the TOML, never this */
+        --manti-font-sans: var(--font);
+        --manti-font-mono: var(--mono);
+        --manti-text-xs: var(--fs-micro);
+        --manti-text-sm: var(--fs-small);
+        --manti-text-base: var(--fs-body);
+        --manti-text-lg: var(--fs-prose);
+        --manti-text-xl: var(--fs-head);
+        --manti-text-2xl: var(--fs-title);
+        --manti-bg: var(--surface-sunken);
+        --manti-bg-subtle: var(--surface);
+        --manti-surface: var(--surface);
+        --manti-surface-raised: var(--surface-raised);
+        --manti-surface-sunken: var(--surface-sunken);
+        --manti-overlay: var(--scrim);
+        --manti-border: var(--border);
+        --manti-border-strong: var(--border-strong);
+        --manti-text: var(--text-primary);
+        --manti-text-muted: var(--text-faint);
+        --manti-text-subtle: var(--text-faint);
+        --manti-link: var(--text-primary);
+        --manti-fill-subtle: var(--surface-hover);
+        --manti-fill: var(--surface-hover);
+        --manti-fill-strong: var(--surface-selected);
+        --manti-focus-ring: var(--focus);
+        --manti-focus-ring-width: 2px; /* the ring's width, as ours is (1.4.11) */
+        --manti-focus-ring-offset: 2px; /* the ring's gap, as ours is */
+        --manti-selection-bg: var(--surface-selected);
+        --manti-selection-text: var(--text-primary);
+        --manti-accent-fill: var(--turn-fill);
+        --manti-text-on-accent: var(--turn-fg);
+        --manti-danger-text: var(--stuck);
+        --manti-danger-icon: var(--stuck);
+        --manti-danger-border: var(--stuck);
+        --manti-warning-text: var(--running);
+        --manti-panel-tint: var(--surface-raised);
+        --manti-panel-tint-strong: var(--surface-raised);
+        --manti-panel-tint-pressed: var(--surface-hover);
+        --manti-panel-border: var(--border);
+        --manti-panel-blur: none; /* popovers are opaque, no glass (popovers.md) */
+        --manti-radius-xs: var(--r-sm);
+        --manti-radius-sm: var(--r);
+        --manti-radius-md: var(--r-lg);
+        --manti-radius-lg: var(--r-xl);
+        --manti-radius-xl: var(--r-xl);
+        --manti-radius-2xl: var(--r-xl);
+        --manti-space-1: var(--s-1);
+        --manti-control-height-sm: 28px; /* ui-on-manti records it as the one raw value */
+        --manti-control-height-md: var(--row-h);
+        --manti-control-height-lg: var(--row-2h);
+        --manti-duration-fast: var(--fast);
+        --manti-ease-smooth: var(--ease-out);
+        --manti-ease-soft: var(--ease-out);
+        /* @end generated manti */
+      }
+
+      /* A keycap: our size and border, in the UI's own sans, as Linear's are (popovers.md). */
+      [data-scope="kbd"][data-part="root"] {
+        --manti-kbd-radius: var(--r-sm);
+        --manti-kbd-padding-x: var(--s-1);
+        --manti-kbd-padding-y: 0;
+        --manti-kbd-font-size: var(--fs-micro);
+        --manti-kbd-border-width: 1px;
+        box-sizing: border-box;
+        min-width: 17px;
+        height: 17px;
+        background: transparent;
+        color: var(--text-faint);
+        font-family: var(--manti-font-sans);
+        line-height: 1;
+      }
+
+      /* fabrika/: frame and checklist rules. Manti and the shared tokens load before this sheet. */
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body,
+      #root {
+        min-height: 100%;
+        margin: 0;
+      }
+      body {
+        background: var(--surface);
+        color: var(--text-primary);
+        font-family: var(--font);
+        font-size: var(--fs-body);
+        line-height: 1.5;
+      }
+      button,
+      input {
+        font: inherit;
+      }
+      .screen {
+        max-width: 48rem;
+        margin-inline: auto;
+        padding: var(--s-6) var(--s-4);
+      }
+      .screen h1 {
+        font-size: var(--fs-title);
+        line-height: 1.3;
+      }
+      .screen p {
+        max-width: 65ch;
+      }
+      .screen-command {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: start;
+        gap: var(--s-3);
+      }
+      .screen-command code {
+        flex: 1 1 24rem;
+        min-width: 0;
+        padding: var(--s-3);
+        font-family: var(--mono);
+        background: var(--surface-sunken);
+        overflow-wrap: anywhere;
+        white-space: pre-wrap;
+      }
+      .screen-facts {
+        display: grid;
+        gap: var(--s-2);
+      }
+      .screen-facts dt {
+        color: var(--text-faint);
+      }
+      .screen-facts dd {
+        margin: 0;
+        font-family: var(--mono);
+        overflow-wrap: anywhere;
+      }
+      /* The frame fills the window: the top bar, the workspace's tiles, then the status bar. */
+      .frame {
+        height: 100dvh;
+        display: flex;
+        flex-direction: column;
+      }
+      .topbar {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        gap: var(--s-2);
+        padding: var(--s-1) var(--s-3);
+        border-bottom: 1px solid var(--border);
+        font-family: var(--mono);
+        font-size: var(--fs-small);
+      }
+      /* The area the tiles are drawn in: the window tells tezgah's geometry this box's size. */
+      .area {
+        flex: 1;
+        display: flex;
+        min-width: 0;
+        min-height: 0;
+      }
+      /*
+ * One workspace (Layout.tsx): the main and each part lay out in a row or a column, each part
+ * taking its percent as its grow, with a divider of libfabrika's GAP between two parts (0492). Tiles
+ * never touch.
+ */
+      .desk {
+        flex: 1;
+        display: flex;
+        min-width: 0;
+        min-height: 0;
+      }
+      .part {
+        display: flex;
+        flex: 0 1 0;
+        min-width: 0;
+        min-height: 0;
+      }
+      .flow-row {
+        flex-direction: row;
+      }
+      .flow-column {
+        flex-direction: column;
+      }
+      /* Its width and the desk's padding are libfabrika's GAP, set inline from that one number. */
+      .divider {
+        flex-grow: 0;
+        flex-shrink: 0;
+      }
+      /* A tile: one 1px edge, slate a4 at rest; the focused one's edge at slate a9 (the tile guidelines). */
+      .tile {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+        min-height: 0;
+        overflow: hidden;
+        border-radius: var(--r-lg);
+        outline: 1px solid var(--tile-edge);
+        outline-offset: -1px;
+        background: var(--surface);
+      }
+      .tile.focused {
+        outline-color: var(--tile-edge-on);
+      }
+      .tile.disconnected {
+        opacity: 0.6;
+      }
+      /* The title bar: 20px, mono, on the wash, no line under it. Slot, name, state, then the id. */
+      .titlebar {
+        display: flex;
+        flex: none;
+        align-items: center;
+        gap: var(--s-2);
+        height: var(--s-5);
+        padding-inline: var(--s-3);
+        overflow: hidden;
+        background: var(--tile-wash);
+        color: var(--tile-text);
+        font: 400 var(--fs-small) / var(--s-5) var(--mono);
+        white-space: nowrap;
+        user-select: none;
+      }
+      .titlebar:hover {
+        color: var(--tile-text-on);
+      }
+      /* Focus lifts the wash and sets the name at slate 12, weight 500: weight is the cue beside color. */
+      .tile.focused .titlebar {
+        background: var(--tile-wash-on);
+      }
+      .tile.focused .tile-name {
+        color: var(--tile-text-on);
+        font-weight: 500;
+      }
+      /* The name cuts first; the state and the id are never cut. */
+      .tile-name {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .tile-mark,
+      .tile-state,
+      .tile-id {
+        flex: none;
+      }
+      .tile-state::before {
+        content: "·" / "";
+        padding-right: var(--s-2);
+      }
+      /* The close question waits on the person, so it reads at the high step. */
+      .tile-state.question {
+        color: var(--tile-text-on);
+      }
+      .tile-id {
+        margin-left: auto;
+        font-variant-numeric: tabular-nums;
+      }
+      /*
+ * A strip: a tile this window folds at its size (0277), drawn where it sits, its part as thin as
+ * Layout.tsx sets it. The tile's edge and wash, its name upright in a row, cut with an ellipsis.
+ * Its ring is the focused tile's edge at 2px (the tile guidelines). Nothing on it moves.
+ */
+      .strip {
+        flex: 1;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 0;
+        min-height: 0;
+        margin: 0;
+        padding: 0;
+        overflow: hidden;
+        border: 0;
+        border-radius: var(--r-lg);
+        outline: 1px solid var(--tile-edge);
+        outline-offset: -1px;
+        background: var(--tile-wash);
+        color: var(--tile-text);
+        font: 400 var(--fs-small) / var(--s-5) var(--mono);
+        white-space: nowrap;
+        cursor: pointer;
+      }
+      .strip:hover {
+        outline-color: var(--tile-edge-hover);
+        color: var(--tile-text-on);
+      }
+      .strip:focus-visible {
+        outline: 2px solid var(--tile-edge-on);
+        outline-offset: -2px;
+        color: var(--tile-text-on);
+      }
+      .strip-name {
+        min-width: 0;
+        min-height: 0;
+        max-width: 100%;
+        max-height: 100%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .strip-row .strip-name {
+        writing-mode: vertical-rl;
+      }
+      .tile-body {
+        flex: 1;
+        min-width: 0;
+        min-height: 0;
+        overflow: auto;
+        padding: var(--s-3);
+      }
+      /* The tile guideline's empty state: one word where the content will start, also on an ended tile. */
+      .tile-empty {
+        margin: 0;
+        color: var(--tile-text);
+        font-size: var(--manti-text-base);
+      }
+      /*
+ * The status bar: more about the focused tile, the prefix line while armed, the close ask. Always one
+ * line of the same height, so arming the prefix moves no tile (the tile guidelines: one line in all
+ * layouts). What runs out is cut with an ellipsis, and the prefix line's two ends never are.
+ */
+      .statusbar {
+        flex: none;
+        display: flex;
+        column-gap: var(--s-2);
+        height: var(--s-5);
+        padding: 0 var(--s-3);
+        overflow: hidden;
+        color: var(--tile-text);
+        font: 400 var(--fs-small) / var(--s-5) var(--mono);
+        white-space: nowrap;
+      }
+      .statusbar.on {
+        color: var(--tile-text-on);
+      }
+      .statusbar .says,
+      .statusbar .hints {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      /* The prefix line (modes M3): its mode word, the hints with a dot after all but the last, and the way
+ * out pinned at the right end. */
+      .statusbar .mode,
+      .statusbar .way-out {
+        flex: none;
+      }
+      .statusbar .way-out {
+        margin-left: auto;
+      }
+      .statusbar .hint:not(:last-child)::after {
+        content: "·" / "";
+        padding: 0 var(--s-2);
+      }
+      .checklist {
+        max-width: 56rem;
+      }
+      .checklist-items {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+      .checklist-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--s-2);
+        padding-block: var(--s-2);
+        border-bottom: 1px solid var(--border-faint);
+      }
+      .checklist-row [data-scope="checkbox"][data-part="root"] {
+        flex: 1 1 12rem;
+        min-width: 0;
+      }
+      .checklist-name {
+        overflow-wrap: anywhere;
+        white-space: normal;
+      }
+      .checklist-state {
+        color: var(--text-faint);
+      }
+      .checklist-left {
+        margin-block: var(--s-3);
+      }
+      .checklist form {
+        max-width: 36rem;
+      }
+      .checklist input {
+        max-width: 100%;
+      }
+      .checklist-refusal {
+        overflow-wrap: anywhere;
+        margin-block: var(--s-2);
+      }
+      .sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+        border: 0;
+      }
+      @media (prefers-contrast: more) {
+        .tile,
+        .strip {
+          outline-color: var(--wire);
+        }
+        .tile.focused,
+        .strip:focus-visible {
+          outline: 2px solid var(--tile-edge-loud);
+          outline-offset: -2px;
+        }
+        .titlebar,
+        .strip,
+        .tile-empty {
+          color: var(--text-primary);
+        }
+      }
+      @media (forced-colors: active) {
+        .tile,
+        .strip {
+          outline-color: CanvasText;
+        }
+        .tile.focused,
+        .strip:focus-visible {
+          outline: 2px solid Highlight;
+          outline-offset: -2px;
+        }
+        .tile.disconnected {
+          opacity: 1;
+          outline-style: dashed;
+        }
+      }
+
+      .frame {
+        height: auto;
+        min-height: 100dvh;
+      }
+      .topbar,
+      .titlebar,
+      .statusbar {
+        height: auto;
+        min-height: 28px;
+        line-height: 1.5;
+        flex-wrap: wrap;
+        padding-block: 4px;
+        white-space: normal;
+      }
+      .area {
+        padding: 4px;
+        background: var(--surface-sunken);
+      }
+      .tile {
+        overflow: visible;
+      }
+      .tile-body {
+        overflow: visible;
+      }
+      .program {
+        max-width: 70rem;
+        margin-inline: auto;
+        padding: 32px 24px;
+        display: grid;
+        gap: 24px;
+        min-width: 0;
+        overflow-wrap: anywhere;
+      }
+      h1,
+      h2,
+      h3,
+      p,
+      pre,
+      dl,
+      ol {
+        margin: 0;
+      }
+      h1 {
+        font-size: var(--fs-title);
+        line-height: 1.3;
+      }
+      h2 {
+        font-size: var(--fs-head);
+      }
+      h3 {
+        font-size: var(--fs-body);
+      }
+      .muted,
+      dt {
+        color: var(--text-faint);
+      }
+      .intro {
+        display: grid;
+        gap: 8px;
+      }
+      .intro p {
+        max-width: 80ch;
+      }
+      .scenarios {
+        display: grid;
+        gap: 12px;
+      }
+      .actions {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      button {
+        font: inherit;
+        min-height: 32px;
+        padding: 4px 12px;
+        border: 1px solid var(--border-strong);
+        border-radius: var(--r);
+        color: var(--text-primary);
+        background: var(--surface-raised);
+        cursor: pointer;
+        text-align: left;
+      }
+      button:hover {
+        background: var(--surface-hover);
+      }
+      .type-controls label {
+        display: grid;
+        gap: var(--s-1);
+        min-width: 0;
+      }
+      .type-controls {
+        align-items: end;
+      }
+      .type-controls select {
+        max-width: 100%;
+        min-height: var(--row-h);
+        padding: var(--s-1) var(--s-2);
+        font: inherit;
+        color: var(--text-primary);
+        background: var(--surface-raised);
+        border: 1px solid var(--border-strong);
+        border-radius: var(--r);
+      }
+      .type-example {
+        margin-block-start: var(--s-3);
+      }
+      button:focus-visible,
+      .type-controls select:focus-visible,
+      .events:focus-visible,
+      summary:focus-visible {
+        outline: 2px solid var(--focus);
+        outline-offset: 2px;
+      }
+      button[aria-pressed="true"] {
+        background: var(--surface-selected);
+        font-weight: 600;
+      }
+      button.primary {
+        background: var(--turn-fill);
+        color: var(--turn-fg);
+        border-color: transparent;
+      }
+      button.primary:hover {
+        background: var(--turn-fill-hover);
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+      .statusbar .end {
+        margin-left: auto;
+      }
+      .columns {
+        display: grid;
+        grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+        border-block: 1px solid var(--border);
+        gap: 24px;
+      }
+      .pane {
+        display: grid;
+        align-content: start;
+        gap: 16px;
+        padding-block: 16px;
+        min-width: 0;
+      }
+      .pane + .pane {
+        border-left: 1px solid var(--border-faint);
+        padding-left: 24px;
+      }
+      .stack {
+        display: grid;
+        gap: 12px;
+      }
+      .card {
+        display: grid;
+        gap: 8px;
+        padding: 12px 16px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: var(--r-lg);
+      }
+      .heading-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .facts {
+        display: grid;
+        grid-template-columns: minmax(92px, auto) 1fr;
+        gap: 4px 12px;
+        font-size: var(--fs-small);
+      }
+      dd {
+        margin: 0;
+      }
+      .tag {
+        font-family: var(--mono);
+        font-size: var(--fs-small);
+      }
+      .done {
+        color: var(--done);
+      }
+      .stuck {
+        color: var(--stuck);
+      }
+      .running {
+        color: var(--running);
+      }
+      .brief {
+        background: var(--surface-sunken);
+        padding: 8px 12px;
+        border-radius: var(--r-sm);
+        display: grid;
+        gap: 2px;
+      }
+      .brief strong {
+        font-weight: 600;
+      }
+      .brief ul {
+        padding-left: 20px;
+        margin: 0;
+      }
+      .difference {
+        padding: 8px 12px;
+        border-left: 3px solid var(--stuck);
+        background: var(--surface-sunken);
+      }
+      .events {
+        padding-left: 20px;
+        display: grid;
+        gap: 4px;
+        max-height: 180px;
+        overflow: auto;
+      }
+      .steps {
+        padding-left: 21px;
+        display: grid;
+        gap: 8px;
+      }
+      .steps li button {
+        width: 100%;
+      }
+      .steps li[aria-current="step"] {
+        font-weight: 600;
+      }
+      .code {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        font-family: var(--mono);
+        font-size: var(--fs-small);
+        padding: 12px;
+        background: var(--surface-sunken);
+        border-radius: var(--r-sm);
+      }
+      summary {
+        cursor: pointer;
+        padding: 4px 0;
+        font-weight: 600;
+      }
+      .sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+      }
+      @media (max-width: 740px) {
+        .program {
+          padding: 20px 12px;
+        }
+        .columns {
+          grid-template-columns: minmax(0, 1fr);
+          gap: 0;
+        }
+        .pane + .pane {
+          border-top: 1px solid var(--border-faint);
+          border-left: none;
+          padding-left: 0;
+        }
+      }
+      @media (forced-colors: active) {
+        button[aria-pressed="true"] {
+          outline: 1px solid Highlight;
+        }
+        .difference {
+          border-color: CanvasText;
+        }
+        button.primary {
+          color: ButtonText;
+          background: ButtonFace;
+          border-color: ButtonText;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="frame">
+      <header class="topbar">
+        <span>tea-fabrika</span><span>Tracker · program calls</span><span>Offline prototype</span>
+      </header>
+      <main class="area">
+        <section class="tile focused" aria-label="Tracker read ticket prototype">
+          <header class="titlebar">
+            <span class="tile-mark" aria-hidden="true">•</span
+            ><span class="tile-name">read_ticket.fab</span
+            ><span class="tile-state" id="process-state">Waiting</span
+            ><span class="tile-id">@tracker</span>
+          </header>
+          <div class="tile-body">
+            <div class="program">
+              <div class="intro">
+                <h1>Which ticket brief reaches each caller?</h1>
+                <p class="muted">
+                  Two flows read ticket 7. Edit the ticket, deliver the replies in reverse order,
+                  then check which version each flow gets.
+                </p>
+              </div>
+              <details>
+                <summary>How read_ticket.fab gets its types</summary>
+                <div class="columns">
+                  <div class="pane">
+                    <pre class="code" id="source-read"></pre>
+                  </div>
+                  <div class="pane">
+                    <h2>Before the flow starts</h2>
+                    <p>
+                      The proposed <code>args --ticket</code> names the argument. The checker
+                      follows <code>$ticket</code> to the <code>read</code> input in Tracker’s
+                      declaration. It can do this while Tracker is stopped.
+                    </p>
+                    <p>
+                      The checker looks at every use of <code>$ticket</code>. It picks the single
+                      declared type that fits every destination. If no type fits, it points to the
+                      conflicting uses and refuses the script.
+                    </p>
+                    <h2>When Tracker answers</h2>
+                    <p>
+                      <code>lookup</code> names this read. A <code>found</code> reply supplies the
+                      promised <code>brief</code>. The caller receives that version in
+                      <code>done</code>. A <code>missing</code> reply stops the flow.
+                    </p>
+                  </div>
+                </div>
+                <div class="card type-example">
+                  <h3>Try two uses of $ticket in land.fab</h3>
+                  <p class="muted">
+                    Sample input types. Change the declarations or swap the two lines.
+                  </p>
+                  <div class="actions type-controls">
+                    <label for="ticket-types">
+                      Input types (read_ticket / push)
+                      <select id="ticket-types">
+                        <option value="ticket-union">Ticket / Ticket or PR</option>
+                        <option value="union-ticket">Ticket or PR / Ticket</option>
+                        <option value="ticket-pr">Ticket / PR</option>
+                        <option value="union-union">Ticket or PR / Ticket or PR</option>
+                      </select>
+                    </label>
+                    <button id="swap-ticket-uses" type="button">Swap statement order</button>
+                  </div>
+                  <pre class="code" id="type-example-source">
+from . use read_ticket
+from /packs/fabrika use push
+
+args --ticket
+
+read_ticket --ticket $ticket as request
+push --ticket $ticket as publisher</pre>
+                  <p id="type-example-result" role="status" aria-live="polite"></p>
+                </div>
+              </details>
+              <div class="scenarios">
+                <div class="heading-row">
+                  <h2>Try a scenario</h2>
+                  <p class="muted">Select to reset the simulation</p>
+                </div>
+                <div class="actions" id="scenarios" aria-label="Walkthroughs"></div>
+              </div>
+              <div class="columns">
+                <section class="pane" aria-labelledby="state-heading">
+                  <h2 id="state-heading">Current state</h2>
+                  <div class="card">
+                    <div class="heading-row">
+                      <h3>Tracker · ticket 7</h3>
+                      <span class="tag" id="tracker-id"></span>
+                    </div>
+                    <div id="latest"></div>
+                  </div>
+                  <div class="stack" id="requests"></div>
+                  <div id="wrong" hidden></div>
+                </section>
+                <section class="pane" aria-labelledby="walk-heading">
+                  <h2 id="walk-heading">Walkthrough</h2>
+                  <p class="muted" id="description"></p>
+                  <ol class="steps" id="steps"></ol>
+                  <div class="stack">
+                    <div class="heading-row">
+                      <h2>Event log</h2>
+                      <span class="tag muted" id="count"></span>
+                    </div>
+                    <ol class="events" id="events" aria-label="Event log" tabindex="0"></ol>
+                    <p id="notice" role="status" aria-live="polite"></p>
+                  </div>
+                  <section class="stack">
+                    <h2>Free play</h2>
+                    <p class="muted">
+                      Send any request or reply. Invalid actions are refused and logged.
+                    </p>
+                    <div class="actions" id="free-play"></div>
+                  </section>
+                </section>
+              </div>
+              <section class="stack">
+                <h2>The two callers</h2>
+                <div class="columns">
+                  <div class="pane">
+                    <details open>
+                      <summary>land.fab</summary>
+                      <pre class="code" id="source-land"></pre>
+                    </details>
+                  </div>
+                  <div class="pane">
+                    <details open>
+                      <summary>inspect.fab</summary>
+                      <pre class="code" id="source-inspect"></pre>
+                    </details>
+                  </div>
+                </div>
+              </section>
+              <p class="muted">
+                Throwaway simulation. Reopening serializes and restores the in-memory rows. The
+                companion SQLite experiment tests a real close and reopen.
+              </p>
+            </div>
+          </div>
+        </section>
+      </main>
+      <footer class="statusbar">
+        <span>Prototype · simulated messages</span><span class="end">offline</span>
+      </footer>
+    </div>
+    <script>
+      /* Pure logic: one request, its authenticated source, saved reply, and delivery. */
+      const initial = () => ({
+        source: "tracker-1",
+        revision: 1,
+        latest: null,
+        requests: {},
+        events: [],
+        reopens: 0,
+      });
+      const brief = (revision) => ({
+        ticket: 7,
+        revision,
+        title: "Help text",
+        criteria: ["Keep --help", revision === 1 ? "Use one example" : "Show both spellings"],
+      });
+      const callers = {
+        a: { caller: "t7", program: "land", target: "builder.write" },
+        b: { caller: "audit-7", program: "inspect", target: "inspector.check" },
+        d: { caller: "t7-new", program: "land", target: "builder.write" },
+      };
+      function transition(state, action) {
+        const next = structuredClone(state);
+        const log = (text, accepted = true) => {
+          next.events.push({ text, accepted });
+          return next;
+        };
+        const row = next.requests[action.id];
+        if (action.kind === "open") {
+          if (row) return log("Request " + action.id + " already exists.", false);
+          next.requests[action.id] = {
+            id: action.id,
+            ...callers[action.id],
+            source: next.source,
+            label: "lookup",
+            ticket: 7,
+            state: "waiting",
+            reply: null,
+            delivery: null,
+          };
+          return log(callers[action.id].caller + " opened request " + action.id + " for ticket 7.");
+        }
+        if (action.kind === "edit") {
+          if (next.revision === 2) return log("Ticket is already revision 2.", false);
+          next.revision = 2;
+          return log("Ticket 7 changed to revision 2.");
+        }
+        if (action.kind === "reopen") {
+          const restored = JSON.parse(JSON.stringify(next));
+          restored.reopens++;
+          restored.events.push({
+            text: "Reopened. Pending requests and saved replies restored.",
+            accepted: true,
+          });
+          return restored;
+        }
+        if (!row) return log("No request " + action.id + " exists.", false);
+        if (action.kind === "answer") {
+          const origin = action.origin || next.source;
+          if (row.state !== "waiting" || row.reply || row.source !== origin)
+            return log(
+              "Ignored reply " + row.id + ". It has already been saved or its source differs.",
+              false,
+            );
+          const payload =
+            action.event === "missing"
+              ? { why: "no such ticket" }
+              : { brief: brief(next.revision) };
+          row.reply = { source: origin, event: action.event, payload };
+          if (payload.brief) next.latest = payload.brief;
+          return log(
+            "Saved " +
+              row.id +
+              " · " +
+              (payload.brief ? "revision " + payload.brief.revision : "missing") +
+              ".",
+          );
+        }
+        if (action.kind === "receive") {
+          const caller = action.caller || callers[action.id].caller;
+          const origin = action.origin || next.source;
+          if (
+            row.state !== "waiting" ||
+            !row.reply ||
+            row.caller !== caller ||
+            row.source !== origin ||
+            row.reply.source !== origin
+          )
+            return log(
+              "Refused receipt " +
+                row.id +
+                ". The request, caller, source or waiting state does not match.",
+              false,
+            );
+          const { event, payload } = row.reply;
+          row.state = "received";
+          row.delivery =
+            event === "found"
+              ? { outcome: "done", target: row.target, brief: payload.brief }
+              : { outcome: "stopped", why: payload.why };
+          return log(
+            row.caller +
+              " received " +
+              row.id +
+              " · " +
+              (row.delivery.brief
+                ? "revision " + row.delivery.brief.revision + " → " + row.target
+                : "stopped: " + row.delivery.why) +
+              ".",
+          );
+        }
+        return log("Unknown action.", false);
+      }
+    </script>
+    <script>
+      const actions = {
+        a: { label: "Land: request a", kind: "open", id: "a" },
+        fa: { label: "Tracker: reply to a", kind: "answer", id: "a", event: "found" },
+        edit: { label: "Edit ticket to revision 2", kind: "edit" },
+        b: { label: "Inspect: request b", kind: "open", id: "b" },
+        fb: { label: "Tracker: reply to b", kind: "answer", id: "b", event: "found" },
+        wrong: { label: "Land tries to receive b", kind: "receive", id: "b", caller: "t7" },
+        rb: { label: "Inspect: receive b", kind: "receive", id: "b" },
+        reopen: { label: "Close and reopen", kind: "reopen" },
+        ra: { label: "Land: receive a", kind: "receive", id: "a" },
+        replay: { label: "Replay receipt a", kind: "receive", id: "a" },
+        duplicate: { label: "Replay reply a", kind: "answer", id: "a", event: "found" },
+        d: { label: "Land again: request d", kind: "open", id: "d" },
+        missing: { label: "Tracker: missing d", kind: "answer", id: "d", event: "missing" },
+        rd: { label: "Land again: receive d", kind: "receive", id: "d" },
+        impostor: {
+          label: "Wrong source replies to a",
+          kind: "answer",
+          id: "a",
+          event: "found",
+          origin: "impostor",
+        },
+      };
+      const scenarios = [
+        {
+          name: "Two callers, changed ticket",
+          note: "Land requests revision 1. Inspect asks after the edit. Inspect receives its newer reply first. Reopen, then land receives its older reply.",
+          steps: ["a", "fa", "edit", "b", "fb", "rb", "reopen", "ra"],
+        },
+        {
+          name: "Wrong caller and replay",
+          note: "A wrong source, a caller trying to take another caller’s reply, and a repeated receipt should all be refused.",
+          steps: [
+            "a",
+            "impostor",
+            "fa",
+            "edit",
+            "b",
+            "fb",
+            "wrong",
+            "rb",
+            "duplicate",
+            "ra",
+            "replay",
+          ],
+        },
+        {
+          name: "Missing ticket",
+          note: "Tracker says the ticket cannot be found. The caller stops with that reason. The builder receives nothing.",
+          steps: ["d", "missing", "reopen", "rd"],
+        },
+      ];
+      let state = initial(),
+        selected = 0,
+        step = 0;
+      const get = (id) => document.getElementById(id);
+      function node(tag, text, className) {
+        const n = document.createElement(tag);
+        if (text !== undefined) n.textContent = text;
+        if (className) n.className = className;
+        return n;
+      }
+      function renderBrief(value) {
+        const n = node("div", undefined, "brief");
+        n.append(node("strong", `Revision ${value.revision} · ${value.title}`));
+        const list = node("ul");
+        for (const criterion of value.criteria) list.append(node("li", criterion));
+        n.append(list);
+        return n;
+      }
+      function addFact(dl, key, value) {
+        dl.append(node("dt", key), node("dd", value));
+      }
+      function renderRow(id) {
+        const row = state.requests[id] || null,
+          config = callers[id];
+        const card = node("article", undefined, "card");
+        const title = node("div", undefined, "heading-row");
+        title.append(
+          node("h3", `${config.program}.fab · ${config.caller}`),
+          node(
+            "span",
+            row
+              ? row.state === "received"
+                ? row.delivery.outcome === "done"
+                  ? "Delivered"
+                  : "Stopped"
+                : row.reply
+                  ? "Reply saved"
+                  : "Waiting"
+              : "Not started",
+            `tag ${row?.state === "received" ? (row.delivery.outcome === "done" ? "done" : "stuck") : row ? "running" : "muted"}`,
+          ),
+        );
+        card.append(title);
+        const dl = node("dl", undefined, "facts");
+        addFact(dl, "Request ID", row ? row.id : "—");
+        addFact(dl, "Call label", row?.label || "lookup");
+        addFact(dl, "Source", row?.source || "—");
+        addFact(dl, "Matched reply", row?.reply?.event || "—");
+        addFact(
+          dl,
+          "Caller receives",
+          row?.delivery
+            ? row.delivery.outcome === "done"
+              ? `done → @${row.delivery.target}`
+              : `stopped · ${row.delivery.why}`
+            : "—",
+        );
+        card.append(dl);
+        if (row?.reply?.payload.brief) {
+          card.append(
+            node("span", row.delivery ? "Delivered brief" : "Saved reply brief", "muted"),
+            renderBrief(row.reply.payload.brief),
+          );
+        }
+        return card;
+      }
+      function render() {
+        get("tracker-id").textContent = state.source;
+        get("process-state").textContent = `Revision ${state.revision}`;
+        const latest = get("latest");
+        latest.replaceChildren();
+        latest.append(
+          node("p", `Current ticket revision ${state.revision}`),
+          node("p", "Latest saved ticket brief", "muted"),
+        );
+        latest.append(
+          state.latest ? renderBrief(state.latest) : node("p", "No brief saved yet.", "muted"),
+        );
+        get("requests").replaceChildren();
+        for (const id of ["a", "b"])
+          if (selected !== 2 || state.requests[id]) get("requests").append(renderRow(id));
+        if (state.requests.d || selected === 2) get("requests").append(renderRow("d"));
+        const wrong = get("wrong"),
+          older = Object.values(state.requests).find(
+            (row) =>
+              row.reply?.payload.brief &&
+              state.latest &&
+              row.reply.payload.brief.revision !== state.latest.revision,
+          );
+        wrong.hidden = !older;
+        if (older) {
+          wrong.className = "difference";
+          wrong.replaceChildren(
+            node("strong", "Reading the latest brief would be wrong"),
+            node(
+              "p",
+              `${older.caller} is matched to revision ${older.reply.payload.brief.revision}. Reading the latest ticket brief would give revision ${state.latest.revision}.`,
+            ),
+          );
+        }
+        const events = get("events");
+        events.replaceChildren();
+        if (!state.events.length) events.append(node("li", "No events yet.", "muted"));
+        for (const entry of state.events)
+          events.append(node("li", entry.text, entry.accepted ? "" : "stuck"));
+        events.scrollTop = events.scrollHeight;
+        get("count").textContent = `${state.events.length} events · ${state.reopens} reopens`;
+        get("notice").textContent = state.events.at(-1)?.text || "Ready.";
+        get("description").textContent = scenarios[selected].note;
+        const steps = get("steps");
+        steps.replaceChildren();
+        for (const [index, key] of scenarios[selected].steps.entries()) {
+          const li = node("li");
+          const button = node(
+            "button",
+            `${index < step ? "✓ " : ""}${actions[key].label}`,
+            index === step ? "primary" : "",
+          );
+          button.disabled = index !== step;
+          if (index === step) li.setAttribute("aria-current", "step");
+          button.onclick = () => {
+            step++;
+            state = transition(state, actions[key]);
+            render();
+            const next = steps.querySelector("button:not(:disabled)");
+            (next || get("scenarios").querySelector("[aria-pressed=true]")).focus();
+          };
+          li.append(button);
+          steps.append(li);
+        }
+        if (step === scenarios[selected].steps.length)
+          steps.append(node("li", "Walkthrough complete.", "done"));
+      }
+      for (const [index, scenario] of scenarios.entries()) {
+        const button = node("button", scenario.name);
+        button.setAttribute("aria-pressed", String(index === selected));
+        button.onclick = () => {
+          selected = index;
+          step = 0;
+          state = initial();
+          for (const [i, b] of [...get("scenarios").children].entries())
+            b.setAttribute("aria-pressed", String(i === selected));
+          render();
+        };
+        get("scenarios").append(button);
+      }
+      for (const action of Object.values(actions)) {
+        const button = node("button", action.label);
+        button.onclick = () => {
+          state = transition(state, action);
+          render();
+        };
+        get("free-play").append(button);
+      }
+      render();
+      // Precomputed examples from the prototype's checker. Order only changes the displayed source.
+      const ticketTypeExamples = {
+        "ticket-union": { type: "Ticket", reason: "A Ticket also fits Ticket or PR." },
+        "union-ticket": { type: "Ticket", reason: "A Ticket also fits Ticket or PR." },
+        "ticket-pr": { type: null, reason: "Neither declared type fits both uses." },
+        "union-union": { type: "Ticket or PR", reason: "Both uses accept either type." },
+      };
+      let pushFirst = false;
+      function showTicketTypeExample() {
+        const lines = [
+          "read_ticket --ticket $ticket as request",
+          "push --ticket $ticket as publisher",
+        ];
+        if (pushFirst) lines.reverse();
+        get("type-example-source").textContent =
+          "from . use read_ticket\nfrom /packs/fabrika use push\n\nargs --ticket\n\n" +
+          lines.join("\n");
+        const example = ticketTypeExamples[get("ticket-types").value];
+        const result = get("type-example-result");
+        const outcome = example.type
+          ? `Accepted · --ticket is ${example.type}.`
+          : "Refused · no common declared type.";
+        result.className = example.type ? "done" : "stuck";
+        result.textContent = `${outcome} ${example.reason} ${pushFirst ? "Push first." : "Read first."}`;
+      }
+      get("ticket-types").addEventListener("change", showTicketTypeExample);
+      get("swap-ticket-uses").addEventListener("click", () => {
+        pushFirst = !pushFirst;
+        showTicketTypeExample();
+      });
+      showTicketTypeExample();
+      get("source-read").textContent =
+        "use @tracker\n\nargs --ticket\noutputs brief\n\n@tracker read --ticket $ticket as lookup\n\n@lookup: found   -> done!\n@lookup: missing -> stopped!";
+      get("source-land").textContent =
+        "from . use read_ticket\nfrom /packs/fabrika use write, push, ci, review, deliver\n\nargs   --ticket read_ticket.ticket\n       --builder write.by\n       --reviewer review.by\ninputs fix builder.fix\noutputs head\n\nread_ticket --ticket $ticket as request\nwrite --by $builder as builder\npush --ticket $ticket as publisher\nci as ci\nreview --by $reviewer as reviewer\ndeliver as merger\n\n@request: done     -> @builder.write\n@request: stopped  -> stopped!\n@builder: ready    -> @publisher.push\n@builder: stuck    -> @builder.fix { notes: why } max 1\n                      then -> stopped!\n@publisher: pushed -> @ci.check\n@publisher: failed -> stopped!\n@ci: passed         -> @reviewer.check\n@ci: failed         -> @builder.fix { notes: why } max 3 per @reviewer: changes\n                       then -> stopped!\n@ci: canceled       -> stopped!\n@reviewer: changes  -> @builder.fix max 2\n                       then -> ? -> @builder.fix\n@reviewer: approved -> @merger.ready\n@reviewer: stuck    -> stopped!\n@merger: landed     -> done!\n@merger: failed     -> @builder.fix { notes: why } max 1\n                       then -> stopped!\n@merger: replaced   -> @ci.check max 3\n                       then -> stopped!\n@merger: withdrawn  -> stopped!";
+      get("source-inspect").textContent =
+        "from . use read_ticket\nfrom /packs/fabrika use inspect\n\nargs --ticket read_ticket.ticket\noutputs report\n\nread_ticket --ticket $ticket as request\ninspect as inspector\n\n@request: done     -> @inspector.check\n@request: stopped  -> stopped!\n@inspector: ready  -> done!\n@inspector: failed -> stopped!";
+    </script>
+  </body>
+</html>

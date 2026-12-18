@@ -4,6 +4,7 @@ import { compile, type Compiled } from "../compile.ts";
 import { F } from "../declare.ts";
 import { landArgs } from "../landing/programs.ts";
 import { project, registry, source } from "./fixtures.ts";
+import { complete, forward, Root } from "./route.ts";
 
 const reader = source("read_ticket");
 const main = source("land");
@@ -34,6 +35,33 @@ assert.equal(inspect.visible.events.done?.report?.kind, "text");
 assert.deepEqual(parent.visible.needs, ["tracker"]);
 assert.deepEqual(inspect.visible.needs, ["tracker"]);
 assert.equal(parent.questions[0]?.routes[0]?.name, "fix");
+
+// Project declarations are enough to compile. Only a start needs a process.
+const root = new Root();
+assert.throws(() => root.start(parent), /no start line/);
+root.configure("tracker");
+const binding = root.start(parent);
+assert.equal(root.start(inspect).get("tracker"), binding.get("tracker"));
+assert.equal(root.starts.length, 1);
+
+// Only the promised brief can leave the reader. An extra provider field
+// cannot escape, and an absent brief cannot be filled in at delivery.
+const brief = { ticket: 7, revision: 2, title: "Help text", criteria: ["Keep --help"] };
+const outcome = complete(child, "lookup", "found", { brief, providerCursor: "next" });
+assert.deepEqual(outcome, { outcome: "done", brief });
+assert.deepEqual(forward(parent, "request", outcome), {
+  to: "builder",
+  input: "write",
+  payload: { brief },
+});
+assert.deepEqual(forward(inspect, "request", outcome), {
+  to: "inspector",
+  input: "check",
+  payload: { brief },
+});
+assert.throws(() => complete(child, "lookup", "found", {}), /missing output brief/);
+assert.throws(() => forward(parent, "request", { outcome: "done" }), /caller needs brief/);
+console.log("OK: only the promised brief leaves the reader, and both callers need it");
 
 let rejected = 0;
 function rejects(label: string, result: Compiled, reason: string) {

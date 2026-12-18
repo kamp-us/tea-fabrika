@@ -1,3 +1,4 @@
+OK: only the promised brief leaves the reader, and both callers need it
 Rejected missing project dependency unknown-request
 Rejected unconfigured project missing-name
 Rejected unknown operation unknown-request

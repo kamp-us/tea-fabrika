@@ -1,6 +1,10 @@
 # Can two flows share Tracker and keep their own answers?
 
-Yes in this throwaway experiment. [Open the offline demo](demo/index.html) from a checkout. Try **Two callers, changed ticket**. The [recorded run](trace.txt) includes the separate SQLite check.
+Yes in this throwaway experiment. [Open the offline demo](demo/index.html) from a checkout. It works as a single file.
+
+- Click **Swap the lines**. Watch **Works for both**. The checker gets the same answer in either order.
+- Choose **Who gets each reply?** to follow ticket 7, one step at a time.
+- The [separate tester](demo/lab.html) has the event log, replay and missing tickets. The [recorded run](trace.txt) includes the SQLite check.
 
 ## The script under test
 
@@ -61,4 +65,4 @@ The call spelling and type inference are proposals. [The declaration fixture](fi
 
 The checker knows a shared field declaration and a declared case of a wider type. It can refuse two equivalent declarations created separately. It does not prove arbitrary schema compatibility or check the contents of every value. The example needs a fresh check of the callers when a declaration changes.
 
-The browser restores in-memory data. [The SQLite example](races.mjs) uses a temporary database and [follows the compiled routes](route.ts) up to the first send or stop. Caller identities, permissions, replies and process starts are fixtures. This cannot establish crash safety of the real ledger, provider delivery, or a complete landing run.
+The walkthrough illustrates the recorded results with sample data. The separate tester restores in-memory data. [The SQLite example](races.mjs) uses a temporary database and [follows the compiled routes](route.ts) up to the first send or stop. Caller identities, permissions, replies and process starts are fixtures. This cannot establish crash safety of the real ledger, provider delivery, or a complete landing run.
