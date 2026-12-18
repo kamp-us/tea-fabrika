@@ -261,7 +261,7 @@ Tab fills `@t8 raise`.
   ([the shared room](https://github.com/kamp-us/tea-fabrika/blob/7f34c35b8f6b2aff655eb95af34a490792b4ee50/.kalfa/research/fabsh-screen-makers.md)).
 - **Example:** the case that breaks it: the try's `ps` prints `@t7` and its newest step, with no id, no life and no
   starter. When t7 ends and a new flow takes the name `t7`, the two flows print the same row
-  ([3609](../../decisions/3609-a-process-is-its-id-saved-state-and-sends-follow-it-and-a-name-is-only-a-label.md)).
+  ([3609](https://github.com/kamp-us/tea-fabrika/issues/3607#issuecomment-7695866684)).
 - **Linear:** No Linear answer: Linear lists no processes. Its agent session has one of six state words.
 - **Elm or OTP:** Erlang's observer lists each process's Pid, a description, reductions, memory and MsgQ, with no
   state column.

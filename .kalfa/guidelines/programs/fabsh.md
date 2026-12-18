@@ -184,16 +184,16 @@ any other word      a program to start    the room's flow   build --ticket 7 --b
 ### Steps and names
 
 - A step line starts a process from a program: `review --by $reviewer as reviewer`. `as` gives it a name, and the name
-  is optional: a process with no name runs, and cannot be reached with `@` ([3594](../../decisions/3594-a-name-is-a-label-an-id-is-made-once-and-a-restart-keeps-the-id.md)).
+  is optional: a process with no name runs, and cannot be reached with `@` ([3594](https://github.com/kamp-us/tea-fabrika/issues/3494#issuecomment-7670136886)).
 - A name carries `@` wherever it points at something that exists, also as an argument: `stop @t7`,
   `--builder @forge`. It is bare only where it is made, after `as`. A program is not a process, so a program's name is
   always bare ([3631](../../decisions/3631-a-name-carries-at-wherever-it-is-used-and-is-bare-only-where-it-is-made.md)).
 - A name is a label. A process is its id: saved state and sends follow the id, a restart keeps it, and a fresh start
   under an old name is a new process that begins with nothing. A name is looked up once, when the line is read
-  ([3609](../../decisions/3609-a-process-is-its-id-saved-state-and-sends-follow-it-and-a-name-is-only-a-label.md)).
-- A name is free the moment its process is gone for good, and the event `released` says so. ([3609](../../decisions/3609-a-process-is-its-id-saved-state-and-sends-follow-it-and-a-name-is-only-a-label.md)).
+  ([3609](https://github.com/kamp-us/tea-fabrika/issues/3607#issuecomment-7695866684)).
+- A name is free the moment its process is gone for good, and the event `released` says so. ([3609](https://github.com/kamp-us/tea-fabrika/issues/3607#issuecomment-7695866684)).
 - A name lives in a flow or at the top. A room scopes no names. Lookup goes the flow's own steps, then the top
-  ([3594](../../decisions/3594-a-name-is-a-label-an-id-is-made-once-and-a-restart-keeps-the-id.md)).
+  ([3594](https://github.com/kamp-us/tea-fabrika/issues/3494#issuecomment-7670136886)).
 - You send to a name in the place where it was given. A name started at a room's prompt takes inputs from whoever
   holds `use` on that room. A script's steps take inputs only from that script. A full name such as `t7/builder` is
   for seeing (`ps`, `/proc`, the log), never for sending ([3580](https://github.com/kamp-us/tea-fabrika/issues/3571#issuecomment-7691006706)).
@@ -280,7 +280,7 @@ any other word      a program to start    the room's flow   build --ticket 7 --b
   set. Changing them is a typed input to the agent that asks first
   ([What is fabsh as a program that turns a line into a flow?](https://github.com/kamp-us/tea-fabrika/issues/3508#issuecomment-7679648304)).
 - Whatever a process does for an input, it does as that input's sender, and a message carries everyone behind it
-  ([3590](../../decisions/3590-whatever-a-process-does-for-an-input-it-does-as-that-inputs-sender.md), [3617](https://github.com/kamp-us/tea-fabrika/issues/3509#issuecomment-7717307969)).
+  ([3590](https://github.com/kamp-us/tea-fabrika/issues/3494#issuecomment-7670136886), [3617](https://github.com/kamp-us/tea-fabrika/issues/3509#issuecomment-7717307969)).
 - An agent's mode is ask by default: what it wires waits for its person's yes. Answering a question, setting a mode,
   changing access and changing an agent's config are permissions that start off for agents. The first language has no
   spelling for setting one ([3630](../../decisions/3630-no-rule-in-fabsh-names-a-kind-of-member-the-four-things-closed-to-agents-become-permissions-that-start-off.md)).
