@@ -67,8 +67,8 @@ again.
 _Avoid_: Committed, acked, done, settled
 
 **Restart**:
-A supervised **process** starting again after a **defect**, with the same **id**, **process name** and **journal**
-but a new **pid**. The failed **step** runs again first.
+A supervised **process** starting again after a **defect** with the same **process name** and **journal** but a
+new **pid**, running the failed **step** first. In the design, it also keeps its **id**.
 _Avoid_: Retry, respawn, reboot
 
 **Manual restart**:
