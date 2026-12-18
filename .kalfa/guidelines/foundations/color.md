@@ -26,7 +26,7 @@ a seventh pipe        sky again, with its own letter G; the letter tells the two
   comes with its word, a pipe color with its letter, and an actor's color with its name, and an agent's also with its
   mark's shape. An agent's color may reuse a pipe's hue, since it sits only on the agent's name, small mark and name
   tag, never on a wash or an edge; its exact shade may differ, and the brand work in the family language picks it later
-  (decided 2026-12-06). A person holds a hue, and an actor they started wears a shade of it ([3635](../../decisions/3635-an-actors-color-comes-from-the-person-who-started-it-a-hue-per-person-and-a-shade-for-each-thing-they-started.md), decided 2026-12-16).
+  (decided 2026-12-06). A person holds a hue, and an actor they started wears a shade of it ([3635](https://github.com/kamp-us/tea-fabrika/issues/3570#issuecomment-7794284086), decided 2026-12-16).
 - **Gray and tint climb the same ladder.** A plain pane goes from subtle gray to active gray; a pipe goes from subtle
   tint to active tint, by the same steps.
 - **Every value is a Radix step used for that step's job.** A step used for another job is a bend, written down with

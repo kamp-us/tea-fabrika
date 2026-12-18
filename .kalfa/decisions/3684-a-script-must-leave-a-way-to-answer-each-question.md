@@ -7,7 +7,7 @@ would let a flow pay for two repairs before anyone discovers they cannot answer 
 ## Considered options
 
 Checking each file by itself misses a caller that exposes the wrong input. Letting a person reach inside the
-caller would break the [rule that a script alone sends to its steps](3580-a-name-started-in-a-room-is-open-and-what-a-script-started-is-closed.md).
+caller would break the [rule that a script alone sends to its steps](https://github.com/kamp-us/tea-fabrika/issues/3571#issuecomment-7691006706).
 Following the inputs through the called scripts costs an extra check. It still cannot predict
 [who may answer](3630-no-rule-in-fabsh-names-a-kind-of-member-the-four-things-closed-to-agents-become-permissions-that-start-off.md)
 when the question opens.

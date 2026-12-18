@@ -52,7 +52,7 @@ words are ours. The client names no operation: each entry point declares the Git
 - **Ledger supplies, the rest are its customers.** Tracker, Pipeline and Program write facts to it
   and read them back.
 - **Pipeline and Tracker are partners.** A pipeline asks a question; the tracker shows it to a person.
-- **One question can appear in several places.** A flow asks with [`-> ?`](../decisions/3606-only-a-question-waits-for-a-person-a-notice-a-refusal-and-an-ended-step-never-do.md).
+- **One question can appear in several places.** A flow asks with [`-> ?`](https://github.com/kamp-us/tea-fabrika/issues/3573#issuecomment-7691007060).
   When Tracker shows it on a GitHub issue, a person can answer the same question there or in fabsh. The answer is an
   input to the flow. Conversation carries questions and answers between Tracker and chat. When a question has picks,
   the first valid pick settles it everywhere, whether made in chat, in Tracker's window, on the issue or in fabsh.

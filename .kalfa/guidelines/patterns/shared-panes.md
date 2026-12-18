@@ -41,8 +41,8 @@ scout's link drops                      its mark says "away"; about 10 minutes l
   and without it gets a refusal (decided 2026-12-06). Permissions has no relation for "may send this input" yet.
 - **Designed.** An agent sends whole lines, shown whole under its name as they begin, with no typing animation. It
   never types into the person's line.
-- **Designed.** `ctrl+c` clears the person's own line and touches no process ([3595](../../decisions/3595-fabsh-is-one-process-per-open-prompt-and-it-sends-one-input-per-line.md)). `stop` or `kill` ends an agent for
-  good ([3610](../../decisions/3610-a-persons-stop-or-kill-is-final-and-a-flow-that-is-gone-for-good-takes-its-steps-with-it.md)). An
+- **Designed.** `ctrl+c` clears the person's own line and touches no process ([3595](https://github.com/kamp-us/tea-fabrika/issues/3508#issuecomment-7679648304)). `stop` or `kill` ends an agent for
+  good ([3610](https://github.com/kamp-us/tea-fabrika/issues/3607#issuecomment-7695866684)). An
   agent's arrival and its lines never move focus. A handover is said in one line each way.
 - **Designed.** Following another pane, as Zed's follow does, is out: it keeps the person watching in one place and
   acting in another.

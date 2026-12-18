@@ -25,7 +25,7 @@ args.
   one was taken as a try.
 - A send always means one id, never a name. A name is looked up once, when the line is read, and an edge holds the id.
   Once that process is gone, its inbox refuses a send it never accepted. An exact authenticated retry of an accepted
-  send gets the [original receipt](3647-an-exact-send-retry-gets-its-first-receipt.md). Neither reaches the new holder.
+  send gets the [original receipt](https://github.com/kamp-us/tea-fabrika/issues/3510#issuecomment-7795680063). Neither reaches the new holder.
 - Build order: first a small check at the door, where a fresh send (3647) carries the id it looked up and the inbox
   refuses it if the live process has another id. Re-keying every stream by id comes later, not for the first run. The check is an
   idea, not a design: nobody has designed or sized it, and it may turn out to need more of the re-keying than hoped.

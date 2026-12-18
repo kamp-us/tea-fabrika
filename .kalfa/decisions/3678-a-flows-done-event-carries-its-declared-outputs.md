@@ -7,7 +7,7 @@ and lets the checker catch a missing field before anyone starts the flow.
 
 ## Consequences
 
-- [Outputs show what is true now. Events tell what happened.](3588-a-program-emits-events-and-a-flow-hears-each-one-in-order.md)
+- [Outputs show what is true now. Events tell what happened.](https://github.com/kamp-us/tea-fabrika/issues/3494#issuecomment-7670136886)
   The finished flow keeps the values it gave `done`. A caller gets them in that event, even if the ticket has since
   changed. A script with no `outputs` line still emits `done` with no fields. A `stopped` ending promises none.
 - The checker takes each output's type from all events that can lead to `done!`, including a cap's last arrow.
