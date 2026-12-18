@@ -204,7 +204,8 @@ any other word      a program to start    the room's flow   build --ticket 7 --b
 - A script names every arg it takes on its `args` line. With `args --ticket`, a script can pass a ticket along without
   repeating where its type comes from. Before anything starts, the checker reads program declarations to find the
   type each use of `$ticket` requires. It tries each distinct type against every use. Exactly one must fit, or the
-  checker refuses the script. Line order makes no difference.
+  checker refuses the script. Line order makes no difference. The checker never reads a value from a running
+  process.
 - The explicit form `args --ticket build.ticket` picks the type from the named program's argument. It must also fit
   every use. A caller writes `--ticket 7` with either form of the declaration.
 - If one step takes tickets and the other takes tickets or pull requests, only the ticket type fits both. If both
