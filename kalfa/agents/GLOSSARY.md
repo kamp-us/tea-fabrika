@@ -36,8 +36,9 @@ and waits for evidence or a person's choice without using a retry.
 _Avoid_: failed turn, `stuck` (what a step reports after a confirmed interruption)
 
 **Replacement turn**:
-In the design, a new **turn** a person explicitly approves in place of an **unknown turn**. The agent's
-recovery setting determines which **session** and folder it uses.
+In the design, a new **turn** in place of an **unknown turn**, with explicit approval from a person the
+**starter** selects. Existing permissions still apply, and the agent's recovery setting determines which
+**session** and folder the new turn uses.
 _Avoid_: automatic retry, restart, move
 
 **Update**:

@@ -440,10 +440,9 @@ nothing. It reads only the name's facts, never the entry's body.
 _Avoid_: Inbox admission (the view's check of the body), inbox guard, send check
 
 **Recheck**:
-How long a process's inbox reader goes with no wake before it reads its inbox again. A setting of
-`ProcessLedger.layer`, ten seconds unless the app says, and of a runner, where it is the longest the
-runner sleeps before it looks at every inbox again, five minutes unless the app says. The Ledger's
-word, used the same way.
+How long a **process**'s inbox reader waits without a wake before checking its inbox again, as in the Ledger.
+Unless the app says otherwise, `ProcessLedger.layer` waits ten seconds and the Cloudflare **runner** sleeps
+up to five minutes before checking all its inboxes.
 _Avoid_: Poll interval, heartbeat, timeout, re-read length
 
 **Reply link**:
@@ -472,6 +471,6 @@ exists today, and the Node.js runner for a person's own computer is planned.
 _Avoid_: Worker (the platform's word for the script), host, server
 
 **Wake**:
-One short run of the Cloudflare **runner** when a **process** starts, the Ledger's **Waker** calls or the
-alarm rings. The runner handles the work due and sets or clears its alarm.
+One short run of the Cloudflare **runner** on a start request (even a repeated one), a call from the
+Ledger's **Waker** or an alarm. The runner handles the work due and sets or clears its alarm.
 _Avoid_: Tick, poll, invocation, request
