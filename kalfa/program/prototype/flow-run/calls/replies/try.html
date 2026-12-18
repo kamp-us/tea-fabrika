@@ -1,0 +1,733 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Which fix did the builder answer?</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --surface: light-dark(#fcfcfd, #111113);
+        --card: light-dark(#f0f0f3, #212225);
+        --line: light-dark(#d9d9e0, #42454a);
+        --text: light-dark(#1c2024, #edeef0);
+        --quiet: light-dark(#565a61, #b7bac2);
+        --done: light-dark(#203c25, #71d083);
+        --stuck: light-dark(#641723, #ff9592);
+        --waiting: light-dark(#4f3422, #ffca16);
+        font:
+          13px/1.55 Inter,
+          system-ui,
+          sans-serif;
+        background: var(--surface);
+        color: var(--text);
+        font-variant-numeric: tabular-nums;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+      }
+      main {
+        max-width: 820px;
+        padding: 32px 24px 64px;
+        margin: auto;
+      }
+      h1 {
+        font-size: 22px;
+        line-height: 1.3;
+        margin: 6px 0 8px;
+        font-weight: 600;
+      }
+      h2 {
+        font-size: 15px;
+        font-weight: 600;
+        margin: 0 0 12px;
+      }
+      p {
+        margin: 0 0 12px;
+      }
+      .meta {
+        color: var(--quiet);
+        font-size: 12px;
+      }
+      header {
+        padding-bottom: 16px;
+      }
+      section {
+        padding: 20px 0;
+        border-top: 1px solid var(--line);
+      }
+      .examples {
+        margin-top: 8px;
+        border: none;
+        padding: 0;
+      }
+      .examples summary {
+        width: fit-content;
+        color: var(--text);
+        font-weight: 500;
+      }
+      .examples + .examples {
+        margin-top: 0;
+      }
+      pre {
+        background: var(--card);
+        padding: 16px;
+        border-radius: 8px;
+        font-size: 12px;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        tab-size: 2;
+      }
+      .facts {
+        padding: 0;
+        margin: 0 0 16px;
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 12px;
+      }
+      dt {
+        color: var(--quiet);
+        font-size: 12px;
+      }
+      dd {
+        margin: 2px 0 0;
+        font-weight: 500;
+        overflow-wrap: anywhere;
+      }
+      .rows {
+        display: grid;
+        gap: 1px;
+        background: var(--line);
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        overflow: hidden;
+      }
+      .row {
+        background: var(--surface);
+        display: grid;
+        grid-template-columns: 0.7fr 1.3fr 1.2fr 1fr;
+        padding: 12px;
+        gap: 12px;
+        align-items: start;
+      }
+      .row dl {
+        margin: 0;
+      }
+      .row .name {
+        font-weight: 600;
+        margin-top: 2px;
+      }
+      .current {
+        background: var(--card);
+      }
+      .waiting {
+        color: var(--waiting);
+      }
+      .done {
+        color: var(--done);
+      }
+      .stuck {
+        color: var(--stuck);
+      }
+      .latest {
+        margin: 16px 0 0;
+        font-weight: 500;
+      }
+      .detail {
+        margin-top: 4px;
+        color: var(--quiet);
+      }
+      button {
+        border: 1px solid var(--line);
+        background: var(--surface);
+        border-radius: 6px;
+        min-height: 44px;
+        padding: 9px 14px;
+        font: inherit;
+        color: inherit;
+        font-weight: 500;
+        cursor: pointer;
+      }
+      button:hover {
+        background: var(--card);
+      }
+      button.primary {
+        color: #fff;
+        background: #3e63dd;
+        border-color: #3e63dd;
+      }
+      button.primary:hover {
+        background: #3358d4;
+      }
+      :focus-visible {
+        outline: 2px solid currentColor;
+        outline-offset: 3px;
+      }
+      button.primary:focus-visible {
+        outline-color: var(--text);
+      }
+      .controls {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+      .controls .spacer {
+        flex: 1 1 auto;
+      }
+      .step {
+        margin-bottom: 12px;
+      }
+      .step h3 {
+        margin: 4px 0 6px;
+        font-size: 15px;
+      }
+      select {
+        min-height: 44px;
+        padding: 4px 10px;
+        font: inherit;
+        color: inherit;
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 6px;
+      }
+      details {
+        padding: 16px 0;
+        border-top: 1px solid var(--line);
+      }
+      summary {
+        font-weight: 600;
+        padding: 4px 0;
+        cursor: pointer;
+        min-height: 32px;
+      }
+      details p {
+        margin-top: 8px;
+      }
+      code {
+        font: inherit;
+        font-family: ui-monospace, "SF Mono", Menlo, monospace;
+        overflow-wrap: anywhere;
+      }
+      footer {
+        color: var(--quiet);
+        font-size: 12px;
+      }
+      @media (max-width: 550px) {
+        main {
+          padding: 20px 16px 40px;
+        }
+        .facts {
+          grid-template-columns: repeat(2, 1fr);
+        }
+        .row {
+          grid-template-columns: 1fr 1fr;
+          gap: 14px;
+        }
+        .controls button {
+          flex: 1 1 auto;
+        }
+        .controls .spacer {
+          display: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <p class="meta">Prototype · Ticket 7 · <code>/public/land-7</code></p>
+        <h1>Can an old push answer a new fix?</h1>
+        <p>
+          <code>land.fab</code> sends the builder two fixes with identical notes. Follow a restart
+          and see which reply counts.
+        </p>
+        <details class="examples">
+          <summary>Read Build.ts</summary>
+          <p>
+            In this proposal, <code>fix</code> lists the two replies it allows. The turn is a
+            stand-in for one piece of work. Startup uses the same work without fix notes.
+          </p>
+          <pre><code id="typescript">// Throwaway example, with the proposed Program API and a single local turn.
+import { Schema } from "effect";
+
+import * as Program from "./program.ts";
+
+export const Ticket = Schema.Int.pipe(Schema.brand("ticket"));
+export const Agent = Schema.String.pipe(Schema.brand("agent"));
+export const Commit = Schema.String.pipe(Schema.brand("git.commit"));
+
+export const Build = Program.make("build", {
+  args: { ticket: Ticket, by: Agent },
+  inputs: {
+    fix: Schema.Struct({ notes: Schema.String }).pipe(Program.replies("pushed", "stuck")),
+  },
+  events: {
+    pushed: Schema.Struct({ head: Commit }),
+    stuck: Schema.Struct({ why: Schema.String }),
+  },
+  outputs: {},
+});
+
+type Args = Program.Args&lt;typeof Build&gt;;
+export type BuildReply = Program.ReplyFor&lt;typeof Build, "fix"&gt;;
+export type Turn = (request: Args &amp; { notes?: string }) =&gt; BuildReply;
+
+export const createBuildHandlers = (args: Args, turn: Turn) =&gt;
+  Build.of({
+    started: () =&gt; turn(args),
+    fix: ({ notes }) =&gt; turn({ ...args, notes }),
+  });</code></pre>
+        </details>
+        <details class="examples">
+          <summary>Read build.fab</summary>
+          <p>
+            Start at <code>inputs fix researcher.fix</code>. Follow each possible reply through the
+            arrows. Four paths report <code>stuck</code> and one reports <code>pushed</code>. The
+            initial ticket lookup runs separately.
+          </p>
+          <pre><code id="fab">from /packs/fabrika use research, implement, verify, push
+use @tracker
+use @github
+
+args   --ticket --by
+inputs fix researcher.fix
+
+@tracker read --ticket $ticket as lookup
+research --by $by as researcher
+implement --by $by as writer
+verify as verifier
+push --ticket $ticket as publisher
+
+@lookup: found     -&gt; @researcher.study
+@lookup: missing   -&gt; stuck { why: why }
+@researcher: ready -&gt; @writer.write
+@researcher: stuck -&gt; stuck { why: why }
+@writer: ready     -&gt; @verifier.check
+@writer: stuck     -&gt; stuck { why: why }
+@verifier: passed  -&gt; @publisher.push
+@verifier: failed  -&gt; stuck { why: why }
+@publisher: pushed -&gt; pushed { head: head }
+@publisher: failed -&gt; stuck { why: why }</code></pre>
+        </details>
+      </header>
+      <section aria-labelledby="state-title">
+        <h2 id="state-title">Current state</h2>
+        <dl class="facts">
+          <div>
+            <dt>Land process</dt>
+            <dd id="land"></dd>
+          </div>
+          <div>
+            <dt>Builder process</dt>
+            <dd id="builder"></dd>
+          </div>
+          <div>
+            <dt>Waiting for send</dt>
+            <dd id="waiting"></dd>
+          </div>
+          <div>
+            <dt>Last accepted head</dt>
+            <dd id="head"></dd>
+          </div>
+          <div>
+            <dt>CI checks sent</dt>
+            <dd id="ci"></dd>
+          </div>
+          <div>
+            <dt>Restarts</dt>
+            <dd id="restarts"></dd>
+          </div>
+        </dl>
+        <div class="rows" id="rows" role="group" aria-label="The two fix sends"></div>
+        <div role="status" aria-atomic="true">
+          <p class="latest" id="latest"></p>
+          <p class="detail" id="detail"></p>
+        </div>
+      </section>
+      <section aria-labelledby="guide-title">
+        <h2 id="guide-title">Walkthrough</h2>
+        <div class="controls">
+          <label for="scenario">Second fix outcome</label>
+          <select id="scenario">
+            <option value="push">Pushed c3</option>
+            <option value="stuck">Stuck</option>
+          </select>
+          <span class="spacer"></span>
+          <button id="reset">Start over</button>
+        </div>
+        <div class="step">
+          <p class="meta" id="progress"></p>
+          <h3 id="step-title"></h3>
+          <p id="step-text"></p>
+          <button id="next" class="primary"></button>
+        </div>
+      </section>
+      <details>
+        <summary>Try any action</summary>
+        <p class="meta">
+          Repeat actions or change the order. Use Start over to return to the walkthrough.
+        </p>
+        <div class="controls" id="free"></div>
+      </details>
+      <details>
+        <summary>What the simulation checks</summary>
+        <p>
+          The land run is named <code>t7</code>. Its stable process ID is <code>p7</code>. That ID
+          and a send number identify each fix, such as <code>p7/41</code>. The user supplies only
+          the fix notes. A reply says which send it answers and which process sent it. The first
+          accepted reply for each send is saved and acted on once.
+        </p>
+        <p>
+          To see the limit, reach the restart, open <strong>Try any action</strong> and choose
+          <strong>Report c2 again for 42</strong>. The real builder can report an old commit in a
+          fresh reply. Matching the reply to a fix alone cannot prove what happened.
+        </p>
+        <p>
+          The simulation checks which send gets an answer. A matching reply still needs CI and
+          review to check the work. A stuck reply leaves the builder alive and sends no CI check.
+        </p>
+      </details>
+      <footer>
+        Throwaway prototype using made-up heads and process IDs. Restarts reload simulated saved
+        state in memory. This page does not run the builder or CI, or test a real crash.
+      </footer>
+    </main>
+    <script>
+      // Pure reducer. The page has no access to internal operations except through actions.
+      function initial() {
+        return {
+          started: false,
+          issuer: "p7",
+          builder: "b7",
+          first: false,
+          head: null,
+          waiting: null,
+          sends: {},
+          ci: [],
+          restarts: 0,
+          latest: "The ticket is ready.",
+          detail: "Start its builder to begin.",
+        };
+      }
+
+      function reduce(previous, action) {
+        const state = JSON.parse(JSON.stringify(previous));
+        const report = (latest, detail) => ({ ...state, latest, detail });
+        if (action.type === "start") {
+          if (state.started) return report("Already running.", "The builder remains b7.");
+          state.started = true;
+          return report(
+            "Builder started.",
+            "Land t7 has process ID p7. It starts builder b7 for ticket 7.",
+          );
+        }
+        if (action.type === "initial") {
+          if (!state.started || state.first)
+            return report(
+              "Initial push skipped.",
+              "The builder must start and can report its initial push once.",
+            );
+          state.first = true;
+          state.head = "c1";
+          state.ci.push("c1");
+          return report("Initial push c1 accepted.", "CI receives check c1.");
+        }
+        if (action.type === "send") {
+          if (
+            !state.first ||
+            state.waiting ||
+            state.sends[action.number] ||
+            (action.number === 42 && !state.sends[41]?.reply)
+          )
+            return report(
+              "Send skipped.",
+              "There must be an initial push, no open fix and a fresh send number in order.",
+            );
+          state.sends[action.number] = {
+            notes: "Fix the failing test",
+            deliveries: 0,
+            accepted: 0,
+            reply: null,
+          };
+          state.waiting = action.number;
+          return report(
+            "Fix " + action.number + " sent.",
+            "The runner records p7/" + action.number + ". The notes are identical for both fixes.",
+          );
+        }
+        if (action.type === "restart") {
+          if (!state.started) return report("Nothing to restart.", "Start the builder first.");
+          state.restarts++;
+          return report(
+            "Land restarted.",
+            "The saved sends, accepted replies and open fix survive. Land keeps ID p7. The builder keeps b7.",
+          );
+        }
+        if (action.type === "reply") {
+          const send = state.sends[action.number];
+          if (action.issuer !== state.issuer || !send)
+            return report(
+              "Unknown send ignored.",
+              "The reply points to a send that land t7 did not issue.",
+            );
+          send.deliveries++;
+          if (!["stuck", "pushed"].includes(action.kind) || typeof action.value !== "string")
+            return report(
+              "Invalid reply ignored.",
+              "A fix can only return pushed with a commit or stuck with a reason.",
+            );
+          if (action.sender !== state.builder)
+            return report(
+              "Wrong sender ignored.",
+              "Send " +
+                action.number +
+                " belongs to builder b7. The reply came from " +
+                action.sender +
+                ".",
+            );
+          if (send.reply) {
+            const same = send.reply.kind === action.kind && send.reply.value === action.value;
+            return report(
+              same ? "Earlier reply ignored." : "Conflicting reply ignored.",
+              "Send " +
+                action.number +
+                " already has a saved reply. " +
+                (state.waiting ? "Send " + state.waiting + " still waits." : "No fix is waiting."),
+            );
+          }
+          if (state.waiting !== action.number)
+            return report("Reply skipped.", "This send is no longer open.");
+          send.reply = { kind: action.kind, value: action.value };
+          send.accepted++;
+          state.waiting = null;
+          if (action.kind === "pushed") {
+            const reused = state.head === action.value;
+            state.head = action.value;
+            state.ci.push(action.value);
+            if (reused)
+              return report(
+                "The builder reported the same commit again.",
+                "The send and sender match. These checks cannot tell whether a new push actually happened. That needs evidence from the push.",
+              );
+            return report(
+              "Fix " + action.number + " answered with " + action.value + ".",
+              "CI receives one check for " + action.value + ".",
+            );
+          }
+          return report(
+            "Fix " + action.number + " answered with stuck.",
+            "The builder remains alive. The stuck route may run. CI gets no new check.",
+          );
+        }
+        return state;
+      }
+    </script>
+    <script>
+      const reply = (number, value, sender = "b7", issuer = "p7", kind = "pushed") => ({
+        type: "reply",
+        number,
+        value,
+        sender,
+        issuer,
+        kind,
+      });
+      const steps = [
+        {
+          title: "Start the builder",
+          text: "Land t7 starts a long-running builder b7.",
+          label: "Start builder",
+          action: { type: "start" },
+        },
+        {
+          title: "Push the initial change",
+          text: "The builder pushes c1. Land sends that head to CI.",
+          label: "Push c1",
+          action: { type: "initial" },
+        },
+        {
+          title: "Ask for the first fix",
+          text: "CI fails. Land sends the notes “Fix the failing test”.",
+          label: "Send fix 41",
+          action: { type: "send", number: 41 },
+        },
+        {
+          title: "Answer the first fix",
+          text: "The builder pushes c2 for send 41. CI gets a second check.",
+          label: "Reply to 41 with c2",
+          action: reply(41, "c2"),
+        },
+        {
+          title: "Ask again with the same notes",
+          text: "Another check fails. Land sends “Fix the failing test” again.",
+          label: "Send fix 42",
+          action: { type: "send", number: 42 },
+        },
+        {
+          title: "Restart land",
+          text: "Land reloads its saved state. It keeps the same process identity.",
+          label: "Restart land",
+          action: { type: "restart" },
+        },
+        {
+          title: "Deliver the old push again",
+          text: "The first reply arrives late. See whether it answers fix 42 or sends another CI check.",
+          label: "Redeliver 41 with c2",
+          action: reply(41, "c2"),
+        },
+        {
+          title: "Change the old reply",
+          text: "A second reply claims a different head for send 41.",
+          label: "Reply to 41 with c9",
+          action: reply(41, "c9"),
+        },
+        {
+          title: "Try the wrong builder",
+          text: "A fresh process b8 claims to answer send 42.",
+          label: "Reply to 42 from b8",
+          action: reply(42, "c3", "b8"),
+        },
+        {
+          title: "Deliver the real reply",
+          text: "Builder b7 answers the outstanding send 42.",
+          label: "Answer fix 42",
+          action: null,
+        },
+        {
+          title: "Repeat the second reply",
+          text: "The result arrives again. The accepted reply count should stay at one.",
+          label: "Redeliver reply 42",
+          action: null,
+        },
+      ];
+      let state = initial();
+      let step = 0;
+      let manual = false;
+      const byId = (id) => document.getElementById(id);
+      const set = (id, text) => {
+        byId(id).textContent = text;
+      };
+      const finalReply = () =>
+        byId("scenario").value === "stuck"
+          ? reply(42, "Still failing", "b7", "p7", "stuck")
+          : reply(42, "c3");
+
+      function render() {
+        set("land", state.started ? "t7 · p7" : "Ready");
+        set("builder", state.started ? "b7 · Alive" : "Not started");
+        set("waiting", state.waiting ? "p7/" + state.waiting : "None");
+        set("head", state.head ?? "None");
+        set("ci", state.ci.length + (state.ci.length ? " · " + state.ci.join(", ") : ""));
+        set("restarts", state.restarts);
+        byId("rows").replaceChildren();
+        for (const number of [41, 42]) {
+          const send = state.sends[number];
+          const row = document.createElement("div");
+          row.className = "row" + (state.waiting === number ? " current" : "");
+          const answer = !send
+            ? "Unsent"
+            : !send.reply
+              ? "Waiting"
+              : send.reply.kind === "pushed"
+                ? "Pushed " + send.reply.value
+                : "Stuck";
+          const statusClass = !send
+            ? ""
+            : !send.reply
+              ? "waiting"
+              : send.reply.kind === "pushed"
+                ? "done"
+                : "stuck";
+          const fields = [
+            ["Send", "p7/" + number, "name"],
+            ["Notes", send?.notes ?? "—", ""],
+            ["Saved reply", answer, statusClass],
+            [
+              "Replies seen / accepted",
+              send ? send.deliveries + " / " + send.accepted : "0 / 0",
+              "",
+            ],
+          ];
+          for (const [term, value, className] of fields) {
+            const field = document.createElement("dl");
+            const dt = document.createElement("dt");
+            const dd = document.createElement("dd");
+            dt.textContent = term;
+            dd.textContent = value;
+            dd.className = className;
+            field.append(dt, dd);
+            row.append(field);
+          }
+          byId("rows").append(row);
+        }
+        set("latest", state.latest);
+        set("detail", state.detail);
+        const next = byId("next");
+        const done = step >= steps.length;
+        set(
+          "progress",
+          manual
+            ? "Free play"
+            : done
+              ? "Walkthrough complete"
+              : "Step " + (step + 1) + " of " + steps.length,
+        );
+        set(
+          "step-title",
+          manual
+            ? "Explore the saved state"
+            : done
+              ? "Each fix received its own answer"
+              : steps[step].title,
+        );
+        set(
+          "step-text",
+          manual
+            ? "Start over to follow the guided sequence again."
+            : done
+              ? "Replaying the reply for 41 left 42 open. Only the matching builder reply answered it."
+              : steps[step].text,
+        );
+        next.textContent = manual || done ? "Restart walkthrough" : steps[step].label;
+        byId("scenario").disabled = manual || step >= steps.length - 1;
+      }
+      function reset() {
+        state = initial();
+        step = 0;
+        manual = false;
+        render();
+      }
+      byId("reset").addEventListener("click", reset);
+      byId("next").addEventListener("click", () => {
+        if (manual || step >= steps.length) {
+          reset();
+          return;
+        }
+        state = reduce(state, steps[step].action ?? finalReply());
+        step++;
+        render();
+      });
+      const free = [
+        ...steps.filter((item) => item.action).map((item) => [item.label, item.action]),
+        ["Reply to 42 from another land send", reply(42, "c3", "b7", "p8")],
+        ["Reply to 42 with c3", reply(42, "c3")],
+        ["Report c2 again for 42", reply(42, "c2")],
+        ["Reply to 42 with stuck", reply(42, "Still failing", "b7", "p7", "stuck")],
+      ];
+      for (const [label, action] of free) {
+        const button = document.createElement("button");
+        button.textContent = label;
+        button.addEventListener("click", () => {
+          manual = true;
+          state = reduce(state, action);
+          render();
+        });
+        byId("free").append(button);
+      }
+      render();
+    </script>
+  </body>
+</html>

@@ -95,8 +95,17 @@ export function compileEndings(
   }
   for (const [key, site] of sites) {
     if (site.final || cases.has(site.name)) continue;
-    if (lookup(events, site.name)) no("event-taken", "duplicate public event " + site.name);
-    events[site.name] = lookup(base.visible.events, key) ?? {};
+    const before = lookup(events, site.name);
+    const fields = lookup(base.visible.events, key) ?? {};
+    // Several stages may report the same ordinary event. No path may change
+    // its fields. Compare named fixture types, independently of field order.
+    if (
+      before &&
+      (Object.keys(before).length !== Object.keys(fields).length ||
+        Object.entries(before).some(([field, type]) => lookup(fields, field)?.kind !== type.kind))
+    ) {
+      no("event-does-not-fit", "inconsistent fields for ordinary event " + site.name);
+    } else events[site.name] = fields;
   }
 
   function restore(target: Target): EndingTarget {
