@@ -1,0 +1,54 @@
+guide review line @reviewer: changes -> @builder.fix max 2 then -> ? question e6:then routes [{"name":"fix","fields":{"notes":{"kind":"text"}},"hops":[{"name":"fix","to":"builder","input":"fix","text":"inputs fix builder.fix","take":{"notes":"notes"}}]}]
+{"status":"auto fix","question":null,"sent":1,"last":[{"to":"builder","input":"fix","notes":"review 1"}]}
+{"status":"auto fix","question":null,"sent":2,"last":[{"to":"builder","input":"fix","notes":"review 2"}]}
+{"status":"waiting","question":"e6:then/1","sent":2,"last":[{"to":"builder","input":"fix","notes":"review 2"}]}
+{"status":"rejected action or fields","question":"e6:then/1","sent":2,"last":[{"to":"builder","input":"fix","notes":"review 2"}]}
+{"status":"rejected action or fields","question":"e6:then/1","sent":2,"last":[{"to":"builder","input":"fix","notes":"review 2"}]}
+{"status":"answered","question":null,"sent":3,"last":[{"to":"builder","input":"fix","notes":"human first note"}]}
+{"status":"rejected stale or duplicate","question":null,"sent":3,"last":[{"to":"builder","input":"fix","notes":"human first note"}]}
+{"status":"waiting","question":"e6:then/2","sent":3,"last":[{"to":"builder","input":"fix","notes":"human first note"}]}
+reopening flow on the same journal
+{"status":"rejected stale or duplicate","question":"e6:then/2","sent":3,"last":[{"to":"builder","input":"fix","notes":"human first note"}]}
+{"status":"answered","question":null,"sent":4,"last":[{"to":"builder","input":"fix","notes":"human second note"}]}
+{"status":"rejected stale or duplicate","question":null,"sent":4,"last":[{"to":"builder","input":"fix","notes":"human second note"}]}
+local builder received ["review 1","review 2","human first note","human second note"]
+PASS guide asks on review 3
+ask-first review line @reviewer: changes -> ? @builder.fix question e6 routes [{"name":"fix","fields":{"notes":{"kind":"text"}},"hops":[{"name":"fix","to":"builder","input":"fix","text":"inputs fix builder.fix","take":{"notes":"notes"}}]}]
+{"status":"waiting","question":"e6/1","sent":0}
+{"status":"rejected action or fields","question":"e6/1","sent":0}
+{"status":"rejected action or fields","question":"e6/1","sent":0}
+{"status":"answered","question":null,"sent":1,"last":[{"to":"builder","input":"fix","notes":"human first note"}]}
+{"status":"rejected stale or duplicate","question":null,"sent":1,"last":[{"to":"builder","input":"fix","notes":"human first note"}]}
+{"status":"waiting","question":"e6/2","sent":1,"last":[{"to":"builder","input":"fix","notes":"human first note"}]}
+reopening flow on the same journal
+{"status":"rejected stale or duplicate","question":"e6/2","sent":1,"last":[{"to":"builder","input":"fix","notes":"human first note"}]}
+{"status":"answered","question":null,"sent":2,"last":[{"to":"builder","input":"fix","notes":"human second note"}]}
+{"status":"rejected stale or duplicate","question":null,"sent":2,"last":[{"to":"builder","input":"fix","notes":"human second note"}]}
+local builder received ["human first note","human second note"]
+PASS ask-first asks on review 1
+renamed review line @reviewer: changes -> ? @builder.fix question e6 routes [{"name":"repair","fields":{"notes":{"kind":"text"}},"hops":[{"name":"repair","to":"builder","input":"fix","text":"inputs repair builder.fix","take":{"notes":"notes"}}]}]
+{"status":"waiting","question":"e6/1","sent":0}
+{"status":"rejected action or fields","question":"e6/1","sent":0}
+{"status":"rejected action or fields","question":"e6/1","sent":0}
+{"status":"answered","question":null,"sent":1,"last":[{"to":"builder","input":"fix","notes":"human first note"}]}
+{"status":"rejected stale or duplicate","question":null,"sent":1,"last":[{"to":"builder","input":"fix","notes":"human first note"}]}
+{"status":"waiting","question":"e6/2","sent":1,"last":[{"to":"builder","input":"fix","notes":"human first note"}]}
+reopening flow on the same journal
+{"status":"rejected stale or duplicate","question":"e6/2","sent":1,"last":[{"to":"builder","input":"fix","notes":"human first note"}]}
+{"status":"answered","question":null,"sent":2,"last":[{"to":"builder","input":"fix","notes":"human second note"}]}
+{"status":"rejected stale or duplicate","question":null,"sent":2,"last":[{"to":"builder","input":"fix","notes":"human second note"}]}
+local builder received ["human first note","human second note"]
+PASS renamed asks on review 1
+nested-caller review line @reviewer: changes -> ? @builder.fix question t7/e6 routes [{"name":"fix","fields":{"notes":{"kind":"text"}},"hops":[{"name":"fix","to":"t7","input":"fix","text":"inputs fix t7.fix","take":{"notes":"notes"}},{"name":"fix","to":"builder","input":"fix","text":"inputs fix builder.fix","take":{"notes":"notes"}}]}]
+{"status":"waiting","question":"t7/e6/1","sent":0}
+{"status":"rejected action or fields","question":"t7/e6/1","sent":0}
+{"status":"rejected action or fields","question":"t7/e6/1","sent":0}
+{"status":"answered","question":null,"sent":1,"last":[{"to":"t7","input":"fix","notes":"human first note"},{"to":"builder","input":"fix","notes":"human first note"}]}
+{"status":"rejected stale or duplicate","question":null,"sent":1,"last":[{"to":"t7","input":"fix","notes":"human first note"},{"to":"builder","input":"fix","notes":"human first note"}]}
+{"status":"waiting","question":"t7/e6/2","sent":1,"last":[{"to":"t7","input":"fix","notes":"human first note"},{"to":"builder","input":"fix","notes":"human first note"}]}
+reopening flow on the same journal
+{"status":"rejected stale or duplicate","question":"t7/e6/2","sent":1,"last":[{"to":"t7","input":"fix","notes":"human first note"},{"to":"builder","input":"fix","notes":"human first note"}]}
+{"status":"answered","question":null,"sent":2,"last":[{"to":"t7","input":"fix","notes":"human second note"},{"to":"builder","input":"fix","notes":"human second note"}]}
+{"status":"rejected stale or duplicate","question":null,"sent":2,"last":[{"to":"t7","input":"fix","notes":"human second note"},{"to":"builder","input":"fix","notes":"human second note"}]}
+local builder received ["human first note","human second note"]
+PASS nested-caller asks on review 1

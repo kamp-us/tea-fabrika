@@ -1,0 +1,305 @@
+/* Size the chassis bars from their contents, including the person's larger text. */
+.frame {
+  min-height: 100dvh;
+}
+.topbar,
+.titlebar,
+.statusbar {
+  height: auto;
+  min-height: var(--s-5);
+  white-space: normal;
+  line-height: 1.5;
+  flex-wrap: wrap;
+  overflow: visible;
+  padding-block: var(--s-1);
+}
+.titlebar .tile-name {
+  overflow-wrap: anywhere;
+}
+.statusbar {
+  row-gap: var(--s-1);
+}
+@media (max-height: 300px) {
+  .frame {
+    height: auto;
+  }
+  .area,
+  .tile,
+  .tile-body {
+    overflow: visible;
+  }
+}
+.window-area {
+  padding: var(--s-1);
+  background: var(--surface-sunken);
+}
+.program {
+  max-width: 70rem;
+  margin-inline: auto;
+  padding: var(--s-5) var(--s-4) var(--s-8);
+  display: grid;
+  gap: var(--s-4);
+}
+.program :is(h1, h2, h3, p, dl, ol, pre) {
+  margin: 0;
+}
+.intro {
+  display: grid;
+  gap: var(--s-1);
+}
+.intro p,
+.scenario-note {
+  max-width: 75ch;
+}
+.examples {
+  min-width: 0;
+  border: none;
+  padding: 0;
+  margin: 0;
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  border-block: 1px solid var(--border);
+}
+.compiler-pane,
+.source-pane {
+  display: grid;
+  gap: var(--s-3);
+  align-content: start;
+  min-width: 0;
+  padding-block: var(--s-4);
+}
+.compiler-pane {
+  padding-inline-end: var(--s-4);
+}
+.source-pane {
+  padding-inline-start: var(--s-4);
+  border-inline-start: 1px solid var(--border-faint);
+}
+.sectionhead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2);
+}
+.code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+  font-family: var(--mono);
+  padding: var(--s-3);
+  background: var(--surface-sunken);
+  border-radius: var(--r-sm);
+}
+code {
+  font-family: var(--mono);
+  overflow-wrap: anywhere;
+}
+.evidence {
+  display: grid;
+  gap: var(--s-2);
+}
+
+dt {
+  color: var(--text-faint);
+}
+dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.route {
+  padding: var(--s-2) 0;
+  border-top: 1px solid var(--border-faint);
+  display: grid;
+  gap: var(--s-1);
+}
+
+.source-editor textarea {
+  font-family: var(--mono);
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  align-items: center;
+}
+#source-panel:not([hidden]) {
+  display: grid;
+  gap: var(--s-2);
+}
+
+summary {
+  cursor: pointer;
+  padding: var(--s-2) 0;
+}
+summary:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.json {
+  max-height: 24rem;
+  overflow: auto;
+}
+.done {
+  color: var(--done);
+}
+.stuck {
+  color: var(--stuck);
+}
+.diagnostics {
+  padding-inline-start: var(--s-5);
+  overflow-wrap: anywhere;
+}
+.simulation {
+  display: grid;
+  gap: var(--s-3);
+  max-width: 45rem;
+}
+.counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-6);
+}
+.counts dd {
+  font-variant-numeric: tabular-nums;
+}
+.log {
+  padding-inline-start: var(--s-5);
+}
+.log li {
+  padding-block: var(--s-1);
+  overflow-wrap: anywhere;
+}
+.question-form {
+  border-top: 1px solid var(--border);
+  padding-top: var(--s-3);
+  display: grid;
+  gap: var(--s-2);
+  justify-items: start;
+}
+.question-form > * {
+  max-width: 100%;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.statusbar .end {
+  margin-inline-start: auto;
+}
+@media (max-width: 720px) {
+  .program {
+    padding: var(--s-3) var(--s-1) var(--s-6);
+  }
+  .columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .compiler-pane,
+  .source-pane {
+    padding-inline: 0;
+    border-inline-start: 0;
+  }
+  .source-pane {
+    border-top: 1px solid var(--border-faint);
+  }
+
+  .topbar {
+    row-gap: 0;
+  }
+}
+
+.source-pane .simulation {
+  margin-block-start: var(--s-2);
+  padding-block-start: var(--s-4);
+  border-top: 1px solid var(--border-faint);
+}
+
+.examples[data-scope="radio-group"] {
+  flex-wrap: wrap;
+  gap: var(--s-2) var(--s-4);
+}
+.examples [data-part="item"] {
+  min-height: var(--s-6);
+}
+
+/* The checked and unchecked states need a visible boundary on both themes. */
+.examples [data-part="item-control"]:not([data-state="checked"]) {
+  border-color: var(--text-faint);
+}
+.program [data-scope="field"][data-part="control"] {
+  border-color: var(--text-faint);
+}
+.program [data-scope="button"][data-variant="primary"]:hover:not(:disabled) {
+  background-color: var(--turn-fill);
+  text-decoration: underline;
+}
+.program [data-scope="button"]:focus-visible,
+.program [data-scope="field"][data-part="control"]:focus-within,
+.examples [data-part="item"]:has(input:focus-visible) [data-part="item-control"] {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+@media (forced-colors: active) {
+  summary:focus-visible {
+    outline: 2px solid Highlight;
+  }
+  .code,
+  .columns,
+  .route,
+  .source-pane,
+  .question-form {
+    border-color: CanvasText;
+  }
+  .examples [data-part="item-control"]:not([data-state="checked"]),
+  .program [data-scope="field"][data-part="control"] {
+    border-color: CanvasText;
+  }
+  .program [data-scope="button"]:focus-visible,
+  .program [data-scope="field"][data-part="control"]:focus-within,
+  .examples [data-part="item"]:has(input:focus-visible) [data-part="item-control"] {
+    outline-color: Highlight;
+  }
+  .examples [data-part="item-control"][data-state="checked"] {
+    forced-color-adjust: none;
+    background: Highlight;
+    border-color: Highlight;
+  }
+  .examples [data-part="item-control"][data-state="checked"]::after {
+    background: HighlightText;
+  }
+  .program [data-scope="button"][data-part="root"]:not(:disabled) {
+    forced-color-adjust: none;
+    color: ButtonText;
+    background: ButtonFace;
+    border: 1px solid ButtonText;
+  }
+  .program [data-scope="button"][data-part="root"]:not(:disabled) [data-part="label"] {
+    forced-color-adjust: none;
+    color: ButtonText;
+    background: ButtonFace;
+  }
+}
+/* Compact tiles can still use larger system text without forcing a horizontal scroll. */
+.program {
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+.program [data-scope="button"],
+.examples [data-part="item"] {
+  max-width: 100%;
+  white-space: normal;
+}
+.program [data-scope="button"] [data-part="label"],
+.examples [data-part="item-text"] {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

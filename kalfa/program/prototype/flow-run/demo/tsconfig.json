@@ -1,0 +1,20 @@
+{
+  "compilerOptions": {
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "skipLibCheck": true,
+    "allowImportingTsExtensions": true,
+    "noEmit": true,
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "target": "es2022",
+    "jsx": "react-jsx",
+    "paths": {
+      "@manti-ui/react": ["../../../../../fabrika/packages/tuval/node_modules/@manti-ui/react"],
+      "react": ["../../../../../fabrika/packages/tuval/node_modules/@types/react"],
+      "react/*": ["../../../../../fabrika/packages/tuval/node_modules/@types/react/*"],
+      "react-dom/*": ["../../../../../fabrika/packages/tuval/node_modules/@types/react-dom/*"]
+    }
+  },
+  "files": ["demo.tsx", "imports.d.ts"]
+}

@@ -1,0 +1,14 @@
+// check_after_land.fab
+from . use land
+from /packs/fabrika use ci
+
+inputs fix t7.fix
+
+ci as after
+land --ticket 7 --builder @forge --reviewer @scout as t7
+
+@t7: done        -> @after.check
+@t7: stopped     -> stopped!
+@after: passed   -> done!
+@after: failed   -> stopped!
+@after: canceled -> stopped!

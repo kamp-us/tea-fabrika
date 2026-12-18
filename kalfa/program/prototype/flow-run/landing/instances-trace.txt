@@ -1,0 +1,2 @@
+EXAMPLE ["right.memo","right.fix","left.memo","left.fix",""] [{"id":"left/e6","routes":["reply3"]},{"id":"right/e6","routes":["reply1"]}]
+TOTAL 1320 accepted, 1805 refused, 0 unexpected
