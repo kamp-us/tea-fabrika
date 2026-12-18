@@ -51,6 +51,12 @@ _Avoid_: desk, tab, session, project (Identity's); `Workspace` (today's name, sa
 One rectangle of a workspace, showing one process's view.
 _Avoid_: tile, cell, window (i3's), widget; `Tile`, `TileId` (today's names)
 
+**Terminal**:
+What stands between a terminal program and the pane that shows it: it takes the bytes the program writes, keeps
+their rows and their history, and gives the pane the rows to draw. Ghostty's core library is under it. It moves to
+its own glossary when it gets a package. **Designed.**
+_Avoid_: emulator, tile, terminal core; Effect's `Terminal`, which is what a program uses to talk to the terminal it runs in; a person's own terminal app, which is "a terminal the person already has"
+
 **Layout**:
 A workspace's tree of splits and panes.
 _Avoid_: grid, arrangement; `Layout` (today's name, same word)
@@ -65,7 +71,8 @@ _Avoid_: active pane, selected pane, current
 
 **Fold**:
 To shrink a pane to a thin bar with its name, in its place, when a person asks or the window is too small. A split
-whose panes are all folded is a folded split. The last open pane cannot fold.
+whose panes are all folded is a folded split. The last open pane cannot fold. A run of rows in a **Terminal** folds
+too, to one row in its place, and nothing in the terminal's history changes; that part is **designed**.
 _Avoid_: strip, band, minimize, collapse, tab; strip, band (today's names)
 
 **Remain on exit**:
