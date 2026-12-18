@@ -320,10 +320,16 @@ What a fresh send fails with when its name has no live process and no restart is
 started, has not started yet, ended, or ran out of restarts.
 _Avoid_: Not found, dead letter, `noproc` (a monitor's exit reason)
 
+**Waiting request**:
+In the design, a submitted request the sending **computer** saves for the asker to see and cancel before dispatch.
+A waiting launch reserves no **name**, and a waiting **typed input** keeps the target **id** and any **question**
+it answers.
+_Avoid_: Draft, retry, waiting press
+
 **Waiting summon**:
-In the design, a new `summon` the caller saves for the asker to see or cancel while the **root program** needs
-a **manual restart**. The wait comes before dispatch and gives no **receipt**. On recovery the caller sends
-automatically with the original **sender**, whose permissions the receiving **computer** checks again at admission.
+A new `summon` held as a **waiting request** without a **receipt** while the **root program** needs a
+**manual restart**. On recovery the caller sends it automatically as the original **sender**, whose
+permissions the receiving **computer** checks again at admission.
 _Avoid_: Pending send, retry, waiting press
 
 **Registry**:
@@ -461,12 +467,11 @@ still be recovered.
 _Avoid_: Recovery budget, headroom; `RecoveryReserveExhausted` (fabrika/'s today's name for running out of it)
 
 **Runner**:
-A Durable Object that hosts processes as one computer, `RunnerObject` in `@kalfa/program/cloudflare`.
-It keeps nothing in memory between wakes: each process's journal and inbox are on the Ledger, and
-the runner's own storage holds one row per process and one alarm.
+The part of kalfa that runs one **computer**'s **processes** on its **platform**. The Cloudflare runner
+exists today, and the Node.js runner for a person's own computer is planned.
 _Avoid_: Worker (the platform's word for the script), host, server
 
 **Wake**:
-One short run of a runner: after a start, when the Ledger's Waker calls it, or at its alarm. A wake
-serves every hosted process, sets the one alarm, and ends.
+One short run of the Cloudflare **runner** when a **process** starts, the Ledger's **Waker** calls or the
+alarm rings. The runner handles the work due and sets or clears its alarm.
 _Avoid_: Tick, poll, invocation, request
