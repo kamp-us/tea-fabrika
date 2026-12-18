@@ -1,0 +1,48 @@
+{
+  "crash": {
+    "source uncommitted + same holder": "missing",
+    "source uncommitted + new holder": "missing",
+    "source committed + same holder": "kept 1",
+    "source committed + new holder": "gone",
+    "inbox written before decision + same holder": "kept 1",
+    "inbox written before decision + new holder": "gone",
+    "decision written before commit + same holder": "kept 1",
+    "decision written before commit + new holder": "gone",
+    "decision committed before reply + same holder": "kept 1",
+    "decision committed before reply + new holder": "kept 1",
+    "answer written before commit + same holder": "kept 1",
+    "answer written before commit + new holder": "kept 1",
+    "answer committed + same holder": "kept 1",
+    "answer committed + new holder": "kept 1"
+  },
+  "concurrent": {
+    "distinct_races": 100,
+    "one_commit_each": 100,
+    "winning_computers": {
+      "team": 45,
+      "other": 55
+    },
+    "exact_copies": 256,
+    "distinct_issuers": 2,
+    "additional_deliveries": 2,
+    "changed_request_cases": 5,
+    "rejected_unauthenticated_or_misrouted_cases": 3
+  },
+  "permission": {
+    "success only": {
+      "first": "denied",
+      "late_copy": "kept 1",
+      "new_number": "kept 2"
+    },
+    "remember rejection": {
+      "first": "denied",
+      "late_copy": "denied",
+      "new_number": "kept 1"
+    }
+  },
+  "restored_snapshot": {
+    "normal_home": "changed",
+    "explicit_retry_after_restore": "missing",
+    "if_restored_home_reissues_old_number_as_new": "two separate acceptances"
+  }
+}

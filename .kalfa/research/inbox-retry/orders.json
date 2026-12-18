@@ -1,0 +1,105 @@
+[
+  {
+    "model": "remember_both",
+    "reachable_states": 1180,
+    "transitions": 7820,
+    "coverage": [
+      "accepted and reply missing after name reuse",
+      "both copies in flight",
+      "denial lost then permission granted",
+      "unread during owed restart"
+    ]
+  },
+  {
+    "model": "keep_only_success",
+    "failure": "work accepted after final refusal",
+    "shortest_trace": [
+      "revoke",
+      "copy 1 dispatch saved send",
+      "copy 1 preflight",
+      "copy 1 commit deny",
+      "grant",
+      "copy 2 dispatch saved send",
+      "copy 1 receive deny",
+      "copy 2 preflight",
+      "copy 2 commit ok"
+    ]
+  },
+  {
+    "model": "name_only",
+    "failure": "wrong or dead target accepted",
+    "shortest_trace": [
+      "stop",
+      "reuse name",
+      "copy 1 dispatch saved send",
+      "copy 1 preflight",
+      "copy 1 commit ok"
+    ]
+  },
+  {
+    "model": "stale_preflight",
+    "failure": "wrong or dead target accepted",
+    "shortest_trace": ["copy 1 dispatch saved send", "copy 1 preflight", "stop", "copy 1 commit ok"]
+  },
+  {
+    "model": "no_read_fence",
+    "failure": "new holder read old mail",
+    "shortest_trace": [
+      "copy 1 dispatch saved send",
+      "copy 1 preflight",
+      "copy 1 commit ok",
+      "stop",
+      "reuse name",
+      "take message"
+    ]
+  },
+  {
+    "model": "live_first",
+    "failure": "accepted retry lost its receipt",
+    "shortest_trace": [
+      "copy 1 dispatch saved send",
+      "copy 1 preflight",
+      "copy 1 commit ok",
+      "crash, restart undecided",
+      "copy 2 dispatch saved send",
+      "copy 2 preflight",
+      "copy 2 check life before receipt"
+    ]
+  },
+  {
+    "model": "permission_first",
+    "failure": "accepted retry lost its receipt",
+    "shortest_trace": [
+      "copy 1 dispatch saved send",
+      "copy 1 preflight",
+      "copy 1 commit ok",
+      "revoke",
+      "copy 2 dispatch saved send",
+      "copy 2 preflight",
+      "copy 2 check permission before receipt"
+    ]
+  },
+  {
+    "model": "append_twice",
+    "failure": "two acceptances for one send",
+    "shortest_trace": [
+      "copy 1 dispatch saved send",
+      "copy 1 preflight",
+      "copy 1 commit ok",
+      "copy 2 dispatch saved send",
+      "copy 2 preflight",
+      "copy 2 append again"
+    ]
+  },
+  {
+    "model": "no_owed",
+    "failure": "eligible first send refused",
+    "shortest_trace": [
+      "crash, restart undecided",
+      "restart owed",
+      "copy 1 dispatch saved send",
+      "copy 1 preflight",
+      "copy 1 commit deny"
+    ]
+  }
+]
