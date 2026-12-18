@@ -21,3 +21,10 @@ Draft a new decision as `.kalfa/decisions/0000-<slug>.md`. Once its pull request
 the pull request's number, written as GitHub gives it, with no extra zeros, and push again. If the pull request is
 already open when you write the file, use its number from the start. One decision per docs pull request: a pull
 request that would add two is split, so no two decisions share a number.
+
+**Open first, then look.** Once the pull request is open, and before you queue it, hand the decision to a subagent
+with a fresh context window. It reads every line, side sections too, against what other sessions decided since your
+work began: decisions merged to main, open pull requests that add one, and on a wayfinder map the newest progress note
+on each ticket another session holds. Its job is to find a disagreement, never to confirm a fit. Answer each line it
+reports in the pull request's body, whatever score it gave: fixed, or why both hold. A line that disagrees with an
+owner's ruling goes to the owner.
