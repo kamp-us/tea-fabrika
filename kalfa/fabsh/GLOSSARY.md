@@ -166,8 +166,18 @@ room's. It is never sent unless you take it.
 _Avoid_: autocomplete, suggestion, ghost text, hint
 
 **Room's flow**:
-The one **flow** everyone in a **room** builds together. It starts with the first permitted **step** or **edge**.
+The one **flow** everyone in a **room** builds together, starting with the first permitted **step** or **edge**.
+In the first run, people can `stop` or `kill` only named work, never the room's flow.
 _Avoid_: channel bot, room script, room program
+
+**Pause**:
+A hold on new work in a named **flow**. Resuming lets that same flow continue.
+_Avoid_: stop, cancel
+
+**Stop**:
+Ending named work for good. To stop a named **flow**, a person must confirm that exact flow and what ending it
+will do now.
+_Avoid_: pause, cancel (what a person does to a **waiting request**)
 
 **Mode**:
 Whether what an agent wires waits for a person's yes. Ask, the default, waits. Auto does not, and it is set per room
