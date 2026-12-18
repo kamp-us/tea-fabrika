@@ -363,8 +363,8 @@ outputs found   { brief }
   The rule applies to named calls and ordinary steps.
   A script may handle `ended` by writing a line for it, such as `@lookup: ended -> interrupted!` with
   `interrupted { reason }` declared in its outputs.
-- If a step ends without a saved answer and the script has no line for `ended`, the script and its remaining steps
-  end. Its caller hears `ended { reason }` in turn, until a script handles it or the room's flow shows a notice
+- If a step ends without a saved final answer and the script has no line for `ended`, the script and its remaining
+  steps end. Its caller hears `ended { reason }` in turn, until a script handles it or the room's flow shows a notice
   saying what ended and why. The room stays open. The checker knows this route at each level. Only an explicit
   final arrow produces a script's declared answer. The runner never chooses an output name for the script. If
   `lookup` runs out of restarts before answering, neither of its two reply lines runs. Unless landing handles
@@ -374,9 +374,9 @@ outputs found   { brief }
 - For the same step id, the first final result saved wins, even across restarts. The result and its delivery id stay
   the same across retries. The caller acts on it once, whatever order the notices arrive in. An exit after a final
   answer was saved stays visible for debugging and can neither fire an `ended` arrow nor end the caller by default.
-  If the permanent exit was saved first, a late answer does nothing. A save that never completed or an ordinary
-  event such as `found` without `!` leaves the call open. A crash while the call is open and a restart is still
-  possible leaves the call open too. A fresh process with the same name has a different id
+  If the permanent exit was saved first, a late answer does nothing. An unfinished save does not count. An ordinary
+  `found` event leaves the call open, as does a crash the step can recover from. A fresh process with the same name
+  has a different id
   ([Progress 22](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7837368056)).
 - In the reader example, suppose landing declares `stopped {}` and adds `@lookup: ended -> stopped!`. If the reader
   saves `found!` for ticket 7 at revision 2 and crashes, landing sends that brief to the builder once, even if the
