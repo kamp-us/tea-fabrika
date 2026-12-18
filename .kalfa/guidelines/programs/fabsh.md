@@ -202,14 +202,15 @@ any other word      a program to start    the room's flow   build --ticket 7 --b
   holds `use` on that room. A script's steps take inputs only from that script. A full name such as `t7/builder` is
   for seeing (`ps`, `/proc`, the log), never for sending ([3580](https://github.com/kamp-us/tea-fabrika/issues/3571#issuecomment-7691006706)).
 - A script names every arg it takes on its `args` line. With `args --ticket`, a script can pass a ticket along without
-  repeating where its type comes from. Before anything starts, the checker tries the declared types of every place that takes `$ticket`. Exactly one distinct
-  type must fit every use, whichever order the lines are in. With no type that fits or more than one that fits, the
-  checker refuses the script. It reads only declarations.
+  repeating where its type comes from. Before anything starts, the checker reads program declarations to find the
+  type each use of `$ticket` requires. It tries each distinct type against every use. Exactly one must fit, or the
+  checker refuses the script. Line order makes no difference.
 - The explicit form `args --ticket build.ticket` picks the type from the named program's argument. It must also fit
   every use. A caller writes `--ticket 7` with either form of the declaration.
 - If one step takes tickets and the other takes tickets or pull requests, only the ticket type fits both. If both
   steps later take either, `args --ticket` accepts either too. The explicit form `args --ticket build.ticket` keeps
-  the script limited to tickets only while `build.ticket` itself means just a ticket ([argument types](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7833095477)).
+  the script limited to tickets only while `build.ticket` itself means just a ticket
+  ([argument types](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7833095477)).
 - A script names the inputs it takes and where each one goes inside on an `inputs` line, such as
   `inputs fix builder.fix` ([3580](https://github.com/kamp-us/tea-fabrika/issues/3571#issuecomment-7691006706)).
 - A flow names two agents, one to build and one to review, and `review` refuses an agent that already builds in that
