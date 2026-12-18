@@ -277,7 +277,7 @@ program. No `crew` or `inbox` program exists today; `inbox` exists only in `next
 - `pipeline | map` not fitting is inferred from the two declarations, not checked by tsh.
 - How next/'s counter gets a tile is not clear: tezgah's new tile is always checklist (`next/programs/tezgah/README.md:42`).
 - Whether the desk word `turn` and the summon program `turn` collide in one tile's list was not checked.
-- Today's app is frozen (`.kalfa/decisions/0002-next-grows-beside-today.md`), so this inventory describes what a person
+- Today's app is frozen (`.kalfa/decisions/3519-one-top-folder-per-domain-frozen-in-its-own-workspace-kalfa-a-thin-host.md`), so this inventory describes what a person
   can use now, not what `next/` will offer. The next/ pipe plan's program shapes are explicitly "made up".
 - The terminal-only stage programs (`ship`, `review`, `build`, `operate`, `deliver`, `plan`, `acp`, `desk`) got a
   short pass only: their ports come from the map's data (`programs/map/src/map.ts`), which its test holds to the code.
