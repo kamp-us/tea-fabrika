@@ -151,15 +151,15 @@ asked for changes a third time, the person would have no way to send a fix. Chan
 - At the prompt, the first word or sign tells who gets the line ([3595](https://github.com/kamp-us/tea-fabrika/issues/3508#issuecomment-7679648304)):
 
 ```text
-starts with         it is                 goes to           example
-@name input ... as  a named call         the caller's flow @tracker read --ticket 7 as lookup
-@name input (no as) a typed input         that process      @t7 fix --notes "rename the flag"
-@name: event ->     an edge               the room's flow   @ci: passed -> @reviewer.check
-#                   a message             the room          # @scout is the footer fix in c11?
-//                  a quiet comment       nobody            // try the footer first
-from or use         names brought in      this prompt       from /bin use join
-one of six words    a fabsh word          see below         stop @t7
-any other word      a program to start    the room's flow   build --ticket 7 --by @forge as builder
+line                         it is                 goes to            example
+@name input ... as name      a named call          the caller's flow  @tracker read --ticket 7 as lookup
+@name input (no as name)      a typed input         that process       @t7 fix --notes "rename the flag"
+@name: event ->              an edge               the room's flow    @ci: passed -> @reviewer.check
+#                            a message             the room           # @scout is the footer fix in c11?
+//                           a quiet comment       nobody             // try the footer first
+from or use                  names brought in      this prompt        from /bin use join
+one of six words             a fabsh word          see below          stop @t7
+any other first word         a program to start    the room's flow    build --ticket 7 --by @forge as builder
 ```
 
 - There is one fabsh process per open prompt. The line being typed lives in the window and reaches fabsh only when it
@@ -178,8 +178,9 @@ any other word      a program to start    the room's flow   build --ticket 7 --b
 
 - A path starts with `/`, ends at a space and takes no quotes. The root `/` is the project. Seven top rooms sit under it: `/bin`, `/users`, `/packs`, `/proc`, `/etc`, `/public` and
   `/private` ([3577](https://github.com/kamp-us/tea-fabrika/issues/3571#issuecomment-7827748529), [3578](https://github.com/kamp-us/tea-fabrika/issues/3571#issuecomment-7827748529)).
-- `from <room> use <names>` brings outside names in. `use <names>` alone means the room the line is in, and
-  `from . use <names>` is the same thing written out. The line takes no `as` and has no alias ([3582](https://github.com/kamp-us/tea-fabrika/issues/3571#issuecomment-7691006706)).
+- `from <room> use <names>` brings outside program and script names in. For those names, `use <names>` alone means
+  the room the line is in, and `from . use <names>` is the same thing written out. The line takes no `as` and has
+  no alias ([3582](https://github.com/kamp-us/tea-fabrika/issues/3571#issuecomment-7691006706)).
 - A script brings in every outside name, the programs in `/bin` included: `from /bin use join` ([3584](https://github.com/kamp-us/tea-fabrika/issues/3571#issuecomment-7827748529)).
 - At a prompt a bare first word means exactly one program, looked up in this order: a name this prompt brought in (the
   person's `profile.fab` included), then `/bin`, then every pack. Two matches among the packs are refused with both
@@ -190,22 +191,25 @@ any other word      a program to start    the room's flow   build --ticket 7 --b
 - `use @tracker` declares that a script needs the project's one shared Tracker. It requires the project process by
   name, takes no room path or per-run Tracker argument, and grants no permission to send it an input. Without a line
   for that name in the project's start file, the script is refused before any step starts. The root program reuses
-  the running process or starts its current line from that file before starting the script. The same form works
-  for other project process names
+  the running process. If a person stopped it, the root starts a fresh process from its current line in that file
+  before starting the script. The same form works for other project process names
   ([Tracker dependency](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7831708306),
   [start file](https://github.com/kamp-us/tea-fabrika/issues/3725#issuecomment-7833320642)).
 
 ### Steps and names
 
-- A step line starts a process from a program: `review --by $reviewer as reviewer`. `as` gives it a name, and the name
-  is optional: a process with no name runs, and cannot be reached with `@` ([3594](https://github.com/kamp-us/tea-fabrika/issues/3494#issuecomment-7670136886)).
+- An ordinary program step starts a process from a program, as in `review --by $reviewer as reviewer`. For this
+  step, `as <name>` is optional. A process with no name runs and cannot be reached with `@` ([3594](https://github.com/kamp-us/tea-fabrika/issues/3494#issuecomment-7670136886)).
 - A name carries `@` wherever it points at something that exists, also as an argument: `stop @t7`,
   `--builder @forge`. It is bare only where it is made, after `as`. A program is not a process, so a program's name is
   always bare ([3631](../../decisions/3631-a-name-carries-at-wherever-it-is-used-and-is-bare-only-where-it-is-made.md)).
 - A name is a label. A process is its id: saved state and sends follow the id, a restart keeps it, and a fresh start
   under an old name is a new process that begins with nothing. A name is looked up once, when the line is read
   ([3609](https://github.com/kamp-us/tea-fabrika/issues/3607#issuecomment-7695866684)).
-- A name is free the moment its process is gone for good, and the event `released` says so. ([3609](https://github.com/kamp-us/tea-fabrika/issues/3607#issuecomment-7695866684)).
+- A name emits `released` the moment its process is gone for good. A local name is then free to take again. A project
+  name stays reserved for the project after its process ends
+  ([3609](https://github.com/kamp-us/tea-fabrika/issues/3607#issuecomment-7695866684),
+  [start file](https://github.com/kamp-us/tea-fabrika/issues/3725#issuecomment-7833320642)).
 - A name lives in a flow or at the top. A room scopes no names. Lookup goes the flow's own steps, then the top
   ([3594](https://github.com/kamp-us/tea-fabrika/issues/3494#issuecomment-7670136886)).
 - You send to a name in the place where it was given. A name started at a room's prompt takes inputs from whoever
@@ -229,8 +233,8 @@ any other word      a program to start    the room's flow   build --ticket 7 --b
 
 ### Named calls
 
-A named call is a step that calls an existing actor. The `as` at the end names a new child of the caller, just as on a
-program line. Here it names `lookup`, which makes one call to Tracker and emits the matching reply as its own event
+A named call is a step that calls an existing actor. It requires `as <name>` at the end to name a new child of the
+caller. Here it names `lookup`, which makes one call to Tracker and emits the matching reply as its own event
 ([named calls](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7834488143)).
 
 ```text
@@ -363,6 +367,7 @@ outputs brief
 - How TypeScript programs declare required project names and how callers learn which names their steps require remain
   open. Project names are kept for the project, but how the checker handles a local step with such a name is still open
   ([Tracker dependency](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7831708306)).
+- What `use @tracker` does after Tracker runs out of restarts remains open.
 - Three spellings are leans, not rulings: the `inputs` line, a default on an `args` line (the screen page's
   `land --ticket 8 as t8` needs one), and what `ps` prints for a process.
 - The bar was that a person understands the language in 15 minutes and an agent from one prompt. Nobody outside the
@@ -374,4 +379,4 @@ outputs brief
 - With no `$( )`, a value sent by hand is copied off the screen. The first run will tell whether that hurts.
 - Whether a name that is free at once needs a guard: someone types `@t7 fix` a minute after a fresh start and reaches
   the new flow.
-- Not ruled: whether a name must match exactly, and which names are kept back.
+- Not ruled: whether a name must match exactly, and what other names are kept back.

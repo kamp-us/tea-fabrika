@@ -92,23 +92,24 @@ name is not an actor, and neither is a program or a room.
 _Avoid_: member, which is who joined a room (Rooms); subject, which holds a relation (Permissions); target, recipient
 
 **Name**:
-A label people type for an **actor**. A process gets its name with `as`: that name is optional, and a process without
-one cannot be reached with `@`. A name lives in a flow or at the top, and a room scopes none. It is looked up once,
-when the line is read: a send means the process's id, never its name.
+A label people type for an **actor**. A process gets its name with `as`: an ordinary program step may leave it out, and a
+**named call** requires it. A process without a name cannot be reached with `@`. A name lives in a flow or at the top,
+and a room scopes none. It is looked up once, when the line is read: a send means the process's id, never its name.
 _Avoid_: address, handle, alias; id, which is what a process is (Program)
 
 **Released**:
-The event every name has for the moment its process is gone for good, when anyone can take the name again. It is
-separate from any ending, and a name is never reused silently.
+The event every name has for the moment its process is gone for good. A local name is then free to take again, while
+a project name stays reserved for its project. It is separate from any ending, and a name is never reused silently.
 _Avoid_: freed, expired, closed; `release`, which is no typed line
 
 **Typed input**:
 A line that starts with `@name` and sends that process one input, such as `@builder fix --notes "rename the flag"`.
-It has no `as` at the end, and there are no bare input words.
+It has no trailing `as <name>`, and there are no bare input words.
 _Avoid_: command, slash command, tell
 
 **Named call**:
-A **step** that creates a short-lived **actor** with `as`, such as `@tracker read --ticket $ticket as lookup`.
+A **step** that creates a short-lived **actor** with a required `as <name>`, such as
+`@tracker read --ticket $ticket as lookup`.
 Its process makes one call, waits for its matching reply and emits the result.
 _Avoid_: label for a reply, typed input, which sends to an existing actor
 
@@ -123,7 +124,8 @@ _Avoid_: tag, notify, highlight
 
 **`use` line**:
 A line that brings outside names in, for a script or for the person who typed it: `from <room> use <names>`, or
-`use <names>` for the room the line is in. `use @tracker` requires a shared project **actor**.
+`use <names>` for the room the line is in when bringing in programs or scripts. `use @tracker` requires a shared
+project **actor**.
 _Avoid_: import, include, require, source
 
 **`args` line**:
