@@ -79,6 +79,8 @@ A child would reuse ordinary step wiring, but it adds one process and a lifetime
 
 ## Repeat the checks
 
+The [final event checker experiment](endings/README.md) tries declared named endings using the full reader and landing scripts.
+
 With the workspace installed and Node 26, run these commands from `kalfa/program/prototype/flow-run`.
 
 ```sh
@@ -88,6 +90,7 @@ node calls/order.ts
 node calls/names.ts
 node calls/actor.ts
 node calls/reader.ts
+node calls/endings/check.ts
 node calls/races.mjs
 ```
 

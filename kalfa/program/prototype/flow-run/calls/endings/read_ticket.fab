@@ -1,0 +1,10 @@
+use @tracker
+
+args --ticket
+outputs found   { brief }
+        missing { why }
+
+@tracker read --ticket $ticket as request
+
+@request: found   -> found!
+@request: missing -> missing!
