@@ -16,6 +16,8 @@ guideline in the docs, or nothing to record.
 
 A decision file lands in the pull request that builds what it explains: the code, or for a rule the file that holds
 the rule. While work is still being planned, a decision's one home is the answer on its ticket, and no file is written.
+A ruling that ends an existing decision file, or a line of one, leaves the file as it is: the ticket names the file and
+the line, and the pull request that changes what the file explains edits or deletes it.
 
 Every line of a decision is the owner's ruling or a fact you checked. A guess of your own (an order, a limit, what may
 come later) goes on the ticket as an open point.

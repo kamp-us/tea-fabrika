@@ -75,15 +75,16 @@ a reader   -> reads the home; git log is its history; the comment or the record 
 - **Breaks today:** `next follows effects code style:12` names `effect@4.1.2`;
   the lockfile pins `effect@4.1.3`.
 
-## R4: a record in the folder is in force, and a replaced one is deleted
+## R4: a record stands until what it explains changes, and a replaced one is deleted
 
 - **Kind:** taste.
-- **Means:** Every record in `.kalfa/decisions/` is in force. A record that a new one replaces is
-  deleted in the pull request that adds the new one, and the new one says what it replaces. A
-  record that is partly out of date is edited in place, in the pull request that changes what it
-  explains. A record says only what holds now: it carries no status, and Git keeps what it said
-  before. A decision whose work is only planned is not in the folder: it lives on its ticket
-  ([3731](../../decisions/3731-while-work-is-planned-a-decision-lives-on-its-ticket.md)).
+- **Means:** A record in `.kalfa/decisions/` stands as written until a pull request changes what it
+  explains. That pull request edits the record in place when part of it goes out of date. It
+  deletes the record when a new one replaces it, and the new one says what it replaces. A record
+  carries no status and no note of what it said before: Git keeps that. A decision whose work is
+  only planned is not in the folder: it lives on its ticket
+  ([3731](../../decisions/3731-while-work-is-planned-a-decision-lives-on-its-ticket.md)), and it
+  changes no decision file until that pull request.
 - **Why:** the ADR format this repo copies says to "write a new ADR for the new decision, list the
   old approach in its Considered Options" and to "delete the old ADR. Git keeps it"
   ([ADR format](../../../.agents/skills/domain-modeling/ADR-FORMAT.md)).

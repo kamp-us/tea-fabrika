@@ -26,7 +26,10 @@ Git keeps every earlier text, so a kept file or a pointer adds upkeep and no his
   command that prints it. Its text is not searched.
 - A relative link to a deleted file fails the link check, so the pull request that deletes a decision re-points each
   link in the repo. A link from a ticket comment is not checked.
-- A file says only what holds now. What it said before is read with `git log --follow`.
+- A file carries no note of what it said before. That is read with `git log --follow`.
 - A choice replaced by one that fails the tests for a decision gets no new file, and its old file is still deleted.
-- **Not decided here:** when a ruling made while work is planned ends part of an existing decision file, whether that
-  file is edited at once or in the pull request that builds the ruling.
+- A ruling made while work is planned changes no decision file for something built or in force. The file stands as
+  written until the pull request that changes what it explains, which edits or deletes it. For a ruling that changes
+  only a rule, that is the pull request that changes the rule's home
+  ([3731](3731-while-work-is-planned-a-decision-lives-on-its-ticket.md)). Until then the ticket names the file and the
+  line the ruling ends. A file that holds only a plan is not covered: it belongs on its ticket.
