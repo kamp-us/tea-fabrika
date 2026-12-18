@@ -279,7 +279,8 @@ _Avoid_: Pending restart, backoff
 
 **Send**:
 Handing one **message** to one **process**, in order from the same caller, as in OTP's `send`. Today a send goes by
-**process name**, while in the design it keeps the target **id** from the first lookup even if the name changes hands.
+**process name**. In the design, it keeps the target **id** from the first lookup even if the name changes hands.
+A send refused for lack of permission stays refused, so using newly granted access takes a fresh send.
 _Avoid_: Tell (Agents' today's name), post, cast, mail; `ProgramMail`, letter (fabrika/'s today's names)
 
 **Send id**:
@@ -289,10 +290,10 @@ each use `42`.
 _Avoid_: Key (a tool's), delivery id (the recipient's), pid (one life of a process), sender id
 
 **Receipt**:
-Confirmation that the inbox kept a **send**. In the design, an exact authenticated retry gets only the first
-receipt even after the target ends, but a retry that changes the **sender**, target **id** or **message** gets
-no receipt and sends no work.
-_Avoid_: Delivery confirmation, reply, refusal
+Confirmation only that the inbox accepted a **send**. In the design, an exact authenticated retry gets only the first
+receipt even after the target ends. A retry that changes the **sender**, target **id** or **message** gets no
+receipt and sends no work. Looking up the receipt from a replacement device never resends the message.
+_Avoid_: Delivery confirmation, reply, refusal, result
 
 **Call**:
 A send that waits for the answer, up to a time limit. A step never blocks, so the answer, matched by its reply link,
