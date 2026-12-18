@@ -1,6 +1,10 @@
 # Can two flows share Tracker and keep their own answers?
 
-Yes in this throwaway experiment. [Open the offline demo](demo/index.html) from a checkout. It works as a single file.
+Yes in these throwaway experiments. Start with [the real child process runtime experiment](runtime/README.md).
+It follows [the ruling that a named call starts a child actor](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7834488143).
+
+The rest of this page describes the earlier compiler and SQLite fixtures. Those fixtures ran named calls without a child process.
+[Open the offline demo](demo/index.html) from a checkout. It works as a single file.
 
 - Click **Swap the lines**. Watch **Works for both**. The checker gets the same answer in either order.
 - Choose **Who gets each reply?** to follow ticket 7, one step at a time.
@@ -20,13 +24,13 @@ outputs brief
 @lookup: missing -> stopped!
 ```
 
-The proposed [read_ticket.fab](read_ticket.fab) names one request with `as lookup`. The script starts no child process. A caller uses `from . use read_ticket` and starts it as `request`. The reader sends the saved brief in its existing `done` event. The caller can then write `@request: done -> @builder.write`. There is no public input for sending `found` or reporting a push.
+The earlier [read_ticket.fab](read_ticket.fab) fixture names one request with `as lookup`. The fixture ran this script without a child process. A caller uses `from . use read_ticket` and starts it as `request`. The reader sends the saved brief in its existing `done` event. The caller can then write `@request: done -> @builder.write`. There is no public input for sending `found` or reporting a push.
 
 Compare the [guide example](original.fab), [one file with the call inside it](land-inline.fab), [land using the reader](land.fab) and [a second caller](inspect.fab). The inline and extracted forms of land expose the same arguments, inputs, events, outputs, questions and required project names. The sample splits building into writing and pushing to keep the wiring in the script. This split is only an example.
 
 ## Can the checker find the argument type before Tracker starts?
 
-The [existing rule](https://github.com/kamp-us/tea-fabrika/issues/3494#issuecomment-7670136886) borrows a type explicitly, as in `args --ticket build.ticket`. The experiment also tries `args --ticket`. The author still names every argument. The checker reads public declarations, without handlers or a running Tracker. It collects the types required wherever the script passes `$ticket`. It tries each distinct type with the same check used for an explicit argument. Exactly one must fit every use.
+The [earlier rule](https://github.com/kamp-us/tea-fabrika/issues/3494#issuecomment-7670136886) borrows a type explicitly, as in `args --ticket build.ticket`. The experiment also tries `args --ticket`. The author still names every argument. The checker reads public declarations, without handlers or a running Tracker. It collects the types required wherever the script passes `$ticket`. It tries each distinct type with the same check used for an explicit argument. Exactly one must fit every use.
 
 [The order experiment](order.ts) swaps the two step lines in the full landing file. It checks all 16 pairs from four example types in both orders and tries both explicit spellings. The examples include a pull request (PR) to test a wider type. These are test declarations.
 
@@ -65,7 +69,7 @@ The project root in the example reuses Tracker, starts its configured line when 
 
 ## Could the named call be a child actor?
 
-The proposal is to let `@tracker read --ticket $ticket as lookup` start a local child for one call, with all callers still sharing Tracker. [The actor comparison](actor.ts) swaps the named request for an ordinary fixture step with zero public inputs and the same `found` and `missing` events. It preserves the public interface, questions and all 16 edges.
+Before the child actor ruling, this compiler comparison represented `@tracker read --ticket $ticket as lookup` as a local child for one call, with all callers still sharing Tracker. [The actor comparison](actor.ts) swaps the named request for an ordinary fixture step with zero public inputs and the same `found` and `missing` events. It preserves the public interface, questions and all 16 edges.
 
 A child can also have an `ended` route. The trial shows that `found` can start the builder, then `ended` can wrongly stop land. One possible fix is to choose and record one final outcome per call, then route it once. After a restart, a recorded outcome must still win even if the exit notice arrives first. Stopping the child cannot undo a recorded close. See the [Tracker discussion](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7798860193).
 
@@ -86,7 +90,7 @@ node calls/races.mjs
 
 ## What this cannot tell us
 
-The call spelling and type inference are proposals. [The declaration fixture](fixtures.ts) supplies the relation between a request and its possible replies. How to express that relation in the [four program maps](https://github.com/kamp-us/tea-fabrika/blob/8ce6b8d49cd0193b01e1120fa8a8e4a6930c0de4/.kalfa/decisions/3654-a-programs-declaration-is-four-maps-from-a-name-to-a-plain-schema.md) remains open.
+The named call now has the child actor meaning described in [Progress 17](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7834488143). [Progress 16](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7833095477) settles type inference for an argument named on the script's `args` line. [The declaration fixture](fixtures.ts) supplies the relation between a request and its possible replies. How to express that relation in the [four program maps](https://github.com/kamp-us/tea-fabrika/blob/8ce6b8d49cd0193b01e1120fa8a8e4a6930c0de4/.kalfa/decisions/3654-a-programs-declaration-is-four-maps-from-a-name-to-a-plain-schema.md) remains open.
 
 The checker knows a shared field declaration and a declared case of a wider type. It can refuse two equivalent declarations created separately. It does not prove arbitrary schema compatibility or check the contents of every value. The example needs a fresh check of the callers when a declaration changes.
 
