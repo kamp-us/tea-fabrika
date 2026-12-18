@@ -8,6 +8,12 @@ What a program is, how it runs as processes, and what happens when one fails. On
 A named piece of work, written `Program.make(name)`.
 _Avoid_: Machine; actor, which is anything `@` reaches (fabsh)
 
+**Program version**:
+In the design, the hash of one **program**'s code, dependencies and build settings, independent of the deploy commit.
+A ticket's own steps keep their versions until its **flow** ends, while a shared service can switch versions between
+**messages** if the new code can safely read its saved **state**.
+_Avoid_: Deploy commit, bundle hash
+
 **Process**:
 One running copy of a program, started with its args, with its own states. One program can have
 many processes.

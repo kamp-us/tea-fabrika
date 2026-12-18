@@ -30,6 +30,11 @@ An ordinary fabsh **flow** that says how the project responds to what the deploy
 For example, the flow can refuse a deploy that would leave a running process without its code.
 _Avoid_: start file, restart policy
 
+**Bundle hash**:
+The hash the loader will use to check a bundle's exact bytes. Repacking the same program inputs can change this
+hash without changing the **program version**.
+_Avoid_: program version, deploy commit
+
 **Path**:
 Where a thing sits in the tree, read from the **root** down, such as `/public/land-7`. It starts with `/`, has no
 spaces and takes no quotes.
