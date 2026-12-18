@@ -165,8 +165,8 @@ any other word      a program to start    the room's flow   build --ticket 7 --b
 - There is no `|`, `;`, `&&`, `||`, `&` or `$( )`. Two lines stand for `;`, an edge on the good event for `&&`, an edge
   on the bad event for `||`. The prompt always comes back at once, so `&` has nothing to write. An edge carries the
   field where `$( )` would ([3589](https://github.com/kamp-us/tea-fabrika/issues/3494#issuecomment-7670136886)).
-- A caller writes each argument as `--name value`, so its position does not matter. Types come from program
-  declarations, and a field's named type tells what it means. A commit cannot fill a branch.
+- A caller writes each argument as `--name value`, so its position does not matter. fabsh has no types of its own.
+  Types come from program declarations, and a field's named type tells what it means. A commit cannot fill a branch.
 - A line can be turned down in three places: fabsh's own check, the permission check at the receiver's door, and the
   receiver after a race. Each is a refusal, shown only to whoever sent the line ([3606](https://github.com/kamp-us/tea-fabrika/issues/3573#issuecomment-7691007060)).
 - `kalfa program fabsh exec --room <room> "<line>"` hands fabsh one line with no prompt open ([3595](https://github.com/kamp-us/tea-fabrika/issues/3508#issuecomment-7679648304)).
@@ -201,15 +201,15 @@ any other word      a program to start    the room's flow   build --ticket 7 --b
 - You send to a name in the place where it was given. A name started at a room's prompt takes inputs from whoever
   holds `use` on that room. A script's steps take inputs only from that script. A full name such as `t7/builder` is
   for seeing (`ps`, `/proc`, the log), never for sending ([3580](https://github.com/kamp-us/tea-fabrika/issues/3571#issuecomment-7691006706)).
-- A script names every arg it takes on its `args` line. `args --ticket` lets the checker work out its type. Before
-  anything starts, the checker tries the declared types of every place that takes `$ticket`. Exactly one distinct
+- A script names every arg it takes on its `args` line. With `args --ticket`, a script can pass a ticket along without
+  repeating where its type comes from. Before anything starts, the checker tries the declared types of every place that takes `$ticket`. Exactly one distinct
   type must fit every use, whichever order the lines are in. With no type that fits or more than one that fits, the
   checker refuses the script. It reads only declarations.
 - The explicit form `args --ticket build.ticket` picks the type from the named program's argument. It must also fit
   every use. A caller writes `--ticket 7` with either form of the declaration.
 - If one step takes tickets and the other takes tickets or pull requests, only the ticket type fits both. If both
-  steps later take either, `args --ticket` will widen what the script accepts to either too. The explicit form lets
-  the script keep promising tickets only ([argument types](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7833095477)).
+  steps later take either, `args --ticket` accepts either too. The explicit form `args --ticket build.ticket` keeps
+  the script limited to tickets only while `build.ticket` itself means just a ticket ([argument types](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7833095477)).
 - A script names the inputs it takes and where each one goes inside on an `inputs` line, such as
   `inputs fix builder.fix` ([3580](https://github.com/kamp-us/tea-fabrika/issues/3571#issuecomment-7691006706)).
 - A flow names two agents, one to build and one to review, and `review` refuses an agent that already builds in that
