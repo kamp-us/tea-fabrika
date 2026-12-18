@@ -102,9 +102,9 @@ _Avoid_: Supervised program, managed program, guarded program, watchdog
 **Schedule**:
 The rhythm a process is started on, as one plain program named `schedule`. It stays running, sleeps until each due
 time, starts a fresh **child** then and watches it. The program it starts does not know it is scheduled. Its inputs are
-`pause`, `resume`, `trigger` (start one child now, refused while one is running) and `cancel` (end the running child
-and keep the schedule). Not a timer: a timer is one message at a set time, which a schedule is built on. Designed, not
-built yet.
+`pause`, `resume`, `trigger` and `cancel`. It names each child from its due time, such as `nightly/12-18`: a name for
+reading that nobody types. Not a timer: a timer is one message at a set time, which a schedule is built on. Designed,
+not built yet.
 _Avoid_: Cron job, trigger (as a noun for the schedule; as the name of its input it is right), alarm, timer;
 `Program.schedule` (a wrapper that was never built), scheduled job, `ScheduledJob` (fabrika/'s today's names)
 
@@ -113,14 +113,8 @@ A due time of a **schedule** that passed while the last **child** was still runn
 _Avoid_: dropped, overlapped, missed (a due time lost while the computer slept or the schedule was paused)
 
 **Missed**:
-A due time of a **schedule** that was lost because the computer slept or the schedule was paused. Several missed due
-times give one late start, and the others are missed.
+A due time of a **schedule** that was lost because the computer slept or the schedule was paused.
 _Avoid_: late, lost, skipped (a due time that passed while the last child was still running)
-
-**Due name**:
-The **process name** a **schedule** gives each child, made from its due time, such as `nightly/12-18`. It is for
-reading, in `ps` and in the log, and nobody types it: a person types only the schedule's name.
-_Avoid_: run name, run id, job id
 
 **Restart log**:
 The service that records each restart, each stop and each takeover of a supervised process. It does not decide them;
