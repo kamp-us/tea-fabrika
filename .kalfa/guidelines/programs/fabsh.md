@@ -2,7 +2,7 @@
 summary: fabsh's language as it stands, with what each kind of line means, one current land.fab, the six words, names, caps, endings and questions; read it before you write a .fab line, an example or a plan that types into fabsh.
 ---
 
-**Approved 2026-12-17.** Names each question's answer and requires caps on automatic retries.
+**Proposed 2026-12-18.**
 
 This page says what a person or an agent types in fabsh, and what a `.fab` file holds. How it looks is on
 [fabsh's screen](./fabsh-screen.md). What each word means is in [fabsh's glossary](../../../kalfa/fabsh/GLOSSARY.md).
@@ -131,7 +131,8 @@ asked for changes a third time, the person would have no way to send a fix. Chan
 - **Borrow whole from Unix, Erlang and Discord.** Each open question was settled by asking what each of the three does.
   Nothing in one part is new. How the parts sit together is.
 - **The first thing on a line says what the line is.** No line changes meaning because a new program was installed.
-- **Everything is named.** No argument goes by position, and there is one spelling, the most explicit one.
+- **Everything is named.** Every script argument has a name, and every caller uses it. A script can let the checker
+  work out the type from its uses.
 - **A flow is data.** Steps and edges, with no `if`, `while` or `for`, so a checker can read a whole flow before it
   runs.
 - **A script leaves nothing open silently.** Every event has a line, every automatic loop has a cap, and only a
@@ -164,8 +165,8 @@ any other word      a program to start    the room's flow   build --ticket 7 --b
 - There is no `|`, `;`, `&&`, `||`, `&` or `$( )`. Two lines stand for `;`, an edge on the good event for `&&`, an edge
   on the bad event for `||`. The prompt always comes back at once, so `&` has nothing to write. An edge carries the
   field where `$( )` would ([3589](https://github.com/kamp-us/tea-fabrika/issues/3494#issuecomment-7670136886)).
-- An argument is `--name value`, never a value by position. fabsh has no types of its own: a type lives in a program's
-  declaration, and a field's meaning is a named type there, so a commit cannot fill a branch.
+- A caller writes each argument as `--name value`, so its position does not matter. Types come from program
+  declarations, and a field's named type tells what it means. A commit cannot fill a branch.
 - A line can be turned down in three places: fabsh's own check, the permission check at the receiver's door, and the
   receiver after a race. Each is a refusal, shown only to whoever sent the line ([3606](https://github.com/kamp-us/tea-fabrika/issues/3573#issuecomment-7691007060)).
 - `kalfa program fabsh exec --room <room> "<line>"` hands fabsh one line with no prompt open ([3595](https://github.com/kamp-us/tea-fabrika/issues/3508#issuecomment-7679648304)).
@@ -200,8 +201,16 @@ any other word      a program to start    the room's flow   build --ticket 7 --b
 - You send to a name in the place where it was given. A name started at a room's prompt takes inputs from whoever
   holds `use` on that room. A script's steps take inputs only from that script. A full name such as `t7/builder` is
   for seeing (`ps`, `/proc`, the log), never for sending ([3580](https://github.com/kamp-us/tea-fabrika/issues/3571#issuecomment-7691006706)).
-- A script names its own args on an `args` line and borrows each type from a program's declared arg:
-  `args --ticket build.ticket`. It names the inputs it takes, and where each one goes inside, on an `inputs` line:
+- A script names every arg it takes on its `args` line. `args --ticket` lets the checker work out its type. Before
+  anything starts, the checker tries the declared types of every place that takes `$ticket`. Exactly one distinct
+  type must fit every use, whichever order the lines are in. With no type that fits or more than one that fits, the
+  checker refuses the script. It reads only declarations.
+- The explicit form `args --ticket build.ticket` picks the type from the named program's argument. It must also fit
+  every use. A caller writes `--ticket 7` with either form of the declaration.
+- If one step takes tickets and the other takes tickets or pull requests, only the ticket type fits both. If both
+  steps later take either, `args --ticket` will widen what the script accepts to either too. The explicit form lets
+  the script keep promising tickets only ([argument types](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7833095477)).
+- A script names the inputs it takes and where each one goes inside on an `inputs` line, such as
   `inputs fix builder.fix` ([3580](https://github.com/kamp-us/tea-fabrika/issues/3571#issuecomment-7691006706)).
 - A flow names two agents, one to build and one to review, and `review` refuses an agent that already builds in that
   room for that person ([3629](https://github.com/kamp-us/tea-fabrika/issues/3515#issuecomment-7730424536)).
@@ -301,6 +310,8 @@ any other word      a program to start    the room's flow   build --ticket 7 --b
 
 ## What this page cannot tell us
 
+- The [argument type experiment](https://github.com/kamp-us/tea-fabrika/blob/81eda5caf7522d1938fdcb1c33cececfcc925447/kalfa/program/prototype/flow-run/calls/order.ts)
+  checked shared types and their declared cases. It cannot tell whether arbitrary schemas describe the same type.
 - The [output experiment](https://github.com/kamp-us/tea-fabrika/blob/0b5c067d9009313386e8fba30b39ef05930117c9/kalfa/program/prototype/flow-run/tracker/outputs/README.md)
   used simulated events. It cannot show that a real run delivers `done` after a crash.
 - Three spellings are leans, not rulings: the `inputs` line, a default on an `args` line (the screen page's
