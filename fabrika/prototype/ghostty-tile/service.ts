@@ -1,8 +1,9 @@
 /**
- * A terminal core as a service: bytes in, rows and markers out, and a stream of what happened. This
- * file is the contract only. It says nothing about WebAssembly, so a drawing that depends on it can
- * run over Ghostty's core (`service-ghostty.ts`) or over anything else that fills it
- * (`service-fake.ts`). Throwaway prototype for ticket 3633.
+ * A terminal core as a service: bytes in, lines and markers out, and a few events. This file is the
+ * contract only. It says nothing about WebAssembly, so a drawing that depends on it can run over
+ * Ghostty's core (`service-ghostty.ts`) or over anything else that fills it (`service-fake.ts`).
+ * Names are xterm.js's where xterm.js has one, and libghostty's for the rest (`service-NOTES.md` has
+ * the table). Throwaway prototype for ticket 3633.
  */
 import { Context, Schema } from "effect";
 import type { Effect, Option, Scope, Stream } from "effect";
@@ -12,104 +13,101 @@ import type { Effect, Option, Scope, Stream } from "effect";
  *
  * **Details**
  *
- * `closed`: the terminal's scope has closed, so its memory is gone. `marker_released`: the marker's
- * scope has closed, or the terminal it sat in has. `stale_place`: the place was read before a resize
- * and the rows have moved since. `binding`: the layer under the service threw.
+ * `disposed`: the terminal's scope has closed, so its memory is gone. `binding`: the layer under the
+ * service threw. A marker that is gone is not an error: asking for it gives none.
  *
  * @category errors
  */
 export class TerminalError extends Schema.TaggedError<TerminalError>()("TerminalError", {
-  reason: Schema.Literals(["closed", "marker_released", "stale_place", "binding"]),
+  reason: Schema.Literals(["disposed", "binding"]),
   /** The failure this error translates, kept in memory for diagnosis. */
   cause: Schema.optional(Schema.Defect()),
 }) {}
 
 /**
- * A cell in the whole screen, history first and then the active rows. `epoch` counts the resizes
- * the terminal has had: a place from an older epoch may name a different row now, so `mark` refuses
- * it.
+ * Which rows a `y` counts in, libghostty's point tags. `screen` is history then the active rows.
+ * `history` is only the rows that have scrolled off. `active` is the rows the cursor can reach.
+ * `viewport` is the rows on show.
  *
  * @category models
  */
-export const Place = Schema.Struct({ x: Schema.Int, y: Schema.Int, epoch: Schema.Int });
-
-export type Place = typeof Place.Type;
-
-/** `screen` is history then the active rows. `history` is only the rows that have scrolled off. */
-export type Space = "screen" | "history";
+export type PointTag = "active" | "viewport" | "screen" | "history";
 
 /**
- * One row as plain data. `wraps` is true when the text goes on in the next row, and `continues`
- * when this row goes on from the one above.
+ * One line, read now. `wrap` is true when the text goes on in the next line, and `wrapContinuation`
+ * when this line goes on from the one above. (xterm.js's `isWrapped` means `wrapContinuation`.)
  *
  * @category models
  */
-export interface Row {
-  readonly text: string;
-  readonly wraps: boolean;
-  readonly continues: boolean;
+export interface Line {
+  readonly wrap: boolean;
+  readonly wrapContinuation: boolean;
+  /** The line's text. With `trimRight` the blank cells at the end are left off. */
+  readonly translateToString: (trimRight?: boolean) => string;
 }
 
 /**
- * A pin on a row that stays on it. A marker is read through itself, never against a terminal, so a
- * marker from one terminal cannot be read against another: no call takes a marker and a terminal
- * together. It is made in a scope. Once that scope closes, or the terminal's does, every read fails
- * with `marker_released`.
- *
- * @category models
- */
-export interface Marker {
-  readonly id: number;
-  /** None: the row it sat on was pruned. */
-  readonly where: Effect.Effect<Option.Option<Place>, TerminalError>;
-  /** None: the same reason. */
-  readonly row: Effect.Effect<Option.Option<Row>, TerminalError>;
-}
-
-/**
- * What a terminal tells its watchers. `heard` is an OSC sequence the terminal does not know, with
- * the cell the cursor was on when it arrived. `changed` follows each write and resize. `markerLost`
- * names a marker whose row was pruned.
- *
- * @category models
- */
-export const TerminalEvent = Schema.TaggedUnion({
-  heard: {
-    content: Schema.String,
-    terminator: Schema.Literals(["ST", "BEL"]),
-    truncated: Schema.Boolean,
-    at: Place,
-  },
-  changed: { cause: Schema.Literals(["write", "resize"]) },
-  markerLost: { marker: Schema.Int },
-});
-
-export type TerminalEvent = typeof TerminalEvent.Type;
-
-/**
- * Service that is one terminal: write bytes, resize, read rows from the screen and from history,
- * watch events, and pin rows.
+ * An OSC sequence the terminal heard, for a number someone asked to watch.
  *
  * **Details**
  *
- * `events` subscribes. A watcher sees the events from the moment its Effect ran, in order, so it
- * subscribes before it writes. `mark` takes a place from an event read in the current epoch.
+ * `data` is what follows the number and its semicolon, as xterm.js hands it over. `markerId` is the
+ * marker the terminal registered on the row the cursor was on when the sequence ended. It is made
+ * during the write, so it is on the right row whatever happens next.
+ *
+ * @category models
+ */
+export interface OscSequence {
+  readonly data: string;
+  readonly terminator: "ST" | "BEL";
+  readonly markerId: number;
+}
+
+/**
+ * Service that is one terminal: write bytes, resize, read lines, watch OSC numbers, and ask where
+ * a marker is.
+ *
+ * **Details**
+ *
+ * The terminal makes and owns every marker. A caller holds only an id, which is plain data.
+ * `markerLine` gives the marker's line in `screen` space, or none when the marker is gone, whether
+ * its line was pruned, it was disposed, or the id never existed. Every call fails with `disposed`
+ * once the terminal's scope has closed. An event stream sees events from the moment its Effect ran,
+ * in order, so a caller subscribes before it writes. An OSC heard on the alternate screen is not
+ * reported, as xterm.js adds markers to the normal buffer only.
  *
  * @category services
  */
 export class TerminalCore extends Context.Service<
   TerminalCore,
   {
-    readonly write: (bytes: string | Uint8Array) => Effect.Effect<void, TerminalError>;
+    readonly write: (data: string | Uint8Array) => Effect.Effect<void, TerminalError>;
     readonly resize: (cols: number, rows: number) => Effect.Effect<void, TerminalError>;
-    readonly size: Effect.Effect<{ readonly cols: number; readonly rows: number }, TerminalError>;
-    /** Rows that have scrolled off the active area. */
-    readonly historyLength: Effect.Effect<number, TerminalError>;
-    /** History plus the active rows. */
-    readonly totalRows: Effect.Effect<number, TerminalError>;
-    /** None when there is no such row. A `history` row never reaches into the active rows. */
-    readonly row: (space: Space, y: number) => Effect.Effect<Option.Option<Row>, TerminalError>;
-    readonly events: Effect.Effect<Stream.Stream<TerminalEvent>, never, Scope.Scope>;
-    readonly mark: (at: Place) => Effect.Effect<Marker, TerminalError, Scope.Scope>;
+    readonly cols: Effect.Effect<number, TerminalError>;
+    readonly rows: Effect.Effect<number, TerminalError>;
+    /** The lines that have scrolled off the active area. */
+    readonly scrollbackRows: Effect.Effect<number, TerminalError>;
+    /** None when there is no such line. A `history` line never reaches into the active rows. */
+    readonly getLine: (
+      tag: PointTag,
+      y: number,
+    ) => Effect.Effect<Option.Option<Line>, TerminalError>;
+    /** Watch OSC `ident`. The watch ends when the scope closes. */
+    readonly registerOscHandler: (
+      ident: number,
+    ) => Effect.Effect<Stream.Stream<OscSequence>, TerminalError, Scope.Scope>;
+    /** The marker's line in `screen` space, or none. */
+    readonly markerLine: (id: number) => Effect.Effect<Option.Option<number>, TerminalError>;
+    /** Does nothing for a marker that is gone. */
+    readonly disposeMarker: (id: number) => Effect.Effect<void, TerminalError>;
+    /** Once after each write. */
+    readonly onWriteParsed: Effect.Effect<Stream.Stream<void>, never, Scope.Scope>;
+    readonly onResize: Effect.Effect<
+      Stream.Stream<{ readonly cols: number; readonly rows: number }>,
+      never,
+      Scope.Scope
+    >;
+    /** The id of each marker that goes: pruned or disposed. Once per marker. */
+    readonly onMarkerDispose: Effect.Effect<Stream.Stream<number>, never, Scope.Scope>;
   }
 >()("@kampus/prototype-ghostty-tile/service.TerminalCore") {}
