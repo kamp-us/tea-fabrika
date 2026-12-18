@@ -1,6 +1,6 @@
 ---
 name: adr
-description: Record one owner decision as an ADR in `.kalfa/decisions/`. Use on "record this decision", "write it down", "ADR for X", and when a hard-to-reverse, surprising choice with a real trade-off gets settled.
+description: Record one owner decision as an ADR in `.kalfa/decisions/`. Use on "record this decision", "write it down", "ADR for X", and when a pull request builds a hard-to-reverse, surprising choice with a real trade-off.
 ---
 
 # adr
@@ -14,17 +14,22 @@ Write an ADR only when all three hold: the decision is hard to reverse, a reader
 find it surprising, and it was a real trade-off between options. Anything else is a setting, a
 guideline in the docs, or nothing to record.
 
+A decision file lands in the pull request that builds what it explains: the code, or for a rule the file that holds
+the rule. While work is still being planned, a decision's one home is the answer on its ticket, and no file is written.
+Where the records settings say to write a new decision before an old one's lines are reworded, that answer is the new
+decision.
+
 Every line of a decision is the owner's ruling or a fact you checked. A guess of your own (an order, a limit, what may
 come later) goes on the ticket as an open point.
 
 Draft a new decision as `.kalfa/decisions/0000-<slug>.md`. Once its pull request is open, rename it with `git mv` to
 the pull request's number, written as GitHub gives it, with no extra zeros, and push again. If the pull request is
-already open when you write the file, use its number from the start. One decision per docs pull request: a pull
+already open when you write the file, use its number from the start. One decision per pull request: a pull
 request that would add two is split, so no two decisions share a number.
 
 **Open first, then look.** Once the pull request is open, and before you queue it, hand the decision to a subagent
 with a fresh context window. It reads every line, side sections too, against what other sessions decided since your
 work began: decisions merged to main, open pull requests that add one, and on a wayfinder map the newest progress note
-on each ticket another session holds. Its job is to find a disagreement, never to confirm a fit. Answer each line it
-reports in the pull request's body, whatever score it gave: fixed, or why both hold. A line that disagrees with an
-owner's ruling goes to the owner.
+or answer on each ticket another session holds or has closed since. Its job is to find a disagreement, never to
+confirm a fit. Answer each line it reports in the pull request's body, whatever score it gave: fixed, or why both
+hold. A line that disagrees with an owner's ruling goes to the owner.

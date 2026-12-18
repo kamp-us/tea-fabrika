@@ -5,7 +5,9 @@
 for each kind, where it lives and what goes in it, and `pnpm kalfa records <kind>` for that kind's records. Before a
 plan, a design or a question to the owner, run `pnpm kalfa records search <wording> <wording>...` with 2 or 3 wordings
 (the thing, the act, the industry's word) and read every hit. When a hit says something was dropped or moved, read the
-ticket it names. Knowledge that lives only in a chat or an agent's memory is in the wrong place: write it here.
+ticket it names. A decision made while work is still planned lives on its ticket, so search the wayfinder tickets
+too (**Search answers** in the tracker rules). Knowledge that lives only in a chat or an agent's memory is in the wrong
+place: write it here.
 
 **Standard tools first.** Use each tool's defaults and its own configuration (GitHub, Vitest, Turborepo, oxlint, pnpm,
 git). Custom tooling is added only as a kalfa package or part of one, and only where no tool holds the line
