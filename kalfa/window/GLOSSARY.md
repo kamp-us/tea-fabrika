@@ -88,7 +88,7 @@ _Avoid_: cursor (a text caret), scroll position, page; `cursor`, `CursorKey` (to
 
 **Window manager**:
 The program that keeps each workspace's layout, focus and view states for one person. It can start and stop its
-own processes and show processes owned by a flow. Fabrika's is named tezgah.
+own processes and show processes owned by a flow. The existing window manager in `fabrika/` is named tezgah.
 _Avoid_: desk, compositor, desktop, tezgah (a name, not the word)
 
 **Flow projection**:
