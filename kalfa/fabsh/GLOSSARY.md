@@ -166,7 +166,7 @@ room's. It is never sent unless you take it.
 _Avoid_: autocomplete, suggestion, ghost text, hint
 
 **Room's flow**:
-The one flow a room has, which everyone in the room builds together: each step or edge typed there adds to it.
+The one **flow** everyone in a **room** builds together. It starts with the first permitted **step** or **edge**.
 _Avoid_: channel bot, room script, room program
 
 **Mode**:
