@@ -71,6 +71,8 @@ The project root in the example reuses Tracker, starts its configured line when 
 
 Before the child actor ruling, this compiler comparison represented `@tracker read --ticket $ticket as lookup` as a local child for one call, with all callers still sharing Tracker. [The actor comparison](actor.ts) swaps the named request for an ordinary fixture step with zero public inputs and the same `found` and `missing` events. It preserves the public interface, questions and all 16 edges.
 
+The [reader comparison](reader.ts) shows the limit of that fixture. The actual script `read_ticket.fab` exposes `done { brief }` and `stopped`. Its caller must change two arrows. Bare `found { brief: brief }` and `missing { why: why }` are ordinary emits. They leave the script's `done` and `stopped` events declared, so a caller that handles only `found` and `missing` still fails with two missing lines. The parser refuses `found!`.
+
 A child can also have an `ended` route. The trial shows that `found` can start the builder, then `ended` can wrongly stop land. One possible fix is to choose and record one final outcome per call, then route it once. After a restart, a recorded outcome must still win even if the exit notice arrives first. Stopping the child cannot undo a recorded close. See the [Tracker discussion](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7798860193).
 
 A child would reuse ordinary step wiring, but it adds one process and a lifetime to manage for every call. The trial compiles a fixture and simulates choosing the first outcome in memory. It does not start a child, save an outcome or test a restart.
@@ -85,6 +87,7 @@ node calls/check.ts
 node calls/order.ts
 node calls/names.ts
 node calls/actor.ts
+node calls/reader.ts
 node calls/races.mjs
 ```
 
