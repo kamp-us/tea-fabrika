@@ -19,6 +19,12 @@ _Avoid_: `/project/<name>`, workspace, server; the root program
 The plain program at the top. It owns the processes no flow owns and chooses their restart policies.
 _Avoid_: the root (the top of the tree), init, supervisor (Program's word for one supervised program), top flow
 
+**Start file**:
+The project's file of `summon` lines that the **root program** reads at each deploy: `/etc/start.fab` in the tree and
+`.kalfa/etc/start.fab` in the repo. At a deploy the root program starts each new name in the file once, and a deploy
+never stops, replaces or brings back a process.
+_Avoid_: init table, boot script, unit file, supervisor spec; profile (a person's own `profile.fab`)
+
 **Path**:
 Where a thing sits in the tree, read from the **root** down, such as `/public/land-7`. It starts with `/`, has no
 spaces and takes no quotes.

@@ -170,6 +170,10 @@ any other first word         a program to start    the room's flow    build --ti
   field where `$( )` would ([3589](https://github.com/kamp-us/tea-fabrika/issues/3494#issuecomment-7670136886)).
 - A caller writes each argument as `--name value`, so its position does not matter. fabsh has no types of its own.
   Types come from program declarations, and a field's named type tells what it means. A commit cannot fill a branch.
+- A step can be the value of an arg. It is written as a quoted line: `--step "land --ticket 7"`. The arg's schema
+  decodes the line into the program's name and its args, so it is checked when the line is read. Nothing is
+  positional. In `summon schedule --hours 3 --minutes 0 --step "land_oldest" as nightly`, `as nightly` names the
+  schedule ([3725](https://github.com/kamp-us/tea-fabrika/issues/3725#issuecomment-7833320642)).
 - A line can be turned down in three places: fabsh's own check, the permission check at the receiver's door, and the
   receiver after a race. Each is a refusal, shown only to whoever sent the line ([3606](https://github.com/kamp-us/tea-fabrika/issues/3573#issuecomment-7691007060)).
 - `kalfa program fabsh exec --room <room> "<line>"` hands fabsh one line with no prompt open ([3595](https://github.com/kamp-us/tea-fabrika/issues/3508#issuecomment-7679648304)).
@@ -329,9 +333,21 @@ outputs brief
 
 - fabsh knows six words: `ps`, `summon`, `stop`, `kill`, `help` and `exit`. A word is not a program, so it adds
   nothing to a flow, and no program can take its name ([3610](https://github.com/kamp-us/tea-fabrika/issues/3607#issuecomment-7695866684)).
+- The test for a word: a word sends an input to something that always exists and leaves nothing in the room's flow.
+  `summon` sends the root program an input that carries a step. A program line starts a process that becomes a step. So
+  `summon` stays a word, `schedule` is a program in `/bin`, and the six stay six ([3725](https://github.com/kamp-us/tea-fabrika/issues/3725#issuecomment-7833320642)).
 - `summon <program> as <name>` starts a process and hands it to the root program, so it outlives the flow that
   summoned it. It is quiet when the same program already holds the name, so a profile read at every login does not
   fail on day two ([3592](https://github.com/kamp-us/tea-fabrika/issues/3494#issuecomment-7670136886)).
+- A project's start file is `/etc/start.fab` in the tree and `.kalfa/etc/start.fab` in the repo. It is the one place
+  where a project's names are made, with `summon` lines, and every line there needs `as <name>`. At a deploy the root
+  program starts each new name once ([3725](https://github.com/kamp-us/tea-fabrika/issues/3725#issuecomment-7833320642)):
+
+```text
+summon tracker as tracker
+summon listener --repo kamp-us/tea-fabrika as github
+```
+
 - `stop` and `kill` are final for every process. Only a crash is restarted ([3610](https://github.com/kamp-us/tea-fabrika/issues/3607#issuecomment-7695866684)).
 - `help land` is help for the program `land`. `help @land` is help for the process named `land` ([3631](../../decisions/3631-a-name-carries-at-wherever-it-is-used-and-is-bare-only-where-it-is-made.md)).
 
@@ -379,4 +395,6 @@ outputs brief
 - With no `$( )`, a value sent by hand is copied off the screen. The first run will tell whether that hurts.
 - Whether a name that is free at once needs a guard: someone types `@t7 fix` a minute after a fresh start and reaches
   the new flow.
-- Not ruled: whether a name must match exactly, and what other names are kept back.
+- A project's names, the ones its start file makes, are kept for the project. Refusing a person's own process under
+  one is built after the first run ([3725](https://github.com/kamp-us/tea-fabrika/issues/3725#issuecomment-7833320642)). Not ruled: whether a name must match exactly, and what other names
+  are kept back.
