@@ -2,7 +2,7 @@
 summary: How fabsh draws a room inside one pane, from the log, the prompt and a waiting question to refusals, endings, the process list, colors and completion.
 ---
 
-**Approved 2026-12-16.**
+**Proposed 2026-12-18.**
 
 How fabsh, the shell of kalfa, draws a room inside one pane: the room's log, the line you type, a question that waits on
 you, a notice, a refusal, a step that ended, the process list, a sign that someone is working, colors, and completion
@@ -210,9 +210,10 @@ Tab fills `@t8 raise`.
   A restart is said once.
 - **Why:** Erlang: "When a process terminates, it always terminates with an exit reason."
   ([the shared room](https://github.com/kamp-us/tea-fabrika/blob/7f34c35b8f6b2aff655eb95af34a490792b4ee50/.kalfa/research/fabsh-screen-makers.md)).
-- **Example:** ada types `stop @t7`, and t7's row says `stopped by ada`. A script with no line for a gone step stops
-  and says why, as in `stopped { why: builder ended (defect) }`. The case that breaks it: in the try, `ci: passed` and
-  `merged c12` printed after `stopped by ada`, so the ending was not t7's last word.
+- **Example:** after Ada confirms `stop @t7`, t7's row says `stopped by ada`. In a separate run, if t7 has no line
+  for `ended` and its builder runs out of restarts before answering, t7 ends and the room says why, as in
+  `t7: ended (builder defect)`. The case that breaks it: in the try, `ci: passed` and `merged c12` printed after
+  `stopped by ada`, so the ending was not t7's last word.
 - **Linear:** an agent session goes to `error`, with the error as an activity; after a `stop`, the agent sends one
   last response or error.
 - **Elm or OTP:** an exit reason, and a supervisor's report when it restarts a child.

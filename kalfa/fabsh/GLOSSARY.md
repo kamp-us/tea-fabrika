@@ -73,7 +73,8 @@ answers through a public input of the flow. The named step input says which fiel
 _Avoid_: hole (the retired word, which also meant a notice, a refusal and an ended step), ask, prompt, request
 
 **Notice**:
-An event that no edge took, shown as a plain line in the room. It asks nothing and blocks no one.
+An event that no **edge** in the **room's flow** took, shown as a plain line in the room. It asks nothing and blocks
+no one.
 _Avoid_: hole, alert, warning, system message; a question, which waits for a person
 
 **Refusal**:
@@ -81,8 +82,9 @@ The no to one line, with its reason, shown only to whoever sent the line. The ro
 _Avoid_: hole, error, rejection; denied (Permissions' word for a failed check); a `refused` event, which no flow emits
 
 **`ended`**:
-The last event of a step that is gone for good: its restarts ran out, or someone stopped or killed it. It carries
-Program's exit reason. What replaces the old `stopped` fallback when a script has no line for `ended` remains open.
+The runner's event when a **step** is gone for good because it ran out of restarts or someone stopped or killed it,
+carrying Program's exit reason as `ended { reason }`. If the step has no saved answer and no **edge** takes the
+event, a calling script ends too. A room shows a **notice** and stays open.
 _Avoid_: hole, died, crashed; down (Program's down message is what a watcher gets when one pid ends); ending, which is
 how a flow says it is over
 
