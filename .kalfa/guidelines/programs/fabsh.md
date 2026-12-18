@@ -56,7 +56,7 @@ review   input  check { head }    events  approved { head }, changes { head, not
 deliver  input  ready { head }    events  landed { head }, failed { why }, replaced { head }, withdrawn { account }
 ```
 
-That is 12 events and 12 edges, one each. Sources: [3589](../../decisions/3589-a-flow-is-data-steps-and-edges-with-no-if-while-or-for.md), [3629](../../decisions/3629-a-flow-names-two-agents-one-to-build-and-one-to-review-and-review-refuses-the-builder.md),
+That is 12 events and 12 edges, one each. Sources: [3589](https://github.com/kamp-us/tea-fabrika/issues/3494#issuecomment-7670136886), [3629](https://github.com/kamp-us/tea-fabrika/issues/3515#issuecomment-7730424536),
 [What is CI as a program over @kalfa/ci, and what does green mean for a run?](https://github.com/kamp-us/tea-fabrika/issues/3513#issuecomment-7725182435),
 [What is Delivery's interface as a program, with GitHub's merge queue as its first backend?](https://github.com/kamp-us/tea-fabrika/issues/3514#issuecomment-7726180681)
 and
@@ -141,8 +141,8 @@ asked for changes a third time, the person would have no way to send a fix. Chan
 
 - fabsh is the shell and also its language, as bash is. A file in it ends in `.fab`. At the prompt, fabsh checks
   each submitted line and sends one input as the line's sender. fabsh starts nothing, owns nothing and wires
-  nothing ([3595](../../decisions/3595-fabsh-is-one-process-per-open-prompt-and-it-sends-one-input-per-line.md)).
-- At the prompt, the first word or sign tells who gets the line ([3595](../../decisions/3595-fabsh-is-one-process-per-open-prompt-and-it-sends-one-input-per-line.md)):
+  nothing ([3595](https://github.com/kamp-us/tea-fabrika/issues/3508#issuecomment-7679648304)).
+- At the prompt, the first word or sign tells who gets the line ([3595](https://github.com/kamp-us/tea-fabrika/issues/3508#issuecomment-7679648304)):
 
 ```text
 starts with         it is                 goes to           example
@@ -156,29 +156,29 @@ any other word      a program to start    the room's flow   build --ticket 7 --b
 ```
 
 - There is one fabsh process per open prompt. The line being typed lives in the window and reaches fabsh only when it
-  is finished ([3653](../../decisions/3653-the-line-being-typed-lives-in-a-program-on-the-windows-node-and-fabsh-takes-only-the-finished-line.md)). Closing a prompt ends that fabsh and nothing else. Ctrl-C clears the line being typed and
+  is finished ([3653](https://github.com/kamp-us/tea-fabrika/issues/3641#issuecomment-7797751616)). Closing a prompt ends that fabsh and nothing else. Ctrl-C clears the line being typed and
   touches no process.
 - There is no `|`, `;`, `&&`, `||`, `&` or `$( )`. Two lines stand for `;`, an edge on the good event for `&&`, an edge
   on the bad event for `||`. The prompt always comes back at once, so `&` has nothing to write. An edge carries the
-  field where `$( )` would ([3589](../../decisions/3589-a-flow-is-data-steps-and-edges-with-no-if-while-or-for.md)).
+  field where `$( )` would ([3589](https://github.com/kamp-us/tea-fabrika/issues/3494#issuecomment-7670136886)).
 - An argument is `--name value`, never a value by position. fabsh has no types of its own: a type lives in a program's
   declaration, and a field's meaning is a named type there, so a commit cannot fill a branch.
 - A line can be turned down in three places: fabsh's own check, the permission check at the receiver's door, and the
-  receiver after a race. Each is a refusal, shown only to whoever sent the line ([3606](../../decisions/3606-only-a-question-waits-for-a-person-a-notice-a-refusal-and-an-ended-step-never-do.md)).
-- `kalfa program fabsh exec --room <room> "<line>"` hands fabsh one line with no prompt open ([3595](../../decisions/3595-fabsh-is-one-process-per-open-prompt-and-it-sends-one-input-per-line.md)).
+  receiver after a race. Each is a refusal, shown only to whoever sent the line ([3606](https://github.com/kamp-us/tea-fabrika/issues/3573#issuecomment-7691007060)).
+- `kalfa program fabsh exec --room <room> "<line>"` hands fabsh one line with no prompt open ([3595](https://github.com/kamp-us/tea-fabrika/issues/3508#issuecomment-7679648304)).
 
 ### Bringing names in
 
 - A path starts with `/`, ends at a space and takes no quotes. The root `/` is the project. Seven top rooms sit under it: `/bin`, `/users`, `/packs`, `/proc`, `/etc`, `/public` and
-  `/private` ([3577](../../decisions/3577-a-user-belongs-to-one-project-and-the-project-is-the-root.md), [3578](../../decisions/3578-every-container-is-a-room-and-an-entry-is-a-name-a-kind-and-an-id.md)).
+  `/private` ([3577](https://github.com/kamp-us/tea-fabrika/issues/3571#issuecomment-7827748529), [3578](https://github.com/kamp-us/tea-fabrika/issues/3571#issuecomment-7827748529)).
 - `from <room> use <names>` brings outside names in. `use <names>` alone means the room the line is in, and
-  `from . use <names>` is the same thing written out. The line takes no `as` and has no alias ([3582](../../decisions/3582-a-bare-name-means-exactly-one-program-and-every-other-name-comes-in-with-use.md)).
-- A script brings in every outside name, the programs in `/bin` included: `from /bin use join` ([3584](../../decisions/3584-bin-is-the-standard-library-and-its-programs-are-in-no-pack.md)).
+  `from . use <names>` is the same thing written out. The line takes no `as` and has no alias ([3582](https://github.com/kamp-us/tea-fabrika/issues/3571#issuecomment-7691006706)).
+- A script brings in every outside name, the programs in `/bin` included: `from /bin use join` ([3584](https://github.com/kamp-us/tea-fabrika/issues/3571#issuecomment-7827748529)).
 - At a prompt a bare first word means exactly one program, looked up in this order: a name this prompt brought in (the
   person's `profile.fab` included), then `/bin`, then every pack. Two matches among the packs are refused with both
-  paths. There is no search path to set ([3582](../../decisions/3582-a-bare-name-means-exactly-one-program-and-every-other-name-comes-in-with-use.md)).
+  paths. There is no search path to set ([3582](https://github.com/kamp-us/tea-fabrika/issues/3571#issuecomment-7691006706)).
 - A bare name never finds a file. A script is brought in with `use land`, and after that `land` works wherever a
-  program's name works ([3582](../../decisions/3582-a-bare-name-means-exactly-one-program-and-every-other-name-comes-in-with-use.md)).
+  program's name works ([3582](https://github.com/kamp-us/tea-fabrika/issues/3571#issuecomment-7691006706)).
 - A `use` line belongs to the prompt that typed it, so two people in one room can mean different things by one word.
 
 ### Steps and names
@@ -196,12 +196,12 @@ any other word      a program to start    the room's flow   build --ticket 7 --b
   ([3594](../../decisions/3594-a-name-is-a-label-an-id-is-made-once-and-a-restart-keeps-the-id.md)).
 - You send to a name in the place where it was given. A name started at a room's prompt takes inputs from whoever
   holds `use` on that room. A script's steps take inputs only from that script. A full name such as `t7/builder` is
-  for seeing (`ps`, `/proc`, the log), never for sending ([3580](../../decisions/3580-a-name-started-in-a-room-is-open-and-what-a-script-started-is-closed.md)).
+  for seeing (`ps`, `/proc`, the log), never for sending ([3580](https://github.com/kamp-us/tea-fabrika/issues/3571#issuecomment-7691006706)).
 - A script names its own args on an `args` line and borrows each type from a program's declared arg:
   `args --ticket build.ticket`. It names the inputs it takes, and where each one goes inside, on an `inputs` line:
-  `inputs fix builder.fix` ([3580](../../decisions/3580-a-name-started-in-a-room-is-open-and-what-a-script-started-is-closed.md)).
+  `inputs fix builder.fix` ([3580](https://github.com/kamp-us/tea-fabrika/issues/3571#issuecomment-7691006706)).
 - A flow names two agents, one to build and one to review, and `review` refuses an agent that already builds in that
-  room for that person ([3629](../../decisions/3629-a-flow-names-two-agents-one-to-build-and-one-to-review-and-review-refuses-the-builder.md)).
+  room for that person ([3629](https://github.com/kamp-us/tea-fabrika/issues/3515#issuecomment-7730424536)).
 
 ### Outputs
 
@@ -219,14 +219,14 @@ any other word      a program to start    the room's flow   build --ticket 7 --b
 
 - An edge has an event on the left and an input on the right: `@ci: passed -> @reviewer.check` reads "when ci emits
   passed, send reviewer the input check". A bare word on the right, with no `@`, means the flow itself emits that
-  event ([3588](../../decisions/3588-a-program-emits-events-and-a-flow-hears-each-one-in-order.md)).
+  event ([3588](https://github.com/kamp-us/tea-fabrika/issues/3494#issuecomment-7670136886)).
 - An edge is checked like a TypeScript call. The event must carry every field the input takes, by name, and extra
-  fields are dropped. Where the two ends differ the edge writes the mapping: `{ notes: why }` ([3589](../../decisions/3589-a-flow-is-data-steps-and-edges-with-no-if-while-or-for.md)).
+  fields are dropped. Where the two ends differ the edge writes the mapping: `{ notes: why }` ([3589](https://github.com/kamp-us/tea-fabrika/issues/3494#issuecomment-7670136886)).
 - A script has a line for every event its steps can emit, and the checker refuses a file with one missing and names
-  it. At a prompt lines arrive one by one, so an event may have no edge yet. It is then a notice ([3589](../../decisions/3589-a-flow-is-data-steps-and-edges-with-no-if-while-or-for.md), [3606](../../decisions/3606-only-a-question-waits-for-a-person-a-notice-a-refusal-and-an-ended-step-never-do.md)).
+  it. At a prompt lines arrive one by one, so an event may have no edge yet. It is then a notice ([3589](https://github.com/kamp-us/tea-fabrika/issues/3494#issuecomment-7670136886), [3606](https://github.com/kamp-us/tea-fabrika/issues/3573#issuecomment-7691007060)).
 - Two edges on one event are allowed. The flow handles the event in one go and never twice.
 - A loop is an edge that points back, and every loop has a cap. `max 3` counts for the whole flow. `then ->` says
-  where the event goes once the cap is used up, and a long line breaks before `then` ([3589](../../decisions/3589-a-flow-is-data-steps-and-edges-with-no-if-while-or-for.md)).
+  where the event goes once the cap is used up, and a long line breaks before `then` ([3589](https://github.com/kamp-us/tea-fabrika/issues/3494#issuecomment-7670136886)).
 - A used-up cap stays used up. Only `per` refills one: `per @reviewer: changes` gives three fresh fixes each time the
   reviewer asks for changes.
 - fabsh prints a flow's worst case in one line when the flow starts. It counts rounds, not dollars, and it is
@@ -245,42 +245,42 @@ any other word      a program to start    the room's flow   build --ticket 7 --b
   them with a bang, on the right of an arrow only: `-> done!` and `-> stopped!`. The caller listens for `done` or `stopped` without
   the bang. In `@t7: done -> @after.check`, the event comes from the one `done!` in `land.fab`.
 - Only a question waits for a person. A script writes it `-> ?`, and the answer is a typed input to that flow, such as
-  `@t7 fix` ([3606](../../decisions/3606-only-a-question-waits-for-a-person-a-notice-a-refusal-and-an-ended-step-never-do.md)).
+  `@t7 fix` ([3606](https://github.com/kamp-us/tea-fabrika/issues/3573#issuecomment-7691007060)).
 - [Each question must have a way to answer it](../../decisions/3684-a-script-must-leave-a-way-to-answer-each-question.md).
   Before a script starts, the checker follows the inputs through every script it calls. For each `-> ?`, including
   `then -> ?`, the outer script must accept at least one input that answers that question. Sending the same fields
   to an unrelated step does not count. The flow checks permission and the exact open question when the answer arrives.
-- A notice is an event that no edge took. It is a plain line in the room and blocks no one ([3606](../../decisions/3606-only-a-question-waits-for-a-person-a-notice-a-refusal-and-an-ended-step-never-do.md)).
+- A notice is an event that no edge took. It is a plain line in the room and blocks no one ([3606](https://github.com/kamp-us/tea-fabrika/issues/3573#issuecomment-7691007060)).
 - A step that is gone for good emits `ended`, with Program's exit reason. A script with no line for it takes its
-  `stopped` ending and says why. A room's flow shows a notice, and a room never stops ([3606](../../decisions/3606-only-a-question-waits-for-a-person-a-notice-a-refusal-and-an-ended-step-never-do.md)).
+  `stopped` ending and says why. A room's flow shows a notice, and a room never stops ([3606](https://github.com/kamp-us/tea-fabrika/issues/3573#issuecomment-7691007060)).
 - A flow is gone for good on `done!`, `stopped!`, `stop` and `kill`. Its steps end then, last started first, each
-  asked first and then killed. A restart leaves them alone ([3610](../../decisions/3610-a-persons-stop-or-kill-is-final-and-a-flow-that-is-gone-for-good-takes-its-steps-with-it.md)).
+  asked first and then killed. A restart leaves them alone ([3610](https://github.com/kamp-us/tea-fabrika/issues/3607#issuecomment-7695866684)).
 
 ### The six words
 
 - fabsh knows six words: `ps`, `summon`, `stop`, `kill`, `help` and `exit`. A word is not a program, so it adds
-  nothing to a flow, and no program can take its name ([3610](../../decisions/3610-a-persons-stop-or-kill-is-final-and-a-flow-that-is-gone-for-good-takes-its-steps-with-it.md)).
+  nothing to a flow, and no program can take its name ([3610](https://github.com/kamp-us/tea-fabrika/issues/3607#issuecomment-7695866684)).
 - `summon <program> as <name>` starts a process and hands it to the root program, so it outlives the flow that
   summoned it. It is quiet when the same program already holds the name, so a profile read at every login does not
-  fail on day two ([3592](../../decisions/3592-a-plain-root-program-owns-every-process-that-no-flow-owns.md)).
-- `stop` and `kill` are final for every process. Only a crash is restarted ([3610](../../decisions/3610-a-persons-stop-or-kill-is-final-and-a-flow-that-is-gone-for-good-takes-its-steps-with-it.md)).
+  fail on day two ([3592](https://github.com/kamp-us/tea-fabrika/issues/3494#issuecomment-7670136886)).
+- `stop` and `kill` are final for every process. Only a crash is restarted ([3610](https://github.com/kamp-us/tea-fabrika/issues/3607#issuecomment-7695866684)).
 - `help land` is help for the program `land`. `help @land` is help for the process named `land` ([3631](../../decisions/3631-a-name-carries-at-wherever-it-is-used-and-is-bare-only-where-it-is-made.md)).
 
 ### Rooms, people and agents
 
 - A room is a place, not a process. It has one flow, the room's flow, which everyone in it builds together: each step
-  or edge typed there adds to it ([3593](../../decisions/3593-a-room-is-a-place-not-a-process-and-it-has-one-flow.md)).
+  or edge typed there adds to it ([3593](https://github.com/kamp-us/tea-fabrika/issues/3494#issuecomment-7670136886)).
 - A `#` line posts a message to the room the prompt is in. An `@name` inside it is a mention, and a process hears it
-  only if its declared inputs take `mention` ([3593](../../decisions/3593-a-room-is-a-place-not-a-process-and-it-has-one-flow.md)).
+  only if its declared inputs take `mention` ([3593](https://github.com/kamp-us/tea-fabrika/issues/3494#issuecomment-7670136886)).
 - A person is a program like any other. Logging in starts their flow, and `profile.fab` in their home fills it one
-  line at a time ([3593](../../decisions/3593-a-room-is-a-place-not-a-process-and-it-has-one-flow.md)).
+  line at a time ([3593](https://github.com/kamp-us/tea-fabrika/issues/3494#issuecomment-7670136886)).
   A line that fails is reported and skipped, so a broken profile never stops a login
   ([What is a flow's data, and does a ticket's run run as one flow?](https://github.com/kamp-us/tea-fabrika/issues/3494#issuecomment-7670136886)).
 - An agent lives under its person, at `/users/<user>/agents/<agent>`. Its model and effort are whatever its person
   set. Changing them is a typed input to the agent that asks first
   ([What is fabsh as a program that turns a line into a flow?](https://github.com/kamp-us/tea-fabrika/issues/3508#issuecomment-7679648304)).
 - Whatever a process does for an input, it does as that input's sender, and a message carries everyone behind it
-  ([3590](../../decisions/3590-whatever-a-process-does-for-an-input-it-does-as-that-inputs-sender.md), [3617](../../decisions/3617-a-message-carries-everyone-behind-it-and-it-passes-only-if-all-of-them-may-do-it.md)).
+  ([3590](../../decisions/3590-whatever-a-process-does-for-an-input-it-does-as-that-inputs-sender.md), [3617](https://github.com/kamp-us/tea-fabrika/issues/3509#issuecomment-7717307969)).
 - An agent's mode is ask by default: what it wires waits for its person's yes. Answering a question, setting a mode,
   changing access and changing an agent's config are permissions that start off for agents. The first language has no
   spelling for setting one ([3630](../../decisions/3630-no-rule-in-fabsh-names-a-kind-of-member-the-four-things-closed-to-agents-become-permissions-that-start-off.md)).

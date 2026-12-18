@@ -34,4 +34,4 @@ exactly one place, its ticket".
 - The glossary does not change: a settled word goes into its glossary the turn it settles.
 - **Not changed here:** how a decision file that already exists changes when part of it goes out of date. Three places
   give three rules for it, and which one stands is open. Which of the two a later ruling edits, once a spec is cut from
-  an answer, is open too. The files written before this decision stay.
+  an answer, is open too.

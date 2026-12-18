@@ -68,7 +68,7 @@ the status bar, once          "Imported Nord as nord-fabrika: 3 colors changed t
 - **Designed.** The accent says only "your turn". Done, running and stuck are the state colors. The six pipe colors
   mark pipes and nothing else. Closed has no hue: it is the quiet gray, and the word says closed.
 - **Designed.** Every actor gets a color, people and agents alike: a person holds a hue, and what they started wears
-  a shade of it, with no state hue and no accent ([3635](../../decisions/3635-an-actors-color-comes-from-the-person-who-started-it-a-hue-per-person-and-a-shade-for-each-thing-they-started.md), decided 2026-12-16). The person may change it; a swatch name is stored, never a value. The
+  a shade of it, with no state hue and no accent ([3635](https://github.com/kamp-us/tea-fabrika/issues/3570#issuecomment-7794284086), decided 2026-12-16). The person may change it; a swatch name is stored, never a value. The
   color sits on the actor's name, and for an agent inside its mark and its presence label.
 
 ### Themes

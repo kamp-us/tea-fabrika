@@ -127,7 +127,7 @@ avoids it.
   says a scheduled job is a program on its own object's alarm, no Cron Triggers, and it only files tickets. My
   reading: that rule is about what Fabrika's jobs may do, not about where the rhythm lives. Its "own object's alarm"
   is now Program's Timer, since the Runner owns the one alarm
-  (ADR 0044 put programs in the brain when this was written; [ADR 3652](../decisions/3652-a-program-runs-on-any-node-and-a-window-is-a-node-that-runs-one.md) replaced it).
+  (ADR 0044 put programs in the brain when this was written; [ADR 3652](https://github.com/kamp-us/tea-fabrika/issues/3641#issuecomment-7797751616) replaced it).
 - **`ScheduledJob`** ([`next/packages/libfabrika/src/schedules/ScheduledJob.ts`](../../fabrika/packages/libfabrika/src/schedules/ScheduledJob.ts))
   is a tea machine: `idle` with the next due time, `running` while its Cmd is out. A timer while running does
   nothing (overlap: skip). The next time is the settle time plus the period, so it is fixed delay like

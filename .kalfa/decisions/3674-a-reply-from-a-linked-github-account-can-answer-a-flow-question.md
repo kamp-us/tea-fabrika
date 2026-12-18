@@ -7,7 +7,7 @@ that exact message.
 
 ## Consequences
 
-- Tracker can report a comment as an event ([3618](3618-power-no-person-has-is-granted-to-one-program-and-a-process-nobody-started-has-only-its-programs-lines.md)).
+- Tracker can report a comment as an event ([3618](https://github.com/kamp-us/tea-fabrika/issues/3509#issuecomment-7717307969)).
   Only a clear answer to the particular open question can become the flow's input. Ordinary discussion stays on the
   ticket. A comment gives Tracker no general right to send commands.
 - Identity looks up [the site's account id](1788-an-outside-account-is-linked-by-authorizing-our-app.md) and its

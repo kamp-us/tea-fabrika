@@ -150,7 +150,7 @@ Tab fills `@t8 raise`.
   does not. Noor's talk row `@scout is the footer fix in c11?` ends in a question mark and waits on no one: its sign is
   `#`. The case that broke the rule: an earlier run printed `@t7: done -> ?` and `@builder: ended -> ?`, a success and
   a gone step in the same shape as a question
-  ([3606](../../decisions/3606-only-a-question-waits-for-a-person-a-notice-a-refusal-and-an-ended-step-never-do.md)).
+  ([3606](https://github.com/kamp-us/tea-fabrika/issues/3573#issuecomment-7691007060)).
 - **Linear:** an agent's activity has five kinds (thought, elicitation, action, response, error), each drawn its own
   way. Ours are the rows of one room, read by many people.
 - **Elm or OTP:** to an OTP process, a message, an exit signal and a call's reply are three different things.
@@ -196,7 +196,7 @@ Tab fills `@t8 raise`.
 - **Example:** `03:13 ada > log t7`, then `03:13 to you · a name carries @. did you mean: log @t7`. On noor's screen
   the room shows no row for the no. The hard case: an edge that scout wrote fires on ada's event, and t7 refuses it
   because scout may not answer there. Two names are behind that line and nobody typed it
-  ([3617](../../decisions/3617-a-message-carries-everyone-behind-it-and-it-passes-only-if-all-of-them-may-do-it.md)).
+  ([3617](https://github.com/kamp-us/tea-fabrika/issues/3509#issuecomment-7717307969)).
 - **Linear:** No Linear answer: Linear has no command line to refuse.
 - **Elm or OTP:** the no is part of the sender's own view, never the room's model.
 - **WCAG:** 3.3.1 Error Identification and 3.3.3 Error Suggestion: the no names the error and offers a fix. 4.1.3
@@ -318,7 +318,7 @@ Tab fills `@t8 raise`.
   wear shades of hers. The `to you` rows stay plain. The case that breaks it: one person alone with six things of
   their own has three shades for them, so three pairs share a shade. And a row never says who started a flow, so the
   color is the starter's only mark on the row, and `ps` says it in words (S12)
-  ([3635](../../decisions/3635-an-actors-color-comes-from-the-person-who-started-it-a-hue-per-person-and-a-shade-for-each-thing-they-started.md)).
+  ([3635](https://github.com/kamp-us/tea-fabrika/issues/3570#issuecomment-7794284086)).
 - **Linear:** No Linear answer: we read nothing in Linear's docs on coloring a thing by who started it.
 - **Elm or OTP:** the color is a function of a fact every process already has, its starter.
 - **WCAG:** 1.4.1 Use of Color: the name says which actor, and the color only adds. 1.4.3 Contrast (Minimum). Needs a
