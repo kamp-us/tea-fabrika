@@ -58,13 +58,13 @@ between turns. It asks and never stops a flow by itself.
 _Avoid_: cap, limit, worst case, quota
 
 **Ending**:
-How a flow says it is over: `done` is success, and `stopped` is an error the author planned for, or a step that
-`ended` with no line for it. A script writes it with a bang on the right of an arrow, `-> done!` or `-> stopped!`. In
-fabsh `!` means final. In Erlang it means send.
+A final event of a flow, declared with its fields on the **`outputs` line** and written with a bang on the right of
+an arrow, such as `-> found!` or `-> missing!`. The event name is the author's choice, and `done!` and `stopped!`
+are conventions. In fabsh `!` means final. In Erlang it means send.
 _Avoid_: exit, finish, fail; `released`, which is about a name and is no ending
 
 **Why**:
-The one optional field of `stopped!`, free text.
+Free text explaining a result or a question, such as the `why` in a declared `missing { why }` **ending**.
 _Avoid_: reason (one value from a fixed list, as in Program's exit reason and Agents' stop reason), message, error
 
 **Question**:
@@ -82,7 +82,7 @@ _Avoid_: hole, error, rejection; denied (Permissions' word for a failed check); 
 
 **`ended`**:
 The last event of a step that is gone for good: its restarts ran out, or someone stopped or killed it. It carries
-Program's exit reason, and a script with no line for it takes its `stopped` ending.
+Program's exit reason. What replaces the old `stopped` fallback when a script has no line for `ended` remains open.
 _Avoid_: hole, died, crashed; down (Program's down message is what a watcher gets when one pid ends); ending, which is
 how a flow says it is over
 
@@ -134,8 +134,8 @@ named program's declared arg (`args --ticket build.ticket`). A caller supplies e
 _Avoid_: params, flags, options
 
 **`outputs` line**:
-The optional **Line** in a **Script** that names the fields its flow promises on success. The `done` event carries
-their values when the flow finishes.
+The **Line** in a **Script** that declares every **ending** and the fields promised for that ending. The one final
+event emitted when the flow finishes carries the declared fields for that answer.
 _Avoid_: results, return value, an event to wait for
 
 **fabsh word**:
