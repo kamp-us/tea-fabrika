@@ -21,7 +21,8 @@ _Avoid_: the root (the top of the tree), init, supervisor (Program's word for on
 
 **Start file**:
 The project's file of `summon` lines that the **root program** reads at each deploy: `/etc/start.fab` in the tree and
-`.kalfa/etc/start.fab` in the repo. It starts each name once, and never stops, replaces or brings back a process.
+`.kalfa/etc/start.fab` in the repo. At a deploy the root program starts each new name in the file once, and a deploy never stops, replaces or brings
+back a process.
 _Avoid_: init table, boot script, unit file, supervisor spec; profile (a person's own `profile.fab`)
 
 **Path**:
