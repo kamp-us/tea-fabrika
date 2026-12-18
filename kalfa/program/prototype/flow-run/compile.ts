@@ -12,6 +12,10 @@ import { F, lookup, type Declaration, type Field, type Fields, type Question } f
 // PROTOTYPE, throwaway, never merged. Read one real file, check its declarations, and trace every question's public route.
 import { parse, resolve } from "./parse.ts";
 
+// Optional name fixtures for the named Tracker call experiment. The existing
+// checker does not model caller environments.
+export type TopNames = Readonly<Record<string, "agent" | "person" | "process">>;
+
 export interface Compiled {
   readonly data: FlowData;
   readonly visible: Declaration;
@@ -31,6 +35,7 @@ export function compile(
   registry: Declarations,
   supplied: Readonly<Record<string, string>> = {},
   project: Project = {},
+  topNames?: TopNames,
 ): Compiled {
   const diagnostics: Diagnostic[] = [];
   const no = (code: string, message: string) =>
@@ -45,14 +50,46 @@ export function compile(
   const needs = new Set<string>();
   try {
     const script = parse(source);
+    // All local bindings exist for the whole script, regardless of line order.
+    const localNames = new Map<string, "process" | "call">();
+    for (const step of script.steps) localNames.set(step.name, "process");
+    for (const call of script.calls) localNames.set(call.name, "call");
+    const topKind = (name: string) => (lookup(project, name) ? "process" : lookup(topNames, name));
+    // A supplied value comes from the caller. A written literal or default
+    // comes from the script. Look up each reference in its own scope once.
+    const article = (kind: string) => (/^[aeiou]/u.test(kind) ? "an " : "a ") + kind;
+    const checkName = (value: string, wanted: Field, site: string, caller = false) => {
+      if (!value.startsWith("@")) {
+        if (topNames && wanted.kind === F.agent.kind)
+          no("name-required", `${site} needs an @agent name`);
+        return;
+      }
+      const name = value.slice(1);
+      const kind = (caller ? undefined : localNames.get(name)) ?? topKind(name);
+      if (!kind) {
+        if (topNames) no("unknown-name", site + ": unknown name " + value);
+      } else if (kind === "call" || kind !== wanted.kind) {
+        no(
+          "wrong-name-kind",
+          site + " needs " + article(wanted.kind) + ". " + value + " names " + article(kind) + ".",
+        );
+      }
+    };
     // Static declarations. No running process or handler is needed to check a script.
     const contracts: Record<string, Project[string]> = Object.create(null);
     for (const name of script.requires) {
       if (needs.has(name)) no("duplicate-use", "duplicate use @" + name);
       needs.add(name);
       const service = lookup(project, name);
-      if (!service) no("missing-name", "missing @" + name);
-      else contracts[name] = service;
+      if (!service) {
+        const kind = topKind(name);
+        if (kind && kind !== "process")
+          no(
+            "wrong-name-kind",
+            "use @" + name + " needs a project process. @" + name + " names " + article(kind) + ".",
+          );
+        else no("missing-name", "missing @" + name);
+      } else contracts[name] = service;
     }
     for (const item of [...script.steps, ...script.calls])
       if (needs.has(item.name)) no("name-taken", "@" + item.name + " already required");
@@ -134,6 +171,22 @@ export function compile(
           "arg-inference-conflict",
           `no single declared type for $${name} fits all uses: ${sites}`,
         );
+      }
+    }
+    for (const arg of script.args) {
+      const wanted = args[arg.name];
+      if (!wanted) continue;
+      if (arg.fallback !== null) checkName(arg.fallback, wanted, "default --" + arg.name);
+      const value = lookup(supplied, arg.name);
+      if (value !== undefined) checkName(value, wanted, "caller --" + arg.name, true);
+    }
+    for (const member of [...script.steps, ...script.calls]) {
+      const fields =
+        "program" in member ? programs[member.program]?.args : signature(contracts, member)?.fields;
+      const site = "program" in member ? member.program : "@" + member.process + " " + member.input;
+      for (const [flag, value] of Object.entries(member.args)) {
+        const wanted = lookup(fields, flag);
+        if (wanted && !value.startsWith("$")) checkName(value, wanted, site + " --" + flag);
       }
     }
     optional = script.args.filter((arg) => arg.fallback !== null).map((arg) => arg.name);

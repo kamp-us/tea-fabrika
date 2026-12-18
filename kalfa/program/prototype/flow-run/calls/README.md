@@ -39,6 +39,21 @@ The [existing rule](https://github.com/kamp-us/tea-fabrika/issues/3494#issuecomm
 
 The last row matters. A script may still want to accept tickets only. The uses cannot reveal that intent. An explicit type can keep that promise when a destination widens. For an unused argument the checker also needs an explicit type. A misspelled or undeclared argument fails either way.
 
+## Which `@forge` does a name refer to?
+
+Try naming the inline call `as forge`. Its reply is still written `@forge: found`. A literal
+`write --by @forge as builder` now fails even if a top-level agent has that name. A reference finds its binding once
+before the checker compares kinds. The call can only name a reply event, and the checker does not look past it
+for a same-named agent. A local default is checked the same way, even if the caller overrides it.
+
+A caller may still pass the top-level agent as `--builder @forge`. The script uses `write --by $builder as builder`.
+That argument has already been checked in the caller's scope, so the call cannot capture it. The
+[names check](names.ts) exercises the full inline file with the same spelling in both line orders. It uses an explicit
+test table of top-level kinds and changes the top-level `forge` from an agent to a person. The error for a local
+`@forge` remains the same. A known local call is rejected as an argument even without a top-level table.
+The compiler keeps the text of resolved arguments. Real process identities, agent schemas and nested caller scopes
+remain outside this check.
+
 ## Which version reaches the builder?
 
 1. Land asks for ticket 7. Tracker saves revision 1 for that request.
@@ -56,6 +71,7 @@ With the workspace installed and Node 26, run these commands from `kalfa/program
 ../../../../node_modules/.bin/tsc -p calls/tsconfig.json
 node calls/check.ts
 node calls/order.ts
+node calls/names.ts
 node calls/races.mjs
 ```
 

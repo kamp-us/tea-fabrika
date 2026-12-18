@@ -159,6 +159,16 @@ behavior after a root program crash untested.
 
 **The folder tree, mounts, and people and agents as folders.** The browser file system service is the nearest ancestor of the tree, and it had no mounts and no saving. The chat bot of 2026-04 is the nearest ancestor of a room as a folder: it matched a channel to a folder by name, under one category that held every project channel, which is the shape of one top folder for the rooms people make. Nothing earlier makes a person or an agent a folder. In microverse a node is a machine with a random id, and an agent belongs to a person only through a payout address in a config file. The argument for the tree comes from the collisions above: each of them is solved by a path with an owner at the top.
 
+## Names for a single call
+
+Read on 2026-12-18 for the [Tracker question](https://github.com/kamp-us/tea-fabrika/issues/3511).
+
+- Erlang/OTP's `gen_server:send_request/4` takes a server address and associates a caller-chosen label with the request id used to retrieve its reply. [OTP reference](https://www.erlang.org/doc/apps/stdlib/gen_server.html#send_request/4).
+- Bash identifies running jobs by job number and rejects command-name matches that could refer to several jobs. [Bash manual, section 7.1](https://www.gnu.org/software/bash/manual/bash.pdf#page=132).
+- Discord mentions carry a user id that survives changes to the displayed name, while replies refer to a message id. [Discord mention rendering](https://discord.com/blog/how-discord-renders-rich-messages-on-the-android-app), [message references](https://docs.discord.com/developers/resources/message#message-reference-structure).
+
+In fabsh, `@tracker read --ticket 7 as lookup` could bind a local request id, and `@lookup: found -> ...` could listen for that call's reply. If a later read reuses `lookup`, the two request ids still identify their own replies even if they arrive out of order. These sources leave the spelling, name clashes, label lifetime and restart behavior open.
+
 ## What this cannot tell us
 
 - **Most claims rest on two agents' reading.** The lead session rechecked fifteen of them. Fourteen held, and one quote sat in a different file than its report said. The first report was wrong in ways the second read caught: it dated the last work on microverse to mid 2018, counted six shells and two canvas starts, and said the Ledger had no ancestor outside the pipeline. Expect a few more errors of that size in the unmarked claims.
