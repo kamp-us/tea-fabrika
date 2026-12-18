@@ -51,12 +51,6 @@
 .scenario-note {
   max-width: 75ch;
 }
-.examples {
-  min-width: 0;
-  border: none;
-  padding: 0;
-  margin: 0;
-}
 
 .columns {
   display: grid;
@@ -215,24 +209,6 @@ summary:focus-visible {
   }
 }
 
-.source-pane .simulation {
-  margin-block-start: var(--s-2);
-  padding-block-start: var(--s-4);
-  border-top: 1px solid var(--border-faint);
-}
-
-.examples[data-scope="radio-group"] {
-  flex-wrap: wrap;
-  gap: var(--s-2) var(--s-4);
-}
-.examples [data-part="item"] {
-  min-height: var(--s-6);
-}
-
-/* The checked and unchecked states need a visible boundary on both themes. */
-.examples [data-part="item-control"]:not([data-state="checked"]) {
-  border-color: var(--text-faint);
-}
 .program [data-scope="field"][data-part="control"] {
   border-color: var(--text-faint);
 }
@@ -241,8 +217,7 @@ summary:focus-visible {
   text-decoration: underline;
 }
 .program [data-scope="button"]:focus-visible,
-.program [data-scope="field"][data-part="control"]:focus-within,
-.examples [data-part="item"]:has(input:focus-visible) [data-part="item-control"] {
+.program [data-scope="field"][data-part="control"]:focus-within {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
@@ -258,22 +233,12 @@ summary:focus-visible {
   .question-form {
     border-color: CanvasText;
   }
-  .examples [data-part="item-control"]:not([data-state="checked"]),
   .program [data-scope="field"][data-part="control"] {
     border-color: CanvasText;
   }
   .program [data-scope="button"]:focus-visible,
-  .program [data-scope="field"][data-part="control"]:focus-within,
-  .examples [data-part="item"]:has(input:focus-visible) [data-part="item-control"] {
+  .program [data-scope="field"][data-part="control"]:focus-within {
     outline-color: Highlight;
-  }
-  .examples [data-part="item-control"][data-state="checked"] {
-    forced-color-adjust: none;
-    background: Highlight;
-    border-color: Highlight;
-  }
-  .examples [data-part="item-control"][data-state="checked"]::after {
-    background: HighlightText;
   }
   .program [data-scope="button"][data-part="root"]:not(:disabled) {
     forced-color-adjust: none;
@@ -292,14 +257,150 @@ summary:focus-visible {
   grid-template-columns: minmax(0, 1fr);
   overflow-wrap: anywhere;
 }
-.program [data-scope="button"],
-.examples [data-part="item"] {
+.program [data-scope="button"] {
   max-width: 100%;
   white-space: normal;
 }
-.program [data-scope="button"] [data-part="label"],
-.examples [data-part="item-text"] {
+.program [data-scope="button"] [data-part="label"] {
   min-width: 0;
   white-space: normal;
   overflow-wrap: anywhere;
+}
+
+.comparison {
+  display: grid;
+  gap: var(--s-2);
+}
+.comparison table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: var(--fs-small);
+}
+.comparison th,
+.comparison td {
+  padding: var(--s-1) var(--s-2);
+  border-bottom: 1px solid var(--border-faint);
+  vertical-align: middle;
+  overflow-wrap: anywhere;
+}
+.comparison thead th:first-child {
+  width: 56%;
+}
+.comparison tbody th {
+  font-weight: normal;
+}
+.comparison tbody th code {
+  display: block;
+}
+.comparison td small {
+  display: block;
+}
+.comparison tr.selected-example {
+  background: var(--surface-sunken);
+  font-weight: 600;
+}
+.comparison tr.selected-example th {
+  font-weight: 600;
+}
+.secondary-examples summary {
+  width: fit-content;
+}
+@media (max-width: 480px) {
+  .comparison th,
+  .comparison td {
+    padding-inline: var(--s-1);
+  }
+}
+@media (forced-colors: active) {
+  .comparison tr.selected-example {
+    outline: 1px solid Highlight;
+    outline-offset: -1px;
+  }
+}
+
+.comparison-choice {
+  color: var(--text-primary);
+  display: grid;
+  text-align: start;
+  gap: var(--s-1);
+  user-select: text;
+}
+.comparison-choice code {
+  font-weight: normal;
+}
+.limit-text {
+  white-space: nowrap;
+}
+@media (min-width: 900px) {
+  .then-text {
+    display: inline-block;
+    max-inline-size: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+.comparison tbody th [data-scope="button"] {
+  width: 100%;
+  justify-content: start;
+  height: auto;
+  min-height: var(--s-6);
+  padding-block: var(--s-1);
+}
+@media (max-width: 560px) {
+  .comparison table,
+  .comparison thead,
+  .comparison tbody {
+    display: block;
+  }
+  .comparison tr {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .comparison thead th:first-child {
+    grid-column: 1 / -1;
+    width: auto;
+    border-bottom: none;
+  }
+  .comparison tbody th {
+    grid-column: 1 / -1;
+    border-bottom: none;
+  }
+  .comparison .review-word {
+    display: none;
+  }
+}
+.experiment,
+.example-picker,
+.experiment-run {
+  display: grid;
+  gap: var(--s-3);
+  min-width: 0;
+  align-content: start;
+}
+@media (min-width: 900px) {
+  .experiment {
+    grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr);
+    gap: var(--s-5);
+  }
+  .experiment-run {
+    padding-inline-start: var(--s-4);
+    border-inline-start: 1px solid var(--border-faint);
+  }
+  .comparison th,
+  .comparison td {
+    padding-inline: var(--s-1);
+  }
+  .comparison .review-word {
+    display: none;
+  }
+  .comparison thead th:first-child {
+    width: 60%;
+  }
+}
+@media (forced-colors: active) {
+  .comparison-choice {
+    color: ButtonText;
+  }
 }

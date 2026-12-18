@@ -17,6 +17,10 @@ interface Snapshot {
   readonly log: readonly string[];
   readonly invalidated: boolean;
   readonly cap: number | null;
+  readonly primaryUses: number;
+  readonly ended: boolean;
+  readonly fallback: boolean;
+  readonly supported: boolean;
 }
 
 interface Outcome {
@@ -35,6 +39,9 @@ export class LandingRun {
   private occurrence = 0;
   private reviewCount = 0;
   private automaticFixes = 0;
+  private primaryUses = 0;
+  private ended = false;
+  private fallback = false;
   private humanFixes = 0;
   private question: OpenQuestion | null = null;
   private log: string[] = [];
@@ -62,6 +69,19 @@ export class LandingRun {
     this.log.push("Simulation ready. No real programs started.");
   }
 
+  private get supported(): boolean {
+    const edge = this.edge;
+    if (!edge || !this.builder || this.compilation.result.visible.invalid || edge.cap?.per)
+      return false;
+    return [edge.target, ...(edge.cap ? [edge.cap.exhausted] : [])].every(
+      (target) =>
+        target._tag === "end" ||
+        ((target._tag === "send" || target._tag === "hole") &&
+          target.to === this.builder &&
+          target.input === "fix"),
+    );
+  }
+
   get snapshot(): Snapshot {
     return {
       reviewCount: this.reviewCount,
@@ -71,6 +91,10 @@ export class LandingRun {
       log: [...this.log],
       invalidated: this.invalidated,
       cap: this.edge?.cap?.max ?? null,
+      primaryUses: this.primaryUses,
+      ended: this.ended,
+      fallback: this.fallback,
+      supported: this.supported,
     };
   }
 
@@ -81,15 +105,14 @@ export class LandingRun {
   }
 
   review(notes = "Keep the Help label and point it to /support."): Snapshot {
-    if (
-      this.invalidated ||
-      this.compilation.result.visible.invalid ||
-      !this.edge ||
-      !this.builder
-    ) {
+    if (this.invalidated || !this.supported || !this.edge || !this.builder) {
       this.log.push(
         "Review blocked: a checked flow with one build step and one review changes edge is required.",
       );
+      return this.snapshot;
+    }
+    if (this.ended) {
+      this.log.push("Review blocked: the run has ended.");
       return this.snapshot;
     }
     if (this.question) {
@@ -97,23 +120,19 @@ export class LandingRun {
       return this.snapshot;
     }
     const edge = this.edge;
-    const exhausted = edge.cap !== null && this.automaticFixes >= edge.cap.max;
+    const exhausted = edge.cap !== null && this.primaryUses >= edge.cap.max;
     const target = exhausted ? edge.cap!.exhausted : edge.target;
-    if (
-      (target._tag !== "send" && target._tag !== "hole") ||
-      target.to !== this.builder ||
-      target.input !== "fix"
-    ) {
-      this.log.push(
-        "Review unavailable: this simulation requires a route to the build program's fix input.",
-      );
-      return this.snapshot;
-    }
     this.reviewCount++;
+    this.fallback = exhausted;
+    if (!exhausted) this.primaryUses++;
     const path = this.prefix + edge.id + (exhausted ? ":then" : "");
     const origin = "@" + this.prefix + edge.from;
     this.log.push(`Review ${this.reviewCount} · ${origin}: changes · "${notes}"`);
-    if (target._tag === "send") {
+    if (exhausted) this.log.push("Limit reached · then branch");
+    if (target._tag === "end") {
+      this.ended = true;
+      this.log.push(`Run ended · ${target.ending}!`);
+    } else if (target._tag === "send") {
       this.automaticFixes++;
       const fields = mapFields(target.take, { head: "head-" + this.reviewCount, notes });
       this.log.push(

@@ -1,0 +1,55 @@
+land
+  review 1 r1-review CI 3→0, review used 1 auto
+  review 2 r2-review CI 3→0, review used 2 auto
+  review 3 r3-review CI 3→0, review used 2 ask e6:then
+    refused malformed and duplicate replies, sent human 3: keep old flags working
+  review 4 r4-review CI 3→0, review used 2 ask e6:then
+    refused stale reply e6:then/1 while waiting on e6:then/2
+    refused malformed and duplicate replies, sent human 4: keep old flags working
+   done { head: 'landed-final' } builder fixes 16
+explicit_after
+  review 1 r1-review CI 3→0, review used 1 auto
+  review 2 r2-review CI 3→0, review used 2 auto
+  review 3 r3-review CI 3→0, review used 2 ask e6:then
+    refused malformed and duplicate replies, sent human 3: keep old flags working
+  review 4 r4-review CI 3→0, review used 2 ask e6:then
+    refused stale reply e6:then/1 while waiting on e6:then/2
+    refused malformed and duplicate replies, sent human 4: keep old flags working
+   done { head: 'landed-final' } builder fixes 16
+ask_first
+  review 1 r1-review CI 3→0, review used 0 ask e6
+    refused malformed and duplicate replies, sent human 1: keep old flags working
+  review 2 r2-review CI 3→0, review used 0 ask e6
+    refused stale reply e6/1 while waiting on e6/2
+    refused malformed and duplicate replies, sent human 2: keep old flags working
+  review 3 r3-review CI 3→0, review used 0 ask e6
+    refused stale reply e6/2 while waiting on e6/3
+    refused malformed and duplicate replies, sent human 3: keep old flags working
+  review 4 r4-review CI 3→0, review used 0 ask e6
+    refused stale reply e6/3 while waiting on e6/4
+    refused malformed and duplicate replies, sent human 4: keep old flags working
+   done { head: 'landed-final' } builder fixes 16
+ask_twice
+  review 1 r1-review CI 3→0, review used 1 ask e6
+    refused malformed and duplicate replies, sent human 1: keep old flags working
+  review 2 r2-review CI 3→0, review used 2 ask e6
+    refused stale reply e6/1 while waiting on e6/2
+    refused malformed and duplicate replies, sent human 2: keep old flags working
+  review 3 r3-review CI 3→0, review used 2 ask e6:then
+    refused stale reply e6/2 while waiting on e6:then/3
+    refused malformed and duplicate replies, sent human 3: keep old flags working
+  review 4 r4-review CI 3→0, review used 2 ask e6:then
+    refused stale reply e6:then/3 while waiting on e6:then/4
+    refused malformed and duplicate replies, sent human 4: keep old flags working
+   done { head: 'landed-final' } builder fixes 16
+ask_stop
+  review 1 r1-review CI 3→0, review used 1 ask e6
+    refused malformed and duplicate replies, sent human 1: keep old flags working
+  review 2 r2-review CI 3→0, review used 2 ask e6
+    refused stale reply e6/1 while waiting on e6/2
+    refused malformed and duplicate replies, sent human 2: keep old flags working
+  review 3 r3-review CI 3→0, review used 2 stop
+   stopped builder fixes 11
+land (no review refill)
+  uninterrupted 4th failure stopped, counts [ 3, 0 ]
+PASS full landing graph comparisons

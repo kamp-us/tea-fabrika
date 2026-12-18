@@ -1,2 +1,8 @@
-EXAMPLE ["right.memo","right.fix","left.memo","left.fix",""] [{"id":"left/e6","routes":["reply3"]},{"id":"right/e6","routes":["reply1"]}]
-TOTAL 1320 accepted, 1805 refused, 0 unexpected
+EXAMPLE ask_first ["right.memo","right.fix","left.memo","left.fix",""] [{"id":"left/e6","routes":["reply3"]},{"id":"right/e6","routes":["reply1"]}]
+TOTAL ask_first 1320 accepted, 1805 refused, 0 unexpected
+EXAMPLE explicit_after ["right.memo","right.fix","left.memo","left.fix",""] [{"id":"left/e6:then","routes":["reply3"]},{"id":"right/e6:then","routes":["reply1"]}]
+TOTAL explicit_after 1320 accepted, 1805 refused, 0 unexpected
+EXAMPLE ask_twice ["right.memo","right.fix","left.memo","left.fix",""] [{"id":"left/e6","routes":["reply3"]},{"id":"left/e6:then","routes":["reply3"]},{"id":"right/e6","routes":["reply1"]},{"id":"right/e6:then","routes":["reply1"]}]
+TOTAL ask_twice 1320 accepted, 1805 refused, 0 unexpected
+EXAMPLE ask_stop ["right.memo","right.fix","left.memo","left.fix",""] [{"id":"left/e6","routes":["reply3"]},{"id":"right/e6","routes":["reply1"]}]
+TOTAL ask_stop 1320 accepted, 1805 refused, 0 unexpected

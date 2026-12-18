@@ -14,7 +14,7 @@ export type Target =
     }
   /** `-> done!` or `-> stopped!` */
   | { readonly _tag: "end"; readonly ending: "done" | "stopped" }
-  /** `-> ?` */
+  /** `-> ? -> @builder.fix`, or a bare `then -> ?` with a known destination. */
   | { readonly _tag: "hole"; readonly to: string; readonly input: string }
   | {
       readonly _tag: "emit";

@@ -1,54 +1,292 @@
-guide review line @reviewer: changes -> @builder.fix max 2 then -> ? question e6:then routes [{"name":"fix","fields":{"notes":{"kind":"text"}},"hops":[{"name":"fix","to":"builder","input":"fix","text":"inputs fix builder.fix","take":{"notes":"notes"}}]}]
-{"status":"auto fix","question":null,"sent":1,"last":[{"to":"builder","input":"fix","notes":"review 1"}]}
-{"status":"auto fix","question":null,"sent":2,"last":[{"to":"builder","input":"fix","notes":"review 2"}]}
-{"status":"waiting","question":"e6:then/1","sent":2,"last":[{"to":"builder","input":"fix","notes":"review 2"}]}
-{"status":"rejected action or fields","question":"e6:then/1","sent":2,"last":[{"to":"builder","input":"fix","notes":"review 2"}]}
-{"status":"rejected action or fields","question":"e6:then/1","sent":2,"last":[{"to":"builder","input":"fix","notes":"review 2"}]}
-{"status":"answered","question":null,"sent":3,"last":[{"to":"builder","input":"fix","notes":"human first note"}]}
-{"status":"rejected stale or duplicate","question":null,"sent":3,"last":[{"to":"builder","input":"fix","notes":"human first note"}]}
-{"status":"waiting","question":"e6:then/2","sent":3,"last":[{"to":"builder","input":"fix","notes":"human first note"}]}
+guide review line @reviewer: changes -> @builder.fix max 2 then -> ? questions [{"id":"e6:then","routes":[{"name":"fix","fields":{"notes":{"kind":"text"}},"hops":[{"name":"fix","to":"builder","input":"fix","text":"inputs fix builder.fix","take":{"notes":"notes"}}]}]}]
+review 1 r1 c11 {"head":"c11","status":"auto fix sent","used":1,"question":null,"refused":null,"sent":1,"last":[{"to":"builder","input":"fix","notes":"rename the flag"}]}
+review 2 r2 c12 {"head":"c12","status":"auto fix sent","used":2,"question":null,"refused":null,"sent":2,"last":[{"to":"builder","input":"fix","notes":"keep empty lists valid"}]}
+review 3 r3 c13 {"head":"c13","status":"waiting","used":2,"question":"e6:then/1","refused":null,"sent":2,"last":[{"to":"builder","input":"fix","notes":"keep empty lists valid"}]}
 reopening flow on the same journal
-{"status":"rejected stale or duplicate","question":"e6:then/2","sent":3,"last":[{"to":"builder","input":"fix","notes":"human first note"}]}
-{"status":"answered","question":null,"sent":4,"last":[{"to":"builder","input":"fix","notes":"human second note"}]}
-{"status":"rejected stale or duplicate","question":null,"sent":4,"last":[{"to":"builder","input":"fix","notes":"human second note"}]}
-local builder received ["review 1","review 2","human first note","human second note"]
-PASS guide asks on review 3
-ask-first review line @reviewer: changes -> ? @builder.fix question e6 routes [{"name":"fix","fields":{"notes":{"kind":"text"}},"hops":[{"name":"fix","to":"builder","input":"fix","text":"inputs fix builder.fix","take":{"notes":"notes"}}]}]
-{"status":"waiting","question":"e6/1","sent":0}
-{"status":"rejected action or fields","question":"e6/1","sent":0}
-{"status":"rejected action or fields","question":"e6/1","sent":0}
-{"status":"answered","question":null,"sent":1,"last":[{"to":"builder","input":"fix","notes":"human first note"}]}
-{"status":"rejected stale or duplicate","question":null,"sent":1,"last":[{"to":"builder","input":"fix","notes":"human first note"}]}
-{"status":"waiting","question":"e6/2","sent":1,"last":[{"to":"builder","input":"fix","notes":"human first note"}]}
+refused e6:then/1 repair {"head":"c13","status":"waiting","used":2,"question":"e6:then/1","refused":"action or fields","sent":2,"last":[{"to":"builder","input":"fix","notes":"keep empty lists valid"}]}
+refused e6:then/1 fix {"head":"c13","status":"waiting","used":2,"question":"e6:then/1","refused":"action or fields","sent":2,"last":[{"to":"builder","input":"fix","notes":"keep empty lists valid"}]}
+answered {"head":"c13","status":"answer fix sent","used":2,"question":null,"refused":null,"sent":3,"last":[{"to":"builder","input":"fix","notes":"human c13: retry after restart"}]}
+duplicate refused {"head":"c13","status":"answer fix sent","used":2,"question":null,"refused":"stale or duplicate answer","sent":3,"last":[{"to":"builder","input":"fix","notes":"human c13: retry after restart"}]}
+event replay r3 ignored {"head":"c13","status":"answer fix sent","used":2,"question":null,"refused":"stale or duplicate answer","sent":3,"last":[{"to":"builder","input":"fix","notes":"human c13: retry after restart"}]}
+earlier event replay r2 ignored {"head":"c13","status":"answer fix sent","used":2,"question":null,"refused":"stale or duplicate answer","sent":3,"last":[{"to":"builder","input":"fix","notes":"human c13: retry after restart"}]}
+review 4 r4 c14 {"head":"c14","status":"waiting","used":2,"question":"e6:then/2","refused":null,"sent":3,"last":[{"to":"builder","input":"fix","notes":"human c13: retry after restart"}]}
 reopening flow on the same journal
-{"status":"rejected stale or duplicate","question":"e6/2","sent":1,"last":[{"to":"builder","input":"fix","notes":"human first note"}]}
-{"status":"answered","question":null,"sent":2,"last":[{"to":"builder","input":"fix","notes":"human second note"}]}
-{"status":"rejected stale or duplicate","question":null,"sent":2,"last":[{"to":"builder","input":"fix","notes":"human second note"}]}
-local builder received ["human first note","human second note"]
-PASS ask-first asks on review 1
-renamed review line @reviewer: changes -> ? @builder.fix question e6 routes [{"name":"repair","fields":{"notes":{"kind":"text"}},"hops":[{"name":"repair","to":"builder","input":"fix","text":"inputs repair builder.fix","take":{"notes":"notes"}}]}]
-{"status":"waiting","question":"e6/1","sent":0}
-{"status":"rejected action or fields","question":"e6/1","sent":0}
-{"status":"rejected action or fields","question":"e6/1","sent":0}
-{"status":"answered","question":null,"sent":1,"last":[{"to":"builder","input":"fix","notes":"human first note"}]}
-{"status":"rejected stale or duplicate","question":null,"sent":1,"last":[{"to":"builder","input":"fix","notes":"human first note"}]}
-{"status":"waiting","question":"e6/2","sent":1,"last":[{"to":"builder","input":"fix","notes":"human first note"}]}
+refused e6:then/2 repair {"head":"c14","status":"waiting","used":2,"question":"e6:then/2","refused":"action or fields","sent":3,"last":[{"to":"builder","input":"fix","notes":"human c13: retry after restart"}]}
+refused e6:then/2 fix {"head":"c14","status":"waiting","used":2,"question":"e6:then/2","refused":"action or fields","sent":3,"last":[{"to":"builder","input":"fix","notes":"human c13: retry after restart"}]}
+refused e6:then/1 fix {"head":"c14","status":"waiting","used":2,"question":"e6:then/2","refused":"stale or duplicate answer","sent":3,"last":[{"to":"builder","input":"fix","notes":"human c13: retry after restart"}]}
+answered {"head":"c14","status":"answer fix sent","used":2,"question":null,"refused":null,"sent":4,"last":[{"to":"builder","input":"fix","notes":"human c14: handle duplicate events"}]}
+duplicate refused {"head":"c14","status":"answer fix sent","used":2,"question":null,"refused":"stale or duplicate answer","sent":4,"last":[{"to":"builder","input":"fix","notes":"human c14: handle duplicate events"}]}
+event replay r4 ignored {"head":"c14","status":"answer fix sent","used":2,"question":null,"refused":"stale or duplicate answer","sent":4,"last":[{"to":"builder","input":"fix","notes":"human c14: handle duplicate events"}]}
+earlier event replay r3 ignored {"head":"c14","status":"answer fix sent","used":2,"question":null,"refused":"stale or duplicate answer","sent":4,"last":[{"to":"builder","input":"fix","notes":"human c14: handle duplicate events"}]}
+local builder received ["rename the flag","keep empty lists valid","human c13: retry after restart","human c14: handle duplicate events"]
+PASS guide ["auto","auto","ask","ask"]
+explicit-after review line @reviewer: changes -> @builder.fix max 2 then -> ? -> @builder.fix questions [{"id":"e6:then","routes":[{"name":"fix","fields":{"notes":{"kind":"text"}},"hops":[{"name":"fix","to":"builder","input":"fix","text":"inputs fix builder.fix","take":{"notes":"notes"}}]}]}]
+review 1 r1 c11 {"head":"c11","status":"auto fix sent","used":1,"question":null,"refused":null,"sent":1,"last":[{"to":"builder","input":"fix","notes":"rename the flag"}]}
+review 2 r2 c12 {"head":"c12","status":"auto fix sent","used":2,"question":null,"refused":null,"sent":2,"last":[{"to":"builder","input":"fix","notes":"keep empty lists valid"}]}
+review 3 r3 c13 {"head":"c13","status":"waiting","used":2,"question":"e6:then/1","refused":null,"sent":2,"last":[{"to":"builder","input":"fix","notes":"keep empty lists valid"}]}
 reopening flow on the same journal
-{"status":"rejected stale or duplicate","question":"e6/2","sent":1,"last":[{"to":"builder","input":"fix","notes":"human first note"}]}
-{"status":"answered","question":null,"sent":2,"last":[{"to":"builder","input":"fix","notes":"human second note"}]}
-{"status":"rejected stale or duplicate","question":null,"sent":2,"last":[{"to":"builder","input":"fix","notes":"human second note"}]}
-local builder received ["human first note","human second note"]
-PASS renamed asks on review 1
-nested-caller review line @reviewer: changes -> ? @builder.fix question t7/e6 routes [{"name":"fix","fields":{"notes":{"kind":"text"}},"hops":[{"name":"fix","to":"t7","input":"fix","text":"inputs fix t7.fix","take":{"notes":"notes"}},{"name":"fix","to":"builder","input":"fix","text":"inputs fix builder.fix","take":{"notes":"notes"}}]}]
-{"status":"waiting","question":"t7/e6/1","sent":0}
-{"status":"rejected action or fields","question":"t7/e6/1","sent":0}
-{"status":"rejected action or fields","question":"t7/e6/1","sent":0}
-{"status":"answered","question":null,"sent":1,"last":[{"to":"t7","input":"fix","notes":"human first note"},{"to":"builder","input":"fix","notes":"human first note"}]}
-{"status":"rejected stale or duplicate","question":null,"sent":1,"last":[{"to":"t7","input":"fix","notes":"human first note"},{"to":"builder","input":"fix","notes":"human first note"}]}
-{"status":"waiting","question":"t7/e6/2","sent":1,"last":[{"to":"t7","input":"fix","notes":"human first note"},{"to":"builder","input":"fix","notes":"human first note"}]}
+refused e6:then/1 repair {"head":"c13","status":"waiting","used":2,"question":"e6:then/1","refused":"action or fields","sent":2,"last":[{"to":"builder","input":"fix","notes":"keep empty lists valid"}]}
+refused e6:then/1 fix {"head":"c13","status":"waiting","used":2,"question":"e6:then/1","refused":"action or fields","sent":2,"last":[{"to":"builder","input":"fix","notes":"keep empty lists valid"}]}
+answered {"head":"c13","status":"answer fix sent","used":2,"question":null,"refused":null,"sent":3,"last":[{"to":"builder","input":"fix","notes":"human c13: retry after restart"}]}
+duplicate refused {"head":"c13","status":"answer fix sent","used":2,"question":null,"refused":"stale or duplicate answer","sent":3,"last":[{"to":"builder","input":"fix","notes":"human c13: retry after restart"}]}
+event replay r3 ignored {"head":"c13","status":"answer fix sent","used":2,"question":null,"refused":"stale or duplicate answer","sent":3,"last":[{"to":"builder","input":"fix","notes":"human c13: retry after restart"}]}
+earlier event replay r2 ignored {"head":"c13","status":"answer fix sent","used":2,"question":null,"refused":"stale or duplicate answer","sent":3,"last":[{"to":"builder","input":"fix","notes":"human c13: retry after restart"}]}
+review 4 r4 c14 {"head":"c14","status":"waiting","used":2,"question":"e6:then/2","refused":null,"sent":3,"last":[{"to":"builder","input":"fix","notes":"human c13: retry after restart"}]}
 reopening flow on the same journal
-{"status":"rejected stale or duplicate","question":"t7/e6/2","sent":1,"last":[{"to":"t7","input":"fix","notes":"human first note"},{"to":"builder","input":"fix","notes":"human first note"}]}
-{"status":"answered","question":null,"sent":2,"last":[{"to":"t7","input":"fix","notes":"human second note"},{"to":"builder","input":"fix","notes":"human second note"}]}
-{"status":"rejected stale or duplicate","question":null,"sent":2,"last":[{"to":"t7","input":"fix","notes":"human second note"},{"to":"builder","input":"fix","notes":"human second note"}]}
-local builder received ["human first note","human second note"]
-PASS nested-caller asks on review 1
+refused e6:then/2 repair {"head":"c14","status":"waiting","used":2,"question":"e6:then/2","refused":"action or fields","sent":3,"last":[{"to":"builder","input":"fix","notes":"human c13: retry after restart"}]}
+refused e6:then/2 fix {"head":"c14","status":"waiting","used":2,"question":"e6:then/2","refused":"action or fields","sent":3,"last":[{"to":"builder","input":"fix","notes":"human c13: retry after restart"}]}
+refused e6:then/1 fix {"head":"c14","status":"waiting","used":2,"question":"e6:then/2","refused":"stale or duplicate answer","sent":3,"last":[{"to":"builder","input":"fix","notes":"human c13: retry after restart"}]}
+answered {"head":"c14","status":"answer fix sent","used":2,"question":null,"refused":null,"sent":4,"last":[{"to":"builder","input":"fix","notes":"human c14: handle duplicate events"}]}
+duplicate refused {"head":"c14","status":"answer fix sent","used":2,"question":null,"refused":"stale or duplicate answer","sent":4,"last":[{"to":"builder","input":"fix","notes":"human c14: handle duplicate events"}]}
+event replay r4 ignored {"head":"c14","status":"answer fix sent","used":2,"question":null,"refused":"stale or duplicate answer","sent":4,"last":[{"to":"builder","input":"fix","notes":"human c14: handle duplicate events"}]}
+earlier event replay r3 ignored {"head":"c14","status":"answer fix sent","used":2,"question":null,"refused":"stale or duplicate answer","sent":4,"last":[{"to":"builder","input":"fix","notes":"human c14: handle duplicate events"}]}
+local builder received ["rename the flag","keep empty lists valid","human c13: retry after restart","human c14: handle duplicate events"]
+PASS explicit-after ["auto","auto","ask","ask"]
+ask-first review line @reviewer: changes -> ? -> @builder.fix questions [{"id":"e6","routes":[{"name":"fix","fields":{"notes":{"kind":"text"}},"hops":[{"name":"fix","to":"builder","input":"fix","text":"inputs fix builder.fix","take":{"notes":"notes"}}]}]}]
+review 1 r1 c11 {"head":"c11","status":"waiting","used":0,"question":"e6/1","refused":null,"sent":0}
+reopening flow on the same journal
+refused e6/1 repair {"head":"c11","status":"waiting","used":0,"question":"e6/1","refused":"action or fields","sent":0}
+refused e6/1 fix {"head":"c11","status":"waiting","used":0,"question":"e6/1","refused":"action or fields","sent":0}
+answered {"head":"c11","status":"answer fix sent","used":0,"question":null,"refused":null,"sent":1,"last":[{"to":"builder","input":"fix","notes":"human c11: rename the flag"}]}
+duplicate refused {"head":"c11","status":"answer fix sent","used":0,"question":null,"refused":"stale or duplicate answer","sent":1,"last":[{"to":"builder","input":"fix","notes":"human c11: rename the flag"}]}
+event replay r1 ignored {"head":"c11","status":"answer fix sent","used":0,"question":null,"refused":"stale or duplicate answer","sent":1,"last":[{"to":"builder","input":"fix","notes":"human c11: rename the flag"}]}
+review 2 r2 c12 {"head":"c12","status":"waiting","used":0,"question":"e6/2","refused":null,"sent":1,"last":[{"to":"builder","input":"fix","notes":"human c11: rename the flag"}]}
+reopening flow on the same journal
+refused e6/2 repair {"head":"c12","status":"waiting","used":0,"question":"e6/2","refused":"action or fields","sent":1,"last":[{"to":"builder","input":"fix","notes":"human c11: rename the flag"}]}
+refused e6/2 fix {"head":"c12","status":"waiting","used":0,"question":"e6/2","refused":"action or fields","sent":1,"last":[{"to":"builder","input":"fix","notes":"human c11: rename the flag"}]}
+refused e6/1 fix {"head":"c12","status":"waiting","used":0,"question":"e6/2","refused":"stale or duplicate answer","sent":1,"last":[{"to":"builder","input":"fix","notes":"human c11: rename the flag"}]}
+answered {"head":"c12","status":"answer fix sent","used":0,"question":null,"refused":null,"sent":2,"last":[{"to":"builder","input":"fix","notes":"human c12: keep empty lists valid"}]}
+duplicate refused {"head":"c12","status":"answer fix sent","used":0,"question":null,"refused":"stale or duplicate answer","sent":2,"last":[{"to":"builder","input":"fix","notes":"human c12: keep empty lists valid"}]}
+event replay r2 ignored {"head":"c12","status":"answer fix sent","used":0,"question":null,"refused":"stale or duplicate answer","sent":2,"last":[{"to":"builder","input":"fix","notes":"human c12: keep empty lists valid"}]}
+earlier event replay r1 ignored {"head":"c12","status":"answer fix sent","used":0,"question":null,"refused":"stale or duplicate answer","sent":2,"last":[{"to":"builder","input":"fix","notes":"human c12: keep empty lists valid"}]}
+review 3 r3 c13 {"head":"c13","status":"waiting","used":0,"question":"e6/3","refused":null,"sent":2,"last":[{"to":"builder","input":"fix","notes":"human c12: keep empty lists valid"}]}
+reopening flow on the same journal
+refused e6/3 repair {"head":"c13","status":"waiting","used":0,"question":"e6/3","refused":"action or fields","sent":2,"last":[{"to":"builder","input":"fix","notes":"human c12: keep empty lists valid"}]}
+refused e6/3 fix {"head":"c13","status":"waiting","used":0,"question":"e6/3","refused":"action or fields","sent":2,"last":[{"to":"builder","input":"fix","notes":"human c12: keep empty lists valid"}]}
+refused e6/2 fix {"head":"c13","status":"waiting","used":0,"question":"e6/3","refused":"stale or duplicate answer","sent":2,"last":[{"to":"builder","input":"fix","notes":"human c12: keep empty lists valid"}]}
+answered {"head":"c13","status":"answer fix sent","used":0,"question":null,"refused":null,"sent":3,"last":[{"to":"builder","input":"fix","notes":"human c13: retry after restart"}]}
+duplicate refused {"head":"c13","status":"answer fix sent","used":0,"question":null,"refused":"stale or duplicate answer","sent":3,"last":[{"to":"builder","input":"fix","notes":"human c13: retry after restart"}]}
+event replay r3 ignored {"head":"c13","status":"answer fix sent","used":0,"question":null,"refused":"stale or duplicate answer","sent":3,"last":[{"to":"builder","input":"fix","notes":"human c13: retry after restart"}]}
+earlier event replay r2 ignored {"head":"c13","status":"answer fix sent","used":0,"question":null,"refused":"stale or duplicate answer","sent":3,"last":[{"to":"builder","input":"fix","notes":"human c13: retry after restart"}]}
+review 4 r4 c14 {"head":"c14","status":"waiting","used":0,"question":"e6/4","refused":null,"sent":3,"last":[{"to":"builder","input":"fix","notes":"human c13: retry after restart"}]}
+reopening flow on the same journal
+refused e6/4 repair {"head":"c14","status":"waiting","used":0,"question":"e6/4","refused":"action or fields","sent":3,"last":[{"to":"builder","input":"fix","notes":"human c13: retry after restart"}]}
+refused e6/4 fix {"head":"c14","status":"waiting","used":0,"question":"e6/4","refused":"action or fields","sent":3,"last":[{"to":"builder","input":"fix","notes":"human c13: retry after restart"}]}
+refused e6/3 fix {"head":"c14","status":"waiting","used":0,"question":"e6/4","refused":"stale or duplicate answer","sent":3,"last":[{"to":"builder","input":"fix","notes":"human c13: retry after restart"}]}
+answered {"head":"c14","status":"answer fix sent","used":0,"question":null,"refused":null,"sent":4,"last":[{"to":"builder","input":"fix","notes":"human c14: handle duplicate events"}]}
+duplicate refused {"head":"c14","status":"answer fix sent","used":0,"question":null,"refused":"stale or duplicate answer","sent":4,"last":[{"to":"builder","input":"fix","notes":"human c14: handle duplicate events"}]}
+event replay r4 ignored {"head":"c14","status":"answer fix sent","used":0,"question":null,"refused":"stale or duplicate answer","sent":4,"last":[{"to":"builder","input":"fix","notes":"human c14: handle duplicate events"}]}
+earlier event replay r3 ignored {"head":"c14","status":"answer fix sent","used":0,"question":null,"refused":"stale or duplicate answer","sent":4,"last":[{"to":"builder","input":"fix","notes":"human c14: handle duplicate events"}]}
+local builder received ["human c11: rename the flag","human c12: keep empty lists valid","human c13: retry after restart","human c14: handle duplicate events"]
+PASS ask-first ["ask","ask","ask","ask"]
+ask-twice review line @reviewer: changes -> ? -> @builder.fix max 2 then -> ? questions [{"id":"e6","routes":[{"name":"fix","fields":{"notes":{"kind":"text"}},"hops":[{"name":"fix","to":"builder","input":"fix","text":"inputs fix builder.fix","take":{"notes":"notes"}}]}]},{"id":"e6:then","routes":[{"name":"fix","fields":{"notes":{"kind":"text"}},"hops":[{"name":"fix","to":"builder","input":"fix","text":"inputs fix builder.fix","take":{"notes":"notes"}}]}]}]
+review 1 r1 c11 {"head":"c11","status":"waiting","used":1,"question":"e6/1","refused":null,"sent":0}
+reopening flow on the same journal
+refused e6/1 repair {"head":"c11","status":"waiting","used":1,"question":"e6/1","refused":"action or fields","sent":0}
+refused e6/1 fix {"head":"c11","status":"waiting","used":1,"question":"e6/1","refused":"action or fields","sent":0}
+answered {"head":"c11","status":"answer fix sent","used":1,"question":null,"refused":null,"sent":1,"last":[{"to":"builder","input":"fix","notes":"human c11: rename the flag"}]}
+duplicate refused {"head":"c11","status":"answer fix sent","used":1,"question":null,"refused":"stale or duplicate answer","sent":1,"last":[{"to":"builder","input":"fix","notes":"human c11: rename the flag"}]}
+event replay r1 ignored {"head":"c11","status":"answer fix sent","used":1,"question":null,"refused":"stale or duplicate answer","sent":1,"last":[{"to":"builder","input":"fix","notes":"human c11: rename the flag"}]}
+review 2 r2 c12 {"head":"c12","status":"waiting","used":2,"question":"e6/2","refused":null,"sent":1,"last":[{"to":"builder","input":"fix","notes":"human c11: rename the flag"}]}
+reopening flow on the same journal
+refused e6/2 repair {"head":"c12","status":"waiting","used":2,"question":"e6/2","refused":"action or fields","sent":1,"last":[{"to":"builder","input":"fix","notes":"human c11: rename the flag"}]}
+refused e6/2 fix {"head":"c12","status":"waiting","used":2,"question":"e6/2","refused":"action or fields","sent":1,"last":[{"to":"builder","input":"fix","notes":"human c11: rename the flag"}]}
+refused e6/1 fix {"head":"c12","status":"waiting","used":2,"question":"e6/2","refused":"stale or duplicate answer","sent":1,"last":[{"to":"builder","input":"fix","notes":"human c11: rename the flag"}]}
+answered {"head":"c12","status":"answer fix sent","used":2,"question":null,"refused":null,"sent":2,"last":[{"to":"builder","input":"fix","notes":"human c12: keep empty lists valid"}]}
+duplicate refused {"head":"c12","status":"answer fix sent","used":2,"question":null,"refused":"stale or duplicate answer","sent":2,"last":[{"to":"builder","input":"fix","notes":"human c12: keep empty lists valid"}]}
+event replay r2 ignored {"head":"c12","status":"answer fix sent","used":2,"question":null,"refused":"stale or duplicate answer","sent":2,"last":[{"to":"builder","input":"fix","notes":"human c12: keep empty lists valid"}]}
+earlier event replay r1 ignored {"head":"c12","status":"answer fix sent","used":2,"question":null,"refused":"stale or duplicate answer","sent":2,"last":[{"to":"builder","input":"fix","notes":"human c12: keep empty lists valid"}]}
+review 3 r3 c13 {"head":"c13","status":"waiting","used":2,"question":"e6:then/3","refused":null,"sent":2,"last":[{"to":"builder","input":"fix","notes":"human c12: keep empty lists valid"}]}
+reopening flow on the same journal
+refused e6:then/3 repair {"head":"c13","status":"waiting","used":2,"question":"e6:then/3","refused":"action or fields","sent":2,"last":[{"to":"builder","input":"fix","notes":"human c12: keep empty lists valid"}]}
+refused e6:then/3 fix {"head":"c13","status":"waiting","used":2,"question":"e6:then/3","refused":"action or fields","sent":2,"last":[{"to":"builder","input":"fix","notes":"human c12: keep empty lists valid"}]}
+refused e6/2 fix {"head":"c13","status":"waiting","used":2,"question":"e6:then/3","refused":"stale or duplicate answer","sent":2,"last":[{"to":"builder","input":"fix","notes":"human c12: keep empty lists valid"}]}
+refused e6/3 fix {"head":"c13","status":"waiting","used":2,"question":"e6:then/3","refused":"stale or duplicate answer","sent":2,"last":[{"to":"builder","input":"fix","notes":"human c12: keep empty lists valid"}]}
+answered {"head":"c13","status":"answer fix sent","used":2,"question":null,"refused":null,"sent":3,"last":[{"to":"builder","input":"fix","notes":"human c13: retry after restart"}]}
+duplicate refused {"head":"c13","status":"answer fix sent","used":2,"question":null,"refused":"stale or duplicate answer","sent":3,"last":[{"to":"builder","input":"fix","notes":"human c13: retry after restart"}]}
+event replay r3 ignored {"head":"c13","status":"answer fix sent","used":2,"question":null,"refused":"stale or duplicate answer","sent":3,"last":[{"to":"builder","input":"fix","notes":"human c13: retry after restart"}]}
+earlier event replay r2 ignored {"head":"c13","status":"answer fix sent","used":2,"question":null,"refused":"stale or duplicate answer","sent":3,"last":[{"to":"builder","input":"fix","notes":"human c13: retry after restart"}]}
+review 4 r4 c14 {"head":"c14","status":"waiting","used":2,"question":"e6:then/4","refused":null,"sent":3,"last":[{"to":"builder","input":"fix","notes":"human c13: retry after restart"}]}
+reopening flow on the same journal
+refused e6:then/4 repair {"head":"c14","status":"waiting","used":2,"question":"e6:then/4","refused":"action or fields","sent":3,"last":[{"to":"builder","input":"fix","notes":"human c13: retry after restart"}]}
+refused e6:then/4 fix {"head":"c14","status":"waiting","used":2,"question":"e6:then/4","refused":"action or fields","sent":3,"last":[{"to":"builder","input":"fix","notes":"human c13: retry after restart"}]}
+refused e6:then/3 fix {"head":"c14","status":"waiting","used":2,"question":"e6:then/4","refused":"stale or duplicate answer","sent":3,"last":[{"to":"builder","input":"fix","notes":"human c13: retry after restart"}]}
+refused e6/4 fix {"head":"c14","status":"waiting","used":2,"question":"e6:then/4","refused":"stale or duplicate answer","sent":3,"last":[{"to":"builder","input":"fix","notes":"human c13: retry after restart"}]}
+answered {"head":"c14","status":"answer fix sent","used":2,"question":null,"refused":null,"sent":4,"last":[{"to":"builder","input":"fix","notes":"human c14: handle duplicate events"}]}
+duplicate refused {"head":"c14","status":"answer fix sent","used":2,"question":null,"refused":"stale or duplicate answer","sent":4,"last":[{"to":"builder","input":"fix","notes":"human c14: handle duplicate events"}]}
+event replay r4 ignored {"head":"c14","status":"answer fix sent","used":2,"question":null,"refused":"stale or duplicate answer","sent":4,"last":[{"to":"builder","input":"fix","notes":"human c14: handle duplicate events"}]}
+earlier event replay r3 ignored {"head":"c14","status":"answer fix sent","used":2,"question":null,"refused":"stale or duplicate answer","sent":4,"last":[{"to":"builder","input":"fix","notes":"human c14: handle duplicate events"}]}
+local builder received ["human c11: rename the flag","human c12: keep empty lists valid","human c13: retry after restart","human c14: handle duplicate events"]
+PASS ask-twice ["ask","ask","ask","ask"]
+ask-twice-identical-payload review line @reviewer: changes -> ? -> @builder.fix max 2 then -> ? questions [{"id":"e6","routes":[{"name":"fix","fields":{"notes":{"kind":"text"}},"hops":[{"name":"fix","to":"builder","input":"fix","text":"inputs fix builder.fix","take":{"notes":"notes"}}]}]},{"id":"e6:then","routes":[{"name":"fix","fields":{"notes":{"kind":"text"}},"hops":[{"name":"fix","to":"builder","input":"fix","text":"inputs fix builder.fix","take":{"notes":"notes"}}]}]}]
+review 1 r1 c11 {"head":"c11","status":"waiting","used":1,"question":"e6/1","refused":null,"sent":0}
+reopening flow on the same journal
+refused e6/1 repair {"head":"c11","status":"waiting","used":1,"question":"e6/1","refused":"action or fields","sent":0}
+refused e6/1 fix {"head":"c11","status":"waiting","used":1,"question":"e6/1","refused":"action or fields","sent":0}
+answered {"head":"c11","status":"answer fix sent","used":1,"question":null,"refused":null,"sent":1,"last":[{"to":"builder","input":"fix","notes":"human c11: rename the flag"}]}
+duplicate refused {"head":"c11","status":"answer fix sent","used":1,"question":null,"refused":"stale or duplicate answer","sent":1,"last":[{"to":"builder","input":"fix","notes":"human c11: rename the flag"}]}
+event replay r1 ignored {"head":"c11","status":"answer fix sent","used":1,"question":null,"refused":"stale or duplicate answer","sent":1,"last":[{"to":"builder","input":"fix","notes":"human c11: rename the flag"}]}
+review 2 r2 c12 {"head":"c12","status":"waiting","used":2,"question":"e6/2","refused":null,"sent":1,"last":[{"to":"builder","input":"fix","notes":"human c11: rename the flag"}]}
+reopening flow on the same journal
+refused e6/2 repair {"head":"c12","status":"waiting","used":2,"question":"e6/2","refused":"action or fields","sent":1,"last":[{"to":"builder","input":"fix","notes":"human c11: rename the flag"}]}
+refused e6/2 fix {"head":"c12","status":"waiting","used":2,"question":"e6/2","refused":"action or fields","sent":1,"last":[{"to":"builder","input":"fix","notes":"human c11: rename the flag"}]}
+refused e6/1 fix {"head":"c12","status":"waiting","used":2,"question":"e6/2","refused":"stale or duplicate answer","sent":1,"last":[{"to":"builder","input":"fix","notes":"human c11: rename the flag"}]}
+answered {"head":"c12","status":"answer fix sent","used":2,"question":null,"refused":null,"sent":2,"last":[{"to":"builder","input":"fix","notes":"human c12: keep empty lists valid"}]}
+duplicate refused {"head":"c12","status":"answer fix sent","used":2,"question":null,"refused":"stale or duplicate answer","sent":2,"last":[{"to":"builder","input":"fix","notes":"human c12: keep empty lists valid"}]}
+event replay r2 ignored {"head":"c12","status":"answer fix sent","used":2,"question":null,"refused":"stale or duplicate answer","sent":2,"last":[{"to":"builder","input":"fix","notes":"human c12: keep empty lists valid"}]}
+earlier event replay r1 ignored {"head":"c12","status":"answer fix sent","used":2,"question":null,"refused":"stale or duplicate answer","sent":2,"last":[{"to":"builder","input":"fix","notes":"human c12: keep empty lists valid"}]}
+review 3 r3 c12 {"head":"c12","status":"waiting","used":2,"question":"e6:then/3","refused":null,"sent":2,"last":[{"to":"builder","input":"fix","notes":"human c12: keep empty lists valid"}]}
+reopening flow on the same journal
+refused e6:then/3 repair {"head":"c12","status":"waiting","used":2,"question":"e6:then/3","refused":"action or fields","sent":2,"last":[{"to":"builder","input":"fix","notes":"human c12: keep empty lists valid"}]}
+refused e6:then/3 fix {"head":"c12","status":"waiting","used":2,"question":"e6:then/3","refused":"action or fields","sent":2,"last":[{"to":"builder","input":"fix","notes":"human c12: keep empty lists valid"}]}
+refused e6/2 fix {"head":"c12","status":"waiting","used":2,"question":"e6:then/3","refused":"stale or duplicate answer","sent":2,"last":[{"to":"builder","input":"fix","notes":"human c12: keep empty lists valid"}]}
+refused e6/3 fix {"head":"c12","status":"waiting","used":2,"question":"e6:then/3","refused":"stale or duplicate answer","sent":2,"last":[{"to":"builder","input":"fix","notes":"human c12: keep empty lists valid"}]}
+answered {"head":"c12","status":"answer fix sent","used":2,"question":null,"refused":null,"sent":3,"last":[{"to":"builder","input":"fix","notes":"human c12: keep empty lists valid"}]}
+duplicate refused {"head":"c12","status":"answer fix sent","used":2,"question":null,"refused":"stale or duplicate answer","sent":3,"last":[{"to":"builder","input":"fix","notes":"human c12: keep empty lists valid"}]}
+event replay r3 ignored {"head":"c12","status":"answer fix sent","used":2,"question":null,"refused":"stale or duplicate answer","sent":3,"last":[{"to":"builder","input":"fix","notes":"human c12: keep empty lists valid"}]}
+earlier event replay r2 ignored {"head":"c12","status":"answer fix sent","used":2,"question":null,"refused":"stale or duplicate answer","sent":3,"last":[{"to":"builder","input":"fix","notes":"human c12: keep empty lists valid"}]}
+review 4 r4 c14 {"head":"c14","status":"waiting","used":2,"question":"e6:then/4","refused":null,"sent":3,"last":[{"to":"builder","input":"fix","notes":"human c12: keep empty lists valid"}]}
+reopening flow on the same journal
+refused e6:then/4 repair {"head":"c14","status":"waiting","used":2,"question":"e6:then/4","refused":"action or fields","sent":3,"last":[{"to":"builder","input":"fix","notes":"human c12: keep empty lists valid"}]}
+refused e6:then/4 fix {"head":"c14","status":"waiting","used":2,"question":"e6:then/4","refused":"action or fields","sent":3,"last":[{"to":"builder","input":"fix","notes":"human c12: keep empty lists valid"}]}
+refused e6:then/3 fix {"head":"c14","status":"waiting","used":2,"question":"e6:then/4","refused":"stale or duplicate answer","sent":3,"last":[{"to":"builder","input":"fix","notes":"human c12: keep empty lists valid"}]}
+refused e6/4 fix {"head":"c14","status":"waiting","used":2,"question":"e6:then/4","refused":"stale or duplicate answer","sent":3,"last":[{"to":"builder","input":"fix","notes":"human c12: keep empty lists valid"}]}
+answered {"head":"c14","status":"answer fix sent","used":2,"question":null,"refused":null,"sent":4,"last":[{"to":"builder","input":"fix","notes":"human c14: handle duplicate events"}]}
+duplicate refused {"head":"c14","status":"answer fix sent","used":2,"question":null,"refused":"stale or duplicate answer","sent":4,"last":[{"to":"builder","input":"fix","notes":"human c14: handle duplicate events"}]}
+event replay r4 ignored {"head":"c14","status":"answer fix sent","used":2,"question":null,"refused":"stale or duplicate answer","sent":4,"last":[{"to":"builder","input":"fix","notes":"human c14: handle duplicate events"}]}
+earlier event replay r3 ignored {"head":"c14","status":"answer fix sent","used":2,"question":null,"refused":"stale or duplicate answer","sent":4,"last":[{"to":"builder","input":"fix","notes":"human c14: handle duplicate events"}]}
+local builder received ["human c11: rename the flag","human c12: keep empty lists valid","human c12: keep empty lists valid","human c14: handle duplicate events"]
+PASS ask-twice-identical-payload ["ask","ask","ask","ask"]
+ask-stop review line @reviewer: changes -> ? -> @builder.fix max 2 then -> stopped! questions [{"id":"e6","routes":[{"name":"fix","fields":{"notes":{"kind":"text"}},"hops":[{"name":"fix","to":"builder","input":"fix","text":"inputs fix builder.fix","take":{"notes":"notes"}}]}]}]
+review 1 r1 c11 {"head":"c11","status":"waiting","used":1,"question":"e6/1","refused":null,"sent":0}
+reopening flow on the same journal
+refused e6/1 repair {"head":"c11","status":"waiting","used":1,"question":"e6/1","refused":"action or fields","sent":0}
+refused e6/1 fix {"head":"c11","status":"waiting","used":1,"question":"e6/1","refused":"action or fields","sent":0}
+answered {"head":"c11","status":"answer fix sent","used":1,"question":null,"refused":null,"sent":1,"last":[{"to":"builder","input":"fix","notes":"human c11: rename the flag"}]}
+duplicate refused {"head":"c11","status":"answer fix sent","used":1,"question":null,"refused":"stale or duplicate answer","sent":1,"last":[{"to":"builder","input":"fix","notes":"human c11: rename the flag"}]}
+event replay r1 ignored {"head":"c11","status":"answer fix sent","used":1,"question":null,"refused":"stale or duplicate answer","sent":1,"last":[{"to":"builder","input":"fix","notes":"human c11: rename the flag"}]}
+review 2 r2 c12 {"head":"c12","status":"waiting","used":2,"question":"e6/2","refused":null,"sent":1,"last":[{"to":"builder","input":"fix","notes":"human c11: rename the flag"}]}
+reopening flow on the same journal
+refused e6/2 repair {"head":"c12","status":"waiting","used":2,"question":"e6/2","refused":"action or fields","sent":1,"last":[{"to":"builder","input":"fix","notes":"human c11: rename the flag"}]}
+refused e6/2 fix {"head":"c12","status":"waiting","used":2,"question":"e6/2","refused":"action or fields","sent":1,"last":[{"to":"builder","input":"fix","notes":"human c11: rename the flag"}]}
+refused e6/1 fix {"head":"c12","status":"waiting","used":2,"question":"e6/2","refused":"stale or duplicate answer","sent":1,"last":[{"to":"builder","input":"fix","notes":"human c11: rename the flag"}]}
+answered {"head":"c12","status":"answer fix sent","used":2,"question":null,"refused":null,"sent":2,"last":[{"to":"builder","input":"fix","notes":"human c12: keep empty lists valid"}]}
+duplicate refused {"head":"c12","status":"answer fix sent","used":2,"question":null,"refused":"stale or duplicate answer","sent":2,"last":[{"to":"builder","input":"fix","notes":"human c12: keep empty lists valid"}]}
+event replay r2 ignored {"head":"c12","status":"answer fix sent","used":2,"question":null,"refused":"stale or duplicate answer","sent":2,"last":[{"to":"builder","input":"fix","notes":"human c12: keep empty lists valid"}]}
+earlier event replay r1 ignored {"head":"c12","status":"answer fix sent","used":2,"question":null,"refused":"stale or duplicate answer","sent":2,"last":[{"to":"builder","input":"fix","notes":"human c12: keep empty lists valid"}]}
+review 3 r3 c13 {"head":"c13","status":"stopped","used":2,"question":null,"refused":null,"sent":2,"last":[{"to":"builder","input":"fix","notes":"human c12: keep empty lists valid"}]}
+review 4 r4 c14 {"head":"c13","status":"stopped","used":2,"question":null,"refused":null,"sent":2,"last":[{"to":"builder","input":"fix","notes":"human c12: keep empty lists valid"}]}
+local builder received ["human c11: rename the flag","human c12: keep empty lists valid"]
+PASS ask-stop ["ask","ask","stop","ended"]
+renamed review line @reviewer: changes -> ? -> @builder.fix questions [{"id":"e6","routes":[{"name":"repair","fields":{"notes":{"kind":"text"}},"hops":[{"name":"repair","to":"builder","input":"fix","text":"inputs repair builder.fix","take":{"notes":"notes"}}]}]}]
+review 1 r1 c11 {"head":"c11","status":"waiting","used":0,"question":"e6/1","refused":null,"sent":0}
+reopening flow on the same journal
+refused e6/1 fix {"head":"c11","status":"waiting","used":0,"question":"e6/1","refused":"action or fields","sent":0}
+refused e6/1 repair {"head":"c11","status":"waiting","used":0,"question":"e6/1","refused":"action or fields","sent":0}
+answered {"head":"c11","status":"answer fix sent","used":0,"question":null,"refused":null,"sent":1,"last":[{"to":"builder","input":"fix","notes":"human c11: rename the flag"}]}
+duplicate refused {"head":"c11","status":"answer fix sent","used":0,"question":null,"refused":"stale or duplicate answer","sent":1,"last":[{"to":"builder","input":"fix","notes":"human c11: rename the flag"}]}
+event replay r1 ignored {"head":"c11","status":"answer fix sent","used":0,"question":null,"refused":"stale or duplicate answer","sent":1,"last":[{"to":"builder","input":"fix","notes":"human c11: rename the flag"}]}
+review 2 r2 c12 {"head":"c12","status":"waiting","used":0,"question":"e6/2","refused":null,"sent":1,"last":[{"to":"builder","input":"fix","notes":"human c11: rename the flag"}]}
+reopening flow on the same journal
+refused e6/2 fix {"head":"c12","status":"waiting","used":0,"question":"e6/2","refused":"action or fields","sent":1,"last":[{"to":"builder","input":"fix","notes":"human c11: rename the flag"}]}
+refused e6/2 repair {"head":"c12","status":"waiting","used":0,"question":"e6/2","refused":"action or fields","sent":1,"last":[{"to":"builder","input":"fix","notes":"human c11: rename the flag"}]}
+refused e6/1 repair {"head":"c12","status":"waiting","used":0,"question":"e6/2","refused":"stale or duplicate answer","sent":1,"last":[{"to":"builder","input":"fix","notes":"human c11: rename the flag"}]}
+answered {"head":"c12","status":"answer fix sent","used":0,"question":null,"refused":null,"sent":2,"last":[{"to":"builder","input":"fix","notes":"human c12: keep empty lists valid"}]}
+duplicate refused {"head":"c12","status":"answer fix sent","used":0,"question":null,"refused":"stale or duplicate answer","sent":2,"last":[{"to":"builder","input":"fix","notes":"human c12: keep empty lists valid"}]}
+event replay r2 ignored {"head":"c12","status":"answer fix sent","used":0,"question":null,"refused":"stale or duplicate answer","sent":2,"last":[{"to":"builder","input":"fix","notes":"human c12: keep empty lists valid"}]}
+earlier event replay r1 ignored {"head":"c12","status":"answer fix sent","used":0,"question":null,"refused":"stale or duplicate answer","sent":2,"last":[{"to":"builder","input":"fix","notes":"human c12: keep empty lists valid"}]}
+review 3 r3 c13 {"head":"c13","status":"waiting","used":0,"question":"e6/3","refused":null,"sent":2,"last":[{"to":"builder","input":"fix","notes":"human c12: keep empty lists valid"}]}
+reopening flow on the same journal
+refused e6/3 fix {"head":"c13","status":"waiting","used":0,"question":"e6/3","refused":"action or fields","sent":2,"last":[{"to":"builder","input":"fix","notes":"human c12: keep empty lists valid"}]}
+refused e6/3 repair {"head":"c13","status":"waiting","used":0,"question":"e6/3","refused":"action or fields","sent":2,"last":[{"to":"builder","input":"fix","notes":"human c12: keep empty lists valid"}]}
+refused e6/2 repair {"head":"c13","status":"waiting","used":0,"question":"e6/3","refused":"stale or duplicate answer","sent":2,"last":[{"to":"builder","input":"fix","notes":"human c12: keep empty lists valid"}]}
+answered {"head":"c13","status":"answer fix sent","used":0,"question":null,"refused":null,"sent":3,"last":[{"to":"builder","input":"fix","notes":"human c13: retry after restart"}]}
+duplicate refused {"head":"c13","status":"answer fix sent","used":0,"question":null,"refused":"stale or duplicate answer","sent":3,"last":[{"to":"builder","input":"fix","notes":"human c13: retry after restart"}]}
+event replay r3 ignored {"head":"c13","status":"answer fix sent","used":0,"question":null,"refused":"stale or duplicate answer","sent":3,"last":[{"to":"builder","input":"fix","notes":"human c13: retry after restart"}]}
+earlier event replay r2 ignored {"head":"c13","status":"answer fix sent","used":0,"question":null,"refused":"stale or duplicate answer","sent":3,"last":[{"to":"builder","input":"fix","notes":"human c13: retry after restart"}]}
+review 4 r4 c14 {"head":"c14","status":"waiting","used":0,"question":"e6/4","refused":null,"sent":3,"last":[{"to":"builder","input":"fix","notes":"human c13: retry after restart"}]}
+reopening flow on the same journal
+refused e6/4 fix {"head":"c14","status":"waiting","used":0,"question":"e6/4","refused":"action or fields","sent":3,"last":[{"to":"builder","input":"fix","notes":"human c13: retry after restart"}]}
+refused e6/4 repair {"head":"c14","status":"waiting","used":0,"question":"e6/4","refused":"action or fields","sent":3,"last":[{"to":"builder","input":"fix","notes":"human c13: retry after restart"}]}
+refused e6/3 repair {"head":"c14","status":"waiting","used":0,"question":"e6/4","refused":"stale or duplicate answer","sent":3,"last":[{"to":"builder","input":"fix","notes":"human c13: retry after restart"}]}
+answered {"head":"c14","status":"answer fix sent","used":0,"question":null,"refused":null,"sent":4,"last":[{"to":"builder","input":"fix","notes":"human c14: handle duplicate events"}]}
+duplicate refused {"head":"c14","status":"answer fix sent","used":0,"question":null,"refused":"stale or duplicate answer","sent":4,"last":[{"to":"builder","input":"fix","notes":"human c14: handle duplicate events"}]}
+event replay r4 ignored {"head":"c14","status":"answer fix sent","used":0,"question":null,"refused":"stale or duplicate answer","sent":4,"last":[{"to":"builder","input":"fix","notes":"human c14: handle duplicate events"}]}
+earlier event replay r3 ignored {"head":"c14","status":"answer fix sent","used":0,"question":null,"refused":"stale or duplicate answer","sent":4,"last":[{"to":"builder","input":"fix","notes":"human c14: handle duplicate events"}]}
+local builder received ["human c11: rename the flag","human c12: keep empty lists valid","human c13: retry after restart","human c14: handle duplicate events"]
+PASS renamed ["ask","ask","ask","ask"]
+nested-caller review line @reviewer: changes -> ? -> @builder.fix questions [{"id":"t7/e6","routes":[{"name":"fix","fields":{"notes":{"kind":"text"}},"hops":[{"name":"fix","to":"t7","input":"fix","text":"inputs fix t7.fix","take":{"notes":"notes"}},{"name":"fix","to":"builder","input":"fix","text":"inputs fix builder.fix","take":{"notes":"notes"}}]}]}]
+review 1 r1 c11 {"head":"c11","status":"waiting","used":0,"question":"t7/e6/1","refused":null,"sent":0}
+reopening flow on the same journal
+refused t7/e6/1 repair {"head":"c11","status":"waiting","used":0,"question":"t7/e6/1","refused":"action or fields","sent":0}
+refused t7/e6/1 fix {"head":"c11","status":"waiting","used":0,"question":"t7/e6/1","refused":"action or fields","sent":0}
+answered {"head":"c11","status":"answer fix sent","used":0,"question":null,"refused":null,"sent":1,"last":[{"to":"t7","input":"fix","notes":"human c11: rename the flag"},{"to":"builder","input":"fix","notes":"human c11: rename the flag"}]}
+duplicate refused {"head":"c11","status":"answer fix sent","used":0,"question":null,"refused":"stale or duplicate answer","sent":1,"last":[{"to":"t7","input":"fix","notes":"human c11: rename the flag"},{"to":"builder","input":"fix","notes":"human c11: rename the flag"}]}
+event replay r1 ignored {"head":"c11","status":"answer fix sent","used":0,"question":null,"refused":"stale or duplicate answer","sent":1,"last":[{"to":"t7","input":"fix","notes":"human c11: rename the flag"},{"to":"builder","input":"fix","notes":"human c11: rename the flag"}]}
+review 2 r2 c12 {"head":"c12","status":"waiting","used":0,"question":"t7/e6/2","refused":null,"sent":1,"last":[{"to":"t7","input":"fix","notes":"human c11: rename the flag"},{"to":"builder","input":"fix","notes":"human c11: rename the flag"}]}
+reopening flow on the same journal
+refused t7/e6/2 repair {"head":"c12","status":"waiting","used":0,"question":"t7/e6/2","refused":"action or fields","sent":1,"last":[{"to":"t7","input":"fix","notes":"human c11: rename the flag"},{"to":"builder","input":"fix","notes":"human c11: rename the flag"}]}
+refused t7/e6/2 fix {"head":"c12","status":"waiting","used":0,"question":"t7/e6/2","refused":"action or fields","sent":1,"last":[{"to":"t7","input":"fix","notes":"human c11: rename the flag"},{"to":"builder","input":"fix","notes":"human c11: rename the flag"}]}
+refused t7/e6/1 fix {"head":"c12","status":"waiting","used":0,"question":"t7/e6/2","refused":"stale or duplicate answer","sent":1,"last":[{"to":"t7","input":"fix","notes":"human c11: rename the flag"},{"to":"builder","input":"fix","notes":"human c11: rename the flag"}]}
+answered {"head":"c12","status":"answer fix sent","used":0,"question":null,"refused":null,"sent":2,"last":[{"to":"t7","input":"fix","notes":"human c12: keep empty lists valid"},{"to":"builder","input":"fix","notes":"human c12: keep empty lists valid"}]}
+duplicate refused {"head":"c12","status":"answer fix sent","used":0,"question":null,"refused":"stale or duplicate answer","sent":2,"last":[{"to":"t7","input":"fix","notes":"human c12: keep empty lists valid"},{"to":"builder","input":"fix","notes":"human c12: keep empty lists valid"}]}
+event replay r2 ignored {"head":"c12","status":"answer fix sent","used":0,"question":null,"refused":"stale or duplicate answer","sent":2,"last":[{"to":"t7","input":"fix","notes":"human c12: keep empty lists valid"},{"to":"builder","input":"fix","notes":"human c12: keep empty lists valid"}]}
+earlier event replay r1 ignored {"head":"c12","status":"answer fix sent","used":0,"question":null,"refused":"stale or duplicate answer","sent":2,"last":[{"to":"t7","input":"fix","notes":"human c12: keep empty lists valid"},{"to":"builder","input":"fix","notes":"human c12: keep empty lists valid"}]}
+review 3 r3 c13 {"head":"c13","status":"waiting","used":0,"question":"t7/e6/3","refused":null,"sent":2,"last":[{"to":"t7","input":"fix","notes":"human c12: keep empty lists valid"},{"to":"builder","input":"fix","notes":"human c12: keep empty lists valid"}]}
+reopening flow on the same journal
+refused t7/e6/3 repair {"head":"c13","status":"waiting","used":0,"question":"t7/e6/3","refused":"action or fields","sent":2,"last":[{"to":"t7","input":"fix","notes":"human c12: keep empty lists valid"},{"to":"builder","input":"fix","notes":"human c12: keep empty lists valid"}]}
+refused t7/e6/3 fix {"head":"c13","status":"waiting","used":0,"question":"t7/e6/3","refused":"action or fields","sent":2,"last":[{"to":"t7","input":"fix","notes":"human c12: keep empty lists valid"},{"to":"builder","input":"fix","notes":"human c12: keep empty lists valid"}]}
+refused t7/e6/2 fix {"head":"c13","status":"waiting","used":0,"question":"t7/e6/3","refused":"stale or duplicate answer","sent":2,"last":[{"to":"t7","input":"fix","notes":"human c12: keep empty lists valid"},{"to":"builder","input":"fix","notes":"human c12: keep empty lists valid"}]}
+answered {"head":"c13","status":"answer fix sent","used":0,"question":null,"refused":null,"sent":3,"last":[{"to":"t7","input":"fix","notes":"human c13: retry after restart"},{"to":"builder","input":"fix","notes":"human c13: retry after restart"}]}
+duplicate refused {"head":"c13","status":"answer fix sent","used":0,"question":null,"refused":"stale or duplicate answer","sent":3,"last":[{"to":"t7","input":"fix","notes":"human c13: retry after restart"},{"to":"builder","input":"fix","notes":"human c13: retry after restart"}]}
+event replay r3 ignored {"head":"c13","status":"answer fix sent","used":0,"question":null,"refused":"stale or duplicate answer","sent":3,"last":[{"to":"t7","input":"fix","notes":"human c13: retry after restart"},{"to":"builder","input":"fix","notes":"human c13: retry after restart"}]}
+earlier event replay r2 ignored {"head":"c13","status":"answer fix sent","used":0,"question":null,"refused":"stale or duplicate answer","sent":3,"last":[{"to":"t7","input":"fix","notes":"human c13: retry after restart"},{"to":"builder","input":"fix","notes":"human c13: retry after restart"}]}
+review 4 r4 c14 {"head":"c14","status":"waiting","used":0,"question":"t7/e6/4","refused":null,"sent":3,"last":[{"to":"t7","input":"fix","notes":"human c13: retry after restart"},{"to":"builder","input":"fix","notes":"human c13: retry after restart"}]}
+reopening flow on the same journal
+refused t7/e6/4 repair {"head":"c14","status":"waiting","used":0,"question":"t7/e6/4","refused":"action or fields","sent":3,"last":[{"to":"t7","input":"fix","notes":"human c13: retry after restart"},{"to":"builder","input":"fix","notes":"human c13: retry after restart"}]}
+refused t7/e6/4 fix {"head":"c14","status":"waiting","used":0,"question":"t7/e6/4","refused":"action or fields","sent":3,"last":[{"to":"t7","input":"fix","notes":"human c13: retry after restart"},{"to":"builder","input":"fix","notes":"human c13: retry after restart"}]}
+refused t7/e6/3 fix {"head":"c14","status":"waiting","used":0,"question":"t7/e6/4","refused":"stale or duplicate answer","sent":3,"last":[{"to":"t7","input":"fix","notes":"human c13: retry after restart"},{"to":"builder","input":"fix","notes":"human c13: retry after restart"}]}
+answered {"head":"c14","status":"answer fix sent","used":0,"question":null,"refused":null,"sent":4,"last":[{"to":"t7","input":"fix","notes":"human c14: handle duplicate events"},{"to":"builder","input":"fix","notes":"human c14: handle duplicate events"}]}
+duplicate refused {"head":"c14","status":"answer fix sent","used":0,"question":null,"refused":"stale or duplicate answer","sent":4,"last":[{"to":"t7","input":"fix","notes":"human c14: handle duplicate events"},{"to":"builder","input":"fix","notes":"human c14: handle duplicate events"}]}
+event replay r4 ignored {"head":"c14","status":"answer fix sent","used":0,"question":null,"refused":"stale or duplicate answer","sent":4,"last":[{"to":"t7","input":"fix","notes":"human c14: handle duplicate events"},{"to":"builder","input":"fix","notes":"human c14: handle duplicate events"}]}
+earlier event replay r3 ignored {"head":"c14","status":"answer fix sent","used":0,"question":null,"refused":"stale or duplicate answer","sent":4,"last":[{"to":"t7","input":"fix","notes":"human c14: handle duplicate events"},{"to":"builder","input":"fix","notes":"human c14: handle duplicate events"}]}
+local builder received ["human c11: rename the flag","human c12: keep empty lists valid","human c13: retry after restart","human c14: handle duplicate events"]
+PASS nested-caller ["ask","ask","ask","ask"]
+same-step-wrong-action review line @reviewer: changes -> ? -> @builder.fix questions [{"id":"e3","routes":[{"name":"fix","fields":{"notes":{"kind":"text"}},"hops":[{"name":"fix","to":"builder","input":"fix","text":"inputs fix builder.fix","take":{"notes":"notes"}}]}]}]
+review 1 r1 c11 {"head":"c11","status":"waiting","used":0,"question":"e3/1","refused":null,"sent":0}
+reopening flow on the same journal
+refused e3/1 save {"head":"c11","status":"waiting","used":0,"question":"e3/1","refused":"action or fields","sent":0}
+refused e3/1 fix {"head":"c11","status":"waiting","used":0,"question":"e3/1","refused":"action or fields","sent":0}
+answered {"head":"c11","status":"answer fix sent","used":0,"question":null,"refused":null,"sent":1,"last":[{"to":"builder","input":"fix","notes":"human c11: rename the flag"}]}
+duplicate refused {"head":"c11","status":"answer fix sent","used":0,"question":null,"refused":"stale or duplicate answer","sent":1,"last":[{"to":"builder","input":"fix","notes":"human c11: rename the flag"}]}
+event replay r1 ignored {"head":"c11","status":"answer fix sent","used":0,"question":null,"refused":"stale or duplicate answer","sent":1,"last":[{"to":"builder","input":"fix","notes":"human c11: rename the flag"}]}
+review 2 r2 c12 {"head":"c12","status":"waiting","used":0,"question":"e3/2","refused":null,"sent":1,"last":[{"to":"builder","input":"fix","notes":"human c11: rename the flag"}]}
+reopening flow on the same journal
+refused e3/2 save {"head":"c12","status":"waiting","used":0,"question":"e3/2","refused":"action or fields","sent":1,"last":[{"to":"builder","input":"fix","notes":"human c11: rename the flag"}]}
+refused e3/2 fix {"head":"c12","status":"waiting","used":0,"question":"e3/2","refused":"action or fields","sent":1,"last":[{"to":"builder","input":"fix","notes":"human c11: rename the flag"}]}
+refused e3/1 fix {"head":"c12","status":"waiting","used":0,"question":"e3/2","refused":"stale or duplicate answer","sent":1,"last":[{"to":"builder","input":"fix","notes":"human c11: rename the flag"}]}
+answered {"head":"c12","status":"answer fix sent","used":0,"question":null,"refused":null,"sent":2,"last":[{"to":"builder","input":"fix","notes":"human c12: keep empty lists valid"}]}
+duplicate refused {"head":"c12","status":"answer fix sent","used":0,"question":null,"refused":"stale or duplicate answer","sent":2,"last":[{"to":"builder","input":"fix","notes":"human c12: keep empty lists valid"}]}
+event replay r2 ignored {"head":"c12","status":"answer fix sent","used":0,"question":null,"refused":"stale or duplicate answer","sent":2,"last":[{"to":"builder","input":"fix","notes":"human c12: keep empty lists valid"}]}
+earlier event replay r1 ignored {"head":"c12","status":"answer fix sent","used":0,"question":null,"refused":"stale or duplicate answer","sent":2,"last":[{"to":"builder","input":"fix","notes":"human c12: keep empty lists valid"}]}
+review 3 r3 c13 {"head":"c13","status":"waiting","used":0,"question":"e3/3","refused":null,"sent":2,"last":[{"to":"builder","input":"fix","notes":"human c12: keep empty lists valid"}]}
+reopening flow on the same journal
+refused e3/3 save {"head":"c13","status":"waiting","used":0,"question":"e3/3","refused":"action or fields","sent":2,"last":[{"to":"builder","input":"fix","notes":"human c12: keep empty lists valid"}]}
+refused e3/3 fix {"head":"c13","status":"waiting","used":0,"question":"e3/3","refused":"action or fields","sent":2,"last":[{"to":"builder","input":"fix","notes":"human c12: keep empty lists valid"}]}
+refused e3/2 fix {"head":"c13","status":"waiting","used":0,"question":"e3/3","refused":"stale or duplicate answer","sent":2,"last":[{"to":"builder","input":"fix","notes":"human c12: keep empty lists valid"}]}
+answered {"head":"c13","status":"answer fix sent","used":0,"question":null,"refused":null,"sent":3,"last":[{"to":"builder","input":"fix","notes":"human c13: retry after restart"}]}
+duplicate refused {"head":"c13","status":"answer fix sent","used":0,"question":null,"refused":"stale or duplicate answer","sent":3,"last":[{"to":"builder","input":"fix","notes":"human c13: retry after restart"}]}
+event replay r3 ignored {"head":"c13","status":"answer fix sent","used":0,"question":null,"refused":"stale or duplicate answer","sent":3,"last":[{"to":"builder","input":"fix","notes":"human c13: retry after restart"}]}
+earlier event replay r2 ignored {"head":"c13","status":"answer fix sent","used":0,"question":null,"refused":"stale or duplicate answer","sent":3,"last":[{"to":"builder","input":"fix","notes":"human c13: retry after restart"}]}
+review 4 r4 c14 {"head":"c14","status":"waiting","used":0,"question":"e3/4","refused":null,"sent":3,"last":[{"to":"builder","input":"fix","notes":"human c13: retry after restart"}]}
+reopening flow on the same journal
+refused e3/4 save {"head":"c14","status":"waiting","used":0,"question":"e3/4","refused":"action or fields","sent":3,"last":[{"to":"builder","input":"fix","notes":"human c13: retry after restart"}]}
+refused e3/4 fix {"head":"c14","status":"waiting","used":0,"question":"e3/4","refused":"action or fields","sent":3,"last":[{"to":"builder","input":"fix","notes":"human c13: retry after restart"}]}
+refused e3/3 fix {"head":"c14","status":"waiting","used":0,"question":"e3/4","refused":"stale or duplicate answer","sent":3,"last":[{"to":"builder","input":"fix","notes":"human c13: retry after restart"}]}
+answered {"head":"c14","status":"answer fix sent","used":0,"question":null,"refused":null,"sent":4,"last":[{"to":"builder","input":"fix","notes":"human c14: handle duplicate events"}]}
+duplicate refused {"head":"c14","status":"answer fix sent","used":0,"question":null,"refused":"stale or duplicate answer","sent":4,"last":[{"to":"builder","input":"fix","notes":"human c14: handle duplicate events"}]}
+event replay r4 ignored {"head":"c14","status":"answer fix sent","used":0,"question":null,"refused":"stale or duplicate answer","sent":4,"last":[{"to":"builder","input":"fix","notes":"human c14: handle duplicate events"}]}
+earlier event replay r3 ignored {"head":"c14","status":"answer fix sent","used":0,"question":null,"refused":"stale or duplicate answer","sent":4,"last":[{"to":"builder","input":"fix","notes":"human c14: handle duplicate events"}]}
+local builder received ["human c11: rename the flag","human c12: keep empty lists valid","human c13: retry after restart","human c14: handle duplicate events"]
+PASS same-step-wrong-action ["ask","ask","ask","ask"]
+PASS identical visible behavior for guide/explicit-after and ask-first/ask-twice

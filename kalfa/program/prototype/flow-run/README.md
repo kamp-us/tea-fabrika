@@ -1,44 +1,53 @@
 # Landing flow compiler experiment
 
-The [current language guide](../../../../.kalfa/guidelines/programs/fabsh.md) already gives `land` a public `fix` input. A checker can follow that input to the exact step that needs a reply, even through nested scripts. To ask for human notes on the first review instead of after two automatic fixes, the experiment changes a single line.
+The [language guide](../../../../.kalfa/guidelines/programs/fabsh.md) already gives `land` a public `fix` input and requires the checker to find an answer for every question, even inside called scripts. It also says a used-up cap stays used up unless it has a `per` refill. How a direct question names its destination is still open.
 
-```diff
--@reviewer: changes  -> @builder.fix max 2 then -> ?
-+@reviewer: changes  -> ? @builder.fix
-```
+This experiment uses `-> ? -> @builder.fix` to ask for notes before sending them to the builder. A bare fallback `then -> ?` inherits the preceding named input, whether the preceding target is a send or a question. Both are prototype rules. The earlier spelling `-> ? @builder.fix` is accepted for comparison only and compiles to the same data except for the written text.
 
-Read the full [guide script](landing/land.fab) and the [ask-first variant](landing/ask_first.fab). Both pass the checker. The explicit question destination in the second script is a prototype spelling. For the guide's `then -> ?`, the prototype takes the destination from the capped send. The guide does not yet specify how to write the destination of a standalone question.
+## Four requests for changes
 
-## What we learned
+Each row changes only the tail of the reviewer's `changes` line in the full landing script. Every question gets a valid answer before the next request. The review counter never refills.
 
-The [earlier compiler](https://github.com/kamp-us/tea-fabrika/blob/98246d3b8514708eb412be952ab074a20447e310/kalfa/program/prototype/flow-run/parse.ts) rejected the exact `-> ? @builder.fix` arrow and the guide's unquoted import path. It silently dropped a second `then` on an edge. The parser here accepts the first two and refuses a second `then`.
+| Line tail                                                                       | 1    | 2    | 3    | 4     |
+| ------------------------------------------------------------------------------- | ---- | ---- | ---- | ----- |
+| [`-> @builder.fix max 2 then -> ?`](landing/land.fab) (guide)                   | Send | Send | Ask  | Ask   |
+| [`-> @builder.fix max 2 then -> ? -> @builder.fix`](landing/explicit_after.fab) | Send | Send | Ask  | Ask   |
+| [`-> ? -> @builder.fix`](landing/ask_first.fab)                                 | Ask  | Ask  | Ask  | Ask   |
+| [`-> ? -> @builder.fix max 2 then -> ?`](landing/ask_twice.fab)                 | Ask  | Ask  | Ask  | Ask   |
+| [`-> ? -> @builder.fix max 2 then -> stopped!`](landing/ask_stop.fab)           | Ask  | Ask  | Stop | Ended |
 
-The checker needs to know where a reply goes. Two inputs can accept the same `notes` field and still call different processes. In [wrong_route.fab](landing/wrong_route.fab), `fix` goes to `journal.write`. It has the right fields but cannot answer the builder's question. [missing_input.fab](landing/missing_input.fab) is also refused before any work starts. [repair.fab](landing/repair.fab) changes the public name to `repair` and still reaches `builder.fix`.
+Send passes the reviewer's notes straight to the builder after checking the fields. Ask waits for a typed reply and sends its notes instead. In the fourth row, the first two requests open the question before the cap, and later requests open the question after it. Both questions expect the same input. The builder receives the same notes as in the uncapped third row.
 
-The [guide's caller](landing/check_after_land.fab) forwards `fix` to `t7.fix`, which reaches `builder.fix` inside `land`. The checker also follows renamed fields and public names through 12 layers of callers. It refuses a missing or wrong route at any layer. In a separate check with two landing instances, five public input slots each had five possible destinations (including no input). Of the 3,125 combinations, 1,320 passed and 1,805 were refused, exactly as expected. Each question needed a route to its own instance, even when other inputs had the same field types.
+For example, suppose the first two reviews ask for a flag rename and support for empty lists. In the guide script the builder gets those notes automatically. With a question first, a person can instead ask that the old flag keep working. If changes are still requested on review three, the fourth row asks again while the fifth stops.
 
-The memory run opens the same flow on its journal. The guide's version sends two automatic fixes before asking, while the new version asks on the first request for changes. An answer with the wrong action or field type leaves the question open. A good answer closes it and is sent once. A repeat is refused. The next review opens a new question, which stays open across reopening the flow. A late answer to the first question is refused, and the new answer reaches the builder. The run checks the actual notes received by a local builder, including the renamed and nested routes.
+## What the compiler checks
+
+The [stress cases](landing/stress.ts) and [trace](landing/stress-trace.txt) cover 102 cases (31 accepted, 71 refused). They check the unchanged guide scripts, both question spellings, cap order, malformed or repeated arrows, missing destinations and extra `then`. A checked automatic send needs fields from the event or an explicit mapping. A question gets fields from the later reply, so a CI failure with `why` can ask for `notes` without a mapping.
+
+A public input needs to reach the right step and the right action. [wrong_route.fab](landing/wrong_route.fab) sends the right-shaped notes to a journal, and [missing_input.fab](landing/missing_input.fab) has no answer route. Both fail. [repair.fab](landing/repair.fab) renames the public input to `repair` and passes. The [guide's caller](landing/check_after_land.fab) forwards `fix` through `t7` to the builder inside `land`. The checks also follow renamed fields and actions through 12 layers and reject a break at any layer.
+
+The [instance checks](landing/instances.mjs) and [trace](landing/instances-trace.txt) cover two landing instances with five possible routes for each of five public input slots. Each of four script variants checks all 3,125 combinations, accepting 1,320 and refusing 1,805. A valid reply route to one instance cannot serve the other instance's question.
+
+The [memory journal run](run/cap.ts) and [trace](run/cap-trace.txt) exercise four requests for changes. They check the actual notes received by a local builder, including renamed and nested routes. A wrong action or wrong field type leaves the question open. The open question survives reopening on the same journal. A good reply sends once, and repeats and late replies to earlier questions are refused, including across the change of question site when the cap runs out.
+
+The independent [full graph run](run/sequence.ts) and [trace](run/sequence-trace.txt) simulate three CI failures before each review. Each review refills the CI counter, but the review counter stays at two once spent. The first four variants reach `done` with 16 fixes and return the final head. The fifth stops with 11 fixes. Without a review refill, four consecutive CI failures stop the guide script after three fixes.
 
 ## Try it
 
-Open the standalone [demo](demo/index.html) locally. It bundles the actual compiler. Edit the script and press **Compile** to run the checker again. The simulated answers are driven by the public routes returned by that checker.
+Open the standalone [demo](demo/index.html) locally. Edit the script and press **Compile** to run the bundled compiler again. The simulated replies use the routes returned by the checker.
 
-From this directory, with the workspace dependencies installed and Node 26, run these commands.
+From this directory, with workspace dependencies installed and Node 26, run these commands.
 
 ```sh
 node landing/stress.ts
 node landing/instances.mjs
 node run/cap.ts
+node run/sequence.ts
 node demo/build.mjs
 ```
 
-- [Preflight cases](landing/stress.ts) and [trace](landing/stress-trace.txt) check valid and invalid scripts before starting.
-- [Instance combinations](landing/instances.mjs) and [trace](landing/instances-trace.txt) check that callers keep two landing questions distinct.
-- [Memory journal run](run/cap.ts) and [trace](run/cap-trace.txt) exercise two rounds of questions and replies.
-- [Demo source](demo/demo.tsx) and [build script](demo/build.mjs) regenerate the standalone page.
-
-The throwaway compiler is in [compile.ts](compile.ts), using [parse.ts](parse.ts), [data.ts](data.ts) and [declare.ts](declare.ts). Its [program declarations](landing/programs.ts) are test fixtures.
+The throwaway compiler is in [compile.ts](compile.ts), using [parse.ts](parse.ts), [data.ts](data.ts) and [declare.ts](declare.ts). Its [program declarations](landing/programs.ts) are test fixtures. The [demo source](demo/demo.tsx) and [build script](demo/build.mjs) regenerate the standalone page.
 
 ## Limits
 
-The question spelling, inferred destination after a cap and field renaming are assumptions in this prototype. It also requires each step to have a name, although the guide allows unnamed steps. The test doubles describe land's typed inputs and events. They do not establish the truth of a commit or its connection to a ticket. The runner exercises one review edge on a memory journal. A whole flow and a real crash between recording a reply and sending it remain untested. It assumes checked senders and uses simulated review events. Real permission checks, concurrent answer delivery, all loop bounds and the path from a ticket to a merged pull request remain untested. No live provider is used and no real work is started.
+The question spelling, inherited destination and field renaming are assumptions in this prototype. It also requires each step to have a name, although the guide allows unnamed steps. The test doubles describe typed inputs and events. They cannot establish the truth of a commit or its connection to a ticket. The memory journal runner tests one review edge. The full graph run simulates external events. Neither can show what happens in a real crash between recording a reply and sending it. Real permission checks, concurrent reply delivery and all loop bounds remain untested. No live provider is used and no real work is started.

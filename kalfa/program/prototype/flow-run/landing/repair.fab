@@ -19,7 +19,7 @@ deliver as merger
 @ci: failed         -> @builder.fix { notes: why } max 3 per @reviewer: changes
                        then -> stopped!
 @ci: canceled       -> stopped!
-@reviewer: changes  -> ? @builder.fix
+@reviewer: changes  -> ? -> @builder.fix
 @reviewer: approved -> @merger.ready
 @reviewer: stuck    -> stopped!
 @merger: landed     -> done!

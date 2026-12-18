@@ -90,7 +90,8 @@ const lines = (text: string): ReadonlyArray<string> => {
 const target = (text: string, line: string): Loose => {
   const word = text.trim();
   if (word === "?") return { _tag: "hole", destination: null };
-  const asked = /^\?\s+@([\w-]+)\.(\w+)$/u.exec(word);
+  const asked = /^\?(?:\s*->\s*|\s+)@([\w-]+)\.(\w+)$/u.exec(word);
+  // The form without the second arrow is kept for the earlier prototype comparison.
   if (asked !== null) return { _tag: "hole", destination: { to: asked[1]!, input: asked[2]! } };
   if (word === "done!" || word === "stopped!")
     return { _tag: "end", ending: word === "done!" ? "done" : "stopped" };
@@ -102,7 +103,7 @@ const target = (text: string, line: string): Loose => {
     return { _tag: "emit", event: emit[1]!, wrote: pairs(emit[2] ?? "") };
   if (send === null)
     throw new ParseError(
-      `[${line}] the right of an arrow is @name.input, done!, stopped! or ?, not: ${word}`,
+      `[${line}] expected @name.input, ? -> @name.input, an event, done!, stopped!, or ? after a cap; got ${word}`,
     );
   const wrote = pairs(send[3] ?? "");
   return { _tag: "send", to: send[1]!, input: send[2]!, wrote };
@@ -278,9 +279,14 @@ export const resolve = (
   const whole = (loose: Loose, prior?: Loose): Target => {
     if (loose._tag === "hole") {
       const destination =
-        loose.destination ?? (prior?._tag === "send" ? { to: prior.to, input: prior.input } : null);
+        loose.destination ??
+        (prior?._tag === "send"
+          ? { to: prior.to, input: prior.input }
+          : prior?._tag === "hole"
+            ? prior.destination
+            : null);
       if (destination === null)
-        throw new ParseError("ambiguous question: name its answer with ? @step.input");
+        throw new ParseError("ambiguous question: name its answer with ? -> @step.input");
       return { _tag: "hole", ...destination };
     }
     if (loose._tag === "emit") return { _tag: "emit", event: loose.event, take: loose.wrote };

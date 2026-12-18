@@ -1,7 +1,10 @@
 import { compile, type Compiled } from "../compile.ts";
 import type { Declarations } from "../data.ts";
 import askFirst from "../landing/ask_first.fab";
+import askStop from "../landing/ask_stop.fab";
+import askTwice from "../landing/ask_twice.fab";
 import caller from "../landing/check_after_land.fab";
+import explicitAfter from "../landing/explicit_after.fab";
 import land from "../landing/land.fab";
 import missingInput from "../landing/missing_input.fab";
 import { programs, landArgs } from "../landing/programs.ts";
@@ -21,7 +24,14 @@ export interface Scenario {
 
 export const scenarios: readonly Scenario[] = [
   {
-    label: "Ask on first review",
+    label: "Ask twice, then ask again",
+    note: "You answer every request. On review three, the second ? asks for the same fix.",
+    name: "land",
+    source: askTwice,
+    args: landArgs,
+  },
+  {
+    label: "Ask every time",
     note: "Proposed spelling. The first request for changes asks for human notes.",
     name: "land",
     source: askFirst,
@@ -32,6 +42,20 @@ export const scenarios: readonly Scenario[] = [
     note: "The current land.fab fixes twice automatically. The third review asks for human notes.",
     name: "land",
     source: land,
+    args: landArgs,
+  },
+  {
+    label: "Explicit fallback",
+    note: "The fallback explicitly names builder.fix. Its behavior matches the current guide.",
+    name: "land",
+    source: explicitAfter,
+    args: landArgs,
+  },
+  {
+    label: "Ask twice, then stop",
+    note: "The third request stops the run. There is no fourth review.",
+    name: "land",
+    source: askStop,
     args: landArgs,
   },
   {

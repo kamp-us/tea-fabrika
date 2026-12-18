@@ -19,7 +19,7 @@ for (const name of ["land", "check_after_land"]) {
   console.log("MATCHES GUIDE", name + ".fab");
 }
 
-assert.equal(first, original.replace("-> @builder.fix max 2 then -> ?", "-> ? @builder.fix"));
+assert.equal(first, original.replace("-> @builder.fix max 2 then -> ?", "-> ? -> @builder.fix"));
 const registry = {
   build: programs.build!,
   ci: programs.ci!,
@@ -76,6 +76,137 @@ assert.equal(changed(before).cap?.max, 2);
 assert.equal(changed(after).cap, null);
 assert.deepEqual(changed(after).target, { _tag: "hole", to: "builder", input: "fix" });
 assert.deepEqual(after.questions[0]!.fields, { notes: { kind: "text" } });
+const baseline = JSON.parse(
+  JSON.stringify(land(first.replace("? -> @builder.fix", "? @builder.fix"))),
+) as Compiled;
+assert.deepEqual(baseline.diagnostics, []);
+const { text: oldSpelling, ...oldEdge } = changed(baseline);
+const { text: newSpelling, ...newEdge } = changed(after);
+assert.notEqual(oldSpelling, newSpelling);
+assert.deepEqual(oldEdge, newEdge);
+assert.deepEqual(
+  baseline.questions.map(({ site: _site, ...question }) => question),
+  after.questions.map(({ site: _site, ...question }) => question),
+);
+console.log(
+  "SAME DATA",
+  "prior syntax ? @builder.fix and proposed ? -> @builder.fix (except written text)",
+);
+const explicit = accept("explicit fallback", land(read("explicit_after")), route);
+const twice = accept("ask twice, then keep asking", land(read("ask_twice")), [...route, ...route]);
+const stop = accept("ask twice, then stop", land(read("ask_stop")), route);
+const hole = { _tag: "hole", to: "builder", input: "fix" };
+assert.deepEqual(changed(explicit).target, changed(before).target);
+assert.deepEqual(changed(explicit).cap, changed(before).cap);
+assert.deepEqual(changed(twice).target, hole);
+assert.deepEqual(changed(twice).cap, { max: 2, per: null, exhausted: hole });
+assert.deepEqual(changed(stop).cap, {
+  max: 2,
+  per: null,
+  exhausted: { _tag: "end", ending: "stopped" },
+});
+assert.deepEqual(
+  twice.questions.map((q) => q.id),
+  [changed(twice).id, changed(twice).id + ":then"],
+);
+assert.deepEqual(
+  explicit.questions.map((q) => q.id),
+  [changed(explicit).id + ":then"],
+);
+assert.deepEqual(
+  stop.questions.map((q) => q.id),
+  [changed(stop).id],
+);
+assert.deepEqual(
+  twice.questions.map((q) => q.routes.map((r) => r.name)),
+  [["fix"], ["fix"]],
+);
+for (const result of [explicit, twice, stop]) {
+  const edge = changed(result);
+  console.log(
+    "EDGE",
+    edge.text,
+    JSON.stringify({
+      target: edge.target,
+      cap: edge.cap,
+      questionIds: result.questions.map((q) => q.id),
+    }),
+  );
+}
+for (const name of ["explicit_after", "ask_twice", "ask_stop"]) {
+  refuse(
+    name + " missing input",
+    land(read(name).replace("inputs fix builder.fix", "")),
+    "question-without-answer",
+    /builder.fix/,
+  );
+}
+accept(
+  "compact and spaced arrows",
+  land(first.replace("-> ? -> @builder.fix", "->?->@builder.fix")),
+  route,
+);
+accept(
+  "question before cap and comment before then",
+  land(
+    read("ask_twice").replace("max 2 then -> ?", "max 2 // wait for next review\n    then  ->  ?"),
+  ),
+  [...route, ...route],
+);
+const reset = accept(
+  "question cap refilled by real review change",
+  land(read("ask_twice").replace("max 2 then -> ?", "max 2 per @reviewer: changes\n    then -> ?")),
+  [...route, ...route],
+);
+assert.deepEqual(changed(reset).cap?.per, { step: "reviewer", event: "changes" });
+const questionOnCiFailure = original.replace(
+  "@builder.fix { notes: why } max 3 per @reviewer: changes",
+  "? -> @builder.fix max 3 per @reviewer: changes",
+);
+const ciQuestion = accept(
+  "CI failure carries why, human supplies notes",
+  land(questionOnCiFailure),
+  [...route, ...route],
+);
+const ciEdge = ciQuestion.data.edges.find((e) => e.from === "ci" && e.event === "failed")!;
+assert.deepEqual(ciEdge.target, hole);
+assert.deepEqual(ciEdge.cap, {
+  max: 3,
+  per: { step: "reviewer", event: "changes" },
+  exhausted: { _tag: "end", ending: "stopped" },
+});
+assert.deepEqual(ciQuestion.questions.find((q) => q.id === ciEdge.id)?.fields, {
+  notes: { kind: "text" },
+});
+refuse(
+  "CI automatic send cannot use why as notes without mapping",
+  land(questionOnCiFailure.replace("? -> @builder.fix max 3", "@builder.fix max 3")),
+  "edge-does-not-fit",
+  /notes.*why|needs notes/,
+);
+const ciMapped = accept("CI automatic send uses explicit notes: why", land(original), route);
+assert.deepEqual(ciMapped.data.edges.find((e) => e.id === ciEdge.id)?.target, {
+  _tag: "send",
+  to: "builder",
+  input: "fix",
+  take: { notes: "why" },
+});
+
+for (const [label, malformed] of [
+  ["cap before destination", "-> max 2 -> ?"],
+  ["arrow before max", "-> @builder.fix -> max 2 -> ?"],
+  ["question arrow without destination", "-> ? ->"],
+  ["arrow after destination", "-> ? -> @builder.fix -> @ci.check"],
+  ["malformed then", "-> ? -> @builder.fix max 2 then ?"],
+  ["repeated arrow", "-> ? -> -> @builder.fix"],
+  ["bad fallback repeated arrow", "-> ? -> @builder.fix max 2 then -> -> ?"],
+  ["then without max", "-> ? -> @builder.fix then -> ?"],
+  ["bare question before cap", "-> ? max 2 then -> ?"],
+  ["bare fallback after ending", "-> stopped! max 2 then -> ?"],
+] as const) {
+  refuse(label, land(first.replace("-> ? -> @builder.fix", malformed)), "parse-error", /./);
+}
+
 accept("rename action", land(read("repair")), ["repair -> builder.fix"]);
 accept(
   "rename field",
@@ -104,19 +235,19 @@ refuse(
 );
 refuse(
   "unknown target step",
-  land(first.replace("? @builder.fix", "? @missing.fix")),
+  land(first.replace("? -> @builder.fix", "? -> @missing.fix")),
   "unknown-step",
   /missing/,
 );
 refuse(
   "unknown target input",
-  land(first.replace("? @builder.fix", "? @builder.repair")),
+  land(first.replace("? -> @builder.fix", "? -> @builder.repair")),
   "unknown-input",
   /repair/,
 );
 refuse(
   "trailing target garbage",
-  land(first.replace("? @builder.fix", "? @builder.fix extra")),
+  land(first.replace("? -> @builder.fix", "? -> @builder.fix extra")),
   "parse-error",
   /extra|target|expected/i,
 );
@@ -130,17 +261,17 @@ accept(
 );
 accept(
   "explicit capped question",
-  land(original.replace("then -> ?", "then -> ? @builder.fix")),
+  land(original.replace("then -> ?", "then -> ? -> @builder.fix")),
   route,
 );
 accept(
   "explicit capped question on indented continuation",
-  land(original.replace("max 2 then -> ?", "max 2\n    then -> ? @builder.fix")),
+  land(original.replace("max 2 then -> ?", "max 2\n    then -> ? -> @builder.fix")),
   route,
 );
 accept(
   "comment tail",
-  land(first.replace("? @builder.fix", "? @builder.fix // @nope.stop")),
+  land(first.replace("? -> @builder.fix", "? -> @builder.fix // @nope.stop")),
   route,
 );
 for (const [label, text, pattern] of [
@@ -151,12 +282,12 @@ for (const [label, text, pattern] of [
   ],
   [
     "double then",
-    original.replace("then -> ?", "then -> ? @builder.fix then -> stopped!"),
+    original.replace("then -> ?", "then -> ? -> @builder.fix then -> stopped!"),
     /one then/,
   ],
-  ["direct missing @", first.replace("? @builder.fix", "? builder.fix"), /builder.fix/],
-  ["direct bare question", first.replace("? @builder.fix", "?"), /question|ambiguous|target/],
-  ["private nested target", first.replace("? @builder.fix", "? @t7/builder.fix"), /t7/],
+  ["direct missing @", first.replace("? -> @builder.fix", "? -> builder.fix"), /builder.fix/],
+  ["direct bare question", first.replace("? -> @builder.fix", "?"), /question|ambiguous|target/],
+  ["private nested target", first.replace("? -> @builder.fix", "? -> @t7/builder.fix"), /t7/],
   ["missing addressed name", first.replace(" as builder", ""), /unnamed|name/],
   [
     "duplicate field mapping",
@@ -165,15 +296,19 @@ for (const [label, text, pattern] of [
   ],
   [
     "direct question with field mapping",
-    first.replace("? @builder.fix", "? @builder.fix { notes: why }"),
+    first.replace("? -> @builder.fix", "? -> @builder.fix { notes: why }"),
     /notes/,
   ],
-  ["direct question with cap", first.replace("? @builder.fix", "? @builder.fix max 2"), /cap/],
+  [
+    "direct question with cap",
+    first.replace("? -> @builder.fix", "? -> @builder.fix max 2"),
+    /cap/,
+  ],
 ] as const)
   refuse(label, land(text), "parse-error", pattern);
 refuse(
   "inherited input name",
-  land(first.replace("? @builder.fix", "? @builder.toString")),
+  land(first.replace("? -> @builder.fix", "? -> @builder.toString")),
   "unknown-input",
   /toString/,
 );
@@ -257,7 +392,7 @@ const withJournal = accept("second same-shaped public input", land(first + "\n" 
 assert.deepEqual(withJournal.visible.inputs.fix, withJournal.visible.inputs.write);
 accept(
   "explicitly ask journal",
-  land((first + "\n" + journal).replace("? @builder.fix", "? @log.write")),
+  land((first + "\n" + journal).replace("? -> @builder.fix", "? -> @log.write")),
   ["write -> log.write"],
 );
 // Counterexample: the step and argument shape agree, but the actions have different effects.
@@ -269,6 +404,60 @@ const alternateBuilder = {
   },
 };
 const landWithMemo = (source: string) => compile("land", source, alternateBuilder, landArgs);
+const differentBranches = read("ask_twice").replace(
+  "max 2 then -> ?",
+  "max 2 then -> ? -> @builder.memo",
+);
+refuse(
+  "fallback alone missing public answer",
+  landWithMemo(differentBranches),
+  "question-without-answer",
+  /builder.memo/,
+);
+refuse(
+  "primary alone missing public answer",
+  landWithMemo(differentBranches.replace("inputs fix builder.fix", "inputs note builder.memo")),
+  "question-without-answer",
+  /builder.fix/,
+);
+const dual = accept(
+  "separate public answers for primary and fallback",
+  landWithMemo(
+    differentBranches.replace(
+      "inputs fix builder.fix",
+      "inputs fix builder.fix\ninputs note builder.memo",
+    ),
+  ),
+  ["fix -> builder.fix", "note -> builder.memo"],
+);
+assert.deepEqual(
+  dual.questions.map((q) => q.target.input),
+  ["fix", "memo"],
+);
+const nested =
+  "from . use land\ninputs repair child.fix { notes: instructions }\ninputs memo child.note { notes: message }\nland --ticket 7 --builder @forge --reviewer @scout as child\n@child: done -> done!\n@child: stopped -> stopped!\n";
+const nestedDual = accept(
+  "nested primary and fallback renamed independently",
+  compile("parent", nested, { ...registry, land: dual.visible }),
+  ["repair -> child.fix -> builder.fix", "memo -> child.note -> builder.memo"],
+);
+assert.deepEqual(
+  nestedDual.questions.map((q) => q.id),
+  dual.questions.map((q) => "child/" + q.id),
+);
+assert.deepEqual(
+  nestedDual.questions.map((q) => Object.keys(q.routes[0]!.fields)),
+  [["instructions"], ["message"]],
+);
+refuse(
+  "nested fallback route missing",
+  compile("parent", nested.replace("inputs memo child.note { notes: message }", ""), {
+    ...registry,
+    land: dual.visible,
+  }),
+  "question-without-answer",
+  /builder.memo/,
+);
 const aliases = first.replace(
   "inputs fix builder.fix",
   "inputs fix builder.fix\ninputs note builder.memo",
@@ -292,7 +481,7 @@ for (const [label, source] of [
 }
 const twoQuestions = accept(
   "two explicit questions on one event",
-  landWithMemo(aliases + "\n@reviewer: changes -> ? @builder.memo\n"),
+  landWithMemo(aliases + "\n@reviewer: changes -> ? -> @builder.memo\n"),
   ["fix -> builder.fix", "note -> builder.memo"],
 );
 const questionEdges = twoQuestions.data.edges.filter(
