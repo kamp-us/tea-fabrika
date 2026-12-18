@@ -16,6 +16,8 @@ guideline in the docs, or nothing to record.
 
 A decision file lands in the pull request that builds what it explains: the code, or for a rule the file that holds
 the rule. While work is still being planned, a decision's one home is the answer on its ticket, and no file is written.
+Where the records settings say to write a new decision before an old one's lines are reworded, that answer is the new
+decision.
 
 Every line of a decision is the owner's ruling or a fact you checked. A guess of your own (an order, a limit, what may
 come later) goes on the ticket as an open point.
@@ -28,6 +30,6 @@ request that would add two is split, so no two decisions share a number.
 **Open first, then look.** Once the pull request is open, and before you queue it, hand the decision to a subagent
 with a fresh context window. It reads every line, side sections too, against what other sessions decided since your
 work began: decisions merged to main, open pull requests that add one, and on a wayfinder map the newest progress note
-on each ticket another session holds. Its job is to find a disagreement, never to confirm a fit. Answer each line it
-reports in the pull request's body, whatever score it gave: fixed, or why both hold. A line that disagrees with an
-owner's ruling goes to the owner.
+or answer on each ticket another session holds or has closed since. Its job is to find a disagreement, never to
+confirm a fit. Answer each line it reports in the pull request's body, whatever score it gave: fixed, or why both
+hold. A line that disagrees with an owner's ruling goes to the owner.

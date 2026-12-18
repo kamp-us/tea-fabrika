@@ -28,8 +28,8 @@ The code says _what_ the app does, and stays the source of truth for it. An ADR 
 ## Numbering
 
 Draft the file as `0000-<slug>.md`. Once its pull request is open, rename it with `git mv` to the pull request's
-number, with no extra zeros: `3712-slug.md`, not `03712-slug.md`. One ADR per docs pull request, so two ADRs never
-share a number, and nothing checks for a clash.
+number, with no extra zeros: `3712-slug.md`, not `03712-slug.md`. One ADR per pull request, so two ADRs never
+share a number, and nothing checks for a clash. The `adr` skill says when a file is written.
 
 ## When to offer an ADR
 

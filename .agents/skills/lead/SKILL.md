@@ -69,8 +69,9 @@ the same fault a third time. Three fix rounds with no done: stop, land what work
   request, and no agent answers a question the machine put to a person. Landing needs no approval: queue the pull
   request with `gh pr merge --auto` and see it merge.
 
-Before you ask the owner, search `.kalfa/decisions/` and the glossaries, and read the code. Then ask in plain words:
-what breaks, each option with its cost, and your lean with how sure you are.
+Before you ask the owner, search `.kalfa/decisions/`, the glossaries and the wayfinder tickets (**Search answers** in
+the tracker doc), and read the code. Then ask in plain words: what breaks, each option with its cost, and your lean
+with how sure you are.
 
 ## Briefs and the machine
 
