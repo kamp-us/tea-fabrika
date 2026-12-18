@@ -18,8 +18,8 @@ export async function startTile({ tile, sizer, rowsEl, cursorEl, panel, regions,
 
   // The width of one cell, from the font itself.
   const probe = document.createElement("span");
-  probe.style.cssText =
-    "position:absolute;visibility:hidden;white-space:pre;font:14px ui-monospace,Menlo,Monaco,monospace";
+  const mono = getComputedStyle(document.documentElement).getPropertyValue("--mono") || "ui-monospace,Menlo,Monaco,monospace";
+  probe.style.cssText = `position:absolute;visibility:hidden;white-space:pre;font:14px ${mono}`;
   probe.textContent = "M".repeat(200);
   document.body.append(probe);
   const CW = probe.getBoundingClientRect().width / 200;
