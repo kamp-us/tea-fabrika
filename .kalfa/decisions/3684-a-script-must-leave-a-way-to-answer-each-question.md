@@ -16,5 +16,4 @@ In the [three scripts](https://github.com/kamp-us/tea-fabrika/blob/09fa2cdf69388
 `repair` reaches the builder through two inputs called `fix`. The journal also takes `notes`. Directing
 `repair` to the journal passed the old checker and left the builder waiting. The
 [experiment](https://github.com/kamp-us/tea-fabrika/blob/09fa2cdf69388c12541988bea32ac488bbd1b167/kalfa/program/prototype/flow-run/tracker/choices/check-paths.txt)
-caught it by following the inputs. It supplied the intended answers for these examples. How a direct
-question declares its possible answers is still open.
+caught it by following the inputs. It supplied the intended answers for these examples.
