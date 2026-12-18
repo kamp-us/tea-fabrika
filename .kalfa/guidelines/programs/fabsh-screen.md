@@ -207,7 +207,7 @@ Tab fills `@t8 raise`.
 
 - **Means:** A step that is gone for good says so once, in the room, with its reason. Ended well and ended badly
   differ in word and sign. A `stop` or a `kill` names who typed it. A name that is free again says so at that moment.
-  A restart is said once.
+  A restart is said once. A crash after a saved final answer remains visible for debugging. The saved answer stands.
 - **Why:** Erlang: "When a process terminates, it always terminates with an exit reason."
   ([the shared room](https://github.com/kamp-us/tea-fabrika/blob/7f34c35b8f6b2aff655eb95af34a490792b4ee50/.kalfa/research/fabsh-screen-makers.md)).
 - **Example:** after Ada confirms `stop @t7`, t7's row says `stopped by ada`. In a separate run, if t7 has no line

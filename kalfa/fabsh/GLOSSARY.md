@@ -84,7 +84,8 @@ _Avoid_: hole, error, rejection; denied (Permissions' word for a failed check); 
 **`ended`**:
 The runner's event when a **step** is gone for good because it ran out of restarts or someone stopped or killed it,
 carrying Program's exit reason as `ended { reason }`. If the step has no saved answer and no **edge** takes the
-event, a calling script ends too. A room shows a **notice** and stays open.
+event, a calling script ends too. A room shows a **notice** and stays open. If a final answer was already saved,
+`ended` only reports the exit for debugging.
 _Avoid_: hole, died, crashed; down (Program's down message is what a watcher gets when one pid ends); ending, which is
 how a flow says it is over
 

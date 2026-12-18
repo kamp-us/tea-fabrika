@@ -371,6 +371,17 @@ outputs found   { brief }
   `ended`, it ends too. The builder gets no brief and the shared Tracker keeps running.
   [Progress 21](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7837069057) replaces the
   [earlier `stopped { why }` fallback](https://github.com/kamp-us/tea-fabrika/issues/3573#issuecomment-7691007060).
+- For the same step id, the first final result saved wins, even across restarts. The result and its delivery id stay
+  the same across retries. The caller acts on it once, whatever order the notices arrive in. An exit after a final
+  answer was saved stays visible for debugging and can neither fire an `ended` arrow nor end the caller by default.
+  If the permanent exit was saved first, a late answer does nothing. A save that never completed or an ordinary
+  event such as `found` without `!` leaves the call open. A crash while the call is open and a restart is still
+  possible leaves the call open too. A fresh process with the same name has a different id
+  ([Progress 22](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7837368056)).
+- In the reader example, suppose landing declares `stopped {}` and adds `@lookup: ended -> stopped!`. If the reader
+  saves `found!` for ticket 7 at revision 2 and crashes, landing sends that brief to the builder once, even if the
+  exit notice arrives first and the reply arrives twice. If the permanent exit was saved first, only the stop line
+  runs, and the late reply never reaches the builder. The same rule applies to named calls and scripts.
 - A flow is gone for good on any final event, an unhandled exit of an unanswered step as above, `stop` or `kill`.
   Its steps end then, last started first, each asked first and then killed. A restart leaves them alone ([3610](https://github.com/kamp-us/tea-fabrika/issues/3607#issuecomment-7695866684)).
 
@@ -435,10 +446,11 @@ summon listener --repo kamp-us/tea-fabrika as github
   `failed { why }`. Real actor execution, payload validation and delivery after a crash remain unverified.
   Compatibility with `outputs head`, scripts with no declaration, whether an ordinary event can share an ending's
   name, and how TypeScript declares the same promise remain open.
-- The named call experiment saved a simulated result in memory. It cannot yet tell which outcome a caller acts on
-  when a reply was saved and the exit notice arrives first
-  ([Progress 21](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7837069057)). Matching replies end
-  to end and the cost of a child remain unverified. How programs declare the replies to an input within the four maps remains open
+- The [SQLite trial](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7837248603) checked the first saved
+  result with separate databases, repeated deliveries and reopening both databases. It recorded requested actions
+  without running them. Real process failures, delivery between computers and running a builder after recovery
+  remain unverified. Matching replies end to end, who supplied a matching reply and the cost of a child remain open.
+  How programs declare replies within the four maps remains open
   ([named call ruling](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7834488143)).
 - How TypeScript programs declare required project names and how callers learn which names their steps require remain
   open. Project names are kept for the project, but how the checker handles a local step with such a name is still open
