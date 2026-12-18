@@ -290,14 +290,14 @@ any other word      a program to start    the room's flow   build --ticket 7 --b
 - fabsh knows six words: `ps`, `summon`, `stop`, `kill`, `help` and `exit`. A word is not a program, so it adds
   nothing to a flow, and no program can take its name ([3610](https://github.com/kamp-us/tea-fabrika/issues/3607#issuecomment-7695866684)).
 - The test for a word: a word sends an input to something that always exists and leaves nothing in the room's flow.
-  `summon` sends the root an input that carries a step. A program line starts a process that becomes a step. So
+  `summon` sends the root program an input that carries a step. A program line starts a process that becomes a step. So
   `summon` stays a word, `schedule` is a program in `/bin`, and the six stay six ([3725](https://github.com/kamp-us/tea-fabrika/issues/3725#issuecomment-7833320642)).
 - `summon <program> as <name>` starts a process and hands it to the root program, so it outlives the flow that
   summoned it. It is quiet when the same program already holds the name, so a profile read at every login does not
   fail on day two ([3592](https://github.com/kamp-us/tea-fabrika/issues/3494#issuecomment-7670136886)).
 - A project's start file is `/etc/start.fab` in the tree and `.kalfa/etc/start.fab` in the repo. It is the one place
-  where a project's names are made, with `summon` lines, and every line there needs `as <name>`
-  ([3725](https://github.com/kamp-us/tea-fabrika/issues/3725#issuecomment-7833320642)):
+  where a project's names are made, with `summon` lines, and every line there needs `as <name>`. At a deploy the root
+  program starts each new name once ([3725](https://github.com/kamp-us/tea-fabrika/issues/3725#issuecomment-7833320642)):
 
 ```text
 summon tracker as tracker
