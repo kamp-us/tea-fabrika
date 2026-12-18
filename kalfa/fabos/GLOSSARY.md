@@ -25,6 +25,11 @@ The project's file of `summon` lines that the **root program** reads at each dep
 never stops, replaces or brings back a process.
 _Avoid_: init table, boot script, unit file, supervisor spec; profile (a person's own `profile.fab`)
 
+**Deployment policy**:
+An ordinary fabsh **flow** that says how the project responds to what the deployment program reports.
+For example, the flow can refuse a deploy that would leave a running process without its code.
+_Avoid_: start file, restart policy
+
 **Path**:
 Where a thing sits in the tree, read from the **root** down, such as `/public/land-7`. It starts with `/`, has no
 spaces and takes no quotes.
