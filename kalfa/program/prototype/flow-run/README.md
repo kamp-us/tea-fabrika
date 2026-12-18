@@ -4,6 +4,25 @@ The [language guide](../../../../.kalfa/guidelines/programs/fabsh.md) already gi
 
 This experiment uses `-> ? -> @builder.fix` to ask for notes before sending them to the builder. A bare fallback `then -> ?` inherits the preceding named input, whether the preceding target is a send or a question. Both are prototype rules. The earlier spelling `-> ? @builder.fix` is accepted for comparison only and compiles to the same data except for the written text.
 
+## When the builder gets stuck again
+
+The guide says a turn with no answer emits `stuck { why }`, including a turn interrupted by a restart. It lets the builder retry once automatically. This experiment changes just that line, keeping the guide's reviewer line unchanged.
+
+| Builder stuck line                                                                  | First stuck | Second stuck | Third stuck |
+| ----------------------------------------------------------------------------------- | ----------- | ------------ | ----------- |
+| [`-> @builder.fix { notes: why } max 1 then -> stopped!`](landing/land.fab) (guide) | Send        | Stop         | Ended       |
+| [`-> ? -> @builder.fix`](landing/ask_builder.fab)                                   | Ask         | Ask          | Ask         |
+| [`-> ? -> @builder.fix max 1 then -> stopped!`](landing/ask_builder_once.fab)       | Ask         | Stop         | Ended       |
+| [`-> ? -> @builder.fix max 2 then -> stopped!`](landing/ask_builder_twice.fab)      | Ask         | Ask          | Stop        |
+
+Each answered question sends fresh notes to the builder. Suppose the first stuck turn says the old `--ticket` flag breaks with the new `--task` flag. The person answers to keep the old flag as an alias. The second stuck turn asks what should happen when both flags have different values. The uncapped variant asks again, and the person can reply to reject conflicts. A repeated delivery of the first event is ignored. A fresh event opens a new question at the same line, so its answer must name that new opening. An earlier reply cannot restart the builder.
+
+The [stuck checker](landing/stuck-check.ts) and [trace](landing/stuck-check-trace.txt) check 18 cases (7 accepted, 11 refused). The checker rejects an uncapped automatic self-send even with the right field mapping. It accepts an uncapped question because the prototype pauses for a person. Each later turn waits for a fresh answer before it starts. This is a language proposal that has yet to be added to the guide.
+
+The [stuck run](run/stuck.ts) and [trace](run/stuck-trace.txt) check the four variants against a local test builder. In one successful simulation the builder pushes `head-alias-fix` after two replies. In a longer run the uncapped variant keeps getting stuck, accepts five separate replies and waits on a sixth with no send. The two capped variants stop after one and two replies, respectively. The run also refuses wrong actions, wrong field types and earlier replies.
+
+The [full graph run](run/sequence.ts) and [trace](run/sequence-trace.txt) exercise stuck and reviewer questions together. Both questions can use the public `fix` input, but an answer to one cannot answer the other. Two builder questions, two automatic review fixes, a review question and one more builder question reach the simulated merge with six fixes. The review cap remains at two throughout the later builder question.
+
 ## Four requests for changes
 
 Each row changes only the tail of the reviewer's `changes` line in the full landing script. Every question gets a valid answer before the next request. The review counter never refills.
@@ -34,11 +53,15 @@ The independent [full graph run](run/sequence.ts) and [trace](run/sequence-trace
 
 ## Try it
 
-Open the standalone [demo](demo/index.html) locally. Edit the script and press **Compile** to run the bundled compiler again. The simulated replies use the routes returned by the checker.
+Open the standalone [builder stuck demo](demo/index.html) locally. Choose one of the four full scripts, and expand **Full land.fab source** to read it. With the uncapped question selected, press **Builder gets stuck**, **Use sample reply**, **Send fix**, and **Builder gets stuck** again. While the new question is open, expand **Retry the same event or reply** and press **Replay first reply** to see it refused.
+
+Select **Review changes examples** in the offline page to edit the review script and press **Compile** to run the bundled compiler again. The simulated replies use the routes returned by the checker.
 
 From this directory, with workspace dependencies installed and Node 26, run these commands.
 
 ```sh
+node landing/stuck-check.ts
+node run/stuck.ts
 node landing/stress.ts
 node landing/instances.mjs
 node run/cap.ts
@@ -50,4 +73,4 @@ The throwaway compiler is in [compile.ts](compile.ts), using [parse.ts](parse.ts
 
 ## Limits
 
-The question spelling, inherited destination and field renaming are assumptions in this prototype. It also requires each step to have a name, although the guide allows unnamed steps. The test doubles describe typed inputs and events. They cannot establish the truth of a commit or its connection to a ticket. The memory journal runner tests one review edge. The full graph run simulates external events. Neither can show what happens in a real crash between recording a reply and sending it. Real permission checks, concurrent reply delivery and all loop bounds remain untested. No live provider is used and no real work is started.
+The question spelling, inherited destination and field renaming are assumptions in this prototype. It also requires each step to have a name, although the guide allows unnamed steps. The test doubles describe typed inputs and events. They cannot establish the truth of a commit or its connection to a ticket. The memory journal runner tests one review edge. The stuck runner uses a local test builder. The full graph run simulates external events. Neither can show what happens in a real crash between recording a reply and sending it. Real permission checks, concurrent reply delivery and all loop bounds remain untested. No live provider is used and no real work is started.

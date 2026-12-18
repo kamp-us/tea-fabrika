@@ -1,0 +1,86 @@
+land @builder: stuck -> @builder.fix { notes: why } max 1 then -> stopped! question null routes []
+turn-1: The existing --ticket flag breaks when the new --task flag is added. {"used":1,"question":null,"stopped":false,"sends":1,"last":{"to":"builder","input":"fix","notes":"The existing --ticket flag breaks when the new --task flag is added."}}
+accepted turn-1; duplicate delivery ignored {"used":1,"question":null,"stopped":false,"sends":1,"last":{"to":"builder","input":"fix","notes":"The existing --ticket flag breaks when the new --task flag is added."}}
+local builder {"kind":"stuck","id":"turn-2","why":"Both flags were supplied with different values. Which one should win?"}
+turn-2: Both flags were supplied with different values. Which one should win? {"used":1,"question":null,"stopped":true,"sends":1,"last":{"to":"builder","input":"fix","notes":"The existing --ticket flag breaks when the new --task flag is added."}}
+ignored old stuck turn-1 {"used":1,"question":null,"stopped":true,"sends":1,"last":{"to":"builder","input":"fix","notes":"The existing --ticket flag breaks when the new --task flag is added."}}
+PASS land {"expected":["auto","stop"],"fixes":["The existing --ticket flag breaks when the new --task flag is added."]}
+ask_builder_once @builder: stuck -> ? -> @builder.fix max 1 then -> stopped! question e2 routes [{"name":"fix","fields":{"notes":{"kind":"text"}},"hops":[{"name":"fix","to":"builder","input":"fix","text":"inputs fix builder.fix","take":{"notes":"notes"}}]}]
+turn-1: The existing --ticket flag breaks when the new --task flag is added. {"used":1,"question":"e2/1","stopped":false,"sends":0}
+refused unknown e2/1 {"used":1,"question":"e2/1","stopped":false,"sends":0}
+refused fix e2/1 {"used":1,"question":"e2/1","stopped":false,"sends":0}
+accepted turn-1; duplicate delivery ignored {"used":1,"question":null,"stopped":false,"sends":1,"last":{"to":"builder","input":"fix","notes":"Keep --ticket as an alias for --task."}}
+local builder {"kind":"stuck","id":"turn-2","why":"Both flags were supplied with different values. Which one should win?"}
+turn-2: Both flags were supplied with different values. Which one should win? {"used":1,"question":null,"stopped":true,"sends":1,"last":{"to":"builder","input":"fix","notes":"Keep --ticket as an alias for --task."}}
+ignored old stuck turn-1 {"used":1,"question":null,"stopped":true,"sends":1,"last":{"to":"builder","input":"fix","notes":"Keep --ticket as an alias for --task."}}
+PASS ask_builder_once {"expected":["ask","stop"],"fixes":["Keep --ticket as an alias for --task."]}
+ask_builder_twice @builder: stuck -> ? -> @builder.fix max 2 then -> stopped! question e2 routes [{"name":"fix","fields":{"notes":{"kind":"text"}},"hops":[{"name":"fix","to":"builder","input":"fix","text":"inputs fix builder.fix","take":{"notes":"notes"}}]}]
+turn-1: The existing --ticket flag breaks when the new --task flag is added. {"used":1,"question":"e2/1","stopped":false,"sends":0}
+refused unknown e2/1 {"used":1,"question":"e2/1","stopped":false,"sends":0}
+refused fix e2/1 {"used":1,"question":"e2/1","stopped":false,"sends":0}
+accepted turn-1; duplicate delivery ignored {"used":1,"question":null,"stopped":false,"sends":1,"last":{"to":"builder","input":"fix","notes":"Keep --ticket as an alias for --task."}}
+local builder {"kind":"stuck","id":"turn-2","why":"Both flags were supplied with different values. Which one should win?"}
+turn-2: Both flags were supplied with different values. Which one should win? {"used":2,"question":"e2/2","stopped":false,"sends":1,"last":{"to":"builder","input":"fix","notes":"Keep --ticket as an alias for --task."}}
+ignored old stuck turn-1 {"used":2,"question":"e2/2","stopped":false,"sends":1,"last":{"to":"builder","input":"fix","notes":"Keep --ticket as an alias for --task."}}
+refused unknown e2/2 {"used":2,"question":"e2/2","stopped":false,"sends":1,"last":{"to":"builder","input":"fix","notes":"Keep --ticket as an alias for --task."}}
+refused fix e2/2 {"used":2,"question":"e2/2","stopped":false,"sends":1,"last":{"to":"builder","input":"fix","notes":"Keep --ticket as an alias for --task."}}
+refused fix e2/1 {"used":2,"question":"e2/2","stopped":false,"sends":1,"last":{"to":"builder","input":"fix","notes":"Keep --ticket as an alias for --task."}}
+accepted turn-2; duplicate delivery ignored {"used":2,"question":null,"stopped":false,"sends":2,"last":{"to":"builder","input":"fix","notes":"Reject conflicting values and accept matching aliases."}}
+local builder {"kind":"stuck","id":"turn-3","why":"Both flags were supplied with different values. Which one should win?"}
+turn-3: Both flags were supplied with different values. Which one should win? {"used":2,"question":null,"stopped":true,"sends":2,"last":{"to":"builder","input":"fix","notes":"Reject conflicting values and accept matching aliases."}}
+ignored old stuck turn-2 {"used":2,"question":null,"stopped":true,"sends":2,"last":{"to":"builder","input":"fix","notes":"Reject conflicting values and accept matching aliases."}}
+PASS ask_builder_twice {"expected":["ask","ask","stop"],"fixes":["Keep --ticket as an alias for --task.","Reject conflicting values and accept matching aliases."]}
+ask_builder-pushed @builder: stuck -> ? -> @builder.fix question e2 routes [{"name":"fix","fields":{"notes":{"kind":"text"}},"hops":[{"name":"fix","to":"builder","input":"fix","text":"inputs fix builder.fix","take":{"notes":"notes"}}]}]
+turn-1: The existing --ticket flag breaks when the new --task flag is added. {"used":0,"question":"e2/1","stopped":false,"sends":0}
+refused unknown e2/1 {"used":0,"question":"e2/1","stopped":false,"sends":0}
+refused fix e2/1 {"used":0,"question":"e2/1","stopped":false,"sends":0}
+accepted turn-1; duplicate delivery ignored {"used":0,"question":null,"stopped":false,"sends":1,"last":{"to":"builder","input":"fix","notes":"Keep --ticket as an alias for --task."}}
+local builder {"kind":"stuck","id":"turn-2","why":"Both flags were supplied with different values. Which one should win?"}
+turn-2: Both flags were supplied with different values. Which one should win? {"used":0,"question":"e2/2","stopped":false,"sends":1,"last":{"to":"builder","input":"fix","notes":"Keep --ticket as an alias for --task."}}
+ignored old stuck turn-1 {"used":0,"question":"e2/2","stopped":false,"sends":1,"last":{"to":"builder","input":"fix","notes":"Keep --ticket as an alias for --task."}}
+refused unknown e2/2 {"used":0,"question":"e2/2","stopped":false,"sends":1,"last":{"to":"builder","input":"fix","notes":"Keep --ticket as an alias for --task."}}
+refused fix e2/2 {"used":0,"question":"e2/2","stopped":false,"sends":1,"last":{"to":"builder","input":"fix","notes":"Keep --ticket as an alias for --task."}}
+refused fix e2/1 {"used":0,"question":"e2/2","stopped":false,"sends":1,"last":{"to":"builder","input":"fix","notes":"Keep --ticket as an alias for --task."}}
+accepted turn-2; duplicate delivery ignored {"used":0,"question":null,"stopped":false,"sends":2,"last":{"to":"builder","input":"fix","notes":"Reject conflicting values and accept matching aliases."}}
+local builder {"kind":"pushed","head":"head-alias-fix"}
+PASS ask_builder-pushed {"expected":["ask","ask"],"fixes":["Keep --ticket as an alias for --task.","Reject conflicting values and accept matching aliases."]}
+ask_builder @builder: stuck -> ? -> @builder.fix question e2 routes [{"name":"fix","fields":{"notes":{"kind":"text"}},"hops":[{"name":"fix","to":"builder","input":"fix","text":"inputs fix builder.fix","take":{"notes":"notes"}}]}]
+turn-1: The existing --ticket flag breaks when the new --task flag is added. {"used":0,"question":"e2/1","stopped":false,"sends":0}
+refused unknown e2/1 {"used":0,"question":"e2/1","stopped":false,"sends":0}
+refused fix e2/1 {"used":0,"question":"e2/1","stopped":false,"sends":0}
+accepted turn-1; duplicate delivery ignored {"used":0,"question":null,"stopped":false,"sends":1,"last":{"to":"builder","input":"fix","notes":"Keep --ticket as an alias for --task."}}
+local builder {"kind":"stuck","id":"turn-2","why":"Both flags were supplied with different values. Which one should win?"}
+turn-2: Both flags were supplied with different values. Which one should win? {"used":0,"question":"e2/2","stopped":false,"sends":1,"last":{"to":"builder","input":"fix","notes":"Keep --ticket as an alias for --task."}}
+ignored old stuck turn-1 {"used":0,"question":"e2/2","stopped":false,"sends":1,"last":{"to":"builder","input":"fix","notes":"Keep --ticket as an alias for --task."}}
+refused unknown e2/2 {"used":0,"question":"e2/2","stopped":false,"sends":1,"last":{"to":"builder","input":"fix","notes":"Keep --ticket as an alias for --task."}}
+refused fix e2/2 {"used":0,"question":"e2/2","stopped":false,"sends":1,"last":{"to":"builder","input":"fix","notes":"Keep --ticket as an alias for --task."}}
+refused fix e2/1 {"used":0,"question":"e2/2","stopped":false,"sends":1,"last":{"to":"builder","input":"fix","notes":"Keep --ticket as an alias for --task."}}
+accepted turn-2; duplicate delivery ignored {"used":0,"question":null,"stopped":false,"sends":2,"last":{"to":"builder","input":"fix","notes":"Reject conflicting values and accept matching aliases."}}
+local builder {"kind":"stuck","id":"turn-3","why":"Both flags were supplied with different values. Which one should win?"}
+turn-3: Both flags were supplied with different values. Which one should win? {"used":0,"question":"e2/3","stopped":false,"sends":2,"last":{"to":"builder","input":"fix","notes":"Reject conflicting values and accept matching aliases."}}
+ignored old stuck turn-2 {"used":0,"question":"e2/3","stopped":false,"sends":2,"last":{"to":"builder","input":"fix","notes":"Reject conflicting values and accept matching aliases."}}
+refused unknown e2/3 {"used":0,"question":"e2/3","stopped":false,"sends":2,"last":{"to":"builder","input":"fix","notes":"Reject conflicting values and accept matching aliases."}}
+refused fix e2/3 {"used":0,"question":"e2/3","stopped":false,"sends":2,"last":{"to":"builder","input":"fix","notes":"Reject conflicting values and accept matching aliases."}}
+refused fix e2/2 {"used":0,"question":"e2/3","stopped":false,"sends":2,"last":{"to":"builder","input":"fix","notes":"Reject conflicting values and accept matching aliases."}}
+accepted turn-3; duplicate delivery ignored {"used":0,"question":null,"stopped":false,"sends":3,"last":{"to":"builder","input":"fix","notes":"Try again after turn 3, using the agreed flag rule."}}
+local builder {"kind":"stuck","id":"turn-4","why":"Both flags were supplied with different values. Which one should win?"}
+turn-4: Both flags were supplied with different values. Which one should win? {"used":0,"question":"e2/4","stopped":false,"sends":3,"last":{"to":"builder","input":"fix","notes":"Try again after turn 3, using the agreed flag rule."}}
+ignored old stuck turn-3 {"used":0,"question":"e2/4","stopped":false,"sends":3,"last":{"to":"builder","input":"fix","notes":"Try again after turn 3, using the agreed flag rule."}}
+refused unknown e2/4 {"used":0,"question":"e2/4","stopped":false,"sends":3,"last":{"to":"builder","input":"fix","notes":"Try again after turn 3, using the agreed flag rule."}}
+refused fix e2/4 {"used":0,"question":"e2/4","stopped":false,"sends":3,"last":{"to":"builder","input":"fix","notes":"Try again after turn 3, using the agreed flag rule."}}
+refused fix e2/3 {"used":0,"question":"e2/4","stopped":false,"sends":3,"last":{"to":"builder","input":"fix","notes":"Try again after turn 3, using the agreed flag rule."}}
+accepted turn-4; duplicate delivery ignored {"used":0,"question":null,"stopped":false,"sends":4,"last":{"to":"builder","input":"fix","notes":"Try again after turn 4, using the agreed flag rule."}}
+local builder {"kind":"stuck","id":"turn-5","why":"Both flags were supplied with different values. Which one should win?"}
+turn-5: Both flags were supplied with different values. Which one should win? {"used":0,"question":"e2/5","stopped":false,"sends":4,"last":{"to":"builder","input":"fix","notes":"Try again after turn 4, using the agreed flag rule."}}
+ignored old stuck turn-4 {"used":0,"question":"e2/5","stopped":false,"sends":4,"last":{"to":"builder","input":"fix","notes":"Try again after turn 4, using the agreed flag rule."}}
+refused unknown e2/5 {"used":0,"question":"e2/5","stopped":false,"sends":4,"last":{"to":"builder","input":"fix","notes":"Try again after turn 4, using the agreed flag rule."}}
+refused fix e2/5 {"used":0,"question":"e2/5","stopped":false,"sends":4,"last":{"to":"builder","input":"fix","notes":"Try again after turn 4, using the agreed flag rule."}}
+refused fix e2/4 {"used":0,"question":"e2/5","stopped":false,"sends":4,"last":{"to":"builder","input":"fix","notes":"Try again after turn 4, using the agreed flag rule."}}
+accepted turn-5; duplicate delivery ignored {"used":0,"question":null,"stopped":false,"sends":5,"last":{"to":"builder","input":"fix","notes":"Try again after turn 5, using the agreed flag rule."}}
+local builder {"kind":"stuck","id":"turn-6","why":"Both flags were supplied with different values. Which one should win?"}
+turn-6: Both flags were supplied with different values. Which one should win? {"used":0,"question":"e2/6","stopped":false,"sends":5,"last":{"to":"builder","input":"fix","notes":"Try again after turn 5, using the agreed flag rule."}}
+ignored old stuck turn-5 {"used":0,"question":"e2/6","stopped":false,"sends":5,"last":{"to":"builder","input":"fix","notes":"Try again after turn 5, using the agreed flag rule."}}
+refused unknown e2/6 {"used":0,"question":"e2/6","stopped":false,"sends":5,"last":{"to":"builder","input":"fix","notes":"Try again after turn 5, using the agreed flag rule."}}
+refused fix e2/6 {"used":0,"question":"e2/6","stopped":false,"sends":5,"last":{"to":"builder","input":"fix","notes":"Try again after turn 5, using the agreed flag rule."}}
+refused fix e2/5 {"used":0,"question":"e2/6","stopped":false,"sends":5,"last":{"to":"builder","input":"fix","notes":"Try again after turn 5, using the agreed flag rule."}}
+PASS ask_builder {"expected":["ask","ask","ask","ask","ask","wait"],"fixes":["Keep --ticket as an alias for --task.","Reject conflicting values and accept matching aliases.","Try again after turn 3, using the agreed flag rule.","Try again after turn 4, using the agreed flag rule.","Try again after turn 5, using the agreed flag rule."]}

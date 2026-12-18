@@ -1,0 +1,22 @@
+ACCEPT guide unchanged [{"id":"e6:then","target":{"to":"builder","input":"fix"},"routes":["fix"]}]
+ACCEPT ask_builder [{"id":"e2","target":{"to":"builder","input":"fix"},"routes":["fix"]},{"id":"e6:then","target":{"to":"builder","input":"fix"},"routes":["fix"]}]
+EDGE {"id":"e2","from":"builder","event":"stuck","text":"@builder: stuck -> ? -> @builder.fix","target":{"_tag":"hole","to":"builder","input":"fix"},"cap":null}
+ACCEPT ask_builder_once [{"id":"e2","target":{"to":"builder","input":"fix"},"routes":["fix"]},{"id":"e6:then","target":{"to":"builder","input":"fix"},"routes":["fix"]}]
+EDGE {"id":"e2","from":"builder","event":"stuck","text":"@builder: stuck -> ? -> @builder.fix max 1 then -> stopped!","target":{"_tag":"hole","to":"builder","input":"fix"},"cap":{"max":1,"per":null,"exhausted":{"_tag":"end","ending":"stopped"}}}
+ACCEPT ask_builder_twice [{"id":"e2","target":{"to":"builder","input":"fix"},"routes":["fix"]},{"id":"e6:then","target":{"to":"builder","input":"fix"},"routes":["fix"]}]
+EDGE {"id":"e2","from":"builder","event":"stuck","text":"@builder: stuck -> ? -> @builder.fix max 2 then -> stopped!","target":{"_tag":"hole","to":"builder","input":"fix"},"cap":{"max":2,"per":null,"exhausted":{"_tag":"end","ending":"stopped"}}}
+REFUSE uncapped automatic self-send loop-without-cap: a loop through builder has no cap
+REFUSE uncapped auto without mapping edge-does-not-fit: [@builder: stuck -> @builder.fix] fix needs notes, and stuck carries no notes; loop-without-cap: a loop through builder has no cap
+REFUSE both questions missing public input question-without-answer: [@builder: stuck -> ? -> @builder.fix] no public input answers builder.fix; question-without-answer: [@reviewer: changes -> @builder.fix max 2 then -> ?] no public input answers builder.fix
+REFUSE same-shaped journal is no answer to either question question-without-answer: [@builder: stuck -> ? -> @builder.fix] no public input answers builder.fix; question-without-answer: [@reviewer: changes -> @builder.fix max 2 then -> ?] no public input answers builder.fix
+ACCEPT renamed shared fix and notes [{"id":"e2","target":{"to":"builder","input":"fix"},"routes":["repair"]},{"id":"e6:then","target":{"to":"builder","input":"fix"},"routes":["repair"]}]
+ACCEPT guide caller exposes one input for both sites [{"id":"t7/e2","target":{"to":"builder","input":"fix"},"routes":["fix"]},{"id":"t7/e6:then","target":{"to":"builder","input":"fix"},"routes":["fix"]}]
+ACCEPT caller renames shared answer and field [{"id":"t7/e2","target":{"to":"builder","input":"fix"},"routes":["resume"]},{"id":"t7/e6:then","target":{"to":"builder","input":"fix"},"routes":["resume"]}]
+REFUSE caller drops shared answer question-without-answer: [t7 / @builder: stuck -> ? -> @builder.fix] no public input answers builder.fix; question-without-answer: [t7 / @reviewer: changes -> @builder.fix max 2 then -> ?] no public input answers builder.fix
+REFUSE -> ? parse-error: ambiguous question: name its answer with ? -> @step.input
+REFUSE -> ? -> parse-error: [@builder: stuck -> ? ->] expected @name.input, ? -> @name.input, an event, done!, stopped!, or ? after a cap; got ? ->
+REFUSE -> ? -> @builder.fix -> @ci.check parse-error: [@builder: stuck -> ? -> @builder.fix -> @ci.check] expected @name.input, ? -> @name.input, an event, done!, stopped!, or ? after a cap; got ? -> @builder.fix -> @ci.check
+REFUSE -> ? -> @builder.fix max 1 parse-error: [@builder: stuck -> ? -> @builder.fix max 1] a cap needs a then: where the event goes once it is used up
+REFUSE -> @builder.fix -> max 1 then -> ? parse-error: [@builder: stuck -> @builder.fix -> max 1 then -> ?] expected @name.input, ? -> @name.input, an event, done!, stopped!, or ? after a cap; got @builder.fix ->
+REFUSE -> ? -> @builder.fix max 2 then stopped! parse-error: [@builder: stuck -> ? -> @builder.fix max 2 then stopped!] expected @name.input, ? -> @name.input, an event, done!, stopped!, or ? after a cap; got ? -> @builder.fix max 2 then stopped!
+TOTAL 7 accepted, 11 refused, 0 unexpected

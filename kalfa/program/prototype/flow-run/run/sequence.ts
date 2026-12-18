@@ -41,6 +41,8 @@ function simulate(name: string, outcomes: readonly string[], ciOnly = false) {
   };
   const emit = (from: string, event: string, values: Values, id: string) => {
     if (ending || open || seen.has(id)) return false;
+    const sourceStep = graph.data.steps.find((one) => one.name === from);
+    assert(sourceStep && fits(programs[sourceStep.program]!.events[event]!, values));
     seen.add(id);
     for (const one of edges) {
       if (one.cap?.per?.step === from && one.cap.per.event === event) used.set(one.id, 0);
@@ -109,6 +111,111 @@ function simulate(name: string, outcomes: readonly string[], ciOnly = false) {
     console.log("  uninterrupted 4th failure stopped, counts", counts());
     return;
   }
+  if (name.startsWith("ask_builder")) {
+    const stuck = edge("builder", "stuck");
+    const allCounts = () => [...counts(), used.get(stuck.id)];
+    let previous: string | undefined;
+
+    function askOn(site: string, notes: string, before: number) {
+      assert(open);
+      assert.equal(open.site, site);
+      const id = open.id;
+      // Both sites advertise the same route and fields. Only the live question ID distinguishes a reply.
+      const question = graph.questions.find((one) => one.id === site)!;
+      const route = question.routes[0]!;
+      assert.equal(route.name, "fix");
+      assert.deepEqual(Object.keys(route.fields), ["notes"]);
+      assert.equal(sends.length, before);
+      if (previous) {
+        assert(!reply(previous, route.name, { notes: "stale" }));
+        assert.equal(open.id, id);
+        assert.equal(sends.length, before);
+        console.log("    refused stale", previous, "while waiting on", id);
+      }
+      assert(reply(id, route.name, { notes }));
+      assert(!reply(id, route.name, { notes: "duplicate" }));
+      assert.deepEqual(sends.slice(before), [{ to: "builder", input: "fix", values: { notes } }]);
+      console.log("    answered", id, "once,", notes, "counts CI/review/stuck", allCounts());
+      previous = id;
+    }
+
+    function stuckTurn(round: number) {
+      const before = sends.length;
+      const eventId = "builder/stuck/" + round;
+      const values = { why: "cannot complete turn " + round };
+      assert(emit("builder", "stuck", values, eventId));
+      assert(!emit("builder", "stuck", values, eventId));
+      assert.equal(sends.length, before);
+      console.log(
+        "    accepted",
+        eventId,
+        "duplicate refused, zero new sends",
+        ...(open ? [open.id] : []),
+      );
+      if (ending) {
+        assert.equal(ending, "stopped");
+        assert.equal(open, undefined);
+        console.log("    stopped on stuck", round, "no send, counts CI/review/stuck", allCounts());
+        return;
+      }
+      askOn(stuck.id, "human builder " + round, before);
+      assert(!emit("builder", "stuck", values, eventId));
+      assert.equal(sends.length, before + 1);
+      console.log("    duplicate reply and event after answer refused");
+    }
+
+    stuckTurn(1);
+    stuckTurn(2);
+    if (stuck.cap) {
+      if (stuck.cap.max === 2) stuckTurn(3);
+      assert.equal(ending, "stopped");
+      assert.deepEqual(allCounts(), [0, 0, stuck.cap.max]);
+      assert.equal(sends.length, stuck.cap.max);
+      return;
+    }
+
+    assert.deepEqual(allCounts(), [0, 0, 0]);
+    for (let round = 1; round <= 3; round++) {
+      const head = "builder-review-" + round;
+      assert(next("builder", "pushed", { head }));
+      assert.deepEqual(sends.at(-1), { to: "ci", input: "check", values: { head } });
+      assert(next("ci", "passed", { head }));
+      assert.deepEqual(sends.at(-1), { to: "reviewer", input: "check", values: { head } });
+      const before = sends.length;
+      const notes = "review notes " + round;
+      assert(next("reviewer", "changes", { head, notes }));
+      assert.deepEqual(allCounts(), [0, Math.min(round, 2), 0]);
+      if (round <= 2) {
+        assert.equal(open, undefined);
+        assert.deepEqual(sends.slice(before), [{ to: "builder", input: "fix", values: { notes } }]);
+        console.log("    automatic review fix", round, "counts CI/review/stuck", allCounts());
+      } else askOn(review.id + ":then", "human reviewer 3", before);
+    }
+    stuckTurn(3);
+    assert.deepEqual(allCounts(), [0, 2, 0]);
+    const head = "builder-landed-final";
+    assert(next("builder", "pushed", { head }));
+    assert(next("ci", "passed", { head }));
+    assert(next("reviewer", "approved", { head }));
+    assert.deepEqual(sends.at(-1), { to: "merger", input: "ready", values: { head } });
+    assert(next("merger", "landed", { head }));
+    assert.equal(ending, "done");
+    assert.deepEqual(result, { head });
+    assert.deepEqual(
+      sends.filter((one) => one.to === "builder").map((one) => one.values.notes),
+      [
+        "human builder 1",
+        "human builder 2",
+        "review notes 1",
+        "review notes 2",
+        "human reviewer 3",
+        "human builder 3",
+      ],
+    );
+    console.log("    done", result, "six fixes, counts CI/review/stuck", allCounts());
+    return;
+  }
+
   let stale: string | undefined;
   let staleAction: string | undefined;
   let firstSite: string | undefined;
@@ -193,3 +300,8 @@ assert.deepEqual(direct, simulate("ask_twice", ["ask", "ask", "ask", "ask"]));
 simulate("ask_stop", ["ask", "ask", "stop", "ended"]);
 simulate("land", [], true);
 console.log("PASS full landing graph comparisons");
+
+simulate("ask_builder", []);
+simulate("ask_builder_once", []);
+simulate("ask_builder_twice", []);
+console.log("PASS mixed builder/reviewer questions");

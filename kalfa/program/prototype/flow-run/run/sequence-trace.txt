@@ -53,3 +53,37 @@ ask_stop
 land (no review refill)
   uninterrupted 4th failure stopped, counts [ 3, 0 ]
 PASS full landing graph comparisons
+ask_builder
+    accepted builder/stuck/1 duplicate refused, zero new sends e2/1
+    answered e2/1 once, human builder 1 counts CI/review/stuck [ 0, 0, 0 ]
+    duplicate reply and event after answer refused
+    accepted builder/stuck/2 duplicate refused, zero new sends e2/2
+    refused stale e2/1 while waiting on e2/2
+    answered e2/2 once, human builder 2 counts CI/review/stuck [ 0, 0, 0 ]
+    duplicate reply and event after answer refused
+    automatic review fix 1 counts CI/review/stuck [ 0, 1, 0 ]
+    automatic review fix 2 counts CI/review/stuck [ 0, 2, 0 ]
+    refused stale e2/2 while waiting on e6:then/3
+    answered e6:then/3 once, human reviewer 3 counts CI/review/stuck [ 0, 2, 0 ]
+    accepted builder/stuck/3 duplicate refused, zero new sends e2/4
+    refused stale e6:then/3 while waiting on e2/4
+    answered e2/4 once, human builder 3 counts CI/review/stuck [ 0, 2, 0 ]
+    duplicate reply and event after answer refused
+    done { head: 'builder-landed-final' } six fixes, counts CI/review/stuck [ 0, 2, 0 ]
+ask_builder_once
+    accepted builder/stuck/1 duplicate refused, zero new sends e2/1
+    answered e2/1 once, human builder 1 counts CI/review/stuck [ 0, 0, 1 ]
+    duplicate reply and event after answer refused
+    accepted builder/stuck/2 duplicate refused, zero new sends
+    stopped on stuck 2 no send, counts CI/review/stuck [ 0, 0, 1 ]
+ask_builder_twice
+    accepted builder/stuck/1 duplicate refused, zero new sends e2/1
+    answered e2/1 once, human builder 1 counts CI/review/stuck [ 0, 0, 1 ]
+    duplicate reply and event after answer refused
+    accepted builder/stuck/2 duplicate refused, zero new sends e2/2
+    refused stale e2/1 while waiting on e2/2
+    answered e2/2 once, human builder 2 counts CI/review/stuck [ 0, 0, 2 ]
+    duplicate reply and event after answer refused
+    accepted builder/stuck/3 duplicate refused, zero new sends
+    stopped on stuck 3 no send, counts CI/review/stuck [ 0, 0, 2 ]
+PASS mixed builder/reviewer questions

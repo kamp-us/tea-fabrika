@@ -1,0 +1,29 @@
+// land.fab: one ticket to a merged pull request
+from /packs/fabrika use build, ci, review, deliver
+
+args   --ticket build.ticket
+       --builder build.by
+       --reviewer review.by
+inputs fix builder.fix
+outputs head
+
+build --ticket $ticket --by $builder as builder
+ci as ci
+review --by $reviewer as reviewer
+deliver as merger
+
+@builder: pushed    -> @ci.check
+@builder: stuck -> ? -> @builder.fix max 2 then -> stopped!
+@ci: passed         -> @reviewer.check
+@ci: failed         -> @builder.fix { notes: why } max 3 per @reviewer: changes
+                       then -> stopped!
+@ci: canceled       -> stopped!
+@reviewer: changes  -> @builder.fix max 2 then -> ?
+@reviewer: approved -> @merger.ready
+@reviewer: stuck    -> stopped!
+@merger: landed     -> done!
+@merger: failed     -> @builder.fix { notes: why } max 1
+                       then -> stopped!
+@merger: replaced   -> @ci.check max 3
+                       then -> stopped!
+@merger: withdrawn  -> stopped!

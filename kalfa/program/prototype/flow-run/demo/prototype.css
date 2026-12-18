@@ -404,3 +404,77 @@ summary:focus-visible {
     color: ButtonText;
   }
 }
+.program nav a {
+  color: var(--text-primary);
+  text-decoration: underline;
+  width: fit-content;
+}
+.program nav a:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.builder-layout,
+.builder-choices,
+.stuck-simulation,
+.received {
+  display: grid;
+  gap: var(--s-3);
+  min-width: 0;
+  align-content: start;
+}
+.builder-choices {
+  gap: var(--s-2);
+}
+.builder-choices .builder-choice {
+  width: 100%;
+  height: auto;
+  justify-content: start;
+  border-bottom: 1px solid var(--border-faint);
+  padding-block: var(--s-2);
+}
+.builder-choices [aria-pressed="true"] {
+  background: var(--surface-sunken);
+  font-weight: 600;
+}
+.choice-behavior {
+  font-weight: normal;
+  color: var(--text-faint);
+}
+.builder-status {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+.received {
+  border-block-start: 1px solid var(--border);
+  padding-block-start: var(--s-3);
+}
+.received ol {
+  display: grid;
+  gap: var(--s-2);
+  padding-inline-start: var(--s-5);
+}
+@media (min-width: 850px) {
+  .builder-layout {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+    gap: var(--s-5);
+  }
+  .stuck-simulation {
+    padding-inline-start: var(--s-4);
+    border-inline-start: 1px solid var(--border-faint);
+  }
+}
+@media (forced-colors: active) {
+  .builder-choices [aria-pressed="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  .choice-behavior {
+    color: ButtonText;
+  }
+  .program nav a {
+    color: LinkText;
+  }
+  .program nav a:focus-visible {
+    outline-color: Highlight;
+  }
+}

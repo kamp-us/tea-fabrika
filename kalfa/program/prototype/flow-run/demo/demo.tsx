@@ -1,10 +1,11 @@
 import { Button, Heading, Text, Textarea } from "@manti-ui/react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 
 import type { Question } from "../declare.ts";
 import { LandingRun } from "./answers.ts";
 import { compileScenario, scenarios } from "./scenarios.ts";
+import { StuckApp } from "./stuck.tsx";
 
 const checked = (result: ReturnType<typeof compileScenario>["result"]) =>
   !result.diagnostics.some((item) => item.level === "error");
@@ -369,7 +370,10 @@ function App() {
           <div className="tile-body">
             <div className="program">
               <div className="intro">
-                <Heading level={1} size="2xl/semibold">
+                <nav aria-label="Prototype examples">
+                  <a href="#stuck">Builder stuck examples</a>
+                </nav>
+                <Heading level={1} size="2xl/semibold" tabIndex={-1}>
                   When does land ask for a fix?
                 </Heading>
                 <Text emphasis="muted">
@@ -546,4 +550,20 @@ function App() {
 }
 const root = document.getElementById("root");
 if (!root) throw new Error("Missing root");
-createRoot(root).render(<App />);
+function Prototype() {
+  const [review, setReview] = useState(window.location.hash === "#review");
+  const navigated = useRef(false);
+  useEffect(() => {
+    const sync = () => {
+      navigated.current = true;
+      setReview(window.location.hash === "#review");
+    };
+    window.addEventListener("hashchange", sync);
+    return () => window.removeEventListener("hashchange", sync);
+  }, []);
+  useEffect(() => {
+    if (navigated.current) document.querySelector<HTMLElement>(".program h1")?.focus();
+  }, [review]);
+  return review ? <App /> : <StuckApp />;
+}
+createRoot(root).render(<Prototype />);
