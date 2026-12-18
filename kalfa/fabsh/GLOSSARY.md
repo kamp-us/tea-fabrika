@@ -42,14 +42,14 @@ up.
 _Avoid_: pipe, wire, rule, handler
 
 **Cap**:
-How many times an edge may fire, written `max 3`, which counts for the whole flow. Every loop has one. A used-up cap
-stays used up, and only `per` refills it: `per @reviewer: changes` names the event that does. `then ->` says where the
-event goes once the cap is used up.
+How many times an edge may fire, written `max 3`, which counts for the whole flow. Every automatic loop has one.
+A used-up cap stays used up, even after an answer. Only `per` refills it. `per @reviewer: changes` names the
+event that does. `then ->` says where the event goes once the cap is used up.
 _Avoid_: limit, retry count, budget, quota
 
 **Worst case**:
-The most rounds a flow can take, printed in one line when the flow starts. It counts rounds, not dollars, and it is
-`unknown` unless whatever refills a cap must itself stop or ask.
+The most automatic rounds a flow can take before the next question or ending, printed in one line when the flow
+starts. It is `unknown` unless whatever refills a cap must itself stop or ask.
 _Avoid_: budget, estimate, cost
 
 **Budget**:
@@ -68,13 +68,13 @@ The one optional field of `stopped!`, free text.
 _Avoid_: reason (one value from a fixed list, as in Program's exit reason and Agents' stop reason), message, error
 
 **Question**:
-What a flow puts to a person, written `-> ?` in a **Script**. The answer is a typed input to that flow, even
-when it comes through a calling **Script**.
+What a flow puts to a person, written `-> ? -> @step.input` in a **Script**, including after `then`. The person
+answers through a public input of the flow. The named step input says which fields the answer needs.
 _Avoid_: hole (the retired word, which also meant a notice, a refusal and an ended step), ask, prompt, request
 
 **Notice**:
 An event that no edge took, shown as a plain line in the room. It asks nothing and blocks no one.
-_Avoid_: hole, alert, warning, system message; a question, which is the only line that ends in `?`
+_Avoid_: hole, alert, warning, system message; a question, which waits for a person
 
 **Refusal**:
 The no to one line, with its reason, shown only to whoever sent the line. The room shows nothing for it.

@@ -2,7 +2,7 @@
 summary: fabsh's language as it stands, with what each kind of line means, one current land.fab, the six words, names, caps, endings and questions; read it before you write a .fab line, an example or a plan that types into fabsh.
 ---
 
-**Approved 2026-12-17.** Adds the `outputs` line and checks that a caller can answer a question in a script it calls.
+**Approved 2026-12-17.** Names each question's answer and requires caps on automatic retries.
 
 This page says what a person or an agent types in fabsh, and what a `.fab` file holds. How it looks is on
 [fabsh's screen](./fabsh-screen.md). What each word means is in [fabsh's glossary](../../../kalfa/fabsh/GLOSSARY.md).
@@ -36,7 +36,8 @@ deliver as merger
 @ci: failed         -> @builder.fix { notes: why } max 3 per @reviewer: changes
                        then -> stopped!
 @ci: canceled       -> stopped!
-@reviewer: changes  -> @builder.fix max 2 then -> ?
+@reviewer: changes  -> @builder.fix max 2
+                       then -> ? -> @builder.fix
 @reviewer: approved -> @merger.ready
 @reviewer: stuck    -> stopped!
 @merger: landed     -> done!
@@ -77,11 +78,13 @@ land-7> land --ticket 7 --builder forge --reviewer @scout as t7
 land-7> land --ticket 7 --builder @forge --reviewer @scout as t7
           the room's flow starts t7; its worst case is printed
           ...
-          t7 asks: fix the 2 notes, or land as is?
+          review asks for changes a third time
+          t7 waits for fresh fix notes
 land-7> @t7/builder fix --notes "rename the flag"
           refused: a full name is for seeing, never for sending
 land-7> @t7 fix --notes "rename the flag"
-          t7 takes fix and passes it to its builder; the question closes
+          t7 sends the notes to its builder and the question closes
+          review must still approve before delivery can land
 land-7> stop @t7
           t7 is gone for good, its four steps end, the name t7 is free
 land-7> land --ticket 7 --builder @forge --reviewer @scout as t7
@@ -131,8 +134,8 @@ asked for changes a third time, the person would have no way to send a fix. Chan
 - **Everything is named.** No argument goes by position, and there is one spelling, the most explicit one.
 - **A flow is data.** Steps and edges, with no `if`, `while` or `for`, so a checker can read a whole flow before it
   runs.
-- **A script leaves nothing open silently.** Every event has a line, every loop has a cap, and only a question waits
-  for a person.
+- **A script leaves nothing open silently.** Every event has a line, every automatic loop has a cap, and only a
+  question waits for a person.
 - **The prompt is the person's.** An agent never types into it, and no process holds it.
 
 ## Rules
@@ -220,23 +223,26 @@ any other word      a program to start    the room's flow   build --ticket 7 --b
 - An edge has an event on the left and an input on the right: `@ci: passed -> @reviewer.check` reads "when ci emits
   passed, send reviewer the input check". A bare word on the right, with no `@`, means the flow itself emits that
   event ([3588](https://github.com/kamp-us/tea-fabrika/issues/3494#issuecomment-7670136886)).
-- An edge is checked like a TypeScript call. The event must carry every field the input takes, by name, and extra
-  fields are dropped. Where the two ends differ the edge writes the mapping: `{ notes: why }` ([3589](https://github.com/kamp-us/tea-fabrika/issues/3494#issuecomment-7670136886)).
+- An automatic send is checked like a TypeScript call. The event must carry every field the input takes, by name,
+  and extra fields are dropped. Where the two ends differ the edge writes the mapping: `{ notes: why }` ([3589](https://github.com/kamp-us/tea-fabrika/issues/3494#issuecomment-7670136886)).
 - A script has a line for every event its steps can emit, and the checker refuses a file with one missing and names
   it. At a prompt lines arrive one by one, so an event may have no edge yet. It is then a notice ([3589](https://github.com/kamp-us/tea-fabrika/issues/3494#issuecomment-7670136886), [3606](https://github.com/kamp-us/tea-fabrika/issues/3573#issuecomment-7691007060)).
 - Two edges on one event are allowed. The flow handles the event in one go and never twice.
-- A loop is an edge that points back, and every loop has a cap. `max 3` counts for the whole flow. `then ->` says
-  where the event goes once the cap is used up, and a long line breaks before `then` ([3589](https://github.com/kamp-us/tea-fabrika/issues/3494#issuecomment-7670136886)).
-- A used-up cap stays used up. Only `per` refills one: `per @reviewer: changes` gives three fresh fixes each time the
-  reviewer asks for changes.
-- fabsh prints a flow's worst case in one line when the flow starts. It counts rounds, not dollars, and it is
-  `unknown` unless whatever refills a cap must itself stop or ask. For the script above a hand count gives 13 fixes
-  and 3 more checks. No checker has counted it.
+- A loop is an edge that points back. Every automatic loop needs a cap. A cap is optional when every trip back
+  needs a fresh answer from a person. The checker follows paths through called scripts too. Any way back that
+  skips the question needs a cap ([automatic retries](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7830599361)).
+  `max 3` counts for the whole flow. `then ->` says where the event goes once the cap is used up, and a long
+  line breaks before `then` ([3589](https://github.com/kamp-us/tea-fabrika/issues/3494#issuecomment-7670136886)).
+- A used-up cap stays used up. Answering a question does not refill it. Only `per` refills one.
+  `per @reviewer: changes` gives three fresh fixes each time the reviewer asks for changes.
+- fabsh prints a flow's worst case in one line when the flow starts. It counts automatic rounds before the next
+  question or ending, not dollars, and it is `unknown` unless whatever refills a cap must itself stop or ask.
+  For the script above a hand count gives 13 fixes and 3 more checks. No checker has counted it.
 - A program must not emit the same event twice for one thing that happened. The flow never drops look-alike events,
   and the caps are the net under a program that repeats itself.
-- No step retries by itself. A turn that ends with no answer makes the step emit `stuck { why }`, and a retry is a
-  capped edge. A computer that restarts in the middle of a turn ends that turn this way too. `land.fab` gives a stuck
-  builder one more turn, in the same folder and conversation
+- No step retries by itself. A turn that ends with no answer makes the step emit `stuck { why }`, and an automatic
+  retry is a capped edge. A computer that restarts in the middle of a turn ends that turn this way too.
+  `land.fab` gives a stuck builder one more turn, in the same folder and conversation
   ([the hands answer](https://github.com/kamp-us/tea-fabrika/issues/3516#issuecomment-7805084955)).
 
 ### Endings, questions and notices
@@ -244,12 +250,20 @@ any other word      a program to start    the room's flow   build --ticket 7 --b
 - `done` is success. `stopped` is an error the author planned for, with one optional field, `why`. A script writes
   them with a bang, on the right of an arrow only: `-> done!` and `-> stopped!`. The caller listens for `done` or `stopped` without
   the bang. In `@t7: done -> @after.check`, the event comes from the one `done!` in `land.fab`.
-- Only a question waits for a person. A script writes it `-> ?`, and the answer is a typed input to that flow, such as
-  `@t7 fix` ([3606](https://github.com/kamp-us/tea-fabrika/issues/3573#issuecomment-7691007060)).
+- Only a question waits for a person. It names the step and input that receive the answer, even after a cap. Write
+  `@builder: stuck -> ? -> @builder.fix` for a direct question. The event supplies `why` for the question. The named
+  input asks for `notes`, which the person supplies fresh. The checker refuses a
+  bare `then -> ?` or `-> ?` and points to the missing destination
+  ([question spelling](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7830992315)).
+- The automatic send and the answer can name different inputs. In `land.fab` the first two requests for changes
+  pass the reviewer's notes to the builder. The third and fourth each wait for a fresh answer. A direct question
+  such as the one above can ask each time the builder gets stuck. Add `max 2 then -> stopped!` after
+  `@builder.fix` to ask twice and stop on the third distinct stuck turn.
 - [Each question must have a way to answer it](../../decisions/3684-a-script-must-leave-a-way-to-answer-each-question.md).
-  Before a script starts, the checker follows the inputs through every script it calls. For each `-> ?`, including
-  `then -> ?`, the outer script must accept at least one input that answers that question. Sending the same fields
-  to an unrelated step does not count. The flow checks permission and the exact open question when the answer arrives.
+  Before a script starts, the checker follows the inputs through every script it calls. The outer script must
+  declare a public input that reaches the exact destination named by each question. In `land.fab` that input is
+  `fix`, and a caller may expose it as `repair`. Sending the same fields to an unrelated step does not count.
+  The flow checks permission and the exact open question when the answer arrives.
 - A notice is an event that no edge took. It is a plain line in the room and blocks no one ([3606](https://github.com/kamp-us/tea-fabrika/issues/3573#issuecomment-7691007060)).
 - A step that is gone for good emits `ended`, with Program's exit reason. A script with no line for it takes its
   `stopped` ending and says why. A room's flow shows a notice, and a room never stops ([3606](https://github.com/kamp-us/tea-fabrika/issues/3573#issuecomment-7691007060)).
@@ -293,8 +307,8 @@ any other word      a program to start    the room's flow   build --ticket 7 --b
   `land --ticket 8 as t8` needs one), and what `ps` prints for a process.
 - The bar was that a person understands the language in 15 minutes and an agent from one prompt. Nobody outside the
   design has written a script from a cold start.
-- The [question experiment](https://github.com/kamp-us/tea-fabrika/blob/09fa2cdf69388c12541988bea32ac488bbd1b167/kalfa/program/prototype/flow-run/tracker/choices/paths.md)
-  supplied the inputs that answer each question. How a direct `-> ?` names those inputs is still open.
+- How fabsh presents an answer and the controls a person uses to give it belong to
+  [the shared controls discussion](https://github.com/kamp-us/tea-fabrika/issues/3636).
 - Showing a notice when an edge sends to a gone step remains a proposal.
 - How a person joins or forks a room from a line is not designed.
 - With no `$( )`, a value sent by hand is copied off the screen. The first run will tell whether that hurts.
