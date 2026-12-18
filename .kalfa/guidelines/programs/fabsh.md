@@ -19,6 +19,8 @@ The room is `/public/land-7`.
 ```text
 // land.fab: one ticket to a merged pull request
 from /packs/fabrika use build, ci, review, deliver
+use @tracker
+use @github
 
 args   --ticket build.ticket
        --builder build.by
@@ -65,7 +67,9 @@ That is 12 events and 12 edges, one each. Sources: [3589](https://github.com/kam
 and
 [What does an agent need to do one step of the run?](https://github.com/kamp-us/tea-fabrika/issues/3515#issuecomment-7730424536).
 The spelling of the `inputs` line is still a lean. The `outputs` line names the commit that `land` promises on
-success. Only `landed` leads to `done!` here, so `head` has the type that `deliver` gives it.
+success. Only `landed` leads to `done!` here, so `head` has the type that `deliver` gives it. The script needs the
+project's Tracker and listener, which its steps rely on for ticket work, pushes and CI results
+([project dependencies](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7834775849)).
 
 A sitting in that room, traced. What fabsh prints is not designed, so the right column says what happens in plain
 words:
@@ -103,6 +107,7 @@ commit to CI. It also forwards a person's fix to `t7` if review asks for help.
 // check_after_land.fab
 from . use land
 from /packs/fabrika use ci
+use @github
 
 inputs fix t7.fix
 
@@ -192,12 +197,14 @@ any other first word         a program to start    the room's flow    build --ti
 - A bare name never finds a file. A script is brought in with `use land`, and after that `land` works wherever a
   program's name works ([3582](https://github.com/kamp-us/tea-fabrika/issues/3571#issuecomment-7691006706)).
 - A `use` line belongs to the prompt that typed it, so two people in one room can mean different things by one word.
-- `use @tracker` declares that a script needs the project's one shared Tracker. It requires the project process by
-  name, takes no room path or per-run Tracker argument, and grants no permission to send it an input. Without a line
-  for that name in the project's start file, the script is refused before any step starts. The root program reuses
-  the running process. If a person stopped it, the root starts a fresh process from its current line in that file
-  before starting the script. The same form works for other project process names
-  ([Tracker dependency](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7831708306),
+- A script declares every running project name it depends on with `use @name`. For example, `use @tracker` requires
+  the project's one shared Tracker. The declaration takes no room path or per-run Tracker argument and grants no
+  permission to send an input. Without a line for that name in the project's start file, the script is refused before
+  any step starts. The root program reuses the running process. If a person stopped it, the root starts a fresh
+  process from its current line in that file before starting the script, with nobody behind the fresh process. The
+  same form works for other project process names
+  ([project dependencies](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7834775849),
+  [Tracker dependency](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7831708306),
   [start file](https://github.com/kamp-us/tea-fabrika/issues/3725#issuecomment-7833320642)).
 
 ### Steps and names
@@ -262,8 +269,11 @@ outputs brief
 - Ending one flow ends its child. Tracker stays running and still owes any update it recorded, even if the caller
   ends before the reply comes back
   ([recorded updates](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7798860193)).
-- An ordinary step named `lookup` with the same events can replace the named call. The arrows stay as written.
-  Each named call costs one child process to manage.
+- An ordinary step named `lookup` with exactly the same events and event fields can replace the named call without
+  changing the arrows. Each named call costs one child process to manage.
+- If the replacement is the reader script above, with its arrows from `found` to `done!` and from `missing` to `stopped!`, its
+  caller listens to `@lookup: done` and `@lookup: stopped`. The two arrows change because the script exposes different
+  events. Its `outputs brief` gives the caller the `brief` field on `done`.
 
 ### Outputs
 
@@ -281,7 +291,8 @@ outputs brief
 
 - An edge has an event on the left and an input on the right: `@ci: passed -> @reviewer.check` reads "when ci emits
   passed, send reviewer the input check". A bare word on the right, with no `@`, means the flow itself emits that
-  event ([3588](https://github.com/kamp-us/tea-fabrika/issues/3494#issuecomment-7670136886)).
+  ordinary event and keeps running. An arrow that ends the flow uses `done!` or `stopped!`
+  ([3588](https://github.com/kamp-us/tea-fabrika/issues/3494#issuecomment-7670136886)).
 - An automatic send is checked like a TypeScript call. The event must carry every field the input takes, by name,
   and extra fields are dropped. Where the two ends differ the edge writes the mapping: `{ notes: why }` ([3589](https://github.com/kamp-us/tea-fabrika/issues/3494#issuecomment-7670136886)).
 - A script has a line for every event its steps can emit, and the checker refuses a file with one missing and names
