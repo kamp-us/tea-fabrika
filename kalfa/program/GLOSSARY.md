@@ -149,9 +149,9 @@ step that runs again gets it back. A defect is no answer.
 _Avoid_: Result, response, reply, outcome
 
 **Key** (a tool's):
-The id a tool use hands its outside work, built from the step's delivery id and the use's number, so
-it is the same each time that use runs. It is unique within one process only: a send on the Ledger
-builds its inbox entry id from the sender's process name and the key, never the key alone.
+The id a **tool use** hands its outside work, built from the **step**'s **delivery id** and the use's number,
+so it stays the same each time that use runs. A key is unique only within one **process**, so today a step's
+**send** on the Ledger uses both the caller's **process name** and the key for its inbox entry id.
 _Avoid_: Idempotency key, request id, token (a deferred tool's), delivery id
 
 **Deferred tool**:
@@ -278,13 +278,20 @@ reads it.
 _Avoid_: Pending restart, backoff
 
 **Send**:
-Handing one **message** to the process under a **process name**, in order from the same sender, as in OTP's `send`.
-A fresh send to a name with no live process fails with **no process** unless a restart is owed.
+Handing one **message** to one **process**, in order from the same caller, as in OTP's `send`. Today a send goes by
+**process name**, while in the design it keeps the target **id** from the first lookup even if the name changes hands.
 _Avoid_: Tell (Agents' today's name), post, cast, mail; `ProgramMail`, letter (fabrika/'s today's names)
 
+**Send id**:
+In the design, the local id the issuing **process** pairs with its own stable **id** to identify one **send**
+across **restarts**. A fresh line gets a fresh send id, and two processes acting for the same **sender** can
+each use `42`.
+_Avoid_: Key (a tool's), delivery id (the recipient's), pid (one life of a process), sender id
+
 **Receipt**:
-Confirmation that the inbox kept a **send**. In the design, an authenticated retry of that same send gets the
-original receipt even after the target ends.
+Confirmation that the inbox kept a **send**. In the design, an exact authenticated retry gets only the first
+receipt even after the target ends, but a retry that changes the **sender**, target **id** or **message** gets
+no receipt and sends no work.
 _Avoid_: Delivery confirmation, reply, refusal
 
 **Call**:
