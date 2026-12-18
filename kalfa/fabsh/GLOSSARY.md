@@ -31,8 +31,8 @@ line at a time. A line that fails is reported and skipped, so a broken profile n
 _Avoid_: rc file, dotfile, settings
 
 **Step**:
-A line that starts a process from a program, such as `review --by $by as reviewer`, and the process it started. A flow
-owns its steps, and they end when the flow is gone for good.
+A line that starts a process, such as `review --by $by as reviewer` or a **named call**, and the process it started.
+A flow owns its steps, and they end when the flow is gone for good.
 _Avoid_: job, task, stage, node; a step in Program's sense, which is handling one message
 
 **Edge**:
@@ -104,8 +104,13 @@ _Avoid_: freed, expired, closed; `release`, which is no typed line
 
 **Typed input**:
 A line that starts with `@name` and sends that process one input, such as `@builder fix --notes "rename the flag"`.
-There are no bare input words.
+It has no `as` at the end, and there are no bare input words.
 _Avoid_: command, slash command, tell
+
+**Named call**:
+A **step** that creates a short-lived **actor** with `as`, such as `@tracker read --ticket $ticket as lookup`.
+Its process makes one call, waits for its matching reply and emits the result.
+_Avoid_: label for a reply, typed input, which sends to an existing actor
 
 **`#` line**:
 A line that starts with `#` and makes a **post** (Rooms' word) in the room. A quiet comment starts with `//`.
@@ -118,7 +123,7 @@ _Avoid_: tag, notify, highlight
 
 **`use` line**:
 A line that brings outside names in, for a script or for the person who typed it: `from <room> use <names>`, or
-`use <names>` for the room the line is in.
+`use <names>` for the room the line is in. `use @tracker` requires a shared project **actor**.
 _Avoid_: import, include, require, source
 
 **`args` line**:

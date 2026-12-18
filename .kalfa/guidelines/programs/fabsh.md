@@ -2,7 +2,9 @@
 summary: fabsh's language as it stands, with what each kind of line means, one current land.fab, the six words, names, caps, endings and questions; read it before you write a .fab line, an example or a plan that types into fabsh.
 ---
 
-**Approved 2026-12-18.** A script can let the checker infer a named argument's type from all its uses.
+**Proposed 2026-12-18.**
+
+A script can use a shared project process and name a call to it as a step.
 
 This page says what a person or an agent types in fabsh, and what a `.fab` file holds. How it looks is on
 [fabsh's screen](./fabsh-screen.md). What each word means is in [fabsh's glossary](../../../kalfa/fabsh/GLOSSARY.md).
@@ -150,7 +152,8 @@ asked for changes a third time, the person would have no way to send a fix. Chan
 
 ```text
 starts with         it is                 goes to           example
-@name, then a word  a typed input         that process      @t7 fix --notes "rename the flag"
+@name input ... as  a named call         the caller's flow @tracker read --ticket 7 as lookup
+@name input (no as) a typed input         that process      @t7 fix --notes "rename the flag"
 @name: event ->     an edge               the room's flow   @ci: passed -> @reviewer.check
 #                   a message             the room          # @scout is the footer fix in c11?
 //                  a quiet comment       nobody            // try the footer first
@@ -184,6 +187,13 @@ any other word      a program to start    the room's flow   build --ticket 7 --b
 - A bare name never finds a file. A script is brought in with `use land`, and after that `land` works wherever a
   program's name works ([3582](https://github.com/kamp-us/tea-fabrika/issues/3571#issuecomment-7691006706)).
 - A `use` line belongs to the prompt that typed it, so two people in one room can mean different things by one word.
+- `use @tracker` declares that a script needs the project's one shared Tracker. It requires the project process by
+  name, takes no room path or per-run Tracker argument, and grants no permission to send it an input. Without a line
+  for that name in the project's start file, the script is refused before any step starts. The root program reuses
+  the running process or starts its current line from that file before starting the script. The same form works
+  for other project process names
+  ([Tracker dependency](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7831708306),
+  [start file](https://github.com/kamp-us/tea-fabrika/issues/3725#issuecomment-7833320642)).
 
 ### Steps and names
 
@@ -216,6 +226,36 @@ any other word      a program to start    the room's flow   build --ticket 7 --b
   `inputs fix builder.fix` ([3580](https://github.com/kamp-us/tea-fabrika/issues/3571#issuecomment-7691006706)).
 - A flow names two agents, one to build and one to review, and `review` refuses an agent that already builds in that
   room for that person ([3629](https://github.com/kamp-us/tea-fabrika/issues/3515#issuecomment-7730424536)).
+
+### Named calls
+
+A named call is a step that calls an existing actor. The `as` at the end names a new child of the caller, just as on a
+program line. Here it names `lookup`, which makes one call to Tracker and emits the matching reply as its own event
+([named calls](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7834488143)).
+
+```text
+use @tracker
+
+args --ticket
+outputs brief
+
+@tracker read --ticket $ticket as lookup
+
+@lookup: found   -> done!
+@lookup: missing -> stopped!
+```
+
+- An ordinary typed input such as `@t7 fix --notes "rename the flag"` sends one input to the named process. A named
+  call creates a step in the calling flow. Its child waits for the matching reply and exposes no public input for
+  supplying a reply. In the example, `found` supplies `brief` for the flow's `done` event, as declared by `outputs brief`.
+- Two flows can each name a child `lookup` and read ticket 7 from the same Tracker. In the experiment, inspection
+  got revision 2 first. Landing got its own revision 1 once, after the database was reopened
+  ([reply order trial](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7832955818)).
+- Ending one flow ends its child. Tracker stays running and still owes any update it recorded, even if the caller
+  ends before the reply comes back
+  ([recorded updates](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7798860193)).
+- An ordinary step named `lookup` with the same events can replace the named call. The arrows stay as written.
+  Each named call costs one child process to manage.
 
 ### Outputs
 
@@ -316,6 +356,13 @@ any other word      a program to start    the room's flow   build --ticket 7 --b
   checked shared types and their declared cases. It cannot tell whether arbitrary schemas describe the same type.
 - The [output experiment](https://github.com/kamp-us/tea-fabrika/blob/0b5c067d9009313386e8fba30b39ef05930117c9/kalfa/program/prototype/flow-run/tracker/outputs/README.md)
   used simulated events. It cannot show that a real run delivers `done` after a crash.
+- The named call experiment saved a simulated result in memory. It cannot yet tell how the runner handles a saved
+  result followed by a failing exit. Matching replies end to end and the cost of a child remain unverified. How programs
+  declare the replies to an input within the four maps remains open
+  ([named call ruling](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7834488143)).
+- How TypeScript programs declare required project names and how callers learn which names their steps require remain
+  open. Project names are kept for the project, but how the checker handles a local step with such a name is still open
+  ([Tracker dependency](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7831708306)).
 - Three spellings are leans, not rulings: the `inputs` line, a default on an `args` line (the screen page's
   `land --ticket 8 as t8` needs one), and what `ps` prints for a process.
 - The bar was that a person understands the language in 15 minutes and an agent from one prompt. Nobody outside the
