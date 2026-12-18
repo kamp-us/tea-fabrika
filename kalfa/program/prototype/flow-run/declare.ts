@@ -23,6 +23,7 @@ export interface Question {
   }>;
 }
 export interface Declaration {
+  readonly needs?: readonly string[];
   readonly name: string;
   readonly folder?: string;
   readonly args: Fields;

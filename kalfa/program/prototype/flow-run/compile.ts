@@ -5,6 +5,8 @@ import {
   type Diagnostic,
   type FlowData,
   type Target,
+  type Project,
+  signature,
 } from "./data.ts";
 import { F, lookup, type Declaration, type Field, type Fields, type Question } from "./declare.ts";
 // PROTOTYPE, throwaway, never merged. Read one real file, check its declarations, and trace every question's public route.
@@ -17,11 +19,18 @@ export interface Compiled {
   readonly questions: ReadonlyArray<Question>;
 }
 
+// This fixture knows identity and a declared case of a wider type. It never
+// decides that two schemas agree just because their fields look the same.
+function fits(given: Field, wanted: Field): boolean {
+  return given === wanted || given.parent === wanted;
+}
+
 export function compile(
   name: string,
   source: string,
   registry: Declarations,
   supplied: Readonly<Record<string, string>> = {},
+  project: Project = {},
 ): Compiled {
   const diagnostics: Diagnostic[] = [];
   const no = (code: string, message: string) =>
@@ -33,8 +42,20 @@ export function compile(
   const questions: Question[] = [];
   let data = empty;
   let optional: string[] = [];
+  const needs = new Set<string>();
   try {
     const script = parse(source);
+    // Static declarations. No running process or handler is needed to check a script.
+    const contracts: Record<string, Project[string]> = Object.create(null);
+    for (const name of script.requires) {
+      if (needs.has(name)) no("duplicate-use", "duplicate use @" + name);
+      needs.add(name);
+      const service = lookup(project, name);
+      if (!service) no("missing-name", "missing @" + name);
+      else contracts[name] = service;
+    }
+    for (const item of [...script.steps, ...script.calls])
+      if (needs.has(item.name)) no("name-taken", "@" + item.name + " already required");
     const programs: Record<string, Declaration> = Object.create(null);
     const imports = new Set<string>();
     for (const use of script.uses)
@@ -46,33 +67,78 @@ export function compile(
           no("unknown-import", `no program ${named} from ${use.folder}`);
         else programs[named] = program;
       }
+    const declared = new Set<string>();
+    const inferred = new Map<string, Array<{ field: Field; site: string }>>();
+    const invalidInference = new Set<string>();
     for (const arg of script.args) {
-      if (args[arg.name]) no("arg-taken", `duplicate arg --${arg.name}`);
+      if (declared.has(arg.name)) no("arg-taken", `duplicate arg --${arg.name}`);
+      declared.add(arg.name);
+      if (arg.like === null) {
+        inferred.set(arg.name, []);
+        continue;
+      }
       const field = lookup(programs[arg.like.program]?.args, arg.like.arg);
       if (field === undefined)
         no("unknown-arg-type", `no imported ${arg.like.program}.${arg.like.arg}`);
       else args[arg.name] = field;
     }
-    for (const member of script.steps) {
+    for (const member of [...script.steps, ...script.calls]) {
       for (const [flag, value] of Object.entries(member.args)) {
         if (!value.startsWith("$")) continue;
-        const suppliedType = args[value.slice(1)];
-        const wantedType = lookup(programs[member.program]?.args, flag);
-        if (
-          suppliedType &&
-          wantedType &&
-          suppliedType.kind !== wantedType.kind &&
-          suppliedType.parent?.kind !== wantedType.kind
-        )
+        const name = value.slice(1);
+        const wantedType = lookup(
+          "program" in member
+            ? programs[member.program]?.args
+            : signature(contracts, member)?.fields,
+          flag,
+        );
+        if (!declared.has(name)) {
+          no("unknown-arg-reference", `${member.name} --${flag} references undeclared ${value}`);
+          continue;
+        }
+        const uses = inferred.get(name);
+        if (uses) {
+          const site = `${member.name} --${flag}`;
+          if (!wantedType) {
+            invalidInference.add(name);
+            no("invalid-arg-use", `${site} cannot supply the type of ${value}`);
+          } else uses.push({ field: wantedType, site });
+          continue;
+        }
+        const suppliedType = args[name];
+        if (suppliedType && wantedType && !fits(suppliedType, wantedType))
           no(
             "arg-does-not-fit",
             `${member.name} --${flag} needs ${wantedType.kind} but ${value} is ${suppliedType.kind}`,
           );
       }
     }
+    for (const [name, uses] of inferred) {
+      if (invalidInference.has(name)) continue;
+      if (!uses.length) {
+        no("unused-inferred-arg", `cannot infer --${name}: no known flag uses $${name}`);
+        continue;
+      }
+      // Try each required type as if the author had written it explicitly.
+      const possible = new Set(uses.map((use) => use.field));
+      const candidates = [...possible].filter((field) =>
+        uses.every((target) => fits(field, target.field)),
+      );
+      if (candidates.length === 1) args[name] = candidates[0]!;
+      else {
+        const sites = uses
+          .map(({ site, field }) => `${site} (${field.kind})`)
+          .sort()
+          .join(", ");
+        no(
+          "arg-inference-conflict",
+          `no single declared type for $${name} fits all uses: ${sites}`,
+        );
+      }
+    }
     optional = script.args.filter((arg) => arg.fallback !== null).map((arg) => arg.name);
     data = resolve(script, supplied, programs);
-    diagnostics.push(...check(data, programs, { file: true }));
+    diagnostics.push(...check(data, programs, { file: true }, contracts));
     const step = (alias: string) =>
       programs[data.steps.find((one) => one.name === alias)?.program ?? ""];
     for (const input of data.inputs) {
@@ -91,7 +157,10 @@ export function compile(
     }
     let successes = 0;
     for (const edge of data.edges) {
-      const fields = lookup(step(edge.from)?.events, edge.event) ?? {};
+      const call = data.calls.find((c) => c.name === edge.from);
+      const fields =
+        lookup(call ? signature(contracts, call)?.replies : step(edge.from)?.events, edge.event) ??
+        {};
       const visit = (target: Target, id: string) => {
         if (target._tag === "hole") {
           const wanted = lookup(step(target.to)?.inputs, target.input);
@@ -144,6 +213,10 @@ export function compile(
     // instance whose child route can answer that question. Field names and shapes cannot substitute for this identity.
     for (const member of data.steps) {
       const child = step(member.name);
+      for (const name of child?.needs ?? []) {
+        needs.add(name);
+        if (!lookup(project, name)) no("missing-name", "step " + member.name + " needs @" + name);
+      }
       if (child?.invalid)
         no(
           "invalid-child",
@@ -180,6 +253,7 @@ export function compile(
     no("parse-error", error instanceof Error ? error.message : String(error));
   }
   const visible: Declaration = {
+    needs: [...needs],
     name,
     folder: ".",
     args,

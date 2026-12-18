@@ -1,0 +1,64 @@
+# Can two flows share Tracker and keep their own answers?
+
+Yes in this throwaway experiment. [Open the offline demo](demo/index.html) from a checkout. Try **Two callers, changed ticket**. The [recorded run](trace.txt) includes the separate SQLite check.
+
+## The script under test
+
+```fab
+use @tracker
+
+args --ticket
+outputs brief
+
+@tracker read --ticket $ticket as lookup
+
+@lookup: found   -> done!
+@lookup: missing -> stopped!
+```
+
+The proposed [read_ticket.fab](read_ticket.fab) names one request with `as lookup`. The script starts no child process. A caller uses `from . use read_ticket` and starts it as `request`. The reader sends the saved brief in its existing `done` event. The caller can then write `@request: done -> @builder.write`. There is no public input for sending `found` or reporting a push.
+
+Compare the [guide example](original.fab), [one file with the call inside it](land-inline.fab), [land using the reader](land.fab) and [a second caller](inspect.fab). The inline and extracted forms of land expose the same arguments, inputs, events, outputs, questions and required project names. The sample splits building into writing and pushing to keep the wiring in the script. This split is only an example.
+
+## Can the checker find the argument type before Tracker starts?
+
+The [existing rule](https://github.com/kamp-us/tea-fabrika/issues/3494#issuecomment-7670136886) borrows a type explicitly, as in `args --ticket build.ticket`. The experiment also tries `args --ticket`. The author still names every argument. The checker reads public declarations, without handlers or a running Tracker. It collects the types required wherever the script passes `$ticket`. It tries each distinct type with the same check used for an explicit argument. Exactly one must fit every use.
+
+[The order experiment](order.ts) swaps the two step lines in the full landing file. It checks all 16 pairs from four example types in both orders and tries both explicit spellings. The examples include a pull request (PR) to test a wider type. These are test declarations.
+
+| Reader accepts | Publisher accepts | Inferred in either order |
+| -------------- | ----------------- | ------------------------ |
+| Ticket         | Ticket or PR      | Ticket                   |
+| Ticket or PR   | Ticket            | Ticket                   |
+| Ticket         | PR                | Refuse the script        |
+| Ticket or PR   | Ticket or PR      | Ticket or PR             |
+
+The last row matters. A script may still want to accept tickets only. The uses cannot reveal that intent. An explicit type can keep that promise when a destination widens. For an unused argument the checker also needs an explicit type. A misspelled or undeclared argument fails either way.
+
+## Which version reaches the builder?
+
+1. Land asks for ticket 7. Tracker saves revision 1 for that request.
+2. The ticket changes. Inspect asks for ticket 7 and gets revision 2 first.
+3. The test closes and reopens SQLite. Land gets revision 1 once. Reading the latest brief for ticket 7 would have returned revision 2.
+4. A mismatched caller, wrong sender, wrong ticket, repeat, stopped caller and revoked permission each fail to deliver extra work. A missing ticket stops the new run before it sends a brief to the builder.
+
+The project root in the example reuses Tracker, starts its configured line when stopped and refuses a missing line. A new process taking the same name gets a different identity. An old reply cannot answer a request to that new process.
+
+## Repeat the checks
+
+With the workspace installed and Node 26, run these commands from `kalfa/program/prototype/flow-run`.
+
+```sh
+../../../../node_modules/.bin/tsc -p calls/tsconfig.json
+node calls/check.ts
+node calls/order.ts
+node calls/races.mjs
+```
+
+## What this cannot tell us
+
+The call spelling and type inference are proposals. [The declaration fixture](fixtures.ts) supplies the relation between a request and its possible replies. How to express that relation in the [four program maps](https://github.com/kamp-us/tea-fabrika/blob/8ce6b8d49cd0193b01e1120fa8a8e4a6930c0de4/.kalfa/decisions/3654-a-programs-declaration-is-four-maps-from-a-name-to-a-plain-schema.md) remains open.
+
+The checker knows a shared field declaration and a declared case of a wider type. It can refuse two equivalent declarations created separately. It does not prove arbitrary schema compatibility or check the contents of every value. The example needs a fresh check of the callers when a declaration changes.
+
+The browser restores in-memory data. [The SQLite example](races.mjs) uses a temporary database and [follows the compiled routes](route.ts) up to the first send or stop. Caller identities, permissions, replies and process starts are fixtures. This cannot establish crash safety of the real ledger, provider delivery, or a complete landing run.

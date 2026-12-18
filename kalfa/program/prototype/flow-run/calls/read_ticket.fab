@@ -1,0 +1,9 @@
+use @tracker
+
+args --ticket
+outputs brief
+
+@tracker read --ticket $ticket as lookup
+
+@lookup: found   -> done!
+@lookup: missing -> stopped!

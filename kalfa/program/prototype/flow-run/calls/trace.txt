@@ -1,0 +1,79 @@
+Rejected missing project dependency unknown-request
+Rejected unconfigured project missing-name
+Rejected unknown operation unknown-request
+Rejected unknown field unknown-arg-type
+Rejected wrong field type arg-does-not-fit
+Rejected missing flag missing-arg
+Rejected unknown flag unknown-flag
+Rejected alias shadows process name-taken
+Rejected name of a second call name-taken
+Rejected external broadcast unknown-step
+Rejected unhandled missing reply-without-line
+Rejected missing marked successful missing-output
+Rejected missing promised brief missing-output
+Rejected exposed reply unknown-step
+Rejected exposed answer across script unknown-input
+Rejected handler answering a call unknown-step
+Rejected missing stopped route event-without-line
+Rejected stop launches builder edge-does-not-fit
+Rejected ticket used as commit edge-does-not-fit
+Rejected unanswerable review question-without-answer
+Rejected caller needs omitted output edge-does-not-fit
+Rejected invalid child invalid-child
+Rejected unused inferred flag unused-inferred-arg
+Rejected not declared unknown-arg-reference
+Rejected unknown destination invalid-arg-use
+Rejected malformed annotation @tracker.read.ticket parse-error
+Rejected malformed annotation build parse-error
+Rejected malformed annotation build.ticket.extra parse-error
+Rejected malformed annotation = --other parse-error
+Rejected malformed annotation build.ticket--other parse-error
+Rejected duplicate inferred declaration arg-taken
+Rejected different refinements arg-inference-conflict
+Rejected distinct like-shaped schema arg-inference-conflict
+Rejected different refinements arg-inference-conflict
+Rejected distinct like-shaped schema arg-inference-conflict
+OK: inline and extracted land have the same arguments, inputs, events, outputs, questions and required names
+Rejected new read_ticket argument conflicts with push arg-inference-conflict
+Rejected explicit read_ticket argument conflicts with push arg-does-not-fit
+Rejected explicit type cannot mask incompatible constraints arg-does-not-fit
+OK: original land, read_ticket, two callers, renamed argument, independent catalog call and 38 rejection tests
+ticket + ticket => ticket in both orders
+ticket + ticket or PR => ticket in both orders
+ticket + PR => refused in both orders
+ticket + agent => refused in both orders
+ticket or PR + ticket => ticket in both orders
+ticket or PR + ticket or PR => ticket or PR in both orders
+ticket or PR + PR => PR in both orders
+ticket or PR + agent => refused in both orders
+PR + ticket => refused in both orders
+PR + ticket or PR => PR in both orders
+PR + PR => PR in both orders
+PR + agent => refused in both orders
+agent + ticket => refused in both orders
+agent + ticket or PR => refused in both orders
+agent + PR => refused in both orders
+agent + agent => agent in both orders
+OK: 16 accepted, 16 refused, all agree with the explicit spellings in either order
+A wider destination accepts both cases. An explicit argument can still promise ticket only.
+{
+  "latestDuringDelay": 2,
+  "auditReceived": 2,
+  "landReceivedAfterReopen": 1,
+  "missing": {
+    "ending": "stopped",
+    "why": "no such ticket"
+  },
+  "starts": [
+    {
+      "name": "tracker",
+      "id": "tracker-1"
+    },
+    {
+      "name": "tracker",
+      "id": "tracker-2"
+    }
+  ],
+  "extraDeliveries": 0,
+  "simulation": "SQLite with sample caller IDs, permissions and Tracker replies"
+}

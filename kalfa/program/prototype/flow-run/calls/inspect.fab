@@ -1,0 +1,13 @@
+from . use read_ticket
+from /packs/fabrika use inspect
+
+args --ticket read_ticket.ticket
+outputs report
+
+read_ticket --ticket $ticket as request
+inspect as inspector
+
+@request: done     -> @inspector.check
+@request: stopped  -> stopped!
+@inspector: ready  -> done!
+@inspector: failed -> stopped!

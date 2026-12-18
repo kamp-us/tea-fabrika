@@ -1,6 +1,6 @@
 // PROTOTYPE, throwaway, never merged. A flow's checked data.
 
-import { lookup, type Declaration, type Field } from "./declare.ts";
+import { lookup, type Declaration, type Field, type Fields } from "./declare.ts";
 
 // ── the data ────────────────────────────────────────────────────────────────
 
@@ -46,6 +46,23 @@ export interface Step {
   readonly args: Readonly<Record<string, string>>;
 }
 
+// The compiler models a request independently from a child process.
+export interface Call {
+  readonly name: string;
+  readonly process: string;
+  readonly input: string;
+  readonly args: Readonly<Record<string, string>>;
+}
+export interface Request {
+  readonly fields: Fields;
+  readonly replies: Readonly<Record<string, Fields>>;
+}
+export type Project = Readonly<Record<string, Readonly<Record<string, Request>>>>;
+
+export function signature(project: Project, call: Call) {
+  return lookup(lookup(project, call.process), call.input);
+}
+
 /**
  * One input the flow itself takes, and where it goes inside: `inputs fix builder.fix`. Nothing outside a flow sends to
  * its steps, so this line is the only way in. `take` says which field of the flow's input fills each field of the
@@ -60,6 +77,7 @@ interface FlowInput {
 }
 
 export interface FlowData {
+  readonly calls: ReadonlyArray<Call>;
   readonly steps: ReadonlyArray<Step>;
   readonly edges: ReadonlyArray<Edge>;
   readonly inputs: ReadonlyArray<FlowInput>;
@@ -68,7 +86,14 @@ export interface FlowData {
   readonly budget: number | null;
 }
 
-export const empty: FlowData = { steps: [], edges: [], inputs: [], outputs: [], budget: null };
+export const empty: FlowData = {
+  calls: [],
+  steps: [],
+  edges: [],
+  inputs: [],
+  outputs: [],
+  budget: null,
+};
 
 /**
  * The one event the runner makes for a step, which no program declares: the step is gone for good.
@@ -92,6 +117,7 @@ export const check = (
   data: FlowData,
   programs: Declarations,
   options: { readonly file: boolean },
+  project: Project = {},
 ): ReadonlyArray<Diagnostic> => {
   const found: Array<Diagnostic> = [];
   const no = (code: string, message: string) => void found.push({ code, message, level: "error" });
@@ -101,10 +127,31 @@ export const check = (
     return step === undefined ? undefined : lookup(programs, step.program);
   };
   /** A step's events: what its program declares, and the runner's own `ended`. */
-  const eventOf = (name: string, event: string) =>
-    event === ENDED ? endedFields : lookup(declarationOf(name)?.events, event);
+  const callOf = (name: string) => data.calls.find((c) => c.name === name);
+  const eventOf = (name: string, event: string) => {
+    const call = callOf(name);
+    if (call) return lookup(signature(project, call)?.replies, event);
+    return event === ENDED ? endedFields : lookup(declarationOf(name)?.events, event);
+  };
 
   const names = new Set<string>();
+  for (const call of data.calls) {
+    if (names.has(call.name)) no("name-taken", "duplicate request name " + call.name);
+    names.add(call.name);
+    const contract = signature(project, call);
+    if (!contract) {
+      no("unknown-request", "no such request @" + call.process + " " + call.input);
+      continue;
+    }
+    for (const flag of Object.keys(call.args))
+      if (!Object.hasOwn(contract.fields, flag))
+        no("unknown-flag", "unknown request flag --" + flag);
+    for (const flag of Object.keys(contract.fields))
+      if (!Object.hasOwn(call.args, flag)) no("missing-arg", "missing request flag --" + flag);
+    for (const reply of Object.keys(contract.replies))
+      if (!data.edges.some((e) => e.from === call.name && e.event === reply))
+        no("reply-without-line", "@" + call.name + ": " + reply + " has no line");
+  }
   for (const step of data.steps) {
     if (names.has(step.name)) no("name-taken", `the name ${step.name} is taken`);
     names.add(step.name);
@@ -153,7 +200,8 @@ export const check = (
 
   for (const edge of data.edges) {
     const fields = eventOf(edge.from, edge.event);
-    if (stepOf(edge.from) === undefined) no("unknown-step", `[${edge.text}] no step ${edge.from}`);
+    if (stepOf(edge.from) === undefined && !callOf(edge.from))
+      no("unknown-step", `[${edge.text}] no step or call ${edge.from}`);
     else if (fields === undefined)
       no("unknown-event", `[${edge.text}] ${edge.from} emits no ${edge.event}`);
     else {

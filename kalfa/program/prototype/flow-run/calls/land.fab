@@ -1,0 +1,37 @@
+from . use read_ticket
+from /packs/fabrika use write, push, ci, review, deliver
+
+args   --ticket read_ticket.ticket
+       --builder write.by
+       --reviewer review.by
+inputs fix builder.fix
+outputs head
+
+read_ticket --ticket $ticket as request
+write --by $builder as builder
+push --ticket $ticket as publisher
+ci as ci
+review --by $reviewer as reviewer
+deliver as merger
+
+@request: done     -> @builder.write
+@request: stopped  -> stopped!
+@builder: ready    -> @publisher.push
+@builder: stuck    -> @builder.fix { notes: why } max 1
+                      then -> stopped!
+@publisher: pushed -> @ci.check
+@publisher: failed -> stopped!
+@ci: passed         -> @reviewer.check
+@ci: failed         -> @builder.fix { notes: why } max 3 per @reviewer: changes
+                       then -> stopped!
+@ci: canceled       -> stopped!
+@reviewer: changes  -> @builder.fix max 2
+                       then -> ? -> @builder.fix
+@reviewer: approved -> @merger.ready
+@reviewer: stuck    -> stopped!
+@merger: landed     -> done!
+@merger: failed     -> @builder.fix { notes: why } max 1
+                       then -> stopped!
+@merger: replaced   -> @ci.check max 3
+                       then -> stopped!
+@merger: withdrawn  -> stopped!

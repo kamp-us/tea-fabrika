@@ -1,5 +1,7 @@
 # Landing flow compiler experiment
 
+[The Tracker call experiment](calls/README.md) tries a named request and a reusable reader in the current landing example.
+
 The [language guide](../../../../.kalfa/guidelines/programs/fabsh.md) already gives `land` a public `fix` input and requires the checker to find an answer for every question, even inside called scripts. It also says a used-up cap stays used up unless it has a `per` refill. How a direct question names its destination is still open.
 
 This experiment uses `-> ? -> @builder.fix` to ask for notes before sending them to the builder. A bare fallback `then -> ?` inherits the preceding named input, whether the preceding target is a send or a question. Both are prototype rules. The earlier spelling `-> ? @builder.fix` is accepted for comparison only and compiles to the same data except for the written text.

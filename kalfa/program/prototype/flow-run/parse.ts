@@ -2,7 +2,7 @@
 //
 // One reader for both: a script is its lines read top to bottom, and a typed line is a script of one line. A line that
 // starts with white space carries on the line before it. `//` starts a comment.
-import type { Edge, FlowData, Step, Target } from "./data.ts";
+import type { Call, Edge, FlowData, Step, Target } from "./data.ts";
 import type { Declarations } from "./data.ts";
 import { lookup } from "./declare.ts";
 
@@ -14,7 +14,7 @@ interface Use {
 interface ArgLine {
   readonly name: string;
   /** `build.ticket`: the program and the arg whose type this arg borrows. */
-  readonly like: { readonly program: string; readonly arg: string };
+  readonly like: { readonly program: string; readonly arg: string } | null;
   readonly fallback: string | null;
 }
 
@@ -32,6 +32,8 @@ interface InputLine {
 }
 
 interface Script {
+  readonly requires: ReadonlyArray<string>;
+  readonly calls: ReadonlyArray<Call>;
   readonly uses: ReadonlyArray<Use>;
   readonly args: ReadonlyArray<ArgLine>;
   readonly inputs: ReadonlyArray<InputLine>;
@@ -185,13 +187,14 @@ const readList = (source: string, pattern: RegExp): ReadonlyArray<RegExpMatchArr
 };
 
 const argLines = (line: string): ReadonlyArray<ArgLine> =>
-  readList(line.slice("args ".length), /--(\w+)\s+(\w+)\.(\w+)(?:\s*=\s*(\S+))?/gu).map(
-    (match) => ({
-      name: match[1]!,
-      like: { program: match[2]!, arg: match[3]! },
-      fallback: match[4] ?? null,
-    }),
-  );
+  readList(
+    line.slice("args ".length),
+    /--(\w+)(?:\s+(\w+)\.(\w+))?(?:\s*=\s*((?!--)\S+))?(?=\s|$)/gu,
+  ).map((match) => ({
+    name: match[1]!,
+    like: match[2] === undefined ? null : { program: match[2], arg: match[3]! },
+    fallback: match[4] ?? null,
+  }));
 
 const pairs = (text: string): Record<string, string> => {
   const result: Record<string, string> = Object.create(null);
@@ -218,6 +221,8 @@ const inputLines = (line: string): ReadonlyArray<InputLine> =>
 
 /** Reads a script's text. */
 export const parse = (text: string): Script => {
+  const requires: string[] = [];
+  const calls: Call[] = [];
   const uses: Array<Use> = [];
   const args: Array<ArgLine> = [];
   const inputs: Array<InputLine> = [];
@@ -225,6 +230,22 @@ export const parse = (text: string): Script => {
   const outputs: Array<string> = [];
   const edges: Array<Script["edges"][number]> = [];
   for (const line of lines(text)) {
+    const required = /^use\s+@([\w-]+)$/u.exec(line);
+    if (required) {
+      requires.push(required[1]!);
+      continue;
+    }
+    const request = /^@([\w-]+)\s+(\w+)(.*)$/u.exec(line);
+    if (request) {
+      const parsed = step(request[2]! + request[3]!);
+      calls.push({
+        process: request[1]!,
+        input: parsed.program,
+        args: parsed.args,
+        name: parsed.name,
+      });
+      continue;
+    }
     const use = /^from\s+(\S+)\s+use\s+(.+)$/u.exec(line);
     if (use !== null)
       uses.push({ folder: use[1]!, names: use[2]!.split(",").map((name) => name.trim()) });
@@ -243,7 +264,7 @@ export const parse = (text: string): Script => {
   }
   if (outputs.some((field) => !/^\w+$/u.test(field)) || new Set(outputs).size !== outputs.length)
     throw new ParseError("outputs must be distinct field names");
-  return { uses, args, inputs, outputs, steps, edges };
+  return { uses, requires, calls, args, inputs, outputs, steps, edges };
 };
 
 /**
@@ -265,7 +286,7 @@ export const resolve = (
     if (!script.args.some((arg) => arg.name === name))
       throw new ParseError(`the script takes no --${name}`);
   }
-  const steps = script.steps.map((one) => ({
+  const fill = <S extends Call | Step>(one: S) => ({
     ...one,
     args: Object.fromEntries(
       Object.entries(one.args).map(([flag, value]) => {
@@ -275,7 +296,9 @@ export const resolve = (
         return [flag, filled];
       }),
     ),
-  }));
+  });
+  const steps = script.steps.map(fill);
+  const calls = script.calls.map(fill);
   const whole = (loose: Loose, prior?: Loose): Target => {
     if (loose._tag === "hole") {
       const destination =
@@ -329,5 +352,5 @@ export const resolve = (
     };
   });
   // The budget is a room setting, not the script's: the flow that starts the script fills it in.
-  return { steps, edges, inputs, outputs: script.outputs, budget: null };
+  return { steps, calls, edges, inputs, outputs: script.outputs, budget: null };
 };
