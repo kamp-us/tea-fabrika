@@ -2,7 +2,7 @@
 summary: How fabsh draws a room inside one pane, from the log, the prompt and a waiting question to refusals, endings, the process list, colors and completion.
 ---
 
-**Proposed 2026-12-18.**
+**Approved 2026-12-18.**
 
 How fabsh, the shell of kalfa, draws a room inside one pane: the room's log, the line you type, a question that waits on
 you, a notice, a refusal, a step that ended, the process list, a sign that someone is working, colors, and completion
