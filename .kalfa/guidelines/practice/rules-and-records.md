@@ -83,7 +83,8 @@ a reader   -> reads the home; git log is its history; the comment or the record 
   record that is partly out of date is edited in place, in the pull request that changes what it
   explains. A record says only what holds now: it carries no status, and Git keeps what it said
   before. A decision whose work is only planned is not in the folder: it lives on its ticket
-  ([3731](../../decisions/3731-while-work-is-planned-a-decision-lives-on-its-ticket.md)).
+  ([3731](../../decisions/3731-while-work-is-planned-a-decision-lives-on-its-ticket.md)),
+  and it changes no record until the pull request that builds it.
 - **Why:** the ADR format this repo copies says to "write a new ADR for the new decision, list the
   old approach in its Considered Options" and to "delete the old ADR. Git keeps it"
   ([ADR format](../../../.agents/skills/domain-modeling/ADR-FORMAT.md)).

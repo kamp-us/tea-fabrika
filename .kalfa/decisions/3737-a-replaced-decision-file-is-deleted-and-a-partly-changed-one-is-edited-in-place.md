@@ -28,5 +28,6 @@ Git keeps every earlier text, so a kept file or a pointer adds upkeep and no his
   link in the repo. A link from a ticket comment is not checked.
 - A file says only what holds now. What it said before is read with `git log --follow`.
 - A choice replaced by one that fails the tests for a decision gets no new file, and its old file is still deleted.
-- **Not decided here:** when a ruling made while work is planned ends part of an existing decision file, whether that
-  file is edited at once or in the pull request that builds the ruling.
+- A ruling made while work is planned changes no decision file. A file that the ruling will end, in whole or in part,
+  stands until the pull request that builds the ruling edits or deletes it. Until then the file says what is built,
+  the ticket's answer says what is planned, and the answer names the file and the line it ends.
