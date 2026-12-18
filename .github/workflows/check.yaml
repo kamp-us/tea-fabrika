@@ -31,7 +31,7 @@ concurrency:
   group: check-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# The checkout's read and nothing more: no job cancels, pushes or asks GitHub for anything.
+# The checkout's read by default. The freeze and release jobs add their own reads.
 permissions:
   contents: read
 
@@ -255,6 +255,9 @@ jobs:
   release:
     needs: [freeze]
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      checks: read
     steps:
       # Every commit and tree, so `status --since` can diff the base.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -269,10 +272,36 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
         run: pnpm exec changeset status --since="$BASE"
+      # pkg.pr.new rejects a second upload for the same head. Trust only its App's success on that exact commit.
+      - name: look for the test release
+        id: lookup
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |-
+          name="Continuous Releases"
+          published=$(gh api --paginate -X GET "repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA/check-runs" \
+            -f filter=all -f check_name="$name" |
+            jq -sr --arg sha "$HEAD_SHA" --arg name "$name" 'any(.[].check_runs[];
+              .head_sha == $sha and .app.slug == "pkg-pr-new" and .name == $name and
+              .status == "completed" and .conclusion == "success")')
+          echo "published=$published" >> "$GITHUB_OUTPUT"
+      # Even a retry must run each published package's prepack checks.
+      - name: rebuild the test release
+        if: steps.lookup.outputs.published == 'true'
+        run: |-
+          for manifest in kalfa/*/package.json; do
+            private=$(jq -r '.private' "$manifest")
+            if [ "$private" != true ]; then
+              pnpm --dir "${manifest%/*}" pack --dry-run
+            fi
+          done
       # zizmor's trusted-publishing audit reads any `publish` as a registry upload with a token. pkg.pr.new takes no
       # token and has no trusted publishing to use: its GitHub App checks this run itself.
       - name: test release
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        if: steps.lookup.outputs.published == 'false'
         run: pnpm exec pkg-pr-new publish --pnpm --comment=off './kalfa/*' # zizmor: ignore[use-trusted-publishing]
 
   # The one required check (GitHub's ruleset for main requires it). It needs every other job and runs even when one

@@ -122,8 +122,8 @@ A line that brings outside names in, for a script or for the person who typed it
 _Avoid_: import, include, require, source
 
 **`args` line**:
-The line where a script names each of its own args and borrows each type from a program's declared arg, such as
-`args --ticket build.ticket`. An arg is always written `--name value`, never by position.
+The line where a script names every arg it takes. Each arg gets its type from its uses (`args --ticket`) or from a
+named program's declared arg (`args --ticket build.ticket`). A caller supplies each arg as `--name value`.
 _Avoid_: params, flags, options
 
 **`outputs` line**:
