@@ -249,7 +249,9 @@ words are ours. The client names no operation: each entry point declares the Git
   of that process's inputs. A program never knows which pane, workspace or window shows it.
 - **Pane vs view:** a pane (Window) is a rectangle of a workspace; a view (Program) is what draws one process's
   outputs. A pane shows a view.
-- **Pane vs terminal:** a pane is the rectangle; a terminal is one fabsh with its jobs, which a pane may show.
+- **Pane vs terminal:** a pane (Window) is the rectangle; a terminal (Window, designed) is what stands between a
+  terminal program and the pane that shows it: it takes the program's bytes, keeps their rows and gives the pane the
+  rows to draw.
 - **Key row vs binding:** a key row (Program) is the keys a view suggests for one of its inputs; a binding (Keys) is
   what a window loads from it, with a person's own bindings laid over.
 - **Layer vs layer:** a layer (Window) is one level of what a window stacks; a layer in the code's lint is a module's
@@ -354,8 +356,9 @@ Borders that are still fuzzy, one line each.
   and hands it to the root program. Whether one is a case of the other is not settled.
 - **Session vs session:** a session (Agents, fabsh) is one conversation with one harness. The folder tree answer also
   says a person's session for what one person's `use` lines hold at the prompt. Not settled.
-- **Terminal vs prompt:** Window says a terminal is one fabsh with its jobs. fabsh is now one process per open prompt
-  and owns nothing (3595), so it has no jobs. Window's word waits on the screen ticket.
+- **Terminal vs prompt:** a prompt (fabsh) is where one person types lines, and each open prompt is one fabsh process.
+  A terminal (Window, designed) is what draws a terminal program's bytes for a pane. Effect's `Terminal` is a third
+  thing: what a program uses to talk to the terminal it runs in.
 - **Join vs `join`:** joining (Rooms) makes someone a member of a room; `join` is also the program that waits for two
   things. Fine until joining a room gets a typed spelling.
 - **Entry vs entry:** an entry (Ledger) is one item kept in a stream; an entry (kalfa OS) is one name in a room. Whether
