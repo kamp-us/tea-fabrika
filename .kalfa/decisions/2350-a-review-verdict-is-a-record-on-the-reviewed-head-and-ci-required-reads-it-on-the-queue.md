@@ -1,3 +1,7 @@
+---
+status: amended by ADR-0095
+---
+
 # A review verdict is a record on the reviewed head, and `ci-required` reads it on the merge queue
 
 Today a review verdict lives only in the lead's chat, so nothing ties it to the code it judged, and code pushed after the

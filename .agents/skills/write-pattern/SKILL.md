@@ -5,8 +5,7 @@ description: Write or re-ground one `.kalfa/patterns/<name>.md` doc, the record 
 
 # write-pattern
 
-`.kalfa/patterns/` says **how the code is shaped now**. A decision that describes an old world is
-history doing its job. A pattern doc that describes an old world is a trap. So the whole skill is
+`.kalfa/patterns/` says **how the code is shaped now**. A pattern doc that describes an old world is a trap. So the whole skill is
 one question asked twice: is this true of the source right now, and will a reader who cannot check
 still be right tomorrow?
 
