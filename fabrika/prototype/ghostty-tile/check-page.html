@@ -1,0 +1,23 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>ghostty-tile checks</title>
+<pre id="out">running...</pre>
+<script type="module">
+  import { runChecks } from "./checks.mjs";
+  import { loadGhostty } from "./core.mjs";
+  const name = new URLSearchParams(location.search).get("wasm") ?? "ghostty-vt-1.1.0-small.wasm";
+  const lines = [];
+  try {
+    const g = await loadGhostty(`./wasm/${name}`); // the module is fetched by URL here
+    const results = await runChecks(g, (l) => lines.push(l));
+    window.__done = { lines, results, ua: navigator.userAgent };
+  } catch (e) {
+    window.__done = {
+      lines,
+      results: [false],
+      error: String(e && e.stack ? e.stack : e),
+      ua: navigator.userAgent,
+    };
+  }
+  document.getElementById("out").textContent = lines.join("\n");
+</script>
