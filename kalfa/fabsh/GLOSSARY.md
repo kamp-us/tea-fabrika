@@ -31,8 +31,8 @@ line at a time. A line that fails is reported and skipped, so a broken profile n
 _Avoid_: rc file, dotfile, settings
 
 **Step**:
-A line that starts a process from a program, such as `review --by $by as reviewer`, and the process it started. A flow
-owns its steps, and they end when the flow is gone for good.
+A line that starts a process, such as `review --by $by as reviewer` or a **named call**, and the process it started.
+A flow owns its steps, and they end when the flow is gone for good.
 _Avoid_: job, task, stage, node; a step in Program's sense, which is handling one message
 
 **Edge**:
@@ -58,13 +58,13 @@ between turns. It asks and never stops a flow by itself.
 _Avoid_: cap, limit, worst case, quota
 
 **Ending**:
-How a flow says it is over: `done` is success, and `stopped` is an error the author planned for, or a step that
-`ended` with no line for it. A script writes it with a bang on the right of an arrow, `-> done!` or `-> stopped!`. In
-fabsh `!` means final. In Erlang it means send.
+A final event of a flow, declared with its fields on the **`outputs` line** and written with a bang on the right of
+an arrow, such as `-> found!` or `-> missing!`. The event name is the author's choice, and `done!` and `stopped!`
+are conventions. In fabsh `!` means final. In Erlang it means send.
 _Avoid_: exit, finish, fail; `released`, which is about a name and is no ending
 
 **Why**:
-The one optional field of `stopped!`, free text.
+Free text explaining a result or a question, such as the `why` in a declared `missing { why }` **ending**.
 _Avoid_: reason (one value from a fixed list, as in Program's exit reason and Agents' stop reason), message, error
 
 **Question**:
@@ -82,7 +82,7 @@ _Avoid_: hole, error, rejection; denied (Permissions' word for a failed check); 
 
 **`ended`**:
 The last event of a step that is gone for good: its restarts ran out, or someone stopped or killed it. It carries
-Program's exit reason, and a script with no line for it takes its `stopped` ending.
+Program's exit reason. What replaces the old `stopped` fallback when a script has no line for `ended` remains open.
 _Avoid_: hole, died, crashed; down (Program's down message is what a watcher gets when one pid ends); ending, which is
 how a flow says it is over
 
@@ -92,20 +92,27 @@ name is not an actor, and neither is a program or a room.
 _Avoid_: member, which is who joined a room (Rooms); subject, which holds a relation (Permissions); target, recipient
 
 **Name**:
-A label people type for an **actor**. A process gets its name with `as`: that name is optional, and a process without
-one cannot be reached with `@`. A name lives in a flow or at the top, and a room scopes none. It is looked up once,
-when the line is read: a send means the process's id, never its name.
+A label people type for an **actor**. A process gets its name with `as`: an ordinary program step may leave it out, and a
+**named call** requires it. A process without a name cannot be reached with `@`. A name lives in a flow or at the top,
+and a room scopes none. It is looked up once, when the line is read: a send means the process's id, never its name.
 _Avoid_: address, handle, alias; id, which is what a process is (Program)
 
 **Released**:
-The event every name has for the moment its process is gone for good, when anyone can take the name again. It is
-separate from any ending, and a name is never reused silently.
+The event every name has for the moment its process is gone for good. A local name is then free to take again, while
+a project name stays reserved for its project and `root` stays reserved for the root program. The event is separate
+from any ending, and a name is never reused silently.
 _Avoid_: freed, expired, closed; `release`, which is no typed line
 
 **Typed input**:
 A line that starts with `@name` and sends that process one input, such as `@builder fix --notes "rename the flag"`.
-There are no bare input words.
+It has no trailing `as <name>`, and there are no bare input words.
 _Avoid_: command, slash command, tell
+
+**Named call**:
+A **step** that creates a short-lived **actor** with a required `as <name>`, such as
+`@tracker read --ticket $ticket as lookup`.
+Its process makes one call, waits for its matching reply and emits the result.
+_Avoid_: label for a reply, typed input, which sends to an existing actor
 
 **`#` line**:
 A line that starts with `#` and makes a **post** (Rooms' word) in the room. A quiet comment starts with `//`.
@@ -118,7 +125,8 @@ _Avoid_: tag, notify, highlight
 
 **`use` line**:
 A line that brings outside names in, for a script or for the person who typed it: `from <room> use <names>`, or
-`use <names>` for the room the line is in.
+`use <names>` for the room the line is in when bringing in programs or scripts. `use @tracker` requires a shared
+project **actor**.
 _Avoid_: import, include, require, source
 
 **`args` line**:
@@ -127,8 +135,8 @@ named program's declared arg (`args --ticket build.ticket`). A caller supplies e
 _Avoid_: params, flags, options
 
 **`outputs` line**:
-The optional **Line** in a **Script** that names the fields its flow promises on success. The `done` event carries
-their values when the flow finishes.
+The **Line** in a **Script** that declares every **ending** and the fields promised for that ending. The one final
+event emitted when the flow finishes carries the declared fields for that answer.
 _Avoid_: results, return value, an event to wait for
 
 **fabsh word**:
