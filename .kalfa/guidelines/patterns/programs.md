@@ -143,7 +143,7 @@ Esc               at the inbox's top level: focus goes back to t1, by the focus 
   (`compare`, as Unix's `diff`).
 - **Designed.** Small letters, about 2 to 9 of them, no abbreviation. The length is advice, since two good names break
   it.
-- **Designed.** None of [fabsh's seven words](../programs/fabsh.md#the-seven-words), nor `use` or `from`, can be a program's name ([3610](https://github.com/kamp-us/tea-fabrika/issues/3607#issuecomment-7695866684), [3582](https://github.com/kamp-us/tea-fabrika/issues/3571#issuecomment-7691006706)), and no
+- **Designed.** None of [fabsh's reserved words](../programs/fabsh.md#the-nine-words), nor `use` or `from`, can be a program's name ([3610](https://github.com/kamp-us/tea-fabrika/issues/3607#issuecomment-7695866684), [3582](https://github.com/kamp-us/tea-fabrika/issues/3571#issuecomment-7691006706)), and no
   pipeline step, stream or state word already has it. A bare name means exactly one program. One word is the fabsh
   word, the title, the start of the pane's accessible name, and the key open or focus matches on. Its full name is
   `<pack>/<program>` ([decision 3430](../../decisions/3430-a-pack-is-a-dependency-a-project-lists-pins-and-locks.md)).
