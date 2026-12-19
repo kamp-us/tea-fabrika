@@ -1,0 +1,127 @@
+{
+  "started": 1797664358538,
+  "observed": [
+    {
+      "at": 1797664358655,
+      "retry": 0,
+      "isRetry": false
+    },
+    {
+      "at": 1797664360749,
+      "retry": 1,
+      "isRetry": true
+    },
+    {
+      "at": 1797664365381,
+      "retry": 2,
+      "isRetry": true
+    },
+    {
+      "at": 1797664374852,
+      "retry": 3,
+      "isRetry": true
+    },
+    {
+      "at": 1797664391495,
+      "retry": 4,
+      "isRetry": true
+    },
+    {
+      "at": 1797664424929,
+      "retry": 5,
+      "isRetry": true
+    },
+    {
+      "at": 1797664498026,
+      "retry": 6,
+      "isRetry": true
+    }
+  ],
+  "alarm": null,
+  "before": [],
+  "afterHeal": [],
+  "attemptsBeforeRearm": [
+    {
+      "at": 1797664358655,
+      "retry": 0,
+      "isRetry": false
+    },
+    {
+      "at": 1797664360749,
+      "retry": 1,
+      "isRetry": true
+    },
+    {
+      "at": 1797664365381,
+      "retry": 2,
+      "isRetry": true
+    },
+    {
+      "at": 1797664374852,
+      "retry": 3,
+      "isRetry": true
+    },
+    {
+      "at": 1797664391495,
+      "retry": 4,
+      "isRetry": true
+    },
+    {
+      "at": 1797664424929,
+      "retry": 5,
+      "isRetry": true
+    },
+    {
+      "at": 1797664498026,
+      "retry": 6,
+      "isRetry": true
+    }
+  ],
+  "afterHealAlarm": null,
+  "final": [
+    "end:letter-1"
+  ],
+  "attemptsFinal": [
+    {
+      "at": 1797664358655,
+      "retry": 0,
+      "isRetry": false
+    },
+    {
+      "at": 1797664360749,
+      "retry": 1,
+      "isRetry": true
+    },
+    {
+      "at": 1797664365381,
+      "retry": 2,
+      "isRetry": true
+    },
+    {
+      "at": 1797664374852,
+      "retry": 3,
+      "isRetry": true
+    },
+    {
+      "at": 1797664391495,
+      "retry": 4,
+      "isRetry": true
+    },
+    {
+      "at": 1797664424929,
+      "retry": 5,
+      "isRetry": true
+    },
+    {
+      "at": 1797664498026,
+      "retry": 6,
+      "isRetry": true
+    },
+    {
+      "at": 1797664503994,
+      "retry": 0,
+      "isRetry": false
+    }
+  ],
+  "total": 7
+}

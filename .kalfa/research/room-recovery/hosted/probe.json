@@ -1,0 +1,9 @@
+{
+  "elapsedMs": 5224,
+  "inboxes": [1, 1],
+  "control": ["end:letter-1"],
+  "stalled": [],
+  "rearmed": ["end:letter-1"],
+  "afterExtraAlarms": ["end:letter-1"],
+  "total": 7
+}
