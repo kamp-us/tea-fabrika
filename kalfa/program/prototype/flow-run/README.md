@@ -1,6 +1,11 @@
 # Landing flow compiler experiment
 
-[The Tracker call experiment](calls/README.md) tries a named request and a reusable reader in the current landing example.
+**[Replay the Tracker experiments](EXPERIMENTS.md)** or [read the decision](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7864097813).
+The notes below describe the experiment as it ran. The [later question rule](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7830992315)
+requires an explicit destination even after `then`. The [later examples](calls/ordinary/README.md) use
+ordinary steps in place of [named calls](calls/README.md).
+
+## Original experiment
 
 The [language guide](../../../../.kalfa/guidelines/programs/fabsh.md) already gives `land` a public `fix` input and requires the checker to find an answer for every question, even inside called scripts. It also says a used-up cap stays used up unless it has a `per` refill. How a direct question names its destination is still open.
 

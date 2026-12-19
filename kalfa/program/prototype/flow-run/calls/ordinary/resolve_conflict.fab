@@ -1,0 +1,14 @@
+from /packs/fabrika use resolve_conflict
+
+args --conflict resolve_conflict.conflict
+inputs pick choice.pick
+outputs saved    { revision }
+        stale    { why }
+        rejected { why }
+
+resolve_conflict --conflict $conflict as choice
+
+@choice: conflict -> ? -> @choice.pick
+@choice: saved    -> saved!
+@choice: stale    -> stale!
+@choice: rejected -> rejected!
