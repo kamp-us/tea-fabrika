@@ -1,0 +1,12 @@
+from /packs/fabrika use ticket_history, ticket_brief
+
+args --ticket
+outputs found   { brief }
+        missing { why }
+
+ticket_history --ticket $ticket as history
+ticket_brief as brief
+
+@history: loaded  -> @brief.make
+@history: missing -> missing!
+@brief: ready     -> found!

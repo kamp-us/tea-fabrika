@@ -1,0 +1,42 @@
+from /packs/fabrika use read_ticket, write, push, ci, review, deliver
+use @github
+
+args   --ticket
+       --builder write.by
+       --reviewer review.by
+inputs fix builder.fix
+outputs landed    { head }
+        missing   { why }
+        failed    { why }
+        canceled  { account }
+        replaced  { head }
+        withdrawn { account }
+
+read_ticket --ticket $ticket as lookup
+write --by $builder as builder
+push --ticket $ticket as publisher
+ci as ci
+review --by $reviewer as reviewer
+deliver as merger
+
+@lookup: found     -> @builder.write
+@lookup: missing   -> missing!
+@builder: ready    -> @publisher.push
+@builder: stuck    -> @builder.fix { notes: why } max 1
+                      then -> failed!
+@publisher: pushed -> @ci.check
+@publisher: failed -> failed!
+@ci: passed         -> @reviewer.check
+@ci: failed         -> @builder.fix { notes: why } max 3 per @reviewer: changes
+                       then -> failed!
+@ci: canceled       -> canceled!
+@reviewer: changes  -> @builder.fix max 2
+                       then -> ? -> @builder.fix
+@reviewer: approved -> @merger.ready
+@reviewer: stuck    -> failed!
+@merger: landed     -> landed!
+@merger: failed     -> @builder.fix { notes: why } max 1
+                       then -> failed!
+@merger: replaced   -> @ci.check max 3
+                       then -> replaced!
+@merger: withdrawn  -> withdrawn!

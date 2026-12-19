@@ -7,16 +7,24 @@ import { DatabaseSync } from "node:sqlite";
 import { landArgs } from "../../landing/programs.ts";
 import { project, registry } from "../fixtures.ts";
 import { compileEndings, projectOutput } from "./compile.ts";
-const services = { ...project, github: {} };
+const ordinary = process.argv.includes("--ordinary");
+const { leaves, folder } = ordinary
+  ? await import("../ordinary/programs.ts")
+  : { leaves: registry };
+const services = ordinary ? { github: {} } : { ...project, github: {} };
+const directory = new URL(ordinary ? "../ordinary/" : "./", import.meta.url);
 const reader = compileEndings(
   "read_ticket",
-  readFileSync(new URL("./read_ticket.fab", import.meta.url), "utf8"),
-  registry,
+  readFileSync(new URL("read_ticket.fab", directory), "utf8"),
+  leaves,
   { ticket: "7" },
   services,
 );
-const source = readFileSync(new URL("./land.fab", import.meta.url), "utf8");
-const programs = { ...registry, read_ticket: reader.visible };
+const source = readFileSync(new URL("land.fab", directory), "utf8");
+const programs = {
+  ...leaves,
+  read_ticket: ordinary ? { ...reader.visible, folder } : reader.visible,
+};
 // The caller explicitly decides to stop on a terminal exit for this trial.
 // The added route and empty stopped output make the effect observable.
 const land = compileEndings(
@@ -30,11 +38,18 @@ const land = compileEndings(
 assert.deepEqual(reader.diagnostics, []);
 assert.deepEqual(land.diagnostics, []);
 assert.equal(land.data.edges.length, 17);
+if (ordinary) {
+  assert.equal(reader.data.calls.length, 0);
+  assert.equal(land.data.calls.length, 0);
+}
 
 const brief = { ticket: 7, revision: 2, title: "Help text", criteria: ["Keep --help"] };
-const found = projectOutput(reader.data.edges.find((edge) => edge.event === "found").target, {
-  brief,
-});
+const found = projectOutput(
+  reader.data.edges.find((edge) => edge.target.event === "found").target,
+  {
+    brief,
+  },
+);
 const defect = { event: "ended", final: true, payload: { reason: "defect" } };
 const shutdown = { event: "ended", final: true, payload: { reason: "shutdown" } };
 
