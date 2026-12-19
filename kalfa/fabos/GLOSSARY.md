@@ -39,12 +39,13 @@ The point when a **program version** becomes the project's choice for new work.
 _Avoid_: approval, installation
 
 **External installer**:
-The tool outside the project **computer** for both first installation and emergency repair.
-A repair preserves the project's saved work.
+The one tool outside the project **computer** that applies every host change. The project authorizes ordinary
+deployments, and the **host owner** authorizes first installation and emergency repair.
 _Avoid_: deployment program, repair tool
 
 **Host owner**:
-The person who can approve the **external installer**'s exact plan through the hosting system's controls.
+The person who can use the hosting system's controls to approve the exact plan for first installation or
+emergency repair.
 _Avoid_: owner (the one who controls a **room**'s **access**), project owner
 
 **Bundle hash**:
