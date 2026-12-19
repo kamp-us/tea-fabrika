@@ -1,0 +1,901 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>When does land.fab finish?</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --surface: light-dark(#fcfcfd, #111113);
+        --card: light-dark(#f0f0f3, #212225);
+        --border: light-dark(#c4c7cd, #54565f);
+        --text: light-dark(#1c2024, #edeef0);
+        --muted: light-dark(#565a61, #b7bac2);
+        --blue: light-dark(#264abf, #93adff);
+        --button: #3259cf;
+        --done: light-dark(#246332, #91dc9d);
+        --stuck: light-dark(#a22437, #ffadab);
+        font:
+          15px/1.5 system-ui,
+          -apple-system,
+          sans-serif;
+        background: var(--surface);
+        color: var(--text);
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+      }
+      main {
+        max-width: 780px;
+        margin: auto;
+        padding: 24px 24px 48px;
+      }
+      h1 {
+        font-size: clamp(23px, 5vw, 28px);
+        line-height: 1.2;
+        margin: 5px 0 8px;
+      }
+      h2 {
+        font-size: 18px;
+        margin: 0 0 8px;
+      }
+      h3 {
+        font-size: 15px;
+        margin: 0 0 4px;
+      }
+      p {
+        margin: 0 0 8px;
+      }
+      .quiet,
+      dt {
+        color: var(--muted);
+      }
+      .quiet {
+        font-size: 13px;
+      }
+      .row {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+      }
+
+      .card {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 10px 12px;
+        overflow-wrap: anywhere;
+      }
+
+      .sample {
+        margin: 12px 0 16px;
+        font-size: clamp(12px, 3.48vw, 15px);
+        line-height: 1.75;
+      }
+      .route {
+        display: block;
+        overflow-wrap: anywhere;
+        font-size: 14px;
+        color: var(--blue);
+        margin-top: 8px;
+      }
+      .route:empty {
+        display: none;
+      }
+
+      #free {
+        padding: 4px 0;
+      }
+      #free[open] {
+        padding-bottom: 16px;
+      }
+      #free summary {
+        color: var(--blue);
+      }
+      .guide h2 {
+        font-size: 14px;
+        color: var(--muted);
+      }
+      .guide .actions {
+        align-items: center;
+      }
+      .guide .primary {
+        min-width: 195px;
+      }
+      button[aria-pressed="true"] {
+        box-shadow: inset 0 -2px 0 var(--blue);
+      }
+      .done {
+        color: var(--done);
+      }
+      .stuck {
+        color: var(--stuck);
+      }
+      nav,
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+      nav {
+        margin-bottom: 12px;
+      }
+      button {
+        font: inherit;
+        color: inherit;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        min-height: 44px;
+        padding: 8px 12px;
+        cursor: pointer;
+        text-align: left;
+      }
+      button:hover {
+        background: var(--card);
+      }
+      button[aria-pressed="true"] {
+        border-color: var(--blue);
+        color: var(--blue);
+        font-weight: 600;
+      }
+      .primary {
+        background: var(--button);
+        color: white;
+        border-color: var(--button);
+        font-weight: 600;
+      }
+      .primary:hover {
+        background: #2347ac;
+      }
+      :focus-visible {
+        outline: 3px solid var(--blue);
+        outline-offset: 3px;
+      }
+      .guide {
+        border-top: 1px solid var(--border);
+        padding: 12px 0 0;
+      }
+      .guide .actions {
+        margin: 10px 0 12px;
+      }
+      .result {
+        padding: 10px 12px;
+        border: 1px solid var(--border);
+        border-left: 4px solid var(--blue);
+        border-radius: 4px;
+      }
+      .result p {
+        margin: 4px 0 0;
+      }
+      section,
+      details {
+        padding: 16px 0;
+        border-top: 1px solid var(--border);
+      }
+      header + section {
+        border-top: 0;
+        padding-top: 0;
+      }
+      dl {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 12px;
+        margin: 12px 0 0;
+      }
+      dt {
+        font-size: 13px;
+      }
+      dd {
+        margin: 0;
+        font-weight: 600;
+        overflow-wrap: anywhere;
+      }
+      .report {
+        margin: 12px 0 8px;
+      }
+      .history {
+        margin: 8px 0 0;
+        padding-left: 24px;
+      }
+      .history li {
+        margin: 4px 0;
+      }
+      summary {
+        cursor: pointer;
+        font-weight: 600;
+        min-height: 44px;
+        align-content: center;
+      }
+      pre {
+        background: var(--card);
+        border-radius: 6px;
+        padding: 12px;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        font-size: 13px;
+      }
+      code {
+        overflow-wrap: anywhere;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      @media (max-width: 480px) {
+        main {
+          padding: 16px 12px 32px;
+        }
+
+        .guide .actions .primary {
+          flex: 1;
+          min-width: 155px;
+        }
+        nav button {
+          flex-grow: 1;
+        }
+      }
+      @media (forced-colors: active) {
+        button[aria-pressed="true"] {
+          border: 2px solid Highlight;
+        }
+        .primary {
+          border: 2px solid ButtonText;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <p class="quiet">kalfa / land.fab / Prototype</p>
+        <h1>When does land.fab finish?</h1>
+        <p>
+          A push starts a check. A merge ends the flow. Watch the same builder handle two fixes.
+        </p>
+        <pre
+          class="sample"
+          aria-label="Two routes from land.fab"
+        ><code>@builder: pushed  -&gt; @ci.check
+@merger: landed   -&gt; done!</code></pre>
+      </header>
+
+      <section aria-labelledby="progress">
+        <nav aria-label="Walkthroughs">
+          <button data-scenario="0" aria-pressed="true">Two fixes</button>
+          <button data-scenario="1" aria-pressed="false">A stuck fix</button>
+          <button data-scenario="2" aria-pressed="false">No answer</button>
+        </nav>
+        <div class="guide">
+          <h2 id="progress"></h2>
+          <p id="step-text"></p>
+          <div class="actions">
+            <button class="primary" id="next" aria-describedby="step-text"></button>
+            <button id="reset">Start over</button>
+          </div>
+        </div>
+        <div class="result" role="status" aria-atomic="true">
+          <strong id="outcome"></strong>
+          <p id="detail"></p>
+          <code class="route" id="route"></code>
+        </div>
+      </section>
+
+      <details id="free">
+        <summary>Try actions in any order</summary>
+        <p>
+          Try pushing the same commit twice. Then replay an old event and compare the number of CI
+          checks.
+        </p>
+        <div class="actions" id="free-actions">
+          <button data-action="start">Start builder</button>
+          <button data-action="push">Push next head</button>
+          <button data-action="fix">Review requests a fix</button>
+          <button data-action="replay">Replay first fix report</button>
+          <button data-action="stuck">Report stuck</button>
+          <button data-action="same">Push the same head again</button>
+          <button data-action="merge">Approve and merge</button>
+          <button data-action="silent">Return without reporting</button>
+        </div>
+      </details>
+      <section aria-labelledby="state-title">
+        <h2 id="state-title">Who is still running?</h2>
+        <div class="row">
+          <div class="card">
+            <h3>Current fix</h3>
+            <strong id="fix-state"></strong>
+            <p id="fix-notes"></p>
+          </div>
+          <div class="card">
+            <h3>Builder process</h3>
+            <strong id="builder-state"></strong>
+            <p id="builder-count"></p>
+          </div>
+        </div>
+        <dl>
+          <div>
+            <dt>Latest head</dt>
+            <dd id="head"></dd>
+          </div>
+          <div>
+            <dt>CI checks sent</dt>
+            <dd id="checks"></dd>
+          </div>
+          <div>
+            <dt>Automatic stuck retries</dt>
+            <dd id="retries"></dd>
+          </div>
+          <div>
+            <dt>Final answer from land.fab</dt>
+            <dd id="land"></dd>
+          </div>
+        </dl>
+        <div class="report card">
+          <h3>Latest builder event</h3>
+          <p class="quiet">
+            These examples track which fix ran. An ordinary fix can report several events or stay
+            silent.
+          </p>
+          <p id="report"></p>
+          <p class="quiet" id="message-id"></p>
+          <div class="row">
+            <div>
+              <strong>What caused it</strong>
+              <p id="fix-result"></p>
+            </div>
+            <div>
+              <strong>What land.fab did</strong>
+              <p id="builder-event"></p>
+            </div>
+          </div>
+        </div>
+        <h3>Builder events so far</h3>
+        <ol id="history" class="history"></ol>
+      </section>
+
+      <details id="proposal">
+        <summary>Build.ts · one input, two events, no final answers</summary>
+        <p>
+          Build can receive more work after either event. The empty <code>outputs</code> map says it
+          declares no final answer.
+        </p>
+        <pre>
+// Throwaway. The checker can read this file without loading either builder.
+import { Schema } from "effect";
+
+import * as Program from "./program.ts";
+
+const Ticket = Schema.Int.pipe(Schema.brand("ticket"));
+const Agent = Schema.String.pipe(Schema.brand("agent"));
+export const Commit = Schema.String.pipe(Schema.brand("git.commit"));
+
+export const Build = Program.make("build", {
+  args: { ticket: Ticket, by: Agent },
+  inputs: { fix: Schema.Struct({ notes: Schema.String }) },
+  events: {
+    pushed: Schema.Struct({ head: Commit }),
+    stuck: Schema.Struct({ why: Schema.String }),
+  },
+  outputs: {},
+});
+</pre>
+      </details>
+      <details id="listing">
+        <summary>land.fab · done and stopped are final answers</summary>
+        <p>
+          The exclamation mark ends the script that contains it. The flow takes the head from the
+          merger’s event when it ends with <code>done!</code>.
+        </p>
+        <pre>
+// land.fab: one ticket to a merged pull request
+from /packs/fabrika use build, ci, review, deliver
+use @tracker
+use @github
+
+args   --ticket build.ticket
+       --builder build.by
+       --reviewer review.by
+inputs fix builder.fix
+outputs done    { head }
+        stopped {}
+
+build --ticket $ticket --by $builder as builder
+ci as ci
+review --by $reviewer as reviewer
+deliver as merger
+
+@builder: pushed    -&gt; @ci.check
+@builder: stuck     -&gt; @builder.fix { notes: why } max 1
+                       then -&gt; stopped!
+@ci: passed         -&gt; @reviewer.check
+@ci: failed         -&gt; @builder.fix { notes: why } max 3 per @reviewer: changes
+                       then -&gt; stopped!
+@ci: canceled       -&gt; stopped!
+@reviewer: changes  -&gt; @builder.fix max 2
+                       then -&gt; ? -&gt; @builder.fix
+@reviewer: approved -&gt; @merger.ready
+@reviewer: stuck    -&gt; stopped!
+@merger: landed     -&gt; done!
+@merger: failed     -&gt; @builder.fix { notes: why } max 1
+                       then -&gt; stopped!
+@merger: replaced   -&gt; @ci.check max 3
+                       then -&gt; stopped!
+@merger: withdrawn  -&gt; stopped!
+</pre>
+      </details>
+      <details id="nested">
+        <summary>build.fab · the same public events from a flow</summary>
+        <p>
+          The push line reports an ordinary event and leaves the flow running. This script has no
+          <code>outputs</code> line.
+        </p>
+        <pre>
+from /packs/fabrika use research, implement, verify, push
+use @tracker
+use @github
+
+args   --ticket --by
+inputs fix researcher.fix
+
+@tracker read --ticket $ticket as lookup
+research --by $by as researcher
+implement --by $by as writer
+verify as verifier
+push --ticket $ticket as publisher
+
+@lookup: found     -&gt; @researcher.study
+@lookup: missing   -&gt; stuck { why: why }
+@researcher: ready -&gt; @writer.write
+@researcher: stuck -&gt; stuck { why: why }
+@writer: ready     -&gt; @verifier.check
+@writer: stuck     -&gt; stuck { why: why }
+@verifier: passed  -&gt; @publisher.push
+@verifier: failed  -&gt; stuck { why: why }
+@publisher: pushed -&gt; pushed { head: head }
+@publisher: failed -&gt; stuck { why: why }
+</pre>
+      </details>
+      <details id="lookup">
+        <summary>read_ticket.fab · one lookup ends, Tracker stays up</summary>
+        <p>
+          Here <code>found!</code> or <code>missing!</code> finishes the reader. The project’s
+          Tracker can serve the next request.
+        </p>
+        <pre>
+use @tracker
+
+args --ticket
+outputs found   { brief }
+        missing { why }
+
+@tracker read --ticket $ticket as request
+
+@request: found   -&gt; found!
+@request: missing -&gt; missing!
+</pre>
+      </details>
+      <details id="implementation">
+        <summary>How the direct handler runs a fix</summary>
+        <pre>
+// Throwaway. The whole public handler table, with one private effect.
+import { Effect } from "effect";
+
+import { Build } from "./Build.ts";
+import { Work } from "./turn.ts";
+
+export const direct = Build.toLayer(
+  Effect.gen(function* () {
+    const work = yield* Work;
+    return Build.of((args, publish) =&gt;
+      Effect.gen(function* () {
+        const attempt = (notes: string | null) =&gt;
+          work({ ...args, notes }).pipe(Effect.map(publish));
+        yield* attempt(null);
+        return { fix: ({ notes }) =&gt; attempt(notes) };
+      }),
+    );
+  }),
+);
+</pre>
+      </details>
+      <details id="state-json">
+        <summary>Inspect trial state (JSON)</summary>
+        <pre id="json"></pre>
+      </details>
+      <footer class="quiet">
+        A simulation with scripted work. The browser does not push code or run CI. The message and
+        event IDs illustrate the example. A plain fix input makes no promise about receiving an
+        answer.
+      </footer>
+    </main>
+    <script>
+      function initial() {
+        return {
+          builder: "not started",
+          starts: 0,
+          pending: null,
+          fixes: [],
+          reports: [],
+          checks: 0,
+          head: null,
+          retries: 0,
+          reviews: 0,
+          land: "ready",
+          last: null,
+          replayed: false,
+          route: "",
+          waitingForAnswer: false,
+          outcome: "No events yet.",
+          detail: "The builder can push once during startup, before the first review.",
+        };
+      }
+
+      function reduce(previous, action) {
+        const state = structuredClone(previous);
+        state.route = "";
+        function result(outcome, detail) {
+          return { ...state, outcome, detail };
+        }
+        function request(notes, reason) {
+          const fix = {
+            id: state.fixes.length + 1,
+            messageId: "m" + (state.fixes.length + 1),
+            notes,
+            reason,
+            result: null,
+          };
+          state.fixes.push(fix);
+          state.pending = fix.id;
+        }
+        if (action === "replay") {
+          const old = state.reports.find((report) => report.fix === 1);
+          if (!old) return result("No report to replay.", "First finish fix 1.");
+          state.replayed = true;
+          return result(
+            "Old report ignored. " +
+              (state.pending
+                ? "Fix " + state.pending + " is still waiting."
+                : "No fix is waiting."),
+            "We already handled event " + old.id + ". CI gets no new check.",
+          );
+        }
+        if (action === "start") {
+          if (state.starts)
+            return result("Builder already started.", "This walkthrough has one builder process.");
+          state.builder = "running";
+          state.starts++;
+          state.land = "running";
+          state.pending = 0;
+          state.route = "build --ticket $ticket --by $builder as builder";
+          return result("Builder started.", "The first bit of work starts without a fix.");
+        }
+        if (state.land !== "running")
+          return result(
+            "That action is unavailable.",
+            state.land === "ready"
+              ? "Start the builder first."
+              : "Start over to run land.fab again.",
+          );
+        if (state.waitingForAnswer)
+          return result(
+            "Review needs your input.",
+            "The next fix needs your notes. This example pauses at the question.",
+          );
+        if (action === "merge") {
+          if (state.pending !== null || !state.head)
+            return result("Nothing ready to merge.", "Finish the outstanding work first.");
+          state.land = "done";
+          state.builder = "stopped";
+          state.route = "@merger: landed -> done!";
+          return result(
+            "land.fab finished with " + state.head + ".",
+            "The merger supplied the head. The flow gave it to its caller and stopped its remaining steps.",
+          );
+        }
+        if (action === "silent") {
+          if (!state.pending) return result("No fix to run.", "Send a fix first.");
+          const fix = state.fixes.at(-1);
+          fix.silent = true;
+          state.pending = null;
+          state.land = "waiting";
+          return result(
+            "The handler returned. The flow is waiting.",
+            "No event reached CI. The declaration allows this. No final answer has been sent.",
+          );
+        }
+        if (action === "fix") {
+          if (state.pending !== null || !state.head)
+            return result("Fix held back.", "Let the current work finish first.");
+          state.route = "@reviewer: changes -> @builder.fix max 2 then -> ? -> @builder.fix";
+          if (state.reviews >= 2) {
+            state.waitingForAnswer = true;
+            return result(
+              "Review needs your input.",
+              "The two automatic fixes have already run. The flow asks for notes. This example pauses here.",
+            );
+          }
+          state.reviews++;
+          request("rename the flag", "review");
+          return result(
+            "Fix " + state.pending + " sent.",
+            state.reviews > 1
+              ? "Same notes. New message. Same running builder."
+              : "CI passed. Review asks the builder to rename the flag.",
+          );
+        }
+        const same = action === "same";
+        if (same) {
+          if (!state.head)
+            return result("No previous commit.", "Push the first head before repeating it.");
+          action = "push";
+        }
+        if (action === "push" || action === "stuck") {
+          if (state.pending === null)
+            return result("No work waiting.", "A push or stuck report must come from some work.");
+          const fixId = state.pending || null;
+          const report = {
+            id: state.reports.length + 1,
+            fix: fixId,
+            messageId: fixId ? state.fixes[fixId - 1].messageId : null,
+            event: action === "push" ? "pushed" : "stuck",
+            value:
+              action === "push"
+                ? same
+                  ? state.head
+                  : "a" + (state.checks + 1)
+                : "flag name is ambiguous",
+            check: null,
+          };
+          if (action === "push") {
+            state.route = "@builder: pushed -> @ci.check";
+            state.head = report.value;
+            state.checks++;
+            report.check = state.checks;
+          }
+          state.reports.push(report);
+          state.last = report.id;
+          if (fixId) state.fixes[fixId - 1].result = report.id;
+          state.pending = null;
+
+          if (action === "push") {
+            return result(
+              (fixId ? "Fix " + fixId + " finished." : "Startup pushed.") +
+                " @builder still running.",
+              "CI gets check " +
+                report.check +
+                " for " +
+                report.value +
+                ". " +
+                (same ? "Same head, new push." : "The flow has no final answer yet."),
+            );
+          }
+          state.route = "@builder: stuck -> @builder.fix { notes: why } max 1 then -> stopped!";
+          if (state.retries === 0) {
+            state.retries++;
+            request(report.value, "stuck retry");
+            return result(
+              (fixId ? "Fix " + fixId + " finished as stuck." : "Startup reported stuck.") +
+                " land.fab sends fix " +
+                state.pending +
+                ".",
+              "The caller uses why as the notes for its one automatic retry. The builder is still running.",
+            );
+          }
+          state.land = "stopped";
+          state.builder = "stopped";
+          return result(
+            (fixId ? "Fix " + fixId + " finished as stuck." : "Startup reported stuck.") +
+              " land.fab stopped.",
+            "The automatic retry cap is exhausted. The caller stops the builder process. No CI check.",
+          );
+        }
+        return state;
+      }
+    </script>
+    <script>
+      const common = [
+        ["start", "Start builder", "Start one builder for ticket 7."],
+        ["push", "Push a1", "Send the first commit to CI."],
+        ["fix", "Send fix 1", "CI passes. The reviewer requests a change."],
+        ["push", "Push a2", "The builder has made the change."],
+        ["fix", "Send fix 2", "The reviewer asks for the same change again."],
+        ["replay", "Replay the old push", "An old copy of the first fix’s push arrives."],
+      ];
+      const scenarios = [
+        [
+          ...common,
+          ["push", "Push a3", "The second fix has its own push."],
+          ["merge", "Merge a3", "CI passes. The reviewer approves. The merger lands the commit."],
+        ],
+        [
+          ...common,
+          ["stuck", "Report stuck", "Fix 2 gets stuck."],
+          ["stuck", "Get stuck again", "The automatic retry gets stuck too."],
+        ],
+        [
+          ...common.slice(0, 3),
+          [
+            "silent",
+            "Return silently",
+            "This builder accepts the fix and returns without reporting anything.",
+          ],
+        ],
+      ];
+      const $ = (id) => document.getElementById(id);
+      const set = (id, value) => {
+        $(id).textContent = value;
+      };
+      let scenario = 0;
+      let step = 0;
+      let manual = false;
+      let state = initial();
+
+      function render() {
+        const next = scenarios[scenario][step];
+        if (manual || !next) {
+          set("progress", manual ? "Free play" : "Walkthrough complete");
+          set(
+            "step-text",
+            manual
+              ? "Choose an action below or start over."
+              : state.land === "waiting"
+                ? "A valid input alone cannot guarantee an answer."
+                : "Only land.fab produced a final answer.",
+          );
+          $("next").hidden = true;
+        } else {
+          set("progress", "Step " + (step + 1) + " of " + scenarios[scenario].length);
+          set("step-text", next[2]);
+          set("next", next[1]);
+          $("next").hidden = false;
+        }
+        set("outcome", state.outcome);
+        set("detail", state.detail);
+        set("route", state.route);
+        $("outcome").className =
+          state.land === "done"
+            ? "done"
+            : ["stopped", "waiting"].includes(state.land)
+              ? "stuck"
+              : "";
+        const fix = state.fixes.at(-1);
+        const fixReport = fix?.result
+          ? state.reports.find((report) => report.id === fix.result)
+          : null;
+        set(
+          "fix-state",
+          fix
+            ? "Fix " +
+                fix.id +
+                (fixReport
+                  ? " finished · " + fixReport.event
+                  : fix.silent
+                    ? " returned silently"
+                    : " waiting")
+            : "No fix sent",
+        );
+        set(
+          "fix-notes",
+          fix
+            ? "“" + fix.notes + "” · " + fix.messageId
+            : state.pending === 0
+              ? "Startup in progress."
+              : "Startup needs no request.",
+        );
+        set(
+          "builder-state",
+          state.builder === "running" ? "@builder still running" : "@builder " + state.builder,
+        );
+        set(
+          "builder-count",
+          state.starts + " builder" + (state.starts === 1 ? "" : "s") + " started",
+        );
+        set("head", state.head ?? "None");
+        set("checks", state.checks);
+        set("retries", state.retries + " of 1");
+        set(
+          "land",
+          state.land === "done"
+            ? "done { head: " + state.head + " }"
+            : state.land === "stopped"
+              ? "stopped {}"
+              : "None",
+        );
+        const report = state.reports.find((report) => report.id === state.last);
+        set(
+          "report",
+          report
+            ? "Event " +
+                report.id +
+                " · " +
+                report.event +
+                " { " +
+                (report.event === "pushed" ? "head" : "why") +
+                ": " +
+                report.value +
+                " }"
+            : "Waiting for a report.",
+        );
+        set(
+          "message-id",
+          report
+            ? report.messageId
+              ? "From fix message " + report.messageId
+              : "From startup"
+            : "",
+        );
+        set("fix-result", report ? (report.fix ? "Fix " + report.fix : "Startup") : "—");
+        set(
+          "builder-event",
+          report
+            ? report.event +
+                " → " +
+                (report.check
+                  ? "CI check " + report.check
+                  : state.land === "stopped"
+                    ? "land.fab stopped"
+                    : "land.fab retry")
+            : "—",
+        );
+        $("history").replaceChildren();
+        for (const item of state.reports) {
+          const li = document.createElement("li");
+          li.textContent =
+            "Event " +
+            item.id +
+            " · " +
+            (item.fix ? "Fix " + item.fix : "Startup") +
+            " · " +
+            item.event +
+            " · " +
+            item.value +
+            (item.check ? " · CI check " + item.check : " · No CI check");
+          $("history").append(li);
+        }
+        if (!state.reports.length) {
+          const li = document.createElement("li");
+          li.textContent = "No reports yet.";
+          $("history").append(li);
+        }
+        set("json", JSON.stringify(state, null, 2));
+      }
+
+      function select(index) {
+        scenario = index;
+        step = 0;
+        manual = false;
+        state = initial();
+        $("free").open = false;
+        document.querySelectorAll("[data-scenario]").forEach((button) => {
+          button.setAttribute("aria-pressed", String(Number(button.dataset.scenario) === scenario));
+        });
+        render();
+      }
+
+      document.querySelectorAll("[data-scenario]").forEach((button) => {
+        button.addEventListener("click", () => select(Number(button.dataset.scenario)));
+      });
+      document.querySelectorAll("[data-action]").forEach((button) => {
+        button.addEventListener("click", () => {
+          manual = true;
+          state = reduce(state, button.dataset.action);
+          render();
+        });
+      });
+      $("next").addEventListener("click", () => {
+        state = reduce(state, scenarios[scenario][step][0]);
+        step++;
+        render();
+        if ($("next").hidden) $("reset").focus();
+      });
+      $("reset").addEventListener("click", () => {
+        select(scenario);
+        $("next").focus();
+      });
+      select(0);
+    </script>
+  </body>
+</html>
