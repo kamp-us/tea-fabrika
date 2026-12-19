@@ -189,8 +189,8 @@ pause of its own.
 _Avoid_: restart, unpause
 
 **Stop**:
-Ending named work for good. To stop a named **flow**, a person must confirm that exact flow and what ending it
-will do now.
+Ending named work for good. For a named **flow**, `stop @t7 --yes` confirms ending one exact run and its
+**steps**. The confirmation never carries over to a new holder of the name.
 _Avoid_: pause, cancel (what a person does to a **waiting request**)
 
 **Mode**:

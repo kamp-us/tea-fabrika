@@ -98,7 +98,8 @@ land-7> pause @t7
 land-7> resume @t7
           the same t7 continues
 land-7> stop @t7
-          Ada confirms ending this t7 and its four steps
+          fabsh asks Ada whether to end this t7 and its four steps
+land-7> stop @t7 --yes
           t7 is gone for good, its four steps end, the name t7 is free
 land-7> land --ticket 7 --builder @forge --reviewer @scout as t7
           a new process with a new id: no saved state, full caps, and
@@ -402,6 +403,9 @@ outputs found   { brief }
 - The kernel handles the [process controls](https://github.com/kamp-us/tea-fabrika/issues/3754#issuecomment-7862193635)
   `pause`, `resume`, `stop` and `kill` with the same permission checks at the prompt and through `exec`. They reach
   named work only. Neither a private step inside a script nor the room's shared flow is a target.
+- People and agents can pause or resume named work with [ordinary room access](https://github.com/kamp-us/tea-fabrika/issues/3754#issuecomment-7862251432).
+  The kernel checks `use` on the room for everyone behind the request. An agent can clear a teammate's pause.
+  Waiting work gains no budget, approval or new identity.
 - `pause @t7` holds new work in `t7` and every process it owns, at any depth. Noor's `t8` and shared services keep
   running. [Accepted messages wait](https://github.com/kamp-us/tea-fabrika/issues/3754#issuecomment-7862024237).
   Both the messages and the pause survive a restart. A change already in GitHub's merge queue may still merge.
@@ -410,10 +414,17 @@ outputs found   { brief }
   still waits, as does any process with a paused ancestor.
 - A program can still name an input `pause` or `resume`. For example, [`@nightly pause`](https://github.com/kamp-us/tea-fabrika/issues/3725#issuecomment-7833320642)
   holds future starts while the schedule's running child continues. `pause @nightly` covers that child too.
-- For a named flow, `stop @t7` and `kill @t7` each require [confirmation](https://github.com/kamp-us/tea-fabrika/issues/3754#issuecomment-7862220832)
-  of the exact action, flow and consequences. A person types the confirmation by default. A project can require a
-  passkey. A changed consequence requires a fresh question. If the change is already queued, a stop
-  [tries to withdraw it](https://github.com/kamp-us/tea-fabrika/issues/3514#issuecomment-7726180681). A kill can leave it queued.
+- For a named flow, `stop @t7` and `kill @t7` ask for [confirmation](https://github.com/kamp-us/tea-fabrika/issues/3754#issuecomment-7862220832).
+  The question shows which run and steps will end and what else may happen. If a change is already in GitHub's queue,
+  a stop [tries to withdraw it](https://github.com/kamp-us/tea-fabrika/issues/3514#issuecomment-7726180681). A kill can leave it queued.
+- At the prompt or through `exec`, `stop @t7 --yes` and `kill @t7 --yes` give the default typed confirmation.
+  [Use `--yes` on the first command](https://github.com/kamp-us/tea-fabrika/issues/3754#issuecomment-7862294651)
+  to accept the run that holds `t7` when fabsh looks it up. A retry can only end that run, even if the name changes hands.
+- When `--yes` answers a question, the caller, room, action, run and consequences must match that question.
+  If another run holds the name, fabsh refuses. If the consequences changed or the answer could fit more than
+  one question, it asks again. A stale or ambiguous answer can never become a fresh command.
+- In both cases the kernel checks current access and project policy. If the project requires a passkey, the
+  passkey must cover the exact action even with `--yes`. The caller need never type a process id or question id.
 - After the root program runs out of automatic restarts, [`restart @root`](https://github.com/kamp-us/tea-fabrika/issues/3645#issuecomment-7835821175)
   asks the protected service for one more attempt. The service takes the request even when the root program
   cannot take an input. A person approves the attempt with a passkey.
