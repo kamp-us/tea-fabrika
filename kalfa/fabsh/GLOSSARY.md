@@ -37,9 +37,9 @@ lifetime. Step also means the started or connected process as used by the flow.
 _Avoid_: job, task, stage, node; a step in Program's sense, which is handling one message
 
 **Edge**:
-A line that says: when this process emits this event, send that process this input, such as
-`@ci: passed -> @reviewer.check`. It can carry a field mapping, a cap, and where the event goes once the cap is used
-up.
+A **line** linking an **event** to an **input**, such as `@ci: passed -> @reviewer.check`, with an optional
+field mapping, **cap** and route once the cap runs out.
+It catches up on matching events saved after it took effect, while acting on earlier events takes an explicit request.
 _Avoid_: pipe, wire, rule, handler
 
 **Cap**:
@@ -69,8 +69,9 @@ Free text explaining a result or a question, such as the `why` in a declared `mi
 _Avoid_: reason (one value from a fixed list, as in Program's exit reason and Agents' stop reason), message, error
 
 **Question**:
-What a flow puts to a person, written `-> ? -> @step.input` in a **Script**, including after `then`. The person
-answers through a public input of the flow. The named step input says which fields the answer needs.
+What a **flow** asks a person to answer through a public **input**, such as whether to add an **edge** their
+agent proposed between two specific **steps**. In a **script**, `-> ? -> @step.input` names the step input
+that sets the fields the answer needs, even after `then`.
 _Avoid_: hole (the retired word, which also meant a notice, a refusal and an ended step), ask, prompt, request
 
 **Notice**:
@@ -138,8 +139,8 @@ event emitted when the flow finishes carries the declared fields for that answer
 _Avoid_: results, return value, an event to wait for
 
 **fabsh word**:
-`ps`, `summon`, `pause`, `resume`, `stop`, `kill`, `help`, `exit` and `restart` are the nine words no **program** can
-take as its name. Each sends an **input** to something that always exists and leaves nothing in the **room's flow**.
+`ps`, `summon`, `pause`, `resume`, `stop`, `kill`, `help` and `exit` are the eight words no **program** can take as
+its name. Each sends an **input** to something that always exists and leaves nothing in the **room's flow**.
 _Avoid_: builtin, command, keyword
 
 **Process control**:
@@ -170,7 +171,7 @@ _Avoid_: autocomplete, suggestion, ghost text, hint
 
 **Room's flow**:
 The one **flow** everyone in a **room** builds together, starting with the first permitted **step** or **edge**.
-In the first run, **process controls** reach only named work, never the room's flow.
+Its **id** and saved work survive a **restart**, and **process controls** cannot target it in the first run.
 _Avoid_: channel bot, room script, room program
 
 **Pause**:
@@ -189,8 +190,8 @@ Ending named work for good. For a named **flow**, `stop @t7 --yes` confirms endi
 _Avoid_: pause, cancel (what a person does to a **waiting request**)
 
 **Mode**:
-Whether what an agent wires waits for a person's yes. Ask, the default, waits. Auto does not, and it is set per room
-and per agent.
+Whether an agent's own **lines** and proposed **edges** need its person's approval, set per agent and **room**.
+Ask, the default, requires approval and the planned auto mode skips it.
 _Avoid_: permission level, trust level, autonomy
 
 **Session**:

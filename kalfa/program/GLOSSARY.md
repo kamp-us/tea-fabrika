@@ -74,12 +74,14 @@ _Avoid_: Committed, acked, done, settled
 
 **Restart**:
 A supervised **process** starting again after a **defect** with the same **process name** and **journal** but a
-new **pid**, running the failed **step** first. In the design, it also keeps its **id**.
+new **pid**, running the failed **step** first. In the design, it keeps its **id** and **args**, and the
+**program** decides how to catch up.
 _Avoid_: Retry, respawn, reboot
 
 **Manual restart**:
-In the design, one more attempt a person approves with a **passkey** after kalfa's **root program** runs out
-of automatic **restarts**. A person's `stop` or `kill` is final.
+In the design, one more attempt a person approves with a **passkey** for one **process** and its failed **pid**.
+The **supervisor** offers it for the **root program** or a shared project service after automatic **restarts**
+run out, never after a deliberate `stop` or `kill`.
 _Avoid_: Fresh start, reset
 
 **Delivery id**:
@@ -100,8 +102,7 @@ _Avoid_: Headers, envelope, context, notes
 
 **Restart policy**:
 The `Schedule` given where the **program** is supervised, setting how often and how soon its **process**
-restarts automatically before it waits for a person.
-The count resets only when the failed **step** succeeds or returns a typed **error**.
+restarts automatically. The count resets only when the failed **step** succeeds or returns a typed **error**.
 _Avoid_: Retry policy, backoff
 
 **Supervisor**:
@@ -294,7 +295,7 @@ _Avoid_: Grace period, timeout, deadline
 **Awaiting restart**:
 A supervised **process** with no live **pid** while its **restart policy** decides after a **defect**.
 A **send** waits for that answer. A yes makes a **restart owed**. In the design, a no leaves the
-**root program** waiting for a **manual restart**.
+**root program** or a shared project service waiting for a **manual restart**.
 _Avoid_: Down (today's name, and the `down` field of the `exited` fact; "down" is only the monitor's message), dying,
 crashed
 
@@ -333,9 +334,9 @@ started, has not started yet, ended, or ran out of restarts.
 _Avoid_: Not found, dead letter, `noproc` (a monitor's exit reason)
 
 **Waiting request**:
-In the design, a submitted request the sending **computer** saves for the asker to see and cancel before dispatch.
-A waiting launch reserves no **name**, and a waiting **typed input** keeps the target **id** and any **question**
-it answers.
+In the design, a request the sending **computer** saves privately for the asker to see and cancel until dispatch.
+A launch reserves no **name** until the start is recorded, and a waiting **typed input** keeps the target
+**id** and any **question** it answers.
 _Avoid_: Draft, retry, waiting press
 
 **Waiting summon**:
