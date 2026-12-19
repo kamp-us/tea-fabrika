@@ -220,6 +220,12 @@ _Avoid_: Exit code, status, cause; `crashed` and `kill` (fabrika/'s today's name
 What one process sends to end another: `shutdown` asks it to stop, `kill` stops it at once.
 _Avoid_: Stop request, cancel
 
+**Follow**:
+In the design, one **process** observes another by **id** without starting or owning it. The follower sees only
+the activity, public **output** and ordered **events** it may read, including those of a **flow**'s steps and
+nested **flows**.
+_Avoid_: Monitor (reports when one pid ends), feed (a process's own queue)
+
 **Monitor**:
 One process's watch on another's pid. When that pid ends, the watcher gets one message with the
 exit reason. The watched process is not told. It belongs to the watcher's process name, so it lasts

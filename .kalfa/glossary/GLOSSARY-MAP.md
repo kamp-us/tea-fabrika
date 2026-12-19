@@ -207,6 +207,9 @@ words are ours. The client names no operation: each entry point declares the Git
   person types lines.
 - **Event vs output:** an event (Program) is something that happened, kept each one, in order; an output (Program) is
   what is true now, and only the newest is kept. A flow's edges fire on events, and no script reads an output.
+- **Follow.** On the Ledger, a reader follows a stream from a revision. In Program, one process can follow another
+  by id even with every window closed. In Window, a person follows a process on screen. Closing the view ends
+  that person's follow.
 - **Notice vs notice:** a notice (Rooms) is a line in a room's talk with no speaker; a notice (fabsh) is one of those,
   an event that no edge took. It asks nothing: only a question (fabsh) waits for a person (3606).
 - **Refusal vs refusal vs refusal:** a refusal (Ledger) is an error that says the Ledger will not keep an entry; a
