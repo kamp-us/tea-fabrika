@@ -1,0 +1,3 @@
+from /packs/fabrika use linear_issues, tracker
+
+summon tracker --provider "linear_issues --team tools" as tracker

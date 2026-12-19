@@ -1,0 +1,3 @@
+from /packs/fabrika use github_issues, tracker
+
+summon tracker --provider "github_issues --repo kamp-us/tea-fabrika" as tracker

@@ -1,0 +1,14 @@
+// Proposed provider binding. This version also takes incoming answers.
+from /packs/fabrika use pending_updates, sync_log, check_answer
+
+args --provider
+
+pending_updates as updates
+$provider as issues
+sync_log as log
+check_answer as answers
+
+@updates: pending -> @issues.apply
+@issues: synced   -> @log.confirm
+@issues: failed   -> @log.record_failure
+@issues: answer   -> @answers.check

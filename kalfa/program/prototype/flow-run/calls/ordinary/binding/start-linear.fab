@@ -1,0 +1,4 @@
+from /packs/fabrika use linear_issues, tracker
+
+summon linear_issues --team tools as board
+summon tracker --provider @board as tracker
