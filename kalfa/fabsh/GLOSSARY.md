@@ -123,10 +123,16 @@ take `mention`.
 _Avoid_: tag, notify, highlight
 
 **`use` line**:
-A line that brings outside names in, for a script or for the person who typed it: `from <room> use <names>`, or
-`use <names>` for the room the line is in when bringing in programs or scripts. `use @github` requires a shared
-project **actor**.
+A **line** that brings program or script names into a **script** or **prompt** from a named room
+(`from <room> use <names>`) or the current room (`use <names>`). `use @github` declares an **actor requirement** that
+a caller can meet by supplying an **actor** for one **step** and its descendants or leave to the project.
 _Avoid_: import, include, require, source
+
+**Actor requirement**:
+What a **program** or **script** needs from a named **actor**, including the operations, the fields and their types,
+and whether it needs continuing **events**. Before work starts, each program exposes its own requirements and
+any unmet requirements from nested **steps**.
+_Avoid_: actor name, permission, argument
 
 **`args` line**:
 The line where a script names every arg it takes. Each arg gets its type from its uses (`args --ticket`) or from a
