@@ -31,8 +31,9 @@ line at a time. A line that fails is reported and skipped, so a broken profile n
 _Avoid_: rc file, dotfile, settings
 
 **Step**:
-A line that starts a process, such as `review --by $by as reviewer` or a **named call**, and the process it started.
-A flow owns its steps, and they end when the flow is gone for good.
+A line that starts a process, such as `review --by $by as reviewer`, or connects to an already running **actor**.
+A flow owns the processes it starts, and they end when the flow is gone for good. A connected actor keeps its own
+lifetime. Step also means the started or connected process as used by the flow.
 _Avoid_: job, task, stage, node; a step in Program's sense, which is handling one message
 
 **Edge**:
@@ -95,9 +96,9 @@ name is not an actor, and neither is a program or a room.
 _Avoid_: member, which is who joined a room (Rooms); subject, which holds a relation (Permissions); target, recipient
 
 **Name**:
-A label people type for an **actor**. A process gets its name with `as`: an ordinary program step may leave it out, and a
-**named call** requires it. A process without a name cannot be reached with `@`. A name lives in a flow or at the top,
-and a room scopes none. It is looked up once, when the line is read: a send means the process's id, never its name.
+A label people type for an **actor**. A process gets its name with `as`, which a step may leave out. A process without a
+name cannot be reached with `@`. A name lives in a flow or at the top, and a room scopes none. The name is
+looked up once, when the line is read. The send keeps the process's id.
 _Avoid_: address, handle, alias; id, which is what a process is (Program)
 
 **Released**:
@@ -111,12 +112,6 @@ A line that starts with `@name` and sends that process one input, such as `@buil
 It has no trailing `as <name>`, and there are no bare input words.
 _Avoid_: command, slash command, tell
 
-**Named call**:
-A **step** that creates a short-lived **actor** with a required `as <name>`, such as
-`@tracker read --ticket $ticket as lookup`.
-Its process makes one call, waits for its matching reply and emits the result.
-_Avoid_: label for a reply, typed input, which sends to an existing actor
-
 **`#` line**:
 A line that starts with `#` and makes a **post** (Rooms' word) in the room. A quiet comment starts with `//`.
 _Avoid_: comment, chat line, say, a message to the room
@@ -128,7 +123,7 @@ _Avoid_: tag, notify, highlight
 
 **`use` line**:
 A line that brings outside names in, for a script or for the person who typed it: `from <room> use <names>`, or
-`use <names>` for the room the line is in when bringing in programs or scripts. `use @tracker` requires a shared
+`use <names>` for the room the line is in when bringing in programs or scripts. `use @github` requires a shared
 project **actor**.
 _Avoid_: import, include, require, source
 

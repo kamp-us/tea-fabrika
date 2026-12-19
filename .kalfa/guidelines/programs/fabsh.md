@@ -2,9 +2,9 @@
 summary: fabsh's language as it stands, with what each kind of line means, one current land.fab, the nine words, names, caps, endings and questions; read it before you write a .fab line, an example or a plan that types into fabsh.
 ---
 
-**Approved 2026-12-18.**
+**Approved 2026-12-19.**
 
-A script can use a shared project process, name a call to it as a step, and declare its own final answers.
+A script can use a shared project process, start a program as a step, and declare its own final answers.
 
 This page says what a person or an agent types in fabsh, and what a `.fab` file holds. How it looks is on
 [fabsh's screen](./fabsh-screen.md). What each word means is in [fabsh's glossary](../../../kalfa/fabsh/GLOSSARY.md).
@@ -19,7 +19,6 @@ The room is `/public/land-7`.
 ```text
 // land.fab: one ticket to a merged pull request
 from /packs/fabrika use build, ci, review, deliver
-use @tracker
 use @github
 
 args   --ticket build.ticket
@@ -69,9 +68,9 @@ and
 [What does an agent need to do one step of the run?](https://github.com/kamp-us/tea-fabrika/issues/3515#issuecomment-7730424536).
 The spelling of the `inputs` line is still a lean. The `outputs` line declares both endings. This script uses `done`
 for success, with the merged commit, and `stopped` for failure, with no fields. Only `landed` leads to `done!` here,
-so `head` has the type that `deliver` gives it. The script needs the project's Tracker and listener, which its steps
-rely on for ticket work, pushes and CI results
-([project dependencies](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7834775849)).
+so `head` has the type that `deliver` gives it. The script needs the project's listener for pushes and CI results.
+Its steps can read a ticket from the project's Ledger even when GitHub sync has stopped
+([Tracker protocol](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7863361030)).
 
 A sitting in that room, traced. What fabsh prints is not designed, so the right column says what happens in plain
 words:
@@ -167,8 +166,7 @@ asked for changes a third time, the person would have no way to send a fix. Chan
 
 ```text
 line                         it is                 goes to            example
-@name input ... as name      a named call          the caller's flow  @tracker read --ticket 7 as lookup
-@name input (no as name)      a typed input         that process       @t7 fix --notes "rename the flag"
+@name input                  a typed input         that process       @t7 fix --notes "rename the flag"
 @name: event ->              an edge               the room's flow    @ci: passed -> @reviewer.check
 #                            a message             the room           # @scout is the footer fix in c11?
 //                           a quiet comment       nobody             // try the footer first
@@ -207,14 +205,14 @@ any other first word         a program to start    the room's flow    build --ti
 - A bare name never finds a file. A script is brought in with `use land`, and after that `land` works wherever a
   program's name works ([3582](https://github.com/kamp-us/tea-fabrika/issues/3571#issuecomment-7691006706)).
 - A `use` line belongs to the prompt that typed it, so two people in one room can mean different things by one word.
-- A script declares every running project name it depends on with `use @name`. For example, `use @tracker` requires
-  the project's one shared Tracker. The declaration takes no room path or per-run Tracker argument and grants no
+- A script declares each project process it needs by name with `use @name`. For example, `use @github` requires
+  the project's GitHub listener. The declaration takes no room path or per-run process argument and grants no
   permission to send an input. Without a line for that name in the project's start file, the script is refused before
   any step starts. The root program reuses the running process. If a person stopped it, the root starts a fresh
   process from its current line in that file before starting the script, with nobody behind the fresh process. The
   same form works for other project process names
   ([project dependencies](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7834775849),
-  [Tracker dependency](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7831708306),
+  [Tracker protocol](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7863361030),
   [start file](https://github.com/kamp-us/tea-fabrika/issues/3725#issuecomment-7833320642)).
 
 ### Steps and names
@@ -249,51 +247,91 @@ any other first word         a program to start    the room's flow    build --ti
   the script limited to tickets only while `build.ticket` itself means just a ticket
   ([argument types](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7833095477)).
 - A script names the inputs it takes and where each one goes inside on an `inputs` line, such as
-  `inputs fix builder.fix` ([3580](https://github.com/kamp-us/tea-fabrika/issues/3571#issuecomment-7691006706)).
+  `inputs fix builder.fix`. Each input forwards to one existing step's input. The input declares the fields it takes.
+  The program declares events and final answers separately. Accepting a fix does not promise a push
+  ([Tracker protocol](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7863361030),
+  [3580](https://github.com/kamp-us/tea-fabrika/issues/3571#issuecomment-7691006706)).
 - A flow names two agents, one to build and one to review, and `review` refuses an agent that already builds in that
   room for that person ([3629](https://github.com/kamp-us/tea-fabrika/issues/3515#issuecomment-7730424536)).
 
-### Named calls
+<a name="named-calls"></a>
 
-A named call is a step that calls an existing actor. It requires `as <name>` at the end to name a new child of the
-caller. Here it names `request`, which makes one call to Tracker and emits the matching reply as its own event
-([named calls](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7834488143)).
+### Reading a ticket
 
-The full [reader script](https://github.com/kamp-us/tea-fabrika/blob/d1b55906e8b84c12a4d50b9ca058d06e9237cc5e/kalfa/program/prototype/flow-run/calls/endings/read_ticket.fab)
-uses the following lines.
+`read_ticket` is a program from `/packs/fabrika`. A caller starts it as an ordinary step. This short script passes
+on the answer it gets.
 
 ```text
-use @tracker
+from /packs/fabrika use read_ticket
 
 args --ticket
 outputs found   { brief }
         missing { why }
 
-@tracker read --ticket $ticket as request
+read_ticket --ticket $ticket as lookup
 
-@request: found   -> found!
-@request: missing -> missing!
+@lookup: found   -> found!
+@lookup: missing -> missing!
 ```
 
-- An ordinary typed input such as `@t7 fix --notes "rename the flag"` sends one input to the named process. A named
-  call creates a step in the calling flow. Its child waits for the matching reply and exposes no public input for
-  supplying a reply. In the reader, `found` supplies `brief` and `missing` supplies `why`. The bang delivers the
-  declared final event to the caller and ends the reader.
-- Two flows can each name a child `request` and read ticket 7 from the same Tracker. In the experiment, inspection
-  got revision 2 first. Landing got its own revision 1 once, after the database was reopened
-  ([reply order trial](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7832955818)).
-- Ending one flow ends its child. Tracker stays running and still owes any update it recorded, even if the caller
-  ends before the reply comes back
-  ([recorded updates](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7798860193)).
-- An ordinary step with exactly the same name, events and event fields can replace the named call without changing
-  the arrows. Each named call costs one child process to manage.
-- In the [16-edge landing experiment](https://github.com/kamp-us/tea-fabrika/blob/d1b55906e8b84c12a4d50b9ca058d06e9237cc5e/kalfa/program/prototype/flow-run/calls/endings/land.fab),
-  the caller starts `read_ticket --ticket $ticket as lookup`. Here `@lookup: found -> @builder.write` passes the brief
-  to the builder, and `@lookup: missing -> missing!` ends landing with its own declared `missing { why }` answer.
-  The caller chooses what to do on `missing`. The experiment uses separate writer and publisher steps. Its six
-  endings are `landed { head }`, `missing { why }`, `failed { why }`, `canceled { account }`, `replaced { head }`
-  and `withdrawn { account }`. The split and inline forms keep all 16 edges, the caps and the question. If the reader
-  dies before answering, the caller has no evidence that the ticket is missing.
+The program's name is `read_ticket`, and `@lookup` is the actor that this step started. Two flows may each name
+one of their steps `lookup` and read the same ticket on the project's Ledger. Each receives its own step's answer.
+The project can run [`tracker.fab`](https://github.com/kamp-us/tea-fabrika/blob/8a6cd7c877adb1577a788a178e5874c2f0140ff5/kalfa/program/prototype/flow-run/calls/ordinary/binding/tracker.fab)
+to sync changes with GitHub, including changes saved before a caller ended. A read needs no
+[`use @tracker`](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7863361030).
+
+In the [16-edge landing experiment](https://github.com/kamp-us/tea-fabrika/blob/c010947b034f817e513d03c63c55c94dc6bab7a3/kalfa/program/prototype/flow-run/calls/ordinary/land.fab),
+`@lookup: found -> @builder.write` sends `brief` to the writer and `@lookup: missing -> missing!` ends the flow
+with `why`. The caller chooses where each answer goes. If the reader dies before saving its answer, the caller
+has no evidence that the ticket is missing.
+
+### Choosing a ticket provider
+
+The project chooses one provider for its ticket sync flow, `tracker`. The [two ways to supply it](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7863881473)
+differ in who starts and stops the provider. The [spelling](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7863821371)
+of `--provider` and `$provider as issues` is still experimental.
+
+One way to write the project's start file passes a quoted step. `tracker` starts the provider and ends it when the
+flow ends.
+
+```text
+from /packs/fabrika use github_issues, tracker, listener
+
+summon listener --repo kamp-us/tea-fabrika as github
+summon tracker --provider "github_issues --repo kamp-us/tea-fabrika" as tracker
+```
+
+The other way starts the provider first and passes its name. `tracker` uses the exact process named `@board`.
+Ending `tracker` leaves `@board` running.
+
+```text
+from /packs/fabrika use github_issues, tracker, listener
+
+summon listener --repo kamp-us/tea-fabrika as github
+summon github_issues --repo kamp-us/tea-fabrika as board
+summon tracker --provider @board as tracker
+```
+
+Inside `tracker.fab`, `args --provider` takes either form. The line `$provider as issues` gives the provider a
+local name. The script uses `@issues.apply` for each update. Only the start file needs to know the name `@board`.
+
+Before `tracker` starts, the checker verifies the actual program's inputs, events and endings. It resolves names
+to process ids and checks the connections and caps across all affected flows. Two flows that pass separately
+can form a loop together. Check again before saving the connections.
+
+On connection or resume, check the actor's identity, current permissions and where to start listening. A fresh
+listener starts with new events. A returning one resumes where it left off. Reusing `@board` for a new process
+cannot change an existing connection. A name grants no permission. The general rules for a
+[running dependency](https://github.com/kamp-us/tea-fabrika/issues/3764) remain a separate question.
+
+At runtime, a well-typed success still needs evidence for the linked issue and must match the exact outstanding
+update. A failed or inconclusive check stays distinct from agreement. A later read can show agreement at that time
+but cannot prove which write caused it
+([verification ruling](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7863748095)).
+
+`use @github` still declares the code-host listener used by landing for pushes and CI results. `land` and
+`read_ticket` take a project ticket and need no provider argument. An outside issue is brought into the project by
+[explicit import](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7863537479).
 
 ### Outputs
 
@@ -366,30 +404,30 @@ outputs found   { brief }
   one ([3606](https://github.com/kamp-us/tea-fabrika/issues/3573#issuecomment-7691007060)).
 - When a step is gone for good, the runner reports `ended { reason }`, with Program's exit reason. This happens
   when its restarts run out or someone stops or kills it. A crash that still allows a restart takes no such route.
-  The rule applies to named calls and ordinary steps.
   A script may handle `ended` by writing a line for it, such as `@lookup: ended -> interrupted!` with
   `interrupted { reason }` declared in its outputs.
-- If a step ends without a saved final answer and the script has no line for `ended`, the script and its remaining
-  steps end. Its caller hears `ended { reason }` in turn, until a script handles it or the room's flow shows a notice
+- If a step ends without a saved final answer and the script has no line for `ended`, the script and the steps it
+  owns end. Its caller hears `ended { reason }` in turn, until a script handles it or the room's flow shows a notice
   saying what ended and why. The room stays open. The checker knows this route at each level. Only an explicit
   final arrow produces a script's declared answer. The runner never chooses an output name for the script. If
-  `lookup` runs out of restarts before answering, neither of its two reply lines runs. Unless landing handles
-  `ended`, it ends too. The builder gets no brief and the shared Tracker keeps running.
+  `lookup` runs out of restarts before answering, neither of its two result lines runs. Unless landing handles
+  `ended`, it ends too. The builder gets no brief and the project's `@tracker` integration keeps running.
   [Progress 21](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7837069057) replaces the
   [earlier `stopped { why }` fallback](https://github.com/kamp-us/tea-fabrika/issues/3573#issuecomment-7691007060).
 - For the same step id, the first final result saved wins, even across restarts. The result and its delivery id stay
   the same across retries. The caller acts on it once, whatever order the notices arrive in. An exit after a final
   answer was saved stays visible for debugging and can neither fire an `ended` arrow nor end the caller by default.
   If the permanent exit was saved first, a late answer does nothing. An unfinished save does not count. An ordinary
-  `found` event leaves the call open, as does a crash the step can recover from. A fresh process with the same name
+  `found` event leaves the step running, as does a crash the step can recover from. A fresh process with the same name
   has a different id
   ([Progress 22](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7837368056)).
-- In the reader example, suppose landing declares `stopped {}` and adds `@lookup: ended -> stopped!`. If the reader
-  saves `found!` for ticket 7 at revision 2 and crashes, landing sends that brief to the builder once, even if the
-  exit notice arrives first and the reply arrives twice. If the permanent exit was saved first, only the stop line
-  runs, and the late reply never reaches the builder. The same rule applies to named calls and scripts.
+- In the reader example, suppose landing declares `stopped {}` and adds `@lookup: ended -> stopped!`. If `lookup`
+  saves its final `found` answer for ticket 7 at revision 2 and crashes, landing sends that brief to the builder once,
+  even if the exit notice arrives first and the final answer arrives twice. If the permanent exit was saved first, only the stop line
+  runs, and the late answer never reaches the builder. The same rule applies to programs and scripts.
 - A flow is gone for good on any final event, an unhandled exit of an unanswered step as above, `stop` or `kill`.
-  Its steps end then, last started first, each asked first and then killed. A restart leaves them alone ([3610](https://github.com/kamp-us/tea-fabrika/issues/3607#issuecomment-7695866684)).
+  The steps it owns end then, last started first, each asked first and then killed. A restart leaves them alone
+  ([3610](https://github.com/kamp-us/tea-fabrika/issues/3607#issuecomment-7695866684)).
 
 <a name="the-seven-words"></a>
 
@@ -437,14 +475,9 @@ outputs found   { brief }
 - [`stop --request r7`](https://github.com/kamp-us/tea-fabrika/issues/3645#issuecomment-7835821175) cancels only that wait.
   If the request already left, fabsh says so and stops no process.
 - A project's start file is `/etc/start.fab` in the tree and `.kalfa/etc/start.fab` in the repo. It is the one place
-  where a project's names are made, with `summon` lines, and every line there needs `as <name>`. At a deploy the root
-  program starts each new name once ([3725](https://github.com/kamp-us/tea-fabrika/issues/3725#issuecomment-7833320642)):
-
-```text
-summon tracker as tracker
-summon listener --repo kamp-us/tea-fabrika as github
-```
-
+  where a project's names are made, with `summon` lines, and every `summon` there needs `as <name>`. At a deploy the root
+  program starts each new name once ([3725](https://github.com/kamp-us/tea-fabrika/issues/3725#issuecomment-7833320642)).
+  See [the ticket provider examples](#choosing-a-ticket-provider) for two versions of the start file.
 - `stop` and `kill` are final for every process. Only a crash is restarted ([3610](https://github.com/kamp-us/tea-fabrika/issues/3607#issuecomment-7695866684)).
 - `help land` is help for the program `land`. `help @land` is help for the process named `land` ([3631](../../decisions/3631-a-name-carries-at-wherever-it-is-used-and-is-bare-only-where-it-is-made.md)).
 
@@ -475,21 +508,23 @@ summon listener --repo kamp-us/tea-fabrika as github
   used simulated events. It cannot show that a real run delivers `done` after a crash.
 - The [ending checker](https://github.com/kamp-us/tea-fabrika/blob/d1b55906e8b84c12a4d50b9ca058d06e9237cc5e/kalfa/program/prototype/flow-run/calls/endings/README.md)
   checked every final arrow in the experiment, including cap fallbacks, against sample declarations and projected
-  the promised fields. It refused to send a `missing` reply to the builder and to use `replaced { head }` as
+  the promised fields. It refused to send a `missing` answer to the builder and to use `replaced { head }` as
   `failed { why }`. Real actor execution, payload validation and delivery after a crash remain unverified.
   Compatibility with `outputs head`, scripts with no declaration, whether an ordinary event can share an ending's
   name, and how TypeScript declares the same promise remain open.
-- The [SQLite trial](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7837248603) checked the first saved
-  result with separate databases, repeated deliveries and reopening both databases. It recorded requested actions
-  without running them. Real process failures, delivery between computers and running a builder after recovery
-  remain unverified. Matching replies end to end, who supplied a matching reply and the cost of a child remain open.
-  How programs declare replies within the four maps remains open
-  ([named call ruling](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7834488143)).
+- The [SQLite comparison](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7863433439) checked the first saved
+  result in 33 cases with separate databases, repeated deliveries and reopening both databases. It recorded the
+  same actions with an ordinary reader as in the earlier trial. It did not run a builder, read live ticket history
+  or sync with GitHub.
 - How TypeScript programs declare required project names and how callers learn which names their steps require remain
   open. Project names are kept for the project, but how the checker handles a local step with such a name is still open
-  ([Tracker dependency](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7831708306)).
-- What `use @tracker` does after Tracker runs out of restarts remains open.
-- Three spellings are leans, not rulings: the `inputs` line, a default on an `args` line (the screen page's
+  ([project dependencies](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7834775849),
+  [Tracker protocol](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7863361030)).
+- [Project service recovery](https://github.com/kamp-us/tea-fabrika/issues/3751#issuecomment-7861770054)
+  covers a running dependency whose automatic restarts ran out.
+- The provider binding experiment checked simulated actors and connections. Live providers, runtime identity checks
+  and saving the combined connections as one change remain unverified. The provider spelling remains open.
+- Three other spellings are leans, not rulings: the `inputs` line, a default on an `args` line (the screen page's
   `land --ticket 8 as t8` needs one), and what `ps` prints for a process.
 - The bar was that a person understands the language in 15 minutes and an agent from one prompt. Nobody outside the
   design has written a script from a cold start.
