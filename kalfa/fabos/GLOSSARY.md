@@ -25,10 +25,28 @@ The project's file of `summon` lines that the **root program** reads at each dep
 never stops, replaces or brings back a process.
 _Avoid_: init table, boot script, unit file, supervisor spec; profile (a person's own `profile.fab`)
 
+**Deployment program**:
+The **program** a **flow** calls to see what a deployment would affect and to request **activation**.
+_Avoid_: deployment policy, external installer
+
 **Deployment policy**:
-An ordinary fabsh **flow** that says how the project responds to what the deployment program reports.
+An ordinary fabsh **flow** that says how the project responds to what the **deployment program** reports.
 For example, the flow can refuse a deploy that would leave a running process without its code.
 _Avoid_: start file, restart policy
+
+**Activation**:
+The point when a **program version** becomes the project's choice for new work.
+_Avoid_: approval, installation
+
+**External installer**:
+The one tool outside the project **computer** that applies every host change. The project authorizes ordinary
+deployments, and the **host owner** authorizes first installation and emergency repair.
+_Avoid_: deployment program, repair tool
+
+**Host owner**:
+The person who can use the hosting system's controls to approve the exact plan for first installation or
+emergency repair.
+_Avoid_: owner (the one who controls a **room**'s **access**), project owner
 
 **Bundle hash**:
 The hash the loader will use to check a bundle's exact bytes. Repacking the same program inputs can change this
