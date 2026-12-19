@@ -4,6 +4,29 @@ export interface Field {
   readonly parent?: Field;
   readonly schema?: unknown;
 }
+
+// The portable reader has checked each named type before handing it to the
+// checker. A local refinement with no published identity stays opaque.
+export function sameField(left: Field, right: Field | undefined): boolean {
+  if (!right) return false;
+  if (left === right) return true;
+  if (left.schema !== undefined || right.schema !== undefined || left.kind !== right.kind)
+    return false;
+  return left.parent ? sameField(left.parent, right.parent) : right.parent === undefined;
+}
+
+export function fieldFits(given: Field, wanted: Field): boolean {
+  return (
+    sameField(given, wanted) || (given.parent !== undefined && sameField(given.parent, wanted))
+  );
+}
+
+export function commonField(left: Field, right: Field): Field | undefined {
+  if (fieldFits(right, left)) return left;
+  if (fieldFits(left, right)) return right;
+  return left.parent && sameField(left.parent, right.parent) ? left.parent : undefined;
+}
+
 export type Fields = Readonly<Record<string, Field>>;
 export type Values = Readonly<Record<string, string | number>>;
 interface Hop {

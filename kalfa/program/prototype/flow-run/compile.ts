@@ -8,7 +8,17 @@ import {
   type Project,
   signature,
 } from "./data.ts";
-import { F, lookup, type Declaration, type Field, type Fields, type Question } from "./declare.ts";
+import {
+  commonField,
+  fieldFits,
+  sameField,
+  F,
+  lookup,
+  type Declaration,
+  type Field,
+  type Fields,
+  type Question,
+} from "./declare.ts";
 // PROTOTYPE, throwaway, never merged. Read one real file, check its declarations, and trace every question's public route.
 import { parse, resolve } from "./parse.ts";
 
@@ -21,12 +31,6 @@ export interface Compiled {
   readonly visible: Declaration;
   readonly diagnostics: ReadonlyArray<Diagnostic>;
   readonly questions: ReadonlyArray<Question>;
-}
-
-// This fixture knows identity and a declared case of a wider type. It never
-// decides that two schemas agree just because their fields look the same.
-function fits(given: Field, wanted: Field): boolean {
-  return given === wanted || given.parent === wanted;
 }
 
 export function compile(
@@ -143,7 +147,7 @@ export function compile(
           continue;
         }
         const suppliedType = args[name];
-        if (suppliedType && wantedType && !fits(suppliedType, wantedType))
+        if (suppliedType && wantedType && !fieldFits(suppliedType, wantedType))
           no(
             "arg-does-not-fit",
             `${member.name} --${flag} needs ${wantedType.kind} but ${value} is ${suppliedType.kind}`,
@@ -157,9 +161,11 @@ export function compile(
         continue;
       }
       // Try each required type as if the author had written it explicitly.
-      const possible = new Set(uses.map((use) => use.field));
-      const candidates = [...possible].filter((field) =>
-        uses.every((target) => fits(field, target.field)),
+      const possible: Field[] = [];
+      for (const { field } of uses)
+        if (!possible.some((before) => sameField(before, field))) possible.push(field);
+      const candidates = possible.filter((field) =>
+        uses.every((target) => fieldFits(field, target.field)),
       );
       if (candidates.length === 1) args[name] = candidates[0]!;
       else {
@@ -200,7 +206,7 @@ export function compile(
       const fields: Record<string, Field> = Object.create(null);
       for (const [key, field] of Object.entries(inner)) {
         const external = input.take[key]!;
-        if (fields[external] && fields[external].kind !== field.kind)
+        if (fields[external] && !sameField(field, fields[external]))
           no("input-does-not-fit", `[${input.text}] ${external} has conflicting types`);
         fields[external] = field;
       }
@@ -240,12 +246,11 @@ export function compile(
             const next = lookup(fields, key);
             const before = outputs[key];
             if (!next) no("missing-output", `[${edge.text}] cannot supply ${key}`);
-            else if (!before || before.kind === next.kind) outputs[key] = next;
-            else if (before.parent && before.parent.kind === next.parent?.kind)
-              outputs[key] = before.parent;
-            else if (before.parent?.kind === next.kind) outputs[key] = next;
-            else if (next.parent?.kind !== before.kind)
-              no("output-does-not-fit", `[${edge.text}] ${key} has conflicting types`);
+            else {
+              const result = before ? commonField(before, next) : next;
+              if (result) outputs[key] = result;
+              else no("output-does-not-fit", `[${edge.text}] ${key} has conflicting types`);
+            }
           }
         } else if (target._tag === "emit") {
           if (lookup(events, target.event))

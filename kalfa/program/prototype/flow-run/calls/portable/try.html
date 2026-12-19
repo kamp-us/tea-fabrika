@@ -1,0 +1,1021 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>What does fabsh need to know about Build?</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --surface: light-dark(#fcfcfd, #111113);
+        --surface-card: light-dark(#f0f0f3, #212225);
+        --surface-hover: light-dark(#0000330f, #ddeaf814);
+        --surface-selected: light-dark(#0009321f, #d9edfe25);
+        --border: light-dark(#00002f26, #d6ebfd30);
+        --text-primary: light-dark(#1c2024, #edeef0);
+        --text-faint: light-dark(#565a61, #b7bac2);
+        --turn-fill: #3e63dd;
+        --turn-fg: #ffffff;
+        --done: light-dark(#203c25, #71d083);
+        --stuck: light-dark(#641723, #ff9592);
+        font:
+          13px/1.5 Inter,
+          system-ui,
+          -apple-system,
+          sans-serif;
+        background: var(--surface);
+        color: var(--text-primary);
+        font-variant-numeric: tabular-nums;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+      }
+      main {
+        max-width: 780px;
+        margin: auto;
+        padding: 32px 24px 56px;
+      }
+      h1 {
+        font-size: 22px;
+        line-height: 1.3;
+        font-weight: 600;
+        margin: 6px 0 8px;
+      }
+      h2 {
+        font-size: 15px;
+        font-weight: 600;
+        margin: 0 0 10px;
+      }
+      h3 {
+        font-size: 13px;
+        font-weight: 600;
+        margin: 0 0 8px;
+      }
+      p {
+        margin: 0 0 12px;
+      }
+      .quiet,
+      dt {
+        color: var(--text-faint);
+      }
+      .meta,
+      dt {
+        font-size: 12px;
+      }
+      section {
+        border-top: 1px solid var(--border);
+        padding: 20px 0;
+      }
+      header {
+        margin-bottom: 20px;
+      }
+      nav,
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+      nav {
+        margin: 20px 0 24px;
+      }
+      button {
+        cursor: pointer;
+        font: inherit;
+        min-height: 44px;
+        color: inherit;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 8px 14px;
+        text-align: left;
+      }
+      button:hover {
+        background: var(--surface-hover);
+      }
+      button[aria-pressed="true"] {
+        background: var(--surface-selected);
+        font-weight: 600;
+      }
+      button.primary {
+        background: var(--turn-fill);
+        color: var(--turn-fg);
+        border-color: transparent;
+        font-weight: 500;
+      }
+      button:disabled {
+        cursor: default;
+      }
+      :focus-visible {
+        outline: 2px solid currentColor;
+        outline-offset: 3px;
+      }
+      button.primary:focus-visible {
+        outline-color: var(--text-primary);
+      }
+      code,
+      pre {
+        font-family: ui-monospace, "SF Mono", Menlo, monospace;
+        overflow-wrap: anywhere;
+      }
+      pre {
+        font-size: 13px;
+        line-height: 1.6;
+        margin: 0;
+        white-space: pre-wrap;
+        tab-size: 2;
+      }
+      .code {
+        padding: 16px;
+        background: var(--surface-card);
+        border-radius: 6px;
+      }
+      .facts {
+        display: grid;
+        gap: 8px 20px;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        margin: 12px 0 16px;
+      }
+      dd {
+        margin: 2px 0 0;
+        overflow-wrap: anywhere;
+        font-weight: 500;
+      }
+      .result {
+        margin: 16px 0 0;
+      }
+      .result strong {
+        display: block;
+        font-size: 15px;
+        margin-bottom: 4px;
+      }
+      .result p {
+        margin-bottom: 0;
+      }
+      .done {
+        color: var(--done);
+      }
+      .stuck {
+        color: var(--stuck);
+      }
+      .guide {
+        display: flex;
+        justify-content: space-between;
+        gap: 16px;
+        align-items: center;
+        flex-wrap: wrap;
+      }
+      .guide > div:first-child {
+        flex: 1 1 290px;
+      }
+      details {
+        border-top: 1px solid var(--border);
+        padding: 12px 0;
+      }
+      summary {
+        cursor: pointer;
+        font-weight: 500;
+        min-height: 44px;
+        align-content: center;
+      }
+      details p {
+        margin-top: 6px;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 13px;
+        text-align: left;
+      }
+      caption {
+        text-align: left;
+        color: var(--text-faint);
+        margin-bottom: 8px;
+      }
+      th,
+      td {
+        padding: 8px 6px;
+        border-bottom: 1px solid var(--border);
+        overflow-wrap: anywhere;
+        vertical-align: top;
+      }
+      th {
+        font-weight: 500;
+        color: var(--text-faint);
+      }
+      [hidden] {
+        display: none !important;
+      }
+      footer {
+        margin-top: 16px;
+      }
+      button,
+      .guide > div {
+        min-width: 0;
+        overflow-wrap: anywhere;
+      }
+      header .code {
+        font-size: 14px;
+        padding: 12px 16px;
+      }
+      .guide p {
+        margin-bottom: 0;
+      }
+      .result strong {
+        margin-bottom: 2px;
+      }
+      #implementation-view > details {
+        margin-top: 10px;
+        border: 0;
+        padding: 0;
+      }
+      .listing .listing {
+        margin-left: 12px;
+        padding: 0;
+      }
+      details .code {
+        overflow-wrap: anywhere;
+      }
+      @media (max-width: 560px) {
+        main {
+          padding: 20px 16px 32px;
+        }
+        nav {
+          display: grid;
+          grid-template-columns: repeat(3, minmax(0, 1fr));
+          gap: 4px;
+        }
+        nav button {
+          padding: 5px 7px;
+          text-align: center;
+        }
+        .guide .actions {
+          width: 100%;
+        }
+        .guide .actions .primary {
+          flex: 1;
+          text-align: center;
+        }
+      }
+      @media (forced-colors: active) {
+        button[aria-pressed="true"] {
+          border: 2px solid Highlight;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <p class="meta quiet">kalfa &nbsp;/&nbsp; land.fab &nbsp;/&nbsp; Prototype</p>
+        <h1>What does fabsh need to know about Build?</h1>
+        <p>Every push sends a commit to CI. Swap builders and see what this line guarantees.</p>
+        <div class="code"><pre>@builder: pushed  -&gt;  @ci.check</pre></div>
+      </header>
+
+      <nav aria-label="Walkthroughs">
+        <button data-scenario="0" aria-pressed="true">1. Swap builders</button>
+        <button data-scenario="1" aria-pressed="false">2. Check types</button>
+        <button data-scenario="2" aria-pressed="false">3. Repeat a push</button>
+      </nav>
+
+      <section class="walk" aria-label="Walkthrough">
+        <div class="guide">
+          <div>
+            <h2 id="progress"></h2>
+            <p id="step-text"></p>
+          </div>
+          <div class="actions">
+            <button id="next" class="primary" aria-describedby="step-text"></button>
+            <button id="reset">Start over</button>
+          </div>
+        </div>
+        <div class="result" role="status" aria-atomic="true">
+          <strong id="outcome"></strong>
+          <p id="detail"></p>
+        </div>
+      </section>
+      <section aria-labelledby="state-title">
+        <h2 id="state-title">What fabsh sees</h2>
+
+        <div id="implementation-view">
+          <dl class="facts">
+            <div>
+              <dt>Implementation</dt>
+              <dd id="implementation"></dd>
+            </div>
+            <div>
+              <dt>Public input</dt>
+              <dd><code>fix { notes }</code></dd>
+            </div>
+          </dl>
+          <div class="code"><pre id="published"></pre></div>
+          <details id="source-details">
+            <summary id="source-label">Show the implementation</summary>
+            <div class="code"><pre id="source"></pre></div>
+          </details>
+        </div>
+
+        <div id="matching-view" hidden>
+          <div class="code"><pre id="matching"></pre></div>
+          <dl class="facts">
+            <div>
+              <dt>Declaration format</dt>
+              <dd id="format"></dd>
+            </div>
+            <div>
+              <dt>Check result</dt>
+              <dd id="connection"></dd>
+            </div>
+          </dl>
+        </div>
+
+        <div id="event-view" hidden>
+          <dl class="facts">
+            <div>
+              <dt>Waiting for</dt>
+              <dd id="waiting"></dd>
+            </div>
+            <div>
+              <dt>Public pushes</dt>
+              <dd id="pushes"></dd>
+            </div>
+            <div>
+              <dt>Latest head</dt>
+              <dd id="head"></dd>
+            </div>
+            <div>
+              <dt>CI checks sent</dt>
+              <dd id="checks"></dd>
+            </div>
+          </dl>
+          <table>
+            <caption>
+              Event history
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">Event</th>
+                <th scope="col">Work</th>
+                <th scope="col">Head</th>
+                <th scope="col">CI</th>
+              </tr>
+            </thead>
+            <tbody id="history"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <details id="free">
+        <summary>Free play</summary>
+        <p class="quiet">
+          Try any action in this walkthrough, in any order. Start over to return to the guide.
+        </p>
+        <div id="free-actions" class="actions"></div>
+      </details>
+      <details id="data-details">
+        <summary>Show the declaration as data</summary>
+        <p id="data-note"></p>
+        <div class="code"><pre id="data"></pre></div>
+      </details>
+      <details class="listing">
+        <summary>Read the full scripts and TypeScript declaration</summary>
+        <details class="listing">
+          <summary>land.fab · the caller</summary>
+          <div class="code">
+            <pre>
+// land.fab: one ticket to a merged pull request
+from /packs/fabrika use build, ci, review, deliver
+use @tracker
+use @github
+
+args   --ticket build.ticket
+       --builder build.by
+       --reviewer review.by
+inputs fix builder.fix
+outputs done    { head }
+        stopped {}
+
+build --ticket $ticket --by $builder as builder
+ci as ci
+review --by $reviewer as reviewer
+deliver as merger
+
+@builder: pushed    -&gt; @ci.check
+@builder: stuck     -&gt; @builder.fix { notes: why } max 1
+                       then -&gt; stopped!
+@ci: passed         -&gt; @reviewer.check
+@ci: failed         -&gt; @builder.fix { notes: why } max 3 per @reviewer: changes
+                       then -&gt; stopped!
+@ci: canceled       -&gt; stopped!
+@reviewer: changes  -&gt; @builder.fix max 2
+                       then -&gt; ? -&gt; @builder.fix
+@reviewer: approved -&gt; @merger.ready
+@reviewer: stuck    -&gt; stopped!
+@merger: landed     -&gt; done!
+@merger: failed     -&gt; @builder.fix { notes: why } max 1
+                       then -&gt; stopped!
+@merger: replaced   -&gt; @ci.check max 3
+                       then -&gt; stopped!
+@merger: withdrawn  -&gt; stopped!</pre>
+          </div>
+        </details>
+        <details class="listing">
+          <summary>build.fab · a builder composed of programs</summary>
+          <div class="code">
+            <pre>
+from /packs/fabrika use research, implement, verify, push
+use @tracker
+use @github
+
+args   --ticket --by
+inputs fix researcher.fix
+
+@tracker read --ticket $ticket as lookup
+research --by $by as researcher
+implement --by $by as writer
+verify as verifier
+push --ticket $ticket as publisher
+
+@lookup: found     -&gt; @researcher.study
+@lookup: missing   -&gt; stuck { why: why }
+@researcher: ready -&gt; @writer.write
+@researcher: stuck -&gt; stuck { why: why }
+@writer: ready     -&gt; @verifier.check
+@writer: stuck     -&gt; stuck { why: why }
+@verifier: passed  -&gt; @publisher.push
+@verifier: failed  -&gt; stuck { why: why }
+@publisher: pushed -&gt; pushed { head: head }
+@publisher: failed -&gt; stuck { why: why }</pre>
+          </div>
+        </details>
+        <details class="listing">
+          <summary>Build.ts · the public declaration</summary>
+          <div class="code">
+            <pre>
+// Throwaway. The checker can read this file without loading either builder.
+import { Schema } from "effect";
+
+import * as Program from "./program.ts";
+
+const Ticket = Schema.Int.pipe(Schema.brand("ticket"));
+const Agent = Schema.String.pipe(Schema.brand("agent"));
+export const Commit = Schema.String.pipe(Schema.brand("git.commit"));
+
+export const Build = Program.make("build", {
+  args: { ticket: Ticket, by: Agent },
+  inputs: { fix: Schema.Struct({ notes: Schema.String }) },
+  events: {
+    pushed: Schema.Struct({ head: Commit }),
+    stuck: Schema.Struct({ why: Schema.String }),
+  },
+  outputs: {},
+});</pre>
+          </div>
+        </details>
+        <details class="listing">
+          <summary>turn.ts · the shared work</summary>
+          <div class="code">
+            <pre>
+// The same work for both implementations. Private to the builder.
+import { Context, type Effect, Schema } from "effect";
+
+import { Build } from "./Build.ts";
+
+export const Attempt = Schema.Struct({ ...Build.args, notes: Schema.NullOr(Schema.String) });
+export const Outcome = Schema.Union([
+  Schema.TaggedStruct("pushed", Build.events.pushed.fields),
+  Schema.TaggedStruct("stuck", Build.events.stuck.fields),
+]);
+export const Work =
+  Context.Service&lt;(attempt: typeof Attempt.Type) =&gt; Effect.Effect&lt;typeof Outcome.Type&gt;&gt;(
+    "prototype/work",
+  );</pre>
+          </div>
+        </details>
+        <details class="listing">
+          <summary>program.ts · the experiment’s adapter</summary>
+          <div class="code">
+            <pre>
+// Throwaway. Only the effect of starting an implementation depends on the host.
+import { Context, Effect, Layer, type Schema, type Scope } from "effect";
+
+type Schemas = Readonly&lt;Record&lt;string, Schema.Top&gt;&gt;;
+type Values&lt;S extends Schemas&gt; = { readonly [K in keyof S]: S[K]["Type"] };
+type EventOf&lt;Events extends Schemas&gt; = {
+  [K in keyof Events]: { readonly _tag: K } &amp; Events[K]["Type"];
+}[keyof Events];
+
+export function make&lt;
+  const N extends string,
+  A extends Schemas,
+  I extends Schemas,
+  E extends Schemas,
+&gt;(name: N, parts: { args: A; inputs: I; events: E; outputs: Schemas }) {
+  type Handlers = {
+    readonly [K in keyof I]: (payload: I[K]["Type"]) =&gt; Effect.Effect&lt;void, unknown&gt;;
+  };
+  type Start = (
+    args: Values&lt;A&gt;,
+    publish: (event: EventOf&lt;E&gt;) =&gt; void,
+  ) =&gt; Effect.Effect&lt;Handlers, unknown, Scope.Scope&gt;;
+  const Start = Context.Service&lt;Start&gt;("prototype/" + name);
+  return {
+    name,
+    ...parts,
+    Start,
+    of: Start.of,
+    toLayer: &lt;R&gt;(setup: Effect.Effect&lt;Start, never, R&gt;) =&gt; Layer.effect(Start, setup),
+  };
+}</pre>
+          </div>
+        </details>
+      </details>
+      <footer class="meta quiet">
+        A model of the proposed contract. No compiler, builder or CI runs here. The examples use
+        made-up heads.
+      </footer>
+    </main>
+
+    <script>
+      // Pure model. The page reads its state and dispatches actions.
+      const build = {
+        name: "build",
+        args: {
+          ticket: {
+            kind: "ticket",
+            schema: {
+              type: "integer",
+              minimum: -9007199254740991,
+              maximum: 9007199254740991,
+            },
+          },
+          by: {
+            kind: "agent",
+            schema: {
+              type: "string",
+            },
+          },
+        },
+        inputs: {
+          fix: {
+            fields: {
+              notes: {
+                kind: "text",
+                schema: {
+                  type: "string",
+                },
+              },
+            },
+          },
+        },
+        events: {
+          pushed: {
+            head: {
+              kind: "git.commit",
+              schema: {
+                type: "string",
+              },
+            },
+          },
+          stuck: {
+            why: {
+              kind: "text",
+              schema: {
+                type: "string",
+              },
+            },
+          },
+        },
+        outputs: {},
+      };
+      function declaration(retainMeaning) {
+        if (retainMeaning) return build;
+        return JSON.parse(
+          JSON.stringify(build, (key, value) => (key === "kind" ? undefined : value)),
+        );
+      }
+
+      function initial(scenario) {
+        const state = {
+          implementation: "TypeScript / Effect",
+          retainMeaning: true,
+          ciType: "git.commit",
+          result: "",
+          explanation: "",
+          status: "",
+          started: false,
+          waiting: null,
+          fixes: 0,
+          pushes: [],
+        };
+        if (scenario === 0) {
+          state.result = "The direct handler is ready.";
+          state.explanation = "You can send a fix. Only the builder can report a push.";
+        } else if (scenario === 1) {
+          state.result = "The link has not been checked.";
+          state.explanation =
+            "CI expects a commit. Try changing CI to expect a branch, which is also a string.";
+        } else {
+          state.result = "Ready to start.";
+          state.explanation = "A pushed event should cause a check each time it occurs.";
+        }
+        return state;
+      }
+
+      function reduce(previous, action) {
+        const state = { ...previous, pushes: [...previous.pushes] };
+        const report = (result, explanation, status = "") => ({
+          ...state,
+          result,
+          explanation,
+          status,
+        });
+
+        switch (action) {
+          case "typescript":
+          case "elm":
+            state.implementation = action === "elm" ? "Elm-style Tea" : "TypeScript / Effect";
+            return report(
+              "Same public declaration.",
+              "The builder now uses " +
+                state.implementation +
+                ". The line in land.fab stays the same.",
+              "done",
+            );
+          case "silent":
+            state.implementation = "silent handler";
+            return report(
+              "The fix ran. CI heard nothing.",
+              "Startup pushed A. The new handler accepts each fix and returns without reporting pushed or stuck. Its declaration still fits.",
+              "stuck",
+            );
+          case "private":
+            return Object.hasOwn(build.inputs, "attempt_ok")
+              ? report("Accepted.", "The completion has become public.", "stuck")
+              : report(
+                  "Refused. Only fix is public.",
+                  "Only the Tea machine uses attempt_ok. It is absent from the inputs a caller can send.",
+                  "done",
+                );
+          case "branch":
+          case "commit":
+            state.ciType = action === "branch" ? "git.branch" : "git.commit";
+            return report(
+              "CI now expects " + state.ciType + ".",
+              "Check the line to see if the two ends match.",
+            );
+          case "primitive":
+          case "meaning":
+            state.retainMeaning = action === "meaning";
+            return report(
+              state.retainMeaning
+                ? "The declaration carries the type names."
+                : "The declaration carries only primitive shapes.",
+              "Check the line again.",
+            );
+          case "check": {
+            const source = state.retainMeaning ? "git.commit" : "string";
+            const target = state.retainMeaning ? state.ciType : "string";
+            if (source !== target) {
+              return report(
+                "Refused. The types differ.",
+                "CI expects a branch, but pushed.head is a commit. The shell can catch this before either program runs.",
+                "stuck",
+              );
+            }
+            if (state.ciType !== "git.commit") {
+              return report(
+                "Accepted by mistake.",
+                "Both sides appear to be strings. The shell has lost the fact that one names a commit and the other names a branch.",
+                "stuck",
+              );
+            }
+            return report(
+              "Accepted.",
+              "Build’s pushed event can supply the head to CI’s check input.",
+              "done",
+            );
+          }
+          case "start":
+            if (state.started)
+              return report("Build is already started.", "Its startup work happens once.");
+            state.started = true;
+            state.waiting = "Startup";
+            return report("Build started.", "Its startup work can now push a head.");
+          case "fix":
+            if (!state.started || state.waiting)
+              return report(
+                "Fix not sent.",
+                "Start Build and let its current work finish first.",
+                "stuck",
+              );
+            state.fixes += 1;
+            state.waiting = "Fix " + state.fixes;
+            return report(
+              state.waiting + " sent.",
+              "The same notes ask Build to fix the failing test.",
+            );
+          case "repeat":
+            if (!state.pushes.length)
+              return report("Nothing to replay.", "Let the builder push first.");
+            return report(
+              "No extra CI check.",
+              "This delivery has the same event id as the last one. A second delivery of the same event is ignored.",
+              "done",
+            );
+          case "pushA":
+          case "pushB": {
+            if (!state.waiting)
+              return report(
+                "No work is waiting.",
+                "Start Build or send it a fix before completing a push.",
+                "stuck",
+              );
+            const head = action === "pushA" ? "A" : "B";
+            const work = state.waiting;
+            const same = state.pushes.at(-1)?.head === head;
+            state.pushes.push({ id: state.pushes.length + 1, work, head });
+            state.waiting = null;
+            return report(
+              "Pushed " + head + ". CI gets check " + state.pushes.length + ".",
+              same
+                ? "The head is unchanged. This is a separate event for separate work, so the route still fires."
+                : "The route forwards this occurrence of pushed to the check input.",
+              "done",
+            );
+          }
+          default:
+            return state;
+        }
+      }
+    </script>
+    <script>
+      const byId = (id) => document.getElementById(id);
+      const set = (id, value) => {
+        byId(id).textContent = value;
+      };
+      const walkthroughs = [
+        {
+          intro: "What fabsh sees",
+          actions: [
+            [
+              "elm",
+              "Swap to Elm-style Tea",
+              "Change the implementation. The names and types in the declaration should still match.",
+            ],
+            [
+              "private",
+              "Try @builder attempt_ok",
+              "Can someone pretend the builder finished by sending its private message?",
+            ],
+            [
+              "silent",
+              "Try a silent fix",
+              "Swap in a third builder and send a fix. Does the same declaration guarantee an answer?",
+            ],
+          ],
+          free: [
+            ["typescript", "Use TypeScript"],
+            ["elm", "Use Elm-style Tea"],
+            ["private", "Try @builder attempt_ok"],
+            ["silent", "Try a silent fix"],
+          ],
+          conclusion:
+            "The checker knows what a push must carry. The handler still decides whether to send one.",
+        },
+        {
+          intro: "What crosses the arrow",
+          actions: [
+            ["check", "Check the commit input", "Start with a matching CI input."],
+            [
+              "branch",
+              "Change CI to expect a branch",
+              "A branch is a different Git concept, even though both values are strings.",
+            ],
+            [
+              "primitive",
+              "Keep only JSON shapes",
+              "Imagine the published schemas were reduced to ordinary JSON primitive types.",
+            ],
+            [
+              "check",
+              "Check the link",
+              "Does a string-to-string check spot the incompatible Git types?",
+            ],
+            [
+              "meaning",
+              "Keep the Git type names",
+              "Publish the same schemas with their domain type identity.",
+            ],
+            [
+              "check",
+              "Check again",
+              "Does preserving the type identity let the shell reject the link?",
+            ],
+          ],
+          free: [
+            ["branch", "CI expects branch"],
+            ["commit", "CI expects commit"],
+            ["primitive", "Keep only JSON shapes"],
+            ["meaning", "Keep Git type names"],
+            ["check", "Check the link"],
+          ],
+          conclusion: "fabsh needs the meaning of values as well as their shape.",
+        },
+        {
+          intro: "Which pushes reached CI",
+          actions: [
+            ["start", "Start Build", "The first push can happen at startup, without a fix."],
+            ["pushA", "Push A", "The initial push sends the head to CI."],
+            ["fix", "Send fix 1", "CI fails. The same Build process receives new work."],
+            ["pushB", "Push B", "The first fix publishes a new head."],
+            ["fix", "Send fix 2", "CI fails again. Send the same fix notes."],
+            [
+              "pushB",
+              "Push B again",
+              "A new fix reports the same head. Does it get its own check?",
+            ],
+            [
+              "repeat",
+              "Replay that last delivery",
+              "Now send the very same event a second time. Watch the CI count.",
+            ],
+          ],
+          free: [
+            ["start", "Start Build"],
+            ["fix", "Send next fix"],
+            ["pushA", "Push A"],
+            ["pushB", "Push B"],
+            ["repeat", "Replay last delivery"],
+          ],
+          conclusion: "Three pushes. Three CI checks. Replaying one delivery adds no work.",
+        },
+      ];
+      const publicText =
+        "Start with    ticket, by\nSend          fix { notes }\nListen for    pushed { head }, stuck { why }\nOutputs       none";
+      const sources = {
+        "silent handler":
+          'import { Effect } from "effect";\n\nimport { Build } from "./Build.ts";\nimport { Work } from "./turn.ts";\n\n// A counterexample. The public ports still fit if a fix never reports a result.\nexport const silent = Build.toLayer(\n  Effect.gen(function* () {\n    const attempt = yield* Work;\n    return Build.of((flags, publish) =>\n      Effect.gen(function* () {\n        publish(yield* attempt({ ...flags, notes: null }));\n        return { fix: () => Effect.void };\n      }),\n    );\n  }),\n);\n',
+        "TypeScript / Effect":
+          '// Throwaway. The whole public handler table, with one private effect.\nimport { Effect } from "effect";\n\nimport { Build } from "./Build.ts";\nimport { Work } from "./turn.ts";\n\nexport const direct = Build.toLayer(\n  Effect.gen(function* () {\n    const work = yield* Work;\n    return Build.of((args, publish) =>\n      Effect.gen(function* () {\n        const attempt = (notes: string | null) =>\n          work({ ...args, notes }).pipe(Effect.map(publish));\n        yield* attempt(null);\n        return { fix: ({ notes }) => attempt(notes) };\n      }),\n    );\n  }),\n);\n',
+        "Elm-style Tea":
+          '// Throwaway. A full Tea machine behind the same public declaration.\nimport { Cmd, Machine, run } from "@demlik/tea/effect";\nimport { Effect, Schema } from "effect";\n\nimport { Build, Commit } from "./Build.ts";\nimport { Attempt, Outcome, Work } from "./turn.ts";\n\nconst Fix = Schema.TaggedStruct("fix", Build.inputs.fix.fields);\nconst Try = Cmd.make("attempt", {\n  input: Schema.Struct({ notes: Attempt.fields.notes }),\n  ok: Schema.toType(Outcome),\n  err: [],\n});\nconst model = Schema.Struct({ head: Schema.NullOr(Commit) });\nconst machine = Machine.make({\n  model,\n  msg: Fix,\n  cmds: [Try],\n  init: (saved) => (saved ? [saved, []] : [{ head: null }, [Try({ notes: null })]]),\n  update: {\n    fix: (m, { notes }) => [m, [Try({ notes })]],\n    attempt_ok: (m, { value }) => [value._tag === "pushed" ? { ...m, head: value.head } : m, []],\n    attempt_err: (m) => [m, []],\n  },\n});\nexport const elm = Build.toLayer(\n  Effect.gen(function* () {\n    const work = yield* Work;\n    return Build.of((flags, publish) =>\n      Effect.gen(function* () {\n        const boot = yield* run(machine, {\n          interpret: { attempt: ({ notes }) => work({ ...flags, notes }) },\n          events: (msg) => (msg._tag === "attempt_ok" ? [msg.value] : []),\n        });\n        // Listen before ready. Startup can already push.\n        boot.on("pushed", publish);\n        boot.on("stuck", publish);\n        const runtime = yield* boot.ready;\n        return { fix: (fields) => runtime.dispatch(Fix.make(fields)) };\n      }),\n    );\n  }),\n);\n',
+      };
+      let scenario = 0;
+      let step = 0;
+      let manual = false;
+      let state = initial(scenario);
+
+      function render() {
+        const guide = walkthroughs[scenario];
+        set("state-title", guide.intro);
+        byId("implementation-view").hidden = scenario !== 0;
+        byId("matching-view").hidden = scenario !== 1;
+        byId("event-view").hidden = scenario !== 2;
+        set("published", publicText);
+        set("implementation", state.implementation);
+        set("source-label", "Read the code for " + state.implementation);
+        set("source", sources[state.implementation]);
+
+        const source = state.retainMeaning ? "git.commit" : "string";
+        const target = state.retainMeaning ? state.ciType : "string";
+        set(
+          "matching",
+          "@builder: pushed { head: " +
+            source +
+            " }\n              ↓\n@ci.check       { head: " +
+            target +
+            " }",
+        );
+        set("format", state.retainMeaning ? "Types retain meaning" : "JSON shapes only");
+        set(
+          "connection",
+          state.result.startsWith("Accepted") || state.result.startsWith("Refused")
+            ? state.result
+            : "Awaiting check",
+        );
+        set("waiting", state.waiting ?? (state.started ? "New work" : "Startup"));
+        set("pushes", String(state.pushes.length));
+        set("head", state.pushes.at(-1)?.head ?? "None");
+        set("checks", String(state.pushes.length));
+        byId("history").replaceChildren();
+        if (state.pushes.length === 0) {
+          const row = byId("history").insertRow();
+          const cell = row.insertCell();
+          cell.colSpan = 4;
+          cell.textContent = "No events yet";
+        }
+        for (const event of state.pushes) {
+          const row = byId("history").insertRow();
+          for (const value of [
+            "pushed #" + event.id,
+            event.work,
+            event.head,
+            "Check " + event.id,
+          ]) {
+            row.insertCell().textContent = value;
+          }
+        }
+        set("outcome", state.result);
+        byId("outcome").className = state.status;
+        set("detail", state.explanation);
+
+        const next = byId("next");
+        if (manual) {
+          set("progress", "Free play");
+
+          set("step-text", "Start over to follow the guided sequence again.");
+          next.hidden = true;
+        } else if (step >= guide.actions.length) {
+          set("progress", "Walkthrough complete");
+
+          set("step-text", guide.conclusion);
+          next.hidden = true;
+        } else {
+          const [, title, description] = guide.actions[step];
+          set("progress", "Step " + (step + 1) + " of " + guide.actions.length);
+
+          set("step-text", description);
+          next.hidden = false;
+          set("next", title);
+          next.setAttribute("aria-describedby", "step-text");
+        }
+
+        const retain = scenario === 1 ? state.retainMeaning : true;
+        set(
+          "data-note",
+          retain
+            ? "Build’s JSON from the prototype. Each kind identifies what the value means."
+            : "This is the older, lossy version. The revised checker refuses a missing kind.",
+        );
+        set(
+          "data",
+          JSON.stringify(
+            {
+              build: declaration(retain),
+              ...(scenario === 1
+                ? {
+                    ci: {
+                      inputs: {
+                        check: {
+                          fields: {
+                            head: {
+                              ...(retain ? { kind: target } : {}),
+                              schema: { type: "string" },
+                            },
+                          },
+                        },
+                      },
+                    },
+                  }
+                : {}),
+            },
+            null,
+            2,
+          ),
+        );
+      }
+
+      function select(index) {
+        scenario = index;
+        step = 0;
+        manual = false;
+        state = initial(scenario);
+        document.querySelectorAll("[data-scenario]").forEach((button) => {
+          button.setAttribute("aria-pressed", String(Number(button.dataset.scenario) === scenario));
+        });
+        byId("source-details").open = false;
+        byId("data-details").open = false;
+        byId("free").open = false;
+        byId("free-actions").replaceChildren();
+        for (const [action, label] of walkthroughs[scenario].free) {
+          const button = document.createElement("button");
+          button.textContent = label;
+          button.addEventListener("click", () => {
+            state = reduce(state, action);
+            manual = true;
+            render();
+          });
+          byId("free-actions").append(button);
+        }
+        render();
+      }
+
+      document.querySelectorAll("[data-scenario]").forEach((button) => {
+        button.addEventListener("click", () => select(Number(button.dataset.scenario)));
+      });
+      byId("reset").addEventListener("click", () => select(scenario));
+      byId("next").addEventListener("click", () => {
+        const action = walkthroughs[scenario].actions[step][0];
+        state = reduce(state, action);
+        step++;
+        render();
+        if (byId("next").hidden) byId("reset").focus();
+      });
+      select(0);
+    </script>
+  </body>
+</html>

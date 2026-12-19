@@ -1,7 +1,7 @@
 // Experimental syntax adapter. The old compiler still checks the whole flow.
 import { compile } from "../../compile.ts";
 import type { Declarations, Diagnostic, Edge, Project, Target } from "../../data.ts";
-import { lookup, type Field, type Fields } from "../../declare.ts";
+import { commonField, sameField, lookup, type Field, type Fields } from "../../declare.ts";
 
 type OutputTarget = {
   readonly _tag: "emit";
@@ -28,13 +28,6 @@ function readCases(source: string) {
     return "";
   });
   return { cases, text };
-}
-
-function commonField(left: Field, right: Field): Field | undefined {
-  if (left.kind === right.kind || right.parent?.kind === left.kind) return left;
-  if (left.parent?.kind === right.kind) return right;
-  if (left.parent && left.parent.kind === right.parent?.kind) return left.parent;
-  return undefined;
 }
 
 export function compileEndings(
@@ -102,7 +95,7 @@ export function compileEndings(
     if (
       before &&
       (Object.keys(before).length !== Object.keys(fields).length ||
-        Object.entries(before).some(([field, type]) => lookup(fields, field)?.kind !== type.kind))
+        Object.entries(before).some(([field, type]) => !sameField(type, lookup(fields, field))))
     ) {
       no("event-does-not-fit", "inconsistent fields for ordinary event " + site.name);
     } else events[site.name] = fields;

@@ -1,6 +1,6 @@
 // PROTOTYPE, throwaway, never merged. A flow's checked data.
 
-import { lookup, type Declaration, type Field, type Fields } from "./declare.ts";
+import { fieldFits, lookup, type Declaration, type Field, type Fields } from "./declare.ts";
 
 // ── the data ────────────────────────────────────────────────────────────────
 
@@ -190,7 +190,7 @@ export const check = (
           `[${edge.text}] ${target.input} needs ${field}, and ${edge.event} carries no ${source}`,
         );
       // If the receiver accepts the whole union, it accepts any one of its declared cases.
-      else if (has.kind !== wants.kind && has.parent?.kind !== wants.kind)
+      else if (!fieldFits(has, wants))
         no(
           "edge-does-not-fit",
           `[${edge.text}] ${field} is a ${wants.kind}, and ${source} is a ${has.kind}`,
