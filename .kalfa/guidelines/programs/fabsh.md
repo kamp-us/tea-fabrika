@@ -1,5 +1,5 @@
 ---
-summary: fabsh's language as it stands, with what each kind of line means, one current land.fab, the nine words, names, caps, endings and questions; read it before you write a .fab line, an example or a plan that types into fabsh.
+summary: fabsh's language as it stands, with what each kind of line means, one current land.fab, the eight words, names, caps, endings and questions. Read it before you write a .fab line, an example or a plan that types into fabsh.
 ---
 
 **Approved 2026-12-19.**
@@ -171,7 +171,7 @@ line                         it is                 goes to            example
 #                            a message             the room           # @scout is the footer fix in c11?
 //                           a quiet comment       nobody             // try the footer first
 from or use                  names brought in      this prompt        from /bin use join
-one of nine words            a fabsh word          see below          pause @t7
+one of eight words           a fabsh word          see below          pause @t7
 any other first word         a program to start    the room's flow    build --ticket 7 --by @forge as builder
 ```
 
@@ -214,6 +214,45 @@ any other first word         a program to start    the room's flow    build --ti
   ([project dependencies](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7834775849),
   [Tracker protocol](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7863361030),
   [start file](https://github.com/kamp-us/tea-fabrika/issues/3725#issuecomment-7833320642)).
+
+### When a launch waits
+
+Ada gets her prompt back at once. [What she can do](https://github.com/kamp-us/tea-fabrika/issues/3751#issuecomment-7864058046)
+depends on what each computer has saved. Closing the prompt leaves the request or the run in place.
+
+| What happened                            | What Ada sees                                                                                               |
+| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| Her computer knows it cannot send yet.   | A private waiting request. She can cancel it with `stop --request r7` before dispatch. It reserves no name. |
+| The request left but no reply came back. | The outcome is unknown. Her computer checks the original send. She can no longer cancel it locally.         |
+| The room's inbox kept the request.       | A receipt. The room still has to decide whether to start the run. The receipt reserves no name.             |
+| The room recorded the start of `t7`.     | Everyone in the room can follow the same `t7`. It keeps its name and id even while it waits for `@github`.  |
+
+- If Noor starts `t7` first, only Ada sees her launch refused. On reconnect, unchanged work continues as Ada
+  under current permissions. If the work changed or was uncertain while offline, fabsh asks again.
+- A live receiver or one owed a restart can accept a send. While its restart policy decides, the sender waits
+  and tries [the same send](https://github.com/kamp-us/tea-fabrika/issues/3644#issuecomment-7833339450) again.
+  If the root program runs out of restarts just as a fresh send reaches it,
+  the sender can get [`NoProcess`](https://github.com/kamp-us/tea-fabrika/issues/3645#issuecomment-7835843998).
+  A receipt or final refusal stands even after someone reuses the name. A timeout alone never starts a second
+  run. A direct input still needs the original target id and, for an answer, the original question.
+- `land.fab` [needs the GitHub listener](https://github.com/kamp-us/tea-fabrika/issues/3751#issuecomment-7863465465)
+  for pushes and CI results. If someone stopped the listener and the root program is unavailable, the launch
+  [waits on Ada's computer](https://github.com/kamp-us/tea-fabrika/issues/3683#issuecomment-7836546020).
+  When the root recovers, it checks the start file again. A missing line for the listener means the launch
+  is refused.
+- If the start file names the listener but it has run out of automatic restarts, the room's flow can still
+  [start `t7`](https://github.com/kamp-us/tea-fabrika/issues/3751#issuecomment-7861770054). Its steps wait
+  until all required services are ready.
+- When the listener recovers under [its original id](https://github.com/kamp-us/tea-fabrika/issues/3751#issuecomment-7861794802),
+  the same `t7` continues automatically as Ada once the other launch checks and current permissions
+  allow it. A change to the start file leaves the listener's original arguments in place. If that listener is gone
+  for good, `t7` ends and everyone in the room sees why. A fresh listener under the same name inherits no waiting
+  flow, send or approval.
+- The [same restart rules](https://github.com/kamp-us/tea-fabrika/issues/3751#issuecomment-7861827335) cover
+  the project's sync process, `@tracker`. It keeps its unfinished updates to GitHub. While it waits, Ada can still
+  [read ticket 7 from the project's Ledger](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7863361030).
+  If GitHub lost the reply to a comment, [one empty read](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7864097813)
+  leaves delivery unknown. Tracker cannot safely post it again on that evidence alone.
 
 ### Steps and names
 
@@ -356,6 +395,16 @@ but cannot prove which write caused it
   passed, send reviewer the input check". A bare word on the right, with no `@`, means the flow itself emits that
   ordinary event and keeps running. Add `!` after an event name to emit the event and end the flow
   ([ending rule](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7835757651)).
+- A [new edge starts live](https://github.com/kamp-us/tea-fabrika/issues/3751#issuecomment-7863418222).
+  It takes only matching events the source saves after the edge takes effect. The flow keeps the source's
+  position at that point. If the reply is lost, a retry finds the same starting place.
+- Suppose Ada starts CI and a reviewer for ticket 7 as two steps at the room prompt. CI saves a pass for `c12`
+  with no edge to the reviewer. Ada posts `# @scout why did c12 miss review?`. Scout can inspect the history
+  they may read. Asking why leaves the flow and the original work alone.
+- If Ada adds `@ci: passed -> @reviewer.check`, the new edge starts with the next pass, even if the room
+  first hears about `c12` after recovery. Reviewing `c12` takes an explicit request. An edge already in place
+  when CI saved the pass catches up from where it left off. Permissions, pauses and
+  [paid turn rules](https://github.com/kamp-us/tea-fabrika/issues/3751#issuecomment-7863302347) still apply.
 - An automatic send is checked like a TypeScript call. The event must carry every field the input takes, by name,
   and extra fields are dropped. Where the two ends differ the edge writes the mapping: `{ notes: why }` ([3589](https://github.com/kamp-us/tea-fabrika/issues/3494#issuecomment-7670136886)).
 - A script handles every declared event and final answer its steps can emit. The checker names any missing line
@@ -374,10 +423,45 @@ but cannot prove which write caused it
   For the script above a hand count gives 13 fixes and 3 more checks. No checker has counted it.
 - A program must not emit the same event twice for one thing that happened. The flow never drops look-alike events,
   and the caps are the net under a program that repeats itself.
-- No step retries by itself. A turn that ends with no answer makes the step emit `stuck { why }`, and an automatic
-  retry is a capped edge. A computer that restarts in the middle of a turn ends that turn this way too.
-  `land.fab` gives a stuck builder one more turn, in the same folder and conversation
+- No step retries by itself. When the current turn ends without an answer, the step emits `stuck { why }` once.
+  This includes a confirmed interruption by a restart. If an agent goes quiet and
+  [the outcome is unknown](https://github.com/kamp-us/tea-fabrika/issues/3683#issuecomment-7836546020),
+  the step waits for evidence or a person's choice without reporting `stuck` or using a retry.
+  An automatic retry is a capped edge. `land.fab` gives a stuck builder one more turn in the same folder and conversation
   ([the hands answer](https://github.com/kamp-us/tea-fabrika/issues/3516#issuecomment-7805084955)).
+
+### Adding an edge with an agent
+
+- In the [first run](https://github.com/kamp-us/tea-fabrika/issues/3751#issuecomment-7863503586), Ada works with
+  Forge and Scout on ticket 7. Alongside the run named `t7`, she starts `ci as after` at the room prompt and posts
+  `# @scout when this lands, check the merged commit too`. Scout proposes `@t7: done -> @after.check`.
+  Ada can approve that exact edge in the room without retyping it. Her approval connects the two room steps.
+  It grants no review or merge approval. If `t7` then emits `done { head: c11 }`, `after` checks `c11` once.
+  If `t7` saved `done` before the edge took effect, checking that commit takes an explicit request.
+- In the [CI and reviewer example](https://github.com/kamp-us/tea-fabrika/issues/3751#issuecomment-7863459191),
+  Ada can post `# @scout send future CI passes to review`. Scout proposes `@ci: passed -> @reviewer.check`.
+  The question shows Ada the exact edge and explains that each future pass can start a paid review.
+  The mention grants no extra access. The proposal starts no work.
+- The [room keeps the question](https://github.com/kamp-us/tea-fabrika/issues/3751#issuecomment-7864006157),
+  the exact edge, both step ids, who asked and who proposed it. Ada can still answer after Scout's session
+  ends, after everyone closes their laptop or after the room's flow recovers. Showing the question again costs
+  no agent turn.
+- Only Ada, Scout's person, can answer this proposal. Someone else's answer leaves her question open.
+  The room checks the current permissions of everyone behind the change. Revoking access that Scout needs
+  blocks the change. Restoring access cannot revive the old proposal.
+- An unrelated edit leaves Ada free to approve the original question. If the work or its cost would change,
+  the room shows the difference and asks for a fresh decision. A new step with the same name has a different
+  id and cannot inherit the proposal.
+- If [Noor joins](https://github.com/kamp-us/tea-fabrika/issues/3751#issuecomment-7863528156) and connects the
+  same two steps for the same work, the room keeps Noor's edge and its starting position. It shows who
+  added the edge and closes the question. Nobody answered for Ada. A late answer cannot start a second review.
+  If Noor [adds the edge and then removes it](https://github.com/kamp-us/tea-fabrika/issues/3751#issuecomment-7864114970),
+  adding it again needs a fresh decision.
+- On approval the room checks the current flow and adds the edge in one action. It uses the
+  [same input and permission checks](../../decisions/3427-people-and-agents-are-equal-callers.md) as when Ada
+  types an edge directly. The room shows who answered. A retry after a lost reply finds the saved decision
+  and the original starting position. It never puts back a removed edge. The edge can keep working after
+  Scout's session ends without another model turn.
 
 ### Endings, questions and notices
 
@@ -386,9 +470,9 @@ but cannot prove which write caused it
   case. `done!` and `stopped!` are conventions under the same rule, and no name implies success or failure. A reader
   with only `found` and `missing` endings emits no additional `done` or `stopped` event
   ([ending rule](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7835757651)).
-- Only a question waits for a person. It names the step and input that receive the answer, even after a cap. Write
-  `@builder: stuck -> ? -> @builder.fix` for a direct question. The event supplies `why` for the question. The named
-  input asks for `notes`, which the person supplies fresh. The checker refuses a
+- Only a question waits for a person. In a script it names the step and input that receive the answer, even after
+  a cap. Write `@builder: stuck -> ? -> @builder.fix` for a direct question. The event supplies `why` for the
+  question. The named input asks for `notes`, which the person supplies fresh. The checker refuses a
   bare `then -> ?` or `-> ?` and points to the missing destination
   ([question spelling](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7830992315)).
 - The automatic send and the answer can name different inputs. In `land.fab` the first two requests for changes
@@ -430,10 +514,12 @@ but cannot prove which write caused it
   ([3610](https://github.com/kamp-us/tea-fabrika/issues/3607#issuecomment-7695866684)).
 
 <a name="the-seven-words"></a>
+<a name="the-nine-words"></a>
 
-### The nine words
+### The eight words
 
-- The nine words fabsh reserves are `ps`, `summon`, `pause`, `resume`, `stop`, `kill`, `help`, `exit` and `restart`.
+- The [eight words](https://github.com/kamp-us/tea-fabrika/issues/3751#issuecomment-7862666045) fabsh reserves
+  are `ps`, `summon`, `pause`, `resume`, `stop`, `kill`, `help` and `exit`.
   A word adds nothing to a flow, and no program can take its name ([3610](https://github.com/kamp-us/tea-fabrika/issues/3607#issuecomment-7695866684)).
 - The test for a word: a word sends an input to something that always exists and leaves nothing in the room's flow.
   `summon` sends the root program an input that carries a step. A program line starts a process that becomes a step. So
@@ -463,9 +549,6 @@ but cannot prove which write caused it
   one question, it asks again. A stale or ambiguous answer can never become a fresh command.
 - In both cases the kernel checks current access and project policy. If the project requires a passkey, the
   passkey must cover the exact action even with `--yes`. The caller need never type a process id or question id.
-- After the root program runs out of automatic restarts, [`restart @root`](https://github.com/kamp-us/tea-fabrika/issues/3645#issuecomment-7835821175)
-  asks the protected service for one more attempt. The service takes the request even when the root program
-  cannot take an input. A person approves the attempt with a passkey.
 - `summon <program> as <name>` starts a process and hands it to the root program, so it outlives the flow that
   summoned it. It is quiet when the same program already holds the name, so a profile read at every login does not
   fail on day two ([3592](https://github.com/kamp-us/tea-fabrika/issues/3494#issuecomment-7670136886)).
@@ -481,10 +564,41 @@ but cannot prove which write caused it
 - `stop` and `kill` are final for every process. Only a crash is restarted ([3610](https://github.com/kamp-us/tea-fabrika/issues/3607#issuecomment-7695866684)).
 - `help land` is help for the program `land`. `help @land` is help for the process named `land` ([3631](../../decisions/3631-a-name-carries-at-wherever-it-is-used-and-is-bare-only-where-it-is-made.md)).
 
+### Manual restart
+
+- When automatic restarts run out, [supervision offers recovery](https://github.com/kamp-us/tea-fabrika/issues/3751#issuecomment-7864114970)
+  for `@root` and shared project services such as `@tracker` and `@github`. Closing the prompt leaves the offer
+  open. A person with current permission approves one more attempt with a passkey. Two approvals or a lost
+  reply still give that process one attempt for that failure. A stop before the attempt cancels it.
+  If the same step crashes again, it needs fresh approval.
+- Every project member starts with permission to approve recovery for
+  [shared project services](https://github.com/kamp-us/tea-fabrika/issues/3751#issuecomment-7861827335) and
+  [the root program](https://github.com/kamp-us/tea-fabrika/issues/3645#issuecomment-7835843998).
+- The process keeps its id, arguments, journal, children and any pause. It gets a new pid and retries the
+  interrupted step first. Its program decides how to catch up. The approver lends no permissions to the work.
+- If fabsh cannot open, `kalfa program restart @root` in a terminal reaches the same pending approval through
+  the protected service. It cannot force a healthy root to restart. Healthy children keep running.
+
 ### Rooms, people and agents
 
-- A room is a place, not a process. It has one flow, the room's flow, which everyone in it builds together: each step
-  or edge typed there adds to it ([3593](https://github.com/kamp-us/tea-fabrika/issues/3494#issuecomment-7670136886)).
+- A room is a place. Each step or edge typed there adds to [one shared flow](https://github.com/kamp-us/tea-fabrika/issues/3494#issuecomment-7670136886).
+  The root program [starts it on demand](https://github.com/kamp-us/tea-fabrika/issues/3687#issuecomment-7837027205)
+  at the first permitted step or edge.
+- If the process running the room's flow fails, [kalfa recovers the same flow](https://github.com/kamp-us/tea-fabrika/issues/3751#issuecomment-7863302347)
+  with its id and saved work, even with every prompt closed. Automatic retries are bounded. Kalfa is responsible
+  for fixing persistent faults. Room members never have to restart the flow.
+- During recovery, only work that cannot safely proceed waits. Independent runs, reads and direct inputs can continue.
+  A reachable room can [keep a post](https://github.com/kamp-us/tea-fabrika/issues/3572#issuecomment-7804507118)
+  even when its flow cannot take a line.
+- For example, Ada starts `t7` with the usual permission and budget checks. On recovery, kalfa checks the
+  current ask. It rejoins Forge's running turn or uses that turn's saved answer. If the outcome is unknown,
+  kalfa checks what happened and waits. Ada can still read ticket 7.
+- A [wake, saved send or passkey for service recovery](https://github.com/kamp-us/tea-fabrika/issues/3751#issuecomment-7864058046)
+  never authorizes another paid turn. When the outcome is unknown, an authorized person can stop the run
+  or use a passkey to approve a [replacement turn](https://github.com/kamp-us/tea-fabrika/issues/3683#issuecomment-7836546020)
+  separately. Show the amount at stake, known spend and budget. The original turn may still cost money.
+  Once replaced, its late answer or interruption stays in the history. Neither can advance the run or spend
+  a retry. Any late charge belongs to the original turn. Revoking a grant stops new work under it.
 - A `#` line posts a message to the room the prompt is in. An `@name` inside it is a mention, and a process hears it
   only if its declared inputs take `mention` ([3593](https://github.com/kamp-us/tea-fabrika/issues/3494#issuecomment-7670136886)).
 - A person is a program like any other. Logging in starts their flow, and `profile.fab` in their home fills it one
@@ -496,9 +610,12 @@ but cannot prove which write caused it
   ([What is fabsh as a program that turns a line into a flow?](https://github.com/kamp-us/tea-fabrika/issues/3508#issuecomment-7679648304)).
 - Whatever a process does for an input, it does as that input's sender, and a message carries everyone behind it
   ([3590](https://github.com/kamp-us/tea-fabrika/issues/3494#issuecomment-7670136886), [3617](https://github.com/kamp-us/tea-fabrika/issues/3509#issuecomment-7717307969)).
-- An agent's mode is ask by default: what it wires waits for its person's yes. Answering a question, setting a mode,
-  changing access and changing an agent's config are permissions that start off for agents. The first language has no
-  spelling for setting one ([3630](../../decisions/3630-no-rule-in-fabsh-names-a-kind-of-member-the-four-things-closed-to-agents-become-permissions-that-start-off.md)).
+- An agent's [default mode is ask](https://github.com/kamp-us/tea-fabrika/issues/3515#issuecomment-7730424536).
+  Its own lines and proposed edges wait for its person's approval. A step in a flow the person started can
+  emit events without asking again. Automatic edits in auto mode wait for a later build.
+- Answering a question, setting a mode, changing access and changing an agent's config are permissions that
+  start off for agents. The first language has no spelling for setting one
+  ([3630](../../decisions/3630-no-rule-in-fabsh-names-a-kind-of-member-the-four-things-closed-to-agents-become-permissions-that-start-off.md)).
 
 ## What this page cannot tell us
 
@@ -520,8 +637,9 @@ but cannot prove which write caused it
   open. Project names are kept for the project, but how the checker handles a local step with such a name is still open
   ([project dependencies](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7834775849),
   [Tracker protocol](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7863361030)).
-- [Project service recovery](https://github.com/kamp-us/tea-fabrika/issues/3751#issuecomment-7861770054)
-  covers a running dependency whose automatic restarts ran out.
+- The [recovery trials](https://github.com/kamp-us/tea-fabrika/blob/a5eb743e454d0557feb161ed836187b562793d9f/.kalfa/research/room-recovery/README.md)
+  model failures, races and lost replies. The [recovery rules](https://github.com/kamp-us/tea-fabrika/issues/3751#issuecomment-7864114970)
+  still need tests on the Mac mini with two clients, real agent turns and a deployed service.
 - The provider binding experiment checked simulated actors and connections. Live providers, runtime identity checks
   and saving the combined connections as one change remain unverified. The provider spelling remains open.
 - Three other spellings are leans, not rulings: the `inputs` line, a default on an `args` line (the screen page's
