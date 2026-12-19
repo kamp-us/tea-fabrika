@@ -31,8 +31,9 @@ line at a time. A line that fails is reported and skipped, so a broken profile n
 _Avoid_: rc file, dotfile, settings
 
 **Step**:
-A line that starts a process, such as `review --by $by as reviewer`, and the process it started.
-A flow owns its steps, and they end when the flow is gone for good.
+A line that starts a process, such as `review --by $by as reviewer`, or connects to an already running **actor**.
+A flow owns the processes it starts, and they end when the flow is gone for good. A connected actor keeps its own
+lifetime. Step also means the started or connected process as used by the flow.
 _Avoid_: job, task, stage, node; a step in Program's sense, which is handling one message
 
 **Edge**:
