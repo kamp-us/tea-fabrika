@@ -69,15 +69,15 @@ Free text explaining a result or a question, such as the `why` in a declared `mi
 _Avoid_: reason (one value from a fixed list, as in Program's exit reason and Agents' stop reason), message, error
 
 **Question**:
-What a **flow** asks a person to answer through a public **input**, such as whether to add an **edge** their
-agent proposed between two specific **steps**. In a **script**, `-> ? -> @step.input` names the step input
-that sets the fields the answer needs, even after `then`.
+What a **flow** asks a person or a permitted agent to answer through a public **input**, such as what to fix
+after review. In a **script**, `-> ? -> @step.input` names the step input that sets the fields the answer needs,
+even after `then`.
 _Avoid_: hole (the retired word, which also meant a notice, a refusal and an ended step), ask, prompt, request
 
 **Notice**:
 An event that no **edge** in the **room's flow** took, shown as a plain line in the room. It asks nothing and blocks
 no one.
-_Avoid_: hole, alert, warning, system message; a question, which waits for a person
+_Avoid_: hole, alert, warning, system message; a question, which waits for an answer
 
 **Refusal**:
 The no to one line, with its reason, shown only to whoever sent the line. The room shows nothing for it.
@@ -193,6 +193,11 @@ _Avoid_: pause, cancel (what a person does to a **waiting request**)
 Whether an agent's own **lines** and proposed **edges** need its person's approval, set per agent and **room**.
 Ask, the default, requires approval and the planned auto mode skips it.
 _Avoid_: permission level, trust level, autonomy
+
+**Delegation**:
+A person's instruction to an agent to answer one kind of **question** on their behalf in one **room**.
+It covers one run by default or stands until withdrawn, without changing the agent's **mode** or **permissions**.
+_Avoid_: auto mode, permission, blanket approval
 
 **Session**:
 A session in Agents' sense, with one sender added: one per agent, per person who asks, per room.
