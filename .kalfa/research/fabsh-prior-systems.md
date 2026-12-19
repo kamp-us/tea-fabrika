@@ -170,6 +170,375 @@ Read on 2026-12-18 for the [Tracker question](https://github.com/kamp-us/tea-fab
 
 In fabsh, `@tracker read --ticket 7 as lookup` could bind a local request id, and `@lookup: found -> ...` could listen for that call's reply. If a later read reuses `lookup`, the two request ids still identify their own replies even if they arrive out of order. These sources leave the spelling, name clashes, label lifetime and restart behavior open.
 
+## What answers one input
+
+Read on 2026-12-19 for [Tracker's protocol](https://github.com/kamp-us/tea-fabrika/issues/3511). Four simulated
+reviews covered programming languages, Elm, OTP and Unix. A fifth considered all four together. The judgments
+below are proposals. The runs used local fixtures.
+
+### What survives a change of language
+
+[The flow decision](https://github.com/kamp-us/tea-fabrika/issues/3494#issuecomment-7670136886) gives one
+[ordinary program](https://github.com/kamp-us/tea-fabrika/issues/3687#issuecomment-7837027205) the job of running
+the steps and edges. In [the landing script](https://github.com/kamp-us/tea-fabrika/blob/8a3b43fa8c44c879a4a32f8697222069ba0d9f89/.kalfa/guidelines/programs/fabsh.md#the-land-script),
+`@builder: pushed -> @ci.check` says which two programs meet. In the
+[prototype](../../kalfa/program/prototype/flow-run/data.ts) the checked edge includes `take: { head: "head" }`.
+These are three separate things.
+
+| What                           | Example                                            | Who reads it              |
+| ------------------------------ | -------------------------------------------------- | ------------------------- |
+| Flow data                      | Send the head from each push to CI                 | The flow runner           |
+| A program's public declaration | `pushed` supplies a commit and `check` accepts one | The checker, before a run |
+| A handler                      | What CI actually does with the commit              | That program's runtime    |
+
+[The map's essay](https://github.com/kamp-us/tea-fabrika/blob/f8550c9ea006b51fbe33b950de6c671815e38443/.kalfa/research/flow-language.md#L16-L19)
+pairs a TypeScript builder with [CI described by JSON alone](https://github.com/kamp-us/tea-fabrika/blob/f8550c9ea006b51fbe33b950de6c671815e38443/.kalfa/research/flow-language.md#L71-L94).
+The [composition research](https://github.com/kamp-us/tea-fabrika/blob/f8550c9ea006b51fbe33b950de6c671815e38443/.kalfa/research/flow-q01-composition.md#L122-L123)
+recommends publishing JSON declarations. The [28-route trial](https://github.com/kamp-us/tea-fabrika/blob/ca0db74663a4d08c85e7c01deb47c427fff5fd29/kalfa/program/prototype/compose/README.md#the-friends)
+read a Python author's example as JSON. The essay [left running Python open](https://github.com/kamp-us/tea-fabrika/blob/f8550c9ea006b51fbe33b950de6c671815e38443/.kalfa/research/flow-language.md#L658-L660).
+The [computers decision](https://github.com/kamp-us/tea-fabrika/issues/3651#issuecomment-7804342239) gives computers a shared JavaScript platform.
+It does not require turning a flow into JavaScript.
+
+In the new test Python wrote the CI declaration as JSON in the [fixture format](../../kalfa/program/prototype/flow-run/declare.ts).
+Replacing the TypeScript fixture left [land](../../kalfa/program/prototype/flow-run/calls/replies/land.fab) unchanged
+at 12 edges and one question. [Try once](../../kalfa/program/prototype/flow-run/calls/replies/try_once.fab) kept
+five edges. Both results survived a JSON round trip through Python. Both callers refused each of three changes to CI.
+It expected a branch, added an unhandled `timed_out` event or required `ref` in place of `head`. No handler ran.
+
+**A check failed when the type names disappeared.** With Effect 4.2.1, `Schema.toJsonSchemaDocument` gave
+[the prototype's commit](../../kalfa/program/prototype/flow-run/calls/replies/Build.ts), a branch and plain text the
+same schema. A test that used the exported string type accepted the wrong connection. Giving each meaning an explicit
+`format` and comparing those names caught it. The test supplied that comparison. A JSON reader need not check a custom
+format. The same export made `fix` with [the proposed reply annotation](../../kalfa/program/prototype/flow-run/calls/replies/program.ts)
+indistinguishable from bare `fix`. A checker reading JSON alone would lose that promise. Any promise needed across
+languages must survive publication.
+
+### What a full Elm worker can do
+
+In the [first experiment](https://github.com/kamp-us/tea-fabrika/blob/9713e35e4d78715daf08cf2b5f77532ca531d36c/src/program/program.ts)
+a program copied a machine's fields. [The next experiment](https://github.com/kamp-us/tea-fabrika/blob/144b8070c73bed08c4f18810a1d4d272355e66a8/src/stages/ship/program.ts)
+ran one machine per pull request inside one ship program. [The later decision](../decisions/0005-program-is-program-make.md)
+kept Tea out of the author's API. [Named states](../decisions/1825-a-programs-state-is-named-states-declared-once.md)
+let an author add one saved value without declaring a whole model. [The four maps](../decisions/3654-a-programs-declaration-is-four-maps-from-a-name-to-a-plain-schema.md)
+keep a program's declaration readable apart from its handlers. The [earlier TypeScript example](https://github.com/kamp-us/tea-fabrika/blob/ca0db74663a4d08c85e7c01deb47c427fff5fd29/kalfa/program/prototype/variant-a-build.ts)
+used `Program.make` and `Build.toLayer`. Its field names predate those four maps.
+
+An [Elm worker](https://github.com/elm/core/blob/1.0.5/src/Platform.elm#L42-L66) has `init`, `update` and
+`subscriptions`. It has no `view`. [Flags](https://guide.elm-lang.org/interop/flags.html) supply the starting
+values. [Ports](https://guide.elm-lang.org/interop/ports.html) connect the host to the program. A private message
+may come from a [command](https://guide.elm-lang.org/effects/http.html) or a
+[subscription](https://guide.elm-lang.org/effects/time.html). Only a public incoming port lets the host send a value in.
+
+The Elm 0.19.1 worker below and a separate [Tea 0.40.1 machine](https://github.com/kamp-us/demlik/blob/c9b406a03c17472c0531e1f757deccc3e5246fd1/packages/tea/src/effect/machine.ts)
+gave the same trace. Simulated work reported `pushed A` on startup, then `pushed B`, `stuck needs key` and
+`pushed B` after three fixes. The latest head stayed B through the last two fixes. Each push still mattered.
+Elm exposed only `fix.send` and subscriptions to `pushed` and `stuck`. It kept `AttemptFinished` private.
+
+- Changing the outgoing field from `head` to `commit` failed to compile in Elm.
+- Emitting `pushed` only at startup compiled. The same three ports were present. A successful fix went silent,
+  then the next fix reported `stuck`. Ports alone cannot prove what one send will hear.
+- In Tea the same machine with the same commands and head history sent all four events or none, depending on the
+  [run's events function](https://github.com/kamp-us/demlik/blob/c9b406a03c17472c0531e1f757deccc3e5246fd1/packages/tea/docs/reference/effect.md#L390).
+  A listener attached after startup missed A. The plain message schema excluded command completions, but it
+  included a timer message in the test. An author still has to choose what a caller can send.
+
+### What one call adds
+
+In [land](../../kalfa/program/prototype/flow-run/calls/replies/land.fab) every push starts a check, including the
+first. Removing the four stages' ordinary reply lists left both callers' checked flow data unchanged. The
+[separate path check](../../kalfa/program/prototype/flow-run/calls/replies/paths.ts) needs those lists to follow a
+particular fix. The [comparison](../../kalfa/program/prototype/flow-run/calls/replies/compare.ts) chose to require
+equal sets of possible replies. That is stronger than ordinary [return type compatibility](https://www.typescriptlang.org/docs/handbook/type-compatibility.html#comparing-two-functions).
+A TypeScript `fix` that always returned `stuck` passed the same `pushed | stuck` type. The claim that every listed
+answer is reachable needs different evidence.
+
+In [read_ticket](../../kalfa/program/prototype/flow-run/calls/endings/read_ticket.fab), `@request` should hear only
+what answers its own `read`. Checking every Tracker event forced it to handle `closed`. Trusting only the reader's
+own outputs let a reader silently omit `missing`. Checking against `read`'s independent list caught that omission.
+This is the distinction behind [the optional promise](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7854653205).
+It leaves how to publish the promise open.
+
+[OTP](https://www.erlang.org/doc/apps/stdlib/gen_server.html#send_request/2) gives a request an id while keeping
+ordinary sends. A [Unix pipe](https://man7.org/linux/man-pages/man7/pipe.7.html) carries a stream and
+[waitpid](https://man7.org/linux/man-pages/man3/wait.3p.html) observes one child's status.
+[Discord](https://docs.discord.com/developers/interactions/receiving-and-responding) identifies the interaction being
+answered. Kalfa already [saves mail and matches replies by reference](../decisions/0020-programs-meet-by-mail.md).
+
+Tea already [brings a command's result back into the machine](../../kalfa/program/src/internal/machine.ts).
+The [deferred work recipe](https://github.com/kamp-us/demlik/blob/c9b406a03c17472c0531e1f757deccc3e5246fd1/packages/tea/docs/how-to/make-durable.md#6-hand-long-work-to-an-external-owner)
+was tried with `owed()` and `answerTo` over one in-memory journal. Two commands read ticket 7 with distinct call
+labels. An unrelated close settled neither. A mismatched label and delivery id failed. After reopening the machine,
+B got revision 2 first. A duplicate B offering revision 99 changed nothing. A then got `missing`. Reopening again
+kept both answers once. That tests Tea's local delivery ids. Between processes the host still has to check
+[who sent an answer](../decisions/0052-outside-work-is-a-tool.md).
+
+**What to keep.** The TypeScript implementation can borrow Elm's private message loop. A flow can keep speaking
+only about published declarations and their connections. A tool could generate starter files from a declaration
+for a person or agent to fill in. The declaration says what a handler accepts and promises. The flow does not
+supply that behavior.
+
+**Limits.** The sample names and JSON fields are experimental. No Rust or Zig host, code generator, live CI,
+repository push by a builder, disk crash or cross-computer call was tried. A well-typed reply can still report
+an old head. A declaration alone cannot prove that an answer will arrive.
+
+<details>
+<summary>Reproduce the Elm check</summary>
+
+Use an Elm 0.19.1 application with `elm/core` 1.0.5 and `elm/json` 1.1.3. Save this worker as
+`src/Build.elm` and run `elm make src/Build.elm --output=build.js`. The work is a deterministic test double.
+
+```elm
+port module Build exposing (main)
+
+import Platform
+import Task
+
+
+type alias Flags =
+    { ticket : Int, by : String }
+
+
+type alias Fix =
+    { notes : String }
+
+
+port fix : (Fix -> msg) -> Sub msg
+
+
+port pushed : { head : String } -> Cmd msg
+
+
+port stuck : { why : String } -> Cmd msg
+
+
+type alias Model =
+    { flags : Flags, head : Maybe String }
+
+
+type Msg
+    = FixRequested Fix
+    | AttemptFinished (Result String String)
+
+
+-- Test only. No repository access. A second successful fix reports the same head.
+attempt : Flags -> String -> Cmd Msg
+attempt flags notes =
+    let
+        result =
+            if flags.ticket /= 7 || flags.by /= "@scout" then
+                Err "lost startup flags"
+
+            else if notes == "needs key" then
+                Err "needs key"
+
+            else if notes == "start" then
+                Ok "A"
+
+            else
+                Ok "B"
+    in
+    Task.perform AttemptFinished (Task.succeed result)
+
+
+init : Flags -> ( Model, Cmd Msg )
+init flags =
+    ( { flags = flags, head = Nothing }, attempt flags "start" )
+
+
+update : Msg -> Model -> ( Model, Cmd Msg )
+update msg model =
+    case msg of
+        FixRequested request ->
+            ( model, attempt model.flags request.notes )
+
+        AttemptFinished (Ok head) ->
+            ( { model | head = Just head }, pushed { head = head } )
+
+        AttemptFinished (Err why) ->
+            ( model, stuck { why = why } )
+
+
+subscriptions : Model -> Sub Msg
+subscriptions _ =
+    fix FixRequested
+
+
+main : Program Flags Model Msg
+main =
+    Platform.worker
+        { init = init
+        , update = update
+        , subscriptions = subscriptions
+        }
+```
+
+With a CommonJS `build.js`, save this beside it as `check.mjs` and run `node check.mjs`.
+
+```js
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+const { Elm } = createRequire(import.meta.url)("./build.js");
+const flags = { ticket: 7, by: "@scout" };
+assert.throws(() => Elm.Build.init({ flags: { ticket: "7", by: "@scout" } }));
+const run = Elm.Build.init({ flags });
+console.log(
+  "ports",
+  Object.fromEntries(Object.entries(run.ports).map(([k, v]) => [k, Object.keys(v)])),
+);
+assert.equal(run.ports.attemptFinished, undefined);
+assert.equal(run.ports.pushed.send, undefined);
+const trace = [];
+let next;
+const hear = (msg) => {
+  trace.push(msg);
+  next?.();
+};
+run.ports.pushed.subscribe((v) => hear("pushed " + v.head));
+run.ports.stuck.subscribe((v) => hear("stuck " + v.why));
+const timer = setTimeout(() => {
+  console.error(trace);
+  process.exitCode = 1;
+}, 2000);
+for (const notes of [null, "rename", "needs key", "rename"]) {
+  await new Promise((resolve) => {
+    next = resolve;
+    if (notes !== null) run.ports.fix.send({ notes });
+  });
+}
+assert.throws(() => run.ports.fix.send({ head: "pretend" }));
+assert.deepEqual(trace, ["pushed A", "pushed B", "stuck needs key", "pushed B"]);
+console.log("received", trace);
+clearTimeout(timer);
+```
+
+To try the silent success, replace `pushed { head = head }` with
+`if head == "A" then pushed { head = head } else Cmd.none`. Build to `selective.js` and run the following
+second driver in the same folder. It deliberately sends the last fix without waiting for a reply to the first.
+
+```js
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+const { Elm } = createRequire(import.meta.url)("./selective.js");
+const r = Elm.Build.init({ flags: { ticket: 7, by: "@scout" } });
+const log = [];
+const timer = setTimeout(() => {
+  console.error(log);
+  process.exitCode = 1;
+}, 2000);
+assert.deepEqual(Object.keys(r.ports).sort(), ["fix", "pushed", "stuck"]);
+r.ports.pushed.subscribe((v) => {
+  log.push("pushed " + v.head);
+  if (v.head === "A") {
+    r.ports.fix.send({ notes: "rename" });
+    r.ports.fix.send({ notes: "needs key" });
+  }
+});
+r.ports.stuck.subscribe((v) => {
+  log.push("stuck " + v.why);
+  clearTimeout(timer);
+});
+process.on("beforeExit", () => {
+  assert.deepEqual(log, ["pushed A", "stuck needs key"]);
+  console.log("same ports", Object.keys(r.ports), "log", log);
+});
+```
+
+</details>
+
+<details>
+<summary>Reproduce the JSON checks</summary>
+
+With the prototype's dependencies installed, run both blocks in `kalfa/program/prototype/flow-run`.
+Python 3 produces and reads data. No CI implementation is loaded.
+
+```sh
+node --input-type=module <<'JS'
+import { readFileSync } from "node:fs"
+import { execFileSync } from "node:child_process"
+import assert from "node:assert/strict"
+import {compileEndings} from "./calls/endings/compile.ts"
+import {pack, services} from "./calls/replies/stages.ts"
+import {landArgs} from "./landing/programs.ts"
+const fromPython = JSON.parse(execFileSync("python3",["-c",`
+import json
+head = {"head":{"kind":"commit"}}
+text = {"kind":"text"}
+ci = dict(name="ci", folder="/packs/fabrika", args={},
+    inputs={"check": head},
+    events={"passed": head, "failed":{"why":text}, "canceled":{"account":text}})
+print(json.dumps(ci))
+`],{encoding:"utf8"}))
+const wire=x=>JSON.parse(JSON.stringify(x))
+assert.deepEqual(fromPython,wire(pack.ci))
+const external={...wire(pack),ci:fromPython}
+const reader=n=>readFileSync("calls/replies/"+n+".fab","utf8")
+const changes=[
+ c=>{c.inputs.check.head.kind="branch"},
+ c=>{c.events.timed_out={why:{kind:"text"}}},
+ c=>{delete c.inputs.check.head;c.inputs.check.ref={kind:"commit"}},
+]
+for(const n of ["land","try_once"]){
+ const args=n==="land"?landArgs:{ticket:"7",builder:"@scout"}
+ const run=(p,s)=>compileEndings(n,reader(n),p,args,s)
+ const base=run(pack,services), candidate=run(external,wire(services))
+ assert.deepEqual(candidate.diagnostics,[])
+ assert.deepEqual(candidate,base)
+ const plain=wire(candidate)
+ const pythonRoundTrip=JSON.parse(execFileSync("python3",["-c","import json,sys; print(json.dumps(json.load(sys.stdin),sort_keys=True))"],{input:JSON.stringify(candidate),encoding:"utf8"}))
+ assert.deepEqual(pythonRoundTrip,plain)
+ assert.deepEqual(plain.data,wire(base.data))
+ console.log(n,plain.data.edges.length,plain.questions.length,plain.data.edges.find(e=>e.from==="builder"&&e.event==="pushed"))
+ for (const modify of changes){
+  const copy=wire(external)
+  modify(copy.ci)
+  const r=run(copy,wire(services))
+  console.log(r.diagnostics.map(d=>d.code+" "+d.message).slice(0,2))
+  assert.ok(r.diagnostics.some(d=>d.level==="error"))
+ }
+}
+JS
+```
+
+This next test uses the exported `format`, or the raw JSON type when no format is present, as the
+prototype's field kind. It tests these fields only. It is not a general JSON Schema reader.
+
+```sh
+node --input-type=module <<'JS'
+import { readFileSync } from "node:fs"
+import { Schema } from "effect"
+import { Commit, Build } from "./calls/replies/Build.ts"
+import assert from "node:assert/strict"
+import {compileEndings} from "./calls/endings/compile.ts"
+import {pack,services} from "./calls/replies/stages.ts"
+import {landArgs} from "./landing/programs.ts"
+const Branch=Schema.String.pipe(Schema.brand("git.branch"))
+const exportHead=head=>JSON.parse(JSON.stringify(Schema.toJsonSchemaDocument(Schema.Struct({head}))))
+for(const s of [Branch,Schema.String]) assert.deepEqual(exportHead(s),exportHead(Commit))
+assert.deepEqual(Schema.toJsonSchemaDocument(Build.inputs.fix),Schema.toJsonSchemaDocument(Schema.Struct({notes:Schema.String})))
+const kind=doc=>({kind:doc.schema.properties.head.format ?? doc.schema.properties.head.type})
+const from=(sender,receiver)=>{
+ const publicData=JSON.parse(JSON.stringify(pack))
+ publicData.build.events.pushed.head=kind(exportHead(sender))
+ publicData.ci.inputs.check.head=kind(exportHead(receiver))
+ // The other producers and receivers in land.fab must use the same external type names.
+ for(const [name,stage] of Object.entries(publicData)){
+   for(const group of [stage.events,stage.inputs]) for(const op of Object.values(group)){
+    if(op.head?.kind==="commit")op.head=kind(exportHead(sender))
+   }
+ }
+ const out=compileEndings("land",readFileSync("calls/replies/land.fab","utf8"),publicData,landArgs,services)
+ console.log(kind(exportHead(sender)), kind(exportHead(receiver)),out.diagnostics.map(d=>d.code),out.data.edges.length)
+ return out
+}
+const C=Commit.annotate({format:"git.commit"}),B=Branch.annotate({format:"git.branch"})
+assert.deepEqual(from(Commit,Branch).diagnostics,[])
+assert.deepEqual(from(C,C).diagnostics,[])
+assert.ok(from(C,B).diagnostics.some(d=>d.code==="edge-does-not-fit"))
+JS
+```
+
+</details>
+
 ## What this cannot tell us
 
 - **Most claims rest on two agents' reading.** The lead session rechecked fifteen of them. Fourteen held, and one quote sat in a different file than its report said. The first report was wrong in ways the second read caught: it dated the last work on microverse to mid 2018, counted six shells and two canvas starts, and said the Ledger had no ancestor outside the pipeline. Expect a few more errors of that size in the unmarked claims.
