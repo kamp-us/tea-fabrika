@@ -98,5 +98,5 @@ provider journal saved together with a write. The [partial write trial](../provi
 assumptions. A real provider can be unavailable, stale or wrong on both write and read.
 
 The joined graph test covers simple uncapped connections. It leaves simultaneous edits, dynamic changes
-to running contracts, caps and recovery to the full checker and runtime. The two-device rehearsal, live
-provider access, real keys and paid turns were outside this run.
+to running contracts, caps and recovery to the full checker and runtime. [The Mac mini rehearsal](https://github.com/kamp-us/tea-fabrika/issues/3751#issuecomment-7863776275)
+with two laptops, live provider access, real keys and paid turns were outside this run.
