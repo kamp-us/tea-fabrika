@@ -1,0 +1,3 @@
+from /packs/fabrika use ledger_issues, tracker
+
+summon tracker --provider "ledger_issues" as tracker

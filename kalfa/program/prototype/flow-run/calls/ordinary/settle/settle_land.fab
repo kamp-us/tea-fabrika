@@ -1,0 +1,25 @@
+from /packs/fabrika use land, verify_landing, record_evidence
+use @github
+
+args   --ticket land.ticket
+       --builder land.builder
+       --reviewer land.reviewer
+       --criterion record_evidence.criterion
+       --opening record_evidence.opening
+inputs fix landing.fix
+outputs closed    { close }
+        remaining { remaining }
+        rejected  { why }
+        stopped   {}
+
+land --ticket $ticket --builder $builder --reviewer $reviewer as landing
+verify_landing --ticket $ticket --criterion $criterion --opening $opening as check
+record_evidence --ticket $ticket --criterion $criterion --opening $opening as save
+
+@landing: done    -> @check.verify
+@landing: stopped -> stopped!
+@check: checked   -> @save.record
+@check: rejected  -> rejected!
+@save: closed     -> closed!
+@save: remaining  -> remaining!
+@save: rejected   -> rejected!

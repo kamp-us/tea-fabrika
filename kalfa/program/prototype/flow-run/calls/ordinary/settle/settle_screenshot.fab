@@ -1,0 +1,18 @@
+from /packs/fabrika use verify_screenshot, record_evidence
+
+args   --ticket record_evidence.ticket
+       --criterion record_evidence.criterion
+       --opening record_evidence.opening
+       --review verify_screenshot.review
+outputs closed     { close }
+        incomplete { remaining }
+        rejected   { why }
+
+verify_screenshot --ticket $ticket --criterion $criterion --opening $opening --review $review as check
+record_evidence --ticket $ticket --criterion $criterion --opening $opening as save
+
+@check: checked  -> @save.record
+@check: rejected -> rejected!
+@save: closed    -> closed!
+@save: remaining -> incomplete!
+@save: rejected  -> rejected!

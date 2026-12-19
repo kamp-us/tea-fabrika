@@ -1,6 +1,6 @@
 # Give Tracker an existing actor or a step to start
 
-The [same script](tracker.fab) runs against two simulated providers in four configurations. This experiment
+The [same script](tracker.fab) checks against three providers in six configurations. This experiment
 tests a proposed meaning for `$provider as issues`. Main has no implementation of this syntax.
 
 ## Existing actor
@@ -31,6 +31,7 @@ Neither form creates one actor per update.
 | ---------------- | --------------------------------- | ------------------------------ |
 | GitHub           | [Quoted](start-github-quoted.fab) | [Running](start-github.fab)    |
 | Imaginary Linear | [Quoted](start-linear-quoted.fab) | [Running](start-linear.fab)    |
+| Ledger           | [Quoted](start-ledger-quoted.fab) | [Running](start-ledger.fab)    |
 
 The GitHub listener used by landing for pushes and CI is a different role. Its name alone gives no
 evidence it can update an issue.
@@ -41,8 +42,8 @@ From the repository root, with Node.js 26 and the workspace dependencies install
 
 ```sh
 cd kalfa/program/prototype/flow-run/calls/ordinary/binding
-node --test binding.test.mjs connections.test.mjs
-pnpm exec tsc --ignoreConfig --strict --noEmit --module nodenext --target esnext --allowImportingTsExtensions --types node --skipLibCheck evidence.ts
+node --test binding.test.mjs connections.test.mjs ledger-issues.test.ts
+pnpm exec tsc --ignoreConfig --strict --noEmit --module nodenext --target esnext --allowImportingTsExtensions --types node --skipLibCheck evidence.ts ledger-issues.ts ledger-issues.test.ts
 ```
 
 [The proposed check](bind.mjs) uses the prototype's parser, resolver and data checker. It also checks
@@ -72,6 +73,44 @@ the behavior check. [The evidence code](evidence.ts) checks incoming values with
 an observation record only on the `observed` case. A mismatched or missing observation leaves work pending.
 An observation establishes the state at read time. It cannot identify which write caused that state.
 
+## Run a Ledger provider on Program
+
+[The provider](ledger-issues.ts) is a regular `Program.make`. It takes an `apply` message, checks the
+saved change through a tool, then updates a ticket view with `State.make`. There is no second editable
+ticket history. The program imports no database driver. [Its host](ledger-issues.test.ts) gives it
+`JournalLedger.layer()` backed by SQLite, closes the database and opens it again.
+
+```fab
+from /packs/fabrika use ledger_issues, tracker
+
+summon ledger_issues as board
+summon tracker --provider @board as tracker
+```
+
+The [quoted form](start-ledger-quoted.fab) starts the same program. All six start files give
+[tracker.fab](tracker.fab) the same four connections. The provider also accepts a local reply
+containing the ticket, question and notes. A stamped member comes from `Program.Step`. A name in
+the message cannot supply it. Only a candidate goes to the flow, which still has to check it.
+
+- Assign Ada, display q57, lose the answer to the write, restart and show q57 again. One question remains.
+  A made-up change, an altered prompt and a skipped change fail. Starting again with no unfinished step
+  generates no new update.
+- Close, reopen and retry the old close. The view stays open. Close again under a new id and retry
+  the first close. Even though both say closed, the older change is still superseded.
+- Interrupt the read inside a tool. The unfinished step runs again under the same tool key. Hand the
+  program the same delivery twice directly, bypassing its inbox, and two steps invoke the tool with the
+  same key. A different delivery id gives it a new key. All three ways leave one assignment.
+  [The inbox](https://github.com/kamp-us/tea-fabrika/blob/main/kalfa/program/docs/how-to/feed-a-process-from-its-inbox.md)
+  is where repeated sends can be recognized before they become two steps.
+
+The data returned by the read tool and the member stamps are fixtures. Each ticket has a gapless
+sequence of display changes in the test. Missing changes must arrive before later ones can apply.
+[Program as shipped](https://github.com/kamp-us/tea-fabrika/blob/main/kalfa/program/README.md)
+shows a value after a step via `Program.outputs`. Its candidate, success and failure values pass
+the shared event decoder. The flow checker uses separate declarations. No production event bridge,
+full ticket store or real permission check runs. The [two callers](../settle/README.md) separately
+check that merging a change and recording a ticket close need different evidence.
+
 ## Shared actors
 
 [Flow events](https://github.com/kamp-us/tea-fabrika/issues/3494#issuecomment-7670136886) can have multiple listeners. In this
@@ -92,8 +131,8 @@ orders. There are 25 acyclic graphs and 487 with a cycle. This extends the earli
 ## What is still open
 
 The [verification rule](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7863748095) is the goal. This is bounded evidence. The start reader handles only
-the forms above. The runner, native data, membership, authorization, saved event stream and recovery are
-fixtures. A JSON round trip represents a restart. The simulations assume a stable update id and a
+the forms above. In the GitHub and Linear trials the runner, native data, membership, authorization,
+saved event stream and recovery are fixtures. A JSON round trip represents a restart. The simulations assume a stable update id and a
 provider journal saved together with a write. The [partial write trial](../provider.md) explores weaker
 assumptions. A real provider can be unavailable, stale or wrong on both write and read.
 

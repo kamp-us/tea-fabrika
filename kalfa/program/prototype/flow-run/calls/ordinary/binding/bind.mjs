@@ -30,7 +30,17 @@ export const linear = structuredClone({
   name: "linear_issues",
   args: { team: F.text },
 });
+export const ledger = {
+  ...provider,
+  name: "ledger_issues",
+  args: {},
+  inputs: {
+    ...provider.inputs,
+    reply: { ticket: answer.ticket, question: answer.question, notes: answer.notes },
+  },
+};
 const installed = {
+  ledger_issues: ledger,
   github_issues: github,
   linear_issues: linear,
   tracker: { name: "tracker", folder },

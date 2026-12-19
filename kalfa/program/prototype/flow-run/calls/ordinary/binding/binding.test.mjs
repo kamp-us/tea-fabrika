@@ -10,11 +10,20 @@ const withProgram = (declaration) => ({ registry: { github_issues: declaration, 
 const forms = ["start-github", "start-linear", "start-github-quoted", "start-linear-quoted"];
 const start = (name) => bind(source(name));
 
-test("the checker uses the same tracker and arrows for all four combinations", () => {
+test("all three providers and both lifetimes use the same tracker and arrows", () => {
   const reference = start(forms[0]).graph;
   assert.equal(reference.edges.length, 4);
   assert.equal(reference.calls.length, 0);
-  for (const name of forms) assert.deepEqual(start(name).graph, reference);
+  for (const name of [...forms, "start-ledger", "start-ledger-quoted"]) {
+    assert.deepEqual(start(name).graph, reference);
+  }
+  assert.equal(start("start-ledger").binding.kind, "attach");
+  assert.equal(start("start-ledger-quoted").binding.kind, "start");
+  assert.throws(
+    () =>
+      bind(source("start-ledger").replace("ledger_issues as", "ledger_issues --repo outside as")),
+    /unknown-flag/,
+  );
 });
 
 for (const name of ["start-github", "start-github-quoted"]) {

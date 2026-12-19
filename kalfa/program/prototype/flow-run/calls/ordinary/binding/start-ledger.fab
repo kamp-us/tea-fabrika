@@ -1,0 +1,4 @@
+from /packs/fabrika use ledger_issues, tracker
+
+summon ledger_issues as board
+summon tracker --provider @board as tracker
