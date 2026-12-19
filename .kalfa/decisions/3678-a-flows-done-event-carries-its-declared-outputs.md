@@ -14,7 +14,7 @@ and lets the checker catch a missing field before anyone starts the flow.
   Adding a way to succeed can break a caller that only handles the old case.
 - For example, a flow may succeed when Tracker records a close or reports work remaining. A caller that requires
   a recorded close cannot use that flow's decision. If work remaining leads to `stopped!`, the caller can rely on
-  the close. [The ticket may since have reopened](3676-tracker-reports-a-close-when-the-ledger-keeps-it.md).
+  the close. [The ticket may since have reopened](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7864097813).
 
 ## Considered options
 

@@ -62,7 +62,7 @@ words are ours. The client names no operation: each entry point declares the Git
   From the first run, Tracker's GitHub provider shows the ticket as an issue and brings edits back for Tracker to check.
   It maps GitHub's assignees, sub-issues and dependencies to Tracker's assignee, children and blocked by. It refuses
   multiple assignees.
-- **A close vs a provider update.** Tracker reports [a close](../decisions/3676-tracker-reports-a-close-when-the-ledger-keeps-it.md)
+- **A close vs a provider update.** Tracker reports [a close](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7864097813)
   when the Ledger keeps it. The provider confirms its own update separately. If edits conflict,
   a flow asks a person to choose. Independent edits can both stand.
 - **Tracker keeps no plans.** A plan is a record (Records'); a ticket may point at one.
@@ -104,7 +104,7 @@ words are ours. The client names no operation: each entry point declares the Git
   answer for a replaced one; Pipeline decides what is next: a kept one goes back to ready at once, a stale one back to
   review, a failed one to a fix round.
 - **A person's pick on a merge question is a Delivery approval** of that patch set, counted by the approver setting.
-  For a change to CI itself, an issue comment alone cannot supply the person's review (3625, 3674).
+  For a change to CI itself, an issue comment alone cannot supply the person's review (3625, [Tracker answer](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7864097813)).
 - **Delivery uses CI.** A change candidate lands only on a passing verdict: the verdict of the candidate's build.
   Delivery reads the verdict and never says build or check. It says job only in its job list: the jobs it asks CI
   to count, picked by the change's reach. A canceled build gives no verdict.
@@ -173,7 +173,7 @@ words are ours. The client names no operation: each entry point declares the Git
   proof, never presence.
 - **Rule** in Code quality is one thing a lint looks for in a repo's files. In Code hosting, a ref rule (a limit on matching refs) is never called a bare rule.
 - **Host account vs speaker vs sender.** Identity links a host account to a project member by the site's account id.
-  For [an answer on a GitHub issue](../decisions/3674-a-reply-from-a-linked-github-account-can-answer-a-flow-question.md),
+  For [an answer on a GitHub issue](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7864097813),
   the linked member counts as the sender if the link still holds and the member may answer. A link supplies no
   passkey proof.
 - **Code hosting takes a Permissions proof** by its object, and the actions it allowed, when it makes an access grant, and imports neither Permissions nor Secrets; the
@@ -349,7 +349,7 @@ Borders that are still fuzzy, one line each.
   message a monitor sends.
 - **One sender vs several.** A message can have several senders behind it, and it passes only if all of them may
   do it (3617). Identity's current Sender describes one client or agent and the human it acts for. It has yet to cover
-  several senders or a member answering through a linked account (3674).
+  several senders or a member answering through a linked account ([Tracker answer](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7864097813)).
 - **Human vs user vs person:** Identity says human and avoids user and person. kalfa's tree says user and has
   `/users`, and the flow, fabsh and tree answers and decisions 3577 to 3584 say person in plain talk. Which word wins
   where is not settled.
