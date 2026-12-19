@@ -1,0 +1,12 @@
+// A concrete alternative using ordinary program declarations throughout.
+from /packs/fabrika use pending_updates, github_issues, sync_log
+
+args --repo
+
+pending_updates as updates
+github_issues --repo $repo as issues
+sync_log as log
+
+@updates: pending -> @issues.apply
+@issues: synced   -> @log.confirm
+@issues: failed   -> @log.record_failure
