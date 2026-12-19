@@ -423,7 +423,7 @@ but cannot prove which write caused it
   For the script above a hand count gives 13 fixes and 3 more checks. No checker has counted it.
 - A program must not emit the same event twice for one thing that happened. The flow never drops look-alike events,
   and the caps are the net under a program that repeats itself.
-- No step retries by itself. When a turn ends without an answer, the step emits `stuck { why }` once.
+- No step retries by itself. When the current turn ends without an answer, the step emits `stuck { why }` once.
   This includes a confirmed interruption by a restart. If an agent goes quiet and
   [the outcome is unknown](https://github.com/kamp-us/tea-fabrika/issues/3683#issuecomment-7836546020),
   the step waits for evidence or a person's choice without reporting `stuck` or using a retry.
@@ -437,7 +437,7 @@ but cannot prove which write caused it
   `# @scout when this lands, check the merged commit too`. Scout proposes `@t7: done -> @after.check`.
   Ada can approve that exact edge in the room without retyping it. Her approval connects the two room steps.
   It grants no review or merge approval. If `t7` then emits `done { head: c11 }`, `after` checks `c11` once.
-  If the merge already happened, the new edge leaves it alone.
+  If `t7` saved `done` before the edge took effect, checking that commit takes an explicit request.
 - In the [CI and reviewer example](https://github.com/kamp-us/tea-fabrika/issues/3751#issuecomment-7863459191),
   Ada can post `# @scout send future CI passes to review`. Scout proposes `@ci: passed -> @reviewer.check`.
   The question shows Ada the exact edge and explains that each future pass can start a paid review.
@@ -590,14 +590,15 @@ but cannot prove which write caused it
 - During recovery, only work that cannot safely proceed waits. Independent runs, reads and direct inputs can continue.
   A reachable room can [keep a post](https://github.com/kamp-us/tea-fabrika/issues/3572#issuecomment-7804507118)
   even when its flow cannot take a line.
-- For example, Ada starts `t7` with the usual permission and budget checks. If the room's flow recovers while
-  `@forge` is working, kalfa rejoins that turn. If the answer is saved, kalfa uses it. If the outcome is unknown,
+- For example, Ada starts `t7` with the usual permission and budget checks. On recovery, kalfa checks the
+  current ask. It rejoins Forge's running turn or uses that turn's saved answer. If the outcome is unknown,
   kalfa checks what happened and waits. Ada can still read ticket 7.
 - A [wake, saved send or passkey for service recovery](https://github.com/kamp-us/tea-fabrika/issues/3751#issuecomment-7864058046)
   never authorizes another paid turn. When the outcome is unknown, an authorized person can stop the run
   or use a passkey to approve a [replacement turn](https://github.com/kamp-us/tea-fabrika/issues/3683#issuecomment-7836546020)
-  separately. Revoking a grant stops new work under it. A late charge still belongs
-  to the original turn.
+  separately. Show the amount at stake, known spend and budget. The original turn may still cost money.
+  Once replaced, its late answer or interruption stays in the history. Neither can advance the run or spend
+  a retry. Any late charge belongs to the original turn. Revoking a grant stops new work under it.
 - A `#` line posts a message to the room the prompt is in. An `@name` inside it is a mention, and a process hears it
   only if its declared inputs take `mention` ([3593](https://github.com/kamp-us/tea-fabrika/issues/3494#issuecomment-7670136886)).
 - A person is a program like any other. Logging in starts their flow, and `profile.fab` in their home fills it one
