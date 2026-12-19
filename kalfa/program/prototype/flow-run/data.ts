@@ -99,7 +99,25 @@ export const empty: FlowData = {
  * The one event the runner makes for a step, which no program declares: the step is gone for good.
  */
 const ENDED = "ended";
-const endedFields = { reason: { kind: "text" } } as const;
+const endedFields = { reason: { kind: "exit-reason" } } as const;
+
+// The runner can report a permanent exit for either kind of child. Resolve
+// it in one place so checking an arrow and projecting an output agree.
+export function eventFields(
+  data: FlowData,
+  programs: Declarations,
+  project: Project,
+  name: string,
+  event: string,
+): Fields | undefined {
+  const call = data.calls.find((item) => item.name === name);
+  const step = data.steps.find((item) => item.name === name);
+  const events = call
+    ? signature(project, call)?.replies
+    : step && lookup(programs, step.program)?.events;
+  if (!events) return undefined;
+  return event === ENDED ? endedFields : lookup(events, event);
+}
 
 // ── the checker ─────────────────────────────────────────────────────────────
 
@@ -126,13 +144,9 @@ export const check = (
     const step = stepOf(name);
     return step === undefined ? undefined : lookup(programs, step.program);
   };
-  /** A step's events: what its program declares, and the runner's own `ended`. */
   const callOf = (name: string) => data.calls.find((c) => c.name === name);
-  const eventOf = (name: string, event: string) => {
-    const call = callOf(name);
-    if (call) return lookup(signature(project, call)?.replies, event);
-    return event === ENDED ? endedFields : lookup(declarationOf(name)?.events, event);
-  };
+  const eventOf = (name: string, event: string) =>
+    eventFields(data, programs, project, name, event);
 
   const names = new Set<string>();
   for (const call of data.calls) {

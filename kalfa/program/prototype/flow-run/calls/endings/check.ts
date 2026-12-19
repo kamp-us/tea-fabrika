@@ -254,3 +254,85 @@ assert.deepEqual(projectOutput(withBoth, { brief: "brief", why: "why", extra: 1 
 console.log(
   "Bare emits cannot satisfy a promised ending. Empty/multiple fields work and done/stopped are ordinary names.",
 );
+
+// The provider can describe the single read as a program. Its final answers
+// are independent of which lines a caller happens to write.
+const readOutputs = {
+  found: { brief: { kind: "ticket-snapshot" } },
+  missing: { why: F.text },
+};
+function readWithChild(text: string, outputs: Declarations[string]["events"] = readOutputs) {
+  const request = {
+    folder: "/ops",
+    name: "read_once",
+    needs: ["tracker"],
+    args: { ticket: F.ticket },
+    inputs: {},
+    events: outputs,
+    finals: outputs,
+  };
+  const source = "from /ops use read_once\n" + text.replace("@tracker read --", "read_once --");
+  return compileEndings("read_ticket", source, { read_once: request }, ticketArgs, { tracker: {} });
+}
+const local = readWithChild(reader);
+assert.deepEqual(local.diagnostics, []);
+assert.deepEqual(local.data.calls, []);
+assert.deepEqual(local.data.edges, child.data.edges);
+assert.deepEqual(local.visible, child.visible);
+const caller = compileEndings(
+  "land",
+  landing,
+  { ...registry, read_ticket: local.visible },
+  landArgs,
+  { tracker: {}, github: {} },
+);
+assert.deepEqual(caller.diagnostics, []);
+assert.deepEqual(caller.data.edges, nested.data.edges);
+assert.deepEqual(caller.visible, nested.visible);
+assert.deepEqual(caller.questions, nested.questions);
+
+const incomplete = reader
+  .replace(/^\s*missing\s*\{ why \}\s*$/mu, "")
+  .replace(/^@request: missing.*$/mu, "");
+refuses(readWithChild(incomplete), "event-without-line", "missing");
+refuses(
+  readWithChild(reader, { ...readOutputs, unavailable: { why: F.text } }),
+  "event-without-line",
+  "unavailable",
+);
+refuses(readWithChild(reader + "\ninputs claim request.found"), "unknown-input", "found");
+// Two bad ways of guessing. Trusting just the caller hides a real omission.
+// Listening to everything from Tracker forces an unrelated closed route.
+assert.deepEqual(readWithChild(incomplete, { found: readOutputs.found }).diagnostics, []);
+refuses(
+  readWithChild(reader, { ...readOutputs, closed: { ticket: F.ticket } }),
+  "event-without-line",
+  "closed",
+);
+
+const interrupted =
+  reader.replace("missing { why }", "missing { why }\n        interrupted { reason }") +
+  "\n@request: ended -> interrupted!\n";
+const directExit = read(interrupted);
+const localExit = readWithChild(interrupted);
+assert.deepEqual(directExit.diagnostics, []);
+assert.deepEqual(localExit.diagnostics, []);
+assert.deepEqual(directExit.visible, localExit.visible);
+assert.deepEqual(directExit.data.edges, localExit.data.edges);
+assert.equal(directExit.visible.finals.interrupted?.reason?.kind, "exit-reason");
+for (const compileReader of [(text: string) => read(text), (text: string) => readWithChild(text)]) {
+  refuses(compileReader(interrupted.replace("{ reason }", "{ why }")), "unknown-field", "why");
+  refuses(
+    compileReader(interrupted.replace("@request: ended", "@ghost: ended")),
+    "unknown-step",
+    "ghost",
+  );
+  refuses(
+    compileReader(interrupted.replace("@request: ended", "@request: endd")),
+    "unknown-event",
+    "endd",
+  );
+}
+console.log(
+  "Ordinary read outputs preserved all 16 landing arrows. Both forms can report a permanent exit.",
+);

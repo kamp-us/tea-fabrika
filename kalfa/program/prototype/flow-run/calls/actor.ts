@@ -57,8 +57,9 @@ const localExit = actor(localSource + onExit);
 const namedExit = compile("land", original + onExit, registry, landArgs, project);
 assert.deepEqual(localExit.diagnostics, []);
 assert.deepEqual(localExit.visible, local.visible);
-assert.ok(namedExit.diagnostics.some((diagnostic) => diagnostic.code === "unknown-event"));
-console.log("The runner's optional ended edge compiles only on the ordinary step.");
+assert.deepEqual(namedExit.diagnostics, []);
+assert.deepEqual(localExit.data.edges, namedExit.data.edges);
+console.log("The runner's optional ended edge works on both forms of the child.");
 
 // The existing stateless routing fixture can follow both lines. The second
 // route could stop landing while its builder is already working.

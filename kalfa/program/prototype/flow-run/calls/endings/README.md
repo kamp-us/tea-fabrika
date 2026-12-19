@@ -21,7 +21,27 @@ The adapter reads the proposed output cases and turns each event site into a uni
 
 The adapter's public event map contains declared finals and ordinary events. There are no implicit `done` or `stopped` events. Its `visible.finals` map is experiment data for inspecting the typed final cases. The experiment does not propose a fifth public Program map.
 
-This trial checks declarations and projects supplied sample values. It uses the old compiler's fixture types, which are limited to named kinds and their declared parent types. It does not validate real payload schemas, run actors, save an event, deliver it, or end a running script. Tracker and GitHub are project fixtures. The registry and original checker remain unchanged.
+This trial checks declarations and projects supplied sample values. It uses the old compiler's fixture types, which are limited to named kinds and their declared parent types. It does not validate real payload schemas, run actors, save an event, deliver it, or end a running script. Tracker and GitHub are project fixtures. The call and ordinary step now share the lookup for the runner's exit event.
+
+## Can the checker use ordinary outputs for one read?
+
+[The comparison](./check.ts) replaces the named call inside the reader with an ordinary child called
+`read_once`. Its provider declares `found { brief }` and `missing { why }` as its possible endings.
+This is a fixture for the checker. The project supplies no reply lists in this version. The reader keeps
+the same public declaration. All 16 arrows and the question in landing stay the same.
+
+If the caller drops both its `missing` arrow and its `missing` output, the independent declaration still
+catches the omission. Inferring the set from the caller alone accepts that mistake. Taking every Tracker
+event instead forces a line for `closed`. Adding `unavailable` to the operation itself makes an old reader
+fail its check, as it should.
+
+Both forms can also handle [a permanent exit](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7837069057)
+with `@request: ended -> interrupted!` and `interrupted { reason }`. The runner provides the exit reason.
+The prototype treats it as a distinct field type. This route is optional.
+
+The comparison checks the shape of one call. The provider still has to associate `read` with those endings.
+A runner still has to match the answer to the right request. An ordinary event from a running builder can
+happen many times. The experiment gives no reason to end that builder on its first push.
 
 ## Recovering a saved ending
 

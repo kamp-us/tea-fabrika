@@ -1,6 +1,7 @@
 import {
   check,
   empty,
+  eventFields,
   type Declarations,
   type Diagnostic,
   type FlowData,
@@ -216,10 +217,7 @@ export function compile(
     }
     let successes = 0;
     for (const edge of data.edges) {
-      const call = data.calls.find((c) => c.name === edge.from);
-      const fields =
-        lookup(call ? signature(contracts, call)?.replies : step(edge.from)?.events, edge.event) ??
-        {};
+      const fields = eventFields(data, programs, contracts, edge.from, edge.event) ?? {};
       const visit = (target: Target, id: string) => {
         if (target._tag === "hole") {
           const wanted = lookup(step(target.to)?.inputs, target.input);
