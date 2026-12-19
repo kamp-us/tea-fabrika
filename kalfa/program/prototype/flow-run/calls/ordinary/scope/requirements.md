@@ -26,7 +26,7 @@ empty set of requirements passes.
 The model manually marks which actor in the example is supplied. It reuses
 the complete local graph as evidence. It provides no minimal portable
 representation or independent proof that an arbitrary declaration faithfully
-describes a handler. The [earlier schema export](../portable/README.md#what-survived-json)
+describes a handler. The [earlier schema export](../../portable/README.md#what-survived-json)
 explains why the JSON step here only tests simple named fixture types.
 The synthetic check for a continuing actor uses an explicit assumption about
 the example. A successful shape check alone still accepts a single final
