@@ -1,0 +1,23 @@
+# Can Scout’s session end before Ada answers?
+
+Yes in this model. The room keeps the question and who asked, proposed and may answer it. Scout's session can end. Recovery buys no turn. Ada's approval connects the two room steps only while that exact change still holds.
+
+Run `python3 check.py` here with Python 3.12 and its standard library. The 16 tests use temporary files in this directory. Ada, Noor, Forge and Scout are fictional. No services, credentials or payments are involved.
+
+| Trial | Observed result |
+| --- | --- |
+| Scout proposes `@t7: done -> @after.check` and exits. A writer exits before commit, then another exits after commit and before replying. | The first leaves an open question. The second leaves Ada's decision, one connection and its original start. Retrying after the merge finds that decision. Repeated delivery yields one CI request for `c11`. |
+| Two approval attempts for different proposals race with the end of `t7`. | In four of six orders an approval wins and one check follows. In two the merge wins and neither late approval checks old work. Twelve races on separate SQLite connections also met this rule. |
+| A repeatable CI source saves `c12` before approval and `c13` afterward. | Only `c13` reaches review. A lost reply leaves the start in place. |
+| Ada or Noor already added the proposed review connection. | Unchecked acceptance permits two paid review requests for one pass. The checked result records who already connected it. One request uses the original author's authority. A post or unrelated connection changes nothing. |
+| The writer saves “already connected by Noor” and exits before replying. Someone then removes the connection and replaces the target. | An exact retry returns that historical result with the original edge id and starting point. A new answer to the old question is closed. No edge returns and the next pass starts nothing. |
+| Two proposals each show one existing review and one extra. | The first can make two. The second cannot silently make three. Replacing an existing author while keeping the count also invalidates the comparison. |
+| Someone adds and removes the same connection before Ada's answer arrives. | Comparing active connections alone restores the removed one. Remembering the intervening edit gives “changed, ask again”. A different source or target id, mapping, cap or payer also fails the original comparison. |
+| Noor asks Scout, who belongs to Ada. Noor tries to answer. | Noor's attempt fails and Ada can still decide. The connection keeps Noor as asker. Revoking Noor's access before delivery prevents the send. |
+| The asker, proposer or owner loses permission, then gets it back. | A recorded revocation closes that question even if it occurred while all prompts were closed. Restoring permission lets a new question proceed. Reusing a process name cannot transfer an old decision. |
+
+**Rule tested.** Keep the question and retire the approval action on an exact duplicate, a changed effect, a terminal revocation or a completed one-time source. Save the reason separately and leave Ada's answer empty. A wrong responder cannot retire it. Remembering a relevant edit costs a history record and requires a fresh decision after an undo. [Shared controls](https://github.com/kamp-us/tea-fabrika/issues/3636) covers how to show this and handle deliberate duplicates.
+
+**Scope.** This tests the [room example](https://github.com/kamp-us/tea-fabrika/issues/3751#issuecomment-7863503586), [live start](https://github.com/kamp-us/tea-fabrika/issues/3751#issuecomment-7863418222), [sender rule](https://github.com/kamp-us/tea-fabrika/issues/3509#issuecomment-7717307969) and [agent approval](https://github.com/kamp-us/tea-fabrika/issues/3515#issuecomment-7730424536). It separates an [exact retry](https://github.com/kamp-us/tea-fabrika/issues/3644#issuecomment-7833339450) from a new answer. Reading the saved decision after removal never reinstalls the edge.
+
+**Limits.** SQLite orders one room's writes. The model assumes authenticated senders, two independent routes and one local decision per edge and event. A saved flow decision goes beyond an inbox receipt. Permission and budget checks are simplified. Detecting a revocation followed by a regrant requires saving the intervening revocation. The model checks wiring when an answer arrives. It does not exercise a live screen, kalfa, arbitrary graph dependencies, authentication, network recovery, provider charges or [an uncertain agent turn](https://github.com/kamp-us/tea-fabrika/issues/3683#issuecomment-7836546020). A local request count cannot establish how many external actions took place.

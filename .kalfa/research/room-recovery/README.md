@@ -19,7 +19,7 @@ bash .kalfa/research/room-recovery/run.sh
 ```
 
 For a separate copy, run `bash run.sh ../tea-fabrika` inside the unpacked folder. Adjust the checkout path as needed.
-The [script](run.sh) runs five core checks and the edge check. It launches local processes, uses temporary files
+The [script](run.sh) runs eight groups of checks. It launches local processes, uses temporary files
 and stops on the first unexpected result. The [two optional alarm probes](hosted/README.md) need a local server
 on `127.0.0.1`. No live service or credentials are required.
 
@@ -33,6 +33,8 @@ on `127.0.0.1`. No live service or credentials are required.
 | [Effects](effects/README.md) | After a lost reply, the same local history fit both zero and one accepted comment. Only the keyed target recognized repeated writes. |
 | [Upgrade](upgrade/check.py) | A start lost its code in one of three orders. Rechecking at activation prevented that loss. An interrupted delivery still retried the faulty version. |
 | [Edges](edges/README.md) | Using the latest graph selected all three pushes. Recording the source position at registration selected only the third. |
+| [Proposals](proposals/README.md) | Accepting an old proposal could request two paid reviews or undo a deliberate removal. Checking the saved change prevented both. |
+| [Launches](admission/README.md) | Unchecked writes let cancellation report success after dispatch. Conditional writes gave one winner. Two receipts for the same name led to one start. |
 | [Alarms](hosted/README.md) | With notifications suppressed, the control woke. The other runners needed fresh alarms after a deliberate cancellation or six failed retries. |
 
 ## What a successful run means
@@ -44,4 +46,7 @@ alone reserves no name. Only [uncommitted starts from different senders](https:/
 compete. The progress model tests [ordered events](https://github.com/kamp-us/tea-fabrika/issues/3494#issuecomment-7670136886) separately.
 
 The counts describe selected schedules. They give no failure rates, completion deadline or guarantee that a live
-service will act exactly once. The trials leave the choice of edge timing and recovery policy open.
+service will act exactly once. See [the recovery rule](https://github.com/kamp-us/tea-fabrika/issues/3751#issuecomment-7863302347),
+[live connections](https://github.com/kamp-us/tea-fabrika/issues/3751#issuecomment-7863418222),
+[pending proposals](https://github.com/kamp-us/tea-fabrika/issues/3751#issuecomment-7864006157) and
+[submitting during recovery](https://github.com/kamp-us/tea-fabrika/issues/3751#issuecomment-7864058046) for the design.
