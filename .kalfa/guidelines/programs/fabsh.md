@@ -2,7 +2,7 @@
 summary: fabsh's language as it stands, with what each kind of line means, one current land.fab, the eight words, names, caps, endings and questions. Read it before you write a .fab line, an example or a plan that types into fabsh.
 ---
 
-**Proposed 2026-12-19.**
+**Approved 2026-12-19.**
 
 A script can use a shared project process, start a program as a step, and declare its own final answers.
 
