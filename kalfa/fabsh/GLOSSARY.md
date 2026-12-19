@@ -143,10 +143,15 @@ event emitted when the flow finishes carries the declared fields for that answer
 _Avoid_: results, return value, an event to wait for
 
 **fabsh word**:
-One of the seven words fabsh knows by itself: `ps`, `summon`, `stop`, `kill`, `help`, `exit` and `restart`. A word sends an input to
-something that always exists and leaves nothing in the room's flow, so no program can take its name. A line that starts
-a process that becomes a **step** is a program's, such as `schedule`, and is no word.
+`ps`, `summon`, `pause`, `resume`, `stop`, `kill`, `help`, `exit` and `restart` are the nine words no **program** can
+take as its name. Each sends an **input** to something that always exists and leaves nothing in the **room's flow**.
 _Avoid_: builtin, command, keyword
+
+**Process control**:
+A **fabsh word** that acts on a named **process**, as in `pause @t7`, `resume @t7`, `stop @t7` or `kill @t7`.
+`pause @nightly` holds new work in the **schedule** and its **children**, while the **typed input** `@nightly pause`
+holds only future starts.
+_Avoid_: typed input, step
 
 **Summon**:
 Starting a process and handing it to the root program, so it outlives the flow that summoned it. `stop` or `kill`
@@ -170,16 +175,22 @@ _Avoid_: autocomplete, suggestion, ghost text, hint
 
 **Room's flow**:
 The one **flow** everyone in a **room** builds together, starting with the first permitted **step** or **edge**.
-In the first run, people can `stop` or `kill` only named work, never the room's flow.
+In the first run, **process controls** reach only named work, never the room's flow.
 _Avoid_: channel bot, room script, room program
 
 **Pause**:
-A hold on new work in a named **flow**. Resuming lets that same flow continue.
+A hold on new work in a **process** and all its descendants. Each **process** has one shared pause of its own,
+even if several people pause it.
 _Avoid_: stop, cancel
 
+**Resume**:
+Clearing a **process**'s own **pause**. The same **process** continues once neither it nor any ancestor has a
+pause of its own.
+_Avoid_: restart, unpause
+
 **Stop**:
-Ending named work for good. To stop a named **flow**, a person must confirm that exact flow and what ending it
-will do now.
+Ending named work for good. For a named **flow**, `stop @t7 --yes` confirms ending one exact run and its
+**steps**. The confirmation never carries over to a new holder of the name.
 _Avoid_: pause, cancel (what a person does to a **waiting request**)
 
 **Mode**:

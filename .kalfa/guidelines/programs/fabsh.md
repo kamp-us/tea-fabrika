@@ -1,5 +1,5 @@
 ---
-summary: fabsh's language as it stands, with what each kind of line means, one current land.fab, the seven words, names, caps, endings and questions; read it before you write a .fab line, an example or a plan that types into fabsh.
+summary: fabsh's language as it stands, with what each kind of line means, one current land.fab, the nine words, names, caps, endings and questions; read it before you write a .fab line, an example or a plan that types into fabsh.
 ---
 
 **Approved 2026-12-18.**
@@ -93,7 +93,13 @@ land-7> @t7/builder fix --notes "rename the flag"
 land-7> @t7 fix --notes "rename the flag"
           t7 sends the notes to its builder and the question closes
           review must still approve before delivery can land
+land-7> pause @t7
+          new work waits in t7 and its four steps
+land-7> resume @t7
+          the same t7 continues
 land-7> stop @t7
+          fabsh asks Ada whether to end this t7 and its four steps
+land-7> stop @t7 --yes
           t7 is gone for good, its four steps end, the name t7 is free
 land-7> land --ticket 7 --builder @forge --reviewer @scout as t7
           a new process with a new id: no saved state, full caps, and
@@ -167,7 +173,7 @@ line                         it is                 goes to            example
 #                            a message             the room           # @scout is the footer fix in c11?
 //                           a quiet comment       nobody             // try the footer first
 from or use                  names brought in      this prompt        from /bin use join
-one of seven words           a fabsh word          see below          restart @root
+one of nine words            a fabsh word          see below          pause @t7
 any other first word         a program to start    the room's flow    build --ticket 7 --by @forge as builder
 ```
 
@@ -385,13 +391,40 @@ outputs found   { brief }
 - A flow is gone for good on any final event, an unhandled exit of an unanswered step as above, `stop` or `kill`.
   Its steps end then, last started first, each asked first and then killed. A restart leaves them alone ([3610](https://github.com/kamp-us/tea-fabrika/issues/3607#issuecomment-7695866684)).
 
-### The seven words
+<a name="the-seven-words"></a>
 
-- fabsh knows seven words: `ps`, `summon`, `stop`, `kill`, `help`, `exit` and `restart`. A word adds nothing to a flow,
-  and no program can take its name ([3610](https://github.com/kamp-us/tea-fabrika/issues/3607#issuecomment-7695866684)).
+### The nine words
+
+- The nine words fabsh reserves are `ps`, `summon`, `pause`, `resume`, `stop`, `kill`, `help`, `exit` and `restart`.
+  A word adds nothing to a flow, and no program can take its name ([3610](https://github.com/kamp-us/tea-fabrika/issues/3607#issuecomment-7695866684)).
 - The test for a word: a word sends an input to something that always exists and leaves nothing in the room's flow.
   `summon` sends the root program an input that carries a step. A program line starts a process that becomes a step. So
   `summon` stays a word and `schedule` is a program in `/bin` ([3725](https://github.com/kamp-us/tea-fabrika/issues/3725#issuecomment-7833320642)).
+- The kernel handles the [process controls](https://github.com/kamp-us/tea-fabrika/issues/3754#issuecomment-7862193635)
+  `pause`, `resume`, `stop` and `kill` with the same permission checks at the prompt and through `exec`. They reach
+  named work only. Neither a private step inside a script nor the room's shared flow is a target.
+- People and agents can pause or resume named work with [ordinary room access](https://github.com/kamp-us/tea-fabrika/issues/3754#issuecomment-7862251432).
+  The kernel checks `use` on the room for everyone behind the request. An agent can clear a teammate's pause.
+  Waiting work gains no budget, approval or new identity.
+- `pause @t7` holds new work in `t7` and every process it owns, at any depth. Noor's `t8` and shared services keep
+  running. [Accepted messages wait](https://github.com/kamp-us/tea-fabrika/issues/3754#issuecomment-7862024237).
+  Both the messages and the pause survive a restart. A change already in GitHub's merge queue may still merge.
+- Each process has [one shared pause](https://github.com/kamp-us/tea-fabrika/issues/3754#issuecomment-7861958366).
+  `resume @t7` clears only `t7`'s own pause. A child with [its own pause](https://github.com/kamp-us/tea-fabrika/issues/3754#issuecomment-7861936740)
+  still waits, as does any process with a paused ancestor.
+- A program can still name an input `pause` or `resume`. For example, [`@nightly pause`](https://github.com/kamp-us/tea-fabrika/issues/3725#issuecomment-7833320642)
+  holds future starts while the schedule's running child continues. `pause @nightly` covers that child too.
+- For a named flow, `stop @t7` and `kill @t7` ask for [confirmation](https://github.com/kamp-us/tea-fabrika/issues/3754#issuecomment-7862220832).
+  The question shows which run and steps will end and what else may happen. If a change is already in GitHub's queue,
+  a stop [tries to withdraw it](https://github.com/kamp-us/tea-fabrika/issues/3514#issuecomment-7726180681). A kill can leave it queued.
+- At the prompt or through `exec`, `stop @t7 --yes` and `kill @t7 --yes` give the default typed confirmation.
+  [Use `--yes` on the first command](https://github.com/kamp-us/tea-fabrika/issues/3754#issuecomment-7862294651)
+  to accept the run that holds `t7` when fabsh looks it up. A retry can only end that run, even if the name changes hands.
+- When `--yes` answers a question, the caller, room, action, run and consequences must match that question.
+  If another run holds the name, fabsh refuses. If the consequences changed or the answer could fit more than
+  one question, it asks again. A stale or ambiguous answer can never become a fresh command.
+- In both cases the kernel checks current access and project policy. If the project requires a passkey, the
+  passkey must cover the exact action even with `--yes`. The caller need never type a process id or question id.
 - After the root program runs out of automatic restarts, [`restart @root`](https://github.com/kamp-us/tea-fabrika/issues/3645#issuecomment-7835821175)
   asks the protected service for one more attempt. The service takes the request even when the root program
   cannot take an input. A person approves the attempt with a passkey.
