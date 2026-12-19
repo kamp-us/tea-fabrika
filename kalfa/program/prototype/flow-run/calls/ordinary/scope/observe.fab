@@ -1,0 +1,11 @@
+from /packs/fabrika use begin_watch, listener, record_change
+
+args --request
+
+begin_watch --request $request as start
+listener as changes
+record_change --request $request as record
+
+@start: ready      -> @changes.watch { request: request }
+@changes: observed -> @record.observe
+@changes: failed   -> @record.fail

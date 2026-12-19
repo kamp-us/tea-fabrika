@@ -1,0 +1,7 @@
+from /packs/fabrika use history
+
+args --request
+inputs observe log.observe
+       fail log.fail
+
+history --request $request as log
