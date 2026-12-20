@@ -1,7 +1,8 @@
 // Throwaway #3764 comparison. Can a new review watch break two unchanged callers?
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
 import { Effect, Result, Schema } from "effect";
@@ -274,9 +275,9 @@ const host = runner(
   ]),
   () => true,
 );
-async function deliver(routes) {
-  const { collect } = await import("./handler.ts");
-  const packets = collect(41);
+function deliver(routes) {
+  const handler = fileURLToPath(new URL("./handler.ts", import.meta.url));
+  const packets = JSON.parse(execFileSync(process.execPath, [handler], { encoding: "utf8" }));
   assert.deepEqual(
     packets.map(({ operation }) => operation),
     ["watch", "watch", "watch_reviews"],
@@ -306,6 +307,6 @@ async function deliver(routes) {
 const [, updated] = versions.native;
 const trial = { program: updated.land_with_builder, supply: { changes: sandbox } };
 const normal = { program: updated.try_once };
-const decision = await start([trial, normal], { changes: github }, deliver);
+const decision = start([trial, normal], { changes: github }, deliver);
 assert.equal(decision, 2);
 console.log("Each review request can go only to its selected listener.");

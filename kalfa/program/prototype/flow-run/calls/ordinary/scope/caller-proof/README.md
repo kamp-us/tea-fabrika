@@ -37,8 +37,9 @@ in a temporary directory. It fetches that commit from `origin` if missing. To fe
   Supplying the sandbox for one call leaves its sibling alone. A bad sandbox cannot fall back to GitHub.
 - [The Effect checker](../native/effect/connect.ts) checks each operation before the harness calls
   its start callback. All 18 refused cases leave that count at zero. After a successful check,
-  [the native example](handler.ts) makes one request at a time. [The memory runner](../native/bindings.mjs)
-  refuses the other destination even when both listeners accept the message and both are permitted.
+  [the native example](handler.ts) runs in a separate Node process and returns its requests as JSON.
+  [The memory runner](../native/bindings.mjs) refuses the other destination even when both listeners
+  accept the message and both are permitted.
 
 To see the compiler catch a missing declaration, remove the last `, watchReviews` from the
 `after` declaration and run `pnpm exec tsc -p "$d"`. The handler still requires `watch_reviews`.
