@@ -63,7 +63,7 @@ An **entry** of kind `file`: plain content, such as `profile.fab` or a flow scri
 _Avoid_: document, blob
 
 **File revision**:
-The identity of the saved state of a **file** that an edit is based on. Replacing the file, even by deleting and
+The particular saved state of a **file** an edit starts from. Replacing the file, even by deleting and
 recreating it with identical content at the same **path**, gives it a fresh revision.
 _Avoid_: file version, script version, content hash
 

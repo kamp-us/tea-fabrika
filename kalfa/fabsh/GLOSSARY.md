@@ -26,8 +26,8 @@ started with until it ends. Starting a script gives a flow.
 _Avoid_: program (a script is data), macro, playbook; run as a noun for a started script, which is a flow
 
 **Script version**:
-The identity of a **script**'s text and the resolved versions of its **steps**, including nested steps. It stays the
-same across file replacements when the text and all resolved versions stay the same.
+The identity of a **script**'s text and the resolved versions of the programs and nested scripts it starts. It stays
+the same across file replacements when the text and all resolved versions stay the same.
 _Avoid_: file revision, script text hash
 
 **Profile**:
