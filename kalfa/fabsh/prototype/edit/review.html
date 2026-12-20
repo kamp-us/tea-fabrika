@@ -1,0 +1,2209 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Review Scout’s proposal · fabsh</title>
+    <style>
+      :root {
+        --paper: #f5f5f1;
+        --ink: #182023;
+        --hint: #53605f;
+        --line: #d5d9d4;
+        --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+        --blue: #274cbe;
+        --focus: #b3ccff;
+        --dark: #171c21;
+        --faint: #abb6c0;
+        --soft: #262e36;
+        color-scheme: light;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font:
+          15px/1.5 -apple-system,
+          BlinkMacSystemFont,
+          "Segoe UI",
+          system-ui,
+          sans-serif;
+        color: var(--ink);
+        background: var(--paper);
+      }
+      main {
+        max-width: 1210px;
+        padding: 18px 36px 50px;
+        margin: auto;
+      }
+      button,
+      input {
+        font: inherit;
+        color: inherit;
+      }
+      button {
+        cursor: pointer;
+        border: 0;
+        background: none;
+        padding: 8px 12px;
+        line-height: 1.4;
+        border-radius: 6px;
+        max-width: 100%;
+        overflow-wrap: anywhere;
+      }
+      button:hover:not(:disabled) {
+        background: #e0e4e8;
+      }
+      button:disabled {
+        cursor: default;
+        opacity: 0.55;
+      }
+      :focus-visible {
+        outline: 2px solid var(--blue);
+        outline-offset: 3px;
+      }
+      nav {
+        display: flex;
+        gap: 5px;
+        flex-wrap: wrap;
+        margin: 14px 0 15px;
+        padding: 0 0 10px;
+        border-bottom: 1px solid var(--line);
+      }
+      nav button {
+        color: var(--hint);
+        font-size: 14px;
+        font-weight: 550;
+      }
+      nav button[aria-pressed="true"] {
+        background: #dfe6fc;
+        color: #143b9e;
+      }
+      mark {
+        color: inherit;
+        background: none;
+      }
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0;
+      }
+      h1 {
+        font-size: clamp(27px, 3.8vw, 42px);
+        line-height: 1.15;
+        letter-spacing: -0.045em;
+        font-weight: 660;
+        margin: 16px 0 7px;
+      }
+      header p {
+        font-size: 16px;
+        max-width: 68ch;
+        color: var(--hint);
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        color: var(--hint);
+        font: 12px var(--mono);
+      }
+      .brand strong {
+        font-weight: 700;
+        font-size: 16px;
+        color: var(--ink);
+        letter-spacing: -0.05em;
+      }
+      .brand b {
+        color: var(--blue);
+        margin-right: 6px;
+      }
+      #reset {
+        font: 14px system-ui;
+        border: 1px solid var(--line);
+      }
+      .layout {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 300px;
+        gap: 32px;
+        align-items: start;
+      }
+      #desk {
+        color: #f4f6f7;
+        background: var(--dark);
+        border-radius: 11px;
+        overflow: hidden;
+        box-shadow:
+          0 4px 9px #1b2a3610,
+          0 1px 2px #14283918;
+        min-width: 0;
+        font: 14px/1.62 var(--mono);
+        overflow-wrap: anywhere;
+      }
+      #desk :focus-visible {
+        outline-color: var(--focus);
+        outline-offset: -2px;
+      }
+      #desk button {
+        font: inherit;
+        border-radius: 5px;
+        padding: 4px 9px;
+      }
+      #desk button:hover:not(:disabled) {
+        background: #343e48;
+      }
+      #desk .primary {
+        color: #14223d;
+        background: #b7cfff;
+        font-weight: 650;
+      }
+      #desk .primary:hover:not(:disabled) {
+        background: #dce6ff;
+      }
+      #desk button.secondary {
+        border: 1px solid #535f6a;
+      }
+      .bar,
+      .actions,
+      .line,
+      .local {
+        display: flex;
+        gap: 9px;
+        align-items: center;
+        flex-wrap: wrap;
+      }
+      .bar {
+        padding: 11px 20px;
+        background: #222931;
+        justify-content: space-between;
+        color: #cfdae1;
+      }
+      #desk .bar button {
+        padding: 3px 0;
+        color: var(--focus);
+      }
+      .context {
+        padding: 14px 20px 10px;
+      }
+      #desk h2,
+      #desk h3 {
+        font: inherit;
+        font-weight: 700;
+      }
+      .accent {
+        color: var(--focus);
+      }
+      .dim,
+      .hint {
+        color: var(--faint);
+      }
+      .section {
+        border-top: 1px solid #38414b;
+      }
+      .code {
+        padding: 0 0 12px;
+        max-height: 42vh;
+        overflow: auto;
+        scrollbar-color: #637183 transparent;
+      }
+      .file {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin: 7px 0;
+        padding: 6px 20px;
+        background: #222931;
+      }
+      .file span {
+        color: var(--faint);
+      }
+      .row {
+        color: #dae3ea;
+        display: grid;
+        grid-template-columns: 36px 18px 1fr;
+        align-items: start;
+        min-height: 25px;
+        line-height: 1.6;
+        padding: 2px 20px 2px 8px;
+        white-space: pre-wrap;
+        text-align: left;
+        width: 100%;
+      }
+      #desk button.row {
+        padding: 2px 20px 2px 8px;
+        border-radius: 0;
+      }
+      .row .num {
+        color: #97a4b2;
+        text-align: right;
+        padding-right: 9px;
+        user-select: none;
+      }
+      .row .sgn {
+        user-select: none;
+      }
+      .row.minus {
+        color: #deb5a6;
+        background: #34292a;
+      }
+      .row.plus {
+        background: #203343;
+        color: #d6eaff;
+      }
+      .row > span:last-child {
+        min-width: 0;
+      }
+      #desk .row.selected,
+      #desk .row.selected:hover {
+        color: white;
+        background: #324f80;
+      }
+      .row.selected .num {
+        color: inherit;
+      }
+      .row.rest {
+        color: #ffe5bd;
+      }
+      .row input {
+        width: 100%;
+        min-width: 0;
+        background: #10151a;
+        outline: 1px solid var(--focus);
+        padding: 3px 4px;
+        border: 0;
+        border-radius: 1px;
+        caret-color: white;
+      }
+      .fold {
+        padding: 2px 20px;
+        color: var(--faint);
+      }
+      .details {
+        padding: 13px 20px 16px;
+        border-top: 1px solid #38414b;
+      }
+      .notice {
+        background: #2c3640;
+        padding: 11px 20px;
+        white-space: pre-wrap;
+      }
+      .notice:empty {
+        display: none;
+      }
+      .warn {
+        color: #ffcf9e;
+      }
+      .actions {
+        margin: 10px 0 4px;
+      }
+      .hint {
+        margin-top: 9px;
+      }
+      #desk .more {
+        font: inherit;
+        color: var(--focus);
+        padding: 0;
+      }
+      .more:hover {
+        text-decoration: underline;
+      }
+      .pad {
+        padding: 20px;
+        min-height: 190px;
+      }
+      .problem {
+        color: #ffcf9e;
+        padding: 11px 20px 0;
+      }
+      .why {
+        color: #f5d2a7;
+      }
+      aside {
+        min-width: 0;
+      }
+      aside section {
+        padding-bottom: 17px;
+        margin-bottom: 16px;
+        border-bottom: 1px solid var(--line);
+      }
+      .kicker {
+        text-transform: uppercase;
+        font: 600 11px/1.55 var(--mono);
+        letter-spacing: 0.08em;
+        color: var(--hint);
+      }
+      aside h2 {
+        font-size: 20px;
+        line-height: 1.3;
+        letter-spacing: -0.025em;
+        margin: 7px 0 5px;
+      }
+      aside p,
+      footer {
+        font-size: 14px;
+        color: var(--hint);
+      }
+      #walk {
+        display: flex;
+        flex-direction: column;
+        align-items: stretch;
+        margin: 13px 0 0;
+      }
+      #walk button {
+        display: flex;
+        justify-content: space-between;
+        gap: 9px;
+        text-align: left;
+        color: white;
+        font-weight: 600;
+        background: var(--blue);
+        padding: 10px 13px;
+      }
+      #walk button:hover {
+        background: #153994;
+      }
+      #walk p {
+        margin: 7px 0 0;
+        font-size: 13px;
+      }
+      #walk .before {
+        margin: 0 0 9px;
+        color: var(--ink);
+        font-weight: 560;
+        line-height: 1.44;
+      }
+      #facts dl {
+        margin: 10px 0 0;
+      }
+      #facts dt {
+        font-size: 13px;
+        color: var(--hint);
+        margin-top: 9px;
+      }
+      #facts dd {
+        margin: 0 0 4px;
+        font-size: 14px;
+        font-weight: 540;
+        overflow-wrap: anywhere;
+      }
+      code {
+        font-family: var(--mono);
+        font-size: 0.96em;
+      }
+      summary {
+        font-size: 14px;
+        cursor: pointer;
+        font-weight: 620;
+      }
+      #lab {
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+        margin-top: 10px;
+      }
+      #lab button {
+        border: 1px solid #c8d0d1;
+        padding: 5px 8px;
+        font-size: 13px;
+      }
+      footer {
+        border-top: 1px solid var(--line);
+        padding-top: 14px;
+        max-width: 94ch;
+        margin-top: 29px;
+        overflow-wrap: anywhere;
+      }
+      footer p + p {
+        margin-top: 8px;
+      }
+      #sequence {
+        font-size: 14px;
+        margin-top: 12px;
+      }
+      #sequence li[aria-current="step"] {
+        font-weight: 650;
+        color: var(--blue);
+      }
+      .sr {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+      }
+      @media (max-width: 960px) {
+        main {
+          padding: 18px 24px;
+        }
+        .layout {
+          grid-template-columns: minmax(0, 1fr) 242px;
+          gap: 20px;
+        }
+        #desk {
+          font-size: 13px;
+        }
+      }
+      @media (max-width: 780px) {
+        .layout {
+          display: flex;
+          flex-direction: column;
+          align-items: stretch;
+          gap: 14px;
+        }
+        aside {
+          display: contents;
+        }
+        #guide {
+          order: -1;
+          margin-bottom: 0;
+          padding-bottom: 12px;
+        }
+        #desk {
+          order: 0;
+        }
+        #facts {
+          margin: 0;
+          padding: 3px 0 14px;
+        }
+        #guide h2 {
+          font-size: 18px;
+        }
+        #walk {
+          margin-top: 9px;
+        }
+        #sequence {
+          display: none;
+        }
+        main {
+          padding: 15px 16px;
+        }
+        nav {
+          gap: 3px;
+          margin: 12px 0;
+        }
+        nav button {
+          padding: 6px 7px;
+        }
+        .code {
+          max-height: 53vh;
+        }
+      }
+      @media (max-width: 480px) {
+        .row {
+          grid-template-columns: 26px 15px 1fr;
+        }
+        .bar,
+        .context,
+        .notice,
+        .details,
+        .file,
+        .pad,
+        .problem {
+          padding-left: 12px;
+          padding-right: 12px;
+        }
+        #desk button.row,
+        .row {
+          padding-right: 9px;
+          padding-left: 3px;
+        }
+        .row code {
+          white-space: pre-wrap;
+          overflow-wrap: anywhere;
+        }
+        .actions {
+          gap: 6px;
+        }
+        .context {
+          padding-top: 12px;
+        }
+        .brand {
+          font-size: 11px;
+          gap: 6px;
+        }
+        .brand strong {
+          font-size: 14px;
+        }
+        #reset {
+          white-space: nowrap;
+          font-size: 12px;
+          padding: 6px 7px;
+        }
+        header p {
+          font-size: 14px;
+        }
+        .code {
+          max-height: 64vh;
+        }
+        #desk {
+          font-size: 12px;
+        }
+        .file {
+          gap: 2px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <div class="brand">
+          <span
+            ><strong><b>&gt;_</b>fabsh</strong> &nbsp; / &nbsp; Review trial</span
+          ><button id="reset">Restart case</button>
+        </div>
+        <h1>Review Scout’s proposal</h1>
+        <p>
+          Can you correct one line, leave, and still know what you’re accepting if the file changes?
+        </p>
+      </header>
+      <nav aria-label="Try a case" id="cases"></nav>
+      <div class="layout">
+        <section id="desk" aria-label="Ada’s private view"></section>
+        <aside>
+          <section id="guide">
+            <div id="intro"></div>
+            <div id="walk"></div>
+            <details id="sequence">
+              <summary>All steps</summary>
+              <ol></ol>
+            </details>
+          </section>
+          <section id="facts" aria-label="What changed"></section>
+          <details id="experiments">
+            <summary>Try another event</summary>
+            <div id="lab"></div>
+          </details>
+        </aside>
+      </div>
+      <footer>
+        <p>
+          <strong>Offline prototype.</strong> Ada has asked Scout to make <code>land</code> her
+          usual workflow. Use the dark pane yourself or follow a case. Restarting the prompt is
+          simulated. Reloading this page clears every case. Nothing leaves the page.
+        </p>
+        <p>
+          The script and reader come from the fabsh language study. The sample checks cover the
+          review limit, its fallback and the profile import. The files, identities, permission
+          changes, requests and jobs are examples. No agent, server or real file is used.
+        </p>
+      </footer>
+      <div class="sr" role="status" id="status"></div>
+    </main>
+    <script>
+      // fabsh reader from 9227e84e7dcec2d418bc2b97e4f1fb5510a85ad7
+      // Throwaway. A document keeps the original text. Offsets count UTF-16 units.
+      // A nested step shares the source and scanner with its caller.
+      function fail(at, message, code = "syntax") {
+        throw { code, message, start: at.start, end: at.end };
+      }
+      function scan(text, delimiters = "()") {
+        const tokens = [],
+          errors = [];
+        let i = 0,
+          first = true;
+        const newline = (c) => c === "\n" || c === "\r";
+        const space = (c) => c === " " || c === "\t";
+        // Only a token boundary can open a step. Keep punctuation inside existing
+        // words (including a room path) when no matching close is pending.
+        let depth = 0;
+        const mark = (c) =>
+          c !== undefined && ("{}:,?!".includes(c) || (depth > 0 && c === delimiters[1]));
+        while (i < text.length) {
+          const a = i,
+            c = text[i++];
+          const emit = (kind, extra = {}) =>
+            tokens.push({ kind, value: text.slice(a, i), start: a, end: i, ...extra });
+          if (newline(c)) {
+            depth = 0;
+            if (c === "\r" && text[i] === "\n") i++;
+            emit("break");
+            first = true;
+            continue;
+          }
+          if (space(c)) {
+            while (space(text[i])) i++;
+            emit("space");
+            continue;
+          }
+          const post = first && c === "#";
+          if (post || (c === "/" && text[i] === "/" && first)) {
+            while (i < text.length && !newline(text[i])) i++;
+            emit(post ? "post" : "comment");
+            first = false;
+            continue;
+          }
+          first = false;
+          if (c === '"') {
+            let value = "",
+              closed = false;
+            while (i < text.length && !newline(text[i])) {
+              const b = i,
+                q = text[i++];
+              if (q === '"') {
+                closed = true;
+                break;
+              }
+              if (q === "\\") {
+                if (text[i] !== '"' && text[i] !== "\\") {
+                  errors.push({
+                    code: "escape",
+                    message: "Escape a quote or a backslash here.",
+                    start: b,
+                    end: i,
+                  });
+                } else {
+                  value += text[i++];
+                  continue;
+                }
+              }
+              value += q;
+            }
+            if (!closed)
+              errors.push({
+                code: "quote",
+                message: "Close this quote before the end of the line.",
+                start: a,
+                end: a + 1,
+              });
+            emit("quoted", { value });
+            continue;
+          }
+          if (c === "-" && text[i] === ">") {
+            i++;
+            emit("sign");
+            continue;
+          }
+          if (c === delimiters[0]) {
+            depth++;
+            emit("sign");
+            continue;
+          }
+          if (mark(c)) {
+            if (depth > 0 && c === delimiters[1]) depth--;
+            emit("sign");
+            continue;
+          }
+          while (
+            i < text.length &&
+            !space(text[i]) &&
+            !newline(text[i]) &&
+            text[i] !== '"' &&
+            !text.startsWith("->", i)
+          ) {
+            if (text.startsWith("://", i)) {
+              i += 3;
+              continue;
+            }
+            if (mark(text[i])) break;
+            i++;
+          }
+          emit("word");
+        }
+        return { tokens, errors, end: i };
+      }
+
+      // A step can arrive whole as a value. Both reading and checking enforce this trial limit.
+      function enterStep(depth, at) {
+        if (depth >= 64) fail(at, "Steps are nested too deeply in this trial.", "depth");
+        return depth + 1;
+      }
+      function parseFab(source, entry, delimiters = "()", offer) {
+        const [open, close] = delimiters;
+        const { tokens, errors, end } = scan(source, delimiters);
+        const stream = tokens.filter((t) => t.kind !== "space" && t.kind !== "comment");
+        const eof = { kind: "end", value: "", start: end, end };
+        let i = 0;
+        const peek = (n = 0) => stream[i + n] ?? eof;
+        const at = (s) => peek().kind !== "quoted" && peek().value === s;
+        const lineEnd = () => ["break", "end"].includes(peek().kind);
+        const pop = () => stream[i++];
+        const eat = (s) => (at(s) ? pop() : null);
+        const want = (s) => eat(s) ?? fail(peek(), "Expected " + s + ".");
+        const word = (label = "a name") =>
+          peek().kind === "word" ? pop() : fail(peek(), "Expected " + label + ".");
+        function name(prefix = "") {
+          const t = word(prefix + "name");
+          if (!t.value.startsWith(prefix) || !validName(t.value.slice(prefix.length)))
+            fail(t, "Expected " + prefix + "name.");
+          return t;
+        }
+        function validName(s) {
+          return (
+            s.length > 0 &&
+            [...s].every((c) =>
+              "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-".includes(c),
+            ) &&
+            !s.startsWith("-")
+          );
+        }
+        const flag = () => peek().kind === "word" && peek().value.startsWith("--");
+        function qualified(actor = false) {
+          const t = word(),
+            p = t.value.indexOf(".");
+          if (
+            (actor && !t.value.startsWith("@")) ||
+            p < 1 ||
+            !validName(t.value.slice(actor ? 1 : 0, p)) ||
+            !validName(t.value.slice(p + 1))
+          )
+            fail(t, actor ? "Expected @step.input." : "Expected two names separated by a dot.");
+          return t;
+        }
+        function list(item) {
+          const values = [item()];
+          while (eat(",")) values.push(item());
+          return values;
+        }
+        function pairs(roles) {
+          want("{");
+          const pairs = list(() => {
+            const key = name();
+            want(":");
+            return { key, value: name(roles ? "@" : "") };
+          });
+          want("}");
+          return pairs;
+        }
+        let nesting = 0;
+        function args(program) {
+          const fields = [];
+          for (;;) {
+            if (program && (flag() || lineEnd() || at(close)))
+              offer?.(peek(), { kind: "argument", program: program.value, fields });
+            if (!flag()) break;
+            const key = name("--");
+            if (key.end === peek().start && !lineEnd())
+              fail(peek(), "Separate the argument and value with a space.");
+            if (program && !flag())
+              offer?.(peek(), { kind: "value", program: program.value, key: key.value });
+            if (flag() || lineEnd()) fail(peek(), "Give " + key.value + " a value.");
+            let t = peek();
+            if (open && at(open)) {
+              const left = pop();
+              nesting = enterStep(nesting, left);
+              let child;
+              try {
+                child = line(true);
+              } finally {
+                nesting--;
+              }
+              if (child.kind !== "start" || child.alias)
+                fail(child.alias ?? left, "Supply one unnamed step.");
+              const right = want(close);
+              t = { kind: "step", child, start: left.start, end: right.end };
+            } else if (t.kind === "quoted") pop();
+            else if (t.value.startsWith("@")) name("@");
+            else if (t.value.startsWith("$")) name("$");
+            else {
+              word("a value");
+              if ([...t.value].some((c) => ";&|<>`$()".includes(c))) fail(t, "Quote this value.");
+            }
+            if (peek().start === t.end && !lineEnd() && !(close && at(close)))
+              fail(peek(), "Separate values with a space.");
+            fields.push({ key, value: t });
+          }
+          return fields;
+        }
+        function start() {
+          offer?.(peek(), { kind: "program" });
+          const program = peek().value.startsWith("$") ? name("$") : name(),
+            fields = args(program);
+          const bindings = eat("with") ? pairs(true) : [];
+          const as = eat("as");
+          if (as && !nesting) offer?.(peek(), { kind: "new-name" });
+          const alias = as ? name() : null;
+          return { kind: "start", program, fields, bindings, alias };
+        }
+        function target(actor, sourceEvent) {
+          if (lineEnd() || peek().value.startsWith("@"))
+            offer?.(peek(), { kind: "destination", actor: actor.value, event: sourceEvent.value });
+          const question = eat("?");
+          if (question) want("->");
+          if (question || peek().value.startsWith("@")) {
+            const input = qualified(true);
+            return {
+              kind: question ? "question" : "send",
+              question,
+              input,
+              map: at("{") ? pairs(false) : null,
+            };
+          }
+          const event = name();
+          if (eat("!")) return { kind: "ending", event };
+          return { kind: "event", event, map: at("{") ? pairs(false) : null };
+        }
+        function addressed() {
+          offer?.(peek(), { kind: "address" });
+          const actor = name("@");
+          if (!eat(":")) {
+            offer?.(peek(), { kind: "input", actor: actor.value });
+            return { kind: "input", actor, input: name(), fields: args() };
+          }
+          const expected = { kind: "event", actor: actor.value };
+          offer?.(peek(), expected);
+          if (lineEnd() || !validName(peek().value) || peek().kind !== "word") {
+            throw {
+              code: "expected-event",
+              expected,
+              message: "Choose an event from " + actor.value + ".",
+              start: peek().start,
+              end: peek().end,
+            };
+          }
+          const event = name();
+          want("->");
+          const to = target(actor, event);
+          let cap = null;
+          if (eat("max")) {
+            const count = word("a count");
+            if (
+              !Number.isSafeInteger(Number(count.value)) ||
+              Number(count.value) < 1 ||
+              ![...count.value].every((c) => "0123456789".includes(c))
+            )
+              fail(count, "Expected a whole count.");
+            let refill = null;
+            if (eat("per")) {
+              const actor = name("@");
+              want(":");
+              refill = { actor, event: name() };
+            }
+            if (entry === "script" && peek().kind === "break" && peek(1).value === "then") pop();
+            want("then");
+            want("->");
+            cap = { count, refill, otherwise: target(actor, event) };
+            if (at("then")) fail(peek(), "This edge already has a fallback.", "second-then");
+          }
+          return { kind: "edge", actor, event, to, cap };
+        }
+        function declaration() {
+          const kind = pop().value,
+            items = [];
+          function more(n) {
+            const t = peek(n),
+              next = peek(n + 1);
+            if (t.kind !== "word") return false;
+            // At the start of a new line, a path such as /public/v.2 is not a field.
+            if (n === 1 && (t.value === "from" || t.value === "use")) return false;
+            if (kind === "args") return t.value.startsWith("--");
+            return (
+              validName(t.value) &&
+              (kind === "inputs"
+                ? next.kind === "word" &&
+                  next.value.indexOf(".") > 0 &&
+                  !next.value.startsWith("--")
+                : next.value === "{")
+            );
+          }
+          do {
+            if (kind === "args") {
+              const key = name("--");
+              items.push({ key, type: !lineEnd() && !flag() ? qualified() : null });
+            } else if (kind === "inputs") items.push({ key: name(), input: qualified() });
+            else {
+              const key = name();
+              want("{");
+              const fields = at("}") ? [] : list(() => name());
+              want("}");
+              items.push({ key, fields });
+            }
+            if (peek().kind === "break" && more(1)) pop();
+          } while (more(0));
+          return { kind, items };
+        }
+        function line(inStep = false) {
+          const first = peek();
+          if (first.kind === "post") return { kind: "post", body: pop() };
+          if (inStep && (at("from") || at("use")))
+            fail(
+              first,
+              "A step needs one unnamed program call. Put declarations on their own lines.",
+            );
+          if (eat("from")) {
+            const room = { kind: "room" };
+            offer?.(peek(), room);
+            if (lineEnd())
+              throw {
+                code: "expected-room",
+                expected: room,
+                message: "Choose a room. A dot means the room this line is in.",
+                start: peek().start,
+                end: peek().start,
+              };
+            const path = word("a room path");
+            if (path.value !== "." && !path.value.startsWith("/") && !path.value.startsWith("~/"))
+              fail(path, "Use a project path, ~/ or .");
+            if (path.value.includes("//")) fail(path, "A room path cannot contain //.");
+            want("use");
+            const names = list(() => {
+              const t = peek();
+              const expected = { kind: "import", room: path.value };
+              offer?.(t, expected);
+              if (lineEnd())
+                throw {
+                  code: "expected-import",
+                  expected,
+                  message:
+                    "Give a name to bring in from " +
+                    (path.value === "." ? "this room" : path.value) +
+                    ".",
+                  start: t.start,
+                  end: t.start,
+                };
+              if (t.kind === "word" && t.value.startsWith("@"))
+                fail(
+                  t,
+                  "Give a program or script name here. Actor names do not belong in an import.",
+                );
+              return name();
+            });
+            return { kind: "imports", path, names };
+          }
+          if (eat("use")) {
+            const t = peek();
+            const expected = { kind: "actor" };
+            if (entry === "script") offer?.(t, expected);
+            if (entry === "script" && (lineEnd() || at("@")))
+              throw {
+                code: "expected-actor",
+                expected,
+                message: "Name a required actor, as in “use @github”.",
+                start: t.start,
+                end: lineEnd() ? t.start : t.end,
+              };
+            if (t.kind === "word" && t.value.startsWith("@")) {
+              if (entry !== "script") fail(first, "Only a script can declare a required actor.");
+              return { kind: "requires", actor: name("@") };
+            }
+            if (t.kind === "word" && validName(t.value)) {
+              if (peek(1).value === ",")
+                fail(first, "Put “from .” before “use” to bring in these names.", "missing-room");
+              const extra =
+                entry === "script" ? " To require an actor, write “use @" + t.value + "”." : "";
+              fail(
+                first,
+                "To import from this room, write “from . use " + t.value + "”." + extra,
+                "missing-room",
+              );
+            }
+            fail(first, "Start an import with “from”, as in “from . use land”.", "missing-room");
+          }
+          if (first.value.startsWith("@")) return addressed();
+          if (at("args") || at("inputs") || at("outputs")) return declaration();
+          if (eat("summon")) return { kind: "summon", step: start() };
+          if (at("ps") || at("exit")) return { kind: "word", action: pop() };
+          if (at("pause") || at("resume") || at("stop") || at("kill")) {
+            const action = pop();
+            if (action.value === "stop" && eat("--request"))
+              return { kind: "cancel", request: name() };
+            offer?.(peek(), { kind: "process", action: action.value });
+            const actor = name("@");
+            return {
+              kind: "control",
+              action,
+              actor,
+              yes: ["stop", "kill"].includes(action.value) ? eat("--yes") : null,
+            };
+          }
+          return start();
+        }
+        const lines = [];
+        while (i < stream.length) {
+          if (peek().kind === "break") {
+            if (entry !== "script")
+              errors.push({ ...peek(), code: "newline", message: "Submit one line." });
+            pop();
+            continue;
+          }
+          const first = peek();
+          try {
+            const parsed = line();
+            if (!lineEnd())
+              fail(
+                peek(),
+                peek().value.startsWith("//")
+                  ? "Move the comment to its own line."
+                  : "Unexpected text at the end of this line.",
+              );
+            if (entry !== "script" && ["args", "inputs", "outputs"].includes(parsed.kind))
+              fail(first, "Declare this in a script.");
+            lines.push({ ...parsed, start: first.start, end: stream[i - 1].end });
+          } catch (e) {
+            if (!e.code) throw e;
+            errors.push(e);
+            while (!lineEnd()) pop();
+          }
+        }
+        return { source, tokens, lines, errors };
+      }
+
+      // Normalize only sugar. Keep token identities and ordered fields until checked.
+      function normalize(tree) {
+        return tree.lines.flatMap((line) =>
+          line.kind === "imports"
+            ? line.names.map((name) => ({
+                kind: "import",
+                room: line.path.value,
+                name,
+                origin: line,
+              }))
+            : [line],
+        );
+      }
+      function readFab(source, entry = "script", delimiters = "()") {
+        const tree = parseFab(source, entry, delimiters);
+        const nodes = normalize(tree),
+          errors = [...tree.errors];
+        const inputs = nodes.filter((n) => n.kind === "inputs").flatMap((n) => n.items);
+        function distinct(values) {
+          const seen = new Set();
+          for (const { key } of values ?? []) {
+            if (seen.has(key.value))
+              errors.push({
+                code: "duplicate",
+                message: "Already supplied " + key.value + ".",
+                start: key.start,
+                end: key.end,
+              });
+            seen.add(key.value);
+          }
+        }
+        function checkNames(n) {
+          distinct(n.fields);
+          distinct(n.bindings);
+          for (const { value } of n.fields ?? [])
+            if (value.kind === "step") checkNames(value.child);
+        }
+        for (const n of nodes) {
+          checkNames(n.kind === "summon" ? n.step : n);
+          distinct(n.items);
+          for (const t of [n.to, n.cap?.otherwise]) {
+            distinct(t?.map);
+            if (
+              entry === "script" &&
+              t?.kind === "question" &&
+              !inputs.some((i) => i.input.value === t.input.value.slice(1))
+            ) {
+              errors.push({
+                code: "question-without-answer",
+                message: "No public input answers " + t.input.value + ".",
+                start: t.question.start,
+                end: t.input.end,
+              });
+            }
+          }
+        }
+        return { tree, nodes, errors };
+      }
+
+      // Only sample data. The UI and the walkthroughs dispatch the same actions.
+      // The two extra slots keep line identity when an input or profile import disappears.
+      const trial = (() => {
+        const sample =
+          "// land.fab: one ticket to a merged pull request\nfrom /packs/fabrika use build, ci, review, deliver\n\nargs   --ticket build.ticket\n       --builder build.by\n       --reviewer review.by\ninputs fix builder.fix\noutputs done    { head }\n        stopped {}\n\nbuild --ticket $ticket --by $builder as builder\nci as ci\nreview --by $reviewer as reviewer\ndeliver as merger\n\n@builder: pushed    -> @ci.check\n@builder: stuck     -> @builder.fix { notes: why } max 1\n                       then -> stopped!\n@ci: passed         -> @reviewer.check\n@ci: failed         -> @builder.fix { notes: why } max 3 per @reviewer: changes\n                       then -> stopped!\n@ci: canceled       -> stopped!\n@reviewer: changes  -> @builder.fix max 2\n                       then -> ? -> @builder.fix\n@reviewer: approved -> @merger.ready\n@reviewer: stuck    -> stopped!\n@merger: landed     -> done!\n@merger: failed     -> @builder.fix { notes: why } max 1\n                       then -> stopped!\n@merger: replaced   -> @ci.check max 3\n                       then -> stopped!\n@merger: withdrawn  -> stopped!\n";
+        const SCRIPT = "~/bin/land.fab",
+          PROFILE = "~/profile.fab";
+        const USE = "from ~/bin use land",
+          prior = "from /packs/fabrika use ci";
+        const standard = sample.trimEnd().split("\n");
+        standard.splice(7, 0, null);
+        const limit = standard.findIndex((s) => s?.includes("@reviewer: changes  ->")),
+          after = limit + 1,
+          approval = after + 1;
+        const profile = standard.length;
+        const keys = Array.from({ length: profile + 2 }, (_, i) => i);
+        const path = (k) => (k < profile ? SCRIPT : PROFILE);
+        const part = (rows, k) => (k < profile ? rows.slice(0, profile) : rows.slice(profile));
+        const content = (rows, k) =>
+          part(rows, k)
+            .filter((x) => x !== null)
+            .join("\n");
+        const line = (rows, k) =>
+          part(rows, k)
+            .slice(0, k < profile ? k : k - profile)
+            .filter((x) => x !== null).length + 1;
+        const edge = (n) => standard[limit].replace(/max 2$/, "max " + n);
+        const stop = standard[after].replace("? -> @builder.fix", "stopped!");
+        function script(ask, n) {
+          const rows = standard.slice();
+          if (ask) {
+            rows[7] = "       release merger.ready";
+            rows[approval] = rows[approval].replace("-> @merger.ready", "-> ? -> @merger.ready");
+          }
+          rows[limit] = edge(n);
+          return rows;
+        }
+        const measure = (rows) => {
+          if (!rows || rows[limit] == null) return null;
+          const { nodes } = readFab(content(rows, 0));
+          const review = (e) =>
+            nodes.find(
+              (x) => x.kind === "edge" && x.actor.value === "@reviewer" && x.event.value === e,
+            );
+          const cap = review("changes")?.cap;
+          return (
+            cap && {
+              n: Number(cap.count.value),
+              stop: cap.otherwise.kind === "ending",
+              ask: review("approved")?.to.kind === "question",
+            }
+          );
+        };
+        function initial(which) {
+          const create = which === "first",
+            gated = which === "merge",
+            del = which === "keys";
+          const rows = create
+            ? keys.map(() => null)
+            : [...script(gated, 2), del ? prior : null, null];
+          const draft = [...script(gated, 4), null, USE];
+          return {
+            which,
+            temporary: !create,
+            now: rows.slice(),
+            base: rows.slice(),
+            draft,
+            mode: "review",
+            at: limit,
+            typing: null,
+            full: false,
+            version: create ? 0 : 1,
+            owner: create ? null : "A",
+            expected: create ? 0 : 1,
+            applied: 0,
+            request: null,
+            offer: 1,
+            rev: 1,
+            oldAccess: true,
+            access: true,
+            waiting: false,
+            offline: false,
+            stale: null,
+            notice: "",
+            comparison: null,
+            choice: null,
+            lost: false,
+            checks: 0,
+          };
+        }
+        const stops = (s) => (s.draft ? keys.filter((k) => s.base[k] !== s.draft[k]) : []);
+        const visible = (s) =>
+          s.draft ? keys.filter((k) => s.draft[k] !== null || s.base[k] !== null) : [];
+        // Syntax comes from the shared reader. Limit the effect summary to the actual sample routes.
+        function check(s) {
+          if (!s.draft) return null;
+          const rows = s.draft;
+          for (const file of [0, profile]) {
+            const text = content(rows, file),
+              { errors } = readFab(text);
+            const problem = errors[0];
+            if (problem) {
+              const prefix = text.slice(0, problem.start).split("\n");
+              const k =
+                keys.filter((k) => path(k) === path(file) && rows[k] !== null)[prefix.length - 1] ??
+                file;
+              const msg =
+                k === limit && /max\s*$/.test(rows[k]) ? "Add a limit after max." : problem.message;
+              return { k, column: prefix.at(-1).length + 1, msg };
+            }
+          }
+          const info = measure(rows);
+          if (!info) return { k: limit, msg: "Keep a review limit and its next action." };
+          const reference = [
+            ...script(s.base[7] != null, info.n),
+            rows[profile] === null ? null : prior,
+            USE,
+          ];
+          if (info.stop) reference[after] = stop;
+          for (const k of keys) {
+            if (k === profile && rows[k] !== null && s.base[k] === null)
+              return { k, msg: "This sample has no other profile entries." };
+            if (
+              (rows[k]?.trim().replace(/\s+/g, " ") ?? null) !==
+              (reference[k]?.trim().replace(/\s+/g, " ") ?? null)
+            )
+              return {
+                k,
+                msg:
+                  k === profile + 1
+                    ? "Use “from ~/bin use land” to select the proposed file."
+                    : "Outside this trial. Keep the sample route or restore this line.",
+              };
+          }
+          return null;
+        }
+        const current = (s) => s.version === s.expected && !s.stale && s.access && s.oldAccess;
+        const ready = (s) =>
+          s.mode === "review" &&
+          s.draft &&
+          current(s) &&
+          !s.choice &&
+          !check(s) &&
+          stops(s).length > 0;
+        const retire = (s) => {
+          s.draft = s.base = s.typing = s.choice = s.comparison = null;
+          s.full = false;
+        };
+        function apply(s, k, text) {
+          s.draft[k] = text;
+          s.typing = null;
+          s.rev++;
+          s.mode = "select";
+          s.notice = check(s)
+            ? "Correction kept privately. Fix the problem before saving."
+            : "Draft updated on this laptop. Files unchanged.";
+          if (!stops(s).length) s.notice = "No changes left.";
+        }
+        function moved(s, action) {
+          if (!s.access || s.offline) return;
+          const n = action === "race" ? 1 : (measure(s.now)?.n ?? 2);
+          const next = script(action === "approve" ? false : s.now[7] != null, n);
+          if (s.now[after] === stop) next[after] = stop;
+          s.now = [...next, ...s.now.slice(profile)];
+          s.version++;
+          if (!s.owner || action === "replace") s.owner = s.owner === "B" ? "C" : "B";
+          if (!s.draft) return;
+          if (s.choice) s.draft[s.choice.k] = s.choice.mine;
+          s.stale = action === "replace" || !s.base[limit] ? "replacement" : "changed";
+          s.mode = "conflict";
+          s.typing = null;
+          s.choice = null;
+          s.full = false;
+          s.notice =
+            s.stale === "replacement"
+              ? "A different file now has this name. Neither file was saved by this proposal."
+              : "The file changed while you were reviewing it. Nothing saved.";
+          if (s.stale === "replacement") {
+            // A removed file may not be reconstructed from a retired proposal.
+            retire(s);
+          }
+        }
+        function fresh(s) {
+          if (s.mode !== "conflict" || !s.access || !s.oldAccess || s.offline || !s.stale) return;
+          const replacing = s.stale === "replacement";
+          const newer = s.now.slice(),
+            last = s.base,
+            wanted = s.draft,
+            mine = newer.slice();
+          const priorInfo = measure(last);
+          if (!replacing) {
+            for (const k of stops(s)) {
+              if (last[k] === newer[k] || wanted[k] === newer[k]) mine[k] = wanted[k];
+              else s.choice = { k, mine: wanted[k], current: newer[k] };
+            }
+          } else {
+            // Rebuild from the new readable target. Never transplant the removed source.
+            mine[profile + 1] = USE;
+          }
+          s.comparison = { replacing, before: priorInfo, now: measure(newer) };
+          s.draft = mine;
+          s.base = newer;
+          s.expected = s.version;
+          s.stale = null;
+          s.offer++;
+          s.rev = 1;
+          s.mode = "review";
+          s.at = limit;
+          s.notice = replacing ? "New file. Enter the limit again on this copy." : "";
+          if (replacing) s.mode = "select";
+        }
+        function send(s, lost) {
+          if (!ready(s)) return;
+          const changed = stops(s),
+            touched = changed.some((k) => k < profile);
+          s.version += Number(touched);
+          s.owner ??= "A";
+          s.now = s.draft.slice();
+          s.applied++;
+          s.request = {
+            owner: s.owner,
+            version: s.version,
+            script: touched,
+            profile: changed.some((k) => k >= profile),
+            number: s.offer,
+          };
+          s.mode = lost ? "unknown" : "saved";
+          s.lost = lost;
+          retire(s);
+          s.notice = lost
+            ? "Reply lost. Check My requests before doing anything else."
+            : "Saved on this laptop. No job started.";
+        }
+        function update(before, action, value) {
+          const s = structuredClone(before);
+          if (action === "deny") {
+            s.access = s.oldAccess = false;
+            s.now = keys.map(() => null);
+            retire(s);
+            s.mode = "denied";
+            s.notice = "Access changed. The old proposal has ended.";
+            return s;
+          }
+          if (action === "restoreAccess" && !s.access) {
+            s.access = true;
+            s.notice = "Access restored. Ask for a new proposal to continue.";
+            return s;
+          }
+          if (!s.oldAccess) return s;
+          if (action === "waiting") {
+            s.waiting = true;
+            return s;
+          }
+          if (action === "disconnect") {
+            s.offline = !s.offline;
+            return s;
+          }
+          if (action === "restart") {
+            s.typing = null;
+            s.temporary = false;
+            s.full = false;
+            s.mode = "closed";
+            s.notice = "Prompt closed. Unsubmitted typing is gone.";
+            return s;
+          }
+          if (action === "requests") {
+            s.typing = null;
+            s.full = false;
+            s.mode = s.request ? "saved" : s.stale ? "conflict" : s.draft ? "review" : "discarded";
+            s.lost = false;
+            s.notice = s.request
+              ? "Original save found on this laptop. No new write or job."
+              : s.stale
+                ? "The original offer expired."
+                : s.draft
+                  ? "Private draft reopened. The files have not been saved."
+                  : "No outstanding draft.";
+            return s;
+          }
+          if (["approve", "race", "replace"].includes(action)) {
+            moved(s, action);
+            return s;
+          }
+          if (action === "again") {
+            fresh(s);
+            return s;
+          }
+          if (action === "stop" && s.mode === "conflict") {
+            retire(s);
+            s.stale = null;
+            s.mode = "discarded";
+            s.notice = "Proposal discarded. Current files kept.";
+            return s;
+          }
+          if (!s.draft || s.stale || s.mode === "closed") return s;
+          if (action === "discard") {
+            retire(s);
+            s.mode = "discarded";
+            s.notice = "Draft discarded. Files unchanged.";
+            return s;
+          }
+          if (s.choice) {
+            if (action === "mine" || action === "current") {
+              s.draft[s.choice.k] = action === "mine" ? s.choice.mine : s.choice.current;
+              s.choice = null;
+              s.rev++;
+              s.notice = "Wording selected. Recheck the result below.";
+            }
+            return s;
+          }
+          if (action === "send" || action === "lost") {
+            send(s, action === "lost");
+            return s;
+          }
+          if (s.mode === "type") {
+            if (action === "type") s.typing = value;
+            if (action === "escape") {
+              s.typing = null;
+              s.mode = "select";
+              s.notice = "Correction canceled. Your draft is unchanged.";
+            }
+            if (action === "enter") apply(s, s.at, s.typing);
+            return s;
+          }
+          if (action === "full") {
+            s.full = !s.full;
+            return s;
+          }
+          if (action === "edit" || action === "pick") {
+            s.mode = "select";
+            if (action === "pick") s.at = value;
+            else s.at = check(s)?.k ?? s.at;
+            s.notice = "";
+            return s;
+          }
+          if (s.mode !== "select") return s;
+          if (action === "review" || action === "escape") {
+            s.mode = "review";
+            s.full = false;
+            return s;
+          }
+          if (action === "enter") {
+            if (s.draft[s.at] === null) apply(s, s.at, s.base[s.at]);
+            else {
+              s.typing = s.draft[s.at];
+              s.mode = "type";
+              s.notice = "";
+            }
+            return s;
+          }
+          const step = action === "next" || action === "previous",
+            forward = action === "next" || action === "down";
+          const list = step
+            ? stops(s)
+            : visible(s).filter((k) => path(k) === path(s.at) && s.draft[k] !== null);
+          if (list.length) {
+            const k = forward ? list.find((v) => v > s.at) : list.findLast((v) => v < s.at);
+            s.at = k ?? (step ? (forward ? list[0] : list.at(-1)) : s.at);
+          }
+          return s;
+        }
+        return {
+          SCRIPT,
+          PROFILE,
+          USE,
+          prior,
+          profile,
+          limit,
+          after,
+          edge,
+          stop,
+          path,
+          line,
+          content,
+          measure,
+          initial,
+          stops,
+          visible,
+          check,
+          ready,
+          update,
+        };
+      })();
+    </script>
+    <script>
+      const t = trial,
+        el = (id) => document.getElementById(id);
+      const esc = (x) =>
+        String(x ?? "")
+          .replaceAll("&", "&amp;")
+          .replaceAll("<", "&lt;")
+          .replaceAll(">", "&gt;")
+          .replaceAll('"', "&quot;");
+      const btn = (op, label, style = "", off = false) =>
+        '<button type="button" data-act="' +
+        op +
+        '" class="' +
+        style +
+        '" ' +
+        (off ? "disabled" : "") +
+        ">" +
+        esc(label) +
+        "</button>";
+      const actions = (...buttons) => '<div class="actions">' + buttons.join("") + "</div>";
+      const send = ["Accept and save", "send"],
+        again = ["Review again", "again"],
+        requests = ["Open My requests", "requests"];
+      const start = ["Choose Edit", "edit"],
+        enter = ["Open the selected line", "enter"];
+      const type = (label, text) => [label, "type", text],
+        commit = ["Enter the correction", "enter"];
+      const three = type("Change four to three", t.edge(3));
+      const correct = [start, enter, three, commit, ["Back to review", "review"]];
+      const restart = ["Close the prompt", "restart"];
+      const cases = [
+        [
+          "merge",
+          "Clean merge",
+          "One changed number",
+          "Ada’s copy asks before queueing. Change the limit to three, then let the other prompt remove the question.",
+          [...correct, ["Remove the question elsewhere", "approve"], again, send],
+        ],
+        [
+          "first",
+          "First files",
+          "Make this my usual",
+          "Scout proposes a first workflow and a profile import. Check both before creating anything.",
+          [
+            ["Inspect the complete files", "full"],
+            ["Back to the changes", "full"],
+            ...correct,
+            send,
+          ],
+        ],
+        [
+          "fix",
+          "Broken line",
+          "Leave mid-correction",
+          "Enter an unfinished limit. Type a repair without pressing Enter and close the prompt.",
+          [
+            start,
+            enter,
+            type("Remove the number", t.edge("").trimEnd()),
+            commit,
+            enter,
+            type("Type 3 without entering it", t.edge(3)),
+            restart,
+            requests,
+            start,
+            enter,
+            type("Put the 3 back", t.edge(3)),
+            commit,
+            ["Back to review", "review"],
+            send,
+          ],
+        ],
+        [
+          "keys",
+          "Tab & arrows",
+          "Reach an untouched line",
+          "Change what happens after the last fix. Put the original wording back, then restore a deleted import.",
+          [
+            start,
+            ["Down to line 24", "down"],
+            enter,
+            type("Stop instead of asking", t.stop),
+            commit,
+            ["Receive a budget question", "waiting"],
+            ["Tab to the deletion", "next"],
+            ["Back to line 24", "previous"],
+            enter,
+            type("Put back the question", null),
+            commit,
+            ["Tab to Restore", "next"],
+            ["Restore the old import", "enter"],
+            ["Back to review", "review"],
+            send,
+          ],
+        ],
+        [
+          "same",
+          "Same line",
+          "Which limit wins?",
+          "While you choose three, a second edit sets the limit to one. Pick the wording you want in a fresh review.",
+          [
+            ...correct,
+            ["Change the saved limit to 1", "race"],
+            again,
+            ["Choose your 3", "mine"],
+            send,
+          ],
+        ],
+        [
+          "replacement",
+          "New file",
+          "Same name, different file",
+          "A second prompt removes the file and creates an identical copy. The old approval cannot travel with the name.",
+          [
+            ...correct,
+            ["Replace with identical text", "replace"],
+            again,
+            enter,
+            type("Set 3 on the new file", t.edge(3)),
+            commit,
+            ["Back to review", "review"],
+            send,
+          ],
+        ],
+        [
+          "lost",
+          "Lost reply",
+          "Did that save?",
+          "Lose the reply after the write. Change the script again, then find the original outcome without repeating the save.",
+          [
+            ["Accept, then lose the reply", "lost"],
+            ["Change the limit elsewhere", "race"],
+            restart,
+            ["Disconnect from the mini", "disconnect"],
+            requests,
+            ["Check a second time", "requests"],
+          ],
+        ],
+        [
+          "access",
+          "Access",
+          "What if access returns?",
+          "Remove access during review and grant it again. The earlier offer must stay closed.",
+          [start, enter, three, ["Withdraw access", "deny"], ["Restore access", "restoreAccess"]],
+        ],
+      ];
+      let index = 0,
+        pos = 0,
+        s,
+        free = false;
+      function reset(i) {
+        index = i;
+        pos = 0;
+        free = false;
+        s = t.initial(cases[i][0]);
+        el("experiments").open = false;
+        el("cases").innerHTML = cases
+          .map(
+            (c, j) =>
+              '<button aria-pressed="' +
+              (i === j) +
+              '" data-case="' +
+              j +
+              '">' +
+              esc(c[1]) +
+              "</button>",
+          )
+          .join("");
+        el("intro").innerHTML =
+          '<div class="kicker">Walkthrough ' +
+          (i + 1) +
+          " / " +
+          cases.length +
+          "</div><h2>" +
+          esc(cases[i][2]) +
+          "</h2><p>" +
+          esc(cases[i][3]) +
+          "</p>";
+        render("reset");
+      }
+      function guide() {
+        const steps = cases[index][4],
+          step = steps[pos];
+        const aboutToSave = step && ["send", "lost"].includes(step[1]);
+        const terms = aboutToSave
+          ? '<p class="before">' +
+            (s.comparison?.before?.ask && !s.comparison?.now?.ask
+              ? "Changed since you looked. "
+              : "") +
+            outcome().replace("<br>", " ") +
+            "</p>"
+          : "";
+        const control = (title, op, tail) =>
+          '<button id="' +
+          op +
+          '"><span>' +
+          esc(title) +
+          '</span><span aria-hidden="true">' +
+          esc(tail) +
+          "</span></button>";
+        el("walk").innerHTML = free
+          ? control("Restart walkthrough", "replay", "↻") +
+            "<p>Exploring freely. Your changes stay in this case.</p>"
+          : step
+            ? terms +
+              control(step[0], "advance", "→") +
+              "<p>Step " +
+              (pos + 1) +
+              " of " +
+              steps.length +
+              "</p>"
+            : control("Next case · " + cases[(index + 1) % cases.length][1], "nextCase", "→") +
+              "<p>Walkthrough complete.</p>";
+        el("sequence").querySelector("ol").innerHTML = steps
+          .map(
+            ([title], j) =>
+              "<li " +
+              (j === pos && !free ? 'aria-current="step"' : "") +
+              ">" +
+              esc(title) +
+              "</li>",
+          )
+          .join("");
+      }
+      function facts() {
+        const info = t.measure(s.now),
+          imported = s.now[t.profile + 1] === t.USE;
+        const count = info
+          ? info.n + " automatic " + (info.n === 1 ? "fix" : "fixes")
+          : "No script yet";
+        const fact = (name, value) => "<dt>" + esc(name) + "</dt><dd>" + esc(value) + "</dd>";
+        const unavailable = !s.oldAccess
+          ? "Details unavailable"
+          : s.lost
+            ? "Check My requests"
+            : null;
+        let body =
+          fact("Current script", unavailable || count) +
+          fact(
+            "Other prompts",
+            unavailable ||
+              (imported ? "Use ~/bin/land.fab on the next command" : "No profile import for land"),
+          );
+        if (!imported && s.temporary && !unavailable)
+          body += fact("This prompt only", "from ~/bin use land");
+        body += fact(
+          "This proposal",
+          unavailable ||
+            (s.applied
+              ? "Saved once · no job started"
+              : s.stale
+                ? "Expired · no writes"
+                : s.draft
+                  ? "Private draft · no writes"
+                  : "Discarded · no writes"),
+        );
+        body += fact("Extra agent turns", "0 · $0 for corrections");
+        body += '<dt class="kicker" style="margin-top:20px">Project computer</dt>';
+        body +=
+          fact("Noor’s running job", "t7 · 2 fixes · unchanged") +
+          fact(
+            "Room activity",
+            s.waiting ? "Budget question waiting · no answer sent" : "No draft or edit posted",
+          );
+        el("facts").innerHTML =
+          '<div class="kicker">Ada’s laptop' +
+          (s.offline ? " · offline" : "") +
+          "</div><dl>" +
+          body +
+          "</dl>";
+        const lab = el("lab");
+        const opts = [];
+        if (s.oldAccess) {
+          if (s.draft && !s.stale) {
+            if (!s.waiting) opts.push(btn("waiting", "Budget question"));
+            if (!s.offline) {
+              if (s.now[7]) opts.push(btn("approve", "Remove approval question"));
+              opts.push(
+                btn("race", "Set limit to 1 elsewhere"),
+                btn("replace", "Recreate the file"),
+              );
+            }
+            if (t.ready(s)) opts.push(btn("lost", "Accept and lose reply"));
+            opts.push(btn("deny", "Withdraw access"));
+          } else if (s.request && !s.offline)
+            opts.push(
+              btn("race", "Set limit to 1 elsewhere"),
+              btn("replace", "Replace after save"),
+            );
+          if (s.mode !== "closed") opts.push(btn("restart", "Close prompt"));
+          opts.push(btn("disconnect", s.offline ? "Reconnect to mini" : "Disconnect from mini"));
+        } else if (!s.access) opts.push(btn("restoreAccess", "Restore access"));
+        lab.innerHTML =
+          opts.join("") || "<p>This offer has ended. Restart the case to try again.</p>";
+      }
+      function changes() {
+        const ids = t.visible(s),
+          all = t.stops(s),
+          editing = s.mode === "select" || s.mode === "type";
+        let out = "",
+          prev = -1;
+        for (const file of [0, t.profile]) {
+          const items = ids.filter((k) => t.path(k) === t.path(file));
+          if (!items.length) continue;
+          const exists = t.content(s.base, file) !== "";
+          const changed = items.filter((k) => all.includes(k));
+          out +=
+            '<div class="file"><strong>' +
+            t.path(file) +
+            "</strong><span>" +
+            (exists
+              ? changed.length
+                ? changed.length + " " + (changed.length === 1 ? "change" : "changes")
+                : "Unchanged"
+              : "Create file") +
+            "</span></div>";
+          prev = -1;
+          const focus =
+            editing && items.includes(s.at) ? s.at : file === 0 ? t.limit : t.profile + 1;
+          const selected = items.filter(
+            (k) =>
+              s.full ||
+              Math.abs(k - focus) <= 1 ||
+              (exists && changed.includes(k)) ||
+              k === t.limit ||
+              k === t.after ||
+              k === t.after + 1,
+          );
+          const dots = (n) =>
+            n > 0
+              ? '<div class="fold">··· ' + n + " more " + (n === 1 ? "line" : "lines") + "</div>"
+              : "";
+          for (const k of selected) {
+            const i = items.indexOf(k);
+            out += dots(i - prev - 1);
+            prev = i;
+            const before = s.base[k],
+              now = s.draft[k],
+              changedLine = before !== now,
+              mouse = s.mode !== "type",
+              active = editing && k === s.at;
+            const row = (num, sign, display, style, clickable = false) => {
+              const tag = clickable && mouse ? "button" : "div";
+              return (
+                "<" +
+                tag +
+                ' class="row ' +
+                style +
+                '" ' +
+                (tag === "button"
+                  ? 'data-row="' +
+                    k +
+                    '" tabindex="-1" aria-label="Choose ' +
+                    t.path(k) +
+                    " line " +
+                    num +
+                    '"'
+                  : "") +
+                '><span class="num">' +
+                num +
+                '</span><span class="sgn">' +
+                sign +
+                "</span><span>" +
+                display +
+                "</span></" +
+                tag +
+                ">"
+              );
+            };
+            if (changedLine && before !== null)
+              out += row(t.line(s.base, k), "−", esc(before), "minus");
+            const writing = active && s.mode === "type",
+              deleted = now === null;
+            const display = writing
+              ? '<input aria-label="Correct line ' +
+                t.line(s.draft, k) +
+                '" id="typing" autocomplete="off" spellcheck="false" autocapitalize="none" value="' +
+                esc(s.typing) +
+                '">'
+              : deleted
+                ? "Restore deleted line"
+                : esc(now);
+            out += row(
+              t.line(s.draft, k),
+              deleted ? "↶" : changedLine ? "+" : "",
+              display,
+              (active ? "selected " : "") + (deleted ? "rest" : changedLine ? "plus" : ""),
+              !writing,
+            );
+          }
+          out += dots(items.length - prev - 1);
+        }
+        return '<div class="code" id="code">' + out + "</div>";
+      }
+      function comparison() {
+        const c = s.comparison;
+        if (!c) return "";
+        let text;
+        if (c.replacing)
+          text = "The old file was removed. This is a new copy. No old text was carried over.";
+        else if (c.before?.ask && !c.now?.ask)
+          text = "Approval now goes straight to Delivery. You won’t be asked before queueing.";
+        else if (c.before?.n !== c.now?.n)
+          text = "The saved limit changed from " + c.before?.n + " to " + c.now?.n + ".";
+        else text = "Another save changed the revision. The review rules still match.";
+        const draft = t.measure(s.draft);
+        const correction =
+          !c.replacing && !s.choice && draft && !t.check(s) && draft.n !== c.now?.n
+            ? "<br><strong>Your change</strong> · " +
+              c.now.n +
+              " → " +
+              draft.n +
+              " automatic fixes."
+            : "";
+        return (
+          '<div class="notice why"><strong>Since you looked</strong><br>' +
+          esc(text) +
+          correction +
+          "</div>"
+        );
+      }
+      function problem() {
+        const error = t.check(s);
+        if (!error || s.mode === "type") return "";
+        const { k, msg, column } = error,
+          current = t.measure(s.now);
+        return (
+          '<div class="problem"><strong>' +
+          t.path(k) +
+          " · " +
+          t.line(s.draft, k) +
+          (column ? ":" + column : "") +
+          "</strong><br>" +
+          esc(msg) +
+          (k === t.limit && current ? " Your file still says max " + current.n + "." : "") +
+          "</div>"
+        );
+      }
+      function outcome() {
+        const m = t.measure(s.draft);
+        if (t.check(s) || !m) return "Fix the draft before accepting. Neither file has changed.";
+        return (
+          "Up to " +
+          m.n +
+          " automatic " +
+          (m.n === 1 ? "fix" : "fixes") +
+          ", then " +
+          (m.stop ? "stop." : "ask to try again.") +
+          "<br>" +
+          (m.ask ? "Ask before queueing." : "On approval, send straight to Delivery.") +
+          " No job starts now."
+        );
+      }
+      function controls() {
+        const review = s.mode === "review",
+          typing = s.mode === "type";
+        let hints = "",
+          buttons,
+          footer = "";
+        if (review) {
+          const pair = new Set(t.stops(s).map(t.path)).size;
+          buttons = actions(
+            btn(
+              "send",
+              pair === 2
+                ? "Accept and save both"
+                : pair === 1
+                  ? "Accept and save file"
+                  : "No changes",
+              "primary",
+              !t.ready(s),
+            ),
+            btn("edit", t.check(s) ? "Fix line" : "Edit", "secondary"),
+            btn("discard", "Discard"),
+          );
+          hints = "Saving makes land available in your prompts. No extra agent turn.";
+        } else if (typing) {
+          buttons = actions(
+            btn("enter", "Enter · update draft", "primary"),
+            btn("escape", "Esc · cancel line", "secondary"),
+          );
+          hints = "Only entered corrections survive closing the prompt.";
+        } else {
+          const deleted = s.draft[s.at] === null;
+          buttons = actions(
+            btn("enter", deleted ? "Enter · restore" : "Enter · edit line", "primary"),
+            btn("review", "Review", "secondary"),
+            btn("previous", "Shift+Tab"),
+            btn("next", "Tab"),
+            btn("up", "↑"),
+            btn("down", "↓"),
+          );
+          hints = "↑ ↓ all lines · Tab changes across files · Esc review";
+          const total = t.stops(s),
+            position = total.indexOf(s.at);
+          footer =
+            '<div class="accent">' +
+            (position >= 0
+              ? "Change " + (position + 1) + " of " + total.length
+              : "Unchanged line") +
+            " · " +
+            t.path(s.at) +
+            " · " +
+            t.line(s.draft, s.at) +
+            "</div>";
+        }
+        return (
+          '<div class="details">' +
+          footer +
+          (review ? "<div>" + outcome() + "</div>" : "") +
+          buttons +
+          '<div class="hint">' +
+          hints +
+          "</div></div>"
+        );
+      }
+      function privateView() {
+        const pad = (html) => '<div class="pad">' + html + "</div>";
+        const note = '<div class="notice">' + esc(s.notice) + "</div>";
+        if (s.mode === "denied")
+          return pad(
+            "<h2>Proposal closed</h2>" +
+              esc(s.notice) +
+              (s.access
+                ? ""
+                : actions(btn("restoreAccess", "Restore access in this trial", "secondary"))),
+          );
+        if (s.mode === "closed" || s.mode === "unknown")
+          return pad(
+            "<h2>" +
+              (s.mode === "closed" ? "Prompt closed" : "Save outcome unknown") +
+              "</h2><p>" +
+              esc(s.notice) +
+              "</p>" +
+              actions(btn("requests", "My requests", "primary")),
+          );
+        if (s.mode === "discarded") return pad("<h2>Nothing saved</h2>" + esc(s.notice));
+        if (s.mode === "saved") {
+          const r = s.request;
+          const current =
+            r.owner !== s.owner
+              ? "original removed"
+              : r.version === s.version
+                ? "still current"
+                : "changed since";
+          return pad(
+            '<h2 class="accent">My requests · Saved</h2><p>09:05 · Personal workflow · Ada’s laptop</p><br>' +
+              (r.script ? "<p>" + t.SCRIPT + " · " + current + "</p>" : "") +
+              (r.profile ? "<p>" + t.PROFILE + " · still current</p>" : "") +
+              "<br><p>" +
+              esc(s.notice) +
+              "</p>" +
+              actions(btn("requests", "Check again", "secondary")),
+          );
+        }
+        if (s.mode === "conflict")
+          return pad(
+            '<h2 class="why">Review needed</h2><p>' +
+              esc(s.notice) +
+              "</p><br><p>" +
+              (s.stale === "replacement"
+                ? "Choose a new edit on the replacement. The removed file’s text is unavailable."
+                : "Compare the current file with the draft you reviewed.") +
+              "</p>" +
+              actions(
+                btn("again", "Review again", "primary", s.offline),
+                s.offline ? btn("disconnect", "Reconnect to mini", "secondary") : "",
+                btn("stop", "Discard"),
+              ),
+          );
+        const title = s.comparison
+          ? "Review again"
+          : s.which === "first"
+            ? "Create your first workflow"
+            : "Make this my usual";
+        const head =
+          '<div class="context"><h2>' +
+          title +
+          ' · <span class="accent">Next time</span></h2>' +
+          '<div class="dim">' +
+          (s.comparison?.replacing ? "Your edit" : "Scout’s proposal for Ada") +
+          " · draft " +
+          s.rev +
+          " · " +
+          (s.mode === "review" ? "Review" : "Edit") +
+          "</div>" +
+          (s.mode !== "type"
+            ? btn("full", s.full ? "Show fewer lines" : "Show full files", "more")
+            : "") +
+          "</div>";
+        if (s.choice)
+          return (
+            head +
+            comparison() +
+            pad(
+              '<h2>Choose the limit for your draft</h2><p class="dim">This line changed in both copies. Neither choice saves the file.</p>' +
+                actions(
+                  btn("current", "Current · " + s.choice.current.trim(), "secondary"),
+                  btn("mine", "Yours · " + s.choice.mine.trim(), "secondary"),
+                ) +
+                actions(btn("discard", "Discard")),
+            )
+          );
+        return head + comparison() + changes() + problem() + note + controls();
+      }
+      function render(action) {
+        const where = el("desk");
+        const oldScroll = el("code")?.scrollTop ?? 0;
+        const oldInput = el("typing");
+        const selection =
+          oldInput && ["waiting", "disconnect"].includes(action)
+            ? [
+                oldInput.selectionStart,
+                oldInput.selectionEnd,
+                oldInput.selectionDirection,
+                oldInput.scrollLeft,
+              ]
+            : null;
+        const title =
+          '<div class="bar"><span>land-7 · to you</span>' +
+          (s.oldAccess &&
+          !["unknown", "closed", "saved", "discarded", "conflict", "type", "select"].includes(
+            s.mode,
+          )
+            ? btn("requests", "My requests")
+            : "<span>Ada’s laptop</span>") +
+          "</div>";
+        where.innerHTML =
+          title +
+          privateView() +
+          (s.waiting ? '<div class="notice">?  @t7 · raise budget · still waiting</div>' : "");
+        guide();
+        facts();
+        const input = el("typing"),
+          box = el("code");
+        if (input) {
+          input.focus({ preventScroll: true });
+          if (selection) {
+            input.setSelectionRange(selection[0], selection[1], selection[2]);
+            input.scrollLeft = selection[3];
+          } else {
+            input.setSelectionRange(input.value.length, input.value.length);
+            input.scrollLeft = input.scrollWidth;
+          }
+        } else if (s.mode === "select") {
+          const target = where.querySelector(".selected");
+          target?.focus({ preventScroll: true });
+        }
+        if (box) {
+          if (action === "full" && s.full) box.scrollTop = 0;
+          else if (s.mode === "select" || input) {
+            box.scrollTop = oldScroll;
+            const target = box.querySelector(".selected");
+            if (target) {
+              const a = target.getBoundingClientRect(),
+                b = box.getBoundingClientRect();
+              if (a.top < b.top + 3 || a.bottom > b.bottom - 3)
+                box.scrollTop += a.top - b.top - (b.height - a.height) / 2;
+            }
+          }
+        }
+        el("status").textContent = s.notice || el("desk").querySelector("h2")?.textContent || "";
+      }
+      function doAction(action, value, walk = false) {
+        const step = cases[index][4][pos],
+          matches =
+            step &&
+            step[1] === action &&
+            (action !== "type" || value === (step[2] ?? s.base?.[s.at]));
+        if (!free && matches) pos++;
+        else free = true;
+        s = t.update(s, action, value);
+        render(action);
+        if (walk && !["select", "type"].includes(s.mode))
+          el("advance")?.focus({ preventScroll: true });
+        if (!walk && ["review", "escape"].includes(action) && s.mode === "review")
+          el("desk").querySelector('[data-act="edit"]')?.focus({ preventScroll: true });
+      }
+      document.addEventListener("click", (e) => {
+        const b = e.target.closest("button");
+        if (!b || b.disabled) return;
+        if (b.id === "reset" || b.id === "replay") return reset(index);
+        if (b.id === "nextCase") return reset((index + 1) % cases.length);
+        if (b.dataset.case !== undefined) return reset(Number(b.dataset.case));
+        if (b.id === "advance") {
+          const [, action, value] = cases[index][4][pos];
+          return doAction(action, action === "type" && value === null ? s.base[s.at] : value, true);
+        }
+        if (b.dataset.row !== undefined) return doAction("pick", Number(b.dataset.row));
+        if (b.dataset.act) doAction(b.dataset.act);
+      });
+      el("desk").addEventListener("input", (e) => {
+        if (e.target.id !== "typing") return;
+        s = t.update(s, "type", e.target.value);
+        if (!free) {
+          free = true;
+          guide();
+        }
+      });
+      el("desk").addEventListener("keydown", (e) => {
+        if (e.isComposing || e.altKey || e.ctrlKey || e.metaKey) return;
+        let action;
+        if (e.target.id === "typing" && s.mode === "type") {
+          if (e.key === "Enter") action = "enter";
+          if (e.key === "Escape") action = "escape";
+        } else if (e.target.matches(".row") && s.mode === "select") {
+          action = {
+            ArrowDown: "down",
+            ArrowUp: "up",
+            Enter: "enter",
+            Escape: "escape",
+            Tab: e.shiftKey ? "previous" : "next",
+          }[e.key];
+        }
+        if (action) {
+          e.preventDefault();
+          if (!e.repeat || action === "down" || action === "up") doAction(action);
+        }
+      });
+      reset(0);
+    </script>
+  </body>
+</html>
