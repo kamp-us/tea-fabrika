@@ -33,9 +33,7 @@ for (const delimiters of ["()", "[]", "{}"]) {
   const [left, right] = delimiters;
   const wrap = (s) => left + s + right;
   function inspect(text) {
-    const runs = ["prompt", "exec", "script"].map((entry) =>
-      readFab(text, entry, undefined, delimiters),
-    );
+    const runs = ["prompt", "exec", "script"].map((entry) => readFab(text, entry, delimiters));
     for (const r of runs.slice(1)) assert.deepEqual(r, runs[0]);
     const {
       errors,
@@ -111,8 +109,18 @@ for (const delimiters of ["()", "[]", "{}"]) {
     "land --notes https://[::1]",
     "land --notes https://example.org/a(b)",
   ]) {
-    const ok = (d) => !readFab(text, "prompt", undefined, d).errors.length;
+    const ok = (d) => !readFab(text, "prompt", d).errors.length;
     if (ok("") && (!ok(delimiters) || inspect(text).code))
       console.log("Previously accepted:", text);
   }
 }
+
+const direct = readFab("schedule --step (land --ticket 7) as nightly");
+assert.deepEqual(direct.errors, []);
+assert.equal(direct.nodes[0].fields[0].value.child.program.value, "land");
+assert.equal(
+  readFab("summon schedule --step (land --ticket 7 --ticket 8) as nightly").errors[0].code,
+  "duplicate",
+);
+const tooDeep = "schedule --step (".repeat(500) + "land" + ")".repeat(500);
+assert.match(readFab(tooDeep).errors[0].message, /too deeply/);

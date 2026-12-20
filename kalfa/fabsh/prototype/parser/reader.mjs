@@ -1,14 +1,13 @@
 // Throwaway. A document keeps the original text. Offsets count UTF-16 units.
-// A quoted token carries a boundary map, already composed with its parent's.
+// A nested step shares the source and scanner with its caller.
 function fail(at, message, code = "syntax") {
   throw { code, message, start: at.start, end: at.end };
 }
-function scan(text, origin, delimiters = "") {
+function scan(text, delimiters = "()") {
   const tokens = [],
     errors = [];
   let i = 0,
     first = true;
-  const offset = (j) => (origin ? origin[j] : j);
   const newline = (c) => c === "\n" || c === "\r";
   const space = (c) => c === " " || c === "\t";
   // Only a token boundary can open a step. Keep punctuation inside existing
@@ -20,7 +19,7 @@ function scan(text, origin, delimiters = "") {
     const a = i,
       c = text[i++];
     const emit = (kind, extra = {}) =>
-      tokens.push({ kind, value: text.slice(a, i), start: offset(a), end: offset(i), ...extra });
+      tokens.push({ kind, value: text.slice(a, i), start: a, end: i, ...extra });
     if (newline(c)) {
       depth = 0;
       if (c === "\r" && text[i] === "\n") i++;
@@ -43,7 +42,6 @@ function scan(text, origin, delimiters = "") {
     first = false;
     if (c === '"') {
       let value = "",
-        map = [offset(i)],
         closed = false;
       while (i < text.length && !newline(text[i])) {
         const b = i,
@@ -57,26 +55,24 @@ function scan(text, origin, delimiters = "") {
             errors.push({
               code: "escape",
               message: "Escape a quote or a backslash here.",
-              start: offset(b),
-              end: offset(i),
+              start: b,
+              end: i,
             });
           } else {
             value += text[i++];
-            map.push(offset(i));
             continue;
           }
         }
         value += q;
-        map.push(offset(i));
       }
       if (!closed)
         errors.push({
           code: "quote",
           message: "Close this quote before the end of the line.",
-          start: offset(a),
-          end: offset(a + 1),
+          start: a,
+          end: a + 1,
         });
-      emit("quoted", { value, map });
+      emit("quoted", { value });
       continue;
     }
     if (c === "-" && text[i] === ">") {
@@ -110,12 +106,12 @@ function scan(text, origin, delimiters = "") {
     }
     emit("word");
   }
-  return { tokens, errors, end: offset(i) };
+  return { tokens, errors, end: i };
 }
 
-function parseFab(source, entry, origin, delimiters = "") {
+function parseFab(source, entry, delimiters = "()") {
   const [open, close] = delimiters;
-  const { tokens, errors, end } = scan(source, origin, delimiters);
+  const { tokens, errors, end } = scan(source, delimiters);
   const stream = tokens.filter((t) => t.kind !== "space" && t.kind !== "comment");
   const eof = { kind: "end", value: "", start: end, end };
   let i = 0;
@@ -170,6 +166,7 @@ function parseFab(source, entry, origin, delimiters = "") {
     want("}");
     return pairs;
   }
+  let depthLimit = 64;
   function args() {
     const fields = [];
     while (flag()) {
@@ -180,7 +177,14 @@ function parseFab(source, entry, origin, delimiters = "") {
       let t = peek();
       if (open && at(open)) {
         const left = pop();
-        const child = line();
+        if (depthLimit === 0) fail(left, "Steps are nested too deeply in this trial.");
+        depthLimit--;
+        let child;
+        try {
+          child = line();
+        } finally {
+          depthLimit++;
+        }
         if (child.kind !== "start" || child.alias)
           fail(child.alias ?? left, "Supply one unnamed step.");
         const right = want(close);
@@ -349,8 +353,6 @@ function parseFab(source, entry, origin, delimiters = "") {
             ? "Move the comment to its own line."
             : "Unexpected text at the end of this line.",
         );
-      if (entry === "child" && (parsed.kind !== "start" || parsed.alias))
-        fail(parsed.alias ?? first, "Supply an unnamed step.");
       if (entry !== "script" && ["args", "inputs", "outputs", "requires"].includes(parsed.kind))
         fail(first, "Declare this in a script.");
       lines.push({ ...parsed, start: first.start, end: stream[i - 1].end });
@@ -360,8 +362,6 @@ function parseFab(source, entry, origin, delimiters = "") {
       while (!lineEnd()) pop();
     }
   }
-  if (entry === "child" && !lines.length && !errors.length)
-    errors.push({ code: "step", message: "Expected a step.", start: end, end });
   return { source, tokens, lines, errors };
 }
 
@@ -378,8 +378,8 @@ function normalize(tree) {
       : [line],
   );
 }
-function readFab(source, entry = "script", origin, delimiters = "") {
-  const tree = parseFab(source, entry, origin, delimiters);
+function readFab(source, entry = "script", delimiters = "()") {
+  const tree = parseFab(source, entry, delimiters);
   const nodes = normalize(tree),
     errors = [...tree.errors];
   const inputs = nodes.filter((n) => n.kind === "inputs").flatMap((n) => n.items);
@@ -402,7 +402,7 @@ function readFab(source, entry = "script", origin, delimiters = "") {
     for (const { value } of n.fields ?? []) if (value.kind === "step") checkNames(value.child);
   }
   for (const n of nodes) {
-    checkNames(n);
+    checkNames(n.kind === "summon" ? n.step : n);
     distinct(n.items);
     for (const t of [n.to, n.cap?.otherwise]) {
       distinct(t?.map);

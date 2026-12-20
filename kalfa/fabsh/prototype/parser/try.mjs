@@ -6,8 +6,8 @@ const flow = (name) => readFileSync(new URL("flows/" + name + ".fab", import.met
 const waiting = flow("ready_for_me"),
   automatic = flow("hands_off");
 const broken = waiting.replace("       release merger.ready\n", "");
-const pure = (text, entry, origin) => {
-  const result = readFab(text, entry, origin);
+const pure = (text, entry) => {
+  const result = readFab(text, entry);
   if (result.errors.length) throw result.errors[0];
   return result.nodes;
 };
@@ -35,11 +35,12 @@ function checkCall(n, registry) {
   for (const { key, value: t } of n.fields) {
     const name = key.value.slice(2),
       value = t.value;
-    switch (Object.hasOwn(signature, name) && signature[name]) {
+    const type = Object.hasOwn(signature, name) && signature[name];
+    if (type !== "Step" && t.kind === "step") fail(t, "This argument cannot take a step.");
+    switch (type) {
       case "Step": {
-        if (t.kind !== "quoted") fail(t, "Quote the step.");
-        const [child] = pure(value, "child", t.map);
-        args[name] = checkCall(child, registry);
+        if (t.kind !== "step") fail(t, "Put the step in parentheses.");
+        args[name] = checkCall(t.child, registry);
         break;
       }
       case "Duration": {
@@ -88,10 +89,13 @@ function inspect(source, entry) {
   }
 }
 const lines = [
+  "schedule --step (land --ticket 7) as nightly",
   'schedule --step "land --ticket 7" as nightly',
+  "schedule --note (land --ticket 7) as nightly",
+  "schedule --step (land --ticket 7",
   'schedule --note "land --ticket 7" as nightly',
-  'schedule --step "land --ticket nope" as nightly',
-  String.raw`schedule --step "land --notes \"nope 🌿\" --ticket nope" as nightly`,
+  "schedule --step (land --ticket nope) as nightly",
+  'schedule --step (land --notes "nope 🌿" --ticket nope) as nightly',
   'schedule --step "land --ticket 7',
   'schedule --step"land"',
   'write --notes "https://example.org  as -> //  two spaces"',
@@ -102,7 +106,7 @@ const lines = [
   "ci as ci // trailing",
   "write --branch 5min",
   ...["5min", "300sec", "10sec", "5mni"].map(
-    (d) => "schedule --fixed " + d + ' --step "land --ticket 7" as nightly',
+    (d) => "schedule --fixed " + d + " --step (land --ticket 7) as nightly",
   ),
   "use",
   "from ~/bin use",
