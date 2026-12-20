@@ -16,6 +16,16 @@ _Avoid_: channel (Conversation's), thread, chat, DM
 One thing said in a room. It stays in the room, in order, with who said it, and its words can be deleted later.
 _Avoid_: message (Program's word for what one process is sent), comment, chat line
 
+**Unread post**:
+A **Post** that still counts as unread for a person until they explicitly mark it read. Receiving, opening, printing,
+reading, closing or reconnecting leaves it unread.
+_Avoid_: unseen post, flagged post
+
+**Mark read**:
+A person's explicit act of clearing an unread reminder, keeping the **Post** in the room and answering no question.
+Access to read the room is a separate matter.
+_Avoid_: open, acknowledge a question, grant read access
+
 **Member**:
 A person or agent who joined a room and so gets its updates. A member follows the room: a post is kept once, in the
 room, and no copy is sent to each member. Who may read or write there is the room's access, kalfa OS's word, not
