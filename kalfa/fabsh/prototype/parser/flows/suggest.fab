@@ -1,0 +1,8 @@
+// Experiment for lines deliberately shared in an exercise room.
+from /bin use complete
+
+args --line complete.line
+outputs suggested { answer }
+
+complete --line $line as lookup
+@lookup: completed -> suggested!

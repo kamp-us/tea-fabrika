@@ -1,6 +1,8 @@
 # One reader for the prompt, exec and scripts
 
-Throwaway experiments for [How does fabsh parse and normalize a line before checking it?](https://github.com/kamp-us/tea-fabrika/issues/3774). Use this branch only for the study. Nothing starts a real program, agent, paid turn or GitHub operation.
+Throwaway experiments for [How does fabsh parse and normalize a line before checking it?](https://github.com/kamp-us/tea-fabrika/issues/3774). Use this branch only for the study. Only the [agent completion study](./completion.md) runs a local Kalfa program on a memory journal. No trial here starts an agent, paid turn, shared flow or GitHub operation.
+
+Open [the Tab playground](./complete.html) to compare Ada and Scout. Run `node ask.mjs` and `node replay.mjs` in this directory after a workspace install. These trials share the cursor query and show what happens to a saved answer on restart.
 
 The [cursor and JavaScript trials](./embedding.md) compare what each reader knows as you type, pass checked steps between JavaScript and fabsh and measure the cost of rereading. The JS spelling is experimental.
 

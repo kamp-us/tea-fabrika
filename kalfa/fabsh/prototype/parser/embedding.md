@@ -12,6 +12,8 @@ node timing.mjs
 
 ## A valid name can still be unfinished
 
+The [later program trial](./completion.md) keeps the remaining text in view during the read. The method and timings below describe the [earlier cursor query](https://github.com/kamp-us/tea-fabrika/blob/82d3367f14332abd8b7321b1fc0abd5c7f2c138e/kalfa/fabsh/prototype/parser/draft.mjs).
+
 Type `from . use la` and stop. A program could really be named `la`. All three trials accept the syntax. A completion tool that looks only for a parser error has nothing to work with. Pressing Enter must still submit exactly `la`.
 
 Compare three observations from [the handwritten reader](./cursor.mjs), [Peggy 5.1.1](./peggy/README.md) and [Lark 1.1.5](./alternative/README.md). The last two have their own install and run instructions. The first two drafts end where the next name begins.
@@ -24,7 +26,7 @@ Compare three observations from [the handwritten reader](./cursor.mjs), [Peggy 5
 
 [Peggy](https://peggyjs.org/documentation.html) can name a rule. [Lark's interactive parser](https://lark-parser.readthedocs.io/en/stable/classes.html#lark.parsers.lalr_interactive_parser.InteractiveParser.accepts) exposes possible next token types. Both could carry more context with different rules. We chose to keep that work in a few functions beside the handwritten grammar. The cost is maintaining the scanner, errors and recovery ourselves.
 
-[The cursor query](./draft.mjs) finds the token at the cursor, asks the existing grammar what belongs just before it and gives the editor the whole range to replace. In `from . use la|nd, try_once`, where `|` marks the cursor, the prefix is `la` and the replacement covers all of `land`. The comma and `try_once` survive. A name lookup over the caller's visible choices happens separately. Change the room to `~/bin` or remove the caller's choices and the list changes. Quoted text, posts and quiet lines offer nothing. An empty prompt belongs to waiting questions. See [the screen rules](https://github.com/kamp-us/tea-fabrika/blob/41f9943ca323fe50829cdadd2bcb7c43c73baedf/.kalfa/guidelines/programs/fabsh-screen.md#s17-tab-fills-what-is-sure-and-enter-is-exact).
+The earlier cursor query finds the token at the cursor, asks the existing grammar what belongs just before it and gives the editor the whole range to replace. In `from . use la|nd, try_once`, where `|` marks the cursor, the prefix is `la` and the replacement covers all of `land`. The comma and `try_once` survive. A name lookup over the caller's visible choices happens separately. Change the room to `~/bin` or remove the caller's choices and the list changes. Quoted text, posts and quiet lines offer nothing. An empty prompt belongs to waiting questions. See [the screen rules](https://github.com/kamp-us/tea-fabrika/blob/41f9943ca323fe50829cdadd2bcb7c43c73baedf/.kalfa/guidelines/programs/fabsh-screen.md#s17-tab-fills-what-is-sure-and-enter-is-exact).
 
 ## One JavaScript value occupies one argument
 

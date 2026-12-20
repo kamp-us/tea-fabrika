@@ -114,7 +114,7 @@ function enterStep(depth, at) {
   if (depth >= 64) fail(at, "Steps are nested too deeply in this trial.", "depth");
   return depth + 1;
 }
-function parseFab(source, entry, delimiters = "()") {
+function parseFab(source, entry, delimiters = "()", offer) {
   const [open, close] = delimiters;
   const { tokens, errors, end } = scan(source, delimiters);
   const stream = tokens.filter((t) => t.kind !== "space" && t.kind !== "comment");
@@ -172,12 +172,17 @@ function parseFab(source, entry, delimiters = "()") {
     return pairs;
   }
   let nesting = 0;
-  function args() {
+  function args(program) {
     const fields = [];
-    while (flag()) {
+    for (;;) {
+      if (program && (flag() || lineEnd() || at(close)))
+        offer?.(peek(), { kind: "argument", program: program.value, fields });
+      if (!flag()) break;
       const key = name("--");
       if (key.end === peek().start && !lineEnd())
         fail(peek(), "Separate the argument and value with a space.");
+      if (program && !flag())
+        offer?.(peek(), { kind: "value", program: program.value, key: key.value });
       if (flag() || lineEnd()) fail(peek(), "Give " + key.value + " a value.");
       let t = peek();
       if (open && at(open)) {
@@ -207,13 +212,18 @@ function parseFab(source, entry, delimiters = "()") {
     return fields;
   }
   function start() {
+    offer?.(peek(), { kind: "program" });
     const program = peek().value.startsWith("$") ? name("$") : name(),
-      fields = args();
+      fields = args(program);
     const bindings = eat("with") ? pairs(true) : [];
-    const alias = eat("as") ? name() : null;
+    const as = eat("as");
+    if (as && !nesting) offer?.(peek(), { kind: "new-name" });
+    const alias = as ? name() : null;
     return { kind: "start", program, fields, bindings, alias };
   }
-  function target() {
+  function target(actor, sourceEvent) {
+    if (lineEnd() || peek().value.startsWith("@"))
+      offer?.(peek(), { kind: "destination", actor: actor.value, event: sourceEvent.value });
     const question = eat("?");
     if (question) want("->");
     if (question || peek().value.startsWith("@")) {
@@ -230,12 +240,18 @@ function parseFab(source, entry, delimiters = "()") {
     return { kind: "event", event, map: at("{") ? pairs(false) : null };
   }
   function addressed() {
+    offer?.(peek(), { kind: "address" });
     const actor = name("@");
-    if (!eat(":")) return { kind: "input", actor, input: name(), fields: args() };
+    if (!eat(":")) {
+      offer?.(peek(), { kind: "input", actor: actor.value });
+      return { kind: "input", actor, input: name(), fields: args() };
+    }
+    const expected = { kind: "event", actor: actor.value };
+    offer?.(peek(), expected);
     if (lineEnd() || !validName(peek().value) || peek().kind !== "word") {
       throw {
         code: "expected-event",
-        expected: { kind: "event", actor: actor.value },
+        expected,
         message: "Choose an event from " + actor.value + ".",
         start: peek().start,
         end: peek().end,
@@ -243,7 +259,7 @@ function parseFab(source, entry, delimiters = "()") {
     }
     const event = name();
     want("->");
-    const to = target();
+    const to = target(actor, event);
     let cap = null;
     if (eat("max")) {
       const count = word("a count");
@@ -262,7 +278,7 @@ function parseFab(source, entry, delimiters = "()") {
       if (entry === "script" && peek().kind === "break" && peek(1).value === "then") pop();
       want("then");
       want("->");
-      cap = { count, refill, otherwise: target() };
+      cap = { count, refill, otherwise: target(actor, event) };
       if (at("then")) fail(peek(), "This edge already has a fallback.", "second-then");
     }
     return { kind: "edge", actor, event, to, cap };
@@ -306,10 +322,12 @@ function parseFab(source, entry, delimiters = "()") {
     if (inStep && (at("from") || at("use")))
       fail(first, "A step needs one unnamed program call. Put declarations on their own lines.");
     if (eat("from")) {
+      const room = { kind: "room" };
+      offer?.(peek(), room);
       if (lineEnd())
         throw {
           code: "expected-room",
-          expected: { kind: "room" },
+          expected: room,
           message: "Choose a room. A dot means the room this line is in.",
           start: peek().start,
           end: peek().start,
@@ -321,10 +339,12 @@ function parseFab(source, entry, delimiters = "()") {
       want("use");
       const names = list(() => {
         const t = peek();
+        const expected = { kind: "import", room: path.value };
+        offer?.(t, expected);
         if (lineEnd())
           throw {
             code: "expected-import",
-            expected: { kind: "import", room: path.value },
+            expected,
             message:
               "Give a name to bring in from " +
               (path.value === "." ? "this room" : path.value) +
@@ -340,10 +360,12 @@ function parseFab(source, entry, delimiters = "()") {
     }
     if (eat("use")) {
       const t = peek();
+      const expected = { kind: "actor" };
+      if (entry === "script") offer?.(t, expected);
       if (entry === "script" && (lineEnd() || at("@")))
         throw {
           code: "expected-actor",
-          expected: { kind: "actor" },
+          expected,
           message: "Name a required actor, as in “use @github”.",
           start: t.start,
           end: lineEnd() ? t.start : t.end,
@@ -372,6 +394,7 @@ function parseFab(source, entry, delimiters = "()") {
     if (at("pause") || at("resume") || at("stop") || at("kill")) {
       const action = pop();
       if (action.value === "stop" && eat("--request")) return { kind: "cancel", request: name() };
+      offer?.(peek(), { kind: "process", action: action.value });
       const actor = name("@");
       return {
         kind: "control",

@@ -2,26 +2,25 @@
 import { parseFab } from "./reader.mjs";
 
 export function position(source, entry, cursor = source.length) {
-  const { tokens } = parseFab(source, entry);
-  const token = tokens.find((t) => t.start <= cursor && cursor <= t.end && t.kind === "word");
-  // Ask the existing grammar what fits at the beginning of the name.
-  // A full parse of "from . use la" alone has no error to ask.
-  function expectAt(at) {
-    const prefix = parseFab(source.slice(0, at), entry);
-    return prefix.errors.find((e) => e.expected && e.start === at)?.expected;
-  }
-  if (token) {
-    const want = expectAt(token.start);
-    if (want)
-      return {
-        ...want,
-        start: token.start,
-        end: token.end,
-        prefix: source.slice(token.start, cursor),
-      };
-  }
-  const expected = expectAt(cursor);
-  return expected ? { ...expected, start: cursor, end: cursor, prefix: "" } : null;
+  // Observe the grammar before it consumes the word. Keep the suffix in the
+  // parse so a gap before an existing word cannot turn into a second name.
+  let slot;
+  parseFab(source, entry, "()", (t, want) => {
+    if (slot) return;
+    if (want.kind === "argument" && t.kind !== "word" && ![" ", "\t"].includes(source[cursor - 1]))
+      return;
+    if (t.kind === "word" && t.start <= cursor && cursor <= t.end) {
+      slot = { ...want, start: t.start, end: t.end, prefix: source.slice(t.start, cursor) };
+    } else if (
+      cursor === t.start &&
+      (t.kind === "end" ||
+        t.kind === "break" ||
+        (t.kind === "sign" && t.value === ")" && [" ", "\t", "("].includes(source[cursor - 1])))
+    ) {
+      slot = { ...want, start: cursor, end: cursor, prefix: "" };
+    }
+  });
+  return slot ?? null;
 }
 
 // Only names already visible to this caller are supplied. This is a small
