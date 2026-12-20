@@ -13,7 +13,10 @@ Noor and `scout` post to `land-7` while Ada is away.
 ## Rules supplied to the trial
 
 Ada marks read by choice, through the last revision of the page shown to her. Mentions are the default attention flag.
-Delivery and scrolling alone move no saved place. Joining starts attention at the join revision. Closing a prompt or sleeping
+Delivery and scrolling alone move no saved place. Mark read waits if the laptop cannot obtain current evidence
+from the mini. The choice to mark read can be retried through the exact original revision, after checking the
+current room history for deletion, membership and continuous read permission. A known loss of membership or read
+permission invalidates the choice immediately. Joining starts attention at the join revision. Closing a prompt or sleeping
 does not end membership. Repeating a join request answers with its first result, even after leaving, and a join while already
 a member leaves the current place alone.
 
@@ -34,11 +37,12 @@ Read place / unread / mentions is the shorthand used below. The results come fro
 | Ada joins, Noor posts and scout mentions Ada                                | 1 / 2 / 1                                                        |
 | Both prompts close, Noor posts while the laptop sleeps                      | 1 / 3 / 1 after reopening                                        |
 | Old follow delivers a frame after reopening                                 | refused                                                          |
-| Ada marks read through the reopened page after scout races in a new mention | 4 / 1 / 1                                                        |
+| Ada chooses Mark read while the mini is unavailable                         | waiting, place remains 1 / 3 / 1                                 |
+| Ada retries through the chosen page after scout races in a new mention      | 4 / 1 / 1                                                        |
 | Other prompt stays on its older page, repeats its mark read                 | shared place stays 4                                             |
 | Join reply lost, retry, then a new join by a current member                 | same membership, same place                                      |
 | One of two read grants is removed                                           | live view and place survive                                      |
-| Last grant removed, then restored before laptop reconnects                  | old delivery and mark read refused                               |
+| Another Mark read waits, then the last grant is lost and restored           | old delivery and mark read refused                               |
 | Mention during the access gap followed by another mention after restoration | only latter in live view, 9 / 1 / 1                              |
 | Explicit history after restoration                                          | earlier and gap posts readable, attention unchanged              |
 | Explicit leave, post during absence, rejoin                                 | new membership starts at 13, no unread                           |
@@ -46,6 +50,7 @@ Read place / unread / mentions is the shorthand used below. The results come fro
 | No notification replay on reopening                                         | zero new notification candidates                                 |
 | Explicit history after rejoin                                               | earlier, gap and absence posts readable, deleted post absent     |
 | New mention after rejoin                                                    | 13 / 1 / 1                                                       |
+| Chosen mention deleted during another wait, new mention follows             | 13 / 1 / 1 until retry, then 15 / 1 / 1                          |
 
 The first version used the test for live room updates to decide whether Ada could open history.
 It wrongly refused her after Leave even though the public room still granted read access.
@@ -56,6 +61,14 @@ The inactive prompt's earlier page is still behind the read place. The racing po
 join is evidence of that one operation's result and does not authorize a view. A laptop that only asks whether
 access is allowed now would miss the revocation and restoration. The trial catches this by reconstructing the
 effective access changes from the shared stream.
+
+A cached page alone suggests that Ada could save revision 4 while the mini is unavailable.
+At that point the laptop cannot tell whether she is still a member, whether read permission held throughout
+the gap, or which posts have since been deleted. The trial reports waiting and writes nothing. Retrying with
+fresh evidence still saves only 4, even with the new mention at 5. A second waiting choice is refused after
+loss and restoration of the last grant. Once that loss is known, another unavailable check cannot revive
+the choice. The last check deletes a chosen mention while waiting. Fresh evidence excludes the deletion and
+the retry advances through the original chosen page, leaving the later mention unread.
 
 ## Repeat the check
 
@@ -200,8 +213,24 @@ async function notify(frame, id) {
   if (entry.revision > frame.head && entry.type === "Post" && entry.body.mention) notifications.add(id);
   return [...notifications];
 }
-async function mark(frame, id) {
-  if (!await accepts(frame)) return "refused";
+async function mark(frame, id, available = true) {
+  // A locally known closed follow or lost view wins even without a connection.
+  if (prompts.get(frame.prompt)?.follow !== frame.follow) return "refused";
+  if (!available) return "waiting";
+  const evidence = await shared(tx => {
+    const rows = read(tx, room);
+    return {
+      window: view(rows),
+      head: tx.head(room).revision,
+      required: readablePosts(rows).filter(e =>
+        e.revision > frame.window.baseline && e.revision <= frame.end),
+    };
+  });
+  discardOldViews(evidence.window);
+  if (!same(frame.window, evidence.window)) return "refused";
+  // Check the chosen range against today's undeleted posts, not today's head.
+  if (frame.end > evidence.head || !evidence.required.every(e =>
+    frame.visible.some(v => v.id === e.id && v.revision === e.revision))) return "refused";
   return laptop(tx => {
     if (frame.end <= through(tx, frame.window)) return "already";
     put(tx, personal, id, "Place", { ...frame.window, through: frame.end });
@@ -228,10 +257,14 @@ check("woke", await attention(), "1/3/1");
 check("first page", await deliver(first), ["ordinary", "mention-1", "asleep"]);
 check("second page", await deliver(second), ["ordinary", "mention-1"]);
 check("no notification replay after sleep", [...notifications], []);
+check("cached page alone suggests", first.end, 4);
+check("mark without current evidence", await mark(first, "read-first", false), "waiting");
+check("waiting did not advance", await attention(), "1/3/1");
+check("waiting wrote no private entry", await laptop(tx => tx.head(personal).revision), 0);
 await post("race", "scout", true);
 check("fresh live mention", await notify(first, "race"), ["race"]);
 check("second prompt, same live mention", await notify(second, "race"), ["race"]);
-check("mark first", await mark(first, "read-first"), "saved");
+check("retry chosen mark first", await mark(first, "read-first"), "saved");
 check("race remained", await attention(), "4/1/1");
 check("older page mark", await mark(second, "read-second"), "already");
 check("other page stayed", await deliver(second), ["ordinary", "mention-1"]);
@@ -244,6 +277,8 @@ await grant("remove-direct", "direct", false);
 check("alternate grant still holds", await attention(), "4/1/1");
 check("existing follow still works", await deliver(first), ["ordinary", "mention-1", "asleep"]);
 const delayed = await begin("first");
+check("second waiting mark", await mark(delayed, "read-old", false), "waiting");
+check("second wait kept place", await attention(), "4/1/1");
 await grant("remove-team", "team", false);
 check("all read access lost", await attention(), "outside");
 check("history during loss", await history(), "refused");
@@ -251,8 +286,10 @@ check("member still joined", await shared(tx => state(read(tx, room)).member.id)
 await post("denied-gap", "Noor", true);
 await grant("return-direct", "direct", true);
 await post("after-restore", "scout", true);
+check("retry original mark after restore", await mark(delayed, "read-old"), "refused");
+check("known loss wins even without evidence", await mark(delayed, "read-old", false), "refused");
+check("refused retry wrote no private entry", await laptop(tx => tx.head(personal).revision), 1);
 check("old frame after restore", await deliver(delayed), "refused");
-check("old mark after restore", await mark(delayed, "read-old"), "refused");
 check("old notification after restore", await notify(second, "race"), "refused");
 check("both old views cleared", prompts.size, 0);
 const restored = await begin("first");
@@ -290,13 +327,24 @@ check("history after rejoin", await history(),
   ["mention-1", "asleep", "race", "denied-gap", "after-restore", "while-left", "after-rejoin"]);
 check("history leaves new mention unread", await attention(), "13/1/1");
 check("history sends no notifications", [...notifications], ["race", "after-rejoin"]);
+const chosen = await begin("first");
+check("wait on chosen mention", await mark(chosen, "read-after-rejoin", false), "waiting");
+await event("delete-chosen", "Delete", { post: "after-rejoin" });
+await post("later-mention", "Noor", true);
+check("wait, deletion and later post", await attention(), "13/1/1");
+check("current history excludes chosen deletion", (await history()).includes("after-rejoin"), false);
+check("retry with current deletion evidence", await mark(chosen, "read-after-rejoin"), "saved");
+check("newer mention stays unread", await attention(), "15/1/1");
 JS
 ```
 
 ## Limits
 
 This trial executes one operation at a time on two separate files, with an explicit check of the shared stream
-before the local place write. The test puts grant changes in the sample timeline to make ordering visible.
+before the local place write. A switch stands in for an unreachable mini. The test still reads the files to
+report the unchanged place and actual history. It cannot show how the laptop detects a lost connection or how
+a real request checks deletions, membership and uninterrupted permission. The test puts grant changes in
+the sample timeline to make ordering visible.
 It saves repeat join results separately. These are sample data shapes. It neither creates a transaction across hosts nor proves correctness if access changes
 between that check and write, a reply is delivered out of order by a network, or a second laptop also writes a place.
 The local key scopes an old place to its old membership and read window, but production still needs to enforce

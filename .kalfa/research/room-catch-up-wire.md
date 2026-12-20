@@ -19,6 +19,11 @@ the draft in the frame, even if the receiver later dropped that field. Private c
 no room sign. Scout's work clock travels in a sign. The Ledger keeps [post references](../decisions/0037-message-words-live-apart.md).
 The trial holds posted words in a separate table.
 
+Scout can work on a private turn or on a particular shared task in the room. A private turn creates no room sign,
+even if both readers have access to the room. A shared task can have different observers from the room itself.
+Ada can still read `land-7` after losing access to one task there. She gets the permitted task's clock and no
+clock from the restricted task. Noor has access to that restricted task once her room read grant is restored.
+
 ## Run it
 
 From the repo root with dependencies installed, on the repo's Node version. Both reader inboxes and the SQLite database are in memory.
@@ -39,8 +44,16 @@ const Sign = Schema.Union([
 ])
 type Sign = typeof Sign.Type
 type Edit = { place: 'post' | 'private' | 'command', key: string, draft: string }
-const signFor = (edit: Edit): Sign | undefined => edit.place === 'post'
-  ? { room, actor: 'Noor', kind: 'typing' }
+type Task = 'shared-task' | 'restricted-task'
+type Work = { place: 'private', elapsed: number } | { place: 'room', task: Task, elapsed: number }
+type Pending =
+  | { kind: 'post', sign: Extract<Sign, { kind: 'typing' }> }
+  | { kind: 'task', task: Task, sign: Extract<Sign, { kind: 'working' }> }
+const signFor = (edit: Edit): Pending | undefined => edit.place === 'post'
+  ? { kind: 'post', sign: { room, actor: 'Noor', kind: 'typing' } }
+  : undefined
+const workSign = (work: Work): Pending | undefined => work.place === 'room'
+  ? { kind: 'task', task: work.task, sign: { room, actor: 'scout', kind: 'working', elapsed: work.elapsed } }
   : undefined
 const db = new DatabaseSync(':memory:')
 const app = Effect.gen(function* () {
@@ -64,20 +77,26 @@ const app = Effect.gen(function* () {
     return yield* format.write({ method: 'room.sign', value, trace: Option.none() })
   })
   const readers = [
-    { name: 'Ada', readAtConnect: true, allowed: true, joined: true, openRoom: room, frames: [] as string[] },
-    { name: 'Noor', readAtConnect: true, allowed: true, joined: true, openRoom: room, frames: [] as string[] },
+    { name: 'Ada', readAtConnect: true, allowed: true, joined: true, openRoom: room, tasks: new Set<Task>(['shared-task', 'restricted-task']), frames: [] as string[] },
+    { name: 'Noor', readAtConnect: true, allowed: true, joined: true, openRoom: room, tasks: new Set<Task>(['restricted-task']), frames: [] as string[] },
   ]
-  const send = (sign: Sign) => Effect.gen(function* () {
+  type Reader = typeof readers[number]
+  const roomViewAllowed = (reader: Reader, sign: Sign) =>
+    reader.allowed && reader.joined && reader.openRoom === sign.room
+  const canReceive = (reader: Reader, pending: Pending) =>
+    roomViewAllowed(reader, pending.sign) && (pending.kind === 'post' || reader.tasks.has(pending.task))
+  const send = (pending: Pending | undefined) => Effect.gen(function* () {
+    if (!pending) return
     for (const reader of readers) {
-      if (reader.allowed && reader.joined && reader.openRoom === sign.room) {
-        const data = yield* encode(sign)
-        if (reader.allowed && reader.joined && reader.openRoom === sign.room) reader.frames.push(data)
+      if (canReceive(reader, pending)) {
+        const data = yield* encode(pending.sign)
+        if (canReceive(reader, pending)) reader.frames.push(data)
       }
     }
   })
   const edit: Edit = { place: 'post', key: 'K', draft: 'draft-canary' }
   const queued = signFor(edit)!
-  assert.deepEqual(queued, { room, actor: 'Noor', kind: 'typing' })
+  assert.deepEqual(queued.sign, { room, actor: 'Noor', kind: 'typing' })
   readers[1].allowed = false
   assert(readers[1].readAtConnect) // the old connection tag would still send
   readers[0].joined = false
@@ -95,11 +114,11 @@ const app = Effect.gen(function* () {
   }
   assert.equal(readers[0].frames.length, 1)
   assert.equal(readers[1].frames.length, 0)
-  yield* send({ room, actor: 'scout', kind: 'working', elapsed: 12 })
+  yield* send(workSign({ place: 'room', task: 'shared-task', elapsed: 12 }))
   const frames = readers[0].frames
   assert.equal(frames.length, 2)
   assert.deepEqual(yield* format.read(frames[0]), {
-    method: 'room.sign', value: queued, trace: Option.none(),
+    method: 'room.sign', value: queued.sign, trace: Option.none(),
   })
   assert.deepEqual(JSON.parse(frames[1]).params.value,
     { room, actor: 'scout', kind: 'working', elapsed: 12 })
@@ -110,8 +129,33 @@ const app = Effect.gen(function* () {
 
   // Counterexample: Format alone accepts an arbitrary value. Test separately
   // without placing this deliberately bad frame in a reader's inbox.
-  const bad = yield* format.write({ method: 'room.sign', value: { ...queued, ...edit }, trace: Option.none() })
+  const bad = yield* format.write({ method: 'room.sign', value: { ...queued.sign, ...edit }, trace: Option.none() })
   assert(bad.includes('draft-canary') && bad.includes('"key":"K"'))
+
+  // Both readers may now read the room. Queue work while both may observe
+  // the restricted task, then revoke only Ada's grant for that task.
+  const [ada, noor] = readers
+  noor.allowed = true
+  const restricted = workSign({ place: 'room', task: 'restricted-task', elapsed: 17 })!
+  assert(canReceive(ada, restricted) && canReceive(noor, restricted))
+  ada.tasks.delete('restricted-task')
+  assert(roomViewAllowed(ada, restricted.sign)) // room-only check gives the wrong answer
+  assert(!canReceive(ada, restricted) && canReceive(noor, restricted))
+  const roomOnlyCounterexample = yield* encode(restricted.sign)
+  assert.equal(JSON.parse(roomOnlyCounterexample).params.value.elapsed, 17)
+  yield* send(restricted)
+  assert.equal(ada.frames.length, 2)
+  assert.equal(noor.frames.length, 1)
+  assert.deepEqual(JSON.parse(noor.frames[0]).params.value,
+    { room, actor: 'scout', kind: 'working', elapsed: 17 })
+  // A private turn has an elapsed time locally, but no room source.
+  const privateTurn: Work = { place: 'private', elapsed: 53 }
+  assert.equal(workSign(privateTurn), undefined)
+  const wrongPrivateClock = yield* encode({ room, actor: 'scout', kind: 'working', elapsed: privateTurn.elapsed })
+  assert.equal(JSON.parse(wrongPrivateClock).params.value.elapsed, 53)
+  yield* send(workSign(privateTurn))
+  assert.equal(ada.frames.length, 2)
+  assert.equal(noor.frames.length, 1)
   assert.deepEqual(rows(), before)
   assert.deepEqual(content(), beforeContent)
   assert.deepEqual(yield* read(1), []) // catch-up since Ada's last post
@@ -130,7 +174,7 @@ const app = Effect.gen(function* () {
   assert.deepEqual(exportRoom(), ['Ada asks for the result'])
   assert(!JSON.stringify(rows()).includes('Noor posts the result'))
   assert.deepEqual(rows().map(row => row.type), ['Post', 'Post'])
-  console.log('two sign frames, zero frames for revoked reader, no private signs, unsafe counterexample and post-only ledger passed')
+  console.log('typing and shared work, room and task revocation, private input and turns, unsafe counterexamples and post-only ledger passed')
 })
 try {
   await Effect.runPromise(app.pipe(Effect.provide(Layer.merge(
@@ -146,7 +190,10 @@ NODE
 
 The real format serialized the frames. The real Ledger wrote and read SQLite. The room entries kept references
 alone. The modeled export omitted the deleted words, even when using a page read before the deletion.
-The editor, reader checks, destinations and export are models. The sign schema exists only in this trial.
+The editor, work-source classifier, reader checks, destinations and export are models.
+Each reader's own task grants are scoped to `land-7` in this trial. The pending shared work carries its task key
+internally through the permission check. The trial encodes only the permitted sign and elapsed time. The current
+transport codec has no knowledge of which task a sign comes from or who may observe it. The sign schema exists only in this trial.
 Node stripped the types. Effect checked values during encoding.
 
 This trial puts the access change before dispatch. It cannot prove checks on a live socket or cover a later

@@ -78,6 +78,13 @@ The terminal can offer the line only for the caller's own verified flow. An ambi
 redirect a membership action. A direct input to some other process retains that process's own meaning and cannot
 change Ada's membership.
 
+For the membership trial, give Ada read and write access to both public rooms, but none to a limited room. Ada
+can open an accessible room and post before joining it. Joining marks her as a follower and changes no grants.
+The verified sender must be Ada for her own join. A Scout input acting for Ada cannot join Ada. Scout can request
+membership for itself, with its own identity and permission bounded by Ada and any other senders behind the request
+([the sender rule](https://github.com/kamp-us/tea-fabrika/issues/3509#issuecomment-7717307969)). The trial calls
+that same operation directly for Scout, without choosing a spelling for it in fabsh.
+
 - The room owner computer admits one membership change. Use the original request id on a lost reply. A second join
   while joined changes nothing. The [two-file trial](./room-catch-up-laptops.md) tries the same request after leaving.
 - A later `@ada fork --room . --name fix` can ask for an [empty child](https://github.com/kamp-us/tea-fabrika/issues/3571#issuecomment-7827748529)
@@ -122,18 +129,37 @@ for (const [line, kind] of [
   ["@ada: joined -> @guide.offer", "edge"],
 ]) assert.equal(classify(line), kind);
 
-// Supply two existing room ids, a signed-in caller and a proposed room argument.
-const tree = new Map([["/public/land-7", "room7"], ["/public/land-8", "room8"]]);
-const signed = { user: "Ada", read: new Set(["room7", "room8"]), write: new Set(["room7", "room8"]) };
-const memberships = new Set();
+// Sample verified senders, grants and memberships. This is separate from the reader.
+const tree = new Map([["/public/land-7", "room7"], ["/public/land-8", "room8"], ["/private/limited", "limited"]]);
+const signed = { actor: "Ada", behind: [] };
+const noorSender = { actor: "Noor", behind: [] };
+const scoutSender = { actor: "Scout", behind: ["Ada"] };
+const grants = new Map([
+  ["Ada", new Set(["room7", "room8"])],
+  ["Noor", new Set(["room7"])],
+  ["Scout", new Set(["room7", "room8", "limited"])],
+]);
+const writeGrants = new Map([["Ada", new Set(["room7", "room8"])]]);
+const permitted = (sender, room, rights) =>
+  [sender.actor, ...sender.behind].every(actor => rights.get(actor)?.has(room));
+const memberships = new Map();
+function joinRoom(member, sender, room) {
+  // The human or agent represented by this request is distinct from the people behind it.
+  if (member !== sender.actor || !permitted(sender, room, grants)) return "refused";
+  const rooms = memberships.get(member) ?? new Set();
+  rooms.add(room);
+  memberships.set(member, rooms);
+  return room;
+}
 const openTab = path => {
   const room = tree.get(path);
-  return signed.read.has(room) ? { room, draft: "" } : undefined;
+  return permitted(signed, room, grants) ? { room, draft: "" } : undefined;
 };
 const first = openTab("/public/land-7");
 first.draft = "# checking the result";
 const other = openTab("/public/land-8");
 assert.equal(openTab("/public/absent"), undefined);
+assert.equal(openTab("/private/limited"), undefined);
 assert.equal(memberships.size, 0);
 const latestTab = other;
 assert.notEqual(latestTab.room, first.room); // using one global room would send the first draft to room8
@@ -143,20 +169,18 @@ function act(line, caller, prompt = first) {
   const [n] = nodes;
   if (n.kind === "post") return prompt.room;
   if (n.kind !== "input" || n.input.value !== "join" || n.actor.value !== "@ada" ||
-      caller !== "Ada" || n.fields.length !== 1 || n.fields[0].key.value !== "--room") return "refused";
+      n.fields.length !== 1 || n.fields[0].key.value !== "--room") return "refused";
   const path = n.fields[0].value.value;
   const target = path === "." ? prompt.room : tree.get(path);
-  if (!signed.read.has(target)) return "refused";
-  memberships.add(target);
-  return target;
+  return joinRoom("Ada", caller, target);
 }
 // A reply can go missing. Keep the owning computer, request id and room id.
 const received = new Map();
-const submit = (tab, line, id) => Object.freeze({ host: "mini", room: act(line, signed.user, tab), id });
+const submit = (tab, line, id) => Object.freeze({ host: "mini", room: act(line, signed, tab), id });
 function deliver(request) {
   const prior = received.get(request.id);
   if (prior) return prior.room === request.room && prior.host === request.host ? prior : "conflict";
-  if (!signed.write.has(request.room)) return "refused";
+  if (!permitted(signed, request.room, writeGrants)) return "refused";
   received.set(request.id, request);
   return request;
 }
@@ -164,12 +188,28 @@ const sent = submit(other, "# ready", "second-tab-1");
 assert.equal(deliver(sent).room, "room8");
 assert.equal(memberships.size, 0);
 assert.equal(first.draft, "# checking the result");
-assert.equal(act("@ada join --room land-8", "Ada"), "refused");
-assert.equal(act("@ada join --room .", "Noor"), "refused");
-assert.equal(act("@ada join --room .", "Ada"), "room7");
-assert.equal(act("@ada join --room /public/land-8", "Ada"), "room8");
-assert.deepEqual([...memberships], ["room7", "room8"]);
-assert.equal(act("# ready", "Ada"), "room7");
+assert.equal(act("@ada join --room land-8", signed), "refused");
+assert.equal(act("@ada join --room .", noorSender), "refused");
+assert.equal(act("@ada join --room .", scoutSender), "refused");
+assert.equal(memberships.size, 0);
+assert.equal(act("@ada join --room /private/limited", signed), "refused");
+assert.equal(act("@ada join --room .", signed), "room7");
+assert.equal(openTab("/private/limited"), undefined);
+assert.equal(act("@ada join --room /private/limited", signed), "refused");
+assert.equal(act("@ada join --room /public/land-8", signed), "room8");
+assert.deepEqual([...memberships.get("Ada")], ["room7", "room8"]);
+assert.equal(joinRoom("Scout", scoutSender, "limited"), "refused"); // Ada lacks access
+assert.equal(joinRoom("Scout", { ...scoutSender, behind: ["Ada", "Noor"] }, "room8"), "refused");
+assert.equal(joinRoom("Scout", scoutSender, "room7"), "room7");
+assert.deepEqual([...memberships.get("Scout")], ["room7"]);
+assert.deepEqual([...memberships.get("Ada")], ["room7", "room8"]);
+assert.deepEqual([...grants.get("Ada")], ["room7", "room8"]);
+writeGrants.get("Ada").delete("room8");
+assert.equal(openTab("/public/land-8").room, "room8");
+assert(memberships.get("Ada").has("room8"));
+assert.equal(deliver(submit(other, "# another post", "second-tab-2")), "refused");
+console.log("membership separate from read and write grants, Scout joins as Scout");
+assert.equal(act("# ready", signed), "room7");
 const one = submit(first, first.draft, "first-tab-1");
 assert.equal(deliver(one).room, "room7");
 tree.set("/public/land-8", "replacement");
@@ -211,7 +251,11 @@ JS
 The old reader refused both positional lines. It classified `join --room /public/land-7` as a program start.
 The typed joins and the leave were inputs. The old reader accepts a bare word as an argument.
 The proposed room check rejects a bare name, resolves the dot and accepts a known absolute path.
-The sample refuses Noor acting as Ada. Joining the other room leaves the next post in its original room.
+The sample refuses Noor and Scout trying to join as Ada. It lets Scout join as Scout, with all required grants in force.
+Ada still cannot open or join the limited room after joining a public room. Scout's own grant there does not suffice,
+and a request also coming from Noor is refused in `land-8`. Removing Ada's write grant stops a new post
+even though she still follows the room and can read it. The grants and followers are separate sets.
+Joining the other room leaves the next post in its original room.
 One global destination would send the first draft into the second room. The two tab handles avoid that.
 Replacing the name before a retry cannot redirect it. The same request id reused in another room gives a conflict. The example flags both posts, the second post, or neither. All three
 choices keep both posts unread. Only the third post still flags Ada after she marks the displayed pair. A mention of
@@ -220,8 +264,9 @@ Scout, another process under the old name or a failed lookup cannot identify Ada
 ## Limits
 
 The reader checks spelling. It cannot verify that any of the proposed inputs, field types, policies or helpers exist.
-The tab trial checks only destination and request identity, with sample permissions. It omits the full request
-comparison and settlement protocol. The attention example uses made-up bindings and distinct entries already admitted by the room. It neither resolves
+The tab and membership trial checks the destination, request identity and sender with sample permissions. It supplies
+sender identities and room grants directly. It does not verify authentication, actual delegation, permission admission
+or the full request comparison and settlement protocol. The attention example uses made-up bindings and distinct entries already admitted by the room. It neither resolves
 names nor delivers a mention. It cannot establish permission, receipt or a paid turn. [Post recovery](https://github.com/kamp-us/tea-fabrika/issues/3785#issuecomment-7894264055)
 handles those separately. The terminal transcript illustrates a proposed control. No live terminal, remote computer,
 person or agent was driven by this test.
