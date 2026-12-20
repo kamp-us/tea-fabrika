@@ -1,0 +1,13 @@
+// Compare this script with the same script minus the two lines about reviews.
+from /packs/fabrika use begin_watch, record_change
+use @changes
+
+inputs ready start.ready
+
+begin_watch as start
+record_change as record
+
+@start: ready      -> @changes.watch { request: request }
+@changes: pushed   -> @record.pushed
+@start: ready      -> @changes.watch_reviews { request: request }
+@changes: reviewed -> @record.reviewed

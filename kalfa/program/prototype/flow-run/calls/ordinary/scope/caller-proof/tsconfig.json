@@ -1,0 +1,4 @@
+{
+  "extends": "../native/effect/tsconfig.json",
+  "include": ["*.ts"]
+}

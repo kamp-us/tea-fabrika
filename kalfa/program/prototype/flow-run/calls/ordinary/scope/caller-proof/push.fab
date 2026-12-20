@@ -1,0 +1,12 @@
+// A throwaway wrapper around the ordinary publisher. Its saved request starts the watches.
+from /packs/fabrika use publish, changerequest
+
+args --ticket
+inputs push writer.push
+
+publish --ticket $ticket as writer
+changerequest as watches
+
+@writer: opened -> @watches.ready
+@writer: pushed -> pushed { head: head }
+@writer: failed -> failed { why: why }
