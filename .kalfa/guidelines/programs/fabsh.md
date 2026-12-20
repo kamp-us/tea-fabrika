@@ -1,5 +1,5 @@
 ---
-summary: fabsh's language as it stands, with what each kind of line means, one current land.fab, the eight words, names, caps, endings and questions. Read it before you write a .fab line, an example or a plan that types into fabsh.
+summary: fabsh's language as it stands, with what each kind of line means, one current land.fab, the seven words, names, actor requirements, caps, endings and questions. Read it before you write a .fab line, an example or a plan that types into fabsh.
 ---
 
 **Approved 2026-12-19.**
@@ -19,7 +19,6 @@ The room is `/public/land-7`.
 ```text
 // land.fab: one ticket to a merged pull request
 from /packs/fabrika use build, ci, review, deliver
-use @github
 
 args   --ticket build.ticket
        --builder build.by
@@ -68,7 +67,8 @@ and
 [What does an agent need to do one step of the run?](https://github.com/kamp-us/tea-fabrika/issues/3515#issuecomment-7730424536).
 The spelling of the `inputs` line is still a lean. The `outputs` line declares both endings. This script uses `done`
 for success, with the merged commit, and `stopped` for failure, with no fields. Only `landed` leads to `done!` here,
-so `head` has the type that `deliver` gives it. The script needs the project's listener for pushes and CI results.
+so `head` has the type that `deliver` gives it. The steps need a listener for pushes, reviews and CI results.
+`land` exposes [what its steps need](#actor-requirements) without repeating their declarations.
 Its steps can read a ticket from the project's Ledger even when GitHub sync has stopped
 ([Tracker protocol](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7863361030)).
 
@@ -114,7 +114,6 @@ commit to CI. It also forwards a person's fix to `t7` if review asks for help.
 // check_after_land.fab
 from . use land
 from /packs/fabrika use ci
-use @github
 
 inputs fix t7.fix
 outputs done    {}
@@ -171,7 +170,7 @@ line                         it is                 goes to            example
 #                            a message             the room           # @scout is the footer fix in c11?
 //                           a quiet comment       nobody             // try the footer first
 from or use                  names brought in      this prompt        from /bin use join
-one of eight words           a fabsh word          see below          pause @t7
+one of seven words           a fabsh word          see below          pause @t7
 any other first word         a program to start    the room's flow    build --ticket 7 --by @forge as builder
 ```
 
@@ -181,8 +180,10 @@ any other first word         a program to start    the room's flow    build --ti
 - There is no `|`, `;`, `&&`, `||`, `&` or `$( )`. Two lines stand for `;`, an edge on the good event for `&&`, an edge
   on the bad event for `||`. The prompt always comes back at once, so `&` has nothing to write. An edge carries the
   field where `$( )` would ([3589](https://github.com/kamp-us/tea-fabrika/issues/3494#issuecomment-7670136886)).
-- A caller writes each argument as `--name value`, so its position does not matter. fabsh has no types of its own.
+- A caller writes each argument as `--name value`, so its position does not matter.
   Types come from program declarations, and a field's named type tells what it means. A commit cannot fill a branch.
+- A `Duration` field takes a length of time. `5min` and `300sec` are equal. A typo such as `5mni` fails before
+  work starts. The program declaring an argument can give it a default, used only when the caller leaves it out.
 - A step can be the value of an arg. It is written as a quoted line: `--step "land --ticket 7"`. The arg's schema
   decodes the line into the program's name and its args, so it is checked when the line is read. Nothing is
   positional. In `summon schedule --hours 3 --minutes 0 --step "land_oldest" as nightly`, `as nightly` names the
@@ -205,15 +206,53 @@ any other first word         a program to start    the room's flow    build --ti
 - A bare name never finds a file. A script is brought in with `use land`, and after that `land` works wherever a
   program's name works ([3582](https://github.com/kamp-us/tea-fabrika/issues/3571#issuecomment-7691006706)).
 - A `use` line belongs to the prompt that typed it, so two people in one room can mean different things by one word.
-- A script declares each project process it needs by name with `use @name`. For example, `use @github` requires
-  the project's GitHub listener. The declaration takes no room path or per-run process argument and grants no
-  permission to send an input. Without a line for that name in the project's start file, the script is refused before
-  any step starts. The root program reuses the running process. If a person stopped it, the root starts a fresh
-  process from its current line in that file before starting the script, with nobody behind the fresh process. The
-  same form works for other project process names
-  ([project dependencies](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7834775849),
-  [Tracker protocol](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7863361030),
-  [start file](https://github.com/kamp-us/tea-fabrika/issues/3725#issuecomment-7833320642)).
+- In a script, `use @name` declares an [actor requirement](#actor-requirements). It takes no room path.
+
+### Actor requirements
+
+Declare a role where the script uses it. For example, the planned `catch_up.fab` declares `use @github` to call
+the listener's `catch_up` input. Each caller exposes [what its steps need](https://github.com/kamp-us/tea-fabrika/issues/3764)
+without repeating their `use` lines. A declared role stays required even when an argument lets the script skip a
+read. Declaring a role or supplying an actor grants no permission.
+
+Suppose a step inside `watch_request` declares `use @changes`. Here are three lines from a caller.
+
+```text
+local_listener as sandbox
+watch_request --request 41 with { changes: @sandbox } as trial
+watch_request --request 42 as normal
+```
+
+- `as` names a process. `with` supplies an actor for one step and its descendants. Only `trial` uses `@sandbox`.
+  It needs no project listener. If `@sandbox` fails its check, `trial` cannot fall back to the project.
+  A local step named `changes` cannot redirect either call.
+- With no enclosing binding, `normal` needs `@changes` in the project's
+  [start file](https://github.com/kamp-us/tea-fabrika/issues/3725#issuecomment-7833320642). A project with only
+  `@github` would need an explicit `with { changes: @github }` on that call. If a required project line is missing,
+  the checker refuses the script before any step starts. The root reuses a running process or, after a deliberate
+  stop, starts a fresh one from the current line with nobody behind it.
+- Fabsh derives requirements from scripts. A TypeScript program declares the operations it needs, and Effect checks
+  its handlers against that list. A missing declaration cannot count as an empty list.
+- Before paid work, the checker follows each use without loading handlers. It checks the versioned operation, typed
+  fields, answers and continuing events. If a listener offers only pushes, the refusal points to the step that needs
+  review updates.
+- A watch can require a maximum age, fixed or taken from a typed startup argument. A listener started with a
+  `60sec` minimum for targeted checks cannot meet `30sec`, even if the file now says `10sec`. At the age limit,
+  work that needs the answer waits for a fresh check of that watch. An unchanged answer counts.
+
+### Inspecting a program
+
+[`help` and `deps`](https://github.com/kamp-us/tea-fabrika/issues/3764) are ordinary programs. At the prompt each
+becomes a step in the room's flow. There is no automatic `--help` alias.
+
+- `help --program land` shows short help and lists each required role once. `help --process @land` describes
+  the process named `land`.
+- `deps --program land` shows the path to each use and where its limits come from. For example, follow
+  `land → build → push → ChangeRequests` to the review watch. `deps --program try_once` shows the same need
+  through the same builder. An edge can pass the typed result to another step.
+
+Both programs check read access. For `--program`, they use the checker's declarations for the version the caller
+selected. Neither starts that program, reads live settings or checks whether a listener is ready.
 
 ### When a launch waits
 
@@ -235,7 +274,7 @@ depends on what each computer has saved. Closing the prompt leaves the request o
   the sender can get [`NoProcess`](https://github.com/kamp-us/tea-fabrika/issues/3645#issuecomment-7835843998).
   A receipt or final refusal stands even after someone reuses the name. A timeout alone never starts a second
   run. A direct input still needs the original target id and, for an answer, the original question.
-- `land.fab` [needs the GitHub listener](https://github.com/kamp-us/tea-fabrika/issues/3751#issuecomment-7863465465)
+- In this example, steps inside `land.fab` [need the project's `@github`](https://github.com/kamp-us/tea-fabrika/issues/3751#issuecomment-7863465465)
   for pushes and CI results. If someone stopped the listener and the root program is unavailable, the launch
   [waits on Ada's computer](https://github.com/kamp-us/tea-fabrika/issues/3683#issuecomment-7836546020).
   When the root recovers, it checks the start file again. A missing line for the listener means the launch
@@ -243,11 +282,14 @@ depends on what each computer has saved. Closing the prompt leaves the request o
 - If the start file names the listener but it has run out of automatic restarts, the room's flow can still
   [start `t7`](https://github.com/kamp-us/tea-fabrika/issues/3751#issuecomment-7861770054). Its steps wait
   until all required services are ready.
-- When the listener recovers under [its original id](https://github.com/kamp-us/tea-fabrika/issues/3751#issuecomment-7861794802),
-  the same `t7` continues automatically as Ada once the other launch checks and current permissions
-  allow it. A change to the start file leaves the listener's original arguments in place. If that listener is gone
-  for good, `t7` ends and everyone in the room sees why. A fresh listener under the same name inherits no waiting
-  flow, send or approval.
+- That wait is for [one specific id](https://github.com/kamp-us/tea-fabrika/issues/3751#issuecomment-7861794802).
+  On recovery, the same `t7` continues automatically as Ada once the other launch checks and current permissions
+  allow it. If that listener is gone for good, `t7` ends and everyone in the room sees why.
+- If the project listener passed the launch check, check the holder of the chosen name again
+  [before first use](https://github.com/kamp-us/tea-fabrika/issues/3764). A replacement must meet the saved
+  requirements for the same work under current permissions. If its timing no longer fits, `land` keeps the builder's
+  work, shows why it is waiting and rechecks automatically. A stop or timeout ends the wait and the run.
+  A saved request, watch or edge keeps its original recipient.
 - The [same restart rules](https://github.com/kamp-us/tea-fabrika/issues/3751#issuecomment-7861827335) cover
   the project's sync process, `@tracker`. It keeps its unfinished updates to GitHub. While it waits, Ada can still
   [read ticket 7 from the project's Ledger](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7863361030).
@@ -262,14 +304,16 @@ depends on what each computer has saved. Closing the prompt leaves the request o
   `--builder @forge`. It is bare only where it is made, after `as`. A program is not a process, so a program's name is
   always bare ([3631](../../decisions/3631-a-name-carries-at-wherever-it-is-used-and-is-bare-only-where-it-is-made.md)).
 - A name is a label. A process is its id: saved state and sends follow the id, a restart keeps it, and a fresh start
-  under an old name is a new process that begins with nothing. A name is looked up once, when the line is read
+  under an old name is a new process that begins with nothing. A direct send or edge looks up a name once,
+  when the line is read
   ([3609](https://github.com/kamp-us/tea-fabrika/issues/3607#issuecomment-7695866684)).
 - A name emits `released` the moment its process is gone for good. A local name is then free to take again. A project
   name stays reserved for the project after its process ends
   ([3609](https://github.com/kamp-us/tea-fabrika/issues/3607#issuecomment-7695866684),
   [start file](https://github.com/kamp-us/tea-fabrika/issues/3725#issuecomment-7833320642)). The process name `root`
   stays [reserved for kalfa's root program](https://github.com/kamp-us/tea-fabrika/issues/3645#issuecomment-7835821175).
-- A name lives in a flow or at the top. A room scopes no names. Lookup goes the flow's own steps, then the top
+- A name lives in a flow or at the top. A room scopes no names. Direct sends and edges look first among the
+  flow's own steps, then at the top
   ([3594](https://github.com/kamp-us/tea-fabrika/issues/3494#issuecomment-7670136886)).
 - You send to a name in the place where it was given. A name started at a room's prompt takes inputs from whoever
   holds `use` on that room. A script's steps take inputs only from that script. A full name such as `t7/builder` is
@@ -277,8 +321,7 @@ depends on what each computer has saved. Closing the prompt leaves the request o
 - A script names every arg it takes on its `args` line. With `args --ticket`, a script can pass a ticket along without
   repeating where its type comes from. Before anything starts, the checker reads program declarations to find the
   type each use of `$ticket` requires. It tries each distinct type against every use. Exactly one must fit, or the
-  checker refuses the script. Line order makes no difference. The checker never reads a value from a running
-  process.
+  checker refuses the script. Line order makes no difference. Inferring the type needs no value from a running process.
 - The explicit form `args --ticket build.ticket` picks the type from the named program's argument. It must also fit
   every use. A caller writes `--ticket 7` with either form of the declaration.
 - If one step takes tickets and the other takes tickets or pull requests, only the ticket type fits both. If both
@@ -360,22 +403,22 @@ can form a loop together. Check again before saving the connections.
 
 On connection or resume, check the actor's identity, current permissions and where to start listening. A fresh
 listener starts with new events. A returning one resumes where it left off. Reusing `@board` for a new process
-cannot change an existing connection. A name grants no permission. The general rules for a
-[running dependency](https://github.com/kamp-us/tea-fabrika/issues/3764) remain a separate question.
+cannot change an existing connection. A name grants no permission.
 
 At runtime, a well-typed success still needs evidence for the linked issue and must match the exact outstanding
 update. A failed or inconclusive check stays distinct from agreement. A later read can show agreement at that time
 but cannot prove which write caused it
 ([verification ruling](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7863748095)).
 
-`use @github` still declares the code-host listener used by landing for pushes and CI results. `land` and
-`read_ticket` take a project ticket and need no provider argument. An outside issue is brought into the project by
+The [listener](#actor-requirements) and the ticket provider have separate jobs. `land` and `read_ticket` take
+a project ticket and need no provider argument. An outside issue is brought into the project by
 [explicit import](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7863537479).
 
 ### Outputs
 
 - A caller sees the [same four parts](../../decisions/3654-a-programs-declaration-is-four-maps-from-a-name-to-a-plain-schema.md)
-  for a script as for any other program. They are args, inputs, events and outputs.
+  for a script as for any other program. The [actor requirements](#actor-requirements) travel alongside the
+  args, inputs, events and outputs.
 - A script declares every final answer and its fields on the `outputs` line. In `land.fab`, `done { head }` promises
   one field and `stopped {}` promises none. In the reader, `found { brief }` and `missing { why }` promise different
   fields. The checker looks at every arrow to each ending, including a `then` after a cap. Every event that takes
@@ -513,13 +556,13 @@ but cannot prove which write caused it
   The steps it owns end then, last started first, each asked first and then killed. A restart leaves them alone
   ([3610](https://github.com/kamp-us/tea-fabrika/issues/3607#issuecomment-7695866684)).
 
-<a name="the-seven-words"></a>
+<a name="the-eight-words"></a>
 <a name="the-nine-words"></a>
 
-### The eight words
+### The seven words
 
-- The [eight words](https://github.com/kamp-us/tea-fabrika/issues/3751#issuecomment-7862666045) fabsh reserves
-  are `ps`, `summon`, `pause`, `resume`, `stop`, `kill`, `help` and `exit`.
+- The [seven words](https://github.com/kamp-us/tea-fabrika/issues/3764) fabsh reserves
+  are `ps`, `summon`, `pause`, `resume`, `stop`, `kill` and `exit`.
   A word adds nothing to a flow, and no program can take its name ([3610](https://github.com/kamp-us/tea-fabrika/issues/3607#issuecomment-7695866684)).
 - The test for a word: a word sends an input to something that always exists and leaves nothing in the room's flow.
   `summon` sends the root program an input that carries a step. A program line starts a process that becomes a step. So
@@ -562,7 +605,6 @@ but cannot prove which write caused it
   program starts each new name once ([3725](https://github.com/kamp-us/tea-fabrika/issues/3725#issuecomment-7833320642)).
   See [the ticket provider examples](#choosing-a-ticket-provider) for two versions of the start file.
 - `stop` and `kill` are final for every process. Only a crash is restarted ([3610](https://github.com/kamp-us/tea-fabrika/issues/3607#issuecomment-7695866684)).
-- `help land` is help for the program `land`. `help @land` is help for the process named `land` ([3631](../../decisions/3631-a-name-carries-at-wherever-it-is-used-and-is-bare-only-where-it-is-made.md)).
 
 ### Manual restart
 
@@ -633,10 +675,9 @@ but cannot prove which write caused it
   result in 33 cases with separate databases, repeated deliveries and reopening both databases. It recorded the
   same actions with an ordinary reader as in the earlier trial. It did not run a builder, read live ticket history
   or sync with GitHub.
-- How TypeScript programs declare required project names and how callers learn which names their steps require remain
-  open. Project names are kept for the project, but how the checker handles a local step with such a name is still open
-  ([project dependencies](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7834775849),
-  [Tracker protocol](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7863361030)).
+- The [watch experiments](https://github.com/kamp-us/tea-fabrika/issues/3764) used simulated listeners.
+  The `with` and inspection examples show the working spelling. The [parser](https://github.com/kamp-us/tea-fabrika/issues/3774)
+  and delivery to live listeners still need testing together.
 - The [recovery trials](https://github.com/kamp-us/tea-fabrika/blob/a5eb743e454d0557feb161ed836187b562793d9f/.kalfa/research/room-recovery/README.md)
   model failures, races and lost replies. The [recovery rules](https://github.com/kamp-us/tea-fabrika/issues/3751#issuecomment-7864114970)
   still need tests on the Mac mini with two clients, real agent turns and a deployed service.

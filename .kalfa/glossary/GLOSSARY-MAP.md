@@ -223,6 +223,10 @@ words are ours. The client names no operation: each entry point declares the Git
 - **Actor vs member vs subject vs sender:** an actor (fabsh) is anything with a name, which `@` reaches: a person, an
   agent or a named process. A member (Rooms) is who joined a room, a subject (Permissions) holds a relation, and a
   sender (Identity) is who an input came from. Program, Permissions and CI each avoid the word for their own thing.
+- **Role.** A role in fabsh names what a step needs an actor for. A role in Permissions is a relation a human
+  holds on a project. Supplying an actor grants no permission.
+- **Duration and duration text.** A fabsh duration is a typed value such as `5min`. Configuration's duration text
+  is a setting written as text, such as `5 minutes`.
 - **Name vs id vs pid:** a name (fabsh) is the label people type for an actor; an id (Program) is what a process is,
   made once at a fresh start, kept across restarts and never used again; a pid (Program) is one life under it. Saved
   state and sends follow the id, and lifetime is dropped (3609). Program's Process name entry still says the name is
@@ -258,8 +262,8 @@ words are ours. The client names no operation: each entry point declares the Git
 - **Terminal vs prompt:** a prompt (fabsh) is where one person types lines, and each open prompt is one fabsh process.
   A terminal (Window, designed) is what draws a terminal program's bytes for a pane. Effect's `Terminal` is a third
   thing: what a program uses to talk to the terminal it runs in.
-- **Key row vs binding:** a key row (Program) is the keys a view suggests for one of its inputs; a binding (Keys) is
-  what a window loads from it, with a person's own bindings laid over.
+- **Key row and binding.** A key row (Program) suggests keys for an input. A binding (Keys) is what a window loads
+  from it, with a person's own bindings laid over. A binding in fabsh supplies an actor for a role.
 - **Layer vs layer:** a layer (Window) is one level of what a window stacks; a layer in the code's lint is a module's
   rank. Keys has no layers.
 - **Frame vs chassis:** a frame (Transport) is one piece of text on a socket; the chassis (Window) is what a window

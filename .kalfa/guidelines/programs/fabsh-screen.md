@@ -223,8 +223,8 @@ Tab fills `@t8 raise`.
 ## S10: a name that is used carries `@`, and an actor is what `@` reaches
 
 - **Means:** A name that points at something that exists carries `@` wherever it is used, also as an argument. A name
-  is bare only where it is made, after `as`. A program is not a process, so a program named as an argument stays bare:
-  `help land` is help for the program, and `help @land` for the process. An actor is anything with a name, so anything
+  is bare only where it is made, after `as`. A program named as an argument stays bare. `help --program land` asks
+  about the program and `help --process @land` about the process. An actor is anything with a name, so anything
   `@` reaches: a person, an agent or a named process. A process with no name is not an actor, and neither is a program
   or a room.
 - **Why:** bash lets a person point at a job with `%ce`, a job "whose command name begins with 'ce'"
