@@ -20,6 +20,16 @@ _Avoid_: terminal, console, pane; a prompt in Agents' sense, which is the text s
 What a person submits at a **Prompt**, or one row of a **Script**. At a prompt each submitted line is one input.
 _Avoid_: command, statement, instruction
 
+**Proposal**:
+A private offer that shows an exact change or action, its consequences and who may accept it. Only that person's
+separate acceptance authorizes the checked offer.
+_Avoid_: approval, answer, draft
+
+**Draft**:
+The editable file text in a **Proposal**. The laptop keeps each entered correction without changing the file, even if
+a check fails or the **Prompt** closes.
+_Avoid_: unsent line, saved file, script version
+
 **Script**:
 A file of lines, ending in `.fab`. It is data, and the program `flow` runs it. A started script keeps the text it
 started with until it ends. Starting a script gives a flow.
