@@ -32,9 +32,19 @@ node kalfa/permissions/prototype/laptop/ordering.mjs
 
 ### Which text needs to leave the laptop?
 
-[disclosure.mjs](./disclosure.mjs) uses the [guide's land script](../../../../.kalfa/guidelines/programs/fabsh.md#the-land-script). It assumes permission to send only that script revision for this request. Scout suggests a change and an import. Ada might have no import, a different source for `land`, or the desired import already.
+[disclosure.mjs](./disclosure.mjs) uses the [guide's land script](../../../../.kalfa/guidelines/programs/fabsh.md#the-land-script). It assumes permission to send only that script revision for this request. Scout suggests a change and an import. Ada might have no import, a different source for `land`, the desired import already or a line importing two commands.
 
-Sending the profile reveals all three situations. Reporting even a conflict reveals the different source. When the laptop assembles the private review, all three conversations with Scout are identical. Only Ada sees the source switch. A new revision, another agent with the same name or a request from Noor gets no script bytes. Approval on its own leaves the write check unsatisfied.
+Sending the profile reveals all four situations. Reporting even a conflict gives away whether the source differs. When the laptop assembles the private review, all four conversations with Scout are identical. Only Ada sees the source switch.
+
+```diff
+- from /public/release use land, try_once
++ from ~/bin use land
++ from /public/release use try_once
+```
+
+Changing the room on the first line would also move `try_once`. Replacing the whole line with Scout's suggestion would drop it. The [earlier reader](https://github.com/kamp-us/tea-fabrika/blob/4de738fbc6ab08e22b4f69b7d6ae718da5ccc3ac/kalfa/fabsh/prototype/parser/imports.mjs) treats these as two imports sharing a line. This trial starts with the names already known.
+
+A repeat after known delivery and a lost reply returns only the original result. A fresh request with the same words, a new revision, another agent with the same name or a request from Noor gets no script bytes. Approval on its own leaves the write check unsatisfied. This fixture assumes verified ids, an exact request and one recorded delivery. It cannot resolve uncertainty about whether another computer received anything.
 
 ### Was access ever lost?
 
