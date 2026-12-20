@@ -7,7 +7,7 @@ summary: How shells, actors, Elm, chat commands and durable workflows obtain def
 A retry can change a read's answer until someone saves it. What does that mean for
 [Which settings can a .fab script read, and whose permissions apply?](https://github.com/kamp-us/tea-fabrika/issues/3775)?
 
-I read the makers' documentation and ran two local experiments. Neither used the mini.
+The evidence comes from makers' documentation, local probes and an offline model. None used the mini.
 
 ## What the existing pieces can do
 
@@ -27,6 +27,12 @@ to a waiting input. The builder in the watch experiment needs the age among its 
 arguments. An arrow cannot set those on a running process. The reader trial below therefore
 adds an unpaid step that takes the answer and starts the builder. The other trial lets an
 omitted argument request one answer during launch. Both are sketches.
+
+The [parser trial](../../kalfa/fabsh/prototype/settings/README.md) parses an omitted
+argument's default as a provider request and checks its declared answer against the
+builder's expected Duration. Run `node kalfa/fabsh/prototype/settings/try.mjs`.
+The checker is a small fixture. It tests declarations, with no live settings, execution,
+authorization or storage.
 
 ## Try the actual loader
 
@@ -68,7 +74,18 @@ A pack can keep [plain duration text](../decisions/1981-a-settings-value-is-plai
 in its group and hand a consumer one typed duration. A snapshot of all the files can give
 the wrong answer for a running provider. The [hash covers values alone](../../kalfa/config/src/internal/snapshot.ts).
 It cannot explain where a value came from. This trial waits for the update before reading.
-It does not establish that separate live reads of a value and its origin are atomic.
+It leaves open whether separate live reads of a value and its origin are atomic.
+
+The [second loader probe](../../kalfa/config/prototype/effective-pair.mjs) tests exactly that.
+Run `node kalfa/config/prototype/effective-pair.mjs` from the installed worktree root.
+The probe reads the live value (30 seconds from the repo), waits for a removal update,
+then reads its origin (default). The resulting pair, 30 seconds from default, never
+existed in either accepted snapshot. Reading both fields from the accepted snapshot
+gives 5 minutes from default. For the restart setting, however, the running value
+remains 60 seconds from the repo while the latest snapshot says 10 seconds from default.
+The probe also rejects an invalid initial duration and shows that a bad transported
+snapshot leaves the last accepted pairs intact. It uses the real group and simulated
+files and updates.
 
 ## Try a lost reply
 
@@ -79,6 +96,53 @@ With no saved answer, the first read after the change gets 5 minutes. Try **List
 to keep the paid builder's work while the replacement cannot meet the saved request.
 The example models one paid turn. Its prices, history rows, permission checks and
 restarts are simulated. Ada's job is a fixed comparison.
+
+## Try an actual journal
+
+Run `node --experimental-strip-types kalfa/program/prototype/settings/recovery/recovery.ts`
+from the installed worktree root. The [recovery probe](../../kalfa/program/prototype/settings/recovery/README.md)
+uses the real Program, JournalLedger and SQLite Ledger, closing and reopening a temporary
+database. The interruption is a simulated defect. The separate begin step costs $0.
+
+- Before journal confirmation, 31337ms is absent from raw history and recovery reads
+  the changed 300000ms. After confirmation, repeating the delivery keeps 31337ms.
+  A fresh run reads 300000ms.
+- Raw repeated delivery enters the handler again. A guard in the fixture recognizes a
+  final state and prevents another source read. Denial of a new read also prevents begin.
+- The fixture denies inspection after revocation, but a raw Ledger read still contains
+  the direct value 31337ms.
+- A separate private SQLite table stores 47531ms and the journal holds a reference.
+  The probe reuses the value without exposing it in the raw journal. A second run saves
+  98765ms in that table before journal confirmation fails. Recovery finds the earlier
+  row even after the source changes. Revocation then prevents another begin.
+
+The private row and journal write are independent. This leaves a window in which a row
+exists before the journal confirms it. Authority, request identity, the final-state guard
+and the private table are fixture code. Atomic confirmation, real authorization, Inbox
+or paid-work deduplication, private-data cleanup and access control over the private
+table remain untested.
+
+## Two readers get their answers out of order
+
+Run `node --experimental-strip-types kalfa/program/prototype/settings/recovery/parallel.ts`.
+The [two-reader probe](../../kalfa/program/prototype/settings/recovery/parallel.ts) uses the
+local Ledger's transaction to look up one public answer by issuer and request id. If the
+entry is missing, it saves the request with the answer. The receiver checks the reply
+against its own request and the saved entry. This is a model of two trusted programs.
+
+1. Ada and Noor both ask for a duration. Hold both replies. Deliver Noor's 30 seconds
+   before Ada's 5 minutes. Each job accepts its own answer. Giving Noor's reply to
+   Ada fails even though the type fits. So do changing just the value, replacing the
+   provider, dropping a sender, or returning an answer with no saved entry.
+2. Change the source to 60 seconds. Two repeats of Noor's request get 30 seconds.
+   A new job gets 60 seconds. Three distinct requests left three rows and read the
+   source three times. Reusing an id for a different job failed.
+
+The fixture can compare a reply with an authoritative row. It cannot tell whether the
+provider was right to save that row. SQLite serializes the transactions. The replies
+overlap, the source reads run locally, and the simulated sender and provider have no
+actual sign-in or permissions. A trusted owner would have to protect writes to that
+record. The test exercises neither a remote Inbox nor an actual actor replacement.
 
 ## The familiar systems
 
