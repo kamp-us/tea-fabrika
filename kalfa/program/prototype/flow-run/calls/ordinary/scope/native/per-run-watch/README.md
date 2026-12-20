@@ -89,6 +89,11 @@ that each request keeps its own age. They also check that a 60-second minimum bl
 the 30-second call before any handler load or simulated PR creation. The fixed example
 goes through publication and preflight only.
 
+One test swaps the selected listener for a local one without changing the declaration
+or the call. A 30-second limit works at a 30-second minimum. Add one nanosecond to the
+minimum and the call stops before a PR opens. Changing the input, event or protocol
+version, or returning only one answer, also stops the call.
+
 ## What this leaves open
 
 On [#3764](https://github.com/kamp-us/tea-fabrika/issues/3764), see the decisions on

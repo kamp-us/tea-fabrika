@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { Duration, Schema } from "effect";
+import { Duration, Predicate, Schema } from "effect";
 
 import { invoke, parseCall, prompts, read } from "./calls.ts";
 import * as Entry from "./ChangeRequest.ts";
@@ -11,7 +11,7 @@ import * as Program from "./program.ts";
 import { publish } from "./publish.ts";
 import { ReviewWatch } from "./ReviewWatch.ts";
 import { run } from "./run.ts";
-import type { Assert, Matches } from "./verify.ts";
+import type { Checked } from "./verify.ts";
 
 const document = read("changerequest");
 const active = read("ten-seconds");
@@ -27,6 +27,13 @@ test("one published watch keeps an argument name, with no invocation's value", (
   assert.deepEqual(built.watches[0]?.maxAge, { argument: "reviewMaxAge" });
   assert.deepEqual(built.args, { reviewMaxAge: { type: "Duration" } });
   assert.deepEqual(JSON.parse(JSON.stringify(built)), document);
+
+  const incomplete = { ChangeRequest: Entry.ChangeRequest };
+  const missing = publish(
+    // @ts-expect-error removing the public role while retaining the handler fails the build
+    incomplete satisfies Checked<typeof incomplete, typeof ChangeRequestLive>,
+  );
+  assert.deepEqual(missing.watches, []);
 });
 
 test("open PR 42 before PR 41 and keep both ages separate", async () => {
@@ -74,6 +81,34 @@ test("the 60sec live minimum blocks only the faster call before work, even when 
   assert.equal(preflight(document, old, { reviewMaxAge: Duration.seconds(60) }).length, 1);
 });
 
+test("a local listener can take the same watch up to its exact refresh limit", async () => {
+  assert.ok(Predicate.hasProperty(active, "changes") && Predicate.isObject(active.changes));
+  const local = { ...active.changes, id: "local-0" };
+  const exact = { ...local, minRefreshInterval: { seconds: 30, nanos: 0 } };
+  for (const changes of [local, exact]) {
+    const mail = await invoke(second, document, { changes }, () => 42);
+    assert.deepEqual(mail, [{ listenerId: "local-0", pullRequest: 42, maxAge: thirty }]);
+  }
+
+  let opened = 0;
+  const attempt = (change: object) =>
+    invoke(second, document, { changes: { ...exact, ...change } }, () => ++opened);
+  for (const mismatch of [
+    { event: "pushed" },
+    { input: "watch_pushes" },
+    { protocol: "review-updates.v2" },
+    { continuing: false },
+  ]) {
+    await assert.rejects(attempt(mismatch), /Incompatible listener for changes/);
+  }
+  await assert.rejects(
+    attempt({ minRefreshInterval: { seconds: 30, nanos: 1 } }),
+    /needs 30s, local-0 minimum/,
+  );
+  assert.equal(opened, 0);
+  assert.deepEqual(active, read("ten-seconds"));
+});
+
 test("the same lookup works for a fixed age, with no argument at all", () => {
   const [plan] = preflight(read("fixed"), old);
   assert.ok(plan && Duration.equals(plan.maxAge, five));
@@ -94,8 +129,19 @@ test("two duration fields never alias", () => {
   assert.ok(checked && Duration.equals(checked.maxAge, thirty));
 });
 
-test("another program's same-named argument is refused", () => {
+test("only a fixed age or a Duration argument from this program can be published", () => {
   assert.throws(() => publish({ Mixed, Current: Entry.CurrentPullRequest }), /own Duration/);
+  // The compiler and the publisher must both reject these three declarations.
+  for (const Current of [
+    // @ts-expect-error a title is not a duration
+    ReviewWatch.forRole("changes", { maxAge: Mixed.args.title }),
+    // @ts-expect-error a raw schema does not identify a declared field
+    ReviewWatch.forRole("changes", { maxAge: Schema.Duration }),
+    // @ts-expect-error arbitrary computations are not portable argument references
+    ReviewWatch.forRole("changes", { maxAge: () => five }),
+  ]) {
+    assert.throws(() => publish({ Mixed, Current }), /own Duration|fixed Duration/);
+  }
 });
 
 test("invalid, missing and untyped ages stop at the boundary", () => {
@@ -137,19 +183,6 @@ test("try_once can reuse the builder and a different age", async () => {
   );
   assert.ok(mail && Duration.equals(mail.maxAge, Duration.seconds(90)));
 });
-
-// Negative type cases are never executed. The build must diagnose each line.
-export function rejectInvalidReferences() {
-  // @ts-expect-error a title is not a duration
-  ReviewWatch.forRole("changes", { maxAge: Mixed.args.title });
-  // @ts-expect-error a raw schema does not identify a declared field
-  ReviewWatch.forRole("changes", { maxAge: Schema.Duration });
-  // @ts-expect-error arbitrary computations are not portable argument references
-  ReviewWatch.forRole("changes", { maxAge: () => five });
-}
-type AbsentRole = Matches<Pick<typeof Entry, "ChangeRequest">, typeof ChangeRequestLive>;
-// @ts-expect-error removing the public role while retaining the handler fails the build
-export type MissingExport = Assert<AbsentRole>;
 
 test("a stale fixed declaration cannot pass as a reference merely because today's value matches", async () => {
   let opened = 0;

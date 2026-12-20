@@ -59,7 +59,7 @@ function durationField(field: Schema.Top) {
 }
 
 // A link must name the exact local argument, never another program's same-named field.
-export function describeAge(args: Fields, source: unknown) {
+function describeAge(args: Fields, source: unknown) {
   if (Duration.isDuration(source)) return duration(source);
   if (!Schema.isSchema(source)) throw Error("Expected a fixed Duration or an argument");
   const name = Schema.resolveAnnotationsKey(source)?.argument;
