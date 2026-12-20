@@ -252,7 +252,9 @@ watch_request --request 42 as normal
   before paid work and again in the same action that saves a connection or commits a first use after replacement.
 - A watch can require a maximum age, fixed or taken from a typed startup argument. A listener started with a
   `60sec` minimum for targeted checks cannot meet `30sec`, even if the file now says `10sec`. At the age limit,
-  work that needs the answer waits for a fresh check of that watch. An unchanged answer counts.
+  work that needs the answer waits for a fresh check of that watch. A notification prompts the listener to check
+  again. A successful read that confirms the same answer renews that watch without another change event.
+  Receiving an old message cannot renew it.
 
 ### Inspecting a program
 
@@ -262,8 +264,8 @@ in `/bin`. At the prompt each becomes a step in the room's flow. There is no aut
 These prompt examples assume `use land, try_once`. A script [brings in](#bringing-names-in) the programs it calls,
 including `help` and `deps`, as well as the scripts it inspects.
 
-- `help --program land` shows short help and lists each required role once. `help --process @land` describes
-  the process named `land`.
+- `help --program land` shows short help and lists each required role once. `help --process @land` assumes a
+  process named `land` is running. To inspect the running process named `t7` above, use `help --process @t7`.
 - `deps --program land` shows who uses what and where each limit comes from. The path
   `land → build → push → changerequest` traces those uses to the review watch. A new run on the same open pull
   request uses [the same branch writer](https://github.com/kamp-us/tea-fabrika/issues/3512#issuecomment-7729177149).
