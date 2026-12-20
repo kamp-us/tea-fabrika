@@ -225,7 +225,8 @@ watch_request --request 42 as normal
 
 - `as` names a process. `with` supplies an actor for one step and its descendants. Only `trial` uses `@sandbox`.
   It needs no project listener. If `@sandbox` fails its check, `trial` cannot fall back to the project.
-  A local step named `changes` cannot redirect either call.
+- This caller inherits the need. It can name a local step `changes` without redirecting either call.
+  The checker refuses `use @changes` and `as changes` in the same scope because both claim the name directly.
 - With no enclosing binding, `normal` needs `@changes` in the project's
   [start file](https://github.com/kamp-us/tea-fabrika/issues/3725#issuecomment-7833320642). A project with only
   `@github` would need an explicit `with { changes: @github }` on that call. If a required project line is missing,
@@ -245,6 +246,9 @@ watch_request --request 42 as normal
 [`help` and `deps`](https://github.com/kamp-us/tea-fabrika/issues/3764) are ordinary programs. At the prompt each
 becomes a step in the room's flow. There is no automatic `--help` alias.
 
+These prompt examples assume `use land, try_once`. A script [brings in](#bringing-names-in) the programs it calls,
+including `help` and `deps`, as well as the scripts it inspects.
+
 - `help --program land` shows short help and lists each required role once. `help --process @land` describes
   the process named `land`.
 - `deps --program land` shows the path to each use and where its limits come from. For example, follow
@@ -255,6 +259,12 @@ Both programs check read access. For `--program`, they use the checker's declara
 selected. Neither starts that program, reads live settings or checks whether a listener is ready.
 
 ### When a launch waits
+
+For this launch, Ada supplies the project's `@github` listener for the `changes` role at the prompt.
+
+```text
+land --ticket 7 --builder @forge --reviewer @scout with { changes: @github } as t7
+```
 
 Ada gets her prompt back at once. [What she can do](https://github.com/kamp-us/tea-fabrika/issues/3751#issuecomment-7864058046)
 depends on what each computer has saved. Closing the prompt leaves the request or the run in place.
@@ -274,8 +284,8 @@ depends on what each computer has saved. Closing the prompt leaves the request o
   the sender can get [`NoProcess`](https://github.com/kamp-us/tea-fabrika/issues/3645#issuecomment-7835843998).
   A receipt or final refusal stands even after someone reuses the name. A timeout alone never starts a second
   run. A direct input still needs the original target id and, for an answer, the original question.
-- In this example, steps inside `land.fab` [need the project's `@github`](https://github.com/kamp-us/tea-fabrika/issues/3751#issuecomment-7863465465)
-  for pushes and CI results. If someone stopped the listener and the root program is unavailable, the launch
+- If someone stopped [the listener for pushes and CI results](https://github.com/kamp-us/tea-fabrika/issues/3751#issuecomment-7863465465)
+  and the root program is unavailable, the launch
   [waits on Ada's computer](https://github.com/kamp-us/tea-fabrika/issues/3683#issuecomment-7836546020).
   When the root recovers, it checks the start file again. A missing line for the listener means the launch
   is refused.

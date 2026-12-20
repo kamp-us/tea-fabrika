@@ -97,8 +97,9 @@ name is not an actor, and neither is a program or a room.
 _Avoid_: member, which is who joined a room (Rooms); subject, which holds a relation (Permissions); target, recipient
 
 **Name**:
-A label people type for an **actor**, given to a **process** with `as` in a **flow** or at the top.
-A **binding** can follow a project name until first use, while a saved send keeps the process's **id**.
+A label people type for an **actor** in a **flow** or at the top. A **room** scopes no names. A **step** may
+leave out `as`, starting an unnamed **process** that `@` cannot reach. A direct send or **edge** looks up the name
+once, when the **line** is read, and keeps the process's **id**.
 _Avoid_: address, handle, alias; id, which is what a process is (Program)
 
 **Released**:
@@ -138,8 +139,9 @@ any unmet requirements from nested **steps** before work starts.
 _Avoid_: actor name, permission, argument
 
 **Binding**:
-The choice of **actor** for a **role** in one **step** and its descendants. The caller can write
-`with { changes: @sandbox }` or leave the role to the project's `@changes`.
+The choice of **actor** for a **role** in one **step** and its descendants, supplied by the caller
+(`with { changes: @sandbox }`) or by the project (`@changes`). A project binding follows the chosen **name**
+until first use.
 _Avoid_: alias, permission, key binding
 
 **Freshness**:
