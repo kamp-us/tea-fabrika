@@ -200,5 +200,7 @@ It covers one run by default or stands until withdrawn, without changing the age
 _Avoid_: auto mode, permission, blanket approval
 
 **Session**:
-A session in Agents' sense, with one sender added: one per agent, per person who asks, per room.
+A **harness** session with one **sender**, for one **agent** and one asker in one **room**. In a later run on
+the same open change, the same asker may start fresh or continue that session in its original folder with the
+agent in the same role.
 _Avoid_: thread, context, memory
