@@ -17,13 +17,13 @@ One thing said in a room. It stays in the room, in order, with who said it, and 
 _Avoid_: message (Program's word for what one process is sent), comment, chat line
 
 **Unread post**:
-A **Post** that still counts as unread for a person until they explicitly mark it read. Receiving, opening, printing,
-reading, closing or reconnecting leaves it unread.
+A **Post** in a member's count of posts they have yet to mark read. Opening the room leaves the count alone, and two
+posts can both be unread even when only one mentions the member.
 _Avoid_: unseen post, flagged post
 
 **Mark read**:
-A person's explicit act of clearing an unread reminder, keeping the **Post** in the room and answering no question.
-Access to read the room is a separate matter.
+An explicit act that clears the reminder for a **Post** and keeps the post in the room. It answers no waiting
+question and changes no permission to read the room.
 _Avoid_: open, acknowledge a question, grant read access
 
 **Member**:
