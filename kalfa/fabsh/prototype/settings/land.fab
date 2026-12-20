@@ -1,0 +1,35 @@
+from /packs/fabrika use build, ci, review, deliver
+use @github
+use @config
+
+args   --ticket build.ticket
+       --builder build.by
+       --reviewer review.by
+       --reviewMaxAge = @config.reviewMaxAge
+inputs fix builder.fix
+outputs done    { head }
+        stopped {}
+
+// The builder and its children use @github for changes in this run.
+build --ticket $ticket --by $builder --reviewMaxAge $reviewMaxAge with { changes: @github } as builder
+ci as ci
+review --by $reviewer as reviewer
+deliver as merger
+
+@builder: pushed    -> @ci.check
+@builder: stuck     -> @builder.fix { notes: why } max 1
+                       then -> stopped!
+@ci: passed         -> @reviewer.check
+@ci: failed         -> @builder.fix { notes: why } max 3 per @reviewer: changes
+                       then -> stopped!
+@ci: canceled       -> stopped!
+@reviewer: changes  -> @builder.fix max 2
+                       then -> ? -> @builder.fix
+@reviewer: approved -> @merger.ready
+@reviewer: stuck    -> stopped!
+@merger: landed     -> done!
+@merger: failed     -> @builder.fix { notes: why } max 1
+                       then -> stopped!
+@merger: replaced   -> @ci.check max 3
+                       then -> stopped!
+@merger: withdrawn  -> stopped!
