@@ -3,7 +3,7 @@
 function fail(at, message, code = "syntax") {
   throw { code, message, start: at.start, end: at.end };
 }
-function scan(text, origin) {
+function scan(text, origin, delimiters = "") {
   const tokens = [],
     errors = [];
   let i = 0,
@@ -11,13 +11,18 @@ function scan(text, origin) {
   const offset = (j) => (origin ? origin[j] : j);
   const newline = (c) => c === "\n" || c === "\r";
   const space = (c) => c === " " || c === "\t";
-  const mark = (c) => c !== undefined && "{}:,?!".includes(c);
+  // Only a token boundary can open a step. Keep punctuation inside existing
+  // words (including a room path) when no matching close is pending.
+  let depth = 0;
+  const mark = (c) =>
+    c !== undefined && ("{}:,?!".includes(c) || (depth > 0 && c === delimiters[1]));
   while (i < text.length) {
     const a = i,
       c = text[i++];
     const emit = (kind, extra = {}) =>
       tokens.push({ kind, value: text.slice(a, i), start: offset(a), end: offset(i), ...extra });
     if (newline(c)) {
+      depth = 0;
       if (c === "\r" && text[i] === "\n") i++;
       emit("break");
       first = true;
@@ -79,7 +84,13 @@ function scan(text, origin) {
       emit("sign");
       continue;
     }
+    if (c === delimiters[0]) {
+      depth++;
+      emit("sign");
+      continue;
+    }
     if (mark(c)) {
+      if (depth > 0 && c === delimiters[1]) depth--;
       emit("sign");
       continue;
     }
@@ -102,8 +113,9 @@ function scan(text, origin) {
   return { tokens, errors, end: offset(i) };
 }
 
-function parseFab(source, entry, origin) {
-  const { tokens, errors, end } = scan(source, origin);
+function parseFab(source, entry, origin, delimiters = "") {
+  const [open, close] = delimiters;
+  const { tokens, errors, end } = scan(source, origin, delimiters);
   const stream = tokens.filter((t) => t.kind !== "space" && t.kind !== "comment");
   const eof = { kind: "end", value: "", start: end, end };
   let i = 0;
@@ -165,15 +177,23 @@ function parseFab(source, entry, origin) {
       if (key.end === peek().start && !lineEnd())
         fail(peek(), "Separate the argument and value with a space.");
       if (flag() || lineEnd()) fail(peek(), "Give " + key.value + " a value.");
-      const t = peek();
-      if (t.kind === "quoted") pop();
+      let t = peek();
+      if (open && at(open)) {
+        const left = pop();
+        const child = line();
+        if (child.kind !== "start" || child.alias)
+          fail(child.alias ?? left, "Supply one unnamed step.");
+        const right = want(close);
+        t = { kind: "step", child, start: left.start, end: right.end };
+      } else if (t.kind === "quoted") pop();
       else if (t.value.startsWith("@")) name("@");
       else if (t.value.startsWith("$")) name("$");
       else {
         word("a value");
         if ([...t.value].some((c) => ";&|<>`$()".includes(c))) fail(t, "Quote this value.");
       }
-      if (peek().start === t.end && !lineEnd()) fail(peek(), "Separate values with a space.");
+      if (peek().start === t.end && !lineEnd() && !(close && at(close)))
+        fail(peek(), "Separate values with a space.");
       fields.push({ key, value: t });
     }
     return fields;
@@ -358,8 +378,8 @@ function normalize(tree) {
       : [line],
   );
 }
-function readFab(source, entry = "script", origin) {
-  const tree = parseFab(source, entry, origin);
+function readFab(source, entry = "script", origin, delimiters = "") {
+  const tree = parseFab(source, entry, origin, delimiters);
   const nodes = normalize(tree),
     errors = [...tree.errors];
   const inputs = nodes.filter((n) => n.kind === "inputs").flatMap((n) => n.items);
@@ -376,9 +396,13 @@ function readFab(source, entry = "script", origin) {
       seen.add(key.value);
     }
   }
-  for (const n of nodes) {
+  function checkNames(n) {
     distinct(n.fields);
     distinct(n.bindings);
+    for (const { value } of n.fields ?? []) if (value.kind === "step") checkNames(value.child);
+  }
+  for (const n of nodes) {
+    checkNames(n);
     distinct(n.items);
     for (const t of [n.to, n.cap?.otherwise]) {
       distinct(t?.map);
