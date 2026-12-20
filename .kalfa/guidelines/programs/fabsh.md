@@ -243,6 +243,9 @@ watch_request --request 42 as normal
 - Before paid work, the checker follows each use without loading handlers. It checks the versioned operation, typed
   fields, answers and continuing events. If a listener offers only pushes, the refusal points to the step that needs
   review updates.
+- Two valid edges can [form an uncapped loop](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7863821371)
+  when different names resolve to the same processes. Check the combined edges and caps across flows by process id
+  before work and again in the same action that records a connection or changes its recipient.
 - A watch can require a maximum age, fixed or taken from a typed startup argument. A listener started with a
   `60sec` minimum for targeted checks cannot meet `30sec`, even if the file now says `10sec`. At the age limit,
   work that needs the answer waits for a fresh check of that watch. An unchanged answer counts.
