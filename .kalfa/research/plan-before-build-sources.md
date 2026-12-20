@@ -1,0 +1,33 @@
+---
+summary: How coding agents hand off a plan, how build systems reuse finished work, and what a lost reply means for a paid turn.
+---
+
+# Planning before a paid build
+
+Read on 2026-12-20 for [the first-run planning question](https://github.com/kamp-us/tea-fabrika/issues/3787).
+
+## Planning and implementation
+
+- VS Code's Copilot Plan agent starts from the desired result, constraints and checks. It researches the project, asks questions and writes a plan naming the affected code and tests. The person can implement in the current session, save the plan alone or attach the saved plan to a new session. A new agent can read the agreed work from the saved plan alone. The product's review controls distinguish plan approval from permission to perform actions. [VS Code planning documentation](https://code.visualstudio.com/docs/agents/run/planning).
+- OpenAI's account of a 25-hour Codex run separates the desired outcome, a plan file, implementation instructions and a progress log. The implementation instructions refer back to the plan and require checks at each milestone. Codex also has a native planning mode which can ask questions. This is an example of saved work guiding subsequent turns, with no claim about automatic proof that the plan is still valid. [OpenAI's long-horizon task example](https://developers.openai.com/blog/run-long-horizon-tasks-with-codex).
+- Claude Code's ordinary workflow starts with a task description and can plan, implement and verify it. Its separate plan permission mode explores before work starts. A resumed session remembers its conversation, but resumption alone cannot prove whether a particular paid request finished. [Claude Code overview](https://code.claude.com/docs/en/overview), [how Claude Code works](https://code.claude.com/docs/en/how-claude-code-works).
+
+## Saving and reusing work
+
+- Terraform has two paths to the same apply operation. Without a saved plan, it plans first. With a saved plan, it executes that plan. The file contains the configuration, the state it applies to and its variables. In HCP Terraform, an intervening state change discards an outstanding saved plan. Its automation guide also explains the need to preserve the plan's working directory, provider versions and applicable credentials. [Apply command](https://developer.hashicorp.com/terraform/cli/commands/apply), [automation guide](https://developer.hashicorp.com/terraform/tutorials/automation/automate-terraform), [saved plan rules](https://developer.hashicorp.com/terraform/enterprise/workspaces/run/modes-and-options#saved-plans).
+- Mokhov, Mitchell and Peyton Jones compare Make, Shake and Bazel in _Build Systems à la Carte_. Shake can stop a rebuild early when recompilation produces an unchanged output. Bazel can reuse a previous build result indexed by the input hashes. Figure 3 shows a source comment changing while the object file remains the same. Figure 4 shows a changed dependency requiring a rebuild of only the affected outputs. [Paper, sections 2.3 and 2.4](https://simon.peytonjones.org/assets/pdfs/build-systems-original.pdf#page=5).
+- This repo already distinguishes two keys. A pipeline step's key names the inputs to finished work, while a tool's key identifies the original delivery and use. The earlier design also calls for a cheap check before paying to repeat work and explicitly recognizes that an agent can produce different results on the same inputs. A person is asked for a judgment and does not ordinarily sign the plan. [Pipeline guidelines](../guidelines/practice/pipeline.md#resume-never-redo), [step keys](../guidelines/practice/pipeline.md#a-pipeline-steps-cache-key).
+
+## Recovering a lost reply
+
+- Temporal records completed activities and retries an unfinished one. Its documentation gives the awkward case where work succeeds and its worker crashes before reporting. Temporal may run it twice, even though the workflow sees one completion. Preventing two charges requires the service performing the paid action to recognize the same request key across attempts. [Temporal activity definition](https://docs.temporal.io/activity-definition).
+- That guarantee is real where the receiving service implements it. Stripe's API stores the result under the request key so a retry can recover the earlier outcome. [Stripe's account of idempotency](https://stripe.com/blog/idempotency). Keeping a conversation ID does not provide this guarantee by itself. Codex's documented app-server interface distinguishes a completed turn from a failed or interrupted one and can reopen a saved thread. [Codex app-server guide](https://learn.chatgpt.com/docs/app-server).
+- Our [paid-turn ruling](https://github.com/kamp-us/tea-fabrika/issues/3763#issuecomment-7865580672) already requires a lookup of the original turn, keeps charges with their original attempts and asks before an uncertain replacement. [The later-session ruling](https://github.com/kamp-us/tea-fabrika/issues/3771#issuecomment-7881221509) separately checks access, worktree and continuing work before a new run may use it.
+
+## What this suggests for the first run
+
+The [first-run script](https://github.com/kamp-us/tea-fabrika/issues/3787#issuecomment-7895504437) can use the [standalone planner](https://github.com/kamp-us/tea-fabrika/issues/3787#issuecomment-7895457262) or take an existing plan. These sources suggest checking exactly what the plan used. Give Forge and the independent reviewer the same identified plan, applicable requirements and source references. An ordinary comment that changes no planning input need not buy a new plan. A changed acceptance criterion needs a validity check before work continues, even if the old planner's answer arrives late. Save that answer with its actual inputs and turn, and account for its cost. If a restart finds a successful eligible plan, it can use the saved result. If the answer is missing, recover the original turn or wait on the uncertain outcome before a replacement. A fix on the same change can still use that plan while the requirements and planning assumptions hold.
+
+## What this cannot tell us
+
+Copilot's and Terraform's approval policies are product choices. Fabrika already has its own rule for when to ask a person. A language model's plan is prose and may depend on facts a program cannot extract. Early cutoff in a compiler does not establish that a comment is irrelevant or that a stale plan is sound. None of these sources proves that the two supported agent harnesses can recover a paid turn across the Mac's crash, or that the completed plan has caught contradictions. Those require first-run checks and [the separate plan checker work](https://github.com/kamp-us/tea-fabrika/issues/3677). No paid model runs were made for this note.
