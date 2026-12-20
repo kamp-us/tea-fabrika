@@ -396,6 +396,11 @@
         margin-top: 18px;
         padding-top: 12px;
       }
+      .simulation {
+        font-size: 13px;
+        color: var(--muted);
+        margin: 18px 0 9px;
+      }
       #free-actions {
         margin-top: 11px;
       }
@@ -446,11 +451,11 @@
     </style>
   </head>
   <body>
-    <header><b>fabsh / first day</b><span>Local prototype</span></header>
+    <header><b>fabsh / first day</b><span>Project-hosted trial</span></header>
     <main>
       <h1>Your first change</h1>
       <p class="intro">
-        Can you learn how this project ships a change without touching the real one?
+        Can one project host a practice release and a real job without the two getting mixed up?
       </p>
       <div class="board">
         <section class="room" aria-label="Room">
@@ -494,7 +499,7 @@
               <h2>Change preview</h2>
               <span class="caption" id="change-id"></span>
             </div>
-            <p id="change-empty">Try a copy to see the change here.</p>
+            <p id="change-empty">Start practice to see a sample change here.</p>
             <div id="change" hidden>
               <h3 id="change-title"></h3>
               <p id="change-stage"></p>
@@ -530,10 +535,13 @@
         <details id="free">
           <summary>Free play · all available actions</summary>
           <div id="free-actions" class="actions"></div>
+          <p class="simulation">Simulate other people and failures</p>
+          <div id="conditions" class="actions"></div>
         </details>
       </section>
       <footer>
-        Everything runs in this page. Your actions change a sample room, and reloading starts over.
+        Offline simulation. Guide turns, permissions and the shared job are examples. Reopen
+        restores this page’s saved state. Reload resets everything.
       </footer>
     </main>
     <script>
@@ -847,7 +855,20 @@
           do {
             if (kind === "args") {
               const key = name("--");
-              items.push({ key, type: !lineEnd() && !flag() ? qualified() : null });
+              const type = !lineEnd() && !flag() && !at("=") ? qualified() : null;
+              let fallback = null;
+              if (eat("=")) {
+                if (lineEnd() || flag()) fail(peek(), "Give a default after =.");
+                if (peek().kind === "word" && peek().value.startsWith("@")) {
+                  fallback = { kind: "read", operation: qualified(true) };
+                } else if (
+                  peek().kind === "quoted" ||
+                  (peek().kind === "word" && !at("=") && !peek().value.startsWith("$"))
+                ) {
+                  fallback = { kind: "literal", token: pop() };
+                } else fail(peek(), "Expected a literal or @actor.operation.");
+              }
+              items.push({ key, type, fallback });
             } else if (kind === "inputs") items.push({ key: name(), input: qualified() });
             else {
               const key = name();
@@ -1181,13 +1202,14 @@
       // Throwaway lesson runner. Both programs write only to this in-memory sample.
 
       const lessonInputs = {
-        "change.write": { key: "title", value: "Fix the login typo" },
-        "change.choose": { key: "reviewer", value: "scout" },
-        "change.release": { key: null, value: null },
+        "change.write": { key: "title" },
+        "change.choose": { key: "reviewer" },
+        "change.release": { key: null },
       };
 
       function lessonContext(change) {
         return {
+          runId: change.runId,
           changeId: change.id,
           revision: change.revision,
           title: change.title,
@@ -1204,20 +1226,26 @@
 
       function lessonEmit(state, event) {
         const to = state.edges[event];
+        if (to === "stopped!") return { ...state, question: null, stopped: true };
         if (to === "done!") {
           return { ...state, question: null, done: true };
         }
+        const step = state.step + 1;
         const input = state.inputs[to];
         const { key } = lessonInputs[to];
         const hint = key
           ? key === "title"
             ? "Correct the ticket title."
-            : "Choose scout as the reviewer."
-          : "Release the approved change.";
+            : "Choose scout or robin."
+          : event === "@ticket:mismatch"
+            ? "Change 7 is still open. Try again?"
+            : "Release the approved change.";
         return {
           ...state,
+          step,
           question: {
-            id: `${state.runId}/${event}/${state.change.revision}`,
+            id: state.runId + "/q" + step,
+            event,
             input,
             key,
             hint,
@@ -1231,22 +1259,29 @@
         const { nodes, errors } = readFab(source);
         if (errors.length) return { error: errors[0].message };
         const imports = [];
-        const starts = [];
+        const starts = new Map();
         const inputs = {};
         const edges = {};
         let output = false;
         const refusal = {
-          error: "This lesson only runs the two practice programs and their three lesson edges.",
+          error:
+            "This copy only has the sample programs. It cannot start the other steps in this lesson.",
         };
         for (const node of nodes) {
           switch (node.kind) {
             case "import":
-              if (node.room !== "/packs/practice") return refusal;
+              if (node.room !== "/bin/samples") return refusal;
               imports.push(node.name.value);
               break;
             case "start":
-              if (node.fields.length || node.bindings.length || !node.alias) return refusal;
-              starts.push(node.program.value + " as " + node.alias.value);
+              if (node.fields.length !== 1 || node.bindings.length || !node.alias) return refusal;
+              if (node.fields[0].key.value !== "--title" || node.fields[0].value.kind !== "quoted")
+                return refusal;
+              if (starts.has(node.program.value)) return refusal;
+              starts.set(node.program.value, {
+                name: node.alias.value,
+                title: node.fields[0].value.value,
+              });
               break;
             case "inputs":
               for (const item of node.items) {
@@ -1257,11 +1292,14 @@
               }
               break;
             case "outputs":
-              if (output || node.items.length !== 1) return refusal;
+              if (output || node.items.length !== 2) return refusal;
               if (
                 node.items[0].key.value !== "done" ||
                 node.items[0].fields.length !== 1 ||
-                node.items[0].fields[0].value !== "title"
+                node.items[0].fields[0].value !== "title" ||
+                node.items[1].key.value !== "stopped" ||
+                node.items[1].fields.length !== 1 ||
+                node.items[1].fields[0].value !== "why"
               )
                 return refusal;
               output = true;
@@ -1269,10 +1307,16 @@
             case "edge": {
               const event = node.actor.value + ":" + node.event.value;
               if (node.cap || node.to.map || Object.hasOwn(edges, event)) return refusal;
-              if (node.to.kind === "question") {
+              if (
+                node.to.kind === "send" &&
+                event === "@change:landed" &&
+                node.to.input.value === "@ticket.check"
+              ) {
+                edges[event] = "ticket.check";
+              } else if (node.to.kind === "question" && node.to.input.value !== "@ticket.check") {
                 edges[event] = node.to.input.value.slice(1);
-              } else if (node.to.kind === "ending" && node.to.event.value === "done") {
-                edges[event] = "done!";
+              } else if (node.to.kind === "ending") {
+                edges[event] = node.to.event.value + "!";
               } else return refusal;
               break;
             }
@@ -1286,43 +1330,55 @@
           imports.length !== 2 ||
           !imports.includes("sample_ticket") ||
           !imports.includes("practice_change") ||
-          starts.length !== 2 ||
-          !starts.includes("sample_ticket as ticket") ||
-          !starts.includes("practice_change as change") ||
+          starts.size !== 2 ||
+          starts.get("sample_ticket")?.name !== "ticket" ||
+          starts.get("practice_change")?.name !== "change" ||
           !output ||
           Object.keys(inputs).length !== 2 ||
           !["change.write", "change.choose"].includes(opening) ||
           !Object.hasOwn(inputs, opening) ||
           !Object.hasOwn(inputs, "change.release") ||
-          Object.keys(edges).length !== 3 ||
+          Object.keys(edges).length !== 6 ||
+          edges["@ticket:conflict"] !== "stopped!" ||
           edges["@change:approved"] !== "change.release" ||
-          edges["@change:landed"] !== "done!"
+          edges["@change:landed"] !== "ticket.check" ||
+          edges["@ticket:verified"] !== "done!" ||
+          edges["@ticket:mismatch"] !== "change.release"
         )
           return refusal;
 
+        const title = starts.get("sample_ticket").title,
+          goal = starts.get("practice_change").title;
+        if (!goal.trim() || !title.trim() || (opening === "change.choose" && title !== goal))
+          return refusal;
         const change = {
+          runId,
           id: 7,
-          title: opening === "change.choose" ? "Fix the login typo" : "Fix the logni typo",
+          title,
           reviewer: null,
           revision: 1,
           landed: false,
         };
         return lessonEmit(
-          { runId, change, inputs, edges, approved: null, done: false },
+          {
+            runId,
+            change,
+            goal,
+            inputs,
+            edges,
+            step: 0,
+            approved: null,
+            done: false,
+            stopped: false,
+            pending: null,
+            attempts: [],
+          },
           "@ticket:opened",
         );
       }
 
-      // The program under practice reports an event and writes to a toy store.
-      // Its report and what the next read finds are separate.
-      function lessonPracticeRelease(change, wrong) {
-        const landed = { ...change, revision: change.revision + 1, landed: true };
-        const store = new Map([[change.id, wrong ? change : landed]]);
-        if (wrong) store.set(8, { ...landed, id: 8 });
-        return { event: "@change:landed", store };
-      }
-
-      function respond(lesson, questionId, line, wrong = false) {
+      // Consuming a question and checking the effect are different moments.
+      function answerLesson(lesson, questionId, line) {
         const { question, change, approved } = lesson;
         if (!question || question.id !== questionId)
           return { error: "This answer belongs to a different or closed question." };
@@ -1340,20 +1396,31 @@
         )
           return { error: "Answer this question with @t7 " + question.input + "." };
 
-        const { key, value } = lessonInputs[question.destination];
+        const { key } = lessonInputs[question.destination];
         if (key !== null) {
           const field = answer.fields[0];
           if (
             answer.fields.length !== 1 ||
             field.key.value !== "--" + key ||
             field.value.kind === "step" ||
-            field.value.value !== value
+            (key === "title"
+              ? field.value.value !== lesson.goal
+              : !["scout", "robin"].includes(field.value.value))
           )
-            return { error: "Give the exact " + key + ": " + value + "." };
+            return {
+              error:
+                key === "title"
+                  ? "Try --title " + JSON.stringify(lesson.goal) + "."
+                  : "Try --reviewer scout or --reviewer robin.",
+            };
 
           // The practice program applies the input and reports approval of this revision.
           const written = { ...change, [key]: field.value.value, revision: change.revision + 1 };
-          const expected = { ...change, [key]: value, revision: change.revision + 1 };
+          const expected = {
+            ...change,
+            [key]: key === "title" ? lesson.goal : field.value.value,
+            revision: change.revision + 1,
+          };
           if (!lessonSameContext(written, lessonContext(expected)))
             return { error: "The practice change could not be read back after the write." };
           return lessonEmit(
@@ -1371,28 +1438,95 @@
         if (!approved || !lessonSameContext(change, approved))
           return { error: "Release needs the exact approved revision." };
 
-        // A reported landed event is insufficient. Check the independent store read.
+        return { ...lesson, question: null, pending: { questionId, expected: approved } };
+      }
+
+      function checkLesson(lesson, receipt) {
+        const { change, pending } = lesson;
+        if (
+          !pending ||
+          pending.questionId !== receipt.questionId ||
+          !lessonSameContext(change, pending.expected) ||
+          lesson.edges["@change:landed"] !== "ticket.check"
+        ) {
+          return { error: "No matching release is waiting for this result." };
+        }
+        const { questionId, reported, written, stored } = receipt;
         const expected = { ...change, landed: true, revision: change.revision + 1 };
-        const { event, store } = lessonPracticeRelease(change, wrong);
-        const stored = store.get(question.context.changeId);
-        if (!stored || !lessonSameContext(stored, lessonContext(expected)))
-          return {
-            error:
-              "The program reported success, but the stored change did not match the approved change.",
-          };
-        return lessonEmit({ ...lesson, change: stored }, event);
+        const matches =
+          reported === change.id &&
+          written === change.id &&
+          stored &&
+          lessonSameContext(stored, lessonContext(expected));
+        // A definite no-write for this attempt is different from changing the wrong
+        // item or losing the reply. Only the first case permits asking again.
+        const missed =
+          written === null &&
+          reported !== change.id &&
+          stored &&
+          lessonSameContext(stored, pending.expected);
+        const conflict = Number.isInteger(written) && written !== change.id;
+        if (!matches && !missed && !conflict)
+          return { error: "Cannot confirm what happened. Check the original release again." };
+        const attempts = [
+          ...lesson.attempts,
+          { questionId, reported, written, verified: Boolean(matches) },
+        ];
+        const next = { ...lesson, pending: null, attempts, change: matches ? stored : change };
+        if (conflict)
+          return lessonEmit(
+            {
+              ...next,
+              why:
+                "Practice changed " +
+                written +
+                " instead of " +
+                change.id +
+                ". Stop and inspect both changes.",
+            },
+            "@ticket:conflict",
+          );
+        return lessonEmit(next, matches ? "@ticket:verified" : "@ticket:mismatch");
+      }
+
+      // The offline page checks a sample map. The separate CLI checks SQLite.
+      function respond(lesson, questionId, line, outcome = "normal") {
+        const next = answerLesson(lesson, questionId, line);
+        if (!next.pending) return next;
+        const { change } = next;
+        const board = new Map([[change.id, change]]);
+        const written = outcome === "wrong" ? null : outcome === "conflict" ? 8 : change.id;
+        if (written !== null)
+          board.set(written, {
+            ...change,
+            id: written,
+            revision: change.revision + 1,
+            landed: true,
+          });
+        return checkLesson(next, {
+          questionId,
+          reported: outcome === "wrong" ? 8 : change.id,
+          written,
+          stored: board.get(change.id),
+        });
       }
 
       const published =
-        "from /packs/practice use sample_ticket, practice_change\n\ninputs  write   change.write\n        release change.release\noutputs done    { title }\n\nsample_ticket as ticket\npractice_change as change\n\n@ticket: opened   -> ? -> @change.write\n@change: approved -> ? -> @change.release\n@change: landed   -> done!\n";
+        'from /bin/samples use sample_ticket, practice_change\n\ninputs  write   change.write\n        release change.release\noutputs done    { title }\n        stopped { why }\n\nsample_ticket --title "Fix the logni typo" as ticket\npractice_change --title "Fix the login typo" as change\n\n@ticket: opened   -> ? -> @change.write\n@change: approved -> ? -> @change.release\n@change: landed   -> @ticket.check\n@ticket: verified -> done!\n@ticket: mismatch -> ? -> @change.release\n@ticket: conflict -> stopped!\n';
       const revised =
-        "from /packs/practice use sample_ticket, practice_change\n\ninputs  choose  change.choose\n        release change.release\noutputs done    { title }\n\nsample_ticket as ticket\npractice_change as change\n\n@ticket: opened   -> ? -> @change.choose\n@change: approved -> ? -> @change.release\n@change: landed   -> done!\n";
+        'from /bin/samples use sample_ticket, practice_change\n\ninputs  choose  change.choose\n        release change.release\noutputs done    { title }\n        stopped { why }\n\nsample_ticket --title "Fix the login typo" as ticket\npractice_change --title "Fix the login typo" as change\n\n@ticket: opened   -> ? -> @change.choose\n@change: approved -> ? -> @change.release\n@change: landed   -> @ticket.check\n@ticket: verified -> done!\n@ticket: mismatch -> ? -> @change.release\n@ticket: conflict -> stopped!\n';
       const builtIn =
-        "// A local example, bundled with the tutor.\nfrom /packs/practice use sample_ticket, practice_change\n\ninputs  write   change.write\n        release change.release\noutputs done    { title }\n\nsample_ticket as ticket\npractice_change as change\n\n@ticket: opened   -> ? -> @change.write\n@change: approved -> ? -> @change.release\n@change: landed   -> done!\n";
+        'from /bin/samples use sample_ticket, practice_change\n\ninputs  write   change.write\n        release change.release\noutputs done    { title }\n        stopped { why }\n\nsample_ticket --title "Fix the welocme note" as ticket\npractice_change --title "Fix the welcome note" as change\n\n@ticket: opened   -> ? -> @change.write\n@change: approved -> ? -> @change.release\n@change: landed   -> @ticket.check\n@ticket: verified -> done!\n@ticket: mismatch -> ? -> @change.release\n@ticket: conflict -> stopped!\n';
 
       // Model only. The tiny script reader and flow above run locally.
       // Permissions, computers, guide and example of the next job are simulated.
       const guidePost = "# @guide I want to land my first change";
+      // The project hosts the rooms. A prompt knows only its learner and room id.
+      function work(s) {
+        const p = s.people[s.person],
+          room = s.rooms[p.roomId];
+        return room?.owner === s.person && room.limit === "samples" ? room : null;
+      }
       const answers = {
         write: '@t7 write --title "Fix the login typo"',
         choose: "@t7 choose --reviewer scout",
@@ -1418,7 +1552,7 @@
         const learner = () => ({
           where: "lobby",
           notes: [],
-          copy: null,
+          roomId: null,
           turn: null,
           failed: false,
         });
@@ -1426,10 +1560,12 @@
           person: "Ada",
           people: { Ada: learner(), Noor: learner() },
           edition: "project",
+          rooms: {},
+          setup: true,
           guide: false,
           allowed: false,
           pack: true,
-          writer: false,
+          writer: null,
           clock: 0,
           lateReader: false,
           lobby: [
@@ -1437,7 +1573,7 @@
               time: "09:00",
               who: "jo",
               sign: "#",
-              text: "Welcome! Try a change on your own copy, or jump straight into the project.",
+              text: "Welcome! Try a change in a practice room, or jump straight into a job.",
             },
           ],
           team: [],
@@ -1446,7 +1582,7 @@
       }
       function waitingFor(s) {
         const p = s.people[s.person];
-        if (p.where === "copy") return p.copy.lesson.question;
+        if (p.where === "copy") return work(s).lesson?.question ?? null;
         if (p.where === "team" && !s.job.fixed)
           return {
             input: "fix",
@@ -1468,7 +1604,7 @@
             String(9 + Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0")
           );
         };
-        const history = () => (p.where === "copy" ? p.copy.rows : s[p.where]);
+        const history = () => (p.where === "copy" ? work(s).rows : s[p.where]);
         function write(target, by, sign, text) {
           target.push({ time: tick(), who: by, sign, text });
         }
@@ -1485,43 +1621,109 @@
             say(
               "t7",
               "?",
-              q.key === null
-                ? "Release the approved practice change?"
-                : q.key === "title"
-                  ? "The title says “logni”. What should the title be?"
-                  : "Choose a reviewer for this change. Scout is available.",
+              q.event === "@ticket:mismatch"
+                ? "No change was written. Try releasing 7 again?"
+                : q.key === null
+                  ? "Release the approved practice change?"
+                  : q.key === "title"
+                    ? "There’s a typo in “" +
+                      work(s).lesson.change.title +
+                      "”. What should the title be?"
+                    : "Who should review this change, scout or robin?",
             );
         }
-        function visit(tutor = false) {
-          if (p.copy) {
-            p.where = "copy";
-            note("Your saved copy · " + editions[p.copy.edition] + ".");
-            return;
+        function visit(tutor = false, manual = false) {
+          if (!work(s)) {
+            if (!s.setup) {
+              note(
+                "Couldn’t set up a separate room. Nothing started. Ask the owner or go to the next job.",
+              );
+              return;
+            }
+            const id = "practice-" + (17 + Object.keys(s.rooms).length);
+            // The project checks the learner's request. Access and allowed work
+            // are part of creating the room. No guide or welcome members join it.
+            s.rooms[id] = {
+              id,
+              owner: name,
+              limit: "samples",
+              edition: s.edition,
+              source: null,
+              lesson: null,
+              rows: [],
+              last: null,
+              imported: null,
+            };
+            p.roomId = id;
+            work(s).source = copies[s.edition];
           }
-          const edition = tutor ? "tutor" : s.edition,
-            source = copies[edition];
-          const lesson = source && openLesson(source, who + "/" + edition + "/t7");
-          if (!lesson || lesson.error) {
-            p.failed = true;
-            note(
-              !lesson
-                ? "No lesson here yet. You can try the built-in tutor."
-                : "This lesson asks for a live writer. Nothing started. Try the built-in tutor.",
-            );
-            return;
-          }
-          p.copy = { edition, source, lesson, rows: [], last: null };
           p.where = "copy";
+          if (work(s).lesson) {
+            note("Back in " + work(s).id + " · " + editions[work(s).edition] + ".");
+            return;
+          }
+          if (manual) {
+            note("Your room on the project computer. Only sample programs run here.");
+            return;
+          }
+          send(tutor ? "from /bin use kalfatutor" : "from . use onboarding");
+          if (work(s).imported === (tutor ? "kalfatutor" : "onboarding"))
+            send(work(s).imported + " as t7");
+        }
+        function launch(line, n) {
+          const c = work(s);
+          if (n.kind === "import") {
+            const tutor = n.room === "/bin" && n.name.value === "kalfatutor";
+            if (!tutor && !(n.room === "." && n.name.value === "onboarding"))
+              return refuse(
+                line,
+                "A practice room can only use its approved sample programs. Nothing started.",
+              );
+            const source = tutor ? copies.tutor : c.source;
+            if (!source || openLesson(source, "preview").error) {
+              p.failed = true;
+              return refuse(
+                line,
+                source
+                  ? "This file asks for a live writer. Nothing started. The tutor is available."
+                  : "No lesson here yet. The tutor is available.",
+              );
+            }
+            c.imported = n.name.value;
+            say(who, ">", line);
+            return;
+          }
+          if (
+            n.kind !== "start" ||
+            !["onboarding", "kalfatutor"].includes(n.program.value) ||
+            n.fields.length ||
+            n.bindings.length ||
+            n.alias?.value !== "t7"
+          )
+            return refuse(line, "This room runs only the published lesson or the sample tutor.");
+          if (c.lesson) return refuse(line, "Your saved t7 is here already.");
+          const tutor = n.program.value === "kalfatutor";
+          if (c.imported !== n.program.value)
+            return refuse(
+              line,
+              tutor ? "Type from /bin use kalfatutor first." : "Type from . use onboarding first.",
+            );
+          const edition = tutor ? "tutor" : c.edition,
+            source = tutor ? copies.tutor : c.source;
+          const lesson = openLesson(source, c.id + "/run-1");
+          if (lesson.error) return refuse(line, lesson.error);
+          Object.assign(c, { edition, source, lesson });
           p.failed = false;
-          if (!tutor) say(who, ">", "from . use onboarding");
-          say(who, ">", tutor ? "kalfatutor as t7" : "onboarding as t7");
+          say(who, ">", line);
           say("t7", "·", "Practice change 7 · " + lesson.change.title);
           question();
         }
         function post(text) {
           say(who, "#", text.replace(/^#\s?/, ""));
           if (p.where === "copy") {
-            if (text.includes("@t7"))
+            if (text.includes("@guide"))
+              note("Guide isn’t in this room. Go back to the welcome room to ask for help.");
+            else if (text.includes("@t7") && waitingFor(s))
               note("You posted a message. To answer the question, start with @t7.");
             return;
           }
@@ -1533,7 +1735,7 @@
           p.turn = { id: who + "/offer/1", status: "waiting" };
           note("Jo’s guide is writing back. You can start without waiting.");
         }
-        function send(line, expected = waitingFor(s)?.id, wrong = false) {
+        function send(line, expected = waitingFor(s)?.id, outcome) {
           if (/[\r\n]/.test(line)) return refuse("", "Send one line at a time.");
           const { errors, nodes } = readFab(line, "prompt");
           if (errors.length) return refuse(line, errors[0].message);
@@ -1544,15 +1746,15 @@
             if (n.kind === "summon")
               return refuse(
                 line,
-                "A personal agent can keep running after you leave. Choose its owner and budget in the project first.",
+                "This trial starts no agents. A summoned process can stay after you leave. Check the owner and budget first.",
               );
-            return refuse(line, "This is the shared room. Open your own copy to practice.");
+            return refuse(line, "This is the shared room. Enter a practice room first.");
           }
           if (p.where === "team") {
             if (!s.pack)
               return refuse(
                 line,
-                "This project has no Fabrika pack. Ask the owner to list it, or try a local copy.",
+                "This project has no Fabrika pack. Ask the owner to list it, or try a practice room.",
               );
             if (n.kind === "input" && n.actor.value === "@t8" && n.input.value === "fix") {
               if (expected !== s.job.id || s.job.fixed)
@@ -1568,29 +1770,34 @@
               say(who, ">", line);
               s.job.fixed = true;
               say("t8", "·", "Notes sent to the builder for " + s.job.head + ".");
-              if (!s.writer)
-                note("Nobody can push here. The project owner can grant access to a writer.");
+              if (!s.writer) note("Nobody can push here. Ask the project owner to allow a writer.");
+              else note("This example ends at the request. Nothing is pushed.");
               return;
             }
             return refuse(line, "This job asks for a fix. Tab shows its open question.");
           }
-          const c = p.copy;
-          if (n.kind === "start" || n.kind === "import" || n.kind === "summon")
+          const c = work(s);
+          if (nodes.length !== 1) return refuse(line, "This trial imports only onboarding.");
+          if (!c.lesson || n.kind === "start") return launch(line, n);
+          if (n.kind === "import" || n.kind === "summon")
             return refuse(line, "Only the two sample programs are available in this copy.");
-          const result = respond(c.lesson, expected, line, wrong);
+          const result = respond(c.lesson, expected, line, outcome);
           if (result.error) return refuse(line, result.error);
           c.last = { id: expected, line };
           c.lesson = result;
+          if (result.done || result.stopped) c.source = null;
           say(who, ">", line);
           if (result.done)
+            say("t7", "·", "Checked change 7 · " + result.change.title + " released in practice.");
+          else if (result.stopped) say("t7", "·", "Stopped. " + result.why);
+          else if (result.question.event === "@ticket:mismatch") {
             say(
               "t7",
               "·",
-              "Practice change 7 released · " +
-                result.change.title +
-                ". Nothing went to the project.",
+              "The receipt points to 8. The practice board shows no write for this attempt.",
             );
-          else {
+            question();
+          } else {
             say(
               "t7",
               "·",
@@ -1614,6 +1821,15 @@
             break;
           case "tutor":
             visit(true);
+            break;
+          case "manual":
+            visit(false, true);
+            break;
+          case "import":
+            send("from . use onboarding");
+            break;
+          case "run":
+            send((work(s)?.imported ?? "onboarding") + " as t7");
             break;
           case "lobby":
             p.where = "lobby";
@@ -1639,11 +1855,13 @@
             break;
           case "revoke":
             s.allowed = false;
+            for (const learner of Object.values(s.people))
+              if (learner.turn?.status === "waiting") learner.turn.status = "withheld";
             note("Jo withdrew guide access.");
             break;
           case "ask":
-            p.where = "lobby";
-            send(guidePost);
+            if (p.where === "lobby") send(guidePost);
+            else note("Visit the shared room first. Nothing was posted.");
             break;
           case "reply": {
             if (p.turn?.status !== "waiting") {
@@ -1671,7 +1889,7 @@
           case "restart":
             note(
               p.where === "copy"
-                ? "Back in " + editions[p.copy.edition] + ". Your work is here."
+                ? "Rejoined " + work(s).id + " · " + editions[work(s).edition] + "."
                 : "Reconnected. Nothing was sent again.",
             );
             break;
@@ -1685,24 +1903,42 @@
               note("The welcome lesson changed for new starts. This run stays as it was.");
             break;
           case "correct":
-            send(answers[waitingFor(s)?.input] ?? answers.release);
+            send(
+              waitingFor(s)?.key === "title"
+                ? "@t7 write --title " + JSON.stringify(work(s).lesson.goal)
+                : (answers[waitingFor(s)?.input] ?? answers.release),
+            );
+            break;
+          case "robin":
+            send("@t7 choose --reviewer robin");
             break;
           case "chat":
             send("# @t7 release");
             break;
           case "wrong":
-            send(answers.release, waitingFor(s)?.id, true);
+          case "conflict":
+            send(answers.release, waitingFor(s)?.id, action);
             break;
           case "replay":
-            if (p.where === "copy" && p.copy.last) send(p.copy.last.line, p.copy.last.id);
+            if (p.where === "copy" && work(s).last) send(work(s).last.line, work(s).last.id);
             else note("No earlier answer here.");
+            break;
+          case "setup":
+            s.setup = !s.setup;
+            note(
+              s.setup ? "Room setup restored." : "The project cannot prepare new rooms right now.",
+            );
             break;
           case "private":
             send("@t7 write --title draft");
             break;
           case "writer":
-            s.writer = true;
-            note("You can push in the shared project. Your copy has no writer.");
+            s.writer = name;
+            note(
+              "Jo allowed " +
+                name +
+                " to push in the shared project. Practice still has no writer.",
+            );
             break;
           case "pack":
             s.pack = !s.pack;
@@ -1711,7 +1947,7 @@
           case "team":
             if (!s.pack) {
               note(
-                "No Fabrika pack here. Ask the project owner to list it. The built-in tutor still works.",
+                "No Fabrika pack here. Ask the project owner to list it. You can still use the built-in tutor.",
               );
               break;
             }
@@ -1779,18 +2015,18 @@
       function view(s) {
         const person = s.person,
           p = s.people[person],
-          c = p.copy,
+          c = work(s),
           q = waitingFor(s);
         const own = p.where === "copy",
           team = p.where === "team";
         const context = own ? "Practice" : team ? "Live example" : "Shared";
         const room = own
-          ? "My computer / practice"
+          ? "/public/onboarding/" + c.id
           : team
             ? "/public/land-8"
             : "/public/onboarding";
         const audience = own
-          ? "Only you on this copy · no connection to the project"
+          ? "Only you in this room · the project can see activity · use sample data"
           : team
             ? "Project readers can see accepted lines · simulated"
             : "Signed-in readers can see posts, including people who join later.";
@@ -1799,25 +2035,34 @@
           ...p.notes.filter((n) => n.where === p.where),
         ].sort((a, b) => a.time.localeCompare(b.time));
         const edition = own ? c.edition : s.edition;
-        const change = own
-          ? {
-              ...c.lesson.change,
-              reviewer: c.lesson.change.reviewer ?? "—",
-              stage: c.lesson.done
-                ? "Released in your copy"
-                : c.lesson.approved
-                  ? "Approved · ready to release"
-                  : "Waiting for you",
-            }
-          : team
+        const change =
+          own && c.lesson
             ? {
-                id: 8,
-                title: "Keep retry on the login page",
-                stage: s.job.fixed ? "Notes sent · waiting for a writer" : "Changes requested",
-                revision: s.job.head,
-                reviewer: "Scout",
+                ...c.lesson.change,
+                reviewer: c.lesson.change.reviewer ?? "—",
+                stage: c.lesson.stopped
+                  ? "Stopped · change 8 was released instead"
+                  : c.lesson.done
+                    ? "Released in practice"
+                    : q?.event === "@ticket:mismatch"
+                      ? "Still open · waiting for a fresh answer"
+                      : c.lesson.approved
+                        ? "Approved · ready to release"
+                        : "Waiting for you",
               }
-            : null;
+            : team
+              ? {
+                  id: 8,
+                  title: "Keep retry on the login page",
+                  stage: s.job.fixed
+                    ? s.writer
+                      ? "Notes sent"
+                      : "Notes sent · waiting for a writer"
+                    : "Changes requested",
+                  revision: s.job.head,
+                  reviewer: "Scout",
+                }
+              : null;
         const stats = [
           ["Lesson", editions[edition]],
           [
@@ -1835,11 +2080,25 @@
           ["Guide turns", p.turn ? "1 simulated · Jo pays" : "0 · $0"],
           ["Real pushes", "0"],
         ];
-        if (own) stats.push(["Project access", "None"]);
+        if (own)
+          stats.push(
+            ["Host", "Project computer"],
+            ["Can run", "Samples only"],
+            [
+              "Question",
+              q
+                ? "No. " + c.lesson.step + " · " + q.input
+                : c.lesson?.stopped
+                  ? "Stopped"
+                  : c.lesson?.done
+                    ? "Complete"
+                    : "Not started",
+            ],
+          );
         else
           stats.push(
             ["Project pack", s.pack ? "Fabrika" : "None listed"],
-            ["Writer", s.writer ? "You can push" : "Nobody can push"],
+            ["Writer", s.writer ? s.writer + " can push" : "Nobody can push"],
           );
         const actions = [];
         function offer(label, action) {
@@ -1847,19 +2106,49 @@
         }
         let tip = "";
         if (own) {
-          if (q) {
-            if (q.input === "release") {
+          if (!c.lesson) {
+            if (c.imported === "kalfatutor") {
+              tip = "Type kalfatutor as t7 to start.";
+              offer("Start t7", "run");
+            } else if (p.failed || !c.source) {
               tip =
-                "A line starting with # is a message. Try it. Then use Tab and Enter to release the change in your copy.";
-              offer("Release change 7", "correct");
-              offer("Post # @t7 release", "chat");
+                "To use the built-in example, type from /bin use kalfatutor, then kalfatutor as t7.";
+              offer("Try kalfatutor", "tutor");
+            } else if (!c.imported) {
+              tip = "Type from . use onboarding to bring in this file. The dot means this room.";
+              offer("Bring in the lesson", "import");
+              offer("Use kalfatutor", "tutor");
+            } else {
+              tip = "Type onboarding as t7 to start practice.";
+              offer("Start t7", "run");
+            }
+          } else if (c.lesson.stopped) {
+            tip =
+              "The practice program changed the wrong item. The exercise stopped. Ask for help in the shared room if you want it.";
+            offer("Back to the room", "lobby");
+          } else if (q) {
+            if (q.input === "release") {
+              if (q.event === "@ticket:mismatch") {
+                tip =
+                  "The words are identical. Try sending your old answer. Only an answer to this new question can release 7.";
+                offer("Try release again", "correct");
+                offer("Resend old answer", "replay");
+              } else {
+                tip =
+                  "A line starting with # is a message. Try it. Then use Tab and Enter to release the practice change.";
+                offer("Release change 7", "correct");
+                offer("Post # @t7 release", "chat");
+              }
             } else {
               tip =
                 q.key === "title"
                   ? "Edit the typo, then press Enter. Or try Tab, space, Tab to write the answer yourself."
-                  : "Use Tab to fill the answer, then add --reviewer scout. Scout is a sample name.";
+                  : "Try Tab, then add --reviewer scout or --reviewer robin. Both names are samples.";
               if (q.key === "title") offer("Edit the title", "edit");
-              else offer("Choose Scout", "correct");
+              else {
+                offer("Choose Scout", "correct");
+                offer("Choose Robin", "robin");
+              }
             }
             offer("Reopen", "restart");
           } else {
@@ -1872,48 +2161,58 @@
         } else if (team) {
           tip = q
             ? 'Different job, same trick. Press Tab. Add --notes "Keep the retry button" and send it.'
-            : "Need an agent to work on your next real change? First check whose agent it is, who pays and what it can do.";
+            : "For a real request, ask an available agent with #. Use summon only if you need a process that stays after you leave. Check access and cost first.";
           if (q) offer("Send fix notes", "correct");
           offer("Back to the room", "lobby");
-          offer("Open my copy", "start");
+          offer("Open practice", "start");
         } else {
           tip = c
-            ? "Your copy is still here. A new lesson never replaces work you started."
+            ? "Your practice room is still here. Updating a lesson leaves your run alone."
             : p.failed || !copies[edition]
-              ? "Try the built-in lesson on your computer. The owner can fix the project copy."
-              : "Practice on a copy. Nothing you type there goes back to the project.";
-          if (c) offer("Return to my copy", "start");
+              ? "Try the built-in lesson on this project. The owner can fix the published file."
+              : "The project makes a room for you. You can change sample data there. Nothing can push or merge.";
+          if (c) offer("Return to practice", "start");
           else if (p.failed || !copies[edition]) offer("Try kalfatutor", "tutor");
           else offer("Try a practice change", "start");
-          if (s.guide && p.turn?.status === "waiting") offer("Let the guide reply", "reply");
-          else if (s.guide && s.allowed && !p.turn) offer("Post to @guide", "ask");
+          if (s.guide && s.allowed && !p.turn) offer("Post to @guide", "ask");
           if (!c) offer("Try kalfatutor", "tutor");
           offer("Skip to a job", "team");
         }
-        offer("Open project lesson", "start");
-        offer("Open built-in tutor", "tutor");
-        offer("Visit the shared room", "lobby");
-        offer("Show the next job", "team");
-        offer("Switch to " + (person === "Ada" ? "Noor" : "Ada"), "swap");
-        offer("Add a reader", "guest");
+        if (!own) {
+          offer(c?.lesson ? "Return to practice" : "Try a practice change", "start");
+          if (!c?.lesson) {
+            offer("Open a practice prompt", "manual");
+            offer("Use the built-in tutor", "tutor");
+          }
+        }
+        if (p.where === "lobby") offer("Post to @guide", "ask");
+        else offer("Visit the shared room", "lobby");
+        if (!team) offer("Show the next job", "team");
         offer("Reopen", "restart");
-        offer("Make a guide available", "guide");
-        offer("Post to @guide", "ask");
-        offer("Deliver guide reply", "reply");
-        offer("Withdraw guide access", "revoke");
-        offer("Grant live push access", "writer");
-        offer("Publish reviewer lesson", "second");
-        offer("Restore title lesson", "project");
-        offer("Publish a live writer", "broken");
-        offer("Remove project lesson", "absent");
-        offer(s.pack ? "Unlist the project pack" : "List the project pack", "pack");
-        offer("Try a wrong title", "private");
-        offer("Post # @t7 release", "chat");
-        offer("Answer current question", "correct");
-        offer("Report release of change 8", "wrong");
-        offer("Resend earlier answer", "replay");
-        offer("Change the shared review", "move");
-        offer("Send old review reply", "stale");
+        if (own && q?.key === "title") offer("Try a wrong title", "private");
+        if (own && q) offer("Post # @t7 release", "chat");
+        if (q) offer("Answer current question", "correct");
+        if (own && c.last) offer("Resend earlier answer", "replay");
+        if (team && p.saved) offer("Send old review reply", "stale");
+        const controls = [];
+        const control = (label, action) => controls.push({ label, action });
+        if (!c) control(s.setup ? "Fail room setup" : "Restore room setup", "setup");
+        control("Switch to " + (person === "Ada" ? "Noor" : "Ada"), "swap");
+        if (!s.lateReader) control("Add a reader", "guest");
+        if (!s.allowed) control("Jo offers a guide", "guide");
+        else control("Jo withdraws guide access", "revoke");
+        if (p.turn) control("Deliver guide reply", "reply");
+        if (s.writer !== person) control("Jo lets " + person + " push", "writer");
+        control("Publish reviewer lesson", "second");
+        control("Restore title lesson", "project");
+        control("Publish a live writer", "broken");
+        control("Remove project lesson", "absent");
+        control(s.pack ? "Unlist the project pack" : "List the project pack", "pack");
+        if (own && q?.input === "release") {
+          control("Return a stale receipt", "wrong");
+          control("Change 8 instead", "conflict");
+        }
+        if (team && q) control("Change the shared review", "move");
         return {
           person,
           room,
@@ -1924,14 +2223,15 @@
           change,
           tip,
           actions,
+          controls,
           primary: actions[0],
-          prompt: own ? "practice" : team ? "land-8" : "onboarding",
+          prompt: own ? c.id : team ? "land-8" : "onboarding",
           waiting: q ? "<tab> " + (team ? "@t8 " : "@t7 ") + q.input + "   ·   " + q.hint : null,
           source: team ? null : own ? c.source : copies[edition],
           sourceName:
             edition === "tutor"
               ? "/bin/kalfatutor.fab"
-              : (own ? "My copy" : "Published") + " · onboarding.fab",
+              : (own ? "This run" : "Published") + " · onboarding.fab",
         };
       }
 
@@ -1941,7 +2241,7 @@
           description:
             "A message and a decision can look nearly identical. Only one releases the change.",
           steps: [
-            ["Try a copy", "start"],
+            ["Start practice", "start"],
             ["Fix the title", "correct"],
             ["Post # @t7 release", "chat"],
             ["Reopen", "restart"],
@@ -1986,14 +2286,15 @@
         {
           name: "No setup",
           description:
-            "The project has no pack, no guide and no writer. An ordinary local tutor still has a sample change.",
+            "The project has no pack, no guide and no writer. An ordinary built-in tutor still has a sample change.",
           steps: [
             ["Remove the pack", "pack"],
+            ["No project file", "absent"],
             ["Ask anyway", "ask"],
             ["Try a project job", "team"],
             ["Run kalfatutor", "tutor"],
             ["Fix the title", "correct"],
-            ["Release locally", "correct"],
+            ["Release sample", "correct"],
           ],
         },
         {
@@ -2003,8 +2304,24 @@
           steps: [
             ["Start a copy", "start"],
             ["Fix the title", "correct"],
-            ["Release 8 by mistake", "wrong"],
-            ["Check 7 and retry", "correct"],
+            ["Return receipt for 8", "wrong"],
+            ["Resend old answer", "replay"],
+            ["Wrong again", "wrong"],
+            ["Reopen", "restart"],
+            ["Resend old answer", "replay"],
+            ["Choose 7 again", "correct"],
+          ],
+        },
+        {
+          name: "Wrong write",
+          description:
+            "A different change actually landed. A retry would hide the mistake. Check the saved outcome after reopening.",
+          steps: [
+            ["Start practice", "start"],
+            ["Fix the title", "correct"],
+            ["Release 8 instead", "conflict"],
+            ["Reopen", "restart"],
+            ["Resend", "replay"],
           ],
         },
         {
@@ -2016,6 +2333,45 @@
             ["Add a live writer", "broken"],
             ["Try that lesson", "start"],
             ["Use the tutor", "tutor"],
+          ],
+        },
+        {
+          name: "By hand",
+          description:
+            "In your practice prompt you can type both commands yourself. Publication alone starts nothing.",
+          steps: [
+            ["Open my room", "manual"],
+            ["from . use onboarding", "import"],
+            ["onboarding as t7", "run"],
+            ["Fix the title", "correct"],
+            ["Release", "correct"],
+          ],
+        },
+        {
+          name: "Room unavailable",
+          description:
+            "The project cannot limit the new room. Can a tutor start on public data instead? The learner should get a private explanation and a way to leave.",
+          steps: [
+            ["Fail room setup", "setup"],
+            ["Try a lesson", "start"],
+            ["Try the tutor", "tutor"],
+            ["Restore setup", "setup"],
+            ["Start practice", "start"],
+          ],
+        },
+        {
+          name: "Ask for help",
+          description:
+            "An error stays with you. Ask from the shared room. What will the guide and a new reader see?",
+          steps: [
+            ["Offer a guide", "guide"],
+            ["Start practice", "start"],
+            ["Try a wrong title", "private"],
+            ["Back to welcome", "lobby"],
+            ["Post a fresh request", "ask"],
+            ["Let the guide reply", "reply"],
+            ["New reader joins", "guest"],
+            ["Switch to Noor", "swap"],
           ],
         },
         {
@@ -2061,9 +2417,15 @@
             draftOrigin = origin();
             input.value = tab(state, "", 0).line + " --title " + JSON.stringify(title);
             input.focus();
-            const typo = input.value.indexOf("logni");
-            input.setSelectionRange(typo, typo + 5);
-            set("hint", 'Replace the selected word with "login". Enter sends the new title.');
+            const target = work(state).lesson.goal.split(" ");
+            const words = title.split(" ");
+            const index = words.findIndex((word, i) => word !== target[i]);
+            const typo = input.value.indexOf(words[index]);
+            input.setSelectionRange(typo, typo + words[index].length);
+            set(
+              "hint",
+              'Replace the selected word with "' + target[index] + '". Enter sends the new title.',
+            );
             return;
           }
           const request = waitingFor(state)?.id;
@@ -2077,10 +2439,16 @@
           let taken = action;
           if (typeof action === "object") {
             if (request && waitingFor(state)?.id !== request) taken = "correct";
-            else if (action.line === "# @t7 release") taken = "chat";
-            else if (action.line === guidePost) taken = "ask";
+            else if (action.line === "# @t7 release" && request) taken = "chat";
+            else if (action.line === guidePost && state.people[state.person].where === "lobby")
+              taken = "ask";
+            else if (action.line === "from . use onboarding" && work(state)?.imported)
+              taken = "import";
+            else if (action.line === "onboarding as t7" && work(state)?.lesson) taken = "run";
+            else if (action.line === "kalfatutor as t7" && work(state)?.lesson) taken = "tutor";
           }
           if (scenarios[selected]?.steps[step]?.[1] === taken) step++;
+          else if (typeof taken === "string" && step < scenarios[selected].steps.length) step = -1;
           set("hint", "");
           render();
           if (
@@ -2148,6 +2516,9 @@
             .slice(0, current.primary ? 2 : 3)
             .forEach((action) => button(action.label, action.action, group));
           current.actions.forEach((action) => button(action.label, action.action, free));
+          const conditions = $("conditions");
+          conditions.replaceChildren();
+          current.controls.forEach((action) => button(action.label, action.action, conditions));
           $("next").hidden = !current.tip && !group.childElementCount;
         }
         function renderScenario() {
@@ -2182,12 +2553,15 @@
           set("description", scenario.description);
           set(
             "progress",
-            step === scenario.steps.length
-              ? "Walkthrough complete. Choose the same walkthrough to try again."
-              : `${step} of ${scenario.steps.length} steps complete`,
+            step === -1
+              ? "Free play. Choose a walkthrough to start it again."
+              : step === scenario.steps.length
+                ? "Walkthrough complete. Choose the same walkthrough to try again."
+                : `${step} of ${scenario.steps.length} steps complete`,
           );
           const list = $("steps");
           list.replaceChildren();
+          if (step === -1) return;
           scenario.steps.forEach(([label, action], index) => {
             const item = node("li", null, index < step ? "done" : "");
             const el = button(label, action, item, index === step);
@@ -2200,7 +2574,9 @@
         function render() {
           const active = document.activeElement;
           const action = active?.dataset.action;
-          const actionGroup = active?.closest("#next-actions, #free-actions, #steps")?.id;
+          const actionGroup = active?.closest(
+            "#next-actions, #free-actions, #conditions, #steps",
+          )?.id;
           const tabId = active?.getAttribute("role") === "tab" ? active.id : null;
           const current = view(state);
           set("room-name", current.room);

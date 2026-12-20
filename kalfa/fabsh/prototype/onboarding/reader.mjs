@@ -306,7 +306,20 @@ function parseFab(source, entry, delimiters = "()", offer) {
     do {
       if (kind === "args") {
         const key = name("--");
-        items.push({ key, type: !lineEnd() && !flag() ? qualified() : null });
+        const type = !lineEnd() && !flag() && !at("=") ? qualified() : null;
+        let fallback = null;
+        if (eat("=")) {
+          if (lineEnd() || flag()) fail(peek(), "Give a default after =.");
+          if (peek().kind === "word" && peek().value.startsWith("@")) {
+            fallback = { kind: "read", operation: qualified(true) };
+          } else if (
+            peek().kind === "quoted" ||
+            (peek().kind === "word" && !at("=") && !peek().value.startsWith("$"))
+          ) {
+            fallback = { kind: "literal", token: pop() };
+          } else fail(peek(), "Expected a literal or @actor.operation.");
+        }
+        items.push({ key, type, fallback });
       } else if (kind === "inputs") items.push({ key: name(), input: qualified() });
       else {
         const key = name();

@@ -1,0 +1,16 @@
+from /bin/samples use sample_ticket, practice_change
+
+inputs  write   change.write
+        release change.release
+outputs done    { title }
+        stopped { why }
+
+sample_ticket --title "Fix the welocme note" as ticket
+practice_change --title "Fix the welcome note" as change
+
+@ticket: opened   -> ? -> @change.write
+@change: approved -> ? -> @change.release
+@change: landed   -> @ticket.check
+@ticket: verified -> done!
+@ticket: mismatch -> ? -> @change.release
+@ticket: conflict -> stopped!

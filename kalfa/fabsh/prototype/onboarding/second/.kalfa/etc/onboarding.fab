@@ -1,12 +1,16 @@
-from /packs/practice use sample_ticket, practice_change
+from /bin/samples use sample_ticket, practice_change
 
 inputs  choose  change.choose
         release change.release
 outputs done    { title }
+        stopped { why }
 
-sample_ticket as ticket
-practice_change as change
+sample_ticket --title "Fix the login typo" as ticket
+practice_change --title "Fix the login typo" as change
 
 @ticket: opened   -> ? -> @change.choose
 @change: approved -> ? -> @change.release
-@change: landed   -> done!
+@change: landed   -> @ticket.check
+@ticket: verified -> done!
+@ticket: mismatch -> ? -> @change.release
+@ticket: conflict -> stopped!

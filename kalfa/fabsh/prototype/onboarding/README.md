@@ -1,18 +1,28 @@
-# Can a first change teach a real job?
+# Practice on the project computer
 
-This is a throwaway trial for [the first day](https://github.com/kamp-us/tea-fabrika/issues/3779). Read the [prior art](../../../../.kalfa/research/onboarding-by-doing.md).
+Throwaway evidence for [a newcomer’s first day](https://github.com/kamp-us/tea-fabrika/issues/3779). [Prior art](../../../../.kalfa/research/onboarding-by-doing.md) and [the first trial’s failure](https://github.com/kamp-us/tea-fabrika/issues/3779#issuecomment-7884811930).
 
-Open [onboarding.html](./onboarding.html) in a browser from disk. It runs offline. Reload to start again. Click **Try a practice change** and **Edit the title**. Replace the selection with `login` and press Enter. Try `# @t7 release`. The question is still waiting. Use Tab and Enter to release the sample. Try the next job. Now it wants notes.
+Open [onboarding.html](./onboarding.html) from disk. Choose **Try a practice change**, then **Edit the title**. Type `login` and press Enter. Try `# @t7 release`, reopen, then press Tab and Enter. The post leaves the question open. The direct answer releases the sample. **Next job** uses an unfamiliar question. **Ask for help** shows which words another person sees. Reload resets the trial.
 
-- The [project lesson](./project/.kalfa/etc/onboarding.fab) sits beside [the project's start file](./project/.kalfa/etc/start.fab). Starting a project starts no lesson. The [other owner's file](./second/.kalfa/etc/onboarding.fab) asks for a reviewer with the same programs. The two files also stand in for two versions of one lesson in the restart trial.
-- The page contains the [reader](./reader.mjs), [cursor query](./draft.mjs), [completion](./complete.mjs) and [sample programs](./flow.mjs). The first three came from the [parser trial](https://github.com/kamp-us/tea-fabrika/tree/9227e84e7/kalfa/fabsh/prototype/parser). The reader now also offers arguments on a direct input. Typing Tab, space, Tab discovers `@t7 write --title`.
-- The page reads the sample scripts, follows their edges and checks the actual answer text. The lesson runner accepts a deliberately small list of shapes. It has no live operations. The tutor reuses the first exercise from a bundled copy. The owner and learner buttons are trial controls.
-- Each browser restart button round-trips in-memory data. Run the [separate journal trial](../../../program/prototype/onboarding/README.md) for real exits and restarts.
+The page reads the [project lesson](./project/.kalfa/etc/onboarding.fab) next to [start.fab](./project/.kalfa/etc/start.fab), the [second project](./second/.kalfa/etc/onboarding.fab) and the [built-in alternative](./standard/bin/kalfatutor.fab) from inline copies. Start files and lesson files have different jobs. The two sample programs in `/bin/samples` let the trial work with zero project packs. All example names are provisional.
 
-## A counterexample
+[The reader](./reader.mjs), [cursor](./draft.mjs) and [completion](./complete.mjs) build on the [parser](https://github.com/kamp-us/tea-fabrika/tree/9227e84e7/kalfa/fabsh/prototype/parser) and [settings](https://github.com/kamp-us/tea-fabrika/tree/17663decab6910715cf75e8baf23bfa37aef8f20/kalfa/fabsh/prototype/settings) trials. Tab, space, Tab now finds the argument on a direct answer. The [runner](./flow.mjs) understands just these sample programs and routes. It has no live operations.
 
-In **Wrong change**, the sample program reports a release of 7 after writing 8. A separate read finds 7 unchanged. The initial trial refuses completion, but leaves the old question open. An old delivery could answer it after recovery. The next trial should consume the first answer and open a fresh question for a deliberate retry.
+## Rerun from the repository root
+
+Use Node 26 with a frozen workspace install, Python 3, Git and tar. The last command needs the [archived checker commit](https://github.com/kamp-us/tea-fabrika/tree/8a6cd7c877adb1577a788a178e5874c2f0140ff5/kalfa/program/prototype/flow-run).
+
+```sh
+node kalfa/permissions/prototype/onboarding/room.mjs
+node kalfa/program/prototype/onboarding/host.mjs
+node kalfa/program/prototype/onboarding/restart.mjs
+python3 kalfa/fabsh/prototype/onboarding/routes.py
+```
+
+- [Room access](../../../permissions/prototype/onboarding/room.mjs) uses Kalfa’s in-memory Permissions model. Following the welcome room lets a later reader in. Own access does not. Check room access, the person’s grant and the originating room’s grant together. Ada can push from the project and cannot push from practice. The host combines three checks on one snapshot and supplies the real origin.
+- [Persistence trials](../../../program/prototype/onboarding/README.md) separate protected contents from shared facts and try a lost release reply.
+- [The flow comparison](./routes.py) prints the archived reader’s failure on quoted titles. In a temporary copy it replaces only step word splitting with the shared reader. All three files then pass. The checker catches a missing answer and an automatic retry loop. It accepts skipping verification. Given a commit-shaped sample event, it accepts a route to the real Delivery declaration when available and refuses the identical file without it. A well-typed file alone cannot guarantee isolation.
 
 ## Limits
 
-The browser simulates computers, sign-in, permissions, project updates, guide replies, charges and the next job. No real agent, live project, writer or third party is connected. The sample is neither a general interpreter nor evidence that the future production runner confines arbitrary programs. No newcomer took part in these trials.
+The page simulates project hosting, people, guide turns, charges, restart and the next job. The separate probes run specific library functions. They do not exercise a complete kernel, real service, live delivery, paid guide or actual newcomer. No production isolation claim follows from this trial.
