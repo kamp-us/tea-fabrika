@@ -27,6 +27,7 @@
       color: #b3bfb4;
     }
     button,
+    input,
     textarea {
       font: inherit;
       color: inherit;
@@ -96,6 +97,54 @@
       outline: 2px solid #caefac;
       outline-offset: 3px;
     }
+    .compare {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 22px;
+      margin: 20px 0;
+    }
+    .compare pre:first-of-type,
+    .code {
+      color: #e5eae5;
+    }
+    #notes {
+      width: 100%;
+    }
+    #ticket {
+      margin-left: 10px;
+    }
+    #javascript label[for="ticket"] {
+      display: inline;
+    }
+    #javascript h2 {
+      font-weight: 500;
+      font-size: 20px;
+      margin: 8px 0 12px;
+    }
+    #hints {
+      display: block;
+      color: #caefac;
+      overflow-wrap: anywhere;
+      margin-bottom: 12px;
+    }
+    #hints:empty {
+      display: none;
+    }
+    @media (max-width: 690px) {
+      .compare {
+        grid-template-columns: 1fr;
+        gap: 6px;
+      }
+      .compare article {
+        min-width: 0;
+      }
+      nav {
+        flex-wrap: wrap;
+        gap: 14px;
+        font-size: 14px;
+      }
+    }
+    #noteExamples button,
     #entries button,
     #examples button {
       font-size: 13px;
@@ -112,19 +161,49 @@
   <small>fabsh · syntax trial · no commands run</small>
   <nav aria-label="Trials">
     <a href="#steps" id="stepsLink">Step literals</a><a href="#imports" id="importsLink">Imports</a>
+    <a href="#js" id="jsLink">JavaScript</a>
   </nav>
   <h1 id="title"></h1>
   <p id="intro"></p>
-  <div id="choices"></div>
-  <div id="examples"></div>
-  <div id="entries" role="group" aria-label="Read as">Read as</div>
-  <label for="input">Your line</label
-  ><textarea id="input" spellcheck="false"></textarea>
-  <article aria-live="polite">
-    <small id="status"></small>
-    <pre id="line"></pre>
-    <pre id="output"></pre>
-  </article>
+  <section id="javascript" hidden>
+    <div id="noteExamples" role="group" aria-label="Try a note"></div>
+    <label for="notes">The note from JavaScript</label>
+    <input id="notes" type="text" spellcheck="false" value='review" --branch "main' />
+    <div class="compare" aria-live="polite">
+      <article>
+        <small>Build a string first</small>
+        <pre>`write --notes "${note}"`</pre>
+        <pre id="ordinary"></pre>
+      </article>
+      <article>
+        <small>Pass a value to the reader</small>
+        <pre>fab.step`write --notes ${note}`</pre>
+        <pre id="embedded"></pre>
+      </article>
+    </div>
+    <article>
+      <h2>Pass the step along</h2>
+      <label for="ticket">Ticket</label>
+      <input type="text" id="ticket" inputmode="numeric" value="7" size="8" />
+      <pre class="code">
+const job = fab.step`land --ticket ${ticket} --notes ${note}`
+const plan = fab.step`schedule --fixed 5min --step ${job}`</pre>
+      <small id="compareStatus" aria-live="polite"></small>
+      <pre id="equivalent"></pre>
+    </article>
+  </section>
+  <section id="regular">
+    <div id="choices"></div>
+    <div id="examples"></div>
+    <div id="entries" role="group" aria-label="Read as">Read as</div>
+    <label for="input">Your line</label><textarea id="input" spellcheck="false"></textarea>
+    <small id="hints" aria-live="polite"></small>
+    <article aria-live="polite">
+      <small id="status"></small>
+      <pre id="line"></pre>
+      <pre id="output"></pre>
+    </article>
+  </section>
   <p>
     Only the example arguments are checked. Names, permissions and required fields are simulated or
     omitted.
@@ -241,6 +320,11 @@
       return { tokens, errors, end: i };
     }
 
+    // A step can arrive whole as a value. Both reading and checking enforce this trial limit.
+    function enterStep(depth, at) {
+      if (depth >= 64) fail(at, "Steps are nested too deeply in this trial.", "depth");
+      return depth + 1;
+    }
     function parseFab(source, entry, delimiters = "()") {
       const [open, close] = delimiters;
       const { tokens, errors, end } = scan(source, delimiters);
@@ -298,7 +382,7 @@
         want("}");
         return pairs;
       }
-      let depthLimit = 64;
+      let nesting = 0;
       function args() {
         const fields = [];
         while (flag()) {
@@ -309,13 +393,12 @@
           let t = peek();
           if (open && at(open)) {
             const left = pop();
-            if (depthLimit === 0) fail(left, "Steps are nested too deeply in this trial.");
-            depthLimit--;
+            nesting = enterStep(nesting, left);
             let child;
             try {
               child = line(true);
             } finally {
-              depthLimit++;
+              nesting--;
             }
             if (child.kind !== "start" || child.alias)
               fail(child.alias ?? left, "Supply one unnamed step.");
@@ -605,31 +688,237 @@
       return { tree, nodes, errors };
     }
 
-    const declarations = {
-      schedule: { step: "Step", note: "Text", fixed: "Duration" },
-      land: { ticket: "Ticket", notes: "Text" },
-      tracker: { provider: "StepOrActor" },
-      github_issues: { repo: "Text" },
-    };
+    // Shared modules
+    // Shared declaration examples. No native program, authority or runner.
 
-    // A deliberately small checker. Spelling chooses the form. Declarations check it.
-    function check(call) {
-      const signature = Object.hasOwn(declarations, call.program.value)
-        ? declarations[call.program.value]
-        : undefined;
-      if (!signature) fail(call.program, "Unknown program.");
-      for (const { key, value } of call.fields) {
-        const type = signature[key.value.slice(2)];
-        if (!type) fail(key, "Unknown field.");
-        if (type === "StepOrActor" && value.kind === "word" && value.value.startsWith("@"))
+    const bench = new Map([
+      ["schedule", { step: "Step", fixed: "Duration", note: "Text" }],
+      ["land", { ticket: "Ticket", notes: "Text" }],
+      ["tracker", { provider: "StepOrActor" }],
+      ["github_issues", { repo: "Text" }],
+      ["write", { notes: "Text", branch: "Text" }],
+      ["help", { program: "Program", process: "Process" }],
+      ["deps", { program: "Program" }],
+      ["watch_request", { request: "Ticket" }],
+    ]);
+    const chooseProgram = (token, registry) => {
+      const value = registry.get(token.value);
+      if (!value || token.kind !== "word") fail(token, "Choose an imported program.", "program");
+      return value;
+    };
+    function checkCall(n, registry = new Map(), nesting = 0) {
+      const signature = bench.get(n.program.value);
+      if (!signature) fail(n.program, "No declaration in this demo.");
+      const args = {};
+      for (const { key, value: t } of n.fields) {
+        const name = key.value.slice(2),
+          value = t.value;
+        const type = Object.hasOwn(signature, name) && signature[name];
+        if (type === "StepOrActor" && t.kind === "word" && value.startsWith("@")) {
+          args[name] = { actor: value };
           continue;
-        if (type === "Step" || type === "StepOrActor") {
-          if (value.kind !== "step") fail(value, "Expected a step.");
-          check(value.child);
-        } else if (value.kind === "step") fail(value, "Expected " + type + ".");
-        else if (type === "Ticket" && !/^[0-9]+$/.test(value.value))
-          fail(value, "Expected a ticket number.");
+        }
+        if (type !== "Step" && type !== "StepOrActor" && t.kind === "step") {
+          fail(
+            t,
+            type === "Text"
+              ? "This argument takes text. Put the words in quotes."
+              : "This argument cannot take a step.",
+            type === "Text" ? "text" : "unexpected-step",
+          );
+        }
+        switch (type) {
+          case "StepOrActor":
+          case "Step": {
+            if (t.kind !== "step")
+              fail(
+                t,
+                type === "StepOrActor"
+                  ? "Supply a step in parentheses or an actor."
+                  : "Expected a step. Put the call in parentheses.",
+                type === "StepOrActor" ? "step-or-actor" : "step",
+              );
+            args[name] = checkCall(t.child, registry, enterStep(nesting, t));
+            break;
+          }
+          case "Duration": {
+            const factor = value.endsWith("min") ? 60 : value.endsWith("sec") ? 1 : 0;
+            const count = value.slice(0, -3);
+            if (!factor || !count || ![...count].every((c) => "0123456789".includes(c)))
+              fail(t, "Use a duration like 5min.", "duration");
+            args[name] = { seconds: Number(count) * factor };
+            break;
+          }
+          case "Ticket":
+            if (!value || ![...value].every((c) => "0123456789".includes(c)))
+              fail(t, "Expected a ticket number.", "ticket");
+            args[name] = Number(value);
+            break;
+          case "Text":
+            args[name] = value;
+            break;
+          case "Program":
+            args[name] = chooseProgram(t, registry);
+            break;
+          case "Process":
+            if (t.kind !== "word" || !value.startsWith("@")) fail(t, "Expected a process.");
+            args[name] = { actor: value };
+            break;
+          default:
+            fail(key, "Unknown argument.", "unknown");
+        }
       }
+      return {
+        program: n.program.value,
+        name: n.alias?.value,
+        args,
+        bindings: Object.fromEntries(n.bindings.map((p) => [p.key.value, p.value.value])),
+      };
+    }
+
+    // JS embedding experiment. The reader sees the template, never the values.
+
+    const sites = new WeakMap(),
+      steps = new WeakMap();
+
+    function compile(raw) {
+      const holes = new Map();
+      let text = raw[0];
+      for (let i = 1; i < raw.length; i++) {
+        const start = text.length;
+        text += "$arg" + i;
+        holes.set(start, { end: text.length, index: i - 1 });
+        text += raw[i];
+      }
+      const { nodes, errors } = readFab(text, "prompt");
+      if (errors.length) throw new SyntaxError(errors[0].message);
+      const [root] = nodes;
+      if (nodes.length !== 1 || root.kind !== "start" || root.alias)
+        throw new SyntaxError("Supply one unnamed step.");
+      // A dollar word is already legal fabsh. Its location, not its spelling,
+      // distinguishes a JS hole from literal text in this trial.
+      const slots = new Map();
+      function collect(node) {
+        if (node.program.value.startsWith("$"))
+          throw new SyntaxError("Keep the program name in the template.");
+        for (const { value } of node.fields) {
+          if (value.kind === "step") collect(value.child);
+          if (value.kind !== "word" || !value.value.startsWith("$")) continue;
+          const hole = holes.get(value.start);
+          if (hole?.end !== value.end) throw new SyntaxError("Supply a whole argument value.");
+          slots.set(value, hole.index);
+        }
+      }
+      collect(root);
+      if (slots.size !== holes.size)
+        throw new SyntaxError("Interpolate a whole value, outside quotes.");
+      return { root, slots };
+    }
+
+    function bind(node, slots, values) {
+      const fields = node.fields.map(({ key, value }) => {
+        if (value.kind === "step")
+          return { key, value: { ...value, child: bind(value.child, slots, values) } };
+        if (!slots.has(value)) return { key, value };
+        const v = values[slots.get(value)];
+        const at = { start: value.start, end: value.end };
+        if (steps.has(v)) return { key, value: { ...at, kind: "step", child: steps.get(v) } };
+        if (typeof v === "string") return { key, value: { ...at, kind: "quoted", value: v } };
+        if (Number.isSafeInteger(v) && v >= 0)
+          return { key, value: { ...at, kind: "word", value: String(v) } };
+        throw Object.assign(new TypeError("Supply text, a nonnegative safe integer or a step."), {
+          slot: slots.get(value) + 1,
+        });
+      });
+      return { ...node, fields };
+    }
+
+    function freeze(value) {
+      if (value !== null && typeof value === "object") {
+        for (const child of Object.values(value)) freeze(child);
+        Object.freeze(value);
+      }
+      return value;
+    }
+
+    function step(strings, ...values) {
+      if (
+        !Array.isArray(strings?.raw) ||
+        !Object.isFrozen(strings.raw) ||
+        strings.raw.length !== values.length + 1
+      )
+        throw new TypeError("Use step as a template tag.");
+      if (!sites.has(strings)) sites.set(strings, compile(strings.raw));
+      const { root, slots } = sites.get(strings);
+      const syntax = bind(root, slots, values);
+      // This is only the trial declaration check. No program lookup or execution.
+      try {
+        const value = freeze(checkCall(syntax));
+        steps.set(value, syntax);
+        return value;
+      } catch (error) {
+        if (!error.code) throw error;
+        // Only an outer argument range can identify a substitution at this JS site.
+        const hit =
+          error.code === "depth"
+            ? undefined
+            : [...slots].find(([token]) => token.start === error.start && token.end === error.end);
+        const hints = new Map([
+          ["step", "Pass a step made with fab.step."],
+          ["step-or-actor", "Pass a step made with fab.step or write the actor in the template."],
+          ["text", "Pass text in this slot."],
+        ]);
+        const message = hit ? (hints.get(error.code) ?? error.message) : error.message;
+        throw Object.assign(new TypeError(message), {
+          code: error.code,
+          slot: hit ? hit[1] + 1 : undefined,
+        });
+      }
+    }
+    const fab = Object.freeze({ step });
+
+    // The editor asks about a position. Enter still checks the exact original text.
+
+    function position(source, entry, cursor = source.length) {
+      const { tokens } = parseFab(source, entry);
+      const token = tokens.find((t) => t.start <= cursor && cursor <= t.end && t.kind === "word");
+      // Ask the existing grammar what fits at the beginning of the name.
+      // A full parse of "from . use la" alone has no error to ask.
+      function expectAt(at) {
+        const prefix = parseFab(source.slice(0, at), entry);
+        return prefix.errors.find((e) => e.expected && e.start === at)?.expected;
+      }
+      if (token) {
+        const want = expectAt(token.start);
+        if (want)
+          return {
+            ...want,
+            start: token.start,
+            end: token.end,
+            prefix: source.slice(token.start, cursor),
+          };
+      }
+      const expected = expectAt(cursor);
+      return expected ? { ...expected, start: cursor, end: cursor, prefix: "" } : null;
+    }
+
+    // Only names already visible to this caller are supplied. This is a small
+    // candidate query, not the menu or the empty prompt's waiting questions.
+    function suggestions(target, visible) {
+      if (!target) return [];
+      const words =
+        target.kind === "event"
+          ? visible.events.get(target.actor)
+          : target.kind === "import"
+            ? visible.imports.get(target.room)
+            : target.kind === "actor"
+              ? visible.actors
+              : target.kind === "room"
+                ? visible.rooms
+                : [];
+      return (words ?? []).filter((word) =>
+        word.toLowerCase().startsWith(target.prefix.toLowerCase()),
+      );
     }
 
     const el = (id) => document.getElementById(id);
@@ -651,6 +940,7 @@
       ["Local import", "from . use land"],
       ["Two names", "from . use land, try_once"],
       ["Other room", "from ~/bin use land"],
+      ["Partial name", "from . use la"],
       ["Missing room", "use github"],
       ["Required actor", "use @github", "script"],
       ["Post", "# use land"],
@@ -674,8 +964,101 @@
         render();
       });
     }
+    const literal = (text) => '"' + text.replaceAll("\\", "\\\\").replaceAll('"', '\\"') + '"';
+    function asFab(source) {
+      const { nodes, errors } = readFab(source, "prompt");
+      if (errors.length) throw errors[0];
+      if (nodes.length !== 1 || nodes[0].kind !== "start") throw new Error("Expected one start.");
+      return checkCall(nodes[0]);
+    }
+    function rows(id, make) {
+      const out = el(id);
+      out.replaceChildren();
+      try {
+        const result = make();
+        const fields = Object.entries(result.args);
+        const unexpected = result.name || (result.bindings && Object.keys(result.bindings).length);
+        out.append(fields.length + " argument" + (fields.length === 1 ? "" : "s"));
+        for (const [key, value] of fields) {
+          const row = document.createElement(key === "notes" ? "span" : "mark");
+          row.textContent = key + "  " + JSON.stringify(value);
+          out.append("\n", row);
+        }
+        if (unexpected) out.append("\nExtra name or actor binding");
+      } catch (error) {
+        out.textContent = error.message;
+      }
+    }
+    function updateJS() {
+      const note = el("notes").value;
+      rows("ordinary", () => asFab(`write --notes "${note}"`));
+      rows("embedded", () => fab.step`write --notes ${note}`);
+      const ticket = el("ticket").value;
+      el("equivalent").textContent = "";
+      try {
+        if (!/^[0-9]+$/.test(ticket) || !Number.isSafeInteger(Number(ticket)))
+          throw new Error("Expected a ticket number.");
+        const job = fab.step`land --ticket ${ticket} --notes ${note}`;
+        const plan = fab.step`schedule --fixed 5min --step ${job}`;
+        const file =
+          "schedule --fixed 5min --step (land --ticket " +
+          ticket +
+          " --notes " +
+          literal(note) +
+          ")";
+        if (JSON.stringify(plan) !== JSON.stringify(asFab(file)))
+          throw new Error("These two forms disagree.");
+        el("compareStatus").textContent = "Same checked arguments as this .fab line";
+        el("equivalent").textContent = file;
+      } catch (error) {
+        el("compareStatus").textContent = error.message;
+      }
+    }
+    for (const [title, content] of [
+      ["Another flag", 'review" --branch "main'],
+      ["Closing parenthesis", ") as nightly"],
+      ["Plain words", "ready for review"],
+    ]) {
+      button("noteExamples", title, () => {
+        el("notes").value = content;
+        updateJS();
+      });
+    }
+    el("ticket").oninput = el("notes").oninput = updateJS;
+    const visible = {
+      imports: new Map([
+        [".", ["land", "landing_notes", "try_once"]],
+        ["~/bin", ["land"]],
+      ]),
+      actors: ["@github", "@tracker"],
+      rooms: [".", "~/bin", "/bin"],
+      events: new Map([["@t7", ["done", "stopped"]]]),
+    };
+    function candidates() {
+      const input = el("input");
+      const where = position(input.value, entry, input.selectionStart);
+      const choices = suggestions(where, visible);
+      el("hints").textContent = choices.length
+        ? "Visible names in this trial  ·  " + choices.join("  ")
+        : "";
+    }
+    el("input").addEventListener("selectionchange", candidates);
     let cases;
     function openTrial() {
+      const js = location.hash === "#js";
+      el("javascript").hidden = !js;
+      el("regular").hidden = js;
+      el("jsLink").setAttribute("aria-current", js ? "page" : "false");
+      if (js) {
+        el("importsLink").setAttribute("aria-current", "false");
+        el("stepsLink").setAttribute("aria-current", "false");
+        el("title").textContent = "One note or two arguments?";
+        document.title = "fabsh · " + el("title").textContent;
+        el("intro").textContent =
+          "Both calls get the same note. Edit it to see what reaches the checker. The JavaScript tag is an experiment.";
+        updateJS();
+        return;
+      }
       const imports = location.hash === "#imports";
       cases = imports ? importCases : stepCases;
       el("title").textContent = imports ? "Where does land come from?" : "One step inside another";
@@ -722,6 +1105,7 @@
       return lines;
     }
     function render() {
+      candidates();
       for (const b of el("entries").children)
         b.setAttribute("aria-pressed", String(entry === b.textContent));
       const text = el("input").value,
@@ -754,7 +1138,7 @@
           return [n.kind];
         });
         out.textContent = rows.join("\n") || "Quiet line";
-        for (const n of nodes) if (n.kind === "start") check(n);
+        for (const n of nodes) if (n.kind === "start") checkCall(n);
       } catch (e) {
         el("status").textContent = e.message;
         const mark = document.createElement("mark");

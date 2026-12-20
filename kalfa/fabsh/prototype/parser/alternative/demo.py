@@ -44,6 +44,14 @@ def report_error(source, exc, origins=None):
 
 
 def main():
+    def accepts_after(source):
+        draft=parser.parse_interactive(source)
+        draft.exhaust_lexer()
+        return draft.accepts()
+
+    assert accepts_after("from . use land, ") == accepts_after("@t7:") == {"IDENT"}
+    assert accepts_after("from . use la") == {"COMMA","$END","_NL"}
+    print("Lark expects IDENT for either missing name, and accepts a complete line ending in la")
     for room in [".", "~/bin", "/public/v.2", "/public/v(2)"]:
         source = f"from {room} use land, try_once"
         origin, first, second = next(parse(source).find_data("bring_in")).children

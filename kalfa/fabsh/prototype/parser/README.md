@@ -2,6 +2,8 @@
 
 Throwaway experiments for [How does fabsh parse and normalize a line before checking it?](https://github.com/kamp-us/tea-fabrika/issues/3774). Use this branch only for the study. Nothing starts a real program, agent, paid turn or GitHub operation.
 
+The [cursor and JavaScript trials](./embedding.md) compare what each reader knows as you type, pass checked steps between JavaScript and fabsh and measure the cost of rereading. The JS spelling is experimental.
+
 Open [the step literal playground](./steps.html) and run `node kalfa/fabsh/prototype/parser/steps.mjs`. [The new comparison](./steps.md) follows the [step literal ruling](https://github.com/kamp-us/tea-fabrika/issues/3774#issuecomment-7883476915). Only parentheses are the chosen syntax. Older quoted examples in the historical trials show the earlier design.
 
 Open **Imports** in [the playground](./steps.html). Start with `from . use land`. Switch the same line between prompt, exec and script. The dot belongs to the room of the submitted line or the script file. **Two names** shows the two imports in order. **Required actor** starts in script mode. Switch back to prompt and the same line fails.
@@ -13,6 +15,8 @@ From the repo root, Node 26.13.0 is enough for the main trial.
 ```sh
 node kalfa/fabsh/prototype/parser/try.mjs
 node kalfa/fabsh/prototype/parser/imports.mjs
+node kalfa/fabsh/prototype/parser/cursor.mjs
+node kalfa/fabsh/prototype/parser/embed.mjs
 ```
 
 The [original mismatch](https://github.com/kamp-us/tea-fabrika/issues/3774) and [original workflow checker](https://github.com/kamp-us/tea-fabrika/blob/0e64e14f59538f87e427f7cb941c0a4e49c15955/kalfa/fabsh/prototype/flows/README.md#check-the-examples) have their own pinned commands. Both were rerun. The prompt reader gave schedule a step. The old script reader gave it two arguments, step and ticket. Both workflows passed the original checker. Removing only the release forwarding made it report `question-without-answer`.
@@ -90,4 +94,4 @@ Read the first nonblank characters to distinguish a post or a whole-line comment
 
 ## What this cannot tell us
 
-The [prior art](../../../../.kalfa/research/fabsh-parser-prior-art.md) compares other readers. This is a small data experiment. It uses no actual prompt, exec transport, private account, filesystem authority or actor. The browser models successful and refused lookups. The Node trial shares code across entry modes by design. It checks sample declarations and direct question forwarding, not a complete type system, a running flow, the full argument vocabulary, every permission, cycle, recovery path or provider contract. The archived checker ran separately. The generated parsers have different coverage. No timing comparison or user study establishes a winner.
+The [prior art](../../../../.kalfa/research/fabsh-parser-prior-art.md) compares other readers. This is a small data experiment. It uses no actual prompt, exec transport, private account, filesystem authority or actor. The browser models successful and refused lookups. The Node trial shares code across entry modes by design. It checks sample declarations and direct question forwarding, not a complete type system, a running flow, the full argument vocabulary, every permission, cycle, recovery path or provider contract. The archived checker ran separately. The generated parsers have different coverage. The local timings cover one reader. No speed comparison or user study establishes a winner.

@@ -109,6 +109,11 @@ function scan(text, delimiters = "()") {
   return { tokens, errors, end: i };
 }
 
+// A step can arrive whole as a value. Both reading and checking enforce this trial limit.
+function enterStep(depth, at) {
+  if (depth >= 64) fail(at, "Steps are nested too deeply in this trial.", "depth");
+  return depth + 1;
+}
 function parseFab(source, entry, delimiters = "()") {
   const [open, close] = delimiters;
   const { tokens, errors, end } = scan(source, delimiters);
@@ -166,7 +171,7 @@ function parseFab(source, entry, delimiters = "()") {
     want("}");
     return pairs;
   }
-  let depthLimit = 64;
+  let nesting = 0;
   function args() {
     const fields = [];
     while (flag()) {
@@ -177,13 +182,12 @@ function parseFab(source, entry, delimiters = "()") {
       let t = peek();
       if (open && at(open)) {
         const left = pop();
-        if (depthLimit === 0) fail(left, "Steps are nested too deeply in this trial.");
-        depthLimit--;
+        nesting = enterStep(nesting, left);
         let child;
         try {
           child = line(true);
         } finally {
-          depthLimit++;
+          nesting--;
         }
         if (child.kind !== "start" || child.alias)
           fail(child.alias ?? left, "Supply one unnamed step.");
@@ -465,4 +469,4 @@ function readFab(source, entry = "script", delimiters = "()") {
   }
   return { tree, nodes, errors };
 }
-export { readFab, parseFab, normalize, fail };
+export { readFab, parseFab, normalize, fail, enterStep };

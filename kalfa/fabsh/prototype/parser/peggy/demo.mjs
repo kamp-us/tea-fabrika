@@ -73,7 +73,13 @@ assert.equal(
 assert.equal(parse("write --notes a//b").arguments[0].value.raw, "a//b");
 console.log("unquoted URL and a//b are values, not comments");
 console.log("use and from cannot fall through to a generic call");
-throwsAt("@t7:", 4);
+const eventDraft = throwsAt("@t7:", 4);
+const importDraft = throwsAt("from . use land, ", 17);
+assert.equal(importDraft.message, eventDraft.message);
+assert.equal(parse("from . use la").names[0].raw, "la");
+console.log(
+  "An event and another import give the same default expectation. A partial name can be valid.",
+);
 
 const [trial, normal] = parse(
   "watch_request --request 41 with { changes: @sandbox } as trial\n\nwatch_request --request 42 as normal\n",

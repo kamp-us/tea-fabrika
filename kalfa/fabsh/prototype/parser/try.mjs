@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 
 // Throwaway declaration fixtures. Nothing here loads or invokes a program.
-import { readFab, fail } from "./reader.mjs";
+import { checkCall } from "./check.mjs";
+import { readFab } from "./reader.mjs";
 const flow = (name) => readFileSync(new URL("flows/" + name + ".fab", import.meta.url), "utf8");
 const waiting = flow("ready_for_me"),
   automatic = flow("hands_off");
@@ -14,68 +15,6 @@ const pure = (text, entry) => {
 function location(text, error) {
   const before = text.slice(0, error.start);
   return [before.split("\n").length, error.start - before.lastIndexOf("\n")].join(":");
-}
-const bench = new Map([
-  ["schedule", { step: "Step", fixed: "Duration", note: "Text" }],
-  ["land", { ticket: "Ticket", notes: "Text" }],
-  ["write", { notes: "Text", branch: "Text" }],
-  ["help", { program: "Program", process: "Process" }],
-  ["deps", { program: "Program" }],
-  ["watch_request", { request: "Ticket" }],
-]);
-const chooseProgram = (token, registry) => {
-  const value = registry.get(token.value);
-  if (!value || token.kind !== "word") fail(token, "Choose an imported program.", "program");
-  return value;
-};
-function checkCall(n, registry) {
-  const signature = bench.get(n.program.value);
-  if (!signature) fail(n.program, "No declaration in this demo.");
-  const args = {};
-  for (const { key, value: t } of n.fields) {
-    const name = key.value.slice(2),
-      value = t.value;
-    const type = Object.hasOwn(signature, name) && signature[name];
-    if (type !== "Step" && t.kind === "step") fail(t, "This argument cannot take a step.");
-    switch (type) {
-      case "Step": {
-        if (t.kind !== "step") fail(t, "Put the step in parentheses.");
-        args[name] = checkCall(t.child, registry);
-        break;
-      }
-      case "Duration": {
-        const factor = value.endsWith("min") ? 60 : value.endsWith("sec") ? 1 : 0;
-        const count = value.slice(0, -3);
-        if (!factor || !count || ![...count].every((c) => "0123456789".includes(c)))
-          fail(t, "Use a duration like 5min.", "duration");
-        args[name] = { seconds: Number(count) * factor };
-        break;
-      }
-      case "Ticket":
-        if (!value || ![...value].every((c) => "0123456789".includes(c)))
-          fail(t, "Expected a ticket number.", "ticket");
-        args[name] = Number(value);
-        break;
-      case "Text":
-        args[name] = value;
-        break;
-      case "Program":
-        args[name] = chooseProgram(t, registry);
-        break;
-      case "Process":
-        if (t.kind !== "word" || !value.startsWith("@")) fail(t, "Expected a process.");
-        args[name] = { actor: value };
-        break;
-      default:
-        fail(key, "Unknown argument.", "unknown");
-    }
-  }
-  return {
-    program: n.program.value,
-    name: n.alias?.value,
-    args,
-    bindings: Object.fromEntries(n.bindings.map((p) => [p.key.value, p.value.value])),
-  };
 }
 function inspect(source, entry) {
   try {

@@ -1,33 +1,8 @@
 // Throwaway alternatives, one at a time. No lookup, process or paid turn.
 import assert from "node:assert/strict";
 
-import { readFab, fail } from "./reader.mjs";
-
-const declarations = {
-  schedule: { step: "Step", note: "Text", fixed: "Duration" },
-  land: { ticket: "Ticket", notes: "Text" },
-  tracker: { provider: "StepOrActor" },
-  github_issues: { repo: "Text" },
-};
-
-// A deliberately small checker. Spelling chooses the form. Declarations check it.
-function check(call) {
-  const signature = Object.hasOwn(declarations, call.program.value)
-    ? declarations[call.program.value]
-    : undefined;
-  if (!signature) fail(call.program, "Unknown program.");
-  for (const { key, value } of call.fields) {
-    const type = signature[key.value.slice(2)];
-    if (!type) fail(key, "Unknown field.");
-    if (type === "StepOrActor" && value.kind === "word" && value.value.startsWith("@")) continue;
-    if (type === "Step" || type === "StepOrActor") {
-      if (value.kind !== "step") fail(value, "Expected a step.");
-      check(value.child);
-    } else if (value.kind === "step") fail(value, "Expected " + type + ".");
-    else if (type === "Ticket" && !/^[0-9]+$/.test(value.value))
-      fail(value, "Expected a ticket number.");
-  }
-}
+import { checkCall } from "./check.mjs";
+import { readFab } from "./reader.mjs";
 
 for (const delimiters of ["()", "[]", "{}"]) {
   const [left, right] = delimiters;
@@ -42,7 +17,7 @@ for (const delimiters of ["()", "[]", "{}"]) {
     if (errors.length) return errors[0];
     if (node.kind === "start") {
       try {
-        check(node);
+        checkCall(node);
       } catch (e) {
         if (!e.code) throw e;
         return e;
@@ -75,8 +50,14 @@ for (const delimiters of ["()", "[]", "{}"]) {
   const error = inspect(bad);
   assert.equal(error.start, bad.lastIndexOf("nope"));
   assert.equal(bad.slice(error.start, error.end), "nope");
-  assert.equal(inspect("schedule --note " + wrap("land")).message, "Expected Text.");
-  assert.equal(inspect('schedule --step "land --ticket 7"').message, "Expected a step.");
+  assert.equal(
+    inspect("schedule --note " + wrap("land")).message,
+    "This argument takes text. Put the words in quotes.",
+  );
+  assert.equal(
+    inspect('schedule --step "land --ticket 7"').message,
+    "Expected a step. Put the call in parentheses.",
+  );
   assert.equal(inspect('schedule --note "land --ticket 7"').kind, "start");
   assert.equal(inspect("# " + nested).kind, "post");
   for (const s of [
@@ -90,7 +71,7 @@ for (const delimiters of ["()", "[]", "{}"]) {
   ])
     assert.ok(inspect("schedule --step " + wrap(s)).code, s);
   const nestedText = inspect("schedule --step " + wrap("land --notes " + wrap("draft")));
-  assert.equal(nestedText.message, "Expected Text.");
+  assert.equal(nestedText.message, "This argument takes text. Put the words in quotes.");
   const draft = "schedule --step " + left + "land --ticket 7";
   assert.equal(inspect(draft).message, "Expected " + right + ".");
   assert.equal(inspect(draft).start, draft.length);
