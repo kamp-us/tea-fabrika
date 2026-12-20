@@ -1,0 +1,441 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>When does a post count as read? · Prototype</title>
+    <style>
+      :root {
+        color-scheme: light;
+        font-family: ui-sans-serif, system-ui, sans-serif;
+        color: #294034;
+        background: #f5efe4;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        min-height: 100svh;
+        display: grid;
+        place-items: center;
+        padding: 14px 20px;
+        background: radial-gradient(ellipse at 50% 35%, #fffcf5 0, transparent 66%), #f5efe4;
+      }
+      main {
+        width: min(100%, 500px);
+        display: grid;
+        grid-template-rows: 26px 96px 210px 56px 54px;
+        gap: 10px;
+      }
+      .top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        color: #536258;
+        font-size: 13px;
+        font-weight: 600;
+      }
+      #counter {
+        font-variant-numeric: tabular-nums;
+      }
+      h1 {
+        margin: 0;
+        align-self: center;
+        text-align: center;
+        font-family: Georgia, "Times New Roman", serif;
+        font-size: clamp(32px, 6vw, 43px);
+        line-height: 1.08;
+        font-weight: 400;
+        letter-spacing: -0.04em;
+      }
+      .illustration {
+        display: grid;
+        align-items: center;
+        justify-items: center;
+        margin: 0;
+      }
+      svg {
+        width: 100%;
+        height: 100%;
+        max-width: 442px;
+        overflow: visible;
+        font-family: ui-sans-serif, system-ui, sans-serif;
+      }
+      .label {
+        font-size: 13px;
+        letter-spacing: 0.06em;
+        font-weight: 650;
+        fill: #62756a;
+      }
+      .screen-line {
+        font-size: 16px;
+        font-weight: 600;
+        fill: #264b3a;
+      }
+      .terminal {
+        font-family: ui-monospace, SFMono-Regular, monospace;
+        font-size: 15px;
+        font-weight: 500;
+      }
+      .screen-note {
+        font-size: 13px;
+        fill: #66786d;
+      }
+      p {
+        align-self: center;
+        margin: 0;
+        text-align: center;
+        color: #52675a;
+        font-size: 16px;
+        line-height: 1.4;
+      }
+      button {
+        width: 100%;
+        border: 1px solid #244b38;
+        border-radius: 10px;
+        background: #28533e;
+        color: #fffdf6;
+        font:
+          600 17px/1.2 ui-sans-serif,
+          system-ui,
+          sans-serif;
+        cursor: pointer;
+        padding: 0 12px;
+      }
+      button:hover {
+        background: #204633;
+      }
+      button:focus-visible {
+        outline: 3px solid #789487;
+        outline-offset: 4px;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      @media (max-width: 430px) {
+        main {
+          grid-template-rows: 26px 90px 190px 64px 54px;
+        }
+        p {
+          font-size: 15px;
+        }
+      }
+      @media (max-height: 520px) {
+        main {
+          grid-template-rows: 20px 62px minmax(94px, 1fr) 40px 44px;
+          height: calc(100svh - 24px);
+          gap: 3px;
+        }
+        h1 {
+          font-size: 27px;
+        }
+        p {
+          font-size: 14px;
+        }
+        body {
+          padding-block: 8px;
+        }
+        .illustration {
+          min-height: 0;
+        }
+        svg {
+          min-height: 0;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main aria-label="Room catch-up walkthrough">
+      <div class="top">
+        <span id="deviceName"></span>
+        <span id="counter"></span>
+      </div>
+      <h1 aria-live="polite" aria-atomic="true" id="headline"></h1>
+      <figure class="illustration">
+        <svg viewBox="0 0 442 210" role="img" aria-labelledby="pictureTitle">
+          <title id="pictureTitle"></title>
+          <g id="laptopArt">
+            <ellipse cx="221" cy="197" rx="181" ry="8" fill="#e4ddcf" />
+            <rect
+              x="35"
+              y="8"
+              width="372"
+              height="171"
+              rx="13"
+              fill="#b4b9a8"
+              stroke="#7d8978"
+              stroke-width="1.5"
+            />
+            <rect x="41" y="14" width="360" height="159" rx="8" fill="#203b30" />
+            <rect x="47" y="20" width="348" height="147" rx="5" fill="#fbfaf4" />
+            <circle cx="221" cy="17" r="1.8" fill="#809086" />
+            <path
+              d="M35 179H407L431 192Q432 196 424 196H18Q10 196 11 192L35 179Z"
+              fill="#d3d4c5"
+              stroke="#899282"
+              stroke-width="1.3"
+            />
+            <path d="M183 180H259L254 185H188Z" fill="#a6afa0" />
+          </g>
+          <g id="screen">
+            <text id="screenLabel" class="label" x="64" y="48"></text>
+            <path d="M64 57H378" fill="none" stroke="#dedfd3" />
+            <text id="screenLine" class="screen-line terminal" x="64" y="85"></text>
+            <text id="screenLine2" class="screen-line terminal" x="64" y="113"></text>
+            <text id="screenNote" class="screen-note" x="64" y="143"></text>
+          </g>
+        </svg>
+      </figure>
+      <p id="explanation"></p>
+      <button type="button" id="advance">Press Enter</button>
+    </main>
+    <script>
+      const initial = (printMeansRead, acknowledgeLatest = false) => ({
+        printMeansRead,
+        acknowledgeLatest,
+        awake: false,
+        posts: [],
+        position: 0,
+        printed: [],
+        shown: [],
+      });
+      const unread = (state) => state.posts.filter((post) => post.id > state.position);
+      const latest = (posts) => posts.at(-1)?.id ?? 0;
+      function reduce(previous, action) {
+        const state = structuredClone(previous);
+        switch (action) {
+          case "post":
+            state.posts.push(
+              { id: 1, text: "# CI passed", mention: false },
+              { id: 2, text: "# @ada Can I ship it?", mention: true },
+            );
+            break;
+          case "wake":
+            state.awake = true;
+            state.printed = state.posts.map((post) => post.id);
+            if (state.printMeansRead)
+              state.position = Math.max(state.position, latest(state.posts));
+            break;
+          case "open":
+            state.shown = unread(state);
+            break;
+          case "race":
+            state.posts.push({ id: 3, text: "# @ada Hold on", mention: true });
+            break;
+          case "acknowledge":
+            state.position = Math.max(
+              state.position,
+              latest(state.acknowledgeLatest ? state.posts : state.shown),
+            );
+            state.shown = [];
+            break;
+          case "restart":
+            state.printed = [];
+            state.shown = [];
+            break;
+        }
+        return state;
+      }
+    </script>
+    <script>
+      const yours = "Your MacBook";
+      const noor = "Noor’s MacBook";
+      const room = (state) => [
+        "ROOM · LAND-7",
+        state.posts[0].text,
+        state.posts[1].text,
+        "Posted by Noor",
+      ];
+      const background = (state) => [
+        "HIDDEN TERMINAL",
+        ...state.posts.filter((post) => state.printed.includes(post.id)).map((post) => post.text),
+        "Printed while you were away",
+      ];
+      const foreground = (state) => {
+        const posts = unread(state);
+        const count = posts.filter((post) => post.mention).length;
+        return [
+          "YOUR OTHER TERMINAL",
+          count
+            ? `${posts.length} unread · ${count} mention${count === 1 ? "" : "s"}`
+            : `${posts.length} unread`,
+          "",
+          "land-7",
+        ];
+      };
+      const opened = (state) => [
+        "ROOM · LAND-7",
+        ...state.shown.slice(0, 2).map((post) => post.text),
+        "Shown in this prompt",
+      ];
+      const asleep = {
+        actions: [],
+        device: yours,
+        title: "When is a post read?",
+        view: () => ["ASLEEP", "", "", "Your laptop is closed"],
+        caption: "Your MacBook sleeps with two terminals open in land-7.",
+        button: "See what Noor posts",
+      };
+      const posted = {
+        actions: ["post"],
+        device: noor,
+        title: "Noor posts twice",
+        view: room,
+        caption: "The second post asks you a question.",
+        button: "Wake my MacBook",
+      };
+      const printed = {
+        actions: ["wake"],
+        device: yours,
+        title: "The hidden terminal woke up",
+        view: background,
+        caption: "It printed both posts behind your editor.",
+        button: "Check my other terminal",
+      };
+      const openedScene = {
+        actions: ["open"],
+        device: yours,
+        title: "You open the room",
+        view: opened,
+        caption: "Both posts stay unread until you mark them read.",
+        button: "Noor sends another post",
+      };
+      const racingScene = {
+        actions: ["race"],
+        device: noor,
+        title: "A third post arrives",
+        view: (state) => ["ROOM · LAND-7", state.posts[2].text, "", "Posted by Noor"],
+        caption: "Noor sends this just as you mark the first two posts read.",
+        button: "Mark read",
+      };
+      const examples = [
+        {
+          state: initial(true),
+          scenes: [
+            asleep,
+            posted,
+            printed,
+            {
+              actions: [],
+              device: yours,
+              title: "You missed the mention",
+              view: foreground,
+              caption: "This rule lost your reminder by counting a print as a read.",
+              button: "Try another rule",
+            },
+          ],
+        },
+        {
+          state: initial(false),
+          scenes: [
+            { ...printed, actions: ["post", "wake"], title: "Same hidden terminal" },
+            {
+              actions: [],
+              device: yours,
+              title: "You have a mention",
+              view: foreground,
+              caption: "This time, only you can mark it read.",
+              button: "Open the room",
+            },
+            { ...openedScene, button: "Mark read" },
+            {
+              actions: ["acknowledge"],
+              device: yours,
+              title: "You caught up",
+              view: foreground,
+              caption: "Both terminals now know you caught up.",
+              button: "Try a late post",
+            },
+          ],
+        },
+        {
+          state: initial(false, true),
+          scenes: [
+            { ...openedScene, actions: ["post", "wake", "open"] },
+            racingScene,
+            {
+              actions: ["acknowledge"],
+              device: yours,
+              title: "It marked all three read",
+              view: foreground,
+              caption: "This rule counts everything on the mini when you click.",
+              button: "Restart my MacBook",
+            },
+            {
+              actions: ["restart"],
+              device: yours,
+              title: "The new mention is gone",
+              view: foreground,
+              caption: "This rule cleared a post you never saw.",
+              button: "Try marking only what I saw",
+            },
+          ],
+        },
+        {
+          state: initial(false, false),
+          scenes: [
+            { ...openedScene, actions: ["post", "wake", "open"], title: "Same two messages" },
+            racingScene,
+            {
+              actions: ["acknowledge"],
+              device: yours,
+              title: "It marked two as read",
+              view: foreground,
+              caption: "This rule counts only the posts you marked read.",
+              button: "Restart my MacBook",
+            },
+            {
+              actions: ["restart"],
+              device: yours,
+              title: "The mention still waits",
+              view: foreground,
+              caption: "After a restart, Noor’s last post still needs your attention.",
+              button: "Start over",
+            },
+          ],
+        },
+      ];
+      const pages = examples.flatMap(({ state, scenes }) =>
+        scenes.map((scene, i) => {
+          for (const action of scene.actions) state = reduce(state, action);
+          return { scene, state, counter: `Step ${i + 1} of ${scenes.length}` };
+        }),
+      );
+      const el = (id) => document.getElementById(id);
+      let index = 0;
+      function render() {
+        const { scene, state, counter } = pages[index];
+        const [label, line, nextLine, note] = scene.view(state);
+        el("deviceName").textContent = scene.device;
+        el("counter").textContent = counter;
+        el("headline").textContent = scene.title;
+        el("screenLabel").textContent = label;
+        el("screenLine").textContent = line;
+        el("screenLine2").textContent = nextLine;
+        el("screenNote").textContent = note;
+        el("pictureTitle").textContent =
+          scene.device + ". " + [label, line, nextLine, note].filter(Boolean).join(". ");
+        el("explanation").textContent = scene.caption;
+        el("advance").textContent = scene.button;
+      }
+      function next() {
+        index = (index + 1) % pages.length;
+        render();
+      }
+      el("advance").addEventListener("click", next);
+      document.addEventListener("keydown", (event) => {
+        if (event.key !== "Enter" && event.key !== "ArrowLeft") return;
+        event.preventDefault();
+        if (event.repeat) return;
+        if (event.key === "Enter") next();
+        else {
+          index = Math.max(0, index - 1);
+          render();
+        }
+      });
+      render();
+    </script>
+  </body>
+</html>

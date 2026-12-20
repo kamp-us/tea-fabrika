@@ -1,0 +1,636 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>What waits when you come back?</title>
+    <style>
+      :root {
+        color-scheme: light;
+        font-family: ui-sans-serif, system-ui, sans-serif;
+        color: #294034;
+        background: #f5efe4;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100svh;
+        display: grid;
+        place-items: center;
+        padding: 12px 16px;
+        background: radial-gradient(ellipse at 50% 35%, #fffcf5 0, transparent 66%), #f5efe4;
+      }
+      main {
+        width: min(100%, 460px);
+        display: grid;
+        grid-template-rows: 22px 82px 278px 65px 50px;
+        gap: 9px;
+      }
+      .top {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        font-size: 12px;
+        font-weight: 650;
+        color: #52675a;
+      }
+      h1 {
+        margin: 0;
+        align-self: center;
+        text-align: center;
+        font:
+          400 clamp(28px, 6vw, 39px)/1.06 Georgia,
+          serif;
+        letter-spacing: -0.035em;
+      }
+      .illustration {
+        display: grid;
+        align-content: center;
+        gap: 12px;
+      }
+      .host {
+        justify-self: center;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        text-align: left;
+        font-size: 12px;
+        line-height: 1.45;
+      }
+      .mini {
+        width: 51px;
+        height: 20px;
+        border-radius: 6px;
+        border: 1px solid #899282;
+        background: #d3d4c5;
+        box-shadow: 0 4px 0 #e4ddcf;
+        position: relative;
+        flex: none;
+      }
+      .mini::after {
+        content: "";
+        width: 4px;
+        height: 4px;
+        background: #28533e;
+        border-radius: 50%;
+        position: absolute;
+        right: 6px;
+        bottom: 5px;
+      }
+      .host strong {
+        display: block;
+        font-size: 13px;
+      }
+      .device {
+        display: grid;
+        margin-inline: 4px;
+      }
+      .laptop {
+        border: 6px solid #a6afa0;
+        border-radius: 13px 13px 5px 5px;
+        background: #203b30;
+        padding: 6px;
+      }
+      .device::after {
+        content: "";
+        height: 11px;
+        border: 1px solid #899282;
+        background: #d3d4c5;
+        border-radius: 0 0 13px 13px;
+        margin: 0 -4px;
+        box-shadow: 0 4px 0 #e4ddcf;
+      }
+      .terminal {
+        min-height: 178px;
+        border-radius: 3px;
+        padding: 9px 10px;
+        background: #fdfbf6;
+        display: grid;
+        grid-template-rows: auto auto 1fr auto;
+        gap: 6px;
+      }
+      .terminal small {
+        font-size: 12px;
+        font-weight: 650;
+        color: #536258;
+      }
+      .room {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        flex-wrap: wrap;
+        font-size: 12px;
+        font-weight: 650;
+      }
+      .room span {
+        color: #52675a;
+      }
+      .room b {
+        color: #245b41;
+      }
+      #lines {
+        padding-top: 8px;
+        border-top: 1px solid #dedfd3;
+        font:
+          500 14px/1.58 ui-monospace,
+          SFMono-Regular,
+          monospace;
+        overflow-wrap: anywhere;
+      }
+      #lines .mention {
+        font-weight: 750;
+      }
+      #other {
+        border-top: 1px solid #dedfd3;
+        padding-top: 6px;
+        font-size: 12px;
+        color: #536258;
+      }
+      p {
+        margin: 0;
+        text-align: center;
+        align-self: center;
+        font-size: 15px;
+        line-height: 1.35;
+        color: #52675a;
+      }
+      button {
+        width: 100%;
+        border: 1px solid #244b38;
+        border-radius: 10px;
+        background: #28533e;
+        color: #fffdf6;
+        font:
+          600 16px/1.2 ui-sans-serif,
+          system-ui,
+          sans-serif;
+        cursor: pointer;
+        padding: 0 12px;
+      }
+      button:hover {
+        background: #204633;
+      }
+      button:focus-visible {
+        outline: 3px solid #789487;
+        outline-offset: 3px;
+      }
+      @media (max-width: 400px) {
+        main {
+          grid-template-rows: 22px 74px 278px 70px 50px;
+        }
+        .terminal {
+          padding: 8px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main aria-label="Room return prototype">
+      <div class="top"><span>Room catch-up · prototype</span><span id="counter"></span></div>
+      <h1 id="headline" aria-live="polite"></h1>
+      <section class="illustration" aria-label="Room and MacBook illustration">
+        <div class="host">
+          <div class="mini" aria-hidden="true"></div>
+          <div>
+            <strong id="hostName">Mac mini · /public/land-7</strong><span id="hostState"></span>
+          </div>
+        </div>
+        <div class="device">
+          <div class="laptop">
+            <div class="terminal">
+              <small id="deviceName"></small>
+              <div class="room"><span id="room"></span><b id="badge"></b></div>
+              <div id="lines"></div>
+              <div id="other"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+      <p id="explanation"></p>
+      <button type="button" id="advance"></button>
+    </main>
+    <script>
+      const room = "/public/land-7";
+      const initial = () => ({ posts: [], joined: null, read: 0, prompts: [], online: true });
+      const latest = (posts) => posts.at(-1)?.id ?? 0;
+      const unread = (state) =>
+        state.joined ? state.posts.filter((post) => post.id > state.read) : [];
+      const counts = (state) => {
+        const posts = unread(state);
+        const mentions = posts.filter((post) => post.mention).length;
+        return `${posts.length} unread · ${mentions} mention${mentions === 1 ? "" : "s"}`;
+      };
+      // Fictional resolved targets stand in for the project’s identity check.
+      const append = (state, text, target = null) => ({
+        ...state,
+        posts: [
+          ...state.posts,
+          { id: latest(state.posts) + 1, text, mention: target === "person-A" },
+        ],
+      });
+      const open = () => [
+        { room, shown: [] },
+        { room, shown: [], hidden: true },
+      ];
+      function reduce(state, action) {
+        switch (action) {
+          case "open":
+            return { ...state, prompts: state.joined ? open() : open().slice(0, 1) };
+          case "history":
+            return { ...state, history: true };
+          case "join":
+            // The prompt resolves '.' and sends the actual room to Ada's process.
+            return state.joined
+              ? state
+              : { ...state, joined: state.prompts[0].room, read: latest(state.posts) };
+          case "close":
+            return { ...state, prompts: [], online: false, history: false };
+          case "ci":
+            return append(state, "# CI passed");
+          case "ask":
+            return append(state, "# @ada Can I ship it?", "person-A");
+          case "restart":
+            // The room's history, membership and shared read position survive.
+            return { ...state, online: true, prompts: [] };
+          case "show":
+            return {
+              ...state,
+              prompts: [{ ...state.prompts[0], shown: unread(state) }, state.prompts[1]],
+            };
+          case "wait":
+            return append(state, "# @ada Wait", "person-A");
+          case "mark": {
+            // Noor may have posted since Ada saw the unread posts.
+            const through = latest(state.prompts[0].shown);
+            return { ...state, read: Math.max(state.read, through) };
+          }
+          case "return": {
+            const next = { ...state, online: true, prompts: open() };
+            return reduce(next, "show");
+          }
+          default:
+            return state;
+        }
+      }
+      const typingLifetime = 10;
+      const initialTyping = () => ({
+        ada: { room, online: true },
+        noor: { room, allowed: true, joined: false },
+        tick: 0,
+        until: 0,
+      });
+      function reduceTyping(state, action) {
+        switch (action) {
+          case "start":
+            return state.ada.online ? { ...state, until: state.tick + typingLifetime } : state;
+          case "join":
+            return { ...state, noor: { ...state.noor, joined: true } };
+          case "disconnect":
+            return { ...state, ada: { ...state.ada, online: false } };
+          case "tick":
+            return { ...state, tick: state.tick + 1 };
+          default:
+            return state;
+        }
+      }
+      const seesTyping = (state) =>
+        state.tick < state.until &&
+        state.noor.allowed &&
+        state.noor.room === state.ada.room &&
+        state.noor.joined;
+      const initialTabs = () => ({
+        active: 0,
+        tabs: [{ room, draft: "# CI passed" }],
+        posts: [],
+      });
+      function reduceTabs(state, action) {
+        switch (action.type) {
+          case "open":
+            return { ...state, active: 1, tabs: [...state.tabs, { room: action.room, draft: "" }] };
+          case "type":
+            return {
+              ...state,
+              tabs: state.tabs.map((tab, index) =>
+                index === state.active ? { ...tab, draft: action.text } : tab,
+              ),
+            };
+          case "post": {
+            const tab = state.tabs[state.active];
+            return {
+              ...state,
+              tabs: state.tabs.map((tab, index) =>
+                index === state.active ? { ...tab, draft: "" } : tab,
+              ),
+              posts: [...state.posts, { room: tab.room, text: tab.draft }],
+            };
+          }
+          case "return":
+            return { ...state, active: 0 };
+          default:
+            return state;
+        }
+      }
+    </script>
+    <script>
+      const scenes = [
+        {
+          headline: "What waits when you come back?",
+          explanation: "Ada has signed in. She tries this launcher in a second Terminal tab.",
+          button: "Open the room",
+        },
+        {
+          action: "open",
+          headline: "Ada opens the room",
+          explanation: "Ada can already read and post. Page Up opens room history.",
+          button: "PgUp   Room history",
+        },
+        {
+          action: "history",
+          headline: "Get updates from land-7?",
+          explanation: "Joining means updates will wait for Ada while her laptop sleeps.",
+          button: "j   Join for updates",
+        },
+        {
+          action: "join",
+          headline: "Ada joins",
+          explanation: "Ada gets updates now. Her next post still goes to land-7.",
+          button: "Close my MacBook",
+        },
+        {
+          action: "close",
+          headline: "Ada goes away",
+          explanation: "Ada closes the prompt and her MacBook. She stays a member.",
+          button: "Noor posts “CI passed”",
+        },
+        {
+          action: "ci",
+          headline: "Noor posts an update",
+          explanation: "The mini keeps this post while Ada’s laptop sleeps.",
+          button: "Noor asks Ada",
+        },
+        {
+          action: "ask",
+          headline: "Noor mentions Ada",
+          explanation: "Both posts wait. Only the one that names Ada gets a flag.",
+          button: "Restart Ada’s MacBook",
+        },
+        {
+          action: "restart",
+          headline: "Ada is back",
+          explanation: "The mini kept both posts. Ada’s MacBook remembers where she left off.",
+          button: "Open two prompts",
+        },
+        {
+          action: "open",
+          headline: "Two prompts, one count",
+          explanation: "They share Ada’s unread count, even though the second prompt is hidden.",
+          button: "PgUp   See unread posts",
+        },
+        {
+          action: "show",
+          headline: "Ada sees both posts",
+          explanation: "They stay unread until she marks them read. Noor is about to post again.",
+          button: "Mark read",
+        },
+        {
+          actions: ["wait", "mark"],
+          headline: "Noor posts at the same time",
+          explanation:
+            "Mark read clears only the two posts Ada saw. Both prompts now count the new mention.",
+          button: "Restart and return",
+        },
+        {
+          action: "return",
+          headline: "One mention still waits",
+          explanation: "The third post still needs Ada’s attention. All three stay in the room.",
+          button: "Start over",
+        },
+      ];
+      const element = (id) => document.getElementById(id);
+      const put = (id, text) => {
+        element(id).textContent = text;
+      };
+      const line = (text, mention = false) => {
+        const row = document.createElement("div");
+        row.textContent = text;
+        if (mention) row.className = "mention";
+        element("lines").append(row);
+      };
+      const typingScenes = [
+        {
+          headline: "Who sees Ada typing?",
+          explanation: "Ada joined the room. Noor has it open too and can read, but hasn’t joined.",
+          button: "Ada starts a post",
+        },
+        {
+          actions: ["start"],
+          headline: "Noor sees no sign",
+          explanation: "Ada starts a public post without sending it. Noor sees no typing sign.",
+          button: "Join the room",
+        },
+        {
+          actions: ["join"],
+          headline: "Noor joins",
+          explanation: "The same unfinished post. Noor is now a member and sees Ada typing.",
+          button: "Lose Ada’s connection",
+        },
+        {
+          actions: ["disconnect", "tick"],
+          headline: "Ada’s connection drops",
+          explanation:
+            "The last sign may still be visible briefly if the connection drops silently.",
+          button: "Wait until 10 seconds pass",
+        },
+        {
+          actions: Array(typingLifetime - 1).fill("tick"),
+          headline: "The sign expires",
+          explanation: "10 seconds without a new sign. The hint disappears and nothing was posted.",
+          button: "Start over",
+        },
+      ];
+      const nextRoom = "/public/land-8";
+      const nextPost = "# @noor I can review";
+      const tabScenes = [
+        {
+          headline: "Can two tabs keep separate drafts?",
+          explanation:
+            "Ada has a draft in her first Terminal tab. She needs to visit another room.",
+          button: `Open ${nextRoom} in a new tab`,
+        },
+        {
+          action: { type: "open", room: nextRoom },
+          headline: "A second tab opens",
+          explanation: "Same project, different room. Ada can read and post here without joining.",
+          button: "Write a post for Noor",
+        },
+        {
+          action: { type: "type", text: nextPost },
+          headline: "A different draft",
+          explanation: "The second tab has its own draft and sends to the room shown here.",
+          button: "Post in land-8",
+        },
+        {
+          action: { type: "post" },
+          headline: "Ada’s post reached land-8",
+          explanation: "The mini saved one post in land-8. Tab 1 still holds the draft for land-7.",
+          button: "Return to the first tab",
+        },
+        {
+          action: { type: "return" },
+          headline: "The first draft is still here",
+          explanation: "Ada can finish her original draft exactly where she left off.",
+          button: "Start over",
+        },
+      ];
+      const tabs = location.hash === "#tabs";
+      const typing = location.hash === "#typing";
+      const joining = location.hash === "#join";
+      const start =
+        location.hash === "#mark-read" ? scenes.findIndex((scene) => scene.action === "show") : 0;
+      const end = tabs
+        ? tabScenes.length
+        : typing
+          ? typingScenes.length
+          : joining
+            ? scenes.findIndex((scene) => scene.action === "join") + 1
+            : scenes.length;
+      let step = start;
+      function renderTyping() {
+        const state = typingScenes
+          .slice(0, step + 1)
+          .reduce(
+            (state, scene) => (scene.actions ?? []).reduce(reduceTyping, state),
+            initialTyping(),
+          );
+        const scene = typingScenes[step];
+        put("counter", `${step + 1} / ${typingScenes.length}`);
+        put("headline", scene.headline);
+        put("explanation", scene.explanation);
+        put("advance", step + 1 === end ? "Start over" : scene.button);
+        put("hostState", `0 posts saved · ${state.noor.joined ? "2 members" : "Ada joined"}`);
+        put("deviceName", "Noor’s MacBook");
+        put("room", room);
+        put("badge", state.noor.joined ? "Joined" : "Reading only");
+        element("lines").replaceChildren();
+        line("No posts yet");
+        put("other", seesTyping(state) ? "ada typing" : "");
+      }
+      function renderTabs() {
+        const state = tabScenes
+          .slice(1, step + 1)
+          .reduce((state, scene) => reduceTabs(state, scene.action), initialTabs());
+        const scene = tabScenes[step];
+        const tab = state.tabs[state.active];
+        const otherTab = state.tabs[1 - state.active];
+        put("counter", `${step + 1} / ${end}`);
+        put("headline", scene.headline);
+        put("explanation", scene.explanation);
+        put("advance", scene.button);
+        put("hostName", "Mac mini · same project");
+        put(
+          "hostState",
+          state.posts.map((post) => `1 post saved in ${post.room}`).join("") || "No posts saved",
+        );
+        put("deviceName", `Ada’s MacBook · Tab ${state.active + 1}`);
+        put("room", tab.room);
+        put("badge", "Read and post");
+        element("lines").replaceChildren();
+        for (const post of state.posts.filter((post) => post.room === tab.room))
+          line(`ada ${post.text}`);
+        line(tab.draft ? `Draft · ${tab.draft}` : "Empty prompt");
+        put(
+          "other",
+          otherTab
+            ? `Tab ${2 - state.active} · ${otherTab.room} · ${otherTab.draft ? "Draft waiting" : "No draft"}`
+            : "One tab open",
+        );
+      }
+      function render() {
+        if (tabs) return renderTabs();
+        if (typing) return renderTyping();
+        const state = scenes
+          .slice(0, step + 1)
+          .reduce(
+            (state, scene) => (scene.actions ?? [scene.action]).reduce(reduce, state),
+            initial(),
+          );
+        const scene = scenes[step];
+        const noor = scene.action === "ci" || scene.action === "ask";
+        const prompt = state.prompts[0];
+        put("counter", `${step - start + 1} / ${end - start}`);
+        put("headline", joining && step === 0 ? "How do I join land-7?" : scene.headline);
+        put("explanation", scene.explanation);
+        put("advance", step + 1 === end ? "Start over" : scene.button);
+        put(
+          "hostState",
+          `${state.posts.length} ${state.posts.length === 1 ? "post" : "posts"} saved · ${state.joined ? "Ada joined" : "Ada hasn’t joined"}`,
+        );
+        put("deviceName", noor ? "Noor’s MacBook" : "Ada’s MacBook");
+        put(
+          "room",
+          noor || prompt ? "/public/land-7" : state.online ? "Terminal" : "Prompt closed",
+        );
+        put("badge", state.joined && !noor && prompt ? counts(state) : "");
+        put(
+          "other",
+          state.prompts[1]
+            ? `Prompt 2 (hidden) · ${state.joined ? counts(state) : "view only"}`
+            : noor
+              ? "Ada’s MacBook · asleep"
+              : "",
+        );
+        element("lines").replaceChildren();
+        if (noor) {
+          for (const post of state.posts) line(`noor ${post.text}`, post.mention);
+        } else if (step === 0) {
+          line("$ kalfa program fabsh --room /public/land-7");
+          put("other", "Proposed launcher · signed in");
+        } else if (scene.action === "open" && !state.joined) {
+          line("land-7>");
+          put("other", "PgUp  Room history · Join for updates");
+        } else if (state.history) {
+          line("Room history · land-7");
+          if (state.joined) line("Joined for updates");
+          else line("j  Join for updates", true);
+          put("other", state.joined ? "Posting in land-7 · q  Back" : "q  Back");
+        } else if (prompt?.shown.length) {
+          for (const post of prompt.shown)
+            line(`noor ${post.text}`, post.mention && post.id > state.read);
+          if (scene.action === "show") line("m  Mark read through here");
+          if (scene.actions?.includes("mark")) {
+            for (const post of unread(state)) line(`noor ${post.text}`, post.mention);
+          }
+        } else if (prompt) {
+          line("PgUp  See unread posts");
+        } else {
+          line(state.online ? "Ready to open a prompt" : "MacBook asleep");
+        }
+      }
+      function advance() {
+        step = step + 1 === end ? start : step + 1;
+        render();
+      }
+      element("advance").addEventListener("click", advance);
+      document.addEventListener("keydown", (event) => {
+        if (event.repeat) return;
+        if (
+          event.key === "Enter" ||
+          (!tabs && !typing && event.key === "PageUp" && scenes[step].action === "open") ||
+          (!tabs && !typing && event.key === "j" && scenes[step].action === "history") ||
+          (!tabs && !typing && event.key === "m" && scenes[step].action === "show")
+        ) {
+          event.preventDefault();
+          advance();
+        } else if (event.key === "ArrowLeft") {
+          event.preventDefault();
+          step = Math.max(start, step - 1);
+          render();
+        }
+      });
+      render();
+    </script>
+  </body>
+</html>
