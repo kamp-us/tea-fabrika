@@ -446,7 +446,7 @@
             depthLimit--;
             let child;
             try {
-              child = line();
+              child = line(true);
             } finally {
               depthLimit++;
             }
@@ -535,6 +535,8 @@
           const t = peek(n),
             next = peek(n + 1);
           if (t.kind !== "word") return false;
+          // At the start of a new line, a path such as /public/v.2 is not a field.
+          if (n === 1 && (t.value === "from" || t.value === "use")) return false;
           if (kind === "args") return t.value.startsWith("--");
           return (
             validName(t.value) &&
@@ -559,29 +561,76 @@
         } while (more(0));
         return { kind, items };
       }
-      function line() {
+      function line(inStep = false) {
         const first = peek();
         if (first.kind === "post") return { kind: "post", body: pop() };
-        if (at("use") || at("from")) {
-          const path = eat("from") ? word("a room path") : null;
-          if (
-            path &&
-            path.value !== "." &&
-            !(path.value.startsWith("/") || path.value.startsWith("~/"))
-          )
-            fail(path, "Use a project path, ~/ or .");
-          if (path?.value.includes("//")) fail(path, "A room path cannot contain //.");
-          want("use");
+        if (inStep && (at("from") || at("use")))
+          fail(
+            first,
+            "A step needs one unnamed program call. Put declarations on their own lines.",
+          );
+        if (eat("from")) {
           if (lineEnd())
             throw {
-              code: "expected-import",
-              expected: { kind: "import", room: path?.value ?? "." },
-              message: "Give use a name to bring in.",
+              code: "expected-room",
+              expected: { kind: "room" },
+              message: "Choose a room. A dot means the room this line is in.",
               start: peek().start,
-              end: peek().end,
+              end: peek().start,
             };
-          if (!path && peek().value.startsWith("@")) return { kind: "requires", actor: name("@") };
-          return { kind: "use", path, names: list(() => name()) };
+          const path = word("a room path");
+          if (path.value !== "." && !path.value.startsWith("/") && !path.value.startsWith("~/"))
+            fail(path, "Use a project path, ~/ or .");
+          if (path.value.includes("//")) fail(path, "A room path cannot contain //.");
+          want("use");
+          const names = list(() => {
+            const t = peek();
+            if (lineEnd())
+              throw {
+                code: "expected-import",
+                expected: { kind: "import", room: path.value },
+                message:
+                  "Give a name to bring in from " +
+                  (path.value === "." ? "this room" : path.value) +
+                  ".",
+                start: t.start,
+                end: t.start,
+              };
+            if (t.kind === "word" && t.value.startsWith("@"))
+              fail(
+                t,
+                "Give a program or script name here. Actor names do not belong in an import.",
+              );
+            return name();
+          });
+          return { kind: "imports", path, names };
+        }
+        if (eat("use")) {
+          const t = peek();
+          if (entry === "script" && (lineEnd() || at("@")))
+            throw {
+              code: "expected-actor",
+              expected: { kind: "actor" },
+              message: "Name a required actor, as in “use @github”.",
+              start: t.start,
+              end: lineEnd() ? t.start : t.end,
+            };
+          if (t.kind === "word" && t.value.startsWith("@")) {
+            if (entry !== "script") fail(first, "Only a script can declare a required actor.");
+            return { kind: "requires", actor: name("@") };
+          }
+          if (t.kind === "word" && validName(t.value)) {
+            if (peek(1).value === ",")
+              fail(first, "Put “from .” before “use” to bring in these names.", "missing-room");
+            const extra =
+              entry === "script" ? " To require an actor, write “use @" + t.value + "”." : "";
+            fail(
+              first,
+              "To import from this room, write “from . use " + t.value + "”." + extra,
+              "missing-room",
+            );
+          }
+          fail(first, "Start an import with “from”, as in “from . use land”.", "missing-room");
         }
         if (first.value.startsWith("@")) return addressed();
         if (at("args") || at("inputs") || at("outputs")) return declaration();
@@ -619,7 +668,7 @@
                 ? "Move the comment to its own line."
                 : "Unexpected text at the end of this line.",
             );
-          if (entry !== "script" && ["args", "inputs", "outputs", "requires"].includes(parsed.kind))
+          if (entry !== "script" && ["args", "inputs", "outputs"].includes(parsed.kind))
             fail(first, "Declare this in a script.");
           lines.push({ ...parsed, start: first.start, end: stream[i - 1].end });
         } catch (e) {
@@ -634,10 +683,10 @@
     // Normalize only sugar. Keep token identities and ordered fields until checked.
     function normalize(tree) {
       return tree.lines.flatMap((line) =>
-        line.kind === "use"
+        line.kind === "imports"
           ? line.names.map((name) => ({
               kind: "import",
-              room: line.path?.value ?? ".",
+              room: line.path.value,
               name,
               origin: line,
             }))

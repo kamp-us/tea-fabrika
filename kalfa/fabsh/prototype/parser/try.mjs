@@ -108,9 +108,12 @@ const lines = [
   ...["5min", "300sec", "10sec", "5mni"].map(
     (d) => "schedule --fixed " + d + " --step (land --ticket 7) as nightly",
   ),
-  "use",
+  "from",
   "from ~/bin use",
-  "use land",
+  "from . use land, try_once",
+  "from . use land,",
+  "# use land",
+  'write --notes "use land"',
   "from . use land",
   "@t7: done -> @after.check",
   "@nightly pause",
@@ -138,7 +141,7 @@ for (const source of lines) {
   console.log(source, "\n ", JSON.stringify(runs[0]?.kind ?? runs[0]));
 }
 console.log("Shared line comparisons", lines.length);
-for (const source of ["use land", "from . use land", "use @changes", "from ~/bin use land"]) {
+for (const source of ["from . use land", "use @changes", "from ~/bin use land"]) {
   const [n] = pure(source, "script");
   console.log(source, "=>", n.kind, n.room ?? "", n.name?.value ?? n.actor?.value);
 }

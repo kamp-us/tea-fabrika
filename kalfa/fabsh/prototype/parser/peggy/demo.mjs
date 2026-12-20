@@ -48,18 +48,31 @@ assert.equal(parse(words).arguments[0].value.value, "https://example.org  as -> 
 assert.equal(parse("// quiet").kind, "comment");
 assert.equal(parse('# @t7 fix --answer q42 --notes "rename the flag"').kind, "post");
 throwsAt(words + " // quiet", words.length + 1);
-assert.equal(parse("use land").room, null);
+for (const entry of options.allowedStartRules) {
+  for (const source of ["use", "from", "use land", "use land, try_once", "from . use @changes"]) {
+    assert.throws(() => parse(source, entry), parser.SyntaxError);
+    assert.throws(
+      () => generatedParser.parse(source, { startRule: entry }),
+      generatedParser.SyntaxError,
+    );
+  }
+  if (entry !== "Script") assert.throws(() => parse("use @changes", entry), parser.SyntaxError);
+}
+assert.equal(parse("useful").program.raw, "useful");
+assert.deepEqual(
+  parse("from . use land, try_once").names.map((n) => n.raw),
+  ["land", "try_once"],
+);
 assert.equal(parse("from . use land").room.raw, ".");
 assert.equal(parse("from ~/bin use land").room.raw, "~/bin");
-assert.equal(parse("use @changes").kind, "requirement");
+assert.equal(parse("use @changes", "Script")[0].kind, "requirement");
 assert.equal(
   parse("write --notes https://example.org").arguments[0].value.raw,
   "https://example.org",
 );
 assert.equal(parse("write --notes a//b").arguments[0].value.raw, "a//b");
 console.log("unquoted URL and a//b are values, not comments");
-assert.equal(parse("use").kind, "call");
-console.log("known ordered-choice failure: incomplete use falls through to generic call");
+console.log("use and from cannot fall through to a generic call");
 throwsAt("@t7:", 4);
 
 const [trial, normal] = parse(

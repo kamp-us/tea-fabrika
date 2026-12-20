@@ -44,6 +44,20 @@ def report_error(source, exc, origins=None):
 
 
 def main():
+    for room in [".", "~/bin", "/public/v.2", "/public/v(2)"]:
+        source = f"from {room} use land, try_once"
+        origin, first, second = next(parse(source).find_data("bring_in")).children
+        assert [str(origin), str(first), str(second)] == [room, "land", "try_once"]
+        assert source[origin.start_pos:origin.end_pos] == room
+    for word in ["useful", "fromage"]:
+        assert next(parse(word).find_data("start_call"))
+    for broken in ["use", "from", "use land", "use @changes", "from . use @changes", "from . use", "from.use land", "from . use land,", "from //bad use land"]:
+        try:
+            parse(broken)
+        except UnexpectedInput:
+            continue
+        raise AssertionError(broken)
+    print("explicit imports accepted, missing rooms and prompt actor requirements refused")
     schedule = 'schedule --step "land --ticket 7" as nightly'
     tree = parse(schedule)
     call = next(tree.find_data("start_call"))

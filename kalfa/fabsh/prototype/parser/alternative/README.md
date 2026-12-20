@@ -22,6 +22,8 @@ The actual run used Python 3.14.3 and Lark 1.1.5 from the installed SDK. Python 
 
 ## Result
 
+- The prompt accepts `from . use land, try_once` and preserves the room and both names. A bare `use` or `from` cannot fall back to a program, and `useful` still can. Only scripts declare actors. This trial covers single submissions.
+- The following quoted steps reproduce the older experiment. The [step literal](../steps.md) replaces quoted commands in the selected syntax.
 - The schedule has exactly one `--step` token, and `as nightly` names the outer call. The inner ticket is at original offsets `[31, 32)`. Quoted `land --ticket 7` has the same syntax in a text argument. Only its declaration chooses whether to parse it again.
 - `"https://example.org  as -> //  two spaces"` is one token. A whole-line `// quiet` is separate. A trailing comment fails. A `#` post is not a typed input, even when its words resemble one.
 - The grammar places `with { changes: @sandbox }` on the one call and its name `trial`. The sibling `normal` has no binding.
@@ -36,4 +38,4 @@ The generator supplies source positions for tokens and tree nodes. A declaration
 
 The recursive descent approach has fewer runtime dependencies. The written grammar and generator make conflicts and allowed clauses easier to review. This experiment alone cannot decide the production library because the app uses TypeScript and must also support completion, scripts spanning many lines and partial input. It did not benchmark either approach or test ambiguous grammar growth.
 
-This grammar covers the selected line forms only. It does not implement imports, declarations, all seven controls, input shorthand, lookup, type checking, full source file parsing, normalization, permissions or execution. The accepted identifier characters, whitespace and escape spelling are trial choices. The lexical grammar permits slash-containing actor labels so their usability as a target may still be refused by the checker. No spelling choice here is a ruling.
+This grammar covers the selected line forms only. It does not implement declarations, all seven controls, input shorthand, lookup, type checking, full source file parsing, normalization, permissions or execution. The accepted identifier characters, whitespace and escape spelling are trial choices. The lexical grammar permits slash-containing actor labels so their usability as a target may still be refused by the checker. No spelling choice here is a ruling.

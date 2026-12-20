@@ -1,11 +1,13 @@
 // A small grammar for the comparison, not the whole language.
 start: line _NL?
-?line: start_call -> call_line
+?line: bring_in   -> import_line
+     | start_call -> call_line
      | edge       -> edge_line
      | typed_input -> input_line
      | POST                -> post_line
      | COMMENT             -> comment_line
-start_call: IDENT argument* binding_clause? name_clause?
+bring_in: _FROM ROOM _USE IDENT ("," IDENT)*
+start_call: PROGRAM argument* binding_clause? name_clause?
 typed_input: ACTOR IDENT argument*
 argument: FLAG value
 ?value: QUOTED -> quoted
@@ -26,6 +28,10 @@ mapping_clause: "{" mapping ("," mapping)* "}"
 mapping: IDENT ":" IDENT
 cap: "max" INT ("per" event)? _NL? "then" "->" destination
 
+_FROM: /from(?=[ \t])/
+_USE: /use(?=[ \t])/
+ROOM: /(?:\.|~?\/(?:[a-zA-Z0-9_.()-]+(?:\/[a-zA-Z0-9_.()-]+)*)?)(?=[ \t])/
+PROGRAM: /(?!(?:use|from)(?![a-z0-9_-]))[a-z][a-z0-9_-]*/
 IDENT: /[a-z][a-z0-9_-]*/
 ACTOR: /@[a-z][a-z0-9_\/-]*/
 FLAG: /--[a-z][a-z0-9_-]*/

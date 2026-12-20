@@ -6,10 +6,11 @@
 
 Line = H body:Statement H { return body; }
 Step = H body:StartCall H { return body; }
-Script = rows:(H row:Statement? H Newline { return row; })* last:(H row:Statement H { return row; })? H { return [...rows.filter(row => row !== null), ...(last ? [last] : [])]; }
+Script = rows:(H row:ScriptStatement? H Newline { return row; })* last:(H row:ScriptStatement H { return row; })? H { return [...rows.filter(row => row !== null), ...(last ? [last] : [])]; }
+ScriptStatement = Requirement / Statement
 Statement = Post / Comment / BringIn / Edge / TypedInput / StartCall
 
-StartCall = program:Name args:(Gap arg:Argument { return arg; })* bindings:(Gap clause:Bindings { return clause; })? actor:(Gap clause:Naming { return clause; })? { return { kind: "call", program, arguments: args, bindings, actor, span: span(location()) }; }
+StartCall = !(("from" / "use") ![a-z0-9_-]) program:Name args:(Gap arg:Argument { return arg; })* bindings:(Gap clause:Bindings { return clause; })? actor:(Gap clause:Naming { return clause; })? { return { kind: "call", program, arguments: args, bindings, actor, span: span(location()) }; }
 TypedInput = actor:Actor Gap input:Name args:(Gap arg:Argument { return arg; })* { return { kind: "input", actor, input, arguments: args, span: span(location()) }; }
 Argument = "--" name:Name Gap value:Value { return { name, value, span: span(location()) }; }
 Value = Quoted / Actor / Variable / Bare
@@ -18,8 +19,7 @@ Binding = role:Name H ":" H actor:Actor { return { role, actor, span: span(locat
 Naming = "as" Gap name:Name { return name; }
 
 BringIn = "from" Gap room:Room Gap "use" Gap names:Names { return { kind: "import", room, names, span: span(location()) }; }
-        / "use" Gap actor:Actor { return { kind: "requirement", actor, span: span(location()) }; }
-        / "use" Gap names:Names { return { kind: "import", room: null, names, span: span(location()) }; }
+Requirement = "use" Gap actor:Actor { return { kind: "requirement", actor, span: span(location()) }; }
 Names = first:Name rest:(H "," H item:Name { return item; })* { return [first, ...rest]; }
 Room = raw:$("." / ("~"? "/" (Segment ("/" Segment)*)?)) { return { raw, span: span(location()) }; }
 Segment = [a-zA-Z0-9_.-]+
