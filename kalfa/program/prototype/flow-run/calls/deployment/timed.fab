@@ -1,0 +1,14 @@
+from /bin use deploy
+
+args --candidate
+inputs drain  change.drain
+       decide change.decide
+outputs submitted { request }
+        blocked   { why }
+
+deploy --candidate $candidate --drain-timeout 15min as change
+
+@change: conflict  -> ? -> @change.drain  max 1 then -> blocked!
+@change: planned   -> ? -> @change.decide max 1 then -> blocked!
+@change: stopped   -> blocked!
+@change: submitted -> submitted!

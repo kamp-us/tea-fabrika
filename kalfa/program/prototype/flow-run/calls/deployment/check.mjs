@@ -1,36 +1,14 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 
-import { F } from "../../declare.ts";
-import { compileEndings, projectOutput } from "../endings/compile.ts";
+import { projectOutput } from "../endings/compile.ts";
+import { blockers, check, deploy, extended, read, timedContract } from "./fixture.ts";
 
-// Local fixtures for the proposed /bin/deploy contract. They never call a host.
-const why = F.text;
-const blockers = { kind: "blockers" };
-const deploy = {
-  name: "deploy",
-  folder: "/bin",
-  args: { candidate: F.text },
-  inputs: { decide: { choice: { kind: "planDecision" } }, wait: { blockers } },
-  events: {
-    conflict: { why, blockers },
-    planned: { why, plan: { kind: "plan" } },
-    stopped: { why },
-    submitted: { request: { kind: "request" } },
-  },
-};
-const extended = {
-  ...deploy,
-  inputs: { ...deploy.inputs, drain: { choice: { kind: "drainDecision" } } },
-};
-const read = (name) => readFileSync(new URL(name + ".fab", import.meta.url), "utf8");
-const check = (text, program) =>
-  compileEndings("policy", text, { deploy: program }, { candidate: "releaseB" }, {});
 const refuse = check(read("refuse"), deploy);
 const wait = check(read("wait"), deploy);
 const unsupported = check(read("rollout"), deploy);
 const rollout = check(read("rollout"), extended);
-for (const [name, policy] of Object.entries({ refuse, wait, rollout })) {
+const timed = check(read("timed"), timedContract);
+for (const [name, policy] of Object.entries({ refuse, wait, rollout, timed })) {
   assert.deepEqual(policy.diagnostics, []);
   assert.equal(policy.data.edges.length, 4);
   assert.deepEqual(Object.keys(policy.visible.finals).sort(), ["blocked", "submitted"]);
@@ -54,7 +32,7 @@ for (const [name, policy] of Object.entries({ refuse, wait, rollout })) {
   if (conflict.cap) assert.equal(conflict.cap.max, 1);
   assert.deepEqual(
     policy.questions.map((q) => [q.target.input, q.routes.map((r) => r.name)]),
-    name === "rollout"
+    name === "rollout" || name === "timed"
       ? [
           ["drain", ["drain"]],
           ["decide", ["decide"]],
@@ -65,6 +43,14 @@ for (const [name, policy] of Object.entries({ refuse, wait, rollout })) {
 }
 assert.equal(wait.data.edges[0].target.input, "wait");
 assert.equal(wait.data.edges[0].target.take.blockers, "blockers");
+assert.equal(timed.data.steps[0].args["drain-timeout"], "15min");
+assert.deepEqual(timed.data.edges, rollout.data.edges);
+assert(check(read("timed"), extended).diagnostics.some((d) => d.code === "unknown-flag"));
+assert(check(read("rollout"), timedContract).diagnostics.some((d) => d.code === "missing-arg"));
+// This compiler checks flag names but does not decode their values. Exercise the gap.
+const bad = check(read("timed").replace("15min", "15mni"), timedContract);
+assert.deepEqual(bad.diagnostics, []);
+console.log("timed: same edges, unknown and missing flags rejected, 15mni still needs decoding");
 assert(
   unsupported.diagnostics.some((d) => d.code === "unknown-input" && d.message.includes("drain")),
 );
