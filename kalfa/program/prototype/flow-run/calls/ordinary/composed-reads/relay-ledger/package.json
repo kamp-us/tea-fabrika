@@ -1,0 +1,10 @@
+{
+  "name": "ledger-relay-experiment",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "graphql": "16.15.0",
+    "relay-compiler": "21.0.1",
+    "relay-runtime": "21.0.1"
+  }
+}

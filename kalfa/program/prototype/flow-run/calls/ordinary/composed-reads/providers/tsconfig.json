@@ -1,0 +1,4 @@
+{
+  "extends": "@kalfa/quality/tsconfig",
+  "files": ["example.ts", "scopes.ts"]
+}
