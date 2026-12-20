@@ -1,0 +1,12 @@
+from /packs/practice use sample_ticket, practice_change
+
+inputs  write   change.write
+        release change.release
+outputs done    { title }
+
+sample_ticket as ticket
+practice_change as change
+
+@ticket: opened   -> ? -> @change.write
+@change: approved -> ? -> @change.release
+@change: landed   -> done!

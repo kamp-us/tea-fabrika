@@ -20,6 +20,23 @@ The [original mismatch](https://github.com/kamp-us/tea-fabrika/issues/3774) and 
 - The [handoff](https://github.com/kamp-us/tea-fabrika/issues/3774#issuecomment-7882742999) removes row 7 completely. The unresolved question now spans offsets 752 through 769, at row 24, column 24. Deleting only the words and leaving a blank row would give row 25. In all three modes a fresh call checks the entire selected file, including the other questions and cap fallbacks. The experiment then changes the fix cap from two to four, stops on exhaustion and routes approval straight to Delivery. This second policy uses the same four programs.
 - The fixtures use an example caller's qualified program and version for help and deps, preserve an explicit mapping against an empty input, and forward a repair through an outer script. Compare the two watch calls. A local binding follows one call into its child. Its sibling still needs the project actor. The lookup, role, ticket, duration, answer and declaration checks are small models. The schedule example uses a toy land declaration with just a ticket and optional notes. The real landing workflow also needs its agents.
 
+## Private replies and a first lesson
+
+[Study and sources](../../../../.kalfa/research/fabsh-learning-by-doing.md) · [Lesson source](./flows/onboarding.fab) · [First-day question](https://github.com/kamp-us/tea-fabrika/issues/3779)
+
+Open [the interactive lesson](./lesson.html) locally. Post to the simulated guide. Press Tab in practice, fix the title and try posting `# @practice release` before answering. Reconnect and release. Replay the answer. The page embeds a copy of the reader and the lesson file. It models the two steps and their questions in JavaScript. It does not execute a flow.
+
+Run these from the repo root with Node 26.13.0 and Python 3. The last command also needs Git, tar and the historical checker commit. Fetch it first if missing.
+
+```sh
+node kalfa/fabsh/prototype/parser/reply.mjs
+node kalfa/fabsh/prototype/parser/welcome.mjs
+git fetch origin 8a6cd7c877adb1577a788a178e5874c2f0140ff5
+python3 kalfa/fabsh/prototype/parser/repairs.py
+```
+
+The reply trial compares save and launch, an exact earlier copy, an unknown earlier name, a renamed destination, a lost read permission and a delayed result after two saves. The room trial compares shared work, child rooms that follow parent access and children with their own access. It models a repeated request and an owner changing the lesson between two starts. The Python trial unpacks the archived checker into a temporary folder and supplies declarations for the two practice programs. It asserts the outcomes for the lesson and nine real workflow variations. It never runs the steps.
+
 ## Reading the grammar
 
 This is the common subset of the trials, with the additional file forms of the handwritten reader. Brackets mark an optional part, braces a repetition, and quoted punctuation stands for itself. The runnable reader supplies the exact trial choices. Names, escapes and spacing beyond the ticket examples remain experiments.
