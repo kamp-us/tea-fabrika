@@ -1,0 +1,623 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'"
+    />
+    <title>Export history · fabsh · Offline prototype</title>
+    <style>
+      :root {
+        --ink: #202823;
+        --teal: #086559;
+        --muted: #59625d;
+        --line: #d6d8ce;
+        --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
+        font:
+          16px/1.45 -apple-system,
+          BlinkMacSystemFont,
+          "Segoe UI",
+          Arial,
+          sans-serif;
+        background: #f6f4ed;
+        color: var(--ink);
+        accent-color: var(--teal);
+      }
+      * {
+        box-sizing: border-box;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      body {
+        max-width: 940px;
+        margin: 18px auto;
+        padding: 0 26px;
+      }
+      header,
+      .bar,
+      .row,
+      label {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 6px 12px;
+      }
+      header,
+      .bar {
+        justify-content: space-between;
+      }
+      header,
+      small,
+      footer,
+      .bar,
+      section {
+        font-size: 14px;
+        color: var(--muted);
+      }
+      header b {
+        font: bold 17px var(--mono);
+        color: var(--teal);
+      }
+      h1 {
+        font:
+          400 clamp(28px, 3.2vw, 33px)/1.11 Georgia,
+          "Times New Roman",
+          serif;
+        letter-spacing: -0.033em;
+        margin: 12px 0 18px;
+        text-wrap: pretty;
+      }
+      h2 {
+        margin: 0 0 9px;
+        font-size: 17px;
+        color: var(--ink);
+      }
+      button,
+      label {
+        font: inherit;
+        cursor: pointer;
+      }
+      button {
+        font-size: 14px;
+        padding: 6px 11px;
+        color: var(--ink);
+        background: transparent;
+        border: 1px solid #bcc1b7;
+        border-radius: 5px;
+        min-height: 34px;
+      }
+      .plain {
+        color: var(--muted);
+        border: 0;
+        padding-inline: 4px;
+        text-decoration: underline;
+        text-underline-offset: 0.22em;
+      }
+      button:hover,
+      label:hover,
+      button[aria-pressed="true"] {
+        color: var(--teal);
+        background: #e1efe9;
+      }
+      button[aria-pressed="true"] {
+        font-weight: bold;
+        border-color: var(--teal);
+      }
+      .primary {
+        font-size: 15px;
+        font-weight: 600;
+        background: var(--teal);
+        border-color: var(--teal);
+        color: white;
+        padding: 9px 17px;
+      }
+      .primary:hover {
+        color: white;
+        background: #034e44;
+      }
+      :focus-visible {
+        outline: 3px solid #008673;
+        outline-offset: 3px;
+      }
+      main {
+        --pad: 22px;
+        background: #fffefa;
+        border: 1px solid #bfc6ba;
+        border-radius: 8px;
+        box-shadow: 0 3px 0 #e6e5db;
+      }
+      .room {
+        background: #f0f1eb;
+        border-radius: 8px 8px 0 0;
+        padding: 9px var(--pad);
+        border-bottom: 1px solid var(--line);
+      }
+      .room code {
+        font: bold 14px var(--mono);
+        color: var(--teal);
+      }
+      .room .row {
+        gap: 6px;
+      }
+      label {
+        gap: 7px;
+        min-height: 32px;
+      }
+      input {
+        width: 16px;
+        height: 16px;
+        margin: 0;
+      }
+      #options {
+        padding: 12px var(--pad) 0;
+        color: var(--ink);
+      }
+      #options .row {
+        gap: 2px 20px;
+      }
+      #info {
+        margin: 12px var(--pad) 8px;
+      }
+      pre {
+        font: 14px/1.58 var(--mono);
+        margin: 0 var(--pad) 10px;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        max-height: 52vh;
+        max-height: clamp(5lh, round(down, 52vh, 1lh), 19lh);
+        overflow: auto;
+        scrollbar-color: #94a39a transparent;
+      }
+      .jsonl {
+        line-break: anywhere;
+      }
+      .jsonl span {
+        display: inline-block;
+        padding-bottom: 0.45em;
+      }
+      .private {
+        color: #803c22;
+        background: #fff0e9;
+      }
+      #save small {
+        text-wrap: pretty;
+      }
+      .actions {
+        padding: 14px var(--pad);
+        border-top: 1px solid var(--line);
+      }
+      #status:not(:empty) {
+        padding: 10px var(--pad);
+        background: #e8f1eb;
+        color: #074f45;
+        border-radius: 0 0 8px 8px;
+        font-size: 15px;
+      }
+      section {
+        margin-top: 22px;
+      }
+      footer {
+        margin-top: 15px;
+        font-size: 13px;
+      }
+      kbd {
+        font: 13px var(--mono);
+      }
+      @media (max-width: 650px) {
+        body {
+          padding: 0 12px;
+          margin: 10px auto;
+        }
+        main {
+          --pad: 14px;
+        }
+        header,
+        .row {
+          gap: 5px 8px;
+        }
+        header,
+        pre {
+          font-size: 13px;
+        }
+        pre {
+          max-height: 42vh;
+          max-height: clamp(5lh, round(down, 42vh, 1lh), 16lh);
+        }
+        button {
+          min-height: 38px;
+        }
+        #options {
+          display: grid;
+          gap: 5px;
+        }
+        .actions small {
+          width: 100%;
+        }
+      }
+      @media (max-width: 370px) {
+        header span {
+          display: none;
+        }
+        .room,
+        .actions {
+          padding-block: 8px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="row"><b>&gt;_ fabsh</b> <span>/ Shared flows</span></div>
+      <div class="row">Offline prototype <button class="plain" id="reset">Reset</button></div>
+    </header>
+    <h1>What goes into a history export?</h1>
+    <main aria-label="Room history">
+      <div class="bar room">
+        <div class="row"><code>/public/land-7</code> · <strong id="mode">Look-back</strong></div>
+        <div class="row" role="group" aria-label="Read as">
+          Read as
+          <button id="ada" aria-pressed="true">Ada</button>
+          <button id="noor" aria-pressed="false">Noor</button>
+        </div>
+      </div>
+      <div id="options" class="bar" hidden>
+        <div class="row" role="group" aria-label="File format">
+          <label><input type="radio" name="format" id="txt" checked />Plain text for reading</label>
+          <label><input type="radio" name="format" id="jsonl" />JSON Lines for tools</label>
+        </div>
+        <label
+          ><input type="checkbox" id="replies" autocomplete="off" />Include my private
+          replies</label
+        >
+      </div>
+      <div id="info" class="bar">
+        <span id="source"></span>
+        <span id="summary" aria-live="polite"></span>
+      </div>
+      <pre id="log" tabindex="0" aria-label="Look-back"></pre>
+      <div class="bar actions" id="look">
+        <button class="primary" id="open">Export history</button>
+        <small>Copy a selection as usual. Export covers the whole room you can read.</small>
+      </div>
+      <div class="bar actions" id="save" hidden>
+        <div class="row">
+          <button class="primary" id="download">Download</button>
+          <button class="plain" id="cancel">Cancel <kbd>Esc</kbd></button>
+        </div>
+        <small>Choices apply once. Saved files can’t be recalled.</small>
+      </div>
+      <div id="status" role="status"></div>
+    </main>
+    <section>
+      <h2>Try a change before downloading</h2>
+      <div class="row">
+        <button id="remove">Delete the 17:03 post</button>
+        <button id="details"></button>
+        <button id="access"></button>
+      </div>
+    </section>
+    <footer>Simulated people, messages and access. Downloads are real. No data goes online.</footer>
+    <script>
+      const room = "/public/land-7";
+      const day = "2026-12-17";
+      const run = "k41";
+      const q42 = { run, head: "c4", question: "q42" };
+      const q43 = { run, head: "c5", question: "q43" };
+      // Two example pages split the question and its answer, both stamped 17:12.
+      const pages = [
+        [
+          {
+            time: "17:01",
+            author: "ada",
+            kind: "command",
+            run,
+            text: "land --ticket 7 --builder @forge --reviewer @scout as t7",
+          },
+          { time: "17:02", author: "ada", kind: "post", post: "labels" },
+          { time: "17:02", author: "ada", kind: "post", post: "gone" },
+          { time: "17:03", author: "noor", kind: "post", post: "check" },
+          { time: "17:04", author: "ada", kind: "command", text: "ci as after" },
+          {
+            time: "17:05",
+            author: "noor",
+            kind: "command",
+            run,
+            text: "@t7: done -> @after.check",
+          },
+          {
+            time: "17:08",
+            author: "t7",
+            kind: "automatic",
+            run,
+            head: "c2",
+            text: "@forge reported $2.10 for automatic fix 1 of 2. @scout’s cost is unknown.",
+          },
+          {
+            time: "17:10",
+            author: "t7",
+            kind: "automatic",
+            run,
+            head: "c3",
+            text: "@scout requested changes. @forge took automatic fix 2 of 2.",
+          },
+          {
+            time: "17:11",
+            author: "t7",
+            kind: "review",
+            run,
+            head: "c4",
+            text: "Review note · The footer clips at 320 pixels.",
+          },
+          {
+            time: "17:12",
+            author: "t7",
+            kind: "question",
+            ...q42,
+            text: "What should @forge change?",
+          },
+        ],
+        [
+          {
+            time: "17:12",
+            author: "noor",
+            kind: "answer",
+            ...q42,
+            text: '@t7 fix --answer q42 --notes "Wrap the footer"',
+          },
+          {
+            time: "17:12",
+            readers: ["Noor"],
+            kind: "reply",
+            ...q42,
+            text: "The inbox received your answer.",
+          },
+          {
+            time: "17:12",
+            author: "ada",
+            kind: "authorization",
+            ...q42,
+            text: "Ada authorized @forge to use Noor’s notes in Ada’s session.",
+          },
+          {
+            time: "17:13",
+            author: "t7",
+            kind: "question",
+            ...q43,
+            text: "What should @forge change?",
+          },
+          {
+            time: "17:14",
+            readers: ["Ada"],
+            kind: "reply",
+            ...q42,
+            text: "Noor answered first. Your notes were not sent.",
+          },
+          {
+            time: "17:15",
+            author: "ada",
+            kind: "answer",
+            ...q43,
+            text: '@t7 fix --answer q43 --notes "Shorten the label"',
+          },
+          {
+            time: "17:18",
+            author: "t7",
+            kind: "result",
+            run,
+            head: "c6",
+            text: "CI passed. @scout approved. Delivery merged.",
+          },
+          {
+            time: "17:18",
+            readers: ["Ada", "Noor"],
+            kind: "reply",
+            run,
+            head: "c6",
+            text: "Ada + Noor · Check refused. Noor can no longer send to @after.",
+          },
+        ],
+      ];
+
+      const get = (id) => document.getElementById(id);
+      const log = get("log");
+      let words, grants, reader, pending;
+      let revision = 0;
+
+      // The room keeps only a post id. Each output starts from the same fresh, allowed fields.
+      function readPage(facts, includeReplies) {
+        const access = grants[reader];
+        if (!access.room) return [];
+        const rows = [];
+        for (const fact of facts) {
+          const { time, author, kind, run, head, question } = fact;
+          if (kind === "reply") {
+            if (!includeReplies || !fact.readers.includes(reader)) continue;
+          } else if (kind === "review") {
+            if (!access.details) continue;
+          } else if (
+            ![
+              "post",
+              "command",
+              "automatic",
+              "authorization",
+              "question",
+              "answer",
+              "result",
+            ].includes(kind)
+          )
+            continue;
+          const text = kind === "post" ? words.get(fact.post) : fact.text;
+          if (text === undefined) continue;
+          const who = kind === "reply" ? { to: reader } : { author };
+          rows.push({ at: `${day}T${time}:00Z`, room, kind, ...who, run, head, question, text });
+        }
+        return rows;
+      }
+
+      function read(includeReplies) {
+        return pages.flatMap((page) => readPage(page, includeReplies));
+      }
+
+      function line(row) {
+        const time = row.at.slice(11, 16);
+        const author = (row.author || "to you").padEnd(6);
+        const mark = { command: ">", question: "?", answer: ">", post: "" }[row.kind] ?? "·";
+        const detail = row.kind === "answer" ? [] : [row.head, row.question];
+        const body = [...detail, row.text].filter(Boolean).join(" · ");
+        return `${time}  ${author}  ${mark ? mark + " " : ""}${body}`;
+      }
+
+      function display(rows, format = line, heading = "") {
+        log.classList.toggle("jsonl", format !== line);
+        log.replaceChildren(heading);
+        for (const row of rows) {
+          const span = document.createElement("span");
+          if (row.to) span.className = "private";
+          span.textContent = format(row);
+          log.append(span, "\n");
+        }
+        log.scrollTop = 0;
+      }
+
+      function file() {
+        const include = get("replies").checked;
+        const json = get("jsonl").checked;
+        const rows = read(include);
+        const scope = include ? `Room + ${reader}’s private replies` : "Room only";
+        const through = rows.length ? `Through ${day} ${rows.at(-1).at.slice(11, 16)} UTC` : "";
+        return {
+          rows,
+          through,
+          heading: json ? "" : `${through} · ${room} · t7 (${run}) · ${scope}\n`,
+          format: json ? (row) => JSON.stringify(row) : line,
+          name: `land-7${include ? "-private" : ""}.${json ? "jsonl" : "txt"}`,
+          type: json ? "application/x-ndjson" : "text/plain",
+          summary: `${rows.length} entries · ${scope}`,
+        };
+      }
+
+      function preview() {
+        const next = file();
+        get("source").textContent = `${next.through} · ${next.name}`;
+        get("summary").textContent = next.summary;
+        get("download").textContent = get("jsonl").checked ? "Download .jsonl" : "Download .txt";
+        display(next.rows, next.format, next.heading);
+      }
+
+      function lookBack(message = "") {
+        const access = grants[reader];
+        pending = null;
+        get("replies").checked = false;
+        get("txt").checked = true;
+        get("options").hidden = get("save").hidden = true;
+        get("look").hidden = get("info").hidden = log.hidden = !access.room;
+        get("mode").textContent = "Look-back";
+        get("ada").setAttribute("aria-pressed", reader === "Ada");
+        get("noor").setAttribute("aria-pressed", reader === "Noor");
+        get("details").hidden = !access.room;
+        get("details").textContent = access.details
+          ? "Remove access to review notes"
+          : "Grant access to review notes";
+        get("remove").hidden = !access.room || !words.has("check");
+        get("access").textContent = access.room ? "Remove room access" : "Restore room access";
+        get("status").textContent = access.room
+          ? message
+          : `${reader} can no longer read this room. ${message}`;
+        get("source").textContent = access.room ? `${day} UTC · t7 (${run})` : "";
+        get("summary").textContent = access.room ? `Room + ${reader}’s private replies` : "";
+        log.setAttribute("aria-label", "Look-back");
+        display(read(true));
+      }
+
+      function reset() {
+        reader = "Ada";
+        grants = { Ada: { room: true, details: true }, Noor: { room: true, details: false } };
+        words = new Map([
+          ["labels", "# @scout Do the 日本語 labels fit?"],
+          ["check", "# Let’s check the merged commit too."],
+        ]);
+        revision++;
+        lookBack();
+      }
+
+      function changed(message) {
+        revision++;
+        if (pending) {
+          message += " Preview discarded.";
+          if (grants[reader].room) message += " Start a fresh export.";
+        }
+        lookBack(message);
+      }
+
+      get("open").onclick = () => {
+        if (!grants[reader].room) return;
+        pending = { reader, revision };
+        get("status").textContent = "";
+        get("look").hidden = true;
+        get("mode").textContent = "Export preview";
+        get("options").hidden = get("save").hidden = false;
+        log.setAttribute("aria-label", "File preview");
+        preview();
+        get("txt").focus();
+      };
+      get("options").onchange = () => {
+        if (pending) preview();
+      };
+      get("download").onclick = () => {
+        if (!pending) return;
+        const next = file();
+        const text = next.heading + next.rows.map(next.format).join("\n") + "\n";
+        if (
+          !grants[reader].room ||
+          pending.reader !== reader ||
+          pending.revision !== revision ||
+          text !== log.textContent
+        ) {
+          changed("History or access changed.");
+          return;
+        }
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(new Blob([text], { type: next.type + ";charset=utf-8" }));
+        link.download = next.name;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+        lookBack(`Download started for ${next.name}. Saved files can’t be recalled.`);
+        get("open").focus();
+      };
+      get("cancel").onclick = () => {
+        lookBack();
+        get("open").focus();
+      };
+      document.addEventListener("keydown", (event) => {
+        if (pending && event.key === "Escape") get("cancel").click();
+      });
+      for (const name of ["Ada", "Noor"]) {
+        get(name.toLowerCase()).onclick = () => {
+          if (reader === name) return;
+          reader = name;
+          changed(`Now reading as ${reader}.`);
+        };
+      }
+      get("remove").onclick = () => {
+        words.delete("check");
+        changed("Post deleted.");
+        get("open").focus();
+      };
+      get("details").onclick = () => {
+        const access = grants[reader];
+        access.details = !access.details;
+        changed(`Access to review notes ${access.details ? "granted" : "removed"} for ${reader}.`);
+      };
+      get("access").onclick = () => {
+        const access = grants[reader];
+        access.room = !access.room;
+        changed(access.room ? "Room access restored. Start a fresh export." : "");
+      };
+      get("reset").onclick = reset;
+      reset();
+    </script>
+  </body>
+</html>

@@ -1,0 +1,1166 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'"
+    />
+    <title>Ask Scout once · fabsh · Offline prototype</title>
+    <style>
+      :root {
+        --ink: #202823;
+        --muted: #59625d;
+        --paper: #f6f4ed;
+        --line: #d6d8ce;
+        --teal: #086559;
+        --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
+        font:
+          16px/1.45 -apple-system,
+          BlinkMacSystemFont,
+          "Segoe UI",
+          Arial,
+          sans-serif;
+        color: var(--ink);
+        background: var(--paper);
+        accent-color: var(--teal);
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        max-width: 940px;
+        margin: 18px auto;
+        padding: 0 26px;
+      }
+      header,
+      .bar,
+      .line,
+      .actions,
+      nav {
+        display: flex;
+        gap: 10px;
+        align-items: center;
+        flex-wrap: wrap;
+      }
+      header,
+      .bar {
+        justify-content: space-between;
+      }
+      header,
+      small,
+      footer,
+      .hint,
+      .bar {
+        font-size: 14px;
+        color: var(--muted);
+      }
+      h1 {
+        font:
+          400 clamp(28px, 3.2vw, 33px)/1.11 Georgia,
+          "Times New Roman",
+          serif;
+        letter-spacing: -0.033em;
+        margin: 12px 0 18px;
+        text-wrap: pretty;
+      }
+      h2 {
+        font-size: 17px;
+        margin: 0;
+      }
+      p {
+        margin: 0;
+      }
+      code,
+      pre,
+      .mono,
+      .by,
+      .status {
+        font: 15px/1.45 var(--mono);
+        overflow-wrap: anywhere;
+      }
+      a {
+        color: var(--teal);
+        text-underline-offset: 0.22em;
+      }
+      header b {
+        font: bold 17px var(--mono);
+        color: var(--teal);
+      }
+      strong {
+        color: var(--ink);
+      }
+      button,
+      select,
+      label,
+      summary {
+        cursor: pointer;
+        font: inherit;
+      }
+      button,
+      select {
+        font-size: 14px;
+        color: var(--ink);
+        border: 1px solid #bcc1b7;
+        border-radius: 5px;
+        background: transparent;
+        min-height: 34px;
+        padding: 5px 11px;
+      }
+      button:hover:enabled,
+      select:hover,
+      label:hover {
+        color: var(--teal);
+        background: #e3eee6;
+      }
+      :focus-visible {
+        outline: 3px solid #009c87;
+        outline-offset: 3px;
+      }
+      .room:focus-visible,
+      #feedback:focus-visible {
+        outline-offset: -3px;
+      }
+      button:disabled {
+        opacity: 0.58;
+        cursor: default;
+      }
+      .plain {
+        border-color: transparent;
+        padding-inline: 4px;
+        text-decoration: underline;
+        text-underline-offset: 0.22em;
+        color: var(--muted);
+      }
+      .primary {
+        font-size: 15px;
+        font-weight: 600;
+        background: var(--teal);
+        border-color: var(--teal);
+        color: white;
+        padding: 9px 17px;
+      }
+      .primary:hover:enabled {
+        color: white;
+        background: #034e44;
+      }
+      main {
+        --pad: 24px;
+        background: #fffefa;
+        border: 1px solid #bfc6ba;
+        border-radius: 8px;
+        box-shadow: 0 3px 0 #e6e5db;
+        overflow: hidden;
+      }
+      .room {
+        padding: 9px var(--pad);
+        background: #f0f1eb;
+        border-bottom: 1px solid var(--line);
+      }
+      .room code,
+      .by,
+      .status {
+        font-size: 14px;
+      }
+      .room strong {
+        color: var(--teal);
+      }
+      .conversation {
+        padding: 18px var(--pad) 14px;
+      }
+      .say {
+        display: grid;
+        grid-template-columns: 75px minmax(0, 1fr);
+        gap: 6px;
+      }
+      .say + .say {
+        margin-top: 10px;
+      }
+      .by {
+        color: var(--muted);
+        line-height: 23px;
+      }
+      .scout {
+        color: var(--teal);
+        font-weight: bold;
+      }
+      .question {
+        font-weight: 600;
+      }
+      .scope {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px 22px;
+        align-items: center;
+        font-size: 15px;
+      }
+      .quantity {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        margin-left: auto;
+      }
+      .quantity button {
+        font: bold 16px var(--mono);
+        min-height: 30px;
+        padding: 0 9px;
+      }
+      .quantity output {
+        font: bold 15px var(--mono);
+        min-width: 1.6em;
+        text-align: center;
+      }
+      label {
+        display: inline-flex;
+        gap: 6px;
+        align-items: center;
+        min-height: 28px;
+      }
+      input {
+        margin: 0;
+        width: 15px;
+        height: 15px;
+      }
+      .file {
+        margin: 0 var(--pad);
+        border-block: 1px solid var(--line);
+      }
+      .file .bar {
+        padding: 6px 0;
+      }
+      .file .bar code {
+        font-size: 14px;
+      }
+      .file .line {
+        gap: 6px;
+      }
+      .file button {
+        font-size: 13px;
+        min-height: 28px;
+        padding: 3px 8px;
+        border-color: transparent;
+      }
+      button[aria-pressed="true"] {
+        color: var(--teal);
+        background: #e1efe9;
+        font-weight: bold;
+      }
+      pre {
+        margin: 0;
+        white-space: pre-wrap;
+        font-size: 14px;
+        line-height: 1.48;
+      }
+      .diff {
+        padding-bottom: 10px;
+        --mark: 2em;
+        white-space: normal;
+      }
+      .diff > span {
+        display: block;
+        text-indent: calc(-1 * var(--mark));
+        padding-left: var(--mark);
+      }
+      .diff b {
+        display: inline-block;
+        text-indent: 0;
+        width: var(--mark);
+        text-align: center;
+      }
+      .diff code {
+        font: inherit;
+        white-space: pre-wrap;
+      }
+      .diff i {
+        font-style: normal;
+        white-space: nowrap;
+      }
+      .profile {
+        padding: 7px 0 3px;
+        color: var(--muted);
+      }
+      .del {
+        color: #8d3826;
+        background: #fff0e9;
+      }
+      .add {
+        color: #095e50;
+        background: #e5f4ec;
+      }
+      .whole {
+        padding: 10px 0 16px;
+      }
+      .bottom {
+        padding: 14px var(--pad) 18px;
+      }
+      .bottom p + p {
+        margin-top: 5px;
+      }
+      .bottom .actions {
+        margin-top: 14px;
+      }
+      .actions small {
+        margin-left: auto;
+      }
+      .status {
+        margin: 0;
+        padding: 10px var(--pad);
+        background: #e8f1eb;
+        color: #074f45;
+        border-top: 1px solid var(--line);
+      }
+      .warning {
+        background: #fff0e9;
+        color: #84381f;
+      }
+      section {
+        margin-top: 24px;
+      }
+      nav {
+        margin: 10px 0 8px;
+        gap: 6px;
+      }
+      nav button {
+        border-color: transparent;
+        padding: 5px 9px;
+        color: var(--muted);
+      }
+      nav button[aria-pressed="true"] {
+        box-shadow: inset 0 -2px var(--teal);
+        border-radius: 3px 3px 0 0;
+      }
+      .steps {
+        margin-top: 10px;
+      }
+      details {
+        margin: 16px 0;
+        padding-top: 12px;
+        border-top: 1px solid var(--line);
+        font-size: 14px;
+      }
+      details .line {
+        margin-top: 10px;
+      }
+      footer {
+        margin: 12px 0;
+        font-size: 13px;
+      }
+      @media (max-width: 650px) {
+        body {
+          padding: 0 12px;
+          margin: 12px auto;
+        }
+        h1 {
+          margin-block: 12px 18px;
+        }
+        main {
+          --pad: 14px;
+        }
+        .quantity {
+          margin: 4px 0 0;
+        }
+        .say {
+          display: block;
+        }
+        .say .by {
+          display: block;
+          margin-bottom: 3px;
+        }
+        .room,
+        .file .bar {
+          gap: 4px;
+        }
+        .bar code,
+        pre {
+          font-size: 13px;
+        }
+        .diff {
+          --mark: 1.4em;
+        }
+        header,
+        header .line {
+          gap: 5px;
+        }
+        header {
+          font-size: 13px;
+        }
+        .file .line {
+          gap: 3px;
+        }
+        .actions small {
+          margin-left: 0;
+          width: 100%;
+        }
+        button {
+          min-height: 38px;
+        }
+        nav {
+          gap: 2px;
+        }
+      }
+      @media (max-width: 490px) {
+        .diff code {
+          white-space: normal;
+        }
+        .diff .indent {
+          padding-left: 1.8em;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="line"><b>&gt;_ fabsh</b> <span>/ Shared flows</span></div>
+      <div class="line">
+        Offline prototype <a href="#cases">Examples</a>
+        <button class="plain" data-action="reset">Reset</button>
+      </div>
+    </header>
+    <h1>Can I ask Scout once, see the exact change, and leave the job to it?</h1>
+    <main id="room" aria-label="A proposed change in land-7"></main>
+    <section aria-label="Walkthroughs">
+      <h2>Try a different outcome</h2>
+      <nav id="cases" aria-label="Start a fresh example"></nav>
+      <div id="guide"></div>
+      <details>
+        <summary>Try events in any order</summary>
+        <div id="free" class="line"></div>
+      </details>
+    </section>
+    <footer>
+      Throwaway simulation. These are example files, prices and outcomes. No agents run, no money
+      moves and reloading clears everything.
+    </footer>
+    <script>
+      // The room model has no UI or storage. A simulated crash keeps the room's saved facts.
+      const requests = {
+        hands_off: "# @scout Take ticket 7 through merge once checks and reviews pass",
+        ready_for_me: "# @scout Keep working, leave the merge to me",
+        prototype: "# @scout Try alternatives and show me what passes",
+      };
+
+      // Inline copies of the checked examples in flows/ keep this file portable.
+      const scripts = {
+        hands_off: `from /packs/fabrika use build, ci, review, deliver
+
+args   --ticket build.ticket
+       --builder build.by
+       --reviewer review.by
+inputs fix builder.fix
+outputs done    { head }
+        stopped {}
+
+build --ticket $ticket --by $builder as builder
+ci as ci
+review --by $reviewer as reviewer
+deliver as merger
+
+@builder: pushed    -> @ci.check
+@builder: stuck     -> @builder.fix { notes: why } max 1
+                       then -> stopped!
+@ci: passed         -> @reviewer.check
+@ci: failed         -> @builder.fix { notes: why } max 3 per @reviewer: changes
+                       then -> stopped!
+@ci: canceled       -> stopped!
+@reviewer: changes  -> @builder.fix max 4
+                       then -> stopped!
+@reviewer: approved -> @merger.ready
+@reviewer: stuck    -> stopped!
+@merger: landed     -> done!
+@merger: failed     -> @builder.fix { notes: why } max 1
+                       then -> stopped!
+@merger: replaced   -> @ci.check max 3
+                       then -> stopped!
+@merger: withdrawn  -> stopped!`,
+        ready_for_me: `from /packs/fabrika use build, ci, review, deliver
+
+args   --ticket build.ticket
+       --builder build.by
+       --reviewer review.by
+inputs fix     builder.fix
+       release merger.ready
+outputs done    { head }
+        stopped {}
+
+build --ticket $ticket --by $builder as builder
+ci as ci
+review --by $reviewer as reviewer
+deliver as merger
+
+@builder: pushed    -> @ci.check
+@builder: stuck     -> @builder.fix { notes: why } max 1
+                       then -> stopped!
+@ci: passed         -> @reviewer.check
+@ci: failed         -> @builder.fix { notes: why } max 3 per @reviewer: changes
+                       then -> stopped!
+@ci: canceled       -> stopped!
+@reviewer: changes  -> @builder.fix max 2
+                       then -> ? -> @builder.fix
+@reviewer: approved -> ? -> @merger.ready
+@reviewer: stuck    -> stopped!
+@merger: landed     -> done!
+@merger: failed     -> @builder.fix { notes: why } max 1
+                       then -> stopped!
+@merger: replaced   -> @ci.check max 3
+                       then -> stopped!
+@merger: withdrawn  -> stopped!`,
+        prototype: `from /packs/fabrika use read_ticket, research, implement, verify
+
+args   --ticket --by
+outputs tested  {}
+        blocked { why }
+
+read_ticket --ticket $ticket as lookup
+research --by $by as researcher
+implement --by $by as writer
+verify as verifier
+
+@lookup: found     -> @researcher.study
+@lookup: missing   -> blocked!
+@researcher: ready -> @writer.write
+@researcher: stuck -> blocked!
+@writer: ready     -> @verifier.check
+@writer: stuck     -> blocked!
+@verifier: passed  -> tested!
+@verifier: failed  -> @researcher.fix { notes: why } max 2
+                      then -> blocked!`,
+      };
+
+      function proposed(s) {
+        if (s.file !== "hands_off") return scripts[s.file];
+        // A cap must be positive. With zero fixes the first request ends the job.
+        return s.fixes === 0
+          ? scripts.hands_off.replace(
+              /@reviewer: changes[^\n]+\n +then -> stopped!/,
+              "@reviewer: changes  -> stopped!",
+            )
+          : scripts.hands_off.replace("@builder.fix max 4", `@builder.fix max ${s.fixes}`);
+      }
+
+      function start(file = "hands_off", running = false) {
+        const base =
+          file === "ready_for_me" ? "hands_off" : file === "prototype" ? "" : "ready_for_me";
+        return {
+          base,
+          file,
+          fixes: 4,
+          scope: running ? "future" : "once",
+          head: running ? 5 : 4,
+          revision: 1,
+          human: false,
+          limit: 20,
+          draft: { head: running ? 5 : 4, revision: 1, human: false, limit: 20 },
+          offer: 1,
+          decision: "",
+          lose: false,
+          lost: false,
+          fail: false,
+          busy: false,
+          note: "",
+          run: running
+            ? {
+                file: base,
+                spent: 4,
+                stage: "hold",
+                head: 5,
+                attempts: 1,
+                question: 42,
+                replaced: 0,
+              }
+            : null,
+        };
+      }
+
+      function stale(s) {
+        if (s.scope !== "future" && s.draft.head !== s.head)
+          return `The commit changed from c${s.draft.head} to c${s.head}.`;
+        if (s.draft.limit !== s.limit) return `The limit is now $${s.limit}.`;
+        if (s.draft.revision !== s.revision)
+          return "The project’s rules or spending terms changed.";
+        return "";
+      }
+
+      function apply(s, event) {
+        const note = (text) => ({ ...s, note: text });
+        const open = !s.decision;
+        const r = s.run;
+        if (event === "reset") return start();
+        if (event === "recover")
+          return note(
+            s.lost
+              ? "Room recovered. Check the original decision before doing anything else."
+              : "Room recovered. Same proposal, work and spend. No extra turn.",
+          );
+        if (event === "noor") return note("Noor cannot accept Ada’s proposal. Nothing changed.");
+        if (event === "retry") {
+          if (open) return note("No saved decision yet. The proposal stays open.");
+          return {
+            ...s,
+            lost: false,
+            note: `Original decision ${s.offer} · ${s.decision} No repeat work or charge.`,
+          };
+        }
+        if (s.lost) return note("Check the saved decision first. A missing reply proves nothing.");
+        // Each click represents a distinct, verified outside push. The job's own push is separate.
+        if (event === "head") {
+          const head = s.head + 1;
+          if (!r || r.stage === "done" || r.stage === "blocked")
+            return { ...s, head, note: `The branch moved to c${head}.` };
+          if (r.stage === "hold") {
+            // Delivery has not received ready, so no replaced event can re-enter CI.
+            return {
+              ...s,
+              head,
+              run: { ...r, head, stage: "noRoute" },
+              decision: s.scope === "live" && open ? "The pending release expired." : s.decision,
+              note: `Outside commit c${head}. Release expired. This script has no route to recheck it. No new charge.`,
+            };
+          }
+          if (r.stage === "review") {
+            if (r.replaced >= 3 || r.spent >= s.limit) {
+              const stopped = r.replaced >= 3;
+              return {
+                ...s,
+                head,
+                run: { ...r, stage: stopped ? "stopped" : "budget", head },
+                note: stopped
+                  ? `Fourth outside commit c${head}. No further CI check, review or charge.`
+                  : "New commit. The budget is spent. The next review waits.",
+              };
+            }
+            return {
+              ...s,
+              head,
+              run: {
+                ...r,
+                head,
+                question: r.question + 1,
+                replaced: r.replaced + 1,
+                spent: r.spent + 1,
+                stage: r.file === "ready_for_me" ? "hold" : "review",
+              },
+              note: `Outside commit c${head}. CI passed and Scout reviewed it for $1. Old approvals expired.`,
+            };
+          }
+          return note("This job has no reviewed commit to replace.");
+        }
+        if (event === "approve") {
+          if (r?.stage !== "review")
+            return note("Delivery has no commit waiting for a human review.");
+          return {
+            ...s,
+            run: { ...r, stage: "done" },
+            note: `Noor reviewed c${r.head} on GitHub. Delivery checked current approvals and queued it once.`,
+          };
+        }
+        if (event === "live") {
+          if (r?.stage !== "hold" || open)
+            return note(
+              "Finish the pending choice first. Only a job waiting for release can take that answer.",
+            );
+          return {
+            ...s,
+            scope: "live",
+            offer: s.offer + 1,
+            draft: {
+              head: s.head,
+              revision: s.revision,
+              human: s.human,
+              limit: s.limit,
+              question: r.question,
+            },
+            decision: "",
+            note: "The running job still uses ready_for_me.fab. This separate answer covers one commit.",
+          };
+        }
+        if (!open) return note("This proposal is closed. Retry returns its original decision.");
+        if (
+          (event === "more" || event === "less") &&
+          s.file === "hands_off" &&
+          s.scope !== "live" &&
+          !stale(s)
+        ) {
+          const fixes = s.fixes + (event === "more" ? 1 : -1);
+          if (!Number.isSafeInteger(fixes) || fixes < 0) return s;
+          return { ...s, fixes, offer: s.offer + 1, note: "" };
+        }
+        if (event === "skip")
+          return {
+            ...s,
+            decision: "Ada skipped the proposal.",
+            note: "Skipped. No new work or changes.",
+          };
+        if (event === "lose")
+          return {
+            ...s,
+            lose: !s.lose,
+            note: s.lose ? "Replies restored." : "The next acceptance will lose its reply.",
+          };
+        if (event === "rule" && s.file !== "prototype")
+          return {
+            ...s,
+            revision: s.revision + 1,
+            human: !s.human,
+            note: !s.human
+              ? "The project now requires a human review."
+              : "The project now accepts Scout’s review.",
+          };
+        if (event === "limit" && s.scope === "once")
+          return {
+            ...s,
+            revision: s.revision + 1,
+            limit: s.limit === 20 ? 2 : 20,
+            note: "Ada changed the job budget while the preview was open.",
+          };
+        if (event === "busy" && s.scope === "once")
+          return {
+            ...s,
+            busy: !s.busy,
+            note: s.busy ? "Ticket 7 is available again." : "Another job reserved ticket 7 first.",
+          };
+        if (event === "fail" && s.file === "prototype")
+          return {
+            ...s,
+            fail: !s.fail,
+            note: s.fail
+              ? "The third attempt will pass."
+              : "All three attempts will fail verification.",
+          };
+        if (event === "refresh")
+          return {
+            ...s,
+            draft: {
+              head: s.head,
+              revision: s.revision,
+              human: s.human,
+              limit: s.limit,
+              question: r?.question,
+            },
+            offer: s.offer + 1,
+            note: "Fresh preview. Check the new terms before accepting.",
+          };
+        if (event === "scope" && !r && !stale(s))
+          return {
+            ...s,
+            offer: s.offer + 1,
+            scope: s.scope === "once" ? "future" : "once",
+            note: "",
+          };
+        if (event !== "accept") return note("That event does not apply to this proposal.");
+        if (stale(s)) return note("Old proposal refused. Nothing applied. Review a fresh preview.");
+        if (s.scope === "once" && s.busy)
+          return note("Ticket 7 is already reserved. No paid work started.");
+        const save = (decision, changes) => ({
+          ...s,
+          ...changes,
+          decision,
+          lost: s.lose,
+          lose: false,
+          note: "",
+        });
+        if (s.scope === "future")
+          return save("Ada saved her personal script.", { saved: proposed(s) });
+        const needsReview = s.human;
+        if (
+          s.scope === "live" &&
+          (r.stage !== "hold" || r.question !== s.draft.question || r.head !== s.draft.head)
+        )
+          return note("That release is no longer open. No answer sent.");
+        if (s.scope === "live")
+          return save(`Ada released c${s.head}.`, {
+            run: { ...r, stage: needsReview ? "review" : "done" },
+          });
+
+        // Illustrative outcomes, with one budget check per paid step.
+        const run = {
+          file: s.file,
+          script: proposed(s),
+          head: s.head,
+          spent: 0,
+          stage: "budget",
+          attempts: 0,
+          replaced: 0,
+          question: 42,
+        };
+        const pay = (price) => {
+          if (run.spent >= s.limit) return false;
+          run.spent += price;
+          return true;
+        };
+        if (s.file === "prototype") {
+          while (run.attempts < 3 && pay(3)) run.attempts++;
+          if (run.attempts === 3) run.stage = s.fail ? "blocked" : "tested";
+        } else if (pay(3)) {
+          run.head++;
+          run.attempts++;
+          if (pay(1))
+            run.stage = s.file === "ready_for_me" ? "hold" : needsReview ? "review" : "done";
+        }
+        return save(`Ada started t7 once at c${s.head}.`, { run, head: run.head });
+      }
+    </script>
+    <script>
+      const room = document.getElementById("room");
+      const cases = [
+        [
+          "Let Scout merge",
+          "hands_off",
+          "Your usual job waits for you. Change just t7 and see whether it can finish unattended.",
+          ["accept"],
+        ],
+        [
+          "Leave the merge to me",
+          "ready_for_me",
+          "Your usual job can merge. Make this job wait for you on the exact commit.",
+          ["accept", "live", "accept"],
+        ],
+        [
+          "Prototype this",
+          "prototype",
+          "Study, implement and verify. Let all three attempts fail to see where the work ends.",
+          ["fail", "accept"],
+        ],
+        [
+          "New commit",
+          "hands_off",
+          "Move the branch while you read. The old choice must have no effect.",
+          ["head", "accept", "refresh", "accept"],
+        ],
+        [
+          "Human review",
+          "hands_off",
+          "Change the rule. Even with your trust, Scout cannot supply a required human review.",
+          ["rule", "refresh", "accept", "approve"],
+        ],
+        [
+          "Lost reply",
+          "hands_off",
+          "Lose the reply, recover the room and repeat the same request. Compare the job and its cost.",
+          ["lose", "accept", "recover", "retry", "retry"],
+        ],
+        [
+          "Running job",
+          "hands_off",
+          "Save a new default while t7 waits. An outside commit before release leaves this job blocked. Watch the cost.",
+          ["accept", "live", "head"],
+        ],
+      ];
+      const labels = {
+        head: "New commit",
+        rule: "Change review rule",
+        refresh: "Refresh preview",
+        skip: "Skip",
+        lose: "Lose next reply",
+        recover: "Crash and recover",
+        retry: "Retry same decision",
+        approve: "Noor approves on GitHub",
+        live: "Preview release",
+        noor: "Noor tries to accept",
+        limit: "Change budget",
+        busy: "Reserve elsewhere",
+        fail: "Fail all attempts",
+        accept: "Accept",
+      };
+      let state = start(),
+        selected = 0,
+        step = 0,
+        view = "diff";
+      const button = (key, text, style = "", props = "") =>
+        `<button class="${style}" data-action="${key}" ${props}>${text}</button>`;
+      const choice = (key, text, active) => button(key, text, "", `aria-pressed="${active}"`);
+      const name = (file) => file + ".fab";
+      const personalPath = (s) =>
+        s.file === "prototype" ? "/users/ada/prototype.fab" : "/users/ada/land.fab";
+      function waitLimit(r) {
+        if (r?.stage === "hold")
+          return '<p class="hint">An outside commit expires this release. Before Delivery starts, this script cannot send that commit back to CI.</p>';
+        if (r?.stage === "noRoute")
+          return `<p class="hint">t7 blocked on c${r.head}. No route to CI, no new charge and no merge.</p>`;
+        if (r?.stage !== "review") return "";
+        return `<p class="hint">Outside commits rechecked · ${r.replaced} of 3. A fourth stops t7 before another review.</p>`;
+      }
+      function diff(s) {
+        const before = scripts[s.base]?.split("\n") || [],
+          after = proposed(s).split("\n");
+        const rows = (sign, lines) =>
+          lines
+            .map(
+              (line) =>
+                `<span class="${sign === "+" ? "add" : sign === "-" ? "del" : ""}"><b>${sign}</b><code class="${line.startsWith(" ") ? "indent" : ""}">${line.replace(/max \d+/g, "<i>$&</i>")}</code></span>`,
+            )
+            .join("\n") + "\n";
+        const target = s.file === "prototype" ? "prototype" : "land";
+        const profile =
+          s.scope === "future"
+            ? `<div class="profile">/users/ada/profile.fab</div>${rows("+", [`from /users/ada use ${target}`])}`
+            : "";
+        if (!s.base)
+          return (
+            rows(
+              "+",
+              after.filter((line) =>
+                /^(research |implement |verify |@lookup: found|@researcher: ready|@writer: ready|@verifier:| +then)/.test(
+                  line,
+                ),
+              ),
+            ) + profile
+          );
+        const changes = (lines) =>
+          lines.filter(
+            (line, i) =>
+              line.startsWith("@reviewer: approved") ||
+              line.startsWith("@reviewer: changes") ||
+              lines[i - 1]?.startsWith("@reviewer: changes"),
+          );
+        const inputs = (lines) =>
+          lines.filter(
+            (line) => line.startsWith("inputs") || line.includes("release merger.ready"),
+          );
+        return (
+          rows("-", inputs(before)) +
+          rows("+", inputs(after)) +
+          rows("-", changes(before)) +
+          rows("+", changes(after)) +
+          profile
+        );
+      }
+
+      function script(s) {
+        if (s.scope === "live" && s.run.head !== s.draft.head) return "";
+        if (s.scope === "live")
+          return `<div class="file whole"><code>@t7 release --answer q${s.draft.question} --head c${s.draft.head}</code></div>`;
+        const buttons =
+          choice("diff", s.base ? "Changes" : "Steps", view === "diff") +
+          (s.base ? choice("before", "Before", view === "before") : "") +
+          choice("after", "Full file", view === "after") +
+          choice("start", s.scope === "future" ? "Save path" : "Start line", view === "start");
+        const path =
+          s.scope === "future"
+            ? `Personal default · <strong>${personalPath(s)}</strong>`
+            : (s.base ? name(s.base) + " → " : "New script · ") +
+              `<strong>${name(s.file)}</strong>`;
+        const file = view === "before" ? scripts[s.base] : proposed(s);
+        const args = s.file === "prototype" ? "--by @forge" : "--builder @forge --reviewer @scout";
+        const target = s.file === "prototype" ? "prototype" : "land";
+        const download =
+          view === "after"
+            ? `<div class="bar"><div class="line">${button("download", "Download .fab", "plain")}<code>${name(s.file)}</code></div>
+             <small>${s.scope === "future" ? `Personal copy · ${personalPath(s)}` : "Only t7"} · Downloading applies nothing.</small></div>`
+            : "";
+        const command =
+          s.scope === "future"
+            ? `// Save the contents of ${name(s.file)} as ${personalPath(s)}\n// Add this line to /users/ada/profile.fab\nfrom /users/ada use ${target}`
+            : `// For this start, use the attached ${name(s.file)} directly.\n${s.file} --ticket 7 ${args} as t7`;
+        return `<div class="file">
+          <div class="bar"><code>${path}</code><div class="line">${buttons}</div></div>
+          ${download}
+          ${view === "diff" ? `<pre class="diff">${diff(s)}</pre>` : `<pre class="whole">${view === "start" ? command : file}</pre>`}
+        </div>`;
+      }
+
+      function proposal(s) {
+        const live = s.scope === "live",
+          future = s.scope === "future",
+          study = s.file === "prototype";
+        if (live && s.run.head !== s.draft.head)
+          return `<div class="conversation"><code>t7 · ${name(s.run.file)} · c${s.run.head}</code></div>`;
+        const who = live ? "to you" : "scout";
+        const summary = live
+          ? `Release c${s.draft.head} to Delivery for this run only?`
+          : study
+            ? "I’ll have Forge try alternatives and report what passed. No push or merge."
+            : s.file === "hands_off"
+              ? `Delivery can queue and merge on its own. After ${s.fixes} review ${s.fixes === 1 ? "fix" : "fixes"}, the next request stops the job.`
+              : "I’ll ask for notes after two fixes. The room lets only you release the approved commit to Delivery.";
+        const message = live
+          ? `t7 · ready_for_me.fab · reviewed c${s.draft.head}`
+          : requests[s.file];
+        const quantity =
+          s.file === "hands_off" && !live && !s.decision && !stale(s)
+            ? `<div class="quantity" role="group" aria-label="Automatic review fixes">
+            Review fixes
+            ${button("less", "−", "", `aria-label="Decrease review fixes" ${s.fixes === 0 ? "disabled" : ""}`)}
+            <output aria-label="Automatic review fixes">${s.fixes}</output>
+            ${button("more", "+", "", `aria-label="Increase review fixes" ${s.fixes === Number.MAX_SAFE_INTEGER ? "disabled" : ""}`)}
+            </div>`
+            : "";
+        const scope =
+          s.run || s.decision || s.lost
+            ? quantity
+            : `<div class="say"><span class="by">apply to</span><div class="scope">
+          <label><input type="radio" name="scope" value="once" ${!future ? "checked" : ""} ${stale(s) ? "disabled" : ""}>Only t7</label>
+          <label><input type="radio" name="scope" value="future" ${future ? "checked" : ""} ${stale(s) ? "disabled" : ""}>Save for my future ${study ? "prototypes" : "land jobs"}</label>${quantity}
+          </div></div>`;
+        return `<div class="conversation">
+          <div class="say"><span class="by">${live ? "job" : "ada"}</span><code class="question">${message}</code></div>
+          <div class="say"><span class="by scout">${who}</span><p>${summary}</p></div>${scope}</div>`;
+      }
+
+      function terms(s) {
+        const d = s.draft;
+        const review = !d.human ? "Scout’s review counts." : "GitHub requires a human review.";
+        if (s.scope === "live")
+          return `<p>Only Ada can answer for c${d.head}. Delivery rechecks the commit and approvals. ${review}</p>
+          <p class="hint">The room checks who can release the commit. The file alone cannot enforce that. No new paid turn. Ada · $${s.run.spent} reported · $${s.limit} budget.</p>${waitLimit(s.run)}`;
+        const study = s.file === "prototype";
+        const route = study
+          ? "Forge studies the brief and implements each attempt. Verification can send back two fixes."
+          : `The bot can push Forge’s edits. Scout reviews after CI. Delivery rechecks the commit and approvals. ${review}`;
+        const money =
+          s.scope === "future"
+            ? `<strong>Save ${name(s.file)} as ${personalPath(s)}</strong> · $0 now. No job starts. Future jobs check Ada’s budget. Running jobs keep their scripts.`
+            : `<strong>Ada pays · $${d.limit} budget</strong> · $0 reported · start at c${d.head}. Checked between turns. A turn can go over.`;
+        const cost = study
+          ? "Example cost $3 per attempt. This script has no publisher or merger."
+          : "Each request for changes renews 3 CI fixes. Example costs are $3 per build and $1 per review.";
+        const current = s.run
+          ? `<p class="hint">Now · t7 keeps ${name(s.run.file)} · $${s.run.spent} reported · $${s.limit} budget.</p>${waitLimit(s.run)}`
+          : "";
+        return `<p>${route}</p><p class="hint">${cost}</p><p>${money}</p>${current}`;
+      }
+
+      function result(s) {
+        const r = s.run;
+        if (s.lost)
+          return "<p><strong>Reply lost.</strong> Outcome and spend unconfirmed. Check the original submission.</p>";
+        const personal = s.saved
+          ? `Personal default · ${personalPath(s)}`
+          : "Personal files unchanged";
+        if (!r)
+          return `<p><strong>${s.decision}</strong> No job started. $0 spent.</p><p class="hint">${personal}</p>`;
+        const outcomes = {
+          done: `CI passed. Delivery checked approvals. c${r.head} merged · done!`,
+          hold: `CI passed. Scout approved c${r.head}. Waiting for Ada outside the queue.`,
+          review: `Scout approved c${r.head}. Delivery needs a human GitHub review before queueing.`,
+          budget: "The last turn reached or exceeded the budget. The next paid step waits.",
+          stopped: `Three outside commits already rechecked. c${r.head} stopped the job · stopped! No new review or merge.`,
+          noRoute: "Delivery never received this commit.",
+          tested:
+            "Choosing a row by position failed after sorting. Matching titles failed on duplicates. Attempt 3 used the row ID and passed · tested! No push or merge.",
+          blocked: "All three attempts failed verification · blocked! No push or merge.",
+        };
+        return `<p><strong>${s.decision}</strong> ${outcomes[r.stage]}</p>${waitLimit(r)}<p class="hint">t7 · ${name(r.file)} pinned · Ada · $${r.spent} reported · $${s.limit} budget · ${personal}</p>`;
+      }
+      function render() {
+        const s = state;
+        const staleReason = s.decision ? "" : stale(s);
+        const expired = s.scope === "live" && s.run.stage === "noRoute";
+        const action =
+          s.scope === "live"
+            ? `Release c${s.draft.head}`
+            : s.scope === "future"
+              ? "Accept and save"
+              : "Accept and start t7";
+        const controls = expired
+          ? ""
+          : s.lost
+            ? button("retry", "Check saved decision", "primary")
+            : s.decision
+              ? (s.run?.stage === "hold"
+                  ? button("live", `Preview release of c${s.head}`, "primary")
+                  : s.run?.stage === "review"
+                    ? button("approve", "Simulate Noor’s GitHub review", "primary")
+                    : "") + button("retry", "Retry same decision")
+              : (staleReason
+                  ? button("refresh", "Review fresh proposal", "primary")
+                  : button("accept", action, "primary")) + button("skip", "Skip", "plain");
+        const status = [staleReason, s.note].filter(Boolean).join(" ");
+        const header = expired
+          ? `t7 · blocked on c${s.run.head}`
+          : s.lost
+            ? "Reply missing"
+            : s.decision
+              ? "Decision saved"
+              : s.run
+                ? `t7 · ${s.run.stage === "noRoute" ? "blocked" : "waiting"} on c${s.run.head}`
+                : "t7 · not started";
+        room.innerHTML = `<div class="bar room" tabindex="-1"><code><strong>/public/land-7</strong> &nbsp; ${header}</code><span>${s.decision ? "Simulation" : "Private proposal · only Ada can accept"}</span></div>
+          ${proposal(s)}${script(s)}
+          <div class="bottom" id="feedback" tabindex="-1">${s.decision ? result(s) : terms(s)}
+            <div class="actions">${controls}<small>${s.decision ? "Simulated outcome" : "No extra permissions. The post alone changes nothing."}</small></div>
+          </div>${status ? `<div class="status ${staleReason ? "warning" : ""}" role="status">${status}</div>` : ""}`;
+        document.getElementById("cases").innerHTML = cases
+          .map(([title], i) => choice("case" + i, title, i === selected))
+          .join("");
+        const [, , tip, steps] = cases[selected];
+        document.getElementById("guide").innerHTML =
+          `<p class="hint">${step < 0 ? "You changed this example. Keep exploring or start over for the walkthrough." : tip}</p><div class="line steps">${steps
+            .map((key, i) =>
+              button(
+                "step" + i,
+                `${i < step ? "✓" : i + 1 + "."} ${labels[key]}`,
+                "",
+                i === step ? "" : "disabled",
+              ),
+            )
+            .join("")}
+          ${button("case" + selected, "Start over", "plain")}</div>`;
+        document.getElementById("free").innerHTML = Object.entries(labels)
+          .map(([key, label]) =>
+            button(
+              key,
+              key === "lose" && s.lose
+                ? "Restore replies"
+                : key === "busy" && s.busy
+                  ? "Release reservation"
+                  : key === "fail" && s.fail
+                    ? "Let attempt 3 pass"
+                    : label,
+            ),
+          )
+          .join("");
+      }
+
+      function dispatch(key) {
+        if (key === "download" && view === "after") {
+          const file = new Blob([proposed(state), "\n"], { type: "text/plain;charset=utf-8" });
+          const link = document.createElement("a");
+          link.download = name(state.file);
+          link.href = URL.createObjectURL(file);
+          link.click();
+          setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+          return;
+        }
+        if (["before", "after", "diff", "start"].includes(key)) view = key;
+        else if (key.startsWith("case") || key === "reset") {
+          selected = key === "reset" ? 0 : Number(key.slice(4));
+          state = start(cases[selected][1], selected === 6);
+          view = "diff";
+          step = 0;
+        } else {
+          const next = cases[selected][3][step];
+          const event = key.startsWith("step") ? next : key;
+          const old = state;
+          state = apply(state, event);
+          if (step >= 0 && next && event !== next && !["less", "more"].includes(event)) step = -1;
+          else if (
+            event === next &&
+            (event !== "accept" || state.decision !== old.decision || stale(old))
+          )
+            step++;
+          if (state.offer !== old.offer && !(view === "after" && state.fixes !== old.fixes))
+            view = "diff";
+        }
+        render();
+        // Repeated Enter must never advance a walkthrough or select the next paid action.
+        let target;
+        if (key.startsWith("case") || key === "reset") target = room.querySelector(".room");
+        else if (key === "scope") target = room.querySelector("input:checked");
+        else if (["before", "after", "diff", "start", "less", "more"].includes(key))
+          target = room.querySelector(`button[data-action="${key}"]:enabled`);
+        target ??= document.getElementById("feedback");
+        target.focus({ preventScroll: true });
+        target.scrollIntoView({ block: target.matches(".room") ? "start" : "nearest" });
+      }
+      document.addEventListener("click", (event) => {
+        const key = event.target.closest("button")?.dataset.action;
+        if (key) dispatch(key);
+      });
+      room.addEventListener("change", (event) => {
+        if (event.target.name === "scope") dispatch("scope");
+      });
+      render();
+    </script>
+  </body>
+</html>

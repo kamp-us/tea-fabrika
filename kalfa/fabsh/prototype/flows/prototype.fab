@@ -1,0 +1,20 @@
+from /packs/fabrika use read_ticket, research, implement, verify
+
+args   --ticket --by
+outputs tested  {}
+        blocked { why }
+
+read_ticket --ticket $ticket as lookup
+research --by $by as researcher
+implement --by $by as writer
+verify as verifier
+
+@lookup: found     -> @researcher.study
+@lookup: missing   -> blocked!
+@researcher: ready -> @writer.write
+@researcher: stuck -> blocked!
+@writer: ready     -> @verifier.check
+@writer: stuck     -> blocked!
+@verifier: passed  -> tested!
+@verifier: failed  -> @researcher.fix { notes: why } max 2
+                      then -> blocked!
