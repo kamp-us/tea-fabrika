@@ -45,6 +45,8 @@ First try the note with a program that accepts both `--notes` and `--branch`. Or
 
 The tag accepts text, nonnegative safe integers and another step made by the same module. It binds fresh values on every call and runs [the same sample checker](./check.mjs) as the file. It returns a frozen description. A second ticket and then a repeat of the first leave the first unchanged. A string that looks like a command still fails in a Step field. A string spelling `@board` is text. A static actor can still be written in the template. A bad second substitution reports slot 2 even when the same word occurred earlier in a note.
 
+The [cross-check](./embed.mjs) pairs 20 pieces of text in both orders, including quotes, backslashes, combining characters, emoji, flags and comment marks. All 400 cases produced the same checked nested arguments in JavaScript and the prompt, exec and file readers, for 1,200 comparisons. Only the comparison writes a quoted literal. The tag itself never pastes a value into source.
+
 The first version allowed a JavaScript loop to build 65 nested values, although the literal reader stopped at 64. Each template looked shallow on its own. The reader and checker now use the same guard. [The test](./embed.mjs) covers 64 and 65 both ways. This matters whenever a limit applies to the assembled value.
 
 Keep this as an experiment until a real JS caller needs the API. The useful boundary today is the ability to read and check a step without a runner. Sharing it with a browser or Node needs no new fabsh punctuation.

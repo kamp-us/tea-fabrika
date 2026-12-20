@@ -114,3 +114,47 @@ assert.throws(
   (e) => e instanceof TypeError && e.code === "ticket" && e.slot === 2,
 );
 console.log("JS and literal nesting limits agree. A type error identifies the second value.");
+
+// Serialize only for the comparison. The tag never inserts data into source.
+// A .fab single-line literal can spell all of these. A newline needs a value.
+const pieces = [
+  "",
+  " ",
+  "q",
+  "🌿",
+  "\t",
+  "  // ",
+  "$arg1",
+  "$ticket",
+  " --ticket 42 ",
+  '") as nightly',
+  "# @t7:",
+  "foo->?",
+  "@t7",
+  "café",
+  "e\u0301",
+  "(",
+  ")",
+  '"',
+  "\\",
+  "🌿#🌿",
+];
+const quote = (s) => '"' + s.replaceAll("\\", "\\\\").replaceAll('"', '\\"') + '"';
+let comparisons = 0;
+for (const left of pieces)
+  for (const right of pieces) {
+    const notes = left + right;
+    const ticket = 7 + (comparisons % 7);
+    const expected = nightly(land(ticket, notes));
+    const source =
+      "schedule --fixed 5min --step (land --ticket " + ticket + " --notes " + quote(notes) + ")";
+    for (const entry of ["prompt", "exec", "script"]) {
+      const { nodes, errors } = readFab(source, entry);
+      assert.deepEqual(errors, []);
+      assert.equal(nodes.length, 1);
+      assert.deepEqual(checkCall(nodes[0]), expected);
+      comparisons++;
+    }
+  }
+assert.equal(comparisons, 1200);
+console.log(comparisons, "comparisons across JS, prompt, exec and file agree.");
