@@ -78,7 +78,7 @@ words:
 ```text
 land-7> land --ticket 7 as t7
           refused: a bare name never finds a file
-land-7> use land
+land-7> from . use land
           land now works for ada, in this prompt
 land-7> land --ticket 7 --builder forge --reviewer @scout as t7
           refused: a name carries @, with one guess: @forge
@@ -169,7 +169,8 @@ line                         it is                 goes to            example
 @name: event ->              an edge               the room's flow    @ci: passed -> @reviewer.check
 #                            a message             the room           # @scout is the footer fix in c11?
 //                           a quiet comment       nobody             // try the footer first
-from or use                  names brought in      this prompt        from /bin use join
+from                         names brought in      this prompt        from /bin use join
+use                          refused here          nobody             use @github
 one of seven words           a fabsh word          see below          pause @t7
 any other first word         a program to start    the room's flow    build --ticket 7 --by @forge as builder
 ```
@@ -203,19 +204,25 @@ any other first word         a program to start    the room's flow    build --ti
 
 ### Bringing names in
 
-- A path starts with `/`, ends at a space and takes no quotes. The root `/` is the project. Seven top rooms sit under it: `/bin`, `/users`, `/packs`, `/proc`, `/etc`, `/public` and
+- An absolute path starts with `/`. A path ends at a space and takes no quotes. The root `/` is the project. Seven top rooms sit under it: `/bin`, `/users`, `/packs`, `/proc`, `/etc`, `/public` and
   `/private` ([3577](https://github.com/kamp-us/tea-fabrika/issues/3571#issuecomment-7827748529), [3578](https://github.com/kamp-us/tea-fabrika/issues/3571#issuecomment-7827748529)).
-- `from <room> use <names>` brings outside program and script names in. For those names, `use <names>` alone means
-  the room the line is in, and `from . use <names>` is the same thing written out. The line takes no `as` and has
-  no alias ([3582](https://github.com/kamp-us/tea-fabrika/issues/3571#issuecomment-7691006706)).
+- Every import starts with `from <room> use <names>`, whether typed at the prompt, passed through `exec`, written in
+  a profile or written in another script. `from . use land` chooses the room the line is in.
+  `from . use land, try_once` brings in several names, and `from ~/bin use land` chooses a different room.
+  The line takes no `as` and has no alias. An explicit import still chooses its source if the chosen script fails
+  its checks ([import ruling](https://github.com/kamp-us/tea-fabrika/issues/3774#issuecomment-7883588667)).
 - A script brings in every outside name, the programs in `/bin` included: `from /bin use join` ([3584](https://github.com/kamp-us/tea-fabrika/issues/3571#issuecomment-7827748529)).
 - At a prompt a bare first word means exactly one program, looked up in this order: a name this prompt brought in (the
   person's `profile.fab` included), then `/bin`, then every pack. Two matches among the packs are refused with both
   paths. There is no search path to set ([3582](https://github.com/kamp-us/tea-fabrika/issues/3571#issuecomment-7691006706)).
-- A bare name never finds a file. A script is brought in with `use land`, and after that `land` works wherever a
-  program's name works ([3582](https://github.com/kamp-us/tea-fabrika/issues/3571#issuecomment-7691006706)).
-- A `use` line belongs to the prompt that typed it, so two people in one room can mean different things by one word.
-- In a script, `use @name` declares an [actor requirement](#actor-requirements). It takes no room path.
+- A bare name never finds a file. A script is brought in with `from . use land`, and after that `land` works wherever a
+  program's name works ([3582](https://github.com/kamp-us/tea-fabrika/issues/3571#issuecomment-7691006706),
+  [import ruling](https://github.com/kamp-us/tea-fabrika/issues/3774#issuecomment-7883588667)).
+- A prompt's `from` line belongs to that prompt, so two people in one room can mean different things by one word.
+- At the start of a line, `use` declares an [actor requirement](#actor-requirements) in a script only, as in
+  `use @github`. It takes no room path and is refused at the prompt or in `exec`. Bare `use github` and `use land`
+  fail everywhere. The normalizer never supplies a missing dot or `@`. A line starting with `#` is still a post,
+  even if its message contains `use land` ([import ruling](https://github.com/kamp-us/tea-fabrika/issues/3774#issuecomment-7883588667)).
 
 ### Actor requirements
 
@@ -270,7 +277,7 @@ watch_request --request 42 as normal
 [`help` and `deps`](https://github.com/kamp-us/tea-fabrika/issues/3764#issuecomment-7882160675) are ordinary programs
 in `/bin`. At the prompt each becomes a step in the room's flow. There is no automatic `--help` alias.
 
-These prompt examples assume `use land, try_once`. A script [brings in](#bringing-names-in) the programs it calls,
+These prompt examples assume `from . use land, try_once`. A script [brings in](#bringing-names-in) the programs it calls,
 including `help` and `deps`, as well as the scripts it inspects.
 
 - `help --program land` shows short help and lists each required role once. `help --process @land` assumes a
