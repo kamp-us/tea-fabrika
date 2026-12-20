@@ -1,0 +1,13 @@
+from /bin use deploy
+
+args --candidate
+inputs decide change.decide
+outputs submitted { request }
+        blocked   { why }
+
+deploy --candidate $candidate as change
+
+@change: conflict  -> @change.wait max 1 then -> blocked!
+@change: planned   -> ? -> @change.decide max 1 then -> blocked!
+@change: stopped   -> blocked!
+@change: submitted -> submitted!
