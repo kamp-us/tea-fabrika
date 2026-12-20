@@ -97,9 +97,9 @@ name is not an actor, and neither is a program or a room.
 _Avoid_: member, which is who joined a room (Rooms); subject, which holds a relation (Permissions); target, recipient
 
 **Name**:
-A label people type for an **actor**. A process gets its name with `as`, which a step may leave out. A process without a
-name cannot be reached with `@`. A name lives in a flow or at the top, and a room scopes none. The name is
-looked up once, when the line is read. The send keeps the process's id.
+A label people type for an **actor** in a **flow** or at the top. A **room** scopes no names. A **step** may
+leave out `as`, starting an unnamed **process** that `@` cannot reach. A direct send or **edge** looks up the name
+once, when the **line** is read, and keeps the process's **id**.
 _Avoid_: address, handle, alias; id, which is what a process is (Program)
 
 **Released**:
@@ -123,14 +123,39 @@ take `mention`.
 _Avoid_: tag, notify, highlight
 
 **`use` line**:
-A line that brings outside names in, for a script or for the person who typed it: `from <room> use <names>`, or
-`use <names>` for the room the line is in when bringing in programs or scripts. `use @github` requires a shared
-project **actor**.
+A **line** that brings program or script names into a **script** or **prompt** from a named room
+(`from <room> use <names>`) or the current room (`use <names>`). In a script, `use @github` declares an
+**actor requirement** for a **role** the script uses directly.
 _Avoid_: import, include, require, source
 
+**Role**:
+The part an **actor** plays for a **step**, such as `changes` for the listener that reports reviews.
+_Avoid_: process name, backend, permission
+
+**Actor requirement**:
+What a **program** or **script** needs from an **actor** in a **role**, including versioned operations, typed fields,
+answers, continuing **events** and any **freshness** limit. Each program exposes its own requirements and
+any unmet requirements from nested **steps** before work starts.
+_Avoid_: actor name, permission, argument
+
+**Binding**:
+The choice of **actor** for a **role** in one **step** and its descendants, supplied by the caller
+(`with { changes: @sandbox }`) or by the project (`@changes`). A project binding follows the chosen **name**
+until first use.
+_Avoid_: alias, permission, key binding
+
+**Freshness**:
+How recently a **watch** confirmed its answer. A successful check counts even if the answer stayed the same.
+_Avoid_: listener health, catch-up interval, timeout
+
+**Duration**:
+A typed length of time in a fabsh **line**. `5min` and `300sec` are the same duration.
+_Avoid_: duration text, timestamp, deadline
+
 **`args` line**:
-The line where a script names every arg it takes. Each arg gets its type from its uses (`args --ticket`) or from a
-named program's declared arg (`args --ticket build.ticket`). A caller supplies each arg as `--name value`.
+The **line** where a **script** names every arg it takes, with its type inferred from uses (`args --ticket`)
+or taken from a program's declared arg (`args --ticket build.ticket`). The caller writes `--name value`
+or leaves the arg out to take a declared default.
 _Avoid_: params, flags, options
 
 **`outputs` line**:
@@ -139,7 +164,7 @@ event emitted when the flow finishes carries the declared fields for that answer
 _Avoid_: results, return value, an event to wait for
 
 **fabsh word**:
-`ps`, `summon`, `pause`, `resume`, `stop`, `kill`, `help` and `exit` are the eight words no **program** can take as
+`ps`, `summon`, `pause`, `resume`, `stop`, `kill` and `exit` are the seven words no **program** can take as
 its name. Each sends an **input** to something that always exists and leaves nothing in the **room's flow**.
 _Avoid_: builtin, command, keyword
 

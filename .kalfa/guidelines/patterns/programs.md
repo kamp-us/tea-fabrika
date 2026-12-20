@@ -104,8 +104,9 @@ Esc               at the inbox's top level: focus goes back to t1, by the focus 
 
 - **Designed.** A program never imports another program. It reaches another by an edge that a flow holds, by a send to
   a process, or by asking the window manager to open a pane
-  ([decision 0020](../../decisions/0020-programs-meet-by-mail.md)). Each program also runs alone, from its args.
-- **Designed.** A program has three public things and its states are private. An input is a request, sent to one
+  ([decision 0020](../../decisions/0020-programs-meet-by-mail.md)). A caller can start a program on its own with
+  its args and the [actors it needs](../programs/fabsh.md#actor-requirements).
+- **Designed.** A program offers inputs, events and outputs. Its states are private. An input is a request, sent to one
   process. An event is something that happened, kept in order for whoever listens. An output is what is true now,
   worked out from states, and only the newest is kept ([3588](https://github.com/kamp-us/tea-fabrika/issues/3494#issuecomment-7670136886)).
 - **Designed.** A flow wires one event to one input with an edge, and hears each event of its steps, in order. Two
@@ -141,9 +142,9 @@ Esc               at the inbox's top level: focus goes back to t1, by the focus 
 - **Designed.** A program's name is one word with one meaning. It is a noun for what the pane shows, plural for a list
   and singular for one (`experiments`, `experiment`), or a verb for a tool that does one thing to its input
   (`compare`, as Unix's `diff`).
-- **Designed.** Small letters, about 2 to 9 of them, no abbreviation. The length is advice, since two good names break
-  it.
-- **Designed.** None of [fabsh's reserved words](../programs/fabsh.md#the-eight-words), nor `use` or `from`, can be a program's name ([3610](https://github.com/kamp-us/tea-fabrika/issues/3607#issuecomment-7695866684), [3582](https://github.com/kamp-us/tea-fabrika/issues/3571#issuecomment-7691006706)), and no
+- **Designed.** Small letters, about 2 to 9 of them. The length is advice, since two good names break it.
+  Spell names out except for [`deps`](../programs/fabsh.md#inspecting-a-program), short for dependencies.
+- **Designed.** None of [fabsh's reserved words](../programs/fabsh.md#the-seven-words), nor `use` or `from`, can be a program's name ([3610](https://github.com/kamp-us/tea-fabrika/issues/3607#issuecomment-7695866684), [3582](https://github.com/kamp-us/tea-fabrika/issues/3571#issuecomment-7691006706)), and no
   pipeline step, stream or state word already has it. A bare name means exactly one program. One word is the fabsh
   word, the title, the start of the pane's accessible name, and the key open or focus matches on. Its full name is
   `<pack>/<program>` ([decision 3430](../../decisions/3430-a-pack-is-a-dependency-a-project-lists-pins-and-locks.md)).
