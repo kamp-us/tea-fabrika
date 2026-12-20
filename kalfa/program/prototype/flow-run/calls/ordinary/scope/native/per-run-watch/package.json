@@ -1,0 +1,19 @@
+{
+  "name": "kalfa-per-run-watch",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "build": "npm run typecheck && node build.ts",
+    "demo": "npm run build && node demo.ts",
+    "test": "npm run build && node --test example.cases.ts"
+  },
+  "dependencies": {
+    "effect": "4.2.1"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.6",
+    "oxc-parser": "0.161.0",
+    "typescript": "7.0.2"
+  }
+}

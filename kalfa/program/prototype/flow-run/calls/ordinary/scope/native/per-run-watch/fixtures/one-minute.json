@@ -1,0 +1,13 @@
+{
+  "changes": {
+    "id": "github-1",
+    "protocol": "review-updates.v1",
+    "input": "watch_reviews",
+    "event": "reviewed",
+    "continuing": true,
+    "minRefreshInterval": {
+      "seconds": 60,
+      "nanos": 0
+    }
+  }
+}

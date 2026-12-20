@@ -1,0 +1,22 @@
+from /packs/fabrika use read_ticket, research, implement, verify, push
+
+args   --ticket --by --reviewMaxAge
+inputs fix researcher.fix
+
+read_ticket --ticket $ticket as lookup
+research --by $by as researcher
+implement --by $by as writer
+verify as verifier
+// Native push passes this run's reviewMaxAge to changerequest.
+push --ticket $ticket --reviewMaxAge $reviewMaxAge as publisher
+
+@lookup: found     -> @researcher.study
+@lookup: missing   -> stuck { why: why }
+@researcher: ready -> @writer.write
+@researcher: stuck -> stuck { why: why }
+@writer: ready     -> @verifier.check
+@writer: stuck     -> stuck { why: why }
+@verifier: passed  -> @publisher.push
+@verifier: failed  -> stuck { why: why }
+@publisher: pushed -> pushed { head: head }
+@publisher: failed -> stuck { why: why }

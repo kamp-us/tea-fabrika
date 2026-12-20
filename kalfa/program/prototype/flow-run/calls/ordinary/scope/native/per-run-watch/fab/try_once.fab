@@ -1,0 +1,16 @@
+from /packs/fabrika use build, ci
+use @github
+
+args --ticket --builder --reviewMaxAge
+outputs tested  { head }
+        blocked { why }
+        skipped { account }
+
+build --ticket $ticket --by $builder --reviewMaxAge $reviewMaxAge with { changes: @github } as builder
+ci as ci
+
+@builder: pushed -> @ci.check
+@builder: stuck  -> blocked!
+@ci: passed      -> tested!
+@ci: failed      -> blocked!
+@ci: canceled    -> skipped!

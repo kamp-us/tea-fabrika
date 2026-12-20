@@ -1,0 +1,7 @@
+// First caller
+use land
+land --ticket 7 --builder @forge --reviewer @scout --reviewMaxAge 5min as t7
+
+// Second caller
+use land
+land --ticket 8 --builder @oak --reviewer @reed --reviewMaxAge 30sec as t8

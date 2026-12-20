@@ -1,0 +1,2 @@
+from /packs/fabrika use listener
+summon listener --repo kamp-us/tea-fabrika --min-watch-interval 10sec --catch-up-every 5min as github
