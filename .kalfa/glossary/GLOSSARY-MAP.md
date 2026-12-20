@@ -365,7 +365,7 @@ Borders that are still fuzzy, one line each.
 - **Summon vs summon:** summon (Agents) starts an agent for a human under a name; summon (fabsh) starts any process
   and hands it to the root program. Whether one is a case of the other is not settled.
 - **Session vs session:** a session (Agents, fabsh) is one conversation with one harness. The folder tree answer also
-  says a person's session for what one person's `use` lines hold at the prompt. Not settled.
+  says a person's session for the imported names held at that person's prompt (now written with `from` lines). Not settled.
 - **Join vs `join`:** joining (Rooms) makes someone a member of a room; `join` is also the program that waits for two
   things. Fine until joining a room gets a typed spelling.
 - **Entry vs entry:** an entry (Ledger) is one item kept in a stream; an entry (kalfa OS) is one name in a room. Whether

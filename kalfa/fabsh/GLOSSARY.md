@@ -134,10 +134,14 @@ An `@name` inside a `#` line, and the input `mention` that it sends. A process h
 take `mention`.
 _Avoid_: tag, notify, highlight
 
+**`from` line**:
+A **line** that brings program or script names into scope from an explicit room. `from . use land, try_once`
+chooses the current room, and `from ~/bin use land` chooses another room. Every import starts with `from`.
+_Avoid_: bare use, include, source
+
 **`use` line**:
-A **line** that brings program or script names into a **script** or **prompt** from a named room
-(`from <room> use <names>`) or the current room (`use <names>`). In a script, `use @github` declares an
-**actor requirement** for a **role** the script uses directly.
+A **line** in a **script** that declares an **actor requirement** for a **role** the script uses directly,
+as in `use @github`. In a **prompt** or `exec` this line is refused.
 _Avoid_: import, include, require, source
 
 **Role**:
