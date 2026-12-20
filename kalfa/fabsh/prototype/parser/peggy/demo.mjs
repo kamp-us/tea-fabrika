@@ -1,0 +1,90 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+import peggy from "peggy";
+
+const grammar = readFileSync(new URL("fabsh.peggy", import.meta.url), "utf8");
+const options = { allowedStartRules: ["Line", "Step", "Script"] };
+const parser = peggy.generate(grammar, options);
+const generated = peggy.generate(grammar, { ...options, output: "source", format: "es" });
+const generatedParser = await import(
+  `data:text/javascript;base64,${Buffer.from(generated).toString("base64")}`
+);
+const parse = (text, startRule = "Line") =>
+  parser.parse(text, { startRule, grammarSource: "demo.fab" });
+
+function throwsAt(source, offset, startRule = "Line") {
+  let caught;
+  try {
+    parse(source, startRule);
+  } catch (error) {
+    caught = error;
+  }
+  assert.ok(caught instanceof parser.SyntaxError);
+  assert.equal(caught.location.start.offset, offset);
+  console.log(`${offset}: ${caught.message}`);
+  console.log(caught.format([{ source: "demo.fab", text: source }]));
+  return caught;
+}
+
+const schedule = 'schedule --step "land --ticket 7" as nightly';
+const call = parse(schedule);
+assert.deepEqual(generatedParser.parse(schedule, { startRule: "Line" }), call);
+assert.deepEqual(parse(schedule + "\n", "Script"), [call]);
+assert.deepEqual(parse(schedule, "Step"), call);
+assert.equal(call.arguments.length, 1);
+assert.equal(call.actor.raw, "nightly");
+const step = call.arguments[0].value;
+assert.equal(step.kind, "quoted");
+const child = parse(step.value, "Step");
+const number = child.arguments[0].value;
+const ticketSpan = [step.origins[number.span[0]][0], step.origins[number.span[1] - 1][1]];
+assert.equal(schedule.slice(...ticketSpan), "7");
+console.log("quoted schedule and three start rules agree; inner original UTF-16 span", ticketSpan);
+assert.equal(parse('write --notes "land --ticket 7"').arguments[0].value.value, step.value);
+
+const words = 'write --notes "https://example.org  as -> //  two spaces" as out';
+assert.equal(parse(words).arguments[0].value.value, "https://example.org  as -> //  two spaces");
+assert.equal(parse("// quiet").kind, "comment");
+assert.equal(parse('# @t7 fix --answer q42 --notes "rename the flag"').kind, "post");
+throwsAt(words + " // quiet", words.length + 1);
+assert.equal(parse("use land").room, null);
+assert.equal(parse("from . use land").room.raw, ".");
+assert.equal(parse("from ~/bin use land").room.raw, "~/bin");
+assert.equal(parse("use @changes").kind, "requirement");
+assert.equal(
+  parse("write --notes https://example.org").arguments[0].value.raw,
+  "https://example.org",
+);
+assert.equal(parse("write --notes a//b").arguments[0].value.raw, "a//b");
+console.log("unquoted URL and a//b are values, not comments");
+assert.equal(parse("use").kind, "call");
+console.log("known ordered-choice failure: incomplete use falls through to generic call");
+throwsAt("@t7:", 4);
+
+const [trial, normal] = parse(
+  "watch_request --request 41 with { changes: @sandbox } as trial\n\nwatch_request --request 42 as normal\n",
+  "Script",
+);
+assert.equal(trial.bindings[0].actor.raw, "sandbox");
+assert.equal(normal.bindings, null);
+console.log("only the first call has the binding; whole-line comments and posts distinct");
+
+const edge = "@reviewer: changes -> @builder.fix { notes: why } max 2\n  then -> ? -> @builder.fix";
+const parsed = parse(edge);
+assert.equal(parsed.cap.fallback.kind, "question");
+assert.equal(parsed.mappings[0].source.raw, "why");
+console.log("multiline cap, mapping and question accepted");
+throwsAt(edge + " then -> stopped!", edge.length + 1);
+throwsAt('schedule --step "land --ticket 7', 'schedule --step "land --ticket 7'.length);
+throwsAt('schedule --step"land"', "schedule --step".length);
+
+const outer = String.raw`schedule --step "land --notes \"two 😀 words\" --ticket 7 then" as nightly`;
+const inner = parse(outer).arguments[0].value;
+const error = throwsAt(inner.value, inner.value.indexOf("then"), "Step");
+const original = inner.origins[error.location.start.offset];
+assert.equal(original[0], outer.indexOf("then"));
+assert.equal(outer.slice(...original), "t");
+console.log("inner failure after escapes and emoji at original UTF-16 span", original);
+console.log("generated ES parser bytes", Buffer.byteLength(generated));
+console.log("all assertions held");

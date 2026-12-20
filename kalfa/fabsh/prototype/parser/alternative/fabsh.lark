@@ -1,0 +1,42 @@
+// A small grammar for the comparison, not the whole language.
+start: line _NL?
+?line: start_call -> call_line
+     | edge       -> edge_line
+     | typed_input -> input_line
+     | POST                -> post_line
+     | COMMENT             -> comment_line
+start_call: IDENT argument* binding_clause? name_clause?
+typed_input: ACTOR IDENT argument*
+argument: FLAG value
+?value: QUOTED -> quoted
+      | ACTOR  -> actor_value
+      | VARIABLE -> variable
+      | BARE   -> bare
+binding_clause: "with" "{" binding ("," binding)* "}"
+binding: IDENT ":" ACTOR
+name_clause: "as" IDENT
+edge: event "->" destination mapping_clause? cap?
+event: ACTOR ":" IDENT
+?destination: "?" "->" input_target -> question
+            | input_target
+            | IDENT "!" -> final_output
+            | IDENT -> ordinary_output
+input_target: ACTOR "." IDENT
+mapping_clause: "{" mapping ("," mapping)* "}"
+mapping: IDENT ":" IDENT
+cap: "max" INT ("per" event)? _NL? "then" "->" destination
+
+IDENT: /[a-z][a-z0-9_-]*/
+ACTOR: /@[a-z][a-z0-9_\/-]*/
+FLAG: /--[a-z][a-z0-9_-]*/
+VARIABLE: /\$[a-z][a-z0-9_-]*/
+// The lexer's terminals describe individual tokens only. No whole-line regex.
+QUOTED: /"(?:[^"\\\r\n]|\\[^\r\n])*"/
+// Lookahead keeps an arrow or argument flag from becoming a value.
+BARE: /(?:(?!->|--)[^ \t\r\n"{},!?;|&])+/
+COMMENT: /\/\/[^\r\n]*/
+POST: /#[^\r\n]*/
+_NL: /\r?\n/
+%import common.INT
+%import common.WS_INLINE
+%ignore WS_INLINE

@@ -1,0 +1,1013 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>One import, two homes · throwaway prototype</title>
+  <style>
+    :root {
+      font-family: system-ui, sans-serif;
+      color: #282c30;
+      background: #f5f4f0;
+      font-size: 16px;
+      line-height: 1.55;
+    }
+    body {
+      margin: 0;
+    }
+    main {
+      max-width: 1000px;
+      margin: 36px auto;
+      padding: 0 20px;
+    }
+    h1 {
+      font-size: 32px;
+      letter-spacing: -0.04em;
+      margin: 4px 0 12px;
+    }
+    h2 {
+      font-size: 19px;
+      margin: 0 0 10px;
+    }
+    h3 {
+      font-size: 15px;
+      margin: 0 0 7px;
+    }
+    p {
+      margin: 8px 0 14px;
+    }
+    .small {
+      color: #5f6365;
+      font-size: 13px;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+    .card {
+      background: #fff;
+      border: 1px solid #dcddd8;
+      border-radius: 9px;
+      padding: 18px;
+    }
+    .wide {
+      grid-column: 1/-1;
+    }
+    .tag {
+      display: inline-block;
+      border: 1px solid #b6ccc4;
+      background: #edf8f4;
+      color: #12634e;
+      padding: 1px 8px;
+      border-radius: 4px;
+      font-size: 13px;
+    }
+    .held {
+      color: #12634e;
+      font-weight: 650;
+    }
+    .warn {
+      color: #9f382c;
+      font-weight: 650;
+    }
+    .muted {
+      color: #707470;
+    }
+    code,
+    pre {
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    }
+    pre {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      font-size: 13px;
+      margin: 8px 0;
+      background: #f7f7f4;
+      border: 1px solid #e0e2dc;
+      padding: 10px;
+      border-radius: 5px;
+    }
+    button {
+      cursor: pointer;
+      background: white;
+      border: 1px solid #bec5c0;
+      color: #29302d;
+      font: inherit;
+      padding: 7px 12px;
+      border-radius: 5px;
+      margin: 0 5px 7px 0;
+    }
+    button:hover {
+      border-color: #16715a;
+    }
+    button.primary,
+    button[aria-pressed="true"] {
+      background: #17684f;
+      color: white;
+      border-color: #17684f;
+    }
+    button:disabled {
+      opacity: 0.45;
+      cursor: default;
+    }
+    button:focus-visible {
+      outline: 3px solid #7ab09a;
+      outline-offset: 3px;
+    }
+    .row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0 4px;
+    }
+    .metrics {
+      margin: 10px 0 0;
+      display: flex;
+      gap: 18px;
+      flex-wrap: wrap;
+    }
+    .metrics b {
+      font-size: 23px;
+      display: block;
+    }
+    dl {
+      display: grid;
+      grid-template-columns: 135px 1fr;
+      gap: 7px;
+      font-size: 14px;
+    }
+    dt {
+      color: #666;
+    }
+    dd {
+      margin: 0;
+      overflow-wrap: anywhere;
+    }
+    mark {
+      background: #ffddd4;
+      color: inherit;
+    }
+    .line {
+      color: #777;
+      margin-right: 12px;
+      display: inline-block;
+      width: 2em;
+      text-align: right;
+    }
+    #source {
+      max-height: 360px;
+      overflow: auto;
+      white-space: pre-wrap;
+    }
+    ol {
+      margin: 8px 0 0;
+      padding-left: 24px;
+    }
+    .step {
+      display: block;
+      margin: 4px 0;
+    }
+    .step.done {
+      color: #70736f;
+    }
+    section {
+      margin: 16px 0;
+    }
+    .footer {
+      color: #666;
+      font-size: 13px;
+    }
+    @media (max-width: 680px) {
+      .grid {
+        grid-template-columns: 1fr;
+      }
+      dl {
+        grid-template-columns: 1fr;
+        gap: 1px;
+      }
+      dd {
+        margin-bottom: 7px;
+      }
+    }
+  </style>
+  <main>
+    <span class="tag">Throwaway logic prototype</span>
+    <h1>One import, two homes</h1>
+    <p>
+      Can a personal <code>land</code> keep its name when the file breaks? Ada’s workflow waits for
+      her before merging. The project pack offers a workflow that can queue automatically. Both
+      people type the same import. See what happens when the file disappears or stops passing its
+      checks.
+    </p>
+    <section class="card">
+      <h2>Try it yourself</h2>
+      <div class="row" id="controls"></div>
+      <p class="small">
+        Edits affect only the selected person's fixture. Login reports a failure privately and still
+        finishes. A save cannot retry an old command.
+      </p>
+    </section>
+    <section class="grid" aria-live="polite">
+      <div class="card wide">
+        <div class="row" id="people"></div>
+        <p id="activity"></p>
+        <div class="metrics">
+          <div><b>0</b>Actual program starts</div>
+          <div><b>$0</b>Actual spend</div>
+          <div><b id="loginCount"></b>This person's logins</div>
+          <div><b id="lookupCount"></b>This person's lookups</div>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Profile and chosen file</h2>
+        <pre id="profile"></pre>
+        <dl id="binding"></dl>
+      </div>
+      <div class="card">
+        <h2>Last lookup / login result <span class="tag">private</span></h2>
+        <div id="result"></div>
+        <h3>What if we quietly drop the import?</h3>
+        <div id="unsafe"></div>
+        <p class="small">
+          This shows what could go wrong. Even a successful check here starts no work.
+        </p>
+      </div>
+      <div class="card wide">
+        <h2 id="sourceTitle">Actual workflow</h2>
+        <p id="error"></p>
+        <pre id="source"></pre>
+        <p class="small" id="diff"></p>
+        <details>
+          <summary>Compare the pack’s automatic workflow</summary>
+          <pre id="packSource"></pre>
+        </details>
+      </div>
+    </section>
+    <section class="card">
+      <h2>Walk through a case</h2>
+      <div class="row" id="tabs"></div>
+      <p id="walkIntro"></p>
+      <ol id="steps"></ol>
+    </section>
+    <section class="card">
+      <h2>Recent private results</h2>
+      <ol id="history"></ol>
+      <p class="small">
+        Only the selected person’s saved replay appears here. The shared room has no posts,
+        refusals, starts or charges in this model.
+      </p>
+    </section>
+    <p class="footer">
+      This models lookup and file validity using local fixtures from the shared-flow study. It does
+      not read a real filesystem, check real access, resolve actual program versions, run a workflow
+      or merge. It leaves file transactions and offline launches to their own designs.
+    </p>
+  </main>
+  <script id="logic">
+    // Throwaway. A document keeps the original text. Offsets count UTF-16 units.
+    // A quoted token carries a boundary map, already composed with its parent's.
+    function fail(at, message, code = "syntax") {
+      throw { code, message, start: at.start, end: at.end };
+    }
+    function scan(text, origin) {
+      const tokens = [],
+        errors = [];
+      let i = 0,
+        first = true;
+      const offset = (j) => (origin ? origin[j] : j);
+      const newline = (c) => c === "\n" || c === "\r";
+      const space = (c) => c === " " || c === "\t";
+      const mark = (c) => c !== undefined && "{}:,?!".includes(c);
+      while (i < text.length) {
+        const a = i,
+          c = text[i++];
+        const emit = (kind, extra = {}) =>
+          tokens.push({
+            kind,
+            value: text.slice(a, i),
+            start: offset(a),
+            end: offset(i),
+            ...extra,
+          });
+        if (newline(c)) {
+          if (c === "\r" && text[i] === "\n") i++;
+          emit("break");
+          first = true;
+          continue;
+        }
+        if (space(c)) {
+          while (space(text[i])) i++;
+          emit("space");
+          continue;
+        }
+        const post = first && c === "#";
+        if (post || (c === "/" && text[i] === "/" && first)) {
+          while (i < text.length && !newline(text[i])) i++;
+          emit(post ? "post" : "comment");
+          first = false;
+          continue;
+        }
+        first = false;
+        if (c === '"') {
+          let value = "",
+            map = [offset(i)],
+            closed = false;
+          while (i < text.length && !newline(text[i])) {
+            const b = i,
+              q = text[i++];
+            if (q === '"') {
+              closed = true;
+              break;
+            }
+            if (q === "\\") {
+              if (text[i] !== '"' && text[i] !== "\\") {
+                errors.push({
+                  code: "escape",
+                  message: "Escape a quote or a backslash here.",
+                  start: offset(b),
+                  end: offset(i),
+                });
+              } else {
+                value += text[i++];
+                map.push(offset(i));
+                continue;
+              }
+            }
+            value += q;
+            map.push(offset(i));
+          }
+          if (!closed)
+            errors.push({
+              code: "quote",
+              message: "Close this quote before the end of the line.",
+              start: offset(a),
+              end: offset(a + 1),
+            });
+          emit("quoted", { value, map });
+          continue;
+        }
+        if (c === "-" && text[i] === ">") {
+          i++;
+          emit("sign");
+          continue;
+        }
+        if (mark(c)) {
+          emit("sign");
+          continue;
+        }
+        while (
+          i < text.length &&
+          !space(text[i]) &&
+          !newline(text[i]) &&
+          text[i] !== '"' &&
+          !text.startsWith("->", i)
+        ) {
+          if (text.startsWith("://", i)) {
+            i += 3;
+            continue;
+          }
+          if (mark(text[i])) break;
+          i++;
+        }
+        emit("word");
+      }
+      return { tokens, errors, end: offset(i) };
+    }
+
+    function parseFab(source, entry, origin) {
+      const { tokens, errors, end } = scan(source, origin);
+      const stream = tokens.filter((t) => t.kind !== "space" && t.kind !== "comment");
+      const eof = { kind: "end", value: "", start: end, end };
+      let i = 0;
+      const peek = (n = 0) => stream[i + n] ?? eof;
+      const at = (s) => peek().kind !== "quoted" && peek().value === s;
+      const lineEnd = () => ["break", "end"].includes(peek().kind);
+      const pop = () => stream[i++];
+      const eat = (s) => (at(s) ? pop() : null);
+      const want = (s) => eat(s) ?? fail(peek(), "Expected " + s + ".");
+      const word = (label = "a name") =>
+        peek().kind === "word" ? pop() : fail(peek(), "Expected " + label + ".");
+      function name(prefix = "") {
+        const t = word(prefix + "name");
+        if (!t.value.startsWith(prefix) || !validName(t.value.slice(prefix.length)))
+          fail(t, "Expected " + prefix + "name.");
+        return t;
+      }
+      function validName(s) {
+        return (
+          s.length > 0 &&
+          [...s].every((c) =>
+            "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-".includes(c),
+          ) &&
+          !s.startsWith("-")
+        );
+      }
+      const flag = () => peek().kind === "word" && peek().value.startsWith("--");
+      function qualified(actor = false) {
+        const t = word(),
+          p = t.value.indexOf(".");
+        if (
+          (actor && !t.value.startsWith("@")) ||
+          p < 1 ||
+          !validName(t.value.slice(actor ? 1 : 0, p)) ||
+          !validName(t.value.slice(p + 1))
+        )
+          fail(t, actor ? "Expected @step.input." : "Expected two names separated by a dot.");
+        return t;
+      }
+      function list(item) {
+        const values = [item()];
+        while (eat(",")) values.push(item());
+        return values;
+      }
+      function pairs(roles) {
+        want("{");
+        const pairs = list(() => {
+          const key = name();
+          want(":");
+          return { key, value: name(roles ? "@" : "") };
+        });
+        want("}");
+        return pairs;
+      }
+      function args() {
+        const fields = [];
+        while (flag()) {
+          const key = name("--");
+          if (key.end === peek().start && !lineEnd())
+            fail(peek(), "Separate the argument and value with a space.");
+          if (flag() || lineEnd()) fail(peek(), "Give " + key.value + " a value.");
+          const t = peek();
+          if (t.kind === "quoted") pop();
+          else if (t.value.startsWith("@")) name("@");
+          else if (t.value.startsWith("$")) name("$");
+          else {
+            word("a value");
+            if ([...t.value].some((c) => ";&|<>`$()".includes(c))) fail(t, "Quote this value.");
+          }
+          if (peek().start === t.end && !lineEnd()) fail(peek(), "Separate values with a space.");
+          fields.push({ key, value: t });
+        }
+        return fields;
+      }
+      function start() {
+        const program = peek().value.startsWith("$") ? name("$") : name(),
+          fields = args();
+        const bindings = eat("with") ? pairs(true) : [];
+        const alias = eat("as") ? name() : null;
+        return { kind: "start", program, fields, bindings, alias };
+      }
+      function target() {
+        const question = eat("?");
+        if (question) want("->");
+        if (question || peek().value.startsWith("@")) {
+          const input = qualified(true);
+          return {
+            kind: question ? "question" : "send",
+            question,
+            input,
+            map: at("{") ? pairs(false) : null,
+          };
+        }
+        const event = name();
+        if (eat("!")) return { kind: "ending", event };
+        return { kind: "event", event, map: at("{") ? pairs(false) : null };
+      }
+      function addressed() {
+        const actor = name("@");
+        if (!eat(":")) return { kind: "input", actor, input: name(), fields: args() };
+        if (lineEnd() || !validName(peek().value) || peek().kind !== "word") {
+          throw {
+            code: "expected-event",
+            expected: { kind: "event", actor: actor.value },
+            message: "Choose an event from " + actor.value + ".",
+            start: peek().start,
+            end: peek().end,
+          };
+        }
+        const event = name();
+        want("->");
+        const to = target();
+        let cap = null;
+        if (eat("max")) {
+          const count = word("a count");
+          if (
+            !Number.isSafeInteger(Number(count.value)) ||
+            Number(count.value) < 1 ||
+            ![...count.value].every((c) => "0123456789".includes(c))
+          )
+            fail(count, "Expected a whole count.");
+          let refill = null;
+          if (eat("per")) {
+            const actor = name("@");
+            want(":");
+            refill = { actor, event: name() };
+          }
+          if (entry === "script" && peek().kind === "break" && peek(1).value === "then") pop();
+          want("then");
+          want("->");
+          cap = { count, refill, otherwise: target() };
+          if (at("then")) fail(peek(), "This edge already has a fallback.", "second-then");
+        }
+        return { kind: "edge", actor, event, to, cap };
+      }
+      function declaration() {
+        const kind = pop().value,
+          items = [];
+        function more(n) {
+          const t = peek(n),
+            next = peek(n + 1);
+          if (t.kind !== "word") return false;
+          if (kind === "args") return t.value.startsWith("--");
+          return (
+            validName(t.value) &&
+            (kind === "inputs"
+              ? next.kind === "word" && next.value.indexOf(".") > 0 && !next.value.startsWith("--")
+              : next.value === "{")
+          );
+        }
+        do {
+          if (kind === "args") {
+            const key = name("--");
+            items.push({ key, type: !lineEnd() && !flag() ? qualified() : null });
+          } else if (kind === "inputs") items.push({ key: name(), input: qualified() });
+          else {
+            const key = name();
+            want("{");
+            const fields = at("}") ? [] : list(() => name());
+            want("}");
+            items.push({ key, fields });
+          }
+          if (peek().kind === "break" && more(1)) pop();
+        } while (more(0));
+        return { kind, items };
+      }
+      function line() {
+        const first = peek();
+        if (first.kind === "post") return { kind: "post", body: pop() };
+        if (at("use") || at("from")) {
+          const path = eat("from") ? word("a room path") : null;
+          if (
+            path &&
+            path.value !== "." &&
+            !(path.value.startsWith("/") || path.value.startsWith("~/"))
+          )
+            fail(path, "Use a project path, ~/ or .");
+          if (path?.value.includes("//")) fail(path, "A room path cannot contain //.");
+          want("use");
+          if (lineEnd())
+            throw {
+              code: "expected-import",
+              expected: { kind: "import", room: path?.value ?? "." },
+              message: "Give use a name to bring in.",
+              start: peek().start,
+              end: peek().end,
+            };
+          if (!path && peek().value.startsWith("@")) return { kind: "requires", actor: name("@") };
+          return { kind: "use", path, names: list(() => name()) };
+        }
+        if (first.value.startsWith("@")) return addressed();
+        if (at("args") || at("inputs") || at("outputs")) return declaration();
+        if (eat("summon")) return { kind: "summon", step: start() };
+        if (at("ps") || at("exit")) return { kind: "word", action: pop() };
+        if (at("pause") || at("resume") || at("stop") || at("kill")) {
+          const action = pop();
+          if (action.value === "stop" && eat("--request"))
+            return { kind: "cancel", request: name() };
+          const actor = name("@");
+          return {
+            kind: "control",
+            action,
+            actor,
+            yes: ["stop", "kill"].includes(action.value) ? eat("--yes") : null,
+          };
+        }
+        return start();
+      }
+      const lines = [];
+      while (i < stream.length) {
+        if (peek().kind === "break") {
+          if (entry !== "script")
+            errors.push({ ...peek(), code: "newline", message: "Submit one line." });
+          pop();
+          continue;
+        }
+        const first = peek();
+        try {
+          const parsed = line();
+          if (!lineEnd())
+            fail(
+              peek(),
+              peek().value.startsWith("//")
+                ? "Move the comment to its own line."
+                : "Unexpected text at the end of this line.",
+            );
+          if (entry === "child" && (parsed.kind !== "start" || parsed.alias))
+            fail(parsed.alias ?? first, "Supply an unnamed step.");
+          if (entry !== "script" && ["args", "inputs", "outputs", "requires"].includes(parsed.kind))
+            fail(first, "Declare this in a script.");
+          lines.push({ ...parsed, start: first.start, end: stream[i - 1].end });
+        } catch (e) {
+          if (!e.code) throw e;
+          errors.push(e);
+          while (!lineEnd()) pop();
+        }
+      }
+      if (entry === "child" && !lines.length && !errors.length)
+        errors.push({ code: "step", message: "Expected a step.", start: end, end });
+      return { source, tokens, lines, errors };
+    }
+
+    // Normalize only sugar. Keep token identities and ordered fields until checked.
+    function normalize(tree) {
+      return tree.lines.flatMap((line) =>
+        line.kind === "use"
+          ? line.names.map((name) => ({
+              kind: "import",
+              room: line.path?.value ?? ".",
+              name,
+              origin: line,
+            }))
+          : [line],
+      );
+    }
+    function readFab(source, entry = "script", origin) {
+      const tree = parseFab(source, entry, origin);
+      const nodes = normalize(tree),
+        errors = [...tree.errors];
+      const inputs = nodes.filter((n) => n.kind === "inputs").flatMap((n) => n.items);
+      function distinct(values) {
+        const seen = new Set();
+        for (const { key } of values ?? []) {
+          if (seen.has(key.value))
+            errors.push({
+              code: "duplicate",
+              message: "Already supplied " + key.value + ".",
+              start: key.start,
+              end: key.end,
+            });
+          seen.add(key.value);
+        }
+      }
+      for (const n of nodes) {
+        distinct(n.fields);
+        distinct(n.bindings);
+        distinct(n.items);
+        for (const t of [n.to, n.cap?.otherwise]) {
+          distinct(t?.map);
+          if (
+            entry === "script" &&
+            t?.kind === "question" &&
+            !inputs.some((i) => i.input.value === t.input.value.slice(1))
+          ) {
+            errors.push({
+              code: "question-without-answer",
+              message: "No public input answers " + t.input.value + ".",
+              start: t.question.start,
+              end: t.input.end,
+            });
+          }
+        }
+      }
+      return { tree, nodes, errors };
+    }
+
+    const readySource =
+      "from /packs/fabrika use build, ci, review, deliver\n\nargs   --ticket build.ticket\n       --builder build.by\n       --reviewer review.by\ninputs fix     builder.fix\n       release merger.ready\noutputs done    { head }\n        stopped {}\n\nbuild --ticket $ticket --by $builder as builder\nci as ci\nreview --by $reviewer as reviewer\ndeliver as merger\n\n@builder: pushed    -> @ci.check\n@builder: stuck     -> @builder.fix { notes: why } max 1\n                       then -> stopped!\n@ci: passed         -> @reviewer.check\n@ci: failed         -> @builder.fix { notes: why } max 3 per @reviewer: changes\n                       then -> stopped!\n@ci: canceled       -> stopped!\n@reviewer: changes  -> @builder.fix max 2\n                       then -> ? -> @builder.fix\n@reviewer: approved -> ? -> @merger.ready\n@reviewer: stuck    -> stopped!\n@merger: landed     -> done!\n@merger: failed     -> @builder.fix { notes: why } max 1\n                       then -> stopped!\n@merger: replaced   -> @ci.check max 3\n                       then -> stopped!\n@merger: withdrawn  -> stopped!\n";
+    const handsSource =
+      "from /packs/fabrika use build, ci, review, deliver\n\nargs   --ticket build.ticket\n       --builder build.by\n       --reviewer review.by\ninputs fix builder.fix\noutputs done    { head }\n        stopped {}\n\nbuild --ticket $ticket --by $builder as builder\nci as ci\nreview --by $reviewer as reviewer\ndeliver as merger\n\n@builder: pushed    -> @ci.check\n@builder: stuck     -> @builder.fix { notes: why } max 1\n                       then -> stopped!\n@ci: passed         -> @reviewer.check\n@ci: failed         -> @builder.fix { notes: why } max 3 per @reviewer: changes\n                       then -> stopped!\n@ci: canceled       -> stopped!\n@reviewer: changes  -> @builder.fix max 4\n                       then -> stopped!\n@reviewer: approved -> @merger.ready\n@reviewer: stuck    -> stopped!\n@merger: landed     -> done!\n@merger: failed     -> @builder.fix { notes: why } max 1\n                       then -> stopped!\n@merger: replaced   -> @ci.check max 3\n                       then -> stopped!\n@merger: withdrawn  -> stopped!\n";
+    const profileSource = "from ~/bin use land";
+    const releaseLine = "       release merger.ready\n";
+    const brokenSource = readySource.replace(releaseLine, "");
+    const packPath = "/packs/fabrika/land";
+
+    const initial = () => ({
+      person: "Ada",
+      people: {
+        Ada: { file: "intact", logins: 0, lookups: 0, history: [], last: null },
+        Noor: { file: "intact", logins: 0, lookups: 0, history: [], last: null },
+      },
+      activity: "Both people have a valid profile. Look up land to see which file it chooses.",
+    });
+    function fileSource(person, file) {
+      if (file === "missing" || file === "denied") return null;
+      return file === "broken" ? brokenSource : readySource;
+    }
+    function fileChoice(person, file) {
+      const profile = readFab(profileSource, "script");
+      const selected = profile.nodes.find((node) => node.kind === "import");
+      const spelling = selected.room,
+        name = selected.name.value;
+      const directory = spelling.replace("~", "/users/" + person.toLowerCase());
+      const binding = { spelling, name, directory, path: directory + "/" + name + ".fab" };
+      if (profile.errors.length)
+        return { binding, status: "profile-error", errors: profile.errors };
+      if (file === "missing" || file === "denied") return { binding, status: file, errors: [] };
+      const source = fileSource(person, file);
+      const checked = readFab(source, "script");
+      if (checked.errors.length)
+        return { binding, source, status: "invalid", errors: checked.errors };
+      return { binding, source, status: "valid", errors: [] };
+    }
+    function packChoice() {
+      const checked = readFab(handsSource, "script");
+      return {
+        path: packPath,
+        status: checked.errors.length ? "invalid" : "valid",
+        errors: checked.errors,
+      };
+    }
+    function lookup(person, file) {
+      const personal = fileChoice(person, file);
+      const retained = {
+        choice: personal.binding.path,
+        status: personal.status,
+        errors: personal.errors,
+      };
+      const dropped = personal.status === "valid" ? retained : packChoice();
+      return { retained, dropped };
+    }
+    const label = (result) =>
+      ({
+        valid: "Checked, can use this choice on a new start",
+        invalid: "Refused · file failed its checks",
+        missing: "Refused · selected file missing",
+        denied: "Refused · selected file unreadable",
+        "profile-error": "Profile syntax error",
+      })[result.status];
+    function transition(state, action) {
+      if (action === "reset") return initial();
+      if (action === "Ada" || action === "Noor")
+        return {
+          ...state,
+          person: action,
+          activity:
+            "Switched to " + action + "’s prompt. Their own profile still selects their home.",
+        };
+      const person = state.person;
+      const old = state.people[person];
+      let next = { ...old };
+      let activity;
+      if (["intact", "broken", "missing", "denied"].includes(action)) {
+        next.file = action;
+        activity = {
+          intact: "Saved a checked replacement. No earlier lookup is retried.",
+          broken: "Removed just release merger.ready. The approval question remains.",
+          missing: "Removed land.fab. The profile is still there.",
+          denied: "Revoked access to land.fab. The profile is still there.",
+        }[action];
+      } else {
+        const result = lookup(person, old.file);
+        const entry = { action: action === "login" ? "Login finished" : "Lookup", result };
+        next = { ...next, last: entry, history: [...old.history, entry] };
+        if (action === "login") {
+          next.logins++;
+          activity = "Login finished. The chosen name stayed in the prompt. No start.";
+        } else {
+          next.lookups++;
+          activity = "Checked a fresh land request for " + person + ". No start.";
+        }
+      }
+      return { ...state, activity, people: { ...state.people, [person]: next } };
+    }
+    function positionInFile(source, offset) {
+      const before = source.slice(0, offset);
+      return { row: 1 + before.split("\n").length - 1, column: offset - before.lastIndexOf("\n") };
+    }
+  </script>
+  <script>
+    let state = initial();
+    const $ = (id) => document.getElementById(id);
+    const button = (label, fn, pressed = false) => {
+      const node = document.createElement("button");
+      node.textContent = label;
+      node.setAttribute("aria-pressed", String(pressed));
+      node.onclick = fn;
+      return node;
+    };
+    function doAction(action) {
+      state = transition(state, action);
+      render();
+    }
+    function describe(root, result) {
+      root.replaceChildren();
+      if (!result) {
+        root.textContent = "No lookup yet.";
+        return;
+      }
+      const text = document.createElement("p");
+      text.className = result.status === "valid" ? "held" : "warn";
+      text.textContent = label(result);
+      root.append(text);
+      const path = document.createElement("pre");
+      path.textContent = result.choice || result.path;
+      root.append(path);
+    }
+    function render() {
+      const person = state.person,
+        personal = state.people[person];
+      $("people").replaceChildren(
+        ...["Ada", "Noor"].map((p) => button(p + "’s prompt", () => doAction(p), p === person)),
+      );
+      $("activity").textContent = state.activity;
+      $("loginCount").textContent = personal.logins;
+      $("lookupCount").textContent = personal.lookups;
+      $("profile").textContent = profileSource;
+      $("packSource").textContent = handsSource;
+      const choice = fileChoice(person, personal.file);
+      const fields = [
+        ["As written", choice.binding.spelling],
+        ["Owner", person],
+        ["Resolved directory", choice.binding.directory],
+        ["Name kept", "land"],
+        ["Target", choice.binding.path],
+        ["File condition", personal.file],
+      ];
+      $("binding").replaceChildren(
+        ...fields.flatMap(([name, value]) => {
+          const dt = document.createElement("dt"),
+            dd = document.createElement("dd");
+          dt.textContent = name;
+          dd.textContent = value;
+          return [dt, dd];
+        }),
+      );
+      describe($("result"), personal.last?.result.retained);
+      describe($("unsafe"), personal.last?.result.dropped);
+      if (
+        personal.last?.result.dropped.path === packPath &&
+        personal.last.result.dropped.status === "valid"
+      ) {
+        const warning = document.createElement("p");
+        warning.className = "warn";
+        warning.textContent = `The wrong choice. The pack can queue automatically. ${person}’s requested wait is gone.`;
+        $("unsafe").append(warning);
+      }
+      const source = choice.source;
+      $("sourceTitle").textContent = choice.binding.path;
+      $("error").replaceChildren();
+      $("source").replaceChildren();
+      $("diff").textContent =
+        personal.file === "broken"
+          ? "Only the public release input was removed. The approval question must still point at a reachable public input."
+          : "";
+      if (!source) {
+        $("source").textContent = "File contents unavailable.";
+      } else {
+        let start = 0;
+        for (const [index, line] of source.split("\n").entries()) {
+          const row = document.createElement("div"),
+            number = document.createElement("span");
+          number.className = "line";
+          number.textContent = String(index + 1);
+          row.append(number);
+          let cursor = start;
+          const end = start + line.length;
+          for (const error of choice.errors
+            .filter((e) => e.start < end && e.end > start)
+            .sort((a, b) => a.start - b.start)) {
+            const a = Math.max(cursor, error.start, start),
+              b = Math.max(a, Math.min(error.end, end));
+            row.append(document.createTextNode(source.slice(cursor, a)));
+            const mark = document.createElement("mark");
+            mark.textContent = source.slice(a, b);
+            row.append(mark);
+            cursor = b;
+          }
+          row.append(document.createTextNode(source.slice(cursor, end)));
+          $("source").append(row);
+          start = end + 1;
+        }
+        for (const error of choice.errors) {
+          const where = positionInFile(source, error.start);
+          const p = document.createElement("div");
+          p.className = "warn";
+          p.textContent = where.row + ":" + where.column + " · " + error.message;
+          $("error").append(p);
+        }
+        const hit = $("source").querySelector("mark");
+        if (hit) $("source").scrollTop = hit.offsetTop - $("source").offsetTop - 90;
+        if (!choice.errors.length) {
+          $("error").textContent = "Checked file. Approval waits for the public release input.";
+        }
+      }
+      $("history").replaceChildren(
+        ...personal.history
+          .slice(-8)
+          .reverse()
+          .map((entry) => {
+            const item = document.createElement("li");
+            item.textContent =
+              entry.action +
+              " · " +
+              label(entry.result.retained) +
+              " · " +
+              entry.result.retained.choice;
+            return item;
+          }),
+      );
+      if (!personal.history.length) {
+        const item = document.createElement("li");
+        item.textContent = "No results yet.";
+        $("history").append(item);
+      }
+    }
+    const actions = [
+      ["lookup", "Look up land"],
+      ["login", "Log in again"],
+      ["broken", "Remove the release input"],
+      ["missing", "Remove the file"],
+      ["denied", "Deny file read"],
+      ["intact", "Repair or restore file"],
+      ["reset", "Reset everything"],
+    ];
+    $("controls").replaceChildren(
+      ...actions.map(([action, name]) =>
+        button(name, () => {
+          if (action === "reset") selectWalk(walkthrough);
+          else doAction(action);
+        }),
+      ),
+    );
+    const walkthroughs = [
+      {
+        title: "Broken question",
+        intro:
+          "Remove the answer path but leave the approval question in place. Watch the correct refusal and the pack fallback side by side. Then repair it.",
+        steps: [
+          ["lookup", "Read Ada’s valid land"],
+          ["broken", "Remove only the release line"],
+          ["lookup", "Check the broken file"],
+          ["login", "Log in again"],
+          ["lookup", "Try land again"],
+          ["Noor", "Switch to Noor"],
+          ["lookup", "Look up Noor’s land"],
+          ["Ada", "Switch back to Ada"],
+          ["intact", "Restore release"],
+          ["lookup", "Make a new lookup"],
+        ],
+      },
+      {
+        title: "Missing file",
+        intro:
+          "One laptop loses a file. Repeated login must leave its profile binding intact. The other person can still check their own script.",
+        steps: [
+          ["lookup", "Check Ada’s land"],
+          ["missing", "Remove Ada’s land"],
+          ["lookup", "Try the missing file"],
+          ["login", "Log in again"],
+          ["lookup", "Try land again"],
+          ["Noor", "Switch to Noor"],
+          ["lookup", "Check Noor’s land"],
+          ["Ada", "Switch back to Ada"],
+          ["intact", "Save a replacement"],
+          ["lookup", "Make a new lookup"],
+        ],
+      },
+      {
+        title: "No read access",
+        intro:
+          "A denied file must never be interpreted as an absent import. The contents stay hidden while lookup refuses. Restoration does not retry a refused request.",
+        steps: [
+          ["denied", "Deny Ada read access"],
+          ["lookup", "Try inaccessible land"],
+          ["login", "Log in again"],
+          ["lookup", "Try land again"],
+          ["intact", "Restore access"],
+          ["lookup", "Make a new lookup"],
+        ],
+      },
+    ];
+    let walkthrough = 0,
+      stepIndex = 0;
+    function renderWalk() {
+      $("tabs").replaceChildren(
+        ...walkthroughs.map((item, i) =>
+          button(item.title, () => selectWalk(i), i === walkthrough),
+        ),
+      );
+      const scenario = walkthroughs[walkthrough];
+      $("walkIntro").textContent = scenario.intro;
+      $("steps").replaceChildren(
+        ...scenario.steps.map(([action, name], i) => {
+          const li = document.createElement("li");
+          const node = button(name + (i < stepIndex ? " ✓" : ""), () => {
+            doAction(action);
+            stepIndex = i + 1;
+            renderWalk();
+          });
+          node.disabled = i !== stepIndex;
+          li.append(node);
+          return li;
+        }),
+      );
+      $("steps").append(button("Restart this case", () => selectWalk(walkthrough)));
+    }
+    function selectWalk(i) {
+      walkthrough = i;
+      stepIndex = 0;
+      doAction("reset");
+      renderWalk();
+    }
+    selectWalk(0);
+  </script>
+</html>
