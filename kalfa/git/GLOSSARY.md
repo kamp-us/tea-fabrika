@@ -9,6 +9,11 @@ and invents none. It knows nothing of a host such as GitHub.
 A store of commits and the refs that point at them.
 _Avoid_: project, codebase
 
+**Worktree**:
+One working copy of a **repository**, with its own files, **HEAD** and index. Worktrees of the same repository
+share its Git objects.
+_Avoid_: clone, branch, sandbox
+
 **Bare repository**:
 A repository with no working copy: only its commits and refs. Every call here runs on one.
 _Avoid_: server repo, mirror

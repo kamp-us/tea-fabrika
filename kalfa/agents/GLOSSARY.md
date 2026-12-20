@@ -11,9 +11,8 @@ The maker's own coding program that we start and talk to, such as Claude Code or
 _Avoid_: agent (Identity's word for who acts), provider, adapter, backend, client
 
 **Session**:
-One conversation with one harness in one folder. It keeps its history between turns, can be opened again after a
-restart, and never moves to another harness. In fabsh a session also has one sender: one per agent, per person who
-asks, per room.
+One conversation with one **harness** in one folder, with a history the harness keeps between **turns** and can
+reopen after a restart. In fabsh each session has one **sender**, one **agent**, one asker and one **room**.
 _Avoid_: run, thread, conversation, chat
 
 **Prompt**:
