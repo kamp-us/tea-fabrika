@@ -1,0 +1,2289 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>fabsh · First day</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --paper: #151917;
+        --raised: #1d241f;
+        --terminal: #101511;
+        --line: #39463d;
+        --ink: #eff4ed;
+        --muted: #afbeb1;
+        --quiet: #8c9c8e;
+        --accent: #c6f5a3;
+        --mono: ui-monospace, "SFMono-Regular", Consolas, monospace;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0 auto;
+        width: min(94%, 1170px);
+        padding: 27px 0 48px;
+        background: var(--paper);
+        color: var(--ink);
+        font:
+          15px/1.5 system-ui,
+          sans-serif;
+      }
+      header,
+      .room-head,
+      .card-head,
+      .section-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+      header {
+        padding-bottom: 13px;
+        border-bottom: 1px solid var(--line);
+        font: 12px/1.5 var(--mono);
+        color: var(--muted);
+      }
+      header b {
+        font-weight: 500;
+        color: var(--accent);
+      }
+      h1,
+      h2,
+      h3,
+      p,
+      dl {
+        margin: 0;
+      }
+      h1 {
+        font-size: clamp(29px, 5vw, 43px);
+        letter-spacing: -0.044em;
+        font-weight: 550;
+        line-height: 1.15;
+        margin: 24px 0 8px;
+      }
+      h2 {
+        font-size: 17px;
+        font-weight: 600;
+        letter-spacing: -0.015em;
+      }
+      h3 {
+        font-size: 17px;
+        line-height: 1.35;
+        font-weight: 550;
+      }
+      .intro {
+        color: var(--muted);
+        max-width: 80ch;
+        margin-bottom: 20px;
+      }
+      .board {
+        display: grid;
+        grid-template-columns: minmax(0, 2.4fr) minmax(248px, 1fr);
+        gap: 17px;
+        align-items: start;
+      }
+      .room {
+        min-width: 0;
+        border: 1px solid #536358;
+        background: var(--terminal);
+        border-radius: 9px;
+        overflow: hidden;
+      }
+      .room-head {
+        padding: 12px 15px;
+        border-bottom: 1px solid var(--line);
+        background: #1a221b;
+        font: 13px/1.4 var(--mono);
+      }
+      #room-name {
+        color: var(--ink);
+        font-weight: 600;
+        overflow-wrap: anywhere;
+      }
+      .context {
+        font-size: 12px;
+        color: var(--muted);
+        border: 1px solid var(--line);
+        border-radius: 4px;
+        padding: 3px 6px;
+      }
+      .context.practice {
+        background: #283e2c;
+        border-color: #546a50;
+        color: var(--accent);
+      }
+      #audience {
+        padding: 9px 15px;
+        font: 12px/1.4 var(--mono);
+        color: var(--muted);
+        border-bottom: 1px solid var(--line);
+        overflow-wrap: anywhere;
+      }
+      #log {
+        min-height: 204px;
+        max-height: 315px;
+        overflow-y: auto;
+        padding: 16px 14px;
+        font: 13px/1.65 var(--mono);
+        scrollbar-color: #536358 transparent;
+      }
+      .log-row {
+        display: grid;
+        grid-template-columns: 5ch 7.7ch 1ch minmax(0, 1fr);
+        column-gap: 1ch;
+        padding: 2px 0;
+      }
+      .row-time {
+        color: var(--quiet);
+      }
+      .row-who {
+        overflow-wrap: anywhere;
+        color: var(--muted);
+      }
+      .row-sign {
+        color: var(--accent);
+      }
+      .row-text {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+      .log-row.hum {
+        color: var(--quiet);
+      }
+      .log-row.hum .row-sign {
+        color: var(--quiet);
+      }
+      .log-row.call .row-text {
+        color: var(--accent);
+      }
+      .prompt-area {
+        border-top: 1px solid var(--line);
+        padding: 13px 14px 15px;
+      }
+      #waiting {
+        margin-bottom: 12px;
+        border-left: 2px solid var(--accent);
+        padding-left: 10px;
+        color: var(--accent);
+        font: 13px/1.5 var(--mono);
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+      .entry {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+      }
+      .entry label {
+        font: 13px/1.5 var(--mono);
+        color: var(--accent);
+        overflow-wrap: anywhere;
+      }
+      input {
+        flex: 1 1 90px;
+        width: 100%;
+        min-width: 90px;
+        border: 0;
+        background: transparent;
+        color: var(--ink);
+        padding: 8px 3px;
+        font: 16px/1.45 var(--mono);
+        caret-color: var(--accent);
+        border-bottom: 1px solid #536358;
+      }
+      input:focus-visible {
+        outline: none;
+        border-color: var(--accent);
+      }
+      button {
+        background: transparent;
+        color: var(--ink);
+        border: 1px solid #536358;
+        border-radius: 5px;
+        padding: 8px 12px;
+        font:
+          14px/1.35 system-ui,
+          sans-serif;
+        cursor: pointer;
+        overflow-wrap: anywhere;
+        text-align: left;
+      }
+      button:hover {
+        border-color: var(--accent);
+        color: var(--accent);
+      }
+      :focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 3px;
+      }
+      button.primary {
+        background: var(--accent);
+        color: #182317;
+        border-color: var(--accent);
+        font-weight: 600;
+      }
+      button.primary:hover {
+        background: #d4ffc0;
+        color: #182317;
+      }
+      button:disabled {
+        cursor: default;
+        border-color: var(--line);
+        color: var(--quiet);
+      }
+      button.key {
+        padding: 6px 9px;
+        font: 12px/1.3 var(--mono);
+        text-align: center;
+      }
+      #hint {
+        color: var(--muted);
+        min-height: 1.5em;
+        font: 12px/1.5 var(--mono);
+        margin-top: 8px;
+        overflow-wrap: anywhere;
+      }
+      .keys {
+        color: var(--quiet);
+        font: 11px/1.5 var(--mono);
+        margin-top: 3px;
+      }
+      .next {
+        padding: 15px 14px;
+        border-top: 1px solid var(--line);
+        background: #171e18;
+      }
+      #tip {
+        color: var(--muted);
+        margin-bottom: 9px;
+        font-size: 13px;
+      }
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 7px;
+      }
+      aside {
+        display: grid;
+        gap: 12px;
+        min-width: 0;
+      }
+      .card {
+        min-width: 0;
+        padding: 15px 16px;
+        background: var(--raised);
+        border: 1px solid var(--line);
+        border-radius: 8px;
+      }
+      .card-head {
+        margin-bottom: 11px;
+      }
+      .caption {
+        font: 11px/1.5 var(--mono);
+        color: var(--muted);
+      }
+      #change-title {
+        margin: 6px 0 11px;
+      }
+      #change-stage {
+        color: var(--accent);
+        font-size: 12px;
+        margin-bottom: 12px;
+        overflow-wrap: anywhere;
+      }
+      #change-empty {
+        color: var(--muted);
+        font-size: 13px;
+      }
+      dl {
+        display: grid;
+        grid-template-columns: minmax(76px, 0.8fr) minmax(0, 1.2fr);
+        font:
+          13px/1.4 system-ui,
+          sans-serif;
+        gap: 8px 9px;
+      }
+      dt {
+        color: var(--muted);
+      }
+      dd {
+        margin: 0;
+        overflow-wrap: anywhere;
+      }
+      summary {
+        cursor: pointer;
+        color: var(--muted);
+        font-size: 13px;
+      }
+      summary:hover {
+        color: var(--accent);
+      }
+      pre {
+        font: 12px/1.55 var(--mono);
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        margin-bottom: 0;
+      }
+      #source-text {
+        color: var(--muted);
+      }
+      .walk {
+        margin-top: 25px;
+        border-top: 1px solid var(--line);
+        padding-top: 18px;
+      }
+      .section-head {
+        margin-bottom: 13px;
+      }
+      .section-head p {
+        font-size: 13px;
+        color: var(--muted);
+      }
+      #tabs {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 7px;
+        margin-bottom: 12px;
+      }
+      #tabs button[aria-selected="true"] {
+        color: var(--accent);
+        background: #283c2b;
+        border-color: #809677;
+      }
+      #description {
+        color: var(--muted);
+        font-size: 14px;
+        margin-bottom: 10px;
+      }
+      #steps {
+        list-style: none;
+        display: flex;
+        align-items: stretch;
+        flex-wrap: wrap;
+        gap: 7px;
+        padding: 0;
+        margin: 0;
+      }
+      #steps button {
+        display: flex;
+        align-items: baseline;
+        gap: 7px;
+        height: 100%;
+      }
+      .step-number {
+        font: 11px var(--mono);
+        color: var(--muted);
+        flex-shrink: 0;
+      }
+      .primary .step-number {
+        color: #283e2c;
+      }
+      .done button {
+        color: var(--muted);
+        border-color: var(--line);
+      }
+      #progress {
+        font: 12px/1.5 var(--mono);
+        color: var(--muted);
+        margin-top: 10px;
+      }
+      #free {
+        border-top: 1px solid var(--line);
+        margin-top: 18px;
+        padding-top: 12px;
+      }
+      #free-actions {
+        margin-top: 11px;
+      }
+      footer {
+        color: var(--quiet);
+        font: 12px/1.6 var(--mono);
+        margin-top: 25px;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      @media (max-width: 760px) {
+        body {
+          width: 94%;
+          padding-top: 17px;
+        }
+        .board {
+          grid-template-columns: 1fr;
+        }
+        #log {
+          min-height: 170px;
+          max-height: 270px;
+          padding: 12px 10px;
+          font-size: 12px;
+        }
+        .log-row {
+          grid-template-columns: 5ch 6.5ch 1ch minmax(0, 1fr);
+          column-gap: 0.7ch;
+        }
+        aside {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+        aside details {
+          grid-column: 1 / -1;
+        }
+      }
+      @media (max-width: 454px) {
+        aside {
+          grid-template-columns: 1fr;
+        }
+        #steps button {
+          width: 100%;
+        }
+        #steps li {
+          width: 100%;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header><b>fabsh / first day</b><span>Local prototype</span></header>
+    <main>
+      <h1>Your first change</h1>
+      <p class="intro">
+        Can you learn how this project ships a change without touching the real one?
+      </p>
+      <div class="board">
+        <section class="room" aria-label="Room">
+          <div class="room-head">
+            <span id="room-name"></span><span id="context" class="context"></span>
+          </div>
+          <div id="audience"></div>
+          <div
+            id="log"
+            role="log"
+            aria-label="Room log"
+            aria-relevant="additions"
+            tabindex="0"
+          ></div>
+          <div class="prompt-area">
+            <p id="waiting" role="status" hidden></p>
+            <form class="entry" id="entry" autocomplete="off">
+              <label for="line" id="prompt"></label
+              ><input
+                id="line"
+                spellcheck="false"
+                autocapitalize="off"
+                aria-label="Room command"
+                aria-describedby="hint keyboard"
+              /><button type="button" class="key" id="complete">Tab</button
+              ><button class="key" type="submit">Enter</button>
+            </form>
+            <p id="hint" role="status"></p>
+            <p class="keys" id="keyboard">
+              Tab to complete · Enter to send · Esc then Tab to move focus
+            </p>
+          </div>
+          <div class="next" id="next">
+            <p id="tip"></p>
+            <div id="next-actions" class="actions"></div>
+          </div>
+        </section>
+        <aside aria-label="Change and state">
+          <section class="card">
+            <div class="card-head">
+              <h2>Change preview</h2>
+              <span class="caption" id="change-id"></span>
+            </div>
+            <p id="change-empty">Try a copy to see the change here.</p>
+            <div id="change" hidden>
+              <h3 id="change-title"></h3>
+              <p id="change-stage"></p>
+              <dl>
+                <dt>Revision</dt>
+                <dd id="revision"></dd>
+                <dt>Reviewer</dt>
+                <dd id="reviewer"></dd>
+              </dl>
+            </div>
+          </section>
+          <section class="card">
+            <div class="card-head"><h2>Run details</h2></div>
+            <dl id="stats"></dl>
+          </section>
+          <details class="card" id="source-details">
+            <summary id="source-name">Deployed lesson (.fab)</summary>
+            <pre id="source-text"></pre>
+          </details>
+        </aside>
+      </div>
+      <section class="walk" aria-labelledby="walk-title">
+        <div class="section-head">
+          <h2 id="walk-title">Try a walkthrough</h2>
+          <p>Choose one to start again.</p>
+        </div>
+        <div id="tabs" role="tablist" aria-label="Walkthroughs"></div>
+        <div id="scenario" role="tabpanel">
+          <p id="description"></p>
+          <ol id="steps"></ol>
+          <p id="progress" role="status"></p>
+        </div>
+        <details id="free">
+          <summary>Free play · all available actions</summary>
+          <div id="free-actions" class="actions"></div>
+        </details>
+      </section>
+      <footer>
+        Everything runs in this page. Your actions change a sample room, and reloading starts over.
+      </footer>
+    </main>
+    <script>
+      // Throwaway. A document keeps the original text. Offsets count UTF-16 units.
+      // A nested step shares the source and scanner with its caller.
+      function fail(at, message, code = "syntax") {
+        throw { code, message, start: at.start, end: at.end };
+      }
+      function scan(text, delimiters = "()") {
+        const tokens = [],
+          errors = [];
+        let i = 0,
+          first = true;
+        const newline = (c) => c === "\n" || c === "\r";
+        const space = (c) => c === " " || c === "\t";
+        // Only a token boundary can open a step. Keep punctuation inside existing
+        // words (including a room path) when no matching close is pending.
+        let depth = 0;
+        const mark = (c) =>
+          c !== undefined && ("{}:,?!".includes(c) || (depth > 0 && c === delimiters[1]));
+        while (i < text.length) {
+          const a = i,
+            c = text[i++];
+          const emit = (kind, extra = {}) =>
+            tokens.push({ kind, value: text.slice(a, i), start: a, end: i, ...extra });
+          if (newline(c)) {
+            depth = 0;
+            if (c === "\r" && text[i] === "\n") i++;
+            emit("break");
+            first = true;
+            continue;
+          }
+          if (space(c)) {
+            while (space(text[i])) i++;
+            emit("space");
+            continue;
+          }
+          const post = first && c === "#";
+          if (post || (c === "/" && text[i] === "/" && first)) {
+            while (i < text.length && !newline(text[i])) i++;
+            emit(post ? "post" : "comment");
+            first = false;
+            continue;
+          }
+          first = false;
+          if (c === '"') {
+            let value = "",
+              closed = false;
+            while (i < text.length && !newline(text[i])) {
+              const b = i,
+                q = text[i++];
+              if (q === '"') {
+                closed = true;
+                break;
+              }
+              if (q === "\\") {
+                if (text[i] !== '"' && text[i] !== "\\") {
+                  errors.push({
+                    code: "escape",
+                    message: "Escape a quote or a backslash here.",
+                    start: b,
+                    end: i,
+                  });
+                } else {
+                  value += text[i++];
+                  continue;
+                }
+              }
+              value += q;
+            }
+            if (!closed)
+              errors.push({
+                code: "quote",
+                message: "Close this quote before the end of the line.",
+                start: a,
+                end: a + 1,
+              });
+            emit("quoted", { value });
+            continue;
+          }
+          if (c === "-" && text[i] === ">") {
+            i++;
+            emit("sign");
+            continue;
+          }
+          if (c === delimiters[0]) {
+            depth++;
+            emit("sign");
+            continue;
+          }
+          if (mark(c)) {
+            if (depth > 0 && c === delimiters[1]) depth--;
+            emit("sign");
+            continue;
+          }
+          while (
+            i < text.length &&
+            !space(text[i]) &&
+            !newline(text[i]) &&
+            text[i] !== '"' &&
+            !text.startsWith("->", i)
+          ) {
+            if (text.startsWith("://", i)) {
+              i += 3;
+              continue;
+            }
+            if (mark(text[i])) break;
+            i++;
+          }
+          emit("word");
+        }
+        return { tokens, errors, end: i };
+      }
+
+      // A step can arrive whole as a value. Both reading and checking enforce this trial limit.
+      function enterStep(depth, at) {
+        if (depth >= 64) fail(at, "Steps are nested too deeply in this trial.", "depth");
+        return depth + 1;
+      }
+      function parseFab(source, entry, delimiters = "()", offer) {
+        const [open, close] = delimiters;
+        const { tokens, errors, end } = scan(source, delimiters);
+        const stream = tokens.filter((t) => t.kind !== "space" && t.kind !== "comment");
+        const eof = { kind: "end", value: "", start: end, end };
+        let i = 0;
+        const peek = (n = 0) => stream[i + n] ?? eof;
+        const at = (s) => peek().kind !== "quoted" && peek().value === s;
+        const lineEnd = () => ["break", "end"].includes(peek().kind);
+        const pop = () => stream[i++];
+        const eat = (s) => (at(s) ? pop() : null);
+        const want = (s) => eat(s) ?? fail(peek(), "Expected " + s + ".");
+        const word = (label = "a name") =>
+          peek().kind === "word" ? pop() : fail(peek(), "Expected " + label + ".");
+        function name(prefix = "") {
+          const t = word(prefix + "name");
+          if (!t.value.startsWith(prefix) || !validName(t.value.slice(prefix.length)))
+            fail(t, "Expected " + prefix + "name.");
+          return t;
+        }
+        function validName(s) {
+          return (
+            s.length > 0 &&
+            [...s].every((c) =>
+              "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-".includes(c),
+            ) &&
+            !s.startsWith("-")
+          );
+        }
+        const flag = () => peek().kind === "word" && peek().value.startsWith("--");
+        function qualified(actor = false) {
+          const t = word(),
+            p = t.value.indexOf(".");
+          if (
+            (actor && !t.value.startsWith("@")) ||
+            p < 1 ||
+            !validName(t.value.slice(actor ? 1 : 0, p)) ||
+            !validName(t.value.slice(p + 1))
+          )
+            fail(t, actor ? "Expected @step.input." : "Expected two names separated by a dot.");
+          return t;
+        }
+        function list(item) {
+          const values = [item()];
+          while (eat(",")) values.push(item());
+          return values;
+        }
+        function pairs(roles) {
+          want("{");
+          const pairs = list(() => {
+            const key = name();
+            want(":");
+            return { key, value: name(roles ? "@" : "") };
+          });
+          want("}");
+          return pairs;
+        }
+        let nesting = 0;
+        function args(program, actor) {
+          const owner = actor
+            ? { actor: actor.value, input: program.value }
+            : { program: program?.value };
+          const fields = [];
+          for (;;) {
+            if (program && (flag() || lineEnd() || at(close)))
+              offer?.(peek(), { kind: "argument", ...owner, fields });
+            if (!flag()) break;
+            const key = name("--");
+            if (key.end === peek().start && !lineEnd())
+              fail(peek(), "Separate the argument and value with a space.");
+            if (program && !flag()) offer?.(peek(), { kind: "value", ...owner, key: key.value });
+            if (flag() || lineEnd()) fail(peek(), "Give " + key.value + " a value.");
+            let t = peek();
+            if (open && at(open)) {
+              const left = pop();
+              nesting = enterStep(nesting, left);
+              let child;
+              try {
+                child = line(true);
+              } finally {
+                nesting--;
+              }
+              if (child.kind !== "start" || child.alias)
+                fail(child.alias ?? left, "Supply one unnamed step.");
+              const right = want(close);
+              t = { kind: "step", child, start: left.start, end: right.end };
+            } else if (t.kind === "quoted") pop();
+            else if (t.value.startsWith("@")) name("@");
+            else if (t.value.startsWith("$")) name("$");
+            else {
+              word("a value");
+              if ([...t.value].some((c) => ";&|<>`$()".includes(c))) fail(t, "Quote this value.");
+            }
+            if (peek().start === t.end && !lineEnd() && !(close && at(close)))
+              fail(peek(), "Separate values with a space.");
+            fields.push({ key, value: t });
+          }
+          return fields;
+        }
+        function start() {
+          offer?.(peek(), { kind: "program" });
+          const program = peek().value.startsWith("$") ? name("$") : name(),
+            fields = args(program);
+          const bindings = eat("with") ? pairs(true) : [];
+          const as = eat("as");
+          if (as && !nesting) offer?.(peek(), { kind: "new-name" });
+          const alias = as ? name() : null;
+          return { kind: "start", program, fields, bindings, alias };
+        }
+        function target(actor, sourceEvent) {
+          if (lineEnd() || peek().value.startsWith("@"))
+            offer?.(peek(), { kind: "destination", actor: actor.value, event: sourceEvent.value });
+          const question = eat("?");
+          if (question) want("->");
+          if (question || peek().value.startsWith("@")) {
+            const input = qualified(true);
+            return {
+              kind: question ? "question" : "send",
+              question,
+              input,
+              map: at("{") ? pairs(false) : null,
+            };
+          }
+          const event = name();
+          if (eat("!")) return { kind: "ending", event };
+          return { kind: "event", event, map: at("{") ? pairs(false) : null };
+        }
+        function addressed() {
+          offer?.(peek(), { kind: "address" });
+          const actor = name("@");
+          if (!eat(":")) {
+            offer?.(peek(), { kind: "input", actor: actor.value });
+            const input = name();
+            return { kind: "input", actor, input, fields: args(input, actor) };
+          }
+          const expected = { kind: "event", actor: actor.value };
+          offer?.(peek(), expected);
+          if (lineEnd() || !validName(peek().value) || peek().kind !== "word") {
+            throw {
+              code: "expected-event",
+              expected,
+              message: "Choose an event from " + actor.value + ".",
+              start: peek().start,
+              end: peek().end,
+            };
+          }
+          const event = name();
+          want("->");
+          const to = target(actor, event);
+          let cap = null;
+          if (eat("max")) {
+            const count = word("a count");
+            if (
+              !Number.isSafeInteger(Number(count.value)) ||
+              Number(count.value) < 1 ||
+              ![...count.value].every((c) => "0123456789".includes(c))
+            )
+              fail(count, "Expected a whole count.");
+            let refill = null;
+            if (eat("per")) {
+              const actor = name("@");
+              want(":");
+              refill = { actor, event: name() };
+            }
+            if (entry === "script" && peek().kind === "break" && peek(1).value === "then") pop();
+            want("then");
+            want("->");
+            cap = { count, refill, otherwise: target(actor, event) };
+            if (at("then")) fail(peek(), "This edge already has a fallback.", "second-then");
+          }
+          return { kind: "edge", actor, event, to, cap };
+        }
+        function declaration() {
+          const kind = pop().value,
+            items = [];
+          function more(n) {
+            const t = peek(n),
+              next = peek(n + 1);
+            if (t.kind !== "word") return false;
+            // At the start of a new line, a path such as /public/v.2 is not a field.
+            if (n === 1 && (t.value === "from" || t.value === "use")) return false;
+            if (kind === "args") return t.value.startsWith("--");
+            return (
+              validName(t.value) &&
+              (kind === "inputs"
+                ? next.kind === "word" &&
+                  next.value.indexOf(".") > 0 &&
+                  !next.value.startsWith("--")
+                : next.value === "{")
+            );
+          }
+          do {
+            if (kind === "args") {
+              const key = name("--");
+              items.push({ key, type: !lineEnd() && !flag() ? qualified() : null });
+            } else if (kind === "inputs") items.push({ key: name(), input: qualified() });
+            else {
+              const key = name();
+              want("{");
+              const fields = at("}") ? [] : list(() => name());
+              want("}");
+              items.push({ key, fields });
+            }
+            if (peek().kind === "break" && more(1)) pop();
+          } while (more(0));
+          return { kind, items };
+        }
+        function line(inStep = false) {
+          const first = peek();
+          if (first.kind === "post") return { kind: "post", body: pop() };
+          if (inStep && (at("from") || at("use")))
+            fail(
+              first,
+              "A step needs one unnamed program call. Put declarations on their own lines.",
+            );
+          if (eat("from")) {
+            const room = { kind: "room" };
+            offer?.(peek(), room);
+            if (lineEnd())
+              throw {
+                code: "expected-room",
+                expected: room,
+                message: "Choose a room. A dot means the room this line is in.",
+                start: peek().start,
+                end: peek().start,
+              };
+            const path = word("a room path");
+            if (path.value !== "." && !path.value.startsWith("/") && !path.value.startsWith("~/"))
+              fail(path, "Use a project path, ~/ or .");
+            if (path.value.includes("//")) fail(path, "A room path cannot contain //.");
+            want("use");
+            const names = list(() => {
+              const t = peek();
+              const expected = { kind: "import", room: path.value };
+              offer?.(t, expected);
+              if (lineEnd())
+                throw {
+                  code: "expected-import",
+                  expected,
+                  message:
+                    "Give a name to bring in from " +
+                    (path.value === "." ? "this room" : path.value) +
+                    ".",
+                  start: t.start,
+                  end: t.start,
+                };
+              if (t.kind === "word" && t.value.startsWith("@"))
+                fail(
+                  t,
+                  "Give a program or script name here. Actor names do not belong in an import.",
+                );
+              return name();
+            });
+            return { kind: "imports", path, names };
+          }
+          if (eat("use")) {
+            const t = peek();
+            const expected = { kind: "actor" };
+            if (entry === "script") offer?.(t, expected);
+            if (entry === "script" && (lineEnd() || at("@")))
+              throw {
+                code: "expected-actor",
+                expected,
+                message: "Name a required actor, as in “use @github”.",
+                start: t.start,
+                end: lineEnd() ? t.start : t.end,
+              };
+            if (t.kind === "word" && t.value.startsWith("@")) {
+              if (entry !== "script") fail(first, "Only a script can declare a required actor.");
+              return { kind: "requires", actor: name("@") };
+            }
+            if (t.kind === "word" && validName(t.value)) {
+              if (peek(1).value === ",")
+                fail(first, "Put “from .” before “use” to bring in these names.", "missing-room");
+              const extra =
+                entry === "script" ? " To require an actor, write “use @" + t.value + "”." : "";
+              fail(
+                first,
+                "To import from this room, write “from . use " + t.value + "”." + extra,
+                "missing-room",
+              );
+            }
+            fail(first, "Start an import with “from”, as in “from . use land”.", "missing-room");
+          }
+          if (first.value.startsWith("@")) return addressed();
+          if (at("args") || at("inputs") || at("outputs")) return declaration();
+          if (eat("summon")) return { kind: "summon", step: start() };
+          if (at("ps") || at("exit")) return { kind: "word", action: pop() };
+          if (at("pause") || at("resume") || at("stop") || at("kill")) {
+            const action = pop();
+            if (action.value === "stop" && eat("--request"))
+              return { kind: "cancel", request: name() };
+            offer?.(peek(), { kind: "process", action: action.value });
+            const actor = name("@");
+            return {
+              kind: "control",
+              action,
+              actor,
+              yes: ["stop", "kill"].includes(action.value) ? eat("--yes") : null,
+            };
+          }
+          return start();
+        }
+        const lines = [];
+        while (i < stream.length) {
+          if (peek().kind === "break") {
+            if (entry !== "script")
+              errors.push({ ...peek(), code: "newline", message: "Submit one line." });
+            pop();
+            continue;
+          }
+          const first = peek();
+          try {
+            const parsed = line();
+            if (!lineEnd())
+              fail(
+                peek(),
+                peek().value.startsWith("//")
+                  ? "Move the comment to its own line."
+                  : "Unexpected text at the end of this line.",
+              );
+            if (entry !== "script" && ["args", "inputs", "outputs"].includes(parsed.kind))
+              fail(first, "Declare this in a script.");
+            lines.push({ ...parsed, start: first.start, end: stream[i - 1].end });
+          } catch (e) {
+            if (!e.code) throw e;
+            errors.push(e);
+            while (!lineEnd()) pop();
+          }
+        }
+        return { source, tokens, lines, errors };
+      }
+
+      // Normalize only sugar. Keep token identities and ordered fields until checked.
+      function normalize(tree) {
+        return tree.lines.flatMap((line) =>
+          line.kind === "imports"
+            ? line.names.map((name) => ({
+                kind: "import",
+                room: line.path.value,
+                name,
+                origin: line,
+              }))
+            : [line],
+        );
+      }
+      function readFab(source, entry = "script", delimiters = "()") {
+        const tree = parseFab(source, entry, delimiters);
+        const nodes = normalize(tree),
+          errors = [...tree.errors];
+        const inputs = nodes.filter((n) => n.kind === "inputs").flatMap((n) => n.items);
+        function distinct(values) {
+          const seen = new Set();
+          for (const { key } of values ?? []) {
+            if (seen.has(key.value))
+              errors.push({
+                code: "duplicate",
+                message: "Already supplied " + key.value + ".",
+                start: key.start,
+                end: key.end,
+              });
+            seen.add(key.value);
+          }
+        }
+        function checkNames(n) {
+          distinct(n.fields);
+          distinct(n.bindings);
+          for (const { value } of n.fields ?? [])
+            if (value.kind === "step") checkNames(value.child);
+        }
+        for (const n of nodes) {
+          checkNames(n.kind === "summon" ? n.step : n);
+          distinct(n.items);
+          for (const t of [n.to, n.cap?.otherwise]) {
+            distinct(t?.map);
+            if (
+              entry === "script" &&
+              t?.kind === "question" &&
+              !inputs.some((i) => i.input.value === t.input.value.slice(1))
+            ) {
+              errors.push({
+                code: "question-without-answer",
+                message: "No public input answers " + t.input.value + ".",
+                start: t.question.start,
+                end: t.input.end,
+              });
+            }
+          }
+        }
+        return { tree, nodes, errors };
+      }
+
+      // The editor asks about a position. Enter still checks the exact original text.
+
+      function position(source, entry, cursor = source.length) {
+        // Observe the grammar before it consumes the word. Keep the suffix in the
+        // parse so a gap before an existing word cannot turn into a second name.
+        let slot;
+        parseFab(source, entry, "()", (t, want) => {
+          if (slot) return;
+          if (
+            want.kind === "argument" &&
+            t.kind !== "word" &&
+            ![" ", "\t"].includes(source[cursor - 1])
+          )
+            return;
+          if (t.kind === "word" && t.start <= cursor && cursor <= t.end) {
+            slot = { ...want, start: t.start, end: t.end, prefix: source.slice(t.start, cursor) };
+          } else if (
+            cursor === t.start &&
+            (t.kind === "end" ||
+              t.kind === "break" ||
+              (t.kind === "sign" &&
+                t.value === ")" &&
+                [" ", "\t", "("].includes(source[cursor - 1])))
+          ) {
+            slot = { ...want, start: cursor, end: cursor, prefix: "" };
+          }
+        });
+        return slot ?? null;
+      }
+
+      // Only names already visible to this caller are supplied. This is a small
+      // candidate query, not the menu or the empty prompt's waiting questions.
+      function suggestions(target, visible) {
+        if (!target) return [];
+        const words =
+          target.kind === "event"
+            ? visible.events.get(target.actor)
+            : target.kind === "import"
+              ? visible.imports.get(target.room)
+              : target.kind === "actor"
+                ? visible.actors
+                : target.kind === "room"
+                  ? visible.rooms
+                  : [];
+        return (words ?? []).filter((word) =>
+          word.toLowerCase().startsWith(target.prefix.toLowerCase()),
+        );
+      }
+
+      // Throwaway. The host supplies only what this caller can currently see.
+      // Both the key handler and the agent ask this question about their own text.
+
+      function complete({ line, cursor = line.length }, view) {
+        if (
+          line.includes("\n") ||
+          line.includes("\r") ||
+          !Number.isSafeInteger(cursor) ||
+          cursor < 0 ||
+          cursor > line.length ||
+          (cursor > 0 && line.codePointAt(cursor - 1) > 0xffff)
+        )
+          return { _tag: "invalid" };
+        if (!line.trim()) return { _tag: "empty" };
+        const slot = position(line, "prompt", cursor);
+        if (!slot) return { _tag: "none" };
+        if (slot.kind === "new-name") return { _tag: "hint", hint: "a new name" };
+        if (!view) return { _tag: "unavailable" };
+
+        const { start, end, prefix } = slot;
+        const signature = slot.input
+          ? view.inputs.get(slot.actor)?.get(slot.input)
+          : view.programs.get(slot.program);
+        const matching = (names) =>
+          names.filter((name) => name.toLowerCase().startsWith(prefix.toLowerCase()));
+        function choices(kind, names) {
+          if (!names.length) return { _tag: "no-match", kind };
+          // An edit can supply a missing space. A candidate's name has no such space.
+          const gap =
+            start === end && start > 0 && ![" ", "\t", "("].includes(line[start - 1]) ? " " : "";
+          return {
+            _tag: "choices",
+            kind,
+            start,
+            end,
+            choices: names.map((name) => ({ name, insert: gap + name })),
+          };
+        }
+        switch (slot.kind) {
+          case "argument": {
+            const used = new Set(
+              slot.fields.filter((f) => f.key.start !== start).map((f) => f.key.value),
+            );
+            return choices(
+              "argument",
+              matching([...(signature?.keys() ?? [])].filter((k) => !used.has(k))),
+            );
+          }
+          case "value": {
+            const field = signature?.get(slot.key);
+            if (!field) return { _tag: "none" };
+            if (field.actors) return choices("actor", matching(field.actors));
+            return { _tag: "hint", hint: field.hint };
+          }
+          case "program":
+            return choices("program", matching([...view.programs.keys()]));
+          case "address":
+            return choices("process", matching([...view.inputs.keys()]));
+          case "input":
+            return choices("input", matching([...(view.inputs.get(slot.actor)?.keys() ?? [])]));
+          case "destination": {
+            // Try direct sends only. No renamed fields, caps or whole-flow checks.
+            const fields = view.emits.get(slot.actor)?.get(slot.event);
+            const fits = [];
+            if (fields)
+              for (const actor of view.connectable) {
+                for (const [input, needs] of view.inputs.get(actor)) {
+                  if (Object.entries(needs).every(([name, type]) => fields[name] === type))
+                    fits.push(actor + "." + input);
+                }
+              }
+            return choices("destination", matching(fits));
+          }
+          case "process":
+            return choices("process", matching(view.targets.get(slot.action) ?? []));
+          default:
+            return choices(slot.kind, suggestions(slot, view));
+        }
+      }
+
+      function applyChoice(line, { start, end }, choice) {
+        return line.slice(0, start) + choice.insert + line.slice(end);
+      }
+
+      // Throwaway lesson runner. Both programs write only to this in-memory sample.
+
+      const lessonInputs = {
+        "change.write": { key: "title", value: "Fix the login typo" },
+        "change.choose": { key: "reviewer", value: "scout" },
+        "change.release": { key: null, value: null },
+      };
+
+      function lessonContext(change) {
+        return {
+          changeId: change.id,
+          revision: change.revision,
+          title: change.title,
+          reviewer: change.reviewer,
+          landed: change.landed,
+        };
+      }
+
+      function lessonSameContext(change, context) {
+        return Object.entries(lessonContext(change)).every(
+          ([key, value]) => context[key] === value,
+        );
+      }
+
+      function lessonEmit(state, event) {
+        const to = state.edges[event];
+        if (to === "done!") {
+          return { ...state, question: null, done: true };
+        }
+        const input = state.inputs[to];
+        const { key } = lessonInputs[to];
+        const hint = key
+          ? key === "title"
+            ? "Correct the ticket title."
+            : "Choose scout as the reviewer."
+          : "Release the approved change.";
+        return {
+          ...state,
+          question: {
+            id: `${state.runId}/${event}/${state.change.revision}`,
+            input,
+            key,
+            hint,
+            context: lessonContext(state.change),
+            destination: to,
+          },
+        };
+      }
+
+      function openLesson(source, runId) {
+        const { nodes, errors } = readFab(source);
+        if (errors.length) return { error: errors[0].message };
+        const imports = [];
+        const starts = [];
+        const inputs = {};
+        const edges = {};
+        let output = false;
+        const refusal = {
+          error: "This lesson only runs the two practice programs and their three lesson edges.",
+        };
+        for (const node of nodes) {
+          switch (node.kind) {
+            case "import":
+              if (node.room !== "/packs/practice") return refusal;
+              imports.push(node.name.value);
+              break;
+            case "start":
+              if (node.fields.length || node.bindings.length || !node.alias) return refusal;
+              starts.push(node.program.value + " as " + node.alias.value);
+              break;
+            case "inputs":
+              for (const item of node.items) {
+                const to = item.input.value;
+                if (!Object.hasOwn(lessonInputs, to) || Object.hasOwn(inputs, to)) return refusal;
+                if (Object.values(inputs).includes(item.key.value)) return refusal;
+                inputs[to] = item.key.value;
+              }
+              break;
+            case "outputs":
+              if (output || node.items.length !== 1) return refusal;
+              if (
+                node.items[0].key.value !== "done" ||
+                node.items[0].fields.length !== 1 ||
+                node.items[0].fields[0].value !== "title"
+              )
+                return refusal;
+              output = true;
+              break;
+            case "edge": {
+              const event = node.actor.value + ":" + node.event.value;
+              if (node.cap || node.to.map || Object.hasOwn(edges, event)) return refusal;
+              if (node.to.kind === "question") {
+                edges[event] = node.to.input.value.slice(1);
+              } else if (node.to.kind === "ending" && node.to.event.value === "done") {
+                edges[event] = "done!";
+              } else return refusal;
+              break;
+            }
+            default:
+              return refusal;
+          }
+        }
+
+        const opening = edges["@ticket:opened"];
+        if (
+          imports.length !== 2 ||
+          !imports.includes("sample_ticket") ||
+          !imports.includes("practice_change") ||
+          starts.length !== 2 ||
+          !starts.includes("sample_ticket as ticket") ||
+          !starts.includes("practice_change as change") ||
+          !output ||
+          Object.keys(inputs).length !== 2 ||
+          !["change.write", "change.choose"].includes(opening) ||
+          !Object.hasOwn(inputs, opening) ||
+          !Object.hasOwn(inputs, "change.release") ||
+          Object.keys(edges).length !== 3 ||
+          edges["@change:approved"] !== "change.release" ||
+          edges["@change:landed"] !== "done!"
+        )
+          return refusal;
+
+        const change = {
+          id: 7,
+          title: opening === "change.choose" ? "Fix the login typo" : "Fix the logni typo",
+          reviewer: null,
+          revision: 1,
+          landed: false,
+        };
+        return lessonEmit(
+          { runId, change, inputs, edges, approved: null, done: false },
+          "@ticket:opened",
+        );
+      }
+
+      // The program under practice reports an event and writes to a toy store.
+      // Its report and what the next read finds are separate.
+      function lessonPracticeRelease(change, wrong) {
+        const landed = { ...change, revision: change.revision + 1, landed: true };
+        const store = new Map([[change.id, wrong ? change : landed]]);
+        if (wrong) store.set(8, { ...landed, id: 8 });
+        return { event: "@change:landed", store };
+      }
+
+      function respond(lesson, questionId, line, wrong = false) {
+        const { question, change, approved } = lesson;
+        if (!question || question.id !== questionId)
+          return { error: "This answer belongs to a different or closed question." };
+        if (!lessonSameContext(change, question.context))
+          return { error: "The change has moved since this question opened." };
+
+        const { nodes, errors } = readFab(line, "prompt");
+        if (errors.length) return { error: errors[0].message };
+        const answer = nodes[0];
+        if (
+          nodes.length !== 1 ||
+          answer.kind !== "input" ||
+          answer.actor.value !== "@t7" ||
+          answer.input.value !== question.input
+        )
+          return { error: "Answer this question with @t7 " + question.input + "." };
+
+        const { key, value } = lessonInputs[question.destination];
+        if (key !== null) {
+          const field = answer.fields[0];
+          if (
+            answer.fields.length !== 1 ||
+            field.key.value !== "--" + key ||
+            field.value.kind === "step" ||
+            field.value.value !== value
+          )
+            return { error: "Give the exact " + key + ": " + value + "." };
+
+          // The practice program applies the input and reports approval of this revision.
+          const written = { ...change, [key]: field.value.value, revision: change.revision + 1 };
+          const expected = { ...change, [key]: value, revision: change.revision + 1 };
+          if (!lessonSameContext(written, lessonContext(expected)))
+            return { error: "The practice change could not be read back after the write." };
+          return lessonEmit(
+            {
+              ...lesson,
+              change: written,
+              approved: lessonContext(written),
+            },
+            "@change:approved",
+          );
+        }
+
+        if (answer.fields.length)
+          return { error: "Release uses the approved change. Give no extra fields." };
+        if (!approved || !lessonSameContext(change, approved))
+          return { error: "Release needs the exact approved revision." };
+
+        // A reported landed event is insufficient. Check the independent store read.
+        const expected = { ...change, landed: true, revision: change.revision + 1 };
+        const { event, store } = lessonPracticeRelease(change, wrong);
+        const stored = store.get(question.context.changeId);
+        if (!stored || !lessonSameContext(stored, lessonContext(expected)))
+          return {
+            error:
+              "The program reported success, but the stored change did not match the approved change.",
+          };
+        return lessonEmit({ ...lesson, change: stored }, event);
+      }
+
+      const published =
+        "from /packs/practice use sample_ticket, practice_change\n\ninputs  write   change.write\n        release change.release\noutputs done    { title }\n\nsample_ticket as ticket\npractice_change as change\n\n@ticket: opened   -> ? -> @change.write\n@change: approved -> ? -> @change.release\n@change: landed   -> done!\n";
+      const revised =
+        "from /packs/practice use sample_ticket, practice_change\n\ninputs  choose  change.choose\n        release change.release\noutputs done    { title }\n\nsample_ticket as ticket\npractice_change as change\n\n@ticket: opened   -> ? -> @change.choose\n@change: approved -> ? -> @change.release\n@change: landed   -> done!\n";
+      const builtIn =
+        "// A local example, bundled with the tutor.\nfrom /packs/practice use sample_ticket, practice_change\n\ninputs  write   change.write\n        release change.release\noutputs done    { title }\n\nsample_ticket as ticket\npractice_change as change\n\n@ticket: opened   -> ? -> @change.write\n@change: approved -> ? -> @change.release\n@change: landed   -> done!\n";
+
+      // Model only. The tiny script reader and flow above run locally.
+      // Permissions, computers, guide and example of the next job are simulated.
+      const guidePost = "# @guide I want to land my first change";
+      const answers = {
+        write: '@t7 write --title "Fix the login typo"',
+        choose: "@t7 choose --reviewer scout",
+        release: "@t7 release",
+        fix: '@t8 fix --notes "Keep the retry button"',
+      };
+      const copies = {
+        project: published,
+        second: revised,
+        tutor: builtIn,
+        broken: published + "\nfrom /packs/fabrika use deliver\ndeliver as merger\n",
+        absent: null,
+      };
+      const editions = {
+        project: "Project · v1",
+        second: "Project · v2",
+        tutor: "Built-in tutor",
+        broken: "Live writer",
+        absent: "No lesson",
+      };
+
+      function fresh() {
+        const learner = () => ({
+          where: "lobby",
+          notes: [],
+          copy: null,
+          turn: null,
+          failed: false,
+        });
+        return {
+          person: "Ada",
+          people: { Ada: learner(), Noor: learner() },
+          edition: "project",
+          guide: false,
+          allowed: false,
+          pack: true,
+          writer: false,
+          clock: 0,
+          lateReader: false,
+          lobby: [
+            {
+              time: "09:00",
+              who: "jo",
+              sign: "#",
+              text: "Welcome! Try a change on your own copy, or jump straight into the project.",
+            },
+          ],
+          team: [],
+          job: { id: "review18", head: "c18", fixed: false },
+        };
+      }
+      function waitingFor(s) {
+        const p = s.people[s.person];
+        if (p.where === "copy") return p.copy.lesson.question;
+        if (p.where === "team" && !s.job.fixed)
+          return {
+            input: "fix",
+            key: "notes",
+            id: s.job.id,
+            hint: "What should the builder keep?",
+          };
+        return null;
+      }
+      function act(before, action) {
+        // A restart in the page reopens the saved values. The journal trial uses actual process exits.
+        const s = JSON.parse(JSON.stringify(before));
+        const name = s.person,
+          p = s.people[name],
+          who = name.toLowerCase();
+        const tick = () => {
+          const m = ++s.clock;
+          return (
+            String(9 + Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0")
+          );
+        };
+        const history = () => (p.where === "copy" ? p.copy.rows : s[p.where]);
+        function write(target, by, sign, text) {
+          target.push({ time: tick(), who: by, sign, text });
+        }
+        const say = (by, sign, text) => write(history(), by, sign, text);
+        const note = (message, by = "to you", sign = "·") =>
+          p.notes.push({ time: tick(), where: p.where, who: by, sign, text: message });
+        function refuse(line, reason) {
+          if (line) note(line, who, ">");
+          note(reason);
+        }
+        function question() {
+          const q = waitingFor(s);
+          if (q)
+            say(
+              "t7",
+              "?",
+              q.key === null
+                ? "Release the approved practice change?"
+                : q.key === "title"
+                  ? "The title says “logni”. What should the title be?"
+                  : "Choose a reviewer for this change. Scout is available.",
+            );
+        }
+        function visit(tutor = false) {
+          if (p.copy) {
+            p.where = "copy";
+            note("Your saved copy · " + editions[p.copy.edition] + ".");
+            return;
+          }
+          const edition = tutor ? "tutor" : s.edition,
+            source = copies[edition];
+          const lesson = source && openLesson(source, who + "/" + edition + "/t7");
+          if (!lesson || lesson.error) {
+            p.failed = true;
+            note(
+              !lesson
+                ? "No lesson here yet. You can try the built-in tutor."
+                : "This lesson asks for a live writer. Nothing started. Try the built-in tutor.",
+            );
+            return;
+          }
+          p.copy = { edition, source, lesson, rows: [], last: null };
+          p.where = "copy";
+          p.failed = false;
+          if (!tutor) say(who, ">", "from . use onboarding");
+          say(who, ">", tutor ? "kalfatutor as t7" : "onboarding as t7");
+          say("t7", "·", "Practice change 7 · " + lesson.change.title);
+          question();
+        }
+        function post(text) {
+          say(who, "#", text.replace(/^#\s?/, ""));
+          if (p.where === "copy") {
+            if (text.includes("@t7"))
+              note("You posted a message. To answer the question, start with @t7.");
+            return;
+          }
+          if (p.where !== "lobby" || !/^#\s*@guide(\s|$)/.test(text)) return;
+          if (!s.guide) return note("No guide here. You can try a practice change on your own.");
+          if (!s.allowed) return note("You can post here. A guide turn needs permission from Jo.");
+          if (p.turn) return note("Your post is visible. The original request still stands.");
+          // Only the host's pre-authorized offer can spend. A mention grants nothing.
+          p.turn = { id: who + "/offer/1", status: "waiting" };
+          note("Jo’s guide is writing back. You can start without waiting.");
+        }
+        function send(line, expected = waitingFor(s)?.id, wrong = false) {
+          if (/[\r\n]/.test(line)) return refuse("", "Send one line at a time.");
+          const { errors, nodes } = readFab(line, "prompt");
+          if (errors.length) return refuse(line, errors[0].message);
+          if (!nodes.length) return;
+          const n = nodes[0];
+          if (n.kind === "post") return post(n.body.value);
+          if (p.where === "lobby") {
+            if (n.kind === "summon")
+              return refuse(
+                line,
+                "A personal agent can keep running after you leave. Choose its owner and budget in the project first.",
+              );
+            return refuse(line, "This is the shared room. Open your own copy to practice.");
+          }
+          if (p.where === "team") {
+            if (!s.pack)
+              return refuse(
+                line,
+                "This project has no Fabrika pack. Ask the owner to list it, or try a local copy.",
+              );
+            if (n.kind === "input" && n.actor.value === "@t8" && n.input.value === "fix") {
+              if (expected !== s.job.id || s.job.fixed)
+                return refuse(line, "That review ended. Read the new request before answering.");
+              const field = n.fields[0];
+              if (
+                n.fields.length !== 1 ||
+                field.key.value !== "--notes" ||
+                field.value.kind === "step" ||
+                !field.value.value.trim()
+              )
+                return refuse(line, "Add --notes and say what to keep.");
+              say(who, ">", line);
+              s.job.fixed = true;
+              say("t8", "·", "Notes sent to the builder for " + s.job.head + ".");
+              if (!s.writer)
+                note("Nobody can push here. The project owner can grant access to a writer.");
+              return;
+            }
+            return refuse(line, "This job asks for a fix. Tab shows its open question.");
+          }
+          const c = p.copy;
+          if (n.kind === "start" || n.kind === "import" || n.kind === "summon")
+            return refuse(line, "Only the two sample programs are available in this copy.");
+          const result = respond(c.lesson, expected, line, wrong);
+          if (result.error) return refuse(line, result.error);
+          c.last = { id: expected, line };
+          c.lesson = result;
+          say(who, ">", line);
+          if (result.done)
+            say(
+              "t7",
+              "·",
+              "Practice change 7 released · " +
+                result.change.title +
+                ". Nothing went to the project.",
+            );
+          else {
+            say(
+              "t7",
+              "·",
+              (result.change.reviewer
+                ? "Reviewer set to " + result.change.reviewer
+                : "Title changed to “" + result.change.title + "”") +
+                " · revision " +
+                result.change.revision +
+                " approved.",
+            );
+            question();
+          }
+        }
+        if (typeof action !== "string") {
+          send(action.line, action.id);
+          return s;
+        }
+        switch (action) {
+          case "start":
+            visit();
+            break;
+          case "tutor":
+            visit(true);
+            break;
+          case "lobby":
+            p.where = "lobby";
+            break;
+          case "swap":
+            s.person = name === "Ada" ? "Noor" : "Ada";
+            break;
+          case "guest":
+            if (!s.lateReader) {
+              s.lateReader = true;
+              write(s.lobby, "jo", "·", "Sam joined and can read earlier posts.");
+            }
+            break;
+          case "guide":
+            s.guide = true;
+            s.allowed = true;
+            write(
+              s.lobby,
+              "jo",
+              "#",
+              "You can ask @guide for help. I’ve allowed one reply per learner at my expense.",
+            );
+            break;
+          case "revoke":
+            s.allowed = false;
+            note("Jo withdrew guide access.");
+            break;
+          case "ask":
+            p.where = "lobby";
+            send(guidePost);
+            break;
+          case "reply": {
+            if (p.turn?.status !== "waiting") {
+              note("No waiting request. Nothing else started.");
+              break;
+            }
+            if (!s.guide || !s.allowed) {
+              p.turn.status = "withheld";
+              note("Guide access changed. The reply stayed back.");
+              break;
+            }
+            p.turn.status = "answered";
+            write(
+              s.lobby,
+              "guide",
+              "#",
+              "@" +
+                who +
+                " try a practice change. You’ll see the title before you decide whether to release it.",
+            );
+            if (p.where !== "lobby")
+              note("Guide replied in the shared room. Your work stays here.");
+            break;
+          }
+          case "restart":
+            note(
+              p.where === "copy"
+                ? "Back in " + editions[p.copy.edition] + ". Your work is here."
+                : "Reconnected. Nothing was sent again.",
+            );
+            break;
+          case "second":
+          case "broken":
+          case "project":
+          case "absent":
+            s.edition = action;
+            write(s.lobby, "jo", "·", "Welcome lesson updated · " + editions[action] + ".");
+            if (p.where !== "lobby")
+              note("The welcome lesson changed for new starts. This run stays as it was.");
+            break;
+          case "correct":
+            send(answers[waitingFor(s)?.input] ?? answers.release);
+            break;
+          case "chat":
+            send("# @t7 release");
+            break;
+          case "wrong":
+            send(answers.release, waitingFor(s)?.id, true);
+            break;
+          case "replay":
+            if (p.where === "copy" && p.copy.last) send(p.copy.last.line, p.copy.last.id);
+            else note("No earlier answer here.");
+            break;
+          case "private":
+            send("@t7 write --title draft");
+            break;
+          case "writer":
+            s.writer = true;
+            note("You can push in the shared project. Your copy has no writer.");
+            break;
+          case "pack":
+            s.pack = !s.pack;
+            note(s.pack ? "Fabrika is listed." : "No pack is listed in the shared project.");
+            break;
+          case "team":
+            if (!s.pack) {
+              note(
+                "No Fabrika pack here. Ask the project owner to list it. The built-in tutor still works.",
+              );
+              break;
+            }
+            p.where = "team";
+            if (!s.team.length)
+              say(
+                "t8",
+                "?",
+                "The login page needs a fix. What should the builder keep in " + s.job.head + "?",
+              );
+            break;
+          case "move":
+            if (p.where === "team" && !s.job.fixed) {
+              p.saved = s.job.id;
+              s.job = {
+                id: s.job.id + "+",
+                head: "c" + (Number(s.job.head.slice(1)) + 1),
+                fixed: false,
+              };
+              say(
+                "t8",
+                "?",
+                "Changed while you were away. What should the builder keep in " + s.job.head + "?",
+              );
+            } else note("Open the next job before the review changes.");
+            break;
+          case "stale":
+            if (p.where === "team" && p.saved) send(answers.fix, p.saved);
+            else note("No earlier review here.");
+            break;
+        }
+        return s;
+      }
+      function tab(s, line, cursor) {
+        const unchanged = (hint) => ({ line, cursor, hint });
+        const q = waitingFor(s);
+        if (!q) return unchanged("No question waiting in this room.");
+        const actor = q.input === "fix" ? "@t8" : "@t7";
+        const prefix = actor + " " + q.input;
+        const field = q.key ? "--" + q.key : null;
+        const hint = field ? "Add " + field + " · " + q.hint : "Enter sends this answer.";
+        if (!line.trim()) return { line: prefix, cursor: prefix.length, hint };
+        const signature = new Map(field ? [[field, { hint: q.hint }]] : []);
+        const current = {
+          inputs: new Map([[actor, new Map([[q.input, signature]])]]),
+          programs: new Map(),
+          emits: new Map(),
+          targets: new Map(),
+        };
+        const result = complete({ line, cursor }, current);
+        if (result._tag === "choices" && result.choices.length === 1) {
+          const choice = result.choices[0];
+          const next = applyChoice(line, result, choice);
+          return {
+            line: next,
+            cursor: result.start + choice.insert.length,
+            hint: result.kind === "argument" ? q.hint : hint,
+          };
+        }
+        return unchanged(
+          result.hint ?? (line.trim().startsWith("#") ? "A post leaves the question open." : hint),
+        );
+      }
+
+      function view(s) {
+        const person = s.person,
+          p = s.people[person],
+          c = p.copy,
+          q = waitingFor(s);
+        const own = p.where === "copy",
+          team = p.where === "team";
+        const context = own ? "Practice" : team ? "Live example" : "Shared";
+        const room = own
+          ? "My computer / practice"
+          : team
+            ? "/public/land-8"
+            : "/public/onboarding";
+        const audience = own
+          ? "Only you on this copy · no connection to the project"
+          : team
+            ? "Project readers can see accepted lines · simulated"
+            : "Signed-in readers can see posts, including people who join later.";
+        const rows = [
+          ...(own ? c.rows : s[p.where]),
+          ...p.notes.filter((n) => n.where === p.where),
+        ].sort((a, b) => a.time.localeCompare(b.time));
+        const edition = own ? c.edition : s.edition;
+        const change = own
+          ? {
+              ...c.lesson.change,
+              reviewer: c.lesson.change.reviewer ?? "—",
+              stage: c.lesson.done
+                ? "Released in your copy"
+                : c.lesson.approved
+                  ? "Approved · ready to release"
+                  : "Waiting for you",
+            }
+          : team
+            ? {
+                id: 8,
+                title: "Keep retry on the login page",
+                stage: s.job.fixed ? "Notes sent · waiting for a writer" : "Changes requested",
+                revision: s.job.head,
+                reviewer: "Scout",
+              }
+            : null;
+        const stats = [
+          ["Lesson", editions[edition]],
+          [
+            "Guide",
+            p.turn
+              ? { waiting: "Reply pending", answered: "Replied once", withheld: "Reply withheld" }[
+                  p.turn.status
+                ]
+              : s.guide
+                ? s.allowed
+                  ? "Available · Jo pays"
+                  : "Access withdrawn"
+                : "None needed",
+          ],
+          ["Guide turns", p.turn ? "1 simulated · Jo pays" : "0 · $0"],
+          ["Real pushes", "0"],
+        ];
+        if (own) stats.push(["Project access", "None"]);
+        else
+          stats.push(
+            ["Project pack", s.pack ? "Fabrika" : "None listed"],
+            ["Writer", s.writer ? "You can push" : "Nobody can push"],
+          );
+        const actions = [];
+        function offer(label, action) {
+          if (!actions.some((a) => a.action === action)) actions.push({ label, action });
+        }
+        let tip = "";
+        if (own) {
+          if (q) {
+            if (q.input === "release") {
+              tip =
+                "A line starting with # is a message. Try it. Then use Tab and Enter to release the change in your copy.";
+              offer("Release change 7", "correct");
+              offer("Post # @t7 release", "chat");
+            } else {
+              tip =
+                q.key === "title"
+                  ? "Edit the typo, then press Enter. Or try Tab, space, Tab to write the answer yourself."
+                  : "Use Tab to fill the answer, then add --reviewer scout. Scout is a sample name.";
+              if (q.key === "title") offer("Edit the title", "edit");
+              else offer("Choose Scout", "correct");
+            }
+            offer("Reopen", "restart");
+          } else {
+            tip =
+              "Try a different question on a shared job. This example uses the same prompt. No live service is connected.";
+            offer("Try the next job", "team");
+            offer("Resend the answer", "replay");
+          }
+          offer("Back to the room", "lobby");
+        } else if (team) {
+          tip = q
+            ? 'Different job, same trick. Press Tab. Add --notes "Keep the retry button" and send it.'
+            : "Need an agent to work on your next real change? First check whose agent it is, who pays and what it can do.";
+          if (q) offer("Send fix notes", "correct");
+          offer("Back to the room", "lobby");
+          offer("Open my copy", "start");
+        } else {
+          tip = c
+            ? "Your copy is still here. A new lesson never replaces work you started."
+            : p.failed || !copies[edition]
+              ? "Try the built-in lesson on your computer. The owner can fix the project copy."
+              : "Practice on a copy. Nothing you type there goes back to the project.";
+          if (c) offer("Return to my copy", "start");
+          else if (p.failed || !copies[edition]) offer("Try kalfatutor", "tutor");
+          else offer("Try a practice change", "start");
+          if (s.guide && p.turn?.status === "waiting") offer("Let the guide reply", "reply");
+          else if (s.guide && s.allowed && !p.turn) offer("Post to @guide", "ask");
+          if (!c) offer("Try kalfatutor", "tutor");
+          offer("Skip to a job", "team");
+        }
+        offer("Open project lesson", "start");
+        offer("Open built-in tutor", "tutor");
+        offer("Visit the shared room", "lobby");
+        offer("Show the next job", "team");
+        offer("Switch to " + (person === "Ada" ? "Noor" : "Ada"), "swap");
+        offer("Add a reader", "guest");
+        offer("Reopen", "restart");
+        offer("Make a guide available", "guide");
+        offer("Post to @guide", "ask");
+        offer("Deliver guide reply", "reply");
+        offer("Withdraw guide access", "revoke");
+        offer("Grant live push access", "writer");
+        offer("Publish reviewer lesson", "second");
+        offer("Restore title lesson", "project");
+        offer("Publish a live writer", "broken");
+        offer("Remove project lesson", "absent");
+        offer(s.pack ? "Unlist the project pack" : "List the project pack", "pack");
+        offer("Try a wrong title", "private");
+        offer("Post # @t7 release", "chat");
+        offer("Answer current question", "correct");
+        offer("Report release of change 8", "wrong");
+        offer("Resend earlier answer", "replay");
+        offer("Change the shared review", "move");
+        offer("Send old review reply", "stale");
+        return {
+          person,
+          room,
+          context,
+          audience,
+          rows,
+          stats,
+          change,
+          tip,
+          actions,
+          primary: actions[0],
+          prompt: own ? "practice" : team ? "land-8" : "onboarding",
+          waiting: q ? "<tab> " + (team ? "@t8 " : "@t7 ") + q.input + "   ·   " + q.hint : null,
+          source: team ? null : own ? c.source : copies[edition],
+          sourceName:
+            edition === "tutor"
+              ? "/bin/kalfatutor.fab"
+              : (own ? "My copy" : "Published") + " · onboarding.fab",
+        };
+      }
+
+      const scenarios = [
+        {
+          name: "First change",
+          description:
+            "A message and a decision can look nearly identical. Only one releases the change.",
+          steps: [
+            ["Try a copy", "start"],
+            ["Fix the title", "correct"],
+            ["Post # @t7 release", "chat"],
+            ["Reopen", "restart"],
+            ["Send @t7 release", "correct"],
+            ["Send again", "replay"],
+          ],
+        },
+        {
+          name: "Two learners",
+          description:
+            "Both choose t7. The owner updates the lesson between starts. Switch back to see which work Ada gets.",
+          steps: [
+            ["Start as Ada", "start"],
+            ["Try a wrong title", "private"],
+            ["Update the lesson", "second"],
+            ["Switch to Noor", "swap"],
+            ["Start as Noor", "start"],
+            ["Choose Scout", "correct"],
+            ["New reader joins", "guest"],
+            ["Back to Ada", "swap"],
+            ["Reopen", "restart"],
+          ],
+        },
+        {
+          name: "Slow guide",
+          description:
+            "Jo allows one guide turn per person. Post twice, work ahead, then let the same reply arrive twice.",
+          steps: [
+            ["Offer a guide", "guide"],
+            ["Ask", "ask"],
+            ["Ask again", "ask"],
+            ["Start alone", "start"],
+            ["Fix the title", "correct"],
+            ["Update the lesson", "second"],
+            ["Reopen", "restart"],
+            ["Late reply", "reply"],
+            ["Repeat reply", "reply"],
+            ["See the room", "lobby"],
+            ["Resume", "start"],
+          ],
+        },
+        {
+          name: "No setup",
+          description:
+            "The project has no pack, no guide and no writer. An ordinary local tutor still has a sample change.",
+          steps: [
+            ["Remove the pack", "pack"],
+            ["Ask anyway", "ask"],
+            ["Try a project job", "team"],
+            ["Run kalfatutor", "tutor"],
+            ["Fix the title", "correct"],
+            ["Release locally", "correct"],
+          ],
+        },
+        {
+          name: "Wrong change",
+          description:
+            "The practice program says it succeeded. Read the actual change back before celebrating.",
+          steps: [
+            ["Start a copy", "start"],
+            ["Fix the title", "correct"],
+            ["Release 8 by mistake", "wrong"],
+            ["Check 7 and retry", "correct"],
+          ],
+        },
+        {
+          name: "Live writer",
+          description:
+            "The published file names a real writer. No step may start, even for someone with permission to push.",
+          steps: [
+            ["Allow live pushes", "writer"],
+            ["Add a live writer", "broken"],
+            ["Try that lesson", "start"],
+            ["Use the tutor", "tutor"],
+          ],
+        },
+        {
+          name: "Next job",
+          description:
+            "The review changed while a reply was in flight. Can a saved answer to the old question apply now?",
+          steps: [
+            ["Open job 8", "team"],
+            ["New review", "move"],
+            ["Send old reply", "stale"],
+            ["Answer this review", "correct"],
+          ],
+        },
+      ];
+    </script>
+    <script>
+      (() => {
+        let state = fresh();
+        let selected = 0;
+        let step = 0;
+        let allowFocusTab = false;
+        let printedRows = [];
+        let draftId;
+        let draftOrigin;
+        const origin = () => state.person + "/" + state.people[state.person].where;
+        const $ = (id) => document.getElementById(id);
+        const input = $("line");
+        const log = $("log");
+        function node(tag, content, cls) {
+          const element = document.createElement(tag);
+          if (content != null) element.textContent = content;
+          if (cls) element.className = cls;
+          return element;
+        }
+        function set(id, value) {
+          $(id).textContent = value ?? "";
+        }
+        function send(action) {
+          if (action === "edit") {
+            const q = waitingFor(state);
+            const title = q.context.title;
+            draftId = q.id;
+            draftOrigin = origin();
+            input.value = tab(state, "", 0).line + " --title " + JSON.stringify(title);
+            input.focus();
+            const typo = input.value.indexOf("logni");
+            input.setSelectionRange(typo, typo + 5);
+            set("hint", 'Replace the selected word with "login". Enter sends the new title.');
+            return;
+          }
+          const request = waitingFor(state)?.id;
+          const oldPlace = origin();
+          state = act(state, action);
+          if (oldPlace !== origin() || action === "restart") {
+            input.value = "";
+            draftId = undefined;
+            draftOrigin = undefined;
+          }
+          let taken = action;
+          if (typeof action === "object") {
+            if (request && waitingFor(state)?.id !== request) taken = "correct";
+            else if (action.line === "# @t7 release") taken = "chat";
+            else if (action.line === guidePost) taken = "ask";
+          }
+          if (scenarios[selected]?.steps[step]?.[1] === taken) step++;
+          set("hint", "");
+          render();
+          if (
+            ["start", "team", "tutor"].includes(action) &&
+            waitingFor(state) &&
+            !document.activeElement.closest("#steps, #free")
+          )
+            input.focus({ preventScroll: true });
+        }
+        function button(label, action, group, primary = false) {
+          const el = node("button", label, primary ? "primary" : "");
+          el.type = "button";
+          el.dataset.action = action;
+          el.addEventListener("click", () => send(action));
+          group.append(el);
+          return el;
+        }
+        function choose(index) {
+          selected = index;
+          step = 0;
+          state = fresh();
+          input.value = "";
+          draftId = undefined;
+          draftOrigin = undefined;
+          allowFocusTab = false;
+          set("hint", "");
+          printedRows = [];
+          log.replaceChildren();
+          render();
+        }
+        function renderLog(rows) {
+          const nearEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 36;
+          const offset = log.scrollTop;
+          const unchanged = printedRows.every(
+            (row, index) => JSON.stringify(row) === JSON.stringify(rows[index]),
+          );
+          if (!unchanged) {
+            log.replaceChildren();
+            printedRows = [];
+          }
+          rows.slice(printedRows.length).forEach((row) => {
+            const loudness = row.sign === "·" ? "hum" : row.sign === "?" ? "call" : "";
+            const el = node("div", null, `log-row ${loudness}`);
+            el.append(
+              node("span", row.time, "row-time"),
+              node("span", row.who, "row-who"),
+              node("span", row.sign, "row-sign"),
+              node("span", row.text, "row-text"),
+            );
+            log.append(el);
+          });
+          printedRows = rows.slice();
+          log.scrollTop = nearEnd || !unchanged ? log.scrollHeight : offset;
+        }
+        function renderActions(current) {
+          const group = $("next-actions");
+          const free = $("free-actions");
+          group.replaceChildren();
+          free.replaceChildren();
+          if (current.primary) button(current.primary.label, current.primary.action, group, true);
+          const others = current.actions.filter(
+            (action) => action.action !== current.primary?.action,
+          );
+          others
+            .slice(0, current.primary ? 2 : 3)
+            .forEach((action) => button(action.label, action.action, group));
+          current.actions.forEach((action) => button(action.label, action.action, free));
+          $("next").hidden = !current.tip && !group.childElementCount;
+        }
+        function renderScenario() {
+          const tabs = $("tabs");
+          tabs.replaceChildren();
+          scenarios.forEach((scenario, index) => {
+            const el = node("button", scenario.name);
+            el.type = "button";
+            el.id = `tab-${index}`;
+            el.setAttribute("role", "tab");
+            el.setAttribute("aria-controls", "scenario");
+            el.setAttribute("aria-selected", String(selected === index));
+            el.tabIndex = selected === index ? 0 : -1;
+            el.addEventListener("click", () => choose(index));
+            el.addEventListener("keydown", (event) => {
+              if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+              event.preventDefault();
+              const next =
+                event.key === "Home"
+                  ? 0
+                  : event.key === "End"
+                    ? scenarios.length - 1
+                    : (index + (event.key === "ArrowLeft" ? -1 : 1) + scenarios.length) %
+                      scenarios.length;
+              choose(next);
+              $(`tab-${next}`).focus();
+            });
+            tabs.append(el);
+          });
+          const scenario = scenarios[selected];
+          $("scenario").setAttribute("aria-labelledby", `tab-${selected}`);
+          set("description", scenario.description);
+          set(
+            "progress",
+            step === scenario.steps.length
+              ? "Walkthrough complete. Choose the same walkthrough to try again."
+              : `${step} of ${scenario.steps.length} steps complete`,
+          );
+          const list = $("steps");
+          list.replaceChildren();
+          scenario.steps.forEach(([label, action], index) => {
+            const item = node("li", null, index < step ? "done" : "");
+            const el = button(label, action, item, index === step);
+            el.prepend(node("span", index < step ? "✓" : `${index + 1}.`, "step-number"));
+            el.disabled = index !== step;
+            if (index === step) el.setAttribute("aria-current", "step");
+            list.append(item);
+          });
+        }
+        function render() {
+          const active = document.activeElement;
+          const action = active?.dataset.action;
+          const actionGroup = active?.closest("#next-actions, #free-actions, #steps")?.id;
+          const tabId = active?.getAttribute("role") === "tab" ? active.id : null;
+          const current = view(state);
+          set("room-name", current.room);
+          set("context", current.context);
+          $("context").classList.toggle("practice", current.context === "Practice");
+          set("audience", `You are ${current.person} · ${current.audience}`);
+          set("prompt", `${current.prompt}>`);
+          set("waiting", current.waiting ? `? ${current.waiting}` : "");
+          $("waiting").hidden = !current.waiting;
+          set("tip", current.tip);
+          renderLog(current.rows);
+          const change = current.change;
+          $("change").hidden = !change;
+          $("change-empty").hidden = Boolean(change);
+          set("change-id", change ? "#" + change.id : "");
+          set("change-title", change?.title);
+          set("change-stage", change?.stage);
+          set("revision", change?.revision);
+          set("reviewer", change?.reviewer);
+          const stats = $("stats");
+          stats.replaceChildren();
+          current.stats.forEach(([label, value]) =>
+            stats.append(node("dt", label), node("dd", value)),
+          );
+          $("source-details").hidden = !current.source;
+          set("source-name", current.sourceName || "Deployed lesson (.fab)");
+          set("source-text", current.source);
+          renderActions(current);
+          renderScenario();
+          if (tabId) $(tabId)?.focus({ preventScroll: true });
+          else if (action && actionGroup) {
+            const buttons = [...$(actionGroup).querySelectorAll("button:not(:disabled)")];
+            (buttons.find((el) => el.dataset.action === action) || buttons[0] || input).focus({
+              preventScroll: true,
+            });
+          }
+        }
+        function complete() {
+          if (!input.value.trim()) {
+            draftId = waitingFor(state)?.id ?? null;
+            draftOrigin = origin();
+          }
+          const result = tab(state, input.value, input.selectionStart ?? input.value.length);
+          input.value = result.line;
+          input.focus({ preventScroll: true });
+          input.setSelectionRange(result.cursor, result.cursor);
+          set("hint", result.hint);
+          allowFocusTab = false;
+        }
+        input.addEventListener("keydown", (event) => {
+          if (event.key === "Escape") {
+            allowFocusTab = true;
+            set("hint", "Press Tab to leave the prompt.");
+          }
+          if (event.key === "Tab" && !event.shiftKey && !allowFocusTab) {
+            event.preventDefault();
+            complete();
+          }
+        });
+        input.addEventListener("blur", () => {
+          allowFocusTab = false;
+        });
+        input.addEventListener("input", () => {
+          if (!input.value.trim() || draftOrigin === undefined) {
+            draftId = waitingFor(state)?.id ?? null;
+            draftOrigin = origin();
+          }
+          allowFocusTab = false;
+          set("hint", "");
+        });
+        $("complete").addEventListener("click", complete);
+        $("entry").addEventListener("submit", (event) => {
+          event.preventDefault();
+          const line = input.value;
+          input.value = "";
+          send({ line, id: draftId });
+          draftId = undefined;
+          draftOrigin = undefined;
+          allowFocusTab = false;
+          input.focus({ preventScroll: true });
+        });
+        render();
+      })();
+    </script>
+  </body>
+</html>
