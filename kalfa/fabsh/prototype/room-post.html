@@ -1,0 +1,1721 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Did the room get the post?</title>
+    <style>
+      :root {
+        color-scheme: light;
+        font-family: ui-sans-serif, system-ui, sans-serif;
+        color: #24302f;
+        background: #f5f5f0;
+        --accent: #276e60;
+        --line: #dedfd7;
+        --muted: #64716d;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0 auto;
+        padding: 18px 20px 48px;
+        max-width: 1220px;
+      }
+      header {
+        margin-bottom: 14px;
+      }
+      .eyebrow {
+        color: var(--accent);
+        font-size: 12px;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+      }
+      h1 {
+        margin: 8px 0;
+        font-family: Georgia, serif;
+        font-weight: normal;
+        font-size: clamp(26px, 3vw, 38px);
+        line-height: 1.1;
+        letter-spacing: -0.035em;
+      }
+      h2 {
+        font-size: 20px;
+        margin: 0 0 12px;
+        font-weight: 650;
+      }
+      h3 {
+        font-size: 15px;
+        margin: 0;
+      }
+      p {
+        line-height: 1.55;
+        margin: 8px 0;
+      }
+      small,
+      .muted {
+        color: var(--muted);
+        font-size: 13px;
+      }
+      section {
+        margin-top: 20px;
+      }
+      .cards {
+        display: grid;
+        grid-template-columns: 1fr 1.15fr 1fr;
+        gap: 12px;
+        align-items: start;
+      }
+      .card,
+      .panel {
+        border: 1px solid var(--line);
+        background: #fff;
+        border-radius: 12px;
+        padding: 14px;
+        min-width: 0;
+      }
+      .card-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: start;
+        gap: 8px;
+        padding-bottom: 14px;
+        border-bottom: 1px solid var(--line);
+      }
+      .pill {
+        font-size: 12px;
+        color: var(--accent);
+        border: 1px solid #c6d9d2;
+        background: #eaf4ef;
+        border-radius: 99px;
+        padding: 4px 8px;
+        white-space: nowrap;
+      }
+      .off {
+        background: #f6eee0;
+        color: #765c36;
+        border-color: #e7d9bc;
+      }
+      .box {
+        border-bottom: 1px solid var(--line);
+        padding: 12px 0;
+        overflow-wrap: anywhere;
+      }
+      .box:last-child {
+        border-bottom: none;
+        padding-bottom: 0;
+      }
+      .row {
+        margin: 7px 0;
+        font-size: 14px;
+        line-height: 1.5;
+        overflow-wrap: anywhere;
+      }
+      .row strong {
+        font-weight: 650;
+      }
+      code {
+        font-family: ui-monospace, SFMono-Regular, monospace;
+        font-size: 0.9em;
+        overflow-wrap: anywhere;
+      }
+      input[type="text"] {
+        margin-bottom: 7px;
+        width: 100%;
+        padding: 10px;
+        border: 1px solid var(--line);
+        border-radius: 7px;
+        font: inherit;
+        font-size: 14px;
+      }
+      select {
+        font: inherit;
+        font-size: 14px;
+        padding: 7px;
+        border: 1px solid var(--line);
+        background: white;
+        border-radius: 7px;
+        max-width: 100%;
+      }
+      button {
+        background: #fff;
+        color: #24302f;
+        border: 1px solid #cdd3ce;
+        border-radius: 7px;
+        padding: 8px 11px;
+        cursor: pointer;
+        font: inherit;
+        font-size: 13px;
+        line-height: 1.35;
+        text-align: left;
+      }
+      button:hover:not(:disabled) {
+        border-color: var(--accent);
+        color: var(--accent);
+      }
+      button:focus-visible,
+      input:focus-visible,
+      select:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 3px;
+      }
+      button:disabled {
+        cursor: default;
+        opacity: 0.45;
+      }
+      .primary {
+        background: var(--accent);
+        color: white;
+        border-color: var(--accent);
+        font-weight: 650;
+      }
+      .primary:hover:not(:disabled) {
+        background: #20594e;
+        color: white;
+      }
+      .buttons {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      .stats {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 10px;
+        margin-bottom: 12px;
+      }
+      .stat {
+        background: #e9efea;
+        padding: 6px 12px;
+        border-radius: 9px;
+        font-size: 13px;
+        color: #38544c;
+      }
+      .stat b {
+        display: block;
+        font-variant-numeric: tabular-nums;
+        color: #24302f;
+        font-size: 23px;
+        line-height: 1.2;
+      }
+      .note {
+        margin: 6px 0 0;
+        background: #e9efea;
+        padding: 8px 12px;
+        min-height: 40px;
+        border-radius: 9px;
+        font-size: 14px;
+        color: #38544c;
+      }
+      .tabs {
+        display: flex;
+        overflow-x: auto;
+        gap: 6px;
+        margin: 0 0 6px;
+        padding: 2px 2px 7px;
+        scrollbar-width: thin;
+      }
+      .tabs button {
+        white-space: nowrap;
+      }
+      .guide {
+        position: sticky;
+        top: 0;
+        z-index: 4;
+        margin: 0 0 12px;
+        padding: 10px 12px;
+        border: 1px solid var(--line);
+        background: #fafbf7;
+        border-radius: 10px;
+        box-shadow: 0 2px 6px #24302f10;
+      }
+      .picker {
+        margin-left: auto;
+        font-size: 13px;
+      }
+      .guide-actions {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-height: 42px;
+      }
+      .guide-actions .primary {
+        min-width: 248px;
+      }
+      .guide-desc {
+        min-height: 25px;
+        font-size: 13px;
+        margin: 0;
+      }
+      .title-link {
+        color: inherit;
+        text-decoration: none;
+      }
+      .title-link:hover {
+        color: var(--accent);
+        text-decoration: underline;
+      }
+      .tabs [aria-selected="true"] {
+        color: var(--accent);
+        border-color: var(--accent);
+        background: #e9efea;
+        font-weight: 650;
+      }
+      .steps {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 5px;
+        margin: 8px 0;
+      }
+      .steps button {
+        max-width: 100%;
+      }
+      .controls {
+        display: grid;
+        grid-template-columns: 1fr 1fr 1fr;
+        gap: 18px;
+      }
+      .controls h3 {
+        margin-bottom: 8px;
+      }
+      .log {
+        padding-left: 18px;
+        margin: 8px 0 0;
+      }
+      .log li {
+        font-size: 13px;
+        margin: 6px 0;
+        line-height: 1.4;
+      }
+      details {
+        margin-top: 16px;
+      }
+      summary {
+        cursor: pointer;
+        font-weight: 650;
+      }
+      a {
+        color: var(--accent);
+      }
+      @media (max-width: 880px) {
+        .cards {
+          grid-template-columns: 1fr 1fr;
+        }
+        .cards .card:last-child {
+          grid-column: span 2;
+        }
+        .controls {
+          grid-template-columns: 1fr 1fr;
+        }
+      }
+      @media (max-width: 740px) {
+        .guide-actions {
+          flex-wrap: wrap;
+        }
+        .picker {
+          margin-left: 0;
+        }
+        .guide {
+          position: static;
+        }
+        .stat {
+          min-width: 0;
+          overflow-wrap: anywhere;
+        }
+      }
+      @media (max-width: 600px) {
+        body {
+          padding: 14px 12px 40px;
+        }
+        .guide-actions .primary {
+          min-width: 0;
+          flex: 1;
+        }
+        .guide-actions {
+          min-height: 48px;
+        }
+        .guide-desc {
+          min-height: auto;
+        }
+        .cards,
+        .controls {
+          grid-template-columns: 1fr;
+        }
+        .cards .card:last-child {
+          grid-column: auto;
+        }
+        .stat {
+          padding: 10px 8px;
+        }
+        .stat b {
+          font-size: 24px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="eyebrow">Fabsh · Throwaway model</div>
+      <h1>
+        <a class="title-link" href="https://github.com/kamp-us/tea-fabrika/issues/3785"
+          >Did the room get the post?</a
+        >
+      </h1>
+      <p>
+        One room, two MacBooks and a mini. Follow the post, Scout’s inbox and the bill. All three
+        computers and charges are simulated.
+      </p>
+    </header>
+    <main>
+      <section class="guide" aria-label="Guided sequence">
+        <div class="tabs" role="tablist" aria-label="Scenarios" id="tabs"></div>
+        <p class="guide-desc" id="scenarioDescription"></p>
+        <div class="guide-actions">
+          <button class="primary" id="nextStep" data-next>Next</button>
+          <button data-reset>Reset</button>
+          <small id="progress"></small>
+          <label class="picker"
+            >Case
+            <select id="picker" aria-label="Choose a case"></select
+          ></label>
+        </div>
+        <div id="last" class="note" aria-live="polite"></div>
+      </section>
+      <div class="stats" id="stats"></div>
+      <div class="cards" id="devices"></div>
+      <section class="panel">
+        <h2>Sequence steps</h2>
+        <div id="scenario" role="tabpanel" aria-label="Ordered steps"></div>
+      </section>
+      <section class="panel">
+        <h2>Free play</h2>
+        <p class="muted">
+          Pick a request on the sender’s MacBook. Pause between saving a post and delivering its
+          mention, or try the alternative offline queue. Reset to replay the guided example.
+        </p>
+        <div class="controls" id="controls"></div>
+      </section>
+      <details class="panel" open>
+        <summary>What happened in the model</summary>
+        <p class="muted">Observer history of all three computers.</p>
+        <ol class="log" id="history"></ol>
+      </details>
+    </main>
+
+    <!-- MODEL: pure data and reducer. No DOM, clock, network or storage. -->
+    <script>
+      const EXAMPLE = "# @scout check the release step";
+      const FIX = "# Release step fixed in c12";
+      const initial = (author = "Ada") => ({
+        laptop: {
+          author,
+          connected: true,
+          prompt: true,
+          line: EXAMPLE,
+          knownScout: "scout-1",
+          mode: "edit",
+          requests: [],
+          selected: null,
+          next: 1,
+        },
+        packets: [],
+        mini: {
+          awake: true,
+          flow: true,
+          scout: "scout-1",
+          mayMention: true,
+          alternateUse: false,
+          mayPost: true,
+          mayRead: true,
+          takesMention: true,
+          requests: [],
+          posts: [],
+          inbox: [],
+          turns: [],
+          nextScout: 2,
+        },
+        other: { name: author === "Ada" ? "Noor" : "Ada", posts: 0, connected: true },
+        history: ["Ada and Noor are in land-7. Ada has shared Scout with Noor."],
+      });
+      function queueResolutions(s) {
+        for (const request of s.laptop.requests) {
+          if (
+            request.state === "dispatched" &&
+            (!request.seen || request.seen.post === "unknown")
+          ) {
+            request.resolutionQueued = true;
+          }
+        }
+      }
+      function dispatchPacket(s, request) {
+        s.packets.push({ id: request.id, text: request.text });
+        request.text = null;
+        request.state = "dispatched";
+      }
+      function readOutcome(s, request) {
+        const record = recordFor(s, request.id);
+        const post = postFor(s, request.id);
+        if (!s.mini.mayRead) {
+          request.seen = null;
+          return "Room read unavailable. Outcome details hidden.";
+        }
+        request.seen = record
+          ? {
+              post: record.post,
+              mention: record.mention,
+              reason: record.reason,
+              deleted: Boolean(post?.deleted),
+            }
+          : { post: "unknown", mention: "unknown", reason: "No project record yet" };
+        return record
+          ? requestOutcomeText(request) + ". This check sends nothing."
+          : "No record yet. Arrival is still unknown.";
+      }
+      function requestOutcomeText(request) {
+        const seen = request.seen;
+        if (seen.post === "not posted") return "Not posted · final";
+        if (seen.post === "refused") return "Post refused · " + seen.reason;
+        const post = seen.deleted ? "Post deleted" : "Posted";
+        if (seen.mention === "none") return post;
+        const message = {
+          pending: "waiting for Scout’s inbox",
+          accepted: "Scout’s inbox accepted it",
+          refused: "Scout didn’t get it",
+        };
+        return post + " · " + message[seen.mention] + (seen.reason ? " · " + seen.reason : "");
+      }
+      const canUse = (mini) => mini.mayMention || mini.alternateUse;
+      function endPendingMentions(mini) {
+        if (canUse(mini)) return;
+        for (const r of mini.requests)
+          if (r.mention === "pending") {
+            r.mention = "refused";
+            r.reason = "Scout use was interrupted before delivery";
+          }
+      }
+      const reachable = (s) => s.laptop.connected && s.mini.awake;
+      const recordFor = (s, id) => s.mini.requests.find((r) => r.id === id);
+      const selectedFor = (s) => s.laptop.requests.find((r) => r.id === s.laptop.selected);
+      const postFor = (s, id) => s.mini.posts.find((p) => p.id === id);
+      const turnFor = (s, id) => s.mini.turns.find((t) => t.request === id);
+
+      function reduce(previous, action) {
+        const s = structuredClone(previous);
+        const a = s.laptop,
+          m = s.mini;
+        const selected = selectedFor(s);
+        const id = selected?.id;
+        const record = recordFor(s, id);
+        const post = postFor(s, id);
+        const turn = turnFor(s, id);
+        const packet = s.packets.find((p) => p.id === id);
+        const say = (message) => {
+          s.history.push(message);
+          return s;
+        };
+        if (
+          !m.awake &&
+          [
+            "flowDown",
+            "flowUp",
+            "revokeUse",
+            "grantUse",
+            "addUse",
+            "removeUse",
+            "revokeRead",
+            "grantRead",
+            "revokePost",
+            "grantPost",
+            "replaceScout",
+            "noMentionInput",
+          ].includes(action.type)
+        ) {
+          return say("Mini is stopped. That project action cannot run.");
+        }
+        switch (action.type) {
+          case "mode":
+            a.mode = action.value;
+            return say(
+              a.mode === "edit"
+                ? "Chosen offline behavior. Leave the line in the prompt."
+                : "Rejected alternative. Keep an offline waiting request.",
+            );
+          case "line":
+            a.line = action.value;
+            return s;
+          case "clear":
+            a.line = "";
+            return say("The prompt is clear. Nothing left the laptop.");
+          case "type":
+            if (a.prompt) a.line = EXAMPLE;
+            return say(
+              a.prompt
+                ? "The same words are back in the prompt."
+                : "Open the prompt before typing.",
+            );
+          case "select":
+            a.selected = action.id;
+            return s;
+          case "offline":
+            a.connected = false;
+            return say("The sender is offline. An earlier post may still arrive.");
+          case "online":
+            a.connected = true;
+            if (!m.awake) return say("The laptop is online. The mini is still stopped.");
+            a.knownScout = m.scout;
+            queueResolutions(s);
+            return say(
+              a.requests.some((r) => r.resolutionQueued)
+                ? "The laptop asks the mini to settle any missing answers. The words stay off the wire."
+                : "Back online. Reconnecting sends no post.",
+            );
+          case "close":
+            a.prompt = false;
+            a.line = "";
+            return say("Prompt closed. Unsent words disappear. Saved requests survive.");
+          case "open":
+            a.prompt = true;
+            return say("The prompt is open. Saved requests are available.");
+          case "restartAda":
+            a.prompt = false;
+            a.line = "";
+            a.connected = false;
+            return say("The laptop restarts. Saved requests survive.");
+          case "miniDown":
+            m.awake = false;
+            for (const t of m.turns) if (t.result === "running") t.result = "unknown";
+            return say(
+              "Mini stops. Claims without result proof become unknown. Durable records remain.",
+            );
+          case "miniUp":
+            m.awake = true;
+            if (a.connected) {
+              a.knownScout = m.scout;
+              queueResolutions(s);
+            }
+            return say("The mini recovers unfinished work, even while both laptops are away.");
+          case "flowDown":
+            m.flow = false;
+            return say("Room's flow is down. The mini can still keep posts.");
+          case "flowUp":
+            m.flow = true;
+            return say("Room's flow returns. It can decide new paid work separately.");
+          case "enter": {
+            if (!a.prompt || !a.line.trim()) return say("Open the prompt and enter a line.");
+            if (!a.line.trim().startsWith("#"))
+              return say("This prototype accepts only room posts starting with #.");
+            const mentions = a.line.split(/\s+/).filter((word) => word.includes("@"));
+            if (mentions.length > 1 || mentions.some((word) => word !== "@scout"))
+              return say("This example accepts one exact @scout token.");
+            if (!reachable(s) && a.mode === "edit")
+              return say("Offline · nothing sent. The line stays editable.");
+            const req = {
+              id: a.author.toLowerCase() + "/" + a.next++,
+              issuer: a.author + "’s MacBook",
+              text: a.line,
+              target: mentions.length ? a.knownScout : null,
+              mentionId: null,
+              state: "waiting",
+              resolutionQueued: false,
+              resolutionReady: false,
+              seen: null,
+            };
+            req.mentionId = req.target ? req.id + "/mention" : null;
+            a.requests.push(req);
+            a.selected = req.id;
+            a.line = "";
+            if (reachable(s)) {
+              dispatchPacket(s, req);
+              return say(req.id + " left the laptop. Waiting for a reply.");
+            }
+            return say(
+              req.id +
+                " waits privately before dispatch. It binds the last known Scout. Dispatch will recheck it.",
+            );
+          }
+          case "cancel":
+            if (selected?.state !== "waiting")
+              return say("Only the pre-dispatch wait can be canceled here.");
+            selected.state = "canceled";
+            selected.text = null;
+            return say(id + " canceled locally. Nothing can leave.");
+          case "dispatch":
+            if (selected?.state !== "waiting" || !reachable(s))
+              return say(
+                "Only a reachable project and an uncanceled waiting request permit dispatch.",
+              );
+            dispatchPacket(s, selected);
+            return say(
+              id + " dispatch won. Local cancellation is over. The original identity travels.",
+            );
+          case "losePacket":
+            if (selected?.state !== "dispatched" || !packet)
+              return say("No uncertain packet to lose.");
+            s.packets = s.packets.filter((p) => p.id !== id);
+            a.connected = false;
+            return say("The request was lost. All the sender knows is that the reply is missing.");
+          case "acceptPost": {
+            if (!m.awake || !packet || selected.state !== "dispatched")
+              return say("No dispatched packet is ready at the mini.");
+            s.packets = s.packets.filter((p) => p.id !== id);
+            if (record)
+              return say(
+                "Mini found the same request. It keeps the recorded outcome and adds no post.",
+              );
+            const saved = {
+              id,
+              issuer: selected.issuer,
+              target: selected.target,
+              mentionId: selected.mentionId,
+              post: m.mayPost ? "saved" : "refused",
+              mention: m.mayPost && selected.target ? "pending" : "none",
+              reason: m.mayPost ? null : "Room write refused",
+            };
+            m.requests.push(saved);
+            endPendingMentions(m);
+            if (m.mayPost)
+              m.posts.push({ id, sender: a.author, text: packet.text, deleted: false });
+            return say(
+              m.mayPost
+                ? selected.target
+                  ? "The mini saves the post and the intended Scout together. The reply hasn’t arrived."
+                  : "The mini saves one post without a mention. The reply hasn’t arrived."
+                : "The mini records a private refusal. The room stays unchanged.",
+            );
+          }
+          case "finishMention": {
+            if (!m.awake || !record || record.mention !== "pending")
+              return say("No unfinished saved mention for this request.");
+            const existing = m.inbox.find((entry) => entry.id === record.mentionId);
+            if (existing) {
+              record.mention = "accepted";
+              return say("Mini finds the original placement. It delivers nothing again.");
+            }
+            if (record.target !== m.scout || !canUse(m) || !m.takesMention) {
+              record.mention = "refused";
+              record.reason =
+                record.target !== m.scout
+                  ? "Original Scout no longer exists"
+                  : !canUse(m)
+                    ? "Use of Scout refused"
+                    : "Scout does not take mention";
+              return say("Mini records a private mention refusal. The room post stands.");
+            }
+            m.inbox.push({ id: record.mentionId, request: id, target: record.target });
+            record.mention = "accepted";
+            return say(
+              "Scout's original inbox accepts one mention with its stable id. This buys no turn.",
+            );
+          }
+          case "lookup":
+            if (!reachable(s) || !selected || selected.state !== "dispatched")
+              return say("Lookup needs the reachable project and a dispatched request.");
+            return say(readOutcome(s, selected));
+          case "resolve":
+            if (!reachable(s) || !selected?.resolutionQueued)
+              return say("Reconnect queues resolution for an uncertain dispatch.");
+            selected.resolutionQueued = false;
+            selected.resolutionReady = true;
+            if (record)
+              return say(
+                "Mini keeps the original recorded outcome. Its resolution reply is ready.",
+              );
+            m.requests.push({
+              id,
+              issuer: selected.issuer,
+              target: selected.target,
+              mentionId: selected.mentionId,
+              post: "not posted",
+              mention: "none",
+              reason: "Resolution won before post arrived",
+            });
+            return say(
+              "Mini saves final Not posted. A delayed original cannot post. The resolution reply is ready.",
+            );
+          case "resolveReply":
+            if (!reachable(s) || !selected?.resolutionReady)
+              return say("No resolution reply available on this link.");
+            selected.resolutionReady = false;
+            return say(readOutcome(s, selected));
+          case "loseResolveReply":
+            if (!selected?.resolutionReady) return say("No resolution reply to lose.");
+            selected.resolutionReady = false;
+            a.connected = false;
+            return say(
+              "Resolution reply lost. The mini's decision stays saved. Reconnect will ask again.",
+            );
+          case "revokeUse":
+            m.mayMention = false;
+            endPendingMentions(m);
+            return say(
+              canUse(m)
+                ? "One grant removed. Another keeps access open."
+                : "Scout use lost. Pending mentions end permanently.",
+            );
+          case "addUse":
+            m.alternateUse = true;
+            return say("Another grant allows Scout use. It cannot revive a refusal.");
+          case "removeUse":
+            m.alternateUse = false;
+            endPendingMentions(m);
+            return say(
+              canUse(m)
+                ? "Alternative grant removed. Another keeps access open."
+                : "Last grant lost. Pending mentions end permanently.",
+            );
+          case "grantUse":
+            m.mayMention = true;
+            return say("Scout use restored. Old final refusals remain final.");
+          case "revokeRead":
+            m.mayRead = false;
+            for (const r of a.requests) r.seen = null;
+            return say("The sender loses read access. Room words and outcome details are hidden.");
+          case "grantRead":
+            m.mayRead = true;
+            return say("The sender can read the room again. Look up the original result again.");
+          case "revokePost":
+            m.mayPost = false;
+            return say("The sender loses room write access. Future arrivals must check it.");
+          case "grantPost":
+            m.mayPost = true;
+            return say("The sender can post again. A prior refusal remains.");
+          case "replaceScout":
+            m.scout = "scout-" + m.nextScout++;
+            m.takesMention = true;
+            if (reachable(s)) a.knownScout = m.scout;
+            return say("The name @scout has a new id. Earlier requests still name the old id.");
+          case "noMentionInput":
+            m.takesMention = false;
+            return say("Scout does not take mention. The post can still stand.");
+          case "delete":
+            if (!m.awake || !post || post.deleted)
+              return say("No visible selected post to delete.");
+            post.deleted = true;
+            post.text = null;
+            if (record?.mention === "pending") {
+              record.mention = "refused";
+              record.reason = "Post deleted before delivery";
+            }
+            return say(
+              "Mini records deletion. The old id remains known. Resolution cannot restore this post.",
+            );
+          case "otherAway":
+            s.other.connected = !s.other.connected;
+            return say(
+              s.other.name +
+                (s.other.connected ? " is back online." : " closes the other MacBook."),
+            );
+          case "otherFix":
+            if (!m.awake || !s.other.connected)
+              return say("The other MacBook needs a connection to post.");
+            m.posts.push({
+              id: s.other.name.toLowerCase() + "/" + ++s.other.posts,
+              sender: s.other.name,
+              text: FIX,
+              deleted: false,
+            });
+            return say(
+              s.other.name + " posts the fix. The original question may already be out of date.",
+            );
+          case "paid":
+            if (!m.awake || !m.flow || record?.mention !== "accepted")
+              return say("No eligible flow action. An inbox receipt alone buys nothing.");
+            if (turn)
+              return say("This flow already owns turn " + turn.id + ". Recover its evidence.");
+            if (post?.deleted || !m.mayRead)
+              return say("No new paid turn. The post was deleted or current read is unavailable.");
+            if (!canUse(m) || record.target !== m.scout)
+              return say("No paid claim. Current access and agent identity must still pass.");
+            m.turns.push({
+              id: "turn/" + id,
+              request: id,
+              target: record.target,
+              payer: "Ada",
+              claim: "saved",
+              spend: null,
+              result: "running",
+            });
+            return say("Flow saves one paid claim. The model waits for result and cost proof.");
+          case "paidResult":
+            if (!m.awake || !turn) return say("No original claim available for a result.");
+            if (turn.result === "saved")
+              return say("This turn's result and cost are already saved.");
+            turn.result = "saved";
+            turn.spend = 0.2;
+            return say(
+              "Original turn reports a result and fake $0.20 cost. Existing claim is unchanged.",
+            );
+          case "paidReplay":
+            if (!m.awake || !turn) return say("No saved turn to recover.");
+            return say(
+              turn.result === "saved"
+                ? "Recovered the original result and cost. The charge is counted once."
+                : "Original claim exists. Result and cost are unknown. No second paid turn starts.",
+            );
+          default:
+            return s;
+        }
+      }
+    </script>
+    <!-- DISPLAY: the observer can operate each computer and compare their views. -->
+    <script>
+      const action = (type, label, value) => ({ type, label, value });
+      const steps = (...names) => names.map((x) => (typeof x === "string" ? actions[x] : x));
+      const actions = {
+        offline: action("offline", "Drop the sender’s link"),
+        online: action("online", "Reconnect the sender"),
+        type: action("type", "Type the example"),
+        clear: action("clear", "Clear line"),
+        enter: action("enter", "Press Enter"),
+        close: action("close", "Close prompt"),
+        open: action("open", "Open prompt"),
+        restartAda: action("restartAda", "Restart sender’s laptop"),
+        miniDown: action("miniDown", "Stop mini"),
+        miniUp: action("miniUp", "Restart mini"),
+        flowDown: action("flowDown", "Room's flow goes down"),
+        flowUp: action("flowUp", "Room's flow comes back"),
+        cancel: action("cancel", "Cancel private wait"),
+        dispatch: action("dispatch", "Dispatch waiting request"),
+        losePacket: action("losePacket", "Lose request before mini saves"),
+        acceptPost: action("acceptPost", "Original arrives at mini"),
+        finishMention: action("finishMention", "Mini finishes mention"),
+        lookup: action("lookup", "Read My requests"),
+        resolve: action("resolve", "Mini gets reconnect check"),
+        resolveReply: action("resolveReply", "Read the mini’s answer"),
+        loseResolveReply: action("loseResolveReply", "Lose the mini’s answer"),
+        revokeUse: action("revokeUse", "Revoke Scout use"),
+        grantUse: action("grantUse", "Restore Scout use"),
+        addUse: action("addUse", "Add another Scout-use grant"),
+        removeUse: action("removeUse", "Remove other Scout-use grant"),
+        revokeRead: action("revokeRead", "Revoke read access"),
+        grantRead: action("grantRead", "Restore read access"),
+        revokePost: action("revokePost", "Revoke write access"),
+        grantPost: action("grantPost", "Restore write access"),
+        replaceScout: action("replaceScout", "Replace Scout under same name"),
+        noMentionInput: action("noMentionInput", "Scout stops taking mentions"),
+        delete: action("delete", "Delete selected post"),
+        otherFix: action("otherFix", "Other laptop posts the fix"),
+        otherAway: action("otherAway", "Disconnect or reconnect other laptop"),
+        paid: action("paid", "Flow claims one fake paid turn"),
+        paidResult: action("paidResult", "Original turn reports result and cost"),
+        paidReplay: action("paidReplay", "Recover the same paid turn"),
+        edit: action("mode", "Use chosen offline behavior", "edit"),
+        queue: action("mode", "Use rejected private wait", "queue"),
+      };
+      const scenarios = [
+        {
+          title: "Unsent line",
+          description:
+            "Ada already knows she is offline. Keeping the line editable lets her reconsider after Noor's fix, but closing the prompt loses it.",
+          steps: steps("offline", "enter", "otherFix", "close", "online", "open"),
+        },
+        {
+          title: "Keep prompt open",
+          description:
+            "Ada keeps the unsent line. Noor posts a fix. Reconnect sends no post. A later Enter is Ada's deliberate choice.",
+          steps: steps(
+            "offline",
+            "enter",
+            "otherFix",
+            "online",
+            "enter",
+            "acceptPost",
+            "finishMention",
+            "lookup",
+          ),
+        },
+        {
+          title: "Resolve before arrival",
+          description:
+            "A missing reply may mean the request is still in transit. Lookup shows uncertainty. Reconnect automatically queues resolution on the mini. A delayed original then reaches the mini, but the final Not posted decision blocks it. Ada can press Enter deliberately again.",
+          steps: steps(
+            "enter",
+            "offline",
+            "online",
+            "lookup",
+            "resolve",
+            "acceptPost",
+            "resolveReply",
+            "type",
+            "enter",
+            "acceptPost",
+            "finishMention",
+            "lookup",
+          ),
+        },
+        {
+          title: "Arrival before resolve",
+          description:
+            "The same uncertain situation, with the opposite order. Ada reconnects and lookup finds no record, but the original reaches the mini before resolution. Resolution keeps the saved post and the mini finishes its mention once.",
+          steps: steps(
+            "enter",
+            "offline",
+            "online",
+            "lookup",
+            "acceptPost",
+            "resolve",
+            "offline",
+            "finishMention",
+            "online",
+            "resolve",
+            "resolveReply",
+          ),
+        },
+        {
+          title: "Lost resolution reply",
+          description:
+            "Mini records Not posted for the absent attempt. The reply is lost. Reconnect repeats resolution and returns the same final decision.",
+          steps: steps(
+            "enter",
+            "offline",
+            "online",
+            "lookup",
+            "resolve",
+            "loseResolveReply",
+            "miniDown",
+            "miniUp",
+            "online",
+            "resolve",
+            "acceptPost",
+            "resolveReply",
+          ),
+        },
+        {
+          title: "Before mention",
+          description:
+            "Mini saves a post while Ada is connected, but the reply disappears. Restart both machines. With Ada away, the mini finishes the original mention. Room posts also work while the shared flow is down.",
+          steps: steps(
+            "flowDown",
+            "enter",
+            "acceptPost",
+            "offline",
+            "restartAda",
+            "miniDown",
+            "miniUp",
+            "finishMention",
+            "online",
+            "open",
+            "resolve",
+            "resolveReply",
+            "flowUp",
+            "paid",
+            "paidResult",
+            "miniDown",
+            "miniUp",
+            "paidReplay",
+          ),
+        },
+        {
+          title: "After mention",
+          description:
+            "The mini already saved both records. Lose the reply and restart. Resolving and reading the original outcome must never make a second post, inbox placement or paid turn.",
+          steps: steps(
+            "enter",
+            "acceptPost",
+            "finishMention",
+            "offline",
+            "close",
+            "paid",
+            "paidResult",
+            "miniDown",
+            "miniUp",
+            "restartAda",
+            "online",
+            "open",
+            "resolve",
+            "resolveReply",
+            "paidReplay",
+          ),
+        },
+        {
+          title: "Both lids shut",
+          author: "Noor",
+          description:
+            "Noor mentions Ada’s Scout. Both laptops disconnect. The mini restarts, delivers once and runs one authorized example turn. Ada owns Scout and pays.",
+          steps: steps(
+            "enter",
+            "acceptPost",
+            "offline",
+            "otherAway",
+            "miniDown",
+            "miniUp",
+            "finishMention",
+            "paid",
+            "paidResult",
+            "online",
+            "resolve",
+            "resolveReply",
+            "otherAway",
+          ),
+        },
+        {
+          title: "Brief access gap",
+          author: "Noor",
+          description:
+            "Noor mentions Ada’s Scout. Ada removes and restores access before delivery. Only Noor sees the refusal. A fresh Enter can reach Scout.",
+          steps: steps(
+            "enter",
+            "acceptPost",
+            "revokeUse",
+            "grantUse",
+            "finishMention",
+            "lookup",
+            "type",
+            "enter",
+            "acceptPost",
+            "finishMention",
+            "lookup",
+          ),
+        },
+        {
+          title: "Unbroken alternate grant",
+          author: "Noor",
+          description:
+            "An alternate grant keeps effective Scout use open while the main grant is removed and restored. The original mention can proceed once.",
+          steps: steps(
+            "enter",
+            "acceptPost",
+            "addUse",
+            "revokeUse",
+            "grantUse",
+            "removeUse",
+            "finishMention",
+            "lookup",
+          ),
+        },
+        {
+          title: "Old destination",
+          description:
+            "Replace Scout before the mention is accepted. The new holder gets nothing from the original send. Deliberately repeat identical words to reach the new Scout.",
+          steps: steps(
+            "enter",
+            "acceptPost",
+            "replaceScout",
+            "finishMention",
+            "lookup",
+            "type",
+            "enter",
+            "acceptPost",
+            "finishMention",
+            "lookup",
+          ),
+        },
+        {
+          title: "Revoked, replaced",
+          description:
+            "Keep the post first. Revoke Scout use, finish a refused mention, restore permission and reuse the name. The refusal stays. Then Ada deliberately presses Enter again; the new line names the new Scout.",
+          steps: steps(
+            "enter",
+            "acceptPost",
+            "revokeUse",
+            "finishMention",
+            "lookup",
+            "grantUse",
+            "replaceScout",
+            "lookup",
+            "type",
+            "enter",
+            "acceptPost",
+            "finishMention",
+            "lookup",
+          ),
+        },
+        {
+          title: "Room write refused",
+          description:
+            "Ada loses write access while the original is in transit. The mini records a refusal. Restoring access cannot revive it. A fresh Enter can post.",
+          steps: steps(
+            "enter",
+            "revokePost",
+            "acceptPost",
+            "offline",
+            "grantPost",
+            "online",
+            "resolve",
+            "resolveReply",
+            "type",
+            "enter",
+            "acceptPost",
+            "finishMention",
+            "lookup",
+          ),
+        },
+        {
+          title: "Unsupported mention",
+          description:
+            "Scout does not take the mention input. The room post stays. A private refusal and no delivery or paid turn are the outcome.",
+          steps: steps("noMentionInput", "enter", "acceptPost", "finishMention", "lookup", "paid"),
+        },
+        {
+          title: "Delete before mention",
+          description:
+            "Deleting the post before inbox acceptance ends the pending mention. The old post stays deleted and never starts a paid turn.",
+          steps: steps("enter", "acceptPost", "delete", "finishMention", "lookup", "paid"),
+        },
+        {
+          title: "Delete before paid start",
+          description:
+            "The inbox receipt survives deletion. A new paid turn is refused. No charge.",
+          steps: steps("enter", "acceptPost", "finishMention", "delete", "paid", "lookup"),
+        },
+        {
+          title: "Delete after paid claim",
+          description:
+            "An existing turn may finish even after the post is deleted. Its result and charge stay attached to the original claim.",
+          steps: steps(
+            "enter",
+            "acceptPost",
+            "finishMention",
+            "paid",
+            "delete",
+            "paidResult",
+            "paidReplay",
+            "paid",
+          ),
+        },
+        {
+          title: "Delete and repeat",
+          description:
+            "Lose the reply after acceptance, then delete the post. Resolution finds the old result and does not restore the words. Enter again deliberately to create a distinct post.",
+          steps: steps(
+            "enter",
+            "acceptPost",
+            "finishMention",
+            "offline",
+            "delete",
+            "online",
+            "resolve",
+            "resolveReply",
+            "type",
+            "enter",
+            "acceptPost",
+            "finishMention",
+            "lookup",
+          ),
+        },
+        {
+          title: "Paid claim lost proof",
+          description:
+            "The flow owns one paid claim. Cut the mini before result proof arrives. Restart and recover the unknown claim. Starting again cannot spend twice.",
+          steps: steps(
+            "enter",
+            "acceptPost",
+            "finishMention",
+            "paid",
+            "miniDown",
+            "miniUp",
+            "paidReplay",
+            "paid",
+          ),
+        },
+        {
+          title: "Read loss",
+          description:
+            "Check who can see the result. Ada loses room read after acceptance. Noor still sees the room. Ada can recover the prior result after read is restored.",
+          steps: steps(
+            "enter",
+            "acceptPost",
+            "finishMention",
+            "lookup",
+            "revokeRead",
+            "lookup",
+            "grantRead",
+            "lookup",
+          ),
+        },
+        {
+          title: "Alternative · cancel",
+          description:
+            "Try the rejected queue. Cancel the waiting request after a restart. Then make a new request.",
+          steps: steps(
+            "offline",
+            "queue",
+            "enter",
+            "close",
+            "restartAda",
+            "otherFix",
+            "online",
+            "open",
+            "cancel",
+            "type",
+            "enter",
+            "acceptPost",
+            "finishMention",
+            "lookup",
+          ),
+        },
+        {
+          title: "Alternative · auto-send",
+          description:
+            "A saved private wait can dispatch after the prompt closes. This is the alternative to asking again on reconnect. Sending the old words may be surprising after Noor fixed the step.",
+          steps: steps(
+            "offline",
+            "queue",
+            "enter",
+            "close",
+            "otherFix",
+            "online",
+            "dispatch",
+            "acceptPost",
+            "finishMention",
+            "open",
+            "lookup",
+          ),
+        },
+      ];
+      const groups = [
+        {
+          title: "Sender’s laptop",
+          buttons: [
+            "offline",
+            "online",
+            "close",
+            "open",
+            "restartAda",
+            "type",
+            "clear",
+            "enter",
+            "cancel",
+            "dispatch",
+            "lookup",
+            "resolve",
+            "resolveReply",
+            "loseResolveReply",
+            "edit",
+            "queue",
+          ],
+        },
+        {
+          title: "Project mini",
+          buttons: [
+            "acceptPost",
+            "finishMention",
+            "losePacket",
+            "miniDown",
+            "miniUp",
+            "flowDown",
+            "flowUp",
+            "revokePost",
+            "grantPost",
+            "revokeRead",
+            "grantRead",
+            "delete",
+          ],
+        },
+        {
+          title: "Other laptop and Scout",
+          buttons: [
+            "otherFix",
+            "otherAway",
+            "revokeUse",
+            "grantUse",
+            "addUse",
+            "removeUse",
+            "replaceScout",
+            "noMentionInput",
+            "paid",
+            "paidResult",
+            "paidReplay",
+          ],
+        },
+      ];
+      let state = initial();
+      let tab = 0;
+      let progress = 0;
+      const byId = (id) => document.getElementById(id);
+      function esc(value) {
+        return String(value ?? "").replace(
+          /[&<>"']/g,
+          (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
+        );
+      }
+      const box = (title, content) =>
+        '<div class="box"><h3>' + esc(title) + "</h3>" + content + "</div>";
+      const row = (content) => '<div class="row">' + content + "</div>";
+      const code = (value) => "<code>" + esc(value) + "</code>";
+      const status = (good, yes, no) =>
+        '<span class="pill ' + (good ? "" : "off") + '">' + esc(good ? yes : no) + "</span>";
+      const button = (name, label = actions[name].label) =>
+        '<button data-action="' + esc(name) + '">' + esc(label) + "</button>";
+
+      function dispatch(a) {
+        state = reduce(state, a);
+        render();
+      }
+      function requestText(r) {
+        if (!state.mini.mayRead && r.state === "dispatched")
+          return "Outcome details withheld · room read unavailable";
+        if (r.state === "waiting") return "Waiting for project · cancel available";
+        if (r.state === "canceled") return "Canceled before dispatch";
+        if (!r.seen)
+          return (
+            "Reply missing · arrival unknown" +
+            (r.resolutionReady
+              ? " · answer ready"
+              : r.resolutionQueued
+                ? " · automatic resolution queued"
+                : "")
+          );
+        if (r.seen.post === "unknown") return "No record yet · still unknown";
+        return requestOutcomeText(r);
+      }
+      function render() {
+        const a = state.laptop,
+          m = state.mini;
+        const selected = selectedFor(state);
+        const visiblePosts = m.posts.filter((p) => !p.deleted);
+        byId("stats").innerHTML = [
+          [visiblePosts.length, "visible room posts"],
+          [m.inbox.length, "accepted mentions"],
+          [
+            m.turns.length +
+              " · " +
+              (m.turns.some((t) => t.spend === null)
+                ? "cost unknown"
+                : "$" + m.turns.reduce((sum, t) => sum + t.spend, 0).toFixed(2)),
+            "fake paid turns & spend",
+          ],
+        ]
+          .map(
+            ([value, label]) =>
+              '<div class="stat"><b>' + esc(value) + "</b>" + esc(label) + "</div>",
+          )
+          .join("");
+        const adaRequests = a.requests.length
+          ? a.requests
+              .map((r) =>
+                row(
+                  "<strong>" +
+                    code(r.id) +
+                    "</strong> · " +
+                    esc(requestText(r)) +
+                    (m.mayRead && r.target
+                      ? "<br><small>Original destination " + esc(r.target) + "</small>"
+                      : "") +
+                    (r.state === "waiting" && m.mayRead ? "<br>" + code(r.text) : ""),
+                ),
+              )
+              .join("")
+          : row("No saved requests.");
+        const adaPosts =
+          reachable(state) && a.prompt && m.mayRead
+            ? visiblePosts
+                .map((p) => row("<strong>" + esc(p.sender) + "</strong> · " + code(p.text)))
+                .join("") || row("Room empty.")
+            : row("Room is out of view.");
+        const sender =
+          '<article class="card"><div class="card-head"><div><h3>' +
+          a.author +
+          " · MacBook</h3><small>Sender · private updates</small></div>" +
+          status(reachable(state), "Reachable", "Offline") +
+          "</div>" +
+          box(
+            "Prompt",
+            '<div class="row">' +
+              (a.prompt ? "Open" : "Closed") +
+              "</div>" +
+              (a.prompt
+                ? '<input aria-label="Line in sender’s prompt" id="line" type="text" autocomplete="off" value="' +
+                  esc(a.line) +
+                  '">'
+                : "") +
+              '<div class="buttons">' +
+              button(a.prompt ? "enter" : "open") +
+              (a.prompt ? button("clear") + button("close") : "") +
+              "</div>",
+          ) +
+          box(
+            "Private requests (saved on laptop)",
+            adaRequests +
+              (a.requests.length
+                ? '<label class="row">Inspect request<br><select id="selected">' +
+                  a.requests
+                    .map(
+                      (r) =>
+                        '<option value="' +
+                        esc(r.id) +
+                        '"' +
+                        (r.id === a.selected ? " selected" : "") +
+                        ">" +
+                        esc(r.id) +
+                        "</option>",
+                    )
+                    .join("") +
+                  "</select></label>"
+                : "") +
+              (selected
+                ? '<div class="buttons">' +
+                  button(selected.state === "waiting" ? "cancel" : "lookup") +
+                  "</div>"
+                : ""),
+          ) +
+          box("Shared room view", adaPosts) +
+          "</article>";
+        const miniRecords = m.requests.length
+          ? m.requests
+              .map((r) =>
+                row(
+                  code(r.id) +
+                    " · Post " +
+                    esc(r.post) +
+                    " · Mention " +
+                    esc(r.mention) +
+                    "<br><small>" +
+                    esc(r.mentionId ?? "No mention") +
+                    (r.target ? " → " + esc(r.target) : "") +
+                    (r.reason ? " · " + esc(r.reason) : "") +
+                    "</small>",
+                ),
+              )
+              .join("")
+          : row("No project records.");
+        const mini =
+          '<article class="card"><div class="card-head"><div><h3>Project · Mac mini</h3><small>Hosts land-7 and Ada’s Scout</small></div>' +
+          status(m.awake, "Running", "Stopped") +
+          "</div>" +
+          box(
+            "Current project facts",
+            row(
+              "Room flow <strong>" +
+                (m.flow ? "running" : "down") +
+                "</strong> · @scout " +
+                code(m.scout),
+            ) +
+              row(
+                "" +
+                  a.author +
+                  " can write room: <strong>" +
+                  (m.mayPost ? "yes" : "no") +
+                  "</strong> · read room: <strong>" +
+                  (m.mayRead ? "yes" : "no") +
+                  "</strong> · use Scout: <strong>" +
+                  (canUse(m) ? "yes" : "no") +
+                  "</strong>",
+              ) +
+              row(
+                "Grant paths: " +
+                  (m.mayMention ? "main" : "main off") +
+                  " · " +
+                  (m.alternateUse ? "alternate" : "alternate off"),
+              ) +
+              row("Scout takes mention: <strong>" + (m.takesMention ? "yes" : "no") + "</strong>"),
+          ) +
+          box(
+            "Room records (shared)",
+            m.posts
+              .map((p) =>
+                row(
+                  "<strong>" +
+                    esc(p.sender) +
+                    "</strong> · " +
+                    (p.deleted ? "Deleted · words removed" : code(p.text)) +
+                    "<br><small>" +
+                    esc(p.id) +
+                    "</small>",
+                ),
+              )
+              .join("") || row("No posts."),
+          ) +
+          box(
+            "Recovery records (observer)",
+            "<small>Only the sender sees the private result.</small>" +
+              miniRecords +
+              (state.packets.length
+                ? row("Dispatch in transit: " + state.packets.map((p) => code(p.id)).join(", "))
+                : ""),
+          ) +
+          box(
+            "Scout inbox",
+            m.inbox
+              .map((i) =>
+                row(
+                  code(i.id) +
+                    " → " +
+                    code(i.target) +
+                    "<br><small>Inbox accepted the mention.</small>",
+                ),
+              )
+              .join("") || row("Empty."),
+          ) +
+          box(
+            "Separate flow turns",
+            m.turns
+              .map((t) =>
+                row(
+                  code(t.id) +
+                    " · " +
+                    esc(t.target) +
+                    "<br><small>Claim " +
+                    esc(t.claim) +
+                    " · agent owner pays: " +
+                    esc(t.payer) +
+                    " · fake cost " +
+                    (t.spend === null ? "unknown" : "$" + t.spend.toFixed(2)) +
+                    " · result " +
+                    esc(t.result) +
+                    "</small>",
+                ),
+              )
+              .join("") || row("No turn claimed."),
+          ) +
+          '<div class="box buttons">' +
+          button("acceptPost") +
+          button("finishMention") +
+          "</div></article>";
+        const other =
+          '<article class="card"><div class="card-head"><div><h3>' +
+          state.other.name +
+          " · MacBook</h3><small>Follows the same room.</small></div>" +
+          status(m.awake && state.other.connected, "Reachable", "Offline") +
+          "</div>" +
+          box(
+            "Shared room view",
+            (m.awake && state.other.connected
+              ? visiblePosts
+                  .map((p) => row("<strong>" + esc(p.sender) + "</strong><br>" + code(p.text)))
+                  .join("") || row("Room empty.")
+              : row("Project unavailable.")) +
+              row("<small>No waiting lines, private receipts or refusals appear here.</small>"),
+          ) +
+          '<div class="box buttons">' +
+          button("otherFix") +
+          "</div></article>";
+        byId("devices").innerHTML = sender + mini + other;
+        byId("last").textContent = state.history.at(-1);
+        const tabs = byId("tabs");
+        if (!tabs.innerHTML)
+          tabs.innerHTML = scenarios
+            .map(
+              (s, i) =>
+                '<button role="tab" id="tab-' +
+                i +
+                '" aria-controls="scenario" aria-selected="false" data-tab="' +
+                i +
+                '">' +
+                esc(s.title) +
+                "</button>",
+            )
+            .join("");
+        if (tabs.querySelectorAll)
+          tabs.querySelectorAll("button").forEach((b, i) => {
+            b.setAttribute("aria-selected", String(i === tab));
+            b.tabIndex = i === tab ? 0 : -1;
+          });
+        const scenario = scenarios[tab];
+        const picker = byId("picker");
+        if (!picker.options.length)
+          scenarios.forEach((item, i) => picker.add(new Option(item.title, i)));
+        picker.value = String(tab);
+        byId("scenarioDescription").textContent = scenario.description;
+        byId("progress").textContent =
+          progress === scenario.steps.length
+            ? "Complete"
+            : "Step " + (progress + 1) + " / " + scenario.steps.length;
+        const next = byId("nextStep");
+        next.textContent =
+          progress === scenario.steps.length
+            ? "Sequence complete"
+            : "Next · " + scenario.steps[progress].label;
+        next.disabled = progress === scenario.steps.length;
+        byId("scenario").innerHTML =
+          '<div class="steps">' +
+          scenario.steps
+            .map(
+              (a, i) =>
+                '<button data-step="' +
+                i +
+                '"' +
+                (progress !== i ? " disabled" : ' class="primary"') +
+                ">" +
+                (i < progress ? "✓ " : i + 1 + ". ") +
+                esc(a.label) +
+                "</button>",
+            )
+            .join("") +
+          "</div>";
+        byId("controls").innerHTML = groups
+          .map(
+            (g) =>
+              "<div><h3>" +
+              esc(g.title) +
+              '</h3><div class="buttons">' +
+              g.buttons.map((n) => button(n)).join("") +
+              "</div></div>",
+          )
+          .join("");
+        byId("history").innerHTML = state.history
+          .slice()
+          .reverse()
+          .map((h) => "<li>" + esc(h) + "</li>")
+          .join("");
+      }
+      document.addEventListener("click", (e) => {
+        const b = e.target.closest("button");
+        if (!b) return;
+        if (b.hasAttribute("data-tab")) {
+          tab = Number(b.dataset.tab);
+          progress = 0;
+          state = initial(scenarios[tab].author);
+          render();
+        } else if (b.hasAttribute("data-reset")) {
+          progress = 0;
+          state = initial(scenarios[tab].author);
+          render();
+        } else if (b.hasAttribute("data-next") || b.hasAttribute("data-step")) {
+          if (
+            progress >= scenarios[tab].steps.length ||
+            (b.hasAttribute("data-step") && Number(b.dataset.step) !== progress)
+          )
+            return;
+          const a = scenarios[tab].steps[progress++];
+          dispatch(a);
+          if (b.hasAttribute("data-step")) byId("nextStep").focus();
+        } else if (b.dataset.action) dispatch(actions[b.dataset.action]);
+      });
+      document.addEventListener("input", (e) => {
+        if (e.target.id === "line") state = reduce(state, { type: "line", value: e.target.value });
+      });
+      document.addEventListener("change", (e) => {
+        if (e.target.id === "picker") {
+          byId("tab-" + e.target.value).click();
+          byId("tab-" + tab).scrollIntoView({ block: "nearest", inline: "nearest" });
+        }
+        if (e.target.id === "selected") dispatch({ type: "select", id: e.target.value });
+      });
+      document.addEventListener("keydown", (e) => {
+        if (
+          e.target.matches('[role="tab"]') &&
+          ["ArrowRight", "ArrowLeft", "Home", "End"].includes(e.key)
+        ) {
+          e.preventDefault();
+          tab =
+            e.key === "Home"
+              ? 0
+              : e.key === "End"
+                ? scenarios.length - 1
+                : (tab + (e.key === "ArrowRight" ? 1 : -1) + scenarios.length) % scenarios.length;
+          progress = 0;
+          state = initial(scenarios[tab].author);
+          render();
+          byId("tab-" + tab).focus();
+        }
+        if (
+          e.ctrlKey &&
+          e.key.toLowerCase() === "c" &&
+          e.target.id === "line" &&
+          e.target.selectionStart === e.target.selectionEnd
+        ) {
+          e.preventDefault();
+          dispatch(actions.clear);
+          byId("line").focus();
+        }
+        if (e.key === "Enter" && e.target.id === "line") {
+          e.preventDefault();
+          dispatch(actions.enter);
+        }
+      });
+      render();
+    </script>
+  </body>
+</html>
