@@ -211,7 +211,8 @@ any other first word         a program to start    the room's flow    build --ti
 ### Actor requirements
 
 Declare a role where the script uses it. For example, the planned `catch_up.fab` declares `use @github` to call
-the listener's `catch_up` input. Each caller exposes [what its steps need](https://github.com/kamp-us/tea-fabrika/issues/3764)
+the listener's `catch_up` input. Each caller exposes
+[what its steps need](https://github.com/kamp-us/tea-fabrika/issues/3764#issuecomment-7882160675)
 without repeating their `use` lines. A declared role stays required even when an argument lets the script skip a
 read. Declaring a role or supplying an actor grants no permission.
 
@@ -223,8 +224,13 @@ watch_request --request 41 with { changes: @sandbox } as trial
 watch_request --request 42 as normal
 ```
 
-- `as` names a process. `with` supplies an actor for one step and its descendants. Only `trial` uses `@sandbox`.
-  It needs no project listener. If `@sandbox` fails its check, `trial` cannot fall back to the project.
+- `as` names a process. The `with` clause lets the script that owns `@sandbox` supply it to `trial` and its
+  descendants alone. The script wires a checked route only for the operations they declare for `changes`.
+  Kalfa checks the sender and permissions on every send. If `@sandbox` fails its check, `trial` cannot fall back
+  to the project.
+- `trial` needs no project listener. Its step uses `@changes` and cannot look up the caller's private `@sandbox`.
+  The binding adds no public forwarding input. Ending `trial` ends only the steps it owns. The borrowed listener
+  keeps running.
 - This caller inherits the need. It can name a local step `changes` without redirecting either call.
   The checker refuses `use @changes` and `as changes` in the same scope because both claim the name directly.
 - With no enclosing binding, `normal` needs `@changes` in the project's
@@ -243,16 +249,18 @@ watch_request --request 42 as normal
 
 ### Inspecting a program
 
-[`help` and `deps`](https://github.com/kamp-us/tea-fabrika/issues/3764) are ordinary programs. At the prompt each
-becomes a step in the room's flow. There is no automatic `--help` alias.
+[`help` and `deps`](https://github.com/kamp-us/tea-fabrika/issues/3764#issuecomment-7882160675) are ordinary programs
+in `/bin`. At the prompt each becomes a step in the room's flow. There is no automatic `--help` alias.
 
 These prompt examples assume `use land, try_once`. A script [brings in](#bringing-names-in) the programs it calls,
 including `help` and `deps`, as well as the scripts it inspects.
 
 - `help --program land` shows short help and lists each required role once. `help --process @land` describes
   the process named `land`.
-- `deps --program land` shows the path to each use and where its limits come from. For example, follow
-  `land → build → push → ChangeRequests` to the review watch. `deps --program try_once` shows the same need
+- `deps --program land` shows who uses what and where each limit comes from. The path
+  `land → build → push → changerequest` traces those uses to the review watch. A new run on the same open pull
+  request uses [the same branch writer](https://github.com/kamp-us/tea-fabrika/issues/3512#issuecomment-7729177149).
+  Each run keeps its own maximum age for review observations. `deps --program try_once` shows the same need
   through the same builder. An edge can pass the typed result to another step.
 
 Both programs check read access. For `--program`, they use the checker's declarations for the version the caller
@@ -296,9 +304,10 @@ depends on what each computer has saved. Closing the prompt leaves the request o
   On recovery, the same `t7` continues automatically as Ada once the other launch checks and current permissions
   allow it. If that listener is gone for good, `t7` ends and everyone in the room sees why.
 - If the project listener passed the launch check, check the holder of the chosen name again
-  [before first use](https://github.com/kamp-us/tea-fabrika/issues/3764). A replacement must meet the saved
-  requirements for the same work under current permissions. If its timing no longer fits, `land` keeps the builder's
-  work, shows why it is waiting and rechecks automatically. A stop or timeout ends the wait and the run.
+  [before first use](https://github.com/kamp-us/tea-fabrika/issues/3764#issuecomment-7882160675). A replacement
+  must meet the saved requirements for the same work under current permissions. If its timing no longer fits,
+  `land` keeps the builder's work, shows why it is waiting and rechecks automatically. A stop or timeout ends the
+  wait and the run.
   A saved request, watch or edge keeps its original recipient.
 - The [same restart rules](https://github.com/kamp-us/tea-fabrika/issues/3751#issuecomment-7861827335) cover
   the project's sync process, `@tracker`. It keeps its unfinished updates to GitHub. While it waits, Ada can still
@@ -325,8 +334,9 @@ depends on what each computer has saved. Closing the prompt leaves the request o
 - A name lives in a flow or at the top. A room scopes no names. Direct sends and edges look first among the
   flow's own steps, then at the top
   ([3594](https://github.com/kamp-us/tea-fabrika/issues/3494#issuecomment-7670136886)).
-- You send to a name in the place where it was given. A name started at a room's prompt takes inputs from whoever
-  holds `use` on that room. A script's steps take inputs only from that script. A full name such as `t7/builder` is
+- You send directly to a name in the place where it was given. A name started at a room's prompt takes inputs from
+  whoever holds `use` on that room. Only the owning script can address its private steps by name, even when it
+  [supplies one to a child](#actor-requirements). A full name such as `t7/builder` is
   for seeing (`ps`, `/proc`, the log), never for sending ([3580](https://github.com/kamp-us/tea-fabrika/issues/3571#issuecomment-7691006706)).
 - A script names every arg it takes on its `args` line. With `args --ticket`, a script can pass a ticket along without
   repeating where its type comes from. Before anything starts, the checker reads program declarations to find the
@@ -571,7 +581,7 @@ a project ticket and need no provider argument. An outside issue is brought into
 
 ### The seven words
 
-- The [seven words](https://github.com/kamp-us/tea-fabrika/issues/3764) fabsh reserves
+- The [seven words](https://github.com/kamp-us/tea-fabrika/issues/3764#issuecomment-7882160675) fabsh reserves
   are `ps`, `summon`, `pause`, `resume`, `stop`, `kill` and `exit`.
   A word adds nothing to a flow, and no program can take its name ([3610](https://github.com/kamp-us/tea-fabrika/issues/3607#issuecomment-7695866684)).
 - The test for a word: a word sends an input to something that always exists and leaves nothing in the room's flow.
@@ -685,7 +695,8 @@ a project ticket and need no provider argument. An outside issue is brought into
   result in 33 cases with separate databases, repeated deliveries and reopening both databases. It recorded the
   same actions with an ordinary reader as in the earlier trial. It did not run a builder, read live ticket history
   or sync with GitHub.
-- The [watch experiments](https://github.com/kamp-us/tea-fabrika/issues/3764) used simulated listeners.
+- The [watch experiments](https://github.com/kamp-us/tea-fabrika/issues/3764#issuecomment-7882160675) used
+  simulated listeners.
   The `with` and inspection examples show the working spelling. The [parser](https://github.com/kamp-us/tea-fabrika/issues/3774)
   and delivery to live listeners still need testing together.
 - The [recovery trials](https://github.com/kamp-us/tea-fabrika/blob/a5eb743e454d0557feb161ed836187b562793d9f/.kalfa/research/room-recovery/README.md)
