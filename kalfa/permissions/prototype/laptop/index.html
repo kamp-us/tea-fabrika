@@ -200,6 +200,7 @@
       overflow-wrap: anywhere;
     }
     .file .text {
+      white-space: pre-wrap;
       font:
         600 0.94rem ui-monospace,
         monospace;
@@ -294,10 +295,11 @@
         >Permission lab ·
         <a href="https://github.com/kamp-us/tea-fabrika/issues/3784">Laptop permissions</a></small
       >
-      <h1>What can Ada's laptop decide?</h1>
+      <h1>One Mac mini, two laptops</h1>
       <p>
-        Scout proposes two personal file changes. Step through a case and watch what each computer
-        can prove, even while Ada is offline.
+        You are Ada on your laptop. Noor is on another laptop. You both watch job t7 in land-7 on
+        the shared Mac mini, running with two fixes. Ada wants four fixes for her next fresh job.
+        What can her laptop decide on its own?
       </p>
       <small
         >Tryout only. The permissions are examples. Restart keeps the sample data in memory.</small
@@ -324,7 +326,7 @@
     <div class="cards">
       <section class="card wide">
         <div class="computer">
-          <h2>Private review</h2>
+          <h2>Ada’s private review</h2>
           <span id="reviewState"></span>
         </div>
         <div class="files" id="files"></div>
@@ -340,7 +342,7 @@
       </section>
       <section class="card">
         <div class="computer">
-          <h2>Project computer</h2>
+          <h2>Shared Mac mini</h2>
           <span>Observer view</span>
         </div>
         <p class="muted">Actual project facts, even while Ada is offline.</p>
@@ -362,512 +364,568 @@
       <div id="technical"></div>
     </details>
     <script id="logic">
-      // Pure in-memory rules for discussion. Stable references stand in for verified identities and relationships.
-      const IDs = {
-        ada: "person:a1",
-        scout: "agent:s1",
-        noor: "person:n1",
-        land: "file:l1",
-        profile: "file:p1",
-        template: "file:t1",
-        room: "room:r7",
-        home: "room:a-home",
-        bin: "room:a-bin",
-      };
-      const names = { [IDs.ada]: "Ada", [IDs.scout]: "Scout", [IDs.noor]: "Noor" };
+      // Pure, fictional state. Simulated verified identities and ordered project decisions.
       const both = ["land", "profile"];
-      const people = [IDs.ada, IDs.scout];
-      const newRights = () =>
-        Object.fromEntries(
-          people.map((id) => [
-            id,
-            Object.fromEntries(both.map((file) => [file, { read: true, write: true, epoch: 1 }])),
-          ]),
-        );
+      const script = (fixes) => "@reviewer: changes -> @builder.fix max " + fixes;
+      const originalProfile = "from /public/release use land, try_once";
+      const changedProfile = "from ~/bin use land\nfrom /public/release use try_once";
       const newState = () => ({
         online: true,
         mode: "local",
-        sender: people,
-        local: newRights(),
-        draftRead: true,
-        files: {
-          land: { id: IDs.land, rev: 1, text: "2 automatic fixes" },
-          profile: { id: IDs.profile, rev: 1, text: "No saved import" },
-        },
+        sender: "Ada",
+        request: 0,
+        nextRequest: 1,
+        originalActors: ["Ada", "Scout s1"],
+        share: null,
+        files: { land: { rev: 1, text: script(2) }, profile: { rev: 1, text: originalProfile } },
+        local: { read: true, suggest: true, epoch: 1 },
         project: {
           allowed: true,
           epoch: 1,
-          unrelated: 0,
           version: 1,
-          mayStart: true,
           dismissed: false,
-          runs: 0,
+          unrelated: 0,
+          mayStart: true,
+          runs: [],
         },
-        known: { allowed: true, epoch: 1, version: 1, dismissed: false },
-        next: 1,
+        known: null,
         offer: null,
-        receipts: {},
-        lastReceipt: null,
-        lastSubmitted: null,
         draft: null,
-        lose: false,
-        message: "Prepare a private offer to begin.",
         submitted: [],
+        decisions: {},
+        receipts: {},
+        refusals: {},
+        unknown: [],
+        lastReceipt: null,
+        lose: false,
+        loseProject: false,
+        next: 17,
+        message: "Both laptops use two fixes. Ada can ask Scout for a personal change.",
         log: [],
       });
-      const personal = (s, actors, permission) =>
-        actors.every((id) => both.every((f) => s.local[id]?.[f]?.[permission]));
-      const localEpochs = (s, actors) =>
-        JSON.stringify(actors.map((id) => both.map((f) => s.local[id]?.[f]?.epoch)));
-      const currentBase = (s) => JSON.stringify(both.map((f) => [s.files[f].id, s.files[f].rev]));
-      const needsProject = (s) => s.offer?.mode === "live";
-      const projectStatus = (s) => {
-        if (!needsProject(s))
-          return { now: "No project check needed", continuity: "Local checks only" };
-        if (!s.online)
-          return { now: "Unknown offline", continuity: "Unknown since the last check" };
-        return {
-          now: s.known.dismissed
-            ? "Scout dismissed on project"
-            : s.known.allowed
-              ? "Allowed at last check"
-              : "Denied at last check",
-          continuity:
-            !s.known.dismissed && s.known.epoch === s.offer.projectEpoch
-              ? "No break through last check"
-              : "Relevant permission changed",
+      const base = (s) => both.map((f) => s.files[f].rev).join(":");
+      const observe = (s) => {
+        s.known = {
+          epoch: s.project.epoch,
+          version: s.project.version,
+          allowed: s.project.allowed,
+          dismissed: s.project.dismissed,
         };
       };
-      const observable = (s) => ({
-        allowed: s.project.allowed,
-        epoch: s.project.epoch,
-        version: s.project.version,
-        dismissed: s.project.dismissed,
-      });
       const tell = (s, message) => {
         s.message = message;
         s.log.push(message);
         return s;
       };
+      const currentShare = (s) =>
+        s.share &&
+        s.share.request === s.request &&
+        s.share.rev === s.files.land.rev &&
+        s.sender === "Ada" &&
+        s.share.epoch === s.local.epoch &&
+        s.local.suggest &&
+        s.local.read;
+      const needsProject = (s) => s.offer?.mode === "live";
+      const localValid = (s) =>
+        s.offer &&
+        !s.offer.ended &&
+        s.local.read &&
+        s.local.suggest &&
+        s.offer.epoch === s.local.epoch &&
+        s.offer.base === base(s);
+      const projectValid = (s) =>
+        s.project.allowed &&
+        !s.project.dismissed &&
+        s.offer.projectEpoch === s.project.epoch &&
+        s.offer.projectVersion === s.project.version;
       const disclosure = (s) =>
-        !!s.offer &&
-        !s.offer.retired &&
+        localValid(s) &&
         !s.receipts[s.offer.id] &&
-        currentBase(s) === s.offer.base &&
-        personal(s, s.offer.actors, "read") &&
-        localEpochs(s, s.offer.actors) === s.offer.localEpochs &&
         (!needsProject(s) ||
           (s.online &&
-            s.known.allowed &&
+            s.known?.allowed &&
             !s.known.dismissed &&
-            s.known.epoch === s.offer.projectEpoch &&
-            s.known.version === s.offer.projectVersion));
-      // End the old review and release its private words. Keep only its identity and status.
-      const retire = (s) => {
-        if (s.offer && !s.receipts[s.offer.id]) {
-          s.offer.retired = true;
-          delete s.offer.texts;
-          s.draft = null;
-        }
-      };
-      const changed = (s) =>
-        s.offer &&
-        !s.offer.retired &&
-        !s.receipts[s.offer.id] &&
-        (!personal(s, s.offer.actors, "read") ||
-          !personal(s, s.offer.actors, "write") ||
-          localEpochs(s, s.offer.actors) !== s.offer.localEpochs ||
-          currentBase(s) !== s.offer.base ||
-          (needsProject(s) &&
-            s.online &&
-            (!s.known.allowed ||
-              s.known.dismissed ||
-              s.known.epoch !== s.offer.projectEpoch ||
-              s.known.version !== s.offer.projectVersion)));
-      const prepare = (s) => {
-        if (s.draft?.correction)
+            s.offer.projectEpoch === s.known.epoch &&
+            s.offer.projectVersion === s.known.version));
+      const hasCorrection = (s) => s.draft?.corrected;
+      const inScope = (s) => (s.offer?.submittedPair || s.draft)?.profile === changedProfile;
+      const unresolved = (s) => s.offer?.pending && !s.offer.ended && !s.receipts[s.offer.id];
+      const ask = (s, sender) => {
+        if (unresolved(s))
+          return tell(s, "Find the pending Save result before starting another request.");
+        if (hasCorrection(s))
           return tell(
             s,
-            "An entered correction is waiting. Accept it or discard the review first.",
+            "Keep or discard your private correction before starting another request.",
           );
-        retire(s);
-        if (!s.online) return tell(s, "Wait for Scout's verified private delivery.");
-        s.known = observable(s);
-        if (s.known.dismissed)
-          return tell(
-            s,
-            "Scout was dismissed on the project. The old agent cannot prepare another offer.",
-          );
-        // Scout is acting for Ada, and Noor remains part of a request he initiated.
-        if (!personal(s, s.sender, "read") || !personal(s, s.sender, "write")) {
-          return tell(
-            s,
-            "The request lacks permission for Ada’s files. Sharing a project room gives no personal access.",
-          );
-        }
-        if (s.mode === "live" && !s.project.allowed)
-          return tell(s, "The required template check is denied.");
-        const id = "save-" + s.next++;
-        s.offer = {
-          id,
-          actors: [...s.sender],
-          approver: IDs.ada,
-          mode: s.mode,
-          base: currentBase(s),
-          localEpochs: localEpochs(s, s.sender),
-          projectEpoch: s.known.epoch,
-          projectVersion: s.known.version,
-          texts: { land: "4 automatic fixes", profile: "from ~/bin use land" },
-          retired: false,
-        };
-        s.draft = { id, correction: null };
+        s.sender = sender;
+        s.request = s.nextRequest++;
+        s.refused = false;
+        s.originalActors = sender === "Ada" ? ["Ada", "Scout s1"] : ["Noor", "Scout s1"];
+        s.share = null;
+        s.offer = null;
+        s.draft = null;
         return tell(
           s,
-          "Verified private delivery. Both original files were readable to every sender. The pair has been validated and Ada alone may approve.",
+          sender === "Ada"
+            ? "Ada asks Scout in the room for four fixes in her usual workflow. Her message shares no files."
+            : "Noor asked Ada’s Scout. Ada receives no request to share her files.",
         );
       };
-      const commit = (s, approver) => {
-        const o = s.offer;
-        if (!o) return tell(s, "There is no offer to accept.");
-        if (approver !== o.approver) return tell(s, "Only Ada may answer this offer.");
-        if (s.receipts[o.id]) {
-          s.lastReceipt = o.id;
-          return tell(s, "Found the original result. No write or start was repeated.");
-        }
-        if (o.retired) return tell(s, "This offer has ended. Review again.");
-        if (
-          !personal(s, o.actors, "read") ||
-          !personal(s, o.actors, "write") ||
-          localEpochs(s, o.actors) !== o.localEpochs
-        ) {
-          retire(s);
-          return tell(s, "A personal permission changed. Neither file was saved. Review again.");
-        }
-        if (o.base !== currentBase(s)) {
-          retire(s);
+      const prepare = (s) => {
+        if (hasCorrection(s))
+          return tell(s, "Keep or discard your private correction before starting another review.");
+        if (!s.online) return tell(s, "Wait for Scout’s verified delivery.");
+        if (s.project.dismissed)
+          return tell(s, "Scout s1 is dismissed. No new suggestion can come from that ID.");
+        if (!currentShare(s))
           return tell(
             s,
-            "A personal file changed since review. Neither file was saved. Review again.",
+            "No matching permission to read this script revision. No file was disclosed.",
           );
-        }
-        if (needsProject(s)) {
-          if (!s.online)
-            return tell(s, "Wait for the required project check. Neither file changed.");
-          s.known = observable(s);
-          if (
-            !s.known.allowed ||
-            s.known.dismissed ||
-            s.known.epoch !== o.projectEpoch ||
-            s.known.version !== o.projectVersion
-          ) {
-            retire(s);
-            return tell(
-              s,
-              "The required project check has changed or is denied. Neither file was saved. Review again.",
-            );
-          }
-        }
-        // Exact pair and original operation result become visible together in this model.
-        for (const f of both)
-          s.files[f] = { ...s.files[f], rev: s.files[f].rev + 1, text: o.texts[f] };
-        s.files.land.validation = o.mode;
-        s.lastSubmitted = o.id;
-        s.submitted.push(o.id);
-        s.receipts[o.id] = {
-          issuer: IDs.ada,
-          files: Object.fromEntries(
-            both.map((f) => [f, { id: s.files[f].id, rev: s.files[f].rev }]),
-          ),
+        if (s.share.used)
+          return tell(s, "This request already used its share. Ask again to share another copy.");
+        if (s.mode === "live" && !s.project.allowed)
+          return tell(s, "The required project permission is denied.");
+        observe(s);
+        s.share.used = true;
+        s.offer = {
+          id: "save-" + s.next++,
+          actors: [...s.originalActors],
+          base: base(s),
+          epoch: s.local.epoch,
+          mode: s.mode,
+          projectEpoch: s.project.epoch,
+          projectVersion: s.project.version,
+          ended: false,
+          pending: false,
         };
+        s.draft = { land: script(4), profile: changedProfile, corrected: false };
+        return tell(
+          s,
+          "Scout delivered a suggestion for land. Ada’s laptop prepared the import switch locally. Scout never received the profile.",
+        );
+      };
+      const finish = (s) => {
+        const o = s.offer;
+        if (!localValid(s)) return tell(s, "Local checks denied. Neither file changed.");
+        if (!inScope(s))
+          return tell(
+            s,
+            "try_once is outside the request. Both files stay unchanged. Restore its source or handle it separately.",
+          );
+        if (needsProject(s) && (!o.pending || s.decisions[o.id] !== "approved" || !o.delivered))
+          return tell(s, "Waiting for the exact recorded project approval. Neither file changed.");
+        for (const f of both) s.files[f] = { rev: s.files[f].rev + 1, text: o.submittedPair[f] };
+        s.files.land.validation = o.mode;
+        s.receipts[o.id] = { issuer: "Ada", base: base(s), result: "Both files saved" };
         s.draft = null;
-        delete o.texts;
+        delete o.submittedPair;
         if (s.lose) {
           s.lose = false;
-          return tell(s, "Reply lost. Ada can look up this request's result.");
+          s.unknown.push(o.id);
+          return tell(s, "No save reply. Find the original result in My requests.");
         }
         s.lastReceipt = o.id;
-        return tell(s, "Both files saved together. No new project run.");
+        return tell(s, "Both files saved together. Only Ada’s next fresh job uses the new script.");
+      };
+      const save = (s) => {
+        const o = s.offer;
+        if (!o) return tell(s, "No offer to save.");
+        if (s.receipts[o.id]) {
+          s.lastReceipt = o.id;
+          s.unknown = s.unknown.filter((id) => id !== o.id);
+          return tell(s, "Found the original save result. No write was repeated.");
+        }
+        if (!localValid(s))
+          return tell(s, "Local checks denied or offer ended. Neither file changed.");
+        if (!inScope(s))
+          return tell(
+            s,
+            "try_once is outside this request. Your correction stays private. Neither file changed.",
+          );
+        if (!o.pending) {
+          o.pending = true;
+          o.submittedPair = { land: s.draft.land, profile: s.draft.profile };
+          s.submitted.push(o.id);
+          o.sent = !needsProject(s) || s.online;
+        }
+        if (needsProject(s) && !o.delivered)
+          return tell(
+            s,
+            "Ada has pressed Save. The project must decide this exact operation. Neither file changed.",
+          );
+        return finish(s);
+      };
+      const decide = (s) => {
+        const o = s.offer;
+        if (!o?.pending || !needsProject(s) || !o.sent)
+          return tell(s, "No submitted project save to decide. A preview is never approval.");
+        if (!s.decisions[o.id]) s.decisions[o.id] = projectValid(s) ? "approved" : "denied";
+        const approved = s.decisions[o.id] === "approved";
+        if (s.loseProject) {
+          s.loseProject = false;
+          return tell(
+            s,
+            "The project recorded its decision, but the reply was lost. Ada still needs that decision.",
+          );
+        }
+        return tell(
+          s,
+          approved
+            ? "The Mac mini recorded an approval for this exact Save. Delivery is separate."
+            : "The Mac mini denied the submitted Save. A past withdrawal still counts after restoration.",
+        );
+      };
+      const deliver = (s) => {
+        const o = s.offer;
+        if (!s.online)
+          return tell(s, "Connect to retrieve the exact project decision. Neither file changed.");
+        if (!o?.pending || !s.decisions[o.id])
+          return tell(s, "No recorded project decision for this save yet. Neither file changed.");
+        if (s.decisions[o.id] !== "approved") {
+          o.ended = true;
+          s.draft = null;
+          delete o.submittedPair;
+          return tell(s, "Project refusal found. The offer ended. Neither file changed.");
+        }
+        o.delivered = true;
+        return save(s);
       };
       const applyAction = (state, action) => {
         const s = structuredClone(state);
         if (action.startsWith("lookup:")) {
           const id = action.slice(7);
-          if (!s.receipts[id] || s.receipts[id].issuer !== IDs.ada)
-            return tell(s, "No matching receipt.");
+          if (s.refusals[id]?.issuer === "Ada") {
+            s.lastReceipt = id;
+            return tell(s, "Save refused. A new request needs a new decision.");
+          }
+          if (s.receipts[id]?.issuer !== "Ada")
+            return tell(
+              s,
+              s.submitted.includes(id)
+                ? "No final laptop result yet. Check the project decision."
+                : "No matching laptop receipt.",
+            );
+          s.unknown = s.unknown.filter((item) => item !== id);
           s.lastReceipt = id;
           return tell(
             s,
-            "Ada found the original save result. Current details have their own read checks.",
-          );
-        }
-        if (["local", "live", "noor", "ada"].includes(action) && s.draft?.correction) {
-          return tell(
-            s,
-            "An entered correction is waiting. Accept it or discard the review first.",
+            "Original result found. Showing the files requires a separate read check.",
           );
         }
         switch (action) {
           case "local":
-            s.mode = "local";
-            s.offer = null;
-            s.draft = null;
-            return tell(
-              s,
-              "Both files are Ada’s. Her laptop has everything it needs to check this edit.",
-            );
           case "live":
-            s.mode = "live";
-            s.offer = null;
-            s.draft = null;
+            if (s.offer || s.share) return tell(s, "Choose a case before starting a request.");
+            s.mode = action;
             return tell(
               s,
-              "This edit still depends on a team template. The project must check permission and version.",
+              action === "local"
+                ? "The delivered suggestion needs laptop checks only."
+                : "This example also requires a team template check at Save.",
             );
-          case "noor":
-            s.sender = [IDs.noor, ...people];
-            s.offer = null;
-            s.draft = null;
-            return tell(s, "Noor asked Ada's Scout. Noor remains in the sender chain.");
           case "ada":
-            s.sender = people;
-            s.offer = null;
-            s.draft = null;
-            return tell(s, "Ada asked her Scout.");
-          case "discard":
-            retire(s);
-            s.offer = null;
-            return tell(s, "Private review discarded. Neither file changed.");
+            return ask(s, "Ada");
+          case "noor":
+            return ask(s, "Noor");
+          case "share":
+            if (!s.request || s.sender !== "Ada" || s.refused)
+              return tell(s, "No private share choice is available for this sender.");
+            if (!s.online || s.project.dismissed || !s.local.read || !s.local.suggest)
+              return tell(s, "Cannot share now. No file was disclosed.");
+            if (s.share)
+              return tell(s, "This request already has its one share. Ask again for another copy.");
+            s.share = {
+              request: s.request,
+              rev: s.files.land.rev,
+              epoch: s.local.epoch,
+              used: false,
+            };
+            return tell(
+              s,
+              "Ada privately shared this revision of ~/bin/land.fab with Scout s1 once. The room sees no file. The profile stays on the laptop.",
+            );
+          case "refuse":
+            if (s.sender !== "Ada" || !s.request || s.share)
+              return tell(s, "No unanswered private share choice.");
+            s.refused = true;
+            return tell(s, "Ada declined privately. No permission or file was sent.");
           case "prepare":
             return prepare(s);
           case "review":
-            return prepare(s);
+            return ask(s, "Ada");
+          case "discard":
+            if (unresolved(s)) return tell(s, "Find the pending Save result before discarding.");
+            s.offer = null;
+            s.draft = null;
+            s.share = null;
+            s.request = 0;
+            return tell(s, "Private review discarded. Neither file changed.");
           case "disconnect":
             s.online = false;
-            return tell(s, "Disconnected. Ada can only rely on her local facts.");
+            if (needsProject(s) && s.draft) s.log = [];
+            return tell(s, "Ada is offline. Personal checks remain available.");
           case "connect":
             s.online = true;
-            s.known = observable(s);
-            return tell(s, "Connected. The project has returned a fresh check.");
+            if (unresolved(s) && localValid(s) && (!needsProject(s) || projectValid(s)))
+              s.offer.sent = true;
+            observe(s);
+            return tell(s, "Connected. A fresh preview check is available, with no new approval.");
           case "remove":
-            if (s.project.allowed) {
-              s.project.allowed = false;
+          case "restore": {
+            const allowed = action === "restore";
+            if (s.project.allowed !== allowed) {
+              s.project.allowed = allowed;
               s.project.epoch++;
             }
-            if (s.online) {
-              s.known = observable(s);
-              return tell(s, "The project returned an updated template check.");
-            }
-            return s;
-          case "restore":
-            if (!s.project.allowed) {
-              s.project.allowed = true;
-              s.project.epoch++;
-            }
-            if (s.online) {
-              s.known = observable(s);
-              return tell(s, "The project returned an updated template check.");
-            }
-            return s;
+            if (s.online) observe(s);
+            return s.online ? tell(s, "The template permission changed.") : s;
+          }
           case "unrelated":
             s.project.unrelated++;
             return s;
           case "template":
             s.project.version++;
-            if (s.online) {
-              s.known = observable(s);
-              return tell(s, "The project returned a different template version.");
-            }
+            if (s.online) observe(s);
             return s;
-          case "localRemove": {
-            const r = s.local[IDs.scout].land;
-            if (r.write) {
-              r.write = false;
-              r.epoch++;
-            }
-            return tell(s, "Scout's personal write permission on land ended.");
-          }
+          case "localRemove":
           case "localRestore": {
-            const r = s.local[IDs.scout].land;
-            if (!r.write) {
-              r.write = true;
-              r.epoch++;
+            const allowed = action === "localRestore";
+            if (s.local.suggest !== allowed) {
+              s.local.suggest = allowed;
+              s.local.epoch++;
             }
-            return tell(s, "Scout's personal permission is present again.");
-          }
-          case "replace":
-            s.files.land = { id: "file:replacement-" + s.next++, rev: 1, text: "1 automatic fix" };
-            return tell(s, "Ada replaced the script at the same path with a new file.");
-          case "hide":
-            s.draftRead = false;
-            s.local[IDs.ada].land.read = false;
-            s.local[IDs.ada].land.epoch++;
-            return tell(s, "Ada's local read access narrowed. Protected details are hidden.");
-          case "correct":
-            if (!disclosure(s)) return tell(s, "Wait for readable review details before editing.");
-            if (!s.draft) return tell(s, "There is no draft to correct.");
-            s.draft.correction = "3 automatic fixes";
-            s.offer.texts.land = s.draft.correction;
             return tell(
               s,
-              "Correction saved privately in the draft. The corrected pair has been checked again.",
+              allowed
+                ? "Scout’s local suggestion permission is restored. Old offers stay ended."
+                : "Scout’s local suggestion permission ended.",
+            );
+          }
+          case "replace":
+            s.files.land = { rev: s.files.land.rev + 1, text: script(1) };
+            return tell(
+              s,
+              "Ada replaced her script. A previous share or offer cannot follow the path.",
+            );
+          case "hide":
+            s.local.read = false;
+            s.local.epoch++;
+            s.log = [];
+            return tell(s, "Ada’s local read narrowed. Protected words are hidden.");
+          case "correct":
+          case "extra":
+          case "restoreExtra":
+            if (!disclosure(s) || s.offer.pending)
+              return tell(s, "A readable, unsubmitted draft is needed for this correction.");
+            s.draft.corrected = true;
+            if (action === "correct") s.draft.land = script(3);
+            if (action === "extra") s.draft.profile = "from ~/bin use land, try_once";
+            if (action === "restoreExtra") s.draft.profile = changedProfile;
+            return tell(
+              s,
+              action === "extra"
+                ? "Your try_once edit is in the draft. Restore it or change it separately before saving the pair."
+                : "Enter kept the correction in Ada’s private draft.",
             );
           case "draft":
             return tell(
               s,
               !s.draft
-                ? "No pending draft."
-                : !s.draftRead || !disclosure(s)
-                  ? "Draft exists. Its words are hidden."
-                  : "Private correction is available if entered.",
+                ? s.offer?.reviewEnded
+                  ? "Review ended. The private draft is gone."
+                  : "No pending draft."
+                : disclosure(s)
+                  ? "The private draft is available."
+                  : "The draft exists. Its words are hidden.",
             );
+          case "wrong":
+            return tell(s, "Only Ada may save her proposal. Noor cannot answer for her.");
+          case "accept":
+            return save(s);
+          case "decide":
+            return decide(s);
+          case "deliver":
+            return deliver(s);
           case "lose":
             s.lose = true;
-            return tell(s, "The next successful save reply will be lost.");
-          case "accept":
-            return commit(s, IDs.ada);
-          case "wrong":
-            return commit(s, IDs.noor);
+            return tell(s, "The next local save reply will be lost.");
+          case "loseProject":
+            s.loseProject = true;
+            return tell(s, "The next project decision reply will be lost.");
           case "restart":
             s.lastReceipt = null;
             s.online = false;
+            if (needsProject(s) && s.draft) s.log = [];
+            s.known = null;
             return tell(
               s,
-              "Simulated laptop restart. Kept local facts and request results. Fresh project evidence is unavailable.",
+              "Simulated restart. Private drafts and recorded results survive. Project evidence must be fetched.",
             );
-          case "lookup": {
-            const id = s.lastSubmitted;
-            if (!id || !s.receipts[id]) return tell(s, "No recorded success for this request.");
-            s.lastReceipt = id;
-            return tell(
-              s,
-              "Ada found the original save result. Current details have their own read checks.",
-            );
-          }
+          case "lookup":
+            return s.submitted.length
+              ? applyAction(s, "lookup:" + s.submitted.at(-1))
+              : tell(s, "No recorded operation result.");
           case "dismiss":
             s.project.dismissed = true;
-            if (s.online) {
-              s.known = observable(s);
-              return tell(s, "Scout was dismissed. The template grant is unchanged.");
-            }
-            return s;
+            if (s.online) observe(s);
+            return s.online ? tell(s, "Scout s1 was dismissed on the mini.") : s;
           case "launchAccess":
             s.project.mayStart = !s.project.mayStart;
-            if (s.online) return tell(s, "Project run permission changed.");
             return s;
           case "start":
-            if (!s.online) return tell(s, "A new project run waits for current project checks.");
+          case "noorStart":
             if (
-              !personal(s, [IDs.ada], "read") ||
+              (action === "start" && !s.online) ||
               !s.project.mayStart ||
               s.project.dismissed ||
-              (s.files.land.validation === "live" && !s.project.allowed)
+              (action === "start" &&
+                (!s.local.read || (s.files.land.validation === "live" && !s.project.allowed)))
             )
-              return tell(s, "Current launch checks denied. No job started.");
-            if (s.files.profile.text !== "from ~/bin use land")
-              return tell(s, "The profile has no saved land import.");
-            s.project.runs++;
+              return tell(s, "Current run checks could not admit the job. No charge.");
+            const who = action === "start" ? "Ada" : "Noor";
+            const fixes =
+              who === "Ada" && s.files.profile.text.includes("from ~/bin use land")
+                ? Number(s.files.land.text.at(-1))
+                : 2;
+            s.project.runs.push({ who, fixes });
             return tell(
               s,
-              "New run separately admitted on the project with the current script. The save receipt played no part.",
+              who + " starts a fresh job with " + fixes + " fixes. Job t7 stays at two.",
             );
           default:
             return s;
         }
       };
       const step = (state, action) => {
-        const next = applyAction(state, action);
-        if (changed(next)) {
-          retire(next);
-          if (action === "connect") {
+        const s = applyAction(state, action);
+        const o = s.offer;
+        if (!o || s.receipts[o.id]) return s;
+        const localLost = !localValid(s);
+        const projectLost = needsProject(s) && s.online && !projectValid(s);
+        if (localLost || projectLost) {
+          const hadDraft = !!s.draft;
+          s.draft = null;
+          // A sent Save may already have its own binding decision. Keep its exact pair
+          // sealed for result recovery only. This does not reopen or disclose the draft.
+          if (localLost || !o.pending || !o.sent) {
+            o.ended = true;
+            if (o.pending && !s.refusals[o.id])
+              s.refusals[o.id] = { issuer: "Ada", result: "Refused" };
+            delete o.submittedPair;
+          }
+          if (hadDraft) {
+            o.reviewEnded = true;
+            s.log = [];
             tell(
-              next,
-              next.known.dismissed
-                ? "Scout is no longer active. Neither file changed."
-                : !next.known.allowed
-                  ? "Template access was removed. Neither file changed."
-                  : next.known.epoch !== next.offer.projectEpoch
-                    ? "Access is back, but it was lost during the wait. Review again before saving."
-                    : "The project template changed during the wait. Review again before saving.",
+              s,
+              unresolved(s)
+                ? "Review ended. Private draft removed. Find the exact submitted Save decision."
+                : "Review ended. Private draft removed. Neither file changed.",
             );
           }
         }
-        return next;
+        return s;
       };
     </script>
     <script>
       const actions = {
-        "Local files": [
+        "Personal request": [
           ["local", "Use local files"],
-          ["live", "Use team template"],
+          ["live", "Require team template check"],
           ["ada", "Ada asks Scout"],
           ["noor", "Noor asks Scout"],
-          ["prepare", "Prepare offer"],
-          ["localRemove", "Remove Scout's personal write"],
-          ["localRestore", "Restore personal write"],
+          ["share", "Share this file once"],
+          ["refuse", "Decline privately"],
+          ["prepare", "Deliver suggestion"],
+          ["review", "Ask again"],
+          ["localRemove", "Withdraw Scout’s suggestion access"],
+          ["localRestore", "Restore suggestion access"],
           ["replace", "Replace script"],
-          ["hide", "Narrow Ada's read"],
+          ["hide", "Narrow Ada’s read"],
+        ],
+        "Private review": [
+          ["correct", "Enter 3 fixes"],
+          ["extra", "Enter edit to try_once"],
+          ["restoreExtra", "Restore try_once"],
+          ["draft", "Open draft"],
+          ["wrong", "Noor tries Save"],
+          ["accept", "Ada presses Save"],
+          ["discard", "Discard review"],
+          ["lose", "Lose local save reply"],
+          ["restart", "Restart laptop"],
+          ["lookup", "Find laptop save result"],
         ],
         Project: [
           ["disconnect", "Disconnect"],
           ["connect", "Reconnect and check"],
-          ["remove", "Remove template permission"],
-          ["restore", "Restore template permission"],
+          ["remove", "Withdraw template access"],
+          ["restore", "Restore template access"],
           ["unrelated", "Unrelated project change"],
-          ["template", "Replace template version"],
-          ["launchAccess", "Toggle project run permission"],
-          ["dismiss", "Dismiss Scout on the project"],
-        ],
-        "Private choice": [
-          ["correct", "Enter private correction"],
-          ["draft", "Open draft"],
-          ["wrong", "Noor accepts"],
-          ["accept", "Ada accepts"],
-          ["review", "Review again"],
-          ["discard", "Discard review and correction"],
-          ["lose", "Lose next save reply"],
-          ["restart", "Restart laptop"],
-          ["lookup", "Find original result"],
-          ["start", "Start a job with Scout"],
+          ["template", "Replace template"],
+          ["launchAccess", "Toggle run access"],
+          ["dismiss", "Dismiss Scout"],
+          ["decide", "Project decides Save"],
+          ["deliver", "Find project decision"],
+          ["loseProject", "Lose project decision reply"],
+          ["start", "Ada starts fresh job"],
+          ["noorStart", "Noor starts fresh job"],
         ],
       };
       const labels = Object.fromEntries(Object.values(actions).flat());
+      const request = ["ada", "share", "prepare"];
       const scenarios = [
         {
-          title: "Prepared local edit",
-          desc: "Prepare a change to two personal files. Disconnect and see if Ada can save it.",
-          steps: ["local", "prepare", "disconnect", "remove", "restore", "accept"],
+          title: "Two laptops, one mini",
+          desc: "Ada changes her next job. Noor and running t7 still use two fixes.",
+          steps: [...request, "accept", "start", "noorStart"],
         },
         {
-          title: "Remove and restore",
-          desc: "This edit needs a team template. Take access away and give it back while Ada is offline.",
+          title: "Prepared local edit",
+          desc: "Deliver a personal edit. Disconnect and withdraw unrelated team access.",
+          steps: [...request, "disconnect", "remove", "restore", "accept"],
+        },
+        {
+          title: "Withdrawal wins",
+          desc: "Ada presses Save. Withdraw and restore the required access before the project decides.",
           steps: [
             "live",
-            "prepare",
+            ...request,
+            "accept",
             "disconnect",
             "remove",
             "restore",
-            "accept",
+            "decide",
             "connect",
-            "accept",
-            "review",
-            "accept",
+            "deliver",
           ],
         },
         {
           title: "Unrelated project change",
-          desc: "Change another room. Repeat a permission Ada and Scout already have. Does the edit survive?",
-          steps: ["live", "prepare", "disconnect", "unrelated", "restore", "connect", "accept"],
-        },
-        {
-          title: "Noor's request",
-          desc: "Noor asks Ada’s Scout, then tries to answer for Ada. Check who can read and who can approve.",
-          steps: ["noor", "prepare", "ada", "prepare", "wrong", "accept"],
-        },
-        {
-          title: "Lost reply",
-          desc: "The laptop saved both files. Find the receipt after the path points to a new file and read access narrows.",
+          desc: "Another room changes. The exact submitted operation may still be approved.",
           steps: [
-            "prepare",
+            "live",
+            ...request,
+            "disconnect",
+            "unrelated",
+            "restore",
+            "connect",
+            "accept",
+            "decide",
+            "deliver",
+          ],
+        },
+        {
+          title: "Noor’s request",
+          desc: "Noor cannot share Ada’s copy or save for her.",
+          steps: ["noor", "share", "prepare", "ada", "share", "prepare", "wrong", "accept"],
+        },
+        {
+          title: "Lost laptop reply",
+          desc: "Find the original result after restart, replacing the script and narrowing read.",
+          steps: [
+            ...request,
             "lose",
             "accept",
             "restart",
@@ -879,45 +937,83 @@
           ],
         },
         {
-          title: "Private draft",
-          desc: "An entered correction survives a simulated restart. See which words can be opened while the project is offline.",
+          title: "Private draft after read loss",
+          desc: "Hide a private correction offline. When loss is confirmed, erase it. Restoring access does not bring it back.",
           steps: [
             "live",
-            "prepare",
+            ...request,
             "correct",
             "disconnect",
             "remove",
             "restart",
             "draft",
-            "accept",
             "connect",
+            "draft",
+            "restore",
             "draft",
             "accept",
           ],
         },
         {
           title: "Project dismissal",
-          desc: "Dismiss Scout after delivery. Try saving the personal edit, then starting a job that needs Scout.",
-          steps: ["prepare", "disconnect", "dismiss", "accept", "connect", "start", "prepare"],
+          desc: "Scout was dismissed after delivery. Ada can save the local edit, but cannot start a job with that Scout.",
+          steps: [...request, "disconnect", "dismiss", "accept", "connect", "start", "prepare"],
         },
         {
           title: "Dismissal during a live check",
-          desc: "Dismiss Scout before the next project check. The team template permissions stay the same.",
+          desc: "Dismiss Scout before the project decides Save.",
           steps: [
             "live",
-            "prepare",
+            ...request,
+            "accept",
             "disconnect",
             "dismiss",
-            "accept",
+            "decide",
             "connect",
-            "accept",
+            "deliver",
             "prepare",
           ],
         },
         {
           title: "Local access gap",
-          desc: "Removing and restoring Scout's personal write permission ends the old offer even with the mini online.",
-          steps: ["prepare", "localRemove", "localRestore", "accept", "review", "accept"],
+          desc: "Withdrawing and restoring suggestion access ends the old offer.",
+          steps: [
+            ...request,
+            "localRemove",
+            "localRestore",
+            "accept",
+            "review",
+            "share",
+            "prepare",
+            "accept",
+          ],
+        },
+        {
+          title: "Approval wins, reply lost",
+          desc: "Find the exact decision recorded before withdrawal. It can finish the submitted Save once.",
+          steps: [
+            "live",
+            ...request,
+            "accept",
+            "loseProject",
+            "decide",
+            "disconnect",
+            "remove",
+            "restart",
+            "connect",
+            "deliver",
+            "accept",
+          ],
+        },
+        {
+          title: "Other command on the same import",
+          desc: "Ada corrects land to three fixes and also changes try_once. Restore try_once before either file can save.",
+          steps: [...request, "correct", "extra", "accept", "restoreExtra", "accept", "start"],
+        },
+        {
+          title: "Local draft survives disconnect",
+          desc: "A local correction can be reopened after restart. No project read check is needed.",
+          steps: [...request, "correct", "disconnect", "restart", "draft", "accept"],
         },
       ];
       let state = newState(),
@@ -960,7 +1056,7 @@
       };
       const reset = () => {
         if (
-          state.draft?.correction &&
+          state.draft?.corrected &&
           !confirm("Discard the entered correction and reset this case?")
         )
           return false;
@@ -970,165 +1066,171 @@
         return true;
       };
       const fileCard = (s, f, canSee) => {
-        const readable = s.local[IDs.ada][f].read;
         const card = document.createElement("div");
         card.className = "file";
         card.dataset.file = f;
         const title = document.createElement("h3");
-        title.textContent = readable
+        title.textContent = s.local.read
           ? f === "land"
             ? "~/bin/land.fab"
             : "~/profile.fab"
           : "Protected file";
         const label = document.createElement("small");
-        label.textContent = readable ? "Current file" : "Current access denied";
+        label.textContent = "Current file";
         const current = document.createElement("div");
         current.className = "text";
-        current.textContent = readable ? s.files[f].text : "Details hidden";
+        current.textContent = s.local.read ? s.files[f].text : "Details hidden";
         const proposal = document.createElement("small");
-        proposal.textContent = "Proposed change";
+        proposal.textContent = "Private draft";
         const proposed = document.createElement("div");
         proposed.className = "text";
-        proposed.textContent = canSee
-          ? s.offer.texts[f]
-          : s.offer && !s.offer.retired && !s.receipts[s.offer.id]
-            ? "Waiting for readable details"
-            : "No active proposal";
+        proposed.textContent =
+          canSee && s.draft
+            ? s.draft[f]
+            : s.draft
+              ? "Exists · details hidden"
+              : s.offer?.reviewEnded
+                ? "Review ended"
+                : "No pending draft";
         card.append(title, label, current, proposal, proposed);
         return card;
       };
       const render = () => {
         const s = state,
           o = s.offer,
-          ps = projectStatus(s);
-        const canSee = disclosure(s);
-        const receipt = s.lastReceipt && s.receipts[s.lastReceipt];
-        const waiting = o && !o.retired && !s.receipts[o.id] && needsProject(s) && !s.online;
-        const ended = o?.retired;
+          canSee = disclosure(s);
         const saved = o && s.receipts[o.id];
-        const status =
-          saved && s.lastReceipt === o.id
-            ? "Save found"
-            : saved
-              ? "Reply unknown"
-              : ended
-                ? "Review ended"
-                : waiting
-                  ? "Waiting for the project"
-                  : o
-                    ? "Ready for Ada's choice"
-                    : receipt
-                      ? "Save found"
-                      : "No active review";
+        const waiting = o?.pending && !saved && !o.ended;
+        const hidden = !!s.draft && !canSee;
+        const status = saved
+          ? !s.unknown.includes(o.id)
+            ? "Saved"
+            : "Local reply unknown"
+          : o?.ended
+            ? "Review ended"
+            : waiting
+              ? "Waiting for project decision"
+              : hidden
+                ? "Draft kept. Reconnect to view it."
+                : o
+                  ? !inScope(s)
+                    ? "Extra change blocks both saves"
+                    : "Ready for Ada’s review"
+                  : s.share && !s.share.used
+                    ? "One script copy shared"
+                    : s.request
+                      ? "Request posted"
+                      : "No request yet";
         el("headline").textContent = status;
-        el("result").dataset.kind = ended
+        el("result").dataset.kind = o?.ended
           ? "ended"
-          : waiting || (saved && s.lastReceipt !== o.id)
+          : waiting || hidden || (saved && s.unknown.includes(o.id))
             ? "wait"
             : "normal";
         el("message").textContent = s.message;
-        el("reviewState").textContent = status;
+        el("reviewState").textContent =
+          o?.reviewEnded && !saved
+            ? "Review ended"
+            : hidden
+              ? "Words hidden"
+              : o?.pending && !saved && !o.ended
+                ? "Submitted"
+                : status;
         el("files").replaceChildren(...both.map((f) => fileCard(s, f, canSee)));
         rows("offer", [
+          ["Who asked", s.request ? s.originalActors.join(" → ") : "Nobody"],
           [
-            "Permission needed",
-            s.mode === "local"
-              ? "Personal checks only"
-              : "Personal checks + current template authority",
+            "Private share",
+            !s.local.read
+              ? "Details hidden"
+              : s.share
+                ? "land.fab · revision " + s.share.rev + " · Scout s1"
+                : s.sender === "Ada" && s.request && !s.refused
+                  ? "Share ~/bin/land.fab · revision " + s.files.land.rev + " with Scout s1?"
+                  : "None",
           ],
-          ["Who asked", s.sender.map((id) => names[id]).join(" → ")],
-          ["Who may approve", o ? "Ada alone" : "No prepared offer"],
           [
-            "Next choice",
-            ended
-              ? "Review again with fresh facts"
-              : waiting
-                ? "Reconnect and check"
-                : saved
-                  ? "Find original result"
-                  : o
-                    ? "Accept, correct or discard"
-                    : "Prepare an offer",
+            "Import change",
+            canSee && s.draft
+              ? !inScope(s)
+                ? "This would also move try_once. Restore its source to save."
+                : s.files.profile.text === changedProfile
+                  ? "The import is already in place."
+                  : "land moves from /public/release to ~/bin. try_once stays at /public/release."
+              : "Details available during an authorized review.",
           ],
+          ["Save", "Ada alone · both files together"],
         ]);
         el("connection").textContent = s.online ? "Connected" : "Offline";
         rows("laptop", [
           [
-            "Personal grants",
-            o
-              ? "For everyone · read " +
-                (personal(s, o.actors, "read") ? "allowed" : "denied") +
-                " · write " +
-                (personal(s, o.actors, "write") ? "allowed" : "denied")
-              : "Check each sender against both files",
+            "Ada’s next fresh job",
+            s.local.read
+              ? s.files.profile.text.includes("from ~/bin use land")
+                ? s.files.land.text.at(-1) + " fixes"
+                : "2 fixes"
+              : "Protected details",
           ],
-          ["Project check", ps.now],
-          ["Permission continuity", ps.continuity],
+          [
+            "Suggestion access",
+            s.local.suggest
+              ? currentShare(s)
+                ? "Allowed for selected script and request"
+                : "Requires a private one-time share"
+              : "Withdrawn",
+          ],
+          [
+            "Project needed",
+            o?.mode === "live"
+              ? "Yes, for exact Save"
+              : "No new project check after local delivery",
+          ],
           [
             "Private draft",
             s.draft
-              ? s.draftRead && canSee
-                ? s.draft.correction || "No entered correction"
+              ? canSee
+                ? inScope(s)
+                  ? "In scope"
+                  : "Extra try_once edit · kept"
                 : "Exists · words hidden"
               : "None",
           ],
           [
-            "Result lookup",
-            receipt
-              ? "Saved · " +
-                s.lastReceipt +
-                " · " +
-                both
-                  .map((f) =>
-                    s.local[IDs.ada][f].read
-                      ? f +
-                        " " +
-                        (receipt.files[f].id === s.files[f].id &&
-                        receipt.files[f].rev === s.files[f].rev
-                          ? "current"
-                          : "changed since save")
-                      : "details hidden",
-                  )
-                  .join(" · ")
+            "Laptop result",
+            s.lastReceipt
+              ? s.lastReceipt + (s.refusals[s.lastReceipt] ? " · refused" : " · both files saved")
               : "No result displayed",
           ],
         ]);
         rows("mini", [
+          ["Running job t7", "2 fixes · script captured when t7 started"],
+          ["Noor’s laptop", "2 fixes · Noor’s own copies"],
           [
-            "Template grant",
-            s.project.allowed ? "Allowed (sample grants)" : "Scout removed · denied",
+            "Fresh jobs begun",
+            s.project.runs.map((r) => r.who + ": " + r.fixes + " fixes").join(" · ") || "None",
           ],
-          ["Relevant permission history", "Revision " + s.project.epoch],
-          ["Template", "Version " + s.project.version],
+          ["Template permission", s.project.allowed ? "Allowed" : "Withdrawn"],
+          ["Scout s1", s.project.dismissed ? "Dismissed" : "Active"],
           [
-            "Scout on project",
-            s.project.dismissed ? "Dismissed · old ID ended" : "Active (example)",
+            "Save decision",
+            o && s.decisions[o.id] ? o.id + " · " + s.decisions[o.id] : "None recorded",
           ],
-          ["Unrelated updates", String(s.project.unrelated)],
-          ["New run permission", s.project.mayStart && !s.project.dismissed ? "Allowed" : "Denied"],
-          ["Project runs begun", String(s.project.runs)],
-          ["Ada's private data", "Held on her laptop"],
+          ["Private data", "No profile or private corrections held here"],
         ]);
         rows("technical", [
-          ["Offer ID", o?.id || "None"],
-          ["Sender IDs", s.sender.join(" → ")],
+          ["Request", String(s.request || "None")],
+          ["Original actors", s.originalActors.join(" → ")],
+          ["Exact save", o?.pending ? o.id : "Not submitted"],
           [
-            "Base revisions",
-            o
-              ? personal(s, o.actors, "read")
-                ? currentBase(s) === o.base
-                  ? "Both match"
-                  : "Changed"
-                : "Hidden"
-              : "None",
+            "Project preview",
+            s.online && s.known
+              ? "Checked through revision " + s.known.epoch + " · not approval"
+              : "No current proof",
           ],
           [
-            "Project evidence",
-            s.online && needsProject(s)
-              ? "Version " + s.known.version + " · authority revision " + s.known.epoch
-              : "No current project check",
+            "Stored result IDs",
+            [...Object.keys(s.receipts), ...Object.keys(s.refusals)].join(", ") || "None",
           ],
-          ["Stored result IDs", s.submitted.join(", ") || "None"],
         ]);
         el("log").replaceChildren(
           ...s.log
@@ -1205,20 +1307,20 @@
       render();
     </script>
     <details class="card">
-      <summary>Assumptions and open questions</summary>
+      <summary>What this example assumes</summary>
       <p>
         In this example, Scout’s dismissal ends all future use of his old agent ID on the project.
         His sample template grant is shown separately. A delivered local offer uses no new project
-        action. The run in this lab requires Scout. The real evidence protocol for dismissal is
-        still a design question. The laptop owns the personal permission history. The mini owns
-        template and project permission history. This comparison assumes the mini can return
-        verified evidence of relevant permission changes, tied to the template and all senders.
-        Current permission alone can miss a remove-and-restore.
+        action. The run in this lab requires Scout. This example uses a flag for dismissal. The
+        laptop owns the personal permission history. The mini owns template and project permission
+        history. This comparison assumes the mini can return verified evidence of relevant
+        permission changes, tied to the template and all senders. Current permission alone can miss
+        a remove-and-restore.
       </p>
       <p>
-        A remote check describes the project through that check. A later withdrawal may race the
-        local commit. The two computers have separate transactions. Choosing the required guarantee
-        and the real evidence protocol remains a design question.
+        An exact Save is ordered with withdrawals on the mini. Approval before withdrawal may finish
+        once, provided the laptop checks still pass. Withdrawal before decision ends the offer. The
+        two computers have separate transactions. Decision delivery can be retried.
       </p>
       <p>
         Opening a draft, disclosing protected proposal details, committing the pair, looking up a

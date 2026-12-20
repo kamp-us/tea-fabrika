@@ -10,14 +10,24 @@ The project computer goes away. Can Ada accept? These are throwaway experiments 
 
 ## Try it
 
-Open [index.html](./index.html) locally. It needs no install. Start with **Prepared local edit**, then **Remove and restore**. Run the same actions yourself under **Free play**. The project panel lets you see events that the disconnected laptop cannot.
+Download [try.html](./try.html) and open it locally. Both pages work on their own without an install. They use sample files in memory. No file on your laptop is read or changed.
 
-- In the first case all required permissions and validation inputs for the delivered pair are local. In the second, a restricted team template still needs a project check. The template is an example of a dependency.
-- Compare **Project dismissal** with **Dismissal during a live check**. This trial assumes a verified delivery survives Scout's dismissal if the laptop can finish every check itself. New calls still need an active Scout. This assumption is under discussion.
-- Try **Noor's request** and **Private draft**. A wrong responder leaves Ada's choice open. A needed check that cannot finish hides protected words. A known withdrawal ends the offer.
-- In **Lost reply**, find the original result after the file changes and access narrows. Start a new job with Scout. Watch the project run count.
+1. On Ada's laptop, preview exactly what Scout will see. **Share once** sends only that copy in the example. The profile stays here. Try **Cancel** instead and the copy stays here too.
+2. See the change from two fixes to four. Check which import moves. Choose **Edit** and enter three, or leave the count blank and press Enter. Repair the draft before saving. Escape drops only the unsubmitted correction. Try two to leave just the profile change.
+3. Choose **See Noor’s laptop** at any point. The same room and running job stay visible there. The question, profile, draft and save result do not. **Save** on Ada's laptop starts no job.
 
-The page assumes explicit personal permissions for Ada and Scout on both files, none for Noor. It uses sample facts for Identity, Permissions, validation and job admission. Its restart is in memory. Its project check and local save occur in one click. The last experiment below separates those events.
+This page tries one editable value. The [full correction study](https://github.com/kamp-us/tea-fabrika/tree/aa7bb32d15722b860d2c8262a506b83976c42147/kalfa/fabsh/prototype/edit) covers moving between lines. The price assumes the agent's existing turn covers the request. The choice and correction add no paid turn.
+
+## Try a failure
+
+Open [index.html](./index.html) locally for 13 cases. Start with **Two laptops, one mini**. Choose **Next** to advance. **Free play** lets you change the order. The observer can see the mini while the laptop is disconnected.
+
+- Compare **Prepared local edit** with **Withdrawal wins**. Only the second needs the team template. Restoring access does not revive an interrupted offer. Compare **Approval wins, reply lost** to reverse the order of events.
+- Compare **Project dismissal** with **Dismissal during a live check**. A verified personal suggestion already on the laptop can survive. A new call to that Scout cannot.
+- Try **Noor’s request** and **Other command on the same import**. A wrong responder leaves Ada’s choice open. Changing a second command stops both writes.
+- Compare **Private draft after read loss** with **Local draft survives disconnect**. In **Lost laptop reply**, look up the result after the file changes and access narrows.
+
+These pages simulate Identity, Permissions, validation and job admission. A restart in the second page keeps state in memory. The last experiment below actually closes and reopens two databases. The history and ordering experiments start with sample grants already in place to isolate timing. The disclosure experiment and the pages try the narrower personal choice.
 
 ## Run the experiments
 

@@ -1,0 +1,592 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>My next land · fabsh tryout</title>
+    <style>
+      :root {
+        color-scheme: light;
+        background: #f5f5f1;
+        color: #182023;
+        font:
+          15px/1.5 system-ui,
+          sans-serif;
+        --turn: #b7cfff;
+        --muted: #aebbc5;
+        --line: #39424b;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+      }
+      main {
+        max-width: 960px;
+        padding: 30px 24px;
+        margin: 0 auto;
+      }
+      header,
+      .bar,
+      .actions,
+      .foot {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 10px;
+      }
+      header {
+        justify-content: space-between;
+        margin-bottom: 14px;
+      }
+      header p {
+        font-weight: 550;
+        margin: 0;
+      }
+      button,
+      input {
+        font: inherit;
+        color: inherit;
+        cursor: pointer;
+      }
+      button {
+        border: 0;
+        border-radius: 4px;
+        background: transparent;
+        padding: 5px 8px;
+      }
+      header button,
+      .foot button {
+        text-decoration: underline;
+        text-underline-offset: 3px;
+      }
+      button:hover,
+      summary:hover {
+        background: #ffffff12;
+      }
+      button:focus-visible,
+      summary:focus-visible,
+      input:focus-visible,
+      #prompt:focus-visible {
+        outline: 2px solid currentColor;
+        outline-offset: 3px;
+      }
+      #prompt:focus-visible {
+        outline: none;
+      }
+      #prompt:focus-visible .cursor {
+        outline: 2px solid var(--turn);
+        outline-offset: 2px;
+      }
+      .primary:focus-visible {
+        outline-color: var(--turn);
+      }
+      .actions button {
+        min-height: 36px;
+      }
+      .code strong {
+        background: #ffffff21;
+        color: #fff;
+        border-radius: 2px;
+      }
+      #issue {
+        margin-top: 6px;
+        color: #ffd1b5;
+      }
+      button:disabled {
+        opacity: 0.55;
+        cursor: default;
+      }
+      .terminal {
+        color: #e3eaf0;
+        background: #171c21;
+        font:
+          14px/1.65 ui-monospace,
+          "SFMono-Regular",
+          Menlo,
+          Consolas,
+          monospace;
+        overflow-wrap: anywhere;
+        border-radius: 8px;
+        box-shadow: 0 4px 12px #24313a16;
+        overflow: hidden;
+      }
+      .bar {
+        background: #252c33;
+        justify-content: space-between;
+        padding: 9px 18px;
+        color: #d5dfe6;
+      }
+      .pane {
+        min-height: 350px;
+        display: flex;
+        flex-direction: column;
+        padding: 20px 18px 16px;
+      }
+      .history {
+        flex: 1;
+        margin: 0 0 16px;
+      }
+      .row {
+        display: grid;
+        grid-template-columns: 5ch 7ch 1ch minmax(0, 1fr);
+        gap: 1ch;
+        align-items: start;
+        margin-bottom: 5px;
+      }
+      .time,
+      .dim {
+        color: var(--muted);
+      }
+      .ada {
+        color: #e5b28c;
+      }
+      .scout,
+      .t7 {
+        color: #f1d1b9;
+      }
+      .noor {
+        color: #90d5cc;
+      }
+      .private {
+        color: #e3eaf0;
+      }
+      #decision {
+        margin-top: 9px;
+      }
+      .waiting {
+        border-top: 1px solid var(--line);
+        padding-top: 13px;
+      }
+      .question {
+        color: var(--turn);
+        font-weight: 600;
+        margin: 0 0 10px;
+      }
+      .question::before {
+        content: "? ";
+      }
+      .body {
+        margin-left: 2ch;
+      }
+      p {
+        margin: 0 0 7px;
+      }
+      .actions {
+        margin-top: 12px;
+      }
+      .primary {
+        background: var(--turn);
+        color: #16223a;
+        font-weight: 600;
+      }
+      .primary:hover {
+        background: #dce6ff;
+      }
+      .secondary {
+        border: 1px solid #66727b;
+      }
+      .diff {
+        margin: 14px 0 11px;
+      }
+      .file {
+        color: #d7e1e7;
+        padding: 5px 8px;
+        background: #252c33;
+      }
+      .code {
+        white-space: pre-wrap;
+        padding: 4px 8px;
+      }
+      .minus {
+        background: #382b2d;
+        color: #f0c3b8;
+      }
+      .plus {
+        background: #20333e;
+        color: #c9e9f3;
+      }
+      summary {
+        cursor: pointer;
+        width: fit-content;
+        color: var(--muted);
+        padding: 3px 0;
+      }
+      details {
+        margin: 11px 0;
+      }
+      pre {
+        white-space: pre-wrap;
+        font: inherit;
+        margin: 7px 0 17px;
+        overflow-wrap: anywhere;
+      }
+      #fixes {
+        width: 6ch;
+        font: inherit;
+        padding: 1px 3px;
+        color: white;
+        background: #252c33;
+        border: 1px solid #66727b;
+        border-radius: 4px;
+      }
+      #prompt {
+        padding: 12px 0 0;
+        margin-top: auto;
+        color: #e3eaf0;
+      }
+      .cursor {
+        display: inline-block;
+        width: 0.6ch;
+        background: #b0bac3;
+        height: 0.95em;
+        vertical-align: -0.13em;
+      }
+      .foot {
+        justify-content: space-between;
+        margin-top: 9px;
+        color: #4d5b60;
+        font-size: 13px;
+      }
+      @media (max-width: 550px) {
+        main {
+          padding: 16px 8px;
+        }
+        header {
+          padding: 0 6px;
+        }
+        .terminal {
+          font-size: 12px;
+        }
+        .pane,
+        .bar {
+          padding-left: 10px;
+          padding-right: 10px;
+        }
+        .row {
+          gap: 0.6ch;
+        }
+        .body {
+          margin-left: 0;
+        }
+        .row {
+          margin-bottom: 3px;
+        }
+        .actions button {
+          min-height: 42px;
+        }
+        #fixes {
+          font-size: 16px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <p id="who">Your laptop · Ada</p>
+        <button id="switch" type="button">See Noor’s laptop</button>
+      </header>
+      <section class="terminal" aria-label="fabsh">
+        <div class="bar"><span>fabsh · land-7</span><span class="dim">Mac mini</span></div>
+        <div class="pane">
+          <div id="history" class="history"></div>
+          <div id="decision" aria-live="polite"></div>
+          <div
+            id="prompt"
+            tabindex="0"
+            aria-label="land-7 prompt. Tab to choose the waiting answer."
+          >
+            land-7&gt; <span class="cursor" aria-hidden="true"></span>
+          </div>
+        </div>
+      </section>
+      <div class="foot">
+        <span>Tryout · choose with Tab and Enter, or click</span
+        ><button id="reset" type="button">Replay</button>
+      </div>
+    </main>
+    <script>
+      // Throwaway tryout. Can Ada give one file to Scout and privately
+      // decide what her next land will do without changing the shared run?
+      const initial = () => ({ step: "share", fixes: "4", view: "ada", editing: false });
+      const validCount = (text) =>
+        /^[0-9]+$/.test(text) && Number.isSafeInteger(Number(text)) && Number(text) > 0;
+      function transition(s, action) {
+        if (action.type === "reset") return initial();
+        if (action.type === "switch")
+          return { ...s, view: s.view === "ada" ? "noor" : "ada", editing: false };
+        if (s.view !== "ada") return s;
+        if (s.step === "share" && action.type === "share") return { ...s, step: "review" };
+        if (s.step === "share" && action.type === "decline") return { ...s, step: "declined" };
+        if (s.step !== "review") return s;
+        if (action.type === "edit") return { ...s, editing: true };
+        if (s.editing && action.type === "keep")
+          return { ...s, editing: false, fixes: action.fixes };
+        if (s.editing && action.type === "back") return { ...s, editing: false };
+        if (action.type === "save" && !s.editing && validCount(s.fixes))
+          return { ...s, step: "saved" };
+        if (action.type === "cancel" && !s.editing) return { ...s, step: "cancelled" };
+        return s;
+      }
+
+      const oldProfile = "from /public/release use land, try_once";
+      const newProfile = "from ~/bin use land\nfrom /public/release use try_once";
+      const limit = (n) => "@reviewer: changes  -> @builder.fix max " + n;
+      const script = (n) =>
+        [
+          "// land.fab: one ticket to a merged pull request",
+          "from /packs/fabrika use build, ci, review, deliver",
+          "",
+          "args   --ticket build.ticket",
+          "       --builder build.by",
+          "       --reviewer review.by",
+          "inputs fix builder.fix",
+          "outputs done    { head }",
+          "        stopped {}",
+          "",
+          "build --ticket $ticket --by $builder as builder",
+          "ci as ci",
+          "review --by $reviewer as reviewer",
+          "deliver as merger",
+          "",
+          "@builder: pushed    -> @ci.check",
+          "@builder: stuck     -> @builder.fix { notes: why } max 1",
+          "                       then -> stopped!",
+          "@ci: passed         -> @reviewer.check",
+          "@ci: failed         -> @builder.fix { notes: why } max 3 per @reviewer: changes",
+          "                       then -> stopped!",
+          "@ci: canceled       -> stopped!",
+          limit(n),
+          "                       then -> ? -> @builder.fix",
+          "@reviewer: approved -> @merger.ready",
+          "@reviewer: stuck    -> stopped!",
+          "@merger: landed     -> done!",
+          "@merger: failed     -> @builder.fix { notes: why } max 1",
+          "                       then -> stopped!",
+          "@merger: replaced   -> @ci.check max 3",
+          "                       then -> stopped!",
+          "@merger: withdrawn  -> stopped!",
+        ].join("\n");
+      function row(time, name, sign, words, kind = "") {
+        return (
+          '<div class="row ' +
+          kind +
+          '"><span class="time">' +
+          time +
+          '</span><span class="' +
+          name.replace(" ", "-") +
+          '">' +
+          name +
+          "</span><span>" +
+          sign +
+          "</span><span>" +
+          words +
+          "</span></div>"
+        );
+      }
+      const shared =
+        row("10:04", "ada", "&gt;", "land --ticket 7 --builder @forge --reviewer @scout as t7") +
+        row("10:08", "t7", "·", "builder: running") +
+        row("10:09", "noor", "#", "@ada I'll watch CI.") +
+        row("10:10", "ada", "#", "@scout make four automatic fixes my default for land.");
+      let state = initial();
+      const prompt = document.querySelector("#prompt");
+      const decision = document.querySelector("#decision");
+      function dispatch(action) {
+        state = transition(state, action);
+        render();
+        if (state.editing) {
+          const input = document.querySelector("#fixes");
+          input.focus();
+          input.select();
+        } else if (action.type === "switch") document.querySelector("#switch").focus();
+        else {
+          prompt.focus({ preventScroll: true });
+          const item = decision.firstElementChild || prompt;
+          item.scrollIntoView({ block: "nearest" });
+        }
+      }
+      function action(id, text, primary = false) {
+        return (
+          '<button id="' +
+          id +
+          '" type="button" class="' +
+          (primary ? "primary" : "secondary") +
+          '">' +
+          text +
+          "</button>"
+        );
+      }
+      function ask(title, body) {
+        return (
+          '<div class="waiting"><p class="question">' +
+          title +
+          '</p><div class="body">' +
+          body +
+          "</div></div>"
+        );
+      }
+      function render() {
+        const ada = state.view === "ada";
+        document.querySelector("#who").textContent = ada ? "Your laptop · Ada" : "Noor’s laptop";
+        document.querySelector("#switch").textContent = ada
+          ? "See Noor’s laptop"
+          : "Back to Ada’s laptop";
+        let history = shared;
+        let panel = "";
+        if (ada) {
+          history += row(
+            "10:10",
+            "to you",
+            "?",
+            "Scout needs your current script to suggest the edit.",
+          );
+          if (state.step === "share") {
+            panel = ask(
+              "Share ~/bin/land.fab with Scout?",
+              "<p>Just this copy, for this request. Your profile stays here.</p><details><summary>Preview what Scout will see</summary><pre>" +
+                script(2).replaceAll(">", "&gt;") +
+                '</pre></details><div class="actions">' +
+                action("share", "Share once", true) +
+                action("decline", "Cancel") +
+                '<span class="dim">$0 extra</span>' +
+                "</div>",
+            );
+          } else if (state.step === "declined") {
+            history += row("10:11", "to you", "·", "Kept your file here.");
+          } else {
+            history += row(
+              "10:11",
+              "to you",
+              "·",
+              "Scout suggested an edit. Your laptop prepared the import.",
+            );
+            if (state.step === "review") {
+              const valid = validCount(state.fixes);
+              const count = Number(state.fixes);
+              const controls = state.editing
+                ? action("keep", "Keep edit", true) +
+                  action("back", "Back") +
+                  '<span class="dim">Enter to keep · Esc to undo</span>'
+                : (valid ? action("save", "Save", true) : "") +
+                  action("edit", "Edit", !valid) +
+                  action("cancel", "Cancel");
+              const replacement = state.editing
+                ? '<input id="fixes" type="text" aria-label="Automatic fixes" inputmode="numeric" autocomplete="off" aria-describedby="issue"/>'
+                : '<strong id="candidate"></strong>';
+              const scriptChange =
+                !state.editing && state.fixes === "2"
+                  ? ""
+                  : '<div class="file">~/bin/land.fab</div><div class="code minus">− ' +
+                    limit("<strong>2</strong>") +
+                    '</div><div class="code plus">+ ' +
+                    limit(replacement) +
+                    "</div>";
+              panel = ask(
+                state.editing
+                  ? "How many automatic fixes before you’re asked?"
+                  : !valid
+                    ? "Draft kept on this laptop"
+                    : count === 2
+                      ? "Keep two automatic fixes and use your own land"
+                      : "2 → " +
+                        count +
+                        (count === 1 ? " automatic fix" : " automatic fixes") +
+                        " for your next job",
+                "<p>Use your copy of land instead of /public/release. Keep try_once where it is.</p>" +
+                  '<div class="diff">' +
+                  scriptChange +
+                  '<div class="file">~/profile.fab</div><div class="code minus">− ' +
+                  oldProfile +
+                  '</div><div class="code plus">+ ' +
+                  newProfile.replace("\n", "\n+ ") +
+                  "</div></div>" +
+                  '<div id="issue" role="status">' +
+                  (valid ? "" : "Enter a whole number above zero. Your file still says max 2.") +
+                  '</div><details><summary>View both full files</summary><div class="file">~/bin/land.fab</div><pre id="preview"></pre><div class="file">~/profile.fab</div><pre>' +
+                  newProfile +
+                  "</pre></details>" +
+                  '<p class="dim">This sets your default for future runs. No job starts now.</p><div class="actions">' +
+                  controls +
+                  "</div>",
+              );
+            } else if (state.step === "saved") {
+              history += row(
+                "10:12",
+                "to you",
+                "·",
+                (state.fixes === "2" ? "Saved your profile." : "Saved both files.") +
+                  " Your next land uses " +
+                  Number(state.fixes) +
+                  (Number(state.fixes) === 1 ? " automatic fix." : " automatic fixes.") +
+                  " t7 and Noor’s copy are unchanged.",
+              );
+            } else if (state.step === "cancelled") {
+              history += row(
+                "10:12",
+                "to you",
+                "·",
+                "Discarded the suggested edit. Your files still allow 2 automatic fixes.",
+              );
+            }
+          }
+        }
+        document.querySelector("#history").innerHTML = history;
+        decision.innerHTML = panel;
+        const candidate = document.getElementById("candidate");
+        if (candidate) candidate.textContent = state.fixes;
+        const preview = document.getElementById("preview");
+        if (preview) preview.textContent = script(state.fixes);
+        for (const type of ["share", "decline", "save", "cancel", "edit", "back"]) {
+          document.querySelector("#" + type)?.addEventListener("click", () => dispatch({ type }));
+        }
+        if (state.editing && ada) {
+          const input = document.getElementById("fixes");
+          input.value = state.fixes;
+          if (!validCount(input.value)) input.setAttribute("aria-invalid", "true");
+          const keep = () => dispatch({ type: "keep", fixes: input.value });
+          input.addEventListener("input", () => {
+            input.removeAttribute("aria-invalid");
+            document.getElementById("issue").textContent = "";
+            preview.textContent = script(input.value);
+          });
+          input.addEventListener("keydown", (e) => {
+            if (e.isComposing || e.repeat) return;
+            if (e.key === "Escape") {
+              e.preventDefault();
+              dispatch({ type: "back" });
+            }
+            if (e.key === "Enter") {
+              e.preventDefault();
+              keep();
+            }
+          });
+          document.getElementById("keep").addEventListener("click", keep);
+        }
+      }
+      document
+        .querySelector("#switch")
+        .addEventListener("click", () => dispatch({ type: "switch" }));
+      document.querySelector("#reset").addEventListener("click", () => dispatch({ type: "reset" }));
+      // A choice never carries over to the next question. Enter at the prompt
+      // does nothing until the person has deliberately selected an answer.
+      let returningFromChoice = false;
+      prompt.addEventListener("focus", (e) => {
+        returningFromChoice = decision.contains(e.relatedTarget);
+      });
+      prompt.addEventListener("keydown", (event) => {
+        if (event.key === "Tab" && !event.shiftKey && !returningFromChoice) {
+          const next = decision.querySelector(".primary");
+          if (next) {
+            event.preventDefault();
+            next.focus();
+          }
+        }
+      });
+      render();
+      prompt.focus({ preventScroll: true });
+    </script>
+  </body>
+</html>
