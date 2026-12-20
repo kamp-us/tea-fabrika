@@ -34,8 +34,6 @@ The contexts with no glossary yet, each with where its glossary would live:
 
 - **Dispatch** (`kalfa/dispatch/GLOSSARY.md`): handing machine work to hands: tasks, the hands that take them by what
   they have, and each task's states.
-- **Pipeline** (`fabrika/programs/pipeline/GLOSSARY.md`): the steps a ticket goes through from filed to
-  merged.
 
 GitHub is not a context. `@kalfa/github` is an Effect client for GitHub's API in GitHub's own words, and it
 implements no context's interface. Each context that reaches GitHub translates in its own entry point
@@ -65,7 +63,7 @@ words are ours. The client names no operation: each entry point declares the Git
 - **A close vs a provider update.** Tracker reports [a close](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7864097813)
   when the Ledger keeps it. The provider confirms its own update separately. If edits conflict,
   a flow asks a person to choose. Independent edits can both stand.
-- **Tracker keeps no plans.** A plan is a record (Records'); a ticket may point at one.
+- **Plans and tickets.** A [plan](../../kalfa/fabrika/GLOSSARY.md) (Pipeline) lives in one or more comments on its ticket (Tracker).
 - **Evidence of a met criterion may be a landed change,** Delivery's word: Tracker reads that a change landed and
   never says patch set or verdict. A merged change request never closes a ticket by itself.
 - **Pin vs ref:** a pin (Packs) is the tag, branch or commit a remote pack's table asks for, written `ref`; a ref
