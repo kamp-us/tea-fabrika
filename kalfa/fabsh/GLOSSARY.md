@@ -25,6 +25,11 @@ A file of lines, ending in `.fab`. It is data, and the program `flow` runs it. A
 started with until it ends. Starting a script gives a flow.
 _Avoid_: program (a script is data), macro, playbook; run as a noun for a started script, which is a flow
 
+**Script version**:
+The identity of a **script**'s text and the resolved versions of the programs and nested scripts it starts. It stays
+the same across file replacements when the text and all resolved versions stay the same.
+_Avoid_: file revision, script text hash
+
 **Profile**:
 A person's own script, `profile.fab` in their home. Logging in starts the person's flow, and the profile fills it one
 line at a time. A line that fails is reported and skipped, so a broken profile never stops a login.
