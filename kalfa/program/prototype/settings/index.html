@@ -1,0 +1,889 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>When does land know its review age?</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --ink: #21352e;
+        --quiet: #65746c;
+        --line: #d7dfd6;
+        --green: #36755e;
+        --paper: #f4f5ee;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--paper);
+        color: var(--ink);
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+      }
+      main {
+        max-width: 1100px;
+        margin: auto;
+        padding: 44px 24px 60px;
+      }
+      h1 {
+        font-family: Georgia, serif;
+        font-size: clamp(32px, 5vw, 52px);
+        line-height: 1.08;
+        letter-spacing: -1.9px;
+        margin: 10px 0 16px;
+      }
+      h2 {
+        font-size: 17px;
+        margin: 0 0 10px;
+      }
+      h3 {
+        font-size: 14px;
+        margin: 0 0 6px;
+        color: var(--quiet);
+      }
+      p {
+        margin: 0 0 12px;
+      }
+      small,
+      .muted {
+        color: var(--quiet);
+      }
+      .eyebrow {
+        font-size: 12px;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        font-weight: 750;
+        color: var(--green);
+      }
+      .lead {
+        max-width: 770px;
+        color: var(--quiet);
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 12px;
+        margin: 22px 0;
+      }
+      .card,
+      .panel {
+        background: #fff;
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        padding: 16px;
+      }
+      .card {
+        cursor: pointer;
+        text-align: left;
+        color: var(--ink);
+        font: inherit;
+      }
+      .card[aria-pressed="true"] {
+        outline: 2px solid var(--green);
+        outline-offset: -2px;
+        background: #eff8f0;
+      }
+      .card code {
+        display: block;
+        font-size: 12px;
+        color: var(--green);
+        overflow-wrap: anywhere;
+      }
+      .card p {
+        font-size: 13px;
+        margin: 7px 0;
+      }
+      .columns {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+        gap: 14px;
+      }
+      .bar {
+        display: flex;
+        gap: 7px;
+        flex-wrap: wrap;
+        margin-bottom: 8px;
+      }
+      .pill {
+        background: #e5eee4;
+        padding: 4px 8px;
+        border-radius: 30px;
+        font-size: 12px;
+        font-weight: 650;
+      }
+      .state {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        border-top: 1px solid var(--line);
+        margin: 14px 0 0;
+      }
+      .state div {
+        border-bottom: 1px solid var(--line);
+        padding: 9px 5px 10px 0;
+      }
+      .state strong {
+        display: block;
+        font-size: 14px;
+      }
+      .state small {
+        display: block;
+        font-size: 12px;
+      }
+      .state .wide {
+        grid-column: 1/-1;
+      }
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 7px;
+        margin: 12px 0;
+      }
+      button {
+        font: inherit;
+        cursor: pointer;
+        border: 1px solid #bdcbbf;
+        background: #fff;
+        color: var(--ink);
+        border-radius: 8px;
+        padding: 7px 11px;
+        font-size: 13px;
+      }
+      button:hover {
+        background: #e5eee4;
+      }
+      button:focus-visible {
+        outline: 3px solid #a4c798;
+      }
+      button.primary {
+        background: var(--green);
+        color: white;
+        border-color: var(--green);
+      }
+      #scenarios button {
+        margin: 0 5px 5px 0;
+      }
+      button:disabled {
+        cursor: default;
+        opacity: 0.58;
+      }
+      button[aria-pressed="true"]:not(.card) {
+        background: #dcebdd;
+        border-color: var(--green);
+      }
+      .notice {
+        padding: 12px;
+        background: #e9f1e5;
+        border-radius: 8px;
+        margin-top: 10px;
+        font-weight: 620;
+        font-size: 14px;
+      }
+      .log {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+        max-height: 240px;
+        overflow: auto;
+        font-size: 13px;
+      }
+      .log li {
+        border-top: 1px solid var(--line);
+        padding: 8px 0;
+      }
+      .log b {
+        font:
+          600 12px ui-monospace,
+          monospace;
+        color: var(--green);
+        padding-right: 8px;
+      }
+      .raw {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        font:
+          12px/1.7 ui-monospace,
+          monospace;
+        background: #f5f7f2;
+        border-radius: 8px;
+        padding: 10px;
+        max-height: 175px;
+        overflow: auto;
+      }
+      .walk {
+        margin: 14px 0;
+      }
+      .walk .panel {
+        margin-top: 10px;
+      }
+      .walk button {
+        margin: 0 5px 5px 0;
+      }
+      .foot {
+        font-size: 12px;
+        color: var(--quiet);
+        margin-top: 20px;
+      }
+      .foot a {
+        color: var(--green);
+      }
+      @media (max-width: 775px) {
+        .grid,
+        .columns {
+          grid-template-columns: 1fr;
+        }
+        main {
+          padding: 25px 14px;
+        }
+        .grid {
+          gap: 7px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="eyebrow">Throwaway prototype · Settings</div>
+      <h1>When does <i>land</i> know its review age?</h1>
+      <p class="lead">
+        Compare three ways to supply one typed duration. Can a run keep the same permitted value
+        through a restart, refuse before spending, and preserve work if the shared GitHub listener
+        later changes?
+      </p>
+      <section class="grid" aria-label="Compare argument shapes">
+        <button class="card" data-mode="literal">
+          <h2>1. Typed argument</h2>
+          <code>land --reviewMaxAge 30sec</code>
+          <p>
+            The caller knows the value. The script still requires its declared config binding, but
+            never needs permission to read this setting.
+          </p>
+        </button>
+        <button class="card" data-mode="reader">
+          <h2>2. Ordinary reader</h2>
+          <code>@lookup: found -&gt; @starter.accept</code>
+          <p>
+            An unpaid reader feeds a new typed input on a starter step. The earlier trial passes
+            this age as an argument, so it cannot receive that arrow directly.
+          </p>
+        </button>
+        <button class="card" data-mode="default">
+          <h2>3. Provider default</h2>
+          <code>--reviewMaxAge … = @config.reviewMaxAge</code>
+          <p>
+            Proposed syntax. An omitted argument requests a typed value from the selected provider
+            before the script starts paid work.
+          </p>
+        </button>
+      </section>
+      <div class="columns">
+        <section class="panel">
+          <h2>One project · One listener</h2>
+          <div class="bar" id="badges"></div>
+          <p class="muted">
+            Ada’s ticket 7 uses 5min as a fixed comparison. Noor asks Scout to start ticket 8 with
+            30sec from <code>@urgent</code> or as a known argument. Both use <code>@github</code>.
+          </p>
+          <div class="notice" role="status" id="notice"></div>
+          <div id="state" class="state"></div>
+        </section>
+        <section class="panel">
+          <h2>Guided cases</h2>
+          <div id="scenarios"></div>
+          <div id="walk"></div>
+          <hr style="border: 0; border-top: 1px solid var(--line); margin: 16px 0" />
+          <h2>Free play</h2>
+          <div class="actions" id="actions"></div>
+          <h3>What happened</h3>
+          <ol class="log" id="trace"></ol>
+          <h3 style="margin-top: 12px">Illustrative shared run facts (project-public only)</h3>
+          <pre class="raw" id="raw"></pre>
+        </section>
+      </div>
+
+      <p class="foot">
+        A simulation only. The provider, starter, builder and Ledger are in-memory stand-ins. The
+        history and prices are illustrative. Read timing and access rules are proposals. Costs are
+        simulated. Public project values may be recorded. Private settings and secret values are
+        excluded from shared runs in this trial.
+        <a href="https://github.com/kamp-us/tea-fabrika/issues/3775">Settings</a> ·
+        <a href="https://github.com/kamp-us/tea-fabrika/issues/3764">Listener checks</a> ·
+        <a href="https://github.com/kamp-us/tea-fabrika/issues/3511">Reader protocol</a>
+      </p>
+    </main>
+    <script>
+      // Pure state model. The provider's saved reply and the consuming run's accepted value are distinct.
+      const Model = (() => {
+        const age = (n) => (n == null ? "—" : n === 300 ? "5min" : `${n}sec`);
+        const init = (mode = "default") => ({
+          mode,
+          stage: "new",
+          caller: "Noor via Scout",
+          provider: "@urgent",
+          providerValue: 30,
+          allowRead: true,
+          allowUse: true,
+          allowAction: true,
+          privateSource: false,
+          configBound: true,
+          active: 10,
+          listener: "gh-1",
+          desired: 10,
+          query: null,
+          reply: null,
+          delivered: false,
+          saved: null,
+          reads: 0,
+          paid: 0,
+          launchAge: null,
+          chargedAge: null,
+          currentWatch: null,
+          raw: [],
+          trace: [],
+          notice: "Choose an action or follow a guided case.",
+        });
+        function act(old, action) {
+          const s = structuredClone(old);
+          const note = (t) => {
+            s.notice = t;
+            s.trace.push(t);
+          };
+          const record = (kind, data = {}) => s.raw.push({ kind, ...data });
+          const denied = () => !s.allowRead || !s.allowUse || s.privateSource;
+          const source = () => (s.mode === "literal" ? "explicit argument" : s.provider);
+          const check = () => {
+            if (!s.allowAction) {
+              s.stage = s.paid ? "waiting" : "refused";
+              note("Current builder/watch operation refused: action permission withdrawn.");
+              return false;
+            }
+            if (s.saved.value < s.active) {
+              s.stage = s.paid ? "waiting" : "refused";
+              note(
+                s.paid
+                  ? "Listener no longer supports the saved duration. Keep the builder work; wait without another charge."
+                  : "Listener minimum exceeds the saved duration. Launch refused before paid work.",
+              );
+              return false;
+            }
+            return true;
+          };
+          switch (action) {
+            case "start":
+              if (s.stage !== "new") {
+                note("This invocation already has a start attempt. Continue its existing request.");
+                break;
+              }
+              if (!s.configBound) {
+                s.stage = "refused";
+                note(
+                  "Required provider binding missing. Static declarations cannot supply a live value.",
+                );
+                break;
+              }
+              if (s.mode === "literal") {
+                s.saved = { value: 30, source: source() };
+                record("argument.saved", s.saved);
+                s.stage = "ready";
+                note(
+                  "Typed argument 30sec saved. Required provider is bound; no setting read or provider operation is requested.",
+                );
+                break;
+              }
+              if (!s.allowUse) {
+                s.stage = "refused";
+                record("read.refused");
+                note("Provider use refused before the read. No fallback.");
+                break;
+              }
+              if (s.mode === "reader") record("unpaid.starter.started");
+              s.query = { id: "run8/read1", provider: s.provider };
+              s.stage = "reading";
+              record("read.requested", { id: s.query.id, provider: s.provider });
+              note("Declared Duration matches. The run sent one unpaid read request.");
+              break;
+            case "answer":
+              if (s.stage !== "reading") {
+                note("No unsaved read request is waiting.");
+                break;
+              }
+              if (denied()) {
+                s.stage = "refused";
+                s.delivered = false;
+                record("read.refused");
+                note(
+                  s.reply
+                    ? "The saved request exists, but current access forbids delivering its old answer. No new read or fallback."
+                    : "New read refused. No value or private origin disclosed and no fallback.",
+                );
+                break;
+              }
+              if (!s.reply) {
+                s.reads++;
+                s.reply = { value: s.providerValue, source: s.provider, id: s.query.id };
+                s.delivered = true;
+                note(
+                  "Provider accepted the read and delivered its saved typed reply. The consuming run has yet to save it.",
+                );
+              } else {
+                s.delivered = true;
+                note(
+                  "Authorized exact replay delivers the earlier accepted reply. This is still one read.",
+                );
+              }
+              break;
+            case "save":
+              if (s.stage !== "reading" || !s.reply || !s.delivered) {
+                note("No received reply to save. Recover the exact pending request first.");
+                break;
+              }
+              if (denied()) {
+                s.stage = "refused";
+                record("read.refused");
+                note(
+                  "Current access check prevents disclosure and use, even for a saved provider reply.",
+                );
+                break;
+              }
+              s.saved = { value: s.reply.value, source: source() };
+              record("argument.saved", s.saved);
+              s.stage = "ready";
+              note(
+                s.mode === "reader"
+                  ? "Typed input accepted and saved by the starter. It can now start the builder with an ordinary argument."
+                  : "Omitted argument resolved and saved before paid work.",
+              );
+              break;
+            case "change":
+              s.providerValue = 300;
+              note("The selected provider now returns 5min for new reads.");
+              break;
+            case "restart":
+              if (s.paid) {
+                note(
+                  "The same turn is recovered by its saved id. No new charge and no setting read.",
+                );
+              } else if (s.saved) {
+                note("The consuming run recovers its saved argument. No setting read.");
+              } else if (s.query && s.stage === "reading") {
+                s.delivered = false;
+                note(
+                  s.reply
+                    ? "The reply was lost. The provider kept its answer. Ask again with the same request id."
+                    : "No saved answer exists yet. The pending request can still see a change.",
+                );
+              } else note("No run state to recover.");
+              break;
+            case "pay":
+              if (!s.saved) {
+                note("Cannot start the builder before the typed value has been saved.");
+                break;
+              }
+              if (s.paid) {
+                note("A paid turn already exists. Recover it by id at no extra cost.");
+                break;
+              }
+              if (s.stage !== "ready") {
+                note("Run is not ready for paid work.");
+                break;
+              }
+              if (!check()) break;
+              s.launchAge = s.saved.value;
+              s.paid = 1;
+              s.chargedAge = s.saved.value;
+              s.stage = "building";
+              record("turn.accepted", { id: "run8/build1", age: s.chargedAge, cost: 1 });
+              note("Builder turn accepted after the launch check. $1 simulated cost.");
+              break;
+            case "finish":
+              if (s.stage === "building") {
+                s.stage = "built";
+                record("turn.result", { id: "run8/build1", commit: "example8" });
+                note(
+                  "Builder result saved. Next, check the current listener before the first watch.",
+                );
+              } else note("No unfinished paid turn.");
+              break;
+            case "edit":
+              s.desired = 10;
+              note("start.fab says 10sec. The running listener is unchanged.");
+              break;
+            case "replace":
+              s.active = 60;
+              s.listener = "gh-2";
+              note("Unexpected replacement of @github. The new active minimum is 60sec.");
+              break;
+            case "restore":
+              s.active = 10;
+              s.listener = "gh-3";
+              note("A new listener supports 10sec. Recheck the saved need before continuing.");
+              break;
+            case "revoke":
+              s.allowRead = false;
+              note(
+                "Scout lost permission to read the setting. Provider binding and action permission are separate.",
+              );
+              break;
+            case "grant":
+              s.allowRead = true;
+              note("Read permission restored for future operations. A refused run stays refused.");
+              break;
+            case "revokeUse":
+              s.allowUse = false;
+              note(
+                "Scout lost permission to use the provider. The run needs both permissions to read.",
+              );
+              break;
+            case "revokeAction":
+              s.allowAction = false;
+              note(
+                "Scout lost permission for the builder/watch action. Saved settings grant no authority for it.",
+              );
+              break;
+            case "private":
+              if (s.stage !== "new") {
+                note("Source selection is fixed for this invocation.");
+                break;
+              }
+              s.privateSource = true;
+              s.provider = "selected provider";
+              note("Try a private source. Its value cannot enter this shared run.");
+              break;
+            case "missing":
+              if (s.stage === "new") {
+                s.configBound = false;
+                note("Required config provider binding removed.");
+              } else note("Binding was fixed for this invocation.");
+              break;
+            case "watch":
+              if (s.currentWatch) {
+                note(
+                  "Watch send already saved. Reuse exact recipient and request, never retarget the send.",
+                );
+                break;
+              }
+              if (!["built", "waiting"].includes(s.stage)) {
+                note("No finished builder result awaiting a watch.");
+                break;
+              }
+              if (!check()) break;
+              s.currentWatch = { id: "run8/watch1", listener: s.listener, age: s.saved.value };
+              record("watch.sent", s.currentWatch);
+              s.stage = "watching";
+              note("Watch sent once using the saved duration and current listener id.");
+              break;
+            case "reread":
+              if (s.mode === "literal" || !s.reply || denied()) {
+                note("Try after an authorized provider reply.");
+                break;
+              }
+              if (s.reply.value === s.providerValue) {
+                note(
+                  "A new read would give the same duration. Change the setting first to see the difference.",
+                );
+                break;
+              }
+              note(
+                s.paid
+                  ? `Counterexample: a new request would get ${age(s.providerValue)}, but the builder began using ${age(s.chargedAge)}. That would change the accepted work's terms. Saved run is unchanged.`
+                  : `Counterexample: a new request would get ${age(s.providerValue)}, while this accepted request returns ${age(s.reply.value)}. Losing delivery is not permission to select a new answer.`,
+              );
+              break;
+            case "unattended":
+              if (s.stage === "new") {
+                s.caller = "Project start file";
+                s.provider = "@config";
+                s.providerValue = 300;
+                s.allowUse = false;
+                s.allowRead = false;
+                s.allowAction = false;
+                note(
+                  "No person stands behind this start. Explicit project grants are required for its operations.",
+                );
+              } else note("Caller fixed for this invocation.");
+              break;
+          }
+          return s;
+        }
+        return { init, act, age };
+      })();
+    </script>
+    <script>
+      const labels = {
+        start: "Launch / send read",
+        answer: "Provider replies",
+        save: "Save reply to run",
+        change: "Change setting to 5min",
+        restart: "Lose reply / restart",
+        pay: "Start paid builder",
+        finish: "Finish builder",
+        edit: "Edit start line to 10sec",
+        replace: "Replace listener (60sec)",
+        restore: "Restore listener (10sec)",
+        watch: "Send first watch",
+        revoke: "Revoke setting read",
+        grant: "Grant setting read",
+        revokeUse: "Revoke provider use",
+        revokeAction: "Revoke action permission",
+        private: "Select private source",
+        missing: "Remove config binding",
+        reread: "What if we read again?",
+        unattended: "Unattended start",
+      };
+      const cases = [
+        {
+          title: "Known typed value",
+          mode: "literal",
+          desc: "The caller knows 30sec. No actor read or reply is necessary.",
+          steps: ["start", "pay", "restart", "finish", "watch"],
+        },
+        {
+          title: "Reader loses a reply",
+          mode: "reader",
+          desc: "The provider replies, then its setting changes before the run saves the value. Replay the same request and save the original answer.",
+          steps: [
+            "start",
+            "answer",
+            "change",
+            "restart",
+            "reread",
+            "answer",
+            "save",
+            "pay",
+            "finish",
+            "watch",
+          ],
+        },
+        {
+          title: "Default survives restart",
+          mode: "default",
+          desc: "Noor’s omitted argument uses the selected actor. Lose a reply after the run saves and contrast with rereading after payment.",
+          steps: [
+            "start",
+            "answer",
+            "save",
+            "pay",
+            "change",
+            "restart",
+            "reread",
+            "finish",
+            "watch",
+          ],
+        },
+        {
+          title: "Listener changes",
+          mode: "default",
+          desc: "The mini unexpectedly replaces GitHub while the builder works. The file still specifies 10sec. The running listener needs 60sec. Ada could proceed at 5min. Noor waits.",
+          steps: [
+            "start",
+            "answer",
+            "save",
+            "pay",
+            "replace",
+            "finish",
+            "edit",
+            "watch",
+            "restart",
+            "pay",
+            "restore",
+            "watch",
+          ],
+        },
+        {
+          title: "Permission disappears",
+          mode: "default",
+          desc: "Scout loses access before the run saves the answer. Watch what happens when the provider gets the same request again.",
+          steps: ["start", "answer", "revoke", "restart", "answer", "save", "pay"],
+        },
+        {
+          title: "Private setting",
+          mode: "default",
+          desc: "A selected actor is not new authority. This trial excludes private setting values entirely. Check the raw history.",
+          steps: ["private", "start", "answer", "save", "pay"],
+        },
+        {
+          title: "Too slow at launch",
+          mode: "default",
+          desc: "The edited start line cannot speed up the active listener. A refused launch remains ended, even when a new listener arrives.",
+          steps: ["replace", "edit", "start", "answer", "save", "pay", "restore", "pay"],
+        },
+        {
+          title: "Literal with denied read",
+          mode: "literal",
+          desc: "The config role is bound. Setting read is denied, but the caller already has a typed public value and may perform the builder action. A supplied argument skips the read.",
+          steps: ["revoke", "start", "pay", "finish", "watch"],
+        },
+        {
+          title: "Literal with missing binding",
+          mode: "literal",
+          desc: "The same script declares use @config. Even an explicit duration leaves that binding required.",
+          steps: ["missing", "start", "pay"],
+        },
+        {
+          title: "Action denied separately",
+          mode: "default",
+          desc: "A saved setting does not authorize the builder or the watch.",
+          steps: ["start", "answer", "save", "revokeAction", "pay"],
+        },
+        {
+          title: "Crash before any answer",
+          mode: "default",
+          desc: "The request reached the provider, but it saved nothing before the crash. The first answer now sees 5min. Even the slower listener can serve it.",
+          steps: [
+            "start",
+            "restart",
+            "change",
+            "answer",
+            "save",
+            "replace",
+            "pay",
+            "finish",
+            "watch",
+          ],
+        },
+        {
+          title: "No person behind the start",
+          mode: "default",
+          desc: "Try a project start with no program grant. The person who wrote the start file lends it no power.",
+          steps: ["unattended", "start", "pay"],
+        },
+      ];
+      let s = Model.init(),
+        selected = 0,
+        next = 0;
+      const $ = (id) => document.getElementById(id);
+      const buttons = Object.keys(labels);
+      function run(action) {
+        s = Model.act(s, action);
+        render();
+      }
+      function choose(index) {
+        selected = index;
+        next = 0;
+        s = Model.init(cases[index].mode);
+        render();
+      }
+      function render() {
+        document
+          .querySelectorAll("[data-mode]")
+          .forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.mode === s.mode)));
+        $("badges").innerHTML =
+          `<span class="pill">${s.caller}</span><span class="pill">${s.stage}</span>`;
+        const showReply = s.allowRead && s.allowUse && !s.privateSource && s.reply;
+        const fields = [
+          [
+            "Live provider value",
+            s.mode === "literal"
+              ? "Not read"
+              : s.allowRead && s.allowUse && !s.privateSource
+                ? Model.age(s.providerValue)
+                : "Hidden",
+          ],
+          ["Read attempts accepted", s.reads],
+          [
+            "Provider reply",
+            showReply
+              ? `${Model.age(s.reply.value)} · ${s.delivered ? "delivered" : "delivery lost"}`
+              : s.reply
+                ? "Withheld"
+                : "—",
+          ],
+          ["Saved run duration", s.saved ? Model.age(s.saved.value) : "—"],
+          [
+            "Source",
+            s.saved
+              ? s.saved.source
+              : s.mode === "literal"
+                ? "Caller"
+                : s.privateSource
+                  ? "Private source excluded"
+                  : s.provider,
+          ],
+          ["Paid builder turns", `${s.paid} · $${s.paid}.00`],
+          ["Running @github", `${s.listener} · ${Model.age(s.active)} minimum`],
+          ["Edited start line", Model.age(s.desired)],
+          ["Ada · ticket 7", `5min · ${300 >= s.active ? "compatible" : "blocked"}`],
+          [
+            s.caller === "Project start file" ? "Project start" : "Noor · ticket 8",
+            s.saved
+              ? `${Model.age(s.saved.value)} · ${s.saved.value >= s.active ? "compatible" : "too fast"}`
+              : "Waiting for typed value",
+          ],
+          ["Setting read", s.allowRead ? "Allowed" : "Revoked"],
+          ["Provider use", s.allowUse ? "Allowed" : "Revoked"],
+          ["Builder / watch", s.allowAction ? "Allowed" : "Revoked"],
+          ["Config role", s.configBound ? "Bound" : "Missing"],
+          [
+            "Watch request",
+            s.currentWatch ? `${s.currentWatch.id} → ${s.currentWatch.listener}` : "—",
+          ],
+        ];
+        $("state").innerHTML = fields
+          .map(([k, v]) => `<div><small>${k}</small><strong>${v}</strong></div>`)
+          .join("");
+        $("notice").textContent = s.notice;
+        $("trace").innerHTML =
+          s.trace
+            .slice()
+            .reverse()
+            .map((t, i) => `<li><b>${String(s.trace.length - i).padStart(2, "0")}</b>${t}</li>`)
+            .join("") || "<li>Nothing has happened yet.</li>";
+        $("raw").textContent = s.raw.length
+          ? s.raw.map((x) => JSON.stringify(x)).join("\n")
+          : "No shared facts saved.";
+        $("scenarios").innerHTML = cases
+          .map(
+            (x, i) =>
+              `<button aria-pressed="${selected === i}" data-case="${i}">${x.title}</button>`,
+          )
+          .join("");
+        $("scenarios")
+          .querySelectorAll("button")
+          .forEach((b) => (b.onclick = () => choose(Number(b.dataset.case))));
+        if (selected === null) {
+          $("walk").textContent = "Select a case to begin.";
+          return;
+        }
+        const c = cases[selected];
+        $("walk").innerHTML =
+          `<p>${c.desc}</p><small>${next} of ${c.steps.length} steps completed</small><div class="actions">${c.steps.map((a, i) => `<button ${i === next ? 'class="primary"' : i !== next ? "disabled" : ""} data-step="${i}">${i < next ? "✓ " : i + 1 + ". "}${labels[a]}</button>`).join("")}<button id="reset">Start over</button></div>`;
+        $("walk")
+          .querySelectorAll("[data-step]")
+          .forEach(
+            (b) =>
+              (b.onclick = () => {
+                const a = c.steps[next];
+                next++;
+                run(a);
+              }),
+          );
+        $("reset").onclick = () => choose(selected);
+      }
+      $("actions").innerHTML = buttons
+        .map((a) => `<button data-action="${a}">${labels[a]}</button>`)
+        .join("");
+      $("actions")
+        .querySelectorAll("button")
+        .forEach(
+          (b) =>
+            (b.onclick = () => {
+              selected = null;
+              run(b.dataset.action);
+            }),
+        );
+      document.querySelectorAll("[data-mode]").forEach(
+        (b) =>
+          (b.onclick = () => {
+            selected = null;
+            next = 0;
+            s = Model.init(b.dataset.mode);
+            render();
+          }),
+      );
+      choose(2);
+    </script>
+  </body>
+</html>
