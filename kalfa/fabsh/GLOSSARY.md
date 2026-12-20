@@ -37,9 +37,16 @@ _Avoid_: rc file, dotfile, settings
 
 **Step**:
 A line that starts a process, such as `review --by $by as reviewer`, or connects to an already running **actor**.
+An unnamed start can also be passed as a value, with its checked program and arguments available to its caller.
+The caller decides when to start a process from that value. Each start gives a fresh process.
 A flow owns the processes it starts, and they end when the flow is gone for good. A connected actor keeps its own
 lifetime. Step also means the started or connected process as used by the flow.
 _Avoid_: job, task, stage, node; a step in Program's sense, which is handling one message
+
+**Step literal**:
+The spelling of a **step** as a value: `(land --ticket 7)`. The parentheses enclose one unnamed start, with its
+arguments and any local actor bindings. fabsh checks it without starting a process.
+_Avoid_: quoted step, command string, closure, command substitution
 
 **Edge**:
 A **line** linking an **event** to an **input**, such as `@ci: passed -> @reviewer.check`, with an optional

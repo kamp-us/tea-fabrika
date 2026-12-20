@@ -184,10 +184,19 @@ any other first word         a program to start    the room's flow    build --ti
   Types come from program declarations, and a field's named type tells what it means. A commit cannot fill a branch.
 - A `Duration` field takes a length of time. `5min` and `300sec` are equal. A typo such as `5mni` fails before
   work starts. The program declaring an argument can give it a default, used only when the caller leaves it out.
-- A step can be the value of an arg. It is written as a quoted line: `--step "land --ticket 7"`. The arg's schema
-  decodes the line into the program's name and its args, so it is checked when the line is read. Nothing is
-  positional. In `summon schedule --hours 3 --minutes 0 --step "land_oldest" as nightly`, `as nightly` names the
-  schedule ([3725](https://github.com/kamp-us/tea-fabrika/issues/3725#issuecomment-7833320642)).
+- A step can be the value of an arg. Write a **step literal**, such as `--step (land --ticket 7)`. Inside the
+  parentheses is one unnamed start, using the same grammar as any start, including arguments and local actor
+  bindings. The checker uses the original positions in the line when reporting a fault. The nested start takes
+  no `as`, command substitution or sequence of lines. Quotes mark text: `--step "land --ticket 7"` fails for
+  a Step field, and a step literal cannot fill a text field. A parenthesis opens a step literal at a token boundary,
+  so `from /public/v(2) use land` keeps its path.
+- fabsh checks the nested program and its arguments when the submitted line is read. The caller can inspect and
+  pass that value without starting a process. In `summon schedule --hours 3 --minutes 0 --step (land_oldest) as nightly`,
+  `as nightly` names the schedule. Each due time can start a fresh child from the same checked step, with its own
+  identity. The literal has no parameter list or function body, and implies neither late name lookup nor a cached
+  result. See the [parentheses ruling](https://github.com/kamp-us/tea-fabrika/issues/3774#issuecomment-7883454407),
+  [step literal ruling](https://github.com/kamp-us/tea-fabrika/issues/3774#issuecomment-7883476915) and
+  [schedule design](https://github.com/kamp-us/tea-fabrika/issues/3725#issuecomment-7833320642).
 - A line can be turned down in three places: fabsh's own check, the permission check at the receiver's door, and the
   receiver after a race. Each is a refusal, shown only to whoever sent the line ([3606](https://github.com/kamp-us/tea-fabrika/issues/3573#issuecomment-7691007060)).
 - `kalfa program fabsh exec --room <room> "<line>"` hands fabsh one line with no prompt open ([3595](https://github.com/kamp-us/tea-fabrika/issues/3508#issuecomment-7679648304)).
@@ -402,14 +411,14 @@ The project chooses one provider for its ticket sync flow, `tracker`. The [two w
 differ in who starts and stops the provider. The [spelling](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7863821371)
 of `--provider` and `$provider as issues` is still experimental.
 
-One way to write the project's start file passes a quoted step. `tracker` starts the provider and ends it when the
+One way to write the project's start file passes a step literal. `tracker` starts the provider and ends it when the
 flow ends.
 
 ```text
 from /packs/fabrika use github_issues, tracker, listener
 
 summon listener --repo kamp-us/tea-fabrika as github
-summon tracker --provider "github_issues --repo kamp-us/tea-fabrika" as tracker
+summon tracker --provider (github_issues --repo kamp-us/tea-fabrika) as tracker
 ```
 
 The other way starts the provider first and passes its name. `tracker` uses the exact process named `@board`.
@@ -711,8 +720,12 @@ a project ticket and need no provider argument. An outside issue is brought into
 - The [recovery trials](https://github.com/kamp-us/tea-fabrika/blob/a5eb743e454d0557feb161ed836187b562793d9f/.kalfa/research/room-recovery/README.md)
   model failures, races and lost replies. The [recovery rules](https://github.com/kamp-us/tea-fabrika/issues/3751#issuecomment-7864114970)
   still need tests on the Mac mini with two clients, real agent turns and a deployed service.
+- The [step literal comparison](https://github.com/kamp-us/tea-fabrika/blob/b973e356d123e9a4f04b8ef2716530df0b7e9069/kalfa/fabsh/prototype/parser/steps.md)
+  checked the parentheses form with example declarations, including quoted text and paths containing parentheses.
+  Parser recovery limits and user comprehension remain untested. The production schedule still comes after the first run.
 - The provider binding experiment checked simulated actors and connections. Live providers, runtime identity checks
-  and saving the combined connections as one change remain unverified. The provider spelling remains open.
+  and saving the combined connections as one change remain unverified. The `--provider` argument name and
+  `$provider as issues` line remain open.
 - Three other spellings are leans, not rulings: the `inputs` line, a default on an `args` line (the screen page's
   `land --ticket 8 as t8` needs one), and what `ps` prints for a process.
 - The bar was that a person understands the language in 15 minutes and an agent from one prompt. Nobody outside the
