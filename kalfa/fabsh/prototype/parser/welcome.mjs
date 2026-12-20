@@ -6,6 +6,30 @@ import { readFileSync } from "node:fs";
 
 import { readFab } from "./reader.mjs";
 
+// Compare the two files using the same reader. No process starts here.
+const projectFile = (path) =>
+  readFab(readFileSync(new URL("project/.kalfa" + path, import.meta.url), "utf8"));
+const startup = projectFile("/etc/start.fab");
+const lesson = projectFile("/etc/onboarding.fab");
+assert.deepEqual(startup.errors, []);
+assert.deepEqual(lesson.errors, []);
+const names = startup.nodes.filter((n) => n.kind === "summon").map((n) => n.step.alias.value);
+assert.deepEqual(names, ["github", "board", "tracker"]);
+assert.equal(lesson.nodes.filter((n) => n.kind === "edge" && n.to.kind === "question").length, 2);
+const [adopt] = readFab("from /etc use onboarding", "prompt").nodes;
+const [call] = readFab("onboarding as practice", "prompt").nodes;
+assert.equal(adopt.room, "/etc");
+assert.equal(adopt.name.value, call.program.value);
+assert.equal(call.alias.value, "practice");
+console.log(
+  "Project starts:",
+  names,
+  "| learner chooses:",
+  call.program.value,
+  "as",
+  call.alias.value,
+);
+
 const load = (name) => readFileSync(new URL("flows/" + name + ".fab", import.meta.url), "utf8");
 const ready = load("ready_for_me");
 const handsOff = load("hands_off");

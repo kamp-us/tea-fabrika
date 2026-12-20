@@ -22,7 +22,9 @@ The [original mismatch](https://github.com/kamp-us/tea-fabrika/issues/3774) and 
 
 ## Private replies and a first lesson
 
-[Study and sources](../../../../.kalfa/research/fabsh-learning-by-doing.md) · [Lesson source](./flows/onboarding.fab) · [First-day question](https://github.com/kamp-us/tea-fabrika/issues/3779)
+[Study and sources](../../../../.kalfa/research/fabsh-learning-by-doing.md) · [Lesson source](./project/.kalfa/etc/onboarding.fab) · [First-day question](https://github.com/kamp-us/tea-fabrika/issues/3779)
+
+In the sample project, [start.fab](./project/.kalfa/etc/start.fab) and [onboarding.fab](./project/.kalfa/etc/onboarding.fab) live together under `.kalfa/etc/`. The [project tree](https://github.com/kamp-us/tea-fabrika/issues/3725#issuecomment-7833320642) shows that folder as `/etc/`. Only the start file supplies the root program’s list at deploy. The other file is an ordinary lesson. A reader with access can try `from /etc use onboarding` and then `onboarding as practice` in the exercise room. The example guide is simulated separately.
 
 Open [the interactive lesson](./lesson.html) locally. Post to the simulated guide. Press Tab in practice, fix the title and try posting `# @practice release` before answering. Reconnect and release. Replay the answer. The page embeds a copy of the reader and the lesson file. It models the two steps and their questions in JavaScript. It does not execute a flow.
 

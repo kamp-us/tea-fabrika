@@ -10,7 +10,9 @@ with TemporaryDirectory() as tmp:
                   cwd=fixtures.parents[4], check=True, stdout=PIPE)
     run(["tar", "-xC", tmp], check=True, input=archive.stdout)
     folder = Path(tmp) / "calls/ordinary"
-    for name in ("ready_for_me", "finish_review", "onboarding"):
+    lesson = fixtures.parent / "project/.kalfa/etc/onboarding.fab"
+    (folder / lesson.name).write_bytes(lesson.read_bytes())
+    for name in ("ready_for_me", "finish_review"):
         file = name + ".fab"
         (folder / file).write_bytes((fixtures / file).read_bytes())
     checks = (folder / "check.ts").read_text() + """

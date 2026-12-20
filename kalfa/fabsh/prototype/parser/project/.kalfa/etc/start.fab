@@ -1,0 +1,5 @@
+from /packs/fabrika use github_issues, tracker, listener
+
+summon listener --repo kamp-us/tea-fabrika as github
+summon github_issues --repo kamp-us/tea-fabrika as board
+summon tracker --provider @board as tracker
