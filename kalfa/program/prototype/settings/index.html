@@ -126,6 +126,7 @@
         padding: 9px 5px 10px 0;
       }
       .state strong {
+        overflow-wrap: anywhere;
         display: block;
         font-size: 14px;
       }
@@ -231,6 +232,13 @@
         color: var(--green);
       }
       @media (max-width: 775px) {
+        .card,
+        .panel {
+          min-width: 0;
+        }
+        .raw {
+          max-width: 100%;
+        }
         .grid,
         .columns {
           grid-template-columns: 1fr;
@@ -255,7 +263,7 @@
       </p>
       <section class="grid" aria-label="Compare argument shapes">
         <button class="card" data-mode="literal">
-          <h2>1. Typed argument</h2>
+          <h2>1. Typed argument · first run</h2>
           <code>land --reviewMaxAge 30sec</code>
           <p>
             The caller knows the value. The script still requires its declared config binding, but
@@ -263,7 +271,7 @@
           </p>
         </button>
         <button class="card" data-mode="reader">
-          <h2>2. Ordinary reader</h2>
+          <h2>2. Ordinary reader · comparison</h2>
           <code>@lookup: found -&gt; @starter.accept</code>
           <p>
             An unpaid reader feeds a new typed input on a starter step. The earlier trial passes
@@ -271,21 +279,26 @@
           </p>
         </button>
         <button class="card" data-mode="default">
-          <h2>3. Provider default</h2>
-          <code>--reviewMaxAge … = @config.reviewMaxAge</code>
+          <h2>3. Provider default · first run</h2>
+          <code>args --reviewMaxAge = @config.reviewMaxAge</code>
           <p>
-            Proposed syntax. An omitted argument requests a typed value from the selected provider
-            before the script starts paid work.
+            An omitted argument requests a typed value from the selected provider before the script
+            starts paid work.
           </p>
         </button>
       </section>
       <div class="columns">
         <section class="panel">
-          <h2>One project · One listener</h2>
+          <h2>Teaching view · One project</h2>
           <div class="bar" id="badges"></div>
           <p class="muted">
             Ada’s ticket 7 uses 5min as a fixed comparison. Noor asks Scout to start ticket 8 with
-            30sec from <code>@urgent</code> or as a known argument. Both use <code>@github</code>.
+            30sec from the project file, from optional <code>@urgent</code>, or as a known argument.
+            Both use <code>@github</code>.
+          </p>
+          <p class="muted" style="font-size: 13px">
+            Follow the provider and the caller side by side. A launch refusal is private to the
+            senders.
           </p>
           <div class="notice" role="status" id="notice"></div>
           <div id="state" class="state"></div>
@@ -297,18 +310,24 @@
           <hr style="border: 0; border-top: 1px solid var(--line); margin: 16px 0" />
           <h2>Free play</h2>
           <div class="actions" id="actions"></div>
-          <h3>What happened</h3>
+          <h3>Private explanatory trace · sender only</h3>
           <ol class="log" id="trace"></ol>
-          <h3 style="margin-top: 12px">Illustrative shared run facts (project-public only)</h3>
+          <h3 style="margin-top: 12px">Room view · last public facts</h3>
+          <p class="muted" style="font-size: 12px">
+            Before launch succeeds, the room still sees its previous public fact.
+          </p>
           <pre class="raw" id="raw"></pre>
+          <h3 style="margin-top: 12px">Help examples · another reader</h3>
+          <pre class="raw" id="helpProgram"></pre>
+          <pre class="raw" id="helpProcess"></pre>
         </section>
       </div>
 
       <p class="foot">
         A simulation only. The provider, starter, builder and Ledger are in-memory stand-ins. The
-        history and prices are illustrative. Read timing and access rules are proposals. Costs are
-        simulated. Public project values may be recorded. Private settings and secret values are
-        excluded from shared runs in this trial.
+        first run includes typed arguments and provider defaults. The reader is here for comparison.
+        The demo leaves out deployment delays and the time limit on a listener wait. Costs are
+        simulated.
         <a href="https://github.com/kamp-us/tea-fabrika/issues/3775">Settings</a> ·
         <a href="https://github.com/kamp-us/tea-fabrika/issues/3764">Listener checks</a> ·
         <a href="https://github.com/kamp-us/tea-fabrika/issues/3511">Reader protocol</a>
@@ -320,10 +339,15 @@
         const age = (n) => (n == null ? "—" : n === 300 ? "5min" : `${n}sec`);
         const init = (mode = "default") => ({
           mode,
+          runId: "run8",
+          allowInspect: true,
+          nextJobArgument: null,
           stage: "new",
           caller: "Noor via Scout",
-          provider: "@urgent",
+          provider: "@config",
           providerValue: 30,
+          providerOrigin: "project file",
+          projectOverride: true,
           allowRead: true,
           allowUse: true,
           allowAction: true,
@@ -338,10 +362,11 @@
           saved: null,
           reads: 0,
           paid: 0,
+          admitted: false,
           launchAge: null,
           chargedAge: null,
           currentWatch: null,
-          raw: [],
+          raw: [{ kind: "room.status", message: "Ready" }],
           trace: [],
           notice: "Choose an action or follow a guided case.",
         });
@@ -353,22 +378,57 @@
           };
           const record = (kind, data = {}) => s.raw.push({ kind, ...data });
           const denied = () => !s.allowRead || !s.allowUse || s.privateSource;
-          const source = () => (s.mode === "literal" ? "explicit argument" : s.provider);
+          const source = () =>
+            s.mode === "literal"
+              ? "explicit argument"
+              : s.provider === "@config"
+                ? `@config · ${s.providerOrigin}`
+                : "@urgent · supplied provider";
           const check = () => {
             if (!s.allowAction) {
-              s.stage = s.paid ? "waiting" : "refused";
-              note("Current builder/watch operation refused: action permission withdrawn.");
+              if (!s.admitted) s.stage = "refused";
+              else if (s.paid) s.stage = "waiting";
+              note("The caller lost permission for this action. No new work started.");
               return false;
             }
             if (s.saved.value < s.active) {
-              s.stage = s.paid ? "waiting" : "refused";
+              if (!s.admitted) {
+                s.stage = "refused";
+                note("The listener checks too slowly. Launch refused before paid work.");
+              } else if (s.paid) {
+                s.stage = "waiting";
+                note(
+                  "The new listener checks too slowly. Keep the builder’s work and wait without another charge.",
+                );
+              } else {
+                note(
+                  "The job is accepted. It needs a faster listener before the builder can start.",
+                );
+              }
+              return false;
+            }
+            return true;
+          };
+          const admit = () => {
+            if (!s.saved || s.stage !== "ready") {
+              note("No resolved argument is ready to launch.");
+              return false;
+            }
+            if (s.mode !== "literal" && denied()) {
+              s.stage = "refused";
               note(
-                s.paid
-                  ? "Listener no longer supports the saved duration. Keep the builder work; wait without another charge."
-                  : "Listener minimum exceeds the saved duration. Launch refused before paid work.",
+                "Current access forbids the pending use of this setting. Refusal goes only to the senders.",
               );
               return false;
             }
+            if (!check()) return false;
+            s.admitted = true;
+            s.launchAge = s.saved.value;
+            s.stage = "admitted";
+            record("job.accepted", { id: s.runId });
+            note(
+              "Launch accepted. The job can be inspected by an authorized reader. No builder turn has started yet.",
+            );
             return true;
           };
           switch (action) {
@@ -386,23 +446,17 @@
               }
               if (s.mode === "literal") {
                 s.saved = { value: 30, source: source() };
-                record("argument.saved", s.saved);
                 s.stage = "ready";
-                note(
-                  "Typed argument 30sec saved. Required provider is bound; no setting read or provider operation is requested.",
-                );
+                note("Saved the explicit 30sec. The provider is present. No read was needed.");
                 break;
               }
               if (!s.allowUse) {
                 s.stage = "refused";
-                record("read.refused");
                 note("Provider use refused before the read. No fallback.");
                 break;
               }
-              if (s.mode === "reader") record("unpaid.starter.started");
-              s.query = { id: "run8/read1", provider: s.provider };
+              s.query = { id: `${s.runId}/read1`, provider: s.provider };
               s.stage = "reading";
-              record("read.requested", { id: s.query.id, provider: s.provider });
               note("Declared Duration matches. The run sent one unpaid read request.");
               break;
             case "answer":
@@ -413,7 +467,6 @@
               if (denied()) {
                 s.stage = "refused";
                 s.delivered = false;
-                record("read.refused");
                 note(
                   s.reply
                     ? "The saved request exists, but current access forbids delivering its old answer. No new read or fallback."
@@ -423,7 +476,7 @@
               }
               if (!s.reply) {
                 s.reads++;
-                s.reply = { value: s.providerValue, source: s.provider, id: s.query.id };
+                s.reply = { value: s.providerValue, source: source(), id: s.query.id };
                 s.delivered = true;
                 note(
                   "Provider accepted the read and delivered its saved typed reply. The consuming run has yet to save it.",
@@ -442,14 +495,12 @@
               }
               if (denied()) {
                 s.stage = "refused";
-                record("read.refused");
                 note(
                   "Current access check prevents disclosure and use, even for a saved provider reply.",
                 );
                 break;
               }
-              s.saved = { value: s.reply.value, source: source() };
-              record("argument.saved", s.saved);
+              s.saved = { value: s.reply.value, source: s.reply.source };
               s.stage = "ready";
               note(
                 s.mode === "reader"
@@ -458,16 +509,84 @@
               );
               break;
             case "change":
-              s.providerValue = 300;
-              note("The selected provider now returns 5min for new reads.");
+              s.projectOverride = false;
+              if (s.provider === "@config") {
+                s.providerValue = 300;
+                s.providerOrigin = "pack default";
+                note(
+                  "Confirmed project activation removes the override. New jobs get the pack default, 5min. Accepted replies and saved arguments stay the same.",
+                );
+              } else {
+                note(
+                  "Confirmed project activation removes the override. Other selected providers keep their own values.",
+                );
+              }
+              break;
+            case "projectProvider":
+              if (s.stage !== "new") {
+                note("Choose a provider before this invocation starts.");
+                break;
+              }
+              s.provider = "@config";
+              s.privateSource = false;
+              s.providerValue = s.projectOverride ? 30 : 300;
+              s.providerOrigin = s.projectOverride ? "project file" : "pack default";
+              note(
+                `Use the project provider. Its current public setting is ${age(s.providerValue)}.`,
+              );
+              break;
+            case "urgentProvider":
+              if (s.stage !== "new") {
+                note("Choose a provider before this invocation starts.");
+                break;
+              }
+              s.provider = "@urgent";
+              s.privateSource = false;
+              s.providerValue = 30;
+              s.providerOrigin = "supplied provider";
+              note("The parent supplied @urgent for this call alone.");
+              break;
+            case "compareNew": {
+              if (!s.saved || denied() || s.mode === "literal") {
+                note("An authorized saved provider argument is needed for this comparison.");
+                break;
+              }
+              let fresh = {
+                ...init("default"),
+                runId: "run9",
+                provider: s.provider,
+                providerValue: s.providerValue,
+                providerOrigin: s.providerOrigin,
+                projectOverride: s.projectOverride,
+                allowRead: s.allowRead,
+                allowUse: s.allowUse,
+                allowAction: s.allowAction,
+                configBound: s.configBound,
+              };
+              for (const action of ["start", "answer", "save"]) fresh = act(fresh, action);
+              s.nextJobArgument = fresh.saved;
+              note(
+                `New job 9 saved ${age(fresh.saved.value)} from ${fresh.saved.source}. Earlier job still has ${age(s.saved.value)} from ${s.saved.source}.`,
+              );
+              break;
+            }
+            case "inspect":
+              s.allowInspect = !s.allowInspect;
+              note(
+                s.allowInspect
+                  ? "The separate reader can see this job’s saved argument and source."
+                  : "The separate reader lost job visibility. Process help must withhold saved argument and source.",
+              );
               break;
             case "restart":
               if (s.paid) {
                 note(
                   "The same turn is recovered by its saved id. No new charge and no setting read.",
                 );
-              } else if (s.saved) {
-                note("The consuming run recovers its saved argument. No setting read.");
+              } else if (s.saved && ["ready", "admitted"].includes(s.stage)) {
+                note(
+                  "The consuming run recovers its saved argument. No setting read or new launch.",
+                );
               } else if (s.query && s.stage === "reading") {
                 s.delivered = false;
                 note(
@@ -476,6 +595,9 @@
                     : "No saved answer exists yet. The pending request can still see a change.",
                 );
               } else note("No run state to recover.");
+              break;
+            case "admit":
+              admit();
               break;
             case "pay":
               if (!s.saved) {
@@ -486,22 +608,22 @@
                 note("A paid turn already exists. Recover it by id at no extra cost.");
                 break;
               }
-              if (s.stage !== "ready") {
+              if (s.stage === "ready" && !admit()) break;
+              if (s.stage !== "admitted") {
                 note("Run is not ready for paid work.");
                 break;
               }
               if (!check()) break;
-              s.launchAge = s.saved.value;
               s.paid = 1;
               s.chargedAge = s.saved.value;
               s.stage = "building";
-              record("turn.accepted", { id: "run8/build1", age: s.chargedAge, cost: 1 });
+              record("turn.accepted", { id: `${s.runId}/build1`, cost: 1 });
               note("Builder turn accepted after the launch check. $1 simulated cost.");
               break;
             case "finish":
               if (s.stage === "building") {
                 s.stage = "built";
-                record("turn.result", { id: "run8/build1", commit: "example8" });
+                record("turn.result", { id: `${s.runId}/build1`, commit: "example8" });
                 note(
                   "Builder result saved. Next, check the current listener before the first watch.",
                 );
@@ -570,8 +692,12 @@
                 break;
               }
               if (!check()) break;
-              s.currentWatch = { id: "run8/watch1", listener: s.listener, age: s.saved.value };
-              record("watch.sent", s.currentWatch);
+              s.currentWatch = {
+                id: `${s.runId}/watch1`,
+                listener: s.listener,
+                age: s.saved.value,
+              };
+              record("watch.sent", { id: s.currentWatch.id, listener: s.currentWatch.listener });
               s.stage = "watching";
               note("Watch sent once using the saved duration and current listener id.");
               break;
@@ -588,15 +714,16 @@
               }
               note(
                 s.paid
-                  ? `Counterexample: a new request would get ${age(s.providerValue)}, but the builder began using ${age(s.chargedAge)}. That would change the accepted work's terms. Saved run is unchanged.`
-                  : `Counterexample: a new request would get ${age(s.providerValue)}, while this accepted request returns ${age(s.reply.value)}. Losing delivery is not permission to select a new answer.`,
+                  ? `A new request would get ${age(s.providerValue)}. The builder began with ${age(s.chargedAge)}. The job keeps that value.`
+                  : `A new request would get ${age(s.providerValue)}. The original request still gets ${age(s.reply.value)}, even after a lost reply.`,
               );
               break;
             case "unattended":
               if (s.stage === "new") {
                 s.caller = "Project start file";
                 s.provider = "@config";
-                s.providerValue = 300;
+                s.providerValue = s.projectOverride ? 30 : 300;
+                s.providerOrigin = s.projectOverride ? "project file" : "pack default";
                 s.allowUse = false;
                 s.allowRead = false;
                 s.allowAction = false;
@@ -616,8 +743,9 @@
         start: "Launch / send read",
         answer: "Provider replies",
         save: "Save reply to run",
-        change: "Change setting to 5min",
+        change: "Activate project without override",
         restart: "Lose reply / restart",
+        admit: "Accept launch",
         pay: "Start paid builder",
         finish: "Finish builder",
         edit: "Edit start line to 10sec",
@@ -632,6 +760,10 @@
         missing: "Remove config binding",
         reread: "What if we read again?",
         unattended: "Unattended start",
+        projectProvider: "Choose project provider",
+        urgentProvider: "Choose @urgent for this call",
+        compareNew: "Resolve another job",
+        inspect: "Toggle other reader’s job access",
       };
       const cases = [
         {
@@ -660,13 +792,16 @@
         {
           title: "Default survives restart",
           mode: "default",
-          desc: "Noor’s omitted argument uses the selected actor. Lose a reply after the run saves and contrast with rereading after payment.",
+          desc: "Lose a reply after the provider saves it. Remove the project override, recover the same request, then restart again after payment.",
           steps: [
             "start",
             "answer",
+            "change",
+            "restart",
+            "reread",
+            "answer",
             "save",
             "pay",
-            "change",
             "restart",
             "reread",
             "finish",
@@ -701,7 +836,7 @@
         {
           title: "Private setting",
           mode: "default",
-          desc: "A selected actor is not new authority. This trial excludes private setting values entirely. Check the raw history.",
+          desc: "Ask a provider for a private value. The request fails. Check what the room can see.",
           steps: ["private", "start", "answer", "save", "pay"],
         },
         {
@@ -731,7 +866,7 @@
         {
           title: "Crash before any answer",
           mode: "default",
-          desc: "The request reached the provider, but it saved nothing before the crash. The first answer now sees 5min. Even the slower listener can serve it.",
+          desc: "The request reached the provider, but it saved nothing before the crash. An accepted project activation removes the override. The first answer now sees the pack default, 5min. Even the slower listener can serve it.",
           steps: [
             "start",
             "restart",
@@ -743,6 +878,28 @@
             "finish",
             "watch",
           ],
+        },
+        {
+          title: "Project changes for a new job",
+          mode: "default",
+          desc: "A deployment removes the override. The first job keeps its value and source. The next gets the pack default. Try inspecting the first job before spending.",
+          steps: [
+            "projectProvider",
+            "start",
+            "answer",
+            "change",
+            "save",
+            "admit",
+            "compareNew",
+            "inspect",
+            "pay",
+          ],
+        },
+        {
+          title: "Optional selected provider",
+          mode: "default",
+          desc: "One call uses @urgent through with { config: @urgent }. Project deployment changes the default for other calls, but this selected actor still supplies 30sec.",
+          steps: ["urgentProvider", "start", "change", "answer", "save", "admit", "pay"],
         },
         {
           title: "No person behind the start",
@@ -775,23 +932,29 @@
         const showReply = s.allowRead && s.allowUse && !s.privateSource && s.reply;
         const fields = [
           [
-            "Live provider value",
+            "Provider internal · live value",
             s.mode === "literal"
               ? "Not read"
               : s.allowRead && s.allowUse && !s.privateSource
-                ? Model.age(s.providerValue)
+                ? `${Model.age(s.providerValue)} · ${s.providerOrigin}`
                 : "Hidden",
           ],
-          ["Read attempts accepted", s.reads],
+          ["Provider internal · accepted reads", s.reads],
           [
-            "Provider reply",
+            "Pending use · reply",
             showReply
-              ? `${Model.age(s.reply.value)} · ${s.delivered ? "delivered" : "delivery lost"}`
+              ? `${Model.age(s.reply.value)} · ${s.reply.source} · ${s.delivered ? "delivered" : "delivery lost"}`
               : s.reply
                 ? "Withheld"
                 : "—",
           ],
-          ["Saved run duration", s.saved ? Model.age(s.saved.value) : "—"],
+          ["Pending / saved job argument", s.saved ? Model.age(s.saved.value) : "—"],
+          [
+            "New job argument",
+            s.nextJobArgument
+              ? `${Model.age(s.nextJobArgument.value)} · ${s.nextJobArgument.source}`
+              : "—",
+          ],
           [
             "Source",
             s.saved
@@ -802,9 +965,11 @@
                   ? "Private source excluded"
                   : s.provider,
           ],
+          ["Launch accepted", s.admitted ? "Yes" : "No"],
           ["Paid builder turns", `${s.paid} · $${s.paid}.00`],
           ["Running @github", `${s.listener} · ${Model.age(s.active)} minimum`],
           ["Edited start line", Model.age(s.desired)],
+          ["Project setting origin", s.projectOverride ? "Project file" : "Pack default"],
           ["Ada · ticket 7", `5min · ${300 >= s.active ? "compatible" : "blocked"}`],
           [
             s.caller === "Project start file" ? "Project start" : "Noor · ticket 8",
@@ -834,6 +999,13 @@
         $("raw").textContent = s.raw.length
           ? s.raw.map((x) => JSON.stringify(x)).join("\n")
           : "No shared facts saved.";
+        $("helpProgram").textContent =
+          "help --program land\nargs --reviewMaxAge = @config.reviewMaxAge\nDuration · declaration only";
+        $("helpProcess").textContent = !s.allowInspect
+          ? "help --process @t8\nReader cannot see this job."
+          : !s.admitted
+            ? "help --process @t8\nNo accepted job yet."
+            : `help --process @t8\nreviewMaxAge: ${Model.age(s.saved.value)}\nsource: ${s.saved.source}`;
         $("scenarios").innerHTML = cases
           .map(
             (x, i) =>

@@ -34,6 +34,13 @@ builder's expected Duration. Run `node kalfa/fabsh/prototype/settings/try.mjs`.
 The checker is a small fixture. It tests declarations, with no live settings, execution,
 authorization or storage.
 
+Run `node kalfa/fabsh/prototype/settings/compare.mjs` to [compare the two defaults](../../kalfa/fabsh/prototype/settings/compare.mjs).
+Replacing the read with a literal and removing `use @config` preserved the builder call.
+An explicit duration skipped the read while leaving an explicitly declared role required.
+Supplying an actor for one call left its sibling alone. Missing flag values failed in
+the reader. A misspelled unit survived parsing and failed in the example's duration check.
+The fixture knows minutes and seconds and three actors. It has no production type checker.
+
 ## Try the actual loader
 
 From this branch's root, run `pnpm install --frozen-lockfile` and
@@ -86,6 +93,47 @@ remains 60 seconds from the repo while the latest snapshot says 10 seconds from 
 The probe also rejects an invalid initial duration and shows that a bad transported
 snapshot leaves the last accepted pairs intact. It uses the real group and simulated
 files and updates.
+
+## A delayed update and a deliberate rollback
+
+The first loader probe used the standalone app name `fabrika`. The [installed pack
+probe](../../kalfa/config/prototype/deploy.mjs) uses `kalfa`. Run
+`node kalfa/config/prototype/deploy.mjs` to compare them. A file in memory contains a
+synthetic Records key and the pack table in `.kalfa/kalfa.toml`. The pack group ignores
+the unrelated key. A group with both declarations rejects a bad value for that key.
+The captured duration is 30000ms, from line 5. An explicit project environment gives
+45 seconds. Allowing either home variable back into the loader makes it reject a
+personal value of the repo-only key even when a valid project override would win.
+
+The real snapshot receiver accepts valid snapshots in arrival order. A small test
+outside the receiver tracks the order in which the project accepted them.
+
+| Change arriving                             | Receiver alone | With an order check |
+| ------------------------------------------- | -------------- | ------------------- |
+| 1, project file                             | 30 seconds     | 30 seconds          |
+| 2, change                                   | 5 minutes      | 5 minutes           |
+| 2 again                                     | 5 minutes      | 5 minutes           |
+| 1, late                                     | 30 seconds     | 5 minutes           |
+| 2 again                                     | 5 minutes      | 5 minutes           |
+| 3, deliberate rollback to the contents of 1 | 30 seconds     | 30 seconds          |
+
+The snapshots for 1 and 3 are identical. The comparison assumes trusted, validated
+updates and holds their order in memory. The [deployment decision](https://github.com/kamp-us/tea-fabrika/issues/3757#issuecomment-7873177556)
+puts the order on the project computer.
+
+Run `node --experimental-strip-types kalfa/program/prototype/settings/recovery/activation.ts`
+to [try ordering a read and a change on SQLite](../../kalfa/program/prototype/settings/recovery/activation.ts).
+This second example uses different values to make a stale save easy to spot.
+Reading from revision 1, activating 3, then saving the earlier result gave a new
+request the stale answer. Looking up the current value and saving the answer in one
+local Ledger transaction gave the first request revision 1 and the later one revision 3.
+Reopening SQLite and activating rollback 4 preserved both answers. A delayed 2 could
+not change 4 even though the values matched. An exact repeat of 4 succeeded and a
+different value with the same number failed. Withdrawing permission blocked delivery.
+
+These are separate tests. The second takes public values and an activation number as
+inputs. It cannot verify the installer, the active Worker, permission changes on another
+computer, or the connection between the two tests.
 
 ## Try a lost reply
 
