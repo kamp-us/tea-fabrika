@@ -451,6 +451,8 @@
       const inScope = (s) => (s.offer?.submittedPair || s.draft)?.profile === changedProfile;
       const unresolved = (s) => s.offer?.pending && !s.offer.ended && !s.receipts[s.offer.id];
       const ask = (s, sender) => {
+        // A different asker's room post cannot replace a private question or review.
+        if (sender === "Noor" && s.request && s.sender === "Ada") return s;
         if (unresolved(s))
           return tell(s, "Find the pending Save result before starting another request.");
         if (hasCorrection(s))
@@ -527,7 +529,10 @@
           return tell(s, "No save reply. Find the original result in My requests.");
         }
         s.lastReceipt = o.id;
-        return tell(s, "Both files saved together. Only Ada’s next fresh job uses the new script.");
+        return tell(
+          s,
+          "Both files saved together. Ada’s future jobs use the new script. Running jobs keep their copies.",
+        );
       };
       const save = (s) => {
         const o = s.offer;
@@ -918,8 +923,8 @@
         },
         {
           title: "Noor’s request",
-          desc: "Noor cannot share Ada’s copy or save for her.",
-          steps: ["noor", "share", "prepare", "ada", "share", "prepare", "wrong", "accept"],
+          desc: "Noor cannot share Ada’s copy, interrupt her review with another request or save for her.",
+          steps: ["noor", "share", "prepare", "ada", "share", "prepare", "noor", "wrong", "accept"],
         },
         {
           title: "Lost laptop reply",
@@ -1020,6 +1025,7 @@
         selected = 0,
         nextStep = 0;
       const observed = (s) => ({
+        noor: "Noor asked Scout separately. Ada’s files and choices stay private.",
         remove: "Template access removed",
         restore: "Template access present",
         dismiss: "Scout dismissed",
