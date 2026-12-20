@@ -62,6 +62,11 @@ _Avoid_: type, file type, sort
 An **entry** of kind `file`: plain content, such as `profile.fab` or a flow script.
 _Avoid_: document, blob
 
+**File revision**:
+The identity of the saved state of a **file** that an edit is based on. Replacing the file, even by deleting and
+recreating it with identical content at the same **path**, gives it a fresh revision.
+_Avoid_: file version, script version, content hash
+
 **Top room**:
 One of the seven **rooms** under the **root**: `/bin`, `/users`, `/packs`, `/proc`, `/etc`, `/public` and `/private`.
 _Avoid_: system folder, mount, drive
