@@ -1,0 +1,1244 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Ada's laptop · Permission tryout</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    :root {
+      font:
+        16px/1.45 system-ui,
+        sans-serif;
+      color: #25312f;
+      background: #f4f2ed;
+      --ink: #153f36;
+      --accent: #1e594a;
+      --muted: #586761;
+      --line: #dce2d9;
+      --paper: #fffdf9;
+    }
+    body {
+      max-width: 1080px;
+      margin: auto;
+      padding: 28px 26px 48px;
+    }
+    h1 {
+      font-size: clamp(1.9rem, 5vw, 2.8rem);
+      letter-spacing: -0.045em;
+      line-height: 1.08;
+      margin: 10px 0;
+    }
+    h2 {
+      font-size: 1.1rem;
+      margin: 0 0 10px;
+    }
+    h3 {
+      font-size: 0.96rem;
+      margin: 0 0 8px;
+    }
+    p {
+      margin: 6px 0;
+    }
+    small,
+    .muted {
+      color: var(--muted);
+    }
+    a {
+      color: var(--accent);
+    }
+    header {
+      margin-bottom: 24px;
+      max-width: 790px;
+    }
+    button,
+    select {
+      font: inherit;
+      cursor: pointer;
+      background: var(--paper);
+      color: #26332f;
+      border: 1px solid #aebdb3;
+      border-radius: 8px;
+      padding: 10px 14px;
+      min-height: 44px;
+    }
+    button:hover {
+      border-color: var(--accent);
+      background: #edf3ee;
+    }
+    button:focus-visible,
+    summary:focus-visible,
+    select:focus-visible,
+    a:focus-visible {
+      outline: 3px solid #377d68;
+      outline-offset: 3px;
+    }
+    button.primary {
+      background: var(--accent);
+      color: white;
+      border-color: var(--accent);
+      font-weight: 650;
+      min-width: 180px;
+    }
+    button.primary:hover {
+      background: #174839;
+    }
+    button:disabled {
+      opacity: 0.5;
+      cursor: default;
+    }
+    .bar {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+    .card {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 15px;
+      padding: 20px;
+      min-width: 0;
+    }
+    .guide {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 16px;
+      align-items: end;
+    }
+    .guide label {
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: var(--muted);
+      display: block;
+      margin-bottom: 6px;
+    }
+    .guide select {
+      max-width: 100%;
+      width: 100%;
+      font-weight: 650;
+    }
+    .progress {
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: var(--accent);
+      margin: 0 0 8px;
+    }
+    #scene {
+      font-size: 0.94rem;
+      color: var(--muted);
+      max-width: 52ch;
+      min-height: 2.75em;
+    }
+    .status {
+      background: #e8f1ea;
+      border: 1px solid #ccdcd0;
+      border-radius: 14px;
+      padding: 20px;
+      margin: 14px 0;
+      min-height: 100px;
+    }
+    .status[data-kind="wait"] {
+      background: #fff5df;
+      border-color: #e2c995;
+    }
+    .status[data-kind="ended"] {
+      background: #f7eae4;
+      border-color: #e3c9bb;
+    }
+    #headline {
+      font-size: 1.35rem;
+      letter-spacing: -0.025em;
+      margin: 0 0 4px;
+      color: var(--ink);
+    }
+    #message {
+      font-size: 1rem;
+      margin: 0;
+      max-width: 80ch;
+    }
+    .cards {
+      display: grid;
+      grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+      gap: 14px;
+      margin: 14px 0;
+    }
+    .wide {
+      grid-column: 1/-1;
+    }
+    .fact {
+      display: grid;
+      grid-template-columns: minmax(95px, 38%) 1fr;
+      gap: 10px;
+      border-top: 1px solid #e8ece6;
+      padding: 8px 0;
+      font-size: 0.91rem;
+      overflow-wrap: anywhere;
+    }
+    .fact b {
+      font-weight: 600;
+      color: #42544c;
+    }
+    .files {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin: 12px 0 14px;
+    }
+    .file {
+      background: #f4f6f1;
+      border: 1px solid var(--line);
+      padding: 12px;
+      border-radius: 8px;
+      min-width: 0;
+    }
+    .file h3 {
+      font:
+        700 0.85rem ui-monospace,
+        monospace;
+      overflow-wrap: anywhere;
+    }
+    .file .text {
+      font:
+        600 0.94rem ui-monospace,
+        monospace;
+      overflow-wrap: anywhere;
+      min-height: 2.7em;
+      margin-top: 6px;
+    }
+    .file small {
+      font-size: 0.76rem;
+    }
+    #offer .fact:first-child {
+      border-top: 0;
+    }
+    .computer {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .computer span {
+      color: var(--muted);
+      font-size: 0.8rem;
+      white-space: nowrap;
+    }
+    summary {
+      cursor: pointer;
+      font-weight: 700;
+      padding: 5px 0;
+    }
+    details {
+      margin: 14px 0;
+    }
+    details[open] summary {
+      margin-bottom: 12px;
+    }
+    details section {
+      margin: 14px 0;
+    }
+    .log {
+      max-height: 160px;
+      overflow: auto;
+      margin: 0;
+      padding-left: 22px;
+      color: var(--muted);
+      font-size: 0.86rem;
+    }
+    .log li + li {
+      margin-top: 4px;
+    }
+    #actions button {
+      font-size: 0.88rem;
+    }
+    #reset {
+      font-size: 0.85rem;
+    }
+    @media (max-width: 740px) {
+      body {
+        padding: 20px 14px 40px;
+      }
+      .cards,
+      .guide {
+        grid-template-columns: 1fr;
+      }
+      .guide .bar {
+        align-items: stretch;
+      }
+      .guide .bar button.primary {
+        flex: 1;
+      }
+      .card,
+      .status {
+        padding: 16px;
+      }
+      .fact {
+        grid-template-columns: 1fr;
+        gap: 3px;
+      }
+      .files {
+        grid-template-columns: 1fr;
+      }
+      .file .text {
+        min-height: 0;
+      }
+      .computer {
+        align-items: baseline;
+      }
+    }
+  </style>
+  <body>
+    <header>
+      <small
+        >Permission lab ·
+        <a href="https://github.com/kamp-us/tea-fabrika/issues/3784">Laptop permissions</a></small
+      >
+      <h1>What can Ada's laptop decide?</h1>
+      <p>
+        Scout proposes two personal file changes. Step through a case and watch what each computer
+        can prove, even while Ada is offline.
+      </p>
+      <small
+        >Tryout only. The permissions are examples. Restart keeps the sample data in memory.</small
+      >
+    </header>
+    <section class="card guide" aria-label="Guided walkthrough">
+      <div>
+        <label for="scenarios">Choose a case</label>
+        <select id="scenarios"></select>
+        <p id="scene"></p>
+        <small id="observer" role="status"></small>
+      </div>
+      <div>
+        <p class="progress" id="progress"></p>
+        <div class="bar" id="steps">
+          <button class="primary" id="next">Next</button><button id="reset">Reset</button>
+        </div>
+      </div>
+    </section>
+    <div class="status" role="status" aria-live="polite" aria-atomic="true" id="result">
+      <h2 id="headline"></h2>
+      <p id="message"></p>
+    </div>
+    <div class="cards">
+      <section class="card wide">
+        <div class="computer">
+          <h2>Private review</h2>
+          <span id="reviewState"></span>
+        </div>
+        <div class="files" id="files"></div>
+        <div id="offer"></div>
+      </section>
+      <section class="card">
+        <div class="computer">
+          <h2>Ada's laptop</h2>
+          <span id="connection"></span>
+        </div>
+        <p class="muted">What Ada can verify here.</p>
+        <div id="laptop"></div>
+      </section>
+      <section class="card">
+        <div class="computer">
+          <h2>Project computer</h2>
+          <span>Observer view</span>
+        </div>
+        <p class="muted">Actual project facts, even while Ada is offline.</p>
+        <div id="mini"></div>
+      </section>
+    </div>
+    <details class="card">
+      <summary>Free play</summary>
+      <p class="muted">
+        Try the same model with a different action. Reset starts the guided case again.
+      </p>
+      <div id="actions"></div>
+    </details>
+    <details class="card">
+      <summary>Activity and technical details</summary>
+      <h2>Ada's private messages</h2>
+      <ol class="log" id="log"></ol>
+      <h2 style="margin-top: 20px">Evidence</h2>
+      <div id="technical"></div>
+    </details>
+    <script id="logic">
+      // Pure in-memory rules for discussion. Stable references stand in for verified identities and relationships.
+      const IDs = {
+        ada: "person:a1",
+        scout: "agent:s1",
+        noor: "person:n1",
+        land: "file:l1",
+        profile: "file:p1",
+        template: "file:t1",
+        room: "room:r7",
+        home: "room:a-home",
+        bin: "room:a-bin",
+      };
+      const names = { [IDs.ada]: "Ada", [IDs.scout]: "Scout", [IDs.noor]: "Noor" };
+      const both = ["land", "profile"];
+      const people = [IDs.ada, IDs.scout];
+      const newRights = () =>
+        Object.fromEntries(
+          people.map((id) => [
+            id,
+            Object.fromEntries(both.map((file) => [file, { read: true, write: true, epoch: 1 }])),
+          ]),
+        );
+      const newState = () => ({
+        online: true,
+        mode: "local",
+        sender: people,
+        local: newRights(),
+        draftRead: true,
+        files: {
+          land: { id: IDs.land, rev: 1, text: "2 automatic fixes" },
+          profile: { id: IDs.profile, rev: 1, text: "No saved import" },
+        },
+        project: {
+          allowed: true,
+          epoch: 1,
+          unrelated: 0,
+          version: 1,
+          mayStart: true,
+          dismissed: false,
+          runs: 0,
+        },
+        known: { allowed: true, epoch: 1, version: 1, dismissed: false },
+        next: 1,
+        offer: null,
+        receipts: {},
+        lastReceipt: null,
+        lastSubmitted: null,
+        draft: null,
+        lose: false,
+        message: "Prepare a private offer to begin.",
+        submitted: [],
+        log: [],
+      });
+      const personal = (s, actors, permission) =>
+        actors.every((id) => both.every((f) => s.local[id]?.[f]?.[permission]));
+      const localEpochs = (s, actors) =>
+        JSON.stringify(actors.map((id) => both.map((f) => s.local[id]?.[f]?.epoch)));
+      const currentBase = (s) => JSON.stringify(both.map((f) => [s.files[f].id, s.files[f].rev]));
+      const needsProject = (s) => s.offer?.mode === "live";
+      const projectStatus = (s) => {
+        if (!needsProject(s))
+          return { now: "No project check needed", continuity: "Local checks only" };
+        if (!s.online)
+          return { now: "Unknown offline", continuity: "Unknown since the last check" };
+        return {
+          now: s.known.dismissed
+            ? "Scout dismissed on project"
+            : s.known.allowed
+              ? "Allowed at last check"
+              : "Denied at last check",
+          continuity:
+            !s.known.dismissed && s.known.epoch === s.offer.projectEpoch
+              ? "No break through last check"
+              : "Relevant permission changed",
+        };
+      };
+      const observable = (s) => ({
+        allowed: s.project.allowed,
+        epoch: s.project.epoch,
+        version: s.project.version,
+        dismissed: s.project.dismissed,
+      });
+      const tell = (s, message) => {
+        s.message = message;
+        s.log.push(message);
+        return s;
+      };
+      const disclosure = (s) =>
+        !!s.offer &&
+        !s.offer.retired &&
+        !s.receipts[s.offer.id] &&
+        currentBase(s) === s.offer.base &&
+        personal(s, s.offer.actors, "read") &&
+        localEpochs(s, s.offer.actors) === s.offer.localEpochs &&
+        (!needsProject(s) ||
+          (s.online &&
+            s.known.allowed &&
+            !s.known.dismissed &&
+            s.known.epoch === s.offer.projectEpoch &&
+            s.known.version === s.offer.projectVersion));
+      // End the old review and release its private words. Keep only its identity and status.
+      const retire = (s) => {
+        if (s.offer && !s.receipts[s.offer.id]) {
+          s.offer.retired = true;
+          delete s.offer.texts;
+          s.draft = null;
+        }
+      };
+      const changed = (s) =>
+        s.offer &&
+        !s.offer.retired &&
+        !s.receipts[s.offer.id] &&
+        (!personal(s, s.offer.actors, "read") ||
+          !personal(s, s.offer.actors, "write") ||
+          localEpochs(s, s.offer.actors) !== s.offer.localEpochs ||
+          currentBase(s) !== s.offer.base ||
+          (needsProject(s) &&
+            s.online &&
+            (!s.known.allowed ||
+              s.known.dismissed ||
+              s.known.epoch !== s.offer.projectEpoch ||
+              s.known.version !== s.offer.projectVersion)));
+      const prepare = (s) => {
+        if (s.draft?.correction)
+          return tell(
+            s,
+            "An entered correction is waiting. Accept it or discard the review first.",
+          );
+        retire(s);
+        if (!s.online) return tell(s, "Wait for Scout's verified private delivery.");
+        s.known = observable(s);
+        if (s.known.dismissed)
+          return tell(
+            s,
+            "Scout was dismissed on the project. The old agent cannot prepare another offer.",
+          );
+        // Scout is acting for Ada, and Noor remains part of a request he initiated.
+        if (!personal(s, s.sender, "read") || !personal(s, s.sender, "write")) {
+          return tell(
+            s,
+            "The request lacks permission for Ada’s files. Sharing a project room gives no personal access.",
+          );
+        }
+        if (s.mode === "live" && !s.project.allowed)
+          return tell(s, "The required template check is denied.");
+        const id = "save-" + s.next++;
+        s.offer = {
+          id,
+          actors: [...s.sender],
+          approver: IDs.ada,
+          mode: s.mode,
+          base: currentBase(s),
+          localEpochs: localEpochs(s, s.sender),
+          projectEpoch: s.known.epoch,
+          projectVersion: s.known.version,
+          texts: { land: "4 automatic fixes", profile: "from ~/bin use land" },
+          retired: false,
+        };
+        s.draft = { id, correction: null };
+        return tell(
+          s,
+          "Verified private delivery. Both original files were readable to every sender. The pair has been validated and Ada alone may approve.",
+        );
+      };
+      const commit = (s, approver) => {
+        const o = s.offer;
+        if (!o) return tell(s, "There is no offer to accept.");
+        if (approver !== o.approver) return tell(s, "Only Ada may answer this offer.");
+        if (s.receipts[o.id]) {
+          s.lastReceipt = o.id;
+          return tell(s, "Found the original result. No write or start was repeated.");
+        }
+        if (o.retired) return tell(s, "This offer has ended. Review again.");
+        if (
+          !personal(s, o.actors, "read") ||
+          !personal(s, o.actors, "write") ||
+          localEpochs(s, o.actors) !== o.localEpochs
+        ) {
+          retire(s);
+          return tell(s, "A personal permission changed. Neither file was saved. Review again.");
+        }
+        if (o.base !== currentBase(s)) {
+          retire(s);
+          return tell(
+            s,
+            "A personal file changed since review. Neither file was saved. Review again.",
+          );
+        }
+        if (needsProject(s)) {
+          if (!s.online)
+            return tell(s, "Wait for the required project check. Neither file changed.");
+          s.known = observable(s);
+          if (
+            !s.known.allowed ||
+            s.known.dismissed ||
+            s.known.epoch !== o.projectEpoch ||
+            s.known.version !== o.projectVersion
+          ) {
+            retire(s);
+            return tell(
+              s,
+              "The required project check has changed or is denied. Neither file was saved. Review again.",
+            );
+          }
+        }
+        // Exact pair and original operation result become visible together in this model.
+        for (const f of both)
+          s.files[f] = { ...s.files[f], rev: s.files[f].rev + 1, text: o.texts[f] };
+        s.files.land.validation = o.mode;
+        s.lastSubmitted = o.id;
+        s.submitted.push(o.id);
+        s.receipts[o.id] = {
+          issuer: IDs.ada,
+          files: Object.fromEntries(
+            both.map((f) => [f, { id: s.files[f].id, rev: s.files[f].rev }]),
+          ),
+        };
+        s.draft = null;
+        delete o.texts;
+        if (s.lose) {
+          s.lose = false;
+          return tell(s, "Reply lost. Ada can look up this request's result.");
+        }
+        s.lastReceipt = o.id;
+        return tell(s, "Both files saved together. No new project run.");
+      };
+      const applyAction = (state, action) => {
+        const s = structuredClone(state);
+        if (action.startsWith("lookup:")) {
+          const id = action.slice(7);
+          if (!s.receipts[id] || s.receipts[id].issuer !== IDs.ada)
+            return tell(s, "No matching receipt.");
+          s.lastReceipt = id;
+          return tell(
+            s,
+            "Ada found the original save result. Current details have their own read checks.",
+          );
+        }
+        if (["local", "live", "noor", "ada"].includes(action) && s.draft?.correction) {
+          return tell(
+            s,
+            "An entered correction is waiting. Accept it or discard the review first.",
+          );
+        }
+        switch (action) {
+          case "local":
+            s.mode = "local";
+            s.offer = null;
+            s.draft = null;
+            return tell(
+              s,
+              "Both files are Ada’s. Her laptop has everything it needs to check this edit.",
+            );
+          case "live":
+            s.mode = "live";
+            s.offer = null;
+            s.draft = null;
+            return tell(
+              s,
+              "This edit still depends on a team template. The project must check permission and version.",
+            );
+          case "noor":
+            s.sender = [IDs.noor, ...people];
+            s.offer = null;
+            s.draft = null;
+            return tell(s, "Noor asked Ada's Scout. Noor remains in the sender chain.");
+          case "ada":
+            s.sender = people;
+            s.offer = null;
+            s.draft = null;
+            return tell(s, "Ada asked her Scout.");
+          case "discard":
+            retire(s);
+            s.offer = null;
+            return tell(s, "Private review discarded. Neither file changed.");
+          case "prepare":
+            return prepare(s);
+          case "review":
+            return prepare(s);
+          case "disconnect":
+            s.online = false;
+            return tell(s, "Disconnected. Ada can only rely on her local facts.");
+          case "connect":
+            s.online = true;
+            s.known = observable(s);
+            return tell(s, "Connected. The project has returned a fresh check.");
+          case "remove":
+            if (s.project.allowed) {
+              s.project.allowed = false;
+              s.project.epoch++;
+            }
+            if (s.online) {
+              s.known = observable(s);
+              return tell(s, "The project returned an updated template check.");
+            }
+            return s;
+          case "restore":
+            if (!s.project.allowed) {
+              s.project.allowed = true;
+              s.project.epoch++;
+            }
+            if (s.online) {
+              s.known = observable(s);
+              return tell(s, "The project returned an updated template check.");
+            }
+            return s;
+          case "unrelated":
+            s.project.unrelated++;
+            return s;
+          case "template":
+            s.project.version++;
+            if (s.online) {
+              s.known = observable(s);
+              return tell(s, "The project returned a different template version.");
+            }
+            return s;
+          case "localRemove": {
+            const r = s.local[IDs.scout].land;
+            if (r.write) {
+              r.write = false;
+              r.epoch++;
+            }
+            return tell(s, "Scout's personal write permission on land ended.");
+          }
+          case "localRestore": {
+            const r = s.local[IDs.scout].land;
+            if (!r.write) {
+              r.write = true;
+              r.epoch++;
+            }
+            return tell(s, "Scout's personal permission is present again.");
+          }
+          case "replace":
+            s.files.land = { id: "file:replacement-" + s.next++, rev: 1, text: "1 automatic fix" };
+            return tell(s, "Ada replaced the script at the same path with a new file.");
+          case "hide":
+            s.draftRead = false;
+            s.local[IDs.ada].land.read = false;
+            s.local[IDs.ada].land.epoch++;
+            return tell(s, "Ada's local read access narrowed. Protected details are hidden.");
+          case "correct":
+            if (!disclosure(s)) return tell(s, "Wait for readable review details before editing.");
+            if (!s.draft) return tell(s, "There is no draft to correct.");
+            s.draft.correction = "3 automatic fixes";
+            s.offer.texts.land = s.draft.correction;
+            return tell(
+              s,
+              "Correction saved privately in the draft. The corrected pair has been checked again.",
+            );
+          case "draft":
+            return tell(
+              s,
+              !s.draft
+                ? "No pending draft."
+                : !s.draftRead || !disclosure(s)
+                  ? "Draft exists. Its words are hidden."
+                  : "Private correction is available if entered.",
+            );
+          case "lose":
+            s.lose = true;
+            return tell(s, "The next successful save reply will be lost.");
+          case "accept":
+            return commit(s, IDs.ada);
+          case "wrong":
+            return commit(s, IDs.noor);
+          case "restart":
+            s.lastReceipt = null;
+            s.online = false;
+            return tell(
+              s,
+              "Simulated laptop restart. Kept local facts and request results. Fresh project evidence is unavailable.",
+            );
+          case "lookup": {
+            const id = s.lastSubmitted;
+            if (!id || !s.receipts[id]) return tell(s, "No recorded success for this request.");
+            s.lastReceipt = id;
+            return tell(
+              s,
+              "Ada found the original save result. Current details have their own read checks.",
+            );
+          }
+          case "dismiss":
+            s.project.dismissed = true;
+            if (s.online) {
+              s.known = observable(s);
+              return tell(s, "Scout was dismissed. The template grant is unchanged.");
+            }
+            return s;
+          case "launchAccess":
+            s.project.mayStart = !s.project.mayStart;
+            if (s.online) return tell(s, "Project run permission changed.");
+            return s;
+          case "start":
+            if (!s.online) return tell(s, "A new project run waits for current project checks.");
+            if (
+              !personal(s, [IDs.ada], "read") ||
+              !s.project.mayStart ||
+              s.project.dismissed ||
+              (s.files.land.validation === "live" && !s.project.allowed)
+            )
+              return tell(s, "Current launch checks denied. No job started.");
+            if (s.files.profile.text !== "from ~/bin use land")
+              return tell(s, "The profile has no saved land import.");
+            s.project.runs++;
+            return tell(
+              s,
+              "New run separately admitted on the project with the current script. The save receipt played no part.",
+            );
+          default:
+            return s;
+        }
+      };
+      const step = (state, action) => {
+        const next = applyAction(state, action);
+        if (changed(next)) {
+          retire(next);
+          if (action === "connect") {
+            tell(
+              next,
+              next.known.dismissed
+                ? "Scout is no longer active. Neither file changed."
+                : !next.known.allowed
+                  ? "Template access was removed. Neither file changed."
+                  : next.known.epoch !== next.offer.projectEpoch
+                    ? "Access is back, but it was lost during the wait. Review again before saving."
+                    : "The project template changed during the wait. Review again before saving.",
+            );
+          }
+        }
+        return next;
+      };
+    </script>
+    <script>
+      const actions = {
+        "Local files": [
+          ["local", "Use local files"],
+          ["live", "Use team template"],
+          ["ada", "Ada asks Scout"],
+          ["noor", "Noor asks Scout"],
+          ["prepare", "Prepare offer"],
+          ["localRemove", "Remove Scout's personal write"],
+          ["localRestore", "Restore personal write"],
+          ["replace", "Replace script"],
+          ["hide", "Narrow Ada's read"],
+        ],
+        Project: [
+          ["disconnect", "Disconnect"],
+          ["connect", "Reconnect and check"],
+          ["remove", "Remove template permission"],
+          ["restore", "Restore template permission"],
+          ["unrelated", "Unrelated project change"],
+          ["template", "Replace template version"],
+          ["launchAccess", "Toggle project run permission"],
+          ["dismiss", "Dismiss Scout on the project"],
+        ],
+        "Private choice": [
+          ["correct", "Enter private correction"],
+          ["draft", "Open draft"],
+          ["wrong", "Noor accepts"],
+          ["accept", "Ada accepts"],
+          ["review", "Review again"],
+          ["discard", "Discard review and correction"],
+          ["lose", "Lose next save reply"],
+          ["restart", "Restart laptop"],
+          ["lookup", "Find original result"],
+          ["start", "Start a job with Scout"],
+        ],
+      };
+      const labels = Object.fromEntries(Object.values(actions).flat());
+      const scenarios = [
+        {
+          title: "Prepared local edit",
+          desc: "Prepare a change to two personal files. Disconnect and see if Ada can save it.",
+          steps: ["local", "prepare", "disconnect", "remove", "restore", "accept"],
+        },
+        {
+          title: "Remove and restore",
+          desc: "This edit needs a team template. Take access away and give it back while Ada is offline.",
+          steps: [
+            "live",
+            "prepare",
+            "disconnect",
+            "remove",
+            "restore",
+            "accept",
+            "connect",
+            "accept",
+            "review",
+            "accept",
+          ],
+        },
+        {
+          title: "Unrelated project change",
+          desc: "Change another room. Repeat a permission Ada and Scout already have. Does the edit survive?",
+          steps: ["live", "prepare", "disconnect", "unrelated", "restore", "connect", "accept"],
+        },
+        {
+          title: "Noor's request",
+          desc: "Noor asks Ada’s Scout, then tries to answer for Ada. Check who can read and who can approve.",
+          steps: ["noor", "prepare", "ada", "prepare", "wrong", "accept"],
+        },
+        {
+          title: "Lost reply",
+          desc: "The laptop saved both files. Find the receipt after the path points to a new file and read access narrows.",
+          steps: [
+            "prepare",
+            "lose",
+            "accept",
+            "restart",
+            "replace",
+            "hide",
+            "lookup",
+            "connect",
+            "start",
+          ],
+        },
+        {
+          title: "Private draft",
+          desc: "An entered correction survives a simulated restart. See which words can be opened while the project is offline.",
+          steps: [
+            "live",
+            "prepare",
+            "correct",
+            "disconnect",
+            "remove",
+            "restart",
+            "draft",
+            "accept",
+            "connect",
+            "draft",
+            "accept",
+          ],
+        },
+        {
+          title: "Project dismissal",
+          desc: "Dismiss Scout after delivery. Try saving the personal edit, then starting a job that needs Scout.",
+          steps: ["prepare", "disconnect", "dismiss", "accept", "connect", "start", "prepare"],
+        },
+        {
+          title: "Dismissal during a live check",
+          desc: "Dismiss Scout before the next project check. The team template permissions stay the same.",
+          steps: [
+            "live",
+            "prepare",
+            "disconnect",
+            "dismiss",
+            "accept",
+            "connect",
+            "accept",
+            "prepare",
+          ],
+        },
+        {
+          title: "Local access gap",
+          desc: "Removing and restoring Scout's personal write permission ends the old offer even with the mini online.",
+          steps: ["prepare", "localRemove", "localRestore", "accept", "review", "accept"],
+        },
+      ];
+      let state = newState(),
+        selected = 0,
+        nextStep = 0;
+      const observed = (s) => ({
+        remove: "Template access removed",
+        restore: "Template access present",
+        dismiss: "Scout dismissed",
+        unrelated: "Another room changed",
+        template: "Template replaced",
+        launchAccess: s.project.mayStart ? "Run permitted" : "Run denied",
+      });
+      const el = (id) => document.getElementById(id);
+      const button = (label, action, klass = "") => {
+        const b = document.createElement("button");
+        b.textContent = label;
+        b.className = klass;
+        b.onclick = action;
+        return b;
+      };
+      const fact = (label, value) => {
+        const row = document.createElement("div");
+        row.className = "fact";
+        const b = document.createElement("b");
+        b.textContent = label;
+        const v = document.createElement("span");
+        v.textContent = value;
+        row.append(b, v);
+        return row;
+      };
+      const rows = (id, values) => el(id).replaceChildren(...values.map(([k, v]) => fact(k, v)));
+      const run = (action) => {
+        state = step(state, action);
+        const note = observed(state)[action];
+        el("observer").textContent = note
+          ? "Project · " + note + (state.online ? "" : " · Ada is offline")
+          : "";
+        render();
+      };
+      const reset = () => {
+        if (
+          state.draft?.correction &&
+          !confirm("Discard the entered correction and reset this case?")
+        )
+          return false;
+        state = newState();
+        nextStep = 0;
+        el("observer").textContent = "";
+        return true;
+      };
+      const fileCard = (s, f, canSee) => {
+        const readable = s.local[IDs.ada][f].read;
+        const card = document.createElement("div");
+        card.className = "file";
+        card.dataset.file = f;
+        const title = document.createElement("h3");
+        title.textContent = readable
+          ? f === "land"
+            ? "~/bin/land.fab"
+            : "~/profile.fab"
+          : "Protected file";
+        const label = document.createElement("small");
+        label.textContent = readable ? "Current file" : "Current access denied";
+        const current = document.createElement("div");
+        current.className = "text";
+        current.textContent = readable ? s.files[f].text : "Details hidden";
+        const proposal = document.createElement("small");
+        proposal.textContent = "Proposed change";
+        const proposed = document.createElement("div");
+        proposed.className = "text";
+        proposed.textContent = canSee
+          ? s.offer.texts[f]
+          : s.offer && !s.offer.retired && !s.receipts[s.offer.id]
+            ? "Waiting for readable details"
+            : "No active proposal";
+        card.append(title, label, current, proposal, proposed);
+        return card;
+      };
+      const render = () => {
+        const s = state,
+          o = s.offer,
+          ps = projectStatus(s);
+        const canSee = disclosure(s);
+        const receipt = s.lastReceipt && s.receipts[s.lastReceipt];
+        const waiting = o && !o.retired && !s.receipts[o.id] && needsProject(s) && !s.online;
+        const ended = o?.retired;
+        const saved = o && s.receipts[o.id];
+        const status =
+          saved && s.lastReceipt === o.id
+            ? "Save found"
+            : saved
+              ? "Reply unknown"
+              : ended
+                ? "Review ended"
+                : waiting
+                  ? "Waiting for the project"
+                  : o
+                    ? "Ready for Ada's choice"
+                    : receipt
+                      ? "Save found"
+                      : "No active review";
+        el("headline").textContent = status;
+        el("result").dataset.kind = ended
+          ? "ended"
+          : waiting || (saved && s.lastReceipt !== o.id)
+            ? "wait"
+            : "normal";
+        el("message").textContent = s.message;
+        el("reviewState").textContent = status;
+        el("files").replaceChildren(...both.map((f) => fileCard(s, f, canSee)));
+        rows("offer", [
+          [
+            "Permission needed",
+            s.mode === "local"
+              ? "Personal checks only"
+              : "Personal checks + current template authority",
+          ],
+          ["Who asked", s.sender.map((id) => names[id]).join(" → ")],
+          ["Who may approve", o ? "Ada alone" : "No prepared offer"],
+          [
+            "Next choice",
+            ended
+              ? "Review again with fresh facts"
+              : waiting
+                ? "Reconnect and check"
+                : saved
+                  ? "Find original result"
+                  : o
+                    ? "Accept, correct or discard"
+                    : "Prepare an offer",
+          ],
+        ]);
+        el("connection").textContent = s.online ? "Connected" : "Offline";
+        rows("laptop", [
+          [
+            "Personal grants",
+            o
+              ? "For everyone · read " +
+                (personal(s, o.actors, "read") ? "allowed" : "denied") +
+                " · write " +
+                (personal(s, o.actors, "write") ? "allowed" : "denied")
+              : "Check each sender against both files",
+          ],
+          ["Project check", ps.now],
+          ["Permission continuity", ps.continuity],
+          [
+            "Private draft",
+            s.draft
+              ? s.draftRead && canSee
+                ? s.draft.correction || "No entered correction"
+                : "Exists · words hidden"
+              : "None",
+          ],
+          [
+            "Result lookup",
+            receipt
+              ? "Saved · " +
+                s.lastReceipt +
+                " · " +
+                both
+                  .map((f) =>
+                    s.local[IDs.ada][f].read
+                      ? f +
+                        " " +
+                        (receipt.files[f].id === s.files[f].id &&
+                        receipt.files[f].rev === s.files[f].rev
+                          ? "current"
+                          : "changed since save")
+                      : "details hidden",
+                  )
+                  .join(" · ")
+              : "No result displayed",
+          ],
+        ]);
+        rows("mini", [
+          [
+            "Template grant",
+            s.project.allowed ? "Allowed (sample grants)" : "Scout removed · denied",
+          ],
+          ["Relevant permission history", "Revision " + s.project.epoch],
+          ["Template", "Version " + s.project.version],
+          [
+            "Scout on project",
+            s.project.dismissed ? "Dismissed · old ID ended" : "Active (example)",
+          ],
+          ["Unrelated updates", String(s.project.unrelated)],
+          ["New run permission", s.project.mayStart && !s.project.dismissed ? "Allowed" : "Denied"],
+          ["Project runs begun", String(s.project.runs)],
+          ["Ada's private data", "Held on her laptop"],
+        ]);
+        rows("technical", [
+          ["Offer ID", o?.id || "None"],
+          ["Sender IDs", s.sender.join(" → ")],
+          [
+            "Base revisions",
+            o
+              ? personal(s, o.actors, "read")
+                ? currentBase(s) === o.base
+                  ? "Both match"
+                  : "Changed"
+                : "Hidden"
+              : "None",
+          ],
+          [
+            "Project evidence",
+            s.online && needsProject(s)
+              ? "Version " + s.known.version + " · authority revision " + s.known.epoch
+              : "No current project check",
+          ],
+          ["Stored result IDs", s.submitted.join(", ") || "None"],
+        ]);
+        el("log").replaceChildren(
+          ...s.log
+            .slice()
+            .reverse()
+            .map((line) => {
+              const li = document.createElement("li");
+              li.textContent = line;
+              return li;
+            }),
+        );
+        const scene = scenarios[selected];
+        el("scene").textContent = scene.desc;
+        el("progress").textContent =
+          nextStep === scene.steps.length
+            ? "Case complete"
+            : `Step ${nextStep + 1} of ${scene.steps.length}`;
+        el("next").textContent =
+          nextStep === scene.steps.length ? "Case complete" : labels[scene.steps[nextStep]] + " →";
+        el("next").disabled = nextStep === scene.steps.length;
+        el("actions").replaceChildren(
+          ...Object.entries(actions).map(([name, items]) => {
+            const group = document.createElement("section"),
+              heading = document.createElement("h3"),
+              row = document.createElement("div");
+            heading.textContent = name;
+            row.className = "bar";
+            row.append(
+              ...items.map(([a, l]) => {
+                const b = button(l, () => {
+                  run(a);
+                  document.querySelector(`[data-action="${a}"]`)?.focus();
+                });
+                b.dataset.action = a;
+                return b;
+              }),
+            );
+            group.append(heading, row);
+            return group;
+          }),
+        );
+        if (s.submitted.length) {
+          const row = document.createElement("div");
+          row.className = "bar";
+          row.append(...s.submitted.map((id) => button("Find " + id, () => run("lookup:" + id))));
+          el("actions").append(row);
+        }
+      };
+      for (const [i, scene] of scenarios.entries()) {
+        const option = document.createElement("option");
+        option.value = i;
+        option.textContent = scene.title;
+        el("scenarios").append(option);
+      }
+      el("scenarios").onchange = () => {
+        const i = Number(el("scenarios").value);
+        if (reset()) {
+          selected = i;
+          render();
+        } else el("scenarios").value = selected;
+      };
+      el("next").onclick = () => {
+        const action = scenarios[selected].steps[nextStep];
+        nextStep++;
+        run(action);
+        if (el("next").disabled) el("reset").focus();
+      };
+      el("reset").onclick = () => {
+        if (reset()) {
+          render();
+          el("next").focus();
+        }
+      };
+      render();
+    </script>
+    <details class="card">
+      <summary>Assumptions and open questions</summary>
+      <p>
+        In this example, Scout’s dismissal ends all future use of his old agent ID on the project.
+        His sample template grant is shown separately. A delivered local offer uses no new project
+        action. The run in this lab requires Scout. The real evidence protocol for dismissal is
+        still a design question. The laptop owns the personal permission history. The mini owns
+        template and project permission history. This comparison assumes the mini can return
+        verified evidence of relevant permission changes, tied to the template and all senders.
+        Current permission alone can miss a remove-and-restore.
+      </p>
+      <p>
+        A remote check describes the project through that check. A later withdrawal may race the
+        local commit. The two computers have separate transactions. Choosing the required guarantee
+        and the real evidence protocol remains a design question.
+      </p>
+      <p>
+        Opening a draft, disclosing protected proposal details, committing the pair, looking up a
+        receipt and starting a new run are separate actions. Simulated restart keeps facts in memory
+        and has no connection to actual storage.
+      </p>
+      <p class="muted">
+        Grounding ·
+        <a href="https://github.com/kamp-us/tea-fabrika/issues/3509#issuecomment-7717307969"
+          >Sender rules</a
+        >,
+        <a href="https://github.com/kamp-us/tea-fabrika/issues/3777#issuecomment-7883871521"
+          >pair save and recovery</a
+        >,
+        <a href="https://github.com/kamp-us/tea-fabrika/issues/3780#issuecomment-7885461008"
+          >private drafts</a
+        >. Today's @kalfa/permissions check reads its relationship store, walks the declared model
+        and seals a successful proof in memory. This example projects fictional permission history
+        over that shape.
+      </p>
+    </details>
+  </body>
+</html>
