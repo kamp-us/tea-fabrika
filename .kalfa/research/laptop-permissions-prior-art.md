@@ -29,6 +29,12 @@ The [2012 user-driven access control paper, Figure 5](https://www.ieee-security.
 
 Suppose the script says `max 2`. Ada wants four, plus an import for future prompts. Scout can suggest `from ~/bin use land` without seeing the rest of her profile. Her laptop could compare that line with her actual imports and show her the complete proposal privately. With a different existing source for `land`, even reporting a conflict back to Scout would reveal a fact about the profile. A useful test is to try both profiles and compare everything Scout receives. The [import rules](https://github.com/kamp-us/tea-fabrika/issues/3774#issuecomment-7883588667) still apply. Picking a script does not by itself convey permission to change either file.
 
+## Does a timer solve the problem?
+
+The [1989 paper on leases, section 2](https://pages.cs.wisc.edu/~remzi/Classes/739/Fall2018/Papers/leases89.pdf#page=2) gives clients a limited time to reuse a file from cache. The server must delay a conflicting write until each affected client has agreed or its lease has expired. The server makes a promise too. A five-minute timer on Ada's laptop alone would make no such promise on the project. Applying a real lease here would make a person withdrawing access wait for a disconnected laptop or for time to run out. This is an analogy to file consistency, not a result about Kalfa.
+
+[Authentication in Distributed Systems, section 7](https://www.scs.stanford.edu/nyu/05sp/sched/readings/authdist.pdf#page=31) treats one party acting for another as a statement requiring both parties' participation. Its implementation bounds delegation with timeouts and renewal. The [discussion of caching](https://www.scs.stanford.edu/nyu/05sp/sched/readings/authdist.pdf#page=6) spells out the problem with notifying every holder when one is unreachable. Knowing who sent a suggestion and establishing who may make a new request are two different questions.
+
 ## Zanzibar and grant history
 
 In [the original paper, section 2.2](https://storage.googleapis.com/gweb-research2023-media/pubtools/5068.pdf#page=3), the new enemy problem is reading newly changed content against older access rules. A person loses access to a folder, then another person places private documents there. Checking yesterday's permissions risks showing today's content.
