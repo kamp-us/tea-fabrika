@@ -1,8 +1,8 @@
 ---
-summary: How two laptops can find and verify the project on a Mac mini without internet access, how little the people at the terminals need to do, and which failures need their help.
+summary: How two laptops can find and verify the project on a Mac mini on a private network, how little the people at the terminals need to do, and which failures need their help.
 ---
 
-# Connecting to the project with the internet off
+# Connecting two laptops to a project on a Mac mini
 
 **Give the ordinary start command a file once. Omit it on every return.** In the
 [three-Mac rehearsal](https://github.com/kamp-us/tea-fabrika/issues/3643#issuecomment-7836985657), Ada and Noor can use
@@ -63,7 +63,15 @@ mini because whoever supplies the root chooses whom the laptop trusts.
 
 ## Check recovery on the three Macs
 
-With internet access off, count setup steps on all three machines. Start again without the file.
+[Leave internet access on](https://github.com/kamp-us/tea-fabrika/issues/3765#issuecomment-7880934510) for hosted
+model turns. Count setup steps on all three machines. Start again without the file.
+[Keep the mini awake](https://github.com/kamp-us/tea-fabrika/issues/3765#issuecomment-7880944019) during the rehearsal.
+Apple’s [`caffeinate -i`](https://github.com/apple-oss-distributions/PowerManagement/blob/main/caffeinate/caffeinate.8)
+prevents idle system sleep while allowing the display to sleep. Its lifetime should cover the whole rehearsal,
+including the period when the project process is down. The setting cannot recover a crash.
+Kill only that process while a build finishes, then recover its result once. Separately test a full host interruption
+and restore the same saved project. [An uncertain turn waits](https://github.com/kamp-us/tea-fabrika/issues/3683#issuecomment-7836546020).
+
 Change the mini's IP, then separately renew its server certificate. Each time both people should return without a prompt.
 Then check [three distinct outcomes](https://github.com/kamp-us/tea-fabrika/issues/3765#issuecomment-7880842662).
 
