@@ -152,3 +152,4 @@ export { SendFailed } from "./Send.ts";
 export type { Fabsh } from "./Fabsh.ts";
 export type { ControlRules } from "./Access.ts";
 export type { ControlAuthority } from "./ControlAdmission.ts";
+export { Script } from "./Script.ts";

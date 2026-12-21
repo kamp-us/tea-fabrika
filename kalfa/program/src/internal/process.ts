@@ -232,7 +232,7 @@ export const bootLife = (
 ): Effect.Effect<Life, unknown, unknown> =>
   Effect.gen(function* () {
     yield* parts.prepare?.(options) ?? Effect.void;
-    const names = new Names(parts.name);
+    const names = new Names(parts.name, parts.declaration, parts.committed !== undefined);
     const life = lifeOn(opened);
     const extras = given(options.args, options.hasArgs);
     const definitions = definitionsOf(parts);
@@ -466,6 +466,17 @@ export const bootLife = (
       );
     });
 
+    // A cut after the save can leave a committed dispatch without its receipt.
+    // At boot repeat the same saved intent before admitting another step.
+    const committed = Effect.suspend(() =>
+      parts.committed === undefined
+        ? Effect.void
+        : parts.committed.pipe(
+            Effect.provideContext(
+              bufferContext(new StepBuffer(names, live.getState().states, "outputs")),
+            ),
+          ),
+    );
     /** What a step that ended well shows: the output of the Model it left, with the step's delivery id. */
     const outputs = (
       answers: DeliveryId,
@@ -493,7 +504,7 @@ export const bootLife = (
 
       switch (last._tag) {
         case "ok":
-          return outputs(last.delivery.id);
+          return Effect.andThen(committed, outputs(last.delivery.id));
         case "refused":
           // A lost confirmation can replay a successful last step. Its saved answer still owns the output.
           if (live.getState().finished === last.delivery.id) return outputs(last.delivery.id);
@@ -645,6 +656,7 @@ export const bootLife = (
     );
     lived.resume?.(cursorOf(live.getState()));
     yield* lived.ready;
+    if (recovered === 0) yield* committed;
 
     // A step run again at boot shows its end once, the first time it is asked.
     let shownRecovered = recovered === 0;
