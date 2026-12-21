@@ -78,6 +78,7 @@ export function followOn(
   senders: Array.NonEmptyReadonlyArray<Sender>,
   follower: typeof Process.Id.Type,
   executable: Rooms["executable"] | undefined,
+  watcher?: { stream: string; initiating: Program.DeliveryId },
 ) {
   return Effect.fn("os.follow")(
     function* (input: Request): Effect.fn.Return<Reply, SendFailed, SendDoor> {
@@ -91,9 +92,10 @@ export function followOn(
         place: computer.place,
         readers: readersOf(senders),
         follower,
+        ...(watcher ? { initiating: watcher.initiating } : {}),
         id,
       });
-      const stream = "os/follows/" + (yield* digest(scope));
+      const stream = watcher?.stream ?? "os/follows/" + (yield* digest(scope));
       const door = yield* SendDoor;
       const transact = (release?: Release) =>
         ledger
@@ -136,7 +138,7 @@ export function followOn(
                   if (release) {
                     const { snapshot, reply } = release;
                     if (!Equal.equals(data.points, snapshot.data.points)) return;
-                    if (!winner && !previous?.finished) {
+                    if (!winner && previous?.through !== snapshot.boundary.through) {
                       const value = { ...snapshot.boundary, finished: reply._tag === "finished" };
                       Result.getOrThrow(
                         tx.append(stream, key(value.after), { type: "boundary", body: value }),
@@ -144,15 +146,18 @@ export function followOn(
                     }
                     return reply;
                   }
+                  // An unchanged poll has no successor to save. A real quiet
+                  // journal record still changes its source point.
+                  const unchanged = previous && Equal.equals(previous.sources, data.points);
                   const boundary =
                     bound ??
+                    (unchanged ? previous : undefined) ??
                     Boundary.make({
                       ...scope,
                       name,
                       target,
                       through: uuid(),
                       sources: data.points,
-                      sends: data.revision,
                       finished: false,
                       ...(previous ? { after: previous.through } : {}),
                     });
@@ -180,12 +185,7 @@ export function followOn(
         if (!snapshot) continue;
         if ("_tag" in snapshot) return snapshot;
         const { data, boundary, previous, drained } = snapshot;
-        const { steps, changes, finished } = yield* project(
-          data.sources,
-          data.sends,
-          boundary,
-          previous,
-        );
+        const { steps, changes, finished } = yield* project(data.sources, boundary, previous);
         const reply: Reply = {
           _tag: finished ? "finished" : previous ? "updated" : "opened",
           id,

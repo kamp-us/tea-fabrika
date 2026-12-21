@@ -1,15 +1,14 @@
-import { EntryId, type Entry } from "@kalfa/ledger";
+import { EntryId } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Equal, Option, Schema } from "effect";
 
 import { readersOf } from "./Access.ts";
-import { frozen, type Source, type Boundary, Lost } from "./FollowLedger.ts";
+import { frozen, type Source, type Boundary } from "./FollowLedger.ts";
 import { scriptStart } from "./Script.ts";
 import { Saved } from "./ScriptDecision.ts";
 import { childName } from "./ScriptRunner.ts";
 import { digest, evidence, failure, keyOf, stamp, verify } from "./Send.ts";
-import { strict } from "./TreeLedger.ts";
 
 type Picture = typeof Program.FollowReply.cases.updated.Type;
 type Change = Picture["changes"][number];
@@ -22,7 +21,6 @@ type Trace = { position: number; change: Change };
 type Details = {
   source: Source;
   view: View;
-  receipts: Map<string, Entry>;
   taken: Map<string, View["inputs"][number]>;
 };
 const unavailable = () => failure("unavailable");
@@ -51,29 +49,18 @@ const see = Effect.fnUntraced(function* (source: Source) {
   return {
     source,
     view: checked.value,
-    receipts: new Map<string, Entry>(),
     taken: new Map<string, View["inputs"][number]>(),
   } satisfies Details;
 });
 
 // Join the decision, exact inbox entry and original sender before considering a
 // delivery taken. A colliding local id can land under a different entry id.
-const receipts = Effect.fnUntraced(function* (
-  details: Details,
-  sends: Map<string, Entry>,
-  boundary: Boundary,
-) {
-  const { source, view, receipts, taken } = details;
+const receipts = Effect.fnUntraced(function* (details: Details, boundary: Boundary) {
+  const { source, view, taken } = details;
   const { start, program, inbox } = source;
   const to = { name: start.process, id: start.id, computer: start.place, room: start.room };
   const declaration = Program.binding(program).declaration;
-  for (const row of inbox) {
-    if (row.type !== "addressed") continue;
-    const mail = Schema.decodeUnknownSync(ProcessLedger.Addressed, strict)(row.body);
-    if (mail.to.id !== start.id) continue;
-    const key = keyOf(mail.send);
-    const decision = sends.get(key);
-    if (!decision) throw new Lost();
+  for (const [key, { row, mail, decision }] of inbox) {
     const record = evidence(
       {
         get: (stream, id) =>
@@ -92,7 +79,6 @@ const receipts = Effect.fnUntraced(function* (
       !Equal.equals(record.message, mail.message)
     )
       return yield* unavailable();
-    receipts.set(key, decision);
     const input = view.inputs.find((i) => EntryId.make(i.input.id) === row.id);
     if (!input) continue;
     if (
@@ -116,23 +102,16 @@ const receipts = Effect.fnUntraced(function* (
 
 function matched(action: Action, destination: Details, owner: Id) {
   const key = keyOf({ issuer: owner, local: action.local });
-  const receipt = destination.receipts.get(key);
-  if (!receipt) return;
-  const entry = destination.source.inbox.find(
-    (row) =>
-      row.type === "addressed" &&
-      Schema.is(ProcessLedger.Addressed)(row.body) &&
-      keyOf(row.body.send) === key,
-  );
+  const delivery = destination.source.inbox.get(key);
+  if (!delivery) return;
+  const { mail, row: entry, decision: receipt } = delivery;
   if (
-    !entry ||
-    !Schema.is(ProcessLedger.Addressed)(entry.body) ||
-    !Equal.equals(entry.body.to, action.to) ||
-    !Equal.equals(entry.body.message, action.message) ||
+    !Equal.equals(mail.to, action.to) ||
+    !Equal.equals(mail.message, action.message) ||
     !Equal.equals(action.metadata.identity, entry.metadata.identity)
   )
     throw unavailable();
-  return { receipt, taken: destination.taken.get(key) };
+  return { entry, receipt, taken: destination.taken.get(key) };
 }
 
 const routes = Effect.fnUntraced(function* (
@@ -239,7 +218,7 @@ const routes = Effect.fnUntraced(function* (
       if (fresh && choice.skipped.includes(action.local)) yield* stage(value, "skipped", position);
       const delivery = matched(action, destination, start.id);
       if (!delivery || !previous) continue;
-      if (delivery.receipt.revision > previous.sends)
+      if (delivery.entry.revision > destination.source.previous!.inbox)
         yield* stage(value, "accepted", delivery.receipt.position);
       if (delivery.taken && delivery.taken.revision > destination.source.previous!.journal)
         yield* stage(value, "taken", delivery.taken.position);
@@ -250,14 +229,12 @@ const routes = Effect.fnUntraced(function* (
 
 export const project = Effect.fnUntraced(function* (
   sources: readonly Source[],
-  sends: readonly Entry[],
   boundary: Boundary,
   previous?: Boundary,
 ) {
   const trace: Trace[] = [];
   const steps: Picture["steps"][number][] = [];
   const all = new Map<Id, Details>();
-  const decisions = new Map<string, Entry>(sends.map((row) => [row.id, row]));
   let finished = true;
   for (const source of sources) {
     const { start, point, previous: from } = source;
@@ -276,7 +253,7 @@ export const project = Effect.fnUntraced(function* (
       continue;
     }
     all.set(id, details);
-    yield* receipts(details, decisions, boundary);
+    yield* receipts(details, boundary);
     const { view } = details;
     const first = Array.from(details.taken.values()).sort((a, b) => a.position - b.position)[0];
     if (first && from && first.revision > from.journal)

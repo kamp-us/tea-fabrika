@@ -99,7 +99,9 @@ const supervised = Program.supervise(program, { restart: schedule });
 ## `Follow`
 
 Declare `{ service: Program.Follow, contract: Program.Follow.contract }` in the program's needs.
-Inside a step the host binds the reader to that process and the sender of its work input.
+Open from an addressed input. The host binds the reader to that process and the input's sender.
+A timer or another input can resume the follow after a restart. The host checks the original sender's
+access again on each read.
 The same operation on the installed host requires its signed-in door.
 
 ```ts
@@ -114,6 +116,7 @@ const picture = yield * reader.call({ _tag: "open", id, target, name });
 - For the next read use `{ _tag: "next", id, target, after: picture.through }`. Save the returned
   position together with your state and reactions in one step. If the step restarts before saving,
   retry from the old position. Apply a batch only while that old position is still current.
+  If no source has advanced and access is unchanged, the position stays the same.
 - Each change has an occurrence id. A route points back to its cause. Its chosen, accepted,
   taken and skipped stages share a route id. A step has worked once it journals its first work
   input, even if it refuses it. Its current activity can return to idle.

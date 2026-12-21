@@ -10,8 +10,8 @@ import { access, proof, Read } from "./Read.ts";
 import type { Rooms } from "./RoomFlow.ts";
 import { scriptStart } from "./Script.ts";
 import { childName, type Child } from "./ScriptRunner.ts";
-import { failure } from "./Send.ts";
-import { rows } from "./TreeLedger.ts";
+import { failure, keyOf } from "./Send.ts";
+import { rows, strict } from "./TreeLedger.ts";
 
 const Point = Schema.Struct({
   id: Process.Id,
@@ -30,6 +30,7 @@ export const Scope = Schema.Struct({
   place: Process.Place,
   readers: Schema.NonEmptyArray(Reader),
   follower: Process.Id,
+  initiating: Schema.optionalKey(Program.DeliveryId),
   id: Program.DeliveryId,
 });
 export const Boundary = Schema.Struct({
@@ -39,7 +40,6 @@ export const Boundary = Schema.Struct({
   after: Schema.optionalKey(Program.DeliveryId),
   through: Program.DeliveryId,
   sources: Schema.NonEmptyArray(Point),
-  sends: Revision,
   finished: Schema.Boolean,
 });
 export type Boundary = typeof Boundary.Type;
@@ -56,7 +56,7 @@ export type Source = {
   previous?: Point;
   facts: readonly Entry[];
   journal: readonly Entry[];
-  inbox: readonly Entry[];
+  inbox: ReadonlyMap<string, Delivery>;
 };
 export class Lost extends Error {}
 export class Revoked extends Error {}
@@ -78,6 +78,8 @@ function prefix(tx: Transaction, stream: string, previous = zero, through?: Revi
           revision = row.revision;
         }
         if (Option.isSome(page.next) && page.next.value > revision) throw new Lost();
+        if (Option.isNone(page.next) && revision < (through ?? tx.head(name).revision))
+          throw new Lost();
         return page;
       },
     },
@@ -86,6 +88,25 @@ function prefix(tx: Transaction, stream: string, previous = zero, through?: Revi
   if (Result.isFailure(all)) throw all.failure;
   if (head(all.success) < Math.max(previous, through ?? 0)) throw new Lost();
   return all.success.slice(0, through);
+}
+
+type Delivery = { row: Entry; mail: typeof ProcessLedger.Addressed.Type; decision: Entry };
+
+// An addressed entry and its decision commit together. Other jobs can have
+// unrelated gaps on the shared stream.
+function deliveries(tx: Transaction, inbox: readonly Entry[], id: typeof Process.Id.Type) {
+  const result = new Map<string, Delivery>();
+  for (const row of inbox) {
+    if (row.type !== "addressed") continue;
+    const mail = Schema.decodeUnknownSync(ProcessLedger.Addressed, strict)(row.body);
+    if (mail.to.id !== id) continue;
+    const key = keyOf(mail.send);
+    if (result.has(key)) throw failure("unavailable");
+    const decision = Option.getOrUndefined(tx.get("os/sends", key));
+    if (!decision) throw new Lost();
+    result.set(key, { row, mail, decision });
+  }
+  return result;
 }
 
 export const frozen = (facts: readonly Entry[], journal: readonly Entry[] = []) => ({
@@ -247,7 +268,7 @@ export function capture(
         program,
         facts,
         journal,
-        inbox,
+        inbox: deliveries(tx, inbox, id),
         ...(from ? { previous: from } : {}),
       });
       if (!script) continue;
@@ -269,7 +290,6 @@ export function capture(
   };
   visit(name);
   if (!sources.length) throw failure("unavailable");
-  const sends = prefix(tx, "os/sends", previous?.sends, replay?.sends);
   const points: [Point, ...Point[]] = [sources[0]!.point, ...sources.slice(1).map((s) => s.point)];
-  return { sources, sends, points, revision: head(sends) };
+  return { sources, points };
 }

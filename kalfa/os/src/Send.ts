@@ -28,6 +28,7 @@ import { Digest } from "effect/crypto";
 import { Reader, readersOf } from "./Access.ts";
 import { fabsh, type Fabsh, type Request, type Work } from "./Fabsh.ts";
 import { followOn } from "./Follow.ts";
+import { Boundary } from "./FollowLedger.ts";
 import { access, proof, reader } from "./Read.ts";
 import type { Rooms } from "./RoomFlow.ts";
 import { ScriptHost } from "./ScriptRunner.ts";
@@ -724,14 +725,26 @@ export function commands(
   const follow = followOn(ledger, computer, senders, root, executable);
   const observer = Program.Follow.of({
     contract: Program.Follow.contract,
-    call: Effect.fnUntraced(function* (request) {
+    call: Effect.fnUntraced(function* (input) {
+      const request = Schema.decodeUnknownSync(Program.FollowRequest, strict)(input);
       const recipient = yield* ProcessLedger.Recipient;
       const delivery = yield* ProcessLedger.currentDelivery;
       if (!recipient || !delivery) return yield* Effect.die(failure("unauthenticated"));
-      const mail = yield* ledger
+      // A wake belongs to the registered watcher. The protected opening
+      // names the original inbox entry even when this step has no sender.
+      const stream = "os/follows/" + (yield* digest([project, home, recipient, request.id]));
+      const { address, step } = yield* ledger
         .transaction((tx) => {
+          const initiating =
+            request._tag === "open"
+              ? delivery.id
+              : Schema.decodeUnknownSync(
+                  Boundary,
+                  strict,
+                )(Option.getOrThrow(tx.get(stream, EntryId.make("open"))).body).initiating;
+          if (!initiating) throw failure("unauthenticated");
           const inbox = InboxLedger.streamOf(delivery.name);
-          const row = Option.getOrThrow(tx.get(inbox, EntryId.make(delivery.id)));
+          const row = Option.getOrThrow(tx.get(inbox, EntryId.make(initiating)));
           const address = readAddress(row.body);
           if (
             address.to.id !== recipient ||
@@ -739,20 +752,20 @@ export function commands(
             !current(tx, address.to)
           )
             throw failure("unauthenticated");
-          return address;
+          return {
+            address,
+            step: request._tag === "open" ? delivery : { id: initiating, metadata: row.metadata },
+          };
         })
         .pipe(Effect.orDie);
-      const chain = yield* deliveryOf(ledger, mail, delivery, mail.message, computer).pipe(
+      const chain = yield* deliveryOf(ledger, address, step, address.message, computer).pipe(
         Effect.orDie,
       );
       const writer = raw ? (yield* Effect.scoped(stamped(raw, chain))).runner : ledger;
-      return yield* followOn(
-        writer,
-        computer,
-        chain,
-        recipient,
-        executable,
-      )(request).pipe(
+      return yield* followOn(writer, computer, chain, recipient, executable, {
+        stream,
+        initiating: step.id,
+      })(request).pipe(
         Effect.provideService(SendDoor, SendDoor.bound(project, home, chain)),
         Effect.orDie,
       );
