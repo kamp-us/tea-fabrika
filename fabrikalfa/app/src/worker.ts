@@ -9,7 +9,7 @@
  * snapshot that does not fit, or a row the model refuses fails the deploy before any upload.
  *
  * Each request gets the Worker's env and version, which Secrets' Cloudflare store reads the App's key from and the grant route reads the
- * askers' hashes from. Every record goes to the app's one Ledger object, `Records`, over its stub, which runs the bot write gate
+ * askers' hashes and the digest key from. Every record goes to the app's one Ledger object, `Records`, over its stub, which runs the bot write gate
  * (`BotWriteGate.admissions`) on every append. `Records` stays an Alchemy class: it builds
  * `@kalfa/ledger/cloudflare`'s `layer` over the platform's own storage and answers `serve`'s promises through Alchemy's bridge, and the stub
  * reaches it through the platform's own namespace in the Worker's env, as an app on the platform's own tools does (ticket 3221).
@@ -30,6 +30,7 @@ import * as CloudflareStore from "@kalfa/secrets/cloudflare";
 import * as SecretsLedger from "@kalfa/secrets/ledger";
 import { Config, Effect, Layer, Scope } from "effect";
 import * as Digest from "effect/crypto/Digest";
+import * as Mac from "effect/crypto/Mac";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import { FetchHttpClient, type HttpClient } from "effect/http";
 
@@ -143,6 +144,7 @@ export const program = (http: Layer.Layer<HttpClient.HttpClient>) =>
         ledger,
         http,
         SecureRandom.layerWebCrypto,
+        Mac.layerWebCrypto.pipe(Layer.provide(SecureRandom.layerWebCrypto)),
       ).pipe(Layer.provideMerge(Digest.layerWebCrypto)),
     ).pipe(Effect.mapError(Settings.asConfigError));
 

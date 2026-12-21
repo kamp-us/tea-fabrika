@@ -46,6 +46,7 @@ const setup = Effect.fnUntraced(function* () {
   const world: World.World = {
     file,
     env: {
+      [Law.DIGEST_BINDING]: Law.DIGEST_KEY,
       [owner.binding]: Law.sha256(owner.token),
       [visitor.binding]: Law.sha256(visitor.token),
       get GITHUB_APP_KEY() {
@@ -66,7 +67,7 @@ const setup = Effect.fnUntraced(function* () {
   const send = (input: unknown, bearer?: string) =>
     World.send(world, {
       method: "POST",
-      body: JSON.stringify(input),
+      body: JSON.stringify(Law.identified(input)),
       ...(bearer === undefined ? {} : { authorization: `Bearer ${bearer}` }),
     });
   return { send, keyReads: () => keyReads };
@@ -113,8 +114,10 @@ it.effect(
           const run = yield* send(input, asker.token);
           expect(run.status, `${asker.name} ${input._tag} on ${repository}`).toBe(403);
           expect(run.entries.map(({ stream, type }) => [stream, type])).toEqual([
+            [expect.stringContaining("fabrikalfa/requests/"), "Requested"],
             [STREAM, "Decided"],
             [STREAM, "Decided"],
+            [expect.stringContaining("fabrikalfa/requests/"), "Answered"],
           ]);
           expect(run.records).toMatchObject(decisions(asker.name, repository, "refused"));
           expect(run.seen).toEqual([]);

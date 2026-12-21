@@ -18,7 +18,7 @@ import {
   Revision,
 } from "@kalfa/ledger";
 import * as MemoryLedger from "@kalfa/ledger/memory";
-import { Arbitrary, DateTime, Effect, Layer, Schema, Stream } from "effect";
+import { Arbitrary, DateTime, Effect, Layer, Result, Schema, Stream } from "effect";
 
 import * as BotWriteGate from "./BotWriteGate.ts";
 import * as HostCommit from "./HostCommit.ts";
@@ -41,6 +41,23 @@ import * as Target from "./Target.ts";
 
 /** The ledger every gate law runs on: the memory ledger with the one admission list the Worker uses. */
 export const gated = MemoryLedger.layer(defaults, BotWriteGate.admissions).pipe(
+  Layer.provide(BotWriteGate.layer),
+);
+
+/** The metadata slot a law marks an entry with that a build before requests kept. */
+const OLD = "kept-before-requests";
+
+/** The gated ledger, with one way in past the gate: an entry marked by `putOld`, as a build before requests kept it. */
+export const gatedAfterOld = MemoryLedger.layer(defaults, BotWriteGate.admissions).pipe(
+  Layer.provide(
+    Layer.effect(
+      BotWriteGate.BotWriteGate,
+      Effect.map(BotWriteGate.BotWriteGate, (gate) => ({
+        admit: (entry, tx, prefix) =>
+          OLD in entry.metadata ? Result.void : gate.admit(entry, tx, prefix),
+      })),
+    ),
+  ),
   Layer.provide(BotWriteGate.layer),
 );
 
@@ -67,13 +84,17 @@ const idOf = (record: Record): EntryId => {
   return child(name(named), EntryId.make(record.ask));
 };
 
-/** Appends one record by hand on `stream`, stamped with `build` when given, and answers what the ledger said: kept, or the refusal's reason. */
-export const put = (record: Record, stream: string, build?: string) =>
+/** Appends one entry by hand on `stream`, stamped with `build` when given, and answers what the ledger said: kept, or the refusal's reason. */
+const putEntry = (
+  entry: { readonly id: EntryId; readonly type: string; readonly body: Schema.Json },
+  stream: string,
+  build?: string,
+) =>
   RemoteLedger.use((ledger) =>
     ledger
-      .append(stream, idOf(record), {
-        type: record._tag,
-        body: encode(record),
+      .append(stream, entry.id, {
+        type: entry.type,
+        body: entry.body,
         ...(build === undefined ? {} : { metadata: stamp(build) }),
       })
       .pipe(
@@ -81,6 +102,60 @@ export const put = (record: Record, stream: string, build?: string) =>
         Effect.catchTag("AdmissionRefused", (refused) => Effect.succeed(refused.reason)),
       ),
   );
+
+/** Appends a start's JSON as a build before requests kept it, on a `gatedAfterOld` ledger. */
+export const putOld = (body: Schema.JsonObject, id: EntryId, stream: string) =>
+  RemoteLedger.use((ledger) =>
+    ledger.append(stream, id, { type: "WriteStarted", body, metadata: { [OLD]: true } }),
+  );
+
+/** Appends one record by hand and nothing else: a start with no `Requested` of its own. */
+export const putAlone = (record: Record, stream: string, build?: string) =>
+  putEntry({ id: idOf(record), type: record._tag, body: encode(record) }, stream, build);
+
+/** What a request's first entry says, as the route keeps it on `fabrikalfa/requests/<asker>/<id>`. */
+export interface Asked {
+  readonly asker: string;
+  readonly ask: string;
+  readonly id: string;
+  readonly digest: string;
+}
+
+/** The request of a law's start: its id and digest follow from its ask, so each ask has its own. */
+export const requestOf = (ask: string) => ({ id: `request-${ask}`, digest: Law.sha256(ask) });
+
+/** Keeps a request's `Requested` by hand, as `asked` says it, on the stream of `on`'s asker and id. */
+export const putRequested = (
+  asked: Asked,
+  on: Pick<Asked, "asker" | "id"> = asked,
+  build?: string,
+) =>
+  putEntry(
+    {
+      id: EntryId.make("requested"),
+      type: "Requested",
+      body: {
+        _tag: "Requested",
+        asker: asked.asker,
+        ask: asked.ask,
+        at: "2026-12-21T00:00:00.000Z",
+        request: asked.id,
+        digest: asked.digest,
+        for: "CommentOnIssue",
+      },
+    },
+    `fabrikalfa/requests/${on.asker}/${on.id}`,
+    build,
+  );
+
+/** Appends one record by hand, as `putAlone`, and first, for a start, the `Requested` its request needs. */
+export const put = (record: Record, stream: string, build?: string) =>
+  record._tag === "WriteStarted"
+    ? Effect.andThen(
+        putRequested({ asker: record.asker, ask: record.ask, ...requestOf(record.ask) }),
+        putAlone(record, stream, build),
+      )
+    : putAlone(record, stream, build);
 
 /** Every entry of a stream. */
 export const entriesOf = (stream: string) =>
@@ -126,6 +201,8 @@ const link = Schema.decodeSync(Comment.Link);
 const commitTarget = Schema.decodeSync(HostCommit.Target);
 const commitResult = Schema.decodeSync(HostCommit.Result);
 const path = Schema.decodeSync(RepositoryPath.RepositoryPath);
+const encodeTarget = Schema.encodeSync(Schema.toCodecJson(Target.Target));
+const decodeStart = Schema.decodeUnknownSync(Schema.toCodecJson(WriteStarted));
 const at = (millis: number) => DateTime.makeUnsafe(millis);
 
 /** The commit target's repository and branch: the one repository and branch shape a host commit takes. */
@@ -218,14 +295,21 @@ export const worldOf = (drawn: Scene) => {
     ask: AskId,
     operation: Target.Operation,
     target: Target.Target = targetOf(operation),
-    change: { readonly asker?: typeof asker; readonly at?: DateTime.Utc } = {},
+    change: {
+      readonly asker?: typeof asker;
+      readonly at?: DateTime.Utc;
+      readonly request?: "none";
+    } = {},
   ) =>
-    new WriteStarted({
+    // Read from its JSON form, so a law writes a start as the ledger keeps it: one from before requests has no `request`.
+    decodeStart({
+      _tag: "WriteStarted",
       asker: change.asker ?? asker,
       ask,
-      at: change.at ?? started,
+      at: DateTime.formatIso(change.at ?? started),
       operation,
-      target,
+      target: encodeTarget(target),
+      ...(change.request === "none" ? {} : { request: requestOf(ask) }),
     });
   /** The result an operation keeps, applied, refused or lost. */
   const result = (
