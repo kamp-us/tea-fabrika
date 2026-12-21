@@ -11,6 +11,7 @@
 import { Predicate } from "effect";
 
 import * as Reference from "../Reference.ts";
+import type { Holds } from "../Relation.ts";
 import { type Declared, Rule } from "./declare.ts";
 
 /** One relationship, as text. */
@@ -64,6 +65,21 @@ export const validate = (
   return relation;
 };
 
+/** An accepted change. A first holder and a write to a one-relation both replace the slot. */
+export interface Kept {
+  readonly _tag: "replace" | "add" | "remove";
+  readonly fact: Fact;
+}
+
+export const accepted = (
+  operation: "First" | "Write" | "Delete",
+  fact: Fact,
+  cardinality: Holds,
+): Kept => ({
+  _tag: operation === "Delete" ? "remove" : cardinality === "one" ? "replace" : "add",
+  fact,
+});
+
 type Index = ReadonlyMap<string, ReadonlyMap<string, ReadonlySet<string>>>;
 
 /** Relationships of a model, indexed for the walk. Only this package makes one. */
@@ -74,24 +90,33 @@ export class Relationships {
     this.index = index;
   }
 
-  /** Replace just the path to this fact. Earlier reads stay unchanged. */
-  static apply(
-    current: Relationships,
-    { object, relation, subject }: Fact,
-    operation: "replace" | "add" | "remove",
-  ): Relationships {
-    const held = new Map(current.index.get(object));
-    const subjects = new Set(operation === "replace" ? [] : held.get(relation));
-    if (operation === "remove") {
-      if (!subjects.delete(subject)) return current;
-    } else {
-      subjects.add(subject);
+  /** Replay in order. Copy each touched set once and keep even empty sets until the last change. */
+  static fold(changes: Iterable<Kept>, from?: Relationships): Relationships {
+    const touched = new Map<string, Map<string, Set<string>>>();
+    for (const {
+      _tag,
+      fact: { object, relation, subject },
+    } of changes) {
+      const held = touched.get(object) ?? new Map<string, Set<string>>();
+      const subjects = held.get(relation) ?? new Set(from?.index.get(object)?.get(relation));
+      if (_tag === "replace") subjects.clear();
+      if (_tag === "remove") subjects.delete(subject);
+      else subjects.add(subject);
+      held.set(relation, subjects);
+      touched.set(object, held);
     }
-    if (subjects.size === 0) held.delete(relation);
-    else held.set(relation, subjects);
-    const index = new Map(current.index);
-    if (held.size === 0) index.delete(object);
-    else index.set(object, held);
+
+    if (touched.size === 0 && from) return from;
+    const index = new Map(from?.index);
+    for (const [object, changes] of touched) {
+      const held = new Map(index.get(object));
+      for (const [relation, subjects] of changes) {
+        if (subjects.size === 0) held.delete(relation);
+        else held.set(relation, subjects);
+      }
+      if (held.size === 0) index.delete(object);
+      else index.set(object, held);
+    }
     return new Relationships(index);
   }
 

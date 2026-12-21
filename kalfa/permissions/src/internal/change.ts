@@ -5,7 +5,7 @@ import { Denied, NotFirst } from "../Errors.ts";
 import { checkedModel, type Proof } from "../Proof.ts";
 import { typeOf } from "../Reference.ts";
 import type { Declared } from "./declare.ts";
-import { type Fact, holds, Relationships, validate } from "./walk.ts";
+import { accepted, type Fact, holds, Relationships, validate } from "./walk.ts";
 
 export interface State {
   readonly kept: Relationships;
@@ -45,11 +45,8 @@ export const change = <P>(
     ];
   }
 
-  const action = operation === "Delete" ? "remove" : rule.holds === "one" ? "replace" : "add";
-  return [
-    Result.succeed(undefined),
-    { ...state, kept: Relationships.apply(state.kept, fact, action) },
-  ];
+  const kept = Relationships.fold([accepted(operation, fact, rule.holds)], state.kept);
+  return [Result.succeed(undefined), { ...state, kept }];
 };
 
 export const first = (
@@ -72,6 +69,6 @@ export const first = (
   }
 
   const recorded = new Map(state.first).set(object, new Map(answers).set(relation, subject));
-  const kept = Relationships.apply(state.kept, fact, "replace");
+  const kept = Relationships.fold([accepted("First", fact, rule.holds)], state.kept);
   return [Result.succeed(undefined), { first: recorded, kept }];
 };
