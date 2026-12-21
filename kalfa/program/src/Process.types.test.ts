@@ -230,3 +230,23 @@ it("R12 type: a guard piped onto a start shows its own error on the call", () =>
   expectTypeOf(guardTypes).toBeFunction();
   expectTypeOf(guardTypes()).not.toBeAny();
 });
+
+it("I1 type: an id is distinct from a name, a pid and a delivery, and a group keeps every requirement", () => {
+  type Id = typeof Process.Id.Type;
+  type Other = typeof Process.Name.Type | typeof Process.Pid.Type | typeof Program.DeliveryId.Type;
+  expectTypeOf<Id>().not.toExtend<Other>();
+  expectTypeOf<Extract<Other, Id>>().toEqualTypeOf<never>();
+  const group = Process.startChildren([
+    { name, program: supervised },
+    { name, program: withArgs, args: { start: 1 } },
+  ]);
+  expectTypeOf<Effect.Services<typeof group>>().toEqualTypeOf<
+    Process | Journal | Desk | Pace | Supervisor
+  >();
+  const invalid = () =>
+    Process.startChildren([
+      // @ts-expect-error a group must check each program's args
+      { name, program: withArgs },
+    ]);
+  expectTypeOf(invalid).toBeFunction();
+});

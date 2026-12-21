@@ -79,10 +79,10 @@ const FORBIDDEN = ["by", "at", "time", "sender", "args"];
 // ---- F1: the ruled fields
 
 // F1. Plant: add `at: DateTimeUtc` to `Started`, and the started keys line is red; add `by` to `parent`, and the nested line is red.
-it("F1 vector: a fact holds the ruled fields and no others: `started` has exactly `_tag`, `pid`, `process`, `program`, `parent` (optional), `place` and `journal`; `exited` has exactly `_tag`, `pid`, `reason` and `down` (optional); no fact schema, nested ones included, has a key `by`, `at`, `time`, `sender` or `args`", () => {
+it("F1 vector: a fact holds the ruled fields and no others: `started` has exactly `_tag`, `id`, `pid`, `process`, `program`, `parent` (optional), `place` and `journal`; `exited` has exactly `_tag`, `pid`, `reason` and `down` (optional); no fact schema, nested ones included, has a key `by`, `at`, `time`, `sender` or `args`", () => {
   // vector: the ruled field list of issue 1765 and the ticket; the schemas themselves are the input.
   expect(ownKeys(Started.ast), "started's keys").toEqual(
-    ["_tag", "journal", "parent", "pid", "place", "process", "program"].toSorted(),
+    ["_tag", "id", "journal", "parent", "pid", "place", "process", "program"].toSorted(),
   );
   expect(ownKeys(Exited.ast), "exited's keys").toEqual(["_tag", "down", "pid", "reason"]);
 
@@ -208,6 +208,7 @@ it.effect.prop(
       } else if (first !== undefined) {
         expect(seen.answer, "the first started is the pid the start answered").toEqual({
           _tag: "started",
+          id: "id" in first ? first.id : undefined,
           pid: first.pid,
         });
       }
@@ -338,6 +339,7 @@ it.effect.prop(
       expect(seen.launcher, "a process launched it").toBeDefined();
       expect(child[0]?.parent, "its parent, by name and by pid at the call").toEqual({
         process: "boss",
+        id: boss[0]?.id,
         pid: seen.launcher?.pid,
       });
 

@@ -1,0 +1,618 @@
+import { expect, it } from "@effect/vitest";
+import { EntryId } from "@kalfa/ledger";
+import { runsFor } from "@kalfa/quality/vitest";
+import { Cause, Deferred, Effect, Exit, Fiber, Layer, Option, Schedule, Schema } from "effect";
+import { TestClock } from "effect/testing";
+
+import { Journal, Process, Program, State } from "./index.ts";
+import { memoryLedger, standIn } from "./JournalLedger.test-support.ts";
+import { JournalLedger, ProcessLedger } from "./ledger.ts";
+import {
+  between,
+  calm,
+  goodNames,
+  kid,
+  makeLab,
+  nameOf,
+  open,
+  pick,
+  Poke,
+  policyOf,
+  registryOf,
+  runsOf,
+  servicesOf,
+  settle,
+  tracker,
+  until,
+  untilEffect,
+} from "./Process.test-support.ts";
+import { entriesOf, placeOn, serviceOf } from "./ProcessLedger.test-support.ts";
+import { SupervisorMemory } from "./SupervisorMemory.ts";
+
+const depth = { arbitrary: { runs: runsFor({ fast: 4, full: 24 }) } };
+const ready = (answer: typeof Process.StartAnswer.Type) => {
+  if (answer._tag !== "started") throw new Error("expected a ready process");
+  return answer;
+};
+const rows = (ledger: Parameters<typeof entriesOf>[0], name: typeof Process.Name.Type) =>
+  entriesOf(ledger, ProcessLedger.streamOf(name));
+const tags = (ledger: Parameters<typeof entriesOf>[0], name: typeof Process.Name.Type) =>
+  Effect.map(rows(ledger, name), (entries) => entries.map((entry) => entry.type));
+
+it.effect.prop(
+  "I2 registration before init fixes the encoded arguments, owner and journal",
+  { drawn: goodNames, n: between(1, 100) },
+  ({ drawn, n }) =>
+    Effect.gen(function* () {
+      const ledger = yield* memoryLedger();
+      const service = yield* serviceOf(placeOn(ledger, "host"));
+      const name = nameOf(drawn + "/step");
+      const parent = ready(
+        yield* service.startChild({ name: nameOf(drawn), program: tracker }, { id: "parent" }),
+      );
+      const caller = { name: drawn, pid: parent.pid };
+      const args = { count: n };
+      const seen: number[] = [];
+      const program = Program.make("count", {
+        args: Schema.Struct({ count: Schema.NumberFromString }),
+      }).pipe(
+        Program.init(function* ({ args: snapshot }) {
+          const entries = yield* rows(ledger, name);
+          seen.push(entries.length);
+          args.count++;
+          seen.push(snapshot.count);
+        }),
+        Program.inputs(Poke, () => Effect.void),
+      );
+      const spec = { name, program, args, shutdown: n, room: "room", version: "build" };
+      const answer = ready(yield* service.startChild(spec, { id: "start", caller }));
+      expect(seen).toEqual([1, n]);
+      const id = Process.Id.make(answer.id);
+      const journal = drawn + "/step#" + id;
+      const owner = { process: drawn, id: parent.id, pid: parent.pid };
+      expect((yield* rows(ledger, name)).map((r) => r.body)).toEqual([
+        expect.objectContaining({
+          _tag: "starting",
+          id,
+          process: name,
+          program: "count",
+          journal,
+          args: { count: String(n) },
+          parent: owner,
+          shutdown: n,
+          request: expect.any(String),
+          room: "room",
+          version: "build",
+        }),
+        {
+          _tag: "started",
+          id,
+          process: name,
+          program: "count",
+          journal,
+          pid: answer.pid,
+          place: "host",
+          parent: owner,
+        },
+      ]);
+      const nullable = Program.make("nullable", { args: Schema.Null }).pipe(
+        Program.inputs(Poke, () => Effect.void),
+      );
+      const other = nameOf(drawn + "/null");
+      ready(
+        yield* service.startChild(
+          { name: other, program: nullable, args: null },
+          { id: "nullable" },
+        ),
+      );
+      expect((yield* rows(ledger, other))[0]?.body).toHaveProperty("args", null);
+      const original = (yield* rows(ledger, nameOf(drawn)))[0];
+      expect(original?.body).not.toHaveProperty("args");
+      const invalid = nameOf(drawn + "/invalid");
+      const extra = { count: n, unknown: n };
+      expect(
+        (yield* service.startChild({ ...spec, name: invalid, args: extra }, { id: "invalid" }))
+          ._tag,
+      ).toBe("not_started");
+      expect(seen).toEqual([1, n]);
+      if (!original) return yield* Effect.die("no registration");
+      const fields = Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Json))(
+        original.body,
+      );
+      const valid = { ...fields, process: invalid, journal: invalid + "#" + parent.id };
+
+      for (const body of [
+        original.body,
+        { ...valid, id: "bad" },
+        { ...valid, request: "unbound" },
+        { ...valid, parent: owner },
+        { ...valid, id },
+      ]) {
+        const corrupt = yield* memoryLedger();
+        yield* corrupt.append(ProcessLedger.streamOf(invalid), EntryId.make("starting"), {
+          type: "starting",
+          body,
+        });
+        const reader = yield* serviceOf(placeOn(corrupt, "other"));
+        expect(
+          Exit.isFailure(
+            yield* Effect.exit(reader.startChild({ ...spec, name: invalid }, { id: "other" })),
+          ),
+        ).toBe(true);
+        expect(Exit.isFailure(yield* Effect.exit(reader.whereis(invalid)))).toBe(true);
+      }
+      expect(seen).toEqual([1, n]);
+    }).pipe(Effect.provide(Layer.merge(Journal.layerMemory, makeLab().layer)), Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "I3 one registration wins across places, including a lost reply or caller",
+  { drawn: goodNames, length: between(1, 310) },
+  ({ drawn, length }) => {
+    const lab = makeLab();
+    return Effect.gen(function* () {
+      const ledger = yield* memoryLedger();
+      const held = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const slow = standIn(ledger, undefined, { at: 0, held, release });
+      const a = yield* serviceOf(placeOn(slow.service, "a"));
+      const b = yield* serviceOf(placeOn(ledger, "b"));
+      const name = nameOf(drawn + "/" + "x".repeat(length));
+      const child = { name, program: kid, args: calm("child") };
+      const loser = yield* Effect.forkChild(a.startChild(child, { id: "losing" }));
+      yield* Deferred.await(held);
+      const pending = yield* Effect.forkChild(
+        b.startChild({ ...child, args: calm("child", { initHold: true }) }, { id: "winner" }),
+      );
+      yield* until(() => runsOf(lab.bench, "child/init") >= 1, "init");
+      yield* Fiber.interrupt(pending);
+      yield* Deferred.succeed(release, undefined);
+      yield* settle();
+      expect(runsOf(lab.bench, "child/init")).toBe(1);
+      expect(slow.calls.some((c) => c.answer === "RevisionConflict")).toBe(true);
+      const lost = yield* Fiber.join(loser);
+      expect(lost._tag).toBe("already_present");
+      expect(yield* a.startChild(child, { id: "winner" })).toEqual(lost);
+      yield* open(lab.bench, "child/init");
+      const first = ready(yield* b.startChild(child, { id: "winner" }));
+      expect(lost).toEqual({ _tag: "already_present", id: first.id });
+      expect(yield* a.startChild(child, { id: "winner" })).toEqual(first);
+      const live = yield* a.startChild(child, { id: "live" });
+      expect(live).toEqual({ ...first, _tag: "already_started" });
+      yield* b.terminateChild({ name, id: first.id }, { id: "stop" });
+      const c = yield* serviceOf(placeOn(ledger, "c"));
+      for (const [id, answer] of [
+        ["winner", first],
+        ["losing", lost],
+        ["live", live],
+      ] as const) {
+        expect(yield* c.startChild(child, { id })).toEqual(answer);
+      }
+      expect(yield* tags(ledger, name)).toEqual([
+        "starting",
+        "answered",
+        "started",
+        "answered",
+        "exited",
+        "released",
+      ]);
+      expect(runsOf(lab.bench, "child/init")).toBe(1);
+      for (const [index, kept] of [
+        [0, false],
+        [0, true],
+        [1, true],
+      ] as const) {
+        const memory = yield* memoryLedger();
+        const broken = standIn(memory, {
+          _tag: "Fails",
+          kind: "append",
+          at: index,
+          failure: "Unreachable",
+          kept,
+        });
+        const process = yield* serviceOf(placeOn(broken.service, "a"));
+        const result = yield* Effect.exit(process.startChild(child, { id: "s" }));
+        if (!kept) {
+          const failure =
+            Exit.isFailure(result) && result.cause.reasons.find(Cause.isDieReason)?.defect;
+          expect(Schema.is(JournalLedger.ProgramUnavailable)(failure)).toBe(true);
+          expect(yield* tags(memory, name)).toEqual([]);
+        } else {
+          if (Exit.isFailure(result)) return yield* Effect.failCause(result.cause);
+          const winner = ready(result.value);
+          expect(yield* tags(memory, name)).toEqual(["starting", "started"]);
+          expect(
+            yield* (yield* serviceOf(placeOn(memory, "b"))).startChild(child, { id: "s" }),
+          ).toEqual(winner);
+        }
+      }
+      expect(runsOf(lab.bench, "child/init")).toBe(3);
+      const refused = yield* c.startChild(
+        { ...child, args: calm("bad", { initTyped: true }) },
+        { id: "fail" },
+      );
+      expect(refused).toEqual({ _tag: "not_started", reason: { _tag: "error", class: "Boom" } });
+      const replacement = ready(yield* c.startChild(child, { id: "fresh" }));
+      expect(replacement.id).not.toBe(first.id);
+      expect(yield* a.startChild(child, { id: "fail" })).toEqual(refused);
+      expect(yield* a.startChild(child, { id: "winner" })).toEqual(first);
+      expect((yield* tags(ledger, name)).slice(-5)).toEqual([
+        "starting",
+        "answered",
+        "released",
+        "starting",
+        "started",
+      ]);
+    }).pipe(Effect.provide(Layer.merge(Journal.layerMemory, lab.layer)), Effect.scoped);
+  },
+  depth,
+);
+
+it.effect.prop(
+  "I4 restart keeps confirmed state, children and identity even at root exhaustion",
+  { drawn: goodNames, confirmed: between(2, 5), failures: between(1, 3) },
+  ({ drawn, confirmed, failures }) => {
+    const lab = makeLab();
+    return Effect.gen(function* () {
+      const ledger = yield* memoryLedger();
+      const p = yield* serviceOf(placeOn(ledger, "root"));
+      const name = nameOf(drawn);
+      const target = nameOf(drawn + "/step");
+      const count = State.make("count", { schema: Schema.Int, defaultValue: () => 0 });
+      const seen: number[] = [];
+      let deaths = 0;
+      const parent = Program.make("root", { args: Schema.Int }).pipe(
+        Program.init(({ args }) => count.set(args)),
+        Program.inputs(Poke, function* ({ label }, { args }) {
+          const value = yield* count;
+          yield* count.set(value + 1);
+          seen.push(value + args);
+          if (label === "die" && deaths++ < failures) return yield* Effect.die("cut");
+          if (label === "end") return yield* Effect.die("exhaust");
+        }),
+      );
+      const program = Program.supervise(parent, { restart: policyOf(failures) });
+      const spec = { name, program, args: confirmed, role: "root" as const };
+      const first = ready(yield* p.startChild(spec, { id: "root" }));
+      const child = ready(
+        yield* p.startChild(
+          { name: target, program: tracker },
+          { id: "step", caller: { name, pid: first.pid } },
+        ),
+      );
+      for (let i = 0; i < confirmed; i++)
+        yield* p.send(name, Poke.make({ label: "next" }), { id: "s" + i });
+      yield* p.send(name, Poke.make({ label: "die" }), { id: "cut" });
+      yield* p.send(name, Poke.make({ label: "next" }), { id: "next" });
+      yield* until(() => seen.length >= confirmed + failures + 2, "interrupted step replayed");
+      expect(seen).toEqual([
+        ...Array.from({ length: confirmed }, (_, i) => 2 * confirmed + i),
+        ...Array(failures + 1).fill(3 * confirmed),
+        3 * confirmed + 1,
+      ]);
+      const live = Option.getOrThrow(yield* p.whereis(name));
+      expect(live.id).toBe(first.id);
+      expect(live.pid).not.toBe(first.pid);
+      const lives = (yield* rows(ledger, name))
+        .filter((e) => e.type === "started")
+        .map((e) => Schema.decodeUnknownSync(ProcessLedger.Started)(e.body));
+      expect(new Set(lives.map((l) => l.pid)).size).toBe(failures + 1);
+      for (const life of lives)
+        expect(life).toMatchObject({ id: first.id, journal: name + "#" + first.id });
+      yield* p.send(name, Poke.make({ label: "end" }), { id: "end" });
+      yield* until(() => registryOf(p)?.lastExit(name)?._tag === "ended", "exhausted");
+      yield* settle();
+      expect(yield* p.startChild(spec, { id: "other" })).toEqual({
+        _tag: "already_present",
+        id: first.id,
+      });
+      expect(yield* tags(ledger, name)).not.toContain("released");
+      expect(Option.getOrThrow(yield* p.whereis(target))).toMatchObject({
+        id: child.id,
+        pid: child.pid,
+      });
+    }).pipe(
+      Effect.provide(Layer.mergeAll(Journal.layerMemory, SupervisorMemory.layer, lab.layer)),
+      Effect.scoped,
+    );
+  },
+  depth,
+);
+
+it.effect.prop(
+  "I5 each exact monitor follows only its observed pid",
+  { drawn: goodNames, signal: pick(["kill", "shutdown"] as const) },
+  ({ drawn, signal }) => {
+    const lab = makeLab();
+    return Effect.gen(function* () {
+      const p = yield* Process;
+      const name = nameOf(drawn);
+      const heard: Array<typeof Process.Down.Type> = [];
+      const watcher = Program.make("watcher").pipe(
+        Program.inputs(Process.Down, (down) =>
+          Effect.sync(() => {
+            heard.push(down);
+          }),
+        ),
+      );
+      const owner = nameOf(drawn + "/watcher");
+      const caller = {
+        name: owner,
+        pid: ready(yield* p.startChild({ name: owner, program: watcher }, { id: "watcher" })).pid,
+      };
+      const supervised = Program.supervise(kid, { restart: policyOf(1) });
+      const first = ready(
+        yield* p.startChild(
+          { name, program: supervised, args: calm(name, { stepDies: 1 }) },
+          { id: "start" },
+        ),
+      );
+      const old = { name, pid: first.pid };
+      const ref = yield* p.monitor(old, { id: "first", caller });
+      expect(heard).toEqual([]);
+      yield* p.send(name, Poke.make({ label: "cut" }), { id: "cut" });
+      yield* untilEffect(
+        p.whereis(name),
+        (w) => Option.isSome(w) && w.value.pid !== first.pid,
+        "new life",
+      );
+      const current = Option.getOrThrow(yield* p.whereis(name));
+      const stale = yield* p.monitor(old, { id: "stale", caller });
+      const now = yield* p.monitor({ name, pid: current.pid }, { id: "current", caller });
+      const dropped = yield* p.monitor({ name, pid: current.pid }, { id: "other", caller });
+      yield* p.demonitor(dropped, { caller });
+      for (const id of ["signal", "signal", "again"]) yield* p.exit(current.pid, signal, { id });
+      yield* until(() => heard.length >= 3, "all monitors");
+      yield* settle();
+      expect(heard).toEqual([
+        {
+          _tag: "down",
+          ref,
+          process: name,
+          pid: first.pid,
+          reason: { _tag: "defect", class: "Crash" },
+        },
+        { _tag: "down", ref: stale, process: name, reason: { _tag: "noproc" } },
+        {
+          _tag: "down",
+          ref: now,
+          process: name,
+          pid: current.pid,
+          reason: { _tag: signal === "kill" ? "killed" : "shutdown" },
+        },
+      ]);
+    }).pipe(Effect.provide(servicesOf(lab)));
+  },
+  depth,
+);
+
+it.effect.prop(
+  "I6 a flow starts in order and unwinds only its own ready steps backwards",
+  { drawn: goodNames, n: between(4, 7) },
+  ({ drawn, n }) =>
+    Effect.gen(function* () {
+      for (const denied of [0, 2, n - 1, n, "borrowed"] as const) {
+        const events: string[] = [];
+        const step = Program.make("step", { args: Schema.Int }).pipe(
+          Program.init(function* ({ args }) {
+            events.push("init" + args);
+            if (args === denied) return yield* Effect.die("failed");
+          }),
+          Program.inputs(Schema.Union([Poke, Process.Exit]), (message, { args }) =>
+            Effect.sync(() => {
+              events.push(message._tag + args);
+            }),
+          ),
+        );
+        const name = nameOf(drawn);
+        const borrowed = nameOf(drawn + "/service");
+        const children = Array.from({ length: n }, (_, i) => ({
+          name: denied === "borrowed" && i === 2 ? borrowed : nameOf(drawn + "/" + i),
+          program: step,
+          args: i,
+        }));
+        const flow = Program.make("flow").pipe(
+          Program.inputs(Poke, function* () {
+            const started = yield* Process.startChildren(children);
+            if (Option.isSome(started)) {
+              for (const child of children)
+                yield* Process.send(child.name, Poke.make({ label: "work" }));
+            }
+            events.push(Option.isSome(started) ? "ready" : "failed");
+          }),
+        );
+        yield* Effect.gen(function* () {
+          const p = yield* Process;
+          const service = ready(
+            yield* p.startChild({ name: borrowed, program: step, args: -1 }, { id: "borrow" }),
+          );
+          ready(yield* p.startChild({ name, program: flow, role: "flow" }, { id: "flow" }));
+          yield* p.send(name, Poke.make({ label: "launch" }), { id: "go" });
+          yield* until(
+            () =>
+              events.includes("failed") ||
+              events.includes("ready") ||
+              registryOf(p)?.lastExit(name) !== undefined,
+            "flow answered",
+          );
+          const count = denied === "borrowed" ? 2 : denied;
+          const acquired = children.slice(0, count).map((c) => c.args);
+          const launched = children
+            .slice(0, denied === "borrowed" ? 2 : denied + 1)
+            .map((c) => "init" + c.args);
+          const stopped = acquired.toReversed().map((i) => "exit" + i);
+          if (count === n) {
+            yield* until(
+              () => events.filter((e) => e.startsWith("poke")).length === n,
+              "all steps work",
+            );
+            expect(events.slice(0, n + 1)).toEqual(["init-1", ...launched]);
+            expect(events).toContain("ready");
+            yield* p.terminateChild(name, { id: "stop" });
+            expect(events.slice(-n)).toEqual(stopped);
+          } else {
+            expect(events).toEqual(["init-1", ...launched, ...stopped, "failed"]);
+          }
+          expect(Option.getOrThrow(yield* p.whereis(borrowed)).pid).toBe(service.pid);
+        }).pipe(Effect.provide(Layer.merge(Process.layerMemory(), Journal.layerMemory)));
+      }
+    }),
+  depth,
+);
+
+it.effect.prop(
+  "I7 a killed flow joins nested cleanup before release and never stops a replacement",
+  { drawn: goodNames },
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      const ledger = yield* memoryLedger();
+      const p = yield* serviceOf(placeOn(ledger, "host"));
+      const name = nameOf(drawn);
+      const nested = nameOf(drawn + "/group");
+      const old = nameOf(drawn + "/old");
+      const last = nameOf("step/" + drawn);
+      const hold = yield* Deferred.make<void>();
+      let asked = 0;
+      const worker = Program.make("worker").pipe(
+        Program.inputs(Process.Exit, function* () {
+          asked++;
+          yield* Deferred.await(hold);
+        }),
+      );
+      const start = Effect.fnUntraced(function* (
+        target: typeof name,
+        id: string,
+        caller?: { name: typeof name; pid: typeof Process.Pid.Type },
+      ) {
+        const a = ready(
+          yield* p.startChild({ name: target, program: worker, role: "flow" }, { id, caller }),
+        );
+        return { name: target, pid: a.pid, id: a.id };
+      });
+      const parent = yield* start(name, "parent");
+      const first = yield* start(old, "first", parent);
+      yield* p.exit(first.pid, "kill", { id: "old" });
+      yield* untilEffect(tags(ledger, old), (t) => t.includes("released"), "old released");
+      const replacement = yield* start(old, "replacement", parent);
+      const stale = yield* Effect.forkChild(
+        Effect.flip(p.terminateChild(first, { id: "stale", caller: parent })),
+      );
+      yield* settle();
+      expect(stale.pollUnsafe()).toEqual(Exit.succeed(new Process.NotChild({ process: old })));
+      expect(Option.getOrThrow(yield* p.whereis(old)).pid).toBe(replacement.pid);
+      yield* p.exit(replacement.pid, "kill", { id: "again" });
+      yield* untilEffect(
+        tags(ledger, old),
+        (t) => t.filter((x) => x === "released").length === 2,
+        "replacement released",
+      );
+      const borrowed = yield* start(old, "borrowed");
+      const group = yield* start(nested, "group", parent);
+      yield* start(last, "last", group);
+      yield* p.exit(parent.pid, "kill", { id: "kill" });
+      yield* until(() => asked === 1, "nested cleanup");
+      for (const target of [name, nested, last])
+        expect(yield* tags(ledger, target)).not.toContain("released");
+      expect(yield* p.startChild({ name, program: worker }, { id: "early" })).toEqual({
+        _tag: "already_present",
+        id: parent.id,
+      });
+      yield* Deferred.succeed(hold, undefined);
+      yield* untilEffect(tags(ledger, name), (t) => t.includes("released"), "flow released");
+      const order: number[] = [];
+      for (const target of [last, nested, name]) {
+        const ends = (yield* rows(ledger, target)).filter((r) => r.type === "released");
+        expect(ends).toHaveLength(1);
+        order.push(...ends.map((r) => r.position));
+      }
+      expect(order).toEqual(order.toSorted((a, b) => a - b));
+      expect(asked).toBe(2);
+      expect(Option.getOrThrow(yield* p.whereis(old)).pid).toBe(borrowed.pid);
+      const next = yield* start(name, "next");
+      expect(next.id).not.toBe(parent.id);
+      expect(
+        (yield* rows(ledger, name)).filter((r) => r.type === "released").map((r) => r.body),
+      ).toEqual([{ _tag: "released", process: name, id: parent.id }]);
+    }).pipe(Effect.provide(Journal.layerMemory), Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "I8 each stop has its own deadline and neither cleanup nor a pending restart starts another life",
+  { drawn: goodNames, ms: between(20, 90) },
+  ({ drawn, ms }) => {
+    const lab = makeLab();
+    return Effect.gen(function* () {
+      const p = yield* Process;
+      const name = nameOf(drawn);
+      const first = ready(
+        yield* p.startChild({ name, program: tracker, role: "flow", shutdown: 0 }, { id: "flow" }),
+      );
+      const caller = { name, pid: first.pid };
+      const events: number[] = [];
+      const worker = Program.make("cleanup", { args: Schema.Int }).pipe(
+        Program.inputs(Process.Exit, function* (_, { args }) {
+          events.push(args);
+          if (args === 1) return yield* Effect.never;
+          if (args === 2) return yield* Effect.die("cleanup");
+          yield* Effect.sleep(ms);
+        }),
+      );
+      const program = Program.supervise(worker, { restart: policyOf(1) });
+      const step = (i: number) => nameOf(drawn + "/" + i);
+      for (const i of [1, 2, 3])
+        ready(
+          yield* p.startChild(
+            { name: step(i), program, args: i, shutdown: i === 1 ? ms + 5 : ms * 2 },
+            { id: "step" + i, caller },
+          ),
+        );
+      const stopped = yield* Effect.forkChild(p.terminateChild(name, { id: "stop" }));
+      yield* settle();
+      yield* TestClock.adjust(ms - 1);
+      expect(events).toEqual([3]);
+      const again = yield* Effect.forkChild(p.terminateChild(name, { id: "join" }));
+      yield* TestClock.adjust(1);
+      yield* settle();
+      yield* TestClock.adjust(ms + 4);
+      yield* settle();
+      expect(events).toEqual([3, 2, 1]);
+      expect(stopped.pollUnsafe()).toBeUndefined();
+      expect(again.pollUnsafe()).toBeUndefined();
+      yield* TestClock.adjust(1);
+      yield* settle();
+      expect(stopped.pollUnsafe()).toEqual(Exit.void);
+      expect(again.pollUnsafe()).toEqual(Exit.void);
+      expect(registryOf(p)?.lastExit(step(1))).toMatchObject({ reason: { _tag: "killed" } });
+      for (const phase of ["sleep", "policy"] as const) {
+        const target = nameOf(drawn + "/" + phase);
+        const restart =
+          phase === "sleep"
+            ? policyOf(1, ms)
+            : Schedule.recurs(1).pipe(Schedule.tap(() => Effect.sleep(ms)));
+        const supervised = Program.supervise(kid, { restart });
+        ready(
+          yield* p.startChild(
+            {
+              name: target,
+              program: supervised,
+              args: calm(phase, { stepDies: 1 }),
+              shutdown: "1 minute",
+            },
+            { id: phase },
+          ),
+        );
+        yield* p.send(target, Poke.make({ label: "cut" }), { id: "send" + phase });
+        yield* until(() => runsOf(lab.bench, phase + "/step") === 1, "step died");
+        yield* settle();
+        const done = yield* Effect.forkChild(p.terminateChild(target, { id: "stop" + phase }));
+        yield* settle();
+        yield* TestClock.adjust(ms * 2);
+        expect(runsOf(lab.bench, phase + "/step")).toBe(1);
+        expect(done.pollUnsafe()).toEqual(Exit.void);
+      }
+    }).pipe(Effect.provide(servicesOf(lab)));
+  },
+  depth,
+);

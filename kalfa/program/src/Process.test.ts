@@ -150,7 +150,7 @@ it.effect.prop(
         if (!pair.repeat && pair.call.kind === "start" && Option.isSome(pair.pidBefore)) {
           expect(pair.real, `call ${index}: a new id on a live name`).toEqual({
             kind: "start",
-            answer: { _tag: "already_started", pid: pair.pidBefore.value },
+            answer: { _tag: "already_started", id: expect.any(String), pid: pair.pidBefore.value },
           });
         }
       }
@@ -193,7 +193,7 @@ it.effect.prop(
         expect(
           yield* process.startChild({ name, program, args: calm(drawn) }, { id: `owed-${death}` }),
           `death ${death}: a start while a restart is owed`,
-        ).toEqual({ _tag: "already_present" });
+        ).toEqual({ _tag: "already_present", id: "id" in first ? first.id : undefined });
 
         yield* TestClock.adjust("1 minute");
       }
@@ -279,6 +279,7 @@ it.effect.prop(
       ).toBe(true);
       expect(answers[0], "the answer is the start, with the child's pid").toEqual({
         _tag: "started",
+        id: expect.any(String),
         pid: Option.getOrUndefined(seen.childBefore),
       });
       expect(runsOf(seen.bench, `${CHILD}/init`), "the child started once").toBe(1);
@@ -375,6 +376,7 @@ it.effect.prop(
         case "initHeals":
           expect(answer, "started, with the live pid").toEqual({
             _tag: "started",
+            id: Option.getOrThrow(yield* process.whereis(name)).id,
             pid: Option.getOrUndefined(where),
           });
           expect(runsOf(lab.bench, `${drawn}/init`), "the init ran until it worked").toBe(
@@ -907,6 +909,7 @@ it.effect.prop(
           "a fresh answer: the child is live",
         ).toEqual({
           _tag: "already_started",
+          id: "id" in started ? started.id : undefined,
           pid: started._tag === "started" ? started.pid : undefined,
         });
         return;
