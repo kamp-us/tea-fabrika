@@ -78,10 +78,10 @@ const started = (env: Env) =>
 ```
 
 - `start` takes `args` only and exactly when the program declares them, and encodes them with the program's schema.
-- It answers `started`, `already_started` with the pid when the name is live here or at another place,
-  `already_present` when the name is held with no live pid (a start still running here, or a supervised name owed a
-  restart), or `not_started` with the class of the failure.
-- For `not_started`, check the init. A defect of class `ProgramUnavailable` can also mean the Ledger returned `BadRow`
+- A new start answers `started`. A live name here or at another place gives `already_started` with the pid.
+- A pending local start or cleanup gives `already_present`, even if the Ledger still shows a live pid.
+  A supervised name owed a restart also gives `already_present`.
+- For `not_started`, check the failure class and the init. A defect of class `ProgramUnavailable` can also mean the Ledger returned `BadRow`
   while the runner claimed the name or checked for earlier mail. The runner stops that start. Check the
   [cleanup rules](../reference/cloudflare.md#startrunner-spec) before starting the name again.
 - It fails `Unreachable` when the call did not get through, and `BadRow` when the answer does not read.

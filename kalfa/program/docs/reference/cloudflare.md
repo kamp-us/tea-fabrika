@@ -48,12 +48,12 @@ start(runner, { name, program, args }): Effect<StartAnswer, Unreachable | BadRow
 Encodes `args` with the program's own schema, calls the object's `start` and reads its answer. `args` is there only and
 exactly when the program declares args.
 
-| Answer                         | When                                                                                                                                            |
-| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `started` with the pid         | The init ended well, and one `started` fact names this place and the journal key.                                                               |
-| `already_started` with the pid | The name is live, here or at another place. Two places that start one name at once keep one `started` fact; the other answers the winner's pid. |
-| `already_present`              | The name is held with no live pid: a start still running here, or a supervised name owed a restart.                                             |
-| `not_started` with the class   | The init failed, or the Ledger returned `BadRow` while the runner claimed the name or read the inbox floor.                                     |
+| Answer                         | When                                                                                                                                  |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `started` with the pid         | The init ended well, and one `started` fact names this place and the journal key.                                                     |
+| `already_started` with the pid | The runner finds a live pid and has no local start or cleanup pending. Two places racing to start one name get the same pid.          |
+| `already_present`              | A local start or its cleanup is pending, or a supervised name is owed a restart. During cleanup the Ledger may still show a live pid. |
+| `not_started` with the class   | The init failed, or the Ledger returned `BadRow` while the runner claimed the name or read the inbox floor.                           |
 
 If the init fails, the runner keeps no fact or row. A `BadRow` while finishing the start gives a `not_started` defect
 of class `ProgramUnavailable`. A later wake with no caller reports it to Effect's `ErrorReporter`. If the Ledger may
