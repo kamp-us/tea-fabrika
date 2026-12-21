@@ -3091,14 +3091,21 @@ it.prop(
             "@child.finish { notes: commit }",
             "@relay.edit { notes: commit }\n@relay: edited -> ? -> @child.finish",
           );
-        const script = file(source, [choice, selection(editor)], "caller");
+        // Both original relays can ask on the last turn. An earlier
+        // answerable question cannot make that later question safe.
+        const limited = source.replace(
+          `waiting max ${count} then -> @relay.edit${passNotes}`,
+          `@relay.edit${passNotes} max ${count + Number(live)} then -> waiting`,
+        );
+        const choices = [choice, selection(editor)];
+        const control = file(limited, choices, "caller");
+        success(inspectScript(control));
+        success(checkScript(control, {}));
+        const script = file(source, choices, "caller");
         for (const result of [inspectScript(script), checkScript(script, {})]) {
-          if (live) success(result);
-          else {
-            const fault = refusal(result);
-            expect(fault.range.source?.path).toBe("/sample/caller");
-            expect(fault.related.map((r) => r.source?.path)).toContain("/sample/job");
-          }
+          const fault = refusal(result);
+          expect(fault.range.source?.path).toBe("/sample/caller");
+          expect(fault.related.map((r) => r.source?.path)).toContain("/sample/job");
         }
       }
     }
@@ -3252,6 +3259,208 @@ sink as worker
       expect(success(check(2, count - first)).worstCase).toEqual(known(count));
       expect(success(check(1, first)).worstCase).toEqual(known(first));
       expect(refusal(check(1, count - first)).code).toBe("contract");
+    }
+  },
+  checks,
+);
+
+it("scenario: F2 every direct or forwarded question must miss the terminal notice", () => {
+  let cases = 0;
+  for (const reverse of either)
+    for (const turns of [1, 2, 3]) {
+      const lines = ["notice", `early max ${turns} then -> finished!`];
+      const inner = cappedChild(reverse ? lines.toReversed() : lines);
+      for (const choice of [inner, through(inner)]) {
+        const child = choice.declaration.name;
+        const ask = "? -> @child.finish";
+        const branches: [string, boolean][] = [[ask, true]];
+        for (const n of [1, 2, 3]) {
+          branches.push([`${ask} max ${n} then -> seen`, n > turns]);
+          branches.push([`seen max ${n} then -> ${ask}`, n <= turns]);
+        }
+        for (const [branch, stranded] of branches) {
+          const source = `from . use ${child}
+inputs invoke child.start
+       answer child.finish
+${child} as child
+@child: notice -> ${branch}
+@child: early -> seen
+@child: reported -> seen
+@child: finished -> seen`;
+          const script = file(source, [choice], "caller");
+          for (const result of [inspectScript(script), checkScript(script, {})]) {
+            if (stranded) {
+              const fault = refusal(result);
+              expect(fault.range.source?.path).toBe("/sample/caller");
+              expect(fault.related.map((r) => r.source?.path)).toContain("/sample/job");
+            } else success(result);
+            cases++;
+          }
+        }
+      }
+    }
+  expect(cases).toBe(168);
+});
+
+it.prop(
+  "F2 a fresh human answer cannot revive the step needed by a later question",
+  { count },
+  ({ count }) => {
+    const child = cappedChild(["notice", `early max ${count} then -> finished!`]);
+    const source = `from . use job, editor
+inputs invoke child.start
+       answer child.finish
+       first relay.edit
+       second helper.edit
+job as child
+editor as relay
+editor as helper
+@child: notice -> ? -> @relay.edit
+@child: early -> seen
+@child: finished -> seen
+@child: reported -> seen
+@relay: edited -> ? -> @helper.edit
+@helper: edited -> ? -> @child.finish`;
+    const run = (text: string) => inspect(text, [child, selection(editor)], "caller");
+    success(run(source.replace("@relay.edit", `@relay.edit max ${count} then -> seen`)));
+    const error = refusal(run(source));
+    expect(error.related.map((r) => r.source?.path)).toContain("/sample/job");
+  },
+  checks,
+);
+
+function forwardedNotices(layout: "rival" | "same" | "separate", depth: number, reverse: boolean) {
+  let choice = finalChild();
+  for (let i = 0; i < depth; i++) {
+    const name = choice.declaration.name;
+    const next = success(
+      inspect(
+        `from . use ${name}
+inputs start inner.start
+       finish inner.finish
+${name} as inner
+@inner: sent -> sent
+@inner: closed -> closed`,
+        [choice],
+        "level" + i,
+      ),
+    );
+    choice = { ...selection(next.declaration), paths: next.paths };
+  }
+  const selected = choice.declaration.name;
+  const second = layout === "separate" ? "right" : "left";
+  const lines = [
+    "@left: sent -> notice",
+    `@${second}: ${layout === "same" ? "sent" : "closed"} -> notice`,
+  ];
+  const wrapper = success(
+    inspect(
+      `from . use ${selected}
+inputs start left.start
+       finish ${second}.finish
+${selected} as left
+${layout === "separate" ? selected + " as right\n@right: sent -> seen" : ""}
+${(reverse ? lines.toReversed() : lines).join("\n")}
+@left: closed -> seen`,
+      [choice],
+      "wrapper",
+    ),
+  );
+  return { ...selection(wrapper.declaration), paths: wrapper.paths };
+}
+
+it("scenario: F1 ordinary wrappers cannot turn rival answers into a second notice", () => {
+  for (const reverse of either)
+    for (const depth of [0, 1, 3])
+      for (const layout of ["separate", "same", "rival"] as const) {
+        const choice = forwardedNotices(layout, depth, reverse);
+        const script = file(
+          `from . use wrapper
+inputs fix wrapper.start
+       finish wrapper.finish
+outputs done { commit }
+wrapper as wrapper
+@wrapper: seen -> waiting
+@wrapper: notice -> waiting max 1 then -> done!`,
+          [choice],
+          "caller",
+        );
+        for (const result of [inspectScript(script), checkScript(script, {})]) {
+          if (layout === "rival") expect(refusal(result).code).toBe("fix");
+          else success(result);
+        }
+      }
+});
+
+it("scenario: F6 forwarded notices spend only the winning answer at every saved count", () => {
+  for (const reverse of either)
+    for (const depth of [0, 1, 3])
+      for (const layout of ["separate", "same", "rival"] as const) {
+        const choice = forwardedNotices(layout, depth, reverse);
+        const run = success(
+          inspect(
+            `from . use wrapper, sink
+inputs start wrapper.start
+       finish wrapper.finish
+wrapper as wrapper
+sink as worker
+@wrapper: notice -> @worker.edit${passNotes} max 3 then -> seen
+@wrapper: seen -> seen`,
+            [choice, selection(sink)],
+            "caller",
+          ),
+        );
+        for (let remaining = 0; remaining <= 3; remaining++) {
+          const counts = [{ path: [], line: 0, remaining }];
+          const checked = success(checkPaths(run.paths, { counts }));
+          expect(checked.worstCase).toEqual(known(Math.min(remaining, layout === "rival" ? 1 : 2)));
+          if (remaining === 3) expect(run.worstCase).toEqual(checked.worstCase);
+        }
+      }
+});
+
+it.prop(
+  "F5 F6 forwarded final answers compete by bound producer and keep every matching line",
+  { name: identifier, count },
+  ({ name, count }) => {
+    const child = finalChild();
+    const native = selection(Program.make("reply", { ...blank, events: child.declaration.events }));
+    for (const choice of [child, native]) {
+      for (const same of either) {
+        const lines = Array.from({ length: count }, () => "@left: sent -> notice");
+        const source = `use @left
+use @${name}
+${lines.join("\n")}
+@${name}: ${same ? "sent" : "closed"} -> notice`;
+        const wrapper = success(
+          inspectScript({
+            ...file(source, [], "wrapper"),
+            actors: new Map([
+              ["left", choice],
+              [name, choice],
+            ]),
+          }),
+        );
+        const run = success(
+          inspect(
+            `from . use wrapper, sink
+wrapper as work
+sink as worker
+@work: notice -> @worker.edit${passNotes} max ${count + 2} then -> seen`,
+            [{ ...selection(wrapper.declaration), paths: wrapper.paths }, selection(sink)],
+            "caller",
+          ),
+        );
+        for (const shared of either) {
+          const bindings = new Map([
+            ["left", actor(1)],
+            [name, actor(shared ? 1 : 2)],
+          ]);
+          expect(success(checkPaths(run.paths, { bindings })).worstCase).toEqual(
+            known(count + Number(same || !shared)),
+          );
+        }
+      }
     }
   },
   checks,
