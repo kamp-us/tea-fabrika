@@ -101,34 +101,50 @@ const version = (info: Info) =>
     [info.dev, info.ino, info.ctimeNs, info.mtimeNs].map((n) => n?.toString(36)).join("-"),
   );
 
-export const load = Effect.fnUntraced(function* (leaf: string, create = false) {
-  const files = yield* folder(yield* Files, create);
-  if (!files) return undefined;
-  const { disk } = files;
-  const path = files.directory + "/" + leaf;
-  const before = yield* target(files, path, create);
-  if (!before) return { files, path, version: undefined, text: undefined };
-  return yield* Effect.acquireUseRelease(
-    disk.open(path, false),
+// A changed observation is distinct from an I/O failure. Always close the first
+// handle before considering a replacement, and propagate any failure to close.
+const observe = (files: Folder, path: string, before: Info) =>
+  Effect.acquireUseRelease(
+    files.disk.open(path, false),
     (file) =>
       Effect.gen(function* () {
-        const changed = () => refused(disk.system, "file changed");
-        if (!file) return yield* changed();
+        if (!file) return yield* refused(files.disk.system, "file changed");
         const opened = yield* file.stat;
         if (
           !same(opened, before) ||
           !privateObject(files, opened, "file") ||
           !same(yield* target(files, path), opened)
         )
-          return yield* changed();
+          return undefined;
         const text = yield* file.read;
         const after = yield* file.stat;
         if (version(after) !== version(opened) || !privateObject(files, after, "file"))
-          return yield* changed();
+          return undefined;
         return { files, path, text, version: version(opened) };
       }),
     (file) => (file ? file.close : Effect.void),
   );
+
+export const load = Effect.fnUntraced(function* (leaf: string, create = false) {
+  const files = yield* folder(yield* Files, create);
+  if (!files) return undefined;
+  const path = files.directory + "/" + leaf;
+  const before = yield* target(files, path, create);
+  if (!before) return { files, path, version: undefined, text: undefined };
+  const snapshot = yield* observe(files, path, before);
+  if (snapshot) return snapshot;
+
+  // A competing generate can rename its complete file over an empty one during
+  // the read. Reopen a different inode once, solely to recognize a taken name.
+  // Never authorize a write from a stale observation or retry an I/O error.
+  if (create) {
+    const replacement = yield* target(files, path);
+    if (replacement && !same(replacement, before)) {
+      const fresh = yield* observe(files, path, replacement);
+      if (fresh && Redacted.value(fresh.text)) return fresh;
+    }
+  }
+  return yield* refused(files.disk.system, "file changed");
 });
 
 type Snapshot = NonNullable<Effect.Success<ReturnType<typeof load>>>;
