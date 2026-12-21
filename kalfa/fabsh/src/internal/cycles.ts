@@ -200,13 +200,24 @@ const turnFor = (owner: ReturnType<typeof ownerCount>, source: string, event: st
     finalCount,
   );
 
+type Refill = {
+  readonly owner: string;
+  readonly clock: string;
+  readonly from: string;
+  readonly range: Range;
+} & ({ readonly before: string } | { readonly whileAlive: string });
+
+// A final-to-final refill can be lost at the cost of its send. Lifetime
+// and listener constraints can rule out a whole interval or several sends.
+type Order = Hop & { readonly required?: true };
+
 function roundCount(
   caps: readonly Allowance[],
   totals: ReadonlyMap<Allowance, number>,
   hops: readonly Hop[],
 ) {
   const owners = new Map<string, ReturnType<typeof ownerCount>>();
-  const depends: (Hop & { readonly clock: string })[] = [];
+  const refills: Refill[] = [];
   const ending = hops.filter((hop) => hop.ending);
   const listeners = new Map<string, Set<string>>();
   for (const cap of caps) {
@@ -256,10 +267,10 @@ function roundCount(
         // prove below that their chosen ticks can come before these sends.
         if (cap.finalSource === cap.finalClock) continue;
         final(cap.finalClock, cap.refill);
-        depends.push({
+        refills.push({
           owner: cap.owner,
           from: cap.refill,
-          to: cap.source,
+          before: cap.source,
           range: cap.range,
           clock: cap.finalClock,
         });
@@ -276,55 +287,35 @@ function roundCount(
       if (cap.finalClock === cap.producer) continue;
       const moreLive = total - last - saved + savedLast;
       const moreLast = last - savedLast;
-      if (moreLive || moreLast)
+      if (moreLive || moreLast) {
         addSends(final(cap.finalClock, cap.refill), cap.source, moreLive, moreLast);
+        refills.push({
+          owner: cap.owner,
+          clock: cap.finalClock,
+          from: cap.refill,
+          whileAlive: cap.producer,
+          range: cap.range,
+        });
+      }
     } else {
       addSends(owner, cap.source, total - last, last);
     }
   }
-  if (!endingsCanWait(owners, ending, depends)) return Infinity;
-  const missed = incompatibleRefills(owners, depends);
+  const missed = incompatibleTurns(owners, ending, refills);
   if (!Number.isSafeInteger(missed)) return Infinity;
   let rounds = 0n;
   for (const owner of owners.values()) rounds += ownerRounds(owner);
   return Number(rounds - BigInt(missed));
 }
 
-function endingsCanWait(
+function incompatibleTurns(
   owners: ReadonlyMap<string, ReturnType<typeof ownerCount>>,
   endings: readonly Hop[],
-  refills: readonly Hop[],
+  refills: readonly Refill[],
 ) {
-  const sends = new Map<string, Set<string>>();
-  for (const [owner, counts] of owners) {
-    for (const events of counts.finals.values()) {
-      for (const [event, turn] of events)
-        if (turn.live || turn.last.size) getOrAdd(sends, owner, () => new Set()).add(event);
-    }
-  }
-  // If an occurrence benefits one listener and ends another, the second
-  // listener has to record its other sends first. Check those constraints
-  // with the final refills that also need to happen in a particular order.
-  const order: Hop[] = [];
-  for (const hop of endings) {
-    if (!hop.ending?.final) continue;
-    if (![...sends].some(([owner, events]) => owner !== hop.owner && events.has(hop.from)))
-      continue;
-    for (const earlier of sends.get(hop.owner) ?? []) {
-      if (earlier !== hop.from) order.push({ ...hop, from: earlier, to: hop.from });
-    }
-  }
-  return !order.length || Graph.isAcyclic(graphOf([...order, ...refills]).graph);
-}
-
-function incompatibleRefills(
-  owners: ReadonlyMap<string, ReturnType<typeof ownerCount>>,
-  depends: readonly (Hop & { readonly clock: string })[],
-) {
-  // A bound actor can be shared by multiple listening owners. Per-owner
-  // maxima may choose different final events, or need incompatible endings.
+  const uses = new Map<string, Set<string>>();
   const choices = new Map<string, { events: Set<string>; listeners: number; endsOwner: boolean }>();
-  for (const { finals } of owners.values()) {
+  for (const [owner, { finals }] of owners) {
     for (const [source, turns] of finals) {
       const choice = getOrAdd(choices, source, () => ({
         events: new Set(),
@@ -333,33 +324,57 @@ function incompatibleRefills(
       }));
       choice.listeners++;
       for (const [event, turn] of turns) {
-        if (turn.live || turn.last.size) choice.events.add(event);
+        if (turn.live || turn.last.size) {
+          choice.events.add(event);
+          getOrAdd(uses, owner, () => new Set()).add(event);
+        }
         choice.endsOwner ||= turn.endsOwner;
       }
       if (choice.listeners > 1 && (choice.events.size > 1 || choice.endsOwner)) return Infinity;
     }
   }
-  if (!depends.length) return 0;
-  // Each required clock must be able to fire first without giving up a
-  // competing contribution. A cycle cannot supply all its own refills.
-  for (const { clock, from } of depends) {
-    const events = choices.get(clock)!.events;
-    events.add(from);
-    if (events.size > 1) return Infinity;
+  for (const { owner, clock, from } of refills) {
+    choices.get(clock)!.events.add(from);
+    getOrAdd(uses, owner, () => new Set()).add(from);
   }
-  return missedInCycles(depends);
+  const order: Order[] = [];
+  for (const refill of refills) {
+    const { owner, clock, from, range } = refill;
+    if ("before" in refill) {
+      // This score needs this particular clock answer to have happened first.
+      if (choices.get(clock)!.events.size > 1) return Infinity;
+      order.push({ owner, from, to: refill.before, range });
+    } else {
+      // The ordinary interval can spend its restored count after the clock,
+      // but it must do so before any chosen ending retires its source.
+      for (const to of choices.get(refill.whileAlive)?.events ?? [])
+        order.push({ owner, from, to, range, required: true });
+    }
+  }
+  for (const hop of endings) {
+    if (!hop.ending?.final) continue;
+    if (![...uses].some(([owner, events]) => owner !== hop.owner && events.has(hop.from))) continue;
+    // The occurrence can earn a send elsewhere or supply a silent refill.
+    // This listener must take its other useful turns before it hears it.
+    for (const earlier of uses.get(hop.owner) ?? []) {
+      if (earlier !== hop.from) order.push({ ...hop, from: earlier, to: hop.from, required: true });
+    }
+  }
+  return missedInCycles(order);
 }
 
-function missedInCycles(depends: readonly Hop[]) {
-  const { graph, nodes } = graphOf(depends);
+function missedInCycles(order: readonly Order[]) {
+  if (!order.length) return 0;
+  const { graph, nodes } = graphOf(order);
   let missed = 0;
   for (const component of Graph.stronglyConnectedComponents(graph)) {
     if (component.length < 2) continue;
     const members = new Set(component);
     const arrows = new Map<string, { to: string; sends: number }>();
     let owner: string | undefined;
-    for (const { from, to, owner: listener } of depends) {
+    for (const { from, to, owner: listener, required } of order) {
       if (!members.has(nodes.get(from)!) || !members.has(nodes.get(to)!)) continue;
+      if (required) return Infinity;
       owner ??= listener;
       if (owner !== listener) return Infinity;
       const arrow = getOrAdd(arrows, from, () => ({ to, sends: 0 }));
