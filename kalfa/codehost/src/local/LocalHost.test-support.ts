@@ -295,10 +295,7 @@ export const world = (seed: Seed): Layer.Layer<World> =>
   ).pipe(Layer.provide(Digest.layerWebCrypto));
 
 /** The repository of a world at a path; a law asks only for the ones it seeded. */
-const repositoryOf = (
-  held: World["Service"],
-  repository: RepositoryPath,
-): WorldRepository => {
+const repositoryOf = (held: World["Service"], repository: RepositoryPath): WorldRepository => {
   const found = held.repositories.get(repository);
 
   if (found === undefined) {
