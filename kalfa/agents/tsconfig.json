@@ -1,7 +1,23 @@
 {
   "extends": "@kalfa/quality/tsconfig",
   "compilerOptions": {
-    "erasableSyntaxOnly": true
+    "erasableSyntaxOnly": true,
+    "plugins": [
+      {
+        "name": "@effect/language-service",
+        "overrides": [
+          {
+            "include": ["src/ProgramTurn.test-support.ts"],
+            "options": {
+              "allowedUnstableApis": [
+                "effect/ai/McpProtocol#v2025_11_25",
+                "effect/ai/McpTest#makeClient"
+              ]
+            }
+          }
+        ]
+      }
+    ]
   },
   "include": ["src", "vitest.config.ts"]
 }
