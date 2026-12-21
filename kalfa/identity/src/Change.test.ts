@@ -216,7 +216,7 @@ it.effect.prop(
           { id: `revoked: ${form}`, body: formed(revoked(ctx, 10), form) },
           { id: `created: ${form}`, body: formed(created(ctx, 10, 11), form) },
         ]),
-        // (w): a kind no grant takes. A passkey and a sheet come in by their own changes, later.
+        // (w): a bare kind substitution cannot turn a client grant into a passkey grant.
         { id: "granted: a passkey", body: withKind(grant, "passkey") },
         { id: "granted: a sheet", body: withKind(grant, "recovery") },
         { id: "granted: another kind", body: withKind(grant, "root") },

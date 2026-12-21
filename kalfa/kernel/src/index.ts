@@ -42,3 +42,4 @@ export const start = Effect.fn("kernel.start")(function* <
 });
 export * from "./Tree.ts";
 export * from "./Control.ts";
+export { roomAt } from "./Room.ts";

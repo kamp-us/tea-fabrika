@@ -28,10 +28,13 @@
     "@scure/bip39": "2.4.0"
   },
   "devDependencies": {
+    "@alchemy.run/cloudflare": "catalog:",
+    "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
     "@kalfa/github": "workspace:*",
     "@kalfa/quality": "workspace:*",
     "@types/node": "catalog:",
+    "alchemy": "catalog:",
     "effect": "catalog:",
     "oxc-parser": "catalog:",
     "typescript": "catalog:",
