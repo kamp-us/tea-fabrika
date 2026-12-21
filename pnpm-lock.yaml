@@ -219,6 +219,9 @@ catalogs:
     '@effect/vitest':
       specifier: 4.2.1
       version: 4.2.1
+    '@jridgewell/trace-mapping':
+      specifier: 0.3.31
+      version: 0.3.31
     '@kalfa/quality':
       specifier: workspace:*
       version: workspace:*
@@ -1622,9 +1625,15 @@ importers:
 
   kalfa/os:
     dependencies:
+      '@jridgewell/trace-mapping':
+        specifier: 'catalog:'
+        version: 0.3.31
       '@kalfa/cli':
         specifier: workspace:*
         version: link:../cli
+      '@kalfa/diagnostics':
+        specifier: workspace:*
+        version: link:../diagnostics
       '@kalfa/identity':
         specifier: workspace:*
         version: link:../identity
@@ -1640,6 +1649,9 @@ importers:
       '@kalfa/program':
         specifier: workspace:*
         version: link:../program
+      esbuild:
+        specifier: 'catalog:'
+        version: 0.28.2
     devDependencies:
       '@cloudflare/workers-types':
         specifier: 'catalog:'

@@ -150,6 +150,7 @@
         "kalfa-permissions",
         "kalfa-ledger",
         "kalfa-cli",
+        "kalfa-diagnostics",
         "kalfa-quality"
       ],
       "pure": false

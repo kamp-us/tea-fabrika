@@ -26,8 +26,9 @@ An operation and the types a host must provide through Effect.
 _Avoid_: Grant, live binding
 
 **Program version**:
-In the design, the hash of one **program**'s code, dependencies and build settings, independent of the deploy commit.
-A ticket's own steps keep their versions until its **flow** ends, while a shared service can switch versions between
+The full hash of one **program**'s source, resolved dependencies and build settings. The host build supplies it
+beside the declaration and implementation. Deployment revisions and bundle hashes are separate.
+In the design, a ticket's own steps keep their versions until its **flow** ends, while a shared service can switch versions between
 **messages** if the new code can safely read its saved **state**.
 _Avoid_: Deploy commit, bundle hash
 

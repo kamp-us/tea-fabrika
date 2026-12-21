@@ -508,7 +508,8 @@
         "kalfa-permissions",
         "kalfa-ledger",
         "kalfa-ledger-cloudflare",
-        "kalfa-cli"
+        "kalfa-cli",
+        "kalfa-diagnostics"
       ]
     },
     {
