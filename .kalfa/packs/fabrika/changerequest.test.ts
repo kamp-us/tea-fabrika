@@ -1,0 +1,380 @@
+// C1 to C8: the change request writer. The rules run through `step` on recording ports, so every publish and event is seen. C1 and C2's
+// second law run the real program, bound as its host binds it, on one memory journal.
+import { readFileSync } from "node:fs";
+
+import { expect, it } from "@effect/vitest";
+import { Journal, Program, Tool } from "@kalfa/program";
+import { runsFor } from "@kalfa/quality/vitest";
+import { Arbitrary, Context, Effect, Layer, Result, Schema, Stream } from "effect";
+
+import * as writer from "./changerequest.fab.ts";
+import {
+  args,
+  BASE,
+  between,
+  changed,
+  CHANGE,
+  counts,
+  faultsOf,
+  goodCommits,
+  id,
+  moves,
+  pick,
+  type Played,
+  propose,
+  SEED,
+  requestOn,
+  spoiled,
+  standing,
+  Standing,
+  started,
+  writerOf,
+} from "./changerequest.test-support.ts";
+import pack from "./package.json" with { type: "json" };
+
+const check = (fast: number, full: number) => ({
+  arbitrary: { runs: runsFor({ fast, full }), seed: SEED },
+});
+
+const program = Result.getOrThrow(
+  Program.bind(
+    { declaration: writer.declaration, implementation: writer.implementation },
+    { name: "/packs/fabrika/changerequest" },
+  ),
+);
+
+type Call = typeof writer.publish.input.Type;
+type Input = Stream.Success<Parameters<ReturnType<typeof program>>[0]>;
+
+/** A message as the real program takes it. An answer needs the token of the publish it is for, so one never handed over has none. */
+const inputOf = (msg: writer.Msg, tokens: ReadonlyMap<string, Call["token"]>) => {
+  if (msg._tag === "Asked") return Program.deliver(msg.message, { id: msg.request });
+  const { request, answer } = msg;
+  const token = tokens.get(request);
+  return token === undefined
+    ? undefined
+    : { _tag: "@published" as const, data: Tool.succeed(token, { request, answer }) };
+};
+
+/** One memory journal, a recording host, and lives run on both. */
+const lab = Effect.gen(function* () {
+  const opened = yield* Journal.use((journal) => journal.open("changerequest")).pipe(
+    Effect.provide(Journal.layerMemory),
+  );
+  const journal = Layer.succeed(Journal, Journal.of({ open: () => Effect.succeed(opened) }));
+  const calls: Array<Call> = [];
+  const host = writer.Publish.of({
+    contract: writer.publish,
+    call: (input) =>
+      Effect.sync(() => {
+        calls.push(input);
+      }),
+  });
+  /** One life: its last outputs, after its messages. */
+  const life = (messages: ReadonlyArray<Input>) =>
+    Stream.fromIterable(messages).pipe(
+      program(args),
+      Stream.runCollect,
+      Effect.provide(journal),
+      Effect.provideService(writer.Publish, host),
+      Effect.map((outputs) => outputs.at(-1)),
+    );
+  return { calls, host, life };
+});
+
+const J1 = { job: "J1", turn: "t1" };
+
+// C1. Plant: import `@kalfa/codehost` in the pack file.
+it.effect(
+  "C1 scenario: the pack file imports only `@kalfa/program`; the declaration has the args, inputs, events, outputs and one need the plan names, no caller may send `@published`, and the pack exports it; a missing or wrong host fails `service` before any publish",
+  () =>
+    Effect.gen(function* () {
+      const file = readFileSync(new URL("./changerequest.fab.ts", import.meta.url), "utf8");
+      const imported = [...file.matchAll(/(?:\bfrom|\bimport)\s*\(?\s*"([^"]+)"/gu)];
+      expect(imported.map(([, name]) => name)).toEqual(["@kalfa/program"]);
+
+      const description = yield* Effect.fromResult(Program.inspect(writer.declaration));
+      expect(description.name).toBe("changerequest");
+      expect(Object.keys(description.args).toSorted()).toEqual(["branch", "repository", "target"]);
+      expect(
+        Object.fromEntries(
+          Object.entries(description.inputs).map(([name, input]) => [name, input.actions]),
+        ),
+      ).toEqual({ propose: ["propose"], push: ["push"], "@published": [] });
+      expect(Object.keys(description.events).toSorted()).toEqual(["moved", "pushed", "refused"]);
+      expect(Object.keys(description.outputs).toSorted()).toEqual([
+        "change",
+        "head",
+        "moved",
+        "patchSets",
+        "unsettled",
+      ]);
+      expect(description.needs.map((need) => [need.role, need.operation])).toEqual([
+        ["codehost", "publish"],
+      ]);
+      expect(pack.exports["./changerequest"]).toBe("./changerequest.fab.ts");
+
+      const { calls, host } = yield* lab;
+      const run = Stream.make(
+        Program.deliver(propose(J1, BASE, goodCommits(1, "a")), { id: id("d1") }),
+      ).pipe(program(args), Stream.runDrain, Effect.provide(Journal.layerMemory));
+      for (const provider of [
+        undefined,
+        { ...host, contract: { ...host.contract } },
+        { ...host, contract: { ...host.contract, input: Schema.Int } },
+      ]) {
+        const answer = yield* Effect.result(
+          Effect.provide(
+            run,
+            Layer.succeed(Context.Service<writer.Publish, unknown>(writer.Publish.key), provider),
+          ),
+        );
+        expect(Result.isFailure(answer) && answer.failure.reason).toBe("service");
+        expect(calls).toEqual([]);
+      }
+      yield* run.pipe(Effect.provideService(writer.Publish, host));
+      expect(calls.length, "the good host is asked once").toBe(1);
+    }).pipe(Effect.scoped),
+);
+
+// C2. Plant: clear `patchSets` when the job changes.
+it.effect.prop(
+  "C2 property: over any run of messages the writer equals the model: one change, patch sets only added and each with its own job, `head` the last commit known on the branch, one publish in flight, and the move that stopped it",
+  { run: moves },
+  ({ run }) =>
+    Effect.gen(function* () {
+      const { play } = started();
+      for (const { next, after } of yield* play(run)) expect(after).toEqual(writerOf(next));
+    }),
+  check(200, 1000),
+);
+
+// C2, the shell half. Plant: keep the writer in a variable of the module, not in the saved state.
+it.effect.prop(
+  "C2 property: the real program, stopped and started again between any two messages, shows the writer the model describes and hands its host each accepted request once, and an unanswered publish is handed over again with its own token",
+  { run: moves },
+  ({ run }) =>
+    Effect.gen(function* () {
+      const played = yield* started().play(run);
+      const { calls, life } = yield* lab;
+      const tokens = new Map<string, Call["token"]>();
+      for (const { msg, model, next } of played) {
+        const before = writerOf(model);
+        const input = inputOf(msg, tokens);
+        if (input === undefined) continue;
+        const shown = yield* life([input]);
+        const handed = calls.splice(0);
+        const again = handed.filter((call) => call.id === before.unsettled?.request);
+        expect(again.map((call) => call.token)).toEqual(
+          before.unsettled === null ? [] : [tokens.get(before.unsettled.request)],
+        );
+        const first = handed.filter((call) => call.id !== before.unsettled?.request);
+        expect(first).toMatchObject(
+          msg._tag === "Asked" && faultsOf(model, msg.message).length === 0
+            ? [{ args, id: msg.request, change: before.change, message: msg.message }]
+            : [],
+        );
+        for (const call of first) tokens.set(call.id, call.token);
+        // An answer that comes twice is dropped before the writer hears it, and then nothing new is shown.
+        expect(shown ?? before).toEqual(writerOf(next));
+      }
+    }).pipe(Effect.scoped),
+  check(40, 200),
+);
+
+/** The reason a request was refused with, by a writer that did nothing else. */
+const refusedWith = ({ asks, events, before, after }: Played) => {
+  expect(asks, "nothing reaches the host").toEqual([]);
+  expect(after, "nothing is saved").toEqual(before);
+  expect(events.map((event) => event._tag)).toEqual(["refused"]);
+  const [event] = events;
+  return event?._tag === "refused" ? event.why : undefined;
+};
+
+// C3. Plant: check only the first commit.
+it.effect.prop(
+  "C3 property: an edit that needs an executable bit or a symlink, or a path one commit names twice, at any place in any commit, is refused with no publish and nothing saved; the same request without it is published",
+  {
+    from: pick(Standing),
+    count: between(1, 4),
+    at: between(0, 3),
+    last: Arbitrary.schema(Schema.Boolean),
+    fault: pick(["executable", "symlink", "written twice", "written and removed"] as const),
+    inside: pick(["first", "last"] as const),
+  },
+  ({ from, count, at, last, fault, inside }) =>
+    Effect.gen(function* () {
+      const { send, writer: saved } = yield* standing(from);
+      const good = goodCommits(count, "e");
+      const bad = spoiled(good, last ? count - 1 : at % count, fault, inside);
+      const refused = yield* send({
+        _tag: "Asked",
+        request: id("bad"),
+        message: requestOn(saved(), J1, bad),
+      });
+      expect(refusedWith(refused)).toBe(
+        fault === "executable" || fault === "symlink" ? "mode" : "repeated",
+      );
+      const taken = yield* send({
+        _tag: "Asked",
+        request: id("good"),
+        message: requestOn(saved(), J1, good),
+      });
+      expect(taken.asks.length, "the same request without the bad edit").toBe(1);
+    }),
+  check(80, 400),
+);
+
+// C4. Plant: drop the `stale` check, and a push on an older head of ours reaches the host.
+it.effect.prop(
+  "C4 property: over any run, a request the writer's own state rules out (`exists`, `none`, `busy`, `stale`, `moved`, `empty`) is refused for a reason that is true, naming its asker and the head, with no publish and nothing saved; any other request is published once, as it was sent, and stays unsettled",
+  { run: moves },
+  ({ run }) =>
+    Effect.gen(function* () {
+      for (const one of yield* started().play(run)) {
+        const { msg, model, before, after, asks, events } = one;
+        if (msg._tag === "Answered") continue;
+        const { request, message } = msg;
+        const { job, turn } = message.data;
+        const faults = faultsOf(model, message);
+        if (faults.length === 0) {
+          expect(asks).toEqual([{ args, id: request, change: before.change, message }]);
+          expect(events).toEqual([]);
+          expect(after.unsettled).toMatchObject({ job, turn, request });
+        } else {
+          const why = refusedWith(one);
+          expect(faults).toContain(why);
+          expect(events).toEqual([{ _tag: "refused", job, turn, request, why, head: before.head }]);
+        }
+      }
+    }),
+  check(200, 1000),
+);
+
+// C5. Plant: ask only whether something is unsettled, and the answer to an earlier request settles the one that waits.
+it.effect.prop(
+  "C5 property: only the answer to the unsettled request counts, and it counts once: an answer to an earlier request, to one never asked, or the same answer again saves nothing and tells nobody",
+  { run: moves },
+  ({ run }) =>
+    Effect.gen(function* () {
+      const { play, send } = started();
+      const ignored = ({ before, after, asks, events }: Played) => {
+        expect(after).toEqual(before);
+        expect([asks, events]).toEqual([[], []]);
+      };
+      for (const move of run)
+        for (const one of yield* play([move])) {
+          if (one.msg._tag === "Asked") continue;
+          if (counts(one)) {
+            expect(one.after.unsettled).toBeNull();
+            expect(one.events.length).toBe(1);
+            ignored(yield* send(one.msg));
+          } else ignored(one);
+        }
+    }),
+  check(200, 1000),
+);
+
+// C6. Plant: take the job and turn from the last patch set, not from the unsettled publish.
+it.effect.prop(
+  "C6 property: each confirmed publish gives one `pushed`, which holds that request's job, turn and id with the answer's change, commit, patch set and account, and adds that one patch set; `refused` and `moved` go to the asker too and never add one",
+  { run: moves },
+  ({ run }) =>
+    Effect.gen(function* () {
+      for (const one of yield* started().play(run)) {
+        const { msg, model, before, after, events } = one;
+        const pushed = events.filter((event) => event._tag === "pushed");
+        if (msg._tag === "Asked" || !counts(one) || msg.answer._tag !== "pushed") {
+          expect(pushed).toEqual([]);
+          expect(after.patchSets).toEqual(before.patchSets);
+        }
+        if (msg._tag === "Asked" || !counts(one)) continue;
+        const { request, answer } = msg;
+        const { job, turn } = model.waiting!.message.data;
+        const asker = { job, turn, request };
+        if (answer._tag === "pushed") {
+          const { _tag, ...confirmed } = answer;
+          expect(events).toEqual([{ _tag, repository: args.repository, ...asker, ...confirmed }]);
+          expect(after.patchSets.length).toBe(before.patchSets.length + 1);
+          expect(after.patchSets.at(-1)).toMatchObject({
+            ...asker,
+            patchSet: answer.patchSet,
+            commit: answer.commit,
+          });
+        } else if (answer._tag === "refused")
+          expect(events).toEqual([
+            { _tag: "refused", ...asker, why: answer.why, head: answer.head ?? before.head },
+          ]);
+        else {
+          const { expected, found } = answer;
+          expect(events).toEqual([{ _tag: "moved", ...asker, expected, found }]);
+        }
+      }
+    }),
+  check(200, 1000),
+);
+
+const words = Arbitrary.schema(Program.NonBlankString);
+
+// C7. Plant: leave out `turn`.
+it.prop(
+  "C7 property: `isReceiptFor` is true for the exact receipt, whatever account pushed it, and false when any one of its seven fields differs",
+  {
+    receipt: Arbitrary.all({
+      repository: words,
+      change: between(1, 99),
+      patchSet: between(1, 99),
+      commit: words,
+      job: words,
+      request: pick(["d1", "d2"].map(id)),
+      turn: words,
+    }),
+    account: words,
+  },
+  ({ receipt, account }) => {
+    const event = { ...receipt, account };
+    expect(writer.isReceiptFor(event, receipt)).toBe(true);
+    for (const [field, other] of Object.entries(changed(receipt))) {
+      expect(writer.isReceiptFor(event, { ...receipt, ...other }), field).toBe(false);
+      expect(writer.isReceiptFor({ ...event, ...other }, receipt), field).toBe(false);
+    }
+  },
+  check(50, 300),
+);
+
+// C8. Plant: keep the old `head` after a refusal. Second plant: take a `propose` only while `head` is null.
+it.effect.prop(
+  "C8 property: a publish refused after part of it landed moves `head` to the commit it names; the next request on that commit is published, and one on the old commit is `stale`; before the change request exists that request is a `propose`, which may then carry no commits",
+  {
+    from: pick(Standing),
+    count: between(1, 3),
+    more: between(0, 2),
+    why: pick(["denied", "host", "exists"] as const),
+  },
+  ({ from, count, more, why }) =>
+    Effect.gen(function* () {
+      const { send, writer: saved } = yield* standing(from);
+      const old = saved().head ?? BASE;
+      yield* send({
+        _tag: "Asked",
+        request: id("half"),
+        message: requestOn(saved(), J1, goodCommits(count, "h")),
+      });
+      const half = yield* send({
+        _tag: "Answered",
+        request: id("half"),
+        answer: { _tag: "refused", why, head: "landed" },
+      });
+      expect(half.after.head).toBe("landed");
+      expect(half.after.change).toBe(from === "opened" ? CHANGE : null);
+
+      const commits = goodCommits(from === "opened" ? Math.max(1, more) : more, "n");
+      const on = (head: string) => requestOn({ ...saved(), head }, J1, commits);
+      const stale = yield* send({ _tag: "Asked", request: id("old"), message: on(old) });
+      expect(refusedWith(stale)).toBe("stale");
+      const next = yield* send({ _tag: "Asked", request: id("next"), message: on("landed") });
+      expect(next.events).toEqual([]);
+      expect(next.asks.map((ask) => ask.message)).toEqual([on("landed")]);
+    }),
+  check(60, 300),
+);
