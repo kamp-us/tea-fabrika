@@ -42,6 +42,59 @@ const reminder = Program.make("reminder").pipe(
 - A process holds many timers. A new one never replaces an old one, and none repeats: set the next one when a timeout
   comes.
 
+## In a declared program, give it a `timeout` handler
+
+A program made with `Program.make(name, { inputs, ... })` and `Program.implement` lists no `Process.Timeout`. It gets
+its timers from a `timeout` handler instead. With one, `init`, every input handler and the handler itself may call
+`startTimer` and `cancelTimer`. Without one, none of them compiles.
+
+```ts
+import { Process, Program, State } from "@kalfa/program";
+
+const { Duration, Schema } = Program;
+
+const Waiting = State.make("waiting", {
+  schema: Schema.Array(Process.Ref),
+  defaultValue: () => [],
+});
+
+export const declaration = Program.make("reminder", {
+  args: {},
+  inputs: { nudge: Schema.Struct({ after: Schema.Duration }).annotate({ actions: [] }) },
+  events: {},
+  outputs: { waiting: Schema.Finite },
+  startup: { actions: [] },
+  needs: [],
+});
+
+export const implementation = Program.implement(declaration, {
+  init: () =>
+    Program.gen(function* () {
+      yield* Process.startTimer(Duration.minutes(5));
+    }),
+  inputs: {
+    nudge: ({ after }) =>
+      Program.gen(function* () {
+        const ref = yield* Process.startTimer(after);
+        yield* Waiting.update((refs) => [...refs, ref]);
+      }),
+  },
+  // One step per fired timer: `{ _tag: "timeout", ref, at }`.
+  timeout: ({ ref }) => Waiting.update((refs) => refs.filter((one) => one !== ref)),
+  outputs: () =>
+    Program.gen(function* () {
+      return { waiting: (yield* Waiting).length };
+    }),
+});
+```
+
+- The timer is the process's own: `inspect` shows no `timeout` input, and an addressed send of a raw timeout is
+  refused.
+- A declaration that also has an input named `timeout`, or a `timeout` that is not a function, is refused by `bind`
+  with `InvalidProgram`, reason `handler`, at `["timeout"]`.
+- `Program.Clock`, `Program.DateTime` and `Program.Duration` are effect's own modules, so a pack entry can do time
+  math without importing `effect`.
+
 ## Run it
 
 The timer fires on the app's `Clock`. The input must stay open for the process to live until then:
