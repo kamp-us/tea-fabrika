@@ -4,8 +4,8 @@
  * **Details**
  *
  * Every record says who asked, which ask it belongs to and when, on the app's clock. Who asked is a field of the fact, not the entry's
- * writer: the app writes every record. Decisions, grants, issue comments, change request writes and host commits share a stream.
- * Variable writes have their own stream.
+ * writer: the app writes every record. Decisions and grants share a stream. Each bot write keeps its start, then its result, on its target's
+ * own stream (`Target.streamOf`), where the bot write gate reads them. Variable writes have their own stream.
  * Each entry has a child of the ask ID, its record tag and its JSON body. Grants keep only `Given`.
  */
 // oxlint-disable-next-line no-restricted-imports -- edge: the app's ledger reuses Code hosting's schemas; this file asks for no grant (X1)
@@ -27,6 +27,7 @@ import * as Hex from "effect/encoding/Hex";
 import { target } from "./ConfigVariable.ts";
 import * as HostCommit from "./HostCommit.ts";
 import { AskerName } from "./Settings.ts";
+import * as Target from "./Target.ts";
 
 /**
  * One ask's id: 128 random bits as 32 lowercase hex digits, drawn once per ask. Every record of the ask is kept under a child of it.
@@ -205,6 +206,37 @@ export class ChangeRequestCloseAttempt extends Schema.TaggedClass<
   result: CloseResult,
 }) {}
 
+const NoteResult = Schema.TaggedUnion({
+  Posted: {},
+  Failed: {
+    why: Schema.Union([
+      ChangeRequestWriteFailure,
+      Schema.Struct({ reason: Schema.Literals(["host_unreadable", "no_such_change_request"]) }),
+    ]),
+  },
+});
+
+/** The result of posting a close note on a change request, on its own write: never the note's text, and never its link. */
+export class ChangeRequestNoteAttempt extends Schema.TaggedClass<
+  ChangeRequestNoteAttempt,
+  { readonly brand: unique symbol }
+>()("ChangeRequestNoteAttempt", {
+  ...fields,
+  for: ChangeRequest.ChangeRequestId,
+  result: NoteResult,
+}) {}
+
+/**
+ * A bot write's start, kept on its target's stream before the write leaves: who asked, which ask (and so which `Granted`), when, the operation
+ * and the target. The writer's build is the entry's `metadata.build`. Nothing is sent unless it is kept.
+ *
+ * @category records
+ */
+export class WriteStarted extends Schema.TaggedClass<
+  WriteStarted,
+  { readonly brand: unique symbol }
+>()("WriteStarted", { ...fields, operation: Target.Operation, target: Target.Target }) {}
+
 /** The result of one host commit, without the edit or message. */
 export class CommitWritten extends Schema.TaggedClass<
   CommitWritten,
@@ -255,11 +287,28 @@ export const GrantRecord = Schema.Union([Decided, Granted, GrantFailed]);
 
 export type GrantRecord = typeof GrantRecord.Type;
 
-export const Record = Schema.Union([
-  GrantRecord,
+/**
+ * The result records of a bot write, each kept on its target's stream after its start.
+ *
+ * @category records
+ */
+export const WriteResult = Schema.Union([
   CommentWritten,
   ChangeRequestOpenAttempt,
   ChangeRequestCloseAttempt,
+  ChangeRequestNoteAttempt,
+  CommitWritten,
+]);
+
+export type WriteResult = typeof WriteResult.Type;
+
+export const Record = Schema.Union([
+  GrantRecord,
+  WriteStarted,
+  CommentWritten,
+  ChangeRequestOpenAttempt,
+  ChangeRequestCloseAttempt,
+  ChangeRequestNoteAttempt,
   CommitWritten,
   VariableWriteStarted,
   VariableWriteFinished,
@@ -269,7 +318,7 @@ export const Record = Schema.Union([
 export type Record = typeof Record.Type;
 
 /**
- * The shared stream for permission decisions, grants, issue comments, change request writes and host commits.
+ * The shared stream for permission decisions and grants. An older build kept its write results here too, and it reads as before.
  *
  * @category records
  */
@@ -293,6 +342,8 @@ const nameOf = (record: Record, n: number): EntryName =>
       Decided: () => `decided-${n}`,
       Granted: () => "granted",
       GrantFailed: () => "grant-failed",
+      WriteStarted: (started) => `started-${started.operation}`,
+      ChangeRequestNoteAttempt: () => "change-request-note-attempt",
       CommentWritten: () => "comment-written",
       ChangeRequestOpenAttempt: () => "change-request-open-attempt",
       ChangeRequestCloseAttempt: () => "change-request-close-attempt",
@@ -304,19 +355,31 @@ const nameOf = (record: Record, n: number): EntryName =>
   );
 
 /**
- * Keeps one record on the stream, under `child(<name>, <ask id>)`, where `n` numbers an ask's decisions from 1. A bad entry or a moved
- * head is this file's own fault, so it dies; any other refusal or failure of the ledger fails the keep.
+ * The id a bot write's start is kept under: `child(started-<operation>, <ask id>)`, so one ask makes at most one start of each operation.
+ *
+ * @category records
+ */
+export const startedId = (operation: Target.Operation, ask: AskId): EntryId =>
+  child(entryName(`started-${operation}`), EntryId.make(ask));
+
+/**
+ * The id a record is kept under: `child(<name>, <ask id>)`, where `n` numbers an ask's decisions from 1.
+ *
+ * @category records
+ */
+export const idOf = (record: Record, n = 0): EntryId =>
+  child(nameOf(record, n), EntryId.make(record.ask));
+
+/**
+ * Keeps one record on `stream` (the records stream when left out), under `idOf(record, n)`. A bad entry or a moved head is this file's own
+ * fault, so it dies; any other refusal or failure of the ledger fails the keep.
  *
  * @category records
  */
 export const keep = (
-  record:
-    | GrantRecord
-    | CommentWritten
-    | ChangeRequestOpenAttempt
-    | ChangeRequestCloseAttempt
-    | CommitWritten,
+  record: GrantRecord | WriteStarted | WriteResult,
   n: number,
+  stream: string = STREAM,
 ): Effect.Effect<
   void,
   Exclude<Refusal, { readonly _tag: "BadEntry" | "RevisionConflict" }> | Failure,
@@ -324,7 +387,7 @@ export const keep = (
 > =>
   RemoteLedger.use((ledger) =>
     ledger
-      .append(STREAM, child(nameOf(record, n), EntryId.make(record.ask)), {
+      .append(stream, idOf(record, n), {
         type: record._tag,
         body: encode(record),
       })

@@ -37,7 +37,7 @@ token's SHA-256. Tying an asker to Identity's people waits for a later job.
 _Avoid_: user, caller, client, principal, requester
 
 **Record**:
-One fact the **service** keeps on its ledger stream about something asked of it: a permission decision, a grant, or a write. It says who asked, for what, and the result, and never a token, key or JWT. The Ledger calls it an entry.
+One fact the **service** keeps on its ledger about something asked of it: a permission decision, a grant, or a write. Decisions and grants share one stream; each **bot write** keeps its **write start** and result on its **target**'s stream. It says who asked, for what, and the result, and never a token, key or JWT. The Ledger calls it an entry.
 _Avoid_: audit event, log line, event, entry (the Ledger's word for any kept item)
 
 **Ask id**:
@@ -46,7 +46,7 @@ _Avoid_: request id, correlation id, trace id
 
 **Grant route**:
 `POST /grants` on the fabrikalfa Worker: an asker asks for an access grant, a CI_CONFIG write, an issue comment, a change request write, or a host commit.
-A change request ask opens a draft from a branch in the same repository or closes a change request with a note. A host commit ask only moves an existing fabrikalfa throwaway branch. The answer is the ask's records.
+A change request ask opens a draft from a branch in the same repository or closes a change request, then posts its note as a second **bot write**. A host commit ask only moves an existing fabrikalfa throwaway branch. The answer is the ask's records; a **held** or otherwise refused write start answers 409 with why.
 _Avoid_: token endpoint, login route
 
 **Variable write record**:
@@ -60,3 +60,23 @@ _Avoid_: comment body, audit event
 **Commit write record**:
 A ledger fact for an ask that reached the host commit writer. It names the branch and requested old commit, and records the new commit or the reason the write failed.
 _Avoid_: author log, audit event
+
+**Bot write**:
+One call the **GitHub bot** makes that changes something on GitHub: opening a change request, closing one, a close note, an issue comment or a host commit. Minting and revoking a token are not bot writes.
+_Avoid_: action (codehost's word for a permission), effect, request
+
+**Attempt**:
+One **bot write** as the ledger keeps it: its **write start**, then its result, on its **target**'s stream. One ask makes at most one attempt of each operation. An attempt with no result kept is pending; one whose result says it may have applied is unknown.
+_Avoid_: try, retry, job
+
+**Write start**:
+The **record** (`WriteStarted`) kept before a **bot write** leaves, naming the asker, the ask, the operation and the **target**. Nothing is sent unless it is kept. The writer's build is the entry's own stamp.
+_Avoid_: intent, claim, reservation (a flow's word here), lock
+
+**Target**:
+The GitHub object a **bot write** changes: a numbered pull request or issue, a branch pair for an open, or a branch. Its repository is named by GitHub's own number, which a rename keeps, and by its path, for reading.
+_Avoid_: object (Permissions' word), resource
+
+**Held**:
+A **write start** the ledger refuses because an earlier **attempt** on the same **target**, of an operation that holds it, is still pending or unknown. An unresolved close holds the next close, a close note the next close note, a host commit the next commit on its branch.
+_Avoid_: blocked, locked, queued

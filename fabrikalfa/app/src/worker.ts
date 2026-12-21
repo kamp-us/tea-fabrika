@@ -9,12 +9,14 @@
  * snapshot that does not fit, or a row the model refuses fails the deploy before any upload.
  *
  * Each request gets the Worker's env and version, which Secrets' Cloudflare store reads the App's key from and the grant route reads the
- * askers' hashes from. Every record goes to the app's one Ledger object, `Records`, over its stub. `Records` stays an Alchemy class: it builds
+ * askers' hashes from. Every record goes to the app's one Ledger object, `Records`, over its stub, which runs the bot write gate
+ * (`BotWriteGate.admissions`) on every append. `Records` stays an Alchemy class: it builds
  * `@kalfa/ledger/cloudflare`'s `layer` over the platform's own storage and answers `serve`'s promises through Alchemy's bridge, and the stub
  * reaches it through the platform's own namespace in the Worker's env, as an app on the platform's own tools does (ticket 3221).
  */
 // oxlint-disable-next-line no-restricted-imports -- edge: the Worker itself, which is handed its env and gives it to the request's layers (X1)
 import * as Cloudflare from "@alchemy.run/cloudflare";
+import { defaults } from "@kalfa/ledger";
 import {
   type Calls,
   layer as ledgerLayer,
@@ -32,6 +34,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import { FetchHttpClient, type HttpClient } from "effect/http";
 
 import packageJson from "../package.json" with { type: "json" };
+import * as BotWriteGate from "./BotWriteGate.ts";
 import * as Grant from "./Grant.ts";
 import * as LedgerWriter from "./LedgerWriter.ts";
 import * as Relationships from "./Relationships.ts";
@@ -83,7 +86,9 @@ export const RecordsLive = Records.make(
     Effect.gen(function* () {
       const state = yield* Cloudflare.DurableObjectState;
       const built = yield* Layer.buildWithScope(
-        ledgerLayer(state.raw).pipe(Layer.provide(nobody)),
+        ledgerLayer(state.raw, defaults, BotWriteGate.admissions).pipe(
+          Layer.provide([nobody, BotWriteGate.layer]),
+        ),
         yield* Scope.make(),
       ).pipe(Effect.orDie);
       const calls = yield* ledgerCalls.pipe(Effect.provide(built));

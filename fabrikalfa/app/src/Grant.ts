@@ -60,6 +60,7 @@ import type * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import type { HttpClient } from "effect/http";
 
+import * as BotWrite from "./BotWrite.ts";
 import * as ChangeRequest from "./ChangeRequest.ts";
 import * as Comment from "./Comment.ts";
 import * as CommitWrite from "./CommitWrite.ts";
@@ -476,11 +477,24 @@ const run = (
       }
 
       const fields = { asker, ask: asking.id };
+      // A bot write names its repository by GitHub's number; a grant that kept none starts no write.
+      const repository = BotWrite.repositoryOf(given.success.given);
       const writeChangeRequest = (changeRequest: ChangeRequest.Wanted) =>
-        ChangeRequest.write(changeRequest, fields, records).pipe(
-          Effect.provide(CodeHostGitHub.granted(given.success, settings)),
-          Effect.map((reply) => Outcome.ChangeRequest({ reply })),
-        );
+        Option.match(repository, {
+          onNone: () =>
+            Effect.succeed(
+              Outcome.ChangeRequest({
+                reply: { code: 409, records, refused: "other_repository" },
+              }),
+            ),
+          onSome: (named) =>
+            ChangeRequest.write(
+              changeRequest,
+              { ...fields, repository: named },
+              records,
+              CodeHostGitHub.granted(given.success, settings),
+            ).pipe(Effect.map((reply) => Outcome.ChangeRequest({ reply }))),
+        });
       return yield* Match.valueTags(operation.value, {
         OpenChangeRequest: writeChangeRequest,
         CloseChangeRequest: writeChangeRequest,
