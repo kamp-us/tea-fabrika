@@ -110,11 +110,10 @@ function recover(tx: Transaction, host: Host) {
 // A service key used by two invocations must not confer the other invocation's grants.
 function capabilities(host: Host) {
   let context = Context.empty();
-  const keys = new Set<string>();
-  for (const { declaration } of entriesOf(host)) {
-    for (const { service } of declaration.needs) {
-      if (keys.has(service.key)) continue;
-      keys.add(service.key);
+  const providers = new Map<object, Context.Context<never>>();
+  for (const { program, declaration } of entriesOf(host)) {
+    let local = Context.empty();
+    for (const { service, contract: declared } of declaration.needs) {
       const contract = host.contracts.get(service.key);
       if (!contract) continue;
       const call = Effect.fnUntraced(function* (input: unknown) {
@@ -143,9 +142,13 @@ function capabilities(host: Host) {
         return yield* provider.call(input);
       });
       context = Context.add(context, service, { contract, call });
+      // Every build owns its declaration objects. Supply that build's exact
+      // contract, with the same checked dispatch through its saved binding.
+      local = Context.add(local, service, { contract: declared, call });
     }
+    providers.set(program, local);
   }
-  return context;
+  return { services: context, providers };
 }
 type Missing = Extract<Decision, { _tag: "refused" | "pending" }>;
 type Outcome = Start | Missing | { readonly dispatch: Choice };
@@ -303,13 +306,15 @@ export const openStartup = Effect.fnUntraced(function* (build: {
   // startup stream must not let recovery accept an otherwise orphaned selection.
   const changed = yield* catalog.load(ledger).pipe(Effect.mapError(history));
   for (const name of changed) if (!confirmed.has(name)) return yield* history();
+  const { services, providers } = capabilities(host);
+  const configured = { ...catalog, providers };
   const registry = yield* host
     .registry({
       runner: ledger,
       programs,
       versions,
-      installation: catalog,
-      services: capabilities(host),
+      installation: configured,
+      services,
     })
     .pipe(
       Effect.mapError(history),

@@ -203,6 +203,7 @@ export function book(tx: Transaction, host: Host) {
           !prior ||
           prior.id !== id ||
           prior.program !== program ||
+          program.startsWith("/bin/") ||
           prior.version !== from ||
           prior.launch ||
           !selected ||

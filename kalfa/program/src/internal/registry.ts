@@ -1,6 +1,6 @@
 import {
   Cause,
-  type Context,
+  Context,
   Equal,
   Deferred,
   Duration,
@@ -355,6 +355,8 @@ export const notStarted = (exit: Exit.Exit<unknown, unknown>): NotStarted => {
 
 /** Hooks for a host that keeps several checked executables under a name. */
 export interface Installation {
+  /** A separately built executable can bind its own contracts under shared service keys. */
+  readonly providers?: ReadonlyMap<object, Context.Context<never>>;
   readonly resolve: (start: Starting) => object | undefined;
   readonly waiting: ReadonlySet<Id>;
   readonly accepts: (start: Starting, program: object) => boolean;
@@ -942,6 +944,7 @@ export const makeRegistry = (
         }
         const begin = saved === undefined ? Effect.void : Deferred.await(saved.gate);
         entry.fiber = yield* Effect.andThen(begin, Stream.runDrain(run)).pipe(
+          Effect.provideContext(installation?.providers?.get(child.program) ?? Context.empty()),
           Effect.provideService(Recipient, id),
           Effect.onExit((exit) => settle(exit).pipe(Effect.provideService(Writer, entry.build))),
           Effect.provideService(Writer, entry.build),
@@ -1497,6 +1500,7 @@ export const makeRegistry = (
             request,
             entry.start,
             build,
+            installation?.providers?.get(request.program) ?? Context.empty(),
             current,
             pid,
             parts,

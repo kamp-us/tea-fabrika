@@ -1,6 +1,7 @@
 import {
   Cause,
   Clock,
+  Context,
   DateTime,
   Duration,
   Effect,
@@ -96,6 +97,7 @@ export const runSupervised = (
       const supervisor = yield* Supervisor;
       const scope = yield* Effect.scope;
       let writer = yield* Writer;
+      let providers = Context.empty();
       let opened = yield* Effect.flatMap(Journal, (journal) => journal.open(hooks.journal));
       const feed = yield* feedOf(input);
       hooks.feed?.(feed);
@@ -126,7 +128,11 @@ export const runSupervised = (
                 replace: (next) => {
                   replacement = next;
                 },
-              }).pipe(Stream.provideService(Writer, writer), Stream.scoped);
+              }).pipe(
+                Stream.provideService(Writer, writer),
+                Stream.provideContext(providers),
+                Stream.scoped,
+              );
               // Close the old tea scope before opening the same journal under the next writer.
               return Stream.concat(
                 segment,
@@ -136,6 +142,7 @@ export const runSupervised = (
                     const next = replacement;
                     reopening = true;
                     writer = next.build;
+                    providers = next.providers;
                     restore = next.restore;
                     current = { args: next.args, hasArgs: next.parts.args !== undefined };
                     watch = Object.assign(new Watch(next.parts), {

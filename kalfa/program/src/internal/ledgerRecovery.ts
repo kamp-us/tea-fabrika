@@ -1,5 +1,5 @@
 import { type RemoteLedger, Revision } from "@kalfa/ledger";
-import { Effect, Equal, Exit, Option, Result, Schema, Stream } from "effect";
+import { Context, Effect, Equal, Exit, Option, Result, Schema, Stream } from "effect";
 
 import type { Any } from "../Program.ts";
 import { keepOnExhaustion, type Registrations, type Starting } from "./facts.ts";
@@ -138,7 +138,9 @@ export const recoverable = Effect.fnUntraced(function* (
       installed.get(program) !== start.version
     )
       return yield* invalid("missing program or version");
-    const args = yield* argumentsOf(start, program);
+    const args = yield* argumentsOf(start, program).pipe(
+      Effect.provideContext(installation?.providers?.get(program) ?? Context.empty()),
+    );
     const selected = [...selections.values()].some(({ fact }) => fact.id === start.id);
     saved.push({ start, program, owner, args, first, held, selected });
   }

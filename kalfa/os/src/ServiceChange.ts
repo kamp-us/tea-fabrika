@@ -55,6 +55,7 @@ export const changeService = (
         start.id !== id ||
         start.version !== from ||
         start.program !== program ||
+        program.startsWith("/bin/") ||
         start.launch ||
         from === to ||
         !entry ||

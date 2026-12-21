@@ -1,9 +1,10 @@
 import { isLoggedStore, logLedger } from "@demlik/tea";
 import type { Entry } from "@kalfa/ledger";
-import { Effect, Equal, Exit, Schema } from "effect";
+import { type Context, Effect, Equal, Exit, Schema } from "effect";
 
 import type { Opened } from "../Journal.ts";
 import { addressed, forReader } from "./addressed.ts";
+import { type Fields, isFinal } from "./declaration.ts";
 import { definitionsOf, replyOf } from "./deferred.ts";
 import type { Starting } from "./facts.ts";
 import { logOf, storeFor } from "./journal.ts";
@@ -15,6 +16,7 @@ import { Writer } from "./self.ts";
 import { timeoutOf } from "./timers.ts";
 
 export interface Replacement {
+  readonly providers: Context.Context<never>;
   readonly parts: Parts;
   readonly args: unknown;
   readonly build: Schema.Json;
@@ -44,6 +46,20 @@ export interface Change {
   readonly decide: (check: Check) => Effect.Effect<"selected" | "refused" | "park">;
 }
 
+// Field instances differ between builds. Compare both views of each event,
+// including constraints on its JSON representation and its final marker.
+const eventsOf = (fields: Fields) =>
+  Object.fromEntries(
+    Object.entries(fields).map(([key, field]) => [
+      key,
+      {
+        wire: Schema.toRepresentation(Schema.toCodecJson(field)),
+        value: Schema.toRepresentation(Schema.toType(field)),
+        final: isFinal(field),
+      },
+    ]),
+  );
+
 const fits = Effect.fnUntraced(function* (
   a: Parts,
   b: Parts,
@@ -57,7 +73,7 @@ const fits = Effect.fnUntraced(function* (
     !b.states ||
     !a.declaration ||
     !b.declaration ||
-    !Equal.equals(a.declaration.events, b.declaration.events)
+    !Equal.equals(eventsOf(a.declaration.events), eventsOf(b.declaration.events))
   )
     return false;
   for (const [key, value] of Object.entries(model.states)) {
@@ -98,6 +114,7 @@ export const turn = Effect.fnUntraced(function* (
   change: Change,
   start: Starting,
   build: Schema.Json,
+  providers: Context.Context<never>,
   current: () => boolean,
   pid: Pid,
   parts: Parts,
@@ -105,7 +122,7 @@ export const turn = Effect.fnUntraced(function* (
   model: Model,
 ) {
   const next = runnableOf(change.program).parts;
-  const restore = argumentsOf(start, change.program);
+  const restore = argumentsOf(start, change.program).pipe(Effect.provideContext(providers));
   const runtime = yield* Effect.context<unknown>();
   let replacement: Replacement | undefined;
   const check = Effect.fnUntraced(function* (entries: readonly Entry[], first: number) {
@@ -113,7 +130,7 @@ export const turn = Effect.fnUntraced(function* (
       Effect.gen(function* () {
         const args = yield* restore;
         if (!(yield* fits(parts, next, opened, model, entries, first, start.id))) return;
-        return { args, parts: { ...next, init: undefined }, build, restore };
+        return { args, parts: { ...next, init: undefined }, build, restore, providers };
       }).pipe(Effect.provideContext(runtime)),
     );
     if (Exit.isFailure(checked)) return false;
