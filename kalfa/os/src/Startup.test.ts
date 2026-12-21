@@ -336,11 +336,16 @@ it.effect.prop(
 );
 
 it.effect.prop(
-  "S6 exhaustion holds the full set across reopen and final stop ends its wait",
+  "S6 an imported service exhausts retries and holds the full set across reopen and final stop ends its wait",
   draws,
   ({ id, word }) =>
     Effect.gen(function* () {
-      const { open, ledger, root, state, raw, project } = yield* lab(id, 1 + (word % 2));
+      const { open, ledger, root, state, raw, project, host } = yield* lab(
+        id,
+        1 + (word % 2),
+        "imports",
+      );
+      expect(host.installation.entries.has("/packs/fabrika/sync_tickets")).toBe(true);
       const original = yield* Effect.scoped(
         Effect.gen(function* () {
           const p = yield* open;
@@ -618,17 +623,21 @@ it.effect.prop(
 );
 
 it.effect.prop(
-  "S2 a prepared script keeps its borrowed provider and child on reopen",
+  "S2 installed scripts share an imported runner and keep their borrowed provider and children on reopen",
   draws,
-  ({ id }) =>
+  ({ id, order }) =>
     Effect.gen(function* () {
-      const { open, ledger, raw, calls } = yield* lab(id, 0, "script");
+      const { open, ledger, raw, calls } = yield* lab(id, 0, "script", order);
       const tracker = name("tracker");
       const starts = yield* Effect.scoped(
         Effect.gen(function* () {
           const p = yield* open;
-          const reports = yield* p.deploy(file("script", yield* rehearsal));
+          const source =
+            (yield* rehearsal) +
+            "\nfrom /packs/fabrika use outer\nsummon outer with { provider: @board } as parent";
+          const reports = yield* p.deploy(file("script", source));
           expect(reports.map((r) => r.status)).toEqual([
+            "started",
             "started",
             "started",
             "started",
@@ -656,11 +665,29 @@ it.effect.prop(
             body: { _tag: "@wake" },
           });
           yield* waitFor(() => calls.includes("tick"));
-          const child = Script.childName(actual.id, 0);
+          const parent = reports[4]!.actual!;
+          const nested = Script.childName(parent.id, 0);
+          const child = Effect.fnUntraced(function* (name: typeof Process.Name.Type) {
+            return { name, id: Option.getOrThrow(yield* p.registry.whereis(name)).id };
+          });
+          yield* human.runner.append("inbox/" + parent.name, key("start-parent"), {
+            type: "message",
+            body: { _tag: "@wake" },
+          });
+          yield* waitFor(() => calls.includes(nested));
+          const inner = yield* child(nested);
+          yield* human.runner.append("inbox/" + nested, key("start-inner"), {
+            type: "message",
+            body: { _tag: "@wake" },
+          });
+          yield* waitFor(() => calls.filter((c) => c === "tick").length === 2);
           return [
             provider,
             actual,
-            { name: child, id: Option.getOrThrow(yield* p.registry.whereis(child)).id },
+            parent,
+            inner,
+            yield* child(Script.childName(actual.id, 0)),
+            yield* child(Script.childName(inner.id, 0)),
           ];
         }),
       );

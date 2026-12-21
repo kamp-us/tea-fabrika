@@ -121,28 +121,36 @@ export const lab = Effect.fnUntraced(function* (
     startup: { actions: [] },
     inputs: { update: Schema.Struct({ value: Schema.Int }).annotate({ actions: [] }) },
   });
-  const programs =
-    mode === "script"
-      ? [
-          script(
-            "sync_tickets",
-            "use @provider\nfrom . use tick\ninputs update t.update\ntick as t",
-          ),
-          native("tick", {
-            declaration: tick,
-            implementation: Program.implement(tick, {
-              init: () =>
-                Effect.sync(() => {
-                  calls.push("tick");
-                }),
-              inputs: { update: () => Effect.void },
-            }),
+  const scripts = mode === "script" || mode === "imports";
+  const programs = scripts
+    ? [
+        script(
+          "sync_tickets",
+          "use @provider\nfrom . use tick, listener\ninputs update t.update\ntick as t",
+        ),
+        ...(mode === "script"
+          ? [
+              script(
+                "outer",
+                "use @provider\nfrom . use sync_tickets\ninputs update t.update\nsync_tickets as t",
+              ),
+            ]
+          : []),
+        native("tick", {
+          declaration: tick,
+          implementation: Program.implement(tick, {
+            init: () =>
+              Effect.sync(() => {
+                calls.push("tick");
+              }),
+            inputs: { update: () => Effect.void },
           }),
-        ]
-      : [
-          native("sync_tickets", tracker("sync_tickets")),
-          ...(mode === "shared" ? [native("mirror", tracker("mirror"))] : []),
-        ];
+        }),
+      ]
+    : [
+        native("sync_tickets", tracker("sync_tickets")),
+        ...(mode === "shared" ? [native("mirror", tracker("mirror"))] : []),
+      ];
   const config = source("config", "config", calls);
   const pack = yield* assemble("fabrika", [
     native("listener", { declaration, implementation }, version(n)),
@@ -157,7 +165,7 @@ export const lab = Effect.fnUntraced(function* (
     ...(reverse ? programs.reverse() : programs),
   ]).pipe(Effect.provide(Digest.layerWebCrypto));
   const scriptSetup = yield* Effect.gen(function* () {
-    if (mode !== "script") return;
+    if (!scripts) return;
     const f = yield* fixture({ id: n, word: n, order: false });
     for (const change of pack.changes) yield* f.change(change);
     const tree = yield* f.browser();
@@ -165,23 +173,26 @@ export const lab = Effect.fnUntraced(function* (
       .inspect("/packs/fabrika/tickets/providers", "local")
       .pipe(Effect.provideService(Tree, tree));
     const provider = yield* pack.resolve(selected).pipe(Effect.provideService(Tree, tree));
-    const plan = yield* Script.prepare(
-      pack,
-      "/packs/fabrika",
-      "sync_tickets",
-      new Map([
-        [
-          "provider",
-          {
-            registration: provider.name,
-            version: provider.version,
-            room: selected.room,
-            declaration: provider.declaration,
-          },
-        ],
-      ]),
-    ).pipe(Effect.provideService(Tree, tree));
-    return { plan, tree };
+    const prepare = (name: string) =>
+      Script.prepare(
+        pack,
+        "/packs/fabrika",
+        name,
+        new Map([
+          [
+            "provider",
+            {
+              registration: provider.name,
+              version: provider.version,
+              room: selected.room,
+              declaration: provider.declaration,
+            },
+          ],
+        ]),
+      ).pipe(Effect.provideService(Tree, tree));
+    const plan = yield* prepare("sync_tickets");
+    const outer = mode === "script" ? yield* prepare("outer") : undefined;
+    return { plan, tree, outer };
   });
   const local = {
     room: "etc",
@@ -212,7 +223,16 @@ export const lab = Effect.fnUntraced(function* (
         load: Effect.succeed({ ...source("other", "other", calls), version: version(1) }),
       },
     ],
-    ...(scriptSetup ? { script: () => Effect.succeed(scriptSetup.plan) } : {}),
+    ...(scriptSetup
+      ? {
+          script: ({ path }) =>
+            Effect.succeed(
+              path === "/packs/fabrika/outer" && scriptSetup.outer
+                ? scriptSetup.outer
+                : scriptSetup.plan,
+            ),
+        }
+      : {}),
   });
   const admission = rules([...installation.programs, flow]);
   const raw = yield* Layer.build(
@@ -245,7 +265,10 @@ export const lab = Effect.fnUntraced(function* (
             ledger: runner,
             place: computer.place,
             verify: () => Effect.succeed(true),
-            dispatch: () => Effect.void,
+            dispatch: (_, action) =>
+              Effect.sync(() => {
+                calls.push(action.to.name);
+              }),
           })
         : all;
       return yield* ProcessLedger.recoverOn(runner, {
@@ -263,7 +286,7 @@ export const lab = Effect.fnUntraced(function* (
       (path === "root"
         ? actions.join() === "start"
         : path.endsWith("/listener") ||
-            (mode !== "script" && path.endsWith("/sync_tickets")) ||
+            (!scripts && path.endsWith("/sync_tickets")) ||
             path.endsWith("/mirror")
           ? actions.join() === "read"
           : actions.length === 0),
