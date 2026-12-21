@@ -134,6 +134,10 @@
       ],
       "pure": false
     },
+    "kalfa-agents": {
+      "imports": [],
+      "pure": false
+    },
     "kalfa-kernel": {
       "imports": ["kalfa-diagnostics", "kalfa-program", "kalfa-quality"],
       "pure": false
@@ -184,6 +188,7 @@
     "kalfa/telemetry": "kalfa-telemetry",
     "kalfa/turbo-cache": "kalfa-turbo-cache",
     "fabrikalfa/app": "fabrikalfa-app",
+    "kalfa/agents": "kalfa-agents",
     "kalfa/kernel": "kalfa-kernel",
     "kalfa/os": "kalfa-os"
   },
