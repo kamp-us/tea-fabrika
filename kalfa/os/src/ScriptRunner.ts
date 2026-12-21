@@ -78,12 +78,16 @@ export const Launch = Schema.Struct({
   ),
   borrowed: Schema.Array(Borrowed),
 });
-/** A job's wait for a replaced provider. The deadline is the job's, written once and never moved. */
+/** A runner's wait for a provider to come back, and what is left of an earlier one. */
 const Waiting = Schema.Struct({
-  deadline: Schema.optionalKey(Schema.Int),
   waiting: Schema.Boolean,
+  /** The job's one deadline, written once and never moved, and this runner's timer for it. */
+  deadline: Schema.Int,
+  ends: Process.Ref,
+  /** The timer of the next recheck. A waiting runner always has one set. */
+  recheck: Process.Ref,
   /** Who the wait acts for: the sender of the message that started it, checked again on every recheck. */
-  asker: Schema.optionalKey(Program.Metadata),
+  asker: Program.Metadata,
   /** The inputs that arrived while the job waited, in order, each with its own delivery and sender. */
   held: Schema.Array(
     Schema.Struct({
@@ -93,8 +97,6 @@ const Waiting = Schema.Struct({
       metadata: Program.Metadata,
     }),
   ),
-  /** The wait's own timers: the deadline and the next recheck. */
-  timers: Schema.Array(Process.Ref),
 });
 type Waiting = typeof Waiting.Type;
 const Wait = State.make("binding-wait", {
@@ -350,17 +352,25 @@ const readDeadline = Schema.decodeUnknownOption(Schema.Struct({ deadline: Schema
 
 /** The job's one recovery deadline, kept by its outermost runner's id. The first block writes it; a step run again reads the same. */
 const jobDeadline = (ledger: Ledger["Service"], job: Id, proposed: number) =>
-  ledger
-    .transaction((tx) => {
-      const key = EntryId.make(job);
-      const saved = Option.flatMap(tx.get(DEADLINES, key), (entry) => readDeadline(entry.body));
-      if (Option.isSome(saved)) return saved.value.deadline;
-      Result.getOrThrow(
-        tx.append(DEADLINES, key, { type: "deadline", body: { deadline: proposed } }),
-      );
-      return proposed;
-    })
-    .pipe(Effect.orDie);
+  ledger.transaction((tx) => {
+    const key = EntryId.make(job);
+    const saved = Option.flatMap(tx.get(DEADLINES, key), (entry) => readDeadline(entry.body));
+    if (Option.isSome(saved)) return saved.value.deadline;
+    Result.getOrThrow(
+      tx.append(DEADLINES, key, { type: "deadline", body: { deadline: proposed } }),
+    );
+    return proposed;
+  });
+
+/** Storage or the tree did not answer now. The same read can work later. */
+const passing = (cause: unknown) =>
+  Schema.is(Unreachable)(cause) ||
+  Schema.is(StorageFailed)(cause) ||
+  (Schema.is(TreeRefused)(cause) && cause.reason === "unavailable");
+/** The sender may not read the tree now. Access can come back. */
+const shut = (cause: unknown) =>
+  Schema.is(TreeRefused)(cause) &&
+  (cause.reason === "denied" || cause.reason === "unauthenticated");
 
 export function runner(
   registration: string,
@@ -383,24 +393,46 @@ export function runner(
         const timer = Schema.is(Process.Timeout)(message);
         const own =
           timer && step.id === "timer:" + message.ref && Object.keys(step.metadata).length === 0;
-        // A timer of the wait for a replaced provider, which may fire before the script has its own state.
-        const binding = own && !!blocked?.timers.includes(message.ref);
+        // A timer of the wait for a provider, which may fire before the script has its own state.
+        const binding = own && (message.ref === blocked?.ends || message.ref === blocked?.recheck);
         if (timer && !binding && (!own || !prior || prior.timer !== message.ref)) return;
+        const paused = blocked?.waiting ? blocked : undefined;
+        // The job went on before the deadline, so this timer has nothing to end.
+        if (binding && !paused) return;
+        // The deadline ends a waiting job whatever its sender may read now and whatever storage answers.
+        if (paused && (yield* clock({})) >= paused.deadline)
+          return yield* ProcessLedger.propagate(BindingExpired);
         const waking = timer || message._tag === wake._tag;
+        let held = blocked?.held ?? [];
+        let kept = false;
+        /** Go on waiting, with the inputs held so far and one recheck timer set. */
+        const stay = Effect.fnUntraced(function* (wait: Waiting, again: boolean) {
+          if (again) yield* Process.cancelTimer(wait.recheck);
+          const recheck = again ? yield* Process.startTimer(yield* BindingRecheck) : wait.recheck;
+          yield* Wait.set({ ...wait, held, recheck });
+        });
+        const rechecking = timer && message.ref === paused?.recheck;
         const run = Effect.gen(function* () {
-          // A wait's timer acts for the sender whose message started the wait.
-          const metadata = binding
-            ? (blocked?.asker ?? step.metadata)
-            : timer
-              ? prior!.activation
-              : step.metadata;
+          // A timer acts for the sender who started the wait, else for the oldest input held back, else for the script's starter.
+          const metadata = timer
+            ? (paused?.asker ?? held[0]?.metadata ?? prior!.activation)
+            : step.metadata;
           if (!(yield* host.verify(metadata, args.room))) {
-            if (timer && !binding && prior)
+            if (paused) return yield* stay(paused, rechecking);
+            if (timer)
               return yield* save(
-                { ...continuing(prior), waiting: { source: id, reason: "access" } },
+                { ...continuing(prior!), waiting: { source: id, reason: "access" } },
                 "idle",
               );
             return;
+          }
+          const input = waking
+            ? undefined
+            : { input: String(message._tag), data: message.data!, turn: step.id, metadata };
+          // Inputs keep their order: a new one waits behind the ones held before it.
+          if (input && (paused || held.length)) {
+            held = [...held, input];
+            kept = true;
           }
           const holder = yield* host.ledger.transaction((tx) => {
             const read = ProcessLedger.registration(tx, args.name, id);
@@ -412,14 +444,11 @@ export function runner(
           const validated = yield* Effect.result(validate(args, metadata));
           if (Result.isFailure(validated)) {
             const cause = validated.failure;
-            if (
-              prior &&
-              waking &&
-              (Schema.is(Unreachable)(cause) ||
-                Schema.is(StorageFailed)(cause) ||
-                (Schema.is(TreeRefused)(cause) && cause.reason === "unavailable"))
-            )
-              return yield* Effect.fail(cause);
+            if ((paused || (prior && waking)) && passing(cause)) return yield* Effect.fail(cause);
+            if (paused && shut(cause)) {
+              held = paused.held;
+              return yield* stay(paused, rechecking);
+            }
             return yield* Process.finish;
           }
           const known = yield* KnownPrograms;
@@ -430,74 +459,61 @@ export function runner(
             (program, at) => declarations(program, at) ?? known(program, at),
           );
           if (verdict === "refused") return yield* Process.finish;
-          const now = () => clock({});
-          const input = waking
-            ? undefined
-            : { input: String(message._tag), data: message.data!, turn: step.id, metadata };
-          let wait: Waiting = blocked ?? { waiting: false, held: [], timers: [] };
-          // The timer that fired is spent.
-          if (binding) wait = { ...wait, timers: wait.timers.filter((r) => r !== message.ref) };
           if (verdict === "waiting") {
-            const first = !wait.waiting;
-            wait = {
-              ...wait,
+            if (paused) return yield* stay(paused, rechecking);
+            const now = yield* clock({});
+            // The first block anywhere in the job saves its one deadline. Every later block reads it.
+            const deadline =
+              blocked?.deadline ??
+              (yield* jobDeadline(
+                host.ledger,
+                holder.root?.id ?? id,
+                now + Duration.toMillis(yield* BindingWait),
+              ));
+            if (now >= deadline) return yield* ProcessLedger.propagate(BindingExpired);
+            return yield* Wait.set({
               waiting: true,
-              asker: wait.asker ?? metadata,
-              held: input ? [...wait.held, input] : wait.held,
-            };
-            let at = wait.deadline;
-            const timers = [...wait.timers];
-            if (at === undefined) {
-              // The first block anywhere in the job saves its one deadline. Every later block reads it.
-              const proposed = (yield* now()) + Duration.toMillis(yield* BindingWait);
-              at = yield* jobDeadline(host.ledger, holder.root?.id ?? id, proposed);
-              wait = { ...wait, deadline: at };
-              // This runner's deadline timer stays set after a resume, so a later block here ends on time too.
-              timers.push(yield* Process.startTimer(DateTime.makeUnsafe(at)));
-            }
-            if ((yield* now()) >= at) return yield* ProcessLedger.propagate(BindingExpired);
-            if (first || binding) timers.push(yield* Process.startTimer(yield* BindingRecheck));
-            yield* Wait.set({ ...wait, timers });
-            return;
+              deadline,
+              ends: blocked?.ends ?? (yield* Process.startTimer(DateTime.makeUnsafe(deadline))),
+              recheck: yield* Process.startTimer(yield* BindingRecheck),
+              asker: metadata,
+              held: input && !kept ? [input] : held,
+            });
           }
-          if (wait.waiting) {
-            if (wait.deadline === undefined || (yield* now()) >= wait.deadline)
-              return yield* ProcessLedger.propagate(BindingExpired);
-            wait = { ...wait, waiting: false };
-          }
-          // Inputs keep their order: a new one waits behind the ones held before it.
-          if (input && wait.held.length) wait = { ...wait, held: [...wait.held, input] };
-          if (blocked) yield* Wait.set(wait);
+          if (paused) yield* Process.cancelTimer(paused.recheck);
+          if (blocked) yield* Wait.set({ ...blocked, waiting: false, held });
           let state: Saved;
           if (!prior) {
             const selected = host.resolveChild ? steps.map(host.resolveChild) : steps;
             const initial = yield* activate(id, args, validated.success, selected, shape, metadata);
             if (!initial) return;
-            if (waking && !wait.held.length) return yield* save(initial, "idle");
+            if (waking && !held.length) return yield* save(initial, "idle");
             state = initial;
           } else state = continuing(prior);
-          // One held input per answer, oldest first; the rest follow on the script's next turn.
-          const [next, ...rest] = wait.held;
-          if (next) {
-            yield* Wait.set({ ...wait, held: rest });
+          // One held input per answer, oldest first. The rest follow on the script's next turn.
+          const [next, ...rest] = held;
+          if (blocked && next) {
+            yield* Wait.set({ ...blocked, waiting: false, held: rest });
             yield* forward(id, state, contract, next.input, next.data, next);
+            // The script's own timer may have fired during the wait, so set it again.
             const after = yield* Current;
-            if (rest.length && after) yield* save(after, "again");
+            if (after) yield* save(after, "again");
             return;
           }
           if (waking) return yield* hear(id, args.name, state, contract, steps);
           return yield* forward(id, state, contract, String(message._tag), message.data!);
         });
-        if (!prior || !waking) return yield* run.pipe(Effect.orDie);
         return yield* run.pipe(
-          Effect.catchTag(["Unreachable", "StorageFailed", "TreeRefused"], (cause) =>
-            Effect.andThen(
-              Effect.logWarning("Waiting for script sources", cause),
-              save(
-                { ...continuing(prior), waiting: { source: id, reason: "unavailable" } },
+          Effect.catchIf(
+            (cause) => passing(cause) && (paused ? waking || kept : waking && !!prior),
+            Effect.fnUntraced(function* (cause) {
+              yield* Effect.logWarning("Waiting for script sources", cause);
+              if (paused) return yield* stay(paused, true);
+              yield* save(
+                { ...continuing(prior!), waiting: { source: id, reason: "unavailable" } },
                 "idle",
-              ),
-            ),
+              );
+            }),
           ),
           Effect.orDie,
         );
