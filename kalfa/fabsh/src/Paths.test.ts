@@ -2,7 +2,7 @@ import { expect, it } from "@effect/vitest";
 import { Process, Program } from "@kalfa/program";
 import { Schema } from "effect";
 
-import { checkPaths, inspectScript, type ScriptFile } from "./index.ts";
+import { checkPaths, checkScript, inspectScript, type ScriptFile } from "./index.ts";
 import { checks, from, identifier, integer, refusal, success } from "./Line.test-support.ts";
 
 const notes = Schema.Struct({ notes: Schema.String }).annotate({ actions: [] });
@@ -26,14 +26,19 @@ const selection = (declaration: Program.Declaration, version = "v1") => ({
   registration: "/sample/" + declaration.name,
 });
 type Choice = ScriptFile["programs"] extends ReadonlyMap<string, infer A> ? A : never;
-const inspect = (source: string, choices: readonly Choice[], name = "job", revision = "v1") =>
-  inspectScript({
-    source,
-    name,
-    handle: { path: "/sample/" + name, revision },
-    programs: new Map(choices.map((c) => [c.declaration.name, c])),
-    actors: new Map(),
-  });
+const file = (
+  source: string,
+  choices: readonly Choice[],
+  name = "job",
+  revision = "v1",
+): ScriptFile => ({
+  source,
+  name,
+  handle: { path: "/sample/" + name, revision },
+  programs: new Map(choices.map((c) => [c.declaration.name, c])),
+  actors: new Map(),
+});
+const inspect = (...args: Parameters<typeof file>) => inspectScript(file(...args));
 const input = "inputs fix author.edit";
 const task = `from . use worker, sink
 ${input}
@@ -741,26 +746,29 @@ job as child
 @child: notice -> @child.finish { notes: commit }
 @child: finished -> stopped!
 @child: reported -> done!`;
-const cappedChild = (lines: string[]) => {
+const cappedChild = (lines: string[], clocks = ["early"], final = false, tick = "early") => {
+  const timer = Program.make("timer", {
+    ...blank,
+    events: { edited: complete.annotate({ final }) },
+  });
   const child = success(
     inspect(
-      `from . use editor
+      `from . use editor, timer
 inputs start left.edit
        finish right.edit
 outputs finished {}
 editor as left
 editor as right
-editor as clock
+timer as clock
 editor as tick
 ${lines.map((body) => "@left: edited -> " + body).join("\n")}
 @right: edited -> reported
-@clock: edited -> early
-@tick: edited -> early`,
-      [selection(editor)],
+${clocks.map((body) => "@clock: edited -> " + body).join("\n")}
+@tick: edited -> ${tick}`,
+      [selection(editor), selection(timer)],
     ),
   );
-  const choice = { ...selection(child.declaration), paths: child.paths };
-  return (source: string) => inspect(source, [choice], "parent");
+  return { ...selection(child.declaration), paths: child.paths };
 };
 
 it.prop(
@@ -770,7 +778,8 @@ it.prop(
     for (const end of new Set([a, b])) {
       const lines = [`early max ${a} then -> notice`, `early max ${end} then -> finished!`];
       for (const order of [lines, lines.toReversed()]) {
-        const run = cappedChild(order);
+        const child = cappedChild(order);
+        const run = (source: string) => inspect(source, [child], "parent");
         const fix = noticeParent.replace("inputs repair", "inputs fix");
         const result = run(fix);
         if (a < end) success(result);
@@ -788,51 +797,193 @@ it.prop(
 );
 
 it.prop(
-  "F1 saved counts and shared refills agree with each possible notice and reply",
+  "F1 public fix needs a child that survives the refill",
+  { name: identifier, reverse: Schema.Boolean },
+  ({ name, reverse }) => {
+    const lines = [
+      "early max 1 then -> notice",
+      "early max 1 per @clock: edited then -> finished!",
+    ];
+    for (const live of [true, false]) {
+      const child = cappedChild(reverse ? lines.toReversed() : lines, [
+        live ? "early" : "finished!",
+      ]);
+      const parent = noticeParent.replace("use job", "use job, editor").replace(
+        "job as child",
+        `inputs answer ${name}.edit
+job as child
+editor as ${name}
+@${name}: edited -> waiting`,
+      );
+      for (const suffix of ["", " max 1 then -> waiting", ` max 1 then -> ? -> @${name}.edit`]) {
+        const source = parent.replace(passNotes, passNotes + suffix);
+        const repair = file(source, [child, selection(editor)], "parent");
+        const fix = { ...repair, source: source.replace("inputs repair", "inputs fix") };
+        for (const result of [inspectScript(fix), checkScript(fix, {})]) {
+          if (live)
+            expect(success(result).outcomes.get("fix")).toContainEqual(
+              expect.objectContaining({ event: "done", final: true }),
+            );
+          else {
+            const fault = refusal(result);
+            expect(fault).toMatchObject({
+              code: "fix",
+              range: { source: fix.handle, start: fix.source.indexOf("child.start") },
+            });
+            expect(fault.related).toEqual(
+              expect.arrayContaining([
+                child.paths.routes.find(
+                  (r) => "event" in r.target && r.target.event.text === "notice",
+                )!.target.range,
+                expect.objectContaining({
+                  source: fix.handle,
+                  start: fix.source.indexOf("@child.finish"),
+                }),
+              ]),
+            );
+          }
+        }
+        const checked = success(inspectScript(repair));
+        const outcomes = checked.outcomes.get("repair")!.map((o) => o.event);
+        expect(outcomes).toContain("seen");
+        expect(outcomes.includes("done")).toBe(live);
+        expect(
+          checked.routes
+            .find((r) => r.event === "notice" && r.send?.input === "finish")
+            ?.mapping.get("notes"),
+        ).toBe("commit");
+      }
+    }
+  },
+  checks,
+);
+
+it.prop(
+  "F1 saved counts and refill endings agree with each possible notice and reply",
   {
     a: count,
     b: count,
+    c: count,
     primary: from("notice", "early"),
     first: from("", "clock", "tick", "left"),
     second: from("", "clock", "tick", "left"),
+    ending: from("alone", "beside", "primary", "fallback", "none"),
+    third: from("", "clock"),
+    final: Schema.Boolean,
+    reverse: Schema.Boolean,
+    swap: Schema.Boolean,
+    tick: from("ordinary", "end", "mutual"),
   },
-  ({ a, b, primary, first, second }) => {
+  (draw) => {
     const refill = (key: string) => (key ? ` per @${key}: edited` : "");
-    const lines = [
-      `${primary} max ${a}${refill(first)} then -> ${primary === "notice" ? "early" : "notice"}`,
-      `early max ${b}${refill(second)} then -> finished!`,
-    ];
-    const { paths } = success(cappedChild(lines)(noticeParent));
-    for (let x = 0; x <= a; x++)
-      for (let y = 0; y <= b; y++) {
-        let seen = false;
-        let done = false;
-        // Try each next event until every live pair of counts has been visited.
-        const pending = [[x, y] as const];
-        const visited = new Set<string>();
-        for (const [left, right] of pending) {
-          const key = left + "/" + right;
-          if (visited.has(key)) continue;
-          visited.add(key);
-          for (const source of ["clock", "tick", "left"]) {
-            const n = first === source ? a : left;
-            const m = second === source ? b : right;
-            if (source !== "left") pending.push([n, m]);
-            else {
-              if (n > 0 === (primary === "notice")) {
-                seen = true;
-                if (m > 0) done = true;
+    const trace = ({
+      a,
+      b,
+      c,
+      primary: notice,
+      first,
+      second: stop,
+      ending: clock,
+      third: reset,
+      final: once,
+      reverse,
+      swap,
+      tick,
+    }: Omit<typeof draw, "third"> & { third: string }) => {
+      const lines = [
+        `${notice} max ${a}${refill(first)} then -> ${notice === "notice" ? "early" : "notice"}`,
+        `early max ${b}${refill(stop)} then -> finished!`,
+      ];
+      const limited = clock === "primary" || clock === "fallback";
+      const actions = limited
+        ? [
+            `${clock === "primary" ? "finished!" : "early"} max ${c}${refill(reset)} then -> ${clock === "fallback" ? "finished!" : "early"}`,
+          ]
+        : [clock === "none" ? "early" : "finished!"];
+      if (clock === "beside" || limited) actions.push("early");
+      const child = cappedChild(
+        reverse ? lines.toReversed() : lines,
+        swap ? actions.toReversed() : actions,
+        once,
+        tick === "mutual"
+          ? "early max 1 per @clock: edited then -> finished!"
+          : tick === "end"
+            ? "finished!"
+            : "early",
+      );
+      const { paths } = success(inspect(noticeParent, [child], "parent"));
+      for (let x = 0; x <= a; x++)
+        for (let y = 0; y <= b; y++)
+          for (let z = 0; z <= (limited ? c : 0); z++) {
+            let seen = false;
+            let done = false;
+            // Each live tuple can try every source once. A final clock can occur only once.
+            const pending: [number, number, number, boolean, boolean][] = [
+              [x, y, z, false, tick === "ordinary"],
+            ];
+            const visited = new Set<string>();
+            for (const state of pending) {
+              const key = state.join("/");
+              if (visited.has(key)) continue;
+              visited.add(key);
+              const [left, right, time, used, canTick] = state;
+              for (const source of ["clock", "tick", "left"]) {
+                const n = first === source ? a : left;
+                const m = stop === source ? b : right;
+                const t = reset === source ? c : time;
+                if (source === "left") {
+                  if (n > 0 === (notice === "notice")) {
+                    seen = true;
+                    if (m > 0) done = true;
+                  }
+                  if (m > 0) pending.push([Math.max(0, n - 1), m - 1, t, used, canTick]);
+                } else if (source === "tick") {
+                  if (canTick) pending.push([n, m, t, used, tick === "ordinary"]);
+                } else if (
+                  !used &&
+                  (clock === "none" || (limited && t > 0 === (clock === "fallback")))
+                ) {
+                  pending.push([n, m, Math.max(0, t - 1), once, tick !== "end"]);
+                }
               }
-              if (m > 0) pending.push([Math.max(0, n - 1), m - 1]);
             }
+            const counts = (reverse ? [y, x] : [x, y]).map((remaining, line) => ({
+              path: [0],
+              line,
+              remaining,
+            }));
+            if (limited) counts.push({ path: [0], line: swap ? 4 : 3, remaining: z });
+            if (tick === "mutual")
+              counts.push({ path: [0], line: 3 + actions.length, remaining: 0 });
+            const outcomes = success(checkPaths(paths, { counts }))
+              .outcomes.get("repair")!
+              .map((o) => o.event);
+            expect(
+              [outcomes.includes("seen"), outcomes.includes("done")],
+              [x, y, z].join("/"),
+            ).toEqual([seen, done]);
           }
-        }
-        const counts = [x, y].map((remaining, line) => ({ path: [0], line, remaining }));
-        const outcomes = success(checkPaths(paths, { counts }))
-          .outcomes.get("repair")!
-          .map((o) => o.event);
-        expect([outcomes.includes("seen"), outcomes.includes("done")]).toEqual([seen, done]);
-      }
+    };
+    trace({ ...draw, ending: "none", final: false, tick: "ordinary" });
+    trace({ ...draw, tick: "ordinary" });
+    // One surviving clock cannot buy two refills. A spent tick can only help after a live clock.
+    const pair = {
+      ...draw,
+      a: 2,
+      b: 1,
+      c: 1,
+      primary: "early",
+      first: "",
+      second: "clock",
+      ending: "fallback",
+      final: false,
+    } as const;
+    trace({ ...pair, third: "", tick: "ordinary" });
+    trace({ ...pair, third: "tick" });
+    trace({ ...pair, third: "left", tick: "ordinary" });
+    trace({ ...pair, third: "", tick: "ordinary", final: true, ending: "none" });
+    trace({ ...pair, third: "", tick: "ordinary", final: true, ending: "primary" });
+    trace({ ...pair, third: "", ending: "beside", primary: "notice", first: "clock", second: "" });
   },
   checks,
 );

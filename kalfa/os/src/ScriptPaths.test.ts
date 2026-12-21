@@ -214,3 +214,69 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   depth,
 );
+
+it.effect.prop(
+  "F1 launch refuses a fix that needs a reply after a fatal refill",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const log: string[] = [];
+      const lines = [
+        "@left: pushed -> early max 1 then -> notice",
+        "@left: pushed -> early max 1 per @clock: pushed then -> finished!",
+      ];
+      const child = (target: string) => `from . use edit
+inputs start left.apply
+       finish right.apply
+outputs finished {}
+edit as left
+edit as right
+edit as clock
+${(draw.order ? lines : lines.toReversed()).join("\n")}
+@right: pushed -> reported
+@clock: pushed -> ${target}`;
+      const parent = (name: string, suffix: string) => `from . use ${name}, edit, record
+inputs fix child.start
+       answer worker.apply
+outputs done { commit }
+record as first
+${name} as child
+edit as worker
+@child: notice -> @child.finish { notes: commit }${suffix}
+@child: reported -> done!
+@child: early -> waiting
+@child: finished -> stopped
+@worker: pushed -> waiting`;
+      const variants = ["", " max 1 then -> waiting", " max 1 then -> ? -> @worker.apply"];
+      const { pack, tree } = yield* install(draw, [
+        ...pair(log),
+        script("live", child("early")),
+        script("dead", child("finished!")),
+        ...variants.flatMap((suffix, i) => [
+          script("good" + i, parent("live", suffix)),
+          script("bad" + i, parent("dead", suffix)),
+        ]),
+      ]);
+      const prepare = (name: string) =>
+        Script.prepare(pack, root, name).pipe(Effect.provideService(Tree, tree));
+      for (const [i, suffix] of variants.entries()) {
+        const live = yield* prepare("good" + i);
+        expect(Result.isSuccess(live.spec(Process.Name.make("job"), "public", {}, []))).toBe(true);
+        const failure = yield* Effect.result(prepare("bad" + i));
+        expect(Result.isFailure(failure)).toBe(true);
+        if (Result.isFailure(failure)) {
+          expect(failure.failure).toMatchObject({
+            code: "fix",
+            range: {
+              source: { path: root + "/bad" + i },
+              start: parent("dead", suffix).indexOf("child.start"),
+            },
+          });
+          if ("related" in failure.failure)
+            expect(failure.failure.related.map((r) => r.source?.path)).toContain(root + "/dead");
+        }
+        expect(log).toEqual([]);
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
