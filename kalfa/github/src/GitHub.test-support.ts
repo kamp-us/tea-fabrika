@@ -833,6 +833,14 @@ export const reachable = (root: object): ReadonlyArray<string> => {
   return found;
 };
 
+/** The text a failure renders to: its name, its message and its stack, causes included. */
+export const rendered = (exit: Exit.Exit<unknown, unknown>): string =>
+  Exit.isFailure(exit)
+    ? Cause.prettyErrors(exit.cause, { includeCauseInStack: true })
+        .flatMap((error) => [error.name, error.message, error.stack ?? ""])
+        .join("\n")
+    : "";
+
 /** The text a span holds: its name, its attributes and its events. */
 export const spanText = (span: Tracer.Span): string =>
   [

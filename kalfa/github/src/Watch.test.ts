@@ -12,6 +12,7 @@ import {
   observedWith,
   recordedRun,
   refusedInput,
+  rendered,
   SEED,
   untyped,
   Zen,
@@ -33,7 +34,6 @@ import {
   inTurn,
   millis,
   now,
-  rendered,
   snapshot,
   watchFixture,
 } from "./Watch.test-support.ts";

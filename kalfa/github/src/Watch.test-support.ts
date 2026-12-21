@@ -3,7 +3,6 @@
 import { expect } from "@effect/vitest";
 import {
   Arbitrary,
-  Cause,
   Clock,
   Duration,
   Effect,
@@ -14,7 +13,7 @@ import {
   type Tracer,
 } from "effect";
 
-import { between, checkCallCompletion, json, spanText } from "./GitHub.test-support.ts";
+import { between, checkCallCompletion, json, rendered, spanText } from "./GitHub.test-support.ts";
 import * as GitHub from "./GitHub.ts";
 import type * as GitHubTest from "./TestGitHub.ts";
 
@@ -124,14 +123,6 @@ export const endings = Arbitrary.all({
 });
 
 // ---- spans
-
-/** The text a failed exit renders: every error and its stack. */
-export const rendered = (exit: Exit.Exit<unknown, unknown>) =>
-  Exit.isFailure(exit)
-    ? Cause.prettyErrors(exit.cause, { includeCauseInStack: true })
-        .flatMap((error) => [String(error), error.stack ?? ""])
-        .join("\n")
-    : "";
 
 /** The value a span attribute holds, or `undefined`. */
 const attribute = (span: Tracer.Span | undefined, key: string) => span?.attributes.get(key);
