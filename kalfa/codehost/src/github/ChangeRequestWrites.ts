@@ -199,23 +199,10 @@ export const note = (
     ),
   );
 
-/** Closes a pull if needed, then adds the note. A note failure after a close always means the call changed the host. */
-export const close = Effect.fnUntraced(function* (
-  id: ChangeRequest.ChangeRequestId,
-  note?: string,
-) {
+/** Closes a pull if needed: a Closed pull sends no update. It posts nothing; a note is `note`. */
+export const close = Effect.fnUntraced(function* (id: ChangeRequest.ChangeRequestId) {
   const pull = yield* readPull(id);
   if (pull._tag === "Merged") return yield* Effect.fail<CloseRefusal>({ _tag: "MergedPull" });
 
-  const wasClosed = pull._tag === "Closed";
-  const closed = wasClosed ? pull : yield* closePull(id);
-
-  if (note !== undefined) {
-    yield* GitHub.call(PostCloseNote, {
-      params: { ...split(id.repository), issue_number: id.number },
-      payload: { body: note },
-    }).pipe(Effect.mapError((error) => (wasClosed ? writeError(error) : unclear(error))));
-  }
-
-  return closed;
+  return pull._tag === "Closed" ? pull : yield* closePull(id);
 });

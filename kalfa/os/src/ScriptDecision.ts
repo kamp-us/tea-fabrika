@@ -1,0 +1,240 @@
+import type { inspectScript } from "@kalfa/fabsh";
+import { child, EntryId, EntryName } from "@kalfa/ledger";
+import { Process, Program, State } from "@kalfa/program";
+import { ProcessLedger } from "@kalfa/program/ledger";
+import { Effect, type Option, Result, Schema } from "effect";
+
+import { ScriptAction } from "./Send.ts";
+
+export type Inspected = Result.Result.Success<ReturnType<typeof inspectScript>>;
+type View = Option.Option.Value<Effect.Success<ReturnType<typeof ProcessLedger.publications>>>;
+export type Occurrence = View["events"][number];
+type Route = Inspected["routes"][number];
+type Id = typeof Process.Id.Type;
+const strict = { onExcessProperty: "error" } as const;
+const progress = Schema.Struct({
+  source: Process.Id,
+  revision: Schema.Natural,
+  index: Schema.Natural,
+  position: Schema.Natural,
+});
+const trigger = Schema.TaggedUnion({
+  event: { ...progress.fields, turn: Program.DeliveryId, event: ProcessLedger.Event },
+  input: { turn: Program.DeliveryId, input: Schema.NonEmptyString },
+});
+const Branch = Schema.Struct({
+  line: Schema.Natural,
+  branch: Schema.Literals(["take", "otherwise", "refill"]),
+  reason: Schema.Literals(["matched", "remaining", "exhausted", "refill"]),
+  before: Schema.optionalKey(Schema.Natural),
+  after: Schema.optionalKey(Schema.Natural),
+});
+const Saved = Schema.Struct({
+  children: Schema.Array(ProcessLedger.Addressed.fields.to),
+  activation: Program.Metadata,
+  progress: Schema.Array(progress),
+  actions: Schema.Array(ScriptAction),
+  answer: Schema.optionalKey(ProcessLedger.Event),
+  timer: Schema.optionalKey(Process.Ref),
+  waiting: Schema.optionalKey(
+    Schema.Struct({
+      source: Process.Id,
+      reason: Schema.Literals(["unverified", "unavailable", "request", "access"]),
+    }),
+  ),
+  counts: Schema.Array(Schema.Struct({ line: Schema.Natural, remaining: Schema.Natural })),
+  reviews: Schema.Array(Schema.Struct({ step: Program.DeliveryId, action: ScriptAction })),
+  choice: Schema.optionalKey(
+    Schema.Struct({
+      owner: Process.Id,
+      trigger,
+      branches: Schema.Array(Branch),
+      sends: Schema.Array(ScriptAction),
+      skipped: Schema.Array(Program.DeliveryId),
+    }),
+  ),
+});
+export type Saved = typeof Saved.Type;
+export const Current = State.make("script", {
+  schema: Schema.NullOr(Saved),
+  defaultValue: () => null,
+});
+export const local = (prefix: string, turn: Program.DeliveryId) =>
+  Program.DeliveryId.make(child(EntryName.make(prefix), EntryId.make(turn)));
+
+const recheck = Schema.decodeUnknownSync(ProcessLedger.Settings)(ProcessLedger.defaults).recheck;
+
+// The timer, choice, progress, emissions and any finish all belong to this one answer.
+export const save = Effect.fnUntraced(function* (state: Saved, mode: "idle" | "again" | "keep") {
+  const { timer, ...rest } = state;
+  if (mode === "keep" && timer) return yield* Current.set(state);
+  if (timer) yield* Process.cancelTimer(timer);
+  if (state.answer) return yield* Current.set(rest);
+  if (mode === "again") yield* Effect.yieldNow;
+  const ref = yield* Process.startTimer(mode === "again" ? 0 : recheck);
+  yield* Current.set({ ...rest, timer: ref });
+});
+
+function shape(occurrence: Occurrence, route: Route) {
+  const { event } = occurrence;
+  const value = ProcessLedger.Event.guards.ended(event)
+    ? { reason: event.reason }
+    : Schema.decodeUnknownSync(Schema.toCodecJson(route.schema), strict)(event.data);
+  const fields = Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Unknown))(value);
+  return Object.fromEntries(
+    [...route.mapping].flatMap(([key, source]) =>
+      Object.hasOwn(fields, source) ? [[key, fields[source]]] : [],
+    ),
+  );
+}
+
+function decide(
+  owner: Id,
+  state: Saved,
+  contract: Inspected,
+  step: Program.DeliveryId,
+  cause: typeof trigger.Type,
+) {
+  const sends: (typeof ScriptAction.Type)[] = [];
+  const actions = [...state.actions];
+  const reviews = [...state.reviews];
+  const branches: (typeof Branch.Type)[] = [];
+  const send = (to: NonNullable<Route["send"]>, action: typeof ScriptAction.Type) => {
+    sends.push(action);
+    const declaration = contract.slots[to.slot]!.declaration;
+    const description = Result.getOrThrow(Program.inspect(declaration));
+    if (description.inputs[to.input]!.actions.includes("review")) reviews.push({ step, action });
+    else actions.push(action);
+  };
+  const finish = (answer?: typeof ProcessLedger.Event.Type): Saved => ({
+    ...state,
+    actions,
+    reviews: answer ? [] : reviews,
+    ...(answer ? { answer } : {}),
+    choice: {
+      owner,
+      trigger: cause,
+      branches,
+      sends,
+      skipped: answer ? reviews.map((r) => r.action.local) : [],
+    },
+  });
+  return { send, branches, finish };
+}
+
+export const forward = Effect.fnUntraced(function* (
+  owner: Id,
+  state: Saved,
+  contract: Inspected,
+  input: string,
+  data: Schema.Json,
+) {
+  const { id: turn, metadata } = yield* Program.Step;
+  const target = contract.inputs.get(input)!;
+  const choice = decide(owner, state, contract, turn, { _tag: "input", input, turn });
+  choice.send(target, {
+    to: state.children[target.slot]!,
+    metadata,
+    local: local("input-" + target.slot, turn),
+    message: { _tag: target.input, data },
+  });
+  const next = choice.finish();
+  yield* save(next, next.reviews.length > state.reviews.length ? "again" : "keep");
+});
+
+function select(
+  contract: Inspected,
+  state: Saved,
+  slot: number,
+  name: string,
+  branches: (typeof Branch.Type)[],
+) {
+  const counts = new Map(state.counts.map((c) => [c.line, c.remaining]));
+  const selected: Route[] = [];
+  for (const route of contract.routes) {
+    const { source, event, line, limit, otherwise } = route;
+    if (limit && !otherwise && limit.refill?.source === slot && limit.refill.event === name) {
+      const before = counts.get(line)!;
+      counts.set(line, limit.count);
+      branches.push({ line, branch: "refill", reason: "refill", before, after: limit.count });
+    }
+    if (source !== slot || event !== name) continue;
+    if (limit) {
+      // Both targets of a line see the same pre-decrement value.
+      if (otherwise) continue;
+      const before = counts.get(line)!;
+      const after = Math.max(0, before - 1);
+      counts.set(line, after);
+      branches.push({
+        line,
+        branch: before ? "take" : "otherwise",
+        reason: before ? "remaining" : "exhausted",
+        before,
+        after,
+      });
+      selected.push(before ? route : contract.routes.find((r) => r.line === line && r.otherwise)!);
+    } else {
+      selected.push(route);
+      branches.push({ line, branch: "take", reason: "matched" });
+    }
+  }
+  return { selected, counts: [...counts].map(([line, remaining]) => ({ line, remaining })) };
+}
+
+export const choose = Effect.fnUntraced(function* (
+  owner: Id,
+  state: Saved,
+  contract: Inspected,
+  current: Occurrence,
+  slot: number,
+) {
+  const { source, event, turn, position, revision, index } = current;
+  const point = { source, revision, index, position };
+  const progress = [...state.progress.filter((p) => p.source !== source), point];
+  const metadata = ProcessLedger.Event.guards.ended(event) ? state.activation : current.metadata;
+  const name = ProcessLedger.Event.guards.ended(event) ? "ended" : event.name;
+  const choice = decide(owner, state, contract, (yield* Program.Step).id, {
+    _tag: "event",
+    ...point,
+    event,
+    turn,
+  });
+  const { selected, counts } = select(contract, state, slot, name, choice.branches);
+  if (!selected.length && ProcessLedger.Event.guards.ended(event)) {
+    yield* save({ ...choice.finish(event), progress, counts }, "idle");
+    return yield* ProcessLedger.propagate(event.reason);
+  }
+  let answer: typeof ProcessLedger.Event.cases.ending.Type | undefined;
+  for (const [i, route] of selected.entries()) {
+    const fields = shape(current, route);
+    if (route.send) {
+      const { input, schema, slot: target } = route.send;
+      const data = yield* Schema.encodeUnknownEffect(
+        Schema.toCodecJson(schema),
+        strict,
+      )(fields).pipe(Effect.orDie);
+      choice.send(route.send, {
+        to: state.children[target]!,
+        local: local("edge-" + source + "-" + index + "-" + i, turn),
+        message: { _tag: input, data },
+        metadata,
+      });
+    } else if ("event" in route.target) {
+      const emitted = route.target.event.text;
+      if (Object.hasOwn(contract.declaration.outputs, emitted)) {
+        const data = yield* Schema.encodeUnknownEffect(
+          Schema.toCodecJson(contract.events[emitted]!),
+          strict,
+        )(fields).pipe(Effect.orDie);
+        answer = { _tag: "ending", name: emitted, data };
+      } else yield* ProcessLedger.republish(contract.declaration, emitted, fields, metadata);
+    }
+  }
+  yield* save({ ...choice.finish(answer), progress, counts }, "again");
+  if (answer) {
+    const data = yield* Schema.decodeUnknownEffect(
+      Schema.toCodecJson(contract.events[answer.name]!),
+    )(answer.data).pipe(Effect.orDie);
+    yield* ProcessLedger.republish(contract.declaration, answer.name, data, metadata);
+  }
+});

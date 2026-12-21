@@ -57,6 +57,10 @@ const changeRequestWriteTypes = (
     closer.write(Write.Write.closeNote(id, note)),
     // @ts-expect-error closing a request is no close note
     noter.write(Write.Write.close(id)),
+    // @ts-expect-error a close takes no note: a note goes through `noteClose`
+    ChangeRequests.close(id, note),
+    // @ts-expect-error a close write takes no note: a note is its own `closeNote` write
+    Write.Write.close(id, note),
   ];
 };
 

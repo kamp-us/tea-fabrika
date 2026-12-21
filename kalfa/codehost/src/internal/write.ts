@@ -70,7 +70,7 @@ interface Kinds {
     readonly failure: AlreadyOpen | NoSuchBranch;
   };
   readonly close: {
-    readonly ask: { readonly id: ChangeRequest.ChangeRequestId; readonly note?: Comment.Text };
+    readonly ask: { readonly id: ChangeRequest.ChangeRequestId };
     readonly answer: ChangeRequest.Closed;
     readonly failure: NoSuchChangeRequest | ChangeRequestEnded;
   };
@@ -216,7 +216,8 @@ export class CommitWrite {
   constructor(ask: HostCommit.HostCommit) {
     const owned = ownedCommit(ask);
 
-    this.#ask = owned;
+    Object.freeze(owned.on);
+    this.#ask = Object.freeze(owned);
     this.attributes = Object.freeze({
       "kalfa.codehost.repository": owned.repository,
       "vcs.ref.head.name": owned.on.branch,
@@ -264,7 +265,9 @@ export class CommentWrite {
             "vcs.change.id": String(owned.on.id.number),
           };
 
-    this.#ask = owned;
+    Object.freeze(owned.on.id);
+    Object.freeze(owned.on);
+    this.#ask = Object.freeze(owned);
     this.attributes = Object.freeze({
       "kalfa.codehost.repository": owned.on.id.repository,
       ...kind,
@@ -314,23 +317,19 @@ export class OpenWrite {
   }
 }
 
-/** A frozen write that closes a change request and can leave a note. */
+/** A frozen write that closes a change request and does nothing else: a note is its own `closeNote` write. */
 export class CloseWrite {
   readonly #ask: Ask<"close">;
   readonly name = "close" as const;
   readonly attributes: Attributes;
   readonly answered = (change: Answer<"close">): Attributes => changeAnswer(change);
 
-  constructor(id: ChangeRequest.ChangeRequestId, note?: Comment.Text) {
+  constructor(id: ChangeRequest.ChangeRequestId) {
     const owned = Schema.decodeUnknownSync(ChangeRequest.ChangeRequestId)(
       Schema.encodeUnknownSync(ChangeRequest.ChangeRequestId)(id),
     );
     Object.freeze(owned);
-    this.#ask = Object.freeze(
-      note === undefined
-        ? { id: owned }
-        : { id: owned, note: Schema.decodeUnknownSync(Comment.Text)(note) },
-    );
+    this.#ask = Object.freeze({ id: owned });
     this.attributes = Object.freeze({
       "kalfa.codehost.repository": owned.repository,
       "vcs.change.id": String(owned.number),
@@ -471,9 +470,8 @@ export const Write = Object.freeze({
   /** Opens a change request and answers the Draft or Open request. */
   open: (repository: RepositoryPath, ask: ChangeRequest.OpenAsk): Write<"open"> =>
     new OpenWrite(repository, ask),
-  /** Closes a change request, optionally with a note, and answers the Closed request. */
-  close: (id: ChangeRequest.ChangeRequestId, note?: Comment.Text): Write<"close"> =>
-    new CloseWrite(id, note),
+  /** Closes a change request and answers the Closed request. It posts nothing: a note is `closeNote`. */
+  close: (id: ChangeRequest.ChangeRequestId): Write<"close"> => new CloseWrite(id),
   /** Posts a note on a change request, and only that: it neither closes nor reads the request. Answers the comment's id and link. */
   closeNote: (id: ChangeRequest.ChangeRequestId, note: Comment.Text): Write<"closeNote"> =>
     new CloseNoteWrite(id, note),

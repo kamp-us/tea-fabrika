@@ -6,8 +6,8 @@ dependencies, since you import it directly.
 
 ## Join GitHub's settings into your group
 
-`@kalfa/github/Settings` exports `all`: `github.api-url`, `github.web-url`, `github.poll-interval`, `github.redirects` and
-`github.longest-wait`. Spread it into your group beside your own settings:
+`@kalfa/github/Settings` exports `all`: `github.api-url`, `github.web-url`, `github.poll-interval`, `github.redirects`,
+`github.longest-wait` and `github.remembered-answers`. Spread it into your group beside your own settings:
 
 ```ts
 import { Setting, SettingGroup } from "@kalfa/config";
@@ -27,7 +27,8 @@ the app's file, as `api-url = "https://<host>/api/v3"` and `web-url = "https://<
 
 ## Hand the values to the live layer
 
-Yielding the group gives an object with `apiUrl`, `webUrl`, `pollInterval`, `redirects` and `longestWait` among its fields, which
+Yielding the group gives an object with `apiUrl`, `webUrl`, `pollInterval`, `redirects`, `longestWait` and
+`rememberedAnswers` among its fields, which
 is what `GitHubLive.layer` takes as `settings`:
 
 ```ts

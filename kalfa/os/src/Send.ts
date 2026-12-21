@@ -6,7 +6,9 @@ import {
   type Entry,
   EntryId,
   EntryName,
+  type Failure,
   type Ledger,
+  type Refusal,
   Position,
   Revision,
   type Transaction,
@@ -292,7 +294,10 @@ export class ScriptHost extends Context.Service<
     readonly ledger: Ledger["Service"];
     readonly place: typeof Process.Place.Type;
     readonly resolveChild?: (child: Child) => Child;
-    readonly verify: (input: Program.Metadata, room: string) => Effect.Effect<boolean>;
+    readonly verify: (
+      input: Program.Metadata,
+      room: string,
+    ) => Effect.Effect<boolean, Failure | Refusal>;
     readonly dispatch: (
       issuer: typeof Process.Id.Type,
       action: typeof ScriptAction.Type,
@@ -598,14 +603,12 @@ export function commands(
     verify: (metadata, room) => {
       const chain = chainOf(metadata);
       if (!chain) return Effect.succeed(false);
-      return ledger
-        .transaction((tx) =>
-          Result.match(access(tx, project, chain), {
-            onSuccess: ({ gate }) => Result.isSuccess(gate.check(room, "use")),
-            onFailure: () => false,
-          }),
-        )
-        .pipe(Effect.orDie);
+      return ledger.transaction((tx) =>
+        Result.match(access(tx, project, chain), {
+          onSuccess: ({ gate }) => Result.isSuccess(gate.check(room, "use")),
+          onFailure: () => false,
+        }),
+      );
     },
     dispatch: Effect.fnUntraced(function* (issuer, { to, local, message, metadata }) {
       const chain = chainOf(metadata);

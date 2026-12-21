@@ -1,6 +1,7 @@
 /**
  * The settings `@kalfa/github` reads: where GitHub's API answers, where its web pages answer for the device flow, how often a
- * watch asks again, how many redirects one call follows, and how long one request may wait out GitHub's rate limits.
+ * watch asks again, how many redirects one call follows, how long one request may wait out GitHub's rate limits, and how many
+ * GET answers the live client remembers.
  *
  * **Details**
  *
@@ -184,11 +185,39 @@ export const longestWait = Setting.make("github.longest-wait", LongestWait).pipe
 );
 
 /**
+ * How many GET answers one live client remembers: a whole number from 0 up.
+ *
+ * @category models
+ */
+export const RememberedAnswers = Schema.Natural.pipe(
+  Schema.brand("@kalfa/github/RememberedAnswers"),
+);
+
+/**
+ * `github.remembered-answers`, how many GET answers the live client keeps to ask GitHub whether they changed: 500, or 0 for none.
+ *
+ * @category settings
+ */
+export const rememberedAnswers = Setting.make("github.remembered-answers", RememberedAnswers).pipe(
+  Setting.withDefault(RememberedAnswers.make(500)),
+  Setting.withDescription(
+    "How many GET answers the live client keeps to ask GitHub whether they changed. 0 keeps none.",
+  ),
+);
+
+/**
  * Every setting of the package, to join into an app's own group.
  *
  * @category settings
  */
-export const all = [apiUrl, webUrl, pollInterval, redirects, longestWait] as const;
+export const all = [
+  apiUrl,
+  webUrl,
+  pollInterval,
+  redirects,
+  longestWait,
+  rememberedAnswers,
+] as const;
 
 /**
  * What the live Layer reads: the app's own values, or any record with these fields. A plain text or number does not compile, so
@@ -198,5 +227,5 @@ export const all = [apiUrl, webUrl, pollInterval, redirects, longestWait] as con
  */
 export type Values = Pick<
   SettingGroup.Values<typeof all>,
-  "apiUrl" | "webUrl" | "pollInterval" | "redirects" | "longestWait"
+  "apiUrl" | "webUrl" | "pollInterval" | "redirects" | "longestWait" | "rememberedAnswers"
 >;
