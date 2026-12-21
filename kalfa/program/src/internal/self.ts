@@ -8,6 +8,11 @@ export const Recipient = Context.Reference<Id | undefined>("@kalfa/program/Recip
   defaultValue: () => undefined,
 });
 
+/** The name the same registration holds, set beside `Recipient`, so a host service can read its caller's start. */
+export const RecipientName = Context.Reference<string | undefined>("@kalfa/program/RecipientName", {
+  defaultValue: () => undefined,
+});
+
 /** The process a step belongs to: its process name, or its program's name in a raw run call, and this life's pid. */
 export interface Self {
   readonly name: string;

@@ -4,9 +4,10 @@ import { Process, type Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Equal, Match, Result, Schema } from "effect";
 
+import { type Borrowed, type Shape, sliceFor } from "./Bindings.ts";
 import { declaration as Launch, implementation as runner } from "./InterpreterBuild.ts";
 import { type Inspection, type mount, mismatch, type PackRefused } from "./Pack.ts";
-import { borrowedMatch, childName, type Child, type Choice, type Owned } from "./ScriptRunner.ts";
+import { childName, type Child, type Choice, type Owned, shapeOf } from "./ScriptRunner.ts";
 import { ScriptHost } from "./Send.ts";
 import { Tree } from "./Tree.ts";
 import { ProgramVersion } from "./version.ts";
@@ -18,7 +19,6 @@ const interpreterVersion = ProgramVersion.make(
 
 type Mount = ReturnType<typeof mount>;
 type Failure = TreeRefused | PackRefused | Fault;
-type To = typeof ProcessLedger.Addressed.fields.to.Type;
 type Spec = {
   name: typeof Process.Name.Type;
   room: string;
@@ -29,6 +29,8 @@ type Spec = {
 };
 interface Plan extends Child {
   readonly program: ReturnType<typeof runner>;
+  readonly uses: NonNullable<Child["uses"]>;
+  readonly shape: Shape;
   readonly choice: typeof Choice.Type;
   readonly actors: ScriptFile["actors"];
   readonly source: string;
@@ -41,7 +43,7 @@ interface Plan extends Child {
     name: typeof Process.Name.Type,
     room: string,
     args: unknown,
-    borrowed: readonly To[],
+    borrowed: readonly Borrowed[],
   ) => Result.Result<Spec, Fault>;
 }
 
@@ -196,13 +198,16 @@ const prepare = Effect.fn("os.script.prepare")(function* (
         { onExcessProperty: "error" },
       )(launch.args);
       const checked = yield* Effect.fromResult(checkScript(file, args));
-      if (!(yield* borrowedMatch(launch, checked, metadata))) return yield* mismatch();
+      const owner = yield* ProcessLedger.Recipient;
+      if (!owner) return yield* mismatch();
+      const shape = shapeOf(contract, children);
       // Check selected descendants before the first sibling can acquire anything.
       for (const [slot, child] of children.entries()) {
-        const values = checked.steps[slot]!.args;
+        const { args: values, bindings } = checked.steps[slot]!;
         if (child.nested && child.validate) {
+          const borrowed = sliceFor(child.uses ?? [], bindings, shape, owner, launch.borrowed);
           const nested = yield* Effect.fromResult(
-            child.nested(launch.name, launch.room, values, launch.borrowed),
+            child.nested(childName(owner, slot), launch.room, values, borrowed),
           );
           yield* child.validate(nested.args, metadata);
         } else if (
@@ -241,7 +246,15 @@ const prepare = Effect.fn("os.script.prepare")(function* (
         Effect.flatMap(ScriptHost, ({ resolveChild }) =>
           validate(resolveChild ? children.map(resolveChild) : children, launch, metadata),
         );
-      const program = implementation(registration, contract, children, check);
+      const program = implementation(
+        registration,
+        contract,
+        children,
+        check,
+        (program, at) =>
+          [...actors.values()].find((a) => a.registration === program && a.version === at)
+            ?.declaration,
+      );
       catalogVersions.set(program, version);
       launches.set(program, {
         spec,
@@ -254,6 +267,8 @@ const prepare = Effect.fn("os.script.prepare")(function* (
       });
       return {
         actors: contract.actors,
+        uses: contract.uses,
+        shape: shapeOf(contract, children),
         source: file.source,
         choice: structuredClone(choice),
         program,

@@ -88,7 +88,8 @@ export type Aspect = "operation" | "version" | "input" | "answer" | "events" | "
 
 /** The selected program offered for a binding. */
 export interface Provider {
-  readonly declaration: Program.Declaration;
+  /** Its declaration, when known. An operation use is never served without one. */
+  readonly declaration?: Program.Declaration | undefined;
   readonly registration: string;
   readonly version: string;
 }
@@ -101,7 +102,9 @@ export function serves(use: Traced, provider: Provider): Result.Result<void, Asp
     return provider.version === version ? Result.void : Result.fail("version");
   }
   const need = use.need.contract;
-  const named = provider.declaration.provides.filter((o) => o.operation === need.operation);
+  const named = (provider.declaration?.provides ?? []).filter(
+    (o) => o.operation === need.operation,
+  );
   if (named.length === 0) return Result.fail("operation");
   const offer = named.find((o) => o.version === need.version);
   if (offer === undefined) return Result.fail("version");

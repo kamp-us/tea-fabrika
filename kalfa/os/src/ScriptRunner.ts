@@ -1,9 +1,21 @@
-import { type checkScript, type inspectScript } from "@kalfa/fabsh";
+import { type checkScript, type inspectScript, type Traced } from "@kalfa/fabsh";
 import { child, EntryId, EntryName } from "@kalfa/ledger";
-import { Process, Program, State } from "@kalfa/program";
+import { Process, Program, State, Tool } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Effect, Option, Result, Schema } from "effect";
+import { Clock, DateTime, Duration, Effect, Option, Result, Schema } from "effect";
 
+import {
+  BindingExpired,
+  BindingRecheck,
+  BindingWait,
+  KnownPrograms,
+  Borrowed,
+  childName,
+  type Declarations,
+  resolve,
+  type Shape,
+  sliceFor,
+} from "./Bindings.ts";
 import { ScriptAction, ScriptHost } from "./Send.ts";
 import type { Tree } from "./Tree.ts";
 import { ProgramVersion } from "./version.ts";
@@ -15,8 +27,7 @@ type Inspected = Result.Result.Success<ReturnType<typeof inspectScript>>;
 type Checked = Result.Result.Success<ReturnType<typeof checkScript>>;
 type View = Option.Option.Value<Effect.Success<ReturnType<typeof ProcessLedger.publications>>>;
 type Occurrence = View["events"][number];
-export const childName = (owner: Id, slot: number) =>
-  Process.Name.make("flow/" + owner + "/" + slot);
+export { childName };
 export const Selection = Schema.Struct({
   registration: Schema.NonEmptyString,
   version: ProgramVersion,
@@ -48,9 +59,7 @@ export const Launch = Schema.Struct({
       read: Schema.Json,
     }),
   ),
-  borrowed: Schema.Array(
-    Schema.Struct({ ...To.fields, role: Schema.optionalKey(Schema.NonEmptyString) }),
-  ),
+  borrowed: Schema.Array(Borrowed),
 });
 const Saved = Schema.Struct({
   children: Schema.Array(To),
@@ -68,6 +77,25 @@ const Saved = Schema.Struct({
 });
 type Saved = typeof Saved.Type;
 const Current = State.make("script", { schema: Schema.NullOr(Saved), defaultValue: () => null });
+/** A job's wait for a replaced provider. The deadline is the job's, written once and never moved. */
+const Waiting = Schema.Struct({
+  deadline: Schema.optionalKey(Schema.Int),
+  waiting: Schema.Boolean,
+  /** Who the wait acts for: the sender of the message that started it, checked again on every recheck. */
+  asker: Schema.optionalKey(Program.Metadata),
+  held: Schema.Array(ScriptAction),
+});
+type Waiting = typeof Waiting.Type;
+const Wait = State.make("binding-wait", {
+  schema: Schema.NullOr(Waiting),
+  defaultValue: () => null,
+});
+/** The time a step decides by, kept on the journal so a step run again decides the same. */
+const clock = Tool.make("binding-clock", {
+  parameters: Schema.Struct({}),
+  success: Schema.Int,
+  execute: () => Clock.currentTimeMillis,
+});
 
 type Validate = (
   launch: typeof Launch.Type,
@@ -80,13 +108,24 @@ export interface Child {
   readonly choice?: typeof Choice.Type;
   readonly registration: string;
   readonly declaration: Program.Declaration;
+  /** A nested script's uses, so its caller can give it only the roles it leaves outstanding. */
+  readonly uses?: ReadonlyArray<Traced>;
   readonly nested?: (
     name: typeof Process.Name.Type,
     room: string,
     args: unknown,
-    borrowed: readonly To[],
+    borrowed: readonly Borrowed[],
   ) => Result.Result<{ args: typeof Launch.Type }, unknown>;
 }
+
+/** A script's uses and its steps' names and versions, as a nested call and a provider call read them. */
+export const shapeOf = (contract: Inspected, steps: readonly Child[]): Shape => ({
+  uses: contract.uses,
+  steps: contract.slots.map((slot, i) => ({
+    ...(slot.start.alias === undefined ? {} : { alias: slot.start.alias.text }),
+    version: steps[i]!.version,
+  })),
+});
 const wake = { _tag: "@wake" } as const;
 const strict = { onExcessProperty: "error" } as const;
 const checkedInput = (contract: Inspected) =>
@@ -107,47 +146,50 @@ const local = (prefix: string, turn: Program.DeliveryId) =>
   Program.DeliveryId.make(child(EntryName.make(prefix), EntryId.make(turn)));
 
 const committed = Effect.gen(function* () {
-  const state = yield* Current;
-  if (!state?.actions.length) return;
+  const actions = (yield* Current)?.actions ?? [];
+  if (!actions.length) return;
   const id = yield* ProcessLedger.Recipient;
   if (!id) return yield* Effect.die(new Error("unregistered flow"));
   const host = yield* ScriptHost;
-  for (const action of state.actions) yield* host.dispatch(id, action);
+  for (const action of actions) yield* host.dispatch(id, action);
 });
 
-/** Check the whole selected tree before acquisition, and the local bindings again at activation. */
-export const borrowedMatch = Effect.fnUntraced(function* (
+type Verdict = "ready" | "waiting" | "refused";
+
+/** Resolve every role this launch's uses leave to its caller. A replacement that serves them is ready. */
+export const check = Effect.fnUntraced(function* (
   launch: typeof Launch.Type,
-  checked: Checked,
+  uses: ReadonlyArray<Traced>,
   metadata: Program.Metadata,
+  owner: Id | undefined,
+  declarations: Declarations,
 ) {
   const host = yield* ScriptHost;
   const service = yield* Process;
-  for (const [name, actor] of checked.actors) {
-    const target = launch.borrowed.find(
-      (to) => (to.role ?? to.name) === name && to.room === actor.room,
-    );
-    if (!target) return false;
-    const selected = yield* host.ledger
-      .transaction((tx) => ProcessLedger.registration(tx, target.name, target.id))
-      .pipe(Effect.orDie);
-    if (
-      Result.isFailure(selected) ||
-      selected.success.original?.program !== actor.registration ||
-      selected.success.original.version !== actor.version ||
-      selected.success.original.room !== target.room ||
-      selected.success.original.place !== target.computer ||
-      selected.success.holder?.id !== target.id ||
-      selected.success.life.closing
+  const open = uses.filter((u) => u.choice._tag === "outstanding");
+  const resolved = yield* host.ledger
+    .transaction((tx) =>
+      open.flatMap((use) => {
+        const entry = launch.borrowed.find((b) => b.role === use.role);
+        // A role with no entry is only a step's operation, which its own calls refuse.
+        if (!entry && "need" in use) return [];
+        return [resolve(tx, entry, use, owner, declarations)];
+      }),
     )
-      return false;
+    .pipe(Effect.orDie);
+  let verdict: Verdict = "ready";
+  for (const answer of resolved) {
+    if (answer._tag === "refused") return "refused" as Verdict;
+    if (answer._tag === "waiting") {
+      verdict = "waiting";
+      continue;
+    }
+    if (!(yield* host.verify(metadata, answer.to.room))) return "refused" as Verdict;
+    const current = yield* service.whereis(answer.to.name);
+    if (!Option.exists(current, (r) => r.id === answer.to.id && r.place === answer.to.computer))
+      verdict = "waiting";
   }
-  for (const to of launch.borrowed) {
-    if (!(yield* host.verify(metadata, to.room))) return false;
-    const current = yield* service.whereis(to.name);
-    if (!Option.exists(current, (r) => r.id === to.id && r.place === to.computer)) return false;
-  }
-  return true;
+  return verdict;
 });
 
 const activate = Effect.fnUntraced(function* (
@@ -155,18 +197,17 @@ const activate = Effect.fnUntraced(function* (
   launch: typeof Launch.Type,
   checked: Checked,
   steps: readonly Child[],
+  shape: Shape,
   metadata: Program.Metadata,
 ) {
   const host = yield* ScriptHost;
-  if (!(yield* borrowedMatch(launch, checked, metadata))) return yield* Process.finish;
   const specs = [];
   for (const [slot, child] of steps.entries()) {
     const name = childName(id, slot);
-    const args = checked.steps[slot]!.args;
+    const { args, bindings } = checked.steps[slot]!;
+    const borrowed = sliceFor(child.uses ?? [], bindings, shape, id, launch.borrowed);
     const nested = child.nested
-      ? yield* Effect.fromResult(child.nested(name, launch.room, args, launch.borrowed)).pipe(
-          Effect.orDie,
-        )
+      ? yield* Effect.fromResult(child.nested(name, launch.room, args, borrowed)).pipe(Effect.orDie)
       : undefined;
     const values = nested?.args ?? (Object.keys(child.declaration.args).length ? args : undefined);
     const base = { name, program: child.program, room: launch.room, version: child.version };
@@ -284,47 +325,146 @@ const hear = Effect.fnUntraced(function* (
   yield* Current.set({ ...state, actions, progress: [...progress.values()] });
 });
 
+const isLaunch = Schema.is(Launch);
+type Starting = NonNullable<
+  Result.Result.Success<ReturnType<typeof ProcessLedger.registration>>["holder"]
+>;
+
+/** The job's outermost runner, by start records: a parent is a runner while its args are a launch. None means this one. */
+function rootOf(tx: Parameters<typeof ProcessLedger.registration>[0], start: Starting) {
+  let root: To | undefined;
+  for (let current = start; current.parent?.id !== undefined;) {
+    const { process, id } = current.parent;
+    const read = ProcessLedger.registration(tx, Process.Name.make(process), id);
+    const holder = Result.isSuccess(read) ? read.success.holder : undefined;
+    if (!holder || holder.id !== id || !isLaunch(holder.args)) break;
+    root = { name: holder.process, id, room: holder.room ?? "", computer: holder.place };
+    current = holder;
+  }
+  return root;
+}
+
+const isTimeout = Schema.is(Process.Timeout);
+
+const DEADLINES = "os/binding-deadlines";
+const readDeadline = Schema.decodeUnknownOption(Schema.Struct({ deadline: Schema.Int }));
+
+/** The job's one recovery deadline, kept by its outermost runner's id. The first block writes it; a step run again reads the same. */
+const jobDeadline = (ledger: ScriptHost["Service"]["ledger"], job: Id, proposed: number) =>
+  ledger
+    .transaction((tx) => {
+      const key = EntryId.make(job);
+      const saved = Option.flatMap(tx.get(DEADLINES, key), (entry) => readDeadline(entry.body));
+      if (Option.isSome(saved)) return saved.value.deadline;
+      Result.getOrThrow(
+        tx.append(DEADLINES, key, { type: "deadline", body: { deadline: proposed } }),
+      );
+      return proposed;
+    })
+    .pipe(Effect.orDie);
+
 export function runner(
   registration: string,
   contract: Inspected,
   steps: readonly Child[],
   validate: Validate,
+  declarations: Declarations = () => undefined,
 ) {
+  const shape = shapeOf(contract, steps);
   return Program.make(registration, { args: Launch }).pipe(
-    Program.inputs(checkedInput(contract), function* (message, { args }) {
-      const id = yield* ProcessLedger.Recipient;
-      const host = yield* ScriptHost;
-      const { metadata, id: turn } = yield* Program.Step;
-      if (!id || !(yield* host.verify(metadata, args.room))) return;
-      const holder = yield* host.ledger
-        .transaction((tx) => ProcessLedger.registration(tx, args.name, id))
-        .pipe(Effect.orDie);
-      if (
-        Result.isFailure(holder) ||
-        holder.success.holder?.id !== id ||
-        holder.success.holder.room !== args.room
-      )
-        return yield* Process.finish;
-      let state = yield* Current;
-      const activating = !state;
-      const validated = yield* Effect.result(validate(args, metadata));
-      if (Result.isFailure(validated)) return yield* Process.finish;
-      if (!state) {
-        const selected = host.resolveChild ? steps.map(host.resolveChild) : steps;
-        const initial = yield* activate(id, args, validated.success, selected, metadata);
-        if (!initial || message._tag === wake._tag) return;
-        state = initial;
-      }
-      if (message._tag === wake._tag) return yield* hear(id, state, contract, steps);
-      const input = contract.inputs.get(String(message._tag))!;
-      const action = {
-        to: state.children[input.slot]!,
-        metadata,
-        local: local("input-" + input.slot, turn),
-        message: { _tag: input.input, data: message.data! },
-      };
-      yield* Current.set({ ...state, actions: activating ? [...state.actions, action] : [action] });
-    }),
+    Program.inputs(
+      Schema.Union([Process.Timeout, checkedInput(contract)]),
+      function* (message, { args }) {
+        const id = yield* ProcessLedger.Recipient;
+        const host = yield* ScriptHost;
+        const { metadata: delivered, id: turn } = yield* Program.Step;
+        const prior = yield* Wait;
+        // A timeout is the runner's own timer. It acts for the sender whose message started the wait.
+        const metadata = isTimeout(message) ? (prior?.asker ?? delivered) : delivered;
+        if (!id || !(yield* host.verify(metadata, args.room))) return;
+        const holder = yield* host.ledger
+          .transaction((tx) => {
+            const read = ProcessLedger.registration(tx, args.name, id);
+            const start = Result.isSuccess(read) ? read.success.holder : undefined;
+            return { read, root: start && rootOf(tx, start) };
+          })
+          .pipe(Effect.orDie);
+        const start = Result.isSuccess(holder.read) ? holder.read.success.holder : undefined;
+        if (start?.id !== id || start.room !== args.room) return yield* Process.finish;
+        let state = yield* Current;
+        const activating = !state;
+        const validated = yield* Effect.result(validate(args, metadata));
+        if (Result.isFailure(validated)) return yield* Process.finish;
+        let wait: Waiting = prior ?? { waiting: false, held: [] };
+        const now = () => clock({});
+        const known = yield* KnownPrograms;
+        const verdict = yield* check(
+          args,
+          contract.uses,
+          metadata,
+          start.parent?.id,
+          (program, at) => declarations(program, at) ?? known(program, at),
+        );
+        if (verdict === "refused") return yield* Process.finish;
+        const input = isTimeout(message) ? undefined : contract.inputs.get(String(message._tag));
+        const action =
+          state && input && !isTimeout(message)
+            ? {
+                to: state.children[input.slot]!,
+                metadata,
+                local: local("input-" + input.slot, turn),
+                message: { _tag: input.input, data: message.data! },
+              }
+            : undefined;
+        if (verdict === "waiting") {
+          const first = !wait.waiting;
+          wait = {
+            ...wait,
+            waiting: true,
+            asker: wait.asker ?? metadata,
+            held: action ? [...wait.held, action] : wait.held,
+          };
+          let at = wait.deadline;
+          if (at === undefined) {
+            // The first block anywhere in the job saves its one deadline. Every later block reads it.
+            const proposed = (yield* now()) + Duration.toMillis(yield* BindingWait);
+            at = yield* jobDeadline(host.ledger, holder.root?.id ?? id, proposed);
+            wait = { ...wait, deadline: at };
+            yield* Process.startTimer(DateTime.makeUnsafe(at));
+          }
+          if ((yield* now()) >= at) return yield* ProcessLedger.propagate(BindingExpired);
+          if (first || isTimeout(message)) yield* Process.startTimer(yield* BindingRecheck);
+          yield* Wait.set(wait);
+          return;
+        }
+        let held: ReadonlyArray<typeof ScriptAction.Type> = [];
+        if (wait.waiting) {
+          if (wait.deadline === undefined || (yield* now()) >= wait.deadline)
+            return yield* ProcessLedger.propagate(BindingExpired);
+          held = action ? [...wait.held, action] : wait.held;
+          yield* Wait.set({ ...wait, waiting: false, held: [] });
+        } else if (prior || wait.deadline !== undefined) yield* Wait.set(wait);
+        if (!state) {
+          const selected = host.resolveChild ? steps.map(host.resolveChild) : steps;
+          const initial = yield* activate(id, args, validated.success, selected, shape, metadata);
+          if (!initial) return;
+          state = initial;
+          if (!input) {
+            if (held.length) yield* Current.set({ ...state, actions: [...state.actions, ...held] });
+            return;
+          }
+        }
+        if (held.length) return yield* Current.set({ ...state, actions: held });
+        if (!input || isTimeout(message)) return yield* hear(id, state, contract, steps);
+        const next = action ?? {
+          to: state.children[input.slot]!,
+          metadata,
+          local: local("input-" + input.slot, turn),
+          message: { _tag: input.input, data: message.data! },
+        };
+        yield* Current.set({ ...state, actions: activating ? [...state.actions, next] : [next] });
+      },
+    ),
     Program.outputs(Schema.Json, function* () {
       const answer = (yield* Current)?.answer;
       return answer && ProcessLedger.Event.guards.ending(answer) ? answer.data : {};

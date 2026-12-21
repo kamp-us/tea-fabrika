@@ -247,7 +247,7 @@ export const readRegistry: Effect.Effect<
 });
 
 export type { ChildSpec, RequirementsOf } from "./Process.ts";
-export { Recipient } from "./internal/self.ts";
+export { Recipient, RecipientName } from "./internal/self.ts";
 
 export { registrationsOn } from "./internal/ledgerRecovery.ts";
 export type { Starting } from "./internal/facts.ts";

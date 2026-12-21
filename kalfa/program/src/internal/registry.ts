@@ -54,7 +54,7 @@ import {
   type StartAnswer,
   type Where,
 } from "./schemas.ts";
-import { type Hooks, Recipient, Writer } from "./self.ts";
+import { type Hooks, Recipient, RecipientName, Writer } from "./self.ts";
 import { type Arrival, land, traps } from "./signal.ts";
 import { withoutStep } from "./step.ts";
 import { runSupervised } from "./supervise.ts";
@@ -920,6 +920,7 @@ export const makeRegistry = (
         const begin = saved === undefined ? Effect.void : Deferred.await(saved.gate);
         entry.fiber = yield* Effect.andThen(begin, Stream.runDrain(run)).pipe(
           Effect.provideService(Recipient, id),
+          Effect.provideService(RecipientName, child.name),
           Effect.onExit(settle),
           Effect.provideService(Writer, entry.build),
           // The fork takes the caller's context, set whole without its step's keys and its span, not merged onto it, so none of them

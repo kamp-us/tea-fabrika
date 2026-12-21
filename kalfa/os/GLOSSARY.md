@@ -183,3 +183,8 @@ _Avoid_: name (a room's name is part of its path), title, topic
 **Child room**:
 A **room** inside another room. It follows its parent's **access** until someone gives it its own.
 _Avoid_: subroom, thread, nested channel
+
+**Recovery deadline**:
+The one time, saved at a job's first blocked use, by which a serving replacement must be back. A later block anywhere in
+the job, a restart or another replacement never moves it. At the deadline the job ends with `BindingExpired`.
+_Avoid_: timeout, lease, retry limit, freshness

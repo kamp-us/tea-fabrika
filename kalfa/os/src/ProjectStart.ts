@@ -202,12 +202,17 @@ function choose(
       }
       if (status(tx, provider) !== "running") waiting ??= { _tag: "pending", name: need.name };
       bindings.push({ ...need, id: provider.id });
-      if (actor)
+      // A script hands every role on, its steps' operations too, so a nested step can reach its provider.
+      if (plan)
         borrowed.push({
-          ...need,
-          id: provider.id,
-          room: provider.room,
-          computer: host.computer.place,
+          _tag: "process" as const,
+          role: need.role,
+          to: {
+            name: need.name,
+            id: provider.id,
+            room: provider.room,
+            computer: host.computer.place,
+          },
         });
     }
     visiting.delete(name);
