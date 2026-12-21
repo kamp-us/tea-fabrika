@@ -1,7 +1,17 @@
 import { expect, it } from "@effect/vitest";
-import { Arbitrary, DateTime, Effect, Option, Redacted, Result, Schema, type Tracer } from "effect";
+import {
+  Arbitrary,
+  DateTime,
+  Effect,
+  Option,
+  Redacted,
+  Result,
+  Schema,
+  Stream,
+  type Tracer,
+} from "effect";
 
-import { ClosingIssues, Filter } from "./ChangeRequest.ts";
+import { ChangeNumber, ChangeRequestId, ClosingIssues, Draft, Filter } from "./ChangeRequest.ts";
 import {
   closingScene,
   type ClosingWorld,
@@ -40,10 +50,12 @@ import {
   hereOf as commentsHere,
   issueCommentWorlds,
 } from "./IssueComment.test-support.ts";
-import type { RepositoryPath } from "./RepositoryPath.ts";
+import { type RepositoryPath, RepositoryPath as RepositoryPathSchema } from "./RepositoryPath.ts";
 import { check, plainChecks, plainReviews, reviewCheckScene } from "./ReviewCheck.test-support.ts";
 
 const run = { arbitrary: { runs: 100, seed: SEED } };
+
+const CommitSchema = Draft.fields.newest;
 
 type World = typeof reviewCheckScene extends Arbitrary.Arbitrary<infer A> ? A : never;
 
@@ -498,6 +510,92 @@ it.effect.prop(
         expect(Result.isFailure(result) ? failureWord(result.failure) : "a page", label).toBe(
           "HostUnreadable",
         );
+      }
+    }),
+  run,
+);
+
+// (a) Every kind of read, each with drawn arguments: a repository `owner-<n>/repo-<m>`, numbers, a 40-hex commit, and drawn filters.
+const asks = Arbitrary.all({
+  owner: between(1, 10_000),
+  repo: between(1, 10_000),
+  number: between(1, 10_000),
+  sha: between(0, 2_147_483_647),
+  changeFilter: Arbitrary.schema(Filter),
+  issueFilter: Arbitrary.schema(Issue.Filter),
+  commentFilter: Arbitrary.schema(Comment.Filter),
+});
+type Called = readonly [name: Read.Name, ...args: ReadonlyArray<unknown>];
+
+/** Wakes that keep each call, by member and arguments, and give no signs. */
+const recording = (calls: Array<Called>): Read.Wakes => {
+  const keep =
+    (name: Read.Name) =>
+    (...args: ReadonlyArray<unknown>): Read.Wake => {
+      calls.push([name, ...args]);
+      return Effect.succeed(Stream.empty);
+    };
+  return {
+    hostSettings: keep("hostSettings"),
+    changeRequest: keep("changeRequest"),
+    changeRequests: keep("changeRequests"),
+    reviews: keep("reviews"),
+    checks: keep("checks"),
+    issue: keep("issue"),
+    issues: keep("issues"),
+    issueComments: keep("issueComments"),
+    closingIssues: keep("closingIssues"),
+  };
+};
+
+// K1, its run half (the type half is in Read.types.test.ts). Plant: `Read.reviews` wakes through `wakes.changeRequest`; `Read.checks`
+// passes only the repository.
+it.effect.prop(
+  "K1 each read wakes through its own member of Wakes, once, with exactly the arguments the read asks",
+  { drawn: asks },
+  ({ drawn }) =>
+    Effect.sync(() => {
+      const repository = Schema.decodeSync(RepositoryPathSchema)(
+        `owner-${drawn.owner}/repo-${drawn.repo}`,
+      );
+      const change = new ChangeRequestId({
+        repository,
+        number: ChangeNumber.make(drawn.number),
+      });
+      const issue = new Issue.IssueId({ repository, number: Issue.IssueNumber.make(drawn.number) });
+      const commit = Schema.decodeSync(CommitSchema)(drawn.sha.toString(16).padStart(40, "0"));
+      const cases: ReadonlyArray<readonly [Read.Read<unknown>, Called]> = [
+        [Read.Read.hostSettings(repository), ["hostSettings", repository]],
+        [Read.Read.changeRequest(change), ["changeRequest", change]],
+        [
+          Read.Read.changeRequests(repository, drawn.changeFilter),
+          ["changeRequests", repository, drawn.changeFilter],
+        ],
+        [Read.Read.reviews(change), ["reviews", change]],
+        [Read.Read.checks(repository, commit), ["checks", repository, commit]],
+        [Read.Read.issue(issue), ["issue", issue]],
+        [
+          Read.Read.issues(repository, drawn.issueFilter),
+          ["issues", repository, drawn.issueFilter],
+        ],
+        [
+          Read.Read.issueComments(repository, drawn.commentFilter),
+          ["issueComments", repository, drawn.commentFilter],
+        ],
+        [
+          Read.Read.closingIssues(repository, drawn.changeFilter),
+          ["closingIssues", repository, drawn.changeFilter],
+        ],
+      ];
+      expect(new Set(cases.map(([read]) => read.name)).size, "every kind of read").toBe(9);
+      for (const [read, called] of cases) {
+        const calls: Array<Called> = [];
+        const wake = read.wake(recording(calls));
+        expect(Effect.isEffect(wake), `${read.name}: a wake is an effect`).toBe(true);
+        expect(calls, read.name).toEqual([called]);
+        for (const [index, argument] of called.slice(1).entries()) {
+          expect(calls[0]?.[index + 1], `${read.name}: the very value asked`).toBe(argument);
+        }
       }
     }),
   run,
