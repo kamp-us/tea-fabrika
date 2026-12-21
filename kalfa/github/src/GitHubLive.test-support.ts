@@ -46,7 +46,9 @@ export const liveSettings = (options: {
 });
 
 /** The package's settings as the real settings group starts them, from an environment held in memory and no settings file. */
-export const githubGroupSettings = (env: Readonly<Record<string, string>> = {}) => {
+export const githubGroupSettings = (
+  env: Readonly<Record<string, string>> = {},
+): Effect.Effect<SettingGroup.Values<typeof Settings.all>, SettingGroup.SettingsError> => {
   const group = SettingGroup.make("demo", ...Settings.all);
 
   return group.pipe(

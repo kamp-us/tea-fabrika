@@ -1,12 +1,14 @@
 // What the remembered-answer laws (GitHubLive.remembered.test.ts) share: replies with and without a tag, a run over the live
 // Layer whose bound comes from the real settings group, and the checks for an answer read or refused.
 import { assert, expect } from "@effect/vitest";
+import type { SettingGroup } from "@kalfa/config";
 import { Cause, Effect, Exit, Redacted } from "effect";
 
 import { failure, SEED, ZenAsLogin } from "./GitHub.test-support.ts";
 import * as GitHub from "./GitHub.ts";
 import { githubGroupSettings, liveSettings, reply } from "./GitHubLive.test-support.ts";
 import { type Run, type Script, through } from "./GitHubLive.wire.test-support.ts";
+import type * as Settings from "./Settings.ts";
 
 export const rememberedRuns = { arbitrary: { seed: SEED, runs: 30 } };
 
@@ -43,7 +45,7 @@ export const scriptedReplies =
 export const boundSettings = (
   env: Readonly<Record<string, string>> = {},
   live: Parameters<typeof liveSettings>[0] = {},
-) =>
+): Effect.Effect<Settings.Values, SettingGroup.SettingsError> =>
   Effect.map(githubGroupSettings(env), (group) => ({
     ...liveSettings(live),
     rememberedAnswers: group.rememberedAnswers,
@@ -58,7 +60,7 @@ export const remembering = <A, E>(
     readonly as?: GitHub.Login.Login;
     readonly env?: Readonly<Record<string, string>>;
   } = {},
-) =>
+): Effect.Effect<Run<A, E | GitHub.GitHubError | GitHub.RateLimited>, SettingGroup.SettingsError> =>
   Effect.flatMap(boundSettings(options.env), (settings) =>
     through(
       program,
