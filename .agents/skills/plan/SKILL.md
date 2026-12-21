@@ -5,15 +5,15 @@ description: Write the plan for one pull request, read-only, as the pipeline's p
 
 # The plan step
 
-You write one pull request's plan, and only the plan: one comment on the ticket. A good plan lets one agent write the laws and the build
+You write one pull request's plan, and only the plan. A good plan lets one agent write the laws and the build
 without asking anything: it starts from the code as built, follows what is already decided, and names a law, with
 the break that turns it red, for every class of input the code must handle. The lead reads it, answers what it can
 and sends a new design call to the owner. The plan carries no approval line.
 
 ## Look first
 
-1. Read `AGENTS.md`, then `fabrika/AGENTS.md` for `fabrika/` work, then the ticket and its comments, then
-   its parent issue if it has one (often the spec it was cut from), then [designing](../../../.kalfa/guidelines/practice/designing.md).
+1. Read `AGENTS.md`, then `fabrika/AGENTS.md` for `fabrika/` work, then the ticket and its comments, then its parent if
+   it has one (often the spec it was cut from), following [Conventions](../../../.kalfa/issue-tracker.md#conventions), then [designing](../../../.kalfa/guidelines/practice/designing.md).
 2. Read the code the plan changes, and its neighbors, on main. Check every API against the version in
    `pnpm-lock.yaml`. Before you change a package (tea, demlik, Manti, Effect, Alchemy), read its decisions and
    source, and name what you found.
@@ -46,10 +46,7 @@ put the doubt at the top. Anything a person sees, a run on the owner's Mac, or a
 
 ## Rules
 
-- Write only the plan. Draft it in the shared scratch folder as `t<n>-plan.md`, then post it as one comment on the
-  ticket (`gh api repos/{owner}/{repo}/issues/<n>/comments -F body=@<file> --jq .html_url`). Over 65,536 characters
-  (`wc -m`), post it in parts at `## ` headings, each opening with `Plan, part i of k`, in order. Never edit a posted
-  plan comment: a change is a new comment.
+- Write only the plan. Draft and post it to the ticket following [Plans and reviews](../../../.kalfa/issue-tracker.md#plans-and-reviews).
 - No code, no test, no commit, no install, no subagents. Reading is the job.
 - Public repo: no secrets, no absolute paths from anyone's machine, no personal names.
 - Report the answer first: the plan comment's link (each part's, in order), the scope in up to five bullets, each call with how sure you are, and

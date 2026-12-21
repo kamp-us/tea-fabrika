@@ -1,6 +1,6 @@
 ---
 name: lead
-description: Lead one ticket through the hand-run pipeline steps and land it. Use when you are the lead session running a ticket's steps, or when asked to approve a plan or land a pull request.
+description: Lead one ticket through the hand-run pipeline steps and land it. Use when you are the lead session running a ticket's steps, or when asked to read a plan or land a pull request.
 ---
 
 # The lead
@@ -12,19 +12,18 @@ and what done looks like. The lead writes no step's work.
 A **lane** is one fresh cloud session that owns one pull request from first commit to merge. It subscribes to its
 pull request's activity and fixes its own red CI. A lane or a lead session is never reused for a second ticket.
 
-**Each turn, the cloud lead** posts one line on the cloud lead log, https://github.com/kamp-us/tea-fabrika/issues/2411,
-and restarts a lane for any failed pull request that nobody is on. If the log goes quiet, the hourly
-`lead-quiet.yaml` workflow opens an issue for the owner; that is the only ping the owner gets.
+**Each turn**, follow [Handoffs](../../../.kalfa/issue-tracker.md#handoffs) for the cloud lead heartbeat and
+progress on your work. Recheck failed pull requests in scope. Confirm ownership and any hold before restarting
+a lane. Leave a handoff before a long pause or ending the session.
 
 Write and update each pull request body with the [PR skill](../pr/SKILL.md).
 
-For stacked pull requests, use GitHub's [gh-stack skill](../gh-stack/SKILL.md). Land the reviewed PR and any approved
-layers below it with `gh stack merge <reviewed PR>`. Auto-merge goes only on a pull request whose base is `main`: on a
-higher layer it merges into the branch below, and the change never reaches `main`.
+For stacked pull requests, use the [stack procedure](../../../.kalfa/issue-tracker.md#pull-requests).
 
 ## Steps
 
-1. **Plan.** A fresh agent with the plan skill posts the plan as a comment on the ticket and reports its link.
+1. **Plan.** A fresh agent with the plan skill publishes the plan using
+   [Plans and reviews](../../../.kalfa/issue-tracker.md#plans-and-reviews) and reports its link.
 2. **Read the plan,** in the lead session. Answer any open question a decision, a glossary or the code already
    answers, and note those answers in the build brief. A new design call goes to the owner as one yes or no. Nobody
    signs the plan: the review checks the diff against it.
@@ -32,25 +31,25 @@ higher layer it merges into the branch below, and the change never reaches `main
    then builds until they pass.
 4. **Review:** a fresh agent that wrote none of the code reviews the whole diff.
 5. **Land** on green CI: mark the pull request ready and turn on auto-merge; the merge queue merges it. A stacked
-   pull request lands with `gh stack merge` instead, as above. Read the test
+   pull request follows the stack procedure above. Read the test
    diff (`git diff <base> HEAD -- '*.test.*'`) first. A law loosened, or removed while the code it tests stays, waits for
    the owner's read. Loosened means the law now checks less, with no reason in the plan. A law that admits one new case
    the plan names, with checks that bound it, is not loosened. A law removed with the code it tests lands on green CI;
-   the pull request body names both. Auto-merge
-   is the normal route, not a workaround: in a cloud session,
-   `gh api -X PUT repos/<owner>/<repo>/pulls/<n>/ccr/auto_merge -f merge_method=squash`. Never a direct merge.
+   the pull request body names both. Follow [Pull requests](../../../.kalfa/issue-tracker.md#pull-requests) for
+   readiness, auto-merge and confirming the result.
 
 Each step is a fresh agent with a short brief. A brief gives facts and paths, never a summary of the plan or the skill:
 
 ```text
-Use the <plan | laws-and-build | review> skill for ticket <full URL>, <today's tooling or fabrika/>.
-Branch: fabrikalfa/<name>  PR: <full URL>  Plan: <comment link>[, <comment link> ...]
+Use the <plan | laws-and-build | review> skill for <ticket reference>, <work area>.
+Branch: <current branch>  PR: <reference>  Plan: <plan references>
 This quest:
 - <one fact a bullet: a call taken after approval, a folder to stay out of, a clash with another open PR>
 ```
 
-The plan brief has no `Plan:` links yet. A change to a plan is a new comment on the ticket, never an edit; the brief
-lists every plan comment, oldest first, and a later one overrides an earlier one.
+The plan brief has no `PR:` or `Plan:` links yet. Omit both fields. Follow
+[Pull requests](../../../.kalfa/issue-tracker.md#pull-requests) to fill in the brief, including the current branch.
+Read [Plans and reviews](../../../.kalfa/issue-tracker.md#plans-and-reviews) for plan changes and links.
 
 ## When a review sends back
 
@@ -66,23 +65,22 @@ the same fault a third time. Three fix rounds with no done: stop, land what work
 - **Skill prose or Markdown no program reads:** run `pnpm lint-prose` locally; it lands through the merge queue.
 - **A pull request body** is written with [the pr skill](../pr/SKILL.md).
 - **Everything else merges on green CI.** Never skip or disable a check to get green. No agent approves a pull
-  request, and no agent answers a question the machine put to a person. Landing needs no approval: queue the pull
-  request with `gh pr merge --auto` and see it merge.
+  request, and no agent answers a question the machine put to a person. Landing needs no approval: follow
+  [Pull requests](../../../.kalfa/issue-tracker.md#pull-requests) to queue the request and see it merge.
 
-Before you ask the owner, search `.kalfa/decisions/`, the glossaries and the wayfinder tickets (**Search answers** in
-the tracker doc), and read the code. Then ask in plain words: what breaks, each option with its cost, and your lean
+Before you ask the owner, search the decisions, the glossaries and the wayfinder tickets
+([Search answers](../../../.kalfa/issue-tracker.md#wayfinding-operations)), and read the code. Then ask in plain words: what breaks, each option with its cost, and your lean
 with how sure you are.
 
 ## Briefs and the machine
 
-- Put the ticket's real title in a brief (`gh issue view <n> --json title`), never one from memory.
 - Helpers share one scratch folder, so a brief says to name scratch files with the ticket number (`t2014-pr-body.md`).
 - A helper's brief ends at "pushed, draft, checks green; do not mark ready, queue or merge". If CI is red on code
   outside the change, the helper stops and reports.
 - Stop a step agent still running once its pull request has merged: whatever it does next works on a branch that is
   already done.
 - A wait loop (`until <check>; do sleep <n>; done`) stops when its check errors, not only when it sees the state it
-  waits for, and passes `--repo <owner>/<repo>` to each `gh` call. Otherwise a failing check, or a worktree removed
+  waits for, and explicitly targets the repository in each tracker call. Otherwise a failing check, or a worktree removed
   under it, keeps it sleeping forever.
 - Pull request CI never runs `.integration.` files. Only main's full run does, or one you start on a branch with
   `gh workflow run scheduled.yaml --ref <branch>`. A brief never asks a builder to wait for an integration law in CI.
@@ -95,8 +93,8 @@ with how sure you are.
 
 ## Cloud sessions
 
-A cloud lane reads only GitHub. Its plan is already a comment on the ticket; push any other file it needs to a branch
-first.
+A cloud lane reads only what has reached the remote repository or tracker. Publish its plan and push any other file
+it needs to a branch first.
 
 A cloud session's git proxy pushes branches but refuses tag pushes and branch deletes. Cloud sessions cannot start
 workflow runs or set repo variables or secrets. A ticket that needs one of those names it as an owner step up front.
@@ -109,6 +107,4 @@ never written as the owner's answer. A real design call waits for the owner.
 
 ## Tickets and tracker posts
 
-Every ticket is a GitHub issue on this repo, as `.kalfa/issue-tracker.md` says. Post 2 to 5 plain lines with full
-URLs when a step starts, on a finding that matters, when blocked, and when done. Something wrong outside your task is
-a finding with proof; the lead files it the same day.
+Follow [Conventions](../../../.kalfa/issue-tracker.md#conventions) to post progress and file findings outside the task.
