@@ -280,4 +280,8 @@ it("M1 type: rules take only local parts and arrows pair a relation with a name 
   // @ts-expect-error returning an invalid arrow directly must fail too
   const direct = () => library().type("page", { relations, permissions: { view: () => invalid } });
   expectTypeOf(direct).toBeFunction();
+
+  // A helper that needs only local names still works on a type with links.
+  const local = (r: Model.Rules<"book" | "read">) => r.union("book");
+  library().type("page", { relations, permissions: { read: local } });
 });
