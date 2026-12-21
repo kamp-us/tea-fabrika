@@ -585,12 +585,10 @@ it.effect.prop(
         { next: staged.pid },
         { due: draw.now },
       ]) {
-        interrupted
-          .storage(staged.id)
-          .state.storage.kv.put("hosted/" + interrupted.name, {
-            ...proposal,
-            crash: { ...saved, decision: { ...pending, ...patch } },
-          });
+        interrupted.storage(staged.id).state.storage.kv.put("hosted/" + interrupted.name, {
+          ...proposal,
+          crash: { ...saved, decision: { ...pending, ...patch } },
+        });
         yield* interrupted.wake(staged.id, true);
         expect(yield* interrupted.exits).toEqual([]);
         expect(interrupted.storage(staged.id).alarm()).toBeNull();
@@ -625,6 +623,121 @@ it.effect.prop(
         expect(w.row(id)).toEqual(changed);
         expect(w.calls).toEqual(["step"]);
       }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "A9 a replayed timer or local answer keeps its exact outcome across an uncertain output append",
+  cases,
+  (draw) =>
+    Effect.gen(function* () {
+      for (const mode of [-1, -2])
+        for (const refuse of [false, true])
+          for (const cut of ["before", "after"] as const) {
+            const w = yield* world(draw);
+            const { id } = started(yield* w.launch());
+            yield* w.mail(id, "arm", mode);
+            yield* w.wake(id);
+            if (mode === -1) {
+              w.control.now += draw.wait;
+              yield* w.wake(id);
+            }
+            const interrupted = w.calls[1];
+            expect(interrupted).toMatch(mode === -1 ? /^timer:/ : /^answer:/);
+            w.control.now += draw.wait;
+            w.control.die = false;
+            w.control.refuse = refuse;
+            w.faults[cut] = refuse ? "refused" : "shown";
+            yield* w.wake(id, draw.order);
+            w.faults[cut] = "";
+            w.faults.offline = false;
+            yield* w.wake(id, true);
+            yield* w.wake(id);
+            expect(w.calls).toEqual(["arm", interrupted, interrupted]);
+            expect((yield* w.outputs).slice(1)).toEqual([
+              refuse
+                ? { _tag: "refused", answers: interrupted, error: "string" }
+                : { _tag: "shown", answers: [interrupted], value: draw.seed + draw.n },
+            ]);
+          }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "A10 a temporary KV outage on either read keeps the earlier timer alarm",
+  cases,
+  (draw) =>
+    Effect.gen(function* () {
+      for (const cut of [1, 2]) {
+        const w = yield* world(draw);
+        const { id } = started(yield* w.launch());
+        yield* w.mail(id, "arm", -1);
+        yield* w.wake(id);
+        expect(w.storage(id).alarm()).toBe(draw.now + draw.wait);
+        w.storage(id).cut.temporaryList = cut;
+        yield* w.wake(id, true);
+        expect(w.storage(id).alarm()).toBe(draw.now + draw.wait);
+        w.control.now += draw.wait;
+        w.control.die = false;
+        yield* w.wake(id, true);
+        expect(w.calls).toEqual(["arm", expect.stringMatching(/^timer:/)]);
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "A11 mail sent after the grant arrives after the interrupted step",
+  cases,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw, []);
+      const { id, pid } = yield* w.crash();
+      yield* w.fact({
+        _tag: "owed",
+        pid,
+        approval: { id, request: "approved", next: crypto.randomUUID() },
+      });
+      const observer = yield* at(w.writer);
+      const outcome = yield* Effect.result(observer.send(w.name, draw.n, { id: "grantmail" }));
+      expect(outcome._tag).toBe("Success");
+      w.control.die = false;
+      yield* w.wake(id, true);
+      yield* w.wake(id);
+      expect(w.calls).toEqual(["step", "step", "grantmail"]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "A12 a grant spends each request and pid once in separate namespaces",
+  cases,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw, []);
+      const { id, pid } = yield* w.crash();
+      const next = crypto.randomUUID();
+      const future = crypto.randomUUID();
+      const grant = (failed: string, request: string, successor: string) =>
+        w.fact({ _tag: "owed", pid: failed, approval: { id, request, next: successor } });
+      yield* grant(pid, pid, next);
+      yield* w.wake(id, true);
+      expect(w.row(id)["pid"]).toBe(next);
+      yield* grant(next, pid, crypto.randomUUID());
+      yield* grant(next, "new", pid);
+      yield* w.wake(id, draw.order);
+      expect(w.calls).toEqual(["step", "step"]);
+      const third = crypto.randomUUID();
+      yield* grant(next, future, third);
+      yield* w.wake(id, true);
+      expect(w.row(id)["pid"]).toBe(third);
+      yield* grant(third, "last", future);
+      w.control.die = false;
+      yield* w.wake(id, true);
+      expect(w.row(id)["pid"]).toBe(future);
+      expect(w.calls).toEqual(["step", "step", "step", "step"]);
     }).pipe(Effect.scoped),
   depth,
 );

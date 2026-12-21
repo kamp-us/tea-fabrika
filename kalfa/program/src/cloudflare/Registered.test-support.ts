@@ -24,13 +24,14 @@ const unexpected = (): never => {
 const storageOf = (name: string) => {
   const rows = new Map<string, string>();
   let alarm: number | null = null;
-  const cut = { live: false, crash: false, badList: 0 };
+  const cut = { live: false, crash: false, badList: 0, temporaryList: 0 };
   const kv: cf.SyncKvStorage = {
     get(key) {
       const value = rows.get(key);
       return value === undefined ? undefined : JSON.parse(value);
     },
     list({ prefix = "" } = {}) {
+      if (--cut.temporaryList === 0) throw new Error("temporary KV outage");
       if (--cut.badList === 0) return [["hosted/broken", {}] as const];
       return [...rows]
         .filter(([k]) => k.startsWith(prefix))
