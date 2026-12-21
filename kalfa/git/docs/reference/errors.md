@@ -22,7 +22,7 @@ Every failure is a tagged error, a Schema `TaggedError` class with `_tag` set to
 | `TooLarge`         | `id`, `most`        | A commit object is larger than `limits.bytes`.                                                                                                                 |
 | `NulInMessage`     | none                | A commit's message holds a NUL byte, which git refuses to write.                                                                                               |
 | `TooLargeToWrite`  | `most`              | A commit to write would be larger than `limits.bytes`.                                                                                                         |
-| `RefMoved`         | `ref`               | A ref is not where the caller said: at another commit, gone, or there when the caller said it was not.                                                         |
+| `RefMoved`         | `ref`, `at`         | A ref is not where the caller said: at another commit, gone, or there when the caller said it was not. `at` is where it was when refused, none when gone.      |
 | `RefInTheWay`      | `ref`, `other`      | A ref cannot be made because `other` is a folder of it or sits in its folder.                                                                                  |
 | `Conflict`         | `paths`             | A merge could not combine these paths: each once, sorted by UTF-8 bytes, never empty.                                                                          |
 | `CannotRebase`     | `reason`, `commits` | `"merge"`: the merge commits among the own commits. `"root"`: the commits with no parent. Sorted by id, never empty.                                           |
