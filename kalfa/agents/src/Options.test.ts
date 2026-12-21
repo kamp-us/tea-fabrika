@@ -44,6 +44,13 @@ const config = (...configOptions: SessionConfigOption[]): SessionUpdate => ({
   sessionUpdate: "config_option_update",
   configOptions,
 });
+const range = (n: number) => ({
+  type: "range",
+  id: "verbosity",
+  category: "_verbosity",
+  currentValue: n,
+  name: "Verbosity",
+});
 const roundTrip = Schema.fromJsonString(Session);
 
 it.effect.prop(
@@ -69,6 +76,15 @@ it.effect.prop(
         [null, null, null],
         [[], null, null],
         [noise, null, null],
+        [
+          [
+            { ...base, type: "future-" + key },
+            { ...effort, type: "future-" + key },
+          ],
+          null,
+          null,
+        ],
+        [[range(n), base, effort], text, word],
         [[{ ...base, options: [] }], text, null],
         [[effort], null, word],
         [[effort, base], text, word],
@@ -126,8 +142,14 @@ it.effect.prop(
           configOptions: [effort, select("model", model.id, "first-" + text, later, label)],
         };
         const afterBoth = { configOptions: [{ ...model, currentValue: resolved }, fresh] };
-        const removed = { configOptions: [{ ...model, currentValue: "fallback-" + text }] };
-        const p = peer(n, [init, opened(n, [model]), afterModel, afterBoth, afterModel, removed]);
+        const afterSet = { configOptions: [range(n), ...afterModel.configOptions] };
+        const removed = {
+          configOptions: [
+            { ...model, currentValue: "fallback-" + text },
+            { ...effort, type: "future-" + key },
+          ],
+        };
+        const p = peer(n, [init, opened(n, [model]), afterModel, afterBoth, afterSet, removed]);
         yield* Effect.gen(function* () {
           const agents = yield* Agents;
           const first = yield* agents.open({ ...options(n), model: text, effort: word });
@@ -182,7 +204,7 @@ it.effect.prop(
     Effect.gen(function* () {
       const model = select("model", key, text, text, label);
       const effort = select("thought_level", "e-" + key, level, level, label);
-      const list = [model, effort];
+      const list = [model, effort, range(n)];
       const start = [init, opened(n, list)];
       const input = { ...options(n), model: text, effort: level };
       const broken = [
@@ -191,7 +213,9 @@ it.effect.prop(
         [{ ...model, category: n }],
         [{ ...model, currentValue: n }],
         [{ ...model, type: "boolean" }],
-        [{ ...model, type: "other" }],
+        [{ ...model, type: n }],
+        [{ ...model, type: null }],
+        [{ ...model, type: undefined }],
         [{ ...model, options: null }],
         [{ ...model, options: [{ value: n }] }],
         [{ ...model, options: [{ group: key, options: [{ value: n }] }] }],
