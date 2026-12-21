@@ -62,6 +62,7 @@ export const inbox = <D extends Program.Declaration, S>(
       senders: identity.senders,
       message: encoded,
     });
+    const { mcp: _old, ...stamps } = metadata ?? {};
     const mcp = {
       ...(typeof trace.callId === "string" ? { callId: trace.callId } : {}),
       ...(typeof trace["claudecode/toolUseId"] === "string"
@@ -71,7 +72,7 @@ export const inbox = <D extends Program.Declaration, S>(
     const entry = {
       type: "addressed",
       body,
-      metadata: { ...metadata, ...(Object.keys(mcp).length ? { mcp } : {}) },
+      metadata: { ...stamps, ...(Object.keys(mcp).length ? { mcp } : {}) },
     };
     const gone = new NoProcess({ process: to.name });
     for (;;) {
