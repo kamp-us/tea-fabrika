@@ -14,7 +14,7 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 
-import { admittingLedger, check, press } from "./InboxLedger.test-support.ts";
+import { admittingLedger, check, failureOf, press } from "./InboxLedger.test-support.ts";
 import { Journal, Process, Program, State, Tool } from "./index.ts";
 import { memoryLedger, standIn } from "./JournalLedger.test-support.ts";
 import { JournalLedger, ProcessLedger } from "./ledger.ts";
@@ -885,4 +885,129 @@ it.effect.prop(
       expect(starts).toBe(0);
     }).pipe(Effect.provide(Layer.merge(Process.layerMemory(), Journal.layerMemory))),
   check(5),
+);
+
+/** Lose one reply, then keep confirmation reads offline until the test restores the connection. */
+const interruptDecision = (
+  memory: RemoteLedger["Service"],
+  name: typeof Process.Name.Type,
+  type: "started" | "answered" | "released",
+  kept: boolean,
+  reads: number,
+) => {
+  const cut = standIn(memory, {
+    _tag: "Fails",
+    kind: "append",
+    at: 0,
+    kept,
+    failure: "Unreachable",
+  });
+  const target = ProcessLedger.streamOf(name);
+  let armed = false;
+  const ledger = RemoteLedger.of({
+    ...memory,
+    append: (stream, id, entry, options) => {
+      if (stream !== target || entry.type !== type || armed)
+        return memory.append(stream, id, entry, options);
+      armed = true;
+      return cut.service.append(stream, id, entry, options);
+    },
+    read: (stream, after, options) =>
+      armed && stream === target && reads-- > 0
+        ? Stream.fail(failureOf("Unreachable"))
+        : memory.read(stream, after, options),
+  });
+  return {
+    ledger,
+    restore: () => {
+      reads = 0;
+    },
+  };
+};
+
+it.effect.prop(
+  "I3 recover the original ready pid after losing both the reply and its confirmation",
+  { drawn: goodNames },
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      const name = nameOf(drawn);
+      for (const supervised of [false, true]) {
+        for (const reads of [1, Number.POSITIVE_INFINITY]) {
+          const memory = yield* memoryLedger();
+          const cut = interruptDecision(memory, name, "started", true, reads);
+          const a = yield* serviceOf(placeOn(cut.ledger, "a"));
+          const b = yield* serviceOf(placeOn(memory, "b"));
+          let inits = 0;
+          const child = Program.make("worker").pipe(
+            Program.init(() =>
+              Effect.sync(() => {
+                inits++;
+              }),
+            ),
+            Program.inputs(Poke, () => Effect.void),
+          );
+          const spec = {
+            name,
+            program: supervised ? Program.supervise(child, { restart: policyOf(1) }) : child,
+          };
+          const first = yield* Effect.exit(a.startChild(spec, { id: "s" }));
+          cut.restore();
+          const committed = (yield* rows(memory, name)).filter((row) => row.type === "started");
+          expect(committed).toHaveLength(1);
+          const { pid, id } = Schema.decodeUnknownSync(ProcessLedger.Started)(committed[0]?.body);
+          const expected = { _tag: "started", pid, id };
+          if (Exit.isSuccess(first)) expect(first.value).toEqual(expected);
+          expect(yield* b.startChild(spec, { id: "s" })).toEqual(expected);
+          expect(yield* a.startChild(spec, { id: "s" })).toEqual(expected);
+          expect(yield* tags(memory, name)).not.toContain("answered");
+          expect(yield* a.whereis(name)).toEqual(yield* b.whereis(name));
+          expect(inits).toBe(1);
+        }
+      }
+    }).pipe(
+      Effect.provide(Layer.merge(Journal.layerMemory, SupervisorMemory.layer)),
+      Effect.scoped,
+    ),
+  check(4),
+);
+
+it.effect.prop(
+  "I7 resume a refused init after a lost decision without caching a storage failure",
+  { drawn: goodNames },
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      const name = nameOf(drawn);
+      for (const [type, kept, reads, stop] of [
+        ["released", false, 0, true],
+        ["released", false, 0, false],
+        ["released", true, 1, false],
+        ["answered", false, 0, false],
+        ["answered", true, 1, true],
+      ] as const) {
+        const memory = yield* memoryLedger();
+        const cut = interruptDecision(memory, name, type, kept, reads);
+        const a = yield* serviceOf(placeOn(cut.ledger, "a"));
+        const b = yield* serviceOf(placeOn(memory, "b"));
+        let inits = 0;
+        const program = Program.make("worker").pipe(
+          Program.init(function* () {
+            inits++;
+            return yield* Effect.die(new Error("init failed"));
+          }),
+          Program.inputs(Poke, () => Effect.void),
+        );
+        const spec = { name, program };
+        const first = yield* Effect.exit(a.startChild(spec, { id: "s" }));
+        cut.restore();
+        if (stop) yield* a.terminateChild(name, { id: "recover" });
+        const refused = { _tag: "not_started", reason: { _tag: "defect", class: "Error" } };
+        if (Exit.isSuccess(first)) expect(first.value).toEqual(refused);
+        expect(yield* a.startChild(spec, { id: "s" })).toEqual(refused);
+        expect(yield* b.startChild(spec, { id: "s" })).toEqual(refused);
+        expect(yield* a.startChild(spec, { id: "s" })).toEqual(refused);
+        expect(yield* tags(memory, name)).toEqual(["starting", "answered", "released"]);
+        expect(inits).toBe(1);
+      }
+    }).pipe(Effect.provide(Journal.layerMemory), Effect.scoped),
+  check(4),
 );
