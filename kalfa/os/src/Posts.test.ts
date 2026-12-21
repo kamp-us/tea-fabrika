@@ -27,15 +27,18 @@ it.effect.prop(
       const { f, A, a, left, open, make } = yield* network(draw);
       const link = yield* open(a);
       const line = "#" + draw.text;
-      for (const offline of [true, false]) {
+      for (const cut of ["openRoom", "preparePost", "post"] as const) {
+        const offline = cut !== "post";
         const calls = offline ? A : make(reject(a.ledger, "os/post-attempts"), left, []);
-        const broken = interrupt(link, offline ? "openRoom" : "post", false);
+        const broken = interrupt(link, cut, false);
         const shell = f.p.fabsh({ remote: calls.remote(broken.link) });
         const prompt = yield* f.run(shell.prompt("/public"));
         for (const reply of [yield* prompt.line(line), yield* f.run(shell.exec("/public", line))])
           expect(reply).toMatchObject({
             _tag: "refused",
-            fault: { code: offline ? "offline" : "unavailable" },
+            fault: offline
+              ? { code: "offline", explanation: "Offline · nothing sent" }
+              : { code: "unavailable" },
           });
         expect(broken.sent.some((op) => op._tag === "post")).toBe(false);
       }
@@ -141,7 +144,22 @@ it.effect.prop(
       let actor = yield* f.register("alias" + draw.word, f.binding.registration, f.room);
       const original = actor.to;
       const name = "Scout_" + draw.word + "-q";
-      const line = "# @" + name + ", (@missing) somebody@host.org @" + name + "!" + draw.text;
+      const addresses = [
+        '"Ada ' + draw.id + ' Lovelace"@example.org',
+        ...Array.from(
+          "!#$%&'*+/=?^_`{|}~-",
+          (mark) => "alerts" + draw.word + mark + "@example.net",
+        ),
+      ];
+      const line =
+        "# @" +
+        name +
+        ", (@missing) somebody@host.org " +
+        addresses.join(", ") +
+        " @" +
+        name +
+        "!" +
+        draw.text;
       const p = yield* f.prompt(f.path, {
         local: (_, alias) => (alias === name ? { ...f.binding, to: actor.to } : undefined),
       });
@@ -183,6 +201,18 @@ it.effect.prop(
       expect(yield* p.line("#" + words)).toMatchObject({ _tag: "accepted" });
       const op = recorder.sent.find((o) => o._tag === "post")!;
       const { request } = op;
+      yield* f.add("public", f.room, f.path.slice(8), "own");
+      yield* f.setup(f.room);
+      for (const relation of ["reader", "writer"]) yield* f.grant(f.room, relation);
+      const second = yield* remote.posts.open(f.path);
+      expect(
+        yield* Effect.result(remote.posts.submit(second, request.send.local, words)),
+      ).toMatchObject({
+        _tag: "Failure",
+        failure: { reason: "conflict" },
+      });
+      expect(yield* remote.posts.read(f.room)).toEqual([]);
+      expect(recorder.sent.some((op) => op._tag === "settle")).toBe(false);
       const [x, y] = request.mentions;
       expect(new Set([x!.send, y!.send, request.send].map(keyOf)).size).toBe(3);
       const valid = yield* host.exchange(left, op);
@@ -615,6 +645,34 @@ it.effect.prop(
         expect((yield* author.run(author.posts.read(room)))[0]?.words).toBe(draw.text);
         yield* author.run(author.posts.remove(room, send));
       }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "P14 an unverified reply never turns a saved post into a refusal",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, A, a, open } = yield* network(draw);
+      const corrupt = yield* open(a, (s) =>
+        s.includes('"postResult"') ? s.replace('"ref":"', '"ref":"other') : s,
+      );
+      const remote = A.remote(corrupt);
+      const prompt = yield* f.run(f.p.fabsh({ remote }).prompt("/public"));
+      const line = "#" + draw.text;
+      expect(yield* prompt.line(line, f.local)).toEqual({ _tag: "pending" });
+      expect(yield* read(f.ledger, "os/rooms/public")).toHaveLength(1);
+      expect(yield* prompt.line(line, f.local)).toEqual({ _tag: "pending" });
+      expect((yield* Effect.flip(A.sync(corrupt))).reason).toBe("trust");
+      expect(yield* read(a.ledger, "os/post-answers")).toEqual([]);
+      const retry = interrupt(yield* open(a), "post", false);
+      yield* A.sync(retry.link);
+      expect(retry.sent.filter((op) => op._tag === "settle")).toHaveLength(1);
+      expect(retry.sent.some((op) => op._tag === "post")).toBe(false);
+      expect(yield* A.remote(retry.link).posts.read("public")).toMatchObject([
+        { _tag: "posted", words: draw.text },
+      ]);
     }).pipe(Effect.scoped),
   depth,
 );
