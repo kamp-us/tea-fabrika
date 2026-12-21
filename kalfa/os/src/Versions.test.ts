@@ -16,7 +16,7 @@ import {
 } from "effect";
 
 import { Script, SendDoor, Tree } from "./index.ts";
-import { delivery, started, waitFor } from "./node.test-support.ts";
+import { delivery, started } from "./node.test-support.ts";
 import { build, native, root, script, source, version } from "./Pack.test-support.ts";
 import { decide, Input } from "./programs/Flow.ts";
 import { setup } from "./RoomFlow.test-support.ts";
@@ -38,6 +38,7 @@ type Draw = Parameters<typeof fixture>[0];
 const environment = Effect.fnUntraced(function* (draw: Draw) {
   let current: ReturnType<typeof roomHost> | undefined;
   const f = yield* fixture(draw, [], undefined, (start) => current?.executable(start));
+  const delivered = yield* Deferred.make<void>();
   const interpreted: string[] = [];
   const calls: unknown[] = [];
   const init: unknown[] = [];
@@ -71,6 +72,7 @@ const environment = Effect.fnUntraced(function* (draw: Draw) {
         fix: ({ notes }) =>
           Effect.gen(function* () {
             calls.push([n, notes, yield* ProcessLedger.Recipient]);
+            yield* Deferred.succeed(delivered, undefined);
             if (notes === "end") return yield* Process.finish;
           }),
       },
@@ -200,7 +202,7 @@ const environment = Effect.fnUntraced(function* (draw: Draw) {
       });
     return { owner, registry, rooms, runner, client, submit, child, start };
   });
-  return { ...f, open, name, a, b, make, calls, init, interpreted };
+  return { ...f, open, name, a, b, make, calls, init, interpreted, delivered };
 });
 
 it.effect.prop(
@@ -263,10 +265,12 @@ for (const reverse of [false, true])
       Effect.gen(function* () {
         const f = yield* environment(draw);
         const nativeCalls: unknown[] = [];
+        const delivered = yield* Deferred.make<void>();
         const old = Program.make("worker").pipe(
           Program.inputs(Schema.Int, (n) =>
-            Effect.sync(() => {
+            Effect.gen(function* () {
               nativeCalls.push(n);
+              yield* Deferred.succeed(delivered, undefined);
             }),
           ),
         );
@@ -305,7 +309,7 @@ for (const reverse of [false, true])
         });
         expect((yield* host.submit(original.worker, "bad", "wrong"))._tag).toBe("refused");
         expect((yield* host.submit(original.worker, "good", draw.id))._tag).toBe("accepted");
-        yield* waitFor(() => nativeCalls.length > 0);
+        yield* Deferred.await(delivered);
         expect(nativeCalls).toEqual([draw.id]);
       }).pipe(Effect.scoped),
     depth,
@@ -333,8 +337,8 @@ for (const reverse of [false, true])
           const receipt = yield* host.submit(to, key, message);
           expect(receipt._tag).toBe("accepted");
           expect(yield* host.submit(to, key, message)).toEqual(receipt);
-          yield* waitFor(() => f.calls.length === 1);
-          expect(f.calls[0]).toEqual([n, String(draw.word), writer.id]);
+          yield* Deferred.await(f.delivered);
+          expect(f.calls).toEqual([[n, String(draw.word), writer.id]]);
           expect(yield* read(f.ledger, "inbox/" + writer.name)).toHaveLength(1);
         }).pipe(Effect.scoped),
       depth,
@@ -411,7 +415,7 @@ for (const cut of ["before activation", "after handoff"] as const)
             const job = yield* host.child(to.id);
             const writer = yield* host.child(job.id);
             if (original.writer) expect(writer).toEqual(original.writer);
-            yield* waitFor(() => f.calls.length === 1);
+            yield* Deferred.await(f.delivered);
             expect(f.calls).toEqual([[1, String(draw.word), writer.id]]);
             return writer;
           }),
