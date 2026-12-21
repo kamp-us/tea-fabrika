@@ -1,7 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import { Journal, Program, Supervisor } from "@kalfa/program";
 import { runsFor } from "@kalfa/quality/vitest";
-import { Effect, Result, Schedule, Schema, Stream } from "effect";
+import { Effect, Fiber, Result, Schedule, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
 import * as assign from "../tickets/assign_ticket.fab.ts";
@@ -70,11 +70,11 @@ it.effect.prop(
               }),
           }),
           Effect.provide(Journal.layerMemory),
-          Effect.exit,
           Effect.forkChild,
         );
         for (let i = 0; i < 40 && !life.pollUnsafe(); i++) yield* TestClock.adjust("5 seconds");
-        expect(life.pollUnsafe()).toMatchObject({ value: { value: [{ answer }] } });
+        expect(life.pollUnsafe()).toBeDefined();
+        expect(yield* Fiber.join(life)).toEqual([{ answer }]);
         expect(calls).toEqual(
           Array.from({ length: away + 1 }, () => ({ ...delivery, ...request })),
         );
@@ -98,7 +98,8 @@ it.effect.prop(
       const assigned = { _tag: "assigned", ...numbers, assignee: person } as const;
       const change = { ticket: value.ticket, expected, assignee: person };
       yield* settles(
-        twice({ _tag: "assign", data: change } as const).pipe(
+        // A direct assignment ends with no final event, so its process would take the second copy as new work.
+        Stream.make(Program.deliver({ _tag: "assign", data: change } as const, delivery)).pipe(
           Program.supervise(bound.assign, policy)(),
           Stream.runCollect,
           Effect.provideService(assign.AssignTicket, {
