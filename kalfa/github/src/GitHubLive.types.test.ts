@@ -14,14 +14,17 @@ import * as GitHubSettings from "./Settings.ts";
 // needs line fails; type `redirects` as `number`, and the values line fails. Widened in 1949 to `longestWait`: leave it out of `Values`,
 // and the values line fails; type it as `string`, and its plain-text line compiles. Widened in 3217 to `Login.Injected`: drop it
 // from `Failure`'s `never` branch, and its `never` line fails; give `Injected` an optional `token`, and its `@ts-expect-error` is
-// unused.
+// unused. Widened in 1958 to `webUrl` (S2's type half): make it optional in `Values`, and the no-web line compiles; type it as
+// `string`, and its plain-text line compiles.
 const liveTypes = () => {
   const apiUrl = Schema.decodeUnknownSync(GitHubSettings.ApiUrl)("https://api.github.com");
   const pollInterval = Schema.decodeUnknownSync(GitHubSettings.PollInterval)("30 seconds");
   const redirects = Schema.decodeUnknownSync(GitHubSettings.Redirects)(20);
   const longestWait = Schema.decodeUnknownSync(GitHubSettings.LongestWait)("15 minutes");
 
-  const settings = { apiUrl, pollInterval, redirects, longestWait };
+  const webUrl = Schema.decodeUnknownSync(GitHubSettings.WebUrl)("https://github.com");
+
+  const settings = { apiUrl, webUrl, pollInterval, redirects, longestWait };
   const login = new GitHub.Login.Token({ token: Redacted.make("ghp_x") });
 
   const layer = GitHubLive.layer({ login, settings });
@@ -76,6 +79,16 @@ const liveTypes = () => {
     // @ts-expect-error a plain text is no address the setting checked
     settings: { ...settings, apiUrl: "https://api.github.com" },
   });
+  const plainWeb = GitHubLive.layer({
+    login,
+    // @ts-expect-error nor is it a web address the setting checked (ticket 1958)
+    settings: { ...settings, webUrl: "https://github.com" },
+  });
+  const noWeb = GitHubLive.layer({
+    login,
+    // @ts-expect-error a record without web-url is no settings value (ticket 1958)
+    settings: { apiUrl, pollInterval, redirects, longestWait },
+  });
   const plainLength = GitHubLive.layer({
     login,
     // @ts-expect-error nor is a plain text a length of time
@@ -93,12 +106,21 @@ const liveTypes = () => {
   // @ts-expect-error a plain text is no Redacted
   const plainToken = new GitHub.Login.Token({ token: "ghp_x" });
 
-  expectTypeOf([plainAddress, plainLength, plainLimit, plainWait, plainToken]).toBeArray();
+  expectTypeOf([
+    plainAddress,
+    plainWeb,
+    noWeb,
+    plainLength,
+    plainLimit,
+    plainWait,
+    plainToken,
+  ]).toBeArray();
   expectTypeOf(login.token).toEqualTypeOf<Redacted.Redacted<string>>();
   expectTypeOf(login).toExtend<GitHub.Login.Login>();
 
   expectTypeOf<GitHubSettings.Values>().toEqualTypeOf<{
     readonly apiUrl: typeof GitHubSettings.ApiUrl.Type;
+    readonly webUrl: typeof GitHubSettings.WebUrl.Type;
     readonly pollInterval: typeof GitHubSettings.PollInterval.Type;
     readonly redirects: typeof GitHubSettings.Redirects.Type;
     readonly longestWait: typeof GitHubSettings.LongestWait.Type;
