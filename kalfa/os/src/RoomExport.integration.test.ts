@@ -4,10 +4,10 @@ import { join } from "node:path";
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import { TreeRefused } from "@kalfa/kernel";
-import { Ledger } from "@kalfa/ledger";
+import { Ledger, Position, type Entry } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
 import { Program } from "@kalfa/program";
-import { Context, Deferred, Effect, Fiber, FileSystem, Result, Schema } from "effect";
+import { Context, Deferred, Effect, Fiber, FileSystem, Option, Result, Schema } from "effect";
 
 import { acquire, owner } from "./Computer.ts";
 import { connect } from "./Connection.ts";
@@ -15,18 +15,20 @@ import { RoomPublication } from "./ExportRows.ts";
 import { projectHost } from "./Gateway.ts";
 import { delivery, fileOf, seed } from "./node.test-support.ts";
 import { open } from "./node.ts";
+import { version } from "./Pack.test-support.ts";
 import { sqliteContent } from "./PostContent.ts";
 import { inputs, interrupt } from "./Posts.test-support.ts";
 import { projectPosts } from "./Posts.ts";
 import { laptop } from "./Project.test-support.ts";
 import { saveHistory } from "./RoomExport.ts";
 import { setupOwner as setup } from "./RoomFlow.test-support.ts";
-import { roomHost } from "./RoomFlow.ts";
+import { roomHost, stepDecision } from "./RoomFlow.ts";
 import { place, wire } from "./Routing.test-support.ts";
 import { routing } from "./Routing.ts";
 import { fingerprint } from "./RoutingLedger.ts";
+import { success } from "./ScriptOrder.test-support.ts";
 import { read, wrap } from "./Send.test-support.ts";
-import { failure } from "./Send.ts";
+import { Decision, failure } from "./Send.ts";
 import { depth } from "./Tree.test-support.ts";
 import { SendDoor } from "./Tree.ts";
 
@@ -74,6 +76,74 @@ it.effect.prop(
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   depth,
 );
+
+const object = Schema.decodeUnknownSync(Schema.JsonObject);
+const published = Schema.Struct({ name: Schema.Literal("published"), data: RoomPublication });
+const faults = [
+  "same turn",
+  "already queued",
+  "reuse",
+  "wrong question",
+  "second answer",
+  "content",
+  "send",
+  "version",
+  "writer",
+  "stamp",
+  "inbox stamp",
+] as const;
+type Fault = (typeof faults)[number];
+
+function changePublication(event: Schema.Json, fault: Fault, question: string): Schema.Json[] {
+  if (!Schema.is(published)(event)) return [event];
+  const { data } = event;
+  if (RoomPublication.guards.line(data)) {
+    if (fault === "same turn")
+      return [
+        event,
+        { ...object(event), data: { _tag: "answer", at: data.at, question, text: "Yes" } },
+      ];
+    const { submission } = data;
+    if (fault === "content")
+      return [
+        {
+          ...object(event),
+          data: { ...data, submission: { ...submission, content: fingerprint(["other"]) } },
+        },
+      ];
+    if (fault === "send")
+      return [
+        {
+          ...object(event),
+          data: {
+            ...data,
+            submission: { ...submission, send: { ...submission.send, local: delivery("other") } },
+          },
+        },
+      ];
+  }
+  if (RoomPublication.guards.answer(data)) {
+    if (fault === "same turn") return [];
+    if (fault === "reuse")
+      return [event, { ...object(event), data: { ...data, _tag: "question", text: "Proceed?" } }];
+    if (fault === "wrong question")
+      return [{ ...object(event), data: { ...data, question: "other" } }];
+    if (fault === "second answer") return [event, event];
+  }
+  return [event];
+}
+
+function changeJournal(row: Entry, fault: Fault, question: string) {
+  const { body } = row;
+  if (!Schema.is(success)(body)) return row;
+  const { record } = body;
+  const { msg } = record;
+  const { value } = msg;
+  if (!value.events) return row;
+  const events = value.events.flatMap((event) => changePublication(event, fault, question));
+  const next = { ...msg, value: { ...value, events } };
+  return { ...row, body: { ...object(body), record: { ...record, msg: next } } };
+}
 
 it.effect.prop(
   "E8 installed room jobs retain failures, questions and answers through reopen and exclude stale echoes",
@@ -151,13 +221,21 @@ it.effect.prop(
       const program = Result.getOrThrow(
         Program.bind({ declaration, implementation }, { name: f.registration }),
       );
-      const programs = [program] as const;
+      // Both builds can run. Only the version chosen by the saved launch belongs to this job.
+      const other = Result.getOrThrow(
+        Program.bind({ declaration, implementation }, { name: f.registration }),
+      );
+      const alternate = version(draw.word + 2);
+      const programs = [program, other] as const;
       const options = {
         ...f.installed,
         file,
         programs,
         senders: [f.host] as const,
-        versions: new Map([[program, f.release]]),
+        versions: new Map([
+          [program, f.release],
+          [other, alternate],
+        ]),
       };
       const shell = { direct: new Map([[f.registration, { ...f.selected, declaration }]]) };
       yield* Effect.scoped(open(options));
@@ -182,12 +260,10 @@ it.effect.prop(
               _tag: "accepted",
             });
             const expected = commit === "ask" ? "Proceed?" : "later success";
-            const result = yield* Effect.repeat(posts.exportRoom(pin, choice), {
+            yield* Effect.repeat(posts.exportRoom(pin, choice), {
               until: (file) => file.body.includes(expected),
             });
-            expect(result.body).toContain(words);
           }
-          yield* posts.remove(f.room, send);
           return yield* p.gateway!.register(prepared);
         }).pipe(Effect.provideService(SendDoor, sendDoor)),
       );
@@ -219,34 +295,160 @@ it.effect.prop(
           });
           const posts = calls.remote(link).posts;
           const pin = yield* posts.open(f.path);
+          const client = (source: Ledger["Service"]) =>
+            projectPosts(
+              source,
+              computer.place,
+              { _tag: "project", project: f.project, root },
+              [f.host],
+              sqliteContent(db),
+              shell,
+              rooms,
+            ).client;
+          const localPosts = client(paged);
+          const before = yield* read(ledger, "os/steps");
+          const step = stepDecision(before[0]!.body);
+          if (step.result._tag !== "started") return yield* Effect.die("missing job");
+          const job = { job: step.result.to.id, starter: f.owner, author: "after" };
+          const trace = Effect.fnUntraced(function* (live: boolean) {
+            const jsonl = yield* posts.exportRoom(pin, choice);
+            const text = yield* posts.exportRoom(pin, { ...choice, format: "text" });
+            expect(text.through).toEqual(jsonl.through);
+            const rows = jsonl.body
+              .trimEnd()
+              .split("\n")
+              .map((line) =>
+                Schema.decodeUnknownSync(Schema.fromJsonString(Schema.JsonObject))(line),
+              );
+            expect(rows).toMatchObject([
+              ...(live ? [{ _tag: "post", text: words, author: f.owner }] : []),
+              { ...job, _tag: "step", result: "failed", head: "first", at, text: "old failure" },
+              { ...job, _tag: "question", question, at, text: "Proceed?" },
+              ...(live ? [{ ...job, _tag: "line", at, text: words, author: f.owner }] : []),
+              { ...job, _tag: "answer", question, at, text: "Yes", author: f.owner },
+              {
+                ...job,
+                _tag: "step",
+                result: "passed",
+                head: "second",
+                at: 0,
+                text: "later success",
+              },
+              ...(!live ? [{ _tag: "reply", text: "Message not posted." }] : []),
+            ]);
+            expect(new Set(rows.map((r) => r.occurrence)).size).toBe(rows.length);
+            expect(text.body.split("\n").slice(1, -1)).toEqual(
+              rows.map(
+                (r) =>
+                  [
+                    r.occurrence,
+                    r.at,
+                    r._tag,
+                    r.author,
+                    r.job,
+                    r.starter && "started by " + r.starter,
+                    r.question,
+                    r.result,
+                    r.head,
+                  ]
+                    .filter((value) => value !== undefined)
+                    .join(" · ") +
+                  ": " +
+                  r.text,
+              ),
+            );
+            for (const file of [jsonl, text]) {
+              expect(file.body).not.toContain("sentinel");
+              if (!live) expect(file.body).not.toContain(words);
+            }
+            return [jsonl, text];
+          });
+          yield* trace(true);
+          const inbox = "inbox/" + step.result.to.name;
+          const [ask, reply] = yield* read(ledger, inbox);
+          // A reply submitted before the question can be taken after it. Move the inbox
+          // entry and the matching receipt reference together, leaving the taken input alone.
+          const queued = Position.make(ask!.position + 2);
+          const accepted: string[] = [];
+          for (const fault of faults) {
+            const change = (row: Entry) => {
+              if (fault === "already queued" && row.stream === inbox && row.id === reply!.id)
+                return { ...row, position: queued };
+              if (row.stream === "os/steps") {
+                if (fault === "writer")
+                  return { ...row, metadata: { ...row.metadata, writer: { _tag: "client" } } };
+                // Same human, different signed-in client. The readers and the inbox stamp still agree.
+                if (fault === "stamp")
+                  return { ...row, body: { ...step, senders: [binding.sender] } };
+              }
+              if (
+                fault === "version" &&
+                row.stream.startsWith("processes/steps/") &&
+                Schema.is(Schema.JsonObject)(row.body) &&
+                row.body._tag === "starting"
+              )
+                return { ...row, body: { ...object(row.body), version: alternate } };
+              return row.stream.startsWith("journal/steps/")
+                ? changeJournal(row, fault, question)
+                : row;
+            };
+            const broken = client(
+              wrap(paged, (tx) => ({
+                ...tx,
+                head: (name) =>
+                  fault === "already queued" && name === inbox
+                    ? { ...tx.head(name), position: queued }
+                    : tx.head(name),
+                get: (name, id) => {
+                  const found = tx.get(name, id);
+                  if (fault === "already queued" && name === "os/sends")
+                    return Option.map(found, (row) => {
+                      const body = object(row.body);
+                      const decision = Schema.decodeUnknownSync(Decision)(body.decision);
+                      if (
+                        decision._tag !== "accepted" ||
+                        decision.stream !== inbox ||
+                        decision.entry !== reply!.id
+                      )
+                        return row;
+                      return {
+                        ...row,
+                        body: { ...body, decision: { ...decision, position: queued } },
+                      };
+                    });
+                  if (
+                    fault !== "inbox stamp" ||
+                    !name.startsWith("inbox/rooms/") ||
+                    id !== step.entry
+                  )
+                    return found;
+                  const identity = { _tag: "stamped", senders: [binding.sender] };
+                  return Option.map(found, (row) => ({
+                    ...row,
+                    metadata: { ...row.metadata, identity },
+                  }));
+                },
+                read: (name, after, options) => {
+                  const page = tx.read(name, after, options);
+                  return { ...page, entries: page.entries.map(change) };
+                },
+              })),
+            );
+            for (const format of ["text", "jsonl"] as const) {
+              const attempt = yield* broken
+                .exportRoom(pin, { ...choice, format })
+                .pipe(Effect.provideService(SendDoor, sendDoor), Effect.result);
+              if (Result.isSuccess(attempt)) accepted.push(fault + " " + format);
+              else expect(attempt.failure.reason).toBe("unavailable");
+            }
+          }
+          expect(accepted, accepted.join(", ")).toEqual([]);
+          yield* posts.remove(f.room, send);
           const pending = calls.remote(interrupt(link, "post", false).link).posts;
           yield* pending.submit(pin, delivery("pending"), "draft-sentinel");
           yield* calls.sync(link);
-          const before = yield* read(ledger, "os/steps");
-          const result = yield* posts.exportRoom(pin, choice);
+          const result = yield* trace(false);
           expect(yield* read(ledger, "os/steps")).toEqual(before);
-          expect(result.body).not.toMatch(/deleted-|sentinel/u);
-          expect(
-            result.body
-              .trimEnd()
-              .split("\n")
-              .map((s) => JSON.parse(s)),
-          ).toMatchObject([
-            { _tag: "step", result: "failed", head: "first", at },
-            { _tag: "question", question, at },
-            { _tag: "answer", question, at },
-            { _tag: "step", result: "passed", head: "second", at: 0 },
-            { _tag: "reply" },
-          ]);
-          const localPosts = projectPosts(
-            paged,
-            computer.place,
-            { _tag: "project", project: f.project, root },
-            [f.host],
-            sqliteContent(db),
-            shell,
-            rooms,
-          ).client;
           for (const format of ["text", "jsonl"] as const) {
             let inspected = false;
             const door = SendDoor.of((tx) =>
@@ -278,7 +480,9 @@ it.effect.prop(
         Effect.gen(function* () {
           const p = yield* open(options);
           const posts = p.posts!;
-          expect(yield* posts.exportRoom(yield* posts.open(f.path), choice)).toEqual(remote);
+          const pin = yield* posts.open(f.path);
+          for (const file of remote)
+            expect(yield* posts.exportRoom(pin, { ...choice, format: file.format })).toEqual(file);
         }).pipe(Effect.provideService(SendDoor, sendDoor)),
       );
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
