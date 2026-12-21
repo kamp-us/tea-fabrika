@@ -586,3 +586,72 @@ it.effect.prop(
       }
     }),
 );
+
+it.effect.prop(
+  "P7 joined readers share each request and replay only the end",
+  { ...draw, turn: TurnId },
+  ({ n, text, turn }) => {
+    const held = hold();
+    const p = peer(n, [...handshake(n), held.receive, done]);
+    return Effect.gen(function* () {
+      const agents = yield* Agents;
+      const { id } = yield* agents.open(options(n));
+      const input = { id: turn, text };
+      const stream = agents.turn(id, input);
+      const read = Effect.fnUntraced(function* () {
+        const seen = yield* Queue.unbounded<Update | Ended>();
+        const reader = yield* stream.pipe(
+          Stream.tap((item) => Queue.offer(seen, item)),
+          Stream.runCollect,
+          Effect.forkChild({ startImmediately: true }),
+        );
+        return { reader, next: Queue.take(seen) };
+      });
+      const first = yield* read();
+      const wire = yield* held.wire;
+      wire.notify(usage(n));
+      expect(yield* first.next).toMatchObject({ turn, update: usage(n) });
+      const joined = yield* read();
+      const params = offer(n, text);
+      wire.request(n, params);
+      const a = yield* first.next;
+      const shared = yield* joined.next;
+      expect(shared).toStrictEqual(a);
+      if (!("toolCall" in a && "toolCall" in shared)) return expect.fail("missing shared request");
+      yield* deadlines(n);
+      yield* agents.answer(id, shared.request, "allow");
+      yield* missing(agents.answer(id, a.request, "reject"));
+      yield* response(wire, n, `private-yes-${n}`);
+      const answered = yield* first.next;
+      wire.request(n + 1, params);
+      const b = yield* first.next;
+      if (!("toolCall" in b)) return expect.fail("missing second request");
+      yield* Fiber.interrupt(first.reader);
+      yield* response(wire, n + 1);
+      yield* deadlines();
+      yield* agents.cancel(id, turn);
+      wire.request(n + 2, params);
+      yield* response(wire, n + 2);
+      wire.notify(usage(n + 1));
+      wire.respond(done);
+      const items = yield* Fiber.join(joined.reader);
+      expect(p.calls).toHaveLength(3);
+      expect(items).toMatchObject([
+        a,
+        answered,
+        b,
+        { request: b.request, turn, reason: "cancel", reply: "cancelled" },
+        { turn, update: usage(n + 1) },
+        { _tag: "ended", turn, reason: "end_turn" },
+      ]);
+      expect(items.slice(0, 3)).toStrictEqual([a, answered, b]);
+      yield* missing(agents.answer(id, b.request, "allow"));
+      expect(yield* Stream.runCollect(stream)).toStrictEqual([items.at(-1)]);
+      expect(p.notifications).toStrictEqual([
+        { method: "session/cancel", params: { sessionId: p.remote } },
+      ]);
+      expect(yield* Queue.size(wire.responses)).toBe(0);
+      expect(p.calls).toHaveLength(3);
+    }).pipe(Effect.provide(layer({ first: p.row })));
+  },
+);
