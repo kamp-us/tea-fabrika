@@ -1,6 +1,6 @@
 # `@kalfa/github/Settings`
 
-GitHub's five settings, declared with `@kalfa/config`. Your app joins them into its own settings group, which checks
+GitHub's six settings, declared with `@kalfa/config`. Your app joins them into its own settings group, which checks
 each value when the app starts, so a wrong value stops the start with its file and line.
 
 ```ts
@@ -63,5 +63,5 @@ type Values = {
 };
 ```
 
-What `GitHubLive.layer` takes as `settings`: the values a group gives for these five settings, or any record with these
+What `GitHubLive.layer` takes as `settings`: the values a group gives for these six settings, or any record with these
 fields. A plain text or number does not compile.
