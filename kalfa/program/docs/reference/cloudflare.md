@@ -8,6 +8,7 @@ import {
   Settings,
   start,
   startHosted,
+  supervise,
 } from "@kalfa/program/cloudflare";
 ```
 
@@ -84,7 +85,26 @@ catch-up skip mail addressed to any other id.
 
 A restart needs a saved down exit and an owed restart for the current pid. The object saves a
 replacement pid before publishing it. It keeps the id, arguments, journal and original inbox floor.
-Eviction alone preserves the pid. The class makes no restart policy decisions.
+Eviction alone preserves the pid. A plain program can still receive an external restart decision.
+
+## `supervise(program, policy)`
+
+```ts
+const watched = supervise(counter, { waits: [100, 500], exhaustion: "hold" });
+```
+
+Give the result to both `RegisteredRunnerObject` and `startHosted`. The constructor copies the waits.
+Each is a nonnegative safe integer in milliseconds. Zero is due immediately. An empty list grants no
+automatic restart. An arbitrary `Program.supervise` schedule cannot be recovered by this host.
+
+Here the first defect waits 100 ms. A second defect on that delivery waits 500 ms. The next one
+exhausts the policy. A successful step or a typed error starts the count over for the next delivery.
+The host saves the decision with the failed pid's exit and reports it to the restart log on the
+project Ledger. Its down message carries `owed`, true for a restart and false for exhaustion.
+
+Choose `"end"` to release the name, `"hold"` for a root or service awaiting a protected manual
+restart, or `"room"` to retain the room for system recovery. A manual restart selects one new pid
+and leaves the count intact. A final stop cancels a pending restart. Children keep their own policies.
 
 ## `startHosted(project, spec)`
 
@@ -95,7 +115,7 @@ startHosted({ place, runners }, { name, program, args, request, room, version, s
 This Effect needs the project's `RemoteLedger`. The args follow the same rule as `start`.
 The host saves the request, process id and selection before asking `runners.getByName(id)` to
 start it. The call carries only the process name, id and saved request. A pending retry must
-match the selection, including the args and room. A completed request returns its first
+match the selection, including the args, room and restart policy. A completed request returns its first
 `Process.StartAnswer` even after the name changes hands. A successful start includes both id and pid.
 
 A Ledger failure gives `ProgramUnavailable`, a rejected object call gives `Unreachable` and an
@@ -141,7 +161,9 @@ Every call is one wake, under one lock:
    [output stream](./streams.md) before the next step, and then the row is put with the cursor it reached. A step the
    journal kept past the row's cursor, whose end a cut or failed wake did not write, is caught up first.
 4. Set the alarm to the earliest of every row's earliest timer, now plus `recheck`, now when a process had more than
-   `batch` entries, and now plus `retry` after a Ledger failure. With no row left, clear it.
+   `batch` entries, and now plus `retry` after a Ledger failure. A registered restart contributes its
+   saved due time. Timers and mail wait until the replacement pid is published. Clear the alarm when
+   the object is empty, permanently unreadable or held with no work.
 
 Nothing a later wake reads is kept in memory.
 

@@ -99,7 +99,7 @@ export const ownerOf = Effect.fnUntraced(function* (ledger: RemoteLedger["Servic
 type Fact = {
   readonly entry: Entry;
   readonly process: Name;
-  readonly fact: facts.Fact | facts.Registration;
+  readonly fact: facts.RegisteredFact | facts.Registration;
 };
 export type Event = Fact | Signal;
 type Watch = { readonly process: Name; readonly pid: Pid };
@@ -165,7 +165,14 @@ export class History {
           this.watches.delete(ref);
           notices.push({
             _tag: "down",
-            message: { _tag: "down", ref, pid, reason, process },
+            message: {
+              _tag: "down",
+              ref,
+              pid,
+              reason,
+              process,
+              ...(fact.decision ? { owed: fact.decision._tag === "restart" } : {}),
+            },
             source,
           });
         }
