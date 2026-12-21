@@ -55,7 +55,14 @@
       "pure": false
     },
     "kalfa-ci": {
-      "imports": ["kalfa-git", "kalfa-config", "kalfa-ledger", "kalfa-github", "fabrika-vitest"],
+      "imports": [
+        "kalfa-git",
+        "kalfa-config",
+        "kalfa-ledger",
+        "kalfa-github",
+        "kalfa-program",
+        "fabrika-vitest"
+      ],
       "pure": false
     },
     "kalfa-diagnostics": {

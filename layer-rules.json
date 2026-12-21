@@ -536,6 +536,12 @@
       "imports": ["kalfa-codehost", "kalfa-github", "kalfa-git"]
     },
     {
+      "name": "kalfa-ci-program",
+      "layer": 3,
+      "paths": ["kalfa/ci/src/Program*.ts"],
+      "imports": ["kalfa-ci", "kalfa-program", "kalfa-ledger"]
+    },
+    {
       "name": "kalfa-ci-github",
       "layer": 3,
       "paths": ["kalfa/ci/src/github"],

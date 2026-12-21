@@ -3,11 +3,13 @@
 Our CI: which builds of a repository run, and which start first when there is not room for all of them. CI knows
 commits, never change requests. The words are in [`GLOSSARY.md`](./GLOSSARY.md).
 
-The package holds two things:
+The package includes these entry points.
 
 - **The core** (`@kalfa/ci`): the values, the facts CI keeps on the Ledger, `Slots`, `Read`, the `ci` settings, the
   `BuildHost` seam and the `CI` service that asks a build host and keeps its facts on the Ledger. The memory host is
   `@kalfa/ci/memory`, and the laws every build host passes are `@kalfa/ci/test`.
+- **The deferred tool** (`@kalfa/ci/program`) lets a program ask for a build and take its ending in a later step.
+  Only this entry point needs the optional `@kalfa/program` peer.
 - **The GitHub host** (`@kalfa/ci/github`): a build host over `@kalfa/github`, described below. It imports the core,
   the GitHub client, and two of the core's own dependencies (Configuration for its settings, Source control for the
   commit type); the core imports nothing of it. `@kalfa/github` is an optional peer, so a user of the core alone
@@ -110,6 +112,59 @@ a caller bounds one with `Effect.timeout`.
 
 An entry on CI's stream of a type CI does not know is skipped. One of CI's own types that does not decode, or that the
 fold refuses, fails the call as `CiUnavailable` with a `BadRow`.
+
+## Ask from a program
+
+A step calls `RequestBuild({ ask, id })` and ends once the host has accepted the hand-off. A later step
+receives the answer. Supply the same operation contract to the declaration and its provider.
+
+```ts
+import { BuildRequests, layer, requestBuild, RequestBuild } from "@kalfa/ci/program";
+import { Program } from "@kalfa/program";
+
+const declaration = Program.make("landing", {
+  args: {},
+  inputs: {
+    check: RequestBuild.parameters.annotate({ actions: ["request"] }),
+    checked: RequestBuild.answer.annotate({ actions: [] }),
+  },
+  events: {},
+  outputs: {},
+  startup: { actions: [] },
+  needs: [{ service: BuildRequests, contract: requestBuild }],
+});
+
+const implementation = Program.implement(declaration, {
+  inputs: {
+    check: (params) => RequestBuild(params),
+    checked: ({ result }) => record(result),
+  },
+});
+
+// The host supplies live CI, a journal, and a way to wake this process.
+const requests = layer((use) =>
+  Effect.sync(() => {
+    pending.set(use.token.id, use);
+    wake(use.build);
+  }),
+).pipe(Layer.provide(live));
+```
+
+Keep the pending map per asking process. Queue an immediate check on registration, since CI might
+already have the ending. On that wake and each wake from `ci.endings`, run `use.read` for each matching
+build outside the asking step. Two tokens can share one build. `None` means waiting or running.
+On `Some(answer)`, enqueue `{ _tag: "checked", data: answer }` through the program's input stream.
+A callable program lists `RequestBuild.answer` in `Program.inputs` and takes the answer directly.
+The host authorizes senders. A token only identifies the use.
+
+A success holds `Passed` or `Failed` with the whole report, or `Canceled` with its canceler.
+A request error becomes a failure answer. Even `CiUnavailable` can follow a saved seat.
+Check that request id before asking again. A read error after acceptance stays with the host,
+which can retry the read while the use remains pending.
+
+On restart supply the layer even with no new input. Program resends each unanswered request with
+its saved id and token. CI returns the existing build, so the host can rebuild its map.
+The request runs in the original step's trace. The answer step links back to that step.
 
 ## The build host
 

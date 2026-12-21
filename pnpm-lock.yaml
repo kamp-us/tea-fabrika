@@ -1087,6 +1087,9 @@ importers:
       '@kalfa/github':
         specifier: workspace:*
         version: link:../github
+      '@kalfa/program':
+        specifier: workspace:*
+        version: link:../program
       '@kalfa/quality':
         specifier: workspace:*
         version: link:../quality
@@ -1105,6 +1108,9 @@ importers:
       fast-check:
         specifier: 'catalog:'
         version: 4.10.2
+      oxlint:
+        specifier: 'catalog:'
+        version: 1.98.0
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
