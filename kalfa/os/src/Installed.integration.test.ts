@@ -96,6 +96,13 @@ it.effect.prop(
       expect(matches(file(), proof)).toBe(true);
       yield* write(main, "export const x = " + (sample + 1));
       expect(matches(file(), proof)).toBe(false);
+      yield* write(main, "export const x = " + sample);
+      const entry = "dist/host/index.js";
+      yield* write(entry, "");
+      expect(matches(file(), proof, file(entry))).toBe(true);
+      yield* write("dist/host/node_modules/dep/package.json", packageJson("dep", "1.0.0"));
+      yield* write("dist/host/" + main, "export const x = " + (sample + 1));
+      expect(matches(file(), proof, file(entry))).toBe(false);
     }).pipe(Effect.provide(services), Effect.scoped),
   depth,
 );
