@@ -17,10 +17,16 @@ const select = Schema.Struct({
   ]),
 });
 
+// ACP allows new option types. A known type must still pass its own schema.
+const unfamiliar = Schema.Struct({
+  type: Schema.String.check(Schema.makeFilter((type) => type !== "select" && type !== "boolean")),
+});
+
 const options = Schema.Array(
   Schema.Union([
     select,
     Schema.Struct({ ...id, type: Schema.Literal("boolean"), currentValue: Schema.Boolean }),
+    unfamiliar,
   ]),
 );
 
@@ -32,7 +38,8 @@ export const Changed = Schema.Struct({ configOptions: options });
 
 const selector = (list: typeof options.Type, category: string) =>
   list.find(
-    (item): item is typeof select.Type => item.type === "select" && item.category === category,
+    (item): item is typeof select.Type =>
+      item.type === "select" && "category" in item && item.category === category,
   );
 
 export const offers = (list: typeof options.Type) => ({
