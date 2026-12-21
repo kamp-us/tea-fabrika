@@ -9,7 +9,9 @@ import { Arbitrary, Effect, Predicate, Schema, Stream } from "effect";
 import * as Law from "./laws.test-support.ts";
 import {
   ChangeRequestCloseAttempt,
+  AskId,
   ChangeRequestOpenAttempt,
+  Granted,
   keep,
   GrantRecord,
   RecordJson,
@@ -31,6 +33,9 @@ const keysOf = (value: unknown): ReadonlyArray<string> =>
 
 const decode = Schema.decodeUnknownSync(RecordJson);
 
+/** A record as the ledger's body holds it. */
+const encodeRecord = Schema.encodeSync(RecordJson);
+
 /** Actions as an ask and a grant keep them, from codehost's own Schema: one or more, each once, in order. */
 const actions = Arbitrary.schema(AccessGrant.Actions);
 
@@ -50,6 +55,8 @@ const common = Arbitrary.all({
     id: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1e9 }))),
     name: Law.askerName,
   }),
+  // (f) the host's own number of the repository, as a fresh grant keeps it.
+  repositoryId: Arbitrary.schema(AccessGrant.RepositoryId),
   // Every reason a GrantFailed may give, a host refusal once for each of codehost's own reasons.
   why: Law.pick([
     ...[
@@ -101,13 +108,32 @@ const kinds = common.pipe(
         },
       },
       { _tag: "GrantFailed", ...fields, for: wanted, why: drawn.why },
-    ].map((encoded) => Schema.decodeUnknownSync(Schema.toCodecJson(GrantRecord))(encoded));
+    ]
+      .map((encoded) => Schema.decodeUnknownSync(Schema.toCodecJson(GrantRecord))(encoded))
+      .flatMap((record): ReadonlyArray<GrantRecord> =>
+        record._tag === "Granted"
+          ? [
+              record,
+              // (f) a Granted as the route keeps it: its given the Fresh of a grant the core just made, under an ask of its own.
+              new Granted({
+                asker: record.asker,
+                ask: Schema.decodeSync(AskId)(
+                  `${record.ask.slice(1)}${record.ask.startsWith("f") ? "e" : "f"}`,
+                ),
+                at: record.at,
+                for: record.for,
+                given: new AccessGrant.Fresh({ ...record.given, repositoryId: drawn.repositoryId }),
+              }),
+            ]
+          : [record],
+      );
   }),
 );
 
-// Plant: add the AccessGrant whole to `Granted` (its `secret` is a key).
+// Plant: add the AccessGrant whole to `Granted` (its `secret` is a key); switch `Granted.given` to `AccessGrant.Fresh` ((o) cannot decode);
+// write a Fresh given with no id ((f) reads back with none).
 it.effect.prop(
-  "R1: every record kind is kept as a ledger entry and read back equal, and no record's encoding has a key named secret, token, key or jwt at any depth",
+  "R1: every record kind is kept as a ledger entry and read back equal by its encoded body, a Granted whose given is a fresh grant's (f) and one whose body has no repository id (o) too, and no record's encoding has a key named secret, token, key or jwt at any depth",
   {
     records: Arbitrary.array(kinds, { minLength: 1, maxLength: 3 }).pipe(
       Arbitrary.map((each) => each.flat()),
@@ -136,7 +162,21 @@ it.effect.prop(
         new Set(["Decided", "Granted", "GrantFailed"]),
       );
       expect(entries.map((entry) => entry.type)).toEqual(distinct.map((record) => record._tag));
-      expect(entries.map((entry) => decode(entry.body))).toEqual(distinct);
+      expect(entries.map((entry) => encodeRecord(decode(entry.body)))).toEqual(
+        distinct.map((record) => encodeRecord(record)),
+      );
+      expect(
+        new Set(
+          entries
+            .filter((entry) => entry.type === "Granted")
+            .map(
+              (entry) =>
+                Predicate.hasProperty(entry.body, "given") &&
+                Predicate.hasProperty(entry.body.given, "repositoryId"),
+            ),
+        ),
+        "the ledger holds (o) a Granted with no repository id and (f) one with it",
+      ).toEqual(new Set([false, true]));
 
       for (const entry of entries) {
         expect(keysOf(entry.body).filter((key) => SECRET_KEYS.includes(key.toLowerCase()))).toEqual(

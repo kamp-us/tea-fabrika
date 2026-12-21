@@ -9,7 +9,7 @@
  * list as a Stream of pages, and `watch` reads one GET again and again as a Stream of its changes. The package never logs and
  * imports no Node module.
  */
-import type { Redacted } from "effect";
+import type { DateTime, Redacted } from "effect";
 import {
   Context,
   Data,
@@ -253,6 +253,34 @@ export interface GraphQLRequest {
 }
 
 /**
+ * One of the device flow's two requests to GitHub's web host: ask for a code, or ask whether the person has entered it.
+ *
+ * **Details**
+ *
+ * `AskCode` is `POST /login/device/code`, with the scope only when given. `AskToken` is `POST /login/oauth/access_token` with the
+ * device code GitHub gave, which stays `Redacted` until the wire: anyone holding it can ask for the token. Its `expiresAt` is when
+ * that code runs out: a sender sends nothing at or after it, so a rate limit whose wait would end there is not waited out. Neither
+ * goes to the REST API, and neither carries the service's login.
+ *
+ * @category models
+ */
+export type DeviceFlowRequest = Data.TaggedEnum<{
+  AskCode: { readonly clientId: string; readonly scope?: string };
+  AskToken: {
+    readonly clientId: string;
+    readonly deviceCode: Redacted.Redacted<string>;
+    readonly expiresAt: DateTime.Utc;
+  };
+}>;
+
+/**
+ * The constructors of `DeviceFlowRequest`.
+ *
+ * @category constructors
+ */
+export const DeviceFlowRequest = Data.taggedEnum<DeviceFlowRequest>();
+
+/**
  * What the `GitHub` service answers: the status, the headers with lowercase names, and the body as GitHub sent its text.
  *
  * @category models
@@ -453,7 +481,8 @@ export class RateLimited extends Schema.TaggedError<
  *
  * `send` answers a request with GitHub's reply, or fails with what the service holds: `GitHubError` or `RateLimited`. The
  * live client and the fake wait out a rate limit inside `send`; a service made by hand need not. `poll` is how often `watch`
- * asks again when the watch gives no `every`. `sendGraphQL` is optional so hand-built REST services still work.
+ * asks again when the watch gives no `every`. `sendGraphQL` is optional so hand-built REST services still work, and so is
+ * `sendDeviceFlow`, which sends the device flow's two requests to GitHub's web host with no login.
  *
  * @category services
  */
@@ -463,6 +492,9 @@ export class GitHub extends Context.Service<
     readonly send: (request: Request) => Effect.Effect<Reply, GitHubError | RateLimited>;
     readonly sendGraphQL?: (
       request: GraphQLRequest,
+    ) => Effect.Effect<Reply, GitHubError | RateLimited>;
+    readonly sendDeviceFlow?: (
+      request: DeviceFlowRequest,
     ) => Effect.Effect<Reply, GitHubError | RateLimited>;
     readonly poll: Duration.Duration;
   }

@@ -1508,6 +1508,9 @@ importers:
 
   kalfa/identity:
     dependencies:
+      '@kalfa/diagnostics':
+        specifier: workspace:*
+        version: link:../diagnostics
       '@kalfa/ledger':
         specifier: workspace:*
         version: link:../ledger

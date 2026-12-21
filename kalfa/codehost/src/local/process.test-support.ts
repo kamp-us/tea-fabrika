@@ -21,7 +21,7 @@ import { RepositoryPath } from "../RepositoryPath.ts";
 import * as Review from "../Review.ts";
 import { Write } from "../Write.ts";
 import * as Local from "./index.ts";
-import { bot, gitSettings, type Host, sqlite } from "./LocalHost.test-support.ts";
+import { bot, gitSettings, type Host, localSettings, sqlite } from "./LocalHost.test-support.ts";
 
 /** The one repository of L9, by the path the host knows it as. */
 export const REPOSITORY = Schema.decodeUnknownSync(RepositoryPath)("local/try");
@@ -45,7 +45,7 @@ export const hostAt = (root: string) =>
         database: sqlite(db),
         repositories: new Map([[REPOSITORY, Context.get(built, Repository)]]),
         writer: bot,
-        settings: withMost(1000),
+        settings: localSettings(withMost(1000)),
       });
     }),
   ).pipe(Layer.orDie);
