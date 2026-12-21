@@ -5,6 +5,7 @@ import { Deferred, Effect, Exit, Option, Queue, Result, Schema, Scope } from "ef
 import { TestClock } from "effect/testing";
 
 import { denied, signals } from "./Control.test-support.ts";
+import { guardFor } from "./Execution.ts";
 import { type ControlRules, Script } from "./index.ts";
 import { lab, nameOf, request } from "./Pause.test-support.ts";
 import { decisions, setup } from "./RoomFlow.test-support.ts";
@@ -573,6 +574,33 @@ it.effect.prop(
       down = false;
       yield* TestClock.adjust("1 minute");
       expect(yield* Queue.take(observed)).toBe(draw.word);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "P4 a closing owner refuses new work without waiting for a resume",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* lab(draw);
+      const owner = yield* f.fake();
+      const { to } = yield* f.fake(nameOf("child"), "public", owner.to);
+      const guard = guardFor(f.runner, { project: f.project, place: f.computer }, f.root).forJob(
+        to,
+        Effect.void,
+      );
+      const input = {
+        id: Program.DeliveryId.make("timer:" + draw.id),
+        metadata: { identity: { _tag: "stamped", senders: [f.guest] } },
+        message: draw.word,
+      };
+      expect(yield* guard.input(input)).toBe(true);
+      if (draw.order) expect((yield* f.control(owner.to, "pause"))._tag).toBe("accepted");
+      yield* owner.fact({ _tag: "closing", process: owner.to.name, id: owner.to.id });
+      expect(yield* f.inspect(to)).toEqual(denied);
+      expect((yield* f.control(to, "resume"))._tag).toBe("refused");
+      expect(yield* guard.input(input)).toBe(false);
     }).pipe(Effect.scoped),
   depth,
 );
