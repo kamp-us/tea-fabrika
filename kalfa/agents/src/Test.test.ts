@@ -351,23 +351,21 @@ it.effect.prop(
         (a) => ({
           ...a,
           turn: (id, prompt) =>
-            a
-              .turn(id, prompt)
-              .pipe(
-                Stream.flatMap((item) =>
-                  "answerer" in item && item.reason === "rule"
-                    ? Stream.make<[Item, Item]>(
-                        {
-                          ...script[0].request,
-                          _tag: "permission_request",
-                          turn: item.turn,
-                          request: item.request,
-                        },
-                        item,
-                      )
-                    : Stream.succeed(item),
-                ),
+            a.turn(id, prompt).pipe(
+              Stream.flatMap((item) =>
+                "answerer" in item && item.reason === "rule"
+                  ? Stream.make<[Item, Item]>(
+                      {
+                        ...script[0].request,
+                        _tag: "permission_request",
+                        turn: item.turn,
+                        request: item.request,
+                      },
+                      item,
+                    )
+                  : Stream.succeed(item),
               ),
+            ),
         }),
         "H5",
       );
