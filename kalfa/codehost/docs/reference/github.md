@@ -19,6 +19,8 @@ It needs `@kalfa/github`, an optional peer. No route, Schema or error of the cli
 | `Options`                            | `{ deliveries?: Stream<Delivery> }`: webhook deliveries the app already checked. See [Watches](#watches).                                                                         |
 | `events`                             | The six webhook events a watch wakes on, to hand `Webhook.verify`.                                                                                                                |
 | `Delivery`                           | What `Webhook.verify(secret, delivery, events)` gives: `{ id, _tag, payload }`.                                                                                                   |
+| `describe(asked, delivery, body)`    | `Effect<Option<Described>>`: what one checked delivery describes. See [What a delivery describes](#what-a-delivery-describes).                                                    |
+| `Described`                          | `{ touches, account?, shows? }`.                                                                                                                                                  |
 | `branchDeletion(grant)`              | `Layer<DeleteBranchWriter, never, GitHub>` with a push grant for the repository.                                                                                                  |
 | `repositoryVariables(grant)`         | `Layer<RepositoryVariables, never, GitHub>`, sent with one grant's secret.                                                                                                        |
 
@@ -115,6 +117,31 @@ read are one read, and nothing is read while the caller does not pull.
 The repository is matched by `repository.full_name` as exact text, as Code hosting's paths are. A delivery whose name
 differs only in letter case wakes nothing, and after a rename only reads of the new name are woken; the poll still
 brings both. No delivery's id or payload goes in a span.
+
+## What a delivery describes
+
+`describe(asked, delivery, body)` says what one delivery tells a listener: where to look, and whom to credit if a read
+then shows the change. It is never the answer. `asked` is the listener's own spelling of the repository the delivery is
+for, `delivery` is what `Webhook.verify` gave, and `body` is the exact bytes it accepted.
+
+- **`touches`** is `{ _tag: "subject", subject }`, a `Subject` to read again, or `{ _tag: "repository", repository }`,
+  every subject of the repository.
+- **`account`** is GitHub's `sender`, an account or the ghost. A `sender` that is missing or does not decode leaves the
+  key out.
+- **`shows`** is a few JSON fields. Some object inside `Subject.read`'s answer holds all of them once the answer shows
+  the change. A detail that does not decode leaves the key out.
+
+| Event                 | `touches`                            | `shows`                                                                        |
+| --------------------- | ------------------------------------ | ------------------------------------------------------------------------------ |
+| `pull_request`        | the `changeRequest` of that number   | `{ _tag, newest, title }`                                                      |
+| `pull_request_review` | the `reviews` of that number         | `{ _tag, reviewer, commit }` of an approval or an ask for changes; else no key |
+| `check_run`           | the `checks` of `check_run.head_sha` | `{ name, state }`, by the table in [Reviews and checks](#reviews-and-checks)   |
+| `status`              | the `checks` of `sha`                | `{ name, state }`, by the same table                                           |
+| `repository`          | the repository                       | no key                                                                         |
+| `repository_ruleset`  | nothing: `describe` gives none       |                                                                                |
+
+A review's state is read in either letter case, since webhooks write it in lower case and the read's route in upper
+case. A number or commit id that no `Subject` can hold gives none too.
 
 ## Host settings
 

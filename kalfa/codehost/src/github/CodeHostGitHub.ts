@@ -591,6 +591,7 @@ export const layer = (
 ): Layer.Layer<Services, never, GitHub.GitHub> => hosting(settings, Option.none(), options);
 
 export { type Delivery, events } from "./Deliveries.ts";
+export { describe, type Described } from "./Described.ts";
 
 // ---------------------------------------------------------------------------------------------------------
 // Access grants: an installation token narrowed to one repository and the asked actions, and the layers that use one
