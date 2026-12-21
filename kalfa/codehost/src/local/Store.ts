@@ -6,7 +6,8 @@
  * A change request's row is the change request without `newest`, which Git's patch set refs hold. A review row holds its change request's
  * id and a check row its repository and commit, so every row is checked against its key when read: a row that does not decode, holds a
  * field it should not, or names another key is `HostUnreadable`, never absence. The tables are made only in an untouched file, and a
- * file that holds other tables is `HostUnreadable`. A throw of the database is `HostUnavailable`: nothing was written.
+ * used file that lacks any of them is `HostUnreadable`; an app's own tables beside them are its business. A throw of the database is
+ * `HostUnavailable`: nothing was written.
  */
 import { CommitId } from "@kalfa/git/CommitId";
 import * as Ref from "@kalfa/git/Ref";
@@ -131,7 +132,7 @@ const sql = <A>(body: () => A): Effect.Effect<A, HostUnavailable | HostUnreadabl
 const TABLES = ["changes", "checks", "reviews"];
 
 /**
- * Opens the store in a database: it makes the tables in an untouched file, and checks that any other file holds them.
+ * Opens the store in a database: it makes the tables in an untouched file, and checks that any used file holds all three.
  *
  * @category constructors
  */

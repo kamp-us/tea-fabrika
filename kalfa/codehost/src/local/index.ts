@@ -99,7 +99,7 @@ export class Reviews extends Context.Service<
 /**
  * A local host over the options' database and repositories: the reads, a writer for host commits, opens and checks, the patch set
  * read and the review stand-in. It holds nothing in memory, so a layer built again over the same files answers the same. It fails
- * `HostUnavailable` when the database cannot be read, and `HostUnreadable` when it holds tables that are not a local host's.
+ * `HostUnavailable` when the database cannot be read, and `HostUnreadable` when a used file lacks the local host's tables.
  *
  * **Details**
  *

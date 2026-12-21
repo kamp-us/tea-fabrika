@@ -28,8 +28,8 @@ const host = Local.layer({
 | `Reviews`        | The service whose `add(id, review)` adds a person's review at one of the change request's patch set commits. It trusts its caller.  |
 
 The layer gives no `CloseWriter` and no `CommentWriter`, so a program that closes or comments does not compile over it.
-It fails `HostUnavailable` when the database cannot be read, and `HostUnreadable` when the file holds tables that are
-not a local host's.
+It fails `HostUnavailable` when the database cannot be read, and `HostUnreadable` when a used file lacks the local
+host's three tables. An app may keep tables of its own in the same file.
 
 ## Where it keeps what
 
