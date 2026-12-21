@@ -1,9 +1,9 @@
-import { createPrivateKey, X509Certificate } from "node:crypto";
-import { lstat, readFile, writeFile } from "node:fs/promises";
+import { createPrivateKey, randomUUID, X509Certificate } from "node:crypto";
+import { link, lstat, open, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:https";
 import { BlockList } from "node:net";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 
 import type { KeyId } from "@kalfa/identity";
 import { EntryId, type Ledger, Revision } from "@kalfa/ledger";
@@ -190,6 +190,54 @@ interface Endpoint {
   readonly name: string;
 }
 
+const temporaryId = Schema.is(Schema.String.check(Schema.isUUID(4)));
+const stat = (path: string) =>
+  lstat(path, { bigint: true }).catch((error: unknown) => {
+    if (Predicate.hasProperty(error, "code") && error.code === "ENOENT") return undefined;
+    throw error;
+  });
+
+// A crash between linking the revision and removing its temporary name leaves
+// two links. Only remove a staging name for this revision and this exact file.
+const inspect = async (path: string) => {
+  const info = await stat(path);
+  if (!info || info.nlink !== 2n || !info.isFile()) return info;
+  const folder = dirname(path);
+  const prefix = basename(path) + ".";
+  for (const name of await readdir(folder)) {
+    if (!name.startsWith(prefix) || !name.endsWith(".tmp")) continue;
+    if (!temporaryId(name.slice(prefix.length, -4))) continue;
+    const other = join(folder, name);
+    const staging = await stat(other);
+    if (staging?.dev === info.dev && staging.ino === info.ino) {
+      await rm(other, { force: true });
+      break;
+    }
+  }
+  return stat(path);
+};
+
+const save = async (path: string, value: typeof Private.Type) => {
+  const staging = path + "." + randomUUID() + ".tmp";
+  try {
+    await writeFile(staging, JSON.stringify(value), { mode: 0o600, flag: "wx", flush: true });
+    // Linking publishes complete contents without replacing a concurrent winner.
+    await link(staging, path);
+  } finally {
+    await rm(staging, { force: true });
+  }
+};
+
+// A retry may have found the complete file before its writer synced the directory.
+const syncDirectory = async (path: string) => {
+  const folder = await open(path, "r");
+  try {
+    await folder.sync();
+  } finally {
+    await folder.close();
+  }
+};
+
 export function projectService(
   host: ProjectHost,
   ledger: Ledger["Service"],
@@ -218,16 +266,13 @@ export function projectService(
     const path = join(folder, host.root + "-" + revision + ".json");
     const ca = yield* Effect.tryPromise({
       try: async () => {
-        const info = await lstat(path).catch((error: unknown) => {
-          if (Predicate.hasProperty(error, "code") && error.code === "ENOENT") return undefined;
-          throw error;
-        });
+        const info = await inspect(path);
         if (info) {
           if (
             !info.isFile() ||
-            info.uid !== process.geteuid?.() ||
-            (info.mode & 0o077) !== 0 ||
-            info.nlink !== 1
+            info.uid !== BigInt(process.geteuid?.() ?? -1) ||
+            (info.mode & 0o077n) !== 0n ||
+            info.nlink !== 1n
           )
             throw new Error("private authority required");
           return Schema.decodeUnknownSync(
@@ -251,7 +296,7 @@ export function projectService(
           key: fresh.private,
           cert: fresh.cert,
         };
-        await writeFile(path, JSON.stringify(value), { mode: 0o600, flag: "wx", flush: true });
+        await save(path, value);
         return value;
       },
       catch: storage,
@@ -267,6 +312,7 @@ export function projectService(
       }))
     )
       return yield* trust();
+    if (create) yield* Effect.tryPromise({ try: () => syncDirectory(folder), catch: storage });
     const publish = create
       ? ledger
           .append(
