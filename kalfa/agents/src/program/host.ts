@@ -296,10 +296,28 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
     live.session = session.id;
     return session.id;
   });
+  const confirmed = Effect.fnUntraced(function* (b: Binding) {
+    if (b.request._tag === "prompt") yield* ended(b);
+    else yield* configured(b);
+  });
+  // A dispatch can outlive a failed attachment write, before the session
+  // shows a pending turn. A lost receipt is safe only with a saved result.
+  const outstanding = Effect.fnUntraced(function* (b: Binding, id: SessionId) {
+    const name = key(b);
+    for (const { binding } of yield* log.admissions(b.start)) {
+      if (binding.reference === b.reference || key(binding) !== name) continue;
+      if (yield* log.savedReply(binding.reference)) continue;
+      if (!(yield* log.dispatched(binding.reference))) continue;
+      if ((yield* log.session(binding)) !== id) return yield* new UnknownTurn();
+      yield* checked(binding);
+      yield* confirmed(binding);
+    }
+  });
   const eligible = Effect.fnUntraced(function* (b: Binding, id: SessionId) {
     const args = yield* checked(b);
     yield* verify(b, "reopen");
     const saved = yield* read(book, id);
+    yield* outstanding(b, id);
     const current = yield* whereis(args.human, "@" + args.name);
     if (!Option.exists(current, (entry) => entry.id === b.start)) return yield* new NoSession();
     const options = host.open(b);
@@ -325,9 +343,7 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
       return yield* new NoSession();
 
     const options = yield* eligible(b, id);
-    // A dispatch alone cannot prove which conversation handled the request.
-    if (b.request._tag === "prompt") yield* ended(b);
-    else yield* configured(b);
+    yield* confirmed(b);
 
     // Close the old handle before reusing its id. Its finalizer must never
     // run against the connection we are about to acquire.
