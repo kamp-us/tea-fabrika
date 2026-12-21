@@ -52,9 +52,7 @@ const note = { type: "note", body: null };
 const stamped = (...senders: Array<Sender>) => ({
   identity: {
     _tag: "stamped",
-    senders: senders.map((sender) =>
-      sender._tag === "hands" ? { ...sender, _tag: "computer" } : sender,
-    ),
+    senders: senders,
   },
 });
 

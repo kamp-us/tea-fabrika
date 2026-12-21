@@ -43,7 +43,7 @@ const goes = (keys: ReadonlyArray<number>, signer: number, named: number): Reado
 // R1. Plant: take out every key K let in, of any kind ((a) goes out); take out every key of K's human ((b) goes out); take out only keys of kind `window` ((c));
 // drop the in check from the cascade ((z): W is swept again under D); record the key named as the signer.
 it.effect.prop(
-  "R1 revoke: after a revoke of K, K is out revoked by the signer with K named, every key that was in, of kind window, agent, hands or command and let in by K is out with K named, a key already out keeps its first reason, and every other key is as it was",
+  "R1 revoke: after a revoke of K, K is out revoked by the signer with K named, every key that was in, of kind window, agent, computer or command and let in by K is out with K named, a key already out keeps its first reason, and every other key is as it was",
   { scene: sceneTexture },
   ({ scene }) =>
     Effect.sync(() => {
@@ -86,7 +86,7 @@ it.effect.prop(
           moves: [revoke(N.D, N.W), revoke(N.L, N.D)],
           out: [...goes([N.W], N.D, N.W), ...goes([N.D, N.H, N.X, N.Q], N.L, N.D)],
         },
-        // (z), the other way round in time: H, a hands key of D's, by name by L, and then D by L.
+        // (z), the other way round in time: H, a computer key of D's, by name by L, and then D by L.
         {
           name: "H by name, then D",
           moves: [revoke(N.L, N.H), revoke(N.L, N.D)],

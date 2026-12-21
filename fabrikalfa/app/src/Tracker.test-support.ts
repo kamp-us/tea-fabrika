@@ -157,7 +157,7 @@ export const world = Effect.fnUntraced(function* (many = true) {
       value = plan(""),
     ) =>
       host.recordPlan(binding(send), { ticket, expected, plan: value }).pipe(Effect.provide(live));
-    return { delivery, binding, live, rows, activate, fileTicket, runFile, runRead, record };
+    return { rows, activate, fileTicket, runFile, runRead, record, binding, delivery, live };
   };
   return { connect, deny, origin, door, clear: () => denied.clear() };
 });

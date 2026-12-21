@@ -11,7 +11,7 @@ const Json = Schema.fromJsonString(Sender);
 
 // Q10. Plant: rename `actsFor` to `for`; make an agent's `key` required (the no-key line is red).
 it.effect.prop(
-  "Q10 wire: a window, hands, command and agent sender, and an agent with no key, each encodes to JSON and decodes back to an equal value, and the fields across the four cases are exactly key, actsFor, id and name",
+  "Q10 wire: a window, computer, command and agent sender, and an agent with no key, each encodes to JSON and decodes back to an equal value, and the fields across the four cases are exactly key, actsFor, id and name",
   {
     pair: pairs,
     human: idText(1, 64),
@@ -25,7 +25,7 @@ it.effect.prop(
 
       const senders = [
         Sender.cases.window.make({ key, actsFor }),
-        Sender.cases.hands.make({ key, actsFor }),
+        Sender.cases.computer.make({ key, actsFor }),
         Sender.cases.command.make({ key, actsFor }),
         Sender.cases.agent.make({ id, name, actsFor, key }),
         Sender.cases.agent.make({ id, name, actsFor }),
@@ -54,7 +54,7 @@ it.effect.prop(
       expect(Object.keys(Sender.cases).toSorted(), "the four kinds").toEqual([
         "agent",
         "command",
-        "hands",
+        "computer",
         "window",
       ]);
     }),

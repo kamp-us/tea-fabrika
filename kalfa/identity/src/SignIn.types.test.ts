@@ -57,7 +57,7 @@ const signInTypes = (
   expectTypeOf(secrets).toEqualTypeOf<Effect.Effect<SignIn.Proof, SecretMissing, MaySignWith>>();
 
   // The four kinds, and an agent with and without a key.
-  expectTypeOf<Sender["_tag"]>().toEqualTypeOf<"window" | "hands" | "command" | "agent">();
+  expectTypeOf<Sender["_tag"]>().toEqualTypeOf<"window" | "computer" | "command" | "agent">();
   const keyed = Sender.cases.agent.make({ id: agent, name, actsFor: human, key });
   const keyless = Sender.cases.agent.make({ id: agent, name, actsFor: human });
   // @ts-expect-error a window sender always has its key

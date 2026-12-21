@@ -16,6 +16,8 @@ import { ProgramVersion } from "@kalfa/os/version";
 import { Process } from "@kalfa/program";
 import { Equal, Option, Redacted, Result, Schema } from "effect";
 
+import { applyCriterion, changes, open, outcomes } from "./Criteria.ts";
+
 export const strict = { onExcessProperty: "error" } as const;
 export class TicketFailure extends Schema.TaggedError<TicketFailure>()("TicketFailure", {
   reason: Schema.Literals(["unavailable", "invalid", "denied"]),
@@ -54,6 +56,7 @@ export const Mutation = Schema.TaggedUnion({
   assign: { ...field, assignee: Person },
   unassign: field,
   if_empty: { brief, job: Job },
+  ...changes,
   file: { expected: Schema.Literal(0), contents: Schema.toType(contents) },
   recordPlan: { ticket: Positive, expected: Positive, plan },
 });
@@ -70,6 +73,7 @@ const Saved = Schema.Struct({
   ...numbers,
   mutation: Mutation,
   result: Schema.TaggedUnion({
+    ...outcomes,
     filed: numbers,
     recorded: numbers,
     assigned: { ...numbers, assignee: Person },
@@ -103,14 +107,7 @@ function initial(ticket: number, value: typeof contents.Type): Brief {
     status: "triage",
     assignmentVersion: 1,
     links: [],
-    criteria: value.criteria.map((words, index) => ({
-      id: index + 1,
-      version: 1,
-      words,
-      opening: 1,
-      state: "open",
-      evidence: [],
-    })),
+    criteria: value.criteria.map((words, index) => open(index + 1, words)),
   };
 }
 
@@ -122,7 +119,7 @@ export function ticketOf(history: History, mutation: Mutation) {
 function assignment(
   current: Brief,
   checked: Checked,
-  mutation: Exclude<Mutation, { _tag: "file" | "recordPlan" }>,
+  mutation: Extract<Mutation, { _tag: "assign" | "unassign" | "if_empty" }>,
 ): { brief: Brief; result: Saved["result"] } {
   const { ticket, revision, assignee, assignmentVersion } = current;
   const expected = Mutation.guards.if_empty(mutation) ? mutation.brief : mutation.expected;
@@ -179,13 +176,18 @@ export function decide(history: History, checked: Checked, mutation: Mutation) {
         },
         result: { _tag: "recorded", ...numbers },
       };
-    } else {
+    } else if (Mutation.isAnyOf(["assign", "unassign", "if_empty"])(mutation)) {
       if (
         Mutation.guards.if_empty(mutation) &&
         !Equal.equals(history.revisions.get(ticket)?.get(mutation.brief.revision), mutation.brief)
       )
         return;
       next = assignment(current.brief, checked, mutation);
+    } else {
+      if (Mutation.guards.add(mutation) && previous !== mutation.expected) return;
+      const edited = applyCriterion(current.brief, checked, mutation);
+      if (!edited) return;
+      next = edited;
     }
   }
   const revision = next.brief.revision;

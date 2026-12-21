@@ -454,7 +454,7 @@ export const gateProbes = (s: LinkScene): ReadonlyArray<LProbe> => {
   const kinds: ReadonlyArray<readonly [string, number]> = [
     ["window", N.W],
     ["agent, a keyed agent's", N.A],
-    ["hands", N.H],
+    ["computer", N.H],
     ["command", N.C],
     ["recovery", N.S],
   ];

@@ -1,8 +1,11 @@
-import { type CodeHost, Errors, type RepositoryPath } from "@kalfa/codehost";
-import type { CommitId } from "@kalfa/git/CommitId";
+import { ChangeRequest, type CodeHost, Errors, type RepositoryPath } from "@kalfa/codehost";
+import { CommitId } from "@kalfa/git/CommitId";
 import * as Ref from "@kalfa/git/Ref";
 import type { Repository } from "@kalfa/git/Repository";
-import { Context, Effect, Option, Redacted } from "effect";
+import type { ProjectId } from "@kalfa/identity";
+import type { Transaction } from "@kalfa/ledger";
+import { Process } from "@kalfa/program";
+import { Context, Effect, Option, Redacted, type Result, Schema } from "effect";
 
 type Path = RepositoryPath.RepositoryPath;
 type Acquire = Effect.Effect<
@@ -51,4 +54,33 @@ export class BranchHosts extends Context.Service<
       acquire: (path) => (path === repository ? acquire : Effect.fail(missing)),
     });
   };
+}
+
+export const Cleanup = Schema.Struct({
+  change: ChangeRequest.ChangeRequestId,
+  branch: Ref.BranchName,
+  expected: CommitId,
+});
+const Owned = Schema.Struct({ ...Cleanup.fields, writer: Process.Id });
+
+/** An opt-in runner service. Read the last confirmed writer commit in this transaction.
+ * Withhold ownership while a write is unresolved or superseded. */
+export class CleanupHosts extends Context.Service<
+  CleanupHosts,
+  {
+    readonly owned: (
+      tx: Transaction,
+      project: ProjectId,
+      change: ChangeRequest.ChangeRequestId,
+    ) => Result.Result<Option.Option<typeof Owned.Type>, Errors.HostUnreadable>;
+    readonly host: CodeHost.CodeHost["Service"];
+    readonly acquire: (
+      repository: Path,
+    ) => Effect.Effect<
+      CodeHost.DeleteBranchWriter["Service"],
+      Errors.HostUnavailable | Errors.HostRefused
+    >;
+  }
+>()("@kalfa/os/CleanupHosts") {
+  static readonly Owned = Owned;
 }

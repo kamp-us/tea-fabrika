@@ -16,7 +16,7 @@ export const Kind = Schema.Literals([
   "human",
   "window",
   "agent",
-  "hands",
+  "computer",
   "command",
   "passkey",
   "recovery",
@@ -64,7 +64,7 @@ export type State = typeof State.Type;
  */
 export interface Key {
   readonly id: KeyId;
-  readonly kind: Kind;
+  readonly kind: Kind | "hands";
   readonly human: HumanId;
   readonly origin: Origin;
   readonly state: State;
@@ -97,7 +97,7 @@ export interface Human {
  *
  * @category models
  */
-export const OwnKind = Schema.Literals(["human", "window", "hands", "command"]);
+export const OwnKind = Schema.Literals(["human", "window", "computer", "command"]);
 
 export type OwnKind = typeof OwnKind.Type;
 
@@ -121,8 +121,17 @@ export type Brings = typeof Brings.Type;
  */
 export const InviteState = Schema.TaggedUnion({
   open: {},
-  accepted: { key: KeyId, kind: OwnKind, sheet: Schema.Option(KeyId) },
-  granted: { key: KeyId, kind: OwnKind, sheet: Schema.Option(KeyId), grantedBy: KeyId },
+  accepted: {
+    key: KeyId,
+    kind: Schema.Union([OwnKind, Schema.Literal("hands")]),
+    sheet: Schema.Option(KeyId),
+  },
+  granted: {
+    key: KeyId,
+    kind: Schema.Union([OwnKind, Schema.Literal("hands")]),
+    sheet: Schema.Option(KeyId),
+    grantedBy: KeyId,
+  },
 });
 
 export type InviteState = typeof InviteState.Type;
@@ -136,7 +145,7 @@ export type InviteState = typeof InviteState.Type;
 export interface Invite {
   readonly id: KeyId;
   readonly human: HumanId;
-  readonly brings: Brings;
+  readonly brings: Brings | { readonly _tag: "ownKey"; readonly kind: "hands" };
   readonly invitedBy: KeyId;
   /** The `keptAt` of its `invited` change, in milliseconds since 1970. */
   readonly invitedAt: number;

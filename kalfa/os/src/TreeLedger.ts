@@ -79,7 +79,7 @@ const decodeMember = Schema.decodeUnknownResult(Schema.toCodecJson(Kept.Kept), s
 export const take = (project: Project | undefined, row: Entry) =>
   Result.gen(function* () {
     const kept = yield* Result.mapError(decodeMember(row.body), unavailable);
-    const change = yield* Result.mapError(Change.read(kept.signed.body), unavailable);
+    const change = yield* Result.mapError(Change.readKept(kept.signed.body), unavailable);
     if (change._tag !== row.type || Identity.entryId(kept.signed) !== row.id)
       return yield* Result.fail(unavailable());
     return yield* Result.mapError(

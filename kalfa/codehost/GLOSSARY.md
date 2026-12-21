@@ -209,7 +209,7 @@ saw it, or made when the caller says it is new. A Worker makes its commits this 
 _Avoid_: push, upload, save, commit through the API, remote commit
 
 **Write**:
-An ask that changes something on the host, as a value. It can make a host commit, post a comment, open a change
+An ask that changes something on the host, as a value. It can make a host commit, delete a branch, post a comment, open a change
 request, close one, post a close note, or post a check. It may fail as any write does, and
 only "may have applied" means something may have changed.
 _Avoid_: mutation, command, action (an access grant's word), request
@@ -218,6 +218,10 @@ _Avoid_: mutation, command, action (an access grant's word), request
 The service that makes host commits on one host. A host that makes none gives no commit writer, so a program that commits over it does
 not compile. An app records host commits by wrapping it.
 _Avoid_: committer, writer (one for every kind), commits service
+
+**Delete branch writer**:
+The service that removes one branch after checking its expected commit.
+_Avoid_: generic writer, close writer, cleanup job
 
 **Comment writer**:
 The service that posts comments on one host, as the commit writer makes host commits.

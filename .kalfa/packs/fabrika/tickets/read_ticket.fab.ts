@@ -2,6 +2,28 @@ import { Program, State } from "@kalfa/program";
 
 const { Schema } = Program;
 export const Positive = Program.PositiveInt;
+const Words = Program.NonBlankString;
+const target = { ticket: Positive, criterion: Positive, opening: Positive };
+const subject = { ...target, project: Words, version: Positive };
+const Evidence = Schema.Struct({
+  ...subject,
+  kind: Words,
+  source: Words,
+  reference: Words,
+});
+const line = { id: Positive, words: Words, version: Positive, opening: Positive };
+const dropped = { person: Words, reason: Words };
+const Open = Schema.Struct({ ...line, state: Schema.Literal("open"), evidence: Schema.Tuple([]) });
+const Criterion = Schema.Union([
+  Open,
+  Schema.Struct({ ...line, state: Schema.Literal("met"), evidence: Schema.Tuple([Evidence]) }),
+  Schema.Struct({
+    ...line,
+    state: Schema.Literal("dropped"),
+    evidence: Schema.Tuple([]),
+    ...dropped,
+  }),
+]);
 const Id = Schema.NonEmptyString;
 export const Person = Schema.TaggedUnion({ human: { id: Id }, agent: { id: Id, owner: Id } });
 const Link = Schema.TaggedUnion({
@@ -12,14 +34,6 @@ const Link = Schema.TaggedUnion({
   related: { ticket: Positive },
   provider: { provider: Id, id: Id, address: Id },
   change: { repository: Id, id: Id, address: Id },
-});
-const Criterion = Schema.Struct({
-  id: Positive,
-  words: Id,
-  version: Positive,
-  opening: Positive,
-  state: Schema.Literals(["open", "met", "dropped"]),
-  evidence: Schema.Array(Schema.Struct({ kind: Id, reference: Id })),
 });
 const Part = Schema.Struct({
   text: Program.NonBlankString,
@@ -50,7 +64,7 @@ export const brief = Schema.Struct({
   body: Schema.String,
   bodyVersion: Positive,
   criteria: Schema.Array(Criterion),
-  status: Schema.Literals(["triage", "in_progress"]),
+  status: Schema.Literals(["triage", "in_progress", "done"]),
   assignmentVersion: Positive,
   assignee: Schema.optionalKey(Person),
   links: Schema.Array(Link),

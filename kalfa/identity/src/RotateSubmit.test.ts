@@ -133,7 +133,7 @@ it.effect.prop(
       const name = ctx.agentNames[0] ?? expect.fail("an agent name");
       const stamps: ReadonlyArray<Sender | undefined> = [
         Sender.cases.window.make({ key, actsFor }),
-        Sender.cases.hands.make({ key, actsFor }),
+        Sender.cases.computer.make({ key, actsFor }),
         Sender.cases.command.make({ key, actsFor }),
         Sender.cases.agent.make({ id, name, actsFor, key }),
         Sender.cases.agent.make({ id, name, actsFor }),
@@ -141,7 +141,7 @@ it.effect.prop(
       ];
       const signed = [
         createdSigned(ctx),
-        ...(["human", "window", "agent", "hands", "command"] as const).map((kind, index) =>
+        ...(["human", "window", "agent", "computer", "command"] as const).map((kind, index) =>
           signedMove(ctx, { _: "grant", signer: 0, target: 10 + index, kind }),
         ),
         signedMove(ctx, { _: "revoke", signer: 0, target: 11 }),

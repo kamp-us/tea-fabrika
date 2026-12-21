@@ -281,6 +281,7 @@ const serviceTypes = (layer: ReturnType<typeof MemoryHost.layer>) => {
     Layer.Layer<
       | CodeHost.CodeHost
       | CodeHost.CommitWriter
+      | CodeHost.DeleteBranchWriter
       | CodeHost.CommentWriter
       | CodeHost.OpenWriter
       | CodeHost.CloseWriter
@@ -434,6 +435,7 @@ const forgeTypes = ({ layer, on, text }: ForgeParts) => {
   expectTypeOf<keyof typeof Codehost.CodeHost>().toEqualTypeOf<
     | "CodeHost"
     | "CommitWriter"
+    | "DeleteBranchWriter"
     | "CommentWriter"
     | "OpenWriter"
     | "CloseWriter"
@@ -674,4 +676,23 @@ const postCheckTypes = ({ host, repository }: Parts, commit: CommitId, post: Che
 
 it("PC8 type: posting a check has the exact answer, errors and sole writer requirement", () => {
   expectTypeOf(postCheckTypes).toBeFunction();
+});
+
+const deletion = (writer: CodeHost.DeleteBranchWriter["Service"], ask: HostCommit.HostCommit) => {
+  const write = Write.Write.deleteBranch(ask.repository, ask.on.branch, ask.on.parent);
+  expectTypeOf(writer.write(write)).toEqualTypeOf<
+    Effect.Effect<void, Repository.RefMoved | Errors.HostUnreadable | Errors.WriteError>
+  >();
+  return [
+    // @ts-expect-error a deletion always names the expected commit
+    Write.Write.deleteBranch(ask.repository, ask.on.branch),
+    // @ts-expect-error a commit has a separate writer
+    writer.write(Write.Write.commit(ask)),
+    // @ts-expect-error the public fields are no deletion
+    writer.write({ ...write }),
+  ];
+};
+
+it("D1 type: deletion requires its own writer and expected commit", () => {
+  expectTypeOf(deletion).toBeFunction();
 });

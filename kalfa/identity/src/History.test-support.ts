@@ -104,17 +104,17 @@ export const contextFor = (scene: Scene): Ctx => ({
 
 // ---- bodies: the exact text of a change, written by this file
 
-export type GrantKind = "human" | "window" | "agent" | "hands" | "command";
+export type GrantKind = "human" | "window" | "agent" | "computer" | "command";
 
 export const GRANT_KINDS: ReadonlyArray<GrantKind> = [
   "human",
   "window",
   "agent",
-  "hands",
+  "computer",
   "command",
 ];
 
-const CLIENT_KINDS: ReadonlyArray<Kind> = ["window", "agent", "hands", "command"];
+const CLIENT_KINDS: ReadonlyArray<Kind> = ["window", "agent", "computer", "command"];
 
 /** The ways a body can be a change and not its one text. */
 export const FORMS = [
@@ -836,7 +836,7 @@ const GRANTS: ReadonlyArray<Move> = [
   grant(N.D, N.L, "human"),
   grant(N.D, N.W, "window"),
   grant(N.L, N.A, "agent"),
-  grant(N.D, N.H, "hands"),
+  grant(N.D, N.H, "computer"),
   grant(N.L, N.C, "command"),
   grant(N.D, N.X, "window"),
   grant(N.D, N.P, "human"),
@@ -845,7 +845,7 @@ const GRANTS: ReadonlyArray<Move> = [
   grant(N.D, N.R, "human"),
   grant(N.R, N.R1, "window"),
   grant(N.R, N.R2, "agent"),
-  grant(N.R, N.R3, "hands"),
+  grant(N.R, N.R3, "computer"),
   grant(N.R, N.R4, "command"),
   grant(N.D, N.Q, "window"),
 ];
@@ -1066,7 +1066,7 @@ export const raceAt = (
       return {
         prep: [],
         first: { _: "grant", signer, target: freshAfter(model, 0), kind: "window" },
-        second: { _: "grant", signer, target: freshAfter(model, 1), kind: "hands" },
+        second: { _: "grant", signer, target: freshAfter(model, 1), kind: "computer" },
       };
     case "c3: two humans revoke each other": {
       const other = model.rows.find(

@@ -4,8 +4,10 @@ Tickets as a person sees them: filing, triage, statuses, assignees, parent and b
 questions put to a person. Its words are Linear's, with "ticket" for Linear's "issue", the way other contexts take
 GitHub's. [Pipeline](../fabrika/GLOSSARY.md) owns the plan on a ticket. Carrying a question to chat belongs to Conversation.
 
-The [Fabrika pack](../../.kalfa/packs/fabrika/tickets/) can file, read, assign and unassign a ticket locally.
-The [project host](../../fabrikalfa/app/src/Tracker.ts) records a plan and keeps pending updates.
+The [Fabrika pack](../../.kalfa/packs/fabrika/tickets/) can file, read, assign and unassign a ticket locally, record evidence,
+drop a criterion and reopen one.
+The [project host](../../fabrikalfa/app/src/Tracker.ts) records a plan, adds and rewords criteria,
+and keeps each close and pending update.
 The remaining operations are planned. The "today's name" notes refer to the tracker in `frozen/`.
 
 ## Language

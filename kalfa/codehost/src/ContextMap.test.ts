@@ -60,6 +60,7 @@ interface ForgeParts {
 type Needs =
   | CodeHost.CodeHost
   | CodeHost.CommitWriter
+  | CodeHost.DeleteBranchWriter
   | CodeHost.CommentWriter
   | CodeHost.OpenWriter
   | CodeHost.CloseWriter
@@ -110,6 +111,7 @@ const nothingHeld: Read.Reads = {
 // (k) The fixed list of read, write and control keys, together with the post check writer tested below.
 const existingKeys: ReadonlyArray<Swapped> = [
   used(CodeHost.CodeHost, () => CodeHost.make(nothingHeld, readSettings)),
+  used(CodeHost.DeleteBranchWriter, () => ({ write: () => Effect.die("forged") })),
   used(CodeHost.CommitWriter, () => ({ write: () => Effect.die("forged") })),
   used(CodeHost.CommentWriter, () => ({ write: () => Effect.die("forged") })),
   used(CodeHost.OpenWriter, () => ({ write: () => Effect.die("forged") })),
@@ -260,6 +262,27 @@ it.effect.prop(
               "made",
             );
             expect(heldCount(end), `${label}: on the real host`).toBe(heldCount(start) + 1);
+          },
+        },
+        {
+          label: "a host with a branch to delete",
+          host: seeded(commitWorlds.seed),
+          action: CodeHost.DeleteBranchWriter.use((writer) =>
+            writer.write(
+              Write.Write.deleteBranch(
+                commitWorlds.repository,
+                commitWorlds.branches.x,
+                commitWorlds.c1,
+              ),
+            ),
+          ),
+          landed: (label, start, end, got) => {
+            expect(valueOf(got), label).toBeUndefined();
+            const { repository, branches } = commitWorlds;
+            const before = HashMap.getUnsafe(start.repositories, repository).branches;
+            const after = HashMap.getUnsafe(end.repositories, repository).branches;
+            expect(HashMap.has(before, branches.x), label).toBe(true);
+            expect(after, label).toEqual(HashMap.remove(before, branches.x));
           },
         },
         {
