@@ -430,22 +430,15 @@ export const world = Effect.fnUntraced(function* (
     Effect.sync(() => {
       outage = { id, after };
     });
-  /** Wait until the failed read happened and the runner ended the step that met it, or its process. */
+  /** Wait until the failed read happened and the runner saved the step that met it. A runner that died of it never does. */
   const failed = (to: { readonly name: string; readonly id: string }) =>
-    Effect.gen(function* () {
-      yield* Queue.take(struck);
-      yield* observe(
-        journal(to),
-        Effect.all([records(to), rows(Process.Name.make(to.name))]),
-        ([all, life]) => {
-          const tags = all.map((r) => (r["msg"] as { _tag?: string } | undefined)?._tag);
-          return (
-            tags.lastIndexOf("step_ok") > tags.lastIndexOf("fired") ||
-            life.some((row) => row.type === "exited" || row.type === "released")
-          );
-        },
-      );
-    });
+    Effect.andThen(
+      Queue.take(struck),
+      observe(journal(to), records(to), (all) => {
+        const tags = all.map((r) => (r["msg"] as { _tag?: string } | undefined)?._tag);
+        return tags.lastIndexOf("step_ok") > tags.lastIndexOf("fired");
+      }),
+    );
   /** Wait until `total` calls reached a provider. */
   const called = (total: number) =>
     Effect.gen(function* () {

@@ -135,23 +135,26 @@ it.effect.prop(
   times,
 );
 
-// O12. Plant: leave the recheck unset when a read fails, and the active half is red; let the failure be a defect before the first
-// activation, and the other half is red.
+// O12. Plants: leave the recheck unset when a read fails, and both halves are red; let the failure be a defect before the first
+// activation, and the half that has not started is red.
 it.effect.prop(
   "O12 property: one failed read during a recheck, before or after the first activation, neither ends the wait nor moves its deadline: a serving replacement in time resumes it once, and none ends it with BindingExpired",
-  { ...draws, serves: bit, after: Arbitrary.schema(Schema.Literals([0, 1])) },
-  ({ serves, after, ...draw }) =>
+  { ...draws, after: Arbitrary.schema(Schema.Literals([0, 1])) },
+  ({ after, ...draw }) =>
     Effect.forEach(
-      [true, false],
-      (active) =>
+      [true, false].flatMap((active) => [true, false].map((serves) => ({ active, serves }))),
+      ({ active, serves }) =>
         Effect.scoped(
           Effect.gen(function* () {
             const f = yield* world(draw, { wait, recheck });
             const leaf = draw.order ? ("i1" as const) : ("i2" as const);
             const { job, ends } = yield* waiting(f, leaf, active);
+            // An active script's own timer fires here once, so only the wait's recheck is left to resume the job.
+            yield* TestClock.adjust(Duration.seconds(12));
+            yield* f.handled(job.to, active ? 2 : 1);
             yield* f.fail(job.to.id, after);
             yield* TestClock.adjust(recheck);
-            yield* f.failed(job.to);
+            yield* Effect.raceFirst(f.failed(job.to), pause);
             if (serves) {
               yield* f.start("svc");
               yield* TestClock.adjust(recheck);
