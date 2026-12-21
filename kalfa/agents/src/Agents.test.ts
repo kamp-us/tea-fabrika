@@ -33,6 +33,9 @@ it.effect.prop(
       const session = yield* agents.open(input);
       expect(session).toStrictEqual({
         id: session.id,
+        remote: p.remote,
+        serversHash: expect.stringMatching(/^[0-9a-f]{64}$/),
+        permissions: input.permissions,
         harness: input.harness,
         folder: input.folder,
         model: { typed: null, resolved: null },
