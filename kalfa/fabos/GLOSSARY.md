@@ -39,8 +39,9 @@ The point when a **program version** becomes the project's choice for new work.
 _Avoid_: approval, installation
 
 **External installer**:
-The one tool outside the project **computer** that applies every host change. The project authorizes ordinary
-deployments, and the **host owner** authorizes first installation and emergency repair.
+The one tool outside the project **computer** for all host changes, including ordinary deployments the project
+authorizes. On this project's existing service, the project owner may approve one exact release to install the
+first **deployment policy** and its release handler.
 _Avoid_: deployment program, repair tool
 
 **Host owner**:
