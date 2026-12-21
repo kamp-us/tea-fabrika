@@ -7,7 +7,16 @@ import type * as CommitEdit from "@kalfa/git/CommitEdit";
 import type { CommitId } from "@kalfa/git/CommitId";
 import type * as Ref from "@kalfa/git/Ref";
 import type * as Repository from "@kalfa/git/Repository";
-import { Context, Effect, Layer, Option, type Ref as EffectRef, Result } from "effect";
+import {
+  Context,
+  Duration,
+  Effect,
+  Layer,
+  Option,
+  type Ref as EffectRef,
+  Result,
+  type Stream,
+} from "effect";
 
 import type * as Author from "./Author.ts";
 import * as ChangeRequest from "./ChangeRequest.ts";
@@ -16,6 +25,7 @@ import type * as Comment from "./Comment.ts";
 import type * as Errors from "./Errors.ts";
 import type * as HostAccount from "./HostAccount.ts";
 import * as HostCommit from "./HostCommit.ts";
+import type * as HostSettings from "./HostSettings.ts";
 import { Check, type Review } from "./index.ts";
 import * as Codehost from "./index.ts";
 import { writerOf } from "./internal/write.ts";
@@ -221,11 +231,14 @@ const inputTypes = (
   };
 
   // The service takes the settings' values and no bare number.
-  expectTypeOf(CodeHost.make(reads, values)).toEqualTypeOf<CodeHost.CodeHost["Service"]>();
+  const polled = CodeHost.Watching.Polled(Duration.seconds(1));
+  expectTypeOf(CodeHost.make(reads, values, polled)).toEqualTypeOf<CodeHost.CodeHost["Service"]>();
 
   const refused = [
     // @ts-expect-error a number is no `Most`: only a value that passed the setting reaches `make`
-    CodeHost.make(reads, { most: 500 }),
+    CodeHost.make(reads, { most: 500 }, polled),
+    // @ts-expect-error a host says how it watches: `make` takes no service without it
+    CodeHost.make(reads, values),
     // @ts-expect-error an optional key may be left out, never given as undefined (exactOptionalPropertyTypes)
     new ChangeRequest.Filter({ source: undefined }),
     // @ts-expect-error a `Merged` holds the commit it was merged as
@@ -237,12 +250,13 @@ const inputTypes = (
   return [badOne, badList, refused];
 };
 
-// T4. Plant: put `update` or `write` on `CodeHost`, and the shape line fails; put `trouble` on a writer, and its shape line fails; give the memory host's
+// T4. Plant: put `update` or `write` on `CodeHost`, or leave `watch` off it, and the shape line fails; put `trouble` on a writer, and its shape line fails; give the memory host's
 // layer a requirement, or leave a writer out of it, and the layer line fails; make `writerOf` give anything but a writer of its kind, and its line fails;
 // leave `HostUnreadable` out of a commit's failures, and the commit writer's line fails.
 const serviceTypes = (layer: ReturnType<typeof MemoryHost.layer>) => {
   expectTypeOf<CodeHost.CodeHost["Service"]>().toEqualTypeOf<{
     readonly get: <A>(read: Read.Read<A>) => Effect.Effect<A, Errors.ReadError>;
+    readonly watch: <A>(read: Read.Read<A>) => Stream.Stream<A, Errors.ReadError>;
   }>();
   expectTypeOf<CodeHost.CommitWriter["Service"]>().toEqualTypeOf<{
     readonly write: (
@@ -442,6 +456,7 @@ const forgeTypes = ({ layer, on, text }: ForgeParts) => {
     | "CloseNoteWriter"
     | "PostCheckWriter"
     | "RepositoryVariables"
+    | "Watching"
     | "make"
   >();
   expectTypeOf<keyof CodeHost.CommitWriter["Service"]>().toEqualTypeOf<"write">();
@@ -592,7 +607,7 @@ it("T3 type: an object of the typed functions is Reads with no cast, and a wrong
   expectTypeOf(inputTypes).toBeFunction();
 });
 
-it("T4 type: CodeHost is exactly get, each writer exactly a write of its own kind, writerOf gives a writer of its kind, and the memory host's layer is a Layer of CodeHost, every writer and MemoryHost with no error and no requirement", () => {
+it("T4 type: CodeHost is exactly get and watch, each writer exactly a write of its own kind, writerOf gives a writer of its kind, and the memory host's layer is a Layer of CodeHost, every writer and MemoryHost with no error and no requirement", () => {
   // type: checked by tsc; the helper holds the lines.
   expectTypeOf(serviceTypes).toBeFunction();
 });
@@ -695,4 +710,70 @@ const deletion = (writer: CodeHost.DeleteBranchWriter["Service"], ask: HostCommi
 
 it("D1 type: deletion requires its own writer and expected commit", () => {
   expectTypeOf(deletion).toBeFunction();
+});
+
+// CW1. Plant: type `watch` as `<A>(read: Read<A>) => Stream<unknown, ReadError>`, and each answer line fails; widen its error, and every line
+// fails; make the read's private member public, and the forged line compiles.
+const watchTypes = (
+  host: CodeHost.CodeHost["Service"],
+  id: ChangeRequest.ChangeRequestId,
+  repository: RepositoryPath.RepositoryPath,
+  filter: ChangeRequest.Filter,
+  commit: CommitId,
+  issue: Issue.IssueId,
+  issueFilter: Issue.Filter,
+  commentFilter: Comment.Filter,
+) => {
+  expectTypeOf(host.watch(Read.Read.changeRequest(id))).toEqualTypeOf<
+    Stream.Stream<Option.Option<ChangeRequest.ChangeRequest>, Errors.ReadError>
+  >();
+  expectTypeOf(host.watch(Read.Read.changeRequests(repository, filter))).toEqualTypeOf<
+    Stream.Stream<ReadonlyArray<ChangeRequest.ChangeRequest>, Errors.ReadError>
+  >();
+  expectTypeOf(host.watch(Read.Read.reviews(id))).toEqualTypeOf<
+    Stream.Stream<Review.ReviewList, Errors.ReadError>
+  >();
+  expectTypeOf(host.watch(Read.Read.checks(repository, commit))).toEqualTypeOf<
+    Stream.Stream<Check.CheckSet, Errors.ReadError>
+  >();
+  expectTypeOf(host.watch(Read.Read.hostSettings(repository))).toEqualTypeOf<
+    Stream.Stream<HostSettings.HostSettings, Errors.ReadError>
+  >();
+  expectTypeOf(host.watch(Read.Read.issue(issue))).toEqualTypeOf<
+    Stream.Stream<Option.Option<Issue.Issue>, Errors.ReadError>
+  >();
+  expectTypeOf(host.watch(Read.Read.issues(repository, issueFilter))).toEqualTypeOf<
+    Stream.Stream<Issue.Page, Errors.ReadError>
+  >();
+  expectTypeOf(host.watch(Read.Read.issueComments(repository, commentFilter))).toEqualTypeOf<
+    Stream.Stream<Comment.Page, Errors.ReadError>
+  >();
+  expectTypeOf(host.watch(Read.Read.closingIssues(repository, filter))).toEqualTypeOf<
+    Stream.Stream<ReadonlyArray<ChangeRequest.ClosingIssues>, Errors.ReadError>
+  >();
+  const name: Read.Name = "checks";
+  const forged = {
+    name,
+    attributes: {},
+    from: (_reads: Read.Reads) => Effect.succeed(Option.none<ChangeRequest.ChangeRequest>()),
+  };
+  // @ts-expect-error the argument must be a nominal Read
+  const notARead = host.watch(forged);
+  // @ts-expect-error a check read cannot answer a list of reviews
+  const wrongAnswer = host.watch<Review.ReviewList>(Read.Read.checks(repository, commit));
+  return [notARead, wrongAnswer];
+};
+
+it("CW1 type: the root service's watch gives each of the nine reads its own answer and ReadError, and a forged read or a wrong answer does not compile", () => {
+  // type: checked by tsc; the helper holds the lines.
+  expectTypeOf(watchTypes).toBeFunction();
+});
+
+// CW7. Replaces the CW7 that kept `watch` off the root. Plant: leave `watch` off the service, or `Watching` off `CodeHost.ts`.
+it("CW7 type: the root CodeHost service is get and watch, and the root's CodeHost module gives Watching", () => {
+  expectTypeOf<keyof Codehost.CodeHost.CodeHost["Service"]>().toEqualTypeOf<"get" | "watch">();
+  expectTypeOf<typeof Codehost.CodeHost>().toHaveProperty("Watching");
+  expectTypeOf<
+    ReturnType<typeof Codehost.CodeHost.Watching.Polled>
+  >().toEqualTypeOf<CodeHost.Watching>();
 });

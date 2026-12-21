@@ -3,7 +3,7 @@ import { Effect, Option, Redacted, Result } from "effect";
 
 import { changeScene, type ChangeWorld, changeWorld } from "./ChangeRequest.test-support.ts";
 import * as ChangeRequest from "./ChangeRequest.ts";
-import { SEED, hostErrors, truthfulReads, withMost } from "./CodeHost.test-support.ts";
+import { SEED, hostErrors, polled, truthfulReads, withMost } from "./CodeHost.test-support.ts";
 import * as CodeHost from "./CodeHost.ts";
 import * as Errors from "./Errors.ts";
 import { ChangeRequests } from "./index.ts";
@@ -41,6 +41,7 @@ const script = (
       },
     },
     withMost(most),
+    polled,
   );
   const writer = writerOf("open", ({ ask }) => {
     calls.push("open");
@@ -222,14 +223,20 @@ it.effect.prop(
       expect(firstHostAsks).toEqual([ask]);
 
       const id = new ChangeRequest.ChangeRequestId(opened.id);
-      const closing = ChangeRequests.close(id, world.note);
-      const closeRaw = Write.Write.close(id, world.note);
+      const closing = ChangeRequests.close(id);
+      const closeRaw = Write.Write.close(id);
+      // A caller that skips the types still cannot hand the close a note.
+      const strayNote: Write.Write<"close"> = Reflect.apply(Write.Write.close, undefined, [
+        id,
+        world.note,
+      ]);
       expect(Reflect.set(id, "repository", world.other)).toBe(true);
       const received: Array<Write.Answer<"close">["id"]> = [];
-      const closeWriter = writerOf("close", ({ id: copy, note }) => {
+      const closeWriter = writerOf("close", (ask) => {
+        const { id: copy } = ask;
+        expect(Reflect.ownKeys(ask)).toEqual(["id"]);
         expect(Reflect.set(copy, "number", -1)).toBe(false);
         received.push(copy);
-        expect(note).toBe(world.note);
 
         return Effect.succeed(closed);
       });
@@ -246,7 +253,8 @@ it.effect.prop(
         ),
       ).toBe(closed);
       expect(yield* closeWriter.write(closeRaw)).toBe(closed);
-      expect(received).toEqual([opened.id, opened.id]);
+      expect(yield* closeWriter.write(strayNote)).toBe(closed);
+      expect(received).toEqual([opened.id, opened.id, opened.id]);
 
       for (const [write, wrong] of [
         [raw, closeRaw],
@@ -268,7 +276,7 @@ it.effect.prop(
           expect(exit._tag).toBe("Failure");
         }
       }
-      expect(received).toHaveLength(2);
+      expect(received).toHaveLength(3);
       expect(firstHostAsks).toEqual([ask]);
 
       const repository = { "kalfa.codehost.repository": world.repository };
@@ -299,7 +307,6 @@ it.effect.prop(
       expect(() => Write.Write.open(world.repository, bad)).toThrow();
       expect(() => ChangeRequests.openOrFind(world.repository, bad)).toThrow();
       expect(() => Reflect.apply(Write.Write.open, undefined, ["invalid path", ask])).toThrow();
-      expect(() => Reflect.apply(Write.Write.close, undefined, [opened.id, " "])).toThrow();
       Reflect.set(id, "number", -1);
       expect(() => Write.Write.close(id)).toThrow();
     }),

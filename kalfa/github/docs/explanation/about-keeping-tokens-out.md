@@ -34,6 +34,13 @@ for its requests, since that span records the full URL and sends a trace header 
 A token with a character no header can carry makes Node's `fetch` throw an error that quotes the header, and so the
 token. The live Layer checks the token's shape first and fails without sending, naming no part of it.
 
+## The device flow's codes and user tokens
+
+The device code GitHub gives is worth a token to whoever holds it, so it is a `Redacted` from the moment it is read,
+never handed to your code, and sent only to `github.web-url`, with no redirect followed. The person's tokens come back as
+`Redacted` too. The user code is shown to the person, so it is plain text, but it goes on no span and into no error.
+An answer that does not read fails with a fixed message and no cause, since the answer holds the codes and the token.
+
 ## What this costs
 
 Debugging is harder. A trace shows which route failed or was slow, but not GitHub's words about it, and not for

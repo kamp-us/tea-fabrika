@@ -714,7 +714,9 @@ export const grantOf = (
             id: HostAccount.AccountId.make(4242),
             name: "a-test-app[bot]",
           }),
-          repositories: [repository],
+          repositories: [
+            { path: repository, id: AccessGrant.RepositoryId.make(installationOf(repository)) },
+          ],
           actions,
           expires,
           secret: Redacted.make(GRANT_SECRET),

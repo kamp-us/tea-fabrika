@@ -6,14 +6,20 @@ import { Effect, Equal, Match, Result, Schema } from "effect";
 
 import { declaration as Launch, implementation as runner } from "./InterpreterBuild.ts";
 import { type Inspection, type mount, mismatch, type PackRefused } from "./Pack.ts";
-import { borrowedMatch, childName, type Child, type Choice, type Owned } from "./ScriptRunner.ts";
-import { ScriptHost } from "./Send.ts";
+import {
+  ScriptHost,
+  borrowedMatch,
+  childName,
+  type Child,
+  type Choice,
+  type Owned,
+} from "./ScriptRunner.ts";
 import { Tree } from "./Tree.ts";
 import { ProgramVersion } from "./version.ts";
 
 // buildProgram({ entry: "kalfa/os/src/InterpreterBuild.ts", target: "es2022" }).
 const interpreterVersion = ProgramVersion.make(
-  "83bb4c635318c87c52a8629c2be9f1e74dd67db06564950c21114a7c334bffd9",
+  "4ed707bcf556d1a8d2418dba6af1cda070cb701f91eff91a7e5d78d6f1bcb9f9",
 );
 
 type Mount = ReturnType<typeof mount>;
@@ -50,6 +56,7 @@ const launches = new WeakMap<
   Program.Any,
   {
     readonly spec: Plan["spec"];
+    readonly contract: Result.Result.Success<ReturnType<typeof inspectScript>>;
     readonly choice: typeof Choice.Type;
     readonly selections: (typeof Launch.Type)["selections"];
     readonly matches: (saved: (typeof Launch.Type)["selections"]) => boolean;
@@ -244,6 +251,7 @@ const prepare = Effect.fn("os.script.prepare")(function* (
       const program = implementation(registration, contract, children, check);
       catalogVersions.set(program, version);
       launches.set(program, {
+        contract,
         spec,
         choice,
         selections,

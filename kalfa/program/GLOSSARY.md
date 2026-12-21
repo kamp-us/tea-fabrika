@@ -58,6 +58,14 @@ A kind of message a program accepts. A callable program can set its input with `
 declaration names each input and its body schema. A message waits in the inbox stream until a step takes it.
 _Avoid_: Event stream, mailbox (the inbox stream's job)
 
+**MCP tool**:
+An ordinary input offered to a harness under its name, or the operation that reads the latest output.
+_Avoid_: Opened input, agent command, Tool (a program's own outside work)
+
+**Not listable** (`NotListable`):
+A tool cannot be described to a harness before a session opens.
+_Avoid_: Permission denial, refused call
+
 **Message**:
 One value that comes from the input stream.
 _Avoid_: Msg, event, command, letter
@@ -251,10 +259,15 @@ A control's admission receipt records where the signal landed. Only the runner r
 _Avoid_: Sending guard, inbox admission
 
 **Follow**:
-In the design, one **process** observes another by **id** without starting or owning it. The follower sees only
+One **process** observes another by **id** without starting or owning it. The follower sees only
 the activity, public **output** and ordered **events** it may read, including those of a **flow**'s steps and
 nested **flows**.
 _Avoid_: Monitor (reports when one pid ends), feed (a process's own queue)
+
+**First work**:
+The first work input a **process** keeps in its journal, even when it refuses the input. A
+process can be idle after taking work.
+_Avoid_: Receipt, startup, current activity
 
 **Monitor**:
 One process's watch on another's pid. When that pid ends, the watcher gets one message with the

@@ -78,14 +78,14 @@ it.effect.prop(
       ];
       const open = (target = repository) => ChangeRequests.open(target, ask);
       const close = (target = repository) =>
-        ChangeRequests.close(changeId(target, world.draft.id.number), world.note);
+        ChangeRequests.close(changeId(target, world.draft.id.number));
       const cases = [
         { grant: openGrant, call: open(), outcome: "answers", routes: [CREATE], span: "open" },
         {
           grant: closeGrant,
           call: close(),
           outcome: "answers",
-          routes: [GET, CLOSE, NOTE],
+          routes: [GET, CLOSE],
           span: "close",
         },
         { grant: closeGrant, call: open(), outcome: "HostRefused grant", routes: [], span: "open" },
@@ -156,8 +156,6 @@ it.effect.prop(
           if (request.auth._tag === "Token")
             expect(Redacted.value(request.auth.token)).toBe(GRANT_SECRET);
         }
-        const posted = result.requests.find(({ route }) => route === NOTE);
-        if (posted !== undefined) expect(posted.body).toEqual({ body: world.note });
         const publicSpans = result.spans.filter((span) => span.name.startsWith("codehost."));
         expect(publicSpans.map((span) => span.name)).toEqual([`codehost.${each.span}`]);
         const [span] = publicSpans;
@@ -257,8 +255,8 @@ it.effect.prop(
   RUNS,
 );
 
-// L13 on GitHub. Plant: send the note through the combined close, so the pull is read and patched; drop the grant check; map a 404 to
-// `HostRefused`; take a reply that is not GitHub's 201 as posted.
+// L13 on GitHub. Plant: read and patch the pull before the note; drop the grant check; map a 404 to `HostRefused`; take a reply that is
+// not GitHub's 201 as posted.
 it.effect.prop(
   "L13 GitHub: a close note sends one note POST with the note as its body, byte for byte, and never reads or patches the pull, only under a close grant for its repository; a 404 is NoSuchChangeRequest, a lost or unreadable reply may have applied, and other failures map as a comment's do",
   { drawn: changeScene },

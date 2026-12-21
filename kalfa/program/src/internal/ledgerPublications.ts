@@ -1,5 +1,5 @@
 import { eventSourcedStore } from "@demlik/tea/persistence";
-import { type Entry, Revision, type Transaction } from "@kalfa/ledger";
+import { type Entry, type Position, Revision, type Transaction } from "@kalfa/ledger";
 import { Effect, Equal, Match, Option, Result, Schema } from "effect";
 
 import type { Any } from "../Program.ts";
@@ -8,7 +8,7 @@ import { isFinal } from "./declaration.ts";
 import * as facts from "./facts.ts";
 import { framed } from "./ledger.ts";
 import { factsIn, processesOf } from "./ledgerFacts.ts";
-import { applySuccess, logged, type Model, Success } from "./machine.ts";
+import { applySuccess, logged, type Input, type Model, Success } from "./machine.ts";
 import { viewOf } from "./owned.ts";
 import { given, runnableOf, type Parts } from "./parts.ts";
 import { type Id, type Name } from "./schemas.ts";
@@ -36,7 +36,7 @@ interface View {
   readonly outputs: Schema.Json;
   readonly events: readonly Occurrence[];
 }
-const rows = (tx: Transaction, stream: string) => [
+const rows = (tx: Pick<Transaction, "read">, stream: string) => [
   ...walk(Revision.make(0), (after) => tx.read(stream, after)),
 ];
 
@@ -139,51 +139,176 @@ function valid(parts: Parts, event: typeof Event.Type) {
   );
 }
 
-/** Capture the whole evidence in one transaction. Decode the copied log and run the public projection outside it. */
-export function publications(tx: Transaction, source: Source): Effect.Effect<Option.Option<View>> {
-  const { name, id, owner, program, version } = source;
-  const { parts } = runnableOf(program);
+type Saved = { answer: typeof Success.Type; position: Position; revision: number };
+
+function matches({ cmd, value }: typeof Success.Type, next: Model) {
+  return (
+    (!value.finish || next.finished === cmd.id) &&
+    Equal.equals(next.states, { ...cmd.states, ...value.writes })
+  );
+}
+
+// Copy one exact registration while the transaction is open. Decode the saved log outside it.
+function capture(tx: Pick<Transaction, "read">, name: Name, id: Id) {
   const stream = processesOf(name);
   const entries = rows(tx, stream);
   const history = factsIn(entries, name, stream, id);
-  if (Result.isFailure(history)) return Effect.succeedNone;
+  if (Result.isFailure(history)) return;
   const start = history.success.original;
-  if (
-    !start ||
-    start.version !== version ||
-    start.program !== parts.name ||
-    start.parent?.id !== owner
-  )
-    return Effect.succeedNone;
+  if (!start) return;
   const ready = entries.find((e) =>
     Option.exists(
       facts.decode(e.body),
       (f) => "journal" in f && "pid" in f && f.id === id && f.journal === start.journal,
     ),
   );
-  if (!ready) return Effect.succeedNone;
+  if (!ready) return;
   const exit = permanent(entries, id);
   const key = "journal/" + start.journal;
   const all = rows(tx, key);
-  if (all[0]?.type !== "opened" || !all.every(framed)) return Effect.succeedNone;
+  if (all[0]?.type !== "opened" || !all.every(framed)) return;
   const records = all.filter((row) => row.type !== "opened");
-  return Effect.gen(function* () {
+  const read = Effect.gen(function* () {
     const log = yield* Effect.promise(() => journal(key, all));
-    const events: Occurrence[] = [];
-    // A transition validates the answer. Its later position cannot reorder that answer.
-    type Saved = { answer: typeof Success.Type; position: number; revision: number };
     const pending = new Map<string, Saved>();
     const owed = new Map<number, unknown>();
-    let terminal = false;
+    const applied: Saved[] = [];
+    const inputs: Array<{ input: Input; position: Position; revision: Revision }> = [];
+    const busy = new Set<string>();
+    const handoffs = new Set<number>();
+    const returning = new Set<string>();
     let model: Model | undefined;
-    const collect = (saved: Saved, next: Model) => {
+    for (const { seq, record } of log.records) {
+      const row = records[seq - 1]!;
+      if (row.type !== record._tag) return Option.none();
+      if ("owed" in record) for (const command of record.owed) owed.set(command.id, command.effect);
+      if (!exit || row.position < exit.position) {
+        if ("owed" in record)
+          for (const { id, effect } of record.owed) {
+            if (effect._tag === "handoff") handoffs.add(id);
+            if (effect._tag === "step") busy.add(effect.id);
+          }
+        if ("msg" in record) {
+          const { msg } = record;
+          if (msg._tag === "input") {
+            inputs.push({ input: msg, position: row.position, revision: row.revision });
+            busy.add(msg.id);
+          } else if (msg._tag === "handoff_ok" || msg._tag === "handoff_err") {
+            if (record.answerTo !== undefined) handoffs.delete(record.answerTo);
+            if (msg._tag === "handoff_ok") returning.add(msg.value.id);
+          } else if ("cmd" in msg && msg.cmd._tag === "step") {
+            busy.delete(msg.cmd.id);
+            returning.delete(msg.cmd.id);
+          }
+        }
+      }
+      if ("msg" in record && Schema.is(Success)(record.msg)) {
+        const cmd = record.msg.cmd;
+        if (
+          record.answerTo === undefined
+            ? ![...owed.values()].some((effect) => Equal.equals(effect, cmd))
+            : !Equal.equals(owed.get(record.answerTo), cmd)
+        )
+          return Option.none();
+        pending.set(record.id, {
+          answer: record.msg,
+          position: row.position,
+          revision: row.revision,
+        });
+      }
+      if (!("sourceId" in record)) continue;
+      const saved = pending.get(record.sourceId);
+      pending.delete(record.sourceId);
+      if (!("state" in record) || (exit && (saved?.position ?? row.position) >= exit.position))
+        continue;
+      model = record.state;
+      if (saved) {
+        if (!matches(saved.answer, model)) return Option.none();
+        applied.push(saved);
+      }
+    }
+    return Option.some({
+      applied,
+      pending,
+      model,
+      inputs,
+      busy,
+      handoff: handoffs.size > 0 || returning.size > 0,
+    });
+  });
+  return { start, exit, read };
+}
+
+/** The position of the successful answer, including a quiet step. Its application only confirms it. */
+export function readStepPosition(
+  tx: Transaction,
+  name: Name,
+  id: Id,
+  step: DeliveryId,
+): Effect.Effect<Option.Option<Position>> {
+  const snapshot = capture(tx, name, id);
+  if (!snapshot) return Effect.succeedNone;
+  return Effect.map(
+    snapshot.read,
+    Option.flatMap(({ applied, pending }) => {
+      const found = applied.filter((s) => s.answer.cmd.id === step);
+      if (found.length !== 1 || [...pending.values()].some((s) => s.answer.cmd.id === step))
+        return Option.none();
+      return Option.some(found[0]!.position);
+    }),
+  );
+}
+
+/** An exclusive bound limits publications, never the later transitions that prove them. */
+export function publications(
+  tx: Transaction,
+  source: Source,
+  before?: Position,
+): Effect.Effect<Option.Option<View>> {
+  return Effect.map(
+    observation(tx, source, before),
+    Option.map(({ outputs, events }) => ({ outputs, events })),
+  );
+}
+
+/** Validate a captured prefix. The host checks delivery evidence and selects only public fields. */
+export function observation(
+  tx: Pick<Transaction, "read">,
+  source: Source,
+  before?: Position,
+  follow = false,
+): Effect.Effect<
+  Option.Option<
+    View & {
+      readonly turns: readonly Saved[];
+      readonly inputs: readonly { input: Input; position: Position; revision: Revision }[];
+      readonly busy: ReadonlySet<string>;
+      readonly handoff: boolean;
+      readonly exited: boolean;
+    }
+  >
+> {
+  const { name, id, owner, program, version } = source;
+  const { parts } = runnableOf(program);
+  const snapshot = capture(tx, name, id);
+  if (!snapshot) return Effect.succeedNone;
+  const { start, exit, read } = snapshot;
+  if (start.version !== version || start.program !== parts.name || start.parent?.id !== owner)
+    return Effect.succeedNone;
+  return Effect.gen(function* () {
+    const result = yield* read;
+    if (Option.isNone(result)) return Option.none();
+    const { applied, pending } = result.value;
+    let model = result.value.model;
+    const events: Occurrence[] = [];
+    let terminal = false;
+    const collect = (saved: Saved) => {
       const {
         answer: { value, cmd },
         position,
         revision,
       } = saved;
-      if (value.finish && next.finished !== cmd.id) return false;
-      if (!Equal.equals(next.states, { ...cmd.states, ...value.writes })) return false;
+      if (before !== undefined && position >= before) return true;
       for (const [index, publication] of (value.events ?? []).entries()) {
         if ("event" in publication && !parts.committed) return false;
         const { event, metadata } =
@@ -204,46 +329,38 @@ export function publications(tx: Transaction, source: Source): Effect.Effect<Opt
 
       return true;
     };
-    for (const { seq, record } of log.records) {
-      const row = records[seq - 1]!;
-      if (row.type !== record._tag) return Option.none();
-      if ("owed" in record) for (const command of record.owed) owed.set(command.id, command.effect);
-      if ("msg" in record && Schema.is(Success)(record.msg)) {
-        const cmd = record.msg.cmd;
-        if (
-          record.answerTo === undefined
-            ? ![...owed.values()].some((effect) => Equal.equals(effect, cmd))
-            : !Equal.equals(owed.get(record.answerTo), cmd)
-        )
-          return Option.none();
-        pending.set(record.id, {
-          answer: record.msg,
-          position: row.position,
-          revision: row.revision,
-        });
-      }
-      if (!("sourceId" in record) || terminal) continue;
-      const saved = pending.get(record.sourceId);
-      pending.delete(record.sourceId);
-      if (!("state" in record) || (exit && (saved?.position ?? row.position) >= exit.position))
-        continue;
-      model = record.state;
-      if (saved && !collect(saved, record.state)) return Option.none();
+    for (const saved of applied) {
+      if (terminal) break;
+      if (!collect(saved)) return Option.none();
     }
     // A live process will apply its pending answer. Once the registration is permanently
     // gone it cannot recover. Validate the answered command and fold its writes here.
     for (const saved of pending.values()) {
-      if (terminal || (exit && saved.position >= exit.position)) continue;
+      if (
+        terminal ||
+        (exit && saved.position >= exit.position) ||
+        (before !== undefined && saved.position >= before)
+      )
+        continue;
       if (!exit) {
-        if (saved.answer.value.events?.length) return Option.none();
+        if (follow || saved.answer.value.events?.length) return Option.none();
         continue;
       }
       if (!model || !Equal.equals(model.states, saved.answer.cmd.states)) return Option.none();
       model = applySuccess(model, saved.answer);
-      if (!collect(saved, model)) return Option.none();
+      if (!matches(saved.answer, model) || !collect(saved)) return Option.none();
+      applied.push(saved);
     }
-    if (exit && !terminal) events.push(exit);
+    if (exit && !terminal && (before === undefined || exit.position < before)) events.push(exit);
     const outputs = yield* projection(parts, start, model?.states ?? {});
-    return Option.some({ events, outputs });
+    return Option.some({
+      events,
+      outputs,
+      turns: applied,
+      inputs: result.value.inputs,
+      busy: result.value.busy,
+      handoff: result.value.handoff,
+      exited: !!exit,
+    });
   });
 }
