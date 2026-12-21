@@ -8,6 +8,7 @@ import {
   Context,
   DateTime,
   Deferred,
+  Duration,
   Effect,
   Fiber,
   Exit,
@@ -577,6 +578,181 @@ it.effect.prop(
       expect(tracer.spans.map((span) => span.attributes.get("error.type"))).toContain(
         "InvalidBuildId",
       );
+    }),
+  check,
+);
+
+const pieces = {
+  valid: ["a", "\n", "é", "漢", "🙂", "\uFFFD", "\u001B[31m", '"'].map((piece) =>
+    Buffer.from(piece),
+  ),
+  // A lone start, a lone continuation, a byte no text holds, and a character cut short.
+  invalid: [[0xc3], [0x80], [0xff], [0xf0, 0x9f, 0x98]].map((piece) => Buffer.from(piece)),
+};
+const printed = Arbitrary.array(between(0, 11), { minLength: 0, maxLength: 60 });
+
+it.effect.prop(
+  "O6 the saved log is the end of the output, and output that is late, endless or broken never costs the exit",
+  {
+    ...draw,
+    printed,
+    invalid: pick([false, true]),
+    chunk: between(1, 7),
+    logBytes: between(1, 40),
+    wait: between(1, 4),
+    ending: pick(["whole", "late", "never", "fails"]),
+    at: between(0, 100),
+  },
+  (input) =>
+    Effect.gen(function* () {
+      const { build, commit, jobs, code, db, host, saved, read } = yield* scene(input);
+      const { logBytes, chunk } = input;
+      const from = input.invalid ? [...pieces.valid, ...pieces.invalid] : pieces.valid;
+      const bytes = Buffer.concat(input.printed.map((n) => from[n % from.length]!));
+      const chunks = (part: Buffer) =>
+        Stream.fromIterable(
+          Array.from({ length: Math.ceil(part.length / chunk) }, (_, i) =>
+            part.subarray(i * chunk, (i + 1) * chunk),
+          ),
+        );
+      const half = Math.floor(bytes.length / 2);
+      const at = jobs[input.at % jobs.length]!;
+      const machine = platform({
+        host: { logBytes, logWait: Duration.seconds(input.wait) },
+        job: (name) => {
+          const first = Deferred.makeUnsafe<void>();
+          const drained = Deferred.makeUnsafe<void>();
+          const ending = name === at ? input.ending : "whole";
+          const finish = Deferred.succeed(first, undefined);
+          const late = ending === "late" ? Effect.sleep(input.wait * 500) : Effect.void;
+          return {
+            // A child whose other output is no longer read would block, and never exit.
+            status: Effect.as(
+              ending === "fails" ? Deferred.await(drained) : Effect.void,
+              exited(code(name)),
+            ),
+            stdout: chunks(bytes.subarray(0, half)).pipe(
+              Stream.concat(
+                Stream.fromEffectDrain(
+                  ending === "fails"
+                    ? Effect.andThen(finish, Effect.fail(platformFailure))
+                    : Effect.asVoid(finish),
+                ),
+              ),
+            ),
+            stderr: Stream.fromEffectDrain(Effect.andThen(Deferred.await(first), late)).pipe(
+              Stream.concat(chunks(bytes.subarray(half))),
+              Stream.concat(
+                Stream.fromEffectDrain(
+                  Effect.andThen(
+                    Deferred.succeed(drained, undefined),
+                    ending === "never" ? Effect.never : Effect.void,
+                  ),
+                ),
+              ),
+            ),
+          };
+        },
+      });
+      yield* host.start(build, commit, jobs);
+      yield* machine.serve(db, jobs);
+      yield* TestClock.adjust(Duration.seconds(input.wait));
+      const evidence = yield* saved();
+      expect(evidence.state._tag).toBe("HostEnded");
+      expect(evidence.outcomes).toEqual(
+        Object.fromEntries(jobs.map((job) => [job, exited(code(job))])),
+      );
+      const whole = bytes.toString("utf8");
+      const logs = evidence.logs ?? {};
+      expect(Object.keys(logs)).toEqual(
+        jobs.filter((job) => job !== at || input.ending !== "fails"),
+      );
+      for (const log of Object.values(logs)) {
+        if (bytes.length <= logBytes) expect(log).toBe(whole);
+        else if (input.invalid) {
+          // The bytes alone cannot say if a lone continuation at the cut began earlier.
+          expect(whole.endsWith(log)).toBe(true);
+          expect(
+            [0, 1, 2, 3].map((n) => bytes.subarray(bytes.length - logBytes + n).toString("utf8")),
+          ).toContain(log);
+        } else {
+          const points = [...whole];
+          while (Buffer.byteLength(points.join("")) > logBytes) points.shift();
+          expect(log).toBe(points.join(""));
+        }
+      }
+      // A row saved before logs were kept still reads, and a log needs its own exit.
+      const raw = Schema.decodeUnknownSync(Schema.String)(
+        db.run("SELECT evidence FROM builds WHERE id=?", [build])[0]?.["evidence"],
+      );
+      db.run("UPDATE builds SET evidence=json_remove(evidence,'$.logs') WHERE id=?", [build]);
+      const { logs: _, ...old } = evidence;
+      expect(yield* saved()).toEqual(old);
+      db.run("UPDATE builds SET evidence=json_set(?,'$.logs',json(?)) WHERE id=?", [
+        raw,
+        JSON.stringify({ unfinished: "" }),
+        build,
+      ]);
+      expect(yield* rejected(read(build))).toBe("HostError");
+    }),
+  { arbitrary: { runs: runsFor({ fast: 40, full: 200 }) } },
+);
+
+const account = pick([undefined, "noor", "unknown"]);
+it.effect.prop(
+  "O7 a confirmed cancel names the first asker's account, and an exit that wins names nobody",
+  { ...draw, first: account, second: account, mode: pick(["before", "during", "final", "after"]) },
+  (input) =>
+    Effect.gen(function* () {
+      const { build, commit, jobs, db, host, saved, read, code } = yield* scene(input);
+      const as = (name: string | undefined) =>
+        Layer.build(client(db, new Set([commit]), undefined, name ? { account: name } : {})).pipe(
+          Effect.map((context) => Context.get(context, BuildHost)),
+        );
+      const first = yield* as(input.first);
+      const second = yield* as(input.second);
+      const gate = yield* Deferred.make<void>();
+      const machine = platform({
+        job: (name) => ({
+          status: Effect.as(
+            name === jobs.at(-1) ? Deferred.await(gate) : Effect.void,
+            exited(code(name)),
+          ),
+        }),
+      });
+      yield* host.start(build, commit, jobs);
+      const { state } = yield* saved();
+      const cancel = Effect.andThen(first.cancel(state), second.cancel(state));
+      if (input.mode === "before") yield* cancel;
+      yield* machine.serve(db, jobs);
+      yield* tick;
+      if (input.mode === "during") {
+        yield* cancel;
+        expect((yield* saved()).state).toEqual(state);
+        yield* tick;
+      }
+      if (input.mode === "final") yield* cancel;
+      yield* Deferred.succeed(gate, undefined);
+      yield* tick;
+      const evidence = yield* saved();
+      if (input.mode === "after") {
+        yield* cancel;
+        expect(yield* saved()).toEqual(evidence);
+      }
+      if (input.mode === "final" || input.mode === "after") {
+        expect(evidence.state._tag).toBe("HostEnded");
+        expect(evidence.state).not.toHaveProperty("account");
+        return;
+      }
+      expect(evidence.state._tag).toBe("HostCanceled");
+      if (input.first) expect(evidence.state).toHaveProperty("account", input.first);
+      else expect(evidence.state).not.toHaveProperty("account");
+      expect(yield* first.list(state.at)).toEqual([evidence.state]);
+      // The confirmed account must be the one saved with the ask.
+      db.run("UPDATE builds SET evidence=json_set(evidence,'$.state.account','other') WHERE id=?", [
+        build,
+      ]);
+      expect(yield* rejected(read(build))).toBe("HostError");
     }),
   check,
 );
