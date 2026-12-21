@@ -17,8 +17,8 @@ notes and what to look hardest at.
 
 1. Read `AGENTS.md`, `fabrika/AGENTS.md` for `fabrika/` work, the entire plan following
    [Plans and reviews](../../../.kalfa/issue-tracker.md#plans-and-reviews), and the decided notes it builds. Check
-   that `HEAD` is the brief's reviewed head. Check the plan for edits as the tracker directs. An edited plan
-   comment is a blocker that ends in `answer: send plan`.
+   that `HEAD` is the brief's reviewed head. Check the current plan for edits and handle replacements as the
+   tracker directs. An edited part still in use blocks review with `answer: send plan`.
 2. Read the whole diff, `git diff $(git merge-base origin/main HEAD)..HEAD`, and the commit bodies,
    `git log --format=%B origin/main..HEAD`, where the plants are.
 3. Check, sweeping every case, not sampling:
