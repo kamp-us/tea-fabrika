@@ -112,10 +112,16 @@ function cyclic(routes: readonly Route[]) {
   }
   return undefined;
 }
+type Branch = Pick<Route, "line" | "source" | "event" | "limit" | "otherwise">;
+// Refills run before the match. A positive cap refilled by its own match never runs out.
+function unreachable(branch: Branch) {
+  const refill = branch.limit?.refill;
+  return branch.otherwise && refill?.source === branch.source && refill.event === branch.event;
+}
 // Two counters with the same refill history see the same number of occurrences.
 // A primary owns [0, count), a fallback [count, infinity). Other histories can overlap.
-function overlap(a: Route, b: Pick<Route, "line" | "limit" | "otherwise">) {
-  if (a.line === b.line) return false;
+function overlap(a: Branch, b: Branch) {
+  if (a.line === b.line || unreachable(a) || unreachable(b)) return false;
   if (!a.limit || !b.limit || a.otherwise === b.otherwise) return true;
   const x = a.limit.refill;
   const y = b.limit.refill;

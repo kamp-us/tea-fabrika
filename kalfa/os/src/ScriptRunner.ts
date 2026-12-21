@@ -1,5 +1,6 @@
 import { type checkScript } from "@kalfa/fabsh";
-import type { Position } from "@kalfa/ledger";
+import { TreeRefused } from "@kalfa/kernel";
+import { type Position, StorageFailed, Unreachable } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Option, Result, Schema } from "effect";
@@ -115,9 +116,9 @@ export const borrowedMatch = Effect.fnUntraced(function* (
       (to) => (to.role ?? to.name) === name && to.room === actor.room,
     );
     if (!target) return false;
-    const selected = yield* host.ledger
-      .transaction((tx) => ProcessLedger.registration(tx, target.name, target.id))
-      .pipe(Effect.orDie);
+    const selected = yield* host.ledger.transaction((tx) =>
+      ProcessLedger.registration(tx, target.name, target.id),
+    );
     if (
       Result.isFailure(selected) ||
       selected.success.original?.program !== actor.registration ||
@@ -275,45 +276,63 @@ export function runner(
             Object.keys(step.metadata).length !== 0)
         )
           return;
-        const metadata = timer ? prior!.activation : step.metadata;
-        if (!(yield* host.verify(metadata, args.room))) {
-          if (timer && prior)
-            return yield* save(
-              { ...continuing(prior), waiting: { source: id, reason: "access" } },
-              "idle",
-            );
-          return;
-        }
-        const holder = yield* host.ledger
-          .transaction((tx) => ProcessLedger.registration(tx, args.name, id))
-          .pipe(Effect.orDie);
-        if (
-          Result.isFailure(holder) ||
-          holder.success.holder?.id !== id ||
-          holder.success.holder.room !== args.room
-        )
-          return yield* Process.finish;
-        const validated = yield* Effect.result(validate(args, metadata));
-        if (Result.isFailure(validated)) return yield* Process.finish;
-        let state: Saved;
-        if (!prior) {
-          const selected = host.resolveChild ? steps.map(host.resolveChild) : steps;
-          const initial = yield* activate(id, args, validated.success, selected, metadata);
-          if (!initial) return;
-          if (message._tag === wake._tag) return yield* save(initial, "idle");
-          state = initial;
-        } else state = continuing(prior);
-        if (timer || message._tag === wake._tag)
-          return yield* hear(id, args.name, state, contract, steps).pipe(
-            Effect.catchTag(["Unreachable", "StorageFailed"], (cause) =>
-              Effect.andThen(
-                Effect.logWarning("Waiting for script sources", cause),
-                save({ ...state, waiting: { source: id, reason: "unavailable" } }, "idle"),
+        const waking = timer || message._tag === wake._tag;
+        const run = Effect.gen(function* () {
+          const metadata = timer ? prior!.activation : step.metadata;
+          if (!(yield* host.verify(metadata, args.room))) {
+            if (timer && prior)
+              return yield* save(
+                { ...continuing(prior), waiting: { source: id, reason: "access" } },
+                "idle",
+              );
+            return;
+          }
+          const holder = yield* host.ledger.transaction((tx) =>
+            ProcessLedger.registration(tx, args.name, id),
+          );
+          if (
+            Result.isFailure(holder) ||
+            holder.success.holder?.id !== id ||
+            holder.success.holder.room !== args.room
+          )
+            return yield* Process.finish;
+          const validated = yield* Effect.result(validate(args, metadata));
+          if (Result.isFailure(validated)) {
+            const cause = validated.failure;
+            if (
+              prior &&
+              waking &&
+              (Schema.is(Unreachable)(cause) ||
+                Schema.is(StorageFailed)(cause) ||
+                (Schema.is(TreeRefused)(cause) && cause.reason === "unavailable"))
+            )
+              return yield* Effect.fail(cause);
+            return yield* Process.finish;
+          }
+          let state: Saved;
+          if (!prior) {
+            const selected = host.resolveChild ? steps.map(host.resolveChild) : steps;
+            const initial = yield* activate(id, args, validated.success, selected, metadata);
+            if (!initial) return;
+            if (message._tag === wake._tag) return yield* save(initial, "idle");
+            state = initial;
+          } else state = continuing(prior);
+          if (waking) return yield* hear(id, args.name, state, contract, steps);
+          return yield* forward(id, state, contract, String(message._tag), message.data!);
+        });
+        if (!prior || !waking) return yield* run.pipe(Effect.orDie);
+        return yield* run.pipe(
+          Effect.catchTag(["Unreachable", "StorageFailed", "TreeRefused"], (cause) =>
+            Effect.andThen(
+              Effect.logWarning("Waiting for script sources", cause),
+              save(
+                { ...continuing(prior), waiting: { source: id, reason: "unavailable" } },
+                "idle",
               ),
             ),
-            Effect.orDie,
-          );
-        return yield* forward(id, state, contract, String(message._tag), message.data!);
+          ),
+          Effect.orDie,
+        );
       },
     ),
     Program.outputs(Schema.Json, function* () {

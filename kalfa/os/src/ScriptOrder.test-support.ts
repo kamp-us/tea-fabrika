@@ -161,7 +161,7 @@ export const message = (_tag: string, head: string, count = 1) => ({ _tag, data:
 
 export const observeOn =
   (ledger: Ledger["Service"]) =>
-  <A, E>(name: string, read: Effect.Effect<A, E>, done: (value: A) => boolean) =>
+  <A, E, R>(name: string, read: Effect.Effect<A, E, R>, done: (value: A) => boolean) =>
     Effect.gen(function* () {
       for (;;) {
         const after = yield* ledger.transaction((tx) => tx.head(name).revision);
