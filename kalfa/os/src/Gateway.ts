@@ -8,6 +8,8 @@ import { Process, Program } from "@kalfa/program";
 import { Context, Effect, Equal, Option, Result, Schema, Stream } from "effect";
 
 import { Request, type Fabsh } from "./Fabsh.ts";
+import { memoryContent } from "./PostContent.ts";
+import { projectPosts } from "./Posts.ts";
 import { grantOf, Prepared } from "./Preparation.ts";
 import { access, storage, strict } from "./ProjectFile.ts";
 import { access as permissions } from "./Read.ts";
@@ -16,7 +18,8 @@ import {
   Binding,
   type Call,
   type Submission,
-  type Operation,
+  Operation,
+  RoomOperation,
   type Outcome,
   Owner,
   mail,
@@ -35,6 +38,7 @@ export const projectHost = Effect.fnUntraced(function* (
   root: typeof Process.Id.Type,
   programs: readonly Program.Any[],
   installed?: { readonly rooms: Rooms; readonly options: Fabsh; readonly host?: Schema.Json },
+  content = memoryContent(),
 ) {
   const members = yield* Membership.make.pipe(
     Effect.provide(Identity.layer),
@@ -207,7 +211,11 @@ export const projectHost = Effect.fnUntraced(function* (
     return item.decision ?? ({ _tag: "pending" } as const);
   });
   const exchange = Effect.fnUntraced(
-    function* (binding: Binding, op: Operation): Effect.fn.Return<Outcome, SendFailed> {
+    function* (binding: Binding, input: Operation): Effect.fn.Return<Outcome, SendFailed> {
+      const op = yield* Schema.decodeUnknownEffect(
+        Operation,
+        strict,
+      )(input).pipe(Effect.mapError((cause) => failure("invalid", cause)));
       const origin = Owner.cases.personal.make(binding);
       const { sender, issuer } = binding;
       if (op._tag === "submit") return yield* submit(binding, op.request);
@@ -253,6 +261,19 @@ export const projectHost = Effect.fnUntraced(function* (
       const chain = agent ? ([agent, sender] as const) : ([sender] as const);
       const { runner } = yield* Effect.scoped(stamped(raw, chain, installed?.host));
       const door = SendDoor.bound(project, computer.place, chain);
+      if (Schema.is(RoomOperation)(op)) {
+        return yield* projectPosts(
+          runner,
+          computer.place,
+          origin,
+          chain,
+          content,
+          installed?.options,
+          installed?.rooms,
+        )
+          .exchange(op)
+          .pipe(Effect.provideService(SendDoor, door));
+      }
       const command = (root: typeof Process.Id.Type) =>
         commands(
           runner,

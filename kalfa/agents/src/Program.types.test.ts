@@ -1,7 +1,14 @@
 import { expectTypeOf, it } from "@effect/vitest";
 import type { Agents } from "@kalfa/agents";
 import type { AgentsRefused, AgentsUnavailable } from "@kalfa/agents/ledger";
-import type { Request, Started, SummonRefused, Work, Turns } from "@kalfa/agents/program";
+import type {
+  makeTurns,
+  Request,
+  Started,
+  SummonRefused,
+  Work,
+  Turns,
+} from "@kalfa/agents/program";
 import type {
   AgentId,
   ChangeRefused,
@@ -50,4 +57,13 @@ it("type: T10 an empty wake requires the turn provider and never a live harness"
     Journal | Supervisor | Turns
   >();
   expectTypeOf<Agents["Service"]>().not.toHaveProperty("program");
+});
+
+it("type: R1 only the private host reopens and needs the live registry", () => {
+  type Host = Effect.Success<ReturnType<typeof makeTurns>>;
+  type Reopen = Host["reopen"];
+  expectTypeOf<Parameters<Reopen>>().toEqualTypeOf<[Parameters<Host["issue"]>[0], string]>();
+  expectTypeOf<Effect.Success<ReturnType<Reopen>>>().toEqualTypeOf<void>();
+  expectTypeOf<Effect.Services<ReturnType<Reopen>>>().toEqualTypeOf<Process>();
+  expectTypeOf<Turns["Service"]>().not.toHaveProperty("reopen");
 });

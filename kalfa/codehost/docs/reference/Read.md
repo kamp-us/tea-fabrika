@@ -14,6 +14,7 @@ carries. It holds:
 | `name`              | The kind of read, a `Read.Name`.                                                   |
 | `attributes`        | The span attributes known before the answer.                                       |
 | `from(reads, most)` | Asks an adapter's `Reads` with the list limit and checks the answer. For adapters. |
+| `wake(wakes)`       | The read's own member of a host's `Wakes`, with what the read asks. For adapters.  |
 
 ## The reads
 
@@ -83,3 +84,25 @@ past `most` and one; the core still counts.
 
 `Read.Closing` is `{ changeRequest, issues }`: one change request the filter passed, and the issues it closes in host
 order.
+
+## `Read.Wakes`
+
+What a host that can be woken fills, the same way as `Reads`: one function for each kind of read, given what the read
+asks and never the limit. Each gives a `Read.Wake`. A missing member does not compile.
+
+| Function                             | Given                     |
+| ------------------------------------ | ------------------------- |
+| `hostSettings(repository)`           | the repository            |
+| `changeRequest(id)`                  | the change request id     |
+| `changeRequests(repository, filter)` | the repository and filter |
+| `reviews(id)`                        | the change request id     |
+| `checks(repository, commit)`         | the repository and commit |
+| `issue(id)`                          | the issue id              |
+| `issues(repository, filter)`         | the repository and filter |
+| `issueComments(repository, filter)`  | the repository and filter |
+| `closingIssues(repository, filter)`  | the repository and filter |
+
+## `Read.Wake`
+
+`Effect<Stream<void>, never, Scope>`: signs that a read's answer may have changed. It subscribes when the effect runs,
+in the watch's scope, and gives one element for each sign. A sign never carries the answer.

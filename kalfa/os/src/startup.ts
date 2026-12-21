@@ -6,5 +6,5 @@ export { prepareStartup } from "./StartFile.ts";
 // buildProgram({ entry: "kalfa/os/src/StartupBuild.ts", target: "es2022" }).
 export const openStartup = implementation({
   registration: "/bin/runner",
-  version: "c61b62c65f11070942d335fe66292b54b12373b630243a52153ab3f9d72ea2ba",
+  version: "524e8fbe22b8da753beeb872245caea05d8e97f1532af4f4b1a3eeedd84a9f6d",
 });
