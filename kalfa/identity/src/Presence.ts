@@ -43,7 +43,16 @@ const Message = Schema.Struct({
   body: Schema.NonEmptyString,
 }).pipe(Schema.brand("@kalfa/identity/Presence/Message"));
 export type Message = typeof Message.Type;
-const write = Schema.encodeUnknownResult(Schema.fromJsonString(Schema.Json));
+// JSON.stringify writes both signs of zero as 0. The schema catches a failed
+// replacer at any depth and returns a refusal through the same Result path.
+const write = Schema.encodeUnknownResult(
+  Schema.fromJsonString(Schema.Json, {
+    replacer: (_key: string, value: unknown) => {
+      if (Object.is(value, -0)) throw new TypeError("JSON would lose the sign of zero");
+      return value;
+    },
+  }),
+);
 const strict = { onExcessProperty: "error" } as const;
 
 /** Write the full message in schema order, followed by one line feed. */
