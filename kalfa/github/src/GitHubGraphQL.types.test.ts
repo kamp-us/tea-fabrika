@@ -45,9 +45,17 @@ const checkTypes = () => {
   ).toEqualTypeOf<Effect.Effect<GraphQL.Result<typeof AddStar>, Failure, GitHub.GitHub>>();
   expectTypeOf<GitHub.Request["route"]>().toEqualTypeOf<GitHub.RouteName>();
   type Service = GitHub.GitHub["Service"];
-  expectTypeOf<keyof Service>().toEqualTypeOf<"send" | "poll" | "sendGraphQL">();
+  // Widened in 1958 to the device flow's sender, optional so a hand-built REST service still compiles. Plant: make it required,
+  // and the Pick line fails.
+  expectTypeOf<keyof Service>().toEqualTypeOf<"send" | "poll" | "sendGraphQL" | "sendDeviceFlow">();
   expectTypeOf<Pick<Service, "send" | "poll">>().toExtend<Service>();
   expectTypeOf<ReturnType<NonNullable<Service["sendGraphQL"]>>>().toEqualTypeOf<
+    Effect.Effect<GitHub.Reply, Failure>
+  >();
+  expectTypeOf<Parameters<NonNullable<Service["sendDeviceFlow"]>>>().toEqualTypeOf<
+    [GitHub.DeviceFlowRequest]
+  >();
+  expectTypeOf<ReturnType<NonNullable<Service["sendDeviceFlow"]>>>().toEqualTypeOf<
     Effect.Effect<GitHub.Reply, Failure>
   >();
   expectTypeOf(

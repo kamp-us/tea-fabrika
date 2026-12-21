@@ -105,6 +105,34 @@ const supervised = Program.supervise(program, { restart: schedule });
 - A supervised program is final: no `inputs`, `init`, `outputs` or second `supervise` takes it.
 - The rules of a restart are in [Supervision](./Supervisor.md#what-a-restart-does).
 
+## `Follow`
+
+Declare `{ service: Program.Follow, contract: Program.Follow.contract }` in the program's needs.
+Open from an addressed input. The host binds the reader to that process and the input's sender.
+A timer or another input can resume the follow after a restart. The host checks the original sender's
+access again on each read.
+The same operation on the installed host requires its signed-in door.
+
+```ts
+const reader = yield * Program.Follow;
+const picture = yield * reader.call({ _tag: "open", id, target, name });
+```
+
+- `Program.FollowRequest` takes a fresh delivery id for each independent follow. Give the
+  original process name and id on open. A replacement with the same name has a different id.
+- `Program.FollowReply` gives a picture through an opaque position. Replace the whole tree on
+  every reply. It contains only permitted steps, in ownership order. The opening has no changes.
+- For the next read use `{ _tag: "next", id, target, after: picture.through }`. Save the returned
+  position together with your state and reactions in one step. If the step restarts before saving,
+  retry from the old position. Apply a batch only while that old position is still current.
+  If no source has advanced and access is unchanged, the position stays the same.
+- Each change has an occurrence id. A route points back to its cause. Its chosen, accepted,
+  taken and skipped stages share a route id. A step has worked once it journals its first work
+  input, even if it refuses it. Its current activity can return to idle.
+- A finished picture includes the last permitted changes. Leaving with `{ _tag: "leave", id, target }`
+  retires this follow alone. An ended reply discards the picture after leaving, losing access or
+  losing required history. A new follow starts with a fresh opening.
+
 ## `Step`
 
 `Context.Service` keyed `@kalfa/program/Step`. Inside a step, its delivery:

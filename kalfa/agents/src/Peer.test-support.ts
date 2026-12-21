@@ -100,7 +100,7 @@ const Frame = Schema.fromJsonString(
   ]),
 );
 
-type Reply = object | "reject" | "eof";
+type Reply = object | null | "reject" | "eof";
 export interface Wire {
   readonly responses: Queue.Dequeue<Exclude<typeof Frame.Type, { method: string }>>;
   request(
@@ -110,6 +110,7 @@ export interface Wire {
   ): void;
   withdraw(requestId: string | number): void;
   notify(update: SessionUpdate, sessionId?: string): void;
+  reject(code: number): void;
   respond(reply: Reply): void;
 }
 type Exchange = (wire: Wire) => void;
@@ -169,7 +170,7 @@ export const peer = (
             return;
           }
           calls.push({ method, params });
-          const reply = replies[index++] ?? "reject";
+          const reply = replies[index++];
           if (reply === "wait") {
             Deferred.doneUnsafe(waiting, Effect.void);
             return;
@@ -183,8 +184,13 @@ export const peer = (
             if (result === "reject") send({ id, error: { code: -32603, message: `failure-${n}` } });
             else send({ id, result });
           };
-          if (typeof reply !== "function") return respond(reply);
+          if (typeof reply !== "function") return respond(reply === undefined ? "reject" : reply);
           reply({
+            reject: (code: number) =>
+              send({
+                id,
+                error: { code, message: `failure-${n}`, data: { detail: `detail-${n}` } },
+              }),
             respond,
             responses,
             request: (

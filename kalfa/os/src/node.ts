@@ -3,7 +3,7 @@ import { Sender } from "@kalfa/identity";
 import { Door, StartRefused, Target } from "@kalfa/kernel";
 import { defaults, EntryId, Ledger, RemoteLedger } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
-import { type Journal, Process, type Program, type Supervisor } from "@kalfa/program";
+import { type Journal, Process, Program, type Supervisor } from "@kalfa/program";
 import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
 import { type Array, Context, Effect, Equal, Exit, Layer, Redacted, Schema, Scope } from "effect";
 import { SecureRandom } from "effect/crypto";
@@ -29,7 +29,7 @@ type Required<P extends Programs> = Exclude<
   ProcessLedger.RequirementsOf<P[number]>,
   Process | Journal | Supervisor
 >;
-type Needs<P extends Programs> = Exclude<Required<P>, ScriptHost>;
+type Needs<P extends Programs> = Exclude<Exclude<Required<P>, ScriptHost>, Program.Follow>;
 interface Installation<P extends Programs> {
   readonly rootAvailable?: Effect.Effect<boolean>;
   readonly flow?: typeof shared;
@@ -44,7 +44,7 @@ interface Installation<P extends Programs> {
 
 export interface Runner<P extends Programs> extends Omit<
   ReturnType<typeof commands>,
-  "sendFrom" | "scripts" | "bind"
+  "sendFrom" | "scripts" | "bind" | "observer"
 > {
   readonly availability: ReturnType<typeof roomHost>["availability"];
   readonly control: ReturnType<Effect.Success<ReturnType<typeof controls>>["forRunner"]>;
@@ -97,7 +97,7 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
   // buildProgram({ entry: "kalfa/os/src/RunnerBuild.ts", target: "es2022" }).
   const host = {
     registration: "/bin/runner",
-    version: "9a505845089e444e04f4cac92552b9b1b5f930ad4f6252a6c50838a29f22b92d",
+    version: "219eca06c5e44b12a5743fa571ee1e852a6826bceb3cf2b561bd2c19af1b0dc5",
     ...(options.deployment ? { deployment: options.deployment } : {}),
   };
   const bootstrap = yield* stamped(raw, senders);
@@ -115,22 +115,16 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
     ),
   );
   const rooms = roomHost({ ...options, computer, programs, versions }, runner, root, raw);
-  const { sendFrom, submit, send, find, lookup, step, fabsh, scripts, bind } = commands(
-    runner,
-    computer,
-    senders,
-    rooms.programs,
-    root,
-    raw,
-    rooms,
-  );
+  const { sendFrom, submit, send, find, lookup, step, follow, observer, fabsh, scripts, bind } =
+    commands(runner, computer, senders, rooms.programs, root, raw, rooms);
   const services = Context.merge(
     Context.merge(
       Context.make(Scope.Scope, yield* Effect.scope),
       yield* provide({ ledger: Context.get(raw, Ledger), bind }).pipe(
         Effect.provideService(ScriptHost, scripts),
+        Effect.provideService(Program.Follow, observer),
       ),
-    ).pipe(Context.add(ScriptHost, scripts)),
+    ).pipe(Context.add(ScriptHost, scripts), Context.add(Program.Follow, observer)),
     provided,
   );
   const processes = yield* rooms.recover(sendFrom, scripts).pipe(
@@ -193,6 +187,7 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
     find,
     lookup,
     step,
+    follow,
     fabsh,
     availability: rooms.availability,
     gateway: Computer.guards.project(computer)
@@ -210,7 +205,11 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
 export const openWith = <const P extends Programs, R>(
   options: Installation<P>,
   provide: Services<P, R>,
-): Effect.Effect<Runner<P>, OpenFailed, Scope.Scope | Exclude<R, ScriptHost>> =>
+): Effect.Effect<
+  Runner<P>,
+  OpenFailed,
+  Scope.Scope | Exclude<Exclude<R, ScriptHost>, Program.Follow>
+> =>
   Effect.gen(function* () {
     const scope = yield* Scope.fork(yield* Effect.scope);
     return yield* install(options, provide).pipe(

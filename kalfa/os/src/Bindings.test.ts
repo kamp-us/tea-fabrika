@@ -285,7 +285,8 @@ it.effect.prop(
   depth,
 );
 
-const wait = Duration.minutes(10);
+// Short, because every runner also wakes on its own ten-second timer, and the clock moves to three times the deadline.
+const wait = Duration.seconds(30);
 const deadline = Duration.toMillis(wait);
 /** The first recheck lands 1ms before the deadline, so a replacement can be seen at `deadline - 1ms` and next at `deadline`. */
 const recheck = Duration.millis(deadline - 1);

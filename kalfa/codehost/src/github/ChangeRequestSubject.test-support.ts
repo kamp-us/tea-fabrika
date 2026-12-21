@@ -146,14 +146,9 @@ const reply = (now: Held, request: GitHub.Request): Answer => {
     case ClosePull.route: {
       if (found === undefined) return [notFound, now];
       const closed = new ChangeRequest.Closed({ ...found, _tag: "Closed" });
-      // To model an unclear composite write that applied both steps, confirm PATCH and lose the note reply.
-      const broken =
-        trouble?._tag === "Unclear" && trouble.applies
-          ? undefined
-          : writeTrouble(request.route, trouble);
       return [
-        broken ?? json(request.route, 200, toPull(closed)),
-        broken === undefined
+        writeTrouble(request.route, trouble) ?? json(request.route, 200, toPull(closed)),
+        mutates(trouble)
           ? {
               ...now,
               changeRequests: now.changeRequests.map((each) => (each === found ? closed : each)),

@@ -1,6 +1,6 @@
 import { Context, Effect, type Schema, type Tracer } from "effect";
 
-import type { Metadata } from "../Step.ts";
+import type { DeliveryId, Metadata } from "../Step.ts";
 import type { Defect, Id, Pid } from "./schemas.ts";
 
 /** The registration behind the current life, shared by a deferred use and its retries. */
@@ -18,6 +18,7 @@ export interface Self {
   readonly name: string;
   readonly pid: Pid;
   readonly source?: Metadata;
+  readonly delivery?: DeliveryId;
 }
 
 /** Where a step's context holds its `Self`. Only a step provides it. */

@@ -10,6 +10,7 @@
     "./test": "./src/Test.ts",
     "./ledger": "./src/MembershipLedger.ts",
     "./program": "./src/Program.ts",
+    "./cli": "./src/cli.ts",
     "./package.json": "./package.json"
   },
   "scripts": {
@@ -18,6 +19,7 @@
     "test:integration": "vitest run --config vitest.integration.config.ts"
   },
   "dependencies": {
+    "@kalfa/diagnostics": "workspace:*",
     "@kalfa/ledger": "workspace:*",
     "@kalfa/program": "workspace:*",
     "@noble/curves": "2.4.0",

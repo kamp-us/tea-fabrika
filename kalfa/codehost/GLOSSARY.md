@@ -40,7 +40,7 @@ _Avoid_: slug, full name, owner/repo
 
 **Repository id**:
 The host's own number for a repository. It stays the same when the repository is renamed or moved, where the
-repository path changes. An access grant keeps it when the host names it.
+repository path changes. Every access grant keeps it. A record of one made before it was kept has none.
 _Avoid_: node id, repository number, slug
 
 ### Change requests
@@ -57,6 +57,12 @@ _Avoid_: PR number, ref, key, change id
 A question to the host, as a value, whose answer has its own type: a change request, a list of them, a review list, a check set, or the
 issues change requests close.
 _Avoid_: query, request, fetch
+
+**Watch**:
+A read kept open: the answer now, then each answer that differs from the last one given, until the caller stops or a
+read fails. The memory host gives each change; another host reads again after each interval, so a change that comes
+and goes between two reads is never given.
+_Avoid_: subscribe, subscription, listen, observe, poll (polling is how a host watches, not the word for it)
 
 **Source branch**:
 The branch whose commits a change request wants to bring in. It may sit in another repository than the target
@@ -113,7 +119,8 @@ them, ends closed. An issue is open or closed too, with no draft and no merge.
 _Avoid_: canceled, abandoned, rejected, declined
 
 **Close**:
-Ending a change request without merging it. A Closed request can still get a note.
+Ending a change request without merging it. A close posts nothing; a close note is its own write, and a Closed
+request can still get one.
 _Avoid_: cancel, abandon, decline
 
 **Open or find**:
@@ -232,7 +239,7 @@ The service that opens change requests on one host.
 _Avoid_: opener, generic writer
 
 **Close writer**:
-The service that closes change requests and can post a note on one host.
+The service that closes change requests on one host and posts nothing.
 _Avoid_: closer, generic writer
 
 **Close note writer**:

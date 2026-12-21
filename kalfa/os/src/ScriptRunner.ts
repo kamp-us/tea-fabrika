@@ -1,32 +1,48 @@
-import { type checkScript, type inspectScript, type Traced } from "@kalfa/fabsh";
-import { child, EntryId, EntryName } from "@kalfa/ledger";
+import { type checkScript, type Traced } from "@kalfa/fabsh";
+import { TreeRefused } from "@kalfa/kernel";
+import {
+  EntryId,
+  type Ledger,
+  type Failure,
+  type Refusal,
+  type Position,
+  StorageFailed,
+  Unreachable,
+} from "@kalfa/ledger";
 import { Process, Program, State, Tool } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Clock, DateTime, Duration, Effect, Option, Result, Schema } from "effect";
+import { Clock, Context, DateTime, Duration, Effect, Option, Result, Schema } from "effect";
 
 import {
   BindingExpired,
   BindingRecheck,
   BindingWait,
-  KnownPrograms,
   Borrowed,
   childName,
   type Declarations,
+  KnownPrograms,
   resolve,
   type Shape,
   sliceFor,
 } from "./Bindings.ts";
-import { ScriptAction, ScriptHost } from "./Send.ts";
+import {
+  choose,
+  Current,
+  forward,
+  local,
+  save,
+  type Inspected,
+  type Occurrence,
+  type Saved,
+  ScriptAction,
+} from "./ScriptDecision.ts";
 import type { Tree } from "./Tree.ts";
 import { ProgramVersion } from "./version.ts";
 
 type Id = typeof Process.Id.Type;
 const To = ProcessLedger.Addressed.fields.to;
 type To = typeof To.Type;
-type Inspected = Result.Result.Success<ReturnType<typeof inspectScript>>;
 type Checked = Result.Result.Success<ReturnType<typeof checkScript>>;
-type View = Option.Option.Value<Effect.Success<ReturnType<typeof ProcessLedger.publications>>>;
-type Occurrence = View["events"][number];
 export { childName };
 export const Selection = Schema.Struct({
   registration: Schema.NonEmptyString,
@@ -61,29 +77,23 @@ export const Launch = Schema.Struct({
   ),
   borrowed: Schema.Array(Borrowed),
 });
-const Saved = Schema.Struct({
-  children: Schema.Array(To),
-  activation: Program.Metadata,
-  progress: Schema.Array(
-    Schema.Struct({
-      source: Process.Id,
-      revision: Schema.Natural,
-      index: Schema.Natural,
-      position: Schema.Natural,
-    }),
-  ),
-  actions: Schema.Array(ScriptAction),
-  answer: Schema.optionalKey(ProcessLedger.Event),
-});
-type Saved = typeof Saved.Type;
-const Current = State.make("script", { schema: Schema.NullOr(Saved), defaultValue: () => null });
 /** A job's wait for a replaced provider. The deadline is the job's, written once and never moved. */
 const Waiting = Schema.Struct({
   deadline: Schema.optionalKey(Schema.Int),
   waiting: Schema.Boolean,
   /** Who the wait acts for: the sender of the message that started it, checked again on every recheck. */
   asker: Schema.optionalKey(Program.Metadata),
-  held: Schema.Array(ScriptAction),
+  /** The inputs that arrived while the job waited, in order, each with its own delivery and sender. */
+  held: Schema.Array(
+    Schema.Struct({
+      input: Schema.NonEmptyString,
+      data: Schema.Json,
+      turn: Program.DeliveryId,
+      metadata: Program.Metadata,
+    }),
+  ),
+  /** The wait's own timers: the deadline and the next recheck. */
+  timers: Schema.Array(Process.Ref),
 });
 type Waiting = typeof Waiting.Type;
 const Wait = State.make("binding-wait", {
@@ -96,7 +106,6 @@ const clock = Tool.make("binding-clock", {
   success: Schema.Int,
   execute: () => Clock.currentTimeMillis,
 });
-
 type Validate = (
   launch: typeof Launch.Type,
   metadata: Program.Metadata,
@@ -126,6 +135,23 @@ export const shapeOf = (contract: Inspected, steps: readonly Child[]): Shape => 
     version: steps[i]!.version,
   })),
 });
+export class ScriptHost extends Context.Service<
+  ScriptHost,
+  {
+    readonly ledger: Ledger["Service"];
+    readonly place: typeof Process.Place.Type;
+    readonly resolveChild?: (child: Child) => Child;
+    readonly verify: (
+      input: Program.Metadata,
+      room: string,
+    ) => Effect.Effect<boolean, Failure | Refusal>;
+    readonly dispatch: (
+      issuer: typeof Process.Id.Type,
+      action: typeof ScriptAction.Type,
+    ) => Effect.Effect<void>;
+  }
+>()("@kalfa/os/ScriptHost") {}
+
 const wake = { _tag: "@wake" } as const;
 const strict = { onExcessProperty: "error" } as const;
 const checkedInput = (contract: Inspected) =>
@@ -142,16 +168,13 @@ const checkedInput = (contract: Inspected) =>
       );
     }),
   );
-const local = (prefix: string, turn: Program.DeliveryId) =>
-  Program.DeliveryId.make(child(EntryName.make(prefix), EntryId.make(turn)));
-
 const committed = Effect.gen(function* () {
-  const actions = (yield* Current)?.actions ?? [];
-  if (!actions.length) return;
+  const state = yield* Current;
+  if (!state?.actions.length) return;
   const id = yield* ProcessLedger.Recipient;
   if (!id) return yield* Effect.die(new Error("unregistered flow"));
   const host = yield* ScriptHost;
-  for (const action of actions) yield* host.dispatch(id, action);
+  for (const action of state.actions) yield* host.dispatch(id, action);
 });
 
 type Verdict = "ready" | "waiting" | "refused";
@@ -167,16 +190,14 @@ const check = Effect.fnUntraced(function* (
   const host = yield* ScriptHost;
   const service = yield* Process;
   const open = uses.filter((u) => u.choice._tag === "outstanding");
-  const resolved = yield* host.ledger
-    .transaction((tx) =>
-      open.flatMap((use) => {
-        const entry = launch.borrowed.find((b) => b.role === use.role);
-        // A role with no entry is only a step's operation, which its own calls refuse.
-        if (!entry && "need" in use) return [];
-        return [resolve(tx, entry, use, owner, declarations)];
-      }),
-    )
-    .pipe(Effect.orDie);
+  const resolved = yield* host.ledger.transaction((tx) =>
+    open.flatMap((use) => {
+      const entry = launch.borrowed.find((b) => b.role === use.role);
+      // A role with no entry is only a step's operation, which its own calls refuse.
+      if (!entry && "need" in use) return [];
+      return [resolve(tx, entry, use, owner, declarations)];
+    }),
+  );
   let verdict: Verdict = "ready";
   for (const answer of resolved) {
     if (answer._tag === "refused") return "refused" as Verdict;
@@ -223,106 +244,86 @@ const activate = Effect.fnUntraced(function* (
       ? [{ to, metadata, message: wake, local: local("start-" + index, delivery.id) }]
       : [],
   );
-  const state: Saved = { children, activation: metadata, progress: [], actions };
-  yield* Current.set(state);
-  return state;
+  const counts = checked.routes.flatMap(({ limit, line, otherwise }) =>
+    limit && !otherwise ? [{ line, remaining: limit.count }] : [],
+  );
+  return {
+    children,
+    activation: metadata,
+    progress: [],
+    actions,
+    counts,
+    reviews: [],
+  } satisfies Saved;
 });
 
-function shape(occurrence: Occurrence, route: Inspected["routes"][number]) {
-  const { event } = occurrence;
-  const value = ProcessLedger.Event.guards.ended(event)
-    ? { reason: event.reason }
-    : Schema.decodeUnknownSync(Schema.toCodecJson(route.schema), strict)(event.data);
-  const fields = Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Unknown))(value);
-  return Object.fromEntries(
-    [...route.mapping].flatMap(([key, source]) =>
-      Object.hasOwn(fields, source) ? [[key, fields[source]]] : [],
-    ),
-  );
+function continuing(prior: Saved): Saved {
+  const { choice: _choice, waiting: _waiting, ...kept } = prior;
+  return { ...kept, actions: [] };
 }
 
 const hear = Effect.fnUntraced(function* (
   id: Id,
+  process: typeof Process.Name.Type,
   state: Saved,
   contract: Inspected,
   steps: readonly Child[],
 ) {
   const host = yield* ScriptHost;
-  const reads = yield* host.ledger
-    .transaction((tx) =>
-      state.children.map(({ name, id: source }, i) => {
-        const { version, program } = steps[i]!;
-        return ProcessLedger.publications(tx, { name, id: source, owner: id, version, program });
-      }),
-    )
-    .pipe(Effect.orDie);
-  const events: Occurrence[] = [];
-  for (const read of reads) {
+  const wait = (source: Id, reason: NonNullable<Saved["waiting"]>["reason"]) =>
+    save({ ...state, waiting: { source, reason } }, "idle");
+  const [request, ...later] = state.reviews;
+  let before: Position | undefined;
+  if (request) {
+    const snapshot = yield* host.ledger.transaction((tx) => ({
+      read: ProcessLedger.readStepPosition(tx, process, id, request.step),
+    }));
+    const found = yield* snapshot.read;
+    if (Option.isNone(found)) return yield* wait(id, "request");
+    before = found.value;
+  }
+  const reads = yield* host.ledger.transaction((tx) =>
+    state.children.map(({ name, id: source }, i) => {
+      const { version, program } = steps[i]!;
+      return ProcessLedger.publications(
+        tx,
+        { name, id: source, owner: id, version, program },
+        before,
+      );
+    }),
+  );
+  let next: Occurrence | undefined;
+  for (const [i, read] of reads.entries()) {
+    const source = state.children[i]!.id;
     const result = yield* read;
-    if (Option.isNone(result)) return;
-    events.push(...result.value.events);
-  }
-  const actions: Saved["actions"][number][] = [];
-  const progress = new Map(state.progress.map((p) => [p.source, p]));
-  for (const current of events.sort((a, b) => a.position - b.position || a.index - b.index)) {
-    const { source, event, turn, position, revision, index } = current;
-    const prior = progress.get(source);
-    if (
-      prior &&
-      (prior.position > position || (prior.position === position && prior.index >= index))
-    )
-      continue;
-    const slot = state.children.findIndex((c) => c.id === source);
-    // Stop at the first unverified turn. Earlier actions and their progress still commit together.
-    if (
-      !ProcessLedger.Event.guards.ended(event) &&
-      !(yield* host.verify(current.metadata, state.children[slot]!.room))
-    )
-      break;
-    progress.set(source, { source, revision, index, position });
-    const metadata = ProcessLedger.Event.guards.ended(event) ? state.activation : current.metadata;
-    const name = ProcessLedger.Event.guards.ended(event) ? "ended" : event.name;
-    const matches = contract.routes.filter((r) => r.source === slot && r.event === name);
-    const next = { ...state, progress: [...progress.values()], actions };
-    if (!matches.length && ProcessLedger.Event.guards.ended(event)) {
-      yield* Current.set({ ...next, answer: event });
-      return yield* ProcessLedger.propagate(event.reason);
-    }
-    let answer: typeof ProcessLedger.Event.cases.ending.Type | undefined;
-    for (const [i, route] of matches.entries()) {
-      const fields = shape(current, route);
-      if (route.send) {
-        const { input, schema, slot: target } = route.send;
-        const data = yield* Schema.encodeUnknownEffect(
-          Schema.toCodecJson(schema),
-          strict,
-        )(fields).pipe(Effect.orDie);
-        actions.push({
-          to: state.children[target]!,
-          local: local("edge-" + source + "-" + index + "-" + i, turn),
-          message: { _tag: input, data },
-          metadata,
-        });
-      } else if ("event" in route.target) {
-        const name = route.target.event.text;
-        if (Object.hasOwn(contract.declaration.outputs, name)) {
-          const data = yield* Schema.encodeUnknownEffect(
-            Schema.toCodecJson(contract.events[name]!),
-            strict,
-          )(fields).pipe(Effect.orDie);
-          answer = { _tag: "ending", name, data };
-        } else yield* ProcessLedger.republish(contract.declaration, name, fields, metadata);
-      }
-    }
-    if (answer) {
-      yield* Current.set({ ...next, answer });
-      const data = yield* Schema.decodeUnknownEffect(
-        Schema.toCodecJson(contract.events[answer.name]!),
-      )(answer.data).pipe(Effect.orDie);
-      return yield* ProcessLedger.republish(contract.declaration, answer.name, data, metadata);
+    if (Option.isNone(result)) return yield* wait(source, "unverified");
+    const prior = state.progress.find((p) => p.source === source);
+    for (const current of result.value.events) {
+      if (
+        prior &&
+        (prior.position > current.position ||
+          (prior.position === current.position && prior.index >= current.index))
+      )
+        continue;
+      if (
+        !next ||
+        current.position < next.position ||
+        (current.position === next.position && current.index < next.index)
+      )
+        next = current;
     }
   }
-  yield* Current.set({ ...state, actions, progress: [...progress.values()] });
+  if (next) {
+    const slot = state.children.findIndex((c) => c.id === next.source);
+    if (
+      !ProcessLedger.Event.guards.ended(next.event) &&
+      !(yield* host.verify(next.metadata, state.children[slot]!.room))
+    )
+      return yield* wait(next.source, "access");
+    return yield* choose(id, state, contract, next, slot);
+  }
+  if (request) return yield* save({ ...state, actions: [request.action], reviews: later }, "again");
+  yield* save(state, "idle");
 });
 
 const isLaunch = Schema.is(Launch);
@@ -344,13 +345,11 @@ function rootOf(tx: Parameters<typeof ProcessLedger.registration>[0], start: Sta
   return root;
 }
 
-const isTimeout = Schema.is(Process.Timeout);
-
 const DEADLINES = "os/binding-deadlines";
 const readDeadline = Schema.decodeUnknownOption(Schema.Struct({ deadline: Schema.Int }));
 
 /** The job's one recovery deadline, kept by its outermost runner's id. The first block writes it; a step run again reads the same. */
-const jobDeadline = (ledger: ScriptHost["Service"]["ledger"], job: Id, proposed: number) =>
+const jobDeadline = (ledger: Ledger["Service"], job: Id, proposed: number) =>
   ledger
     .transaction((tx) => {
       const key = EntryId.make(job);
@@ -377,92 +376,132 @@ export function runner(
       function* (message, { args }) {
         const id = yield* ProcessLedger.Recipient;
         const host = yield* ScriptHost;
-        const { metadata: delivered, id: turn } = yield* Program.Step;
-        const prior = yield* Wait;
-        // A timeout is the runner's own timer. It acts for the sender whose message started the wait.
-        const metadata = isTimeout(message) ? (prior?.asker ?? delivered) : delivered;
-        if (!id || !(yield* host.verify(metadata, args.room))) return;
-        const holder = yield* host.ledger
-          .transaction((tx) => {
-            const read = ProcessLedger.registration(tx, args.name, id);
-            const start = Result.isSuccess(read) ? read.success.holder : undefined;
-            return { read, root: start && rootOf(tx, start) };
-          })
-          .pipe(Effect.orDie);
-        const start = Result.isSuccess(holder.read) ? holder.read.success.holder : undefined;
-        if (start?.id !== id || start.room !== args.room) return yield* Process.finish;
-        let state = yield* Current;
-        const activating = !state;
-        const validated = yield* Effect.result(validate(args, metadata));
-        if (Result.isFailure(validated)) return yield* Process.finish;
-        let wait: Waiting = prior ?? { waiting: false, held: [] };
-        const now = () => clock({});
-        const known = yield* KnownPrograms;
-        const verdict = yield* check(
-          args,
-          contract.uses,
-          metadata,
-          start.parent?.id,
-          (program, at) => declarations(program, at) ?? known(program, at),
-        );
-        if (verdict === "refused") return yield* Process.finish;
-        const input = isTimeout(message) ? undefined : contract.inputs.get(String(message._tag));
-        const action =
-          state && input && !isTimeout(message)
-            ? {
-                to: state.children[input.slot]!,
-                metadata,
-                local: local("input-" + input.slot, turn),
-                message: { _tag: input.input, data: message.data! },
-              }
-            : undefined;
-        if (verdict === "waiting") {
-          const first = !wait.waiting;
-          wait = {
-            ...wait,
-            waiting: true,
-            asker: wait.asker ?? metadata,
-            held: action ? [...wait.held, action] : wait.held,
-          };
-          let at = wait.deadline;
-          if (at === undefined) {
-            // The first block anywhere in the job saves its one deadline. Every later block reads it.
-            const proposed = (yield* now()) + Duration.toMillis(yield* BindingWait);
-            at = yield* jobDeadline(host.ledger, holder.root?.id ?? id, proposed);
-            wait = { ...wait, deadline: at };
-            yield* Process.startTimer(DateTime.makeUnsafe(at));
-          }
-          if ((yield* now()) >= at) return yield* ProcessLedger.propagate(BindingExpired);
-          if (first || isTimeout(message)) yield* Process.startTimer(yield* BindingRecheck);
-          yield* Wait.set(wait);
-          return;
-        }
-        let held: ReadonlyArray<typeof ScriptAction.Type> = [];
-        if (wait.waiting) {
-          if (wait.deadline === undefined || (yield* now()) >= wait.deadline)
-            return yield* ProcessLedger.propagate(BindingExpired);
-          held = action ? [...wait.held, action] : wait.held;
-          yield* Wait.set({ ...wait, waiting: false, held: [] });
-        } else if (prior || wait.deadline !== undefined) yield* Wait.set(wait);
-        if (!state) {
-          const selected = host.resolveChild ? steps.map(host.resolveChild) : steps;
-          const initial = yield* activate(id, args, validated.success, selected, shape, metadata);
-          if (!initial) return;
-          state = initial;
-          if (!input) {
-            if (held.length) yield* Current.set({ ...state, actions: [...state.actions, ...held] });
+        if (!id) return;
+        const step = yield* Program.Step;
+        const prior = yield* Current;
+        const blocked = yield* Wait;
+        const timer = Schema.is(Process.Timeout)(message);
+        const own =
+          timer && step.id === "timer:" + message.ref && Object.keys(step.metadata).length === 0;
+        // A timer of the wait for a replaced provider, which may fire before the script has its own state.
+        const binding = own && !!blocked?.timers.includes(message.ref);
+        if (timer && !binding && (!own || !prior || prior.timer !== message.ref)) return;
+        const waking = timer || message._tag === wake._tag;
+        const run = Effect.gen(function* () {
+          // A wait's timer acts for the sender whose message started the wait.
+          const metadata = binding
+            ? (blocked?.asker ?? step.metadata)
+            : timer
+              ? prior!.activation
+              : step.metadata;
+          if (!(yield* host.verify(metadata, args.room))) {
+            if (timer && !binding && prior)
+              return yield* save(
+                { ...continuing(prior), waiting: { source: id, reason: "access" } },
+                "idle",
+              );
             return;
           }
-        }
-        if (held.length) return yield* Current.set({ ...state, actions: held });
-        if (!input || isTimeout(message)) return yield* hear(id, state, contract, steps);
-        const next = action ?? {
-          to: state.children[input.slot]!,
-          metadata,
-          local: local("input-" + input.slot, turn),
-          message: { _tag: input.input, data: message.data! },
-        };
-        yield* Current.set({ ...state, actions: activating ? [...state.actions, next] : [next] });
+          const holder = yield* host.ledger.transaction((tx) => {
+            const read = ProcessLedger.registration(tx, args.name, id);
+            const start = Result.isSuccess(read) ? read.success.holder : undefined;
+            return { start, root: start && rootOf(tx, start) };
+          });
+          const { start } = holder;
+          if (start?.id !== id || start.room !== args.room) return yield* Process.finish;
+          const validated = yield* Effect.result(validate(args, metadata));
+          if (Result.isFailure(validated)) {
+            const cause = validated.failure;
+            if (
+              prior &&
+              waking &&
+              (Schema.is(Unreachable)(cause) ||
+                Schema.is(StorageFailed)(cause) ||
+                (Schema.is(TreeRefused)(cause) && cause.reason === "unavailable"))
+            )
+              return yield* Effect.fail(cause);
+            return yield* Process.finish;
+          }
+          const known = yield* KnownPrograms;
+          const verdict = yield* check(
+            args,
+            contract.uses,
+            metadata,
+            start.parent?.id,
+            (program, at) => declarations(program, at) ?? known(program, at),
+          );
+          if (verdict === "refused") return yield* Process.finish;
+          const now = () => clock({});
+          const input = waking
+            ? undefined
+            : { input: String(message._tag), data: message.data!, turn: step.id, metadata };
+          let wait: Waiting = blocked ?? { waiting: false, held: [], timers: [] };
+          // The timer that fired is spent.
+          if (binding) wait = { ...wait, timers: wait.timers.filter((r) => r !== message.ref) };
+          if (verdict === "waiting") {
+            const first = !wait.waiting;
+            wait = {
+              ...wait,
+              waiting: true,
+              asker: wait.asker ?? metadata,
+              held: input ? [...wait.held, input] : wait.held,
+            };
+            let at = wait.deadline;
+            const timers = [...wait.timers];
+            if (at === undefined) {
+              // The first block anywhere in the job saves its one deadline. Every later block reads it.
+              const proposed = (yield* now()) + Duration.toMillis(yield* BindingWait);
+              at = yield* jobDeadline(host.ledger, holder.root?.id ?? id, proposed);
+              wait = { ...wait, deadline: at };
+              // This runner's deadline timer stays set after a resume, so a later block here ends on time too.
+              timers.push(yield* Process.startTimer(DateTime.makeUnsafe(at)));
+            }
+            if ((yield* now()) >= at) return yield* ProcessLedger.propagate(BindingExpired);
+            if (first || binding) timers.push(yield* Process.startTimer(yield* BindingRecheck));
+            yield* Wait.set({ ...wait, timers });
+            return;
+          }
+          if (wait.waiting) {
+            if (wait.deadline === undefined || (yield* now()) >= wait.deadline)
+              return yield* ProcessLedger.propagate(BindingExpired);
+            wait = { ...wait, waiting: false };
+          }
+          // Inputs keep their order: a new one waits behind the ones held before it.
+          if (input && wait.held.length) wait = { ...wait, held: [...wait.held, input] };
+          if (blocked) yield* Wait.set(wait);
+          let state: Saved;
+          if (!prior) {
+            const selected = host.resolveChild ? steps.map(host.resolveChild) : steps;
+            const initial = yield* activate(id, args, validated.success, selected, shape, metadata);
+            if (!initial) return;
+            if (waking && !wait.held.length) return yield* save(initial, "idle");
+            state = initial;
+          } else state = continuing(prior);
+          // One held input per answer, oldest first; the rest follow on the script's next turn.
+          const [next, ...rest] = wait.held;
+          if (next) {
+            yield* Wait.set({ ...wait, held: rest });
+            yield* forward(id, state, contract, next.input, next.data, next);
+            const after = yield* Current;
+            if (rest.length && after) yield* save(after, "again");
+            return;
+          }
+          if (waking) return yield* hear(id, args.name, state, contract, steps);
+          return yield* forward(id, state, contract, String(message._tag), message.data!);
+        });
+        if (!prior || !waking) return yield* run.pipe(Effect.orDie);
+        return yield* run.pipe(
+          Effect.catchTag(["Unreachable", "StorageFailed", "TreeRefused"], (cause) =>
+            Effect.andThen(
+              Effect.logWarning("Waiting for script sources", cause),
+              save(
+                { ...continuing(prior), waiting: { source: id, reason: "unavailable" } },
+                "idle",
+              ),
+            ),
+          ),
+          Effect.orDie,
+        );
       },
     ),
     Program.outputs(Schema.Json, function* () {

@@ -1135,6 +1135,9 @@ importers:
       '@agentclientprotocol/sdk':
         specifier: 'catalog:'
         version: 2.15.0(zod@4.0.0)
+      '@kalfa/ledger':
+        specifier: workspace:^
+        version: link:../ledger
     devDependencies:
       '@effect/vitest':
         specifier: 'catalog:'
@@ -1505,6 +1508,9 @@ importers:
 
   kalfa/identity:
     dependencies:
+      '@kalfa/diagnostics':
+        specifier: workspace:*
+        version: link:../diagnostics
       '@kalfa/ledger':
         specifier: workspace:*
         version: link:../ledger

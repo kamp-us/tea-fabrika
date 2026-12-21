@@ -406,7 +406,11 @@ const hosting = (
         });
         const ask: Ask = (effect) => Effect.provideService(effect, GitHub.GitHub, github);
 
-        return Context.make(CodeHost.CodeHost, CodeHost.make(reads(ask, guard), settings)).pipe(
+        return Context.make(
+          CodeHost.CodeHost,
+          // A watch asks again after each `GitHub.poll`; each read passes the grant's check.
+          CodeHost.make(reads(ask, guard), settings, CodeHost.Watching.Polled(github.poll)),
+        ).pipe(
           Context.add(
             CodeHost.CommitWriter,
             writerOf("commit", (asked) =>
@@ -447,10 +451,10 @@ const hosting = (
           ),
           Context.add(
             CodeHost.CloseWriter,
-            writerOf("close", ({ id, note }) =>
+            writerOf("close", ({ id }) =>
               Effect.andThen(
                 guard(id.repository, ["close"]),
-                ask(ChangeRequestWrites.close(id, note)),
+                ask(ChangeRequestWrites.close(id)),
               ).pipe(
                 Effect.mapError((error) => {
                   if (error._tag === "MissingPull")
@@ -527,8 +531,7 @@ const hosting = (
  * of the pull request's own repository carries the asked path; any other, GitHub's `nameWithOwner`. Any `null` in the answer, or a node
  * that is not the one asked, is `HostUnreadable`.
  *
- * Closing reads the pull before updating it and skips the update if it is already closed. A note failure after a successful
- * update is `WriteMayHaveApplied`, because the pull has changed; the update and note are not atomic.
+ * Closing reads the pull before updating it and skips the update if it is already closed. It posts nothing.
  * A close note on its own is one `POST /repos/{owner}/{repo}/issues/{issue_number}/comments` under the `close` action: it never reads
  * or updates the pull. Its 404 is `NoSuchChangeRequest`; a 5xx, no answer to a post that left, and an answer that is not GitHub's 201
  * with a comment are `WriteMayHaveApplied`; any other failure maps as a comment's does.
@@ -572,15 +575,12 @@ type TokenAnswer = typeof Answer.Type;
 /**
  * The repositories a token opens, as GitHub wrote them. No list is `"all"` only when GitHub says so. One name that is the asked path
  * but for letter case is `HostRefused` `letter_case`: GitHub finds a repository in any case, and Code hosting's paths are exact text.
- * With exactly one repository listed, its GitHub id goes beside it.
+ * Each listed repository goes with its own GitHub id.
  */
 const repositoriesOf = (
   asked: RepositoryPath,
   answer: TokenAnswer,
-): Effect.Effect<
-  Pick<AccessGrant.Answer, "repositories" | "repositoryId">,
-  HostRefused | HostUnreadable
-> => {
+): Effect.Effect<Pick<AccessGrant.Answer, "repositories">, HostRefused | HostUnreadable> => {
   if (answer.repositories === undefined) {
     return answer.repository_selection === "all"
       ? Effect.succeed({ repositories: "all" })
@@ -599,16 +599,15 @@ const repositoriesOf = (
     return refuse("letter_case");
   }
 
-  // GitHub's own number goes with the one repository the answer lists; with two or more, the core refuses the grant anyway.
-  const ids = answer.repositories.map((each) => each.id);
   return Schema.decodeUnknownEffect(
     Schema.Struct({
-      repositories: Schema.Array(RepositoryPath),
-      repositoryId: Schema.optionalKey(AccessGrant.RepositoryId),
+      repositories: Schema.Array(
+        Schema.Struct({ path: RepositoryPath, id: AccessGrant.RepositoryId }),
+      ),
     }),
-  )({ repositories: names, ...(ids.length === 1 ? { repositoryId: ids[0] } : {}) }).pipe(
-    Effect.mapError((cause) => new HostUnreadable({ cause: Redacted.make(cause) })),
-  );
+  )({
+    repositories: answer.repositories.map((each) => ({ path: each.full_name, id: each.id })),
+  }).pipe(Effect.mapError((cause) => new HostUnreadable({ cause: Redacted.make(cause) })));
 };
 
 /**

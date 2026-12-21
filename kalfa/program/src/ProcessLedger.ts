@@ -249,6 +249,16 @@ export const readRegistry: Effect.Effect<
 export type { ChildSpec, RequirementsOf } from "./Process.ts";
 export { Recipient, RecipientName } from "./internal/self.ts";
 
+/** Read a copy of the original delivery from the private step context. */
+export const currentDelivery = Effect.contextWith((context: Context.Context<never>) => {
+  const self = selfIn(context);
+  return Effect.succeed(
+    self?.source && self.delivery
+      ? { name: Name.make(self.name), id: self.delivery, metadata: structuredClone(self.source) }
+      : undefined,
+  );
+});
+
 export { registrationsOn } from "./internal/ledgerRecovery.ts";
 export type { Starting } from "./internal/facts.ts";
 /** Read the build of the process making a Ledger write. Only the host binds it. */
@@ -388,7 +398,7 @@ export const deliver = (
     if (Result.isFailure(sent)) throw sent.failure;
     return true;
   });
-export { publications } from "./internal/ledgerPublications.ts";
+export { observation, publications, readStepPosition } from "./internal/ledgerPublications.ts";
 export { propagate, republish, Event } from "./internal/step.ts";
 
 /** Verify a dynamic child against the installed binding, including all its providers, before any child starts. */

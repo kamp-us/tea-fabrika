@@ -24,6 +24,7 @@ import type * as HostCommit from "./HostCommit.ts";
 // @ts-expect-error Model.ts holds no permission to fetch a secret: no module outside Grant.ts can check one.
 import type { MayFetch as ModelMayFetch } from "./Model.ts"; // oxlint-disable-line no-unused-vars -- the import is the law: it must not compile
 import type * as Routes from "./Routes.ts";
+import type * as Target from "./Target.ts";
 
 /** A key whose proof has the grant's own shape. */
 class SameShape extends Context.Service<SameShape, Grant.Passed>()("fabrikalfa/test/SameShape") {}
@@ -118,4 +119,21 @@ const botWriteTypes = (
 
 it("L10 type: a change request write, an issue comment and a host commit need no codehost writer, so each reaches GitHub only through BotWrite.run", () => {
   expectTypeOf(botWriteTypes).toBeFunction();
+});
+
+// T3 of the plan for ticket 3958. Plant: `repositoryOf` keeps its `Option` return (the return line fails), or keeps `repositoryId?` on its
+// input (the Given line fails).
+const repositoryTypes = () => {
+  type Takes = Parameters<typeof BotWrite.repositoryOf>[0];
+
+  // A grant the core just made names its repository by GitHub's own number, so a bot write's target comes straight from it.
+  expectTypeOf<ReturnType<typeof BotWrite.repositoryOf>>().toEqualTypeOf<Target.Repository>();
+  expectTypeOf<AccessGrant.Fresh>().toExtend<Takes>();
+  // A Given read back from a record may have no id: it names no bot write's repository.
+  expectTypeOf<AccessGrant.Given>().not.toExtend<Takes>();
+};
+
+it("T3 type: repositoryOf gives a Target.Repository from a grant's Fresh given, and a Given, whose id may be missing, is no input of it", () => {
+  // type: checked by tsc; the helper holds the lines.
+  expectTypeOf(repositoryTypes).toBeFunction();
 });
