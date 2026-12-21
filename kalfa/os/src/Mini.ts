@@ -4,7 +4,7 @@ import { createInterface } from "node:readline";
 import { NodeRuntime } from "@effect/platform-node";
 import { Change, Device } from "@kalfa/identity";
 import type { Ledger } from "@kalfa/ledger";
-import { Program } from "@kalfa/program";
+import { Process, Program } from "@kalfa/program";
 import { ConnectWait } from "@kalfa/transport";
 import {
   Console,
