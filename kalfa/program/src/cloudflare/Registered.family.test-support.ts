@@ -23,7 +23,12 @@ export const object = Schema.decodeUnknownSync(Schema.JsonObject);
 
 export const family = Effect.fnUntraced(function* (
   draw: Draw,
-  options: { leaf?: boolean; blind?: boolean; fail?: boolean } = {},
+  options: {
+    leaf?: boolean;
+    blind?: boolean;
+    fail?: boolean;
+    policy?: Parameters<typeof supervise>[1];
+  } = {},
 ) {
   const clock = Layer.succeed(Clock.Clock, yield* Clock.Clock);
   const f = yield* project(draw, false, yield* admittingLedger);
@@ -47,6 +52,7 @@ export const family = Effect.fnUntraced(function* (
   const input = draw.trap ? Schema.Union([message, Process.Exit]) : message;
   const onMessage = Effect.fnUntraced(function* (value: typeof input.Type) {
     inputs.push({ id: (yield* Program.Step).id, message: value });
+    if (value === "declined") return yield* Effect.fail("no");
     if (value === "timer") yield* Process.startTimer(1000);
     if (value === "ask") for (let n = 0; n < draw.repeat; n++) yield* ask(n);
     if (typeof value === "string") yield* actions.get(value) ?? Effect.void;
@@ -87,7 +93,7 @@ export const family = Effect.fnUntraced(function* (
   });
   const source = Result.getOrThrow(Program.bind({ declaration, implementation }));
   const alias = "installed/" + draw.seed;
-  const restartPolicy = { waits: [0], exhaustion: "end" } as const;
+  const restartPolicy = options.policy ?? ({ waits: [0], exhaustion: "end" } as const);
   const bounded = supervise(
     Program.make("bounded").pipe(Program.inputs(input, onMessage)),
     restartPolicy,
