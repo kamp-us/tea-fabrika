@@ -4,7 +4,7 @@ import { expect, it } from "@effect/vitest";
 import { Effect, Match, Option, Tracer } from "effect";
 
 import { Agents } from "./index.ts";
-import { draw, handshake, layer, options, peer, reports } from "./Peer.test-support.ts";
+import { draw, handshake, layer, options, peer, reasons, reports } from "./Peer.test-support.ts";
 
 const parent = (span: Tracer.NativeSpan) => Option.getOrThrow(span.parent).spanId;
 const exit = (span: Tracer.NativeSpan) =>
@@ -18,7 +18,9 @@ it.effect.prop(
   draw,
   ({ n, text }) =>
     Effect.gen(function* () {
-      const cases = reports(n);
+      const cases = reasons.flatMap((stopReason) =>
+        reports(n).map((report) => ({ ...report, stopReason })),
+      );
       for (const enabled of [true, false]) {
         const spans: Tracer.NativeSpan[] = [];
         const tracer = Tracer.make({
@@ -30,8 +32,8 @@ it.effect.prop(
         });
         const p = peer(n, [
           ...handshake(n),
-          ...cases.map(({ fields }) => ({
-            stopReason: "refusal",
+          ...cases.map(({ fields, stopReason }) => ({
+            stopReason,
             ...fields,
             _meta: { message: `message-${n}` },
           })),
@@ -87,7 +89,9 @@ it.effect.prop(
           const end = ends[i];
           if (end) {
             expect(attrs.get("kalfa.agents.turn.id")).toBe(end.turn);
-            expect(attrs.get("gen_ai.response.finish_reasons")).toStrictEqual(["refusal"]);
+            expect(attrs.get("gen_ai.response.finish_reasons")).toStrictEqual([
+              cases[i]?.stopReason,
+            ]);
           }
           const tokens = cases[i]?.tokens;
           const usage = Object.fromEntries(

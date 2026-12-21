@@ -1,7 +1,22 @@
 import { Deferred, Duration, Effect, Layer, Schema } from "effect";
 import { ChildProcessSpawner } from "effect/process";
 
-import { Agents, HarnessFailed, type Harness, type Open, type Tokens } from "./index.ts";
+import {
+  Agents,
+  HarnessFailed,
+  type Harness,
+  type Open,
+  type StopReason,
+  type Tokens,
+} from "./index.ts";
+
+export const reasons: ReadonlyArray<StopReason> = [
+  "end_turn",
+  "max_tokens",
+  "max_turn_requests",
+  "refusal",
+  "cancelled",
+];
 
 export const draw = {
   n: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1_000_000 })),

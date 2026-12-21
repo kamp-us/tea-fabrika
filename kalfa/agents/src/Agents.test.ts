@@ -3,15 +3,17 @@ import { Effect, Fiber, Schema } from "effect";
 
 import { Agents, Ended, Session, SessionId, type StopReason } from "./index.ts";
 import * as Memory from "./memory.ts";
-import { draw, handshake, layer, options, peer, refused, reports } from "./Peer.test-support.ts";
+import {
+  draw,
+  handshake,
+  layer,
+  options,
+  peer,
+  reasons,
+  refused,
+  reports,
+} from "./Peer.test-support.ts";
 
-const reasons: ReadonlyArray<StopReason> = [
-  "end_turn",
-  "max_tokens",
-  "max_turn_requests",
-  "refusal",
-  "cancelled",
-];
 const methods = ["initialize", "session/new", "session/prompt"];
 
 it.effect.prop(
@@ -56,6 +58,7 @@ it.effect.prop(
     const replies = prompts.map(() => ({ stopReason: "max_tokens" }));
     const a = peer(n, [...handshake(n), ...replies]);
     const b = peer(n, [...handshake(n), { stopReason: "refusal" }]);
+    const c = peer(n + 1, [...handshake(n + 1), { stopReason: "cancelled" }]);
     const script = Memory.row([
       { reason: "cancelled", tokens: null },
       { reason: "end_turn", tokens: null },
@@ -68,9 +71,10 @@ it.effect.prop(
         servers: [],
         permissions: { _tag: "reject" },
       });
+      const third = yield* agents.open(options(n + 2, "third"));
       const x = yield* agents.open(options(n, "script"));
       const y = yield* agents.open(options(n + 1, "script"));
-      expect(new Set([x.id, y.id, first.id, second.id]).size).toBe(4);
+      expect(new Set([x.id, y.id, first.id, second.id, third.id]).size).toBe(5);
       const turns = [];
       const send = Effect.fnUntraced(function* (id: SessionId, value: string, reason: StopReason) {
         const end = yield* agents.prompt(id, { text: value });
@@ -78,6 +82,7 @@ it.effect.prop(
         return end.turn;
       });
       turns.push(yield* send(second.id, text, "refusal"));
+      turns.push(yield* send(third.id, text, "cancelled"));
       yield* agents.close(second.id);
       for (const value of prompts) turns.push(yield* send(first.id, value, "max_tokens"));
       turns.push(
@@ -90,14 +95,15 @@ it.effect.prop(
         _tag: "HarnessFailed",
         operation: "prompt",
       });
-      const request = (value: string) => ({
+      const request = (sessionId: string, value: string) => ({
         method: "session/prompt",
-        params: { sessionId: a.remote, prompt: [{ type: "text", text: value }] },
+        params: { sessionId, prompt: [{ type: "text", text: value }] },
       });
-      expect(a.calls.slice(2)).toStrictEqual(prompts.map(request));
-      expect(b.calls.slice(2)).toStrictEqual([request(text)]);
+      expect(a.calls.slice(2)).toStrictEqual(prompts.map((value) => request(a.remote, value)));
+      expect(b.calls.slice(2)).toStrictEqual([request(b.remote, text)]);
+      expect(c.calls.slice(2)).toStrictEqual([request(c.remote, text)]);
       expect(b.calls[1]?.params).toStrictEqual({ cwd: options(n + 1).folder, mcpServers: [] });
-    }).pipe(Effect.provide(layer({ first: a.row, second: b.row, script })));
+    }).pipe(Effect.provide(layer({ first: a.row, second: b.row, third: c.row, script })));
   },
 );
 
