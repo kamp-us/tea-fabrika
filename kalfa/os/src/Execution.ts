@@ -105,8 +105,8 @@ export function guardFor(
           return false;
         }
         const after = waiting(tx, job, scope, root);
-        if (after !== undefined) return after;
-        if (allowed(tx, job, scope, metadata)) return true;
+        if (typeof after === "number") return after;
+        if (after !== false && allowed(tx, job, scope, metadata)) return true;
         Result.getOrThrow(tx.append(refusal, receipt, { type: "refused", body }));
         return false;
       });
@@ -163,6 +163,7 @@ export function guardFor(
         const actual = tx.head(stream).revision;
         if (actual !== expected) return Result.fail(new RevisionConflict({ expected, actual }));
         const after = waiting(tx, job, scope, root);
+        if (after === false) return Result.succeed("denied");
         if (after !== undefined)
           return Result.succeed({ _tag: "waiting", wake: wake(ledger, after) });
         if (!metadata || !allowed(tx, job, scope, metadata)) return Result.succeed("denied");

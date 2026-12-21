@@ -115,14 +115,10 @@ function state(
     if (visited.has(current.id)) throw new Error("cyclic process owner");
     visited.add(current.id);
     const { holder, life, original } = registration(tx, current);
-    if (
-      !holder ||
-      holder.id !== current.id ||
-      !original ||
-      holder.place !== scope.computer ||
-      life.closing
-    )
+    if (!holder || holder.id !== current.id || !original || holder.place !== scope.computer)
       throw new Error("missing process owner");
+    // A known shutdown is final. Retrying it would keep the owner waiting for this child.
+    if (life.closing) return;
     const parent = holder.parent;
     if (!parent?.id) {
       if (root !== undefined) throw new Error("missing installed root");
@@ -135,9 +131,11 @@ function state(
   return { own: active.has(job.id), inherited };
 }
 
+/** False refuses a closing owner, a revision parks the caller, and undefined lets it proceed. */
 export function waiting(tx: Transaction, job: Job, scope: Scope, root?: Id) {
-  const { own, inherited } = state(tx, job, history(tx, scope).active, scope, root);
-  return own || inherited ? tx.head(pauses).revision : undefined;
+  const status = state(tx, job, history(tx, scope).active, scope, root);
+  if (!status) return false as const;
+  return status.own || status.inherited ? tx.head(pauses).revision : undefined;
 }
 const hex = Schema.encodeSync(Schema.StringFromHex);
 // Keep the original UTF-8 names. JSON escapes lone surrogates, and "j" cannot begin a hex encoding.
@@ -226,7 +224,7 @@ export function decidePause(
   };
   if (!readable) return save(denied);
   if (!target(tx, request, host, root)) return save(missing);
-  state(tx, to, active, host, root);
+  if (!state(tx, to, active, host, root)) return save(missing);
   const { get, head, read } = tx;
   if (
     !permits(view, grants, readersOf(senders), to.room, _tag, (room) => {
@@ -269,23 +267,25 @@ export const inspection = (host: Host) =>
         ),
       );
       return yield* ledger
-        .transaction<Result.Result<ReturnType<typeof state> | typeof denied, ControlFailed>>(
-          (tx) => {
-            const now = access(tx, host.project, host.senders);
-            if (Result.isFailure(now))
-              return Result.fail(
-                now.failure.reason === "unavailable"
-                  ? unavailable(now.failure)
-                  : new ControlFailed({ reason: "unauthenticated" }),
-              );
-            if (
-              Result.isFailure(now.success.gate.check(checked.to.room, "read")) ||
-              !target(tx, checked, host, root)
-            )
-              return Result.succeed(denied);
-            return Result.succeed(state(tx, checked.to, history(tx, host).active, host, root));
-          },
-        )
+        .transaction<
+          Result.Result<NonNullable<ReturnType<typeof state>> | typeof denied, ControlFailed>
+        >((tx) => {
+          const now = access(tx, host.project, host.senders);
+          if (Result.isFailure(now))
+            return Result.fail(
+              now.failure.reason === "unavailable"
+                ? unavailable(now.failure)
+                : new ControlFailed({ reason: "unauthenticated" }),
+            );
+          if (
+            Result.isFailure(now.success.gate.check(checked.to.room, "read")) ||
+            !target(tx, checked, host, root)
+          )
+            return Result.succeed(denied);
+          return Result.succeed(
+            state(tx, checked.to, history(tx, host).active, host, root) ?? denied,
+          );
+        })
         .pipe(Effect.mapError(unavailable), Effect.flatMap(Effect.fromResult));
     },
     Effect.catchDefect((cause) => Effect.fail(unavailable(cause))),

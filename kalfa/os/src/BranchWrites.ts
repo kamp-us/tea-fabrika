@@ -204,12 +204,13 @@ const reserve = Effect.fnUntraced(
           const current = registered(tx, b);
           if (Result.isSuccess(current) && current.success) {
             const after = waiting(tx, b, b);
+            if (after === false) return { answer: Result.fail(denied()) };
             if (after !== undefined) return { after };
           }
           return { answer: run(tx) };
         })
         .pipe(Effect.mapError(unavailable));
-      if ("answer" in result) return yield* Effect.fromResult(result.answer);
+      if ("answer" in result) return yield* Effect.fromResult<A, E | BranchRefused>(result.answer);
       yield* wake(ledger, result.after);
     }
   },

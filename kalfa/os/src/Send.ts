@@ -452,6 +452,7 @@ export function commands(
                 )
                   return Result.fail(failure("denied"));
                 const after = held(tx, { id: issuer, name }, { project, computer: home }, root);
+                if (after === false) return Result.fail(failure("denied"));
                 if (after !== undefined) return Result.succeed(after);
               }
             }
