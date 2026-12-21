@@ -3,10 +3,14 @@
 // nothing it does not name. They are checked by the compiler (`tsc`, and the root `typecheck`), not by a test run: each `@ts-expect-error`
 // below is a mistake, and it must stay a compile error. The helper holds the law's lines and its `it` only names it.
 import { expectTypeOf, it } from "@effect/vitest";
-import { AccessGrant, RepositoryPath } from "@kalfa/codehost";
-import { Context, Effect } from "effect";
+import { AccessGrant, type CodeHost, RepositoryPath } from "@kalfa/codehost";
+import type * as GitHub from "@kalfa/github";
+import type { RemoteLedger } from "@kalfa/ledger";
+import { Context, Effect, type Layer } from "effect";
 import type { HttpServerResponse } from "effect/http";
 
+import type * as BotWrite from "./BotWrite.ts";
+import * as ChangeRequest from "./ChangeRequest.ts";
 // @ts-expect-error The key of the grant's proof is not exported: no other module can provide it.
 import type { Checked } from "./Grant.ts"; // oxlint-disable-line no-unused-vars -- the import is the law: it must not compile
 // @ts-expect-error The App's key is not exported: no other module can fetch it, even with a check of its own.
@@ -76,4 +80,26 @@ const grantTypes = () => {
 
 it("T1: the grant's proof key cannot be named or filled outside Grant.ts, a program with its own key is no handler, the App's key and its fetch check cannot be named outside Grant.ts, and grant's needs are its own", () => {
   expectTypeOf(grantTypes).toBeFunction();
+});
+
+// L10 of the plan for ticket 3803. Plant: call `ChangeRequests.close` outside `BotWrite.run`, with `Grant.ts` providing `granted(...)` again:
+// `write`'s needs then hold a codehost writer and this line fails.
+const botWriteTypes = (
+  wanted: ChangeRequest.Wanted,
+  asking: BotWrite.Asking,
+  host: Layer.Layer<
+    CodeHost.CodeHost | CodeHost.OpenWriter | CodeHost.CloseWriter | CodeHost.CloseNoteWriter,
+    never,
+    GitHub.GitHub
+  >,
+) => {
+  // The writer is handed GitHub's host as a layer and asks for no codehost writer of its own: the host is reached only inside `BotWrite.run`,
+  // after the start is kept.
+  expectTypeOf(ChangeRequest.write(wanted, asking, [], host)).toEqualTypeOf<
+    Effect.Effect<ChangeRequest.Response, never, GitHub.GitHub | RemoteLedger>
+  >();
+};
+
+it("L10 type: a change request write needs no codehost writer, so it reaches GitHub only through BotWrite.run", () => {
+  expectTypeOf(botWriteTypes).toBeFunction();
 });

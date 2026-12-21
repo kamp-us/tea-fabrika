@@ -280,6 +280,9 @@ export const WORKER_PULL = {
   number: 2669,
 };
 
+/** A pull whose close GitHub applies and whose reply is lost: GitHub answers its PATCH 502 (L12 of the plan for ticket 3803). */
+export const LOST_PULL = { ...WORKER_PULL, source: "Work/fixture-2670", number: 2670 };
+
 export const issueAnswers = (number: number, link: string): ReadonlyArray<GitHubTest.Answer> => [
   { route: ISSUE_ROUTE, reply: () => json({ number }) },
   { route: COMMENT_ROUTE, reply: () => json({ id: number, html_url: link }, 201) },
