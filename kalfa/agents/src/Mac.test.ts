@@ -280,6 +280,7 @@ it.effect.prop(
           roots.service,
           roots.book,
           sibling.place.folder,
+          { path: sibling.place.folder.path + "/.git" },
           sibling.place.objects,
           sibling.place.home,
         ]) {
@@ -588,6 +589,11 @@ it.effect.prop(
       });
       const issue = host.issue(f.origin, f.prompt);
       expect(yield* Effect.isSuccess(issue)).toBe(true);
+      const sibling = f.jobs[1]!.disk;
+      const probe = sibling.access;
+      sibling.access = (path, mode) => (path === bare ? Promise.resolve() : probe(path, mode));
+      expect(yield* Effect.isSuccess(issue)).toBe(false);
+      sibling.access = probe;
       entries.push("other");
       yield* Effect.flip(issue);
       entries.pop();
@@ -596,6 +602,7 @@ it.effect.prop(
         [admin + "/commondir", "../../../other"],
         [admin + "/gitdir", "/other/.git"],
         [bare + "/config", "[core]\nbare = false"],
+        [bare + "/config", "[core]\nbare = true\n[include]\npath = shared"],
       ] as const) {
         const good = files.get(path)!;
         files.set(path, value);
@@ -678,22 +685,20 @@ it.effect.prop(
           transaction: (step) =>
             Effect.suspend(() => (offline(part) ? Effect.fail(outage) : base.transaction(step))),
         });
-      const cold = yield* f
-        .connect(book(f.local, "allocation"))
-        .pipe(
-          Effect.provideService(Ledger, book(f.book, "receipt")),
-          Effect.provideService(
-            Membership,
-            Membership.of({
-              ...f.members,
-              view: Effect.suspend(() =>
-                !ready && cut === "membership"
-                  ? Effect.fail(new IdentityUnavailable({ reason: outage }))
-                  : f.members.view,
-              ),
-            }),
-          ),
-        );
+      const cold = yield* f.connect(book(f.local, "allocation")).pipe(
+        Effect.provideService(Ledger, book(f.book, "receipt")),
+        Effect.provideService(
+          Membership,
+          Membership.of({
+            ...f.members,
+            view: Effect.suspend(() =>
+              !ready && cut === "membership"
+                ? Effect.fail(new IdentityUnavailable({ reason: outage }))
+                : f.members.view,
+            ),
+          }),
+        ),
+      );
       const replay = cold.provider.call(f.calls[0]!);
       for (cut of ["allocation", "receipt", "membership"]) {
         calls = 0;
