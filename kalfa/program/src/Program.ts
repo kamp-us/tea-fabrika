@@ -36,6 +36,7 @@ import {
   hasDeclarationFields,
   type InvalidProgram,
   type MatchingNeeds,
+  type Needs,
   type Options,
 } from "./internal/declaration.ts";
 import type { RetryServices } from "./internal/deferred.ts";
@@ -46,7 +47,6 @@ import {
   type InputsOf,
   type OutputsOf,
   partsFrom,
-  type BoundServices,
   type Setup,
   type SetupServices,
   type StepErrors,
@@ -226,13 +226,14 @@ const build = (made: Parts): any =>
 
 /**
  * Makes a callable program, or declares its four schema maps, startup actions and service requirements.
+ * Include the services of each deferred answer in the declaration's `needs`, even for an answer-only handler.
  *
  * @category constructors
  */
 export const make: {
   <const Name extends string, const Spec extends Options>(
     name: Name,
-    options: Spec & { readonly needs: MatchingNeeds<Spec["needs"]> },
+    options: Spec & { readonly needs: MatchingNeeds<Spec> },
   ): Declaration<Name, Spec>;
   <const Name extends string>(name: Name): Program<Name, never, never, never, never, never>;
   <const Name extends string, A extends Schema.Top>(
@@ -269,7 +270,7 @@ export const bind: <const D extends Declaration, const S extends Setup<D>>(entry
       InputsOf<D>,
       OutputsOf<D>,
       StepErrors<S>,
-      BoundServices<D>,
+      Needs<D>,
       HasInit<InitErrors<S> | InvalidProgram>
     >
   >,

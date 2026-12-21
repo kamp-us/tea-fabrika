@@ -15,7 +15,7 @@ import {
   own,
   type Values,
 } from "./declaration.ts";
-import type { ListedAnswers, RetryServices } from "./deferred.ts";
+import type { ListedAnswers } from "./deferred.ts";
 import type { Args, Parts } from "./parts.ts";
 import type { Start } from "./process.ts";
 
@@ -32,9 +32,8 @@ type Given<D extends Declaration> = [ArgsOf<D>] extends [never]
   : { readonly args: ArgsOf<D> };
 
 type InputSchema<D extends Declaration> = D["inputs"][keyof D["inputs"]];
-export type BoundServices<D extends Declaration> = Needs<D> | RetryServices<InputSchema<D>>;
 type ForWork<D extends Declaration> =
-  | BoundServices<D>
+  | Needs<D>
   | State.Any
   | State.Write
   | Listed<InputsOf<D> | ListedAnswers<InputSchema<D>>>;
