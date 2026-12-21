@@ -1,7 +1,7 @@
 import { Effect, Option, Result, Schema } from "effect";
 
 import type { Listed } from "../Program.ts";
-import * as State from "../State.ts";
+import type * as State from "../State.ts";
 import type { Step } from "../Step.ts";
 import {
   type Cases,
@@ -18,6 +18,7 @@ import {
 import type { ListedAnswers } from "./deferred.ts";
 import type { Args, Parts } from "./parts.ts";
 import type { Start } from "./process.ts";
+import { declaredStates } from "./step.ts";
 import { Timeout } from "./timers.ts";
 
 export type ArgsOf<D extends Declaration> = keyof D["args"] extends never
@@ -162,7 +163,7 @@ export const partsFrom = (entry: unknown): Result.Result<Parts, InvalidProgram> 
   if (declared !== undefined) {
     if (!Array.isArray(declared)) return Result.fail(invalid("handler", "states"));
     for (const state of declared) {
-      if (!State.isState(state) || states.has(state.name))
+      if (!declaredStates.has(state) || states.has(state.name))
         return Result.fail(invalid("handler", "states"));
       states.set(state.name, state);
     }

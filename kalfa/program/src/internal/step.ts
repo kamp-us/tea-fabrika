@@ -9,6 +9,9 @@ import { InTool, type Self, SelfKey } from "./self.ts";
 import type { Changes, Link, Timer } from "./timers.ts";
 import { type Uses, UsesKey, usesContext } from "./tool.ts";
 
+/** A state list may contain only declarations made by State.make. */
+export const declaredStates = new WeakSet<State.Any>();
+
 /** What the input stream carried. The program's types say what it is; the stream is typed by the program. */
 export type Message = unknown;
 
