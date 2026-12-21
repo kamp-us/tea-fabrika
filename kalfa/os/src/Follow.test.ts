@@ -1,0 +1,464 @@
+import { expect, it } from "@effect/vitest";
+import { EntryId, Position, Revision, type Entry, type Transaction } from "@kalfa/ledger";
+import { Process, Program } from "@kalfa/program";
+import { ProcessLedger } from "@kalfa/program/ledger";
+import { Effect, Option, Schema } from "effect";
+import { TestClock } from "effect/testing";
+
+import { delayed, picture, reader, released, requests } from "./Follow.test-support.ts";
+import { delivery } from "./node.test-support.ts";
+import { Script } from "./Script.ts";
+import { message, review, send, setup, stream, success } from "./ScriptOrder.test-support.ts";
+import { id, read } from "./Send.test-support.ts";
+import { depth, draws } from "./Tree.test-support.ts";
+import { SendDoor } from "./Tree.ts";
+
+const tick = TestClock.adjust(
+  Schema.decodeUnknownSync(ProcessLedger.Settings)(ProcessLedger.defaults).recheck,
+);
+const pages = (tx: Transaction): Transaction => ({
+  ...tx,
+  read: (s, a) => tx.read(s, a, { limit: 1 }),
+});
+const prefix =
+  (name: string, entries: readonly Entry[]) =>
+  (tx: Transaction): Transaction => ({
+    ...tx,
+    read: (s, a) =>
+      s === name ? { entries: entries.slice(a), next: Option.none() } : tx.read(s, a),
+    head: (s) =>
+      s === name
+        ? {
+            revision: entries.at(-1)?.revision ?? Revision.make(0),
+            position: entries.at(-1)?.position ?? Position.make(0),
+          }
+        : tx.head(s),
+  });
+it.effect.prop(
+  "J2 only the bound reader can retry the original registration",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw, [send]);
+      const ask = reader(f);
+      const { open, next } = requests(f.to);
+      const first = picture(yield* ask(open));
+      expect(first._tag).toBe("opened");
+      expect(yield* ask(open)).toEqual(first);
+      for (const altered of [
+        { target: id() },
+        { name: f.name },
+        { reads: [] },
+        { sender: f.guest },
+        { after: first.through },
+      ])
+        yield* Effect.flip(ask({ ...open, ...altered }));
+      yield* Effect.flip(reader(f, pages, id())(next(first.through)));
+      const other = yield* f.install(draw.order ? [f.host] : [f.guest, yield* f.summon]);
+      yield* Effect.flip(other.run(other.p.follow(next(first.through))));
+      yield* Effect.flip(f.p.follow(open).pipe(Effect.provideService(SendDoor, other.check)));
+      yield* Effect.flip(
+        f.client.append("os/follows/unauthorized", EntryId.make("forged"), {
+          type: "boundary",
+          body: {},
+        }),
+      );
+      const forged = yield* ask.observer.call(open).pipe(
+        Effect.provideService(Program.Step, {
+          id: delivery("pretend"),
+          metadata: { identity: { _tag: "stamped", senders: [f.guest] } },
+        }),
+        Effect.provideService(ProcessLedger.Recipient, f.root),
+        Effect.exit,
+      );
+      expect(forged._tag).toBe("Failure");
+      const to = yield* delayed(f, "new");
+      const aliases = requests(to, "alias");
+      const before = yield* ask(aliases.open);
+      yield* f.registry.terminateChild(to.name, { id: "stop-old" });
+      yield* released(f, to);
+      const replacement = yield* delayed(f, "replacement");
+      expect(replacement.id).not.toBe(to.id);
+      expect(yield* ask(aliases.open)).toEqual(before);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "J3 a lost opening freezes the picture through all pages",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw, [send]);
+      const ask = reader(f, pages);
+      const { open, next } = requests(f.to);
+      const left = f.children[0]!;
+      yield* f.publish(0, "first", "a" + draw.id);
+      const before = picture(yield* ask(open));
+      expect(before.changes).toEqual([]);
+      expect(before.steps.find((s) => s.id === left.id)).toMatchObject({
+        worked: true,
+        version: f.plan.children[0]!.version,
+        latest: { name: "passed", data: { head: "a" + draw.id } },
+      });
+      yield* f.publish(0, "second", "b" + draw.word);
+      expect(yield* ask(open)).toEqual(before);
+      const [a, b] = yield* Effect.all([ask(next(before.through)), ask(next(before.through))], {
+        concurrency: "unbounded",
+      });
+      expect(a).toEqual(b);
+      expect(picture(a).changes).toMatchObject([
+        { _tag: "event", source: left.id, event: { data: { head: "b" + draw.word } } },
+      ]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "J4 released nested steps retain their owner and sibling order",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw, [send]);
+      const ask = reader(f);
+      const to = yield* delayed(f, "later" + draw.word);
+      const { open, next } = requests(to);
+      const before = picture(yield* ask(open));
+      expect(before.steps).toHaveLength(1);
+      yield* f.run(f.p.submit(to, delivery("run"), message("cancel", "c" + draw.id)));
+      yield* f.appliedAnswer(stream(to), "run");
+      const right = Script.childName(to.id, 1);
+      yield* Effect.repeat(read(f.ledger, "inbox/" + right), { until: (rows) => rows.length > 0 });
+      const worker = Option.getOrThrow(yield* f.registry.whereis(right));
+      yield* f.appliedAnswer(
+        stream({ id: worker.id!, name: right }),
+        (yield* read(f.ledger, "inbox/" + right))[0]!.id,
+      );
+      yield* f.run(f.p.submit(to, delivery("stop"), { _tag: "@wake" }));
+      yield* released(f, to);
+      const done = picture(yield* ask(next(before.through)));
+      expect(done._tag).toBe("finished");
+      expect(done.steps.slice(1).map((s) => s.name)).toEqual([
+        "left",
+        "right",
+        "sink",
+        "audit",
+        "worker",
+      ]);
+      expect(done.steps.slice(1).map((s) => s.owner)).toEqual([
+        to.id,
+        to.id,
+        to.id,
+        to.id,
+        done.steps[4]!.id,
+      ]);
+      expect(done.steps[2]).toMatchObject({
+        id: worker.id,
+        worked: true,
+        latest: expect.anything(),
+      });
+      expect(done.steps.map((s) => s.activity)).toEqual(Array(6).fill("ended"));
+      expect(done.changes.filter((c) => c._tag === "work").map((c) => c.source)).toEqual([
+        to.id,
+        worker.id,
+      ]);
+      expect(JSON.stringify(done)).not.toContain("flow/");
+      const nested = ProcessLedger.streamOf(Script.childName(to.id, 3));
+      const facts = yield* read(f.ledger, nested);
+      const claim = facts.find((r) => r.type === "starting")!;
+      const original = Schema.decodeUnknownSync(Schema.JsonObject)(claim.body);
+      const parent = Schema.decodeUnknownSync(Schema.JsonObject)(original.parent);
+      const args = Schema.decodeUnknownSync(Schema.JsonObject)(original.args);
+      for (const [index, patch] of [
+        { parent: { ...parent, id: id() } },
+        { parent: { ...parent, process: "wrong" } },
+        { args: { ...args, source: "changed" } },
+        { args: { ...args, interpreter: { registration: "/bin/other", version: f.plan.version } } },
+      ].entries()) {
+        const changed = facts.map((r) =>
+          r === claim ? { ...r, body: { ...original, ...patch } } : r,
+        );
+        yield* Effect.flip(reader(f, prefix(nested, changed))(requests(to, "nested" + index).open));
+      }
+      for (const [slot, patch] of [
+        [0, { room: "elsewhere" }],
+        [1, { version: f.plan.version }],
+        [2, { program: "other" }],
+        [3, { place: "elsewhere" }],
+      ] as const) {
+        const name = ProcessLedger.streamOf(Script.childName(to.id, slot));
+        const history = yield* read(f.ledger, name);
+        const changed = history.map((r) =>
+          r.type === "starting"
+            ? { ...r, body: { ...Schema.decodeUnknownSync(Schema.JsonObject)(r.body), ...patch } }
+            : r,
+        );
+        yield* Effect.flip(reader(f, prefix(name, changed))(requests(to, "bad" + slot).open));
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "J5 lost access removes the whole branch even on retry and regrant",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw, [review], undefined, true);
+      const ask = reader(f);
+      const { open, next } = requests(f.to);
+      const first = picture(yield* ask(open));
+      expect(first.steps).toHaveLength(6);
+      const secret = (yield* (yield* f.browser()).open("/packs/sample/private")).read.room;
+      yield* f.publish(0, "one", "c" + draw.word);
+      yield* tick;
+      yield* f.received(0, 1);
+      const saved = picture(yield* ask(next(first.through)));
+      expect(
+        saved.changes.some((c) => c._tag === "route" && c.destination === f.children[3]!.id),
+      ).toBe(true);
+      yield* f.change({ _tag: "restricted", room: secret });
+      yield* f.setup(secret);
+      if (draw.order) yield* f.grant(secret, "reader");
+      const retry = picture(yield* ask(next(first.through)));
+      expect(retry.steps.map((s) => s.id)).toEqual(first.steps.slice(0, 4).map((s) => s.id));
+      expect(retry.changes.map((c) => c._tag)).toEqual(["work", "event"]);
+      expect(JSON.stringify(retry)).not.toContain(f.children[3]!.id);
+      if (!draw.order) yield* f.grant(secret, "reader");
+      const fresh = picture(yield* ask(next(saved.through)));
+      expect(fresh.steps).toHaveLength(6);
+      expect(fresh.changes).toEqual([]);
+      const room = (yield* (yield* f.browser()).open("/packs/sample")).read.room;
+      yield* f.change({ _tag: "restricted", room });
+      yield* f.setup(room);
+      yield* f.grant(room, "reader");
+      expect(yield* ask(next(fresh.through))).toMatchObject({ _tag: "ended", reason: "access" });
+      expect(yield* ask(open)).toMatchObject({ _tag: "ended", reason: "access" });
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+const input = Schema.Struct({
+  record: Schema.Struct({ msg: Schema.TaggedStruct("input", { id: Program.DeliveryId }) }),
+});
+it.effect.prop(
+  "J6 only the proven journaled input counts, even before a refusal",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw, [send]);
+      const ask = reader(f);
+      const to = f.children[0]!;
+      const journal = stream(to);
+      const key = "one" + draw.id;
+      const before = picture(yield* ask(requests(f.to).open));
+      expect(before.steps.every((s) => !s.worked)).toBe(true);
+      const successRow = yield* f.publish(0, key, "value");
+      const history = yield* read(f.ledger, journal);
+      const i = history.findIndex((r) => Schema.is(input)(r.body) && r.body.record.msg.id === key);
+      expect(i).toBeGreaterThan(0);
+      const check = (rows: readonly Entry[], key: string) =>
+        reader(
+          f,
+          prefix(journal, rows),
+        )(requests(f.to, key).open).pipe(Effect.map((r) => picture(r).steps[1]!));
+      expect(yield* check(history.slice(0, i), "queued")).toMatchObject({
+        worked: false,
+        activity: "idle",
+      });
+      expect(yield* check(history.slice(0, i + 1), "taken")).toMatchObject({
+        worked: true,
+        activity: "working",
+      });
+      const refusal = history.slice(0, successRow.revision).map((r) => {
+        if (!Schema.is(success)(r.body)) return r;
+        const { record } = r.body;
+        const { value: _value, ...msg } = record.msg;
+        return {
+          ...r,
+          body: {
+            ...Schema.decodeUnknownSync(Schema.JsonObject)(r.body),
+            record: { ...record, msg: { ...msg, _tag: "step_err", error: { _tag: "dropped" } } },
+          },
+        };
+      });
+      expect(yield* check(refusal, "refused")).toMatchObject({ worked: true, activity: "idle" });
+      expect(yield* check(history, "done")).toMatchObject({ worked: true, activity: "idle" });
+      const name = "inbox/" + to.name;
+      const mail = yield* read(f.ledger, name);
+      const row = mail[0]!;
+      const body = Schema.decodeUnknownSync(ProcessLedger.Addressed)(row.body);
+      for (const [j, patch] of [
+        { body: { ...body, send: { ...body.send, issuer: id() } } },
+        { body: { ...body, send: { ...body.send, local: delivery("other") } } },
+        { body: { ...body, to: { ...body.to, name: Process.Name.make("other") } } },
+        { body: { ...body, message: message("reset", "other") } },
+        { id: EntryId.make("other") },
+        { metadata: {} },
+      ].entries()) {
+        yield* Effect.flip(
+          reader(f, prefix(name, [{ ...row, ...patch }]))(requests(f.to, "mail" + j).open),
+        );
+      }
+      for (const [j, change] of [
+        { id: "unknown" },
+        { inbox: 99 },
+        { message: message("reset", "different") },
+        { metadata: {} },
+      ].entries()) {
+        const modified = history.slice(0, i + 1).map((r) =>
+          Schema.is(input)(r.body)
+            ? {
+                ...r,
+                body: {
+                  ...Schema.decodeUnknownSync(Schema.JsonObject)(r.body),
+                  record: { ...r.body.record, msg: { ...r.body.record.msg, ...change } },
+                },
+              }
+            : r,
+        );
+        const value = yield* Effect.result(check(modified, "wrong" + j));
+        expect("success" in value && value.success.worked).toBe(false);
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "J7 equal events retain their own route and delivery stages",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw, [send + " max 1 per @right: fresh then -> spent"]);
+      const ask = reader(f);
+      const { open, next } = requests(f.to);
+      const first = picture(yield* ask(open));
+      const head = "c" + draw.word;
+      yield* f.publish(0, "same", head, 2);
+      yield* tick;
+      yield* f.received(1);
+      yield* f.submit("again");
+      yield* f.ready("again");
+      const batch = picture(yield* ask(next(first.through)));
+      const events = batch.changes.filter(
+        (c) => c._tag === "event" && c.source === f.children[0]!.id,
+      );
+      expect(events.map((e) => e.occurrence)).toHaveLength(2);
+      expect(new Set(batch.changes.map((c) => c.occurrence)).size).toBe(batch.changes.length);
+      const routes = batch.changes.filter((c) => c._tag === "route");
+      expect(routes.filter((r) => r.cause === events[0]!.occurrence).map((r) => r.stage)).toEqual([
+        "chosen",
+        "accepted",
+        "taken",
+      ]);
+      expect(routes.find((r) => r.cause === events[1]!.occurrence)).toMatchObject({
+        branch: "otherwise",
+        reason: "exhausted",
+        stage: "chosen",
+      });
+      expect(batch.changes.filter((c) => c._tag === "work").map((c) => c.source)).toEqual([
+        f.children[0]!.id,
+        f.children[2]!.id,
+      ]);
+      expect(yield* ask(next(first.through))).toEqual(batch);
+      expect(picture(yield* ask(next(batch.through))).changes).toEqual([]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "J8 only proven loss retires the affected follow",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw, [send]);
+      const ask = reader(f);
+      const { open, next } = requests(f.to);
+      const first = picture(yield* ask(open));
+      const pull = next(first.through);
+      const journal = stream(f.children[0]!);
+      const answer = yield* f.publish(0, "new", "value" + draw.word);
+      const history = yield* read(f.ledger, journal);
+      yield* Effect.flip(reader(f, pages, f.root, true)(pull));
+      yield* Effect.flip(reader(f, prefix(journal, history.slice(0, answer.revision)))(pull));
+      const saved = picture(yield* ask(pull));
+      expect(saved.changes.map((c) => c._tag)).toEqual(["work", "event"]);
+      yield* f.reopen;
+      expect(yield* reader(f)(pull)).toEqual(saved);
+      const lost = draw.order
+        ? prefix(journal, history.slice(0, 1))
+        : (tx: Transaction) => ({
+            ...tx,
+            read: (s: string, a: Revision) => {
+              const page = tx.read(s, a);
+              return {
+                ...page,
+                entries: page.entries.filter((e) => s !== journal || e.revision !== 2),
+              };
+            },
+          });
+      expect(yield* reader(f, lost)(next(saved.through))).toMatchObject({
+        _tag: "ended",
+        reason: "history",
+      });
+      expect(yield* ask(pull)).toMatchObject({ _tag: "ended", reason: "history" });
+      expect(picture(yield* ask(requests(f.to, "fresh").open)).changes).toEqual([]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "J9 leave ends one follow and a final answer wins once",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw, [send, review, "stopped!"]);
+      const ask = reader(f);
+      const a = requests(f.to),
+        b = requests(f.to, "next");
+      const left = picture(yield* ask(a.open));
+      const before = picture(yield* ask(b.open));
+      expect(yield* ask(a.leave)).toMatchObject({ _tag: "ended", reason: "left" });
+      expect(yield* ask(a.next(left.through))).toMatchObject({ _tag: "ended", reason: "left" });
+      expect(yield* f.registry.whereis(f.to.name)).toMatchObject(
+        Option.some(expect.objectContaining({ id: f.to.id })),
+      );
+      yield* f.publish(0, "first", "c" + draw.word);
+      yield* f.submit("finish");
+      yield* released(f, f.to);
+      const last = ProcessLedger.streamOf(f.children[2]!.name);
+      const history = yield* read(f.ledger, last);
+      const slow = requests(f.to, "draining");
+      const waiting = picture(
+        yield* reader(
+          f,
+          prefix(
+            last,
+            history.slice(
+              0,
+              history.findIndex((r) => r.type === "exited"),
+            ),
+          ),
+        )(slow.open),
+      );
+      expect(waiting._tag).toBe("opened");
+      expect(picture(yield* ask(slow.next(waiting.through)))._tag).toBe("finished");
+      const inbox = yield* f.inbox(2);
+      const done = picture(yield* ask(b.next(before.through)));
+      expect(done._tag).toBe("finished");
+      expect(done.steps[0]!.ending).toEqual({ _tag: "ending", name: "stopped", data: {} });
+      expect(done.changes.filter((c) => c.source === f.to.id && c._tag === "event")).toHaveLength(
+        1,
+      );
+      expect(done.changes.some((c) => c._tag === "route" && c.stage === "skipped")).toBe(true);
+      expect(yield* ask(b.next(before.through))).toEqual(done);
+      expect(picture(yield* ask(b.next(done.through))).changes).toEqual([]);
+      expect(picture(yield* ask(requests(f.to, "late").open))).toMatchObject({
+        _tag: "finished",
+        changes: [],
+      });
+      expect(yield* f.inbox(2)).toEqual(inbox);
+      expect(f.reviews).toEqual([]);
+    }).pipe(Effect.scoped),
+  depth,
+);

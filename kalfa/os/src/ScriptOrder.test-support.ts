@@ -45,7 +45,11 @@ const target = Program.make("target", {
 export const send = "@sink.check { commit: head }";
 export const review = "@audit.examine { commit: head }";
 const wake = { _tag: "@wake" };
-export const packOf = Effect.fnUntraced(function* (routes: readonly string[], cancel = "stopped!") {
+export const packOf = Effect.fnUntraced(function* (
+  routes: readonly string[],
+  cancel = "stopped!",
+  separate = false,
+) {
   const ordinary: string[] = [];
   const reviews: string[] = [];
   const delivered = yield* Queue.unbounded<void>();
@@ -85,11 +89,16 @@ export const packOf = Effect.fnUntraced(function* (routes: readonly string[], ca
       },
       version(2),
     ),
-    script("alias", "from . use target\ninputs examine worker.inspect\ntarget as worker"),
+    script(
+      separate ? "private/alias" : "alias",
+      "from /packs/sample use target\ninputs examine worker.inspect\ntarget as worker",
+    ),
     script(
       "task",
       [
-        "from . use source, target, alias",
+        ...(separate
+          ? ["from . use source, target", "from /packs/sample/private use alias"]
+          : ["from . use source, target, alias"]),
         "inputs report left.report",
         "       cancel right.cancel",
         "       request audit.examine",
@@ -186,8 +195,9 @@ export const setup = Effect.fnUntraced(function* (
   draw: { id: number; word: number; order: boolean },
   routes: readonly string[],
   cancel?: string,
+  separate = false,
 ) {
-  const sample = yield* packOf(routes, cancel);
+  const sample = yield* packOf(routes, cancel, separate);
   const view = yield* lab(draw);
   for (const change of sample.pack.changes) yield* view.change(change);
   const plan = yield* Script.prepare(sample.pack, root, "task").pipe(
