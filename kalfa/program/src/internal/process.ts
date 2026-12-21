@@ -208,6 +208,7 @@ export interface Life {
   /** One message of the input, plain, a delivery or an encoded delivery, as one step, and what its end shows. */
   readonly handle: (value: unknown) => Effect.Effect<ReadonlyArray<Labelled>, unknown, unknown>;
   /** Pull after recovery or an input. Each pull settles one local answer or due timer before starting another. */
+  readonly waiting: () => boolean;
   readonly pending: Stream.Stream<ReadonlyArray<Labelled>, unknown, unknown>;
   /** The final delivery id from the committed answer, even after a replay. */
   readonly finished: () => DeliveryId | undefined;
@@ -685,6 +686,7 @@ export const bootLife = (
         return settle();
       }),
       handle,
+      waiting: () => waiting.size > 0,
       pending,
       finished,
       earliest: () =>

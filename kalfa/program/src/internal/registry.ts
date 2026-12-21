@@ -313,7 +313,7 @@ const SAMPLES: ReadonlyArray<Down> = [
 ];
 
 /** Whether a program whose inputs are `input` can read every down message. */
-const readsDown = (input: Schema.Top | undefined): boolean =>
+export const readsDown = (input: Schema.Top | undefined): boolean =>
   input !== undefined && SAMPLES.every((down) => Schema.is(input)(down));
 
 /** A new monitor's ref: a random UUID, so no two monitors share one. */

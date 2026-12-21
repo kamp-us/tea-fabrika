@@ -23,15 +23,15 @@ import {
 } from "@kalfa/ledger";
 import { Cause, Effect, Option, Predicate, Schema, Stream } from "effect";
 
-import { forReader } from "../../internal/addressed.ts";
 import { inboxOf, unavailable } from "../../internal/ledgerFacts.ts";
 import type { Parts } from "../../internal/parts.ts";
 import type { Labelled, Life } from "../../internal/process.ts";
-import { classOf, type Id, type Name } from "../../internal/schemas.ts";
+import { classOf, type Id, type Pid, type Name } from "../../internal/schemas.ts";
 import { outputStream } from "../../internal/streams.ts";
 import { OutputEntry, showCodec } from "../../internal/view.ts";
 import { ProgramUnavailable } from "../../JournalLedger.ts";
 import { DeliveryId } from "../../Step.ts";
+import { forLife } from "./signals.ts";
 
 /**
  * The tag a `refused` entry names: the first typed failure's `_tag` when it is a string, else an `Error`'s `name`, else its `typeof`, as
@@ -84,6 +84,7 @@ export const outputsOn = (
   process: Name,
   parts: Parts,
   id?: Id,
+  pid?: Pid,
 ): Outputs => {
   const codec = showCodec<unknown>(parts);
   const stream = outputStream(process);
@@ -152,7 +153,7 @@ export const outputsOn = (
           ),
         );
         const gap = entries.flatMap((entry) =>
-          !forReader(entry, id) || answered.has(entry.id) ? [] : [DeliveryId.make(entry.id)],
+          !forLife(entry, id, pid) || answered.has(entry.id) ? [] : [DeliveryId.make(entry.id)],
         );
         const last = gap.at(-1);
 

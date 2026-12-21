@@ -47,7 +47,7 @@ export const Reference = Schema.TaggedStruct("registered", {
 });
 export type Reference = typeof Reference.Type;
 
-interface Project {
+export interface Project {
   readonly place: Place;
   readonly runners: {
     readonly getByName: (id: string) => {
@@ -112,7 +112,18 @@ export const startHosted = Effect.fnUntraced(function* <P extends Hosted>(
         ...(restart ? { restart } : {}),
         ...args.value.fields,
       };
-  const claim = yield* registrations(ledger, defaults.conflicts)
+  return yield* dispatch(ledger, project.runners, proposal, defaults.conflicts, true);
+});
+
+export const dispatch = Effect.fnUntraced(function* (
+  ledger: RemoteLedger["Service"],
+  runners: Project["runners"],
+  proposal: Starting | Answered,
+  conflicts: number,
+  app = false,
+) {
+  const { process, request } = proposal;
+  const claim = yield* registrations(ledger, conflicts)
     .claim(process, request, Effect.succeed(proposal))
     .pipe(Effect.mapError(failure));
   if (claim._tag !== "starting" && claim._tag !== "already_present") return claim;
@@ -122,12 +133,12 @@ export const startHosted = Effect.fnUntraced(function* <P extends Hosted>(
   if (
     !holder ||
     proposal._tag !== "starting" ||
-    !Equal.equals(holder, { ...proposal, id: holder.id, journal: holder.journal })
+    !Equal.equals(holder, app ? { ...proposal, id: holder.id, journal: holder.journal } : proposal)
   )
     return yield* mismatch();
   const ref = Reference.make({ id: holder.id, request, process });
   const reply = yield* Effect.tryPromise({
-    try: () => project.runners.getByName(holder.id).start(ref),
+    try: () => runners.getByName(holder.id).start(ref),
     catch: (cause) => new Unreachable({ cause: Redacted.make(cause) }),
   });
   const decoded = yield* Schema.decodeUnknownEffect(StartAnswer, { onExcessProperty: "error" })(
@@ -142,6 +153,8 @@ export const startHosted = Effect.fnUntraced(function* <P extends Hosted>(
 
 export interface Installation {
   readonly id: Id;
+  readonly runners: Project["runners"] | undefined;
+  readonly selections: ReadonlyMap<object, string>;
   readonly policies: ReadonlyMap<string, Policy>;
   readonly versions: ReadonlyMap<string, string>;
 }
@@ -206,6 +219,7 @@ export const registeredOn = (
       if (
         Result.isFailure(then) ||
         then.success.holder?.id !== id ||
+        then.success.holder.place !== place ||
         then.success.life.fate._tag !== "live" ||
         then.success.life.fate.pid !== pid
       )

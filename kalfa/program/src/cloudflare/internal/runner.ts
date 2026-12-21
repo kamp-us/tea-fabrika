@@ -1,22 +1,3 @@
-import { type BadRow, Failure, type RemoteLedger, Revision } from "@kalfa/ledger";
-import type { ParkedWaits, Reader } from "@kalfa/ledger/cloudflare";
-import {
-  Cause,
-  Clock,
-  Context,
-  Duration,
-  Effect,
-  ErrorReporter,
-  Exit,
-  Match,
-  Option,
-  Result,
-  Schema,
-  Semaphore,
-  Stream,
-} from "effect";
-import { SecureRandom } from "effect/crypto";
-
 /**
  * The runner's core: one wake, under the object's one lock. It reads every hosted row, serves each process that has work (a new inbox entry, a
  * due timer, or a wake cut before), writes what the next wake needs, and sets the one alarm. Nothing a later wake reads is kept in memory.
@@ -37,7 +18,25 @@ import { SecureRandom } from "effect/crypto";
  * among them, and an output append the Ledger refuses, writes one `exited` fact and leaves the row; any other Ledger failure is reported and
  * kept, and a later wake tries again.
  */
-import { forReader } from "../../internal/addressed.ts";
+import { type BadRow, Failure, type RemoteLedger, Revision } from "@kalfa/ledger";
+import type { ParkedWaits, Reader } from "@kalfa/ledger/cloudflare";
+import {
+  Cause,
+  Clock,
+  Context,
+  Duration,
+  Effect,
+  ErrorReporter,
+  Exit,
+  Match,
+  Option,
+  Result,
+  Schema,
+  Semaphore,
+  Stream,
+} from "effect";
+import { SecureRandom } from "effect/crypto";
+
 import { type InvalidProgram, invalid } from "../../internal/declaration.ts";
 import { isTakenOver } from "../../internal/exit.ts";
 import {
@@ -67,10 +66,11 @@ import {
   type HostedAnswer as StartAnswer,
   type StartAnswer as RegisteredAnswer,
 } from "../../internal/schemas.ts";
-import { Recipient } from "../../internal/self.ts";
+import { Recipient, Writer } from "../../internal/self.ts";
 import { ProgramUnavailable } from "../../JournalLedger.ts";
 import { Process } from "../../Process.ts";
 import type { DeliveryId } from "../../Step.ts";
+import { awaitingRelease } from "./children.ts";
 import {
   type Alarm,
   type Ending,
@@ -82,9 +82,10 @@ import {
   type Starting,
 } from "./hosted.ts";
 import { outputsOn, readTag } from "./outputs.ts";
-import { processOn } from "./process.ts";
+import { processOn, liveProcess } from "./process.ts";
 import { registeredOn, type Installation, type Reference } from "./registered.ts";
 import type { Settings } from "./settings.ts";
+import { forLife, scan } from "./signals.ts";
 import { propose } from "./supervision.ts";
 
 /** Why a wake ran: a start, a wake from the Ledger, or the platform's alarm. */
@@ -266,6 +267,7 @@ export const makeRunner = (
     budget: number,
     died: (id: DeliveryId, cause: Cause.Cause<unknown>) => void,
     progress: (live: Live) => void,
+    stop?: number,
     previous?: Decision,
   ) =>
     Effect.flatMap(partsFor(row.program), (parts) =>
@@ -288,7 +290,7 @@ export const makeRunner = (
               ? { replay: { id: previous.delivery, tag: readTag } }
               : {}),
           });
-          const outputs = outputsOn(ledger, row.process, parts, row.registration?.id);
+          const outputs = outputsOn(ledger, row.process, parts, row.registration?.id, row.pid);
           const recovered = yield* life.recovered;
           /** The row, put with what the life reached once every end so far is on the stream. */
           const written = Effect.suspend(() => {
@@ -297,6 +299,7 @@ export const makeRunner = (
               ...rest,
               cursor: Math.max(life.cursor(), floor),
               earliest: Option.getOrNull(life.earliest()),
+              ...(row.registration ? { waiting: life.waiting() } : {}),
             };
             progress(next);
             return rows.put(next);
@@ -358,7 +361,8 @@ export const makeRunner = (
             yield* written;
             return false;
           });
-          if (yield* drain) return { _tag: "finished", taken } satisfies Ran;
+          if ((yield* drain) || (stop !== undefined && life.cursor() >= stop))
+            return { _tag: "finished", taken } satisfies Ran;
 
           // A foreign entry spends one scan slot without starting a step.
           let scanned = 0;
@@ -374,13 +378,14 @@ export const makeRunner = (
 
             for (const entry of entries) {
               scanned += 1;
-              if (!forReader(entry, row.registration?.id)) {
+              if (!forLife(entry, row.registration?.id, row.pid)) {
                 floor = entry.revision;
                 continue;
               }
               yield* outputs.write(yield* life.handle(deliveryOf(entry, { inbox: true })));
               taken += 1;
-              if (yield* drain) return { _tag: "finished", taken } satisfies Ran;
+              if ((yield* drain) || (stop !== undefined && life.cursor() >= stop))
+                return { _tag: "finished", taken } satisfies Ran;
             }
           }
 
@@ -392,7 +397,15 @@ export const makeRunner = (
             earliest: Option.getOrUndefined(life.earliest()),
           } satisfies Ran;
         }),
-      ).pipe(Effect.withSpan("program.run", { attributes: { "kalfa.program.name": parts.name } })),
+      ).pipe(
+        Effect.provideService(
+          Process,
+          ports.installed
+            ? liveProcess(ledger, settings, parked, ports.installed, row, parts)
+            : process,
+        ),
+        Effect.withSpan("program.run", { attributes: { "kalfa.program.name": parts.name } }),
+      ),
     );
 
   /** The alarm points a row asks for as it stands: its earliest timer, if any. */
@@ -419,7 +432,10 @@ export const makeRunner = (
   /** A temporary failure keeps the row for retry. A permanent one ends it, even if the last fact could not be kept. */
   const ended = (
     row: Live | Ending | Finished,
-    fault: Fault | { readonly _tag: "normal" },
+    fault:
+      | Fault
+      | { readonly _tag: "normal" }
+      | { readonly _tag: "signal"; readonly reason: Exited["reason"] },
   ): Erased<ReadonlyArray<number>> =>
     Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis;
@@ -457,6 +473,8 @@ export const makeRunner = (
         });
 
       switch (fault._tag) {
+        case "signal":
+          return yield* endWith({ _tag: "exited", pid: row.pid, reason: fault.reason });
         case "normal":
           return yield* endWith({ _tag: "exited", pid: row.pid, reason: fault });
         case "cut":
@@ -495,6 +513,12 @@ export const makeRunner = (
     let row = start;
     return Effect.gen(function* () {
       let budget = settings.batch;
+      const work = yield* scan(ledger, parked, row, (yield* partsFor(row.program)).input);
+      const end = (reason: Exited["reason"]) => ended(row, { _tag: "signal", reason });
+      if (work.end) return yield* end(work.end);
+      if (work.stop !== undefined && row.cursor >= work.stop)
+        return yield* end({ _tag: "shutdown" });
+      let idleRetry = row.waiting;
 
       for (;;) {
         const waited = yield* parked.wait(
@@ -505,14 +529,15 @@ export const makeRunner = (
         const now = yield* Clock.currentTimeMillis;
         const due = row.earliest !== null && row.earliest <= now;
 
-        if (waited._tag === "Parked" && !due && !row.recover) {
-          return pointsOf(row);
+        if (waited._tag === "Parked" && !due && !row.recover && !idleRetry) {
+          return work.ready ? [now] : pointsOf(row);
         }
 
         if (budget === 0) {
           return [now];
         }
 
+        idleRetry = false;
         const ran = yield* lifeOnce(
           row,
           budget,
@@ -522,11 +547,13 @@ export const makeRunner = (
           (next) => {
             row = next;
           },
+          work.stop,
           previous,
         );
 
         counts.taken += ran.taken;
         if (ran._tag === "finished") {
+          if (work.stop !== undefined) return yield* end({ _tag: "shutdown" });
           const finished: Finished = { ...row, _tag: "finished" };
           yield* rows.put(finished);
           return yield* ended(finished, { _tag: "normal" });
@@ -537,11 +564,16 @@ export const makeRunner = (
 
         // A `Ready` that brought nothing is no reason to ask again in this wake: the recheck asks.
         if (ran.scanned === 0 && waited._tag === "Ready") {
-          return pointsOf(row);
+          return work.ready ? [now] : pointsOf(row);
         }
       }
     }).pipe(
       Effect.catchCause((cause) => {
+        if (cause.reasons.some((r) => Cause.isDieReason(r) && r.defect === awaitingRelease))
+          return Effect.map(Clock.currentTimeMillis, (now) => [
+            now + retry,
+            ...pointsOf(row).filter((at) => at > now),
+          ]);
         const fault = faultOf(cause);
         if (!registered || !row.registration?.restart || fault._tag !== "defect")
           return ended(row, fault);
@@ -800,6 +832,15 @@ export const makeRunner = (
                       points.push(
                         ...(yield* resume(row, counts).pipe(
                           Effect.provideService(Recipient, row.registration?.id),
+                          Effect.provideService(
+                            Writer,
+                            row.registration?.version
+                              ? {
+                                  registration: row.program,
+                                  version: row.registration.version,
+                                }
+                              : undefined,
+                          ),
                         )),
                       );
                     }

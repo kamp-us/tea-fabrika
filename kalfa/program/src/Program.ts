@@ -429,6 +429,7 @@ export const init: {
  */
 export interface Supervised<Name extends string, Args, In, Out, E, R, I> extends Pipeable.Pipeable {
   readonly [SupervisedTypeId]: {
+    readonly requirements: Types.Covariant<R>;
     readonly name: Types.Invariant<Name>;
     readonly args: Types.Invariant<Args>;
     readonly in: Types.Invariant<In>;

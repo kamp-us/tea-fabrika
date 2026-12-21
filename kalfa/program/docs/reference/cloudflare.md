@@ -106,6 +106,35 @@ Choose `"end"` to release the name, `"hold"` for a root or service awaiting a pr
 restart, or `"room"` to retain the room for system recovery. A manual restart selects one new pid
 and leaves the count intact. A final stop cancels a pending restart. Children keep their own policies.
 
+### Children and signals in registered steps
+
+Set `runners: (env) => env.RUNNERS` to let a parent start installed children on the same
+project Ledger. A leaf may omit the namespace. A step can call `Process.startChild` or
+`Process.startChildren`. Init cannot start a child. Use the exact installed program, including
+its supervisor. A child defaults to the parent's room and the installed version.
+
+Each start keeps its first proposal under the parent id and tool key. The claim sets the
+child's id and start order. After a lost reply the same operation returns the original result.
+A restarted parent still owns its healthy children. A fresh holder of the same name owns none
+of them. Only an explicit link carries a failure.
+
+`Process.terminateChild` binds a name or an exact name and id to one owned child. The child
+handles shutdown on its own wake. A trapping child reads one exit before input ends. The parent
+retries until the Ledger confirms release. Repeating a refusal still gives `NotChild`.
+Group shutdown, deadlines and escalation are tracked in
+[End hosted children in reverse order across wakes](https://github.com/kamp-us/tea-fabrika/issues/3344).
+
+`link`, `unlink` and `exit` address running pids. A trapped `exit(pid, "shutdown")` lets
+the receiver continue. A kill ends it even if it traps exits. A hosted `monitor` belongs to
+the watching pid and observes one pid. Eviction keeps both. A restarted watcher must monitor
+again. A `demonitor` recorded before the watched pid ends suppresses its down message.
+
+A host can supply `ProcessLedger.hostedPublications(ledger, sources)` to a flow. Supply each
+child's name, id, owner id, program, version and optional installed selection. The result is
+`None` until every source has matching evidence. Save each occurrence's source, position,
+revision and index with the actions it prompted. Pending deferred tools retry on a later
+wake with the same token and key, even if the inbox is empty.
+
 ## `startHosted(project, spec)`
 
 ```ts
@@ -184,7 +213,7 @@ the name as described under [startHosted](#starthostedproject-spec).
 
 ## Inside a step
 
-The runner gives the step a `Process` with these calls:
+The two classes give the step a `Process` with these calls. Only registered steps can use children and signals.
 
 | Call                                                           | On the runner                                                                   |
 | -------------------------------------------------------------- | ------------------------------------------------------------------------------- |
@@ -192,8 +221,8 @@ The runner gives the step a `Process` with these calls:
 | `whereis`                                                      | Answers from the name's facts.                                                  |
 | `finish`                                                       | Ends after the successful step, even in the middle of a batch.                  |
 | `startTimer`, `cancelTimer`                                    | Kept in the journal; the alarm wakes the runner for the earliest.               |
-| `terminateChild`                                               | Dies naming [#3344](https://github.com/kamp-us/tea-fabrika/issues/3344).        |
-| `startChild`, `link`, `unlink`, `exit`, `monitor`, `demonitor` | Die naming [#3345](https://github.com/kamp-us/tea-fabrika/issues/3345).         |
+| `terminateChild`                                               | Waits for the exact child to end.                                               |
+| `startChild`, `link`, `unlink`, `exit`, `monitor`, `demonitor` | See [Children and signals](#children-and-signals-in-registered-steps).          |
 
 ## Storage
 
