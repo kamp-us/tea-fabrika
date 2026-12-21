@@ -5,4 +5,13 @@ export { hint, read } from "./internal/read.ts";
 export { isName } from "./internal/cursor.ts";
 export { LineHost, openPrompt, type Reply } from "./Prompt.ts";
 export { checkScript, inspectScript, importPath, type ScriptFile } from "./Script.ts";
-export { rowOf, Segment, serves, Use, type Aspect, type Provider, type Traced } from "./Uses.ts";
+export {
+  needsOf,
+  rowOf,
+  Segment,
+  serves,
+  Use,
+  type Aspect,
+  type Provider,
+  type Traced,
+} from "./Uses.ts";

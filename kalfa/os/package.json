@@ -11,6 +11,7 @@
     ".": "./src/index.ts",
     "./bindings": "./src/Bindings.ts",
     "./build": "./src/build.ts",
+    "./inspect": "./src/Inspect.ts",
     "./startup": "./src/startup.ts",
     "./node": "./src/node.ts",
     "./version": "./src/version.ts",
