@@ -288,6 +288,11 @@ watch_request --request 42 as normal
 - `trial` needs no project listener. Its step uses `@changes` and cannot look up the caller's private `@sandbox`.
   The binding adds no public forwarding input. Ending `trial` ends only the steps it owns. The borrowed listener
   keeps running.
+- A script's `with { changes: @x }` names an earlier step of the same script, or a role the script declares with
+  `use @x`. An earlier step must serve every outstanding use of `changes` in that call, or the checker refuses at
+  `@x` and names the first aspect that failed. A role the script uses keeps the uses outstanding under its own name.
+  Any other name, a later step, the call's own name or a role the call leaves no use of refuses at that binding. A use
+  a nested script already chose keeps its choice.
 - This caller inherits the need. It can name a local step `changes` without redirecting either call.
   The checker refuses `use @changes` and `as changes` in the same scope because both claim the name directly.
 - With no enclosing binding, `normal` needs `@changes` in the project's
@@ -345,6 +350,8 @@ including `help` and `deps`, as well as the scripts it inspects.
   request uses [the same branch writer](https://github.com/kamp-us/tea-fabrika/issues/3512#issuecomment-7729177149).
   Each run keeps its own maximum age for review observations. `deps --program try_once` shows the same need
   through the same builder. An edge can pass the typed result to another step.
+  Each row is one path: the slots and steps from the inspected program down to the step that needs the role, the
+  role its caller sees, what that step requires and the step that serves it, or that the caller must supply it.
 
 Both programs check read access. For `--program`, they use the checker's declarations for the version the caller
 selected. Neither starts that program, reads live settings or checks whether a listener is ready.

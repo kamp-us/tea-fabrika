@@ -1,0 +1,192 @@
+import { Program } from "@kalfa/program";
+import { Result, Schema } from "effect";
+
+import type { Selected } from "./Check.ts";
+import { fault } from "./internal/location.ts";
+import { fits } from "./internal/routes.ts";
+import type { Fault, Range, Start } from "./Syntax.ts";
+
+/** One start on the way from the inspected program down to a leaf. */
+export const Segment = Schema.Struct({
+  /** The start's position among its script's starts. */
+  slot: Schema.Natural,
+  /** Its `as` name, if it has one. */
+  step: Schema.optionalKey(Schema.NonEmptyString),
+  /** The selected registration. */
+  program: Schema.NonEmptyString,
+  version: Schema.NonEmptyString,
+});
+export type Segment = typeof Segment.Type;
+
+const Requirement = Schema.TaggedUnion({
+  /** From a leaf's `needs`: the role the leaf declared and its described contract. */
+  operation: { role: Schema.NonEmptyString, contract: Schema.Json },
+  /** From a script's `use @role`. */
+  actor: {
+    role: Schema.NonEmptyString,
+    program: Schema.NonEmptyString,
+    version: Schema.NonEmptyString,
+  },
+});
+
+const Choice = Schema.TaggedUnion({
+  /** The caller must supply the use's role. */
+  outstanding: {},
+  /** A step owned by the script at `at`, a path from the inspected program. */
+  step: { at: Schema.Array(Segment), step: Schema.NonEmptyString },
+});
+
+/** One path's requirement and the binding chosen for it, as `deps` lists it. */
+export const Use = Schema.Struct({
+  path: Schema.Array(Segment),
+  /** The role its caller sees, after renames. */
+  role: Schema.NonEmptyString,
+  requirement: Requirement,
+  choice: Choice,
+});
+export type Use = typeof Use.Type;
+
+type Need = Program.Declaration["needs"][number];
+
+/** A use with the need it came from. Only an operation use has one, and only it is checked by its types. */
+export type Traced =
+  | (Use & {
+      readonly requirement: Extract<Use["requirement"], { readonly _tag: "operation" }>;
+      readonly need: Need;
+    })
+  | (Use & { readonly requirement: Extract<Use["requirement"], { readonly _tag: "actor" }> });
+
+export const outstanding = { _tag: "outstanding" } as const;
+const plain = Schema.decodeUnknownSync(Schema.Json);
+
+/** The uses of a leaf program: one outstanding use for each of its needs. */
+export function needsOf(declaration: Program.Declaration): ReadonlyArray<Traced> {
+  const described = Program.inspect(declaration);
+  if (Result.isFailure(described)) return [];
+  return declaration.needs.map((need, i) => ({
+    path: [],
+    role: need.contract.role,
+    requirement: {
+      _tag: "operation",
+      role: need.contract.role,
+      contract: plain(described.success.needs[i]),
+    },
+    need,
+    choice: outstanding,
+  }));
+}
+
+/** The plain row, without the need's schemas. */
+export const rowOf = (use: Traced): Use => ({
+  path: use.path,
+  role: use.role,
+  requirement: use.requirement,
+  choice: use.choice,
+});
+
+export type Aspect = "operation" | "version" | "input" | "answer" | "events" | "program";
+
+/** The selected program offered for a binding. */
+export interface Provider {
+  readonly declaration: Program.Declaration;
+  readonly registration: string;
+  readonly version: string;
+}
+
+/** Whether the provider serves the requirement, with the first failed aspect. */
+export function serves(use: Traced, provider: Provider): Result.Result<void, Aspect> {
+  if (!("need" in use)) {
+    const { program, version } = use.requirement;
+    if (provider.registration !== program) return Result.fail("program");
+    return provider.version === version ? Result.void : Result.fail("version");
+  }
+  const need = use.need.contract;
+  const named = provider.declaration.provides.filter((o) => o.operation === need.operation);
+  if (named.length === 0) return Result.fail("operation");
+  const offer = named.find((o) => o.version === need.version);
+  if (offer === undefined) return Result.fail("version");
+  if (!fits(need.input, offer.input)) return Result.fail("input");
+  if (!fits(offer.answer, need.answer)) return Result.fail("answer");
+  const events = Object.entries(need.events).every(
+    ([name, field]) => Object.hasOwn(offer.events, name) && fits(offer.events[name]!, field),
+  );
+  return events ? Result.void : Result.fail("events");
+}
+
+const refuse = (at: Range, explanation: string, expected?: Aspect) =>
+  Result.fail(fault("binding", explanation, at, expected === undefined ? {} : { expected }));
+
+interface Call {
+  readonly start: Start;
+  readonly selected: Selected & { readonly registration: string };
+}
+
+const within =
+  (step: Segment) =>
+  (use: Traced): Traced => ({
+    ...use,
+    path: [step, ...use.path],
+    choice:
+      use.choice._tag === "step" ? { ...use.choice, at: [step, ...use.choice.at] } : use.choice,
+  });
+
+/**
+ * Every use of a script: its own `use @role` lines, then each start's uses in slot order. A start's `with` reaches only
+ * the uses its program leaves outstanding. A role bound to an earlier step must be served by it, with no fallback. A
+ * role bound to the script's own `use @x` stays outstanding as `x`.
+ */
+export function usesOf(
+  actors: ReadonlyMap<string, { readonly registration: string; readonly version: string }>,
+  calls: ReadonlyArray<Call>,
+): Result.Result<ReadonlyArray<Traced>, Fault> {
+  const uses: Traced[] = [...actors].map(([role, { registration, version }]) => ({
+    path: [],
+    role,
+    requirement: { _tag: "actor", role, program: registration, version },
+    choice: outstanding,
+  }));
+  for (const [slot, { start, selected }] of calls.entries()) {
+    const step: Segment = {
+      slot,
+      ...(start.alias === undefined ? {} : { step: start.alias.text }),
+      program: selected.registration,
+      version: selected.version,
+    };
+    const inner = (selected.uses ?? needsOf(selected.declaration)).map(within(step));
+    const decided = new Map<string, (use: Traced) => Traced>();
+    for (const { field, value } of start.bindings ?? []) {
+      const open = inner.filter((u) => u.choice._tag === "outstanding" && u.role === field.text);
+      if (open.length === 0)
+        return refuse(field.range, "The program leaves no use of this role to its caller.");
+      const earlier = calls.findIndex((c) => c.start.alias?.text === value.text);
+      if (earlier >= 0 && earlier < slot) {
+        const provider = calls[earlier]!.selected;
+        for (const use of open) {
+          const served = serves(use, provider);
+          if (Result.isFailure(served))
+            return refuse(value.range, "This step does not serve the role.", served.failure);
+        }
+        const choice = { _tag: "step", at: [], step: value.text } as const;
+        decided.set(field.text, (use) => ({ ...use, choice }));
+      } else if (actors.has(value.text)) {
+        decided.set(field.text, (use) => ({ ...use, role: value.text }));
+      } else return refuse(value.range, "Name an earlier step or a role this script uses.");
+    }
+    for (const use of inner)
+      uses.push(use.choice._tag === "outstanding" ? (decided.get(use.role)?.(use) ?? use) : use);
+  }
+  const programs = new Map<string, Extract<Use["requirement"], { readonly _tag: "actor" }>>();
+  for (const use of uses) {
+    if (use.choice._tag !== "outstanding" || use.requirement._tag !== "actor") continue;
+    const prior = programs.get(use.role);
+    if (
+      prior &&
+      (prior.program !== use.requirement.program || prior.version !== use.requirement.version)
+    ) {
+      const where = use.path[0] && calls[use.path[0].slot]?.start.range;
+      return refuse(where ?? calls[0]!.start.range, "One role cannot name two programs.");
+    }
+    programs.set(use.role, use.requirement);
+  }
+  return Result.succeed(uses);
+}
