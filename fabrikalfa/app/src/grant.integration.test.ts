@@ -470,15 +470,14 @@ layer(Layer.mergeAll(deployed, FetchHttpClient.layer), {
           "WriteStarted",
           "ChangeRequestOpenAttempt",
         ]),
-        ...[
-          "Decided",
-          "Decided",
-          "Decided",
-          "Granted",
-          "WriteStarted",
-          "ChangeRequestCloseAttempt",
-        ],
-        ...["WriteStarted", "ChangeRequestNoteAttempt"],
+        "Decided",
+        "Decided",
+        "Decided",
+        "Granted",
+        "WriteStarted",
+        "ChangeRequestCloseAttempt",
+        "WriteStarted",
+        "ChangeRequestNoteAttempt",
       ]);
       expect(attempts.map(({ body }) => body)).toEqual([
         ...[0, 1].map(() =>

@@ -7,7 +7,9 @@
  * when their repository numbers and the rest are: so a target's stream is keyed by the number, never by the path, and a renamed repository
  * keeps its attempts. A pull request and an issue share GitHub's number space, so both are a `Numbered`.
  */
-import { AccessGrant, ChangeRequest, RepositoryPath } from "@kalfa/codehost";
+// oxlint-disable-next-line no-restricted-imports -- edge: a target reuses Code hosting's repository number schema; this file asks for no grant (X1)
+import { AccessGrant } from "@kalfa/codehost";
+import { ChangeRequest, RepositoryPath } from "@kalfa/codehost";
 import { Schema } from "effect";
 
 /**

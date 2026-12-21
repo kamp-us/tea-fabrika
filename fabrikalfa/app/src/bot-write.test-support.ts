@@ -48,12 +48,12 @@ const encode = Schema.encodeSync(RecordJson);
 const name = Schema.decodeSync(EntryName);
 
 /** A build stamp as `@kalfa/telemetry/ledger` writes it. */
-export const stamp = (revision: string) => ({
+const stamp = (revision: string) => ({
   build: { "vcs.ref.head.revision": revision, "service.version": "0.0.0" },
 });
 
 /** The entry id each record is kept under: the same names `Record.keep` and `BotWrite.run` use. */
-export const idOf = (record: Record): EntryId => {
+const idOf = (record: Record): EntryId => {
   const names: { readonly [tag: string]: string } = {
     Granted: "granted",
     ChangeRequestOpenAttempt: "change-request-open-attempt",
@@ -119,7 +119,7 @@ export const scene = Arbitrary.all({
   ),
 );
 
-export type Scene = typeof scene extends Arbitrary.Arbitrary<infer A> ? A : never;
+type Scene = typeof scene extends Arbitrary.Arbitrary<infer A> ? A : never;
 
 const branch = Schema.decodeSync(ChangeRequest.SourceBranch.fields.name);
 const link = Schema.decodeSync(Comment.Link);
