@@ -1,5 +1,5 @@
 // P1, P2 and L1: what the package's own files say. P1 reads the manifest at head, P2 the source and the root entry point, L1 each source file's imports. They
-// run in memory on every pull request. Only /ledger may also import the transaction API beside the Ledger's errors (decision 0091). The words P2
+// run in memory on every pull request. Only /ledger may also import the remote and transaction APIs beside the Ledger's errors (decision 0091). The words P2
 // looks for are written in pieces, so this file does not hold them whole.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { builtinModules } from "node:module";
@@ -11,6 +11,7 @@ import { parseSync } from "oxc-parser";
 
 import * as Permissions from "./index.ts";
 import * as PermissionsMemory from "./MemoryStore.ts";
+import * as PermissionsLedger from "./RelationshipsLedger.ts";
 
 // The one package of this repository a kalfa package may name as a dev dependency, and only there: the shared test
 // settings its vitest.config.ts merges (the owner's yes of 2026-11-28; decisions 2563 and 1712).
@@ -222,9 +223,20 @@ const importsOf = (file: string): ReadonlyArray<Import> => {
 
 const isNode = (from: string): boolean => from.startsWith("node:") || builtinModules.includes(from);
 
+it("S10 scenario: the Ledger module exposes the store, admission and replay", () => {
+  expect(Object.keys(PermissionsLedger).toSorted()).toEqual([
+    "Admission",
+    "Change",
+    "STREAM",
+    "admission",
+    "layer",
+    "readIn",
+  ]);
+});
+
 // L1. Plant: import `Ledger` from `@kalfa/ledger` in `Errors.ts`: red; write `import * as Ledger from "@kalfa/ledger"`: red; import `Failure` in
 // `MemoryStore.ts`: red; write `export const later = () => import("@kalfa/ledger/memory")` in `Errors.ts`: red.
-it("L1 scenario: only /ledger may import the transaction API besides named Ledger errors, with no other kalfa package, telemetry or Node module", () => {
+it("L1 scenario: only /ledger may import the remote and transaction APIs besides named Ledger errors, with no other kalfa package, telemetry or Node module", () => {
   // scenario: the package's source files at head; no generated input says what a file imports.
   const LEDGER = part("@kal", "fa/ledger");
   const files = sources();
@@ -264,7 +276,17 @@ it("L1 scenario: only /ledger may import the transaction API besides named Ledge
       ).toBe(LEDGER);
       const allowed =
         file === "RelationshipsLedger.ts"
-          ? [...LEDGER_NAMES, "Revision", "Transaction"]
+          ? [
+              "BadRow",
+              "Failure",
+              "Revision",
+              "Transaction",
+              "RemoteLedger",
+              "LedgerAdmission",
+              "EntryName",
+              "EntryId",
+              "child",
+            ]
           : LEDGER_NAMES;
       expect(
         names.filter((name) => !allowed.includes(name)),
