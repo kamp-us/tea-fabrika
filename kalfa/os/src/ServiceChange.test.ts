@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import { Program, State } from "@kalfa/program";
+import { Process, Program, State } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Deferred, Effect, Fiber, Option, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
@@ -418,6 +418,68 @@ it.effect.prop(
         });
         expect((yield* Effect.flip(p.changeService(change))).reason).toBe("history");
       }
+    }),
+  depth,
+);
+
+it.effect.prop(
+  "U4 a send after the inbox check must still fit before selection",
+  draws,
+  ({ id, order }) =>
+    Effect.gen(function* () {
+      const f = yield* service(id, order, ["narrow"]);
+      const p = yield* f.open();
+      const { change, facts } = yield* f.start(p);
+      let sent = false;
+      f.state.change = (tx) => ({
+        ...tx,
+        read: (stream, after, opts) => {
+          const page = tx.read(stream, after, opts);
+          if (!sent && stream === "inbox/" + change.name) {
+            sent = true;
+            f.state.ack = Effect.suspend(() => {
+              f.state.ack = Effect.void;
+              return f.send(-1).pipe(Effect.asVoid, Effect.orDie);
+            });
+          }
+          return page;
+        },
+      });
+      const result = yield* p.changeService({ ...change, to: version(id + 3) });
+      expect(sent).toBe(true);
+      expect(result._tag).toBe("refused");
+      expect((yield* read(f.ledger, facts)).some((e) => e.type === "selected")).toBe(false);
+      yield* waitFor(() => f.events.length === 3);
+      expect(f.events.at(-2)).toEqual(["a", -1, id, id, "m-1", change.id]);
+    }),
+  depth,
+);
+
+it.effect.prop(
+  "U5 ending a busy pid settles queued and blocked change offers",
+  draws,
+  ({ id, order }) =>
+    Effect.gen(function* () {
+      const f = yield* service(id, order);
+      const p = yield* f.open();
+      const { change, facts } = yield* f.start(p);
+      const entered = yield* Deferred.make<void>();
+      f.hooks.before = Deferred.succeed(entered, undefined).pipe(Effect.andThen(Effect.never));
+      yield* f.send(1);
+      yield* Deferred.await(entered);
+      const pending = yield* Effect.forEach(
+        [change, { ...change, request: key("another"), to: version(id + 2) }],
+        (request) => Effect.forkChild(p.changeService(request), { startImmediately: true }),
+      );
+      yield* Effect.yieldNow;
+      yield* p.registry.terminateChild(change, {
+        root: f.root,
+        signal: "kill",
+        id: "stop" + change.id,
+        caller: { name: "root", pid: Process.Pid.make("caller") },
+      });
+      for (const fiber of pending) expect((yield* Fiber.join(fiber))._tag).toBe("refused");
+      expect((yield* read(f.ledger, facts)).some((e) => e.type === "selected")).toBe(false);
     }),
   depth,
 );
