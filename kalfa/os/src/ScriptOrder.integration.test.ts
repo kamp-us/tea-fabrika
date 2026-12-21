@@ -199,7 +199,14 @@ it.effect.prop(
           );
           yield* tick;
           yield* received(count);
-          const latest = saves(yield* read(ledger!, stream(to))).at(-1)!.state;
+          // The last mapped send precedes the question. Observe the applied
+          // decision for that next index before closing the file.
+          const history = yield* observe(stream(to), read(ledger!, stream(to)), (rows) =>
+            saves(rows).some(
+              ({ applied, state }) => applied && state.choice?.trigger.index === count,
+            ),
+          );
+          const latest = saves(history).at(-1)!.state;
           expect(latest.counts).toEqual([{ line: 0, remaining: 0 }]);
           expect(latest.questions).toMatchObject([
             {
@@ -235,7 +242,21 @@ it.effect.prop(
               (rows) => published(rows).length === n,
             );
             yield* tick;
-            return saves(yield* read(ledger!, stream(to)));
+            const history = yield* observeOn(ledger!)(
+              stream(to),
+              read(ledger!, stream(to)),
+              (rows) => {
+                const turns = new Set(
+                  saves(rows).flatMap(({ applied, state }) =>
+                    applied && state.choice?.trigger.source === source.id
+                      ? [state.choice.trigger.turn]
+                      : [],
+                  ),
+                );
+                return turns.size === n;
+              },
+            );
+            return saves(history);
           });
           expect((yield* call("miss", "unrelated", left, 2)).at(-1)?.state).toMatchObject({
             questions,
