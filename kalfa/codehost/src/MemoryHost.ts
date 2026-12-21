@@ -476,14 +476,15 @@ const lease = (
   on: HostCommit.OnBranch | HostCommit.NewBranch,
 ): Result.Result<void, RefMoved | RefInTheWay> => {
   const ref = toRef(on.branch);
-  const at = Option.getOrUndefined(HashMap.get(store.branches, on.branch));
+  const where = HashMap.get(store.branches, on.branch);
+  const at = Option.getOrUndefined(where);
 
   return Match.valueTags(on, {
     OnBranch: ({ parent }) =>
-      at === parent ? Result.succeed(undefined) : Result.fail(new RefMoved({ ref })),
+      at === parent ? Result.succeed(undefined) : Result.fail(new RefMoved({ ref, at: where })),
     NewBranch: () => {
       if (at !== undefined) {
-        return Result.fail(new RefMoved({ ref }));
+        return Result.fail(new RefMoved({ ref, at: where }));
       }
 
       return Option.match(inTheWay(ref, [...HashMap.keys(store.branches)].map(toRef)), {

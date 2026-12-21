@@ -111,7 +111,13 @@ type Seen =
 
 /** One line of a name's facts stream, as the model keeps it. */
 type Line =
-  | { readonly _tag: "started"; readonly pid: Pid; readonly place: Place; readonly program: string }
+  | {
+      readonly _tag: "started";
+      readonly id: typeof Process.Id.Type;
+      readonly pid: Pid;
+      readonly place: Place;
+      readonly program: string;
+    }
   | { readonly _tag: "exited"; readonly pid: Pid };
 
 /**
@@ -125,6 +131,7 @@ class Model {
   >();
   readonly answers = new Map<string, Seen>();
   readonly streams = new Map<string, Array<Line>>();
+  readonly history = new Map<string, Seen>();
 
   private table(place: PlaceName) {
     const found = this.tables.get(place) ?? new Map();
@@ -147,7 +154,12 @@ class Model {
       newest._tag !== "started" ||
       lines.some((line) => line._tag === "exited" && line.pid === newest.pid)
       ? Option.none()
-      : Option.some({ pid: newest.pid, place: newest.place, program: newest.program });
+      : Option.some({
+          id: newest.id,
+          pid: newest.pid,
+          place: newest.place,
+          program: newest.program,
+        });
   }
 
   /** What the model says a call answers, with the real run's pid for a start it launches. */
@@ -168,23 +180,28 @@ class Model {
     let said: Seen;
 
     if (call.kind === "start") {
-      if (held?.pid !== undefined) {
-        said = { kind: "start", answer: { _tag: "already_started", pid: held.pid } };
+      const operation = JSON.stringify([name, call.caller, call.id]);
+      const previous = this.history.get(operation);
+      const live = Option.getOrUndefined(this.whereis(name));
+      if (previous !== undefined) {
+        said = previous;
+      } else if (live !== undefined) {
+        said = { kind: "start", answer: { _tag: "already_started", pid: live.pid, id: live.id! } };
       } else {
-        const pid =
-          real.kind === "start" && real.answer._tag === "started"
-            ? real.answer.pid
-            : Process.Pid.make("a-start-was-due");
-
+        if (real.kind !== "start" || real.answer._tag !== "started" || real.answer.id === undefined)
+          throw new Error("expected a new process");
+        const { pid, id } = real.answer;
         table.set(name, { program: call.program, parent: call.caller, pid });
         this.write(name, {
           _tag: "started",
+          id,
           pid,
           place: Process.Place.make(call.place),
           program: call.program,
         });
-        said = { kind: "start", answer: { _tag: "started", pid } };
+        said = { kind: "start", answer: { _tag: "started", id, pid } };
       }
+      this.history.set(operation, said);
     } else if (held === undefined || held.parent !== call.caller) {
       said = { kind: "terminate", ok: false };
     } else {

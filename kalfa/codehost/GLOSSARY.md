@@ -9,6 +9,11 @@ control's words, and none of one host's own.
 A remote that adds change requests, reviews, checks, rules and access grants on top of git.
 _Avoid_: GitHub, forge, server, platform
 
+**Local host**:
+A host kept on one computer: bare Git repositories for its branches and patch sets, and one SQLite file for its change
+requests, reviews and checks. Any process that opens the same files sees the same host.
+_Avoid_: fake GitHub, stand-in (the memory host's word), mock, server, local GitHub
+
 **Host account**:
 A name the host knows, a person's or the bot's, by the host's own numeric id. Its name is only shown; two are the same
 when their ids are. Identity says which human or agent is behind it.
@@ -60,6 +65,15 @@ _Avoid_: base, base branch, destination
 **Newest commit**:
 The last commit on a change request's source branch. Reviews and checks are judged against it.
 _Avoid_: head, head sha, tip
+
+**Patch set**:
+One newest commit of a change request, numbered in the order the host recorded it: 1 when it opened, and one more each
+time the host saw its source branch at another commit. Delivery's patch set is the same thing.
+_Avoid_: revision, version, head, push, iteration
+
+**Current patch set**:
+The change request's last patch set. Its commit is the newest commit.
+_Avoid_: latest revision, head, tip
 
 **Title**:
 The one line that names a change request.

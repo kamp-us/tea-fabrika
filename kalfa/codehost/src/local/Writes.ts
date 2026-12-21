@@ -1,0 +1,249 @@
+/**
+ * The local host's writes: a host commit, opening a change request, posting a check and adding a person's review.
+ *
+ * **Details**
+ *
+ * A host commit follows `HostCommit`'s rule with `@kalfa/git`'s `commitEdit` and moves the branch with Git's lease, then catches up
+ * every live change request whose source it is: a catch-up that fails is only noted on its span, since the commit has landed and the
+ * next read records it. Git failing before the move changed nothing (`HostUnavailable`); Git failing in the move may have moved it
+ * (`WriteMayHaveApplied`). The local host has no rule of its own that refuses a write, so `HostRefused` means a repository it does not
+ * hold (`missing`), a source in another repository, a file or commit too large, or stored data it cannot read (`denied`).
+ */
+import * as Commit from "@kalfa/git/Commit";
+import * as CommitEdit from "@kalfa/git/CommitEdit";
+import * as Ref from "@kalfa/git/Ref";
+import { Repository } from "@kalfa/git/Repository";
+import { Clock, Effect, Option, Redacted, Result, Schema } from "effect";
+
+import * as Author from "../Author.ts";
+import * as ChangeRequest from "../ChangeRequest.ts";
+import * as Check from "../Check.ts";
+import {
+  AlreadyOpen,
+  ChangeRequestEnded,
+  HostRefused,
+  HostUnavailable,
+  HostUnreadable,
+  NoSuchBranch,
+  NoSuchChangeRequest,
+  WriteMayHaveApplied,
+} from "../Errors.ts";
+import type { HostAccount } from "../HostAccount.ts";
+import type * as HostCommit from "../HostCommit.ts";
+import type { Ask } from "../internal/write.ts";
+import type { RepositoryPath } from "../RepositoryPath.ts";
+import type * as Review from "../Review.ts";
+import { catchUp, headOf } from "./PatchSets.ts";
+import { isLive, type Row, type Store } from "./Store.ts";
+
+type Git = Repository["Service"];
+
+const hidden = (error: unknown) => ({ cause: Redacted.make(error) });
+
+/** Stored data a write cannot read: the host says no, and changes nothing. */
+const denied = (error: HostUnavailable | HostUnreadable): HostUnavailable | HostRefused =>
+  error._tag === "HostUnavailable"
+    ? error
+    : new HostRefused({ reason: "denied", ...hidden(error) });
+
+/** Who the host's commits name as their author: the writer's name, where Git's format can hold it, and an address of its id. */
+const authorOf = (writer: HostAccount): Effect.Effect<Commit.Signature> =>
+  Effect.map(
+    Clock.currentTimeMillis,
+    (millis) =>
+      new Commit.Signature({
+        name: Schema.is(Commit.Name)(writer.name) ? writer.name : `account ${writer.id}`,
+        email: `${writer.id}@accounts.local.invalid`,
+        at: { seconds: Math.floor(millis / 1000), offset: "+0000" },
+      }),
+  );
+
+/** What the writes need: the repositories by path, the store and the writer. */
+export interface Held {
+  readonly repositories: ReadonlyMap<RepositoryPath, Git>;
+  readonly store: Store;
+  readonly writer: HostAccount;
+}
+
+/** The repository at a path, or `HostRefused` with `missing`. */
+export const repositoryOf = (held: Held, repository: RepositoryPath) =>
+  Effect.fromOption(Option.fromNullishOr(held.repositories.get(repository))).pipe(
+    Effect.mapError(() => new HostRefused({ reason: "missing" })),
+  );
+
+/** The writes of a local host. */
+export const writes = (held: Held) => {
+  /** Catches up every live change request whose source is this branch of this repository, and notes on the span whether it recorded. */
+  const recordAfter = (git: Git, repository: RepositoryPath, branch: Ref.BranchName) =>
+    Effect.gen(function* () {
+      const live = (yield* held.store.changes(repository)).filter(
+        (row) =>
+          isLive(row) &&
+          row.source.name === branch &&
+          Option.contains(row.source.repository, repository),
+      );
+      let recorded = false;
+
+      for (const row of live) {
+        recorded = (yield* catchUp(git, row)).recorded || recorded;
+      }
+
+      yield* Effect.annotateCurrentSpan({ "kalfa.codehost.local.recorded": recorded });
+    }).pipe(
+      Effect.tapError(() => Effect.annotateCurrentSpan({ "kalfa.codehost.local.recorded": false })),
+      Effect.ignore,
+      Effect.withSpan("codehost.local.record"),
+    );
+
+  const commit = Effect.fnUntraced(function* (ask: HostCommit.HostCommit) {
+    const git = yield* repositoryOf(held, ask.repository);
+    const made = yield* CommitEdit.commitEdit({
+      parent: ask.on.parent,
+      changes: ask.changes,
+      message: ask.message,
+      author: yield* authorOf(held.writer),
+    }).pipe(
+      Effect.provideService(Repository, git),
+      Effect.catchTags({
+        TooLarge: (error) => Effect.fail(new HostUnreadable(hidden(error))),
+        UnreadableCommit: (error) => Effect.fail(new HostUnreadable(hidden(error))),
+        FileTooLarge: (error) =>
+          Effect.fail(new HostRefused({ reason: "denied", ...hidden(error) })),
+        NulInMessage: (error) =>
+          Effect.fail(new HostRefused({ reason: "denied", ...hidden(error) })),
+        TooLargeToWrite: (error) =>
+          Effect.fail(new HostRefused({ reason: "denied", ...hidden(error) })),
+        // The tree was just made from the parent the repository holds.
+        NoSuchTree: (error) => Effect.die(error),
+        GitUnavailable: (error) => Effect.fail(new HostUnavailable(hidden(error))),
+        TimedOut: (error) => Effect.fail(new HostUnavailable(hidden(error))),
+      }),
+    );
+
+    yield* git
+      .moveRef({
+        ref: Ref.toRef(ask.on.branch),
+        from: ask.on._tag === "OnBranch" ? Option.some(ask.on.parent) : Option.none(),
+        to: made.id,
+      })
+      .pipe(
+        Effect.catchTags({
+          // The commit was just written.
+          NoSuchCommit: (error) => Effect.die(error),
+          GitUnavailable: (error) => Effect.fail(new WriteMayHaveApplied(hidden(error))),
+          TimedOut: (error) => Effect.fail(new WriteMayHaveApplied(hidden(error))),
+        }),
+      );
+
+    yield* recordAfter(git, ask.repository, ask.on.branch);
+
+    return made.id;
+  });
+
+  const open = Effect.fnUntraced(function* ({ repository, ask }: Ask<"open">) {
+    const git = yield* repositoryOf(held, repository);
+
+    // A source in another repository is a fork's: this host's patch sets are of its own branches.
+    if (ask.source.repository !== repository) {
+      return yield* new HostRefused({ reason: "denied" });
+    }
+
+    const branches = Effect.all([headOf(git, ask.source.name), headOf(git, ask.target)]).pipe(
+      Effect.mapError(denied),
+    );
+
+    for (const head of yield* branches) {
+      if (Option.isNone(head)) {
+        return yield* new NoSuchBranch({});
+      }
+    }
+
+    const fields = {
+      source: new ChangeRequest.SourceBranch({
+        repository: Option.some(repository),
+        name: ask.source.name,
+      }),
+      target: ask.target,
+      title: ask.title,
+      description: ask.description,
+      author: new Author.Account({ account: held.writer }),
+    };
+    const decided = yield* held.store
+      .open(repository, (rows, number): Result.Result<Row, AlreadyOpen> => {
+        const taken = rows.some(
+          (row) =>
+            isLive(row) &&
+            row.target === ask.target &&
+            row.source.name === ask.source.name &&
+            Option.contains(row.source.repository, repository),
+        );
+        const id = new ChangeRequest.ChangeRequestId({ repository, number });
+
+        return taken
+          ? Result.fail(new AlreadyOpen({}))
+          : Result.succeed({ _tag: ask.draft ? "Draft" : "Open", id, ...fields });
+      })
+      .pipe(Effect.mapError(denied));
+    const row = yield* Effect.fromResult(decided);
+
+    // The change request is open from here: a failure says only that its newest commit is not known yet.
+    const { sets } = yield* catchUp(git, row).pipe(
+      Effect.mapError((error) => new WriteMayHaveApplied(hidden(error))),
+    );
+    const newest = sets.at(-1)?.commit;
+
+    if (newest === undefined) {
+      return yield* new WriteMayHaveApplied({});
+    }
+
+    return ask.draft
+      ? new ChangeRequest.Draft({ id: row.id, ...fields, newest })
+      : new ChangeRequest.Open({ id: row.id, ...fields, newest });
+  });
+
+  const postCheck = Effect.fnUntraced(function* ({ repository, commit, post }: Ask<"postCheck">) {
+    const git = yield* repositoryOf(held, repository);
+
+    yield* git.readCommit(commit).pipe(
+      Effect.catchTags({
+        // The commit is there; only its text is past what Git reads here.
+        TooLarge: () => Effect.void,
+        UnreadableCommit: () => Effect.void,
+        GitUnavailable: (error) => Effect.fail(new HostUnavailable(hidden(error))),
+        TimedOut: (error) => Effect.fail(new HostUnavailable(hidden(error))),
+      }),
+    );
+
+    const check = new Check.Check(post);
+    yield* held.store.putCheck(repository, commit, check).pipe(Effect.mapError(denied));
+
+    return check;
+  });
+
+  const addReview = Effect.fnUntraced(function* (
+    id: ChangeRequest.ChangeRequestId,
+    review: Review.Review,
+  ) {
+    const git = yield* repositoryOf(held, id.repository);
+    const found = yield* held.store.change(id).pipe(Effect.mapError(denied));
+
+    if (Option.isNone(found)) {
+      return yield* new NoSuchChangeRequest({ id });
+    }
+
+    if (!isLive(found.value)) {
+      return yield* new ChangeRequestEnded({ id });
+    }
+
+    const { sets } = yield* catchUp(git, found.value).pipe(Effect.mapError(denied));
+
+    // A review answers one of the change request's patch sets, never a commit it does not hold.
+    if (!sets.some((each) => each.commit === review.commit)) {
+      return yield* new HostRefused({ reason: "missing" });
+    }
+
+    yield* held.store.addReview(id, review).pipe(Effect.mapError(denied));
+  });
+
+  return { commit, open, postCheck, addReview };
+};

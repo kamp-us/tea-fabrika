@@ -6,7 +6,7 @@ import { expectTypeOf, it } from "@effect/vitest";
 import { defaults, type Ledger, type RemoteLedger } from "@kalfa/ledger";
 import type { Admissions } from "@kalfa/ledger/cloudflare";
 import * as MemoryLedger from "@kalfa/ledger/memory";
-import { DateTime, Effect, Layer, type Option, Schema } from "effect";
+import { DateTime, Effect, Layer, type Option, Result, Schema } from "effect";
 
 import { Process, Program } from "./index.ts";
 import * as ProgramView from "./view.ts";
@@ -147,6 +147,21 @@ const admissionTypes = () => {
   const admitted = ProgramView.admissions([board, watch, supervisedBoard]);
   const ledger = MemoryLedger.layer(defaults, admitted.list).pipe(Layer.provide(admitted.layer));
   const onObject: Admissions<readonly [typeof ProgramView.InboxAdmission]> = admitted;
+  const strict = ProgramView.admissions([watch], { writer: () => Result.void });
+  expectTypeOf(strict.list).toEqualTypeOf<
+    readonly [
+      typeof ProgramView.WriterAdmission,
+      typeof ProgramView.LiveNameAdmission,
+      typeof ProgramView.InboxAdmission,
+    ]
+  >();
+  expectTypeOf(strict.layer).toEqualTypeOf<
+    Layer.Layer<
+      ProgramView.WriterAdmission | ProgramView.LiveNameAdmission | ProgramView.InboxAdmission
+    >
+  >();
+  // @ts-expect-error an admission cannot wait for a Promise
+  ProgramView.admissions([watch], { writer: async () => Result.void });
 
   expectTypeOf(ledger).toEqualTypeOf<Layer.Layer<Ledger | RemoteLedger>>();
   expectTypeOf(admitted.layer).toEqualTypeOf<Layer.Layer<ProgramView.InboxAdmission>>();

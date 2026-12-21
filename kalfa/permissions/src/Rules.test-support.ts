@@ -1,10 +1,16 @@
 import { expect } from "@effect/vitest";
-import { Arbitrary, Effect, Exit, Schema } from "effect";
+import { Arbitrary, Effect, Result, Schema } from "effect";
 
-import { causeTexts, denial } from "./Errors.test-support.ts";
+import { causeTexts, MESSAGES } from "./Errors.test-support.ts";
 import { SEED } from "./Generators.test-support.ts";
-import { Model, Relation } from "./index.ts";
-import { classFor } from "./Permission.test-support.ts";
+import {
+  type Denied,
+  Model,
+  type PermissionsUnavailable,
+  Relation,
+  RelationshipStore,
+} from "./index.ts";
+import { classFor, type Seal } from "./Permission.test-support.ts";
 import { type Fact, memory } from "./Store.test-support.ts";
 
 export const check = { arbitrary: { runs: 100, seed: SEED } };
@@ -30,6 +36,27 @@ export const fact = (subject: string, relation: string, object: string): Fact =>
   object,
 });
 
+/** I3. Check the complete answer of each path against the same independent expectation. */
+export const answersMatch = (
+  plain: Result.Result<Seal, Denied>,
+  live: Result.Result<Seal, Denied | PermissionsUnavailable>,
+  fields: Seal,
+  allowed: boolean,
+  label?: string,
+) => {
+  for (const result of [plain, live]) {
+    if (allowed) {
+      expect(Result.isSuccess(result) && result.success, label).toEqual(fields);
+    } else {
+      expect(Result.isFailure(result) && result.failure, label).toMatchObject({
+        ...fields,
+        _tag: "Denied",
+        message: MESSAGES.denied(fields.subject, fields.permission, fields.object),
+      });
+    }
+  }
+};
+
 /** Run every case through a real permission and memory store. A defect or an unavailable store is never a denial. */
 export const answers = (
   model: ReturnType<typeof Model.make>,
@@ -47,20 +74,22 @@ export const answers = (
     checked = subject,
     target = object,
   ) {
-    const store = memory(storeModel, facts);
+    const store = yield* RelationshipStore.pipe(Effect.provide(memory(storeModel, facts)));
+    const kept = yield* store.read;
 
     for (const [permission, allowed] of Object.entries(expected)) {
       const klass = classes.get(permission) ?? classFor(model, on, permission);
       classes.set(permission, klass);
-      const result = yield* klass.check(checked, target).pipe(Effect.provide(store), Effect.exit);
-      const fields = { subject: checked, permission, object: target };
-      const message = `${label}: ${permission}`;
-
-      if (allowed) {
-        expect(Exit.isSuccess(result) && result.value, message).toEqual(fields);
-      } else {
-        expect(denial(result), message).toMatchObject(fields);
-      }
+      const result = yield* klass
+        .check(checked, target)
+        .pipe(Effect.provideService(RelationshipStore, store), Effect.result);
+      answersMatch(
+        klass.checkIn(kept, checked, target),
+        result,
+        { subject: checked, permission, object: target },
+        allowed,
+        `${label}: ${permission}`,
+      );
     }
   });
 };

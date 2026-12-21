@@ -8,16 +8,17 @@ import pkg from "./package.json" with { type: "json" };
 const manifest: { readonly dependencies?: object; readonly peerDependencies?: object } = pkg;
 
 export default defineConfig({
-  // The package's public face. Each key is an export name (`index` is `.`), so `memory` and `github` keep their names
-  // though their files are MemoryHost.ts and github/CodeHostGitHub.ts; `devExports` writes both export maps from these
-  // keys.
+  // The package's public face. Each key is an export name (`index` is `.`), so `memory`, `github` and `local` keep their
+  // names though their files are MemoryHost.ts, github/CodeHostGitHub.ts and local/index.ts; `devExports` writes both
+  // export maps from these keys.
   entry: {
     index: "src/index.ts",
     memory: "src/MemoryHost.ts",
     github: "src/github/CodeHostGitHub.ts",
+    local: "src/local/index.ts",
   },
   // No Node built-in is exempt, so the build fails on a `node:` import. `github` too: it reaches GitHub through
-  // `@kalfa/github`'s service, never a Node module.
+  // `@kalfa/github`'s service, never a Node module, and `local` reaches Git and SQLite through what the app hands it.
   platform: "neutral",
   // The type build reads the shipped source only, so a test file's type that cannot be named never fails it.
   tsconfig: "tsconfig.build.json",

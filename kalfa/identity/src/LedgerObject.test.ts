@@ -36,6 +36,10 @@ it.live.prop(
           yield* Effect.orDie(rawAppend(remote, kept(signed)));
         }
 
+        // Every connection gets an otherwise admissible write, so only the handshake separates them.
+        const author = expectedFor(ctx, fixture.model, N.W, true);
+        if (author._ !== "sender") return expect.fail("a live window");
+        const metadata = { identity: { _tag: "stamped", senders: [author.sender] } };
         const seen = new Set<string>();
 
         for (const n of new Set([...CLASSES.q1, ...CLASSES.q2, N.H, N.W])) {
@@ -55,7 +59,11 @@ it.live.prop(
           // Each client tries to append, let in or not: a refused one's frames reach nothing.
           const appended = yield* Effect.exit(
             Effect.flatMap(hello.open, (ledger) =>
-              ledger.append(STREAM, EntryId.make(id), { type: "T", body: {} }),
+              ledger.append(STREAM, EntryId.make(id), {
+                type: "T",
+                body: {},
+                metadata,
+              }),
             ).pipe(Effect.timeoutOption("2 seconds")),
           );
           const ids = (yield* Effect.orDie(

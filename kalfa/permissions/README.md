@@ -1,11 +1,12 @@
 # @kalfa/permissions
 
 What a subject may do on an object. Declare a model, check a permission against the kept relationships, guard a step with its proof
-and change a relationship with the proof its relation requires. The words are in [`GLOSSARY.md`](./GLOSSARY.md). The store here is in memory; a store over the
-Ledger is a later ticket (https://github.com/kamp-us/tea-fabrika/issues/2097).
+and change a relationship with the proof its relation requires. The words are in [`GLOSSARY.md`](./GLOSSARY.md). Use the memory store for checks in an Effect
+or read the Ledger directly inside a transaction. The [Ledger store and its admission](https://github.com/kamp-us/tea-fabrika/issues/2098) are separate work.
 
-It imports no other package of this repository but the Ledger's error classes (`Unreachable`, `StorageFailed`, `BadRow` and their union
-`Failure`, plus `AdmissionRefused`, `TooBig` and `IdReused`, by name, from the root of `@kalfa/ledger`, decision 0091). It imports no Node
+The core imports only the Ledger's error classes from this repository (`Unreachable`, `StorageFailed`, `BadRow` and their union
+`Failure`, plus `AdmissionRefused`, `TooBig` and `IdReused`, by name, from the root of `@kalfa/ledger`, decision 0091). Only `/ledger` also imports
+the Ledger's `Transaction` and `Revision`. The package imports no Node
 module and no telemetry. The `/memory` and `/test` entry points import no kalfa package directly. The model in the examples is made up: the package names no app's type, relation or permission.
 
 ## Declare a model
@@ -135,6 +136,50 @@ PermissionsMemory.layer(model, [
   `Effect.provideService(step, MayEdit, value)` puts any value of the proof's type in the slot. A value no check made only gets there
   through a cast (`forged as never`, or an `any`), and the slot itself does no runtime check. The store checks the seal again on every write and delete.
 
+## Check a snapshot without waiting
+
+Use `checkIn` when a decision must finish synchronously. First obtain a trusted snapshot, for example
+with `store.read`. A later write leaves that snapshot unchanged. Choose a read current enough for the decision.
+
+```ts
+import { RelationshipStore } from "@kalfa/permissions";
+import { Result } from "effect";
+
+const checkedRename = Effect.gen(function* () {
+  const store = yield* RelationshipStore;
+  const kept = yield* store.read;
+  const answer = MayEdit.checkIn(kept, "reader:ann", "book:dune");
+  if (Result.isFailure(answer)) return yield* answer.failure;
+  return yield* rename.pipe(MayEdit.provide(answer.success));
+});
+```
+
+Only `checkIn` runs inside the synchronous decision. It needs no service and returns
+`Result<Proof<MayEdit>, Denied>` with the same sealed proof or denial as `check`.
+It accepts the same contextual relationships. Invalid references and conflicting facts throw immediately.
+
+## Check in a Ledger transaction
+
+A transaction step and an admission both get a `Transaction`. Read the relationships again at the point of the
+check so the decision includes earlier appends in that transaction.
+
+```ts
+import type { Transaction } from "@kalfa/ledger";
+import { readIn } from "@kalfa/permissions/ledger";
+
+const mayEdit = (tx: Transaction) =>
+  Result.flatMap(readIn(model, tx), (kept) => MayEdit.checkIn(kept, "reader:ann", "book:dune"));
+```
+
+`readIn` folds every page of `STREAM` (`permissions/relationships`) in revision order. Each `Change` has the
+Ledger entry type `First`, `Write` or `Delete` and a body with just `object`, `relation` and `subject`.
+The model supplies the relation's cardinality and change permission. The read trusts earlier admission decisions.
+It creates no span and keeps no contextual relationships.
+
+A change that fails to decode or breaks the model gives `PermissionsUnavailable` with reason `BadRow`. A Ledger
+failure thrown by a read stays the reason. Neither returns a partial snapshot. The Effect caller must also handle
+a storage failure of the enclosing Ledger operation, which rolls back the transaction.
+
 ## Pass relationships for one check
 
 The app can vouch for facts that it knows at the time of a check. Here it confirms Ann can edit this book.
@@ -147,7 +192,7 @@ rename.pipe(MayEdit.guard("reader:ann", "book:dune", { contextual }));
 ```
 
 Verify each fact before passing it. A contextual relationship counts just like a kept one, even on a linked object.
-The check still reads the store once. It keeps none of the added facts, so supply current facts on every call.
+`check` and `guard` still read the store once. No call keeps the added facts, so supply current facts on every call.
 A write or delete checks the permission again against the kept relationships alone.
 
 The same rules as for a [store seed](#the-relationship-store) apply. A bad fact is a defect before the store is read,
@@ -246,7 +291,7 @@ and `actingAs(subject, change)` to give an admission the acting subject. Memory 
 
 ## Spans
 
-A check makes one span, `permissions.check`. A guard makes one, `permissions.guard`, around its check only: the step runs after it ends, as
+`checkIn` creates no span. `check` makes one span, `permissions.check`. A guard makes one, `permissions.guard`, around its check only: the step runs after it ends, as
 its sibling, and no `permissions.check` span is made under it. Each carries `kalfa.permissions.permission`, `kalfa.permissions.object`,
 `kalfa.permissions.subject` and `kalfa.permissions.id` (the class's id). A denial or a store that cannot answer ends the span failed. The spans
 are Effect's own: the package imports no telemetry.

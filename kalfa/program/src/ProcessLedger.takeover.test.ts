@@ -39,7 +39,9 @@ const decodeFact = Schema.decodeUnknownSync(Schema.toCodecJson(ProcessLedger.Fac
 /** The facts on a name's stream, with each entry's id and type. */
 const factsOf = (ledger: Parameters<typeof entriesOf>[0], name: string) =>
   Effect.map(entriesOf(ledger, ProcessLedger.streamOf(nameOf(name))), (entries) =>
-    entries.map((entry) => ({ id: entry.id, type: entry.type, fact: decodeFact(entry.body) })),
+    entries
+      .filter((e) => e.type !== "starting")
+      .map((entry) => ({ id: entry.id, type: entry.type, fact: decodeFact(entry.body) })),
   );
 
 // O14. Plant: skip the `taken_over` fact, and the name still reads live: `whereis` answers the old pid and the send is kept: red. Plant:

@@ -162,7 +162,7 @@ const failed = Effect.fnUntraced(function* (
   const at = first?.name === move.ref ? first.id : undefined;
 
   if (at !== Option.getOrUndefined(move.from)) {
-    return yield* new Repository.RefMoved({ ref: move.ref });
+    return yield* new Repository.RefMoved({ ref: move.ref, at: Option.fromNullishOr(at) });
   }
 
   const below = at === undefined ? first : second;

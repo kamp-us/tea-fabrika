@@ -8,6 +8,7 @@ import {
   Deferred,
   Duration,
   Effect,
+  Equal,
   Exit,
   Fiber,
   Layer,
@@ -18,6 +19,8 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 
+import { agentScene, foldW, fresh, join } from "./Agents.test-support.ts";
+import * as Change from "./Change.ts";
 import {
   type Book,
   bookStep,
@@ -32,6 +35,8 @@ import {
   flippedAnswer,
   keysFor,
   keysHeld,
+  kept,
+  liveFixture,
   type Move,
   N,
   RACES,
@@ -39,6 +44,7 @@ import {
   refusedThenValid,
   sceneTexture,
   signedMove,
+  signText,
   type Submitted,
   submittedFor,
   validGrants,
@@ -66,6 +72,8 @@ import { MembershipLog } from "./MembershipLog.ts";
 import type { Project } from "./Project.ts";
 import { Sender } from "./Sender.ts";
 import { Signed } from "./Signed.ts";
+import { challenges, validProof } from "./SignIn.test-support.ts";
+import * as SignIn from "./SignIn.ts";
 
 /**
  * What a runner gives the suite.
@@ -1069,4 +1077,92 @@ export const suite = <E>(name: string, subject: Subject<E>, options: SuiteOption
     submissionLaws(subject, options);
     changeLaws(subject, options);
   });
+};
+
+/**
+ * Replay the history once, then try one fresh write per sender. Only a sender refusal answers false.
+ *
+ * @category models
+ */
+export interface AdmissionSubject {
+  readonly admits: (
+    history: ReadonlyArray<Kept>,
+    senders: ReadonlyArray<Sender>,
+  ) => Effect.Effect<ReadonlyArray<boolean>>;
+}
+
+/**
+ * Check the sender admission against the door on live and historical senders.
+ *
+ * @category suites
+ */
+export const admissions = (subject: AdmissionSubject, options: SuiteOptions): void => {
+  it.effect.prop(
+    "A1 admission agrees with sign-in and the project's current agents",
+    { scene: sceneTexture, challenge: challenges },
+    ({ scene, challenge }) =>
+      Effect.gen(function* () {
+        const live = liveFixture(scene);
+        const base = agentScene(scene, 0);
+        const { ctx, s } = base;
+        const replacement = fresh(ctx, "new");
+        const after = foldW(base, [join(N.D, replacement.id, s.left.name)]);
+        const history = after.signed.map((value) => kept(value, after.at));
+        let project = after.project;
+        const rotated = [N.W, N.H, N.C, N.A];
+        const replacements = rotated.map((_, i) => V.FRESH + i);
+        for (const [i, n] of rotated.entries()) {
+          const key = ctx.world(n).key;
+          const next = ctx.world(replacements[i] ?? fail());
+          const change = Change.Rotated.make({ project: ctx.project, key, next: next.key });
+          const value = new Kept({
+            signed: signText(Change.text(change), next),
+            keptAt: after.at,
+            sentBy: Option.getOrThrow(project.sender(key)),
+          });
+          history.push(value);
+          project = Result.getOrThrow(project.apply(value));
+        }
+        const senders: Array<Sender> = [];
+        const expected: Array<boolean> = [];
+        for (const n of [
+          ...rotated,
+          ...replacements,
+          N.Q,
+          N.R1,
+          N.R2,
+          N.R3,
+          N.R4,
+          N.S,
+          N.D,
+          N.Z,
+          V.W2,
+          V.A2,
+        ]) {
+          const pair = ctx.world(n);
+          const previous = Option.orElse(live.project.sender(pair.key), () =>
+            project.sender(pair.key),
+          );
+          const sender = Option.getOrElse(previous, () =>
+            Sender.cases.window.make({ key: pair.key, actsFor: ctx.human }),
+          );
+          const now = SignIn.check(project, validProof(pair, project.id, challenge), challenge);
+          senders.push(sender);
+          expected.push(Result.isSuccess(now) && Equal.equals(now.success, sender));
+        }
+        for (const agent of [
+          s.here,
+          s.left,
+          s.keyOut,
+          s.otherOut,
+          { id: replacement.id, name: s.left.name },
+        ]) {
+          const sender = Sender.cases.agent.make({ ...agent, actsFor: ctx.human });
+          senders.push(sender);
+          expected.push(Option.contains(project.agent(sender.actsFor, sender.name), sender));
+        }
+        expect(yield* subject.admits(history, senders)).toEqual(expected);
+      }),
+    { arbitrary: { runs: options.runs, seed: SEED, maxShrinks: 8 }, timeout: options.timeout },
+  );
 };

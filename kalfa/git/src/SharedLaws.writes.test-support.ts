@@ -421,9 +421,10 @@ export const writes: Laws = (subject, run) => {
 
   // Plant: refuse a ref outside `refs/heads/`; refuse a move that drops commits; delete the compare with `from`;
   // compare only when `from` is some; delete the check of a ref in the way; delete the check on `to`; read `to` as
-  // a commit when it is a tree's id; move the ref before the compare; keep the first `from` for a second move.
+  // a commit when it is a tree's id; move the ref before the compare; keep the first `from` for a second move;
+  // fill a refused move's `at` from the caller's `from`, or answer none always.
   it.effect.prop(
-    "S13 move a ref: each move that succeeds leaves the ref at `to` and every other ref as it was, each stale move, ref in the way or missing commit fails with its error and leaves every ref as it was",
+    "S13 move a ref: each move that succeeds leaves the ref at `to` and every other ref as it was, each stale move, ref in the way or missing commit fails with its error and leaves every ref as it was, and a stale move's RefMoved says where the ref was, none when it was gone",
     { texture: textureArb },
     ({ texture }) =>
       Effect.gen(function* () {
@@ -449,6 +450,10 @@ export const writes: Laws = (subject, run) => {
             const move = (ref: string, from: Option.Option<number>, to: number) =>
               repo.moveRef({ ref: refNameFrom(ref), from: Option.map(from, at), to: at(to) });
 
+            // Where the model says a ref is: the `at` a refused move must answer.
+            const where = (ref: string): Option.Option<CommitId.CommitId> =>
+              Option.map(Option.fromNullishOr(model.get(ref)), at);
+
             // Refused moves first, on the store as the history made it.
             for (const [label, ref, from, to] of [
               ["from none while the ref exists", names.side, Option.none(), MOVE.three],
@@ -469,7 +474,7 @@ export const writes: Laws = (subject, run) => {
               expectFailure(
                 yield* failed(move(ref, from, to), label),
                 Repository.RefMoved,
-                { ref },
+                { ref, at: where(ref) },
                 label,
               );
               yield* check(`${label}: no ref moved`);
@@ -562,16 +567,17 @@ export const writes: Laws = (subject, run) => {
               "exactly one of two moves from one commit wins",
             ).toBe(1);
 
+            const [landed] = yield* repo.readRefs(refNameFrom(names.main));
+
             for (const result of raced.filter(Result.isFailure)) {
               expectFailure(
                 result.failure,
                 Repository.RefMoved,
-                { ref: names.main },
-                "the move that lost",
+                { ref: names.main, at: Option.fromNullishOr(landed?.commit) },
+                "the move that lost: the ref is where the winner put it",
               );
             }
 
-            const [landed] = yield* repo.readRefs(refNameFrom(names.main));
             const winner = racers.find((to) => at(to) === landed?.commit);
             expect(winner, "the ref is at the commit of the move that won").toBeDefined();
             model.set(names.main, winner ?? MOVE.one);
@@ -612,7 +618,7 @@ export const writes: Laws = (subject, run) => {
                 expectFailure(
                   yield* failed(move(ref, wrong, to), place),
                   Repository.RefMoved,
-                  { ref },
+                  { ref, at: where(ref) },
                   place,
                 );
               } else {

@@ -55,7 +55,14 @@
       "pure": false
     },
     "kalfa-ci": {
-      "imports": ["kalfa-git", "kalfa-config", "kalfa-ledger", "kalfa-github", "fabrika-vitest"],
+      "imports": [
+        "kalfa-git",
+        "kalfa-config",
+        "kalfa-ledger",
+        "kalfa-github",
+        "kalfa-program",
+        "fabrika-vitest"
+      ],
       "pure": false
     },
     "kalfa-diagnostics": {
@@ -87,8 +94,12 @@
       "pure": false
     },
     "kalfa-identity": {
-      "imports": ["kalfa-ledger"],
+      "imports": ["kalfa-ledger", "kalfa-program"],
       "pure": false
+    },
+    "kalfa-fabsh": {
+      "imports": ["kalfa-program", "kalfa-quality"],
+      "pure": true
     },
     "kalfa-program": {
       "imports": ["kalfa-ledger"],
@@ -121,6 +132,10 @@
         "kalfa-secrets",
         "kalfa-telemetry"
       ],
+      "pure": false
+    },
+    "kalfa-agents": {
+      "imports": [],
       "pure": false
     },
     "kalfa-kernel": {
@@ -167,12 +182,14 @@
     "kalfa/codehost": "kalfa-codehost",
     "kalfa/permissions": "kalfa-permissions",
     "kalfa/identity": "kalfa-identity",
+    "kalfa/fabsh": "kalfa-fabsh",
     "kalfa/program": "kalfa-program",
     "kalfa/transport": "kalfa-transport",
     "kalfa/ledger": "kalfa-ledger",
     "kalfa/telemetry": "kalfa-telemetry",
     "kalfa/turbo-cache": "kalfa-turbo-cache",
     "fabrikalfa/app": "fabrikalfa-app",
+    "kalfa/agents": "kalfa-agents",
     "kalfa/kernel": "kalfa-kernel",
     "kalfa/os": "kalfa-os"
   },
