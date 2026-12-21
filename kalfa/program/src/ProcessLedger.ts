@@ -418,7 +418,12 @@ export const deliver = (
     if (Result.isFailure(sent)) throw sent.failure;
     return true;
   });
-export { observation, publications, readStepPosition } from "./internal/ledgerPublications.ts";
+export {
+  childOrigin,
+  observation,
+  publications,
+  readStepPosition,
+} from "./internal/ledgerPublications.ts";
 export { propagate, republish, Event } from "./internal/step.ts";
 
 /** Verify a dynamic child against the installed binding, including all its providers, before any child starts. */

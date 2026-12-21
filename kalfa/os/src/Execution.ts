@@ -54,27 +54,50 @@ export function guardFor(
   const forJob: ProcessLedger.InstallationGuard["forJob"] = (job, parked) => {
     const wait = (after: Revision) => wake(ledger, after);
     // An init has no Step. Its authority comes from the exact saved start, even on a different opener.
-    const initial = ledger
-      .transaction((tx) => {
-        const row = Option.getOrThrow(
-          tx.get(ProcessLedger.streamOf(job.name), EntryId.make("starting:" + job.id)),
+    function initial(owner: Job, before = Infinity): Effect.Effect<Program.Metadata | undefined> {
+      return ledger
+        .transaction((tx) => {
+          const row = Option.getOrThrow(
+            tx.get(ProcessLedger.streamOf(owner.name), EntryId.make("starting:" + owner.id)),
+          );
+          const { original } = registration(tx, owner);
+          if (
+            !original ||
+            row.position >= before ||
+            row.type !== "starting" ||
+            !Equal.equals(row.body, original) ||
+            !Equal.equals(row.metadata.writer, { _tag: "runner" })
+          )
+            throw new Error("invalid initial authority");
+          const source = row.metadata.initiator;
+          if (source !== undefined)
+            return { resolve: Effect.succeed(Schema.decodeUnknownSync(Program.Metadata)(source)) };
+          const { parent, request } = original;
+          if (parent?.id && (parent.process !== "root" || parent.id !== root)) {
+            const name = Process.Name.make(parent.process);
+            const { id } = parent;
+            return {
+              resolve: ProcessLedger.childOrigin(tx, name, id, request).pipe(
+                Effect.flatMap((value) =>
+                  value === "init" ? initial({ name, id }, row.position) : Effect.succeed(value),
+                ),
+              ),
+            };
+          }
+          return {
+            resolve: Effect.succeed(
+              tx.head(STREAM).revision === 0 ? { ...row.metadata, delegated: true } : row.metadata,
+            ),
+          };
+        })
+        .pipe(
+          Effect.flatMap(({ resolve }) => resolve),
+          checked,
         );
-        const { original } = registration(tx, job);
-        if (
-          !original ||
-          row.type !== "starting" ||
-          !Equal.equals(row.body, original) ||
-          !Equal.equals(row.metadata.writer, { _tag: "runner" })
-        )
-          throw new Error("invalid initial authority");
-        const source = row.metadata.initiator;
-        if (source !== undefined) return Schema.decodeUnknownSync(Program.Metadata)(source);
-        return tx.head(STREAM).revision === 0 ? { ...row.metadata, delegated: true } : row.metadata;
-      })
-      .pipe(checked);
+    }
     const timer: Guard["timer"] = (origin) =>
       origin.pipe(
-        Effect.flatMap((source) => (source === "init" ? initial : Effect.succeed(source))),
+        Effect.flatMap((source) => (source === "init" ? initial(job) : Effect.succeed(source))),
         Effect.flatMap((source) =>
           source && Option.isSome(stamp(source.identity))
             ? Effect.succeed(source)

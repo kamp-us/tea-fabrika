@@ -774,7 +774,7 @@ it.effect.prop(
     Effect.gen(function* () {
       const events: string[] = [];
       const probe = yield* Deferred.make<void>();
-      const ready = yield* Deferred.make<Process.Id>();
+      const ready = yield* Deferred.make<typeof Process.Id.Type>();
       const child = Program.make("child").pipe(
         Program.init(() => Effect.asVoid(Process.startTimer(50))),
         Program.inputs(Schema.Union([Schema.Int, Process.Timeout]), function* (value) {
@@ -787,7 +787,7 @@ it.effect.prop(
       const parent = Program.make("parent").pipe(
         Program.inputs(Schema.Int, function* () {
           const result = yield* Process.startChild({ program: child, name, room });
-          if (result._tag === "started") yield* Deferred.succeed(ready, result.id);
+          if (result._tag === "started" && result.id) yield* Deferred.succeed(ready, result.id);
         }),
       );
       const programs = [child, parent];

@@ -88,7 +88,7 @@ const LIMIT = 255;
  * The key of use `n` of a step: the Ledger's child id of the name `tool-<n>` under the delivery id, `tool-<n>:<delivery id>`, or
  * `tool-<n>.h:<base64url SHA-256 of the delivery id>` when that is longer than 255 characters.
  */
-const keyFor = (n: number, delivery: DeliveryId): Effect.Effect<Key> => {
+export const keyFor = (n: number, delivery: DeliveryId): Effect.Effect<Key> => {
   const plain = `tool-${n}:${delivery}`;
 
   if (plain.length <= LIMIT) {
