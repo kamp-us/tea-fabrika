@@ -13,7 +13,7 @@ import { Clock, Effect, Option, Result, Schema } from "effect";
 
 import { AgentsRefused, AgentsUnavailable } from "../ledger/history.ts";
 import { type Args, nameOf, Request, Started, type supervise, SummonRefused } from "./agent.ts";
-import { original, pin, record } from "./receipts.ts";
+import { original, pin, record, requested } from "./receipts.ts";
 
 const projectOf = Effect.fnUntraced(function* (
   members: Membership["Service"],
@@ -47,6 +47,16 @@ const incomplete = (failure: unknown) => {
     return failure.reason._tag !== "BadRow";
   return Schema.is(SummonRefused)(failure) && failure.reason === "unconfirmed";
 };
+
+// A repeat can lose Identity before it reaches the receipt it still owes.
+// Only a successful read with no prior request rules out that earlier start.
+const failedJoin = (agent: AgentId, failure: IdentityUnavailable) =>
+  requested(agent).pipe(
+    Effect.matchEffect({
+      onFailure: (reason) => (incomplete(reason) ? Effect.die(failure) : Effect.fail(reason)),
+      onSuccess: (known) => (known ? Effect.die(failure) : Effect.fail(failure)),
+    }),
+  );
 
 /** Bind a human signer and the stable host program. Always use the same
  * owning registry and caller for retries and controls, including after a crash.
@@ -140,7 +150,12 @@ export const make = <E, I, R>({
       error,
     ]),
     execute: Effect.fnUntraced(function* (request, key) {
-      const membership = yield* join(request, AgentId.make(key));
+      const agent = AgentId.make(key);
+      const membership = yield* join(request, agent).pipe(
+        Effect.catchIf(Schema.is(IdentityUnavailable), (failure) =>
+          incomplete(failure) ? failedJoin(agent, failure) : Effect.fail(failure),
+        ),
+      );
       return yield* start(membership).pipe(
         Effect.catch((error) => (incomplete(error) ? Effect.die(error) : Effect.fail(error))),
       );
