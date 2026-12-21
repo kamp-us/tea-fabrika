@@ -499,9 +499,15 @@ export const layer = (
                   after: from,
                   ...(types === undefined ? {} : { types: [...types] }),
                 })).pipe(
-                  Stream.flatMap((answer): Stream.Stream<Entry, EmptyTypes | Failure> =>
-                    answer._tag === "Line" ? Stream.succeed(answer.entry) : endOf(answer),
-                  ),
+                  Stream.flatMap((answer): Stream.Stream<Entry, EmptyTypes | Failure> => {
+                    if (answer._tag === "Ended") {
+                      return endOf(answer);
+                    }
+
+                    return answer.entry.stream === name
+                      ? Stream.succeed(answer.entry)
+                      : Stream.fail(badRow(answer));
+                  }),
                 ),
               ),
             ),
