@@ -113,7 +113,7 @@ it.effect.prop(
       const result = yield* Effect.forkChild(p.changeService(change), { startImmediately: true });
       yield* Effect.yieldNow;
       expect((yield* read(f.ledger, facts)).some((e) => e.type === "selected")).toBe(false);
-      yield* f.send(2, "second");
+      yield* f.addressed(change.id, 2, "second");
       yield* Deferred.succeed(release, undefined);
       expect((yield* Fiber.join(result))._tag).toBe("selected");
       yield* waitFor(() => f.events.length === 5);
@@ -158,9 +158,15 @@ it.effect.prop(
       const next = yield* Effect.forkChild(p.changeService({ ...change, to }), {
         startImmediately: true,
       });
-      const count = word % 4;
+      f.state.change = (tx) => ({
+        ...tx,
+        read: (stream, after, opts) =>
+          tx.read(stream, after, stream === "inbox/" + change.name ? { limit: 1 } : opts),
+      });
+      const count = 1 + (word % 4);
       for (let i = 0; i < count; i++) yield* f.send(i + 2);
-      yield* f.send(-1);
+      if (order) yield* f.addressed(change.id, -1, "m-1");
+      else yield* f.send(-1);
       yield* Deferred.succeed(release, undefined);
       expect((yield* Fiber.join(next))._tag).toBe("refused");
       yield* waitFor(() => f.events.length === 1 + 2 * (count + 2));
@@ -169,6 +175,7 @@ it.effect.prop(
         "selected",
       );
       yield* Effect.flip(f.send(-3));
+      yield* Effect.flip(f.addressed(change.id, -3, "late"));
       yield* f.send(50);
       yield* waitFor(() => f.events.length === 1 + 2 * (count + 3));
       expect(f.events.at(-2)).toMatchObject([

@@ -208,6 +208,16 @@ export const service = Effect.fnUntraced(function* (
     summon,
     start,
     send,
+    addressed: (id: typeof Process.Id.Type, value: number, local: string) =>
+      human.runner.append("inbox/" + alias, key(local), {
+        type: "addressed",
+        body: {
+          to: { name: alias, id, room: "etc", computer: base.host.computer.place },
+          send: { issuer: base.root, local },
+          senders: [{}],
+          message: { _tag: "add", data: value },
+        },
+      }),
     hooks,
     attempts,
     reply: () =>
