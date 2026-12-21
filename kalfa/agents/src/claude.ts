@@ -1,4 +1,4 @@
-import { Effect, Stream } from "effect";
+import { Effect, Fiber, Stream } from "effect";
 import { ChildProcess } from "effect/process";
 
 import { type Harness, HarnessFailed } from "./values.ts";
@@ -19,15 +19,16 @@ export const row = (): Harness => ({
     const child = yield* command.pipe(
       Effect.mapError(() => new HarnessFailed({ operation: "start" })),
     );
-    const signal = yield* Effect.abortSignal;
-    const context = yield* Effect.context<never>();
-    const run = Effect.runPromiseWith(context);
-    return {
-      input: Stream.toReadableStreamWith(child.stdout, context, { signal }),
-      // The SDK serializes writes. Wait for each one so a broken pipe rejects its request.
-      output: new WritableStream<Uint8Array>({
-        write: (bytes) => run(Stream.run(Stream.make(bytes), child.stdin), { signal }),
-      }),
-    };
+    // Node can report a broken pipe after accepting a write. Keep one sink listening
+    // between frames and wake the SDK reader even if the child leaves stdout open.
+    const { readable, writable: output } = new TransformStream<Uint8Array>();
+    const stdin = Stream.fromReadableStream({
+      evaluate: () => readable,
+      onError: () => new HarnessFailed({ operation: "start" }),
+    });
+    const writer = yield* Stream.run(stdin, child.stdin).pipe(Effect.forkScoped);
+    const stdout = child.stdout.pipe(Stream.interruptWhen(Fiber.join(writer)));
+    const input = yield* Stream.toReadableStreamEffect(stdout);
+    return { input, output };
   }),
 });
