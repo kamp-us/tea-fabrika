@@ -77,5 +77,16 @@ export const lab = Effect.fnUntraced(function* (
     yield* fact({ ...life, _tag: "started", pid });
     return { to: { name, room, id: registration, computer: place }, pid };
   });
-  return { ...f, ...built, root, install, name, local, fact, start, inbox: "inbox/" + name };
+  return {
+    ...f,
+    ...built,
+    programs,
+    root,
+    install,
+    name,
+    local,
+    fact,
+    start,
+    inbox: "inbox/" + name,
+  };
 });
