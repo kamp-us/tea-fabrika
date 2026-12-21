@@ -1,4 +1,4 @@
-import { Cause, Deferred, Effect, Exit } from "effect";
+import { Cause, Channel, Deferred, Effect, Exit, Scope, Stream, Tracer } from "effect";
 
 /** Ends a span with void success or empty failure and returns the caller's outcome outside it. */
 export const inOutcomeSpan = Effect.fnUntraced(function* <A, E, R>(
@@ -19,3 +19,26 @@ export const inOutcomeSpan = Effect.fnUntraced(function* <A, E, R>(
 /** Runs a GitHub API call in the shared call span. */
 export const inCallSpan = <A, E, R>(work: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
   inOutcomeSpan("github.call", work);
+
+/**
+ * Runs a whole stream in a span that ends with void success or empty failure, as `inOutcomeSpan` does for one effect. The span
+ * is made in a scope of its own, so it never keeps what the stream gave or failed with.
+ */
+export const inOutcomeStream = <A, E, R>(
+  name: string,
+  attributes: Record<string, unknown>,
+  stream: Stream.Stream<A, E, R>,
+): Stream.Stream<A, E, Exclude<R, Tracer.ParentSpan>> =>
+  Stream.fromChannel(
+    Channel.acquireUseRelease(
+      Effect.gen(function* () {
+        const scope = yield* Scope.make();
+        const span = yield* Scope.provide(Effect.makeSpanScoped(name, { attributes }), scope);
+
+        return { scope, span };
+      }),
+      ({ span }) => Channel.provideService(stream.channel, Tracer.ParentSpan, span),
+      ({ scope }, exit) =>
+        Scope.close(scope, Exit.isSuccess(exit) ? Exit.void : Exit.failCause(Cause.empty)),
+    ),
+  );
