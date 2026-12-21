@@ -715,3 +715,44 @@ it.effect.prop(
     }).pipe(Effect.provide(services)),
   runs,
 );
+
+it.effect.prop(
+  "M4 only Git object stores require a private parent",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* fixture(draw);
+      const parent = "/shared-" + draw.n;
+      const privatePath = parent + "/objects";
+      const probe = f.job.disk.access;
+      f.job.disk.access = (path, mode) => (path === parent ? Promise.resolve() : probe(path, mode));
+      for (const kind of ["service", "book", "folder", "home"] as const) {
+        f.job.probes.length = 0;
+        const sibling = f.jobs[1]!;
+        const folder =
+          kind === "folder" ? { ...sibling.place.folder, path: privatePath } : sibling.place.folder;
+        const place = {
+          ...sibling.place,
+          folder,
+          objects: { ...sibling.place.objects, path: folder.path + "/.git/objects" },
+          home: kind === "home" ? { ...sibling.place.home, path: privatePath } : sibling.place.home,
+        };
+        const { disk, config } = diskFor(place);
+        const storage =
+          kind === "service" || kind === "book"
+            ? { ...roots, [kind]: { ...roots[kind], path: privatePath } }
+            : roots;
+        const host = yield* f.connect(f.local, {
+          ...f.workers,
+          storage: Effect.succeed(storage),
+          rows: [
+            f.job.row,
+            { ...sibling.row, place, inspect: (excluded) => inspectWith(disk, config, excluded) },
+          ],
+        });
+        expect(yield* Effect.isSuccess(host.issue(f.origin, f.prompt)), kind).toBe(true);
+        for (const mode of modes) expect(f.job.probes).toContainEqual([privatePath, mode]);
+      }
+    }).pipe(Effect.provide(services)),
+  runs,
+);
