@@ -192,6 +192,12 @@ const folded = (model: Model, ended: typeof Ended.Type, answers: Model["answers"
     : withTimers(states, applied(model.timers ?? [], ended.timers));
 };
 
+/** The same successful transition runs live and when reading an answer left by a released process. */
+export const applySuccess = (model: Model, answer: typeof Success.Type): Model => {
+  const next = folded(model, answer.value, keepOnly(model.answers, answer.cmd.id));
+  return answer.value.finish ? { ...next, finished: answer.cmd.id } : next;
+};
+
 const advance = (model: Model, inbox: number | undefined): Model =>
   inbox === undefined ? model : { ...model, inbox: Math.max(model.inbox ?? 0, inbox) };
 
@@ -273,10 +279,7 @@ export const machine = Machine.make({
         [Step({ message: m.message, id: m.id, metadata: {}, states: model.states, ...link })],
       ];
     },
-    step_ok: (model, m) => {
-      const next = folded(model, m.value, keepOnly(model.answers, m.cmd.id));
-      return [m.value.finish ? { ...next, finished: m.cmd.id } : next, []];
-    },
+    step_ok: (model, m) => [applySuccess(model, m), []],
     // A typed error: nothing is folded, and the next message starts from the values before it.
     step_err: (model, m) => [{ ...model, answers: keepOnly(model.answers, m.cmd.id) }, []],
     init_ok: (model, m) => [folded(model, m.value, model.answers), []],
