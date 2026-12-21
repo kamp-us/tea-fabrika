@@ -163,7 +163,10 @@ export const within = <A>(
     const relationships = Layer.effect(
       RelationshipStore,
       Effect.map(Effect.service(RelationshipStore), (store) =>
-        RelationshipStore.of({ read: Effect.suspend(() => ((reads.n += 1), store.read)) }),
+        RelationshipStore.of({
+          ...store,
+          read: Effect.suspend(() => ((reads.n += 1), store.read)),
+        }),
       ),
     ).pipe(
       Layer.provide(

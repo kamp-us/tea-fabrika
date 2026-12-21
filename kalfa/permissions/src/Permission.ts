@@ -6,17 +6,21 @@
  * `class MayEdit extends Permission<MayEdit>()("library/MayEdit", { model, on: "book", permission: "edit" }) {}` makes a class that is the key of a slot in an
  * Effect's needs, and the value in that slot is a proof. `check` gives a proof or fails `Denied`. `guard` checks, then provides the proof under the class, which
  * takes the class out of the step's needs; the step runs after the guard's span ends. `provide` takes a proof a check of this class made, and dies on any other
- * value, so an app can check, record the decision, then run the step.
+ * value, so an app can check, record the decision, then run the step. Both calls accept contextual relationships for that check alone.
  */
 import { Context, Effect } from "effect";
 
 import { Denied, type PermissionsUnavailable } from "./Errors.ts";
 import { type Literal, recall } from "./internal/declare.ts";
-import { holds } from "./internal/walk.ts";
+import { holds, Relationships } from "./internal/walk.ts";
 import type { Model, Types } from "./Model.ts";
 import { mint, type Proof, sealed } from "./Proof.ts";
 import * as Reference from "./Reference.ts";
-import { RelationshipStore } from "./Store.ts";
+import { type Relationship, RelationshipStore } from "./Store.ts";
+
+interface Options<T extends Types> {
+  readonly contextual: ReadonlyArray<Relationship<T>>;
+}
 
 /**
  * A permission class: the key of a proof in an Effect's needs, with the check that makes the proof, the guard that runs a step behind it, and `provide`.
@@ -28,16 +32,24 @@ export interface Permission<
   Id extends string,
   S extends string,
   On extends string,
-> extends Context.ServiceClass<Self, Id, Proof<Self>> {
+  T extends Types = Types,
+  P extends string = string,
+> extends Context.Service<Self, Proof<Self>> {
+  readonly key: Id;
+  new (
+    _: never,
+  ): Context.ServiceClass.Shape<Id, Proof<Self>> & { readonly [declaration]?: [T, On, P] };
   /** Checks that `subject` holds the permission on `object`: a proof, or `Denied`. Its span is `permissions.check`. */
   readonly check: (
     subject: Reference.Reference<S>,
     object: Reference.Reference<On>,
+    options?: Options<T>,
   ) => Effect.Effect<Proof<Self>, Denied | PermissionsUnavailable, RelationshipStore>;
   /** Checks, then runs `step` with the proof: a denied or unavailable check never runs it. Its span is `permissions.guard`, and the step runs after it ends. */
   readonly guard: (
     subject: Reference.Reference<S>,
     object: Reference.Reference<On>,
+    options?: Options<T>,
   ) => <A, E, R>(
     step: Effect.Effect<A, E, R>,
   ) => Effect.Effect<A, E | Denied | PermissionsUnavailable, Exclude<R, Self> | RelationshipStore>;
@@ -46,6 +58,12 @@ export interface Permission<
     proof: Proof<Self>,
   ) => <A, E, R>(step: Effect.Effect<A, E, R>) => Effect.Effect<A, E, Exclude<R, Self>>;
 }
+
+// Only the permission class carries this type. Neither proof fields nor Effect service keys change.
+declare const declaration: unique symbol;
+export type Declaration<P> = typeof declaration extends keyof P
+  ? NonNullable<P[typeof declaration]>
+  : never;
 
 /** A class's id as `Permission` takes it: one literal word, once the class names itself as `Self`. */
 type Key<Self, Id extends string> = [Self] extends [never]
@@ -75,7 +93,7 @@ export const Permission =
   >(
     id: Key<Self, Id>,
     config: { readonly model: Model<T>; readonly on: Literal<On>; readonly permission: Literal<P> },
-  ): Permission<Self, Key<Self, Id>, keyof T & string, On> => {
+  ): Permission<Self, Key<Self, Id>, keyof T & string, On, T, P> => {
     const { model, on, permission } = config;
     const declared = recall(model);
 
@@ -102,10 +120,11 @@ export const Permission =
     const types = [...declared.keys()];
     const Class = Context.Service<Self, Proof<Self>>()(id);
 
-    // The one body: check both references, read the store, walk, then mint or deny. It makes no span of its own.
+    // The one body: check references and contextual relationships, read the store, walk, then mint or deny. It makes no span of its own.
     const body = Effect.fnUntraced(function* (
       subject: string,
       object: string,
+      options?: Options<T>,
     ): Effect.fn.Return<Proof<Self>, Denied | PermissionsUnavailable, RelationshipStore> {
       yield* Effect.annotateCurrentSpan({
         "kalfa.permissions.permission": permission,
@@ -123,14 +142,18 @@ export const Permission =
         }
       }
 
+      const facts = options?.contextual;
+      const contextual = facts?.length
+        ? Relationships.make(model.name, declared, facts, "contextual")
+        : undefined;
       const store = yield* RelationshipStore;
       const relationships = yield* store.read;
 
-      if (!holds(declared, relationships, subject, on, permission, object)) {
+      if (!holds(declared, relationships, subject, on, permission, object, contextual)) {
         return yield* new Denied({ subject, permission, object });
       }
 
-      return mint<Self>(Class, { subject, permission, object });
+      return mint<Self>(Class, model, { subject, permission, object });
     });
 
     const check = Effect.fn("permissions.check")(body);
@@ -138,9 +161,9 @@ export const Permission =
     const proving = Effect.fn("permissions.guard")(body);
 
     const guard =
-      (subject: string, object: string) =>
+      (subject: string, object: string, options?: Options<T>) =>
       <A, E, R>(step: Effect.Effect<A, E, R>) =>
-        Effect.flatMap(proving(subject, object), (proof) =>
+        Effect.flatMap(proving(subject, object, options), (proof) =>
           Effect.provideService(step, Class, proof),
         );
 

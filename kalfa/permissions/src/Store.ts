@@ -3,13 +3,14 @@
  *
  * **Details**
  *
- * A store gives every kept relationship at once, indexed for the walk. Reading them is the one thing that can fail, with the Ledger's own failures.
+ * A store gives every kept relationship at once, indexed for the walk. The store checks changes against that same index as it keeps them.
  */
 import { Context, type Effect } from "effect";
 
-import type { PermissionsUnavailable } from "./Errors.ts";
-import type { Relationships } from "./internal/walk.ts";
+import type { Denied, NotFirst, PermissionsRefused, PermissionsUnavailable } from "./Errors.ts";
+import type { Fact, Relationships } from "./internal/walk.ts";
 import type { Types } from "./Model.ts";
+import type { Proof } from "./Proof.ts";
 import type { Reference } from "./Reference.ts";
 import type { Holds, Relation } from "./Relation.ts";
 
@@ -17,7 +18,7 @@ import type { Holds, Relation } from "./Relation.ts";
 type Subjects<X> = X extends Relation<infer S, Holds, string> ? S : never;
 
 /**
- * One kept relationship of a model: a subject holds a relation on an object.
+ * A subject holds a relation on an object. The store can keep the fact or the app can supply it for one check.
  *
  * @category models
  */
@@ -38,5 +39,14 @@ export type Relationship<T extends Types> = {
  */
 export class RelationshipStore extends Context.Service<
   RelationshipStore,
-  { readonly read: Effect.Effect<Relationships, PermissionsUnavailable> }
+  {
+    readonly read: Effect.Effect<Relationships, PermissionsUnavailable>;
+    readonly change: <P>(
+      proof: Proof<P>,
+      change: { readonly _tag: "Write" | "Delete"; readonly fact: Fact },
+    ) => Effect.Effect<void, Denied | PermissionsRefused | PermissionsUnavailable>;
+    readonly first: (
+      fact: Fact,
+    ) => Effect.Effect<void, NotFirst | PermissionsRefused | PermissionsUnavailable>;
+  }
 >()("@kalfa/permissions/RelationshipStore") {}

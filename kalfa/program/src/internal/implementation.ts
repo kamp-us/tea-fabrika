@@ -15,6 +15,7 @@ import {
   own,
   type Values,
 } from "./declaration.ts";
+import type { ListedAnswers } from "./deferred.ts";
 import type { Args, Parts } from "./parts.ts";
 import type { Start } from "./process.ts";
 
@@ -30,7 +31,12 @@ type Given<D extends Declaration> = [ArgsOf<D>] extends [never]
   ? Record<never, never>
   : { readonly args: ArgsOf<D> };
 
-type ForWork<D extends Declaration> = Needs<D> | State.Any | State.Write | Listed<InputsOf<D>>;
+type InputSchema<D extends Declaration> = D["inputs"][keyof D["inputs"]];
+type ForWork<D extends Declaration> =
+  | Needs<D>
+  | State.Any
+  | State.Write
+  | Listed<InputsOf<D> | ListedAnswers<InputSchema<D>>>;
 type Work<D extends Declaration, R = never> = Effect.Effect<void, unknown, ForWork<D> | R>;
 
 type Projection<D extends Declaration> = (
@@ -182,6 +188,7 @@ export const partsFrom = (entry: unknown): Result.Result<Parts, InvalidProgram> 
     name: spec.name,
     args,
     input: inputOf(spec.inputs),
+    inputFields: spec.inputs,
     init: init as Body | undefined,
     step:
       handlers.size === 0

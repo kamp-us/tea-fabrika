@@ -1,5 +1,7 @@
 import { Context, Duration, type Effect, Option, Result, Schema, SchemaAST } from "effect";
 
+import type { RetryServices } from "./deferred.ts";
+
 type Field = Schema.Codec<unknown, unknown>;
 export type Fields = Readonly<Record<string, Field>>;
 export type Values<F extends Fields> = { readonly [K in keyof F]: F[K]["Type"] };
@@ -43,7 +45,7 @@ export interface Options {
   readonly needs: ReadonlyArray<Requirement>;
 }
 
-export type MatchingNeeds<N extends Options["needs"]> = {
+type Providers<N extends Options["needs"]> = {
   readonly [K in keyof N]: N[K] extends {
     readonly service: Context.Key<infer I, infer S>;
     readonly contract: infer C extends Operation;
@@ -58,6 +60,13 @@ export type MatchingNeeds<N extends Options["needs"]> = {
 
 type Identifier<Key> = Key extends Context.Key<infer I, unknown> ? I : never;
 export type Needs<D extends Options> = Identifier<D["needs"][number]["service"]>;
+
+/** An empty wake can retry any named answer. Its receivers must already be visible to inspection. */
+export type MatchingNeeds<D extends Options> = [
+  RetryServices<D["inputs"][keyof D["inputs"]]>,
+] extends [Needs<D>]
+  ? Providers<D["needs"]>
+  : never;
 
 /** The schemas, actions and service requirements of a program, before it has handlers. */
 export type Declaration<Name extends string = string, Spec extends Options = Options> = {

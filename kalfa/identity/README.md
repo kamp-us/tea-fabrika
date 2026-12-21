@@ -9,12 +9,32 @@ https://github.com/kamp-us/tea-fabrika/issues/2114, a client rotating its own ke
 https://github.com/kamp-us/tea-fabrika/issues/2117. The words are in
 [`GLOSSARY.md`](./GLOSSARY.md).
 
-It imports no Node module and no telemetry. Its Ledger adapter imports the Ledger. The core imports only the Ledger's three failure classes,
+It imports no Node module and no telemetry. Its Ledger adapter imports the Ledger. Of this repository's packages,
+the core imports only the Ledger's three failure classes,
 `Unreachable`, `StorageFailed` and `BadRow`, by name, in `src/Errors.ts` alone (decision 0091). Its `/memory` and `/test` entry
 points import no package of this repository directly; `/test` reaches the Ledger's three classes through the core. Its other
 dependencies are `@noble/curves`, `@noble/hashes` and `@scure/bip39`, each held at exactly 2.4.0. `@noble/curves` checks an Ed25519
 signature with a plain synchronous call; only `src/internal/ed25519.ts` imports the curve. `@noble/hashes` gives HKDF, SHA-256 and
 random bytes, and `@scure/bip39` the English word list and its checksum; only `src/internal/words.ts` imports them.
+
+## Who sent a program input
+
+The `/program` entry point imports Program and reads the current step's metadata through Identity's core.
+
+```ts
+import * as Identity from "@kalfa/identity/program";
+
+Program.inputs(Ask, function* () {
+  const senders = yield* Identity.sender;
+  // senders[0] always exists. Each sender has its own actsFor.
+});
+```
+
+The step gets everyone in the stamp in saved order, including repeats. A connection adds its author after the event's senders.
+If a teammate asks another human's agent to act, the step sees both, each acting for their own human.
+
+A missing, empty or malformed stamp fails with `NoSender`. A signed direct entry also has no stamp. The reader ignores claims
+in the message body. The door and admission check who may send the message before the step runs.
 
 ## The calls
 
@@ -351,7 +371,8 @@ const membership = Membership.layer.pipe(
 
 **The stream.** A project's changes are kept on one stream, `identity/membership` (`STREAM`), one entry per change, its revision the change's.
 The name never changes: a new name reads an empty project. **The entry.** Its type is the change's tag. Its body is the `Kept`: the signed change,
-`keptAt`, and `sentBy` when a gateway stamped one. The log writes this change without metadata. A sender in metadata never supplies `Kept.sentBy`.
+`keptAt`, and `sentBy` when a gateway stamped one. The membership log writes this change without metadata. It reads
+`Kept.sentBy` from the body alone, independently of the step's list in metadata.
 
 **The id.** `entryId(signed)` is `child(<the change's tag>, <parent>)`, a function of the signed change alone, so a resend is one id:
 

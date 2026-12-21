@@ -11,6 +11,7 @@ import { Context, Effect, Exit, Fiber, Layer, Predicate } from "effect";
 import { labelled } from "../internal/Labelled.test-support.ts";
 import { Journal, type Opened } from "../Journal.ts";
 import { deliver } from "../Step.ts";
+import { deferredLaws } from "./deferred.test-support.ts";
 import {
   after,
   before,
@@ -637,6 +638,7 @@ export const suite = <E>(
       check,
     );
 
+    deferredLaws(() => place(made));
     timerLaws(() => place(made), check);
     takeoverLaws(made, options.runs);
   });

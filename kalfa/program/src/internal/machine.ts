@@ -2,7 +2,9 @@ import { Cmd, Machine } from "@demlik/tea/effect";
 import { Effect, Schema } from "effect";
 
 import { DeliveryId, Metadata } from "../Step.ts";
+import { Ticket } from "./deferred.ts";
 import { applied, Changes, KeptRef, Link, Timer } from "./timers.ts";
+import { Key } from "./tool.ts";
 
 /** A process's states: one key per state name, each holding that state's value in its JSON form. */
 const States = Schema.Record(Schema.String, Schema.Json);
@@ -36,8 +38,29 @@ export const Answered = Schema.TaggedStruct("answered", {
 
 export type Answered = typeof Answered.Type;
 
-/** An inbox revision on the Ledger: a whole number from 1. */
-const Revision = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
+/** A use number or inbox revision: a whole number from 1. */
+const Positive = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
+
+/** The first part of a deferred use, durable before its first outside call. */
+const Requested = Schema.TaggedStruct("requested", {
+  id: Id,
+  use: Positive,
+  tool: Schema.String,
+  params: Schema.Json,
+  token: Schema.declare(Schema.is(Ticket)),
+  key: Schema.declare(Schema.is(Key)),
+  link: Schema.optionalKey(Link),
+});
+export type Requested = typeof Requested.Type;
+
+/** The second part records the return separately so an unfinished step can skip the call. */
+const Returned = Schema.TaggedStruct("returned", {
+  id: Id,
+  use: Positive,
+  failure: Schema.optionalKey(Schema.Json),
+});
+const Part = Schema.Union([Answered, Requested, Returned]);
+export type Part = typeof Part.Type;
 
 /**
  * What a process keeps: its states, the tool answers of the steps that may still run again, by delivery id, its timers, in start order, and
@@ -47,9 +70,9 @@ const Revision = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
  */
 const Model = Schema.Struct({
   states: States,
-  answers: Schema.Record(Schema.String, Schema.Array(Answered)),
+  answers: Schema.Record(Schema.String, Schema.Array(Part)),
   timers: Schema.optionalKey(Schema.Array(Timer)),
-  inbox: Schema.optionalKey(Revision),
+  inbox: Schema.optionalKey(Positive),
 });
 
 export type Model = typeof Model.Type;
@@ -71,8 +94,16 @@ const Input = Schema.TaggedStruct("input", {
    * The inbox revision the message came from, when a host that sleeps took it from its inbox: kept in the same record as the message, so a
    * host cut after the record was kept knows the entry was taken, and one cut before it takes the entry again.
    */
-  inbox: Schema.optionalKey(Revision),
+  inbox: Schema.optionalKey(Positive),
 });
+
+export type Input = typeof Input.Type;
+
+/** An unmatched answer in the inbox moves the cursor without starting a step. */
+export const Ignored = Schema.TaggedStruct("ignored", { inbox: Positive });
+const Work = { request: Requested, failure: Schema.optionalKey(Schema.Json) };
+const HandoffWork = Schema.TaggedStruct("handoff", Work);
+export const Handoff = Cmd.make("handoff", { input: Schema.Struct(Work), ok: Input, err: [] });
 
 /**
  * A due timer, handed in by the life: its ref, its `Timeout` in its JSON form, and the delivery id of the step that handles it. The machine
@@ -86,6 +117,7 @@ const StepFields = {
   id: Id,
   metadata: Slots,
   states: States,
+  request: Schema.optionalKey(Link),
   link: Schema.optionalKey(Link),
 };
 
@@ -146,16 +178,45 @@ const folded = (model: Model, ended: typeof Ended.Type, answers: Model["answers"
     : withTimers(states, applied(model.timers ?? [], ended.timers));
 };
 
+const advance = (model: Model, inbox: number | undefined): Model =>
+  inbox === undefined ? model : { ...model, inbox: Math.max(model.inbox ?? 0, inbox) };
+
+/** An ordinary input or an admitted answer starts from the states at admission. */
+const start = (model: Model, m: Input, request?: Link): [Model, Array<ReturnType<typeof Step>>] => [
+  advance(model, m.inbox),
+  [
+    Step({
+      message: m.message,
+      id: m.id,
+      metadata: m.metadata,
+      states: model.states,
+      ...(m.link === undefined ? {} : { link: m.link }),
+      ...(request === undefined ? {} : { request }),
+    }),
+  ],
+];
+
+const save = (model: Model, m: Part): Model => ({
+  ...model,
+  answers: {
+    ...model.answers,
+    [m.id]: [
+      ...(model.answers[m.id] ?? []).filter((one) => one.use !== m.use || one._tag !== m._tag),
+      m,
+    ],
+  },
+});
+
 /**
  * The machine every process runs. At birth, a program with an init runs it once, as a Cmd of boot, and its writes come back as one result;
  * a process that loaded a saved Model does not run it again. Then a message becomes one step, and the step's writes come back as one
- * result that is folded into the Model at once. A tool use's answer arrives before its step's, and is kept under the step's delivery id,
- * one per use, until a later step answers. Tags are made by the schemas above, never written by hand.
+ * result that is folded into the Model at once. A quick answer or both parts of a deferred use stay under the step's delivery id
+ * until a later step answers. Each deferred use leaves an independent command outstanding until a reply starts a new step.
  */
 export const machine = Machine.make({
   model: Model,
-  msg: Schema.Union([Input, Answered, Fired]),
-  cmds: [Step, Init],
+  msg: Schema.Union([Input, Answered, Requested, Returned, Ignored, Fired]),
+  cmds: [Step, Init, Handoff],
   types: { ctx: bootShape },
   init: (loaded, boot) => [
     loaded ?? { states: {}, answers: {} },
@@ -163,29 +224,22 @@ export const machine = Machine.make({
   ],
   update: {
     // The inbox cursor moves with the record of the message it took, never back: a resend of an older revision leaves it where it is.
-    input: (model, m) => [
-      m.inbox === undefined ? model : { ...model, inbox: Math.max(model.inbox ?? 0, m.inbox) },
-      [
-        Step({
-          message: m.message,
-          id: m.id,
-          metadata: m.metadata,
-          states: model.states,
-          ...(m.link === undefined ? {} : { link: m.link }),
-        }),
-      ],
-    ],
-    // A use sent again folds to the same value: it replaces the one with its number.
-    answered: (model, m) => [
-      {
-        ...model,
-        answers: {
-          ...model.answers,
-          [m.id]: [...(model.answers[m.id] ?? []).filter((one) => one.use !== m.use), m],
-        },
-      },
-      [],
-    ],
+    input: (model, m) => start(model, m),
+    ignored: (model, m) => [advance(model, m.inbox), []],
+    answered: (model, m) => [save(model, m), []],
+    requested: (model, m) => [save(model, m), []],
+    returned: (model, m) => {
+      const request = model.answers[m.id]?.find(
+        (one) => one.use === m.use && one._tag === "requested",
+      );
+      if (request?._tag !== "requested") throw new Error("hand-off returned without its request");
+      return [
+        save(model, m),
+        [Handoff({ request, ...(m.failure === undefined ? {} : { failure: m.failure }) })],
+      ];
+    },
+    handoff_ok: (model, m) => start(model, m.value, m.cmd.request.link),
+    handoff_err: (model) => [model, []],
     // The timer leaves the Model in the fold that starts its step. A ref not there starts nothing: the life checks first.
     fired: (model, m) => {
       const timers = model.timers ?? [];
@@ -278,10 +332,19 @@ export const logged = {
     Schema.Union([
       Input,
       Answered,
+      Requested,
+      Returned,
+      Ignored,
+      Schema.TaggedStruct("handoff_ok", { at: Schema.Finite, cmd: HandoffWork, value: Input }),
+      Schema.TaggedStruct("handoff_err", {
+        at: Schema.Finite,
+        cmd: HandoffWork,
+        error: Schema.Json,
+      }),
       Fired,
       ...answers("step", StepWork),
       ...answers("init", InitWork),
     ]),
   ),
-  command: reader(Schema.Union([StepWork, InitWork])),
+  command: reader(Schema.Union([StepWork, InitWork, HandoffWork])),
 };

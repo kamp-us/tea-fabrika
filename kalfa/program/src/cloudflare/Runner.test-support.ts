@@ -36,7 +36,7 @@ import {
 import { TestClock } from "effect/testing";
 
 import { failureOf } from "../InboxLedger.test-support.ts";
-import { type Journal, Process, Program, State } from "../index.ts";
+import { type Journal, Process, Program, State, Tool } from "../index.ts";
 import { storeFor } from "../internal/journal.ts";
 import { openLedgerJournal } from "../internal/ledger.ts";
 import { type Parts, partsOf } from "../internal/parts.ts";
@@ -351,7 +351,22 @@ export const shower = Program.make("shower").pipe(
   }),
 );
 
-const PROGRAMS: ReadonlyArray<object> = [counter, keeper, refuser, shower];
+const Later = Tool.deferred("later", {
+  parameters: Schema.Int,
+  error: Schema.Int,
+  execute: (n) => Effect.fail(n),
+});
+const delayed = Program.make("delayed").pipe(
+  Program.inputs(Schema.Union([Add, Later.answer]), function* (message) {
+    if (message._tag === "tool_answer") return yield* Effect.die("answer cut");
+    yield* Later(message.n);
+    yield* Total.set(message.n);
+  }),
+  Program.outputs(Schema.Int, function* () {
+    return yield* Total;
+  }),
+);
+const PROGRAMS: ReadonlyArray<object> = [counter, keeper, refuser, shower, delayed];
 
 // ---- the world
 

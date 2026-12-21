@@ -156,6 +156,8 @@ it.effect.prop(
       const denied = yield* RelationshipStore.pipe(Effect.provide(Store.layer(model, [])));
       let current = granted;
       const changing = Layer.succeed(RelationshipStore, {
+        change: (proof, change) => current.change(proof, change),
+        first: (fact) => current.first(fact),
         read: Effect.suspend(() => current.read),
       });
       yield* Effect.gen(function* () {
@@ -184,7 +186,11 @@ it.effect.prop(
       );
       const permissions = new PermissionsUnavailable({ reason });
       yield* exercise(
-        Layer.succeed(RelationshipStore, { read: Effect.fail(permissions) }),
+        Layer.succeed(RelationshipStore, {
+          read: Effect.fail(permissions),
+          change: () => Effect.fail(permissions),
+          first: () => Effect.fail(permissions),
+        }),
         members,
         permissions,
       );

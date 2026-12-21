@@ -1,12 +1,12 @@
 # @kalfa/permissions
 
-What a subject may do on an object. Declare a model, check a permission against the kept relationships, and guard a step so it
-runs only with the proof of that check. The words are in [`GLOSSARY.md`](./GLOSSARY.md). The store here is in memory; a store over the
+What a subject may do on an object. Declare a model, check a permission against the kept relationships, guard a step with its proof
+and change a relationship with the proof its relation requires. The words are in [`GLOSSARY.md`](./GLOSSARY.md). The store here is in memory; a store over the
 Ledger is a later ticket (https://github.com/kamp-us/tea-fabrika/issues/2097).
 
 It imports no other package of this repository but the Ledger's error classes (`Unreachable`, `StorageFailed`, `BadRow` and their union
-`Failure`, by name, from the root of `@kalfa/ledger`; decision 0091), no Node module and no telemetry. `@kalfa/permissions/memory` imports no
-kalfa package at all. The model in the examples is made up: the package names no app's type, relation or permission.
+`Failure`, plus `AdmissionRefused`, `TooBig` and `IdReused`, by name, from the root of `@kalfa/ledger`, decision 0091). It imports no Node
+module and no telemetry. The `/memory` and `/test` entry points import no kalfa package directly. The model in the examples is made up: the package names no app's type, relation or permission.
 
 ## Declare a model
 
@@ -131,9 +131,28 @@ PermissionsMemory.layer(model, [
   A denied or unavailable check never runs the step.
 - **`provide(proof)`** runs a step with a proof a check of this class made. Any other value is a defect,
   `library/MayEdit was handed a proof no check of it made`, and the step never runs.
-- **Only `provide` and `guard` check the seal.** The class is an Effect service key, so Effect's own
+- **Use `provide` or `guard` when giving a step a proof.** The class is an Effect service key, so Effect's own
   `Effect.provideService(step, MayEdit, value)` puts any value of the proof's type in the slot. A value no check made only gets there
-  through a cast (`forged as never`, or an `any`), and nothing checks it at run time. Hand a proof to a step with `MayEdit.provide`.
+  through a cast (`forged as never`, or an `any`), and the slot itself does no runtime check. The store checks the seal again on every write and delete.
+
+## Pass relationships for one check
+
+The app can vouch for facts that it knows at the time of a check. Here it confirms Ann can edit this book.
+
+```ts
+const contextual = [{ subject: "reader:ann", relation: "editor", object: "book:dune" }] as const;
+
+MayEdit.check("reader:ann", "book:dune", { contextual });
+rename.pipe(MayEdit.guard("reader:ann", "book:dune", { contextual }));
+```
+
+Verify each fact before passing it. A contextual relationship counts just like a kept one, even on a linked object.
+The check still reads the store once. It keeps none of the added facts, so supply current facts on every call.
+A write or delete checks the permission again against the kept relationships alone.
+
+The same rules as for a [store seed](#the-relationship-store) apply. A bad fact is a defect before the store is read,
+even if the rule would skip it. A second distinct holder of a one-relation conflicts with a kept holder on the same
+object and fails after the read. Both defects use the seed messages with `contextual` in place of `memory store`.
 
 ## Record a decision
 
@@ -157,6 +176,41 @@ const recorded =
 
 A store that cannot answer is no decision: it writes no record.
 
+## Change relationships
+
+```ts
+import { Relationships } from "@kalfa/permissions";
+
+class Retitle extends Permission<Retitle>()("library/Retitle", {
+  model,
+  on: "book",
+  permission: "retitle",
+}) {}
+
+const transfer = Effect.gen(function* () {
+  yield* Relationships.first<typeof model>("book:dune", "author", "reader:ann");
+  const proof = yield* Retitle.check("reader:ann", "book:dune");
+  const editor = { object: "book:dune", relation: "editor", subject: "reader:pat" } as const;
+  yield* Relationships.write(proof, editor);
+  yield* Relationships.delete(proof, editor);
+  yield* Relationships.write(proof, { ...editor, relation: "author" });
+  yield* Relationships.first<typeof model>("book:dune", "author", "reader:ann");
+  // Pat remains the author. A change with Ann's old proof now fails Denied.
+}).pipe(Effect.provide(PermissionsMemory.layer(model, [])));
+```
+
+- **`first<typeof model>(object, relation, subject)`** sets the holder of a writable one-relation on an empty slot.
+  Only this call needs no proof. Repeating the original request succeeds and leaves the current holder in place.
+  Any other request for that slot fails `NotFirst`. A seed or write fills a slot without recording a first request,
+  so even its current holder gets `NotFirst`.
+- **`write(proof, relationship)`** replaces the holder of a one-relation or adds one holder of a many-relation.
+  **`delete(proof, relationship)`** removes just that holder of a many-relation. Adding the same fact twice or
+  removing an absent fact succeeds if the permission still holds.
+- The proof must be for the relation's declared `change` permission on that object in the store's model. The compiler
+  checks types and the store checks the exact model and object id. As it keeps the change the store checks the proof's
+  subject again, even when the fact names someone else. Losing the permission gives `Denied`. A forged or mismatched
+  proof, invalid reference, or relation used outside its declaration is a defect.
+
 ## The relationship store
 
 `RelationshipStore` is the port a check reads, and it gives every kept relationship at once. Its read fails with `PermissionsUnavailable`.
@@ -173,7 +227,17 @@ the list when `layer` is called and throws there, so a bad seed never loads, on 
 
 The same fact twice is kept once. A seed written inline is checked by the types too.
 
-## The two errors
+Each build of the memory layer starts from the seed. The store's `change` and `first` operations check and update the
+relationships in one step. The next read sees the change and previous reads stay as they were.
+
+`@kalfa/permissions/test` exports `suite(name, subject)` for each store. Supply `empty(model)` to build a fresh layer
+and `actingAs(subject, change)` to give an admission the acting subject. Memory just returns the change.
+
+## Errors
+
+- **`NotFirst`** gives the `object` and `relation` where a first holder could not be set.
+- **`PermissionsRefused`** gives the store's `AdmissionRefused`, `TooBig` or `IdReused` as both `reason` and `cause`.
+  Every change can fail with this or `PermissionsUnavailable`.
 
 - **`Denied`** has `subject`, `permission` and `object`. Its message is `<subject> lacks <permission> on <object>`.
 - **`PermissionsUnavailable`** holds one of the Ledger's failures as its `reason`, which is also its `cause`. Its message is
@@ -186,3 +250,7 @@ A check makes one span, `permissions.check`. A guard makes one, `permissions.gua
 its sibling, and no `permissions.check` span is made under it. Each carries `kalfa.permissions.permission`, `kalfa.permissions.object`,
 `kalfa.permissions.subject` and `kalfa.permissions.id` (the class's id). A denial or a store that cannot answer ends the span failed. The spans
 are Effect's own: the package imports no telemetry.
+
+Each change makes one span, `permissions.write`, `permissions.delete` or `permissions.first`, with
+`kalfa.permissions.object` and `kalfa.permissions.relation`. A failed change ends it failed.
+The check inside the change makes no extra span.
