@@ -1,13 +1,10 @@
 import { X509Certificate } from "node:crypto";
 
-import * as Hidden from "@kalfa/diagnostics/Hidden";
 import { ProjectId } from "@kalfa/identity";
 import { Effect, Redacted, Schema } from "effect";
 
-export class ConnectionFailed extends Schema.TaggedError<ConnectionFailed>()("ConnectionFailed", {
-  reason: Schema.Literals(["file", "trust", "access", "temporary", "storage", "unknown"]),
-  cause: Schema.optional(Hidden.Cause),
-}) {}
+import { ConnectionFailed } from "./ConnectionFailed.ts";
+export { ConnectionFailed };
 export const failed = (reason: ConnectionFailed["reason"]) => (cause?: unknown) =>
   new ConnectionFailed({ reason, cause: Redacted.make(cause) });
 export const storage = failed("storage");
