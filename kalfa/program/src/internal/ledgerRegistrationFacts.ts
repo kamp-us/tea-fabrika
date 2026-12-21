@@ -15,6 +15,7 @@ export const factsIn = (
 ) => {
   let original: facts.Starting | undefined;
   const read: Array<facts.Fact> = [];
+  const starts: Array<{ start: facts.Starting; position: number; revision: number }> = [];
   const answers = new Map<string, StartAnswer>();
   let life = facts.empty;
   let first: number | undefined;
@@ -33,6 +34,7 @@ export const factsIn = (
     life = facts.advance(life, fact);
     switch (fact._tag) {
       case "starting":
+        starts.push({ start: fact, position: entry.position, revision: entry.revision });
         if (fact.id === known) original = fact;
         first = undefined;
         claimed = entry.position;
@@ -67,6 +69,7 @@ export const factsIn = (
     facts: life.closing ? [] : read,
     holder: life.holder,
     original,
+    starts,
     answers,
     life,
     first,

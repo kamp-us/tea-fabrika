@@ -45,15 +45,18 @@ export const apply = (view: Directory, entry: LedgerAdmission.Incoming) => {
   return view.apply(change.success);
 };
 
-/** A stream may skip positions, never revisions. Even the last page must account for its head. */
-export const rows = (tx: Pick<Transaction, "read" | "head">, name: string) =>
+/** A stream may skip positions, never revisions. A frozen read can stop at an earlier inclusive revision. */
+export const rows = (tx: Pick<Transaction, "read" | "head">, name: string, through?: Revision) =>
   Result.gen(function* () {
     const head = tx.head(name);
     let after = Revision.make(0);
     let position = Position.make(0);
     const entries: Entry[] = [];
+    if (through !== undefined && through > head.revision) return yield* Result.fail(unavailable());
+    const bound = through !== undefined && through < head.revision ? through : undefined;
+    if (bound === 0) return entries;
     while (true) {
-      const page = tx.read(name, after);
+      const page = tx.read(name, after, bound === undefined ? undefined : { limit: bound - after });
       for (const e of page.entries) {
         if (
           !Schema.is(Entry)(e) ||
@@ -65,6 +68,7 @@ export const rows = (tx: Pick<Transaction, "read" | "head">, name: string) =>
         entries.push(e);
         after = e.revision;
         position = e.position;
+        if (after === bound) return entries;
       }
       if (Option.isNone(page.next)) break;
       if (!page.entries.length || page.next.value !== after || after >= head.revision)
