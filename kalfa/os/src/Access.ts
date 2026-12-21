@@ -41,6 +41,8 @@ export const model = Model.make("os")
       writeRole: role,
       useRole: role,
       parent: Relation.one(["room"]),
+      pauseGrant: Relation.many(["human", "agent"]),
+      resumeGrant: Relation.many(["human", "agent"]),
       stopGrant: Relation.many(["human", "agent"]),
       killGrant: Relation.many(["human", "agent"]),
       viewer: Relation.many(["human"]),
@@ -48,6 +50,8 @@ export const model = Model.make("os")
     },
     permissions: {
       manage: (r) => r.union("owner", "installer"),
+      pause: (r) => r.intersection("use", "pauseGrant"),
+      resume: (r) => r.intersection("use", "resumeGrant"),
       stop: (r) => r.intersection("use", "stopGrant"),
       kill: (r) => r.intersection("use", "killGrant"),
       // A project default includes each member's agents. An explicit grant needs both
@@ -116,7 +120,17 @@ class MayKill extends Permission<MayKill>()("@kalfa/os/MayKill", {
   on: "room",
   permission: "kill",
 }) {}
-const controls = { stop: MayStop, kill: MayKill };
+class MayPause extends Permission<MayPause>()("@kalfa/os/MayPause", {
+  model,
+  on: "room",
+  permission: "pause",
+}) {}
+class MayResume extends Permission<MayResume>()("@kalfa/os/MayResume", {
+  model,
+  on: "room",
+  permission: "resume",
+}) {}
+const controls = { stop: MayStop, kill: MayKill, pause: MayPause, resume: MayResume };
 const checks = { read: MayRead, write: MayWrite, use: MayUse };
 export const permissions = Permissions.replay(model);
 export type Grants = typeof permissions.empty;
@@ -240,7 +254,7 @@ export function permits(
   policy: (effective: string) => ControlRules,
 ) {
   const object = `room:${room}` as const;
-  const relation = action === "stop" ? "stopGrant" : "killGrant";
+  const relation = `${action}Grant` as const;
   const check = (human: Human, agent?: `agent:${string}`) => {
     const context = contextOf(view, human, room, agent);
     if (!context) return false;

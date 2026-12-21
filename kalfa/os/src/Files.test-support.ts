@@ -82,6 +82,7 @@ export const personalHost = Effect.fnUntraced(function* (draw: Parameters<typeof
       undefined,
       undefined,
       undefined,
+      undefined,
       host.select,
     ).fabsh({ ...f.options, ...settings });
   const prompt = (host = session, settings: Fabsh = {}) =>

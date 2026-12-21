@@ -17,7 +17,9 @@ import {
 } from "effect";
 
 import { branch, cases, configuration, decisions, lab, repo } from "./BranchWrites.test-support.ts";
+import { controls } from "./Control.ts";
 import { BranchHosts, BranchWrites, CleanupHosts } from "./index.ts";
+import { request, command } from "./Pause.test-support.ts";
 import { id, read, wrap } from "./Send.test-support.ts";
 import { depth } from "./Tree.test-support.ts";
 
@@ -482,5 +484,38 @@ it.effect.prop(
       expect((yield* Effect.result(f.run()))._tag).toBe("Failure");
       expect(f.calls).not.toContain("acquire");
     }),
+  depth,
+);
+
+it.effect.prop(
+  "P6 a pause during branch inspection holds dispatch until a fresh ownership check",
+  cases,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw);
+      yield* f.restore;
+      const { project, computer, room, current, runner, issuer } = f;
+      const submit = (yield* controls({ project, place: computer }, [f.host])).forRunner(
+        runner,
+        issuer,
+      );
+      const to = { name: current.name, id: current.id, room, computer };
+      const pause = request(to, "pause", "hold");
+      const resume = request(to, "resume", "clear");
+      const paused = yield* Deferred.make<void>();
+      f.control.read = Effect.gen(function* () {
+        expect((yield* submit(command(pause), "exec", pause))._tag).toBe("accepted");
+        yield* Deferred.succeed(paused, undefined);
+      }).pipe(Effect.orDie);
+      const task = yield* Effect.forkChild(f.run());
+      yield* Deferred.await(paused).pipe(Effect.raceFirst(Fiber.join(task)));
+      yield* Effect.repeat(Effect.yieldNow, { times: 10 });
+      expect(yield* read(runner, dispatches)).toEqual([]);
+      if (draw.order) yield* f.save(null);
+      expect((yield* submit(command(resume), "exec", resume))._tag).toBe("accepted");
+      const outcome = yield* Effect.result(Fiber.join(task));
+      expect(Result.isSuccess(outcome)).toBe(!draw.order);
+      expect(f.calls.includes("delete")).toBe(!draw.order);
+    }).pipe(Effect.scoped),
   depth,
 );

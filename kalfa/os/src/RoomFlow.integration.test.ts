@@ -8,7 +8,7 @@ import { Effect, Option, Result, Schedule, Schema } from "effect";
 import { readersOf } from "./Access.ts";
 import { status } from "./Fabsh.test-support.ts";
 import { Script, SendDoor, Tree } from "./index.ts";
-import { delivery, disk, fileOf, seed, started, waitFor } from "./node.test-support.ts";
+import { delivery, disk, fileOf, seed, started } from "./node.test-support.ts";
 import { open } from "./node.ts";
 import { build, native, root, script, version } from "./Pack.test-support.ts";
 import { decide, Input } from "./programs/Flow.ts";
@@ -115,7 +115,7 @@ it.effect.prop(
           expect(Option.getOrThrow(yield* p.whereis(child.name)).id).toBe(child.id);
           expect(Option.getOrThrow(yield* p.whereis(winner.to.name)).id).toBe(winner.to.id);
           status(yield* p.fabsh(f.options).exec(f.path, "@after check --commit c1"), "accepted");
-          yield* waitFor(() => f.inputs.length === 1);
+          yield* f.received(1);
           expect(f.inputs[0]).toMatchObject({
             child: child.id,
             args: { ticket },
@@ -352,7 +352,7 @@ it.effect.prop(
                 "accepted",
               );
           }
-          yield* waitFor(() => f.inputs.length === 4);
+          yield* f.received(4);
           expect((yield* host.find()).map(({ to }) => to)).toEqual(
             bindings.flatMap(({ to }) => [to, to]),
           );
