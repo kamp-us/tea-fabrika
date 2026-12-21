@@ -1,4 +1,4 @@
-import { Program, State } from "@kalfa/program";
+import { Program, State, Tool } from "@kalfa/program";
 
 const { Schema } = Program;
 const Positive = Program.PositiveInt;
@@ -46,9 +46,14 @@ export const implementation = Program.implement(declaration, {
       Program.gen(function* () {
         const { id, metadata } = yield* Program.Step;
         const provider = yield* UnassignTicket;
+        const attempt = Tool.make(unassign.operation, {
+          parameters: unassign.input,
+          success: unassign.answer,
+          execute: (input) => provider.call(input),
+        });
         const request = { change: { _tag: "unassign" as const, ...data }, id, metadata };
         const result = yield* Program.retryWhile(
-          () => provider.call(request),
+          () => attempt(request),
           unassign.answer.guards.unavailable,
         );
         yield* latest.set(result);

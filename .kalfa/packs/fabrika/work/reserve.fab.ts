@@ -1,4 +1,4 @@
-import { Program, State } from "@kalfa/program";
+import { Program, State, Tool } from "@kalfa/program";
 
 const { Schema } = Program;
 const delivery = { id: Program.DeliveryId, metadata: Program.Metadata };
@@ -112,9 +112,14 @@ export const implementation = Program.implement(declaration, {
       Program.gen(function* () {
         const { id, metadata } = yield* Program.Step;
         const provider = yield* Reserve;
+        const attempt = Tool.make(reserve.operation, {
+          parameters: reserve.input,
+          success: reserve.answer,
+          execute: (input) => provider.call(input),
+        });
         const request = { args, brief, id, metadata };
         const result = yield* Program.retryWhile(
-          () => provider.call(request),
+          () => attempt(request),
           reserve.answer.guards.unavailable,
         );
         yield* latest.set(result);

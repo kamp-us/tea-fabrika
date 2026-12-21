@@ -1,4 +1,4 @@
-import { Program, State } from "@kalfa/program";
+import { Program, State, Tool } from "@kalfa/program";
 
 const { Schema } = Program;
 const Positive = Program.PositiveInt;
@@ -126,9 +126,14 @@ const submit = (change: typeof assign.input.fields.change.Type) =>
   Program.gen(function* () {
     const { id, metadata } = yield* Program.Step;
     const provider = yield* AssignTicket;
+    const attempt = Tool.make(assign.operation, {
+      parameters: assign.input,
+      success: assign.answer,
+      execute: (input) => provider.call(input),
+    });
     const request = { change, id, metadata };
     const result = yield* Program.retryWhile(
-      () => provider.call(request),
+      () => attempt(request),
       assign.answer.guards.unavailable,
     );
     if (!assign.answer.guards.landing(result)) return yield* latest.set(result);
