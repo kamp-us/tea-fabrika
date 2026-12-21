@@ -54,6 +54,14 @@ export const openPersonal = Effect.fnUntraced(function* (
       strict,
     )(Option.getOrUndefined(first)?.body).pipe(Effect.mapError(access))).computer;
   const issuer = yield* owner(ledger, computer).pipe(Effect.mapError(storage));
+  return yield* attachPersonal(ledger, issuer, computer, folder);
+});
+export const attachPersonal = Effect.fnUntraced(function* (
+  ledger: Ledger["Service"],
+  issuer: typeof Process.Id.Type,
+  computer: typeof Computer.cases.personal.Type,
+  folder: string,
+) {
   const services = keys(File.store).pipe(
     Layer.provide(
       Layer.mergeAll(

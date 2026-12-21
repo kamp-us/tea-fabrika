@@ -1,0 +1,341 @@
+import { Sender } from "@kalfa/identity";
+import { Ledger } from "@kalfa/ledger";
+import type { Program } from "@kalfa/program";
+import { type Array, Context, type Duration, Effect, Equal, Fiber, Result, Schema } from "effect";
+
+import { door as permissions, readersOf } from "./Access.ts";
+import type { Link } from "./Connection.ts";
+import type { Fabsh } from "./Fabsh.ts";
+import type { ProjectHost } from "./Gateway.ts";
+import { access, ConnectionFailed, storage, trust } from "./ProjectFile.ts";
+import type { Rooms } from "./RoomFlow.ts";
+import {
+  type Binding,
+  Call,
+  fingerprint,
+  mail,
+  Owner,
+  validDecision,
+  type Submission,
+} from "./RoutingLedger.ts";
+import { commands, Decision, failure, keyOf, type SendFailed } from "./Send.ts";
+import { SendDoor } from "./Tree.ts";
+import { changes, layout, strict } from "./TreeLedger.ts";
+import { stamped } from "./Writers.ts";
+
+const State = Schema.TaggedUnion({
+  waiting: { owner: Owner },
+  decided: { decision: Decision },
+  stopped: { reason: ConnectionFailed.fields.reason },
+});
+type State = typeof State.Type;
+type Chain = Array.NonEmptyReadonlyArray<Sender>;
+type To = Call["to"];
+interface Settings {
+  readonly build?: Schema.Json;
+  readonly ledger: Ledger["Service"];
+  readonly computer: { project: Binding["project"]; place: To["computer"] };
+  readonly root: Binding["root"];
+  readonly programs: readonly Program.Any[];
+  readonly rooms?: Rooms;
+  readonly senders: Chain;
+  readonly inputs?: readonly To[];
+  readonly outgoingOnly?: boolean;
+  readonly mounts?: readonly { readonly path: string; readonly binding: Binding }[];
+  readonly binding?: Binding;
+  readonly host?: ProjectHost;
+}
+
+const reason = (cause: SendFailed) =>
+  cause.reason === "unavailable" ? storage(cause) : access(cause);
+const unavailable = (cause: unknown) => failure("unavailable", cause);
+export function routing(settings: Settings) {
+  const { ledger, root, computer, programs, rooms, host } = settings;
+  const senders = structuredClone(settings.senders);
+  const agent = Sender.guards.agent(senders[0]) ? { agent: senders[0] } : {};
+  const inputs = structuredClone(settings.inputs ?? []);
+  const mounts = structuredClone(settings.mounts ?? []);
+  const { project, place } = computer;
+  const self = settings.binding
+    ? Owner.cases.personal.make(structuredClone(settings.binding))
+    : Owner.cases.project.make({ project, root });
+  const raw = Context.make(Ledger, ledger);
+  const saved = mail(ledger);
+  const writer = Effect.map(Effect.scoped(stamped(raw, senders, settings.build)), ({ runner }) =>
+    mail(runner),
+  );
+  let stopped: ConnectionFailed["reason"] | undefined;
+  const mount = Effect.fnUntraced(function* (path: string) {
+    const found = mounts.filter((m) => m.path === path);
+    const target = found[0]?.binding;
+    if (
+      found.length !== 1 ||
+      !target ||
+      target.project !== project ||
+      target.root !== self.root ||
+      !path.startsWith("/users/" + target.sender.actsFor + "/computers/") ||
+      !path.split("/")[4] ||
+      path.split("/").length !== 5
+    )
+      return yield* failure("invalid");
+    return Owner.cases.personal.make(target);
+  });
+  // Project membership was checked on the project. The receiving computer
+  // applies its own current tree and grants to the original contributors.
+  const local = (chain: Chain) =>
+    SendDoor.of((tx) =>
+      Result.gen(function* () {
+        const state = layout();
+        for (const row of yield* changes(tx)) yield* state.advance(row, project);
+        return {
+          project,
+          computer: place,
+          senders: chain,
+          gate: permissions(state.view, state.grants, readersOf(chain)),
+        };
+      }),
+    );
+  const door = host ? SendDoor.bound(project, place, senders) : local(senders);
+  const authenticate = Effect.gen(function* () {
+    const service = yield* SendDoor;
+    const current = yield* ledger
+      .transaction((tx) => service(tx))
+      .pipe(Effect.mapError(unavailable));
+    if (
+      Result.isFailure(current) ||
+      current.success.project !== project ||
+      current.success.computer !== place ||
+      !Equal.equals(current.success.senders, senders)
+    )
+      return yield* failure("unauthenticated");
+    return service;
+  });
+  const admit = Effect.fnUntraced(function* (
+    call: Call,
+    check: SendDoor["Service"],
+    exposed = true,
+  ) {
+    const { runner } = yield* Effect.scoped(stamped(raw, call.senders, settings.build));
+    return yield* commands(runner, computer, call.senders, programs, call.send.issuer, raw, rooms)
+      .admit(call.to, call.send.local, call.message, undefined, exposed)
+      .pipe(Effect.provideService(SendDoor, check));
+  });
+  const state = (call: Call, decision?: typeof Decision.Type): State =>
+    decision
+      ? { _tag: "decided", decision }
+      : stopped
+        ? { _tag: "stopped", reason: stopped }
+        : { _tag: "waiting", owner: call.owner };
+  const own = (call: Call) =>
+    Equal.equals(call.origin, self) && Equal.equals(call.senders, senders);
+  const get = Effect.fnUntraced(function* (send: Call["send"]) {
+    const item = (yield* saved.pending("outgoing")).get(keyOf(send));
+    if (!item || !own(item.call)) return yield* failure("denied");
+    return item;
+  });
+  const status = Effect.fnUntraced(function* (local: Program.DeliveryId) {
+    const proof = yield* authenticate;
+    const item = yield* get({ issuer: root, local });
+    if (!item.decision && (host || Equal.equals(item.call.owner, self))) {
+      const answer = yield* host && !Equal.equals(item.call.owner, self)
+        ? host.forward(item.call)
+        : admit(item.call, proof);
+      if (answer._tag !== "pending") {
+        yield* (yield* writer).put("answers", { call: item.call, decision: answer });
+        return state(item.call, answer);
+      }
+    }
+    return state(item.call, item.decision);
+  });
+  const send = Effect.fnUntraced(function* (owner: Owner, request: Omit<Submission, "agent">) {
+    const proof = yield* authenticate;
+    const { local, to, message } = request;
+    const call = yield* Schema.decodeUnknownEffect(
+      Call,
+      strict,
+    )(
+      structuredClone({ origin: self, owner, send: { issuer: root, local }, senders, to, message }),
+    ).pipe(Effect.mapError((cause) => failure("invalid", cause)));
+    if (owner.project !== project || owner.root !== self.root) return yield* failure("invalid");
+    const out = yield* writer;
+    yield* out.put("outgoing", { call });
+    const old = yield* get(call.send);
+    if (old.decision) return state(call, old.decision);
+    const answer = Equal.equals(owner, self)
+      ? yield* admit(call, proof)
+      : host
+        ? yield* host.forward(call)
+        : undefined;
+    if (!answer || answer._tag === "pending") return state(call);
+    yield* out.put("answers", { call, decision: answer });
+    return state(call, answer);
+  });
+  const verify = (link: Link) =>
+    Equal.equals(self, Owner.cases.personal.make(link.binding)) &&
+    root === link.binding.issuer &&
+    project === link.binding.project;
+  const submit = Effect.fnUntraced(function* (link: Link, call: Call) {
+    const { to, message, send, owner } = call;
+    const answer = yield* link.exchange(
+      call.checked
+        ? { _tag: "commit", send, fingerprint: fingerprint(call), ...agent }
+        : {
+            _tag: "route",
+            owner,
+            request: {
+              to,
+              message,
+              local: send.local,
+              ...agent,
+            },
+          },
+    );
+    if (answer._tag === "failed")
+      return yield* answer.reason === "unavailable" ? storage() : access();
+    if (answer._tag === "pending") return state(call);
+    if (!Schema.is(Decision)(answer) || !validDecision(call, answer)) return yield* trust();
+    yield* (yield* writer).put("answers", { call, decision: answer }).pipe(Effect.mapError(reason));
+    return state(call, answer);
+  });
+  const sync = Effect.fnUntraced(
+    function* (link: Link) {
+      if (!verify(link)) return yield* trust();
+      stopped = undefined;
+      const outgoing = yield* saved.pending("outgoing");
+      for (const { call, decision } of outgoing.values()) {
+        if (decision || !own(call)) continue;
+        if (Equal.equals(call.owner, self)) {
+          if (settings.outgoingOnly) continue;
+          const result = yield* admit(call, door);
+          if (result._tag !== "pending")
+            yield* (yield* writer).put("answers", { call, decision: result });
+        } else yield* submit(link, call);
+      }
+      if (settings.outgoingOnly) return;
+      const incoming = yield* link.exchange({ _tag: "receive" });
+      if (incoming._tag === "failed") return yield* access();
+      if (incoming._tag !== "deliver") return yield* trust();
+      for (const call of incoming.calls) {
+        if (
+          !Equal.equals(call.owner, self) ||
+          call.origin.project !== project ||
+          call.origin.root !== self.root ||
+          call.checked ||
+          call.to.computer !== place ||
+          call.send.issuer !==
+            Owner.match(call.origin, { project: (o) => o.root, personal: (o) => o.issuer }) ||
+          (Owner.guards.personal(call.origin) &&
+            !Equal.equals(call.senders.at(-1), call.origin.sender))
+        )
+          return yield* trust();
+        const exposed =
+          inputs.some((to) => Equal.equals(to, call.to)) &&
+          !/^(?:steps|unnamed|rooms)\//u.test(call.to.name) &&
+          (!rooms || (yield* rooms.publicActor(call.to)));
+        const decision = yield* admit(call, local(call.senders), exposed);
+        if (decision._tag === "pending") continue;
+        const ack = yield* link.exchange({ _tag: "complete", call, decision });
+        if (ack._tag === "failed") return yield* access();
+        if (!Equal.equals(ack, decision)) return yield* trust();
+      }
+    },
+    Effect.catchTag("SendFailed", (cause) => Effect.fail(reason(cause))),
+  );
+  let last = "";
+  const serve = Effect.fnUntraced(function* (
+    link: Link,
+    delay: Duration.Duration,
+    output: (line: string) => Effect.Effect<void>,
+  ) {
+    const work = yield* Effect.forkScoped(
+      Effect.gen(function* () {
+        for (;;) {
+          yield* sync(link);
+          const waiting = new Set<string>();
+          for (const { call, decision } of (yield* saved
+            .pending("outgoing")
+            .pipe(Effect.mapError(reason))).values()) {
+            if (!decision && own(call))
+              waiting.add(
+                Owner.match(call.owner, {
+                  project: () => "the project",
+                  personal: (o) => o.issuer,
+                }),
+              );
+          }
+          const next = [...waiting].join(", ");
+          if (last !== next && next) yield* output("Waiting for " + next + ".");
+          last = next;
+          yield* Effect.sleep(delay);
+        }
+      }),
+    );
+    return yield* Effect.raceFirst(Fiber.join(work), link.serve);
+  });
+  const stop = (error: ConnectionFailed) => {
+    stopped = error.reason;
+  };
+  const remote = (link: Link): NonNullable<Fabsh["remote"]> => {
+    const fault = {
+      _tag: "refused",
+      fault: {
+        code: "denied",
+        range: { start: 0, end: 0 },
+        related: [],
+        explanation: "The project could not accept this line.",
+      },
+    } as const;
+    return {
+      prepare: (prompt, path, line) =>
+        Effect.gen(function* () {
+          if (!verify(link)) return fault;
+          const result = yield* link.exchange({ _tag: "prepare", prompt, path, line, ...agent });
+          if (
+            result._tag === "local" ||
+            result._tag === "pending" ||
+            result._tag === "confirmationRequired"
+          )
+            return result;
+          if (
+            result._tag !== "prepared" ||
+            !own(result.call) ||
+            !result.call.checked ||
+            !Owner.guards.project(result.call.owner) ||
+            result.call.owner.root !== self.root ||
+            result.call.owner.project !== project ||
+            !Equal.equals(result.call.checked.to, result.call.to) ||
+            !Equal.equals(result.call.checked.message, result.call.message) ||
+            result.call.send.local !== line.id
+          )
+            return fault;
+          return { _tag: "dispatch", request: { routed: result.call } } as const;
+        }).pipe(
+          Effect.catchTag("ConnectionFailed", (cause) =>
+            Effect.succeed(cause.reason === "temporary" ? ({ _tag: "pending" } as const) : fault),
+          ),
+        ),
+      admit: (local, request) =>
+        Effect.gen(function* () {
+          const call = yield* Schema.decodeUnknownEffect(Call, strict)(request);
+          if (!verify(link) || !own(call) || !call.checked || call.send.local !== local)
+            return fault;
+          yield* (yield* writer).put("outgoing", { call });
+          const old = yield* get(call.send);
+          const answer = old.decision ? state(call, old.decision) : yield* submit(link, call);
+          if (answer._tag === "waiting") return { _tag: "pending" } as const;
+          if (answer._tag === "decided" && answer.decision._tag === "accepted")
+            return answer.decision;
+          return fault;
+        }).pipe(
+          Effect.catch((cause) =>
+            Effect.succeed(
+              cause._tag === "ConnectionFailed" && cause.reason === "temporary"
+                ? ({ _tag: "pending" } as const)
+                : fault,
+            ),
+          ),
+        ),
+    };
+  };
+  return { send, status, mount, sync, serve, remote, stop, door };
+}

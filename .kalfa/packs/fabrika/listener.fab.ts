@@ -153,7 +153,7 @@ const withWatch = (model: Listening, id: WatchId, watch: Watch): Listening => ({
   watches: { ...model.watches, [id]: watch },
 });
 
-/** Arms the catch-up timer once, at the listener's start. */
+/** Arms the catch-up timer, at the listener's start: `init` runs once per process. */
 export const start = <R>(
   arm: Ports<R>["arm"],
   limits: Limits,
@@ -161,7 +161,6 @@ export const start = <R>(
   now: Utc,
 ): Program.Effect<Listening, never, R> =>
   Program.gen(function* () {
-    if (model.catchUp._tag === "armed") return model;
     const due = DateTime.addDuration(now, limits.catchUp);
     return { ...model, catchUp: { _tag: "armed", due, timer: yield* arm(due) } };
   });
@@ -333,7 +332,10 @@ export const fresh = (
   );
 };
 
-/** What the listener shows of each watch: its last successful check, and when it is next read at the latest. */
+/**
+ * What the listener shows of each watch: its last successful check, and, while no read of it is in flight, when it is next read at
+ * the latest. A watch being read shows no `due`: its next read waits for this one's reply.
+ */
 const Shown = Schema.Record(
   WatchId,
   Schema.Struct({
@@ -342,14 +344,17 @@ const Shown = Schema.Record(
   }),
 );
 
-const show = (model: Listening): typeof Shown.Type =>
+export const show = (model: Listening): typeof Shown.Type =>
   Object.fromEntries(
     everyWatch(model).map((id) => {
-      const { pace, seen } = model.watches[id]!;
-      const dues = [
-        ...(model.catchUp._tag === "armed" ? [model.catchUp.due] : []),
-        ...(pace._tag === "early" && pace.deadline._tag === "set" ? [pace.deadline.due] : []),
-      ];
+      const { pace, seen, read } = model.watches[id]!;
+      const dues =
+        read._tag === "reading"
+          ? []
+          : [
+              ...(model.catchUp._tag === "armed" ? [model.catchUp.due] : []),
+              ...(pace._tag === "early" && pace.deadline._tag === "set" ? [pace.deadline.due] : []),
+            ];
       const due = dues.reduce<Utc | undefined>(
         (earliest, one) => (earliest === undefined ? one : DateTime.min(earliest, one)),
         undefined,

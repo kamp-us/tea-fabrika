@@ -12,7 +12,8 @@ https://github.com/kamp-us/tea-fabrika/issues/2117. The words are in
 It imports no Node module and no telemetry. Its Ledger adapter imports the Ledger. Of this repository's packages,
 the core imports only the Ledger's three failure classes,
 `Unreachable`, `StorageFailed` and `BadRow`, by name, in `src/Errors.ts` alone (decision 0091). Its `/memory` and `/test` entry
-points import no package of this repository directly; `/test` reaches the Ledger's three classes through the core. Its other
+points import no package of this repository directly; `/test` reaches the Ledger's three classes through the core. Its `/github`
+entry point alone imports `@kalfa/github`, which is a dev dependency and an optional peer, so a user of the core never installs it. Its other
 dependencies are `@noble/curves`, `@noble/hashes` and `@scure/bip39`, each held at exactly 2.4.0. `@noble/curves` checks an Ed25519
 signature with a plain synchronous call; only `src/internal/ed25519.ts` imports the curve. `@noble/hashes` gives HKDF, SHA-256 and
 random bytes, and `@scure/bip39` the English word list and its checksum; only `src/internal/words.ts` imports them.
@@ -164,6 +165,28 @@ yield *
   authorize of an account and its token, or `deny`, `expire`, `unreachable`, `rateLimited`. `@kalfa/identity/test` gives
   `accounts(name, subject, options)`, the laws every adapter passes, beside `suite`.
 
+### GitHub
+
+`@kalfa/identity/github` is GitHub's adapter (ticket 2121). `layer({ clientId })` gives `Accounts` for the site `github` over any
+`GitHub` service of `@kalfa/github`: the live one in an app, the fake in a test. `clientId` is our GitHub App's client id; the app
+that wires the command reads it from its own settings. It also exports `site` and `GetUser`, the one route it reads.
+
+1. It runs `GitHub.Login.deviceFlow` and passes GitHub's user code and address on as `show`.
+2. Once the person says yes, it reads `GET /user` once with the user token, keeps only the account's numeric `id`, and answers
+   `authorized`. The token goes no further than that one call; a refresh token is never read.
+
+| GitHub says                                                        | Identity answers                    |
+| ------------------------------------------------------------------ | ----------------------------------- |
+| `access_denied`                                                    | `NotAuthorized` `denied`            |
+| `expired_token`, or the code runs out                              | `NotAuthorized` `expired`           |
+| a rate limit, at any step                                          | `AccountsUnavailable` `rateLimited` |
+| a 5xx, or no answer, at any step                                   | `AccountsUnavailable` `unreachable` |
+| anything else: device flow off, a wrong client id, a 401, a bad id | the stream dies                     |
+
+The last row is GitHub saying no to our app itself, which none of Identity's reasons fits, so the person sees the adapter die with no
+hint. The App's settings page has an "Enable Device Flow" box: with it off, GitHub answers `device_flow_disabled` and every link
+dies. Nothing here can read or change that box.
+
 ## Link an outside account
 
 `link` is the flow that links the device's human to their account on a site. It needs three ports and builds none: `Accounts` (the
@@ -197,8 +220,8 @@ Each failure is one error report: `identity/unknown-site`, `identity/not-authori
 `identity/link-refused`, `identity/device-unavailable` or `identity/unavailable`. A Ctrl-C is no failure and reports nothing.
 
 **Not in the `kalfa` command yet.** The command needs live layers that do not exist: a `Device` over the device's human key in
-Secrets (tickets 2124 and 2838), a `Membership` that reaches the running app (decision 1853), and a site's adapter, such as GitHub's
-(ticket 2121). Each plugs in as one more layer, and `Subcommand.make(command({ sites }), { layer, diagnostics: codes })` with
+Secrets (tickets 2124 and 2838) and a `Membership` that reaches the running app (decision 1853). GitHub's adapter exists, at
+`@kalfa/identity/github`: `sites` takes it as `new Map([[GitHubAccounts.site, GitHubAccounts.layer({ clientId })]])`. Each plugs in as one more layer, and `Subcommand.make(command({ sites }), { layer, diagnostics: codes })` with
 `"kalfa": { "cli": "./cli" }` puts it in the bin. Once wired, it takes `--direct` as one more `Membership` layer over a remote Ledger
 (decision 1885).
 

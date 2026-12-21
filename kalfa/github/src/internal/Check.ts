@@ -375,6 +375,19 @@ export type Pageable<R extends RouteName, S extends Schema.Constraint> =
           : Refused<"pages reads a body on every page, and this route has a 2xx with none">
       : Refused<"pages sends the same request once per page, so only a GET can be read as pages">;
 
+/**
+ * `unknown` when `watch` may read the route: one route name, a GET, with a declared success. A 2xx without a body is allowed:
+ * none, then some, is a change. Otherwise a readable refusal, as for `Pageable`.
+ */
+export type Watchable<R extends RouteName, S extends Schema.Constraint> =
+  Types.IsUnion<R> extends true
+    ? Refused<"watch reads one route, and a route typed over several route names says nothing of its method or its answer">
+    : R extends `GET ${string}`
+      ? [S] extends [never]
+        ? Refused<"watch gives each change of an answer, so the route must declare a success">
+        : unknown
+      : Refused<"watch sends the same request again and again, so only a GET can be watched">;
+
 /** What a caller hands `call`: each part is there exactly when the route declared it, and a payload is the decoded type. */
 export type Input<
   R extends RouteName,

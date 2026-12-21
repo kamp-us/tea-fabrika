@@ -13,6 +13,7 @@ import {
   type Msg,
   type ReadId,
   Reason,
+  show,
   start,
   step,
   type Subject,
@@ -582,6 +583,92 @@ it.effect.prop(
       expect(fresh41(), "41 is fresh after its reply").toBe(true);
     }),
   check(20, 100),
+);
+
+// ---- LW12: what the `watches` view shows
+
+// LW12. Plants: drop `due` from the view, and an idle watch shows none; or keep showing the catch-up's `due` while a read is in
+// flight, and a watch being read shows one; or leave the deadline out of the minimum, and an early watch shows the catch-up's.
+it.effect.prop(
+  "LW12 property: the view shows each watch's last successful check, and `due` only while no read of it is in flight: the earlier of the catch-up and the watch's own deadline; a watch whose first read, catch-up read or deadline read is in flight shows no `due`",
+  {
+    bounds: limits,
+    plans: Arbitrary.array(
+      Arbitrary.all({
+        interval: pick(["absent", "equal", "above", "beyondCatchUp"] as const),
+        reply: pick(["none", "success", "failure"] as const),
+        fire: pick(["no", "fire", "fireAndReply"] as const),
+        extra: between(0, MINUTE),
+      }),
+      { minLength: 1, maxLength: 4 },
+    ),
+    times: Arbitrary.all({ reply: between(0, MINUTE), late: between(0, 10 * MINUTE) }),
+    value: answers,
+  },
+  ({ bounds, plans, times, value }) =>
+    Effect.gen(function* () {
+      const listener = yield* started(bounds);
+      const catchUpDue = Duration.toMillis(bounds.catchUp);
+      const ids = plans.map((_, n) => id(`w${n}`));
+      const everies = plans.map((plan) => everyOf(plan.interval, bounds, plan.extra));
+      const subject: Subject = { _tag: "checks", repository: REPO, commit: "a1" };
+      for (const [n, one] of ids.entries())
+        yield* listener.send(watchMsg(one, subject, 0, everies[n]));
+      // What the law expects of each watch, kept from the messages it sends.
+      const expected = new Map<WatchId, { checked?: number; deadline?: number; reading: boolean }>(
+        ids.map((one) => [one, { reading: true }]),
+      );
+      for (const [n, one] of ids.entries()) {
+        const plan = plans[n]!;
+        const every = everies[n];
+        if (plan.reply === "none") continue;
+        yield* listener.send(
+          plan.reply === "success"
+            ? answer(readOf(one, one), value)
+            : {
+                _tag: "Failed",
+                read: readOf(one, one),
+                reason: "unavailable",
+                now: at(times.reply),
+              },
+        );
+        const from = plan.reply === "success" ? 0 : times.reply;
+        expected.set(one, {
+          ...(plan.reply === "success" ? { checked: 0 } : {}),
+          ...(every === undefined ? {} : { deadline: from + Duration.toMillis(every) }),
+          reading: false,
+        });
+        const pace = listener.model().watches[one]?.pace;
+        if (plan.fire === "no" || pace?._tag !== "early" || pace.deadline._tag !== "set") continue;
+        const now = DateTime.toEpochMillis(pace.deadline.due) + times.late;
+        const step = `timer:${pace.deadline.timer}`;
+        yield* listener.send({
+          _tag: "Timeout",
+          ref: pace.deadline.timer,
+          step: Program.DeliveryId.make(step),
+          now: at(now),
+        });
+        expected.set(one, { ...expected.get(one)!, reading: true });
+        if (plan.fire !== "fireAndReply") continue;
+        yield* listener.send(answer(readOf(step, one), value));
+        expected.set(one, {
+          checked: now,
+          deadline: now + Duration.toMillis(every!),
+          reading: false,
+        });
+      }
+      const shown = show(listener.model());
+      expect(Object.keys(shown).toSorted(), "one entry per watch").toEqual([...ids].toSorted());
+      for (const one of ids) {
+        const { checked, deadline, reading } = expected.get(one)!;
+        const due = reading ? undefined : Math.min(catchUpDue, deadline ?? Infinity);
+        expect(shown[one], `${one} as shown`).toEqual({
+          ...(checked === undefined ? {} : { checked: at(checked) }),
+          ...(due === undefined ? {} : { due: at(due) }),
+        });
+      }
+    }),
+  check(60, 400),
 );
 
 // ---- LW11: the model property
