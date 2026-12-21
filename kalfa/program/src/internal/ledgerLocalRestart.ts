@@ -94,8 +94,9 @@ export const remaining = Effect.fnUntraced(function* (
   history: History,
 ) {
   const { life, retries } = history;
-  // A ready fact on its own cannot grant another life after exhaustion.
-  if (life.local?._tag === "stop" && life.fate._tag === "live") return yield* invalid();
+  // A ready fact cannot grant another life after exhaustion or cancellation.
+  // A fresh claim owns a different allowance, even if it uses the same name.
+  if (history.resumedAfterEnd) return yield* invalid();
   let used = 0;
   let unknown = false;
   let after = 0;

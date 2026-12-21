@@ -22,6 +22,7 @@ export const factsIn = (
   let first: number | undefined;
   let claimed = 0;
   let exhausted = false;
+  let resumedAfterEnd = false;
   const retries: { position: number; decision?: facts.LocalDecision }[] = [];
   for (const entry of entries) {
     const fact = Option.getOrUndefined(facts.decode(entry.body));
@@ -40,6 +41,7 @@ export const factsIn = (
         if (fact.id === known) original = fact;
         first = undefined;
         retries.length = 0;
+        resumedAfterEnd = false;
         claimed = entry.position;
         exhausted = false;
         break;
@@ -86,6 +88,7 @@ export const factsIn = (
         }
         break;
       case "started":
+        resumedAfterEnd ||= exhausted;
         first ??= entry.position;
         exhausted = false;
         if (holder !== undefined && !answers.has(holder.request))
@@ -107,6 +110,7 @@ export const factsIn = (
     first,
     claimed,
     exhausted,
+    resumedAfterEnd,
     retries,
   });
 };
