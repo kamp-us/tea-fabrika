@@ -98,6 +98,7 @@ export const installFiles = Effect.fnUntraced(function* (host: Host) {
       tx: Transaction,
       write: () => Result.Result<void, SendFailed>,
     ) => Result.Result<A, SendFailed>,
+    denied?: (state: State, tx: Transaction) => void,
   ) =>
     SendDoor.use((proof) =>
       transaction(ledger, (tx) =>
@@ -108,7 +109,12 @@ export const installFiles = Effect.fnUntraced(function* (host: Host) {
               Result.flatMap(gate.check(room, action), () => verified.check(room, action)),
               (cause) => failure(cause.reason === "unavailable" ? "unavailable" : "denied", cause),
             );
-          yield* check("read");
+          const readable = check("read");
+          if (Result.isFailure(readable)) {
+            if (senders.length === 1 && readable.failure.reason === "denied")
+              denied?.(recover(tx), tx);
+            return yield* Result.fail(readable.failure);
+          }
           return yield* step(recover(tx), tx, () => check("write"));
         }),
       ),
@@ -121,19 +127,35 @@ export const installFiles = Effect.fnUntraced(function* (host: Host) {
     const sentAt = yield* Clock.currentTimeMillis;
     const at = "at" in request ? request.at : request.current;
     const comparison = fingerprint([scope, senders, request]);
-    return yield* access(at.room, (state, tx, write) =>
-      Result.gen(function* () {
-        const key = fingerprint(request.request);
-        const old = state.receipts.find((r) => r.key === key);
-        if (old)
-          return old.comparison === comparison
-            ? { saved: old.saved, fresh: false }
-            : yield* conflict();
-        yield* write();
-        const next = yield* change(state, home, request, comparison);
-        commit(tx, content, next.state, next.action, sentAt, next.write);
-        return { saved: next.saved, fresh: true };
-      }),
+    const key = fingerprint(request.request);
+    // Only a final decision consumes the request. A failed append throws and
+    // rolls back the private row as well, leaving this request retryable.
+    const refuse = (state: State, tx: Transaction, refused: "conflict" | "denied" = "denied") => {
+      if (state.receipts.some((r) => r.key === key)) return;
+      const receipts = [...state.receipts, { key, comparison, refused }];
+      commit(tx, content, { ...state, receipts }, "refused", sentAt);
+    };
+    return yield* access(
+      at.room,
+      (state, tx, write) =>
+        Result.gen(function* () {
+          const old = state.receipts.find((r) => r.key === key);
+          if (old) {
+            if (old.comparison !== comparison) return yield* conflict();
+            if ("refused" in old) return yield* Result.fail(failure(old.refused));
+            return { saved: old.saved, fresh: false };
+          }
+          const decision = Result.flatMap(write(), () => change(state, home, request, comparison));
+          if (Result.isFailure(decision)) {
+            const { reason } = decision.failure;
+            if (reason === "denied" || reason === "conflict") refuse(state, tx, reason);
+            return yield* Result.fail(decision.failure);
+          }
+          const next = decision.success;
+          commit(tx, content, next.state, next.action, sentAt, next.write);
+          return { saved: next.saved, fresh: true };
+        }),
+      refuse,
     );
   });
   const remove = Effect.fnUntraced(function* (request: Program.DeliveryId, current: Saved) {
@@ -209,7 +231,14 @@ export const installFiles = Effect.fnUntraced(function* (host: Host) {
       }),
     );
   });
-  const { select, diagnostics } = personalScripts({ ...host, home, read, choices, visible });
+  const { select, diagnostics } = personalScripts({
+    ...host,
+    home,
+    read,
+    choices,
+    visible,
+    localAccess: (room) => access(room, () => Result.void),
+  });
   const lifetime = yield* Effect.scope;
   const save = Effect.fnUntraced(function* (input: typeof Change.Type) {
     const request = yield* Schema.decodeUnknownEffect(

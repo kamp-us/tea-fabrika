@@ -33,7 +33,11 @@ export const Change = Schema.Struct({
   text: Schema.String,
 });
 export const Remove = Schema.Struct({ request: Program.DeliveryId, current: Saved });
-const Receipt = Schema.Struct({ key: Schema.String, comparison: Schema.String, saved: Saved });
+const request = { key: Schema.String, comparison: Schema.String };
+const Receipt = Schema.Union([
+  Schema.Struct({ ...request, saved: Saved }),
+  Schema.Struct({ ...request, refused: Schema.Literals(["conflict", "denied"]) }),
+]);
 const State = Schema.Struct({
   scope: Schema.NonEmptyString,
   files: Schema.Array(
@@ -50,7 +54,7 @@ const decode = Schema.decodeUnknownSync(
 const live = (file: Saved) => JSON.stringify([file.id, file.revision]);
 const same = (at: At) => (item: Saved) => at.room === item.room && at.name === item.name;
 const stream = "os/files";
-type Action = "created" | "saved" | "removed" | "accepted" | "declined";
+type Action = "created" | "saved" | "removed" | "accepted" | "declined" | "refused";
 const Fact = Schema.Struct({ sentAt: Schema.Int });
 const validFact = Schema.decodeUnknownSync(Fact, strict);
 

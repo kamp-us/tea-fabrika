@@ -206,9 +206,9 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
             Match.orElse(() => false),
           )
         ) {
-          const prepared = yield* personal(issuer, path, line, node).pipe(
-            Effect.provideContext(proof),
-          );
+          const prepared = yield* personal
+            .prepare(issuer, path, line, node)
+            .pipe(Effect.provideContext(proof));
           if (!("line" in prepared)) return prepared;
           line = prepared.line;
         }
@@ -359,6 +359,12 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
               : cause._tag === "SchemaError"
                 ? refuse("invalid", node?.range ?? { start: 0, end: line.source.length })
                 : trouble(cause, node?.range ?? { start: 0, end: line.source.length }),
+          ),
+        ),
+        Effect.tap((answer) =>
+          Match.value(answer).pipe(
+            Match.tag("pending", () => Effect.void),
+            Match.orElse(() => Effect.sync(() => personal?.settle(line.id))),
           ),
         ),
       );
