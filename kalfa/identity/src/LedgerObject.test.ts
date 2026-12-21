@@ -55,7 +55,11 @@ it.live.prop(
           // Each client tries to append, let in or not: a refused one's frames reach nothing.
           const appended = yield* Effect.exit(
             Effect.flatMap(hello.open, (ledger) =>
-              ledger.append(STREAM, EntryId.make(id), { type: "T", body: {} }),
+              ledger.append(STREAM, EntryId.make(id), {
+                type: "T",
+                body: {},
+                metadata: letIn ? { identity: { _tag: "stamped", senders: [model.sender] } } : {},
+              }),
             ).pipe(Effect.timeoutOption("2 seconds")),
           );
           const ids = (yield* Effect.orDie(

@@ -135,7 +135,7 @@ it("P1 scenario: the manifest is a private package whose dependencies are @noble
 
 // P2. Plant: export `internal/ed25519.ts`'s `verifies` from the root; export `internal/held.ts`'s `Held`; export `SignIn`'s `text`; export `internal/accept.ts`'s
 // `text`; export `internal/words.ts`'s `seed` from `Sheet.ts`; leave `MemorySite` out of `/memory`.
-it("P2 scenario: the root entry point exports exactly AccountId, Accounts, AccountsUnavailable, AgentId, AgentName, Authorizing, Change, ChangeRefused, HumanId, IdentityUnavailable, KeyId, Kept, Kind, Membership, MembershipLog, NotAuthorized, OutsideAccount, Project, ProjectId, Revision, RevisionConflict, Sender, Sheet, Signed, SignIn, SignInRefused, Site, UnknownKey, WordsRefused and readOrigin, the very ones their files make, Kept with only Kept and Json, Signed with accept, SignIn with only Challenge, Proof, check, fromBytes and prove, Sheet with only Label, make and signer, the types Agent, Invite, Key, Human, Link and Signer, and nothing from internal/; /memory exports exactly accounts, layer, make and MemorySite, and /test exactly accounts and suite, each the very one its file makes", () => {
+it("P2 scenario: the root entry point exports exactly AccountId, Accounts, AccountsUnavailable, AgentId, AgentName, Authorizing, Change, ChangeRefused, HumanId, IdentityUnavailable, KeyId, Kept, Kind, Membership, MembershipLog, NotAuthorized, OutsideAccount, Project, ProjectId, Revision, RevisionConflict, Sender, Sheet, Signed, SignIn, SignInRefused, Site, UnknownKey, WordsRefused and readOrigin, the very ones their files make, Kept with only Kept and Json, Signed with accept, SignIn with only Challenge, Proof, check, fromBytes and prove, Sheet with only Label, make and signer, the types Agent, Invite, Key, Human, Link and Signer, and nothing from internal/; /memory exports exactly accounts, layer, make and MemorySite, and /test exactly accounts, admissions and suite, each the very one its file makes", () => {
   // scenario: the root entry point at head; no generated input says what a module re-exports.
   expect(Object.keys(Root).toSorted(), "the root exports its thirty names and no other").toEqual([
     "AccountId",
@@ -186,7 +186,12 @@ it("P2 scenario: the root entry point exports exactly AccountId, Accounts, Accou
   expect(MemoryEntry.layer, "/memory's layer").toBe(MemoryLog.layer);
   expect(MemoryEntry.accounts, "/memory's accounts").toBe(MemoryAccounts.accounts);
   expect(MemoryEntry.MemorySite, "/memory's MemorySite").toBe(MemoryAccounts.MemorySite);
-  expect(Object.keys(TestEntry).toSorted(), "/test's two names").toEqual(["accounts", "suite"]);
+  expect(Object.keys(TestEntry).toSorted(), "/test's names").toEqual([
+    "accounts",
+    "admissions",
+    "suite",
+  ]);
+  expect(TestEntry.admissions, "/test's admissions").toBe(MembershipTest.admissions);
   expect(TestEntry.suite, "/test's suite").toBe(MembershipTest.suite);
   expect(TestEntry.accounts, "/test's accounts").toBe(AccountsTest.accounts);
   expect(Object.keys(Root.Sheet).toSorted(), "Sheet's three names").toEqual([
@@ -441,11 +446,13 @@ const CORE = [
   "./Change.ts",
   "./Errors.ts",
   "./Ids.ts",
+  "./internal/ed25519.ts",
   "./internal/held.ts",
   "./internal/words.ts",
   "./Kept.ts",
   "./Membership.ts",
   "./MembershipLog.ts",
+  "./Project.ts",
   "./Sender.ts",
   "./Sent.ts",
   "./Signed.ts",
@@ -625,6 +632,7 @@ it("L3 scenario: /memory and /test stand alone: Memory.ts, Test.ts, the files th
   expect([...reached].toSorted(), "the files the law reads").toEqual([
     "Accounts.test-support.ts",
     "AccountsTest.ts",
+    "Agents.test-support.ts",
     "History.test-support.ts",
     "Invite.test-support.ts",
     "Keys.test-support.ts",
@@ -632,6 +640,8 @@ it("L3 scenario: /memory and /test stand alone: Memory.ts, Test.ts, the files th
     "Memory.ts",
     "MemoryAccounts.ts",
     "MemoryLog.ts",
+    "Recovery.test-support.ts",
+    "SignIn.test-support.ts",
     "Test.ts",
   ]);
 

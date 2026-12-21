@@ -1,5 +1,5 @@
 // LG6 to LG9, LG11 and LG14 to LG16, Identity's admission: inside the append, it lets a membership entry in exactly when the door would take it, its cache never answers
-// other than a cold project would, a broken stream refuses every new entry, it leaves other streams alone, and a sender claimed in metadata is no stamp.
+// other than a cold project would, a broken stream refuses every new entry, it checks senders on other streams, and a sender claimed in metadata is no stamp.
 // It runs in memory on every pull request.
 import { expect, it } from "@effect/vitest";
 import { defaults, EntryId, Ledger, type LedgerAdmission, RemoteLedger } from "@kalfa/ledger";
@@ -10,6 +10,8 @@ import {
   contextFor,
   createdSigned,
   flipped,
+  kept,
+  N,
   modelCreated,
   sceneTexture,
   signedMove,
@@ -426,58 +428,54 @@ it.effect.prop(
   { arbitrary: { runs: 50, seed: SEED }, timeout: 120_000 },
 );
 
-// LG9. Plant: the admission decodes every entry as a kept change; it refuses an entry on a stream whose name starts with `identity/membership`.
+// LG9. The exact stream alone takes a signed membership body in place of a slot.
 it.effect.prop(
-  "LG9 other streams: the admission lets in an entry with any body on any other stream, one named like the membership stream with more after it included, and reads nothing of the membership stream for it, even a broken one",
+  "LG9 checks the current project on every other stream, including membership prefixes",
   {
+    scene: sceneTexture,
     name: Arbitrary.schema(Schema.NonEmptyString),
     body: Arbitrary.schema(Schema.Json),
-    shape: between(0, 2),
   },
-  ({ name, body, shape }) =>
+  ({ scene, name, body }) =>
     Effect.gen(function* () {
       const { remote, ledger, identity } = yield* bareWithAdmission;
-      const stream =
-        shape === 0
-          ? name === MembershipLedger.STREAM
-            ? `${name}x`
-            : name
-          : shape === 1
-            ? `${MembershipLedger.STREAM}/${name}`
-            : `${MembershipLedger.STREAM}${name}`;
-      let reads = 0;
-
+      const ctx = contextFor(scene);
+      const sender = Sender.cases.window.make({ key: ctx.world(N.W).key, actsFor: ctx.human });
+      const metadata = { identity: { _tag: "stamped", senders: [sender] } };
+      const streams = [
+        name === MembershipLedger.STREAM ? name + "x" : name,
+        MembershipLedger.STREAM + "/" + name,
+        MembershipLedger.STREAM + name,
+      ];
+      const check = (stream: string, present = true) =>
+        ledger.transaction((tx) =>
+          identity.admit(
+            {
+              stream,
+              id: EntryId.make("other:1"),
+              type: "other",
+              body,
+              metadata: present ? metadata : {},
+            },
+            tx,
+          ),
+        );
+      for (const stream of streams) expect(yield* check(stream)).toEqual(Result.fail("NotCreated"));
+      yield* rawAppend(remote, kept(createdSigned(ctx)));
+      yield* rawAppend(
+        remote,
+        kept(signedMove(ctx, { _: "grant", kind: "window", signer: N.D, target: N.W })),
+      );
+      for (const stream of streams) {
+        expect(yield* check(stream)).toEqual(Result.void);
+        expect(yield* check(stream, false)).toEqual(Result.fail("NoSender"));
+      }
       yield* remote.append(MembershipLedger.STREAM, EntryId.make("broken:row"), {
         type: "granted",
         body: { not: "kept" },
       });
-
-      const answer = yield* ledger.transaction((tx) =>
-        identity.admit(
-          { stream, id: EntryId.make("other:1"), type: "other", body, metadata: {} },
-          {
-            ...tx,
-            read: (on, after, options) => {
-              reads += on === MembershipLedger.STREAM ? 1 : 0;
-
-              return tx.read(on, after, options);
-            },
-            get: (on, id) => {
-              reads += on === MembershipLedger.STREAM ? 1 : 0;
-
-              return tx.get(on, id);
-            },
-            head: (on) => {
-              reads += on === MembershipLedger.STREAM ? 1 : 0;
-
-              return tx.head(on);
-            },
-          },
-        ),
-      );
-
-      expect(answer, `${stream}: let in`).toEqual(Result.void);
-      expect(reads, `${stream}: nothing of the membership stream read`).toBe(0);
+      for (const stream of streams)
+        expect(yield* check(stream)).toEqual(Result.fail("StreamBroken"));
     }).pipe(Effect.scoped),
   { arbitrary: { runs: 50, seed: SEED }, timeout: 60_000 },
 );
