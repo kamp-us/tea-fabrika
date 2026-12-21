@@ -88,6 +88,7 @@ export const startHosted = Effect.fnUntraced(function* <P extends Program.Plain>
   const claim = yield* registrations(ledger, defaults.conflicts)
     .claim(process, request, Effect.succeed(proposal))
     .pipe(Effect.mapError(failure));
+  if (claim._tag === "waiting") return yield* mismatch();
   if (claim._tag !== "starting" && claim._tag !== "already_present") return claim;
   const { answers, holder } = yield* readFacts(ledger, process);
   const answer = answers.get(request);

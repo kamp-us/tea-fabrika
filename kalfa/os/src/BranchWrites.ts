@@ -31,7 +31,9 @@ import {
 import { model, permissions, type Reader, readersOf } from "./Access.ts";
 import { BranchHosts, Cleanup, CleanupHosts } from "./BranchHosts.ts";
 import { matches, type Row } from "./BranchSettings.ts";
+import { wake } from "./Execution.ts";
 import type { Loaded } from "./Pack.ts";
+import { waiting } from "./Pause.ts";
 import { access } from "./Read.ts";
 import { rows, strict } from "./TreeLedger.ts";
 
@@ -189,6 +191,31 @@ function save(tx: Transaction, b: Binding, target: Target, at: number, decision:
   return Result.mapError(tx.append(stream, attempt, { type: "decision", body }), unavailable);
 }
 
+/** No host dispatch is reserved until its owner is free on that same draft. */
+const reserve = Effect.fnUntraced(
+  function* <A, E>(
+    ledger: Ledger["Service"],
+    b: Binding,
+    run: (tx: Transaction) => Result.Result<A, E>,
+  ) {
+    for (;;) {
+      const result = yield* ledger
+        .transaction((tx) => {
+          const current = registered(tx, b);
+          if (Result.isSuccess(current) && current.success) {
+            const after = waiting(tx, b, b);
+            if (after !== undefined) return { after };
+          }
+          return { answer: run(tx) };
+        })
+        .pipe(Effect.mapError(unavailable));
+      if ("answer" in result) return yield* Effect.fromResult(result.answer);
+      yield* wake(ledger, result.after);
+    }
+  },
+  Effect.catchDefect((cause) => Effect.fail(unavailable(cause))),
+);
+
 function decide(tx: Transaction, b: Binding, ask: HostCommit.HostCommit, at: number) {
   return Result.gen(function* () {
     if (Option.isSome(tx.get(stream, b.attempt)))
@@ -320,9 +347,7 @@ const check = Effect.fnUntraced(function* (
     return yield* new RefMoved({ ref, at: Option.some(found.value.newest) });
   const at = yield* BranchHosts.use((hosts) => hosts.head(b.repository, branch));
   if (!Option.contains(at, expected)) return yield* new RefMoved({ ref, at });
-  const proof = yield* log
-    .transaction((tx) => dispatch(tx, b, ask, cleanup))
-    .pipe(Effect.mapError(unavailable), Effect.flatMap(Effect.fromResult));
+  const proof = yield* reserve(log, b, (tx) => dispatch(tx, b, ask, cleanup));
   yield* send(cleanup, ask).pipe(MayPush.provide(proof));
 });
 
@@ -435,9 +460,7 @@ function bind(binding: Binding) {
       const ask = yield* Effect.fromResult(snapshot);
       const write = Write.Write.commit(ask);
       const at = yield* Clock.currentTimeMillis;
-      const proof = yield* Ledger.use((log) =>
-        log.transaction((tx) => decide(tx, b, ask, at)),
-      ).pipe(Effect.mapError(unavailable), Effect.flatMap(Effect.fromResult));
+      const proof = yield* Ledger.use((log) => reserve(log, b, (tx) => decide(tx, b, ask, at)));
       return yield* publish(ask, write).pipe(MayPush.provide(proof));
     });
   };

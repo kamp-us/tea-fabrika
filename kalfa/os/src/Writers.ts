@@ -41,6 +41,9 @@ export const writer = (
     stream !== "os/sends" &&
     stream !== "os/steps" &&
     stream !== "os/controls" &&
+    stream !== "os/pauses" &&
+    stream !== "os/refusals" &&
+    stream !== "os/handoffs" &&
     stream !== "os/branch-writes" &&
     stream !== "os/branch-dispatches" &&
     stream !== "os/branch-outcomes" &&

@@ -27,6 +27,7 @@ import {
 } from "effect";
 
 import * as facts from "./internal/facts.ts";
+import { Guard } from "./internal/guard.ts";
 import {
   appendFact,
   inboxOf,
@@ -36,7 +37,11 @@ import {
 } from "./internal/ledgerFacts.ts";
 import { readerOn, sendOn } from "./internal/ledgerInbox.ts";
 import { recoverable } from "./internal/ledgerRecovery.ts";
-import { registrations, publishReady } from "./internal/ledgerRegistration.ts";
+import {
+  registrations,
+  publishReady,
+  type InstallationGuard,
+} from "./internal/ledgerRegistration.ts";
 import { registration } from "./internal/ledgerRegistrationFacts.ts";
 import { signalsOn } from "./internal/ledgerSignals.ts";
 import { runnableOf } from "./internal/parts.ts";
@@ -251,11 +256,16 @@ export { Recipient } from "./internal/self.ts";
 
 export { registrationsOn } from "./internal/ledgerRecovery.ts";
 export type { Starting } from "./internal/facts.ts";
+/** A blocked host action releases the opening registry without releasing this process. */
+export const parked = Effect.flatMap(Guard, (guard) => guard?.parked ?? Effect.void);
+
 /** Read the build of the process making a Ledger write. Only the host binds it. */
 export const writerBuild = Effect.map(Writer, (build) => build);
 
+export type { InstallationGuard } from "./internal/ledgerRegistration.ts";
 interface Recovery<P extends readonly Any[]> {
   readonly installation?: Installation;
+  readonly guard?: InstallationGuard;
   readonly programs: P;
   readonly place: Place;
   readonly versions?: ReadonlyMap<Any, string>;
@@ -269,6 +279,7 @@ interface Recovery<P extends readonly Any[]> {
     message: unknown,
     metadata: Schema.Json,
     replay: boolean,
+    source?: Name,
   ) => Effect.Effect<void, SendError>;
 }
 
@@ -298,7 +309,7 @@ export const recoverOn = <const P extends readonly Any[]>(
       recheck: yield* setting("recheck", defaults.recheck),
       answer: yield* setting("answer", defaults.answer),
     };
-    const claims = registrations(ledger, journalDefaults.conflicts);
+    const claims = registrations(ledger, journalDefaults.conflicts, options.guard?.claim);
     const { saved, installed } = yield* recoverable(
       ledger,
       claims,
@@ -327,6 +338,7 @@ export const recoverOn = <const P extends readonly Any[]>(
       installed,
       options.holdOnExhaustion,
       options.installation,
+      options.guard?.forJob,
     ).pipe(Scope.provide(scope));
     const sendFrom = options.sendFrom;
     const checked =
@@ -339,7 +351,15 @@ export const recoverOn = <const P extends readonly Any[]>(
             return replay
               ? Effect.die(new Error("unverified replay"))
               : Effect.fail(new NoProcess({ process: name }));
-          return sendFrom(issuer, name, options.id, message, caller.source, replay);
+          return sendFrom(
+            issuer,
+            name,
+            options.id,
+            message,
+            caller.source,
+            replay,
+            Name.make(caller.name),
+          );
         });
     const service = sendFrom
       ? serviceOver({ ...registry, verify: checked(true) }, registry.whereis, checked(false))

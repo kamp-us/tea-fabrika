@@ -8,6 +8,7 @@ import { Equal, Option, Result, Schema } from "effect";
 import { type ControlRules, permits, readersOf } from "./Access.ts";
 import { access } from "./Read.ts";
 import { strict } from "./TreeLedger.ts";
+import { ProgramVersion } from "./version.ts";
 
 export const Claim = Schema.Struct({
   issuer: Process.Id,
@@ -35,7 +36,7 @@ export interface ControlAuthority {
   readonly verify: (claim: Claim, tx: Reads) => Result.Result<Evidence, "denied" | "unavailable">;
   readonly policy: (
     effectiveRoom: string,
-    action: ControlRequest["action"],
+    action: ControlRequest["action"] | "pause" | "resume",
     tx: Reads,
   ) => ControlRules;
 }
@@ -43,10 +44,23 @@ export type Host = Pick<Claim, "project" | "computer" | "senders"> & {
   readonly identity: Schema.Json;
   readonly authority: ControlAuthority | undefined;
 };
-export const keyOf = ({ issuer, request }: Claim) =>
+export const keyOf = ({
+  issuer,
+  request,
+}: Pick<Claim, "issuer"> & { request: Pick<ControlRequest, "local"> }) =>
   child(EntryName.make(issuer), EntryId.make(request.local));
 export const signalId = (claim: Claim) => child(EntryName.make("control"), keyOf(claim));
 export const writer = { _tag: "runner" };
+const runnerBuild = Schema.decodeUnknownSync(
+  Schema.Struct({
+    registration: Schema.Literal("/bin/runner"),
+    version: ProgramVersion,
+    deployment: Schema.optionalKey(Schema.NonEmptyString),
+  }),
+  strict,
+);
+export const buildOf = (metadata: Schema.JsonObject) =>
+  metadata.build === undefined ? {} : { build: runnerBuild(metadata.build) };
 export const message = (claim: Claim, evidence: Evidence) => {
   const { action, to } = claim.request;
   return {
@@ -123,6 +137,7 @@ export const admission =
       action !== (target.signal === "kill" ? "kill" : "stop") ||
       !Equal.equals(entry.metadata, {
         ...message(claim, evidence).metadata,
+        ...buildOf(entry.metadata),
         writer,
         identity: host.identity,
       })

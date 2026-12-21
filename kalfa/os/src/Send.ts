@@ -1,5 +1,6 @@
 import * as Hidden from "@kalfa/diagnostics/Hidden";
 import { ProjectId, Sender } from "@kalfa/identity";
+import { STREAM } from "@kalfa/identity/ledger";
 import { type RoomDoor, StartRefused } from "@kalfa/kernel";
 import {
   child,
@@ -26,7 +27,9 @@ import {
 import { Digest } from "effect/crypto";
 
 import { Reader, readersOf } from "./Access.ts";
+import { controls } from "./Control.ts";
 import { fabsh, type Fabsh, type Request, type Work } from "./Fabsh.ts";
+import { waiting as held, pauses } from "./Pause.ts";
 import { access, proof, reader } from "./Read.ts";
 import type { Rooms } from "./RoomFlow.ts";
 import type { Child } from "./ScriptRunner.ts";
@@ -75,7 +78,7 @@ type Visible = Pick<Saved, "send" | "to" | "decision">;
 const readSaved = Schema.decodeUnknownSync(Saved, strict);
 const readClaim = Schema.decodeUnknownSync(Claim, strict);
 const readAddress = Schema.decodeUnknownSync(ProcessLedger.Addressed, strict);
-const stamp = Schema.decodeUnknownOption(
+export const stamp = Schema.decodeUnknownOption(
   Schema.TaggedStruct("stamped", { senders: Schema.NonEmptyArray(Sender) }),
   strict,
 );
@@ -123,7 +126,7 @@ const digest = (value: Schema.Json) => {
   );
 };
 
-function evidence(tx: Transaction, row: Entry) {
+export function evidence(tx: Transaction, row: Entry) {
   const saved = readSaved(row.body);
   const { send, to, senders, decision } = saved;
   if (
@@ -269,7 +272,7 @@ function decide(
     entry,
     "addressed",
     { send, to, senders, message },
-    shared ? { flow: { send, to } } : {},
+    shared ? { flow: { send, to } } : tx.head(STREAM).revision === 0 ? { delegated: true } : {},
   );
   return save({ _tag: "accepted", stream: inbox, entry, position, revision });
 }
@@ -308,6 +311,7 @@ export function commands(
   root: typeof Process.Id.Type,
   raw?: Context.Context<Ledger>,
   rooms?: Rooms,
+  bound?: Effect.Success<ReturnType<typeof controls>>,
 ) {
   const { place: home, project } = computer;
   const validWork = (tx: Transaction, source: Chain, checked: Work) => {
@@ -358,6 +362,7 @@ export function commands(
       checked?: Request,
       owned = false,
       hostAnswer = false,
+      origin?: typeof Process.Name.Type,
     ): Effect.fn.Return<Outcome, SendFailed> {
       const {
         to: requested,
@@ -423,29 +428,58 @@ export function commands(
           }
         : undefined;
       const attempt = Effect.gen(function* (): Effect.fn.Return<Attempt, SendFailed> {
-        const answer = yield* transact<Attempt | Evidence>((tx, gate) =>
-          decide(
-            tx,
-            claim,
-            message,
-            programs,
-            gate,
-            replay,
-            !!checked?.shared,
-            owned,
-            rooms,
-            hostAnswer,
-            guard,
-          ),
-        );
-        if (!("saved" in answer)) return answer;
-        const { decision, ...first } = yield* verify(answer);
-        if (
-          !Equal.equals(claim, first) ||
-          (decision._tag === "accepted" && !Equal.equals(answer.message, message))
-        )
-          return yield* failure("conflict");
-        return decision;
+        for (;;) {
+          const answer = yield* transact<Attempt | Evidence | Revision>((tx, gate) => {
+            if (
+              rooms &&
+              (origin || owned) &&
+              !replay &&
+              Option.isNone(tx.get(stream, keyOf(send)))
+            ) {
+              const sourceName = origin ?? resolve(tx, to.name).holder?.parent?.process;
+              if (sourceName) {
+                const name = Process.Name.make(sourceName);
+                const holder = resolve(tx, name).holder;
+                if (
+                  !holder?.room ||
+                  holder.id !== issuer ||
+                  Result.isFailure(gate.check(holder.room, "use"))
+                )
+                  return Result.fail(failure("denied"));
+                const after = held(tx, { id: issuer, name }, { project, computer: home }, root);
+                if (after !== undefined) return Result.succeed(after);
+              }
+            }
+            return decide(
+              tx,
+              claim,
+              message,
+              programs,
+              gate,
+              replay,
+              !!checked?.shared,
+              owned,
+              rooms,
+              hostAnswer,
+              guard,
+            );
+          });
+          if (typeof answer === "number") {
+            yield* ProcessLedger.parked;
+            yield* writer
+              .wait(pauses, answer)
+              .pipe(Effect.timeoutOption(settings.recheck), Effect.mapError(unavailable));
+            continue;
+          }
+          if (!("saved" in answer)) return answer;
+          const { decision, ...first } = yield* verify(answer);
+          if (
+            !Equal.equals(claim, first) ||
+            (decision._tag === "accepted" && !Equal.equals(answer.message, message))
+          )
+            return yield* failure("conflict");
+          return decision;
+        }
       });
       const answer = yield* attempt;
       if (answer._tag !== "pending") return answer;
@@ -510,6 +544,7 @@ export function commands(
     message: unknown,
     metadata: Schema.Json,
     replay: boolean,
+    origin?: typeof Process.Name.Type,
   ) {
     const chain = Option.getOrUndefined(
       stamp(
@@ -526,6 +561,10 @@ export function commands(
         SendDoor.bound(project, home, chain),
         chain,
         replay,
+        undefined,
+        false,
+        false,
+        origin,
       ),
     );
     if (Result.isFailure(result)) {
@@ -628,6 +667,13 @@ export function commands(
   const shell = (options: Fabsh) =>
     fabsh(options, reader(ledger, project, home, senders), {
       rooms,
+      control: rooms
+        ? (issuer, line, mode, ask) =>
+            Effect.flatMap(
+              bound ? Effect.succeed(bound) : controls(computer, senders),
+              (installed) => installed.forRunner(ledger, issuer, root)(line, mode, ask),
+            )
+        : undefined,
       resolve: Effect.fnUntraced(function* (work) {
         const door = yield* SendDoor;
         return yield* rooms!.resolve(

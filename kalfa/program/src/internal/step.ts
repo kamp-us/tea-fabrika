@@ -128,7 +128,7 @@ export class StepBuffer {
   }
 
   /** Keeps a started timer for the end of the body, linked to the body's span. */
-  start(timer: { readonly ref: Ref; readonly at: number }): void {
+  start(timer: Timer): void {
     this.started.push(this.span === undefined ? timer : { ...timer, link: this.span });
   }
 

@@ -1,5 +1,8 @@
 import {
   EntryId,
+  type NewEntry,
+  type Placed,
+  type Refusal,
   Failure,
   type RemoteLedger,
   type Revision,
@@ -8,9 +11,12 @@ import {
 import { Effect, Option, Result, Schema } from "effect";
 
 import { ProgramUnavailable } from "../JournalLedger.ts";
+import type { Metadata } from "../Step.ts";
 import { fateOf, Registration, type Started, type Registrations } from "./facts.ts";
+import { Guard, type GuardFor, type Waiting } from "./guard.ts";
 import { appendFact, processesOf, readFacts, unavailable } from "./ledgerFacts.ts";
 import type { StartAnswer } from "./schemas.ts";
+import { SelfKey } from "./self.ts";
 
 const encode = Schema.encodeSync(Schema.toCodecJson(Registration));
 
@@ -37,9 +43,22 @@ const confirm = (ledger: RemoteLedger["Service"], row: Registration) =>
     ),
   );
 
+export interface InstallationGuard {
+  readonly forJob: GuardFor;
+  readonly claim: (
+    owner: Guard["owner"],
+    stream: string,
+    key: EntryId,
+    entry: NewEntry,
+    revision: Revision,
+    metadata?: Metadata,
+  ) => Effect.Effect<Placed | Waiting | "denied", Refusal | Failure>;
+}
+
 export const registrations = (
   ledger: RemoteLedger["Service"],
   conflicts: number,
+  claim?: InstallationGuard["claim"],
 ): Registrations => ({
   claim: Effect.fnUntraced(function* (name, request, prepare) {
     for (let seen = 1; ; seen++) {
@@ -74,7 +93,25 @@ export const registrations = (
               request: start.request,
               answer,
             };
-      const result = yield* Effect.result(write(ledger, row, head));
+      const guard = yield* Guard;
+      const source = Option.getOrUndefined(yield* Effect.serviceOption(SelfKey))?.source;
+      const result = yield* Effect.result(
+        claim && guard && row._tag === "starting"
+          ? claim(
+              guard.owner,
+              processesOf(row.process),
+              EntryId.make("starting:" + row.id),
+              { type: row._tag, body: encode(row) },
+              head,
+              source,
+            )
+          : write(ledger, row, head),
+      );
+      if (Result.isSuccess(result)) {
+        if (result.success === "denied")
+          return { _tag: "not_started", reason: { _tag: "error", class: "denied" } } as const;
+        if ("_tag" in result.success && result.success._tag === "waiting") return result.success;
+      }
       if (Result.isSuccess(result))
         return start._tag === "answered" ? start.answer : (answer ?? start);
       const error = result.failure;

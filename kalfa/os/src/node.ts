@@ -47,6 +47,9 @@ export interface Runner<P extends Programs> extends Omit<
   "sendFrom" | "scripts" | "bind"
 > {
   readonly availability: ReturnType<typeof roomHost>["availability"];
+  readonly inspect: (
+    target: typeof import("@kalfa/kernel").PauseTarget.Type,
+  ) => ReturnType<Effect.Success<ReturnType<typeof controls>>["inspect"]>;
   readonly control: ReturnType<Effect.Success<ReturnType<typeof controls>>["forRunner"]>;
   readonly gateway: ReturnType<typeof projectService> | undefined;
   readonly whereis: Process["Service"]["whereis"];
@@ -97,7 +100,7 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
   // buildProgram({ entry: "kalfa/os/src/RunnerBuild.ts", target: "es2022" }).
   const host = {
     registration: "/bin/runner",
-    version: "9a505845089e444e04f4cac92552b9b1b5f930ad4f6252a6c50838a29f22b92d",
+    version: "24b6fcf3d702d9968cdde2af8cc3073a57d3fdad5a2c9b091858f90032d80f00",
     ...(options.deployment ? { deployment: options.deployment } : {}),
   };
   const bootstrap = yield* stamped(raw, senders);
@@ -123,6 +126,7 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
     root,
     raw,
     rooms,
+    bound,
   );
   const services = Context.merge(
     Context.merge(
@@ -201,6 +205,8 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
           runner,
         )
       : undefined,
+    inspect: (target: typeof import("@kalfa/kernel").PauseTarget.Type) =>
+      bound.inspect(runner, root, target),
     control: bound.forRunner(runner, root),
     whereis: processes.whereis,
   };

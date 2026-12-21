@@ -20,6 +20,7 @@ import { DeliveryId, type Metadata, Step } from "../Step.ts";
 import { prepare, definitionsOf, failureOf, replyOf } from "./deferred.ts";
 import { type Encoded, isDelivery, isEncoded, mint } from "./delivery.ts";
 import { type Feed, feedOf } from "./feed.ts";
+import { Guard } from "./guard.ts";
 import { lifeOn, storeFor } from "./journal.ts";
 import {
   type Part,
@@ -232,6 +233,7 @@ export const bootLife = (
 ): Effect.Effect<Life, unknown, unknown> =>
   Effect.gen(function* () {
     yield* parts.prepare?.(options) ?? Effect.void;
+    const guard = yield* Guard;
     const names = new Names(parts.name, parts.declaration, parts.committed !== undefined);
     const life = lifeOn(opened);
     const extras = given(options.args, options.hasArgs);
@@ -553,6 +555,12 @@ export const bootLife = (
           reply.payload,
         ).pipe(Effect.orDie);
       }
+      if (!matching && guard && message.inbox !== undefined && !(yield* guard.input(message))) {
+        yield* live
+          .dispatch(Ignored.make({ inbox: message.inbox }))
+          .pipe(Effect.catchTag("StoreFailed", storeDefect), Effect.orDie);
+        return [];
+      }
       handed.set(message.id, message.metadata);
       const sent =
         matching === undefined
@@ -588,17 +596,21 @@ export const bootLife = (
           Effect.orDie,
         );
 
+        const id = DeliveryId.make("timer:" + timer.ref);
+        const skip =
+          guard && !(yield* guard.input({ id, message: json, metadata: timer.metadata ?? {} }));
         yield* live
           .dispatch(
             Fired.make({
               ref: timer.ref,
               message: json,
-              id: DeliveryId.make(`timer:${timer.ref}`),
+              id,
+              ...(skip ? { skip: true as const } : {}),
             }),
           )
           .pipe(Effect.catchTag("StoreFailed", storeDefect), Effect.orDie);
 
-        return yield* settle();
+        return skip ? [] : yield* settle();
       });
 
     // A retry may send outside work. Resolve every surviving command against this program
@@ -644,6 +656,8 @@ export const bootLife = (
           }
           const retry = retries.shift();
           if (retry !== undefined) {
+            if (guard && !(yield* guard.handoff(retry.cmd.request, retry.cmd.request.source)))
+              continue;
             const failure = yield* retry.run;
             if (failure !== undefined) local.push({ cmd: retry.cmd, failure });
             continue;

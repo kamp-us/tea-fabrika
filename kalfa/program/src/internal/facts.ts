@@ -1,5 +1,6 @@
 import { Effect, Option, Schema } from "effect";
 
+import type { Waiting } from "./guard.ts";
 import { Ended, Id, Name, Pid, Place, StartAnswer, type Where } from "./schemas.ts";
 
 /** How a pid ended, the down message's reason too: no pid ends taken over (decision 1811). */
@@ -46,7 +47,7 @@ export interface Registrations {
     name: Name,
     request: string,
     prepare: Effect.Effect<Starting | Answered>,
-  ) => Effect.Effect<StartAnswer | Starting, unknown>;
+  ) => Effect.Effect<StartAnswer | Starting | Waiting, unknown>;
   readonly close: (start: Starting) => Effect.Effect<void, unknown>;
   readonly finish: (
     start: Starting,
