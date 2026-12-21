@@ -9,7 +9,7 @@ import type { Process } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { type Array, Clock, Effect, Match, Option, Redacted, Result, Schema } from "effect";
 
-import { model, permissions, readersOf } from "./Access.ts";
+import { model, permissions, type Reader, readersOf } from "./Access.ts";
 import { BranchHosts } from "./BranchHosts.ts";
 import { matches, type Row } from "./BranchSettings.ts";
 import type { Loaded } from "./Pack.ts";
@@ -70,7 +70,12 @@ function registered(tx: Transaction, { name, id, entry, room, computer }: Bindin
 }
 
 type Outcome =
-  | { readonly sender: "denied"; readonly push: "skipped" }
+  | {
+      readonly sender: "denied";
+      readonly push: "skipped";
+      readonly failed: typeof Reader.Type;
+      readonly reason: "membership" | "use";
+    }
   | {
       readonly sender: "allowed";
       readonly push: "denied";
@@ -111,11 +116,19 @@ function decide(tx: Transaction, b: Binding, ask: HostCommit.HostCommit, at: num
       );
     const refuse = (outcome: Exclude<Outcome, { push: "allowed" }>) =>
       Result.flatMap(save(outcome), () => Result.fail(new BranchRefused({ reason: "denied" })));
-    const input = access(tx, project, senders);
-    if (Result.isFailure(input) && input.failure.reason === "unavailable")
-      return yield* Result.fail(unavailable(input.failure));
-    if (Result.isFailure(input) || Result.isFailure(input.success.gate.check(room, "use")))
-      return yield* refuse({ sender: "denied", push: "skipped" });
+    // Keep the failed name on this runner stream. The caller sees only a denial.
+    for (const sender of senders) {
+      const input = access(tx, project, [sender]);
+      if (Result.isFailure(input) && input.failure.reason === "unavailable")
+        return yield* Result.fail(unavailable(input.failure));
+      if (Result.isFailure(input) || Result.isFailure(input.success.gate.check(room, "use")))
+        return yield* refuse({
+          sender: "denied",
+          push: "skipped",
+          failed: readersOf([sender])[0],
+          reason: Result.isFailure(input) ? "membership" : "use",
+        });
+    }
 
     if (branch !== b.branch || repository !== b.repository)
       return yield* refuse({ sender: "allowed", push: "denied", reason: "target" });
@@ -175,7 +188,14 @@ function bind(binding: Binding) {
   const commit = (input: unknown) => {
     // Snapshot before the Effect can wait, including the mutable bytes of each edit.
     const snapshot = Result.try({
-      try: () => decode(structuredClone(input)),
+      try: () => {
+        const ask = decode(structuredClone(input));
+        // A cloned view can still share its backing store with the caller.
+        const changes = new Map(ask.changes);
+        for (const [path, bytes] of changes)
+          if (bytes !== "absent") changes.set(path, new Uint8Array(bytes));
+        return new HostCommit.HostCommit({ ...ask, changes });
+      },
       catch: (cause) => new BranchRefused({ reason: "invalid", cause: Redacted.make(cause) }),
     });
     return Effect.gen(function* () {
