@@ -24,7 +24,8 @@ It needs `@kalfa/github`, an optional peer. No route, Schema or error of the cli
 ## Branch deletion
 
 Only `branchDeletion(grant)` provides the delete branch writer. Both requests check that the grant still opens
-`push` on the exact repository and use its login.
+`push` on the exact repository and use its login. Each request goes out once. A rate limit returns
+`HostUnavailable` even when the client has time to wait. Neither request follows redirects.
 
 1. `GET /repos/{owner}/{repo}/git/ref/heads/{branch}` checks the exact ref. A 404 or a different commit returns
    `RefMoved` without sending a DELETE.

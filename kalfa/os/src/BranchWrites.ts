@@ -15,7 +15,18 @@ import { type EntryId, Ledger, type Transaction } from "@kalfa/ledger";
 import { Permission, type Proof } from "@kalfa/permissions";
 import type { Process } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { type Array, Clock, Effect, Match, Option, Redacted, Result, Schema } from "effect";
+import {
+  type Array,
+  Cause,
+  Clock,
+  Effect,
+  Exit,
+  Match,
+  Option,
+  Redacted,
+  Result,
+  Schema,
+} from "effect";
 
 import { model, permissions, type Reader, readersOf } from "./Access.ts";
 import { BranchHosts, Cleanup, CleanupHosts } from "./BranchHosts.ts";
@@ -328,47 +339,73 @@ const outcomeOf = (error: Failure) =>
     TooMany: () => refusal("TooMany"),
   });
 
-const remove = Effect.fnUntraced(function* (b: Binding, ask: Ask) {
-  const cleanup = yield* CleanupHosts;
-  const log = yield* Ledger;
-  const at = yield* Clock.currentTimeMillis;
-  const decision = yield* log
-    .transaction((tx) =>
-      Result.gen(function* () {
-        if (Option.isSome(tx.get(stream, b.attempt)))
-          return yield* Result.fail(new BranchRefused({ reason: "duplicate" }));
-        const decision = authorize(tx, b, ask, cleanup);
-        const target = {
-          ...ask,
-          repository: ask.change.repository,
-          change: { repository: ask.change.repository, number: ask.change.number },
-          operation: "DeleteBranch" as const,
-        };
-        yield* save(tx, b, target, at, decision);
-        return decision;
-      }),
-    )
-    .pipe(Effect.mapError(unavailable), Effect.flatMap(Effect.fromResult));
-  const result = yield* Effect.fromResult(decision.proof).pipe(
-    Effect.flatMap((proof) => check(log, b, ask, cleanup).pipe(MayPush.provide(proof))),
-    Effect.result,
+const remove = (b: Binding, ask: Ask) =>
+  Effect.uninterruptibleMask((restore) =>
+    Effect.gen(function* () {
+      const cleanup = yield* CleanupHosts;
+      const log = yield* Ledger;
+      const at = yield* Clock.currentTimeMillis;
+      const decision = yield* log
+        .transaction((tx) =>
+          Result.gen(function* () {
+            if (Option.isSome(tx.get(stream, b.attempt)))
+              return yield* Result.fail(new BranchRefused({ reason: "duplicate" }));
+            const decision = authorize(tx, b, ask, cleanup);
+            const target = {
+              ...ask,
+              repository: ask.change.repository,
+              change: { repository: ask.change.repository, number: ask.change.number },
+              operation: "DeleteBranch" as const,
+            };
+            yield* save(tx, b, target, at, decision);
+            return decision;
+          }),
+        )
+        .pipe(Effect.mapError(unavailable), Effect.flatMap(Effect.fromResult));
+      const exit = yield* Effect.exit(
+        restore(
+          Effect.fromResult(decision.proof).pipe(
+            Effect.flatMap((proof) => check(log, b, ask, cleanup).pipe(MayPush.provide(proof))),
+            Effect.result,
+          ),
+        ),
+      );
+      if (Exit.isFailure(exit)) {
+        if (Cause.hasInterrupts(exit.cause)) {
+          // A dispatch without a reply must stay unresolved. Only a missing dispatch proves no send.
+          yield* log
+            .transaction((tx) => {
+              if (Option.isSome(tx.get(dispatches, b.attempt))) return Result.succeed(undefined);
+              return Result.map(
+                tx.append(outcomes, b.attempt, {
+                  type: "outcome",
+                  body: refusal("interrupted"),
+                }),
+                () => undefined,
+              );
+            })
+            .pipe(Effect.flatMap(Effect.fromResult), Effect.mapError(unavailable));
+        }
+        return yield* Effect.failCause(exit.cause);
+      }
+      const result = exit.value;
+      const body = Result.match(result, {
+        onFailure: outcomeOf,
+        onSuccess: () => Outcome.cases.Deleted.make({}),
+      });
+      yield* log
+        .transaction((tx) => tx.append(outcomes, b.attempt, { type: "outcome", body }))
+        .pipe(
+          Effect.flatMap(Effect.fromResult),
+          Effect.mapError((cause) =>
+            Outcome.isAnyOf(["Deleted", "Uncertain"])(body)
+              ? new Errors.WriteMayHaveApplied({ cause: Redacted.make(cause) })
+              : unavailable(cause),
+          ),
+        );
+      return yield* Effect.fromResult(result);
+    }),
   );
-  const body = Result.match(result, {
-    onFailure: outcomeOf,
-    onSuccess: () => Outcome.cases.Deleted.make({}),
-  });
-  yield* log
-    .transaction((tx) => tx.append(outcomes, b.attempt, { type: "outcome", body }))
-    .pipe(
-      Effect.flatMap(Effect.fromResult),
-      Effect.mapError((cause) =>
-        Outcome.isAnyOf(["Deleted", "Uncertain"])(body)
-          ? new Errors.WriteMayHaveApplied({ cause: Redacted.make(cause) })
-          : unavailable(cause),
-      ),
-    );
-  return yield* Effect.fromResult(result);
-});
 
 const decode = Schema.decodeUnknownSync(HostCommit.HostCommit, strict);
 

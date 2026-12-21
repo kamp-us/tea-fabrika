@@ -813,7 +813,10 @@ export const branchDeletion = (
   Layer.effect(
     CodeHost.DeleteBranchWriter,
     Effect.map(GitHub.GitHub, (service) => {
-      const github = sendWith(grant, service);
+      const github = sendWith(grant, {
+        poll: service.poll,
+        send: (request) => service.send({ ...request, singleAttempt: true }),
+      });
       const guard = guarded(grant);
       return writerOf("deleteBranch", ({ repository, branch, expected }) =>
         Commit.deleteBranch(repository, branch, expected, guard(repository, ["push"])).pipe(
