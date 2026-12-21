@@ -608,8 +608,14 @@ export const layer = (
             }
 
             if (host.lookup) {
+              // A host can keep the start and lose its reply. Give each occupied
+              // slot its own read, so another ending can still free and refill a slot.
               for (const { work } of running)
-                yield* reconcile(work).pipe(Effect.catch(() => retrySeat(work)));
+                yield* reconcile(work).pipe(
+                  Effect.andThen(rounds().pipe(Effect.catch(warnRound))),
+                  Effect.catch(() => recoverStart(work)),
+                  Effect.forkIn(scope),
+                );
               return yield* rounds(openReads).pipe(Effect.catch(warnRound));
             }
 
