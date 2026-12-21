@@ -400,8 +400,8 @@ depends on what each computer has saved. Closing the prompt leaves the request o
 
 ### Steps and names
 
-- An ordinary program step starts a process from a program, as in `review --by $reviewer as reviewer`. For this
-  step, `as <name>` is optional. A process with no name runs and cannot be reached with `@` ([3594](https://github.com/kamp-us/tea-fabrika/issues/3494#issuecomment-7670136886)).
+- An ordinary program step starts a process from a program, as in
+  `review --by $reviewer --reviewMaxAge $reviewMaxAge as reviewer`. For this step, `as <name>` is optional. A process with no name runs and cannot be reached with `@` ([3594](https://github.com/kamp-us/tea-fabrika/issues/3494#issuecomment-7670136886)).
 - A name carries `@` wherever it points at something that exists, also as an argument: `stop @t7`,
   `--builder @forge`. It is bare only where it is made, after `as`. A program is not a process, so a program's name is
   always bare ([3631](../../decisions/3631-a-name-carries-at-wherever-it-is-used-and-is-bare-only-where-it-is-made.md)).
@@ -414,7 +414,7 @@ depends on what each computer has saved. Closing the prompt leaves the request o
   ([3609](https://github.com/kamp-us/tea-fabrika/issues/3607#issuecomment-7695866684),
   [start file](https://github.com/kamp-us/tea-fabrika/issues/3725#issuecomment-7833320642)). The process name `root`
   stays [reserved for kalfa's root program](https://github.com/kamp-us/tea-fabrika/issues/3645#issuecomment-7835821175).
-- A name lives in a flow or at the top. A room scopes no names. Direct sends and edges look first among the
+- An actor name lives in a flow or at the top. A room scopes no actor names. Direct sends and edges look first among the
   flow's own steps, then at the top
   ([3594](https://github.com/kamp-us/tea-fabrika/issues/3494#issuecomment-7670136886)).
 - You send directly to a name in the place where it was given. A name started at a room's prompt takes inputs from
