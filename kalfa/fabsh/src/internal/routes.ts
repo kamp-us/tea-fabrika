@@ -1,0 +1,207 @@
+import { Process, type Program } from "@kalfa/program";
+import { Result, Schema, SchemaAST } from "effect";
+
+import {
+  Line,
+  Target,
+  type Output,
+  type Range,
+  type Reading,
+  type Start,
+  type Text,
+} from "../Syntax.ts";
+import { type Field, inputFields } from "./fields.ts";
+import { fault } from "./location.ts";
+
+export interface Slot {
+  readonly start: Start;
+  readonly declaration: Program.Declaration;
+}
+type Fields = ReadonlyMap<string, Field>;
+type Send = { readonly slot: number; readonly input: string; readonly schema: Field };
+interface Route {
+  readonly source: number;
+  readonly event: string;
+  readonly schema: Field;
+  readonly target: Target;
+  readonly send?: Send;
+  readonly mapping: ReadonlyMap<string, string>;
+}
+export const invalid = (at: Range, related: readonly Range[] = []) =>
+  Result.fail(fault("contract", "The declaration does not cover this use.", at, { related }));
+export const unsupported = (at: Range) =>
+  Result.fail(fault("unsupported", "This script needs a feature the runner cannot execute.", at));
+export function unique(names: readonly Text[]) {
+  const seen = new Map<string, Range>();
+  for (const name of names) {
+    const previous = seen.get(name.text);
+    if (previous)
+      return Result.fail(
+        fault("duplicate", "Declare this name once.", name.range, { related: [previous] }),
+      );
+    seen.set(name.text, name.range);
+  }
+  return Result.void;
+}
+export const get = (fields: Program.Declaration["args"] | undefined, key: string) =>
+  fields && Object.hasOwn(fields, key) ? fields[key] : undefined;
+
+// A matching label alone cannot establish a shared type or prove a refinement.
+function includes(target: SchemaAST.AST, source: SchemaAST.AST): boolean {
+  if (target === source) return true;
+  if (SchemaAST.isOptional(source) && !SchemaAST.isOptional(target)) return false;
+  if (SchemaAST.isUnion(source) && !source.annotations?.identifier)
+    return source.types.every((child) => includes(target, child));
+  if (target.checks || target.annotations?.identifier || target.annotations?.brands) return false;
+  if (SchemaAST.isUnion(target)) return target.types.some((child) => includes(child, source));
+  if (source.annotations?.identifier || source.annotations?.brands) return false;
+  if (SchemaAST.isObjects(target) && SchemaAST.isObjects(source)) {
+    if (target.indexSignatures.length || source.indexSignatures.length) return false;
+    return (
+      source.propertySignatures.every((s) =>
+        target.propertySignatures.some((t) => t.name === s.name && includes(t.type, s.type)),
+      ) &&
+      target.propertySignatures.every(
+        (t) =>
+          SchemaAST.isOptional(t.type) || source.propertySignatures.some((s) => s.name === t.name),
+      )
+    );
+  }
+  if (SchemaAST.isLiteral(source)) return Schema.is(Schema.make(target))(source.literal);
+  return (
+    (SchemaAST.isString(target) && SchemaAST.isString(source)) ||
+    (SchemaAST.isNumber(target) && SchemaAST.isNumber(source)) ||
+    (SchemaAST.isBoolean(target) && SchemaAST.isBoolean(source))
+  );
+}
+export const fits = (source: Field, target: Field) =>
+  includes(SchemaAST.toType(target.ast), SchemaAST.toType(source.ast));
+const ended = Schema.Struct({ reason: Process.ExitReason });
+function destination(slots: readonly Slot[], step: Text, input: Text) {
+  const slot = slots.findIndex((s) => s.start.alias?.text === step.text);
+  const schema = get(slots[slot]?.declaration.inputs, input.text);
+  return schema
+    ? Result.succeed({ slot, input: input.text, schema })
+    : invalid(slot < 0 ? step.range : input.range);
+}
+const combine = (values: readonly Field[]) =>
+  values.length === 1 ? values[0]! : Schema.Union(values);
+function routesFor(schema: Field): readonly Fields[] | undefined {
+  const ast = SchemaAST.toType(schema.ast);
+  if (!SchemaAST.isUnion(ast)) {
+    const fields = inputFields(schema);
+    return fields ? [fields] : undefined;
+  }
+  const variants = ast.types.map((t) => routesFor(Schema.make<Field>(t)));
+  return variants.every((v) => v !== undefined) ? variants.flat() : undefined;
+}
+function cyclic(routes: readonly Route[]) {
+  const pending = routes.filter((r) => r.send);
+  while (pending.length) {
+    const index = pending.findIndex((r) => !pending.some((other) => other.source === r.send?.slot));
+    if (index < 0) return pending[0];
+    pending.splice(index, 1);
+  }
+  return undefined;
+}
+export function connections(reading: Reading, slots: readonly Slot[], outputs: readonly Output[]) {
+  return Result.gen(function* () {
+    const inputLines = reading.nodes.filter(Line.guards.inputs).flatMap((n) => n.items);
+    yield* unique(inputLines.map((i) => i.name));
+    yield* unique(outputs.map((o) => o.name));
+    for (const o of outputs) yield* unique(o.fields);
+    const inputs = new Map<string, Send>();
+    for (const item of inputLines)
+      inputs.set(item.name.text, yield* destination(slots, item.step, item.input));
+    const events = new Map<string, Fields[]>();
+    const routes: Route[] = [];
+    let pending: Range | undefined;
+    for (const { from, to, cap } of reading.nodes.filter(Line.guards.edge)) {
+      const source = slots.findIndex((s) => s.start.alias?.text === from.actor.text);
+      const origin = slots[source];
+      if (!origin) return yield* invalid(from.actor.range);
+      const event = from.event.text;
+      const schema = event === "ended" ? ended : get(origin.declaration.events, event);
+      const variants = schema && routesFor(schema);
+      if (!schema || !variants) return yield* invalid(from.event.range);
+      if (cap) pending ??= cap.range;
+      for (const target of cap ? [to, cap.otherwise] : [to]) {
+        const send =
+          "actor" in target ? yield* destination(slots, target.actor, target.input) : undefined;
+        const name = "event" in target ? target.event : undefined;
+        const ending = Target.guards.ending(target);
+        const output = outputs.find((o) => o.name.text === name?.text);
+        if (name && (name.text === "ended" || ending !== !!output))
+          return yield* invalid(name.range);
+        if (ending) {
+          const earlier = routes.find(
+            (r) => r.source === source && r.event === event && Target.guards.ending(r.target),
+          );
+          if (earlier && target === to) return yield* invalid(target.range, [earlier.target.range]);
+        }
+        if (Target.guards.question(target)) {
+          pending ??= target.range;
+          continue;
+        }
+        const fields = send && inputFields(send.schema);
+        if (send && (!fields || SchemaAST.toType(send.schema.ast).checks))
+          return yield* invalid(target.range);
+        const explicit = "map" in target ? target.map : undefined;
+        if (explicit) yield* unique(explicit.map((pair) => pair.field));
+        const implicit =
+          output?.fields.map((f) => f.text) ??
+          (fields ? [...fields.keys()] : variants.flatMap((variant) => [...variant.keys()]));
+        const mapping = new Map(
+          explicit?.map((pair) => [pair.field.text, pair.value.text] as const) ??
+            implicit.map((k) => [k, k] as const),
+        );
+        for (const variant of variants) {
+          const selected = new Map<string, Field>();
+          for (const [key, value] of mapping) {
+            const type = variant.get(value);
+            const required = fields?.get(key);
+            if (
+              !type &&
+              !explicit &&
+              !output &&
+              (!fields || (required && SchemaAST.isOptional(required.ast)))
+            )
+              continue;
+            if (
+              !type ||
+              (fields && (!required || !fits(type, required))) ||
+              (output && SchemaAST.isOptional(type.ast))
+            )
+              return yield* invalid(target.range);
+            selected.set(key, type);
+          }
+          for (const [key, type] of fields ?? [])
+            if (!selected.has(key) && !SchemaAST.isOptional(type.ast))
+              return yield* invalid(target.range);
+          if (name) {
+            const prior = events.get(name.text) ?? [];
+            prior.push(selected);
+            events.set(name.text, prior);
+          }
+        }
+        routes.push({ source, event, schema, target, mapping, ...(send ? { send } : {}) });
+      }
+    }
+    for (const [source, s] of slots.entries())
+      for (const event of Object.keys(s.declaration.events))
+        if (event === "ended" || !routes.some((r) => r.source === source && r.event === event))
+          return yield* invalid(s.start.range);
+    for (const o of outputs) if (!events.has(o.name.text)) return yield* invalid(o.name.range);
+    if (pending) return yield* unsupported(pending);
+    const cycle = cyclic(routes);
+    if (cycle) return yield* unsupported(cycle.target.range);
+    const emitted = new Map<string, Field>();
+    for (const [name, variants] of events) {
+      const final = outputs.some((o) => o.name.text === name);
+      // Keep each case together so the caller cannot combine fields from different endings.
+      const contract = combine(variants.map((fields) => Schema.Struct(Object.fromEntries(fields))));
+      emitted.set(name, final ? contract.annotate({ final: true }) : contract);
+    }
+    return { inputs, routes, events: Object.fromEntries(emitted) };
+  });
+}

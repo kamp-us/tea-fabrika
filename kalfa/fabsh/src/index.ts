@@ -4,3 +4,4 @@ export { ActorName, ProgramSelection, Step } from "./internal/fields.ts";
 export { hint, read } from "./internal/read.ts";
 export { isName } from "./internal/cursor.ts";
 export { LineHost, openPrompt, type Reply } from "./Prompt.ts";
+export { checkScript, inspectScript, importPath, type ScriptFile } from "./Script.ts";

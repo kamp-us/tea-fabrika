@@ -111,7 +111,7 @@ export interface Description {
   readonly inputs: Readonly<
     Record<string, DescribedType & { readonly actions: ReadonlyArray<string> }>
   >;
-  readonly events: Readonly<Record<string, DescribedType>>;
+  readonly events: Readonly<Record<string, DescribedType & { readonly final?: true }>>;
   readonly outputs: Readonly<Record<string, DescribedType>>;
   readonly startup: { readonly actions: ReadonlyArray<string> };
   readonly needs: ReadonlyArray<DescribedOperation>;
@@ -345,7 +345,15 @@ const checkDeclaration = (
       name,
       args: describeFields(maps.args),
       inputs: Object.fromEntries(inputs),
-      events: describeFields(maps.events),
+      events: Object.fromEntries(
+        Object.entries(maps.events).map(([name, field]) => [
+          name,
+          {
+            ...describeType(field.ast),
+            ...(isFinal(field) ? { final: true as const } : {}),
+          },
+        ]),
+      ),
       outputs: describeFields(maps.outputs),
       startup,
       needs: needs.map(({ contract }) => describeOperation(contract)),
@@ -416,3 +424,9 @@ export const matchesProvider = (provider: unknown, need: CheckedNeed): boolean =
           : own(age, "value") === contract.age.value))
   );
 };
+
+export const isFinal = (field: Field) => Schema.resolveAnnotations(field)?.final === true;
+
+/** A checked script derives its maps from selected declarations at runtime. */
+export const derive = (name: string, options: Options) =>
+  Result.map(checkedOf(declare(name, options)), (checked) => checked.declaration);

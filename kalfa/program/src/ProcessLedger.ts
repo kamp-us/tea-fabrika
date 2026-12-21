@@ -51,7 +51,7 @@ import {
   defaults as journalDefaults,
 } from "./JournalLedger.ts";
 import { Process, serviceOver, type ChildSpec, type RequirementsOf } from "./Process.ts";
-import type { Any } from "./Program.ts";
+import type { Any, Declaration } from "./Program.ts";
 import type { Supervisor } from "./Supervisor.ts";
 
 /**
@@ -376,3 +376,20 @@ export const deliver = (
     if (Result.isFailure(sent)) throw sent.failure;
     return true;
   });
+export { publications } from "./internal/ledgerPublications.ts";
+export { propagate, republish, Event } from "./internal/step.ts";
+
+/** Verify a dynamic child against the installed binding, including all its providers, before any child starts. */
+export const prepared = Effect.fnUntraced(function* (
+  program: Any,
+  name: string,
+  declaration: Declaration,
+  args: unknown,
+) {
+  const { parts } = runnableOf(program);
+  if (parts.name !== name || parts.declaration !== declaration) return false;
+  if (!parts.prepare) return parts.committed !== undefined;
+  return Result.isSuccess(
+    yield* Effect.result(parts.prepare({ hasArgs: parts.args !== undefined, args })),
+  );
+});
