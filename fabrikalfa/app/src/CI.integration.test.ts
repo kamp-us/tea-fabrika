@@ -413,11 +413,40 @@ for (const damage of ["drop", "missing", "verified", "exit", "invalid", "id", "o
                 Effect.catchTag("TimeoutError", () => Effect.die("missing result " + count)),
               );
             const published = (target: typeof queued, count: number) =>
-              TestClock.withLive(
-                next.published(target, count).pipe(
-                  Effect.timeout("2 seconds"),
-                  Effect.catchTag("TimeoutError", () =>
-                    Effect.die("missing publication " + target.name + " " + count),
+              TestClock.testClockWith((clock) =>
+                clock.withLive(
+                  next.published(target, count).pipe(
+                    // A result is durable before the checked send finishes. The
+                    // inbox worker may still need a virtual retry or recheck.
+                    Effect.raceFirst(
+                      Effect.forever(
+                        Effect.promise(
+                          () => new Promise<void>((resolve) => setImmediate(resolve)),
+                        ).pipe(Effect.andThen(clock.adjust("250 millis"))),
+                      ),
+                    ),
+                    Effect.timeout("2 seconds"),
+                    Effect.catchTag("TimeoutError", () =>
+                      Effect.gen(function* () {
+                        const receipts = (yield* next.runner
+                          .find()
+                          .pipe(Effect.provideService(SendDoor, f.door)))
+                          .filter((row) => row.to.id === target.id)
+                          .map((row) => [row.send.issuer === target.id, row.decision._tag]);
+                        const saved = (yield* next.results).map((row) => row.id);
+                        return yield* Effect.die(
+                          new Error(
+                            JSON.stringify({
+                              target: target.id,
+                              count,
+                              receipts,
+                              saved,
+                              events: (yield* next.events(target)).length,
+                            }),
+                          ),
+                        );
+                      }),
+                    ),
                   ),
                 ),
               );
