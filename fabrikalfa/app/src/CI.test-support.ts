@@ -181,10 +181,28 @@ export const prepare = Effect.fnUntraced(function* (
           Effect.flatMap(({ events }) => events),
           Effect.map((view) => Option.getOrUndefined(view)?.events ?? []),
         );
+    // Wait on the actual journal head. Reprojecting an unchanged journal
+    // repeatedly can use the time the recipient needs to publish its answer.
+    const published = Effect.fnUntraced(function* (target: typeof Target.Type, count: number) {
+      const process = yield* read(ledger, ProcessLedger.streamOf(target.name));
+      const started = process
+        .map((row) => row.body)
+        .filter(Schema.is(ProcessLedger.Started))
+        .find((row) => row.id === target.id);
+      if (!started) return yield* Effect.die("missing process journal");
+      const stream = "journal/" + started.journal;
+      for (;;) {
+        const revision = yield* ledger.transaction((tx) => tx.head(stream).revision);
+        const rows = yield* events(target);
+        if (rows.length >= count) return rows;
+        yield* ledger.wait(stream, revision);
+      }
+    });
     return {
       runner,
       prompt,
       events,
+      published,
       ledger,
       version,
       facts: read(ledger, "ci/" + repository),

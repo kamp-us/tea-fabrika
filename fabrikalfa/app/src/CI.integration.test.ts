@@ -406,15 +406,32 @@ for (const damage of ["drop", "missing", "verified", "exit", "invalid", "id", "o
             });
             yield* clean.serve(db, jobs);
             yield* tick;
-            expect((yield* until(next.events(b.target), 1))[0]?.event).toMatchObject({
+            // Once both successes or failures are durable, the only remaining
+            // progress is receipt admission and publication by the recipient.
+            const results = (count: number) =>
+              until(next.results, count).pipe(
+                Effect.catchTag("TimeoutError", () => Effect.die("missing result " + count)),
+              );
+            const published = (target: typeof queued, count: number) =>
+              TestClock.withLive(
+                next.published(target, count).pipe(
+                  Effect.timeout("2 seconds"),
+                  Effect.catchTag("TimeoutError", () =>
+                    Effect.die("missing publication " + target.name + " " + count),
+                  ),
+                ),
+              );
+            yield* results(2);
+            expect((yield* published(b.target, 1))[0]?.event).toMatchObject({
               name: "passed",
             });
             expect((yield* b.send("check", commit, "later"))._tag).toBe("accepted");
             yield* f.nextStart;
             yield* tick;
-            expect(yield* until(next.events(b.target), 2)).toHaveLength(2);
+            yield* results(3);
+            expect(yield* published(b.target, 2)).toHaveLength(2);
             expect(yield* next.events(target)).toEqual([]);
-            expect((yield* until(next.events(queued), 1))[0]?.event).toMatchObject({
+            expect((yield* published(queued, 1))[0]?.event).toMatchObject({
               name: "failed",
               data: { why: "tests exit " + code },
             });
