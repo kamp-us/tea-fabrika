@@ -339,6 +339,7 @@ it.effect.prop(
   (draw) =>
     Effect.gen(function* () {
       const events: string[] = [];
+      let timerMetadata: Program.Metadata | undefined;
       const changed = yield* Queue.unbounded<void>();
       const record = (event: string) =>
         Effect.gen(function* () {
@@ -384,7 +385,9 @@ it.effect.prop(
             return;
           }
           if (n._tag === "timeout") {
+            timerMetadata = (yield* Program.Step).metadata;
             yield* record("timer");
+            yield* Process.send(peer, 4);
             return;
           }
           yield* record("answer");
@@ -417,9 +420,11 @@ it.effect.prop(
       yield* f.control(to, "resume");
       yield* observed("timer");
       yield* observed("peer3");
+      expect(timerMetadata).toEqual({});
+      yield* observed("peer4");
       expect(events.filter((s) => s === "answer")).toHaveLength(1);
       expect(events.filter((s) => s === "quick")).toHaveLength(1);
-      expect(yield* read(f.ledger, "inbox/peer")).toHaveLength(3);
+      expect(yield* read(f.ledger, "inbox/peer")).toHaveLength(4);
     }).pipe(Effect.scoped),
   depth,
 );
