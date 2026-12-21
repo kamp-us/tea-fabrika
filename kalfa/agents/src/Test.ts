@@ -17,6 +17,8 @@ import {
 export interface Subject {
   readonly open: Pick<Open, "harness" | "folder" | "servers">;
   readonly choose: Required<Selection>;
+  /** The values the harness confirms on open and set. Defaults to the requested words. */
+  readonly resolved?: { readonly [K in keyof Selection]-?: string | null };
   readonly unavailable: Required<Selection>;
   readonly permission: string;
   readonly next: readonly [string, string];
@@ -71,7 +73,7 @@ export const suite = Effect.fnUntraced(function* (
   subject: Subject,
 ): Effect.fn.Return<ReadonlyArray<Ended>, LawFailed, Agents> {
   const agents = yield* Agents;
-  const { open, choose, unavailable, within, timeout } = subject;
+  const { open, choose, resolved = choose, unavailable, within, timeout } = subject;
   const { harness } = open;
   let pending = choices;
   const failed = (law: string, cause?: unknown) =>
@@ -87,7 +89,7 @@ export const suite = Effect.fnUntraced(function* (
     );
   const selected = (s: Session) =>
     (["model", "effort"] as const).every(
-      (key) => s[key].typed === choose[key] && s[key].resolved === choose[key],
+      (key) => s[key].typed === choose[key] && s[key].resolved === resolved[key],
     );
 
   const checkChoices = Effect.gen(function* () {
@@ -124,6 +126,7 @@ export const suite = Effect.fnUntraced(function* (
     const a = TurnId.make(id + "a"),
       b = TurnId.make(id + "b"),
       c = TurnId.make(id + "c");
+    const sequence = [a, b, c];
     const queue: Fiber.Fiber<void, LawFailed>[] = [];
     let question: Question | undefined;
     let answer: Answer | undefined;
@@ -135,6 +138,8 @@ export const suite = Effect.fnUntraced(function* (
           Stream.runForEach((item) =>
             Effect.gen(function* () {
               if (end || item.turn !== turn) return yield* failed(stream);
+              if (reason === "cancel" && sequence[ends.length] !== turn)
+                return yield* failed(order);
               if ("usage" in item) {
                 if (!Schema.is(Ended)(item)) return yield* failed(usage);
                 end = item;
@@ -170,7 +175,7 @@ export const suite = Effect.fnUntraced(function* (
           return yield* failed(permissions);
         if (
           reason === "cancel" &&
-          ([a, b, c][ends.length] !== turn || (turn === a) !== (end.reason === "cancelled"))
+          (sequence[ends.length] !== turn || (turn === a) !== (end.reason === "cancelled"))
         )
           return yield* failed(order);
         ends.push(end);
