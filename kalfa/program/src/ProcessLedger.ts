@@ -43,6 +43,7 @@ import { runnableOf } from "./internal/parts.ts";
 import { type CallOptions, type Installation, makeRegistry } from "./internal/registry.ts";
 import { Id, Name, NoProcess, Pid, Place, type SendError } from "./internal/schemas.ts";
 import { selfIn, Writer } from "./internal/self.ts";
+import type { Change } from "./internal/serviceChange.ts";
 import { PROCESSES } from "./internal/streams.ts";
 import type { Journal } from "./Journal.ts";
 import {
@@ -66,6 +67,7 @@ export const streamOf = processesOf;
  *
  * @category models
  */
+export const Selected = facts.Selected;
 export const Started = facts.Started;
 
 /**
@@ -292,6 +294,7 @@ export const recoverOn = <const P extends readonly Any[]>(
   options: Recovery<P>,
 ): Effect.Effect<
   Process["Service"] & {
+    readonly change: (request: Change) => Effect.Effect<boolean>;
     readonly start: <A extends P[number]>(
       child: ChildSpec<A>,
       call: CallOptions,
@@ -366,7 +369,7 @@ export const recoverOn = <const P extends readonly Any[]>(
           id: JSON.stringify([runnableOf(child.program).parts.name, child.version, call.id]),
         })
         .pipe(Effect.provideContext(runtime));
-    return { ...service, start };
+    return { ...service, start, change: registry.change };
   });
 
 export { registration };

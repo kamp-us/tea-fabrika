@@ -13,7 +13,7 @@ import { PROCESSES } from "./streams.ts";
 
 const invalid = (reason: string) => Effect.die(new Error(reason));
 
-const argumentsOf = Effect.fnUntraced(function* (start: Starting, program: object) {
+export const argumentsOf = Effect.fnUntraced(function* (start: Starting, program: object) {
   const { parts } = runnableOf(program);
   const hasArgs = Object.hasOwn(start, "args");
   if (hasArgs !== (parts.args !== undefined)) return yield* invalid("missing or unexpected args");
@@ -91,7 +91,7 @@ export const recoverable = Effect.fnUntraced(function* (
   const owners = new Map<Id, Starting>();
   const release: Closing[] = [];
   const closing = new Map<string, Closing>();
-  for (const { holder: start, life, answers, first, exhausted } of histories) {
+  for (const { holder: start, life, answers, first, exhausted, selections } of histories) {
     if (start === undefined) {
       if (life.started !== undefined) return yield* invalid("missing registration");
       continue;
@@ -139,7 +139,8 @@ export const recoverable = Effect.fnUntraced(function* (
     )
       return yield* invalid("missing program or version");
     const args = yield* argumentsOf(start, program);
-    saved.push({ start, program, owner, args, first, held });
+    const selected = [...selections.values()].some(({ fact }) => fact.id === start.id);
+    saved.push({ start, program, owner, args, first, held, selected });
   }
   // Mirror a live stop. A flow closes before its children and waits for each subtree
   // in reverse sibling order. A durable close before readiness ends that request too.

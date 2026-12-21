@@ -1,6 +1,7 @@
 import { Context, Effect, type Schema, type Tracer } from "effect";
 
 import type { DeliveryId, Metadata } from "../Step.ts";
+import type { Feed } from "./feed.ts";
 import type { Defect, Id, Pid } from "./schemas.ts";
 
 /** The registration behind the current life, shared by a deferred use and its retries. */
@@ -44,6 +45,7 @@ export interface Hooks {
   readonly begin: (pid: Pid) => Effect.Effect<void>;
   /** A life booted, its init or its step run again included, and takes its first message next. */
   readonly resume?: ((revision: number) => void) | undefined;
+  readonly feed?: (feed: Feed) => void;
   readonly stopping?: () => boolean;
   readonly ready: (pid: Pid) => Effect.Effect<void>;
   /**

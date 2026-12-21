@@ -6,7 +6,24 @@ import type { ProcessLedger } from "@kalfa/program/ledger";
 import { Context, type Effect, Redacted, Schema, type Scope } from "effect";
 
 import { Launch } from "./ScriptRunner.ts";
-import { Definition, type Installation } from "./StartFile.ts";
+import { Definition, type Entry, type Installation } from "./StartFile.ts";
+import { ProgramVersion } from "./version.ts";
+import type { installation } from "./Versions.ts";
+
+export const Change = Schema.Struct({
+  request: EntryId,
+  name: Process.Name,
+  id: Process.Id,
+  registration: Schema.NonEmptyString,
+  from: ProgramVersion,
+  to: ProgramVersion,
+});
+export type Change = typeof Change.Type;
+export const ChangeResult = Schema.TaggedUnion({
+  selected: Change.fields,
+  refused: { ...Change.fields, reason: Schema.NonEmptyString },
+});
+export type ChangeResult = typeof ChangeResult.Type;
 
 export class StartupFailed extends Schema.TaggedError<StartupFailed>()("StartupFailed", {
   reason: Schema.Literals(["invalid", "conflict", "history", "unavailable"]),
@@ -55,8 +72,13 @@ export class StartupHost extends Context.Service<
     readonly root: typeof Process.Id.Type;
     readonly ledger: Ledger["Service"];
     readonly installation: Installation;
+    /** Other native versions prepared by the same trusted installer. */
+    readonly replacements?: readonly Entry[];
+    /** Programs that share this host's recovery without a line in the file. */
+    readonly other?: ReadonlyMap<Program.Any, string | undefined>;
     /** Add startup to the project host's one recovery, with its other programs and services. */
     readonly registry: (input: {
+      readonly installation: ReturnType<typeof installation>;
       readonly runner: Ledger["Service"];
       readonly programs: readonly Program.Any[];
       readonly versions: ReadonlyMap<Program.Any, string>;

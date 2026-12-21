@@ -61,6 +61,11 @@ export type Any = State<any, any>;
 type Literal<N extends string> =
   Record<never, never> extends Record<N, 1> ? never : Types.IsUnion<N> extends true ? never : N;
 
+const declarations = new WeakSet<object>();
+/** Whether this value is an actual declaration made by this package. */
+export const isState = (value: unknown): value is Any =>
+  typeof value === "object" && value !== null && declarations.has(value);
+
 class Declaration<Name extends string, A>
   extends Effectable.Class<A, never, State<Name, A>>
   implements State<Name, A>
@@ -75,6 +80,7 @@ class Declaration<Name extends string, A>
 
   constructor(name: Name, schema: Schema.Codec<A, unknown, never, never>, defaultValue: () => A) {
     super();
+    declarations.add(this);
     this.name = name;
     this.schema = schema;
     this.defaultValue = defaultValue;

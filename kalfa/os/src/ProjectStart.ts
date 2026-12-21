@@ -5,6 +5,7 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { Context, Effect, Equal, Result, Schema, Semaphore } from "effect";
 import { SecureRandom } from "effect/crypto";
 
+import { changeService } from "./ServiceChange.ts";
 import {
   type Choice,
   type Decision,
@@ -13,7 +14,7 @@ import {
   StartupFailed,
   StartupHost,
 } from "./Start.ts";
-import { type Definition, File, review } from "./StartFile.ts";
+import { type Definition, File, review, isNative } from "./StartFile.ts";
 import { book, evidence, history, registration, type Report, transaction } from "./StartLedger.ts";
 import { strict } from "./TreeLedger.ts";
 import { installation as installed } from "./Versions.ts";
@@ -29,8 +30,14 @@ const missing = (name: Name) =>
     name,
     "Add a summon line for @" + name + " in /etc/start.fab or supply it with a binding.",
   );
+const entriesOf = (host: Host) => [
+  ...host.installation.entries.values(),
+  ...(host.replacements ?? []),
+];
+const entryOf = (host: Host, c: Pick<Choice, "program" | "version">) =>
+  entriesOf(host).find((e) => e.source.registration === c.program && e.version === c.version);
 function granted(tx: Transaction, host: Host, c: Pick<Choice, "program" | "room" | "version">) {
-  const entry = host.installation.entries.get(c.program);
+  const entry = entryOf(host, c);
   const scope = host.computer.project;
   const view = readOnly(tx);
   return (
@@ -66,8 +73,9 @@ function gate(
   host: Host,
   request: EntryId,
   starts: readonly Start[],
-  active: File | undefined,
+  saved: Book,
 ): Decision {
+  const { active } = saved;
   const current = active && review(active, host.installation).definitions;
   const waiting = [];
   for (const s of starts) {
@@ -75,7 +83,8 @@ function gate(
     if (state === "stopped") return { _tag: "ended", id: s.id };
     if (!current?.has(s.name)) return missing(s.name);
     if (state === "waiting") waiting.push(s.id);
-    if (!allowed(tx, host, s)) return refused(s.name, "The program no longer has its grants.");
+    if (!allowed(tx, host, saved.actual.get(s.name) ?? s))
+      return refused(s.name, "The program no longer has its grants.");
   }
   if (host.authorize(readOnly(tx), request) !== true)
     return refused(starts[0]?.name ?? Process.Name.make("root"), "Launch denied.");
@@ -102,7 +111,7 @@ function recover(tx: Transaction, host: Host) {
 function capabilities(host: Host) {
   let context = Context.empty();
   const keys = new Set<string>();
-  for (const { declaration } of host.installation.entries.values()) {
+  for (const { declaration } of entriesOf(host)) {
     for (const { service } of declaration.needs) {
       if (keys.has(service.key)) continue;
       keys.add(service.key);
@@ -123,9 +132,9 @@ function capabilities(host: Host) {
               (!("id" in c) || c.id === id),
           );
           if (!current || !allowed(tx, host, current)) throw fail("invalid")();
-          const need = host.installation.entries
-            .get(current.program)
-            ?.declaration.needs.find((n) => n.service.key === service.key);
+          const need = entryOf(host, current)?.declaration.needs.find(
+            (n) => n.service.key === service.key,
+          );
           if (!need) throw fail("invalid")();
           const supplied = host.supply(current, need.contract);
           if (supplied?.contract !== need.contract) throw fail("invalid")();
@@ -268,21 +277,34 @@ export const openStartup = Effect.fnUntraced(function* (build: {
       body: { _tag: "code.loaded", ...build },
     })
     .pipe(Effect.mapError(history));
-  yield* installed(installation.programs, installation.versions)
-    .announce(ledger)
-    .pipe(Effect.mapError(history));
-  const host = { ...input, computer, ledger };
+  const replacements = [...(input.replacements ?? [])];
+  const programs = [
+    ...installation.programs,
+    ...replacements.map((entry) => entry.program),
+    ...(input.other?.keys() ?? []),
+  ];
+  const versions = new Map(installation.versions);
+  for (const [program, version] of input.other ?? [])
+    if (version !== undefined) versions.set(program, version);
+  for (const entry of replacements) {
+    if (!isNative(entry)) return yield* fail("invalid")();
+    versions.set(entry.program, entry.version);
+  }
+  const catalog = installed(programs, versions);
+  const host = { ...input, computer, ledger, replacements };
   const run = <A>(step: (tx: Transaction) => A) => transaction(ledger, step);
   yield* run((tx) => {
     const saved = recover(tx, host);
     for (const { choice } of saved.pending.values())
       if (!allowed(tx, host, choice)) throw fail("invalid")();
   });
+  yield* catalog.load(ledger).pipe(Effect.mapError(history));
   const registry = yield* host
     .registry({
       runner: ledger,
-      programs: installation.programs,
-      versions: installation.versions,
+      programs,
+      versions,
+      installation: catalog,
       services: capabilities(host),
     })
     .pipe(
@@ -291,8 +313,8 @@ export const openStartup = Effect.fnUntraced(function* (build: {
     );
   const caller = { name: "root", pid: Process.Pid.make(SecureRandom.uuidV4Unsafe()) };
   const launch = Effect.fnUntraced(function* (choice: Choice) {
-    const { name, program, room, version, request } = choice;
-    const entry = installation.entries.get(program)!;
+    const { name, room, version, request } = choice;
+    const entry = entryOf(host, choice)!;
     const args = choice.launch
       ? { args: choice.launch }
       : choice.args === undefined
@@ -389,7 +411,20 @@ export const openStartup = Effect.fnUntraced(function* (build: {
             line: actual.line,
             status: "removed",
           });
-      return saved.publish(request, reports);
+      // A selection can commit between two lines. Report the actual choice at publication.
+      return saved.publish(
+        request,
+        reports.map((report) => {
+          const actual = report.actual && saved.actual.get(report.actual.name);
+          if (
+            !actual ||
+            report.actual?.id !== actual.id ||
+            report.actual.version === actual.version
+          )
+            return report;
+          return { ...report, actual, status: "changed" as const };
+        }),
+      );
     });
   }, deployments.withPermits(1));
   const checks = yield* Semaphore.make(1);
@@ -405,7 +440,7 @@ export const openStartup = Effect.fnUntraced(function* (build: {
         if (old && !Equal.equals(old, required)) throw fail("conflict")();
         const answer = saved.decisions.get(request);
         if (answer)
-          return "starts" in answer ? gate(tx, host, request, answer.starts, saved.active) : answer;
+          return "starts" in answer ? gate(tx, host, request, answer.starts, saved) : answer;
         if (!old) saved.write({ _tag: "asked", request, names: required });
         const finish = (decision: Decision) => {
           if (decision._tag !== "pending") saved.write({ _tag: "accepted", request, decision });
@@ -426,7 +461,7 @@ export const openStartup = Effect.fnUntraced(function* (build: {
           else if ("_tag" in result) return finish(result);
           else starts.push(result);
         }
-        return first ? reserve(saved, first) : finish(gate(tx, host, request, starts, active));
+        return first ? reserve(saved, first) : finish(gate(tx, host, request, starts, saved));
       });
       if (!("dispatch" in outcome)) return outcome;
       yield* launch(outcome.dispatch);
@@ -438,11 +473,16 @@ export const openStartup = Effect.fnUntraced(function* (build: {
         const saved = book(tx, host);
         const decision = saved.decisions.get(request);
         if (!decision) throw history();
-        return "starts" in decision
-          ? gate(tx, host, request, decision.starts, saved.active)
-          : decision;
+        return "starts" in decision ? gate(tx, host, request, decision.starts, saved) : decision;
       },
       catch: (cause) => (Schema.is(StartupFailed)(cause) ? cause : history(cause)),
     });
-  return { registry, deploy, use, check };
+  return {
+    registry,
+    deploy,
+    use,
+    check,
+    changeService: changeService(host, registry, allowed),
+    availability: () => Effect.map(catalog.inspect(ledger), (s) => s.report),
+  };
 });

@@ -1,7 +1,7 @@
 import { Effect, Option, Result, Schema } from "effect";
 
 import type { Listed } from "../Program.ts";
-import type * as State from "../State.ts";
+import * as State from "../State.ts";
 import type { Step } from "../Step.ts";
 import {
   type Cases,
@@ -45,6 +45,7 @@ type Projection<D extends Declaration> = (
 ) => Effect.Effect<Values<D["outputs"]>, never, State.Any>;
 
 type Handlers<D extends Declaration, T> = {
+  readonly states?: readonly State.Any[];
   readonly init?: (given: Given<D>) => Work<D, T>;
   readonly inputs: {
     readonly [K in keyof D["inputs"]]: (
@@ -117,6 +118,7 @@ export const implement: <const D extends Declaration, const S extends Setup<NoIn
 ) => Implementation<D, S> = (declaration: object, setup: unknown): any => {
   const implementation = Object.freeze({});
   const saved = snapshot(setup);
+  if (saved && Array.isArray(saved.states)) saved.states = [...saved.states];
   implementations.set(implementation, {
     declaration,
     setup: saved === undefined ? undefined : { ...saved, inputs: snapshot(own(setup, "inputs")) },
@@ -155,6 +157,16 @@ export const partsFrom = (entry: unknown): Result.Result<Parts, InvalidProgram> 
   if (Result.isFailure(checked)) return Result.fail(checked.failure);
   const { declaration: spec, needs } = checked.success;
 
+  const declared = own(found.setup, "states");
+  const states = new Map<string, State.Any>();
+  if (declared !== undefined) {
+    if (!Array.isArray(declared)) return Result.fail(invalid("handler", "states"));
+    for (const state of declared) {
+      if (!State.isState(state) || states.has(state.name))
+        return Result.fail(invalid("handler", "states"));
+      states.set(state.name, state);
+    }
+  }
   const inputs = own(found.setup, "inputs");
   if (typeof inputs !== "object" || inputs === null)
     return Result.fail(invalid("handler", "inputs"));
@@ -212,6 +224,7 @@ export const partsFrom = (entry: unknown): Result.Result<Parts, InvalidProgram> 
 
   return Result.succeed({
     name: spec.name,
+    ...(declared === undefined ? {} : { states }),
     declaration: spec,
     args,
     input: inputOf(spec.inputs, onTimeout !== undefined),

@@ -252,7 +252,8 @@ export const lab = Effect.fnUntraced(function* (
       [Watch.key, contract],
       [Other.key, other],
     ]),
-    registry: Effect.fnUntraced(function* ({ runner, services, programs, versions }) {
+    other: new Map([[flow, undefined]]),
+    registry: Effect.fnUntraced(function* ({ runner, services, programs, versions, installation }) {
       state.opens++;
       const provided = yield* Layer.build(
         Layer.merge(JournalLedger.layer(), SupervisorLedger.layer).pipe(
@@ -272,7 +273,8 @@ export const lab = Effect.fnUntraced(function* (
           })
         : all;
       return yield* ProcessLedger.recoverOn(runner, {
-        programs: [...programs, flow],
+        programs,
+        installation,
         versions,
         root,
         place: computer.place,

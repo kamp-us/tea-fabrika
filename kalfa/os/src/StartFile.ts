@@ -14,12 +14,14 @@ import { ProgramVersion } from "./version.ts";
 type Direct = Parameters<typeof native>[2] & { readonly room: string };
 type Script = Omit<Direct, "load"> & { readonly reading: Reading };
 type Plan = Effect.Success<ReturnType<typeof Scripts.prepare>>;
-type Entry = Selected & {
+export type Entry = Selected & {
   readonly plan?: Plan;
   readonly program: Program.Any;
   readonly version: ProgramVersion;
   readonly source: { room: string; registration: string };
 };
+const prepared = new WeakSet<Entry>();
+export const isNative = (entry: Entry) => prepared.has(entry);
 export const prepareStartup = Effect.fn("os.startup.prepare")(function* (options: {
   readonly changes: ReadonlyArray<typeof TreeChange.cases.added.Type>;
   readonly direct: readonly Direct[];
@@ -82,12 +84,14 @@ export const prepareStartup = Effect.fn("os.startup.prepare")(function* (options
     natives.set(path, loaded.program);
     const program = loaded.supervise({ restart: options.restart });
     versions.set(program, version);
-    entries.set(path, {
+    const executable = Object.freeze({
       program,
       version,
       declaration: loaded.declaration,
-      source: { room, registration: path },
+      source: Object.freeze({ room, registration: path }),
     });
+    prepared.add(executable);
+    entries.set(path, executable);
   }
   // Each prepared root has a private runner for every imported script. Link from
   // the leaves up so the registry, startup and nested launches all use one runner.

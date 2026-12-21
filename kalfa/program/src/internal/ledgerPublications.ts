@@ -115,7 +115,11 @@ const projection = Effect.fnUntraced(function* (
         Schema.make<Schema.Codec<unknown, Schema.Json>>(Schema.toCodecJson(parts.args).ast),
       )(start.args).pipe(Effect.orDie)
     : undefined;
-  const buffer = new StepBuffer(new Names(parts.name), states, "outputs");
+  const buffer = new StepBuffer(
+    new Names(parts.name, parts.declaration, parts.committed !== undefined, parts.states),
+    states,
+    "outputs",
+  );
   const shown = yield* parts
     .output(given(args, !!parts.args))
     .pipe(Effect.provideContext(bufferContext(buffer)), Effect.orDie);
@@ -154,8 +158,9 @@ function capture(tx: Pick<Transaction, "read">, name: Name, id: Id) {
   const entries = rows(tx, stream);
   const history = factsIn(entries, name, stream, id);
   if (Result.isFailure(history)) return;
-  const start = history.success.original;
-  if (!start) return;
+  const original = history.success.original;
+  if (!original) return;
+  const start = history.success.effective(original);
   const ready = entries.find((e) =>
     Option.exists(
       facts.decode(e.body),

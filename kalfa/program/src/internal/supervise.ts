@@ -7,6 +7,7 @@ import {
   Option,
   Pull,
   Schedule,
+  Scope,
   Stream,
   type Tracer,
 } from "effect";
@@ -18,7 +19,8 @@ import { feedOf } from "./feed.ts";
 import type { Parts } from "./parts.ts";
 import { type Labelled, mintPid, runLife, type Start } from "./process.ts";
 import { classOf, type Defect, type Pid } from "./schemas.ts";
-import { type Hooks, rawHooks } from "./self.ts";
+import { type Hooks, rawHooks, Writer } from "./self.ts";
+import type { Replacement } from "./serviceChange.ts";
 import type { Message } from "./step.ts";
 
 /**
@@ -92,9 +94,12 @@ export const runSupervised = (
     Effect.gen(function* () {
       yield* parts.prepare?.(options) ?? Effect.void;
       const supervisor = yield* Supervisor;
-      const opened = yield* Effect.flatMap(Journal, (journal) => journal.open(hooks.journal));
+      const scope = yield* Effect.scope;
+      let writer = yield* Writer;
+      let opened = yield* Effect.flatMap(Journal, (journal) => journal.open(hooks.journal));
       const feed = yield* feedOf(input);
-      const watch = new Watch(parts);
+      hooks.feed?.(feed);
+      let watch = new Watch(parts);
       let step = yield* Schedule.toStep(policy);
       let restarts = 0;
 
@@ -104,29 +109,64 @@ export const runSupervised = (
           Effect.gen(function* () {
             const pid = yield* Effect.tap(mintPid, hooks.begin);
             watch.begin();
-            const current =
+            let current =
               first || restore === undefined ? options : { ...options, args: yield* restore };
             first = false;
 
-            return runLife(watch.parts, current, opened, feed, {
-              self: { name: hooks.name, pid },
-              ready: hooks.ready(pid),
-              resume: hooks.resume,
-              link: hooks.link,
-            }).pipe(
+            let reopening = false;
+            const drive = (
+              ready: Effect.Effect<void>,
+            ): Stream.Stream<Labelled, unknown, unknown> => {
+              let replacement: Replacement | undefined;
+              const segment = runLife(watch.parts, current, opened, feed, {
+                self: { name: hooks.name, pid },
+                ready,
+                resume: hooks.resume,
+                link: hooks.link,
+                replace: (next) => {
+                  replacement = next;
+                },
+              }).pipe(Stream.provideService(Writer, writer), Stream.scoped);
+              // Close the old tea scope before opening the same journal under the next writer.
+              return Stream.concat(
+                segment,
+                Stream.unwrap(
+                  Effect.gen(function* () {
+                    if (!replacement) return Stream.empty;
+                    const next = replacement;
+                    reopening = true;
+                    writer = next.build;
+                    restore = next.restore;
+                    current = { args: next.args, hasArgs: next.parts.args !== undefined };
+                    watch = Object.assign(new Watch(next.parts), {
+                      started: watch.started,
+                      last: watch.last,
+                    });
+                    opened = yield* Effect.flatMap(Journal, (journal) =>
+                      journal.open(hooks.journal),
+                    ).pipe(Effect.provideService(Writer, writer), Scope.provide(scope));
+                    reopening = false;
+                    return drive(Effect.void);
+                  }),
+                ),
+              );
+            };
+            return drive(hooks.ready(pid)).pipe(
               Stream.catchCause((cause) => {
                 if (isTakenOver(cause)) {
-                  return takenOver(cause, pid);
+                  return takenOver(cause, pid).pipe(Stream.provideService(Writer, writer));
                 }
 
-                if (!Cause.hasDies(cause) || feed.failed() || hooks.stopping?.()) {
+                if (reopening || !Cause.hasDies(cause) || feed.failed() || hooks.stopping?.()) {
                   return Stream.failCause(cause);
                 }
 
                 const reason: Defect = { _tag: "defect", class: defectClass(cause) };
 
                 return Stream.unwrap(
-                  Effect.andThen(hooks.down(pid, reason), restartAfter(cause, pid, reason)),
+                  Effect.andThen(hooks.down(pid, reason), restartAfter(cause, pid, reason)).pipe(
+                    Effect.provideService(Writer, writer),
+                  ),
                 );
               }),
             );

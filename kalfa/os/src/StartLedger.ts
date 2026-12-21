@@ -4,7 +4,15 @@ import { Process } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Equal, Option, Result, Schema } from "effect";
 
-import { Choice, Decision, fail, Start, StartupFailed, type StartupHost } from "./Start.ts";
+import {
+  ChangeResult,
+  Choice,
+  Decision,
+  fail,
+  Start,
+  StartupFailed,
+  type StartupHost,
+} from "./Start.ts";
 import { File, Line } from "./StartFile.ts";
 import { rows, strict } from "./TreeLedger.ts";
 import { ProgramVersion } from "./version.ts";
@@ -31,6 +39,7 @@ export const Report = Schema.Struct({
 export type Report = typeof Report.Type;
 const Use = Schema.Struct({ request: EntryId, names: Schema.Array(Process.Name) });
 const Record = Schema.TaggedUnion({
+  changed: { answer: ChangeResult },
   activated: { file: File },
   requested: { choice: Choice },
   confirmed: { start: Start },
@@ -51,6 +60,7 @@ const keyOf = (r: typeof Record.Type) =>
   key(
     r._tag,
     Record.match(r, {
+      changed: (r) => r.answer.request,
       activated: (r) => r.file.request,
       requested: (r) => r.choice.request,
       confirmed: (r) => r.start.request,
@@ -139,6 +149,7 @@ const runnerBuild = Schema.decodeUnknownSync(
 );
 export function book(tx: Transaction, host: Host) {
   const { project, place } = host.computer;
+  const changes = new Map<EntryId, ChangeResult>();
   const files = new Map<EntryId, File>();
   const pending = new Map<Name, { choice: Choice; position: number }>();
   const actual = new Map<Name, Start>();
@@ -165,6 +176,49 @@ export function book(tx: Transaction, host: Host) {
     )
       throw history();
     Record.match(r, {
+      changed: ({ answer }) => {
+        const { request, name, id, registration: program, from, to } = answer;
+        if (changes.has(request)) throw history();
+        changes.set(request, answer);
+        if (ChangeResult.guards.refused(answer)) return;
+        const prior = actual.get(name);
+        const registered = registration(tx, name, id);
+        const selected = registered.selections.get(request);
+        if (
+          !prior ||
+          prior.id !== id ||
+          prior.program !== program ||
+          prior.version !== from ||
+          prior.launch ||
+          !selected ||
+          selected.position + 1 !== entry.position
+        )
+          throw history();
+        const row = registered.facts[selected.revision - 1];
+        const journal = "journal/" + registered.original?.journal;
+        const revision = (stream: string) =>
+          unwrap(rows(tx, stream)).findLast((e) => e.position < selected.position)?.revision ?? 0;
+        if (
+          !row ||
+          row.id !== key("selected", request) ||
+          !Equal.equals(row.metadata, entry.metadata) ||
+          !Equal.equals(selected.fact, {
+            _tag: "selected",
+            process: name,
+            id,
+            change: request,
+            program,
+            from,
+            version: to,
+            journalRevision: revision(journal),
+            inboxRevision: revision("inbox/" + name),
+          })
+        )
+          throw history();
+        const current = { ...prior, version: to };
+        actual.set(name, current);
+        starts.set(prior.request, current);
+      },
       activated: ({ file }) => {
         if (files.has(file.request)) throw history();
         files.set(file.request, file);
@@ -241,7 +295,20 @@ export function book(tx: Transaction, host: Host) {
       },
     });
   }
+  for (const name of actual.keys()) {
+    for (const { fact } of registration(tx, name).selections.values()) {
+      const answer = changes.get(EntryId.make(fact.change));
+      if (
+        !answer ||
+        !ChangeResult.guards.selected(answer) ||
+        answer.id !== fact.id ||
+        answer.name !== name
+      )
+        throw history();
+    }
+  }
   return {
+    changes,
     active,
     files,
     actual,

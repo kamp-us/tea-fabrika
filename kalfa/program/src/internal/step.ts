@@ -37,7 +37,13 @@ export class Names {
 
   readonly declaration: Declaration | undefined;
   readonly flow: boolean;
-  constructor(program: string, declaration?: Declaration, flow = false) {
+  constructor(
+    program: string,
+    declaration?: Declaration,
+    flow = false,
+    states?: ReadonlyMap<string, State.Any>,
+  ) {
+    if (states) for (const [name, state] of states) this.owners.set(name, state);
     this.declaration = declaration;
     this.flow = flow;
     this.program = program;

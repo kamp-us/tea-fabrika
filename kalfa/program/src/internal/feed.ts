@@ -1,9 +1,13 @@
 import { Effect, Pull, Queue, Stream } from "effect";
 
+import type { Turn } from "./serviceChange.ts";
 import type { Message } from "./step.ts";
 
 /** What a life takes next: a message of the input, or a nudge that a timer may be due. */
-type Event = { readonly _tag: "message"; readonly value: Message } | { readonly _tag: "wake" };
+type Event =
+  | Turn
+  | { readonly _tag: "message"; readonly value: Message }
+  | { readonly _tag: "wake" };
 
 /**
  * The feed of one process: its input, pulled once, by one fiber in the process's scope, into a queue its lives take from in turn; a due timer nudges the
@@ -17,6 +21,7 @@ export interface Feed {
   /** The next event; once the input ended, the end, and once it failed, its failure. */
   readonly take: Effect.Effect<Event, unknown>;
   /** A nudge to look at the timers. Harmless when nothing is due. */
+  readonly offer: (turn: Turn) => Effect.Effect<boolean>;
   readonly wake: Effect.Effect<void>;
   /** Whether the input failed on its own. */
   readonly failed: () => boolean;
@@ -74,6 +79,7 @@ export const feedOf = (
           }),
         ),
       ),
+      offer: (turn) => Queue.offer(events, turn),
       wake: Effect.asVoid(Queue.offer(events, { _tag: "wake" })),
       failed: () => failed,
     };
