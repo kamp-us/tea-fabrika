@@ -69,6 +69,8 @@ answer, as it did before.
   2xx replaces what was kept. A failure, a write, a `singleAttempt` send, GraphQL and a redirected answer change nothing.
 - **The bound:** past the setting, the answer stored longest ago leaves first. A 304 does not make an answer younger.
   `0` keeps none. The table lives in memory and dies with the Layer.
+- **Under `Login.Injected`:** a call that brings no token of its own is never remembered, since kalfa cannot see whose
+  credential the app's HTTP client adds. A call with its own token is.
 - **What it saves:** GitHub says a `304` for a correctly authorized request does not count against the primary rate
   limit. It promises nothing for reads with no token or for the secondary limits.
 

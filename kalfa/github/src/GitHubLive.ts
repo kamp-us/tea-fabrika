@@ -16,7 +16,8 @@
  * The Layer remembers up to `github.remembered-answers` REST GET answers that carry an ETag, each under the path and query sent,
  * the `Accept` sent and the token kalfa sent. A repeat sends the tag back as `If-None-Match` on its first hop only, and a
  * `304 Not Modified` for it gives the remembered answer again, read as a fresh one is. A write, a `singleAttempt` send, a GraphQL
- * request and a redirected answer are never remembered.
+ * request and a redirected answer are never remembered, and neither is a call under `Login.Injected` that brings no token of its
+ * own, since kalfa cannot see whose credential the app's HTTP client adds.
  */
 import { Duration, Effect, Layer, Predicate, Schema } from "effect";
 import {
@@ -175,12 +176,14 @@ export const layer = <L extends Login.Login>(options: {
           });
         };
 
-        // A REST GET is remembered unless it is a single attempt, which carries a one-off token.
+        // A REST GET is remembered unless it is a single attempt, which carries a one-off token, or it goes under `Injected`
+        // with no token of kalfa's own: the app's client adds a credential kalfa cannot see, and GitHub's answers vary by it.
         const query = UrlParams.toString(urlParams);
         const selection: remembered.Selection | undefined =
           rest &&
           request.method === "GET" &&
           request.singleAttempt !== true &&
+          (token !== undefined || options.login._tag !== "Injected") &&
           options.settings.rememberedAnswers > 0
             ? [query === "" ? request.path : `${request.path}?${query}`, accept, token]
             : undefined;
