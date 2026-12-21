@@ -486,3 +486,44 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   depth,
 );
+
+it.effect.prop(
+  "R6 a released name cannot redirect an earlier input or reopen a refused request",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw);
+      const host = yield* f.memory();
+      const q = yield* host.prompt();
+      const first = yield* q.line(f.first);
+      status(first, "accepted");
+      const refusal = yield* q.line(f.second, f.key);
+      const [winner, loser] = yield* decisions(f.ledger, 2);
+      expect(loser).toMatchObject({ result: { _tag: "refused" } });
+      const key = delivery("check");
+      const input = "@after check --commit c1";
+      const original = yield* q.line(input, key);
+      status(original, "accepted");
+      const seen = yield* host.run(host.p.find());
+      const direct = seen[2]!;
+      expect(winner).toMatchObject({ result: { _tag: "started", to: direct.to } });
+      status(yield* q.line("@after finish"), "accepted");
+      yield* Effect.repeat(host.registry.whereis(direct.to.name), { until: Option.isNone });
+      expect(yield* q.line(f.second, f.key)).toEqual(refusal);
+      expect(yield* decisions(f.ledger, 2)).toHaveLength(2);
+      status(yield* q.line(f.second), "accepted");
+      const saved = yield* decisions(f.ledger, 3);
+      expect(saved[2]).toMatchObject({ result: { _tag: "started", to: { name: direct.to.name } } });
+      expect(saved[2]).not.toMatchObject({ result: { to: { id: direct.to.id } } });
+      expect(yield* q.line(input, key)).toEqual(original);
+      const to = mailOf((yield* read(f.ledger, InboxLedger.streamOf(direct.to.name)))[0]!).to;
+      expect(
+        yield* host.run(
+          host.p.submit(to, delivery("stale"), { _tag: "check", data: { commit: "c2" } }),
+        ),
+      ).toMatchObject({ _tag: "refused", reason: "NoProcess" });
+      expect(f.inputs).toHaveLength(1);
+      expect(f.starts).toEqual([draw.id, draw.id + 1]);
+    }).pipe(Effect.scoped),
+  depth,
+);

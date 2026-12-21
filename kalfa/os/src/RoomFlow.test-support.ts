@@ -22,7 +22,10 @@ export const setup = Effect.fnUntraced(function* (
   const inputs: unknown[] = [];
   const declaration = Program.make("ci", {
     args: { ticket: Schema.NumberFromString },
-    inputs: { check: Schema.Struct({ commit: Schema.String }).annotate({ actions: [] }) },
+    inputs: {
+      finish: Schema.Struct({}).annotate({ actions: [] }),
+      check: Schema.Struct({ commit: Schema.String }).annotate({ actions: [] }),
+    },
     events: {},
     outputs: {},
     startup: { actions: [] },
@@ -35,6 +38,7 @@ export const setup = Effect.fnUntraced(function* (
         yield* init;
       }),
     inputs: {
+      finish: () => Process.finish,
       check: (data, { args }) =>
         Effect.gen(function* () {
           const { id, metadata } = yield* Program.Step;
