@@ -1,0 +1,53 @@
+{
+  "name": "@kalfa/os",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Kalfa OS supplies the command, the root program and the host services.",
+  "bin": {
+    "kalfa": "./src/bin.ts"
+  },
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "test": "vitest run --exclude '**/*.visual.test.*'",
+    "typecheck": "tsc --noEmit -p .",
+    "test:integration": "vitest run --config vitest.integration.config.ts"
+  },
+  "dependencies": {
+    "@kalfa/cli": "workspace:*",
+    "@kalfa/identity": "workspace:*",
+    "@kalfa/kernel": "workspace:*",
+    "@kalfa/ledger": "workspace:*",
+    "@kalfa/permissions": "workspace:*",
+    "@kalfa/program": "workspace:*"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "catalog:",
+    "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@kalfa/quality": "workspace:*",
+    "@types/node": "catalog:",
+    "effect": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "peerDependencies": {
+    "@effect/platform-node": "catalog:",
+    "effect": "catalog:"
+  },
+  "engines": {
+    "node": ">=26"
+  },
+  "kalfa": {
+    "uses": [
+      "program",
+      "process",
+      "message",
+      "identity",
+      "ledger"
+    ]
+  }
+}

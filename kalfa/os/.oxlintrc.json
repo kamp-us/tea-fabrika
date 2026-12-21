@@ -1,0 +1,24 @@
+{
+  "$schema": "../../node_modules/oxlint/configuration_schema.json",
+  "extends": ["../../.oxlintrc.json"],
+  "ignorePatterns": ["**/fixtures/**", "**/experiments/results/**", ".claude/**"],
+  "overrides": [
+    {
+      "files": ["src/programs/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["**", "!@kalfa/program", "@kalfa/program/**"],
+                "caseSensitive": true,
+                "message": "A program imports only @kalfa/program. Its host supplies every adapter."
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

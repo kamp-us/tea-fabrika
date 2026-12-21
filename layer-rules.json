@@ -494,6 +494,35 @@
       "imports": ["fabrika-telemetry", "fabrika-shared", "kalfa-config"]
     },
     {
+      "name": "kalfa-os",
+      "layer": 6,
+      "paths": ["kalfa/os/src/*.ts"],
+      "imports": [
+        "kalfa-os-programs",
+        "kalfa-program",
+        "kalfa-program-cloudflare",
+        "kalfa-program-ledger",
+        "kalfa-kernel",
+        "kalfa-identity",
+        "kalfa-permissions",
+        "kalfa-ledger",
+        "kalfa-ledger-cloudflare",
+        "kalfa-cli"
+      ]
+    },
+    {
+      "name": "kalfa-os-programs",
+      "layer": 1,
+      "paths": ["kalfa/os/src/programs"],
+      "imports": ["kalfa-program"]
+    },
+    {
+      "name": "kalfa-kernel",
+      "layer": 1,
+      "paths": ["kalfa/kernel/src"],
+      "imports": ["kalfa-diagnostics", "kalfa-program"]
+    },
+    {
       "name": "kalfa-codehost-github",
       "layer": 3,
       "paths": ["kalfa/codehost/src/github"],
@@ -703,8 +732,10 @@
     "kalfa/git/src",
     "kalfa/github/src",
     "kalfa/identity/src",
+    "kalfa/kernel/src",
     "kalfa/ledger/src",
     "kalfa/markdown/src",
+    "kalfa/os/src",
     "kalfa/permissions/src",
     "kalfa/program/src",
     "kalfa/secrets/src",

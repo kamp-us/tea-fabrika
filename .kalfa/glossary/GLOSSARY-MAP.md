@@ -69,7 +69,7 @@ words are ours. The client names no operation: each entry point declares the Git
 - **Pin vs ref:** in the [older Packs design](../../fabrika/packages/libfabrika/src/packs/GLOSSARY.md), a pin is
   the tag, branch or commit a remote pack's table asks for, written `ref`. A ref (Source control) is a full name such
   as `refs/heads/main`. Pack listing, pinning, locking and caching await the later loader.
-- **Pack vs app:** a [pack](../../kalfa/fabos/GLOSSARY.md) (kalfa OS) supplies a room of programs;
+- **Pack vs app:** a [pack](../../kalfa/os/GLOSSARY.md) (kalfa OS) supplies a room of programs;
   the project owns the settings used by those programs, under its app (Configuration).
 - **Assign, take and reserve.** Tracker assigns a ticket to a person or agent. Hands take a task (Dispatch).
   A flow [reserves the work it needs to do alone](../decisions/3681-a-flow-reserves-the-work-it-needs-to-do-alone.md)
