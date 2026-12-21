@@ -23,15 +23,18 @@ import {
 } from "@kalfa/ledger";
 import { Cause, Effect, Option, Predicate, Schema, Stream } from "effect";
 
-import { forReader } from "../../internal/addressed.ts";
+import { lastAppliedStep } from "../../internal/journal.ts";
 import { inboxOf, unavailable } from "../../internal/ledgerFacts.ts";
-import type { Parts } from "../../internal/parts.ts";
+import { given, hasArgs, type Parts } from "../../internal/parts.ts";
 import type { Labelled, Life } from "../../internal/process.ts";
-import { classOf, type Id, type Name } from "../../internal/schemas.ts";
+import { classOf, type Id, type Pid, type Name } from "../../internal/schemas.ts";
+import { bufferContext, Names, StepBuffer } from "../../internal/step.ts";
 import { outputStream } from "../../internal/streams.ts";
 import { OutputEntry, showCodec } from "../../internal/view.ts";
+import type { Opened } from "../../Journal.ts";
 import { ProgramUnavailable } from "../../JournalLedger.ts";
 import { DeliveryId } from "../../Step.ts";
+import { forLife } from "./signals.ts";
 
 /**
  * The tag a `refused` entry names: the first typed failure's `_tag` when it is a string, else an `Error`'s `name`, else its `typeof`, as
@@ -54,6 +57,11 @@ export interface Outputs {
     ends: ReadonlyArray<Labelled>,
     stage?: Stage,
   ) => Effect.Effect<void, ProgramUnavailable, unknown>;
+  readonly finish: (
+    opened: Opened,
+    pending: typeof OutputEntry.Type | undefined,
+    args: unknown,
+  ) => Effect.Effect<void, unknown, unknown>;
   readonly resume: (
     entry: typeof OutputEntry.Type,
     delivery: DeliveryId,
@@ -84,6 +92,7 @@ export const outputsOn = (
   process: Name,
   parts: Parts,
   id?: Id,
+  pid?: Pid,
 ): Outputs => {
   const codec = showCodec<unknown>(parts);
   const stream = outputStream(process);
@@ -132,6 +141,39 @@ export const outputsOn = (
 
   return {
     resume: append,
+    // The writer serializes outputs before taking another step, so at most the last
+    // confirmed answer can still be missing. Never boot the machine to recover it.
+    finish: Effect.fnUntraced(function* (opened, pending, args) {
+      const step = yield* lastAppliedStep(opened);
+      if (!step || !parts.output) return;
+      const { id, model, refusal } = step;
+      const kept = yield* unavailable(
+        Stream.runHead(
+          ledger
+            .read(stream, Revision.make(0))
+            .pipe(Stream.filter((entry) => entry.id === child(END, EntryId.make(id)))),
+        ),
+      );
+      if (Option.isSome(kept)) return;
+      if (pending) {
+        if (
+          pending._tag === "shown"
+            ? pending.answers.length !== 1 || pending.answers[0] !== id
+            : pending.answers !== id
+        )
+          return yield* Effect.die(
+            new Error("saved output does not answer the last confirmed step"),
+          );
+        return yield* append(pending, id);
+      }
+      if (refusal !== undefined)
+        return yield* append({ _tag: "refused", answers: id, error: refusal }, id);
+      const names = new Names(parts.name, parts.declaration, parts.committed !== undefined);
+      const value = yield* parts
+        .output(given(args, hasArgs(parts)))
+        .pipe(Effect.provideContext(bufferContext(new StepBuffer(names, model.states, "outputs"))));
+      yield* shown(value, [id], id);
+    }),
     write: (ends, stage) =>
       codec === undefined
         ? Effect.void
@@ -152,7 +194,7 @@ export const outputsOn = (
           ),
         );
         const gap = entries.flatMap((entry) =>
-          !forReader(entry, id) || answered.has(entry.id) ? [] : [DeliveryId.make(entry.id)],
+          !forLife(entry, id, pid) || answered.has(entry.id) ? [] : [DeliveryId.make(entry.id)],
         );
         const last = gap.at(-1);
 

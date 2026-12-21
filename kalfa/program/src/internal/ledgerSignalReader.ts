@@ -12,6 +12,7 @@ import {
   type Duration,
   Effect,
   ErrorReporter,
+  Equal,
   Option,
   Queue,
   Result,
@@ -31,9 +32,9 @@ import { SIGNALS } from "./streams.ts";
 
 type Ledger = RemoteLedger["Service"];
 
-interface Mail {
+export interface Mail {
   readonly id: EntryId;
-  readonly source: Entry;
+  readonly source: Pick<Entry, "stream" | "id">;
   readonly body: Down | Exit;
 }
 
@@ -53,19 +54,40 @@ const route = (self: SignalRecipient, queue: Queue.Queue<Mail>, notice: Notice) 
 };
 
 /** Retry the same inbox id, preserving order. Only the separate writer waits on admission. */
-const write = (ledger: Ledger, self: SignalRecipient, mail: Mail, recheck: Duration.Duration) =>
+export const writeSignal = (
+  ledger: Ledger,
+  self: SignalRecipient,
+  mail: Mail,
+  mode: { recheck: Duration.Duration } | { inbox: ReadonlyMap<EntryId, Entry> },
+) =>
   Effect.gen(function* () {
     const { source, body } = mail;
     let id = mail.id;
     const type = body._tag === "down" ? "down:" + self.id : "exit:" + self.pid;
+    const signal = {
+      stream: source.stream,
+      id: source.id,
+      ...("inbox" in mode ? { pid: self.pid } : {}),
+    };
     for (;;) {
+      const prior = "inbox" in mode && mode.inbox.get(id);
+      if (prior) {
+        if (
+          prior.type === type &&
+          Equal.equals(prior.body, body) &&
+          Equal.equals(prior.metadata["signal"], signal)
+        )
+          return prior.revision;
+        id = child(EntryName.make("signal"), id);
+        continue;
+      }
       const append = ledger.append(inboxOf(self.name), id, {
         type,
         body,
-        metadata: { signal: { stream: source.stream, id: source.id } },
+        metadata: { signal },
       });
       const result = yield* Effect.result(append);
-      if (Result.isSuccess(result)) return;
+      if (Result.isSuccess(result)) return result.success.revision;
       const error = result.failure;
       if (
         Schema.is(AdmissionRefused)(error) &&
@@ -79,9 +101,10 @@ const write = (ledger: Ledger, self: SignalRecipient, mail: Mail, recheck: Durat
         id = child(EntryName.make("signal"), id);
         continue;
       }
+      if ("inbox" in mode) return yield* unavailable(Effect.fail(error));
       yield* ErrorReporter.report(Cause.fail(error));
       if (error._tag === "BadRow") return yield* Effect.never;
-      yield* Effect.sleep(recheck);
+      yield* Effect.sleep(mode.recheck);
     }
   });
 
@@ -108,13 +131,13 @@ const readPeer = Effect.fnUntraced(function* (
 });
 
 /** Keep validated prefixes, but read only the suffix of each relevant stream after a wake. */
-const scanOn = (
+export const scanOn = (
   ledger: Ledger,
   self: SignalRecipient,
   queue: Queue.Queue<Mail>,
-  recheck: Duration.Duration,
+  hosted = false,
 ) => {
-  const history = new History(self);
+  const history = new History(self, hosted);
   const prefixes = new Map<Name, readonly Entry[]>();
   let cursor = Revision.make(0);
   return Effect.gen(function* () {
@@ -155,8 +178,8 @@ const scanOn = (
     for (const notice of history.apply(rows.sort((a, b) => a.entry.position - b.entry.position))) {
       yield* route(self, queue, notice);
     }
-    if (next !== undefined) return;
-    const waits = [ledger.wait(SIGNALS, cursor)];
+    if (next !== undefined) return [];
+    const waits = [{ stream: SIGNALS, after: cursor }];
     const active = history.peers([]);
     for (const process of prefixes.keys()) {
       if (!active.has(process)) {
@@ -165,14 +188,12 @@ const scanOn = (
       }
     }
     for (const process of active) {
-      waits.push(
-        ledger.wait(
-          processesOf(process),
-          prefixes.get(process)?.at(-1)?.revision ?? Revision.make(0),
-        ),
-      );
+      waits.push({
+        stream: processesOf(process),
+        after: prefixes.get(process)?.at(-1)?.revision ?? Revision.make(0),
+      });
     }
-    yield* unavailable(Effect.timeoutOption(Effect.raceAllFirst(waits), recheck));
+    return waits;
   });
 };
 
@@ -184,11 +205,18 @@ export const receiveSignals = (ledger: Ledger, recheck: Duration.Duration, self:
       Effect.andThen(
         self.ready,
         Effect.forever(
-          Effect.flatMap(Queue.take(queue), (mail) => write(ledger, self, mail, recheck)),
+          Effect.flatMap(Queue.take(queue), (mail) =>
+            writeSignal(ledger, self, mail, { recheck }).pipe(Effect.orDie),
+          ),
         ),
       ),
     );
-    const scan = scanOn(ledger, self, queue, recheck);
+    const scan = Effect.flatMap(scanOn(ledger, self, queue), (streams) => {
+      const waits = streams.map(({ stream, after }) => ledger.wait(stream, after));
+      return waits.length
+        ? unavailable(Effect.timeoutOption(Effect.raceAllFirst(waits), recheck)).pipe(Effect.asVoid)
+        : Effect.void;
+    });
     const failed = (cause: Cause.Cause<ProgramUnavailable>) =>
       Effect.gen(function* () {
         if (Cause.hasInterruptsOnly(cause))
