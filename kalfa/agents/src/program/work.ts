@@ -154,6 +154,11 @@ export const store = (book: Ledger["Service"]) => {
       return yield* new NoSession();
     return saved.binding;
   });
+  const dispatched = Effect.fnUntraced(function* (reference: string) {
+    const row = yield* get("agents/dispatch", EntryId.make(reference), "dispatch", dispatch);
+    if (row && row.reference !== reference) return yield* bad(row);
+    return row !== undefined;
+  });
   // An exact append may be a resend. Only insertion inside the transaction buys a turn.
   const claim = Effect.fnUntraced(function* ({ reference }: Binding) {
     const id = EntryId.make(reference);
@@ -204,6 +209,7 @@ export const store = (book: Ledger["Service"]) => {
     bindControl,
     binding,
     claim,
+    dispatched,
     session,
     attach,
     receipt,

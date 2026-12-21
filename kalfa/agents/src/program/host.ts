@@ -166,7 +166,17 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
     const origin = yield* log.issued(reference);
     yield* verify(origin, "state");
     const live = starts.get(origin.start)?.workers.get(key(origin));
-    if (!live || live.closed || (live.session && (yield* agents.closed(live.session))))
+    if (!live) {
+      // An admitted first request can still be waiting behind another job.
+      // A lost worker with an earlier dispatch must never look like a new open.
+      const first = (yield* log.admissions(origin.start)).find(
+        ({ binding }) => key(binding) === key(origin),
+      );
+      if (first && !(yield* log.dispatched(first.binding.reference)))
+        return { _tag: "opening" } as const;
+      return { _tag: "closed" } as const;
+    }
+    if (live.closed || (live.session && (yield* agents.closed(live.session))))
       return { _tag: "closed" } as const;
     if (!live.session) return { _tag: "opening" } as const;
     if (!live.turn) return { _tag: "idle" } as const;
@@ -191,6 +201,24 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
       return yield* new UnknownTurn();
     return turn.end;
   });
+  const configured = Effect.fnUntraced(function* (b: Binding) {
+    const session = yield* log.session(b);
+    if (!session || b.request._tag !== "config") return yield* new UnknownTurn();
+    const saved = yield* read(book, session);
+    const expected = yield* checkWork(() => verify(b, "session"))({
+      operation: "session",
+      id: session,
+    });
+    const choice = saved.settings.get(b.reference);
+    if (
+      !choice ||
+      saved.caller !== expected.caller ||
+      saved.previous !== expected.job ||
+      (b.request.model !== undefined && choice.model.typed !== b.request.model) ||
+      (b.request.effort !== undefined && choice.effort.typed !== b.request.effort)
+    )
+      return yield* new UnknownTurn();
+  });
   // Validate before admission, then check the same evidence independently in the answer step.
   const validated = Effect.fnUntraced(function* (reference: string) {
     const receipt = yield* log.receipt(reference);
@@ -207,6 +235,7 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
     )
       return yield* new NoSession();
     if (receipt.outcome === "ended") yield* ended(b);
+    if (receipt.outcome === "set") yield* configured(b);
     yield* verify(b, "deliver");
     return receipt;
   });
@@ -313,8 +342,15 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
       }
       yield* checked(b);
       if (!(yield* log.claim(b))) {
-        yield* ended(b);
-        yield* send(yield* log.finish(b, "ended"));
+        if (b.request._tag === "config") {
+          yield* configured(b);
+          const { _tag, ...to } = b.request;
+          selection = { ...selection, ...to };
+          yield* send(yield* log.finish(b, "set"));
+        } else {
+          yield* ended(b);
+          yield* send(yield* log.finish(b, "ended"));
+        }
         prior.add(name);
         continue;
       }
@@ -341,7 +377,7 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
         if (b.request._tag === "config") {
           const { _tag, ...to } = b.request;
           const h = yield* history(b, worker.scope);
-          yield* h.set(id, to);
+          yield* h.set(id, to, b.reference);
           selection = { ...selection, ...to };
           return "set" as const;
         }
@@ -416,7 +452,23 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
         sampled,
       }));
       return yield* run(input, Option.getOrNull(link)).pipe(
-        Effect.catchCause((c) => Effect.as(report(c), false)),
+        Effect.catchCause((cause) =>
+          Effect.gen(function* () {
+            yield* report(cause);
+            // Leave a temporary outage unconfirmed. Program reruns this same
+            // step before later deliveries, retaining the original use and token.
+            const failure = Cause.findErrorOption(cause);
+            if (
+              Cause.hasDies(cause) ||
+              Option.exists(
+                failure,
+                (error) => error._tag === "AgentsUnavailable" && error.reason._tag !== "BadRow",
+              )
+            )
+              return yield* Effect.die(new UnknownTurn());
+            return false;
+          }),
+        ),
         hidden,
       );
     }),

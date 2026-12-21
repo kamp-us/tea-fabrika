@@ -1,5 +1,5 @@
 import type { Ledger } from "@kalfa/ledger";
-import { Effect, Redacted } from "effect";
+import { Effect, Redacted, Result } from "effect";
 
 import { Agents } from "./Agents.ts";
 import * as History from "./ledger/history.ts";
@@ -122,20 +122,23 @@ export const makeHistory = Effect.fnUntraced(function* (book: Ledger["Service"],
       return session;
     }).pipe(Effect.onError(() => agents.close(id)));
   });
-  const set = Effect.fnUntraced(function* (id: SessionId, to: Selection) {
+  const set = Effect.fnUntraced(function* (id: SessionId, to: Selection, reference?: string) {
     const input = { ...to };
     const { saved } = yield* authorized({ operation: "set", id, input });
     if (saved.pending) return yield* new History.UnknownTurn();
     // The harness may have applied the model before it refused the effort.
     const changed = yield* Effect.result(agents.set(id, input));
     const current = yield* agents.session(id);
+    // The exact accepted request is evidence even if both words were unchanged.
+    const accepted = Result.isSuccess(changed) ? reference : undefined;
     if (
+      accepted !== undefined ||
       current.model.typed !== saved.session.model.typed ||
       current.effort.typed !== saved.session.effort.typed ||
       current.model.resolved !== saved.session.model.resolved ||
       current.effort.resolved !== saved.session.effort.resolved
     )
-      yield* History.configure(book, saved.revision, current);
+      yield* History.configure(book, saved.revision, current, accepted);
     yield* Effect.fromResult(changed);
     return yield* session(id);
   });

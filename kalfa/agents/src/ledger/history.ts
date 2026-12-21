@@ -62,6 +62,7 @@ const Reopened = Schema.TaggedStruct("reopened", {
   effort: Schema.NullOr(Schema.String),
 });
 const Configured = Schema.TaggedStruct("configured", {
+  accepted: Schema.optionalKey(Schema.NonEmptyString),
   model: Session.fields.model,
   effort: Session.fields.effort,
 });
@@ -190,10 +191,11 @@ export const configure = (
   book: Ledger["Service"],
   revision: Revision,
   { id, model, effort }: Session,
+  accepted?: string,
 ) =>
   commit(book, id, revision, configured(revision), {
     type: "configured",
-    body: Configured.make({ model, effort }),
+    body: Configured.make({ model, effort, ...(accepted === undefined ? {} : { accepted }) }),
   });
 
 export const claim = Effect.fnUntraced(function* (
@@ -237,6 +239,7 @@ export const read = Effect.fnUntraced(function* (book: RemoteLedger["Service"], 
       Effect.mapError(unavailable),
     );
   const turns = new Map<TurnId, Turn>();
+  const settings = new Map<string, typeof Configured.Type>();
   let initial: typeof Opened.Type | undefined;
   let session: Session | undefined;
   let active: { turn: Turn; parent: EntryId; index: number } | undefined;
@@ -274,6 +277,10 @@ export const read = Effect.fnUntraced(function* (book: RemoteLedger["Service"], 
     }
     if (Schema.is(Configured)(body)) {
       if (active || row.id !== configured(before)) return yield* bad(row);
+      if (body.accepted !== undefined) {
+        if (settings.has(body.accepted)) return yield* bad(row);
+        settings.set(body.accepted, body);
+      }
       session = { ...session, model: body.model, effort: body.effort };
       continue;
     }
@@ -314,6 +321,7 @@ export const read = Effect.fnUntraced(function* (book: RemoteLedger["Service"], 
     previous,
     session,
     turns,
+    settings,
     revision,
     pending: active?.turn.claim,
   };
