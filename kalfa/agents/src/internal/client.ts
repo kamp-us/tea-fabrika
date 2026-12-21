@@ -3,6 +3,7 @@ import {
   methods,
   ndJsonStream,
   PROTOCOL_VERSION,
+  RequestError,
   type SessionNotification,
   type SessionUpdate,
 } from "@agentclientprotocol/sdk";
@@ -24,6 +25,9 @@ import { SecureRandom } from "effect/crypto";
 
 import {
   applyUpdate,
+  CannotReopen,
+  SignedOut,
+  type Session,
   startSession,
   NotOffered,
   type Selection,
@@ -41,8 +45,21 @@ import {
 } from "../values.ts";
 import * as Options from "./options.ts";
 import * as Permission from "./permissions.ts";
+import type * as Servers from "./servers.ts";
 
-const Initialized = Schema.Struct({ protocolVersion: Schema.Literal(PROTOCOL_VERSION) });
+const Initialized = Schema.Struct({
+  protocolVersion: Schema.Literal(PROTOCOL_VERSION),
+  agentCapabilities: Schema.optionalKey(
+    Schema.Struct({
+      loadSession: Schema.optionalKey(Schema.Boolean),
+      sessionCapabilities: Schema.optionalKey(
+        Schema.Struct({
+          resume: Schema.optionalKey(Schema.NullOr(Schema.Record(Schema.String, Schema.Unknown))),
+        }),
+      ),
+    }),
+  ),
+});
 // Only these per-turn counts come from outside the stable protocol.
 const Reply = Schema.Struct({
   stopReason: StopReason,
@@ -57,15 +74,30 @@ const Reply = Schema.Struct({
   ),
 });
 
+const signedOut = (cause: unknown) => cause instanceof RequestError && cause.code === -32000;
+
 const request = <S extends Schema.ConstraintDecoder<unknown>>(
   operation: HarnessFailed["operation"],
   schema: S,
   send: () => Promise<unknown>,
 ) => {
   const failed = () => new HarnessFailed({ operation });
-  return Effect.tryPromise({ try: send, catch: failed }).pipe(
-    Effect.flatMap(Schema.decodeUnknownEffect(schema)),
-    Effect.mapError(failed),
+  return Effect.tryPromise({
+    try: send,
+    catch: (cause) => {
+      if (signedOut(cause)) return new SignedOut();
+      if (
+        operation === "reopen" &&
+        cause instanceof RequestError &&
+        (cause.code === -32002 || cause.code === -32601)
+      )
+        return new CannotReopen();
+      return failed();
+    },
+  }).pipe(
+    Effect.flatMap((answer) =>
+      Schema.decodeUnknownEffect(schema)(answer).pipe(Effect.mapError(failed)),
+    ),
   );
 };
 
@@ -135,7 +167,15 @@ const deliver = (reader: Reader, outcome: Outcome) => {
   return Queue.endUnsafe(reader);
 };
 
-export const connect = Effect.fnUntraced(function* (row: Harness, value: Open, id: SessionId) {
+export type Start = { readonly input: Open } | { readonly session: Session };
+
+export const connect = Effect.fnUntraced(function* (
+  row: Harness,
+  setup: Start,
+  id: SessionId,
+  { mcpServers, serversHash }: Servers.Snapshot,
+) {
+  const value = "input" in setup ? setup.input : setup.session;
   const rule = value.permissions;
   const { input, output } = yield* row.start(value.folder);
   let configure: ((params: SessionNotification) => void) | undefined;
@@ -152,7 +192,7 @@ export const connect = Effect.fnUntraced(function* (row: Harness, value: Open, i
   // Close the connection and wake its readers before interrupting the producers.
   const producers = yield* Scope.fork(yield* Scope.Scope);
   let closed = false;
-  const { agent } = yield* Effect.acquireRelease(
+  const { agent, signal } = yield* Effect.acquireRelease(
     Effect.try({
       try: () =>
         client()
@@ -187,21 +227,34 @@ export const connect = Effect.fnUntraced(function* (row: Harness, value: Open, i
         turns.clear();
       }),
   );
-  yield* request("initialize", Initialized, () =>
+  const { agentCapabilities } = yield* request("initialize", Initialized, () =>
     agent.request(methods.agent.initialize, { protocolVersion: PROTOCOL_VERSION }),
   );
-  const { sessionId, configOptions } = yield* request("open", Options.Opened, () =>
-    agent.request(methods.agent.session.new, {
-      cwd: value.folder,
-      mcpServers: [...value.servers],
-    }),
-  );
-
+  const params = { cwd: value.folder, mcpServers };
+  const { seed, configOptions } = yield* Effect.gen(function* () {
+    if ("input" in setup) {
+      const opened = yield* request("open", Options.Opened, () =>
+        agent.request(methods.agent.session.new, params),
+      );
+      return {
+        seed: startSession({ ...setup.input, id, remote: opened.sessionId, serversHash }),
+        configOptions: opened.configOptions,
+      };
+    }
+    const restore = { ...params, sessionId: setup.session.remote };
+    const session = methods.agent.session;
+    const send = agentCapabilities?.sessionCapabilities?.resume
+      ? () => agent.request(session.resume, restore)
+      : agentCapabilities?.loadSession
+        ? () => agent.request(session.load, restore)
+        : undefined;
+    if (!send) return yield* new CannotReopen();
+    const restored = yield* request("reopen", Options.Restored, send);
+    return { seed: setup.session, configOptions: restored.configOptions };
+  });
+  const sessionId = seed.remote;
   let offers = Options.offers(configOptions ?? []);
-  let current = Options.resolve(
-    startSession({ id, harness: value.harness, folder: value.folder }),
-    offers,
-  );
+  let current = Options.resolve(seed, offers);
   const session = () => current;
   const replace = (next: ReturnType<typeof Options.offers>) => {
     offers = next;
@@ -216,7 +269,7 @@ export const connect = Effect.fnUntraced(function* (row: Harness, value: Open, i
   // A caller can leave before its write settles. Keep the answer in wire order
   // and wait for it before looking up the next choice or sending a prompt.
   const writes = yield* Semaphore.make(1);
-  let change: Promise<Exit.Exit<void, HarnessFailed>> | undefined;
+  let change: Promise<Exit.Exit<void, HarnessFailed | SignedOut>> | undefined;
   const settled = Effect.suspend(() => {
     const reply = change;
     return reply ? Effect.promise(() => reply) : Effect.void;
@@ -227,7 +280,8 @@ export const connect = Effect.fnUntraced(function* (row: Harness, value: Open, i
       if (word === undefined) continue;
       const offered = offers[option];
       if (!offered || !Options.includes(offered, word)) return yield* new NotOffered({ option });
-      const failure = () => Exit.fail(new HarnessFailed({ operation: "set" }));
+      const failure = (cause?: unknown) =>
+        Exit.fail(signedOut(cause) ? new SignedOut() : new HarnessFailed({ operation: "set" }));
       if (closed) return yield* failure();
       const reply = agent
         .request(methods.agent.session.setConfigOption, {
@@ -248,11 +302,20 @@ export const connect = Effect.fnUntraced(function* (row: Harness, value: Open, i
     }
     return current;
   });
-  yield* choose(value);
+  const selection =
+    "input" in setup
+      ? setup.input
+      : {
+          ...(seed.model.typed === null ? {} : { model: seed.model.typed }),
+          ...(seed.effort.typed === null ? {} : { effort: seed.effort.typed }),
+        };
+  yield* choose(selection);
   const set = Effect.fnUntraced(function* (to: Selection) {
     yield* settled;
     if (closed) return yield* new NoSession();
-    return yield* choose(to);
+    return yield* choose(to).pipe(
+      Effect.catchTag("SignedOut", () => new HarnessFailed({ operation: "set" })),
+    );
   }, writes.withPermit);
 
   // ACP routes by session alone. A reader can leave while its request is still on the wire.
@@ -440,5 +503,5 @@ export const connect = Effect.fnUntraced(function* (row: Harness, value: Open, i
         (release) => release,
       ),
     );
-  return { session, set, send, answer, cancel };
+  return { session, set, send, answer, cancel, signal };
 });

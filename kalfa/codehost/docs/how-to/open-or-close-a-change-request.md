@@ -28,26 +28,23 @@ opened one in between, it reads once more and answers that one. It needs `CodeHo
 `ChangeRequests.open(repository, ask)` skips the read and opens at once. It fails `AlreadyOpen` when a live change
 request has the same source and target, and `NoSuchBranch` when either branch does not exist.
 
-## Close one, with a note
+## Close one
 
 ```ts
-const closeWithNote = (id: ChangeRequest.ChangeRequestId) =>
-  Effect.gen(function* () {
-    const note = yield* Schema.decodeUnknownEffect(Comment.Text)(
-      "Closing: the typo was fixed elsewhere.",
-    );
-    return yield* ChangeRequests.close(id, note); // Closed
-  });
+const closed = ChangeRequests.close(id); // Closed
 ```
 
-- The note is optional. With a note, `close` posts it even when the change request is already closed.
+- `close` closes a Draft or Open change request and posts nothing. One already closed answers as it is.
 - A merged change request fails `ChangeRequestEnded`. An absent one fails `NoSuchChangeRequest`.
 
 ## Close one, then note it as its own write
 
 ```ts
-const closeThenNote = (id: ChangeRequest.ChangeRequestId, note: Comment.Text) =>
+const closeThenNote = (id: ChangeRequest.ChangeRequestId) =>
   Effect.gen(function* () {
+    const note = yield* Schema.decodeUnknownEffect(Comment.Text)(
+      "Closing: the typo was fixed elsewhere.",
+    );
     const closed = yield* ChangeRequests.close(id); // Closed, no note
     const posted = yield* ChangeRequests.noteClose(id, note); // Posted
     return { closed, posted };
@@ -61,5 +58,4 @@ const closeThenNote = (id: ChangeRequest.ChangeRequestId, note: Comment.Text) =>
 
 ## After an unclear write
 
-After `WriteMayHaveApplied`, read the change request back before you write again. A `Closed` state alone does not tell
-you whether the host posted the note, and each `close` with a note may post another comment.
+After `WriteMayHaveApplied`, read the change request back before you write again.
