@@ -30,6 +30,40 @@ const shown = Stream.make(Add.make({ n: 1 }), Add.make({ n: 2 })).pipe(
 );
 ```
 
+## Declare an entry
+
+Export a declaration and its implementation together when the host needs to inspect the program before starting it.
+The declaration has four maps of Effect schemas. Give startup and each input its own list of possible direct actions.
+Use an empty list when it has none. List the operations the host must supply in `needs`.
+
+```ts
+import { Program, State } from "@kalfa/program";
+import { Effect, Schema } from "effect";
+
+const Total = State.make("total", { schema: Schema.Int, defaultValue: () => 0 });
+
+export const declaration = Program.make("counter", {
+  args: { initial: Schema.Int },
+  inputs: { add: Schema.Struct({ by: Schema.Int }).annotate({ actions: [] }) },
+  events: {},
+  outputs: { total: Schema.Int },
+  startup: { actions: [] },
+  needs: [],
+});
+
+export const implementation = Program.implement(declaration, {
+  init: ({ args }) => Total.set(args.initial),
+  inputs: { add: ({ by }) => Total.update((total) => total + by) },
+  outputs: () => Effect.map(Total, (total) => ({ total })),
+});
+```
+
+A host can read the names, types, actions and service contracts with `Program.inspect(declaration)`.
+`Program.bind({ declaration, implementation })` checks the pair and returns the callable program in a
+`Result`. Supply a journal and the declared Effect services to its stream. In this example, start with
+`{ initial: 7 }` and send `{ _tag: "add", data: { by: 3 } }` to read `{ total: 10 }`.
+Each service's Layer supplies the shared operation contract and a `call` function typed by `Program.Provider`.
+
 ## Install
 
 ```sh

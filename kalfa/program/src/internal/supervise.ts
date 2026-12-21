@@ -15,8 +15,8 @@ import { Journal } from "../Journal.ts";
 import { Restart, Stop, Supervisor, TakenOver } from "../Supervisor.ts";
 import { isTakenOver } from "./exit.ts";
 import { feedOf } from "./feed.ts";
-import type { Args, Parts } from "./parts.ts";
-import { type Labelled, mintPid, runLife } from "./process.ts";
+import type { Parts } from "./parts.ts";
+import { type Labelled, mintPid, runLife, type Start } from "./process.ts";
 import { classOf, type Defect, type Pid } from "./schemas.ts";
 import { type Hooks, rawHooks } from "./self.ts";
 import type { Message } from "./step.ts";
@@ -76,13 +76,14 @@ const defectClass = (cause: Cause.Cause<unknown>): string =>
  */
 export const runSupervised = (
   parts: Parts,
-  options: { readonly args: Args; readonly hasArgs: boolean },
+  options: Start,
   input: Stream.Stream<Message, unknown, unknown>,
   policy: Policy,
   hooks: Hooks = rawHooks(parts.name),
 ): Stream.Stream<Labelled, unknown, unknown> =>
   Stream.unwrap(
     Effect.gen(function* () {
+      yield* parts.prepare?.(options) ?? Effect.void;
       const supervisor = yield* Supervisor;
       const opened = yield* Effect.flatMap(Journal, (journal) => journal.open(hooks.journal));
       const feed = yield* feedOf(input);

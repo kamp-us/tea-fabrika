@@ -1,5 +1,7 @@
 import { type Effect, Schema } from "effect";
 
+import type { InvalidProgram } from "./declaration.ts";
+import type { Start } from "./process.ts";
 import type { Body, Message } from "./step.ts";
 import type { Policy } from "./supervise.ts";
 
@@ -15,6 +17,8 @@ export interface Parts {
   readonly output: ((given: object) => Effect.Effect<unknown, unknown, unknown>) | undefined;
   /** The schema of what the program shows, kept so a page decodes it and the code that writes `shown` entries encodes it. */
   readonly outputs: Schema.Top | undefined;
+  /** The checks a declared entry needs before a life starts or resumes. */
+  readonly prepare?: ((start: Start) => Effect.Effect<void, InvalidProgram>) | undefined;
 }
 
 const registry = new WeakMap<object, Parts>();
