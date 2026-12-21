@@ -1,15 +1,15 @@
 import { expect, expectTypeOf, it } from "@effect/vitest";
 import { EntryId, Ledger, type LedgerAdmission, type NewEntry } from "@kalfa/ledger";
 import * as Memory from "@kalfa/ledger/memory";
-import { runsFor } from "@kalfa/quality/vitest";
 import { Effect, Layer, Result, Schema } from "effect";
 
+import { check } from "./InboxLedger.test-support.ts";
 import { ProcessLedger } from "./ledger.ts";
 import { goodNames, pick } from "./Process.test-support.ts";
 import { names, signals } from "./ProcessLedger.signals.test-support.ts";
 
 const draw = { base: goodNames, signal: pick(["kill", "shutdown"]) };
-const depth = { arbitrary: { runs: runsFor({ fast: 6, full: 30 }) } };
+const depth = check(30);
 const fresh = () => EntryId.make(crypto.randomUUID());
 const install = (check: ProcessLedger.MayStop) =>
   Ledger.pipe(
