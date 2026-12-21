@@ -216,7 +216,8 @@ build.
 - **Deliveries.** With `layerWithDeliveries({ repository, settings })`, the repository listener can bring the next read
   forward for every active reader. Each reader finishes its current read and honors recovery waits. Several deliveries
   can share a read. Polling continues even if every delivery is lost. Only the GitHub read supplies the answer.
-- **Waiting.** A run with status `waiting` gives `HostWaiting` at its `updated_at`. CI keeps its slot and branch.
+- **Waiting.** A run with status `waiting` gives `HostWaiting` at its `updated_at`. The branch stays. A build CI already admitted
+  keeps its slot. A build GitHub started can wait at the gate before CI admits it.
   A run with status `queued`, `pending` or `requested` gives no answer yet.
 - **Running.** A run `in_progress` is a running build from GitHub's start of its latest attempt, or from the run's
   creation when GitHub sends no start. That time never moves while the build runs, so `list` and `changes` give the same.
