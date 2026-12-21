@@ -102,6 +102,8 @@ catalog:
   # A minor bump moves this, every @effect/* above and in `overrides`, and `catalogs.peers` in one pull request.
   effect: 4.2.1
   esbuild: 0.28.2
+  # Read esbuild source maps in the OS compiler check.
+  "@jridgewell/trace-mapping": 0.3.31
   fast-check: 4.10.2
   pure-rand: 8.4.2
   # The markdown reader (kalfa/markdown): micromark, the CommonMark parser remark

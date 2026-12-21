@@ -216,6 +216,9 @@ catalogs:
     '@effect/vitest':
       specifier: 4.2.1
       version: 4.2.1
+    '@jridgewell/trace-mapping':
+      specifier: 0.3.31
+      version: 0.3.31
     '@manti-ui/react':
       specifier: 0.13.0
       version: 0.13.0
@@ -1554,6 +1557,9 @@ importers:
 
   kalfa/os:
     dependencies:
+      '@jridgewell/trace-mapping':
+        specifier: 'catalog:'
+        version: 0.3.31
       '@kalfa/cli':
         specifier: workspace:*
         version: link:../cli

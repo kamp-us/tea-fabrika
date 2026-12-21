@@ -1,6 +1,7 @@
 import { findPackageJSON } from "node:module";
 import { pathToFileURL } from "node:url";
 
+import { eachMapping, TraceMap } from "@jridgewell/trace-mapping";
 import * as Hidden from "@kalfa/diagnostics/Hidden";
 import { Effect, FileSystem, Path, Redacted, Schema } from "effect";
 import { Digest } from "effect/crypto";
@@ -26,7 +27,13 @@ const wrapper = "<stdin>";
 const settingsFor = (target: string) =>
   ["neutral", "esm", true, true, target, "{}", ["module", "main"], []] as const;
 
-const compile = (directory: string, source: string, settings: ReturnType<typeof settingsFor>) => {
+const compile = (
+  directory: string,
+  filename: string,
+  specifier: string,
+  source: string,
+  settings: ReturnType<typeof settingsFor>,
+) => {
   const [platform, format, bundle, treeShaking, target, tsconfigRaw, mainFields, conditions] =
     settings;
   return Effect.tryPromise({
@@ -45,19 +52,97 @@ const compile = (directory: string, source: string, settings: ReturnType<typeof 
         write: false,
         metafile: true,
         logLevel: "silent",
+        // Map warnings to emitted code. The map and its output filename never enter the version.
+        sourcemap: "external",
+        outfile: "program-version.js",
+        allowOverwrite: true,
+        plugins: [
+          {
+            name: "entry-url",
+            setup(plugin) {
+              plugin.onResolve({ filter: /^\.\// }, (args) => {
+                if (args.importer !== wrapper || args.path !== specifier) return;
+                return plugin.resolve(`./${filename}`, { resolveDir: directory, kind: args.kind });
+              });
+            },
+          },
+        ],
         logOverride: {
           "unsupported-dynamic-import": "warning",
           "unsupported-require-call": "warning",
+          "indirect-require": "warning",
+          "empty-glob": "warning",
         },
       }),
     catch: (cause) => failure("build", cause),
   });
 };
 
+type Build = Effect.Success<ReturnType<typeof compile>>;
 type Edge = readonly [kind: Esbuild.ImportKind, target: number];
-type Module = readonly [file: string, edges: ReadonlyArray<Edge>];
+type ModuleFormat = Esbuild.Metafile["inputs"][string]["format"];
+type Module = readonly [file: string, format: ModuleFormat, edges: ReadonlyArray<Edge>];
 
-const graph = Effect.fnUntraced(function* (build: Effect.Success<ReturnType<typeof compile>>) {
+const warningIds = new Set([
+  "unsupported-dynamic-import",
+  "unsupported-require-call",
+  "indirect-require",
+  "empty-glob",
+  "import-is-undefined",
+]);
+
+const utf16Column = (line: string, byteOffset: number) =>
+  Buffer.from(line).subarray(0, byteOffset).toString().length;
+
+const validateWarnings = Effect.fnUntraced(function* (build: Build) {
+  const path = yield* Path.Path;
+  const warnings = build.warnings.filter(({ id }) => warningIds.has(id));
+  if (warnings.length === 0) return;
+  const mapFile = build.outputFiles.find(({ path }) => path.endsWith(".map"));
+  if (mapFile === undefined)
+    return yield* failure("build", new Error("Missing compiler source map"));
+  const map = yield* Effect.try({
+    try: () => new TraceMap(mapFile.text),
+    catch: (cause) => failure("build", cause),
+  });
+
+  const unlocated = [];
+  const locations = new Map<
+    string,
+    Array<{
+      readonly warning: Esbuild.Message;
+      readonly first: number;
+      readonly last: number;
+    }>
+  >();
+  for (const warning of warnings) {
+    const location = warning.location;
+    if (location === null || location.file === wrapper) {
+      unlocated.push(warning);
+      continue;
+    }
+    const key = JSON.stringify([path.normalize(location.file), location.line]);
+    const position = {
+      warning,
+      first: utf16Column(location.lineText, location.column),
+      last: utf16Column(location.lineText, location.column + location.length),
+    };
+    const line = locations.get(key);
+    if (line === undefined) locations.set(key, [position]);
+    else line.push(position);
+  }
+  const incomplete = new Set(unlocated);
+  eachMapping(map, ({ source, originalLine, originalColumn }) => {
+    if (source === null || originalColumn === null) return;
+    const key = JSON.stringify([path.normalize(source), originalLine]);
+    for (const { first, last, warning } of locations.get(key) ?? []) {
+      if (originalColumn >= first && originalColumn < last) incomplete.add(warning);
+    }
+  });
+  if (incomplete.size > 0) return yield* failure("build", [...incomplete]);
+});
+
+const graph = Effect.fnUntraced(function* (build: Build) {
   const { inputs, outputs } = build.metafile;
   const entry = inputs[wrapper]?.imports[0]?.path;
   if (entry === undefined || inputs[entry]?.format !== "esm") {
@@ -90,16 +175,7 @@ const graph = Effect.fnUntraced(function* (build: Effect.Success<ReturnType<type
     for (const importer of importers.get(file) ?? []) retained.add(importer);
   }
 
-  const incomplete = build.warnings.filter(
-    (warning) =>
-      (warning.id === "unsupported-dynamic-import" ||
-        warning.id === "unsupported-require-call" ||
-        warning.id === "import-is-undefined") &&
-      (warning.location === null ||
-        warning.location.file === wrapper ||
-        retained.has(warning.location.file)),
-  );
-  if (incomplete.length > 0) return yield* failure("build", incomplete);
+  yield* validateWarnings(build);
 
   // File keys locate inputs for this build. Ordered module numbers cross the hash boundary.
   const files = [entry];
@@ -110,7 +186,9 @@ const graph = Effect.fnUntraced(function* (build: Effect.Success<ReturnType<type
     if (input === undefined) return yield* failure("build", new Error("Missing resolved input"));
     const edges: Array<Edge> = [];
     for (const edge of input.imports) {
-      if (edge.external || inputs[edge.path] === undefined) return yield* failure("build", edge);
+      // The output import list and mapped warnings already check unresolved external code.
+      if (edge.external) continue;
+      if (inputs[edge.path] === undefined) return yield* failure("build", edge);
       if (!retained.has(edge.path)) continue;
       const number = numbers.get(edge.path) ?? files.length;
       if (number === files.length) {
@@ -119,7 +197,7 @@ const graph = Effect.fnUntraced(function* (build: Effect.Success<ReturnType<type
       }
       edges.push([edge.kind, number]);
     }
-    modules.push([file, edges]);
+    modules.push([file, input.format, edges]);
   }
   if (files.length !== retained.size)
     return yield* failure("build", new Error("Disconnected build input"));
@@ -146,7 +224,7 @@ const moduleRows = Effect.fnUntraced(function* (directory: string, modules: Read
   if (entry === undefined) return yield* failure("build", new Error("Missing entry input"));
   const own = yield* lookup(path.resolve(directory, entry[0]));
 
-  return yield* Effect.forEach(modules, ([file, edges]) =>
+  return yield* Effect.forEach(modules, ([file, moduleFormat, edges]) =>
     Effect.gen(function* () {
       const filename = path.resolve(directory, file);
       const manifest = yield* lookup(filename);
@@ -156,7 +234,7 @@ const moduleRows = Effect.fnUntraced(function* (directory: string, modules: Read
         .readFile(filename)
         .pipe(Effect.mapError((cause) => failure("input", cause)));
       const hash = yield* digest.digestHex(Digest.sha256, bytes);
-      if (manifest === own) return [["own", name], hash, edges] as const;
+      if (manifest === own) return [["own", name], moduleFormat ?? null, hash, edges] as const;
       if (manifest === undefined)
         return yield* failure("input", new Error("Dependency has no package identity"));
 
@@ -168,7 +246,12 @@ const moduleRows = Effect.fnUntraced(function* (directory: string, modules: Read
         );
         packages.set(manifest, dependency);
       }
-      return [["dependency", dependency.name, dependency.version, name], hash, edges] as const;
+      return [
+        ["dependency", dependency.name, dependency.version, name],
+        moduleFormat ?? null,
+        hash,
+        edges,
+      ] as const;
     }),
   );
 });
@@ -190,9 +273,11 @@ export const buildProgram = Effect.fnUntraced(function* (options: {
   const digest = yield* Digest.Digest;
   const entry = path.resolve(options.entry);
   const directory = path.dirname(entry);
-  const reexport = `export { declaration, implementation } from ${JSON.stringify(`./${path.basename(entry)}`)};\n`;
+  const filename = path.basename(entry);
+  const specifier = `./${encodeURIComponent(filename)}`;
+  const reexport = `export { declaration, implementation } from ${JSON.stringify(specifier)};\n`;
   const settings = settingsFor(options.target);
-  const build = yield* compile(directory, reexport, settings);
+  const build = yield* compile(directory, filename, specifier, reexport, settings);
   const modules = yield* graph(build);
   const rows = yield* moduleRows(directory, modules);
   const tuple = [format, ["esbuild", Esbuild.version], settings, rows] as const;
