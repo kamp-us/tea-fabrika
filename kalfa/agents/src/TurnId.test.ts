@@ -319,6 +319,49 @@ it.effect.prop(
 );
 
 it.effect.prop(
+  "I7 a stream that returns after the last reader left gets the remaining updates",
+  inputs,
+  ({ n, text, id }) =>
+    Effect.gen(function* () {
+      for (const reason of ["end_turn", "cancelled"]) {
+        const held = hold();
+        const p = peer(n, [...handshake(n), held.receive]);
+        yield* Effect.gen(function* () {
+          const agents = yield* Agents;
+          const session = yield* agents.open(options(n));
+          const input = { id, text };
+          const first = yield* Effect.forkChild(agents.prompt(session.id, input), now);
+          const wire = yield* held.wire;
+          yield* Fiber.interrupt(first);
+          wire.notify(usage(n));
+          yield* Effect.yieldNow;
+          expect(yield* agents.session(session.id)).toStrictEqual(session);
+
+          const stream = agents.turn(session.id, input);
+          const retry = yield* Effect.forkChild(Stream.runCollect(stream), now);
+          const updates: SessionUpdate[] = [
+            usage(n + 1),
+            { sessionUpdate: "agent_message_chunk", content: { type: "text", text } },
+          ];
+          wire.notify(usage(n + 2), "foreign");
+          for (const update of updates) wire.notify(update);
+          wire.respond({ stopReason: reason });
+          const end = { _tag: "ended", turn: id, reason, usage: { tokens: null }, answer: null };
+          expect(yield* Fiber.join(retry)).toStrictEqual([
+            ...updates.map((update) => ({ _tag: "update", turn: id, update })),
+            end,
+          ]);
+          expect(yield* Stream.runCollect(stream)).toStrictEqual([end]);
+          expect(p.calls.slice(2)).toStrictEqual([request(p.remote, text)]);
+          expect(p.notifications).toStrictEqual([
+            { method: "session/cancel", params: { sessionId: p.remote } },
+          ]);
+        }).pipe(Effect.provide(layer({ first: p.row })));
+      }
+    }),
+);
+
+it.effect.prop(
   "I6 a failed send stays failed and closing releases every reader",
   inputs,
   ({ n, text, id }) =>
