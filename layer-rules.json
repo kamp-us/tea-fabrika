@@ -634,7 +634,7 @@
       "name": "kalfa-identity",
       "layer": 2,
       "paths": ["kalfa/identity/src"],
-      "imports": ["kalfa-ledger"]
+      "imports": ["kalfa-ledger", "kalfa-program"]
     },
     {
       "name": "kalfa-ledger-cloudflare",
