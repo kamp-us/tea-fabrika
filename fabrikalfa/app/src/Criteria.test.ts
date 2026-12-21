@@ -361,6 +361,51 @@ it.effect.prop(
         open(2, words),
         open(3, words),
       ]);
+      const reworded = words + "!";
+      const others = [open(2, words), open(3, words)];
+      for (const [index, state] of ["met", "dropped"].entries()) {
+        const target = { ...first, opening: 5 + index };
+        const proofOfChange = { ...proof(target, id), version: 4 };
+        const line = open(1, reworded, target.opening, 4);
+        const answered =
+          state === "met"
+            ? { ...line, state, evidence: [proofOfChange] }
+            : { ...line, state, person: "author", reason: "removed" };
+        const revision = 10 + index * 2;
+        const answer = { _tag: "remaining", remaining: { ticket: 1, revision, criteria: others } };
+        const submit = (source: typeof offline) =>
+          state === "met"
+            ? api.meet(state, target, proofOfChange, source)
+            : api.drop(state, target);
+        expect(yield* submit(verified(proofOfChange, reworded))).toEqual(answer);
+        expect(yield* api.brief()).toEqual({
+          ...before,
+          revision,
+          criteria: [answered, ...others],
+        });
+        const saved = yield* api.rows;
+        expect(saved.at(-1)?.body).toMatchObject({
+          revision,
+          result: answer,
+          mutation:
+            state === "met"
+              ? { _tag: "meet", ...target, evidence: proofOfChange }
+              : { _tag: "drop", ...target, reason: "removed" },
+        });
+        expect(yield* api.reopen("again-" + state, target)).toEqual({
+          _tag: "reopened",
+          ticket: 1,
+          revision: revision + 1,
+          opening: target.opening + 1,
+        });
+        expect(yield* submit(offline)).toEqual(answer);
+        expect(yield* api.brief()).toEqual({
+          ...before,
+          revision: revision + 1,
+          criteria: [open(1, reworded, target.opening + 1, 4), ...others],
+        });
+        expect((yield* api.rows).slice(0, -1)).toEqual(saved);
+      }
       expect((yield* api.rows).slice(0, 3)).toEqual(history);
     }),
   depth,
