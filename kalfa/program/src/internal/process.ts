@@ -495,6 +495,8 @@ export const bootLife = (
         case "ok":
           return outputs(last.delivery.id);
         case "refused":
+          // A lost confirmation can replay a successful last step. Its saved answer still owns the output.
+          if (live.getState().finished === last.delivery.id) return outputs(last.delivery.id);
           return Effect.succeed([
             { _tag: "refused", answers: last.delivery.id, cause: last.cause } as const,
           ]);
