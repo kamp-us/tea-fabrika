@@ -7,16 +7,26 @@ import {
   type RemoteLedger,
   Revision,
 } from "@kalfa/ledger";
-import { Cause, type Duration, Effect, ErrorReporter, Option, Queue, Result, Schema } from "effect";
+import {
+  Cause,
+  type Duration,
+  Effect,
+  ErrorReporter,
+  Option,
+  Queue,
+  Result,
+  Schema,
+  Stream,
+} from "effect";
 
 import { LiveNameAdmission } from "../InboxLedger.ts";
 import type { ProgramUnavailable } from "../JournalLedger.ts";
 import * as facts from "./facts.ts";
-import { inboxOf, processesOf, readFacts, unavailable } from "./ledgerFacts.ts";
+import { factsIn, inboxOf, processesOf, unavailable } from "./ledgerFacts.ts";
 import { scopedId } from "./ledgerInbox.ts";
+import { type Event, History, type Notice, readSignals, signalsIn } from "./ledgerSignalHistory.ts";
 import type { SignalRecipient } from "./registry.ts";
 import type { Down, Exit, Name } from "./schemas.ts";
-import { type Event, History, type Notice, readSignals, signalsIn } from "./signalHistory.ts";
 import { SIGNALS } from "./streams.ts";
 
 type Ledger = RemoteLedger["Service"];
@@ -45,14 +55,15 @@ const route = (self: SignalRecipient, queue: Queue.Queue<Mail>, notice: Notice) 
 /** Retry the same inbox id, preserving order. Only the separate writer waits on admission. */
 const write = (ledger: Ledger, self: SignalRecipient, mail: Mail, recheck: Duration.Duration) =>
   Effect.gen(function* () {
-    const { id, source, body } = mail;
+    const { source, body } = mail;
+    let id = mail.id;
     const type = body._tag === "down" ? "down:" + self.id : "exit:" + self.pid;
-    const append = ledger.append(inboxOf(self.name), id, {
-      type,
-      body,
-      metadata: { signal: { stream: source.stream, id: source.id } },
-    });
     for (;;) {
+      const append = ledger.append(inboxOf(self.name), id, {
+        type,
+        body,
+        metadata: { signal: { stream: source.stream, id: source.id } },
+      });
       const result = yield* Effect.result(append);
       if (Result.isSuccess(result)) return;
       const error = result.failure;
@@ -62,11 +73,39 @@ const write = (ledger: Ledger, self: SignalRecipient, mail: Mail, recheck: Durat
         error.reason === "no process"
       )
         return;
+      // A legal app send may already own any candidate id. Ledger compares type
+      // and body on replay, so the same walk always reaches the original delivery.
+      if (error._tag === "IdReused") {
+        id = child(EntryName.make("signal"), id);
+        continue;
+      }
       yield* ErrorReporter.report(Cause.fail(error));
-      if (error._tag === "BadRow" || error._tag === "IdReused") return yield* Effect.never;
+      if (error._tag === "BadRow") return yield* Effect.never;
       yield* Effect.sleep(recheck);
     }
   });
+
+const factTypes: ReadonlySet<string> = new Set(facts.TYPES);
+
+/** A wait wakes on every revision, including unrelated entries. Validate only
+ * Program facts but advance the reader over every row in the complete prefix. */
+const readPeer = Effect.fnUntraced(function* (
+  ledger: Ledger,
+  process: Name,
+  prefix: readonly Entry[],
+) {
+  const stream = processesOf(process);
+  const after = prefix.at(-1)?.revision ?? Revision.make(0);
+  const suffix = yield* unavailable(Stream.runCollect(ledger.read(stream, after)));
+  const entries = [...prefix, ...suffix];
+  const checked = factsIn(
+    entries.filter((e) => factTypes.has(e.type)),
+    process,
+    stream,
+  );
+  if (Result.isFailure(checked)) return yield* Effect.die(new Error(checked.failure));
+  return entries;
+});
 
 /** Keep validated prefixes, but read only the suffix of each relevant stream after a wake. */
 const scanOn = (
@@ -86,8 +125,7 @@ const scanOn = (
     const reads = yield* Effect.forEach(peers, (process) =>
       Effect.gen(function* () {
         const prefix = prefixes.get(process) ?? [];
-        const read = yield* readFacts(ledger, process, processesOf(process), prefix);
-        return { process, prefix, entries: read.entries };
+        return { process, prefix, entries: yield* readPeer(ledger, process, prefix) };
       }),
     );
     // A death can land on an earlier stream between two reads. Complete each stream
@@ -98,12 +136,7 @@ const scanOn = (
       seen = Math.max(seen, read.entries.at(-1)?.position ?? 0);
       if (seen >= last) break;
       const { process } = read;
-      read.entries = (yield* readFacts(
-        ledger,
-        process,
-        processesOf(process),
-        read.entries,
-      )).entries;
+      read.entries = yield* readPeer(ledger, process, read.entries);
     }
     // A new unlink can precede an exit we just read. Defer everything from that operation onward.
     const next = reads.length === 0 ? undefined : (yield* readSignals(ledger, head))[0];
@@ -114,6 +147,7 @@ const scanOn = (
       const accepted = read.entries.filter((entry) => entry.position < through);
       prefixes.set(process, accepted);
       for (const entry of accepted.slice(prefix.length)) {
+        if (!factTypes.has(entry.type)) continue;
         rows.push({ entry, process, fact: Option.getOrThrow(facts.decode(entry.body)) });
       }
     }
@@ -147,8 +181,11 @@ export const receiveSignals = (ledger: Ledger, recheck: Duration.Duration, self:
   Effect.gen(function* () {
     const queue = yield* Queue.make<Mail>();
     yield* Effect.forkChild(
-      Effect.forever(
-        Effect.flatMap(Queue.take(queue), (mail) => write(ledger, self, mail, recheck)),
+      Effect.andThen(
+        self.ready,
+        Effect.forever(
+          Effect.flatMap(Queue.take(queue), (mail) => write(ledger, self, mail, recheck)),
+        ),
       ),
     );
     const scan = scanOn(ledger, self, queue, recheck);

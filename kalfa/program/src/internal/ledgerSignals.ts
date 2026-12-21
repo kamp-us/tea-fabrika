@@ -5,9 +5,6 @@ import { SecureRandom } from "effect/crypto";
 import type { ProgramUnavailable } from "../JournalLedger.ts";
 import { readFacts, unavailable } from "./ledgerFacts.ts";
 import { scopedId } from "./ledgerInbox.ts";
-import { receiveSignals } from "./receiveSignals.ts";
-import type { CallOptions, Signals } from "./registry.ts";
-import { type Id, type Name, type Pid, Ref } from "./schemas.ts";
 import {
   bound,
   decodeSignal,
@@ -15,7 +12,10 @@ import {
   ownerOf,
   readSignals,
   type Sender,
-} from "./signalHistory.ts";
+} from "./ledgerSignalHistory.ts";
+import { receiveSignals } from "./ledgerSignalReader.ts";
+import type { CallOptions, Signals } from "./registry.ts";
+import { type Id, type Name, type Pid, Ref } from "./schemas.ts";
 import { SIGNALS } from "./streams.ts";
 
 type Ledger = RemoteLedger["Service"];
@@ -30,6 +30,8 @@ const first = Effect.fnUntraced(function* (ledger: Ledger, id: EntryId) {
   return row.body;
 });
 
+const requestKind = (op: Operation) => (op._tag === "noproc" ? "exit" : op._tag);
+
 /** A concurrent proposal may have won with another ref. Recover the original even if the reply was lost. */
 const save = Effect.fnUntraced(function* (
   ledger: Ledger,
@@ -43,7 +45,8 @@ const save = Effect.fnUntraced(function* (
   if (Result.isSuccess(result)) return { body, position: result.success.position };
   const entry = (yield* readSignals(ledger)).find((e) => e.id === id);
   const kept = entry && decodeSignal(entry);
-  if (kept?.body._tag === body._tag) return { body: kept.body, position: kept.entry.position };
+  if (kept && requestKind(kept.body) === requestKind(body))
+    return { body: kept.body, position: kept.entry.position };
   return yield* unavailable(Effect.fail(result.failure));
 });
 
@@ -55,24 +58,19 @@ export const signalsOn = (
   registry: Effect.Effect<readonly Registered[], ProgramUnavailable>,
 ): Signals => ({
   receive: (self) => receiveSignals(ledger, recheck, self),
-  controls: ({ lookup, requestOf }) => {
-    const local = (
-      caller: NonNullable<CallOptions["caller"]>,
-      monitor = false,
-    ): Effect.Effect<ProcessSender> =>
-      Effect.suspend(() => {
-        const own = lookup(caller);
-        if (!own) return Effect.die(new Error("the caller is not a local process"));
-        if (monitor && !own.readsDown)
-          return Effect.die(new Error("the caller does not read Process.Down"));
-        return Effect.succeed({ _tag: "process", name: caller.name, pid: caller.pid, id: own.id });
-      });
+  controls: ({ lookup, requestOf, watcherOf, linkerOf, foreignRef }) => {
+    const from = (caller: NonNullable<CallOptions["caller"]>, id: Id): ProcessSender => ({
+      _tag: "process",
+      name: caller.name,
+      pid: caller.pid,
+      id,
+    });
     const key = (kind: string, options: CallOptions) =>
       scopedId(kind, requestOf(options), EntryId.make("request"));
     return {
       monitor: (target, options) =>
         Effect.gen(function* () {
-          const sender = yield* local(options.caller, true);
+          const sender = from(options.caller, yield* watcherOf(options.caller, target));
           const id = key("monitor", options);
           const kept = yield* first(ledger, id);
           const body =
@@ -91,14 +89,13 @@ export const signalsOn = (
         Effect.gen(function* () {
           const owner = yield* ownerOf(ledger, ref);
           if (owner === undefined) return;
-          const sender = yield* local(caller);
-          if (sender.id !== owner)
-            return yield* Effect.die(new Error("another watcher owns this ref"));
+          if (lookup(caller)?.id !== owner) return yield* foreignRef(caller, ref);
+          const sender = from(caller, owner);
           yield* save(ledger, fresh(), { _tag: "demonitor", ref }, sender);
         }).pipe(Effect.orDie),
       link: (process, caller) =>
         Effect.gen(function* () {
-          const sender = yield* local(caller);
+          const sender = from(caller, yield* linkerOf("program.link", caller));
           const { position } = yield* save(ledger, fresh(), { _tag: "link", process }, sender);
           const pid = bound((yield* readFacts(ledger, process)).entries, process, position);
           return pid === undefined
@@ -107,7 +104,7 @@ export const signalsOn = (
         }).pipe(Effect.orDie),
       unlink: (pid, caller) =>
         Effect.gen(function* () {
-          const sender = yield* local(caller);
+          const sender = from(caller, yield* linkerOf("program.unlink", caller));
           yield* save(ledger, fresh(), { _tag: "unlink", pid }, sender);
         }).pipe(Effect.orDie),
       exit: (pid, signal, options) =>
@@ -126,7 +123,11 @@ export const signalsOn = (
                 };
           if ((yield* first(ledger, id)) !== undefined) return;
           const target = (yield* registry).find((life) => life.pid === pid);
-          if (!target) return;
+          if (!target) {
+            // A no-op and a concurrent real exit must compete for the same receipt.
+            yield* save(ledger, id, { _tag: "noproc", pid }, sender);
+            return;
+          }
           yield* save(
             ledger,
             id,

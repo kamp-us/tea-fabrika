@@ -138,6 +138,8 @@ interface Entry {
   stopping: Ended | undefined;
   /** The pid whose `started` fact was sent, from just before it was sent until its `exited` is: a life ended in between owes its end too. */
   sent: Pid | undefined;
+  /** A link made during replay exposes the boot pid even before its first ready fact. */
+  linked?: Pid;
 }
 
 /** One pid from its start until it ends: whose life it is, and the pids it is linked to. */
@@ -202,6 +204,7 @@ export interface SignalRecipient {
   readonly name: Name;
   readonly id: Id;
   readonly pid: Pid;
+  readonly ready: Effect.Effect<void>;
   readonly arrive: (
     arrival: Arrival<Ended>,
     from: Pid | undefined,
@@ -213,9 +216,13 @@ export interface Signals {
   readonly receive: (recipient: SignalRecipient) => Effect.Effect<void>;
   readonly controls: (local: {
     readonly requestOf: (options: CallOptions) => string;
-    readonly lookup: (
+    readonly lookup: (caller: Caller) => { readonly id: Id } | undefined;
+    readonly watcherOf: (caller: Caller, target: Observed) => Effect.Effect<Id>;
+    readonly linkerOf: (
+      call: "program.link" | "program.unlink",
       caller: Caller,
-    ) => { readonly id: Id; readonly readsDown: boolean } | undefined;
+    ) => Effect.Effect<Id>;
+    readonly foreignRef: (caller: Caller, ref: Ref) => Effect.Effect<never>;
   }) => Pick<Registry, "monitor" | "demonitor" | "link" | "unlink" | "exit">;
 }
 
@@ -501,16 +508,17 @@ export const makeRegistry = (
         let cursor = 0;
 
         /**
-         * Tells the port that `pid` ended, when its `started` was sent. A failure is reported and changes nothing: the life is over already,
+         * Tells the port that `pid` ended when it was published by a ready fact or a link during replay. A failure is reported and changes nothing: the life is over already,
          * and its name ends as it would have.
          */
         const tellEnd = (pid: Pid | undefined, reason: Ended, down = false): Effect.Effect<void> =>
           Effect.suspend(() => {
-            if (pid === undefined || entry.sent !== pid) {
+            if (pid === undefined || (entry.sent !== pid && entry.linked !== pid)) {
               return Effect.void;
             }
 
             entry.sent = undefined;
+            delete entry.linked;
 
             return facts
               .exited(child.name, {
@@ -556,6 +564,7 @@ export const makeRegistry = (
           });
 
         let receiver: Fiber.Fiber<void> | undefined;
+        let admitted: Deferred.Deferred<void> | undefined;
         const stopReceiver = Effect.suspend(() => {
           const running = receiver;
           receiver = undefined;
@@ -564,11 +573,13 @@ export const makeRegistry = (
         const receive = (pid: Pid) =>
           Effect.gen(function* () {
             if (adapter === undefined) return;
+            admitted = yield* Deferred.make<void>();
             receiver = yield* Effect.forkIn(
               adapter.receive({
                 name: child.name,
                 id,
                 pid,
+                ready: Deferred.await(admitted),
                 arrive: (arrival, from, trap) =>
                   locked(
                     Effect.suspend(() =>
@@ -594,7 +605,7 @@ export const makeRegistry = (
                 pids.set(pid, { entry, links: new Set() });
                 return Effect.void;
               }),
-            ),
+            ).pipe(Effect.andThen(Effect.uninterruptible(receive(pid)))),
           stopping: () => detaching || entry.closed || (saved !== undefined && !ready),
           resume: exclusive
             ? (revision) => {
@@ -635,7 +646,12 @@ export const makeRegistry = (
                   }),
                 ),
               ),
-              Effect.andThen(Effect.uninterruptible(receive(pid))),
+              Effect.andThen(
+                Effect.suspend(() =>
+                  admitted === undefined ? Effect.void : Deferred.succeed(admitted, undefined),
+                ),
+              ),
+              Effect.asVoid,
             ),
           // The pid ended on a defect: its reason is written now, before the policy is asked, and its end is told. Before its first ready
           // life a name stays `starting`, whatever its init's deaths and its policy's answers.
@@ -1062,12 +1078,12 @@ export const makeRegistry = (
       });
 
     /** The caller's own pid in the table: a caller this place does not run, such as a raw run call, is a defect. */
+    const noCaller = (call: string, caller: Caller) =>
+      Effect.die(new Error(`${call}: ${caller.name} is not a process this place runs`));
     const ownOf = (call: string, caller: Caller): Effect.Effect<Linked> => {
       const own = pids.get(caller.pid);
 
-      return own === undefined
-        ? Effect.die(new Error(`${call}: ${caller.name} is not a process this place runs`))
-        : Effect.succeed(own);
+      return own === undefined ? noCaller(call, caller) : Effect.succeed(own);
     };
 
     const link = (name: Name, caller: Caller): Effect.Effect<LinkAnswer> =>
@@ -1114,6 +1130,34 @@ export const makeRegistry = (
         }),
       );
 
+    const watcherOf = (caller: Caller, observed: Observed) =>
+      Effect.gen(function* () {
+        const name = typeof observed === "string" ? observed : observed.name;
+        const watcher = lookup(caller);
+
+        if (watcher === undefined) {
+          return yield* Effect.die(
+            new Error(
+              `program ${caller.name}: a process with no name in the table cannot monitor ${name}`,
+            ),
+          );
+        }
+
+        if (!watcher.readsDown) {
+          return yield* Effect.die(
+            new Error(
+              `program ${watcher.program}: its inputs do not list Process.Down, so it cannot monitor ${name}`,
+            ),
+          );
+        }
+
+        return watcher;
+      });
+    const foreignRef = (caller: Caller, ref: Ref) =>
+      Effect.die(
+        new Error(`process ${caller.name} cannot stop monitor ${ref}: another process made it`),
+      );
+
     /**
      * Binds a monitor to the live pid of `name`, for the caller's start of its name, or, with no live pid, puts `noproc` in the caller's mailbox
      * at once. A caller with no name in the table, a raw run call, or whose program cannot read a down message dies here, where the mistake is.
@@ -1128,24 +1172,7 @@ export const makeRegistry = (
             return first;
           }
 
-          const watcher = lookup(options.caller);
-
-          if (watcher === undefined) {
-            return yield* Effect.die(
-              new Error(
-                `program ${options.caller.name}: a process with no name in the table cannot monitor ${name}`,
-              ),
-            );
-          }
-
-          if (!watcher.readsDown) {
-            return yield* Effect.die(
-              new Error(
-                `program ${watcher.program}: its inputs do not list Process.Down, so it cannot monitor ${name}`,
-              ),
-            );
-          }
-
+          const watcher = yield* watcherOf(options.caller, observed);
           const ref = yield* mintRef;
           const target = table.get(name);
 
@@ -1171,11 +1198,7 @@ export const makeRegistry = (
           const watcher = lookup(options.caller);
 
           return monitors.remove(ref, watcher) === "other"
-            ? Effect.die(
-                new Error(
-                  `process ${options.caller.name} cannot stop monitor ${ref}: another process made it`,
-                ),
-              )
+            ? foreignRef(options.caller, ref)
             : Effect.void;
         }),
       );
@@ -1293,12 +1316,17 @@ export const makeRegistry = (
       restore,
       ...adapter.controls({
         requestOf,
-        lookup: (caller) => {
-          const entry = lookup(caller);
-          return entry === undefined
-            ? undefined
-            : { id: entry.start.id, readsDown: entry.readsDown };
-        },
+        lookup: (caller) => lookup(caller)?.start,
+        foreignRef,
+        watcherOf: (caller, target) =>
+          Effect.map(watcherOf(caller, target), (entry) => entry.start.id),
+        linkerOf: (call, caller) =>
+          Effect.suspend(() => {
+            const entry = lookup(caller);
+            if (!entry) return noCaller(call, caller);
+            if (call === "program.link" && entry.sent !== caller.pid) entry.linked = caller.pid;
+            return Effect.succeed(entry.start.id);
+          }),
       }),
     };
   });

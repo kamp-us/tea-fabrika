@@ -48,7 +48,7 @@ const encoder = new TextEncoder();
 const NAME_LIMIT = 209;
 
 /**
- * The entry id of a send: outside a program the caller's id exactly, which must be an entry id; inside one, `send:<base64url of the sender's
+ * The first candidate id of a send: outside a program the caller's id exactly, which must be an entry id; inside one, `send:<base64url of the sender's
  * name>:<key>`, since a key is unique within one process only. A long name is carried in parts, each a `child`, which hashes what does not fit.
  */
 const entryIdOf = (options: CallOptions): Effect.Effect<EntryId> => {
@@ -113,7 +113,9 @@ export const sendOn =
         );
       }
 
-      const id = yield* entryIdOf(options);
+      const original = yield* entryIdOf(options);
+      let id = original;
+      let type = "message";
       const facts = processesOf(name);
       const inbox = inboxOf(name);
       const noProcess = new NoProcess({ process: name });
@@ -159,7 +161,7 @@ export const sendOn =
           return yield* Effect.fail(noProcess);
         }
 
-        const answer = yield* ledger.append(inbox, id, { type: "message", body: message }).pipe(
+        const answer = yield* ledger.append(inbox, id, { type, body: message }).pipe(
           Effect.as("kept" as const),
           Effect.catch((error) => {
             if (isRefused(error) && error.admission === LiveNameAdmission.key) {
@@ -168,16 +170,40 @@ export const sendOn =
               );
             }
 
-            if (isReused(error)) {
-              return Effect.die(
-                new Error(`the send ${id} to ${inbox} was sent before with another message`),
-              );
-            }
+            if (isReused(error)) return Effect.succeed("occupied" as const);
 
             return Effect.die(isFailure(error) ? new ProgramUnavailable({ reason: error }) : error);
           }),
         );
 
+        if (answer === "occupied") {
+          // Keep the caller's exact id unless it already belongs to a signal
+          // or another displaced send. The entry type retains the original key
+          // so equal bodies from two such calls cannot be mistaken for a retry.
+          const previous = yield* unavailable(
+            ledger.read(inbox, Revision.make(0)).pipe(
+              Stream.filter((e) => e.id === id),
+              Stream.runHead,
+            ),
+          ).pipe(Effect.orDie);
+          const held = Option.getOrUndefined(previous)?.type;
+          if (
+            held === type ||
+            !(
+              held?.startsWith("down:") ||
+              held?.startsWith("exit:") ||
+              held?.startsWith("message:") ||
+              (held === "message" && id !== original)
+            )
+          ) {
+            return yield* Effect.die(
+              new Error(`the send ${original} to ${inbox} was sent before with another message`),
+            );
+          }
+          id = child(EntryName.make("message"), id);
+          type = "message:" + original;
+          continue;
+        }
         if (answer === "kept") {
           return;
         }

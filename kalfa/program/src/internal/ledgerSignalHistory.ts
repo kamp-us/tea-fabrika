@@ -12,6 +12,7 @@ const Operation = Schema.TaggedUnion({
   demonitor: { ref: Ref },
   link: { process: Name },
   unlink: { pid: Pid },
+  noproc: { pid: Pid },
   exit: { process: Name, id: Schema.optionalKey(Id), pid: Pid, signal: ExitSignal },
 });
 export type Operation = typeof Operation.Type;
@@ -35,6 +36,7 @@ export const decodeSignal = (entry: Entry) => {
   if (!body || entry.type !== body._tag || !sender) return;
   if (
     body._tag !== "exit" &&
+    body._tag !== "noproc" &&
     (sender._tag !== "process" || !isName(sender.name) || sender.id === undefined)
   )
     return;
@@ -185,6 +187,7 @@ export class History {
       }
       const { body, sender } = row;
       const { name, id, pid } = this.self;
+      if (body._tag === "noproc") continue;
       if (body._tag === "exit") {
         if (
           body.pid === pid &&
