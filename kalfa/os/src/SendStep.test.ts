@@ -113,7 +113,16 @@ it.effect.prop(
         { restart: Schedule.recurs(1) },
       );
       const programs = [relay, target];
-      const { runner, computer: place, p, run, ledger, name } = yield* lab(draw, programs);
+      const {
+        runner,
+        computer: place,
+        p,
+        run,
+        ledger,
+        name,
+        install,
+        neighbor,
+      } = yield* lab(draw, programs);
       const registry = yield* ProcessLedger.recover({ programs, place, sendFrom: p.sendFrom }).pipe(
         Effect.provide(Layer.merge(JournalLedger.layer(), SupervisorLedger.layer)),
         Effect.provideService(RemoteLedger, runner),
@@ -136,6 +145,19 @@ it.effect.prop(
         "SendConflict",
       ]);
       expect(yield* read(ledger, "inbox/sink")).toHaveLength(2);
+      yield* registry.start({ name: missing, program: target, room }, { id: "later" });
+      const fresh = yield* install([yield* neighbor]);
+      const refused = (yield* fresh.run(fresh.p.find())).filter((r) => r.to.name === missing);
+      expect(refused).toHaveLength(2);
+      for (const row of refused) {
+        expect(row.send.issuer).toBe(id);
+        expect(row.to).toEqual({ name: missing, computer: place });
+        expect(yield* fresh.run(fresh.p.lookup(row.send))).toEqual({
+          _tag: "refused",
+          reason: "NoProcess",
+        });
+      }
+      expect(yield* read(ledger, "inbox/" + missing)).toEqual([]);
       expect(yield* read(ledger)).toHaveLength(5);
     }).pipe(Effect.scoped),
   depth,

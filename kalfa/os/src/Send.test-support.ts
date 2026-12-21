@@ -10,7 +10,7 @@ import { fixture } from "./Tree.test-support.ts";
 import { stamped } from "./Writers.ts";
 
 export const id = () => Process.Id.make(crypto.randomUUID());
-export const text = Program.make("text").pipe(Program.inputs(Schema.Json, () => Effect.void));
+const text = Program.make("text").pipe(Program.inputs(Schema.Json, () => Effect.void));
 export const read = (ledger: Ledger["Service"], stream = "os/sends") =>
   Stream.runCollect(ledger.read(stream, Revision.make(0)));
 export const wrap = (ledger: Ledger["Service"], change: (tx: Transaction) => Transaction) =>

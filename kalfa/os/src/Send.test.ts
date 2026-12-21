@@ -235,7 +235,7 @@ it.effect.prop(
   draws,
   (draw) =>
     Effect.gen(function* () {
-      const { install, guest, ledger, inbox, start, local, run, p } = yield* lab(draw);
+      const { install, guest, ledger, inbox, start, local, run, p, root } = yield* lab(draw);
       const { to } = yield* start();
       const body = draw.id;
       const send = (source: typeof ledger) =>
@@ -288,6 +288,27 @@ it.effect.prop(
       }
       expect(yield* read(ledger, inbox)).toHaveLength(4);
       expect(yield* read(ledger)).toHaveLength(4);
+      const edited = wrap(ledger, (tx) => ({
+        ...tx,
+        get: (s, k) =>
+          s === inbox && k === row?.id
+            ? Option.map(tx.get(s, k), (entry) => ({
+                ...entry,
+                body: {
+                  ...Schema.decodeUnknownSync(Schema.JsonObject)(entry.body),
+                  message: body + 1,
+                },
+              }))
+            : tx.get(s, k),
+      }));
+      const check = yield* install([guest], edited);
+      for (const result of [
+        yield* Effect.result(check.run(check.p.lookup({ issuer: root, local }))),
+        yield* Effect.result(check.run(check.p.find())),
+        yield* Effect.result(send(edited)),
+        yield* Effect.result(check.run(check.p.submit(to, local, body + 1))),
+      ])
+        expect(result).toMatchObject({ _tag: "Failure", failure: { reason: "unavailable" } });
       for (const broken of [inbox, "os/sends"]) {
         const source = wrap(ledger, (tx) => ({
           ...tx,
@@ -425,6 +446,35 @@ it.effect.prop(
       yield* grant(room, "reader", undefined, "Delete");
       expect(yield* fresh.run(fresh.p.find())).toEqual([]);
       expect(yield* read(ledger, inbox)).toHaveLength(3);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "S9 a missing destination remains visible to its requester after the name is taken",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const { p, run, start, name, local, root, neighbor, install, host, ledger, inbox, computer } =
+        yield* lab(draw);
+      const recipient = { name, id: id() };
+      const attempt = run(p.send(recipient, local, draw.id));
+      yield* Effect.flip(attempt);
+      yield* start();
+      yield* Effect.flip(attempt);
+      const send = { issuer: root, local };
+      const decision = { _tag: "refused", reason: "NoProcess" };
+      const fresh = yield* install([yield* neighbor]);
+      expect(yield* fresh.run(fresh.p.find())).toEqual([
+        { send, to: { ...recipient, computer }, decision },
+      ]);
+      expect(yield* fresh.run(fresh.p.find("public"))).toEqual([]);
+      expect(yield* fresh.run(fresh.p.lookup(send))).toEqual(decision);
+      const other = yield* install([host]);
+      expect(yield* other.run(other.p.find())).toEqual([]);
+      expect((yield* Effect.flip(other.run(other.p.lookup(send)))).reason).toBe("denied");
+      expect(yield* read(ledger)).toHaveLength(1);
+      expect(yield* read(ledger, inbox)).toEqual([]);
     }).pipe(Effect.scoped),
   depth,
 );
