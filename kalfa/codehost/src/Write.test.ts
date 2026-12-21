@@ -1,12 +1,14 @@
-// F3, F4 and F9: a write as a value. F3 holds that a write gives a program nothing to carry it out with but a writer of its kind; F4 that the
+// F3, F4, F9, L14 and F11: a write as a value. F3 holds that a write gives a program nothing to carry it out with but a writer of its kind; F4 that the
 // recorders of docs/how-to/record-every-write.md, each kind's writer built over the context's one, still see each write once and the host still holds it; F9 that `Write`
-// and every writer `writerOf` makes are frozen, so no program re-points a constructor or a writer for the code after it. That each host's own
+// and every writer `writerOf` makes are frozen, so no program re-points a constructor or a writer for the code after it; L14
+// that a close note's attributes never name its note; F11 that each write hands its adapter a frozen ask. That each host's own
 // writers are frozen is H11 and W7 of `/test`, run by every adapter; F10, over a GitHub grant, is in `github/Frozen.test.ts`. F6, that a
 // writer carries a write only to its own layer's host, is in `github/CodeHostGitHub.forgers.test.ts`, since it builds GitHub hosts too. The moves are
 // in `Moves.test-support.ts`. They run in memory on every pull request.
 import { expect, it } from "@effect/vitest";
 import { Effect, HashMap, Option, Schema } from "effect";
 
+import { changeScene, changeWorld } from "./ChangeRequest.test-support.ts";
 import * as ChangeRequest from "./ChangeRequest.ts";
 import { SEED } from "./CodeHost.test-support.ts";
 import * as CodeHost from "./CodeHost.ts";
@@ -397,6 +399,117 @@ it.effect.prop(
           ).toThrow();
         }
       }
+    }),
+  RUNS,
+);
+
+// ---------------------------------------------------------------------------------------------------------
+// F11: the ask a write hands its adapter
+// ---------------------------------------------------------------------------------------------------------
+
+// F11. Plant: in `internal/write.ts`, drop the outer `Object.freeze` in `CloseWrite` ((c) red), or `Object.freeze(owned)` there ((c) red);
+// the same two in `CloseNoteWrite` ((n) red); drop the outer freeze in `OpenWrite`, the inner one, or `Object.freeze(owned.source)` ((o) red);
+// drop the freeze in `DeleteBranchWrite` ((d) red); drop the freeze of the commit or of its branch in `CommitWrite` ((m) red); drop the
+// freeze of the comment's ask, its target or the target's id in `CommentWrite` ((t) red).
+it.effect.prop(
+  "F11 each write hands its adapter a frozen ask, and each object the ask holds frozen too: a delete branch, a commit on a branch and onto a new branch, a comment on an issue and on a change request, an open from the same repository and from a fork, a close and a close note",
+  { change: changeScene, commits: commitScene, comments: commentScene },
+  ({ change, commits, comments }) =>
+    Effect.gen(function* () {
+      const world = changeWorld(change);
+      const commitWorlds = commitWorld(commits);
+      const commentWorlds = commentWorld(comments);
+      expect(reachedCommits(commitWorlds), "the commit generator reaches every class").toBe(
+        COMMIT_REACHED,
+      );
+      expect(reachedComments(commentWorlds), "the comment generator reaches every class").toBe(
+        COMMENT_REACHED,
+      );
+      const id = new ChangeRequest.ChangeRequestId(world.open.id);
+      const posted = new Comment.Posted({
+        id: Schema.decodeSync(Comment.CommentId)(comments.id),
+        link: Schema.decodeSync(Comment.Link)(
+          `https://host.invalid/${world.repository}/pull/${id.number}#c-${comments.id}`,
+        ),
+      });
+      const reached: Array<string> = [];
+      const unfrozen: Array<string> = [];
+      const frozen = (label: string, objects: Record<string, object>) => {
+        reached.push(label);
+        for (const [name, object] of Object.entries(objects)) {
+          // The kind and the field only, so a red names each part in full.
+          const part = `${label.slice(0, 3)} ${name}`;
+          if (!Object.isFrozen(object) && !unfrozen.includes(part)) unfrozen.push(part);
+        }
+      };
+
+      // (d) a branch deletion.
+      const branch = world.branches[0];
+      if (branch === undefined) throw new Error("(d) the world holds a branch");
+      yield* writerOf("deleteBranch", (ask) => {
+        frozen("(d)", { ask });
+        return Effect.void;
+      }).write(Write.Write.deleteBranch(branch.repository, branch.name, branch.commit));
+
+      // (m) each drawn commit on a branch, with every kind of change, and a commit onto a new branch.
+      const branchKinds = new Set<string>();
+      for (const each of [
+        ...commitWorlds.commits,
+        { label: "new branch", ask: commitWorlds.asks.newFresh },
+      ]) {
+        branchKinds.add(each.ask.on._tag);
+        yield* writerOf("commit", (ask) => {
+          frozen(`(m) ${each.label}`, { ask, "ask.on": ask.on });
+          return Effect.succeed(commitWorlds.c1);
+        }).write(Write.Write.commit(each.ask));
+      }
+      expect([...branchKinds].toSorted(), "(m) reaches both kinds of branch").toEqual([
+        "NewBranch",
+        "OnBranch",
+      ]);
+
+      // (t) a comment on each held target: issues and change requests.
+      const targetKinds = new Set<string>();
+      for (const target of commentWorlds.held) {
+        targetKinds.add(target.on._tag);
+        yield* writerOf("comment", (ask) => {
+          frozen(`(t) ${target.label}`, { ask, "ask.on": ask.on, "ask.on.id": ask.on.id });
+          return Effect.succeed(posted);
+        }).write(Write.Write.comment(target.on, commentWorlds.line));
+      }
+      expect([...targetKinds].toSorted(), "(t) reaches both kinds of target").toEqual([
+        "OnChangeRequest",
+        "OnIssue",
+      ]);
+
+      // (o) an open of each of the world's asks: the source in the same repository, and in a fork.
+      for (const [index, asked] of world.asks.entries()) {
+        yield* writerOf("open", (ask) => {
+          frozen(`(o) ${index}`, { ask, "ask.ask": ask.ask, "ask.ask.source": ask.ask.source });
+          return Effect.succeed(world.open);
+        }).write(Write.Write.open(world.repository, asked));
+      }
+
+      // (c) a close.
+      yield* writerOf("close", (ask) => {
+        frozen("(c)", { ask, "ask.id": ask.id });
+        return Effect.succeed(world.closed);
+      }).write(Write.Write.close(id));
+
+      // (n) a close note.
+      yield* writerOf("closeNote", (ask) => {
+        frozen("(n)", { ask, "ask.id": ask.id });
+        return Effect.succeed(posted);
+      }).write(Write.Write.closeNote(id, world.note));
+
+      expect(
+        reached.map((label) => label.slice(0, 3)).filter((tag, at, all) => all.indexOf(tag) === at),
+        "every adapter was reached",
+      ).toEqual(["(d)", "(m)", "(t)", "(o)", "(c)", "(n)"]);
+      expect(
+        unfrozen,
+        `every ask, and each object it holds, is frozen; not frozen: ${unfrozen.join(", ")}`,
+      ).toEqual([]);
     }),
   RUNS,
 );
