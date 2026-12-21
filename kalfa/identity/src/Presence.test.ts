@@ -67,7 +67,7 @@ it.prop(
     const Quantity = Schema.Struct({ name: Schema.String, quantity: Schema.NullOr(Schema.Number) });
     const stream = "orders:" + text;
     const id = "entry:" + count;
-    for (const quantity of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+    for (const quantity of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, -0]) {
       expect(
         Result.isFailure(Presence.message(policy, stream, id, Amount, { amount: quantity })),
       ).toBe(true);
@@ -75,7 +75,18 @@ it.prop(
         Result.isFailure(Presence.message(policy, stream, id, Quantity, { name: text, quantity })),
       ).toBe(true);
     }
-    for (const quantity of [null, count]) {
+    const NegativeZero = Schema.Number.check(Schema.makeFilter((number) => Object.is(number, -0)));
+    expect(Result.isFailure(Presence.message(policy, stream, id, NegativeZero, -0))).toBe(true);
+    const Adjustments = Schema.Struct({
+      order: Schema.String,
+      deltas: Schema.Array(Schema.Number),
+    });
+    expect(
+      Result.isFailure(
+        Presence.message(policy, stream, id, Adjustments, { order: text, deltas: [count, -0] }),
+      ),
+    ).toBe(true);
+    for (const quantity of [null, count, 0]) {
       const value = { name: text, quantity };
       const message = Result.getOrThrow(Presence.message(policy, stream, id, Quantity, value));
       expect(message.body).toBe(JSON.stringify(value) + "\n");
