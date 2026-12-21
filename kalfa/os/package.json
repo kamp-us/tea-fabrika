@@ -10,6 +10,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./build": "./src/build.ts",
+    "./node": "./src/node.ts",
     "./version": "./src/version.ts",
     "./package.json": "./package.json"
   },
@@ -52,7 +53,8 @@
       "process",
       "message",
       "identity",
-      "ledger"
+      "ledger",
+      "task"
     ]
   }
 }

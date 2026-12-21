@@ -92,6 +92,7 @@ export const mintPid: Effect.Effect<Pid> = Effect.sync(() => Pid.make(SecureRand
 interface LifeOf {
   readonly self: Self;
   readonly ready: Effect.Effect<void>;
+  readonly resume?: ((revision: number) => void) | undefined;
   readonly link: Tracer.AnySpan | undefined;
 }
 
@@ -183,6 +184,7 @@ export const runProcess = (
       return runLife(prepared, options, opened, feed, {
         self: { name: hooks.name, pid },
         ready: hooks.ready(pid),
+        resume: hooks.resume,
         link: hooks.link,
       });
     }),
@@ -603,7 +605,10 @@ export const bootLife = (
 
     // The driver writes the preceding step's end before pulling again. A later answer or
     // retry can die without swallowing any end the journal has already confirmed.
-    let firstPull = true;
+    // A recovering registry must reject a missing doer before publishing a new pid.
+    // Only prepare its saved calls here. They still run in the ordinary pull order.
+    let firstPull = lived.resume === undefined;
+    if (!firstPull) yield* prepareRetries;
     const pending = Stream.fromEffectRepeat(
       Effect.gen(function* () {
         if (firstPull) {
@@ -632,6 +637,7 @@ export const bootLife = (
         }
       }),
     );
+    lived.resume?.(cursorOf(live.getState()));
     yield* lived.ready;
 
     // A step run again at boot shows its end once, the first time it is asked.

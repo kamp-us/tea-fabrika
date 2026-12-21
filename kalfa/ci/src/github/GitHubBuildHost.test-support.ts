@@ -158,7 +158,7 @@ export class StandIn extends Context.Service<
     /** Moves the newest push run on a branch: a new status, and when it completed, its conclusion and jobs. Stamped with the test's clock. */
     readonly move: (
       branch: string,
-      status: "queued" | "in_progress" | "completed",
+      status: "waiting" | "queued" | "in_progress" | "completed",
       ending?: { readonly conclusion: string; readonly jobs: ReadonlyArray<StandJob> },
     ) => Effect.Effect<void>;
     /** A person cancels the newest push run on a branch on GitHub: every job of it ends `cancelled` at once, and so does the run. */

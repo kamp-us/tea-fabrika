@@ -42,6 +42,13 @@ export const provider = Effect.fnUntraced(function* (
   const raw = yield* Layer.build(
     Memory.layer(defaults, admitted.list).pipe(Layer.provide(admitted.layer)),
   );
+  return yield* stamped(raw, senders);
+});
+
+export const stamped = Effect.fnUntraced(function* (
+  raw: Context.Context<Ledger>,
+  senders: Array.NonEmptyReadonlyArray<Sender>,
+) {
   // Bind the chain before either path is available. A caller's Effect context cannot supply Senders.
   const fill = yield* MembershipLedger.Stamp.use((stamp) => stamp.fill).pipe(
     Effect.provide(MembershipLedger.stamp),

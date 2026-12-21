@@ -12,22 +12,46 @@
  * `ProgramUnavailable`, with the failure as its `reason`, never tried again: a `started` that fails ends that life, an `exited` that fails is
  * reported and changes nothing. Each process reads `inbox/<process name>` as its input, and `send` appends to it (see `InboxLedger`).
  */
-import { RemoteLedger } from "@kalfa/ledger";
-import { Duration, Effect, Layer, Option, Schema, Stream } from "effect";
+import { EntryId, type Ledger, RemoteLedger, Revision } from "@kalfa/ledger";
+import {
+  Context,
+  Duration,
+  Exit,
+  Effect,
+  Layer,
+  Option,
+  Result,
+  Schema,
+  Scope,
+  Stream,
+} from "effect";
 
 import * as facts from "./internal/facts.ts";
-import { appendFact, processesOf, readFacts, unavailable } from "./internal/ledgerFacts.ts";
+import {
+  appendFact,
+  factsIn,
+  inboxOf,
+  processesOf,
+  readFacts,
+  unavailable,
+} from "./internal/ledgerFacts.ts";
 import { readerOn, sendOn } from "./internal/ledgerInbox.ts";
+import { recoverable } from "./internal/ledgerRecovery.ts";
 import { registrations, publishReady } from "./internal/ledgerRegistration.ts";
-import { makeRegistry } from "./internal/registry.ts";
+import { runnableOf } from "./internal/parts.ts";
+import { type CallOptions, makeRegistry } from "./internal/registry.ts";
 import { Id, Name, Pid, Place } from "./internal/schemas.ts";
 import { PROCESSES } from "./internal/streams.ts";
+import { walk } from "./internal/walk.ts";
+import type { Journal } from "./Journal.ts";
 import {
   type ProgramUnavailable,
   Settings as JournalSettings,
   defaults as journalDefaults,
 } from "./JournalLedger.ts";
-import { Process, serviceOver } from "./Process.ts";
+import { Process, serviceOver, type ChildSpec, type RequirementsOf } from "./Process.ts";
+import type { Any } from "./Program.ts";
+import type { Supervisor } from "./Supervisor.ts";
 
 /**
  * A process's facts stream: the kind first, then the process name whole.
@@ -215,3 +239,97 @@ export const readRegistry: Effect.Effect<
 
   return live.toSorted((a, b) => (a.process < b.process ? -1 : a.process > b.process ? 1 : 0));
 });
+
+export type { ChildSpec, RequirementsOf } from "./Process.ts";
+export { Recipient } from "./internal/self.ts";
+
+/** Reattach this place's processes inside the lifetime of a privately owned Ledger. */
+export const recover = <const P extends readonly Any[]>(options: {
+  readonly programs: P;
+  readonly place: Place;
+  readonly versions?: ReadonlyMap<Any, string>;
+  readonly root?: Id;
+}): Effect.Effect<
+  Process["Service"] & {
+    readonly start: <A extends P[number]>(
+      child: ChildSpec<A>,
+      call: CallOptions,
+    ) => Effect.Effect<typeof Process.StartAnswer.Type>;
+  },
+  ProgramUnavailable,
+  | Scope.Scope
+  | RemoteLedger
+  | Journal
+  | Supervisor
+  | Exclude<RequirementsOf<P[number]>, Process | Journal | Supervisor>
+> =>
+  Effect.gen(function* () {
+    const ledger = yield* RemoteLedger;
+    const settings = {
+      recheck: yield* setting("recheck", defaults.recheck),
+      answer: yield* setting("answer", defaults.answer),
+    };
+    const claims = registrations(ledger, journalDefaults.conflicts);
+    const { saved, installed } = yield* recoverable(
+      ledger,
+      claims,
+      options.place,
+      options.programs,
+      options.versions,
+      options.root,
+    );
+    const scope = yield* Scope.fork(yield* Effect.scope);
+    const registry = yield* makeRegistry(
+      options.place,
+      {
+        started: (fact) => publishReady(ledger, fact),
+        exited: (process, fact) => appendFact(ledger, process, fact),
+        decided: (process, fact) => appendFact(ledger, process, fact),
+      },
+      readerOn(ledger, settings),
+      claims,
+      installed,
+    ).pipe(Scope.provide(scope));
+    const service = serviceOver(registry, registry.whereis, sendOn(ledger, settings));
+    yield* registry.restore(saved).pipe(
+      Effect.provideService(Process, service),
+      Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause))),
+    );
+    const runtime = Context.add(yield* Effect.context(), Process, service);
+    const start = <A extends P[number]>(child: ChildSpec<A>, call: CallOptions) =>
+      registry
+        .start(child, {
+          ...call,
+          id: JSON.stringify([runnableOf(child.program).parts.name, child.version, call.id]),
+        })
+        .pipe(Effect.provideContext(runtime));
+    return { ...service, start };
+  });
+
+/** The room belongs to the registration. The write checks that registration again inside its transaction. */
+export const roomOf = (ledger: RemoteLedger["Service"], name: Name, id: Id) =>
+  Effect.map(readFacts(ledger, name), ({ holder }) =>
+    holder?.id === id ? holder.room : undefined,
+  );
+
+/** Append through the checked client only while the same registration owns the room and name. */
+export const deliver = (
+  ledger: Ledger["Service"],
+  to: { readonly name: Name; readonly id: Id; readonly room: string },
+  delivery: string,
+  body: Schema.Json,
+) =>
+  ledger.transaction((tx) => {
+    const stream = processesOf(to.name);
+    const read = factsIn(
+      walk(Revision.make(0), (after) => tx.read(stream, after)),
+      to.name,
+      stream,
+    );
+    if (Result.isFailure(read)) return false;
+    const { holder, life } = read.success;
+    if (holder?.id !== to.id || holder.room !== to.room || life.fate._tag !== "live") return false;
+    const sent = tx.append(inboxOf(to.name), EntryId.make(delivery), { type: "message", body });
+    if (Result.isFailure(sent)) throw sent.failure;
+    return true;
+  });

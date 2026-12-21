@@ -1,5 +1,5 @@
-import type { McpServer } from "@agentclientprotocol/sdk";
-import { Schema, type Effect, type Scope } from "effect";
+import type { McpServer, SessionUpdate } from "@agentclientprotocol/sdk";
+import { Match, Schema, type Effect, type Scope } from "effect";
 import type { ChildProcessSpawner } from "effect/process";
 
 export const SessionId = Schema.NonEmptyString.pipe(Schema.brand("@kalfa/agents/SessionId"));
@@ -20,13 +20,6 @@ export interface Open {
   readonly servers: ReadonlyArray<McpServer>;
   readonly permissions: Permissions;
 }
-
-export const Session = Schema.Struct({
-  id: SessionId,
-  harness: Schema.String,
-  folder: Schema.String,
-});
-export type Session = typeof Session.Type;
 
 /** A missing count says nothing about how many tokens the turn used. */
 export const Tokens = Schema.Struct({
@@ -51,6 +44,51 @@ export const Ended = Schema.TaggedStruct("ended", {
   usage: Schema.Struct({ tokens: Schema.NullOr(Tokens) }),
 });
 export type Ended = typeof Ended.Type;
+
+export interface Update {
+  readonly _tag: "update";
+  readonly turn: TurnId;
+  readonly update: SessionUpdate;
+}
+
+// ACP's wideInt accepts whole numbers beyond Schema.Natural's safe integer limit.
+const ContextCount = Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0), Schema.isMultipleOf(1));
+
+const Usage = Schema.Struct({
+  used: ContextCount,
+  size: ContextCount,
+  cost: Schema.NullOr(Schema.Struct({ amount: Schema.Finite, currency: Schema.String })),
+});
+
+export const Session = Schema.Struct({
+  id: SessionId,
+  harness: Schema.String,
+  folder: Schema.String,
+  usage: Schema.NullOr(Usage),
+  last: Schema.NullOr(Ended),
+});
+export type Session = typeof Session.Type;
+
+export const startSession = ({
+  id,
+  harness,
+  folder,
+}: Pick<Session, "id" | "harness" | "folder">): Session =>
+  Session.make({ id, harness, folder, usage: null, last: null });
+
+/** ACP reports cumulative session cost. A new report replaces the whole snapshot. */
+export const applyUpdate = (session: Session, item: Update | Ended): Session =>
+  Match.valueTags(item, {
+    ended: (last) => ({ ...session, last }),
+    update: ({ update }) => {
+      if (update.sessionUpdate !== "usage_update") return session;
+      const { used, size, cost } = update;
+      return {
+        ...session,
+        usage: { used, size, cost: cost ? { amount: cost.amount, currency: cost.currency } : null },
+      };
+    },
+  });
 
 export class UnknownHarness extends Schema.TaggedError<UnknownHarness>()("UnknownHarness", {}) {}
 export class NoSession extends Schema.TaggedError<NoSession>()("NoSession", {}) {}

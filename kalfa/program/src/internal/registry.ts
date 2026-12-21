@@ -10,6 +10,7 @@ import {
   Option,
   Queue,
   Schema,
+  Scope,
   Semaphore,
   Stream,
   type Tracer,
@@ -43,7 +44,7 @@ import {
   type StartAnswer,
   type Where,
 } from "./schemas.ts";
-import type { Hooks } from "./self.ts";
+import { type Hooks, Recipient } from "./self.ts";
 import { type Arrival, land, traps } from "./signal.ts";
 import { withoutStep } from "./step.ts";
 import { runSupervised } from "./supervise.ts";
@@ -153,10 +154,21 @@ export type Inputs = (
   name: Name,
   mailbox: Queue.Dequeue<unknown, Cause.Done>,
   since: Effect.Effect<Option.Option<number>>,
+  resume?: () => number,
 ) => Stream.Stream<unknown, unknown>;
 
 /** The memory place's input: its mailbox alone, where a send puts each message. */
 const fromMailbox: Inputs = (_name, mailbox) => Stream.fromQueue(mailbox);
+
+/** A checked registration, in the order in which its owner claimed it. */
+export interface Saved {
+  readonly start: Starting;
+  readonly program: object;
+  readonly args: unknown;
+  readonly owner: string;
+  readonly first: number | undefined;
+  readonly held: boolean;
+}
 
 /** The memory place: the table of names, and what each call answers. */
 export interface Registry {
@@ -296,9 +308,18 @@ export const makeRegistry = (
   facts: Facts = noFacts,
   inputs: Inputs = fromMailbox,
   registrations?: Registrations,
+  installed?: ReadonlyMap<object, string | undefined>,
 ) =>
   Effect.gen(function* () {
-    const scope = yield* Effect.scope;
+    const exclusive = installed !== undefined;
+    const workers = exclusive ? yield* Scope.make() : undefined;
+    const scope = workers ?? (yield* Effect.scope);
+    let detaching = false;
+    if (workers)
+      yield* Effect.addFinalizer((exit) => {
+        detaching = true;
+        return Scope.close(workers, exit);
+      });
     const lock = yield* Semaphore.make(1);
     const locked = lock.withPermits(1);
     const table = new Map<Name, Entry>();
@@ -423,6 +444,7 @@ export const makeRegistry = (
       args: unknown,
       answer: Deferred.Deferred<StartAnswer>,
       link: Tracer.AnySpan | undefined,
+      saved?: { readonly registration: Saved; readonly gate: Deferred.Deferred<void> },
     ) =>
       Effect.gen(function* () {
         const { parts, policy } = runnableOf(child.program);
@@ -451,6 +473,9 @@ export const makeRegistry = (
         const { journal, id } = registration;
         // The log position of this start's first `started` fact: the input of this start reads only what came after it.
         const since = yield* Deferred.make<Option.Option<number>>();
+        const first = saved?.registration.first;
+        if (first !== undefined) yield* Deferred.succeed(since, Option.some(first));
+        let cursor = 0;
 
         /**
          * Tells the port that `pid` ended, when its `started` was sent. A failure is reported and changes nothing: the life is over already,
@@ -520,7 +545,12 @@ export const makeRegistry = (
                 return Effect.void;
               }),
             ),
-          stopping: () => entry.closed,
+          stopping: () => detaching || entry.closed || (saved !== undefined && !ready),
+          resume: exclusive
+            ? (revision) => {
+                cursor = revision;
+              }
+            : undefined,
           ready: (pid) =>
             Effect.suspend(() => {
               // Marked before the append: a life ended while the append is out, or after one that failed but was kept, still owes its end.
@@ -601,6 +631,25 @@ export const makeRegistry = (
             ),
         };
 
+        const endChildren = (pid: Pid | undefined) =>
+          Effect.gen(function* () {
+            for (const member of entry.children.toReversed()) {
+              const wait = yield* locked(
+                Effect.gen(function* () {
+                  if (
+                    member.owner !== id ||
+                    table.get(member.start.process) !== member ||
+                    member.released
+                  )
+                    return false;
+                  yield* ask(member, pid);
+                  return true;
+                }),
+              );
+              if (wait) yield* Deferred.await(member.ended);
+            }
+          });
+
         /** Why the run ended: the reason someone outside gave, or else the one its end says. */
         const reasonOf = (exit: Exit.Exit<unknown, unknown>) =>
           entry.stopping ?? classifyExit(exit, entry.asked);
@@ -616,6 +665,23 @@ export const makeRegistry = (
         // Mark closing first. Join children without the lock so each can settle its own pid.
         const settle = (exit: Exit.Exit<unknown, unknown>) =>
           Effect.gen(function* () {
+            // Losing the host or an uncertain write leaves the journal in charge of the step.
+            if (
+              exclusive &&
+              (detaching ||
+                (!entry.asked &&
+                  !entry.stopping &&
+                  !entry.exhausted &&
+                  Exit.isFailure(exit) &&
+                  ((saved !== undefined && !ready) || Cause.hasDies(exit.cause))))
+            ) {
+              entry.closed = true;
+              if (entry.current !== undefined) pids.delete(entry.current);
+              const failure = Exit.isFailure(exit) ? Cause.die(exit.cause) : Cause.interrupt();
+              yield* Deferred.failCause(answer, failure);
+              yield* Deferred.failCause(entry.ended, failure);
+              return;
+            }
             const reason = yield* locked(
               Effect.sync(() => {
                 entry.closed = true;
@@ -648,21 +714,7 @@ export const makeRegistry = (
               if (ready && pid === undefined && entry.life._tag === "ended" && !entry.exhausted) {
                 yield* tellDecided({ _tag: "ended", pid: entry.life.last });
               }
-              for (const member of entry.children.toReversed()) {
-                const wait = yield* locked(
-                  Effect.gen(function* () {
-                    if (
-                      member.owner !== id ||
-                      table.get(member.start.process) !== member ||
-                      member.released
-                    )
-                      return false;
-                    yield* ask(member, pid);
-                    return true;
-                  }),
-                );
-                if (wait) yield* Deferred.await(member.ended);
-              }
+              yield* endChildren(pid);
               if (registrations !== undefined) {
                 const saved = yield* Effect.orDie(
                   registrations.finish(registration, ready ? undefined : outcome),
@@ -712,16 +764,41 @@ export const makeRegistry = (
                   Effect.orDie,
                 ),
               );
-        const input = inputs(child.name, mailbox, Deferred.await(since));
+        const source = inputs(
+          child.name,
+          mailbox,
+          Deferred.await(since),
+          exclusive ? () => cursor : undefined,
+        );
+        // Failure of the owned Ledger reader is a storage fault. A repaired inbox
+        // must still belong to this registration, just like a repaired journal.
+        const input = exclusive ? Stream.orDie(source) : source;
         const run =
           policy === undefined
             ? runProcess(parts, given, input, hooks)
             : runSupervised(parts, given, input, policy, hooks, restore);
 
         table.set(child.name, entry);
-        const issuer = parent === undefined ? undefined : lookup(parent);
+        const issuer =
+          saved === undefined
+            ? parent === undefined
+              ? undefined
+              : lookup(parent)
+            : Array.from(table.values()).find((candidate) => candidate.start.id === owner);
         if (issuer?.start.role === "flow") issuer.children.push(entry);
-        entry.fiber = yield* Stream.runDrain(run).pipe(
+        if (saved?.registration.held) {
+          entry.resume = Effect.gen(function* () {
+            if (registrations === undefined) return;
+            yield* Effect.orDie(registrations.close(registration));
+            yield* endChildren(undefined);
+            yield* Effect.orDie(registrations.finish(registration, undefined));
+            entry.released = true;
+          });
+          return;
+        }
+        const begin = saved === undefined ? Effect.void : Deferred.await(saved.gate);
+        entry.fiber = yield* Effect.andThen(begin, Stream.runDrain(run)).pipe(
+          Effect.provideService(Recipient, id),
           Effect.onExit(settle),
           // The fork takes the caller's context, set whole without its step's keys and its span, not merged onto it, so none of them
           // reaches the child.
@@ -743,6 +820,11 @@ export const makeRegistry = (
             ) {
               return yield* Effect.die(new Error("the issuing process has ended"));
             }
+            if (
+              installed !== undefined &&
+              (!installed.has(child.program) || installed.get(child.program) !== child.version)
+            )
+              return yield* Effect.die(new Error("the child is not installed"));
             const request = requestOf(options);
             const first = starts.get(request);
             if (first !== undefined) return first;
@@ -919,7 +1001,7 @@ export const makeRegistry = (
       Effect.sync(() => {
         const entry = table.get(name);
 
-        return entry?.life._tag === "live"
+        return entry?.life._tag === "live" && (!exclusive || !entry.closed)
           ? Option.some({ id: entry.start.id, pid: entry.life.pid, place, program: entry.program })
           : Option.none();
       });
@@ -1123,7 +1205,34 @@ export const makeRegistry = (
       lastExit,
     };
 
-    return registry;
+    // Reserve the whole table and ownership graph before any recovered step can call another process.
+    const restore = Effect.fnUntraced(function* (saved: readonly Saved[]) {
+      const gate = yield* Deferred.make<void>();
+      const waits: Effect.Effect<StartAnswer>[] = [];
+      for (const item of saved) {
+        const { start, program, args, owner } = item;
+        const answer = yield* Deferred.make<StartAnswer>();
+        yield* launch(
+          { name: start.process, program },
+          undefined,
+          owner,
+          start,
+          args,
+          answer,
+          undefined,
+          { registration: item, gate },
+        );
+        if (!item.held) {
+          const wait = Deferred.await(answer);
+          if (item.first === undefined) starts.set(start.request, wait);
+          waits.push(wait);
+        }
+      }
+      yield* Deferred.succeed(gate, undefined);
+      yield* Effect.all(waits, { concurrency: "unbounded", discard: true });
+    });
+
+    return { ...registry, restore };
   });
 
 /** The registry under each `Process` service made by `Process.layerMemory`. The laws read it to peek at the table with no call and no span. */

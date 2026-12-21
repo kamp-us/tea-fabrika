@@ -111,6 +111,7 @@ type RunTexture = typeof runTexture extends Arbitrary.Arbitrary<infer A> ? A : n
 /** What a case says the translation must answer: nothing, or a tag with its time and, for an ending, each asked job's verdict. */
 export type Expected =
   | { readonly kind: "none" }
+  | { readonly kind: "HostWaiting"; readonly at: string }
   | { readonly kind: "HostRunning"; readonly at: string }
   | { readonly kind: "HostCanceled"; readonly at: string }
   | {
@@ -264,7 +265,7 @@ const startCases = (
     };
   });
 
-/** The statuses of a run that has not started, so nothing is reported. */
+/** Only waiting at a gate is visible before the run starts. */
 const WAITING_STATUSES: ReadonlyArray<string> = ["queued", "waiting", "requested", "pending"];
 
 /** The conclusions of a completed run that are neither success, failure nor cancelled: each is an ending with every asked job failed. */
@@ -313,7 +314,7 @@ export const tableCases = (texture: RunTexture): ReadonlyArray<RunCase> => {
       jobs: [],
       annotations: {},
       asked,
-      expected: { kind: "none" },
+      expected: status === "waiting" ? { kind: "HostWaiting", at: updated } : { kind: "none" },
     })),
     ...["success", "failure"].map((conclusion): RunCase => ({
       label: `completed ${conclusion}`,

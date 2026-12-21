@@ -179,7 +179,7 @@ one build only inside that host, so two repositories never share a host.
 | `list(since)`                | each build whose last change is at or after `since`, once, as it is now                                              |
 | `changes`                    | every change after the reader joined, in order                                                                       |
 
-A host says a build is `HostRunning`, `HostEnded` with its report, or `HostCanceled`, each with the time `at`. A running
+A host says a build is `HostWaiting`, `HostRunning`, `HostEnded` with its report, or `HostCanceled`, each with the time `at`. A running
 build's `at` is when it started: it does not move while the build runs, and `list` and `changes` give the same one.
 
 The memory host, `MemoryBuildHost.layer(held)`, holds the commits it is given and stamps each change with Effect's
@@ -208,12 +208,17 @@ build.
   repeat is a resend CI takes as a no-op, and a lost ending would hold a build running for ever. A run that changed two or
   more seconds earlier is never told, unless this host started its build since the join. The reader's join is read on
   GitHub's clock: the first answer's `date` less the time since the join, so a host whose clock is off misses nothing; it
-  may also be told the second before its join's. The ticket's `watch` waits on
-  `@kalfa/github`'s `watch` (ticket 1948); the poll is one call, so the switch is too. A 5xx answer, a lost connection,
+  may also be told the second before its join's. A 5xx answer, a lost connection,
   or a failed login over one of those waits for the next poll. The client waits out a rate limit that fits its budget.
   If a limited read escapes, the reader sleeps its `wait` once before the usual poll spacing. Without that duration,
   it keeps the best-effort wall-clock wait until `until`. Any other failure ends the stream with `HostError`. `list(since)` reads
   the push runs created since `since` minus the look-back.
+- **Deliveries.** With `layerWithDeliveries({ repository, settings })`, the repository listener can bring the next read
+  forward for every active reader. Each reader finishes its current read and honors recovery waits. Several deliveries
+  can share a read. Polling continues even if every delivery is lost. Only the GitHub read supplies the answer.
+- **Waiting.** A run with status `waiting` gives `HostWaiting` at its `updated_at`. The branch stays. A build CI already admitted
+  keeps its slot. A build GitHub started can wait at the gate before CI admits it.
+  A run with status `queued`, `pending` or `requested` gives no answer yet.
 - **Running.** A run `in_progress` is a running build from GitHub's start of its latest attempt, or from the run's
   creation when GitHub sends no start. That time never moves while the build runs, so `list` and `changes` give the same.
 - **Endings.** A run `success` or `failure` is an ending with each asked job's verdict (`skipped` is left out). A run
@@ -225,8 +230,31 @@ build.
   spacing, the next poll starts with the pending deletes. Ordinary delete failures keep the branch queued but still
   allow reads.
 - **Cancel.** `cancel` fails `HostError` and sends GitHub nothing: ticket 2165 builds it.
-- **Errors.** Every GitHub failure is `HostError`. The step's span names why: `error.type` is the GitHub reason's tag, and
+- **Errors.** Every GitHub REST failure is `HostError`. The step's span names why: `error.type` is the GitHub reason's tag, and
   `http.response.status_code` its status when there is one. Nothing GitHub said goes further.
+
+The listener calls `Deliveries.verify` with an Effect `Mac`, the redacted secret and the original delivery bytes.
+It accepts `workflow_run`, `workflow_job` and `deployment_protection_rule` requests. A bad signature, unknown event
+or invalid payload fails with `WebhookRefused`. A verified delivery for another repository gives `None`.
+
+```ts
+import { Deliveries } from "@kalfa/ci/github";
+import { Effect, Option } from "effect";
+
+// In the listener, using the same layer as the reader of BuildHost.changes
+const receive = Effect.gen(function* () {
+  const deliveries = yield* Deliveries;
+  const result = yield* deliveries.verify(secret, { headers, body });
+  if (Option.isSome(result)) {
+    const { id, wake } = result.value;
+    if (yield* journal.accept(id)) yield* wake;
+  }
+});
+```
+
+The listener owns the journal and checks for repeats. GitHub signs the body only. The event name and delivery id
+come from unsigned headers. Each use of `wake` creates one `ci.github.delivery` span with `kalfa.ci.github.event`.
+Each reader links its next `ci.github.list` span to the deliveries that woke it.
 
 What the app must give it:
 
