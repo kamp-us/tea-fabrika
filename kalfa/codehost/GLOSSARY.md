@@ -113,7 +113,8 @@ them, ends closed. An issue is open or closed too, with no draft and no merge.
 _Avoid_: canceled, abandoned, rejected, declined
 
 **Close**:
-Ending a change request without merging it. A Closed request can still get a note.
+Ending a change request without merging it. A close posts nothing; a close note is its own write, and a Closed
+request can still get one.
 _Avoid_: cancel, abandon, decline
 
 **Open or find**:
@@ -232,7 +233,7 @@ The service that opens change requests on one host.
 _Avoid_: opener, generic writer
 
 **Close writer**:
-The service that closes change requests and can post a note on one host.
+The service that closes change requests on one host and posts nothing.
 _Avoid_: closer, generic writer
 
 **Close note writer**:
