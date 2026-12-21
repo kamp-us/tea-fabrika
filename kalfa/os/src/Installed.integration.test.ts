@@ -122,3 +122,77 @@ it.effect.prop(
     }).pipe(Effect.provide(services), Effect.scoped),
   depth,
 );
+
+it.effect("scenario: the first binding captures startup before its public export loads", () =>
+  Effect.gen(function* () {
+    const { file, fs, write } = yield* checkout("late");
+    yield* fs.symlink(join(import.meta.dirname, "../node_modules"), file("node_modules"));
+    for (const path of ["Bindings.ts", "startup.ts"])
+      yield* fs.copyFile(join(import.meta.dirname, path), file(path));
+    yield* write(
+      "Installed.ts",
+      'import {Effect} from "effect"; export const installed=Effect.succeed({startup:"first"});',
+    );
+    yield* write("Start.ts", "export const fail=()=>()=>0; export const StartupFailed=0;");
+    yield* write("StartFile.ts", "export const prepareStartup=0;");
+    yield* write("InterpreterBuild.ts", "export const implementation=0;");
+    yield* write("RunnerBuild.ts", "export const implementation=0, declaration=0;");
+    const startup = (name: string) =>
+      write(
+        "StartupBuild.ts",
+        `import {Effect} from "effect";export const declaration=0,implementation=()=>Effect.succeed("${name}");`,
+      );
+    yield* startup("first");
+    const load = createRequire(file("package.json"));
+    load("./Bindings.ts");
+    yield* startup("later");
+    const { openStartup }: { openStartup: Effect.Effect<string> } = load("./startup.ts");
+    expect(yield* openStartup).toBe("first");
+  }).pipe(Effect.provide(services), Effect.scoped),
+);
+
+it.effect(
+  "scenario: restoring an external file cannot relabel an already loaded implementation",
+  () =>
+    Effect.gen(function* () {
+      const { file, write } = yield* checkout("restored");
+      yield* write("package.json", packageJson("host", "1", { dependencies: { dep: "1" } }));
+      yield* write("node_modules/dep/package.json", packageJson("dep", "1"));
+      const path = "node_modules/dep/index.js";
+      yield* write(path, "export const version=1;");
+      const proof = externalInputs(file(), [file(path)]);
+      yield* write(path, "export const version=2;");
+      const load = createRequire(file("package.json"));
+      expect(load("dep").version).toBe(2);
+      yield* write(path, "export const version=1;");
+      expect(load("dep").version).toBe(2);
+      expect(matches(file(), proof, file("index.js"), "loaded")).toBe(false);
+    }).pipe(Effect.provide(services), Effect.scoped),
+);
+
+it.effect("scenario: a dependency can load its own nearer copy of Program", () =>
+  Effect.gen(function* () {
+    const { file, write } = yield* checkout("nested");
+    yield* write(
+      "package.json",
+      packageJson("host", "1", { dependencies: { kernel: "1", program: "1" } }),
+    );
+    yield* write(
+      "node_modules/kernel/package.json",
+      packageJson("kernel", "1", { dependencies: { program: "1" } }),
+    );
+    const kernel = "node_modules/kernel/src/index.js";
+    yield* write(kernel, 'export {x} from "program";');
+    const program = "node_modules/program/index.js";
+    yield* write("node_modules/program/package.json", packageJson("program", "1"));
+    yield* write(program, "export const x=1;");
+    const proof = externalInputs(file(), [file(kernel), file(program)]);
+    expect(matches(file(), proof)).toBe(true);
+    yield* write(
+      "node_modules/kernel/src/node_modules/program/package.json",
+      packageJson("program", "2"),
+    );
+    yield* write("node_modules/kernel/src/" + program, "export const x=2;");
+    expect(matches(file(), proof)).toBe(false);
+  }).pipe(Effect.provide(services), Effect.scoped),
+);
