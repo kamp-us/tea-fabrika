@@ -24,6 +24,8 @@ interface Plan extends Child {
   readonly source: string;
   readonly program: ReturnType<typeof runner>;
   readonly children: readonly Child[];
+  readonly imports: ReadonlyMap<string, Child | Plan>;
+  readonly bind: (children: readonly Child[], versions: Map<Program.Any, string>) => Plan;
   readonly programs: readonly Program.Any[];
   readonly versions: ReadonlyMap<Program.Any, string>;
   readonly spec: (
@@ -58,6 +60,7 @@ const prepare = Effect.fn("os.script.prepare")(function* (
     verify.set(registration, selected);
     const { version, reading } = selected;
     const handle = { path: registration, revision: version };
+    const imports = new Map<string, Child | Plan>();
     const programs = new Map<string, Child & { room: string }>();
     for (const line of reading.normalized) {
       const item = Match.value(line).pipe(
@@ -73,6 +76,7 @@ const prepare = Effect.fn("os.script.prepare")(function* (
       verify.set(key, inspection);
       const choice =
         "reading" in inspection ? yield* load(from, local) : yield* pack.resolve(inspection);
+      imports.set(key, "spec" in choice ? choice : { ...choice, registration: key });
       versions.set(choice.program, choice.version);
       programs.set(local, { ...choice, registration: key, room: inspection.room });
     }
@@ -86,24 +90,8 @@ const prepare = Effect.fn("os.script.prepare")(function* (
       read,
       version,
     }));
-    const spec: Plan["spec"] = (name, room, args, borrowed) =>
-      Result.map(checkScript(file, args), (checked) => ({
-        name,
-        room,
-        program,
-        role: "flow",
-        version,
-        args: {
-          name,
-          room,
-          source: file.source,
-          version,
-          args: checked.encoded,
-          selections,
-          borrowed,
-        },
-      }));
     const validate = Effect.fnUntraced(function* (
+      children: readonly Child[],
       launch: typeof Launch.Type,
       metadata: Program.Metadata,
       nested = false,
@@ -161,22 +149,46 @@ const prepare = Effect.fn("os.script.prepare")(function* (
       }
       return checked;
     });
-    const program = runner(registration, contract, children, validate);
-    versions.set(program, version);
-    const plan = {
-      actors: contract.actors,
-      source: file.source,
-      program,
-      programs: [...versions.keys()],
-      versions,
-      version,
-      registration,
-      declaration: contract.declaration,
-      spec,
-      nested: spec,
-      validate,
-      children,
+    // Rebuild the runner against the project registry without changing the standalone plan.
+    const bind: Plan["bind"] = (children, catalogVersions) => {
+      const spec: Plan["spec"] = (name, room, args, borrowed) =>
+        Result.map(checkScript(file, args), (checked) => ({
+          name,
+          room,
+          program,
+          role: "flow",
+          version,
+          args: {
+            name,
+            room,
+            source: file.source,
+            version,
+            args: checked.encoded,
+            selections,
+            borrowed,
+          },
+        }));
+      const check: NonNullable<Child["validate"]> = (...args) => validate(children, ...args);
+      const program = runner(registration, contract, children, check);
+      catalogVersions.set(program, version);
+      return {
+        actors: contract.actors,
+        source: file.source,
+        program,
+        programs: [...catalogVersions.keys()],
+        versions: catalogVersions,
+        version,
+        registration,
+        declaration: contract.declaration,
+        spec,
+        nested: spec,
+        validate: check,
+        bind,
+        imports,
+        children,
+      };
     };
+    const plan = bind(children, versions);
     catalog.set(registration, plan);
     visiting.delete(registration);
     return plan;

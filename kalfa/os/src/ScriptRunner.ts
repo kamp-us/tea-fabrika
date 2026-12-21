@@ -59,7 +59,7 @@ type Validate = (
 ) => Effect.Effect<Checked, unknown, Tree | ScriptHost | Process>;
 export interface Child {
   readonly validate?: Validate;
-  readonly program: Program.Plain;
+  readonly program: Program.Any;
   readonly version: string;
   readonly registration: string;
   readonly declaration: Program.Declaration;

@@ -3,7 +3,7 @@ import { Directory, RoomId } from "@kalfa/kernel";
 import { EntryId } from "@kalfa/ledger";
 import { Process, type Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Effect, Option, Result, Schema } from "effect";
+import { Effect, Equal, Option, Result, Schema } from "effect";
 
 import { native } from "./build-pack.ts";
 import { installed, type mount, type PackRefused } from "./Pack.ts";
@@ -30,7 +30,8 @@ export const prepareStartup = Effect.fn("os.startup.prepare")(function* (options
   const tree = new Directory();
   const entries = new Map<string, Entry>();
   const versions = new Map<Program.Any, string>();
-  const natives = new Map<Program.Any, () => Program.Any>();
+  const natives = new Map<string, Program.Any>();
+  const scripts = new Map<string, { plan: Plan; room: string; version: ProgramVersion }>();
   const packs = options.packs.map(installed);
   const changes = [...options.changes, ...options.packs.flatMap((p) => p.changes)];
   for (const change of changes) yield* Effect.fromResult(tree.apply(change));
@@ -65,14 +66,7 @@ export const prepareStartup = Effect.fn("os.startup.prepare")(function* (options
           !(yield* ProcessLedger.prepared(plan.program, path, plan.declaration, undefined))
         )
           return;
-        for (const [program, id] of plan.versions) versions.set(program, id);
-        entries.set(path, {
-          program: plan.program,
-          version,
-          plan,
-          declaration: plan.declaration,
-          source: { room, registration: path },
-        });
+        scripts.set(path, { plan, room, version });
         return;
       } else if (
         !path.startsWith("/packs/") &&
@@ -85,8 +79,9 @@ export const prepareStartup = Effect.fn("os.startup.prepare")(function* (options
     });
     const loaded = Option.getOrUndefined(yield* Effect.option(load));
     if (!loaded || loaded.name !== path || loaded.version !== version) continue;
-    const program = loaded.program;
-    natives.set(program, () => loaded.supervise({ restart: options.restart }));
+    natives.set(path, loaded.program);
+    const program = loaded.supervise({ restart: options.restart });
+    versions.set(program, version);
     entries.set(path, {
       program,
       version,
@@ -94,14 +89,48 @@ export const prepareStartup = Effect.fn("os.startup.prepare")(function* (options
       source: { room, registration: path },
     });
   }
-  // A script starts the exact child it prepared. Register each executable only once.
-  for (const [path, entry] of entries) {
-    const supervise = natives.get(entry.program);
-    if (!supervise || versions.has(entry.program)) continue;
-    const program = supervise();
-    versions.set(program, entry.version);
-    entries.set(path, { ...entry, program });
-  }
+  // Each prepared root has a private runner for every imported script. Link from
+  // the leaves up so the registry, startup and nested launches all use one runner.
+  const link = (path: string): Plan | undefined => {
+    const script = scripts.get(path);
+    if (!script) return entries.get(path)?.plan;
+    scripts.delete(path);
+    const { plan, room, version } = script;
+    const selected = new Map<Program.Any, string>();
+    for (const [key, imported] of plan.imports) {
+      if ("spec" in imported) {
+        const installed = link(key);
+        if (
+          !installed ||
+          installed.version !== imported.version ||
+          installed.source !== imported.source ||
+          !Equal.equals([...installed.actors], [...imported.actors])
+        )
+          return;
+        for (const [program, id] of installed.versions) selected.set(program, id);
+      } else {
+        const entry = entries.get(key);
+        if (!entry || entry.version !== imported.version || natives.get(key) !== imported.program)
+          return;
+        selected.set(entry.program, entry.version);
+      }
+    }
+    const children = plan.children.map((child) => {
+      const entry = entries.get(child.registration)!;
+      return entry.plan ?? { ...child, program: entry.program };
+    });
+    const linked = plan.bind(children, selected);
+    versions.set(linked.program, version);
+    entries.set(path, {
+      program: linked.program,
+      version,
+      plan: linked,
+      declaration: linked.declaration,
+      source: { room, registration: path },
+    });
+    return linked;
+  };
+  for (const path of scripts.keys()) link(path);
   return { entries, versions, programs: Array.from(versions.keys()), tree };
 });
 export type Installation = Effect.Success<ReturnType<typeof prepareStartup>>;

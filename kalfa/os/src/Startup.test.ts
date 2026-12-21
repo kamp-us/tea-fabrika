@@ -687,7 +687,7 @@ it.effect.prop(
             parent,
             inner,
             yield* child(Script.childName(actual.id, 0)),
-            yield* child(Script.childName(inner.id, 0)),
+            yield* child(Script.childName(inner.id!, 0)),
           ];
         }),
       );
