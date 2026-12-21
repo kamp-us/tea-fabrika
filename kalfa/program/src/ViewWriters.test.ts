@@ -209,14 +209,17 @@ for (const driver of ["memory", "sqlite"]) {
             tx.append("deny", id, press);
           }),
         );
-        expect(Exit.isFailure(discarded)).toBe(true);
-        if (Exit.isFailure(discarded)) {
-          if (discard === "refuse")
-            expect(Result.getOrThrow(Cause.findError(discarded.cause))).toMatchObject({
-              admission: View.WriterAdmission.key,
-            });
-          else expect(Cause.squash(discarded.cause)).toEqual(new Error("discard"));
-        }
+        const expectDiscard = (exit: typeof discarded) => {
+          expect(Exit.isFailure(exit)).toBe(true);
+          if (Exit.isFailure(exit)) {
+            if (discard === "refuse")
+              expect(Result.getOrThrow(Cause.findError(exit.cause))).toMatchObject({
+                admission: View.WriterAdmission.key,
+              });
+            else expect(Cause.squash(exit.cause)).toEqual(new Error("discard"));
+          }
+        };
+        expectDiscard(discarded);
         yield* other.transaction((tx) => {
           expect(tx.head(stream).revision).toBe(0);
           expect(tx.head(inbox).revision).toBe(0);
@@ -232,6 +235,22 @@ for (const driver of ["memory", "sqlite"]) {
         });
         yield* other.append(inbox, EntryId.make("third"), press);
         yield* ledger.append(inbox, EntryId.make("again"), press);
+
+        // The first walk sees both the committed quiet start and a board start in the draft.
+        const cold = yield* make();
+        yield* cold.append(stream, id, start("quiet", "first"));
+        const mixed = yield* Effect.exit(
+          cold.transaction((tx) => {
+            Result.getOrThrow(tx.append(stream, EntryId.make("board"), start("board")));
+            Result.getOrThrow(tx.append(inbox, id, press));
+            if (discard === "throw") throw new Error("discard");
+            tx.append("deny", id, press);
+          }),
+        );
+        expectDiscard(mixed);
+        expect(yield* Effect.flip(cold.append(inbox, EntryId.make("fresh"), press))).toMatchObject({
+          admission: View.InboxAdmission.key,
+        });
       }).pipe(Effect.scoped),
     check(10),
   );
