@@ -139,12 +139,27 @@ it.effect.prop("R3 compare detached wire values before starting a row", draw, ({
     ];
     const cycle: Record<string, unknown> = {};
     cycle.self = cycle;
-    const invalid = [1n, NaN, undefined, cycle].map((value) => [{ ...local, _meta: { value } }]);
+    // Cloning a class strips its prototype and changes its JSON representation.
+    class Label {
+      readonly name = text;
+      toJSON() {
+        return this.name;
+      }
+    }
+    const unreadable = {
+      get name() {
+        throw new Error(text);
+      },
+    };
+    const invalid = [1n, NaN, undefined, cycle, new Label(), unreadable].map((value) => [
+      { ...local, _meta: { value } },
+    ]);
+    const invalidInput = { _tag: "HarnessFailed", operation: "start" };
     const refusedServers = peer(n, handshake(n));
     yield* Effect.gen(function* () {
       const a = yield* Agents;
       for (const servers of invalid)
-        expect((yield* Effect.flip(a.open({ ...input, servers })))._tag).toBe("HarnessFailed");
+        expect(yield* Effect.flip(a.open({ ...input, servers }))).toMatchObject(invalidInput);
       expect(refusedServers.started).toStrictEqual([]);
     }).pipe(Effect.provide(layer({ first: refusedServers.row })));
     const held = hold();
@@ -167,7 +182,7 @@ it.effect.prop("R3 compare detached wire values before starting a row", draw, ({
       for (const servers of changed)
         expect((yield* Effect.flip(a.reopen(saved, { servers })))._tag).toBe("ServersDiffer");
       for (const servers of invalid)
-        expect((yield* Effect.flip(a.reopen(saved, { servers })))._tag).toBe("HarnessFailed");
+        expect(yield* Effect.flip(a.reopen(saved, { servers }))).toMatchObject(invalidInput);
       expect(refusedServers.started).toStrictEqual([]);
     }).pipe(Effect.provide(layer({ first: refusedServers.row })));
     yield* Effect.gen(function* () {

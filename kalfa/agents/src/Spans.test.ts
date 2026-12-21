@@ -15,6 +15,19 @@ import {
   reports,
 } from "./Peer.test-support.ts";
 
+const expectPrivate = (rendered: string, markers: ReadonlyArray<string>) => {
+  for (const marker of markers) {
+    const bytes = Buffer.from(marker);
+    for (const form of [
+      marker,
+      bytes.toString("base64"),
+      bytes.toString("base64url"),
+      bytes.toString("hex"),
+    ])
+      expect(rendered).not.toContain(form);
+  }
+};
+
 const parent = (span: Tracer.NativeSpan) => Option.getOrThrow(span.parent).spanId;
 const exit = (span: Tracer.NativeSpan) =>
   Match.valueTags(span.status, {
@@ -300,7 +313,7 @@ it.effect.prop(
               maxStringLength: null,
             },
           );
-          for (const marker of [
+          expectPrivate(rendered, [
             `prompt-${n}`,
             `prompt-${n}${text}`,
             `title-${n}`,
@@ -313,16 +326,7 @@ it.effect.prop(
             JSON.stringify({ text: `input-${n}` }),
             JSON.stringify([`output-${n}`]),
             JSON.stringify({ extra: `meta-${n}` }),
-          ]) {
-            const bytes = Buffer.from(marker);
-            for (const form of [
-              marker,
-              bytes.toString("base64"),
-              bytes.toString("base64url"),
-              bytes.toString("hex"),
-            ])
-              expect(rendered).not.toContain(form);
-          }
+          ]);
         }
       }
     }),
@@ -535,6 +539,8 @@ it.effect.prop(
         { _tag: "ask", within: Duration.infinity },
       ];
       const codec = Schema.fromJsonString(Session);
+      const serverValues = [`arg-${n}`, `env-${n}`, `http-${n}`, `sse-${n}`];
+      const turnValues = [`replay-${n}`, `prompt-${n}`, `tool-${n}`, `yes-${n}`, `no-${n}`];
       for (const permissions of rules) {
         const spans: Tracer.NativeSpan[] = [];
         const tracer = Tracer.make({
@@ -581,8 +587,7 @@ it.effect.prop(
             Effect.provide(layer({ first: first.row })),
           );
           const encoded = Schema.encodeSync(codec)(opened);
-          for (const marker of ["arg", "env", "http", "sse"])
-            expect(encoded).not.toContain(marker + "-" + n);
+          expectPrivate(encoded, serverValues);
           const saved = Schema.decodeSync(codec)(encoded);
           expect(saved.permissions).toStrictEqual(permissions);
           yield* Effect.gen(function* () {
@@ -623,9 +628,7 @@ it.effect.prop(
               { reason, optionId },
             ]);
             const again = Schema.encodeSync(codec)(yield* a.session(session.id));
-            expect(again).not.toContain("prompt-" + n);
-            expect(again).not.toContain("tool-" + n);
-            expect(again).not.toContain(optionId);
+            expectPrivate(again, [...serverValues, ...turnValues]);
           }).pipe(Effect.provide(layer({ first: next.row })));
           return yield* Agents.use((a) => a.reopen(saved, input)).pipe(
             Effect.provide(layer({ first: failed.row })),
@@ -647,25 +650,24 @@ it.effect.prop(
               links,
             })),
           },
-          { depth: null, customInspect: false, showHidden: true },
+          {
+            depth: null,
+            customInspect: false,
+            showHidden: true,
+            maxArrayLength: null,
+            maxStringLength: null,
+          },
         );
-        for (const marker of [
-          "arg",
-          "env",
-          "http",
-          "sse",
-          "word",
-          "config",
-          "remote",
-          "replay",
-          "failure",
-          "detail",
-          "prompt",
-          "tool",
-          "yes",
-          "no",
-        ])
-          expect(rendered).not.toContain(marker + "-" + n);
+        expectPrivate(rendered, [
+          ...serverValues,
+          ...turnValues,
+          input.model,
+          `word-${n}`,
+          `config-${n}`,
+          `remote-${n}`,
+          `failure-${n}`,
+          `detail-${n}`,
+        ]);
       }
     }),
 );
