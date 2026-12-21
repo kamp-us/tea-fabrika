@@ -1,7 +1,7 @@
 {
   "name": "@kalfa/codehost",
   "version": "0.1.2",
-  "description": "Read a change request from a code host, write to it, and ask it for an access grant: three services, a host held in memory for tests, a host kept on one computer over Git and SQLite, and a host over GitHub.",
+  "description": "Read a change request from a code host, write to it, and ask it for an access grant: a reading service, one writer service per kind of write, an access grant service, a host held in memory for tests, a host kept on one computer over Git and SQLite, and a host over GitHub.",
   "homepage": "https://github.com/kamp-us/tea-fabrika/tree/main/kalfa/codehost#readme",
   "license": "MIT",
   "repository": {
