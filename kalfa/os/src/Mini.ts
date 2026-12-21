@@ -22,7 +22,18 @@ import {
 
 import { Computer } from "./Computer.ts";
 import { settings } from "./HostSettings.ts";
-import { file, folder, init, input, load, prepare, profile, publish, recall } from "./MiniHome.ts";
+import {
+  credential,
+  file,
+  folder,
+  init,
+  input,
+  load,
+  prepare,
+  profile,
+  publish,
+  recall,
+} from "./MiniHome.ts";
 import {
   checkChain,
   join as register,
@@ -159,14 +170,13 @@ const laptop = Effect.fnUntraced(function* (initial: boolean, scope: Scope.Scope
   return {
     p,
     link,
-    device,
     other: human === "a" ? answer.computer.author : author,
     expected: human === "a" ? answer.computer : undefined,
   };
 }, Effect.scoped);
 const up = Effect.fnUntraced(function* (initial: boolean) {
   const scope = yield* Scope.fork(yield* Effect.scope);
-  const { p, link, device, other, expected } = yield* laptop(initial, scope);
+  const { p, link, other, expected } = yield* laptop(initial, scope);
   const { ledger, calls, self, peer: prior, owner } = yield* receiver(file, p, link.binding);
   const { binding, to } = self;
   const peerRole = p.human === "a" ? "b" : "a";
@@ -257,6 +267,8 @@ const up = Effect.fnUntraced(function* (initial: boolean) {
         return yield* say("saved");
       }
       if (line === "revoke-self") {
+        const device = yield* credential(ledger, p.human, false, "os/device");
+        if (device.key !== p.author) return yield* access();
         const revoked = yield* sign(Change.Revoked.make({ project: p.project, key: p.key })).pipe(
           Effect.provideService(Device, device),
         );

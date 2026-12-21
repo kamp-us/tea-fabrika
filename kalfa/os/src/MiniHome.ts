@@ -83,6 +83,32 @@ const Intent = Schema.TaggedUnion({
 });
 type Intent = typeof Intent.Type;
 const marker = join(folder, "profile");
+export const credential = Effect.fnUntraced(function* (
+  ledger: Ledger["Service"],
+  human: HumanId,
+  create: boolean,
+  name: "os/device" | "os/invite" | "os/command",
+) {
+  const existing = yield* saved(ledger, name);
+  if (!create && Option.isNone(existing)) return yield* storage();
+  const { signer, services } = setupKey(name, human, create && Option.isNone(existing));
+  const device = yield* signer.pipe(
+    Effect.provide(
+      services(File.store).pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            File.layer({ home: folder, settings: { routes: [] } }),
+            Signer.layer,
+            Slots.layer.pipe(Layer.provide(Layer.succeed(RemoteLedger, ledger))),
+          ),
+        ),
+      ),
+    ),
+    Effect.mapError(storage),
+  );
+  yield* pin(ledger, name, device.key);
+  return device;
+});
 export const profile = Effect.fnUntraced(function* (first?: Intent) {
   if (process.cwd() !== root) return yield* storage();
   yield* directory(root);
@@ -125,26 +151,8 @@ export const profile = Effect.fnUntraced(function* (first?: Intent) {
   const issuer = yield* owner(ledger, computer).pipe(Effect.mapError(storage));
   yield* pin(ledger, "intent", intent);
   const human = HumanId.make(intent._tag === "mini" ? "a" : intent.role);
-  const key = Effect.fnUntraced(function* (name: "os/device" | "os/invite" | "os/command") {
-    const existing = yield* saved(ledger, name);
-    const { signer, services } = setupKey(name, human, !!first && Option.isNone(existing));
-    const device = yield* signer.pipe(
-      Effect.provide(
-        services(File.store).pipe(
-          Layer.provide(
-            Layer.mergeAll(
-              File.layer({ home: folder, settings: { routes: [] } }),
-              Signer.layer,
-              Slots.layer.pipe(Layer.provide(Layer.succeed(RemoteLedger, ledger))),
-            ),
-          ),
-        ),
-      ),
-      Effect.mapError(storage),
-    );
-    yield* pin(ledger, name, device.key);
-    return device;
-  });
+  const key = (name: "os/device" | "os/invite" | "os/command") =>
+    credential(ledger, human, !!first, name);
   const device = yield* key(intent._tag === "mini" ? "os/command" : "os/device");
   return { intent, ledger, computer, issuer, device, key, human, project };
 });
