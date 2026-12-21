@@ -7,9 +7,11 @@ import { door as permissions, readersOf } from "./Access.ts";
 import type { Link } from "./Connection.ts";
 import type { Fabsh } from "./Fabsh.ts";
 import type { ProjectHost } from "./Gateway.ts";
+import { postClient } from "./Posts.ts";
 import { access, ConnectionFailed, storage, trust } from "./ProjectFile.ts";
 import type { Rooms } from "./RoomFlow.ts";
 import {
+  RoomOutcome,
   type Binding,
   Call,
   fingerprint,
@@ -197,10 +199,38 @@ export function routing(settings: Settings) {
     yield* (yield* writer).put("answers", { call, decision: answer }).pipe(Effect.mapError(reason));
     return state(call, answer);
   });
+  const posts = (link: Link) =>
+    postClient(
+      ledger,
+      self,
+      senders,
+      (op) =>
+        Effect.gen(function* () {
+          if (!verify(link)) return yield* failure("unauthenticated");
+          const result = yield* link
+            .exchange({ ...op, ...agent })
+            .pipe(
+              Effect.mapError((cause) =>
+                failure(cause.reason === "temporary" ? "unavailable" : "denied", cause),
+              ),
+            );
+          if (result._tag === "failed") return yield* failure(result.reason);
+          if (!Schema.is(RoomOutcome)(result)) return yield* failure("invalid");
+          return result;
+        }),
+      Effect.map(Effect.scoped(stamped(raw, senders, settings.build)), ({ runner }) => runner),
+    );
   const sync = Effect.fnUntraced(
     function* (link: Link) {
       if (!verify(link)) return yield* trust();
       stopped = undefined;
+      yield* posts(link).sync.pipe(
+        Effect.mapError((cause) =>
+          cause.reason === "unavailable"
+            ? new ConnectionFailed({ reason: "temporary" })
+            : reason(cause),
+        ),
+      );
       const outgoing = yield* saved.pending("outgoing");
       for (const { call, decision } of outgoing.values()) {
         if (decision || !own(call)) continue;
@@ -286,6 +316,7 @@ export function routing(settings: Settings) {
       },
     } as const;
     return {
+      posts: posts(link),
       prepare: (prompt, path, line) =>
         Effect.gen(function* () {
           if (!verify(link)) return fault;

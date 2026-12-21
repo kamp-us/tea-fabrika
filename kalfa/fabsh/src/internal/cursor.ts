@@ -138,3 +138,12 @@ export class Cursor {
     throw new Refused(fault(code, explanation, range, details));
   }
 }
+
+/** Keep complete names, in occurrence order. The @ in an email is part of that address. */
+export const mentions = (words: string) =>
+  Array.from(
+    words.matchAll(
+      /(?<![\p{L}\p{N}\p{M}_@.+-])@([A-Za-z0-9_][A-Za-z0-9_-]*)(?![\p{L}\p{N}\p{M}_-])/gu,
+    ),
+    (match) => match[1]!,
+  );

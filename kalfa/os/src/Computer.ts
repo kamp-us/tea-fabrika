@@ -7,6 +7,7 @@ import { Effect, Equal, Option, Predicate, Schema, Stream } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { failed, OpenFailed } from "./OpenFailed.ts";
+import { contentTable } from "./PostContent.ts";
 
 export const Computer = Schema.TaggedUnion({
   project: { project: ProjectId, place: Process.Place },
@@ -45,12 +46,26 @@ export const acquire = Effect.fnUntraced(function* (file: string) {
     try: () =>
       db
         .prepare(
-          "SELECT 1 FROM sqlite_schema WHERE type='table' AND name <> 'ledger_entries' LIMIT 1",
+          `SELECT 1 FROM sqlite_schema WHERE type='table' AND name <> 'ledger_entries'
+           AND (name <> 'post_content' OR sql <> ? OR NOT EXISTS
+            (SELECT 1 FROM sqlite_schema WHERE type='table' AND name='ledger_entries')) LIMIT 1`,
         )
-        .get(),
+        .get(contentTable),
     catch: storage,
   });
   if (other) return yield* new OpenFailed({ reason: "history" });
+  const valid = yield* Effect.try({
+    try: () => {
+      if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE name='post_content'").get()) return true;
+      return !!db
+        .prepare(
+          "SELECT 1 FROM ledger_entries WHERE stream='computer' AND id='owner' AND position=1 AND json_extract(body,'$.computer._tag')='project'",
+        )
+        .get();
+    },
+    catch: failed("history"),
+  });
+  if (!valid) return yield* new OpenFailed({ reason: "history" });
   return db;
 });
 
