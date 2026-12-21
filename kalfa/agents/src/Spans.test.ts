@@ -242,15 +242,14 @@ it.effect.prop(
               (direct ? named("caller")[0] : named("agents.prompt")[Math.floor(i / 2)])?.spanId,
             );
             expect(exit(turn)).toBe(i < 2 ? "Success" : "Failure");
-            expect(tools.map((s) => s.attributes.get("gen_ai.tool.call.id"))).toStrictEqual([
-              "a",
-              "b",
-              "c",
-              "d",
-            ]);
+            expect(tools.map((tool) => Object.fromEntries(tool.attributes))).toStrictEqual(
+              ["a", "b", "c", "d"].map((id) => ({
+                "gen_ai.operation.name": "execute_tool",
+                "gen_ai.tool.call.id": id,
+              })),
+            );
             for (const tool of tools) {
               expect(parent(tool)).toBe(turn.spanId);
-              expect(tool.attributes.get("gen_ai.operation.name")).toBe("execute_tool");
               expect(tool.status._tag).toBe("Ended");
             }
           }
@@ -276,19 +275,37 @@ it.effect.prop(
               events,
               links,
             })),
-            { depth: null, customInspect: false, showHidden: true, maxArrayLength: null },
+            {
+              depth: null,
+              customInspect: false,
+              showHidden: true,
+              maxArrayLength: null,
+              maxStringLength: null,
+            },
           );
           for (const marker of [
-            "prompt",
-            "title",
-            "input",
-            "output",
-            "meta",
-            "message",
-            "plan",
-            "failure",
-          ])
-            expect(rendered).not.toContain(`${marker}-${n}`);
+            `prompt-${n}`,
+            `prompt-${n}${text}`,
+            `title-${n}`,
+            `input-${n}`,
+            `output-${n}`,
+            `meta-${n}`,
+            `message-${n}`,
+            `plan-${n}`,
+            `failure-${n}`,
+            JSON.stringify({ text: `input-${n}` }),
+            JSON.stringify([`output-${n}`]),
+            JSON.stringify({ extra: `meta-${n}` }),
+          ]) {
+            const bytes = Buffer.from(marker);
+            for (const form of [
+              marker,
+              bytes.toString("base64"),
+              bytes.toString("base64url"),
+              bytes.toString("hex"),
+            ])
+              expect(rendered).not.toContain(form);
+          }
         }
       }
     }),

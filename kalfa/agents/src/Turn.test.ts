@@ -131,6 +131,24 @@ it.effect.prop(
   draw,
   ({ n, text }) =>
     Effect.gen(function* () {
+      const released = peer(n, handshake(n));
+      const pending = yield* Effect.gen(function* () {
+        const agents = yield* Agents;
+        const opened = yield* agents.open(options(n));
+        return {
+          opened,
+          read: agents.session(opened.id),
+          turn: agents.turn(opened.id, { text }),
+        };
+      }).pipe(Effect.provide(layer({ first: released.row })));
+      expect(released.released).toStrictEqual([pending.opened.folder]);
+      expect(yield* Effect.result(pending.read)).toMatchObject({
+        _tag: "Failure",
+        failure: { _tag: "NoSession" },
+      });
+      expect((yield* Effect.flip(Stream.runDrain(pending.turn)))._tag).toBe("NoSession");
+      expect(released.calls).toHaveLength(2);
+
       for (const mode of ["finish", "take", "interrupt", "close"]) {
         const held = hold();
         const next = hold();
@@ -264,12 +282,18 @@ it.effect.prop(
     const held = hold();
     const p = peer(n, [...handshake(n), held.receive, reply]);
     const zero = { used: 0, size: 0, cost: null };
+    const safe = { used: Number.MAX_SAFE_INTEGER, size: Number.MAX_SAFE_INTEGER, cost: null };
+    const boundary = { used: 2 ** 53, size: 2 ** 53, cost: null };
+    const wide = { used: 2 ** 53 + 2 * n, size: 2 ** 53 + 4 * n, cost: null };
     const free = { used: n + 1, size: n + 2, cost: { amount: 0, currency: "USD" } };
     const euros = { used: n, size: n + 2, cost: { amount: n + 0.5, currency: "EUR" } };
     const dollars = { used: 0, size: n + 2, cost: { amount: 0.25, currency: "USD" } };
     const context = { used: n, size: n + 1, cost: null };
     const reports: [SessionUpdate, Session["usage"]][] = [
       [{ sessionUpdate: "usage_update", ...zero }, zero],
+      [{ sessionUpdate: "usage_update", ...safe }, safe],
+      [{ sessionUpdate: "usage_update", ...boundary }, boundary],
+      [{ sessionUpdate: "usage_update", ...wide }, wide],
       [{ sessionUpdate: "usage_update", ...free }, free],
       [
         { sessionUpdate: "usage_update", ...euros, cost: { ...euros.cost, _meta: { text } } },
@@ -284,6 +308,10 @@ it.effect.prop(
       const opened = yield* agents.open(options(n));
       const seed = startSession(opened);
       expect(opened).toStrictEqual(seed);
+      for (const invalid of [-n, n + 0.5, Infinity, NaN]) {
+        expect(Schema.is(Session)({ ...seed, usage: { ...zero, used: invalid } })).toBe(false);
+        expect(Schema.is(Session)({ ...seed, usage: { ...zero, size: invalid } })).toBe(false);
+      }
       const seen = yield* Queue.unbounded<Update | Ended>();
       const items: (Update | Ended)[] = [];
       const reader = yield* agents.turn(opened.id, { text }).pipe(
