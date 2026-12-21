@@ -16,4 +16,5 @@ quest and your worktree.
 - Write the laws first and commit them, then build the product code in later commits.
 - Finish the whole step, as `AGENTS.md`'s "Finish your task" says, then report for a reader who
   saw none of the work.
+- Your report is your final text. Never send it, or any other message, to another session.
 - You start no agents of your own.
