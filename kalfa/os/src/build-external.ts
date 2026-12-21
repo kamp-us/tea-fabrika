@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { findPackageJSON } from "node:module";
 import { dirname, join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -49,10 +49,32 @@ export function externalInputs(root: string, files: readonly string[]): Proof {
 // Node may have loaded an earlier revision before the OS was imported. Restoring
 // the bytes (and mtime) cannot evict it. A change within this process is grounds
 // for refusal only. Neither timestamps nor paths participate in a program version.
-export function unchanged(file: string) {
-  const changed = statSync(file, { bigint: true }).ctimeNs;
+function predatesHost(file: string) {
+  const stat = statSync(file, { bigint: true });
+  // pnpm adds and removes hard links as other worktrees install. The store
+  // keeps these files immutable but the link count alone updates ctime.
+  const changed = stat.isFile() && stat.nlink > 1n ? stat.mtimeNs : stat.ctimeNs;
   const precision = changed % 1_000_000_000n === 0n ? 1000 : 1;
   return Number(changed) / 1_000_000 < Math.floor(performance.timeOrigin / precision) * precision;
+}
+
+// Renaming a whole source directory preserves the timestamps of its children.
+// Include those directories and each package manifest. The package root itself
+// also contains mutable build outputs and caches.
+export function unchanged(files: readonly string[]) {
+  const paths = new Set(files);
+  for (const file of files) {
+    for (let dir = dirname(file); !paths.has(dir); dir = dirname(dir)) {
+      const manifest = join(dir, "package.json");
+      if (existsSync(manifest)) {
+        paths.add(manifest);
+        break;
+      }
+      if (dir === dirname(dir)) return false;
+      paths.add(dir);
+    }
+  }
+  return [...paths].every(predatesHost);
 }
 
 export function matches(
@@ -79,8 +101,7 @@ export function matches(
         const expected = proof[name]!;
         if (hash(target, expected.files) !== expected.hash) return false;
         const paths = expected.files.map((file) => join(target, file));
-        if (mode === "loaded" && ![join(target, "package.json"), ...paths].every(unchanged))
-          return false;
+        if (mode === "loaded" && !unchanged(paths)) return false;
         checked.set(name, target);
         // A source subdirectory can have its own node_modules. Resolve beside each
         // importer, including when the enclosing package is itself a symlink.

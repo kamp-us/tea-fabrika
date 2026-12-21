@@ -15,7 +15,7 @@ const file = join(directory, "installed.json");
 export const inventory: string[] = [];
 export const installed = reader({
   observed: (files) => {
-    if (!files.every(unchanged)) throw new Error("Source changed during the host process");
+    if (!unchanged(files)) throw new Error("Source changed during the host process");
     inventory.push(...files);
   },
   load: () => readFileSync(file, "utf8"),
