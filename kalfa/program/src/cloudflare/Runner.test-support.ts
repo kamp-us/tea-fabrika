@@ -2,7 +2,7 @@
 // did, and a world of runner places over one memory Ledger with Program's live-name admission. Each place keeps its own KV storage and alarm, and
 // a reset builds the runner anew over them, sharing no memory with the instance before. The Ledger's parked waits are rows of the world, swept
 // after each append, and each wake they hand out waits in a queue until the law delivers it, so a law drops a wake by not delivering it. A place's
-// Ledger can fail one call, conflict, or hold its `started` append, and trouble one append to `outputs/` (ticket 3226): fail it, keep it and lose
+// Ledger can keep failing one start, fail one call, conflict, or hold its `started` append, and trouble one append to `outputs/` (ticket 3226): fail it, keep it and lose
 // its answer, or hold it until the law cuts the wake. Everything runs in memory with Effect's TestClock: no workerd, no port.
 import {
   type Entry,
@@ -376,6 +376,47 @@ type Kind = "read" | "append" | "wait";
 /** A Ledger failure a place's Ledger answers with, by its tag. */
 export type FailureTag = "Unreachable" | "StorageFailed" | "BadRow";
 
+type StartPoint = "claim" | "check" | "floor" | "started" | "exited";
+
+/** A persistent failure on one name, even across resets. A lost reply follows a real append. */
+export const startTrouble = (
+  process: string,
+  faults: Partial<Record<StartPoint, FailureTag | { readonly lost: FailureTag }>>,
+) => {
+  const calls: Array<StartPoint> = [];
+  const failures: Array<ReturnType<typeof failureOf>> = [];
+  const visit = (point: StartPoint) => {
+    calls.push(point);
+    const fault = faults[point];
+    if (fault === undefined) return undefined;
+    const lost = typeof fault !== "string";
+    const error = failureOf(lost ? fault.lost : fault);
+    failures.push(error);
+    return { lost, error };
+  };
+  return {
+    _tag: "Start" as const,
+    process,
+    calls,
+    failures,
+    restoreCleanup: () => {
+      delete faults.check;
+      delete faults.exited;
+    },
+    read: (stream: string, types: readonly string[] | undefined) => {
+      if (stream === `inbox/${process}`) return visit("floor")?.error;
+      if (stream === `processes/${process}`) {
+        return visit(types?.length === 1 && types[0] === "started" ? "check" : "claim")?.error;
+      }
+      return undefined;
+    },
+    append: (stream: string, type: string) =>
+      stream === `processes/${process}` && (type === "started" || type === "exited")
+        ? visit(type)
+        : undefined,
+  };
+};
+
 /**
  * What one append to `outputs/` meets (3226): a failure, none of it kept; kept, and its answer lost as `Unreachable`; or held until the law
  * cuts the wake, as a reset between the journal's save and the append does.
@@ -387,6 +428,7 @@ export type OutputTrouble = "Unreachable" | "StorageFailed" | "lose" | "hold";
  * the journal appends from `at` on are answered `RevisionConflict`, `times` of them, none kept, or the append to `outputs/` at `at` meets `how`.
  */
 export type Trouble =
+  | ReturnType<typeof startTrouble>
   | { readonly _tag: "Fails"; readonly at: number; readonly failure: FailureTag }
   | { readonly _tag: "Conflicts"; readonly at: number; readonly times: number }
   | { readonly _tag: "Outputs"; readonly at: number; readonly how: OutputTrouble };
@@ -551,11 +593,17 @@ export const world = (options: WorldOptions = {}) =>
         ...shared,
         read: (stream, after, readOptions) =>
           Stream.unwrap(
-            Effect.map(failing("read"), (failure) =>
-              failure === undefined
+            Effect.map(failing("read"), (failure) => {
+              const trouble = state.trouble;
+              // The preflight read before the runner puts a row still works.
+              const error =
+                trouble?._tag === "Start" && state.kv.has(`hosted/${trouble.process}`)
+                  ? trouble.read(stream, readOptions?.types)
+                  : failure;
+              return error === undefined
                 ? shared.read(stream, after, readOptions)
-                : Stream.fail(failure),
-            ),
+                : Stream.fail(error);
+            }),
           ),
         append: (stream, id, entry, appendOptions) =>
           Effect.gen(function* () {
@@ -566,6 +614,13 @@ export const world = (options: WorldOptions = {}) =>
             }
 
             const trouble = state.trouble;
+            if (trouble?._tag === "Start") {
+              const fault = trouble.append(stream, entry.type);
+              if (fault !== undefined) {
+                if (fault.lost) yield* shared.append(stream, id, entry, appendOptions);
+                return yield* Effect.fail(fault.error);
+              }
+            }
             const index = state.appends;
 
             if (stream.startsWith("journal/")) {

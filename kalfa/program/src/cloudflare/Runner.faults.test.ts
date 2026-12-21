@@ -1,4 +1,4 @@
-// R7 to R12, R16 and R19 to R22: what the runner does when the Ledger fails, conflicts or is taken over, when a step dies, when a start races, when a
+// R7 to R12, R16 and R19 to R26: what the runner does when the Ledger fails, conflicts or is taken over, when a step dies, when a start races, when a
 // program has args, and what a step's `Process` gives on the runner (ticket 2146). Every law runs the runner's core in Node over the world of
 // `Runner.test-support.ts`, with Effect's TestClock: no workerd.
 import { expect, it } from "@effect/vitest";
@@ -32,6 +32,7 @@ import {
   pick,
   refuser,
   runsOf,
+  startTrouble,
   SendTo,
   Where,
   world,
@@ -630,4 +631,206 @@ it.effect.prop(
       expect(yield* w.facts("r:0"), "no fact").toEqual([]);
     }).pipe(Effect.scoped),
   check(30),
+);
+
+const startInputs = {
+  index: between(0, 1_000),
+  n: between(1, 100),
+  alarmFirst: pick([true, false]),
+};
+const defect = { _tag: "defect", class: "ProgramUnavailable" };
+const failedStart = { _tag: "not_started", reason: defect };
+
+const reported = (w: World, failure: unknown) =>
+  w.heard.some((cause) =>
+    cause.reasons.some(
+      (one) =>
+        Cause.isFailReason(one) &&
+        Schema.is(ProgramUnavailable)(one.error) &&
+        one.error.cause === failure,
+    ),
+  );
+
+/** An outage leaves a starting row, either before the claim or after saving it. */
+const pendingStart = (w: World, name: string, saved: boolean) =>
+  Effect.gen(function* () {
+    yield* w.arm(
+      PLACE,
+      startTrouble(name, saved ? { floor: "StorageFailed" } : { claim: "Unreachable" }),
+    );
+    yield* Effect.flip(w.start(PLACE, counterCall(name)));
+    expect(yield* w.rows(PLACE)).toMatchObject([{ _tag: "starting" }]);
+    yield* w.reset(PLACE);
+  });
+
+const failStart = (w: World, fault: ReturnType<typeof startTrouble>, later: boolean) =>
+  Effect.gen(function* () {
+    yield* w.arm(PLACE, fault);
+    if (later) {
+      yield* w.ring(PLACE, 1);
+      expect(reported(w, fault.failures[0])).toBe(true);
+    } else {
+      expect(yield* w.start(PLACE, counterCall(fault.process))).toEqual(failedStart);
+    }
+  });
+
+const wakeAgain = (w: World, name: string, alarmFirst: boolean) =>
+  Effect.gen(function* () {
+    yield* w.reset(PLACE);
+    const alarm = (yield* w.at(PLACE)).runner.alarm;
+    const wake = w.woken(PLACE, `inbox/${name}`);
+    yield* Effect.all(alarmFirst ? [alarm, wake] : [wake, alarm]);
+  });
+
+/** Check the bytes on the Ledger, so a decoder cannot hide an extra field in the defect. */
+const expectClosed = (w: World, name: string, before = 0) =>
+  Effect.gen(function* () {
+    const facts = (yield* w.facts(name)).slice(before);
+    expect(facts).toMatchObject([{ _tag: "started" }, { _tag: "exited" }]);
+    expect((yield* w.entries(`processes/${name}`)).at(-1)?.body).toEqual({
+      _tag: "exited",
+      pid: facts[0]?.pid,
+      reason: defect,
+    });
+  });
+
+it.effect.prop(
+  "R23 property: a bad claim ends only this pid and only if its start was saved",
+  { index: startInputs.index, alarmFirst: startInputs.alarmFirst },
+  ({ index, alarmFirst }) =>
+    Effect.gen(function* () {
+      const name = `c:${index}`;
+      for (const phase of ["claim", "started", "reply", "recovered"] as const) {
+        for (const later of phase === "recovered" ? [true] : [false, true]) {
+          const w = yield* world({ settings: SETTINGS });
+          yield* w.start(PLACE, counterCall(name));
+          yield* Effect.orDie(w.append(name, Boom.make({}), "old"));
+          yield* w.deliver();
+          const earlier = yield* w.facts(name);
+          expect(earlier).toHaveLength(2);
+
+          if (later) yield* pendingStart(w, name, phase === "recovered");
+          const fault = startTrouble(
+            name,
+            phase === "claim" || phase === "recovered"
+              ? { claim: "BadRow" }
+              : { started: phase === "reply" ? { lost: "BadRow" } : "BadRow" },
+          );
+          yield* failStart(w, fault, later);
+          expect(fault.failures).toHaveLength(1);
+          expect(fault.calls.includes("check")).toBe(later || phase !== "claim");
+          expect(yield* w.rows(PLACE)).toEqual([]);
+          expect((yield* w.at(PLACE)).alarm).toBeUndefined();
+          const calls = [...fault.calls];
+          const facts = yield* w.facts(name);
+          if (phase === "reply" || phase === "recovered")
+            yield* expectClosed(w, name, earlier.length);
+          else expect(facts).toEqual(earlier);
+          yield* wakeAgain(w, name, alarmFirst);
+          expect(fault.calls).toEqual(calls);
+          expect(yield* w.facts(name)).toEqual(facts);
+        }
+      }
+    }).pipe(Effect.scoped),
+  check(8),
+);
+
+it.effect.prop(
+  "R24 property: a bad inbox floor closes a new or recovered start once and refuses later mail",
+  startInputs,
+  ({ index, n, alarmFirst }) =>
+    Effect.gen(function* () {
+      const name = `c:${index}`;
+      for (const later of [false, true]) {
+        const w = yield* world({ settings: SETTINGS });
+        if (later) yield* pendingStart(w, name, true);
+        const fault = startTrouble(name, { floor: "BadRow" });
+        yield* failStart(w, fault, later);
+        yield* expectClosed(w, name);
+        expect(yield* w.rows(PLACE)).toEqual([]);
+        expect((yield* w.at(PLACE)).alarm).toBeUndefined();
+        expect((yield* Effect.flip(w.append(name, Add.make({ n }), "late")))._tag).toBe(
+          "AdmissionRefused",
+        );
+        yield* wakeAgain(w, name, alarmFirst);
+        expect(fault.calls.filter((point) => point === "floor")).toHaveLength(1);
+        expect(fault.calls).not.toContain("check");
+        yield* expectClosed(w, name);
+      }
+    }).pipe(Effect.scoped),
+  check(12),
+);
+
+it.effect.prop(
+  "R25 property: a failed check or exit retries only cleanup across resets and leaves siblings running",
+  { ...startInputs, later: pick([true, false]) },
+  ({ index, n, alarmFirst, later }) =>
+    Effect.gen(function* () {
+      const name = `c:${index}`;
+      for (const point of ["check", "exited"] as const) {
+        for (const failure of ["StorageFailed", "BadRow", "lose"] as const) {
+          if (point === "check" && failure === "lose") continue;
+          const w = yield* world({ settings: SETTINGS });
+          if (later) yield* pendingStart(w, name, false);
+          yield* w.start(PLACE, counterCall("sibling"));
+          yield* Effect.orDie(w.append("sibling", Add.make({ n }), "work"));
+          const fault = startTrouble(
+            name,
+            point === "check" && failure !== "lose"
+              ? { started: { lost: "BadRow" }, check: failure }
+              : { floor: "BadRow", exited: failure === "lose" ? { lost: "Unreachable" } : failure },
+          );
+          yield* failStart(w, fault, later);
+          const now = yield* Clock.currentTimeMillis;
+          expect(runsOf(w.lab, "work")).toBe(1);
+          expect(fault.failures).toHaveLength(2);
+          expect(reported(w, fault.failures[1])).toBe(true);
+          expect((yield* w.at(PLACE)).alarm).toBe(now + (failure === "BadRow" ? RECHECK : RETRY));
+          expect(yield* w.facts(name)).toHaveLength(failure === "lose" ? 2 : 1);
+          if (failure !== "BadRow") {
+            yield* w.reset(PLACE);
+            expect(yield* w.start(PLACE, counterCall(name))).toEqual({ _tag: "already_present" });
+            fault.restoreCleanup();
+          }
+          yield* wakeAgain(w, name, alarmFirst);
+          expect(fault.calls.filter((call) => call === "claim")).toHaveLength(1);
+          expect(fault.calls.filter((call) => call === "floor")).toHaveLength(
+            point === "check" ? 0 : 1,
+          );
+          expect((yield* w.rows(PLACE)).map((row) => row.process)).toEqual(["sibling"]);
+          expect((yield* w.at(PLACE)).alarm).toBe(now + RECHECK);
+          if (failure === "BadRow") expect(fault.failures).toHaveLength(2);
+          else yield* expectClosed(w, name);
+        }
+      }
+    }).pipe(Effect.scoped),
+  check(8),
+);
+
+it.effect.prop(
+  "R26 property: a temporary claim or floor failure retries with the same pid and serves mail",
+  { ...startInputs, failure: pick(["Unreachable", "StorageFailed"]) },
+  ({ index, n, alarmFirst, failure }) =>
+    Effect.gen(function* () {
+      const name = `c:${index}`;
+      for (const phase of ["claim", "started", "floor"] as const) {
+        const w = yield* world({ settings: SETTINGS });
+        const fault = startTrouble(name, { [phase]: failure });
+        yield* w.arm(PLACE, fault);
+        const now = yield* Clock.currentTimeMillis;
+        expect((yield* Effect.flip(w.start(PLACE, counterCall(name)))).reason._tag).toBe(failure);
+        expect(fault.failures).toHaveLength(2);
+        expect((yield* w.at(PLACE)).alarm).toBe(now + RETRY);
+        const [pending] = yield* w.rows(PLACE);
+        expect(pending?._tag).toBe("starting");
+        yield* w.disarm(PLACE);
+        yield* wakeAgain(w, name, alarmFirst);
+        expect(yield* w.rows(PLACE)).toMatchObject([{ _tag: "live", pid: pending?.pid }]);
+        expect(yield* w.facts(name)).toMatchObject([{ _tag: "started", pid: pending?.pid }]);
+        yield* Effect.orDie(w.append(name, Add.make({ n }), "new"));
+        yield* w.deliver();
+        expect((yield* w.model(PLACE, name)).states["total"]).toBe(n);
+      }
+    }).pipe(Effect.scoped),
+  check(10),
 );
