@@ -19,7 +19,7 @@ import { stamped, rules } from "./Writers.ts";
 
 export { Computer, OpenFailed };
 export { prepare } from "./Personal.ts";
-export { connectProject, confirmTrust } from "./Start.ts";
+export { connectProject, confirmTrust } from "./ProjectConnection.ts";
 
 type Programs = readonly Program.Any[];
 type Required<P extends Programs> = Exclude<
