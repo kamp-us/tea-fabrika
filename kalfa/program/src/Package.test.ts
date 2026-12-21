@@ -90,6 +90,8 @@ it("P2 scenario: the package shows none of the engine under it: the root exports
     "FollowRequest",
     "InvalidProgram",
     "Metadata",
+    "NonBlankString",
+    "PositiveInt",
     "Schema",
     "Service",
     "Step",
@@ -106,6 +108,7 @@ it("P2 scenario: the package shows none of the engine under it: the root exports
     "inspect",
     "make",
     "outputs",
+    "retryWhile",
     "supervise",
   ]);
   expect(Object.keys(Program.State).toSorted(), "State has make").toEqual(["make"]);

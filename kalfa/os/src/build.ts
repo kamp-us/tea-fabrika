@@ -13,7 +13,7 @@ import {
   type CompilerOptions,
   failure,
 } from "./build-compiler.ts";
-import { selectInputs } from "./build-inputs.ts";
+import { type Resolutions, selectInputs } from "./build-inputs.ts";
 import { readPack } from "./build-pack.ts";
 import { mismatch } from "./Pack.ts";
 import { ProgramVersion } from "./version.ts";
@@ -132,6 +132,7 @@ const graph = Effect.fnUntraced(function* (
   build: Build,
   options: CompilerOptions & { absWorkingDir: string },
   entryOptions: CompilerOptions,
+  resolutions: Resolutions,
 ) {
   const { inputs, outputs } = build.metafile;
   const entry = inputs[wrapper]?.imports[0]?.path;
@@ -150,7 +151,14 @@ const graph = Effect.fnUntraced(function* (
     }
   }
   yield* validateWarnings(build);
-  const retained = yield* selectInputs(build.metafile, entry, options, entryOptions, emitted);
+  const retained = yield* selectInputs(
+    build.metafile,
+    entry,
+    options,
+    entryOptions,
+    emitted,
+    resolutions,
+  );
 
   // File keys locate inputs for this build. Ordered module numbers cross the hash boundary.
   const files = [entry];
@@ -251,7 +259,7 @@ interface Options {
   readonly target: string;
 }
 
-const versioned = Effect.fnUntraced(function* (options: Options) {
+const versioned = Effect.fnUntraced(function* (options: Options, resolutions?: Resolutions) {
   const path = yield* Path.Path;
   const digest = yield* Digest.Digest;
   const entry = path.resolve(options.entry);
@@ -277,7 +285,7 @@ const versioned = Effect.fnUntraced(function* (options: Options) {
       "empty-glob": "warning",
     },
   });
-  const modules = yield* graph(build, compiler, selected);
+  const modules = yield* graph(build, compiler, selected, resolutions ?? new Map());
   const rows = yield* moduleRows(directory, modules);
   const tuple = [format, ["esbuild", Esbuild.version], settings, rows] as const;
   const hex = yield* digest.digestHex(Digest.sha256, encoder.encode(JSON.stringify(tuple)));
@@ -305,14 +313,17 @@ export const buildProgram = (options: Options) =>
   Effect.map(versioned(options), ({ program }) => program);
 
 /** Use an absolute re-export because an in-memory ESM wrapper has no directory of its own. */
-export const buildPack = (source: URL, target: string) =>
-  readPack(
+export const buildPack = Effect.fnUntraced(function* (source: URL, target: string) {
+  // On one read-only checkout the same imports recur across native entries.
+  // Each entry still checks the resolution against its own compiler graph.
+  const resolutions: Resolutions = new Map();
+  return yield* readPack(
     source,
     Effect.fnUntraced(function* (entry) {
       const {
         program: { version },
         inputs,
-      } = yield* versioned({ entry, target });
+      } = yield* versioned({ entry, target }, resolutions);
       const wrapper = reexportFrom(pathToFileURL(entry).href) + versionExport(version);
       const url = "data:text/javascript;charset=utf-8," + encodeURIComponent(wrapper);
       return {
@@ -322,3 +333,4 @@ export const buildPack = (source: URL, target: string) =>
       };
     }),
   );
+});
