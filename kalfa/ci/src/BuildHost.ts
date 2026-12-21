@@ -13,12 +13,24 @@ import {
   Context,
   type DateTime,
   type Effect,
+  type Option,
   Schema,
   type Stream,
 } from "effect";
 
 import { BuildId, type JobName, Report } from "./Build.ts";
 import type { HostError } from "./Errors.ts";
+import type { Start } from "./Slots.ts";
+
+/**
+ * The host holds a build at a gate. `at` is the host's last update while waiting.
+ *
+ * @category models
+ */
+export class HostWaiting extends Schema.TaggedClass<
+  HostWaiting,
+  { readonly brand: unique symbol }
+>()("HostWaiting", { build: BuildId, at: Schema.DateTimeUtc }) {}
 
 /**
  * The host says a build is running, from `at`: when it started.
@@ -66,13 +78,15 @@ export class HostCanceled extends Schema.TaggedClass<
 }) {}
 
 /**
- * Schema for what the host says about one build now: running, ended with each job's verdict, or canceled.
+ * Schema for what the host says about one build now: waiting at a gate, running, ended with each job's verdict, or canceled.
  *
  * @category models
  */
-export const HostBuild = Schema.Union([HostRunning, HostEnded, HostCanceled]);
+export const HostBuild = Schema.Union([HostWaiting, HostRunning, HostEnded, HostCanceled]).pipe(
+  Schema.toTaggedUnion("_tag"),
+);
 
-export type HostBuild = HostRunning | HostEnded | HostCanceled;
+export type HostBuild = typeof HostBuild.Type;
 
 /**
  * The build host. A host serves one repository and one CI: a build id names one build only inside that host, so two repositories never share a host.
@@ -93,6 +107,8 @@ export class BuildHost extends Context.Service<
       commit: CommitId,
       jobs: Arr.NonEmptyReadonlyArray<JobName>,
     ) => Effect.Effect<void, HostError>;
+    /** Read this exact seat regardless of clocks. Only a proven absence gives None. */
+    readonly lookup?: (work: Start) => Effect.Effect<Option.Option<HostBuild>, HostError>;
     /** Cancels a build. */
     readonly cancel: (build: HostBuild) => Effect.Effect<void, HostError>;
     /**

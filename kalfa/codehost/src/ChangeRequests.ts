@@ -9,12 +9,13 @@ import {
   OpenAsk,
   SourceBranch,
 } from "./ChangeRequest.ts";
-import { CloseWriter, CodeHost, OpenWriter } from "./CodeHost.ts";
+import { CloseNoteWriter, CloseWriter, CodeHost, OpenWriter } from "./CodeHost.ts";
 import type * as Comment from "./Comment.ts";
 import {
   type CloseError,
   HostUnreadable,
   type NoSuchBranch,
+  type NoSuchChangeRequest,
   type OpenError,
   type ReadError,
   type WriteError,
@@ -35,14 +36,28 @@ export const open = (
   return OpenWriter.use((writer) => writer.write(write));
 };
 
-/** Closes a change request. Providing a note posts it even when the request is already Closed. */
-export const close = (
-  id: ChangeRequestId,
-  note?: Comment.Text,
-): Effect.Effect<Closed, CloseError, CloseWriter> => {
-  const write = Write.close(id, note);
+/** Closes a change request through the current close writer, and posts nothing: a note goes through `noteClose`. */
+export const close = (id: ChangeRequestId): Effect.Effect<Closed, CloseError, CloseWriter> => {
+  const write = Write.close(id);
 
   return CloseWriter.use((writer) => writer.write(write));
+};
+
+/**
+ * Posts a note on a change request through the current close note writer, and only that: it neither closes nor reads the request, so a
+ * caller that closes first and notes after keeps the two outcomes apart.
+ */
+export const noteClose = (
+  id: ChangeRequestId,
+  note: Comment.Text,
+): Effect.Effect<
+  Comment.Posted,
+  WriteError | NoSuchChangeRequest | HostUnreadable,
+  CloseNoteWriter
+> => {
+  const write = Write.closeNote(id, note);
+
+  return CloseNoteWriter.use((writer) => writer.write(write));
 };
 
 /** Finds the lowest-numbered live request for the exact source, or tries to open one. */

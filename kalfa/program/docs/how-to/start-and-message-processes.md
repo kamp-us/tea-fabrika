@@ -85,8 +85,10 @@ tracker got ping 1, 1 so far
 boss ended
 ```
 
-- `terminateChild` ends the caller's own child: its input ends, the step in flight finishes, and after its shutdown time
-  it is killed. A name the caller did not start fails `NotChild`.
+- To clean up when the parent calls `terminateChild`, list `Process.Exit` among the child's inputs and handle
+  the `shutdown` reason. A live child that traps exits gets this message behind earlier mailbox messages before
+  input closes. Keep cleanup short. The shutdown time includes earlier work, and the child is killed when time
+  runs out. A name the caller did not start fails `NotChild`.
 - A child is not ended when its parent ends. To tie them, link the child right after the start: see
   [How to link and monitor processes](./link-and-monitor.md).
 

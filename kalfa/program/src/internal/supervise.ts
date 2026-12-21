@@ -15,8 +15,8 @@ import { Journal } from "../Journal.ts";
 import { Restart, Stop, Supervisor, TakenOver } from "../Supervisor.ts";
 import { isTakenOver } from "./exit.ts";
 import { feedOf } from "./feed.ts";
-import type { Args, Parts } from "./parts.ts";
-import { type Labelled, mintPid, runLife } from "./process.ts";
+import type { Parts } from "./parts.ts";
+import { type Labelled, mintPid, runLife, type Start } from "./process.ts";
 import { classOf, type Defect, type Pid } from "./schemas.ts";
 import { type Hooks, rawHooks } from "./self.ts";
 import type { Message } from "./step.ts";
@@ -76,13 +76,15 @@ const defectClass = (cause: Cause.Cause<unknown>): string =>
  */
 export const runSupervised = (
   parts: Parts,
-  options: { readonly args: Args; readonly hasArgs: boolean },
+  options: Start,
   input: Stream.Stream<Message, unknown, unknown>,
   policy: Policy,
   hooks: Hooks = rawHooks(parts.name),
+  restore?: Effect.Effect<unknown, never, unknown>,
 ): Stream.Stream<Labelled, unknown, unknown> =>
   Stream.unwrap(
     Effect.gen(function* () {
+      yield* parts.prepare?.(options) ?? Effect.void;
       const supervisor = yield* Supervisor;
       const opened = yield* Effect.flatMap(Journal, (journal) => journal.open(hooks.journal));
       const feed = yield* feedOf(input);
@@ -90,14 +92,20 @@ export const runSupervised = (
       let step = yield* Schedule.toStep(policy);
       let restarts = 0;
 
+      let first = true;
       const life = (): Stream.Stream<Labelled, unknown, unknown> =>
         Stream.unwrap(
-          Effect.map(Effect.tap(mintPid, hooks.begin), (pid) => {
+          Effect.gen(function* () {
+            const pid = yield* Effect.tap(mintPid, hooks.begin);
             watch.begin();
+            const current =
+              first || restore === undefined ? options : { ...options, args: yield* restore };
+            first = false;
 
-            return runLife(watch.parts, options, opened, feed, {
+            return runLife(watch.parts, current, opened, feed, {
               self: { name: hooks.name, pid },
               ready: hooks.ready(pid),
+              resume: hooks.resume,
               link: hooks.link,
             }).pipe(
               Stream.catchCause((cause) => {
@@ -105,7 +113,7 @@ export const runSupervised = (
                   return takenOver(cause, pid);
                 }
 
-                if (!Cause.hasDies(cause) || feed.failed()) {
+                if (!Cause.hasDies(cause) || feed.failed() || hooks.stopping?.()) {
                   return Stream.failCause(cause);
                 }
 

@@ -19,10 +19,14 @@ packages:
   - fabrika/programs/*
   - fabrika/apps/*
   # fabrikalfa/: a folder of packages. app/ runs this repo's own work on Cloudflare, neither fabrika/ nor today's version
-  # (decision 2626), and the fabrikalfa pack joins it (decision 3549).
+  # (decision 2626).
   - fabrikalfa/*
+  # Project packages supply the reviewed rooms under /packs.
+  - .kalfa/packs/*
 
 catalog:
+  "@agentclientprotocol/sdk": 2.15.0
+  "@kalfa/quality": "workspace:*"
   # The Cloudflare deploy tool, held exact: a beta, as experiments 144 and 147 ran it.
   "@alchemy.run/cloudflare": 2.0.0-beta.85
   alchemy: 2.0.0-beta.85
@@ -89,6 +93,9 @@ catalog:
   # Follows the major of the Node we run (`volta` in package.json, 26), not npm's latest. Electron's main
   # process runs its own Node, older than that.
   "@types/node": 26.6.6
+  "@types/ws": 8.18.2
+  selfsigned: 5.5.0
+  ws: 8.23.1
   "@types/react": 19.3.0
   "@types/react-dom": 19.3.0
   # wterm, Apache-2.0, a Vercel Labs experiment: rows in the DOM, libghostty's core opt-in.
@@ -102,6 +109,8 @@ catalog:
   # A minor bump moves this, every @effect/* above and in `overrides`, and `catalogs.peers` in one pull request.
   effect: 4.2.1
   esbuild: 0.28.2
+  # Read esbuild source maps in the OS compiler check.
+  "@jridgewell/trace-mapping": 0.3.31
   fast-check: 4.10.2
   pure-rand: 8.4.2
   # The markdown reader (kalfa/markdown): micromark, the CommonMark parser remark

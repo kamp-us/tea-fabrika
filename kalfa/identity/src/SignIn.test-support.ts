@@ -135,7 +135,7 @@ export const modelSender = (ctx: Ctx, model: Model, n: number): Sender | undefin
 
   switch (row.kind) {
     case "window":
-    case "hands":
+    case "computer":
     case "command":
       return Sender.cases[row.kind].make({ key, actsFor: ctx.human });
     case "agent":

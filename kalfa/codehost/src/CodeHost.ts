@@ -79,14 +79,30 @@ export class CommentWriter extends Context.Service<CommentWriter, Write.Writer<"
   "@kalfa/codehost/CommentWriter",
 ) {}
 
+/** Deletes a branch after checking its expected commit. */
+export class DeleteBranchWriter extends Context.Service<
+  DeleteBranchWriter,
+  Write.Writer<"deleteBranch">
+>()("@kalfa/codehost/DeleteBranchWriter") {}
+
 /** Opens change requests through this host. */
 export class OpenWriter extends Context.Service<OpenWriter, Write.Writer<"open">>()(
   "@kalfa/codehost/OpenWriter",
 ) {}
 
-/** Closes change requests and posts any note through this host. */
+/** Closes change requests through this host, and posts nothing: a note goes through `CloseNoteWriter`. */
 export class CloseWriter extends Context.Service<CloseWriter, Write.Writer<"close">>()(
   "@kalfa/codehost/CloseWriter",
+) {}
+
+/**
+ * Posts a note on a change request through this host, apart from closing it: a caller records the close and its note as two writes, and
+ * a lost note never stands for a lost close.
+ *
+ * @category services
+ */
+export class CloseNoteWriter extends Context.Service<CloseNoteWriter, Write.Writer<"closeNote">>()(
+  "@kalfa/codehost/CloseNoteWriter",
 ) {}
 
 /** Posts checks through this host. */

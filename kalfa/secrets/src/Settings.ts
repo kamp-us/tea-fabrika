@@ -64,7 +64,7 @@ export const Routes = RouteTable.pipe(
 ).annotate({
   title: "a table of routes, one for each secret name",
   description:
-    'Write each route as "<name>" = { store = "<store id>", item = "<item>" }, under [secrets.routes].',
+    'Write each route as "<name>" = { store = "<store id>", item = "<item>" }, under the routes table.',
 });
 
 /**
@@ -77,16 +77,35 @@ export const routes = Setting.make("secrets.routes", Routes).pipe(
   Setting.withDescription("Which secret store and item each secret name points to."),
 );
 
+/** Routes only a person's own settings file may supply. */
+export const privateRoutes = Setting.make("secrets.private-routes", Routes).pipe(
+  Setting.files(["user"]),
+  Setting.fileOnly,
+  Setting.withDefault([]),
+  Setting.withDescription("Routes to a person's own secret stores."),
+);
+
+/** An absolute path or a folder under the application's user configuration home. */
+export const dir = Setting.make("secrets.file.dir", Schema.NonEmptyString).pipe(
+  Setting.files(["user"]),
+  Setting.fileOnly,
+  Setting.withDefault("keys"),
+  Setting.withDescription(
+    "Folder for owner-only files, relative to the user configuration home or absolute.",
+  ),
+);
+
 /**
  * Every setting of the package, for an app to join into its own group.
  *
  * @category settings
  */
-export const all = [routes] as const;
+export const all = [routes, privateRoutes, dir] as const;
 
 /**
  * The values an app's group gives for these settings, which `Secrets.layer` takes.
  *
  * @category models
  */
-export type Values = Pick<SettingGroup.Values<typeof all>, "routes">;
+export type Values = Pick<SettingGroup.Values<typeof all>, "routes"> &
+  Partial<Pick<SettingGroup.Values<typeof all>, "privateRoutes" | "dir">>;

@@ -34,8 +34,8 @@ Every design, prototype and page in the study follows them.
 - A guideline page is settled only when its status line says Approved.
 - Write down each decided point with its source. A decided point stays decided in every later step:
   follow it, and ask nobody about it again.
-- Name the open pull requests on the same area (`gh api -X GET search/issues -f q='repo:kamp-us/tea-fabrika is:pr is:open <area>' --jq '.items[] | [.number, .title]'`) and what each one
-  already leans.
+- Find open pull requests on the same area following [Pull requests](../../../.kalfa/issue-tracker.md#pull-requests). Name
+  each one and what it already leans.
 - **Look at the baseline:** shoot today's screens for the area, or read the shots of its last
   guideline round, and write what they already do well. A design that is weaker than today's
   screens on any point fails, however new it looks.
@@ -185,7 +185,8 @@ on one throwaway branch, pushed and kept out of main. Copy the shots the page li
   running example; what was decided; the designs and why each lost; the smaller calls, each with
   its options as small code blocks and a lean; what other open pull requests would change to match;
   the prototype branch; what it cannot tell us.
-- It opens as a draft, and it lands after the owner's yes (step 11).
+- Open it as a draft following [Pull requests](../../../.kalfa/issue-tracker.md#pull-requests). It lands after
+  the owner's yes (step 11).
 
 **Done when** the draft is open, and the pr skill's `land.ts check` passed on its body.
 
@@ -211,21 +212,18 @@ on one throwaway branch, pushed and kept out of main. Copy the shots the page li
 
 An approved page is done when the app shows it, so every study ends here.
 
-**A study run as a ticket on a wayfinder map stops at step 11 while that map only plans.** The map
-cuts its build work once every ticket is answered, from all the answers together, so a plan written
-earlier is drawn on answers that are still open. Put what the build must close in the ticket's
-resolution, and leave the plan to the map.
+**A study run as a ticket on a wayfinder map stops at step 11 while that map only plans.** Follow
+[Specs](../../../.kalfa/issue-tracker.md#specs) to record what the build must close.
 
-- The same day as the merge, write the build as a spec on the tracker: read
-  [to-spec](../to-spec/SKILL.md) and follow it, with the ruling as requirements, naming the prototype
-  branch and the page's pull request. The study writes no plan record.
+- The same day as the merge, write the build as a spec following [to-spec](../to-spec/SKILL.md) and
+  [Specs](../../../.kalfa/issue-tracker.md#specs), with the ruling as requirements, naming the prototype branch
+  and the page's pull request. The study writes no plan record.
 - The spec picks which principles get codified, from each one's kind. A codified principle goes
   into the spec as user stories until it is built, then lives as a test whose name reads like the
   principle, so a reader finds it by the page's own words.
-- Bring it to the owner as one yes or no: approve the spec? On a yes, cut it into build tickets: read
-  [to-tickets](../to-tickets/SKILL.md) and follow it, each ticket with `from` set to the page's pull
-  request. Each build ticket takes the lead skill's steps, so its plan is a comment on that ticket,
-  then one review, as for every pull request.
+- Bring it to the owner as one yes or no: approve the spec? On a yes, cut it into build tickets following
+  [to-tickets](../to-tickets/SKILL.md) and [Build tickets](../../../.kalfa/issue-tracker.md#build-tickets)
+  with the page's pull request as the source of the ruling. Each build ticket takes the lead skill's steps.
 - The build folds the pick in properly, as the prototype skill says: rewritten, not promoted.
 
 **Done when** the spec is filed and the owner answered it, or the study's map holds the plan.

@@ -1,11 +1,18 @@
-import { Context, Effect, type Tracer } from "effect";
+import { Context, Effect, type Schema, type Tracer } from "effect";
 
-import type { Defect, Pid } from "./schemas.ts";
+import type { Metadata } from "../Step.ts";
+import type { Defect, Id, Pid } from "./schemas.ts";
+
+/** The registration behind the current life, shared by a deferred use and its retries. */
+export const Recipient = Context.Reference<Id | undefined>("@kalfa/program/Recipient", {
+  defaultValue: () => undefined,
+});
 
 /** The process a step belongs to: its process name, or its program's name in a raw run call, and this life's pid. */
 export interface Self {
   readonly name: string;
   readonly pid: Pid;
+  readonly source?: Metadata;
 }
 
 /** Where a step's context holds its `Self`. Only a step provides it. */
@@ -35,6 +42,8 @@ export interface Hooks {
   /** A life begins with this pid, before it boots: a step it runs again at boot already calls as this pid. */
   readonly begin: (pid: Pid) => Effect.Effect<void>;
   /** A life booted, its init or its step run again included, and takes its first message next. */
+  readonly resume?: ((revision: number) => void) | undefined;
+  readonly stopping?: () => boolean;
   readonly ready: (pid: Pid) => Effect.Effect<void>;
   /**
    * A supervised life died on a defect, this one, and its restart policy is about to be asked: the pid has ended, and no pid is live until
@@ -54,4 +63,9 @@ export const rawHooks = (program: string): Hooks => ({
   ready: () => Effect.void,
   down: () => Effect.void,
   decided: () => Effect.void,
+});
+
+/** A host binds this before the first claim, including a refused start. */
+export const Writer = Context.Reference<Schema.Json | undefined>("@kalfa/program/Writer", {
+  defaultValue: () => undefined,
 });

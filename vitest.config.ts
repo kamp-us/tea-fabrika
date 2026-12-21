@@ -25,6 +25,7 @@ export default defineConfig({
     projects: [
       "{kalfa,fabrika/packages,fabrika/programs,fabrika/apps}/*/vitest.config.ts",
       "fabrikalfa/*/vitest.config.ts",
+      ".kalfa/packs/*/vitest.config.ts",
       "{.github/ci,scripts}/vitest.config.ts",
     ],
   },

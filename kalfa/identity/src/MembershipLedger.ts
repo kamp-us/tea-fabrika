@@ -1,46 +1,160 @@
 /**
- * The ledger entry point, `@kalfa/identity/ledger`: the membership log kept on one Ledger stream, and Identity's admission, which checks every entry on that
- * stream inside the append.
+ * The ledger entry point, `@kalfa/identity/ledger`: Identity's stamp, direct signing, the membership log and its admission.
  *
  * **Details**
  *
+ * `stamp` records the host's senders in `metadata.identity`. A command writing directly calls `signDirect` instead. Neither path reads a sender from the body.
+ *
  * A project's changes are kept on `identity/membership`, one entry per change, its revision the change's. An entry's type is the change's tag and its body
- * the kept change (`Kept`: the signed change, the time and the stamp, if any), never metadata, so a sender claimed in a slot is never read as a stamp. Its
+ * the kept change (`Kept`: the signed change, the time and the stamp, if any). A metadata slot never supplies `Kept.sentBy`. Its
  * id is `child(<the change's tag>, <the one-use part its kind takes>)`, so a resend is one id and two kept changes never share one. The log reads, appends
  * with the revision `Membership` read, and waits, over the `RemoteLedger`, so it runs in the app, in a command and in an object alike. A Ledger failure
  * comes out as `IdentityUnavailable` holding it; an admission's no is `ChangeRefused` `NotAdmitted`; an entry the Ledger finds too big or bad, and an id
  * met while the head has not moved, are Identity's own bugs and die.
  *
- * The admission runs inside the Ledger's synchronous transaction, on the log as it is without the entry. It holds the project at the stream's head and
- * trusts it only while the stream still holds the entry it last let in, at that revision; otherwise it reads the stream again from the start. A membership
- * entry is let in exactly when `apply` takes it, on that project. An app puts it in its Ledger's list (decision 1881).
+ * The admission runs inside the Ledger's synchronous transaction, on the log as it is without the entry. Each provider keeps its own committed project.
+ * Changes made earlier in the transaction count for this decision only. Without a provider prefix it reads from the start. It checks every
+ * sender against that project, including the old key on a rotation, and verifies a direct signature over the whole entry. An app puts it in its Ledger's list (decision 1881).
  *
  * `signIn` is the sign-in an app gives the Ledger object's class (`@kalfa/ledger/cloudflare`'s `LedgerObject`), so each connection to the Ledger signs in
- * against the membership log on that very Ledger, and a `hands` key opens no log (decisions 1878 and 1882).
+ * against the membership log on that very Ledger, including computer keys.
  */
 import {
   child,
-  type Entry,
   EntryId,
   EntryName,
   type LedgerAdmission,
+  LedgerMiddleware,
+  Metadata,
+  type NewEntry,
   RemoteLedger,
   Revision as LedgerRevision,
   type Transaction,
 } from "@kalfa/ledger";
-import { Context, Effect, Layer, Option, Result, Schema, Stream } from "effect";
+import { type Array as Arr, Context, Effect, Layer, Option, Result, Schema, Stream } from "effect";
 
 import * as Change from "./Change.ts";
-import { ChangeRefused, IdentityUnavailable } from "./Errors.ts";
-import { Revision } from "./Ids.ts";
+import { ChangeRefused, IdentityUnavailable, type Reason } from "./Errors.ts";
+import { ProjectId, publicKey, Revision } from "./Ids.ts";
+import { verifies } from "./internal/ed25519.ts";
 import { Held } from "./internal/held.ts";
 import { draw } from "./internal/words.ts";
 import { Json as KeptJson, Kept } from "./Kept.ts";
 import { Membership } from "./Membership.ts";
 import { MembershipLog, RevisionConflict } from "./MembershipLog.ts";
+import type { Project } from "./Project.ts";
 import { Sender } from "./Sender.ts";
-import type { Signed } from "./Signed.ts";
+import * as Sent from "./Sent.ts";
+import type { Signed, Signer } from "./Signed.ts";
 import * as SignIn from "./SignIn.ts";
+
+// ---- the sender on each entry
+
+/**
+ * Everyone behind the send, read in the caller's context before each append or transaction.
+ *
+ * @category services
+ */
+export class Senders extends Context.Service<
+  Senders,
+  Effect.Effect<Arr.NonEmptyReadonlyArray<Sender>>
+>()("@kalfa/identity/MembershipLedger.Senders") {}
+
+/**
+ * Identity's slot in a wrapped Ledger. A caller's own value is always replaced.
+ *
+ * @category services
+ */
+export class Stamp extends LedgerMiddleware.Service<Stamp, { requires: Senders }>()(
+  "@kalfa/identity/MembershipLedger.Stamp",
+  { slot: "identity" },
+) {}
+
+/**
+ * Read and encode once. Every append in a synchronous step gets this call's snapshot.
+ *
+ * @category layers
+ */
+export const stamp: Layer.Layer<Stamp, never, Senders> = LedgerMiddleware.layer(
+  Stamp,
+  Effect.gen(function* () {
+    const source = yield* Senders;
+    const senders = yield* source;
+    const slot = Sent.encode({ _tag: "stamped", senders });
+    if (Option.isNone(slot)) {
+      return yield* Effect.die(new Error("invalid Identity senders"));
+    }
+    return () => slot;
+  }),
+);
+
+type Command = typeof Sender.cases.command.Type;
+
+const Covered = Schema.Struct({
+  project: ProjectId,
+  stream: Schema.NonEmptyString,
+  id: EntryId,
+  type: Schema.NonEmptyString,
+  body: Schema.Json,
+  metadata: Metadata,
+  sender: Sender.cases.command,
+});
+
+const snapshot = Schema.decodeUnknownOption(Schema.fromJsonString(Covered), {
+  onExcessProperty: "error",
+});
+const encoder = new TextEncoder();
+
+/** The snapshot for signing and admission. Read the JSON back in schema order, keeping the Ledger's order inside the body and other slots. */
+const directMessage = (
+  project: ProjectId,
+  stream: string,
+  id: EntryId,
+  entry: NewEntry,
+  sender: Command,
+) => {
+  const metadata = Object.fromEntries(
+    Object.entries(entry.metadata ?? {}).filter(([slot]) => slot !== Stamp.slot),
+  );
+  const saved = snapshot(
+    JSON.stringify({ project, stream, id, type: entry.type, body: entry.body, metadata, sender }),
+  );
+  return Option.map(saved, (covered) => ({
+    ...covered,
+    bytes: encoder.encode(`kalfa-identity-direct\n${JSON.stringify(covered)}\n`),
+  }));
+};
+
+/**
+ * Sign a direct entry with the command's own key. Finish all other slots first and append the returned entry without a gateway stamp.
+ * A wrong sender, mismatched key or malformed signature is a caller defect. The signer's own error passes through.
+ *
+ * @category constructors
+ */
+export const signDirect = Effect.fn("identity.signDirect")(function* <E, R>(
+  project: ProjectId,
+  command: Command,
+  signer: Signer<E, R>,
+  stream: string,
+  id: EntryId,
+  entry: NewEntry,
+): Effect.fn.Return<NewEntry, E, R> {
+  const saved = directMessage(project, stream, id, entry, command);
+  if (Option.isNone(saved) || saved.value.sender.key !== signer.key) {
+    return yield* Effect.die(new Error("invalid direct entry or command key"));
+  }
+  const { type, body, sender, metadata, bytes } = saved.value;
+  yield* Effect.annotateCurrentSpan({
+    "kalfa.identity.project": project,
+    "kalfa.identity.key": sender.key,
+  });
+  const signature = yield* signer.sign(bytes);
+  const slot = Sent.encode({ _tag: "direct", sender, signature });
+  if (Option.isNone(slot)) {
+    return yield* Effect.die(new Error("invalid direct signature"));
+  }
+  return { type, body, metadata: { ...metadata, [Stamp.slot]: slot.value } };
+});
 
 /**
  * The one Ledger stream a project's membership log is kept on. Never changed: a new name starts an empty project.
@@ -50,14 +164,14 @@ import * as SignIn from "./SignIn.ts";
 export const STREAM = "identity/membership";
 
 /** A change, read from a signed body that `Membership` or the admission has already taken: one that reads as none is a defect. */
-const changeOf = (signed: Signed): Change.Change =>
+const changeOf = (signed: Signed): Change.KeptChange =>
   Result.getOrThrowWith(
-    Change.read(signed.body),
+    Change.readKept(signed.body),
     () => new Error("a kept change's body reads as no change"),
   );
 
 /** The one-use part of a change, which its id names. */
-const parentOf = (signed: Signed, change: Change.Change): string => {
+const parentOf = (signed: Signed, change: Change.KeptChange): string => {
   switch (change._tag) {
     case "created":
       return change.project;
@@ -80,7 +194,7 @@ const parentOf = (signed: Signed, change: Change.Change): string => {
   }
 };
 
-const idOf = (signed: Signed, change: Change.Change): EntryId =>
+const idOf = (signed: Signed, change: Change.KeptChange): EntryId =>
   child(EntryName.make(change._tag), EntryId.make(parentOf(signed, change)));
 
 /**
@@ -205,65 +319,102 @@ const Refusal = Schema.Literals(["NotKept", "WrongType", "WrongId", "StreamBroke
 
 type Refusal = typeof Refusal.Type;
 
-/** What the admission holds: the project at a revision, and the entry it was last let in at, if any. */
-interface Memo {
+/** Only a single change directly after the committed prefix can be confirmed by checking one entry. */
+interface Candidate {
   readonly held: Held;
-  readonly last: Option.Option<{ readonly id: EntryId; readonly text: string }>;
+  readonly id: EntryId;
+  readonly text: string;
 }
 
-const EMPTY: Memo = { held: Held.empty, last: Option.none() };
+interface Memo {
+  readonly committed: Held;
+  readonly candidate?: Candidate;
+}
 
-/** Whether the stream still holds the memo's last entry, at the memo's revision, with the same text. */
-const trusted = (memo: Memo, tx: Transaction): boolean =>
-  Option.match(memo.last, {
-    onNone: () => memo.held.revision === 0,
-    onSome: (last) =>
-      Option.match(tx.get(STREAM, last.id), {
-        onNone: () => false,
-        onSome: (entry) =>
-          entry.revision === LedgerRevision.make(memo.held.revision) &&
-          Result.match(decodeBody(entry.body), {
-            onFailure: () => false,
-            onSuccess: (kept) => textOf(kept) === last.text,
-          }),
+const trusted = (candidate: Candidate, tx: Transaction): boolean =>
+  Option.exists(
+    tx.get(STREAM, candidate.id),
+    (entry) =>
+      entry.revision === LedgerRevision.make(candidate.held.revision) &&
+      Result.match(decodeBody(entry.body), {
+        onFailure: () => false,
+        onSuccess: (kept) => textOf(kept) === candidate.text,
       }),
-  });
+  );
 
-/** The memo moved on by each kept entry after it, oldest first: none if a row is no kept change or the project refuses it. */
-const catchUp = (memo: Memo, entries: ReadonlyArray<Entry>): Option.Option<Memo> => {
-  let caught = memo;
-
-  for (const entry of entries) {
-    const kept = Result.getSuccess(decodeBody(entry.body));
-    const next = Option.flatMap(kept, (each) => Result.getSuccess(caught.held.take(each)));
-
-    if (Option.isNone(next) || Option.isNone(kept)) {
-      return Option.none();
-    }
-
-    caught = { held: next.value, last: Option.some({ id: entry.id, text: textOf(kept.value) }) };
+/** Fold the transaction's whole stream, retaining only its committed prefix across calls. */
+const caughtUp = (
+  cache: WeakMap<object, Memo>,
+  tx: Transaction,
+  prefix: ReturnType<LedgerAdmission.Prefix> | undefined,
+): Option.Option<Held> => {
+  const memo = prefix && cache.get(prefix.ledger);
+  const committed = prefix?.committed ?? 0;
+  let held = memo && memo.committed.revision <= committed ? memo.committed : Held.empty;
+  if (memo?.candidate && memo.candidate.held.revision <= committed && trusted(memo.candidate, tx)) {
+    held = memo.candidate.held;
+    if (prefix) cache.set(prefix.ledger, { committed: held });
   }
-
-  return Option.some(caught);
-};
-
-/** The memo moved on by every kept entry after it, read a page at a time from its revision: none once a page holds a row it cannot take. */
-const caughtUp = (base: Memo, tx: Transaction): Option.Option<Memo> => {
-  let caught = Option.some(base);
-  let from = Option.some(LedgerRevision.make(base.held.revision));
-
-  while (Option.isSome(caught) && Option.isSome(from)) {
+  let from = Option.some(LedgerRevision.make(held.revision));
+  while (Option.isSome(from)) {
     const page = tx.read(STREAM, from.value);
-
-    caught = catchUp(caught.value, page.entries);
+    for (const entry of page.entries) {
+      const kept = Result.getSuccess(decodeBody(entry.body));
+      const next = Option.flatMap(kept, (each) => Result.getSuccess(held.take(each)));
+      if (Option.isNone(next)) return Option.none();
+      held = next.value;
+      if (prefix && entry.revision === committed) cache.set(prefix.ledger, { committed: held });
+    }
     from = page.next;
   }
+  return Option.some(held);
+};
 
-  return caught;
+/** The same sender a key would get at sign-in, or a summoned agent still here under that name. */
+const current = (project: Project, sender: Sender): boolean => {
+  if (sender.key !== undefined) {
+    return Option.contains(project.sender(sender.key), sender);
+  }
+
+  return (
+    sender._tag === "agent" && Option.contains(project.agent(sender.actsFor, sender.name), sender)
+  );
+};
+
+/** A signed membership change stands alone. If it carries a slot, the slot must pass too. */
+const checkSenders = (entry: LedgerAdmission.Incoming, held: Held): Result.Result<void, Reason> => {
+  const slot = entry.metadata[Stamp.slot];
+  if (entry.stream === STREAM && slot === undefined) {
+    return Result.void;
+  }
+
+  const sent = Sent.decode(slot);
+  if (Option.isNone(sent)) {
+    return Result.fail("NoSender");
+  }
+
+  if (Option.isNone(held.project)) {
+    return Result.fail("NotCreated");
+  }
+
+  const project = held.project.value;
+  if (sent.value._tag === "stamped") {
+    return sent.value.senders.every((sender) => current(project, sender))
+      ? Result.void
+      : Result.fail("OtherSender");
+  }
+
+  const { sender, signature } = sent.value;
+  const message = directMessage(project.id, entry.stream, entry.id, entry, sender);
+  if (Option.isNone(message) || !verifies(signature, message.value.bytes, publicKey(sender.key))) {
+    return Result.fail("BadSignature");
+  }
+
+  return current(project, sender) ? Result.void : Result.fail("OtherSender");
 };
 
 /**
- * Identity's admission: one entry in the app's list (decision 1881). It checks every entry on `STREAM` and lets every other stream's in.
+ * Identity's admission: one entry in the app's list (decision 1881). It checks every sender and each membership change.
  *
  * @category services
  */
@@ -272,34 +423,31 @@ export class Admission extends Context.Service<Admission, LedgerAdmission.Ledger
 ) {}
 
 /**
- * The admission's layer: one cached project per build.
+ * The admission's layer: one cached project per Ledger provider.
  *
  * @category layers
  */
 export const admission: Layer.Layer<Admission> = Layer.sync(Admission, () => {
-  let memo = EMPTY;
+  const cache = new WeakMap<object, Memo>();
 
-  const admit: LedgerAdmission.Admit = (entry, tx) => {
+  const admit: LedgerAdmission.Admit = (entry, tx, prefix) => {
+    const base = prefix?.(STREAM);
+    const caught = caughtUp(cache, tx, base);
+    if (Option.isNone(caught)) return Result.fail<Refusal>("StreamBroken");
+    const held = caught.value;
     if (entry.stream !== STREAM) {
-      return Result.void;
+      return checkSenders(entry, held);
     }
 
-    const caught = caughtUp(trusted(memo, tx) ? memo : EMPTY, tx);
-
-    if (Option.isNone(caught)) {
-      memo = EMPTY;
-
-      return Result.fail<Refusal>("StreamBroken");
-    }
-
-    memo = caught.value;
     const kept = Result.getSuccess(decodeBody(entry.body));
 
     if (Option.isNone(kept)) {
       return Result.fail<Refusal>("NotKept");
     }
 
-    const next = memo.held.take(kept.value);
+    if (kept.value.sentBy?._tag === "hands" || Change.historical(kept.value.signed.body))
+      return Result.fail("NotAChange");
+    const next = held.take(kept.value);
 
     if (Result.isFailure(next)) {
       return Result.fail(next.failure.reason);
@@ -315,7 +463,17 @@ export const admission: Layer.Layer<Admission> = Layer.sync(Admission, () => {
       return Result.fail<Refusal>("WrongId");
     }
 
-    memo = { held: next.success, last: Option.some({ id: entry.id, text: textOf(kept.value) }) };
+    const checked = checkSenders(entry, held);
+    if (Result.isFailure(checked)) {
+      return checked;
+    }
+
+    if (base && LedgerRevision.make(held.revision) === base.committed) {
+      cache.set(base.ledger, {
+        committed: held,
+        candidate: { held: next.success, id: entry.id, text: textOf(kept.value) },
+      });
+    }
 
     return Result.void;
   };
@@ -346,8 +504,7 @@ const REFUSED: LedgerSigned = { _tag: "Refused", answer: { _tag: "Refused" } };
 
 /**
  * The Ledger object's sign-in for a project (decision 1878), the value an app passes as `LedgerObject(settings, { ..., signIn })`: a fresh challenge of 32
- * random bytes for each connection, and `SignIn.check` against the membership log on the Ledger the object runs beside. A `hands` sender is refused, so it
- * opens no log at all (decisions 1878 and 1882); so are an unknown key, a key that is out, a bad signature and a project not created yet, each with the same
+ * random bytes for each connection, and `SignIn.check` against the membership log on the Ledger the object runs beside. It refuses an unknown key, a key that is out, a bad signature and a project not created yet, each with the same
  * refusal that names no reason. A membership log that cannot be read dies, so the gateway ends the connection as a failed handler.
  *
  * @category sign-in
@@ -371,7 +528,7 @@ export const signIn = {
 
       const sender = SignIn.check(project.value, proof, challenge);
 
-      return Result.isFailure(sender) || sender.success._tag === "hands"
+      return Result.isFailure(sender)
         ? REFUSED
         : { _tag: "SignedIn", answer: { _tag: "SignedIn", sender: sender.success } };
     }).pipe(Effect.provide(layer)),

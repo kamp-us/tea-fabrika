@@ -11,10 +11,10 @@ A `Host` is a value, and pure functions over it each answer a new host. Most ans
 
 ## Layers
 
-| Export                  | Is                                                                                                                                                                                   |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `layer(host, settings)` | `Layer<CodeHost \| CommitWriter \| CommentWriter \| OpenWriter \| CloseWriter \| PostCheckWriter \| MemoryHost>`: every service, starting from `host`. Each build starts on its own. |
-| `grants(grantSettings)` | `Layer<AccessGrants, never, MemoryHost>`: access grants over the same host.                                                                                                          |
+| Export                  | Is                                                                                                                                                                                                                            |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `layer(host, settings)` | `Layer<CodeHost \| CommitWriter \| DeleteBranchWriter \| CommentWriter \| OpenWriter \| CloseWriter \| CloseNoteWriter \| PostCheckWriter \| MemoryHost>`: every service, starting from `host`. Each build starts on its own. |
+| `grants(grantSettings)` | `Layer<AccessGrants, never, MemoryHost>`: access grants over the same host.                                                                                                                                                   |
 
 ## The live host
 
@@ -58,6 +58,9 @@ Issues and change requests are two number lists here, as on some hosts: one numb
 comment changes no issue's update time.
 
 ### Commits, branches and checks
+
+The delete branch writer compares and removes the branch in one step. A missing or changed branch gives
+`RefMoved` and leaves every ref in place.
 
 | Function                                    | Does                                                                                                                                             |
 | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |

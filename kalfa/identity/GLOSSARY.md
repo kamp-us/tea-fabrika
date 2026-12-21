@@ -24,7 +24,7 @@ _Avoid_: identity, credential
 
 **Kind**:
 What a key acts as: `human` (lets keys in and removes them), `window`, `agent`, `computer` or `command` (sign in as a client), `passkey` (approves one message and nothing else), `recovery` (the sheet), or `email` (the app's own key, which signs an `added` only after a right email code).
-_Avoid_: hands (today's name in the code for `computer`, until it is renamed), rank, role, as, type, person key, device key, root key; `Rank`, `as`, `Role` (fabrika/'s today's names)
+_Avoid_: hands, rank, role, as, type, person key, device key, root key; `Rank`, `as`, `Role` (fabrika/'s today's names)
 
 **Device**:
 One machine a human owns, holding a key of kind `human`; every device is an equal root, so dropping one never drops another.
@@ -136,14 +136,21 @@ How a human signed a grant, revoke or `added`: the way it was done (a match code
 _Avoid_: saw (too near **Seen**), context, method alone; `Saw`, `Took`, `AddSaw` (fabrika/'s today's names)
 
 **Sender**:
-The client or summoned agent an input came from, stamped by the gateway or by the computer it came from, and never claimed by the input itself. A stamp from another
-computer is taken only for the person that computer's key acts for, or one of their agents.
-On a direct entry no gateway ran: the command names itself as the sender and signs the entry with its client key.
-It is one of four kinds, `window`, `computer`, `command` or `agent`, each with `actsFor`; the first three name their `key`, and an
-agent its `id`, its `name` and, when it signs in with one, its `key`.
+One client or agent behind a send. The input cannot choose its senders. A sender is one of four kinds, `window`, `computer`, `command` or `agent`.
+Each keeps its own `actsFor`. The first three name their `key`. An agent names its `id`, its `name` and, when it signs in with one, its `key`.
 _Avoid_: writer, signer, author, who, a bare `by` (a field names what was done: `sentBy`, `createdBy`); `Writer`, `Who`,
 `Session` (fabrika/'s today's names; fabrika/'s `person` case is a `window` sender). Filling it in is Identity's stamp
 (the Ledger's word), so fabrika/'s `SessionManager` is that stamp, not a session
+
+**Stamped**:
+The gateway or computer supplied a nonempty list of senders. A send through a connection keeps the event's senders and the connection's author.
+When a teammate asks another person's agent to act, the agent still acts for its own human.
+A stamp from another computer is taken only for the person that computer's key acts for, or one of their agents.
+_Avoid_: claimed, signed
+
+**Direct**:
+The command names only itself as sender and signs the entry with its client key. No gateway stamps it.
+_Avoid_: unguarded, unstamped, a separate direct flag
 
 **Sign-in**:
 A client proving its key to the gateway, which admits it or refuses it.

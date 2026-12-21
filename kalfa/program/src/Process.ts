@@ -7,8 +7,8 @@
  * and parent, runs each child with the services of the call that started it, and answers a start once the child is ready. Inside a step,
  * `Process.startChild`, `Process.terminateChild`, `Process.whereis` and `Process.send` are tools the core declares, so a step run again gets
  * the answers its first run got and starts or sends nothing new. Outside a program the plain service takes an id from the caller, and a
- * repeat with the same id gets the first answer. A send hands one message to the live process under a name, or keeps it while a restart is
- * owed; any other name fails `NoProcess`. The message is not checked against the target's inputs at the call: the target saves it when it
+ * repeat gets the first answer. Changing a send under the same id fails with SendConflict. A live process receives mail or, if restart is
+ * owed, keeps it. Other names fail with NoProcess. In memory, the target checks a message against its inputs when the message
  * arrives. `Process.link` and `Process.unlink` tie and untie the step's own pid to another, and `Process.exit` sends an exit signal; a
  * program traps exits by listing `Process.Exit` among its inputs. A process watches another with `Process.monitor`: when the watched pid
  * ends, the watcher gets one down message, a `Process.Down` it lists among its inputs, with the pid's exit reason. Nothing here checks who
@@ -23,10 +23,13 @@ import {
   makeRegistry,
   type Registry,
   remember,
+  registries,
 } from "./internal/registry.ts";
 import * as schemas from "./internal/schemas.ts";
 import { InTool, selfIn } from "./internal/self.ts";
+import { finish } from "./internal/step.ts";
 import * as timers from "./internal/timers.ts";
+import { verifySend } from "./internal/tool.ts";
 import type { Journal } from "./Journal.ts";
 import type * as Program from "./Program.ts";
 import type * as State from "./State.ts";
@@ -49,7 +52,7 @@ type ExitSignal = schemas.ExitSignal;
 
 type LinkAnswer = schemas.LinkAnswer;
 
-type NoProcess = schemas.NoProcess;
+type SendError = schemas.SendError;
 
 type Ref = schemas.Ref;
 
@@ -98,6 +101,10 @@ export type ChildSpec<P extends Startable> = {
   readonly name: Name;
   readonly program: P;
   readonly shutdown?: Duration.Input;
+  /** A flow owns its steps through restarts. Root keeps its children even after restart exhaustion. */
+  readonly role?: "flow" | "root";
+  readonly room?: string;
+  readonly version?: string;
 } & ([ArgsOf<P>] extends [never] ? { readonly args?: never } : { readonly args: ArgsOf<P> });
 
 /**
@@ -155,8 +162,14 @@ export class Process extends Context.Service<
       child: ChildSpec<P>,
       options: CallOptions,
     ) => Effect.Effect<StartAnswer, never, RequirementsOf<P> | Journal>;
-    /** Ends the caller's child: its input ends, then after its shutdown time it is killed. Answers once it has ended. */
-    readonly terminateChild: (name: Name, options: CallOptions) => Effect.Effect<void, NotChild>;
+    /**
+     * Queues one shutdown Exit for a live child that traps exits, then closes the child's input in all cases.
+     * Kills the child if its shutdown time runs out. Answers once it has ended.
+     */
+    readonly terminateChild: (
+      name: schemas.Target,
+      options: CallOptions,
+    ) => Effect.Effect<void, NotChild>;
     /** The live pid, place and program of a name, or none. */
     readonly whereis: (name: Name) => Effect.Effect<Option.Option<Where>>;
     /**
@@ -174,18 +187,18 @@ export class Process extends Context.Service<
     readonly exit: (pid: Pid, signal: ExitSignal, options: CallOptions) => Effect.Effect<void>;
     /**
      * Hands one message to the process under `name`, after every earlier message from the same caller, or keeps it while a restart is owed.
-     * Any other name fails `NoProcess`; a name whose restart policy has not answered yet waits for the answer.
+     * A send waits for a pending restart decision. Any other name fails with NoProcess. Reusing the id for another request fails with SendConflict.
      */
     readonly send: (
       name: Name,
       message: unknown,
       options: CallOptions,
-    ) => Effect.Effect<void, NoProcess>;
+    ) => Effect.Effect<void, SendError>;
     /**
      * Watches the live pid of a name for the caller, a process that lists `Process.Down`: when that pid ends, the caller gets one down message
      * with the answered ref; with no live pid, it gets `noproc` at once. A caller that cannot read a down message dies here.
      */
-    readonly monitor: (name: Name, options: MonitorOptions) => Effect.Effect<Ref>;
+    readonly monitor: (name: schemas.Observed, options: MonitorOptions) => Effect.Effect<Ref>;
     /** Stops the caller's monitor, so its down message never comes. One that fired or never was does nothing; another's is a defect. */
     readonly demonitor: (ref: Ref, options: { readonly caller: Caller }) => Effect.Effect<void>;
   }
@@ -195,6 +208,8 @@ export class Process extends Context.Service<
    * `/`, as `tracker:1`, `ada/scout` and `ada/scout/helper`.
    */
   static readonly Name = schemas.Name;
+  /** The id a process keeps through every restart. */
+  static readonly Id = schemas.Id;
   /** Schema for a pid: one life's id, new each time a process starts or starts again. */
   static readonly Pid = schemas.Pid;
   /** Schema for a place: where a process runs. The app's layer names it; no program reads its own. */
@@ -226,6 +241,8 @@ export class Process extends Context.Service<
   static readonly NoProc = schemas.NoProc;
   /** The error of a send to a name with no live process and no restart owed: never started, not started yet, ended, or out of restarts. */
   static readonly NoProcess = schemas.NoProcess;
+  /** A retry changed its message or destination. */
+  static readonly SendConflict = schemas.SendConflict;
   /** Schema for a monitor's or a timer's ref: the id a monitor or a start answers with, carried by its down or timeout message. */
   static readonly Ref = schemas.Ref;
   /**
@@ -258,8 +275,37 @@ export class Process extends Context.Service<
         ).pipe(Effect.provideService(InTool, true)),
     })({ name: child.name, program: runnableOf(child.program).parts.name });
 
+  /** Start a flow's steps in order. On failure unwind exactly this attempt's acquisitions. */
+  static readonly startChildren = <const P extends readonly Startable[]>(children: {
+    readonly [K in keyof P]: ChildSpec<P[K]>;
+  }): Effect.Effect<
+    Option.Option<ReadonlyArray<{ name: Name; id: schemas.Id }>>,
+    never,
+    Process | Journal | RequirementsOf<P[number]>
+  > =>
+    Effect.gen(function* () {
+      const service = yield* Process;
+      const acquired: Array<{ name: Name; id: schemas.Id }> = [];
+      for (const child of children) {
+        const answer = yield* Process.startChild(child);
+        if (answer._tag !== "started" || answer.id === undefined) break;
+        acquired.push({ name: child.name, id: answer.id });
+      }
+      let ready = acquired.length === children.length;
+      for (const target of acquired) {
+        if (!ready) break;
+        const live = yield* service.whereis(target.name);
+        ready = Option.isSome(live) && live.value.id === target.id;
+      }
+      if (ready) return Option.some(acquired);
+      for (const target of acquired.toReversed()) {
+        yield* Process.terminateChild(target).pipe(Effect.catchTag("NotChild", () => Effect.void));
+      }
+      return Option.none();
+    });
+
   /** Inside a step: ends the step's own child, as a tool. */
-  static readonly terminateChild = (name: Name): Effect.Effect<void, NotChild, Process> =>
+  static readonly terminateChild = (name: schemas.Target): Effect.Effect<void, NotChild, Process> =>
     terminateTool(name);
 
   /** Inside a step: the live pid, place and program of a name, as a tool, so a step run again reads what its first run read. */
@@ -289,10 +335,20 @@ export class Process extends Context.Service<
    * Inside a step: sends a message to the process under `name`, as a tool, so a step run again sends nothing twice. The tool keeps the name,
    * never the message, whose JSON form is the target's to make.
    */
-  static readonly send = (name: Name, message: unknown): Effect.Effect<void, NoProcess, Process> =>
+  static readonly send = (name: Name, message: unknown): Effect.Effect<void, SendError, Process> =>
     Tool.make("program.send", {
       parameters: schemas.Name,
-      error: schemas.NoProcess,
+      error: schemas.SendError,
+      [verifySend]: (key) =>
+        Effect.gen(function* () {
+          const registry = registries.get(yield* Process);
+          if (!registry?.verify) return;
+          const caller = yield* callerOf;
+          // Even a recorded refusal must match the original request. A missing receipt cannot start work.
+          yield* registry
+            .verify(name, message, { id: key, caller })
+            .pipe(Effect.catchTag("NoProcess", () => Effect.void));
+        }),
       execute: (_name, key) =>
         Effect.flatMap(callerOf, (caller) =>
           Effect.flatMap(Process, (process) => process.send(name, message, { id: key, caller })),
@@ -300,10 +356,17 @@ export class Process extends Context.Service<
     })(name);
 
   /** Inside a step: watches a name's live pid, as a tool, so a step run again gets the first ref and makes no second monitor. */
-  static readonly monitor = (name: Name): Effect.Effect<Ref, never, Process> => monitorTool(name);
+  static readonly monitor = (name: schemas.Observed): Effect.Effect<Ref, never, Process> =>
+    monitorTool(name);
 
   /** Inside a step: stops the step's own monitor, as a tool. */
   static readonly demonitor = (ref: Ref): Effect.Effect<void, never, Process> => demonitorTool(ref);
+
+  /**
+   * Inside an input handler, marks this step as the last. The handler continues. On success, the process keeps its writes,
+   * shows its final output and ends without taking another message. A failed step drops the request.
+   */
+  static readonly finish: Effect.Effect<void, never, Program.Step> = finish;
 
   /** Schema for the message a timer sends its own process: its ref, and the point it was set for as `at`. */
   static readonly Timeout = timers.Timeout;
@@ -338,7 +401,12 @@ export const serviceOver = (
       terminateChild: (name, call) =>
         registry
           .terminate(name, call)
-          .pipe(traced("program.terminateChild", attributesOf(name, call.caller))),
+          .pipe(
+            traced(
+              "program.terminateChild",
+              attributesOf(typeof name === "string" ? name : name.name, call.caller),
+            ),
+          ),
       whereis: (name) =>
         whereis(name).pipe(traced("program.whereis", attributesOf(name, undefined))),
       link: (name, caller) =>
@@ -357,7 +425,10 @@ export const serviceOver = (
       monitor: (name, call) =>
         registry.monitor(name, call).pipe(
           Effect.tap((ref) => Effect.annotateCurrentSpan("kalfa.program.ref", ref)),
-          traced("program.monitor", monitorAttributes(call.caller, name)),
+          traced(
+            "program.monitor",
+            monitorAttributes(call.caller, typeof name === "string" ? name : name.name),
+          ),
         ),
       demonitor: (ref, call) =>
         registry.demonitor(ref, call).pipe(
@@ -383,7 +454,7 @@ const callerOf: Effect.Effect<Caller> = Effect.contextWith((context: Context.Con
 });
 
 const terminateTool = Tool.make("program.terminateChild", {
-  parameters: schemas.Name,
+  parameters: schemas.Target,
   error: schemas.NotChild,
   execute: (name, key) =>
     Effect.flatMap(callerOf, (caller) =>
@@ -409,7 +480,7 @@ const exitTool = Tool.make("program.exit", {
 });
 
 const monitorTool = Tool.make("program.monitor", {
-  parameters: schemas.Name,
+  parameters: schemas.Observed,
   success: schemas.Ref,
   execute: (name, key) =>
     Effect.flatMap(callerOf, (caller) =>

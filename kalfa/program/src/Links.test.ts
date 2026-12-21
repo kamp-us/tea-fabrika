@@ -30,7 +30,12 @@ import {
   trapper,
   UnlinkFrom,
 } from "./Links.test-support.ts";
+import { downOf, drain, downsOf, startPid, watcher } from "./Monitor.test-support.ts";
 import {
+  between,
+  bossSupervised,
+  Spawn,
+  End,
   calm,
   goodNames,
   kid,
@@ -50,6 +55,7 @@ import {
   until,
   untilEffect,
 } from "./Process.test-support.ts";
+import { gatedPolicy } from "./Send.test-support.ts";
 
 const check = (runs: number) => ({ arbitrary: { runs, seed: SEED } });
 
@@ -658,7 +664,7 @@ it.effect.prop(
 
 // K11. Plant: fire links only on a defect, and the linked case is red: the child outlives its parent's shutdown.
 it.effect.prop(
-  "K11 property: the reused name: a parent that linked its child and is ended by the app takes the child with it, as `shutdown`, and a new parent under the reused name finds no child and starts it again, `started` on a new pid; an unlinked child lives on, and the new parent owns it",
+  "K11 property: the reused name: a parent that linked its child and is ended by the app takes the child with it, as `shutdown`, and a new parent under the reused name finds no child and starts it again, `started` on a new pid; an unlinked child lives on, and the new parent cannot adopt it",
   { linked: pick([true, false]), drawn: goodNames },
   ({ linked, drawn }) => {
     const lab = makeLab();
@@ -726,11 +732,18 @@ it.effect.prop(
           { id: "c", caller: after },
         ),
         "the new parent finds it",
-      ).toEqual({ _tag: "already_started", pid: first });
+      ).toEqual({
+        _tag: "already_started",
+        id: "id" in started ? started.id : undefined,
+        pid: first,
+      });
 
-      yield* process.terminateChild(child, { id: "tc", caller: after });
-
-      expect(yield* pidOf(child), "and owns it").toEqual(Option.none());
+      for (const caller of [before, after]) {
+        expect(yield* Effect.flip(process.terminateChild(child, { id: "tc", caller }))).toEqual(
+          new Process.NotChild({ process: child }),
+        );
+      }
+      expect(yield* pidOf(child), "neither pid can stop it").toEqual(Option.some(first));
     }).pipe(Effect.provide(servicesOf(lab)));
   },
   check(20),
@@ -1065,4 +1078,312 @@ it.effect(
       expect(registry.linksOf(partner), "the dead pid is gone").toBeUndefined();
     }).pipe(Effect.provide(servicesOf(lab)));
   },
+);
+
+// ---- K20 to K23: terminateChild
+
+const owners = pick(["app", "parent", "new life"] as const);
+
+const parentLife = Effect.fnUntraced(function* (before?: Pid) {
+  const name = nameOf("parent");
+  if (before === undefined) {
+    yield* (yield* Process).startChild({ name, program: bossSupervised }, { id: "parent" });
+  } else {
+    yield* send(name, Spawn.make({ cut: "before", child: "helper" }));
+    yield* untilEffect(
+      pidOf(name),
+      (now) => Option.isSome(now) && now.value !== before,
+      "parent restarted",
+    );
+  }
+  return as(name, Option.getOrThrow(yield* pidOf(name)));
+});
+
+const recordExit = Effect.fnUntraced(function* (message: typeof Process.Exit.Type) {
+  yield* (yield* Lab).note("worker/exits", message);
+});
+
+it.effect.prop(
+  "K20 property: only the owner can end a child, and its one shutdown names the calling life or omits the app pid",
+  { owner: owners, supervised: pick([true, false]), union: pick([true, false]), other: goodNames },
+  ({ owner, supervised, union, other }) => {
+    const lab = makeLab();
+
+    return Effect.gen(function* () {
+      const process = yield* Process;
+      const name = nameOf("worker");
+      const starter = owner === "app" ? undefined : yield* parentLife();
+      const input = union ? Schema.Union([Go, Process.Exit]) : Process.Exit;
+      const worker = Program.make("worker").pipe(
+        Program.inputs(input, function* (message) {
+          if (Schema.is(Process.Exit)(message)) {
+            yield* recordExit(message);
+          }
+        }),
+      );
+      const program = supervised ? Program.supervise(worker, { restart: policyOf(1) }) : worker;
+
+      yield* process.startChild({ name, program }, { id: "start", caller: starter });
+      const child = Option.getOrThrow(yield* pidOf(name));
+      const wrong = as(`other/${other}`, Process.Pid.make("other-pid"));
+
+      expect(
+        (yield* Effect.flip(process.terminateChild(name, { id: "wrong", caller: wrong })))._tag,
+      ).toBe("NotChild");
+      expect(yield* pidOf(name)).toEqual(Option.some(child));
+      let caller = starter;
+
+      if (owner === "new life") {
+        caller = yield* parentLife(starter?.pid);
+        expect(caller.pid).not.toBe(starter?.pid);
+      }
+
+      if (caller === undefined) {
+        yield* process.terminateChild(name, { id: "end" });
+      } else {
+        expect(caller.pid).not.toBe(child);
+        yield* send(nameOf("parent"), End.make({ child: name }));
+        yield* until(() => notesOf(lab.bench, "boss/end").length > 0, "the parent answered");
+        expect(notesOf(lab.bench, "boss/end")).toEqual(["ended"]);
+      }
+
+      expect(notesOf(lab.bench, "worker/exits")).toStrictEqual([
+        Process.Exit.make(
+          caller === undefined ? { reason: SHUTDOWN } : { pid: caller.pid, reason: SHUTDOWN },
+        ),
+      ]);
+      expect(yield* exitOf(name)).toEqual(Option.some({ pid: child, reason: SHUTDOWN }));
+    }).pipe(Effect.provide(servicesOf(lab)));
+  },
+  check(30),
+);
+
+const draining = Program.make("draining").pipe(
+  Program.inputs(Schema.Union([Go, Process.Exit]), function* (message) {
+    const lab = yield* Lab;
+
+    yield* lab.note("read", message);
+    yield* lab.gate(message._tag);
+    yield* lab.note("done", message);
+  }),
+);
+
+it.effect.prop(
+  "K21 property: repeated stops close input once, drain earlier work before cleanup and wait for both within one shutdown time",
+  {
+    owner: owners,
+    supervised: pick([true, false]),
+    seconds: between(1, 10),
+    hold: pick(["work", "cleanup", "neither"] as const),
+  },
+  ({ owner, supervised, seconds, hold }) => {
+    const lab = makeLab();
+
+    return Effect.gen(function* () {
+      const process = yield* Process;
+      const name = nameOf("draining");
+      const program = supervised ? Program.supervise(draining, { restart: policyOf(1) }) : draining;
+      const starter = owner === "app" ? undefined : yield* parentLife();
+
+      yield* process.startChild(
+        { name, program, shutdown: `${seconds} seconds` },
+        { id: "start", caller: starter },
+      );
+      const pid = Option.getOrThrow(yield* pidOf(name));
+      const caller = owner === "new life" ? yield* parentLife(starter?.pid) : starter;
+      const go = Go.make({});
+      const exit = Process.Exit.make(
+        caller === undefined ? { reason: SHUTDOWN } : { pid: caller.pid, reason: SHUTDOWN },
+      );
+
+      yield* send(name, go);
+      yield* until(() => notesOf(lab.bench, "read").length === 1, "the first step holds");
+      yield* send(name, go);
+
+      const stop = (id: string) => process.terminateChild(name, { id, caller });
+      const calls = yield* Effect.forEach(["end", "end", "again"], (id) =>
+        Effect.forkChild(stop(id)),
+      );
+
+      yield* settle();
+      const late = yield* process
+        .send(name, go, { id: "late" })
+        .pipe(Effect.match({ onFailure: (error) => error, onSuccess: () => undefined }));
+
+      expect(late).toMatchObject({ _tag: "NoProcess", process: name });
+      yield* TestClock.adjust(seconds * 500);
+      if (hold !== "work") {
+        yield* open(lab.bench, "go");
+        yield* until(() => notesOf(lab.bench, "read").length >= 3, "cleanup started");
+      }
+
+      yield* TestClock.adjust(seconds * 500 - 1);
+      yield* settle();
+      for (const call of calls) {
+        expect(call.pollUnsafe()).toBeUndefined();
+      }
+      if (hold === "neither") {
+        yield* open(lab.bench, "exit");
+      } else {
+        yield* TestClock.adjust(1);
+      }
+      for (const call of calls) {
+        yield* until(() => call.pollUnsafe() !== undefined, "termination answered");
+        yield* Fiber.join(call);
+      }
+
+      yield* stop("end");
+      const all = [go, go, exit];
+      expect(notesOf(lab.bench, "read")).toStrictEqual(hold === "work" ? [go] : all);
+      expect(notesOf(lab.bench, "done")).toStrictEqual(
+        hold === "work" ? [] : hold === "cleanup" ? [go, go] : all,
+      );
+      expect(yield* exitOf(name)).toEqual(
+        Option.some({ pid, reason: hold === "neither" ? SHUTDOWN : KILLED }),
+      );
+    }).pipe(Effect.provide(servicesOf(lab)));
+  },
+  check(30),
+);
+
+it.effect.prop(
+  "K22 property: a trapping child asked to stop during init, a policy decision or a restart wait drains without a shutdown message",
+  { phase: pick(["starting", "down", "restarting"] as const), drawn: goodNames },
+  ({ phase, drawn }) => {
+    const lab = makeLab();
+
+    return Effect.gen(function* () {
+      const process = yield* Process;
+      const name = nameOf(drawn);
+      const worker = Program.make("worker").pipe(
+        Program.init(function* () {
+          const bench = yield* Lab;
+          yield* bench.tick("init");
+          yield* bench.gate("init");
+        }),
+        Program.inputs(Process.Exit, recordExit),
+      );
+      const restart = phase === "down" ? gatedPolicy("yes") : policyOf(1, "1 second");
+      const starting =
+        phase === "starting"
+          ? yield* Effect.forkChild(process.startChild({ name, program: worker }, { id: "init" }))
+          : undefined;
+
+      if (starting !== undefined) {
+        yield* until(() => runsOf(lab.bench, "init") === 1, "init holds");
+      } else {
+        const program = Program.supervise(trapper, { restart });
+
+        yield* process.startChild({ name, program, args: { label: "worker" } }, { id: "start" });
+        yield* send(name, Die.make({ key: "once" }));
+        yield* until(() => runsOf(lab.bench, "worker/die:once") === 1, "the first step died");
+      }
+
+      yield* settle();
+      expect(yield* pidOf(name)).toEqual(Option.none());
+      const ending = yield* Effect.forkChild(process.terminateChild(name, { id: "stop" }));
+
+      yield* settle();
+      if (phase === "starting") expect(ending.pollUnsafe()).toBeUndefined();
+      else expect(ending.pollUnsafe()).toEqual(Exit.void);
+      yield* open(lab.bench, phase === "starting" ? "init" : "policy");
+      yield* TestClock.adjust("1 second");
+      yield* until(() => ending.pollUnsafe() !== undefined, "the child drained");
+      yield* Fiber.join(ending);
+      if (starting !== undefined) {
+        expect((yield* Fiber.join(starting))._tag).toBe("started");
+      } else {
+        expect(runsOf(lab.bench, "worker/die:once")).toBe(1);
+      }
+      yield* process.terminateChild(name, { id: "ended" });
+      expect(Option.map(yield* exitOf(name), (exit) => exit.reason)).toEqual(
+        Option.some(phase === "starting" ? SHUTDOWN : CRASH),
+      );
+      expect(notesOf(lab.bench, "worker/exits")).toEqual([]);
+    }).pipe(Effect.provide(servicesOf(lab)));
+  },
+  check(12),
+);
+
+it.effect.prop(
+  "K23 property: a dying shutdown step stays down, while a copy of the exit schema traps nothing",
+  { kind: pick(SCHEMA_KINDS) },
+  ({ kind }) => {
+    const lab = makeLab();
+
+    return Effect.gen(function* () {
+      const process = yield* Process;
+      const name = nameOf("listener");
+      const exit = Process.Exit.make({ reason: SHUTDOWN });
+
+      yield* process.startChild({ name, program: listing(kind, "listener") }, { id: "start" });
+      yield* process.terminateChild(name, { id: "stop" });
+      expect(notesOf(lab.bench, "listener/exits")).toStrictEqual(listsExit(kind) ? [exit] : []);
+      expect(Option.map(yield* exitOf(name), (ended) => ended.reason)).toEqual(
+        Option.some(listsExit(kind) ? CRASH : SHUTDOWN),
+      );
+    }).pipe(Effect.provide(servicesOf(lab)));
+  },
+  check(20),
+);
+
+it.effect.prop(
+  "N6 property: a finish respects an admitted stop, and a retired pid ignores later signals",
+  { drawn: goodNames },
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      for (const how of ["trapped", "terminate", "shutdown", "kill"] as const) {
+        const lab = makeLab();
+        yield* Effect.gen(function* () {
+          const process = yield* Process;
+          const name = nameOf(drawn);
+          const watch = nameOf("watch/" + drawn);
+          const observer = yield* startPid(
+            { name: watch, program: watcher, args: { label: "w" } },
+            "observer",
+          );
+          const held = Effect.gen(function* () {
+            yield* Process.finish;
+            const l = yield* Lab;
+            yield* l.note("held", true);
+            yield* l.gate("go");
+          });
+          const program =
+            how === "trapped"
+              ? Program.make("trap").pipe(
+                  Program.inputs(Schema.Union([Schema.Int, Process.Exit]), () => held),
+                )
+              : Program.make("plain").pipe(Program.inputs(Schema.Int, () => held));
+          const pid = yield* startPid({ name, program }, "start");
+          const ref = yield* process.monitor(name, {
+            id: "m",
+            caller: { name: watch, pid: observer },
+          });
+          yield* send(name, 1);
+          yield* until(() => notesOf(lab.bench, "held").length === 1, "finish requested");
+          if (how === "terminate") {
+            const stop = yield* Effect.forkChild(process.terminateChild(name, { id: "end" }));
+            let probe = 0;
+            yield* untilEffect(
+              Effect.suspend(() => Effect.exit(process.send(name, 2, { id: "probe-" + ++probe }))),
+              Exit.isFailure,
+              "input closed",
+            );
+            yield* open(lab.bench, "go");
+            yield* Fiber.join(stop);
+          } else {
+            yield* process.exit(pid, how === "kill" ? "kill" : "shutdown", { id: "end" });
+            yield* open(lab.bench, "go");
+          }
+          yield* until(() => downsOf(lab.bench, "w").length > 0, "down");
+          yield* process.exit(pid, "kill", { id: "late" });
+          yield* drain(lab.bench, watch, "w", "mark");
+          const reason = how === "trapped" ? "normal" : how === "kill" ? "killed" : "shutdown";
+          expect(downsOf(lab.bench, "w"), how).toEqual([
+            downOf(ref, name, { pid, reason: { _tag: reason } }),
+          ]);
+        }).pipe(Effect.provide(servicesOf(lab)));
+      }
+    }),
+  check(6),
 );

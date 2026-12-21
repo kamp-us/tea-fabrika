@@ -1,5 +1,5 @@
 /**
- * The one file of the package that touches Effect's crypto and opens a held key's text: it reads a private key into one that signs by itself
+ * The service that opens held keys and signs with them: it reads a private key into one that signs by itself
  * and cannot be exported, makes a new one that cannot be exported either, takes the SPKI of its public key, and checks a signature.
  *
  * **Details**

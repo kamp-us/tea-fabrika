@@ -174,9 +174,13 @@ const sendTypes = Effect.gen(function* () {
   const inStep = Process.send(name, Tick.make({}));
 
   expectTypeOf<Effect.Success<typeof plainSend>>().toEqualTypeOf<void>();
-  expectTypeOf<Effect.Error<typeof plainSend>>().toEqualTypeOf<typeof Process.NoProcess.Type>();
+  expectTypeOf<Effect.Error<typeof plainSend>>().toEqualTypeOf<
+    typeof Process.NoProcess.Type | typeof Process.SendConflict.Type
+  >();
   expectTypeOf<Effect.Services<typeof plainSend>>().toEqualTypeOf<never>();
-  expectTypeOf(inStep).toEqualTypeOf<Effect.Effect<void, typeof Process.NoProcess.Type, Process>>();
+  expectTypeOf(inStep).toEqualTypeOf<
+    Effect.Effect<void, typeof Process.NoProcess.Type | typeof Process.SendConflict.Type, Process>
+  >();
   expectTypeOf(Process.NoProcess).toExtend<Schema.Top>();
 
   // @ts-expect-error outside a step, a send needs an id
@@ -194,13 +198,13 @@ const sendGuardTypes = () => {
   const guarded = guard(Process.send(name, Tick.make({})));
 
   expectTypeOf<Effect.Error<typeof guarded>>().toEqualTypeOf<
-    Refused | typeof Process.NoProcess.Type
+    Refused | typeof Process.NoProcess.Type | typeof Process.SendConflict.Type
   >();
 
   return guarded;
 };
 
-it("T4 type: `Process.send` is `Effect<void, NoProcess, Process>`; the plain service's send needs an id and fails only `NoProcess`; `Process.NoProcess` is a schema", () => {
+it("T4 type: `Process.send` is `Effect<void, NoProcess | SendConflict, Process>`; the plain service's send needs an id and fails with `NoProcess` or `SendConflict`; `Process.NoProcess` is a schema", () => {
   expectTypeOf(sendTypes).not.toBeAny();
 });
 
@@ -229,4 +233,24 @@ it("K13 type: link answers `linked` or `noproc` and needs only Process in a step
 it("R12 type: a guard piped onto a start shows its own error on the call", () => {
   expectTypeOf(guardTypes).toBeFunction();
   expectTypeOf(guardTypes()).not.toBeAny();
+});
+
+it("I1 type: an id is distinct from a name, a pid and a delivery, and a group keeps every requirement", () => {
+  type Id = typeof Process.Id.Type;
+  type Other = typeof Process.Name.Type | typeof Process.Pid.Type | typeof Program.DeliveryId.Type;
+  expectTypeOf<Id>().not.toExtend<Other>();
+  expectTypeOf<Extract<Other, Id>>().toEqualTypeOf<never>();
+  const group = Process.startChildren([
+    { name, program: supervised },
+    { name, program: withArgs, args: { start: 1 } },
+  ]);
+  expectTypeOf<Effect.Services<typeof group>>().toEqualTypeOf<
+    Process | Journal | Desk | Pace | Supervisor
+  >();
+  const invalid = () =>
+    Process.startChildren([
+      // @ts-expect-error a group must check each program's args
+      { name, program: withArgs },
+    ]);
+  expectTypeOf(invalid).toBeFunction();
 });

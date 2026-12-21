@@ -68,7 +68,7 @@ const translate = (each: RunCase): Expected => {
 // by `updated_at` when there is no `run_started_at`: (e2) red; read `created_at` even when `run_started_at` is sent: (e2) a re-run red; date an ending by
 // `run_started_at ?? created_at` too: (e) red.
 it.effect.prop(
-  "R1 the translation: each row of the table answers its HostBuild for every run of (e); only asked jobs are in jobs; skipped is left out; a run not started answers none; a running run of (e2) answers HostRunning at run_started_at when GitHub sends it, else at created_at, never at updated_at",
+  "R1 the translation: each row of the table answers its HostBuild for every run of (e); only asked jobs are in jobs; skipped is left out; waiting gives HostWaiting at updated_at, other pre-start states answer none; a running run of (e2) answers HostRunning at run_started_at when GitHub sends it, else at created_at, never at updated_at",
   { drawn: runTexture },
   ({ drawn }) =>
     Effect.sync(() => {

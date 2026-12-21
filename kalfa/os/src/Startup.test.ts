@@ -1,0 +1,744 @@
+import { NodeServices } from "@effect/platform-node";
+import { expect, it } from "@effect/vitest";
+import { HumanId, ProjectId, Sender, Sheet } from "@kalfa/identity";
+import { type Entry, type Transaction } from "@kalfa/ledger";
+import { Process } from "@kalfa/program";
+import { ProcessLedger } from "@kalfa/program/ledger";
+import { Arbitrary, Duration, Effect, FileSystem, Option, Path, Result, Schema } from "effect";
+import { TestClock } from "effect/testing";
+
+import { waitFor } from "./node.test-support.ts";
+import { version } from "./Pack.test-support.ts";
+import { Script } from "./Script.ts";
+import { id, read } from "./Send.test-support.ts";
+import {
+  both,
+  file,
+  flow,
+  key,
+  lab,
+  line,
+  listener,
+  name,
+  stamp,
+  stop,
+} from "./Startup.test-support.ts";
+import { openStartup, StartupHost } from "./startup.ts";
+import { depth, draws } from "./Tree.test-support.ts";
+import { stamped } from "./Writers.ts";
+
+const changes = name("changes");
+const board = name("board");
+const one = [changes];
+const two = [board, changes];
+const history = "os/startup";
+const lives = ProcessLedger.streamOf(changes);
+const imports = "from /packs/fabrika use listener\n";
+const deployed = (repo: string) => file("first", imports + line(repo));
+const word = Arbitrary.schema(Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9]{1,8}$/u)));
+const space = Arbitrary.schema(Schema.String.check(Schema.isPattern(/^[ \t]{1,4}$/u)));
+const rehearsal = Effect.gen(function* () {
+  const path = yield* Path.Path;
+  return yield* (yield* FileSystem.FileSystem).readFileString(
+    path.resolve(import.meta.dirname, "../../../.kalfa/etc/start.fab"),
+  );
+}).pipe(Effect.provide(NodeServices.layer));
+
+it.effect.prop(
+  "S1 original lines and typed arguments survive independent faults",
+  { ...draws, alias: word, gap: space },
+  ({ id, order, alias, gap }) =>
+    Effect.gen(function* () {
+      const { open, calls } = yield* lab(id);
+      const p = yield* open;
+      const repo = "repo " + id;
+      const original = gap + line(repo, "job" + alias) + gap;
+      const source = [
+        "// start",
+        "",
+        "from . use config",
+        "from ../packs/fabrika use listener",
+        original,
+        'summon "unfinished',
+        "summon config as board",
+      ].join(order ? "\r\n" : "\n");
+      const reports = yield* p.deploy(file("new", source));
+      expect(reports.map((r) => r.status)).toEqual(["started", "refused", "started"]);
+      expect(reports[0]?.actual).toMatchObject({
+        line: original,
+        number: 5,
+        deploy: "new",
+        name: "job" + alias,
+        program: listener,
+        version: version(id),
+        args: { repo },
+      });
+      expect(reports[2]?.actual).not.toHaveProperty("args");
+      expect(calls[0]).toEqual({
+        repo,
+        "min-watch-interval": Duration.seconds(10),
+        "catch-up-every": Duration.minutes(5),
+      });
+      expect(calls[1]).toEqual(["init", "config"]);
+    }),
+  depth,
+);
+
+it.effect.prop(
+  "S1 bad forms, selections, bindings and arguments never initialize",
+  draws,
+  ({ id }) =>
+    Effect.gen(function* () {
+      const { open, calls, state } = yield* lab(id);
+      const p = yield* open;
+      const target = line("repo");
+      const invalid = [
+        target.slice(7),
+        target.replace(" as changes", ""),
+        target.replace("changes", "root"),
+        target + "\n" + target,
+        "from /packs/fabrika/other use listener\n" + target,
+        "summon missing as changes",
+        "summon $ref as changes",
+        target.replace("--repo", "--other"),
+        target.replace("10sec", "bad"),
+        "from /packs/fabrika use broken\nsummon broken as changes",
+        "from . use stale\nsummon stale as changes",
+        "from . use other\nsummon other as changes",
+        "from /packs/fabrika use sync_tickets\nsummon sync_tickets with { provider: @changes } as changes",
+        "from /packs/fabrika use sync_tickets\nsummon sync_tickets with { provider: @missing } as changes",
+        "from /packs/fabrika use sync_tickets\nsummon sync_tickets with { provider: @x } as y\nsummon sync_tickets with { provider: @y } as x",
+      ];
+      for (const [index, bad] of invalid.entries()) {
+        const reports = yield* p.deploy(file("invalid" + index, imports + bad));
+        expect(reports.length, bad).toBeGreaterThan(0);
+        expect(
+          reports.every((r) => r.status === "refused"),
+          bad,
+        ).toBe(true);
+        expect(calls, bad).toEqual([]);
+      }
+      state.compatible = false;
+      const reports = yield* p.deploy(file("incompatible", yield* rehearsal));
+      expect(reports.at(-1)?.status).toBe("refused");
+      expect(calls).toHaveLength(3);
+    }),
+  depth,
+);
+
+it.effect.prop(
+  "S2 project grants select the operation and only the root runner writes history",
+  draws,
+  ({ id, order }) =>
+    Effect.gen(function* () {
+      const { open, denied, calls, project, host, raw, ledger, state } = yield* lab(id);
+      const personal = {
+        ...host,
+        computer: { ...host.computer, _tag: "personal" as const, owner: HumanId.make("user") },
+      };
+      // @ts-expect-error JavaScript may still try installing the entry on a personal computer
+      yield* Effect.flip(openStartup.pipe(Effect.provideService(StartupHost, personal)));
+      const p = yield* open;
+      const client = Sender.cases.command.make({
+        actsFor: HumanId.make("member"),
+        key: (yield* Sheet.make(Sheet.Label.make("command"))).key,
+      });
+      const human = yield* stamped(raw, [client]);
+      const entry = { type: "forged", body: null, metadata: stamp(project) };
+      for (const path of [human.client, human.runner])
+        expect((yield* Effect.flip(path.append(history, key("fake"), entry)))._tag).toBe(
+          "AdmissionRefused",
+        );
+      const wrong = "/packs/fabrika/other/listener";
+      for (const [i, path] of ["root", listener, wrong].entries()) {
+        denied.add(path);
+        const reports = yield* p.deploy(
+          file(
+            "deny" + i,
+            (path === wrong ? "from /packs/fabrika/other use listener\n" : imports) + line("x"),
+          ),
+        );
+        expect(reports.at(-1)?.status).toBe("refused");
+        denied.delete(path);
+      }
+      expect(calls).toHaveLength(0);
+      state.launch = false;
+      denied.add(wrong);
+      if (order) denied.add("/packs/fabrika/sync_tickets");
+      const reports = yield* p.deploy(file("allow", yield* rehearsal));
+      expect(reports.map((r) => r.status)).toEqual([
+        "started",
+        "started",
+        "started",
+        order ? "refused" : "started",
+      ]);
+      const provider = reports[2]!.actual!;
+      expect(calls).toHaveLength(order ? 3 : 4);
+      if (!order) {
+        expect(calls.at(-1)).toEqual(["/packs/fabrika/sync_tickets", provider.id, id]);
+        yield* stop(p, host.root, reports[3]!.actual!);
+        expect(Option.getOrThrow(yield* p.registry.whereis(board)).id).toBe(provider.id);
+      }
+      const [loaded] = yield* read(ledger, "os/code");
+      const runner = Schema.decodeUnknownSync(
+        Schema.Struct({
+          registration: Schema.Literal("/bin/runner"),
+          version: Schema.NonEmptyString,
+        }),
+      )(loaded!.body);
+      for (const row of yield* read(ledger, history))
+        expect(row.metadata).toEqual({ ...stamp(project), build: runner });
+      for (const row of yield* read(ledger, lives))
+        expect(row.metadata).toEqual({
+          ...stamp(project),
+          build: { registration: listener, version: version(id) },
+        });
+    }),
+  depth,
+);
+
+it.effect.prop(
+  "S3 concurrent starts and interrupted answers keep one first ready life and report",
+  draws,
+  ({ id }) =>
+    Effect.gen(function* () {
+      for (const cut of ["requested", "claim", "started", "reported", "race", "refused"]) {
+        const { open, state, ledger, calls } = yield* lab(id);
+        const input = deployed("r" + id);
+        if (cut === "refused") state.init = Effect.fail("refused");
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const p = yield* open;
+            if (cut === "claim") {
+              state.init = Effect.never;
+              yield* Effect.forkScoped(p.deploy(input));
+              yield* waitFor(() => calls.length === 1);
+              expect((yield* p.use(key("busy"), one))._tag).toBe("pending");
+              return;
+            }
+            if (cut === "race" || cut === "refused") {
+              const a = yield* Effect.all([p.deploy(input), p.deploy(input)], {
+                concurrency: "unbounded",
+              });
+              expect(a[0]).toEqual(a[1]);
+              return;
+            }
+            if (cut === "reported")
+              state.ack = Effect.gen(function* () {
+                if ((yield* read(ledger, history)).some((e) => e.type === "reported"))
+                  return yield* Effect.die("lost acknowledgment");
+              }).pipe(Effect.orDie);
+            state.change = (tx) => ({
+              ...tx,
+              read: (stream, after, opts) => {
+                const page = tx.read(stream, after, opts);
+                if (page.entries.some((e) => e.type === cut)) throw new Error("host cut");
+                return page;
+              },
+            });
+            const result = yield* Effect.exit(p.deploy(input));
+            expect(result._tag).toBe("Failure");
+            if (cut === "reported") expect(yield* read(ledger, history + "/etc")).toHaveLength(1);
+          }),
+        );
+        state.change = (tx) => tx;
+        state.ack = Effect.void;
+        state.init = Effect.void;
+        yield* TestClock.adjust(100);
+        const p = yield* open;
+        const reports = yield* p.deploy(input);
+        expect(reports).toHaveLength(1);
+        const rows = yield* read(ledger, lives);
+        expect(
+          rows.filter((e) => e.type === "starting"),
+          cut,
+        ).toHaveLength(1);
+        const first = rows.find((e) => e.type === "started");
+        if (cut === "refused") {
+          expect(first).toBeUndefined();
+          expect(reports[0]?.status).toBe("refused");
+          expect(reports[0]?.actual).toBeUndefined();
+        } else {
+          const ready = Schema.decodeUnknownSync(ProcessLedger.Started)(first?.body);
+          expect(reports[0]?.actual).toMatchObject({
+            id: ready.id,
+            pid: ready.pid,
+            at: first?.arrivedAt,
+          });
+        }
+        const out = yield* read(ledger, history + "/deploy");
+        const etc = yield* read(ledger, history + "/etc");
+        expect(out.map((r) => r.body)).toEqual(reports);
+        expect(etc.map((r) => [r.id, r.body])).toEqual(out.map((r) => [r.id, r.body]));
+      }
+    }),
+  depth,
+);
+
+it.effect.prop(
+  "S4 edited, removed and stopped names keep their history across retries",
+  draws,
+  ({ id, order }) =>
+    Effect.gen(function* () {
+      const { open, root, calls } = yield* lab(id);
+      const p = yield* open;
+      const a = deployed("x" + id);
+      const first = yield* p.deploy(a);
+      const actual = first[0]!.actual!;
+      expect((yield* p.deploy(file("same", a.source, a.deploy)))[0]?.actual).toEqual(actual);
+      const next = imports + line("y" + id);
+      const changed = yield* p.deploy(file("edit", next));
+      expect(changed[0]).toMatchObject({ status: "changed", actual, line: line("y" + id) });
+      expect((yield* p.use(key("live"), one))._tag).toBe("ready");
+      expect((yield* p.deploy(file("remove", "")))[0]).toMatchObject({ status: "removed", actual });
+      expect(yield* p.deploy(a)).toEqual(first);
+      expect((yield* p.use(key("live"), one))._tag).toBe("refused");
+      expect((yield* p.use(key("missing"), one))._tag).toBe("refused");
+      expect((yield* Effect.flip(p.deploy({ ...a, source: next }))).reason).toBe("conflict");
+      yield* stop(p, root, actual);
+      const source = order ? a.source : next;
+      expect((yield* p.deploy(file("return", source, order ? a.deploy : "next")))[0]?.status).toBe(
+        "stopped",
+      );
+      expect(calls).toHaveLength(1);
+      const [b, c] = yield* Effect.all([p.use(key("b"), one), p.use(key("c"), one)], {
+        concurrency: "unbounded",
+      });
+      expect(b).toEqual(c);
+      expect(b._tag).toBe("ready");
+      if ("starts" in b) {
+        expect(b.starts[0]!.id).not.toEqual(actual.id);
+        expect(b.starts[0]!.args).toMatchObject({ repo: (order ? "x" : "y") + id });
+      }
+      expect(calls).toHaveLength(2);
+      expect((yield* Effect.flip(p.use(key("b"), []))).reason).toBe("conflict");
+    }),
+  depth,
+);
+
+it.effect.prop(
+  "S5 check the full requirement set before starting any missing service",
+  draws,
+  ({ id }) =>
+    Effect.gen(function* () {
+      const { open, root, calls, state, denied } = yield* lab(id);
+      const p = yield* open;
+      const a = yield* p.deploy(file("x", both("x")));
+      yield* stop(p, root, a[1]!.actual!);
+      denied.add(listener);
+      expect(yield* p.use(key("lastDenied"), two)).toMatchObject({
+        _tag: "refused",
+        name: changes,
+      });
+      expect(calls).toHaveLength(2);
+      denied.clear();
+      yield* p.deploy(file("y", "from . use config\nsummon config as board"));
+      expect(yield* p.use(key("missing"), two)).toMatchObject({ _tag: "refused", name: changes });
+      expect(yield* p.use(key("local"), [])).toEqual({ _tag: "ready", starts: [] });
+      state.root = false;
+      expect(yield* p.use(key("await"), [board])).toEqual({ _tag: "pending", name: board });
+      state.root = true;
+      denied.add("/etc/config");
+      expect((yield* p.use(key("unauthorized"), [board]))._tag).toBe("refused");
+      expect(calls).toHaveLength(2);
+      denied.clear();
+      expect((yield* p.use(key("await"), [board]))._tag).toBe("ready");
+    }),
+  depth,
+);
+
+it.effect.prop(
+  "S6 an imported service exhausts retries and holds the full set across reopen and final stop ends its wait",
+  draws,
+  ({ id, word }) =>
+    Effect.gen(function* () {
+      const { open, ledger, root, state, raw, project, host } = yield* lab(
+        id,
+        1 + (word % 2),
+        "imports",
+      );
+      expect(host.installation.entries.has("/packs/fabrika/sync_tickets")).toBe(true);
+      const original = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const p = yield* open;
+          const [r] = yield* p.deploy(file("first", both("x" + id)));
+          const client = Sender.cases.command.make({
+            actsFor: HumanId.make("member"),
+            key: (yield* Sheet.make(Sheet.Label.make("command"))).key,
+          });
+          const human = yield* stamped(raw, [client]);
+          yield* human.runner.append("inbox/" + changes, key("crash"), {
+            type: "message",
+            body: { _tag: "crash", data: id },
+          });
+          for (let i = 0; i < 500; i++) {
+            if ((yield* read(ledger, lives)).some((e) => e.type === "ended")) break;
+            yield* Effect.yieldNow;
+          }
+          const rows = yield* read(ledger, lives);
+          for (const type of ["exited", "owed", "ended"])
+            expect(rows.some((e) => e.type === type)).toBe(true);
+          const ready = r!.actual!;
+          const decision = yield* p.use(key("wait"), two);
+          expect(decision).toMatchObject({
+            _tag: "waiting",
+            for: [ready.id],
+            starts: [{ name: board }, ready],
+          });
+          return ready;
+        }),
+      );
+      const p = yield* open;
+      let steps = 0;
+      const admit = ledger.transaction((tx) => {
+        const d = Result.getOrThrow(p.check(tx, key("wait")));
+        if (d._tag === "ready") steps++;
+        return d;
+      });
+      expect((yield* admit)._tag).toBe("waiting");
+      for (const state of ["exited", "owed"]) {
+        const rows = yield* read(ledger, lives);
+        const last = rows.find((e) => e.type === state)!;
+        const before = yield* ledger.transaction((tx) =>
+          p.check(
+            {
+              ...tx,
+              read: (stream, after, opts) =>
+                stream !== lives
+                  ? tx.read(stream, after, opts)
+                  : {
+                      entries: rows.filter(
+                        (e) => e.revision > after && e.revision <= last.revision,
+                      ),
+                      next: Option.none(),
+                    },
+              head: (stream) => (stream !== lives ? tx.head(stream) : last),
+            },
+            key("wait"),
+          ),
+        );
+        expect(Result.getOrThrow(before)).toMatchObject({ _tag: "waiting", for: [original.id] });
+      }
+      expect((yield* p.deploy(file("again", both("z"))))[0]?.status).toBe("waiting");
+      const first = (yield* read(ledger, lives)).find((e) => e.type === "started")!;
+      const ready = Schema.decodeUnknownSync(ProcessLedger.Started)(first.body);
+      const pid = Process.Pid.make("recovered" + id);
+      state.launch = false;
+      yield* ledger.append(lives, key("started:" + pid), {
+        type: "started",
+        body: { ...ready, pid },
+        metadata: stamp(project),
+      });
+      expect((yield* admit)._tag).toBe("refused");
+      expect(steps).toBe(0);
+      state.launch = true;
+      expect(yield* admit).toMatchObject({ _tag: "ready", starts: [{ name: board }, original] });
+      expect(steps).toBe(1);
+      yield* stop(p, root, original);
+      expect((yield* p.use(key("fresh"), two))._tag).toBe("ready");
+      expect(yield* admit).toEqual({ _tag: "ended", id: original.id });
+      expect(steps).toBe(1);
+    }),
+  depth,
+);
+
+const altered =
+  (change: (e: Entry) => Entry) =>
+  (tx: Transaction): Transaction => ({
+    ...tx,
+    read: (stream, after, opts) => {
+      const page = tx.read(stream, after, { ...opts, limit: 1 });
+      return { ...page, entries: page.entries.map(change) };
+    },
+  });
+it.effect.prop(
+  "S7 incomplete or inconsistent evidence never licenses work or another launch",
+  draws,
+  ({ id: n }) =>
+    Effect.gen(function* () {
+      const { open, state, calls, ledger, project, host } = yield* lab(n);
+      const p = yield* open;
+      const input = deployed("x" + n);
+      const [r] = yield* p.deploy(input);
+      state.change = altered((e) => e);
+      expect((yield* p.use(key("good"), one))._tag).toBe("ready");
+      const valid = r!.actual!;
+      const edits: Array<
+        [string, Partial<Entry> | ((body: Record<string, Schema.Json>) => Schema.Json)]
+      > = [
+        ["requested", { id: key("wrong") }],
+        ["requested", { body: null }],
+        ["requested", { stream: "other" }],
+        ["requested", (b) => ({ ...b, project: ProjectId.make("other") })],
+        ["requested", (b) => ({ ...b, root: id() })],
+        ["requested", (b) => ({ ...b, place: Process.Place.make("elsewhere") })],
+        ["starting", (b) => ({ ...b, request: JSON.stringify(["app", "other"]) })],
+        ["starting", (b) => ({ ...b, program: "other" })],
+        ["starting", (b) => ({ ...b, version: version(n + 1) })],
+        ["starting", (b) => ({ ...b, room: "other" })],
+        ["starting", (b) => ({ ...b, role: "flow" })],
+        ["starting", (b) => ({ ...b, args: { repo: "x" } })],
+        ["started", { arrivedAt: valid.at + 1 }],
+        ["started", { id: key("wrong") }],
+        ["started", (b) => ({ ...b, id: id() })],
+        ["started", { body: null }],
+      ];
+      for (const [i, [type, edit]] of edits.entries()) {
+        state.change = altered((e) =>
+          e.type !== type
+            ? e
+            : {
+                ...e,
+                ...(typeof edit === "function"
+                  ? {
+                      body: edit(
+                        Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Json))(e.body),
+                      ),
+                    }
+                  : edit),
+              },
+        );
+        expect((yield* Effect.flip(p.use(key("bad" + i), one))).reason, type).toBe("history");
+      }
+      for (const absent of [history, lives]) {
+        state.change = (tx) => ({
+          ...tx,
+          read: (stream, after, opts) =>
+            stream === absent ? { entries: [], next: Option.none() } : tx.read(stream, after, opts),
+        });
+        yield* Effect.flip(p.use(key("absent"), one));
+      }
+      state.change = (tx) => ({
+        ...tx,
+        get: (stream, id) => (stream === history + "/etc" ? Option.none() : tx.get(stream, id)),
+      });
+      expect((yield* Effect.flip(p.use(key("no-report"), one))).reason).toBe("history");
+      state.change = () => {
+        throw new Error("storage unavailable");
+      };
+      expect((yield* Effect.flip(p.deploy(input))).reason).toBe("unavailable");
+      state.change = (tx) => tx;
+      const foreign = id();
+      const actor = name("other");
+      yield* ledger.append(ProcessLedger.streamOf(actor), key("starting:" + foreign), {
+        type: "starting",
+        metadata: stamp(project),
+        body: {
+          _tag: "starting",
+          process: actor,
+          id: foreign,
+          place: host.computer.place,
+          journal: actor + "#" + foreign,
+          program: listener,
+          request: JSON.stringify(["app", "foreign"]),
+          shutdown: 5,
+        },
+      });
+      const [result] = yield* p.deploy(file("other", imports + line("x", "other")));
+      expect(result?.status).toBe("refused");
+      expect(result?.actual).toBeUndefined();
+      expect(calls).toHaveLength(1);
+      expect((yield* read(ledger, lives)).filter((e) => e.type === "starting")).toHaveLength(1);
+    }),
+  depth,
+);
+it.effect.prop(
+  "S2 each recipient uses its own binding for a shared operation",
+  draws,
+  ({ id }) =>
+    Effect.gen(function* () {
+      for (const reverse of [false, true]) {
+        const { open, calls } = yield* lab(id, 0, "shared", reverse);
+        const p = yield* open;
+        const reports = yield* p.deploy(
+          file(
+            "shared",
+            [
+              "from . use config",
+              "from /packs/fabrika use sync_tickets, mirror",
+              "summon config as first",
+              "summon config as second",
+              "summon sync_tickets with { provider: @first } as tracker",
+              "summon mirror with { provider: @second } as copy",
+            ].join("\n"),
+          ),
+        );
+        expect(reports.map((r) => r.status)).toEqual(["started", "started", "started", "started"]);
+        expect(calls.slice(2)).toEqual([
+          ["/packs/fabrika/sync_tickets", reports[0]!.actual!.id, id],
+          ["/packs/fabrika/mirror", reports[1]!.actual!.id, id],
+        ]);
+      }
+    }),
+  depth,
+);
+
+it.effect.prop(
+  "S5 a missing sibling blocks every provider in either order",
+  draws,
+  ({ id }) =>
+    Effect.gen(function* () {
+      for (const reverse of [false, true]) {
+        const { open, calls, state } = yield* lab(id, 0, "siblings", reverse);
+        const p = yield* open;
+        state.root = false;
+        yield* p.deploy(
+          file(
+            "siblings",
+            [
+              "from . use config",
+              "from /packs/fabrika use sync_tickets",
+              "summon config as board",
+              "summon sync_tickets with { provider: @board, other: @missing } as tracker",
+            ].join("\n"),
+          ),
+        );
+        state.root = true;
+        expect(yield* p.use(key("work"), [name("tracker")])).toMatchObject({
+          _tag: "refused",
+          name: "missing",
+        });
+        expect(calls).toEqual([]);
+      }
+    }),
+  depth,
+);
+
+it.effect.prop(
+  "S3 one project registry restores a room flow alongside a service",
+  draws,
+  ({ id }) =>
+    Effect.gen(function* () {
+      const { open, root, state } = yield* lab(id);
+      const shared = name("shared");
+      const targets = [shared, changes];
+      const before = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const p = yield* open;
+          expect(state.opens).toBe(1);
+          yield* p.registry.start(
+            { name: shared, room: "public", role: "flow", program: flow },
+            { id: "room", root, caller: { name: "root", pid: Process.Pid.make("caller") } },
+          );
+          yield* p.deploy(deployed("repo" + id));
+          return yield* Effect.forEach(targets, (t) =>
+            Effect.map(p.registry.whereis(t), (o) => Option.getOrThrow(o).id),
+          );
+        }),
+      );
+      const p = yield* open;
+      expect(state.opens).toBe(2);
+      for (const [index, t] of targets.entries())
+        expect(Option.getOrThrow(yield* p.registry.whereis(t)).id).toBe(before[index]);
+    }),
+  depth,
+);
+
+it.effect.prop(
+  "S2 installed scripts share an imported runner and keep their borrowed provider and children on reopen",
+  draws,
+  ({ id, order }) =>
+    Effect.gen(function* () {
+      const { open, ledger, raw, calls } = yield* lab(id, 0, "script", order);
+      const tracker = name("tracker");
+      const starts = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const p = yield* open;
+          const source =
+            (yield* rehearsal) +
+            "\nfrom /packs/fabrika use outer\nsummon outer with { provider: @board } as parent";
+          const reports = yield* p.deploy(file("script", source));
+          expect(reports.map((r) => r.status)).toEqual([
+            "started",
+            "started",
+            "started",
+            "started",
+            "started",
+          ]);
+          const provider = reports[2]!.actual!;
+          const actual = reports[3]!.actual!;
+          expect(actual.bindings).toEqual([{ role: "provider", name: board, id: provider.id }]);
+          const rows = yield* read(ledger, ProcessLedger.streamOf(tracker));
+          expect(rows.find((e) => e.type === "starting")?.body).toMatchObject({
+            role: "root",
+            args: {
+              name: tracker,
+              version: actual.version,
+              borrowed: [{ name: board, id: provider.id, room: provider.room }],
+            },
+          });
+          const client = Sender.cases.command.make({
+            actsFor: HumanId.make("member"),
+            key: (yield* Sheet.make(Sheet.Label.make("command"))).key,
+          });
+          const human = yield* stamped(raw, [client]);
+          yield* human.runner.append("inbox/" + tracker, key("wake"), {
+            type: "message",
+            body: { _tag: "@wake" },
+          });
+          yield* waitFor(() => calls.includes("tick"));
+          const parent = reports[4]!.actual!;
+          const nested = Script.childName(parent.id, 0);
+          const child = Effect.fnUntraced(function* (name: typeof Process.Name.Type) {
+            return { name, id: Option.getOrThrow(yield* p.registry.whereis(name)).id };
+          });
+          yield* human.runner.append("inbox/" + parent.name, key("start-parent"), {
+            type: "message",
+            body: { _tag: "@wake" },
+          });
+          yield* waitFor(() => calls.includes(nested));
+          const inner = yield* child(nested);
+          yield* human.runner.append("inbox/" + nested, key("start-inner"), {
+            type: "message",
+            body: { _tag: "@wake" },
+          });
+          yield* waitFor(() => calls.filter((c) => c === "tick").length === 2);
+          return [
+            provider,
+            actual,
+            parent,
+            inner,
+            yield* child(Script.childName(actual.id, 0)),
+            yield* child(Script.childName(inner.id!, 0)),
+          ];
+        }),
+      );
+      const p = yield* open;
+      for (const target of starts)
+        expect(Option.getOrThrow(yield* p.registry.whereis(target.name)).id).toBe(target.id);
+    }),
+  depth,
+);
+
+it.effect.prop(
+  "V6 project startup records each loaded service before its claim and settlement",
+  draws,
+  ({ id }) =>
+    Effect.gen(function* () {
+      const { open, ledger, root } = yield* lab(id);
+      const host = yield* open;
+      const [report] = yield* host.deploy(deployed("repo"));
+      expect(report?.status).toBe("started");
+      const service = report!.actual!;
+      yield* stop(host, root, service);
+      const build = { registration: listener, version: version(id) };
+      const facts = yield* read(ledger, lives);
+      const journal = yield* read(ledger, "journal/" + changes + "#" + service.id);
+      expect(facts.at(-1)?.type).toBe("released");
+      expect(journal[0]?.type).toBe("opened");
+      const loaded = yield* read(ledger, "os/code");
+      const load = loaded.find(
+        (row) =>
+          row.type === "code.loaded" &&
+          Schema.is(Schema.Struct({ registration: Schema.Literal(listener) }))(row.body),
+      );
+      for (const row of [...facts, ...journal]) {
+        expect(row.metadata.build, row.type).toMatchObject(build);
+        expect(row.position).toBeGreaterThan(load!.position);
+      }
+      for (const row of yield* read(ledger, history))
+        expect(row.metadata.build).toMatchObject({ registration: "/bin/runner" });
+      expect(loaded[0]?.body).toMatchObject({ registration: "/bin/runner" });
+    }).pipe(Effect.scoped),
+  depth,
+);

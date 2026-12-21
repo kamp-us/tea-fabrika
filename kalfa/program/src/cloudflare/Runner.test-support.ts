@@ -2,7 +2,7 @@
 // did, and a world of runner places over one memory Ledger with Program's live-name admission. Each place keeps its own KV storage and alarm, and
 // a reset builds the runner anew over them, sharing no memory with the instance before. The Ledger's parked waits are rows of the world, swept
 // after each append, and each wake they hand out waits in a queue until the law delivers it, so a law drops a wake by not delivering it. A place's
-// Ledger can fail one call, conflict, or hold its `started` append, and trouble one append to `outputs/` (ticket 3226): fail it, keep it and lose
+// Ledger can keep failing one start, fail one call, conflict, or hold its `started` append, and trouble one append to `outputs/` (ticket 3226): fail it, keep it and lose
 // its answer, or hold it until the law cuts the wake. Everything runs in memory with Effect's TestClock: no workerd, no port.
 import {
   type Entry,
@@ -36,7 +36,7 @@ import {
 import { TestClock } from "effect/testing";
 
 import { failureOf } from "../InboxLedger.test-support.ts";
-import { type Journal, Process, Program, State } from "../index.ts";
+import { type Journal, Process, Program, State, Tool } from "../index.ts";
 import { storeFor } from "../internal/journal.ts";
 import { openLedgerJournal } from "../internal/ledger.ts";
 import { type Parts, partsOf } from "../internal/parts.ts";
@@ -351,7 +351,52 @@ export const shower = Program.make("shower").pipe(
   }),
 );
 
-const PROGRAMS: ReadonlyArray<object> = [counter, keeper, refuser, shower];
+const Later = Tool.deferred("later", {
+  parameters: Schema.Int,
+  error: Schema.Int,
+  execute: (n) => Effect.fail(n),
+});
+const delayed = Program.make("delayed").pipe(
+  Program.inputs(Schema.Union([Add, Later.answer]), function* (message) {
+    if (message._tag === "tool_answer") return yield* Effect.die("answer cut");
+    yield* Later(message.n);
+    yield* Total.set(message.n);
+  }),
+  Program.outputs(Schema.Int, function* () {
+    return yield* Total;
+  }),
+);
+/** A final delivery can be a press, a timer it arms, or the failure of a deferred call. */
+export const finishing = (source: "press" | "timer" | "local", outputs: boolean) => {
+  const base = Program.make("finishing").pipe(
+    Program.inputs(Schema.Union([Add, Later.answer, Process.Timeout]), function* (message) {
+      const lab = yield* Lab;
+      lab.runs.push((yield* Program.Step).id);
+      if (message._tag === "add") {
+        yield* Total.update((total) => total + message.n);
+        if (message.n === 0) return;
+        if (source === "timer") {
+          yield* Process.startTimer(100);
+          return;
+        }
+        if (source === "local") {
+          yield* Later(message.n);
+          return;
+        }
+      }
+      yield* Process.finish;
+      yield* Total.update((total) => total + 1);
+    }),
+  );
+  return outputs
+    ? base.pipe(
+        Program.outputs(Schema.Int, function* () {
+          return yield* Total;
+        }),
+      )
+    : base;
+};
+const PROGRAMS: ReadonlyArray<object> = [counter, keeper, refuser, shower, delayed];
 
 // ---- the world
 
@@ -360,6 +405,51 @@ type Kind = "read" | "append" | "wait";
 
 /** A Ledger failure a place's Ledger answers with, by its tag. */
 export type FailureTag = "Unreachable" | "StorageFailed" | "BadRow";
+
+type StartPoint = "claim" | "check" | "floor" | "started" | "exited";
+
+/** A persistent failure on one name, even across resets. A lost reply follows a real append. */
+export const startTrouble = (
+  process: string,
+  faults: Partial<Record<StartPoint, "cut" | FailureTag | { readonly lost: FailureTag | "cut" }>>,
+) => {
+  const calls: Array<StartPoint> = [];
+  const failures: Array<ReturnType<typeof failureOf>> = [];
+  const visit = (point: StartPoint) => {
+    calls.push(point);
+    const fault = faults[point];
+    if (fault === undefined) return undefined;
+    if (fault === "cut") return { lost: false, error: fault } as const;
+    const lost = typeof fault !== "string";
+    const tag = lost ? fault.lost : fault;
+    if (tag === "cut") return { lost, error: tag } as const;
+    const error = failureOf(tag);
+    failures.push(error);
+    return { lost, error };
+  };
+  return {
+    _tag: "Start" as const,
+    process,
+    calls,
+    failures,
+    waits: new Array<string>(),
+    restoreCleanup: () => {
+      delete faults.check;
+      delete faults.exited;
+    },
+    read: (stream: string, types: readonly string[] | undefined) => {
+      if (stream === `inbox/${process}`) return visit("floor")?.error;
+      if (stream === `processes/${process}`) {
+        return visit(types?.length === 1 && types[0] === "started" ? "check" : "claim")?.error;
+      }
+      return undefined;
+    },
+    append: (stream: string, type: string) =>
+      stream === `processes/${process}` && (type === "started" || type === "exited")
+        ? visit(type)
+        : undefined,
+  };
+};
 
 /**
  * What one append to `outputs/` meets (3226): a failure, none of it kept; kept, and its answer lost as `Unreachable`; or held until the law
@@ -372,6 +462,8 @@ export type OutputTrouble = "Unreachable" | "StorageFailed" | "lose" | "hold";
  * the journal appends from `at` on are answered `RevisionConflict`, `times` of them, none kept, or the append to `outputs/` at `at` meets `how`.
  */
 export type Trouble =
+  | ReturnType<typeof startTrouble>
+  | { readonly _tag: "LoseConfirmation" }
   | { readonly _tag: "Fails"; readonly at: number; readonly failure: FailureTag }
   | { readonly _tag: "Conflicts"; readonly at: number; readonly times: number }
   | { readonly _tag: "Outputs"; readonly at: number; readonly how: OutputTrouble };
@@ -417,6 +509,7 @@ interface WorldOptions {
   readonly settings?: Partial<typeof Settings.Encoded>;
   readonly bytes?: number;
   readonly refuseOutputs?: boolean;
+  readonly programs?: ReadonlyArray<Program.Plain>;
 }
 
 /** An app's admission that refuses every append to `outputs/`, as an app whose policy forgot the stream would. */
@@ -450,9 +543,10 @@ const ledgerOf = (options: WorldOptions) =>
 
 const decodeSettings = Schema.decodeUnknownSync(Settings);
 
-const programs: ReadonlyMap<string, Parts> = new Map(
-  PROGRAMS.map((program) => [partsOf(program).name, partsOf(program)]),
-);
+const programsOf = (entries: ReadonlyArray<object>): ReadonlyMap<string, Parts> =>
+  new Map(entries.map((program) => [partsOf(program).name, partsOf(program)]));
+
+const usualPrograms = programsOf(PROGRAMS);
 
 const entriesOf = (ledger: RemoteLedger["Service"], stream: string) =>
   Effect.map(
@@ -466,6 +560,7 @@ const headOf = (ledger: RemoteLedger["Service"], stream: string) =>
 /** A world of runner places over one memory Ledger, in the law's scope. */
 export const world = (options: WorldOptions = {}) =>
   Effect.gen(function* () {
+    const programs = options.programs === undefined ? usualPrograms : programsOf(options.programs);
     const raw = yield* ledgerOf(options);
     const lab = yield* makeLab;
     const heard: Array<Cause.Cause<unknown>> = [];
@@ -533,11 +628,18 @@ export const world = (options: WorldOptions = {}) =>
         ...shared,
         read: (stream, after, readOptions) =>
           Stream.unwrap(
-            Effect.map(failing("read"), (failure) =>
-              failure === undefined
+            Effect.map(failing("read"), (failure) => {
+              const trouble = state.trouble;
+              // The preflight read before the runner puts a row still works.
+              const error =
+                trouble?._tag === "Start" && state.kv.has(`hosted/${trouble.process}`)
+                  ? trouble.read(stream, readOptions?.types)
+                  : failure;
+              if (error === "cut") return Stream.fromEffect(Effect.interrupt);
+              return error === undefined
                 ? shared.read(stream, after, readOptions)
-                : Stream.fail(failure),
-            ),
+                : Stream.fail(error);
+            }),
           ),
         append: (stream, id, entry, appendOptions) =>
           Effect.gen(function* () {
@@ -548,10 +650,22 @@ export const world = (options: WorldOptions = {}) =>
             }
 
             const trouble = state.trouble;
+            if (trouble?._tag === "Start") {
+              const fault = trouble.append(stream, entry.type);
+              if (fault !== undefined) {
+                if (fault.lost) yield* shared.append(stream, id, entry, appendOptions);
+                if (fault.error === "cut") return yield* Effect.interrupt;
+                return yield* Effect.fail(fault.error);
+              }
+            }
             const index = state.appends;
 
             if (stream.startsWith("journal/")) {
               state.appends += 1;
+              if (trouble?._tag === "LoseConfirmation" && entry.type === "confirmed") {
+                state.trouble = undefined;
+                return yield* Effect.fail(failureOf("StorageFailed"));
+              }
 
               if (
                 trouble?._tag === "Conflicts" &&
@@ -655,6 +769,7 @@ export const world = (options: WorldOptions = {}) =>
       const waits = ParkedWaits.of({
         wait: (asker, stream, after) =>
           Effect.gen(function* () {
+            if (state.trouble?._tag === "Start") state.trouble.waits.push(stream);
             const failure = yield* failing("wait");
 
             if (failure !== undefined) {

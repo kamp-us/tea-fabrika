@@ -198,13 +198,13 @@ it.effect.prop(
 
       expect(
         new Set(wasIn.map((each) => each.kind)),
-        "h2 holds keys of kind human, recovery, window, agent, hands and command",
-      ).toEqual(new Set(["human", "recovery", "window", "agent", "hands", "command"]));
+        "h2 holds keys of kind human, recovery, window, agent, computer and command",
+      ).toEqual(new Set(["human", "recovery", "window", "agent", "computer", "command"]));
       expect(wasOut.length, "and a key already out").toBeGreaterThan(0);
       expect(
         new Set(others.filter((each) => State.guards.in(each.state)).map((each) => each.kind)),
         "h1 holds the same kinds",
-      ).toEqual(new Set(["human", "recovery", "window", "agent", "hands", "command"]));
+      ).toEqual(new Set(["human", "recovery", "window", "agent", "computer", "command"]));
 
       for (const [cls, signer] of [
         ["(s1) by h1's device", N.D],

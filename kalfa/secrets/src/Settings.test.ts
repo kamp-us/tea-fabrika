@@ -3,7 +3,19 @@
 // the group writes an exact JSON Schema, a name cannot be written twice, and a refusal names the rule. They run in memory on every pull request.
 import { expect, it } from "@effect/vitest";
 import { SettingGroup } from "@kalfa/config";
-import { Arbitrary, Cause, Effect, Exit, Option, Result, Schema } from "effect";
+import {
+  Arbitrary,
+  Cause,
+  ConfigProvider,
+  Effect,
+  Exit,
+  FileSystem,
+  Layer,
+  Option,
+  Path,
+  Result,
+  Schema,
+} from "effect";
 import * as EffectJsonSchema from "effect/JsonSchema";
 import * as SchemaRepresentation from "effect/SchemaRepresentation";
 
@@ -198,4 +210,88 @@ it.effect.prop(
       ).toEqual(good);
     }),
   { arbitrary: { runs: 50, seed: SEED } },
+);
+
+const laptop = SettingGroup.make("demo", ...SecretsSettings.all);
+
+const configure = (
+  user: string,
+  repo = "",
+  env: Record<string, string> = {},
+  flags: Record<string, Option.Option<string>> = {},
+) =>
+  laptop.pipe(
+    Effect.provide(
+      SettingGroup.layer(laptop, { version: "1.0.0", repo: "/work", flags }).pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            Layer.succeed(FileSystem.FileSystem)(
+              FileSystem.makeNoop({
+                exists: () => Effect.succeed(true),
+                readFileString: (path) =>
+                  Effect.succeed(path === "/fixture/demo.toml" ? user : repo),
+              }),
+            ),
+            Path.layer,
+            ConfigProvider.layer(
+              ConfigProvider.fromEnv({ env: { DEMO_HOME: "/fixture", ...env } }),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+
+it.effect.prop(
+  "F1 private routes and file directory are accepted only in the user file by the group and its editor",
+  { texture: nameTexture },
+  ({ texture }) =>
+    Effect.gen(function* () {
+      const name = texture.word;
+      const table = { [name]: { store: "file", item: name } };
+      const routes = toToml({ value: table }).replace("secrets.routes", "secrets.private-routes");
+      const folder = `[secrets.file]\ndir = "${name}"\n`;
+      const user = routes + folder;
+      for (const withRoutes of [false, true]) {
+        for (const withDir of [false, true]) {
+          const values = yield* configure((withRoutes ? routes : "") + (withDir ? folder : ""));
+          expect(values.privateRoutes).toEqual(
+            withRoutes ? [{ name, store: "file", item: name }] : [],
+          );
+          expect(values.dir).toBe(withDir ? name : "keys");
+        }
+      }
+      for (const file of ["user", "repo"] as const) {
+        const editor = editorFor(SettingGroup.jsonSchema(laptop, file));
+        for (const secrets of [
+          { "private-routes": table },
+          { file: { dir: name } },
+          { "private-routes": table, file: { dir: name } },
+        ]) {
+          expect(accepts(editor, { secrets })).toBe(file === "user");
+        }
+        for (const secrets of [
+          { "private-routes": { [name]: { item: name } } },
+          { file: { dir: "" } },
+        ]) {
+          expect(accepts(editor, { secrets })).toBe(false);
+        }
+      }
+      for (const [setting, variable, text] of [
+        ["secrets.private-routes", "DEMO_SECRETS_PRIVATE_ROUTES", routes],
+        ["secrets.file.dir", "DEMO_SECRETS_FILE_DIR", folder],
+      ] as const) {
+        // Config names the unknown leaf within a record when the entire table is out of scope.
+        expect((yield* Effect.flip(configure(user, text))).reason).toBe(
+          setting === "secrets.private-routes" ? "unknown" : "scope",
+        );
+        for (const attempt of [
+          configure(user, "", { [variable]: name }),
+          configure(user, "", {}, { [setting]: Option.some(name) }),
+        ]) {
+          expect((yield* Effect.flip(attempt)).reason, setting).toBe("scope");
+        }
+      }
+    }),
+  { arbitrary: { runs: 15, seed: SEED } },
 );

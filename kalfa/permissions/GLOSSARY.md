@@ -53,8 +53,20 @@ One subject or one object: a declared type and an id, written `type:id`. SpiceDB
 _Avoid_: ref, key, handle, address, URN
 
 **Relationship store**:
-Where the kept relationships are read from. A check reads it, and `@kalfa/permissions/memory` is one.
+Where checks read the kept relationships and changes are checked and kept. The two stores are `@kalfa/permissions/ledger` and `@kalfa/permissions/memory`.
 _Avoid_: tuple store, datastore, repository, relationships database
+
+**First holder**:
+The subject a successful first call set on an object for a relation. A later write may replace the holder. A retry still names the first holder.
+_Avoid_: initial owner, current holder
+
+**NotFirst**:
+The answer when first cannot set the requested holder and the request does not repeat the successful first.
+_Avoid_: duplicate, Denied
+
+**PermissionsRefused**:
+The store refused to keep a change for a reason outside the permission check.
+_Avoid_: Denied, unavailable
 
 **Proof**:
 What a passed check gives back, sealed, so a step cannot run without it.

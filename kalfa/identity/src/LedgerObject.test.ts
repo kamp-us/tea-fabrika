@@ -18,9 +18,9 @@ import { CLASSES, expectedFor, validProof } from "./SignIn.test-support.ts";
 /** The stream a signed-in client appends to. */
 const STREAM = "e1/s";
 
-// E1. Plant: let `hands` in (decisions 1878 and 1882 broken: a hands key is let in and its append is kept).
+// E1. Plant: refuse a computer key.
 it.live.prop(
-  "E1 on the Ledger object's class with Identity's signIn, a valid proof of each class of key of the fixture: a live key of a client kind is answered SignedIn with its sender and its append is kept; a hands key, a key that is out and an unknown key are answered Refused, and nothing they send is kept",
+  "E1 on the Ledger object's class with Identity's signIn, a valid proof of each class of key of the fixture: a live key of a client kind is answered SignedIn with its sender and its append is kept; a key that is out and an unknown key are answered Refused, and nothing they send is kept",
   { scene: sceneTexture },
   ({ scene }) =>
     Effect.scoped(
@@ -36,12 +36,16 @@ it.live.prop(
           yield* Effect.orDie(rawAppend(remote, kept(signed)));
         }
 
+        // Every connection gets an otherwise admissible write, so only the handshake separates them.
+        const author = expectedFor(ctx, fixture.model, N.W, true);
+        if (author._ !== "sender") return expect.fail("a live window");
+        const metadata = { identity: { _tag: "stamped", senders: [author.sender] } };
         const seen = new Set<string>();
 
         for (const n of new Set([...CLASSES.q1, ...CLASSES.q2, N.H, N.W])) {
           const pair = ctx.world(n);
           const model = expectedFor(ctx, fixture.model, n, true);
-          const letIn = model._ === "sender" && model.sender._tag !== "hands";
+          const letIn = model._ === "sender";
           const id = `k-${n}`;
           const hello = yield* signedInWith(object, MembershipLedger.signIn, (challenge) =>
             validProof(pair, ctx.project, challenge),
@@ -55,7 +59,11 @@ it.live.prop(
           // Each client tries to append, let in or not: a refused one's frames reach nothing.
           const appended = yield* Effect.exit(
             Effect.flatMap(hello.open, (ledger) =>
-              ledger.append(STREAM, EntryId.make(id), { type: "T", body: {} }),
+              ledger.append(STREAM, EntryId.make(id), {
+                type: "T",
+                body: {},
+                metadata,
+              }),
             ).pipe(Effect.timeoutOption("2 seconds")),
           );
           const ids = (yield* Effect.orDie(
@@ -76,8 +84,8 @@ it.live.prop(
         }
 
         expect(
-          seen.has("window") && seen.has("hands"),
-          "a window key and a hands key were both tried",
+          seen.has("window") && seen.has("computer"),
+          "a window key and a computer key were both tried",
         ).toBe(true);
       }),
     ),

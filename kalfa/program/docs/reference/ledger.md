@@ -73,47 +73,109 @@ journal; an older open's next save is refused.
 
 ## `ProcessLedger`
 
-| Name                                  | Type                                                                  | What it is                                                                                                                                                                           |
-| ------------------------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `layer({ place, recheck?, answer? })` | `Layer<Process, never, RemoteLedger>`                                 | Every child of this place, run as `Process.layerMemory` runs them, with each life's facts on the Ledger and each process reading its inbox. The place is required.                   |
-| `readRegistry`                        | `Effect<ReadonlyArray<Registered>, ProgramUnavailable, RemoteLedger>` | Every live process on the ledger, sorted by process name.                                                                                                                            |
-| `streamOf(name)`                      | `(Process.Name) => string`                                            | A process's facts stream, `processes/<process name>`.                                                                                                                                |
-| `Started`                             | Schema                                                                | `started { pid, process, program, parent?, place, journal }`                                                                                                                         |
-| `Exited`                              | Schema                                                                | `exited { pid, reason, down? }`, `reason` being `normal`, `shutdown`, `killed` or `defect { class }`; `down: true` only beside a defect, when the name waits for its restart policy. |
-| `Owed`                                | Schema                                                                | `owed { pid }`: the policy said yes, and a restart is owed.                                                                                                                          |
-| `Ended`                               | Schema                                                                | `ended { pid }`: the name ended with no live pid, after a no or a stop while down or owed.                                                                                           |
-| `TakenOver`                           | Schema                                                                | `taken_over { pid }`: the pid's journal was opened again elsewhere, so the name is no longer live here. No `exited`.                                                                 |
-| `Fact`                                | Schema                                                                | `Started \| Exited \| Owed \| Ended \| TakenOver`                                                                                                                                    |
-| `Settings`                            | Schema                                                                | `{ recheck, answer }`, each duration text: how long the inbox reader goes with no wake before it reads again, and how long a send to a down name waits.                              |
-| `defaults`                            | `Settings` encoded                                                    | `{ recheck: "10 seconds", answer: "10 seconds" }`.                                                                                                                                   |
-| `Registered`                          | Schema and type                                                       | `{ process, pid, place, program }`                                                                                                                                                   |
+| Name                                              | Type                                                                  | What it is                                                                                                                                                                           |
+| ------------------------------------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `layer({ place, recheck?, answer?, conflicts? })` | `Layer<Process, never, RemoteLedger>`                                 | Every child of this place, run as `Process.layerMemory` runs them, with each life's facts on the Ledger and each process reading its inbox. The place is required.                   |
+| `readRegistry`                                    | `Effect<ReadonlyArray<Registered>, ProgramUnavailable, RemoteLedger>` | Every live process on the ledger, sorted by process name.                                                                                                                            |
+| `streamOf(name)`                                  | `(Process.Name) => string`                                            | A process's facts stream, `processes/<process name>`.                                                                                                                                |
+| `Started`                                         | Schema                                                                | `started { id?, pid, process, program, parent?, place, journal }`                                                                                                                    |
+| `Exited`                                          | Schema                                                                | `exited { pid, reason, down? }`, `reason` being `normal`, `shutdown`, `killed` or `defect { class }`; `down: true` only beside a defect, when the name waits for its restart policy. |
+| `Owed`                                            | Schema                                                                | `owed { pid }`: the policy said yes, and a restart is owed.                                                                                                                          |
+| `Ended`                                           | Schema                                                                | `ended { pid }`: the name ended with no live pid, after a no or a stop while down or owed.                                                                                           |
+| `TakenOver`                                       | Schema                                                                | `taken_over { pid }`: the pid's journal was opened again elsewhere, so the name is no longer live here. No `exited`.                                                                 |
+| `Fact`                                            | Schema                                                                | `Started \| Exited \| Owed \| Ended \| TakenOver`                                                                                                                                    |
+| `Settings`                                        | Schema                                                                | `{ recheck, answer }`, each duration text: how long the inbox reader goes with no wake before it reads again, and how long a send to a down name waits.                              |
+| `defaults`                                        | `Settings` encoded                                                    | `{ recheck: "10 seconds", answer: "10 seconds" }`.                                                                                                                                   |
+| `Registered`                                      | Schema and type                                                       | `{ process, id?, pid, place, program }`                                                                                                                                              |
 
+- **Registration before init.** A local start reads `processes/<name>` and appends `starting` at the
+  revision it read. The entry holds the new id, request, program, encoded args if supplied, place,
+  shutdown time in milliseconds and journal key `<name>#<id>`. A registered parent supplies its
+  id and pid at the call. The host can also record role, room and version. Only the winning registry
+  opens the journal. A conflict reads again up to `conflicts`, with the same default as JournalLedger.
+- **One answer per request.** The first `started` for the id answers the winning request. A collision
+  or failed init has an `answered` entry. Invalid arguments leave only the refusal. A replay reads the original answer even after `released`,
+  which records the name and id when permanent cleanup finishes. A restart writes no release.
+  Every restart decodes a new copy of the saved arguments.
+- **Closing before cleanup.** The registry appends `closing` with the name and id before it asks a
+  child to stop. Until `released`, a contender sees `already_present` and the inbox refuses new work.
+  A repeat stop after a failed release resumes cleanup and skips completed child stops.
+  These registration entries share the stream with the per-pid facts. Select by type before
+  decoding a `Fact`. Older hosted starts may lack an id.
 - **Facts per life.** When a life is ready, its stream gets a `started` fact. `parent` is the process that started
-  it, by name and pid, left out when the app did. `journal` is the key its journal is opened under. When the life ends,
+  it, by name, id and pid when registered, left out when the app did. `journal` is the key its journal is opened under. When the life ends,
   the stream gets an `exited` fact. A supervised life that dies on a defect gets `exited` with `down: true`, then `owed`
   when its restart policy says yes, or `ended` when it says no or the name is stopped while down or owed. A life taken over
   gets `taken_over`, never `exited`: the process did not end, so no link, monitor or port hears it, but the name is no
   longer live, so `whereis` answers none, a send fails `NoProcess`, and the inbox admission refuses new entries.
   A restart taken over before it sent its `started` gets no fact of its own: the `taken_over` is for the pid the name
   was owed a restart for, so the name stops reading owed.
-- Time and sender are never fields: the entry says them. Args stay in the journal.
+- Time and sender are never fields: the entry says them. Only registration carries arguments.
 - **A fact sent twice is kept once.** Its id is its tag and its pid, as `started:<pid>`.
 - **Every place answers alike.** `whereis` reads the name's facts stream on every call: the newest `started` is the live
   pid, unless a later fact about its pid ended it. `readRegistry` lists every stream under `processes/` and folds each.
 - **Every sent `started` gets its `exited`, or its `taken_over`.** A life that ends while its `started` append is still
   out, or after one that failed but was kept, still gets its `exited`. An `exited` whose `started` was never kept stands alone, and the fold
   ignores it.
-- **A failed Ledger is `ProgramUnavailable`,** never tried again. A `started` that fails ends that life, so a plain child
-  answers `not_started` and a supervised one restarts. An `exited` that fails is reported to Effect's `ErrorReporter`,
+- **A failed Ledger is `ProgramUnavailable`.** After a lost registration or ready reply, the registry
+  checks what the Ledger kept. If that read fails, the original place keeps its proposed id and
+  arguments until the caller retries the operation. If a ready write cannot be confirmed, the
+  registry checks the saved answer before recording a refusal. Retrying a failed start resumes
+  any unfinished release and returns the first saved answer without running init again. A missing `started` ends that life, so a plain child answers
+  `not_started` and a supervised one restarts. An `exited` that fails is reported to Effect's `ErrorReporter`,
   and the process ends or restarts as it would have. `readRegistry` fails with it; `whereis` dies with it.
 - **A broken entry is loud.** These end `readRegistry` and `whereis` with a defect naming the stream:
   - a stream under `processes/` whose name is no process name: `the stream <stream> is under processes/ but names no process`;
-  - an entry no fact schema reads: `the facts stream <stream> holds an entry no fact reads, at <revision>`;
-  - a `started` that names another process: `the facts stream <stream> holds a started of <process>, at <revision>`.
+  - an entry whose body disagrees with its schema, type or process name
+  - a ready life whose identity disagrees with its registration.
 
 - **Each process reads its inbox,** `inbox/<process name>`, as its input, and `send` appends to it. See
   [`InboxLedger`](#inboxledger) and [How to feed a process from its inbox](../how-to/feed-a-process-from-its-inbox.md).
 - Settings that do not decode die when the layer is built, naming the setting.
+
+### Exit admission
+
+Add `ProcessLedger.ExitAdmission` to the Ledger's admission list and provide
+`ProcessLedger.exitAdmission(mayStop)`. Independent hosts choose their list. The OS installs this rule
+on both Memory and SQLite. Without a verified actor and current confirmation it refuses new exits.
+
+For a new `exit` on `ProcessLedger.SIGNALS` (`signals/program`), the rule decodes `ProcessLedger.Exit` and
+`metadata.signal`. It folds every page of `processes/<name>` on that draft. The live pid and registration
+must both match. Only an older life with no registration can take an exit without an id. A closing,
+down or owed process cannot take one. Any other stream or entry type passes this rule untouched.
+
+The app supplies a synchronous `ProcessLedger.MayStop` function. It receives the incoming entry, the
+exit with the target's place and optional room, and the transaction's `get`, `read` and `head` calls.
+It returns `Result.void` or `Result.fail(reason)`. Check the authenticated actor and the requested
+action here, even for a write that skipped the sending guard. A refusal rolls back the whole transaction.
+
+An inbox receipt confirms a message entered the inbox. A control's admission receipt records the
+signal's placement. A process can trap a shutdown and keep running. Only `exited` records its end.
+
+### Signals between running places
+
+Install `InboxLedger.LiveNameAdmission` on the shared Ledger. Each life reads
+[`signals/program`](./streams.md) and the facts of its peers, even while its current step is blocked.
+`ProcessLedger.recover` starts the same reader for each life it restores on an exclusively owned Ledger.
+Use `ProcessLedger.recoverOn(ledger, options)` to keep a host’s private Ledger out of the services that
+a restored or newly started process inherits. A step that links during replay can still be interrupted by the linked pid's death. The reader waits
+for the local pid to be ready before writing inbox messages. It stops when the life ends, loses its
+journal or leaves scope.
+
+A monitor or link sees the live pid just before its operation in Ledger order. A stale observation or
+a name without a live pid gives `noproc`. A monitor keeps its ref across retries and watcher restarts.
+A new registration inherits no watches. A link joins two pids until either unlinks or ends. Only
+`exited` announces a death. A takeover, missing wake or storage failure announces none.
+
+Each Down or trapped Exit goes through the ordinary inbox. The append checks `down:<registration id>`
+against the watcher that owns the name, including an owed restart. It checks `exit:<pid>` against the
+live pid. A retry uses the same delivery id, so losing an append reply adds no second message.
+A direct kill can still interrupt a step while an earlier inbox write waits. An exit to a missing
+pid saves a `noproc` receipt. Reusing the same request cannot signal another pid.
+
+The reader reports temporary failures and retries after `recheck`. It reports a permanent `BadRow` and
+stops reading. A malformed operation is reported and skipped. A foreground Ledger failure that cannot
+be reconciled ends the call with a `ProgramUnavailable` defect. The app supplies its own guards.
 
 ## `InboxLedger`
 
@@ -129,16 +191,28 @@ journal; an older open's next save is refused.
 - **The admission folds the facts inside the append.** An entry on `inbox/<name>` is kept only while the name is live or
   owed a restart. A down name is refused with `down`, any other with `no process`. A name whose facts do not read is
   refused naming it. Every stream not under `inbox/` passes, and the admission never reads an entry's metadata or body.
-- **A send appends once.** `Process.send` folds the name's facts: a name with no live process and no restart owed fails
+- **A registered send on the installed runner** uses the issuing process id and the tool key as its send id.
+  `ProcessLedger.recover` passes them to the host's `sendFrom` with the original delivery metadata.
+  A retry must match the saved sender chain, destination and message. The host keeps an accepted placement
+  and the `addressed` inbox entry in one transaction. An exact retry gets the same decision after the name
+  changes hands. A refusal writes no message. A failed first lookup has no room. The original senders
+  can still find that refusal as verified project members. A receipt says only that the message entered
+  the inbox. The host checks the stored message against the receipt before reporting acceptance.
+- **A standalone send appends once.** `Process.send` folds the name's facts: a name with no live process and no restart owed fails
   `NoProcess` with nothing appended; a down one waits for its policy's answer, up to `answer`, counted from the first
   read that finds it down; any other gets one append. In a step the entry id is
   `send:<base64url of the sender's process name>:<key>`, a long name carried in parts; outside one it is the caller's
-  id, which must be a Ledger entry id. The admission's `down` makes the send wait again; its `no process` fails
+  id, which must be a Ledger entry id. If a signal already took that id, or a previous send moved
+  there, the send uses the next free Ledger child id and keeps the original key in its entry type
+  `message:<key>`. A signal that finds its id taken follows its own chain of child ids. Repeating
+  either call finds its original entry. The admission's `down` makes the send wait again; its `no process` fails
   `NoProcess`.
 - **A message that is not JSON** dies at the send with `a message sent on the ledger must be JSON`. The same id sent
   again with another message dies naming the id.
 - **The reader pulls only when asked.** It reads the next entry past its cursor, placed after this start's first
   `started`, else waits on the Ledger, or `recheck`, and reads again. The place's own mailbox comes first.
+  Only the registration named in an `addressed` entry takes its enclosed message. Readers skip all other
+  addressed entries before decoding any input. Unaddressed entries keep the original start boundary.
 - **Each entry is an encoded delivery:** its id as the delivery id, its metadata whole, and the `trace` slot's span as a
   link when it holds a non-empty trace id and span id. Its body is read with the program's inputs before the journal
   saves it.

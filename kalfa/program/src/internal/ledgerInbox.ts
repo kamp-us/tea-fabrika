@@ -26,6 +26,7 @@ import { Base64Url } from "effect/encoding";
 
 import { LiveNameAdmission } from "../InboxLedger.ts";
 import { ProgramUnavailable } from "../JournalLedger.ts";
+import { addressed, forReader } from "./addressed.ts";
 import { deliverEncoded } from "./delivery.ts";
 import { fateOf } from "./facts.ts";
 import { inboxOf, processesOf, readFacts, unavailable } from "./ledgerFacts.ts";
@@ -48,7 +49,7 @@ const encoder = new TextEncoder();
 const NAME_LIMIT = 209;
 
 /**
- * The entry id of a send: outside a program the caller's id exactly, which must be an entry id; inside one, `send:<base64url of the sender's
+ * The first candidate id of a send: outside a program the caller's id exactly, which must be an entry id; inside one, `send:<base64url of the sender's
  * name>:<key>`, since a key is unique within one process only. A long name is carried in parts, each a `child`, which hashes what does not fit.
  */
 const entryIdOf = (options: CallOptions): Effect.Effect<EntryId> => {
@@ -64,14 +65,19 @@ const entryIdOf = (options: CallOptions): Effect.Effect<EntryId> => {
     return Effect.succeed(key);
   }
 
-  const sender = Base64Url.encode(encoder.encode(options.caller.name));
+  return Effect.succeed(scopedId("send", options.caller.name, key));
+};
+
+/** Keep long, arbitrary scope text in unambiguous chunks, using the Ledger's own length bound. */
+export const scopedId = (kind: string, scope: string, key: EntryId) => {
+  const sender = Base64Url.encode(encoder.encode(scope));
   let id = key;
 
   for (let end = sender.length; end > 0; end -= NAME_LIMIT) {
     id = child(EntryName.make(sender.slice(Math.max(0, end - NAME_LIMIT), end)), id);
   }
 
-  return Effect.succeed(child(EntryName.make("send"), id));
+  return child(EntryName.make(kind), id);
 };
 
 /** Waits for the stream to grow past `after`, or for `recheck` to pass, whichever comes first. */
@@ -108,7 +114,9 @@ export const sendOn =
         );
       }
 
-      const id = yield* entryIdOf(options);
+      const original = yield* entryIdOf(options);
+      let id = original;
+      let type = "message";
       const facts = processesOf(name);
       const inbox = inboxOf(name);
       const noProcess = new NoProcess({ process: name });
@@ -154,7 +162,7 @@ export const sendOn =
           return yield* Effect.fail(noProcess);
         }
 
-        const answer = yield* ledger.append(inbox, id, { type: "message", body: message }).pipe(
+        const answer = yield* ledger.append(inbox, id, { type, body: message }).pipe(
           Effect.as("kept" as const),
           Effect.catch((error) => {
             if (isRefused(error) && error.admission === LiveNameAdmission.key) {
@@ -163,16 +171,40 @@ export const sendOn =
               );
             }
 
-            if (isReused(error)) {
-              return Effect.die(
-                new Error(`the send ${id} to ${inbox} was sent before with another message`),
-              );
-            }
+            if (isReused(error)) return Effect.succeed("occupied" as const);
 
             return Effect.die(isFailure(error) ? new ProgramUnavailable({ reason: error }) : error);
           }),
         );
 
+        if (answer === "occupied") {
+          // Keep the caller's exact id unless it already belongs to a signal
+          // or another displaced send. The entry type retains the original key
+          // so equal bodies from two such calls cannot be mistaken for a retry.
+          const previous = yield* unavailable(
+            ledger.read(inbox, Revision.make(0)).pipe(
+              Stream.filter((e) => e.id === id),
+              Stream.runHead,
+            ),
+          ).pipe(Effect.orDie);
+          const held = Option.getOrUndefined(previous)?.type;
+          if (
+            held === type ||
+            !(
+              held?.startsWith("down:") ||
+              held?.startsWith("exit:") ||
+              held?.startsWith("message:") ||
+              (held === "message" && id !== original)
+            )
+          ) {
+            return yield* Effect.die(
+              new Error(`the send ${original} to ${inbox} was sent before with another message`),
+            );
+          }
+          id = child(EntryName.make("message"), id);
+          type = "message:" + original;
+          continue;
+        }
         if (answer === "kept") {
           return;
         }
@@ -196,7 +228,7 @@ const linkOf = (entry: Entry): Link | undefined => {
  * reads the inbox itself, a runner that sleeps, asks for the entry's revision too, which the journal keeps with the message.
  */
 export const deliveryOf = (entry: Entry, options?: { readonly inbox: true }) =>
-  deliverEncoded(entry.body, {
+  deliverEncoded(entry.type === "addressed" ? addressed(entry.body).message : entry.body, {
     id: entry.id,
     metadata: entry.metadata,
     link: linkOf(entry),
@@ -207,15 +239,16 @@ export const deliveryOf = (entry: Entry, options?: { readonly inbox: true }) =>
  * The input of a process on the Ledger: one pull-only stream of the place's own messages in its mailbox, first, and the entries of its inbox
  * stream, in order, each handed in as an encoded delivery under its entry id with its metadata whole. It reads the inbox only when asked: it
  * reads the next entry past its cursor, keeping only those placed after this start's first `started` fact, else waits for the stream to grow,
- * or `recheck` to pass, and reads again. The cursor moves only when an entry is handed out, so a mailbox message that wins the race loses no
+ * or `recheck` to pass, and reads again. The cursor moves only past foreign entries or when an entry is handed out, so a mailbox message that wins the race loses no
  * entry. An `Unreachable` or `StorageFailed` read or wait is reported as `ProgramUnavailable` and tried again after `recheck`; a `BadRow`
  * never heals, so it fails the input with it. The input ends when the mailbox ends, entries left unread.
  */
 export const readerOn =
   (ledger: RemoteLedger["Service"], settings: Settings): Inputs =>
-  (name, mailbox, since) => {
+  (name, mailbox, since, resume, id) => {
     const stream = inboxOf(name);
     let cursor = Revision.make(0);
+    let initialized = false;
     let found: Entry | undefined;
 
     /** A failed read or wait: `BadRow` fails the input; any other is reported, and the reader goes on after `recheck`. */
@@ -233,7 +266,7 @@ export const readerOn =
         let skipped = cursor;
         const head = yield* ledger.read(stream, cursor).pipe(
           Stream.filter((entry) => {
-            if (first !== undefined && entry.position <= first) {
+            if ((first !== undefined && entry.position <= first) || !forReader(entry, id)) {
               skipped = entry.revision;
 
               return false;
@@ -251,6 +284,10 @@ export const readerOn =
     /** The next entry to hand out: one found before, else one read now, else one read after a wake or a recheck. */
     const next: Effect.Effect<Entry, ProgramUnavailable> = Effect.gen(function* () {
       const first = Option.getOrUndefined(yield* since);
+      if (!initialized && resume !== undefined) {
+        cursor = Revision.make(resume());
+        initialized = true;
+      }
 
       for (;;) {
         if (found !== undefined) {
@@ -302,7 +339,7 @@ export const readerOn =
           found = undefined;
           cursor = entry.revision;
 
-          return [deliveryOf(entry)] as const;
+          return [deliveryOf(entry, resume === undefined ? undefined : { inbox: true })] as const;
         }
       }
     });

@@ -1,7 +1,7 @@
 // T2 and T3: the calls' types and the layers' types. T7: the types of the read calls. T5 and T6: the types of the write and merge calls and the layer that
 // needs a `Digest`. Compile the exact expressions, never execute them.
 import { expect, expectTypeOf, it } from "@effect/vitest";
-import { Result, Schema, type Context, type Effect, type Layer, type Option } from "effect";
+import { Option, Result, Schema, type Context, type Effect, type Layer } from "effect";
 import type { NonEmptyReadonlyArray } from "effect/Array";
 import type * as Digest from "effect/crypto/Digest";
 import type * as FileSystem from "effect/FileSystem";
@@ -220,11 +220,15 @@ const writes = (
   return [withCommitter, bareFrom];
 };
 
-// Plant (T5): type `ref` of `RefMoved` as `Schema.String`, so the `@ts-expect-error` is unused and the equality fails.
-const writeErrors = (text: string, ref: RefName, tree: TreeId) => {
+// Plant (T5): type `ref` of `RefMoved` as `Schema.String`, so the `@ts-expect-error` is unused and the equality fails; type
+// `at` as a bare `CommitId`, or make it optional, so a move refused with no word on where the ref was compiles.
+const writeErrors = (text: string, ref: RefName, tree: TreeId, commit: CommitId) => {
   expectTypeOf<
     ConstructorParameters<typeof Repository.RefMoved>[0]["ref"]
   >().toEqualTypeOf<RefName>();
+  expectTypeOf<Repository.RefMoved["at"]>().toEqualTypeOf<Option.Option<CommitId>>();
+  // @ts-expect-error A refused move says where the ref was: `at` is required.
+  const movedNowhere = new Repository.RefMoved({ ref });
   expectTypeOf<
     ConstructorParameters<typeof Repository.RefInTheWay>[0]["other"]
   >().toEqualTypeOf<RefName>();
@@ -238,8 +242,9 @@ const writeErrors = (text: string, ref: RefName, tree: TreeId) => {
 
   return [
     movedText,
+    movedNowhere,
     treeText,
-    new Repository.RefMoved({ ref }),
+    new Repository.RefMoved({ ref, at: Option.some(commit) }),
     new Repository.NoSuchTree({ id: tree }),
   ];
 };

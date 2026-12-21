@@ -1,6 +1,6 @@
 /**
- * The `@kalfa/identity/test` entry point: the laws every membership log passes (`suite`), the laws every `Accounts` adapter passes (`accounts`), and the
- * laws of the link flow over an adapter (`linkLaws`).
+ * The `@kalfa/identity/test` entry point: the laws every membership log passes (`suite`), the sender admission law (`admissions`), the laws every `Accounts`
+ * adapter passes (`accounts`), and the laws of the link flow over an adapter (`linkLaws`).
  *
  * **Details**
  *
@@ -8,4 +8,10 @@
  */
 export { accounts, type AccountsSubject, type Scripted } from "./AccountsTest.ts";
 export { linkLaws } from "./LinkTest.ts";
-export { type Subject, suite, type SuiteOptions } from "./MembershipTest.ts";
+export {
+  type AdmissionSubject,
+  admissions,
+  type Subject,
+  suite,
+  type SuiteOptions,
+} from "./MembershipTest.ts";

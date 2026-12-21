@@ -743,8 +743,13 @@ const withRef = (
     return [Result.fail(new Repository.NoSuchCommit({ id: move.to })), store];
   }
 
-  if (Option.getOrUndefined(move.from) !== store.refs.get(move.ref)) {
-    return [Result.fail(new Repository.RefMoved({ ref: move.ref })), store];
+  const at = store.refs.get(move.ref);
+
+  if (Option.getOrUndefined(move.from) !== at) {
+    return [
+      Result.fail(new Repository.RefMoved({ ref: move.ref, at: Option.fromNullishOr(at) })),
+      store,
+    ];
   }
 
   const other = Ref.inTheWay(move.ref, store.refs.keys());

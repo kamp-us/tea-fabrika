@@ -144,7 +144,7 @@ it.effect.prop(
 
 // LK3. Plant: handle `linked` right after `read`, before the kind check (the agent and command lines land).
 it.effect.prop(
-  "LK3 the gates: a linked signed by a key of kind window, agent, hands, command or recovery is NotHuman, by a key that is out KeyOut, by a key never had UnknownKey, for the other project OtherProject, and signed over other bytes BadSignature, and the project is as it was",
+  "LK3 the gates: a linked signed by a key of kind window, agent, computer, command or recovery is NotHuman, by a key that is out KeyOut, by a key never had UnknownKey, for the other project OtherProject, and signed over other bytes BadSignature, and the project is as it was",
   { scene: sceneTexture, draw: linkTexture },
   ({ scene, draw }) =>
     Effect.sync(() => {

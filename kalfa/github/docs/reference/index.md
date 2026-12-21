@@ -1,6 +1,6 @@
 # Reference
 
-The reference describes every export of the package's five entry points: its name, its shape and the rules it holds.
+The reference describes every export of the package's six entry points: its name, its shape and the rules it holds.
 It is for looking things up while you work. To learn the package, start with the
 [tutorial](../tutorials/first-call.md); for a task, see the [how-to guides](../how-to/index.md).
 
@@ -14,6 +14,7 @@ It is for looking things up while you work. To learn the package, start with the
 | `@kalfa/github/live`        | [live](./live.md)               | `layer`                                                                                                                                                                                                                                                            |
 | `@kalfa/github/Settings`    | [Settings](./Settings.md)       | `apiUrl`, `pollInterval`, `redirects`, `longestWait`, `all`, `ApiUrl`, `PollInterval`, `Redirects`, `LongestWait`, and the type `Values`                                                                                                                           |
 | `@kalfa/github/AccessToken` | [AccessToken](./AccessToken.md) | `AccessToken`, `read`, `RevokeToken`, `Issued`, `Answer`                                                                                                                                                                                                           |
+| `@kalfa/github/Webhook`     | [Webhook](./Webhook.md)         | `event`, `verify`, `WebhookRefused`                                                                                                                                                                                                                                |
 | `@kalfa/github/test`        | [test](./test.md)               | `answer`, `refuse`, `pages`, `layer`, `httpClient`, and the types `Asked`, `Answered`, `StatusOption`, `Status4xx`, `Answer`, `GraphQLAnswer`, `App`, `Client`                                                                                                     |
 
 The package has no other entry point. `@kalfa/github/package.json` is exported for tools that read the manifest.

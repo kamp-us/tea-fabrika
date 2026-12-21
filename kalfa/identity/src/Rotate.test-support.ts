@@ -48,7 +48,7 @@ import type * as Signed from "./Signed.ts";
 
 /** A stamp as the model writes it: a sender's kind, the key's number and the human's number, and for an agent its id, its name and its key, if any. */
 type Stamp =
-  | { readonly _: "window" | "hands" | "command"; readonly key: number; readonly human: number }
+  | { readonly _: "window" | "computer" | "command"; readonly key: number; readonly human: number }
   | {
       readonly _: "agent";
       readonly id: AgentId;
@@ -91,7 +91,7 @@ const stampOf = (model: Model, n: number): Stamp | undefined => {
 
   switch (row.kind) {
     case "window":
-    case "hands":
+    case "computer":
     case "command":
       return { _: row.kind, key: n, human: row.human };
     case "agent":
@@ -291,7 +291,7 @@ export const tryX = (fixture: RFixture, move: XMove): Result.Result<Project, Cha
 
 /** The numbers of the rotate scene: the recovery scene's keys by the plan's names, an open invite of h1, and a key the project never had. */
 export const T = {
-  /** h1's device, sheet, window, hands, command and keyed agent, and a window already out by a revoke. */
+  /** h1's device, sheet, window, computer, command and keyed agent, and a window already out by a revoke. */
   D: R.D,
   S: R.S,
   W: R.W1,
@@ -400,10 +400,10 @@ export const rotateProbes = (s: RFixture): ReadonlyArray<XProbe> => {
     probe("no stamp", rotate(T.W, F, undefined), "NoSender"),
     probe("no stamp, and next an invite key", rotate(T.W, T.I, undefined), "NoSender"),
     probe("W stamped as h2's window", rotate(T.W, F, right(s, T.W2h)), "OtherSender"),
-    probe("W stamped as h1's hands", rotate(T.W, F, right(s, T.H)), "OtherSender"),
+    probe("W stamped as h1's computer", rotate(T.W, F, right(s, T.H)), "OtherSender"),
     probe(
-      "W stamped as hands of W",
-      rotate(T.W, F, { _: "hands", key: T.W, human: RH.h1 }),
+      "W stamped as computer of W",
+      rotate(T.W, F, { _: "computer", key: T.W, human: RH.h1 }),
       "OtherSender",
     ),
     probe(
@@ -427,8 +427,8 @@ export const rotateProbes = (s: RFixture): ReadonlyArray<XProbe> => {
       "OtherSender",
     ),
     probe(
-      "H stamped as hands of h1 the project never had",
-      rotate(T.H, F, { _: "hands", key: T.Z, human: RH.h1 }),
+      "H stamped as computer of h1 the project never had",
+      rotate(T.H, F, { _: "computer", key: T.Z, human: RH.h1 }),
       "OtherSender",
     ),
     ...(agent === undefined
@@ -563,7 +563,7 @@ const nextRotate = (ctx: Ctx, state: RState, next: (limit: number) => number): R
               name: nth(ctx.agentNames, next) ?? own.name,
               key: next(2) === 0 ? own.key : undefined,
             }
-          : { ...own, _: own._ === "window" ? "hands" : "window" };
+          : { ...own, _: own._ === "window" ? "computer" : "window" };
       case 3:
         return { ...own, human: own.human === RH.h1 ? RH.h2 : RH.h1 };
       case 4:

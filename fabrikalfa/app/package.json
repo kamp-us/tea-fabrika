@@ -4,6 +4,10 @@
   "private": true,
   "description": "fabrikalfa, the app that runs this repo's own work: its own Cloudflare Worker and Alchemy stack, deployed from a cloud session (runbook: .kalfa/runbooks/deploy-fabrikalfa.md).",
   "type": "module",
+  "exports": {
+    "./ci": "./src/CI.ts",
+    "./packs": "./src/Packs.ts"
+  },
   "scripts": {
     "deploy": "FABRIKALFA_COMMIT=$(git rev-parse HEAD) alchemy deploy alchemy.run.ts --stage prod --yes",
     "test": "vitest run --exclude '**/*.visual.test.*'",
@@ -12,11 +16,17 @@
   },
   "dependencies": {
     "@alchemy.run/cloudflare": "catalog:",
+    "@kalfa/ci": "workspace:*",
     "@kalfa/codehost": "workspace:*",
     "@kalfa/config": "workspace:*",
+    "@kalfa/fabrika": "workspace:*",
+    "@kalfa/git": "workspace:*",
     "@kalfa/github": "workspace:*",
+    "@kalfa/identity": "workspace:*",
     "@kalfa/ledger": "workspace:*",
+    "@kalfa/os": "workspace:*",
     "@kalfa/permissions": "workspace:*",
+    "@kalfa/program": "workspace:*",
     "@kalfa/secrets": "workspace:*",
     "@kalfa/telemetry": "workspace:*",
     "alchemy": "catalog:",
@@ -25,6 +35,7 @@
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
+    "@kalfa/agents": "workspace:*",
     "@kalfa/cli": "workspace:*",
     "@kalfa/quality": "workspace:*",
     "@kalfa/records": "workspace:*",

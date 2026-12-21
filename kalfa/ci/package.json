@@ -9,10 +9,13 @@
     "./memory": "./src/MemoryBuildHost.ts",
     "./test": "./src/BuildHostTest.ts",
     "./github": "./src/github/index.ts",
+    "./program": "./src/Program.ts",
+    "./local": "./src/local/index.ts",
     "./package.json": "./package.json"
   },
   "scripts": {
     "test": "vitest run --exclude '**/*.visual.test.*'",
+    "test:integration": "vitest run --config vitest.integration.config.ts",
     "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {
@@ -21,20 +24,24 @@
     "@kalfa/ledger": "workspace:*"
   },
   "devDependencies": {
+    "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
     "@kalfa/github": "workspace:*",
+    "@kalfa/program": "workspace:*",
     "@kalfa/quality": "workspace:*",
     "@kampus/vitest": "workspace:*",
     "@types/node": "catalog:",
     "ajv": "catalog:",
     "effect": "catalog:",
     "fast-check": "catalog:",
+    "oxlint": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
   },
   "peerDependencies": {
     "@effect/vitest": "catalog:",
     "@kalfa/github": "workspace:*",
+    "@kalfa/program": "workspace:*",
     "effect": "catalog:",
     "vitest": "catalog:"
   },
@@ -43,6 +50,9 @@
       "optional": true
     },
     "@kalfa/github": {
+      "optional": true
+    },
+    "@kalfa/program": {
       "optional": true
     },
     "vitest": {

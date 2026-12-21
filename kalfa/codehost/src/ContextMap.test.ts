@@ -60,9 +60,11 @@ interface ForgeParts {
 type Needs =
   | CodeHost.CodeHost
   | CodeHost.CommitWriter
+  | CodeHost.DeleteBranchWriter
   | CodeHost.CommentWriter
   | CodeHost.OpenWriter
   | CodeHost.CloseWriter
+  | CodeHost.CloseNoteWriter
   | CodeHost.PostCheckWriter
   | AccessGrant.AccessGrants;
 
@@ -109,10 +111,12 @@ const nothingHeld: Read.Reads = {
 // (k) The fixed list of read, write and control keys, together with the post check writer tested below.
 const existingKeys: ReadonlyArray<Swapped> = [
   used(CodeHost.CodeHost, () => CodeHost.make(nothingHeld, readSettings)),
+  used(CodeHost.DeleteBranchWriter, () => ({ write: () => Effect.die("forged") })),
   used(CodeHost.CommitWriter, () => ({ write: () => Effect.die("forged") })),
   used(CodeHost.CommentWriter, () => ({ write: () => Effect.die("forged") })),
   used(CodeHost.OpenWriter, () => ({ write: () => Effect.die("forged") })),
   used(CodeHost.CloseWriter, () => ({ write: () => Effect.die("forged") })),
+  used(CodeHost.CloseNoteWriter, () => ({ write: () => Effect.die("forged") })),
   // The action never names `MemoryHost`, so it runs through the context as it is: a service that looks the host up at call time meets the
   // forged value. That value is a real `Controls` over the forger's own cell, made through the constructor the value reaches.
   {
@@ -261,6 +265,27 @@ it.effect.prop(
           },
         },
         {
+          label: "a host with a branch to delete",
+          host: seeded(commitWorlds.seed),
+          action: CodeHost.DeleteBranchWriter.use((writer) =>
+            writer.write(
+              Write.Write.deleteBranch(
+                commitWorlds.repository,
+                commitWorlds.branches.x,
+                commitWorlds.c1,
+              ),
+            ),
+          ),
+          landed: (label, start, end, got) => {
+            expect(valueOf(got), label).toBeUndefined();
+            const { repository, branches } = commitWorlds;
+            const before = HashMap.getUnsafe(start.repositories, repository).branches;
+            const after = HashMap.getUnsafe(end.repositories, repository).branches;
+            expect(HashMap.has(before, branches.x), label).toBe(true);
+            expect(after, label).toEqual(HashMap.remove(before, branches.x));
+          },
+        },
+        {
           label: "(h4) a host of comments",
           host: commentHost(commentWorlds.seed),
           action: CodeHost.CommentWriter.use((writer) =>
@@ -297,17 +322,15 @@ it.effect.prop(
         {
           label: "(h7) a host with a draft to close",
           host: holding([requestWorld.draft]),
-          action: ChangeRequests.close(requestWorld.draft.id, requestWorld.note),
-          landed: (label, start, end, got) => {
+          action: ChangeRequests.close(requestWorld.draft.id),
+          landed: (label, _start, end, got) => {
             expect(Exit.isSuccess(got) ? "closed" : got, `${label}: the draft is closed`).toBe(
               "closed",
             );
-            expect(HashMap.get(end.changeRequests, requestWorld.draft.id)).toMatchObject({
-              value: { _tag: "Closed" },
-            });
-            expect(end.comments.length, `${label}: the real host kept the note`).toBe(
-              start.comments.length + 1,
-            );
+            expect(
+              HashMap.get(end.changeRequests, requestWorld.draft.id),
+              `${label}: the real host closed it`,
+            ).toMatchObject({ value: { _tag: "Closed" } });
           },
         },
         {

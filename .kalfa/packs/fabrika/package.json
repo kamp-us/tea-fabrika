@@ -1,0 +1,41 @@
+{
+  "name": "@kalfa/fabrika",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The reviewed Fabrika programs for this project.",
+  "type": "module",
+  "exports": {
+    ".": "./index.ts",
+    "./ci": "./ci.fab.ts",
+    "./tickets/file_ticket": "./tickets/file_ticket.fab.ts",
+    "./tickets/read_ticket": "./tickets/read_ticket.fab.ts",
+    "./tickets/record_evidence": "./tickets/record_evidence.fab.ts",
+    "./tickets/drop_criterion": "./tickets/drop_criterion.fab.ts",
+    "./tickets/reopen_criterion": "./tickets/reopen_criterion.fab.ts"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "test": "vitest run --exclude '**/*.visual.test.*'",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "dependencies": {
+    "@kalfa/program": "workspace:*"
+  },
+  "devDependencies": {
+    "@effect/vitest": "catalog:",
+    "@kalfa/quality": "workspace:*",
+    "@types/node": "catalog:",
+    "effect": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "engines": {
+    "node": ">=26"
+  },
+  "kalfa": {
+    "uses": [
+      "program",
+      "message"
+    ]
+  }
+}

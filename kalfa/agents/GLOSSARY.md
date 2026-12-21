@@ -67,6 +67,10 @@ A harness asking, in the middle of a turn, whether it may make one tool call. Ev
 answered: allow, reject, or ask the sender. It is a courtesy and never a wall, because the box is the only fence.
 _Avoid_: ask, approval, permission (Permissions'), confirmation
 
+**Request id**:
+The id the sender uses to answer one **permission request** in a **session**.
+_Avoid_: turn id, tool call id, wire id
+
 **Config option**:
 A setting a harness offers on a session, with the values it takes. Model and effort are two.
 _Avoid_: mode, setting (Configuration's), flag, parameter

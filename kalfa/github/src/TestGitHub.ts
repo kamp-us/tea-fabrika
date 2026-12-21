@@ -260,7 +260,7 @@ export const layer = (
             Effect.sync(() => found.reply(request)).pipe(
               Effect.flatMap((reply) => limit.pass(request.route, reply)),
             ),
-            longest,
+            request.singleAttempt ? Duration.zero : longest,
           );
     },
     sendGraphQL: (request) => {

@@ -1,0 +1,185 @@
+# kalfa OS
+
+The operating system project: the one tree a project is shown as, the kinds of thing on it, and who may read, write
+and use them. What a program and a process are is Program's, a room as a talk with members is Rooms', and who a human
+is belongs to Identity.
+
+## Language
+
+**kalfa**:
+The operating system project, called kalfa OS where it has to be told apart from kalfa's loose packages. It installs
+as one package, `@kalfa/os`, over one kernel, `@kalfa/kernel`, and fabsh is its shell.
+_Avoid_: fabOS (its first name), `@kalfa/fabos` (a package name that was never made), the OS
+
+**Kernel**:
+The part of kalfa that runs processes and calls the door before accepting work.
+_Avoid_: runtime, supervisor
+
+**Door**:
+The service the kernel asks whether this caller may do this work. Kalfa OS supplies it.
+_Avoid_: gateway, login, permission store
+
+**Writer**:
+The host path that appends a Ledger entry, either the runner or a client. Identity records everyone behind the work
+separately as the senders.
+_Avoid_: sender, author, caller
+
+**Branch pattern**:
+A rule in a project's relationships that selects the branches a program may write in one repository.
+_Avoid_: branch prefix, naming convention, host protection
+
+**Root**:
+The top of the tree, written `/`. It is the project: another project is another tree.
+_Avoid_: `/project/<name>`, workspace, server; the root program
+
+**Root program**:
+The plain program at the top. It owns the processes no flow owns and chooses their restart policies.
+_Avoid_: the root (the top of the tree), init, supervisor (Program's word for one supervised program), top flow
+
+**Project file**:
+The public details a prepared computer needs to verify a project. The file grants no access.
+_Avoid_: invite, credentials, start file
+
+**Start file**:
+The project's file of `summon` lines that the **root program** reads at each deploy: `/etc/start.fab` in the tree and
+`.kalfa/etc/start.fab` in the repo. At a deploy the root program starts each new name in the file once, and a deploy
+never stops, replaces or brings back a process.
+_Avoid_: init table, boot script, unit file, supervisor spec; profile (a person's own `profile.fab`)
+
+**Deployment program**:
+The **program** a **flow** calls to see what a deployment would affect and to request **activation**.
+_Avoid_: deployment policy, external installer
+
+**Deployment policy**:
+An ordinary fabsh **flow** that says how the project responds to what the **deployment program** reports.
+For example, the flow can refuse a deploy that would leave a running process without its code.
+_Avoid_: start file, restart policy
+
+**Activation**:
+The point when the project makes an approved **program version** its choice for new work or puts approved settings
+into effect for new reads. Restoring the same settings by an approved rollback is a new activation, and saved
+answers stay as they were.
+_Avoid_: approval, installation
+
+**External installer**:
+The one tool outside the project **computer** for all host changes, including ordinary deployments the project
+authorizes. On this project's existing service, the project owner may approve one exact release to install the
+first **deployment policy** and its release handler.
+_Avoid_: deployment program, repair tool
+
+**Host owner**:
+The person who can use the hosting system's controls to approve the exact plan for first installation or
+emergency repair.
+_Avoid_: owner (the one who controls a **room**'s **access**), project owner
+
+**Bundle hash**:
+The hash the loader will use to check a bundle's exact bytes. Repacking the same program inputs can change this
+hash without changing the **program version**.
+_Avoid_: program version, deploy commit
+
+**Path**:
+Where a thing sits in the tree, read from the **root** down, such as `/public/land-7`. It starts with `/`, has no
+spaces and takes no quotes.
+_Avoid_: address, URL, location
+
+**Relative path**:
+A **path** that starts from the **room** its line lives in, and not from the **root**. The lone dot, `.`, is that room
+itself.
+_Avoid_: current folder, working directory
+
+**Room**:
+A container in the tree, and the only **kind** that holds other names. Every container is a room, the system's own
+included.
+_Avoid_: folder, directory (Unix's words, fine in talk about Unix), category, channel
+
+**Pack**:
+A dependency the project chooses that supplies a **room** of programs. Its room holds the direct program names,
+and its child rooms hold their own names, under ordinary room **access**.
+_Avoid_: plugin, extension, pack settings group
+
+**Fabrika pack**:
+The **pack** that supplies the default Fabrika workflow and its supporting programs, in `/packs/fabrika`.
+_Avoid_: core pack, built-ins, standard pack
+
+**Program name**:
+The name of a program in its **room**, such as `land` in `/packs/fabrika`. It is distinct from the name a caller
+gives a started process.
+_Avoid_: process name, actor name, fixed pack/program pair
+
+**Entry**:
+One name in a **room**: a name, a **kind** and the id of the thing it points at, and nothing else.
+_Avoid_: link, inode, record; an entry in the Ledger's sense, which is one item kept in a stream
+
+**Kind**:
+What an **entry** points at. There are four: `room`, `file`, `program` and `process`.
+_Avoid_: type, file type, sort
+
+**File**:
+An **entry** of kind `file`: plain content, such as `profile.fab` or a flow script.
+_Avoid_: document, blob
+
+**File revision**:
+The particular saved state of a **file** an edit starts from. Replacing the file, even by deleting and
+recreating it with identical content at the same **path**, gives it a fresh revision.
+_Avoid_: file version, script version, content hash
+
+**Top room**:
+One of the seven **rooms** under the **root**: `/bin`, `/users`, `/packs`, `/proc`, `/etc`, `/public` and `/private`.
+_Avoid_: system folder, mount, drive
+
+**User**:
+A human, Identity's word, as the tree holds one: one per project, with a **home** under `/users`. A person in two
+projects is two users.
+_Avoid_: account, member, global user
+
+**Home**:
+A **user**'s **room** under `/users`, written `~` by its owner. The user's agents sit under it, and each of the user's
+computers is a **mount** in it, at `computers/<computer>`.
+_Avoid_: profile (a `profile.fab` is a file in it), user folder
+
+**Mount**:
+A computer's own tree, shown as a **room** in the tree of the computer it is in. What is in it stays where it was.
+_Avoid_: copy, sync, share, link
+
+**Access**:
+What someone may do with a **room**: **read**, **write** and **use**. It lives with the room, and a check finds it by
+the room's id, never by a path or a name.
+_Avoid_: rights, mode, ACL
+
+**Access period**:
+The uninterrupted time a member could read a room, beginning at the project position where that became true.
+_Avoid_: session, join, lease
+
+**Read**:
+The **access** to see a **room** and read its talk and its files.
+_Avoid_: view, see
+
+**Write**:
+The **access** to post in a **room**, save files there and change its settings.
+_Avoid_: edit, post, manage
+
+**Use**:
+The **access** to send an input to a process that carries the **room**, or to the agent whose settings room it is.
+_Avoid_: execute, run, invoke
+
+**Owner**:
+The one who may change a **room**'s **access**. Not an agent at the start: an owner may turn that permission on for an
+agent in that room.
+_Avoid_: admin, moderator, creator
+
+**Limited room**:
+A **room** that only some people may read.
+_Avoid_: locked, hidden, secret; private room (a room made in `/private`)
+
+**Private room**:
+A **room** made in `/private`. It starts limited to its members, and it is listed by its id with a **label**.
+_Avoid_: DM, group chat, a room named by its members
+
+**Label**:
+The words a **private room** is shown by. The default is its members. It is not part of the **path** and need not be
+unique.
+_Avoid_: name (a room's name is part of its path), title, topic
+
+**Child room**:
+A **room** inside another room. It follows its parent's **access** until someone gives it its own.
+_Avoid_: subroom, thread, nested channel

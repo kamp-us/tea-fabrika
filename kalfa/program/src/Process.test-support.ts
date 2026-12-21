@@ -456,6 +456,7 @@ export type Seen =
 
 /** One name in the model: its program, its parent's name or `app`, and its live pid, or none once ended. */
 interface Held {
+  readonly id: typeof Process.Id.Type;
   readonly program: string;
   readonly parent: (typeof CALLERS)[number];
   readonly pid: Pid | undefined;
@@ -487,6 +488,7 @@ class Model {
             ? Option.none()
             : Option.some({
                 pid: held.pid,
+                id: held.id,
                 place: Process.Place.make("memory"),
                 program: held.program,
               }),
@@ -510,7 +512,7 @@ class Model {
 
   private start(call: Call, held: Held | undefined, real: Seen): Seen {
     if (held?.pid !== undefined) {
-      return { kind: "start", answer: { _tag: "already_started", pid: held.pid } };
+      return { kind: "start", answer: { _tag: "already_started", id: held.id, pid: held.pid } };
     }
 
     // The pid is the run's own, when it started one; when it did not, the model still says a start, and the law sees the two differ.
@@ -519,10 +521,13 @@ class Model {
         ? real.answer.pid
         : Process.Pid.make("a-start-was-due");
 
+    if (real.kind !== "start" || real.answer._tag !== "started" || real.answer.id === undefined)
+      throw new Error("missing child");
+    const id = Process.Id.make(real.answer.id);
     this.launched += 1;
-    this.table.set(call.name, { program: call.program, parent: call.caller, pid });
+    this.table.set(call.name, { program: call.program, parent: call.caller, id, pid });
 
-    return { kind: "start", answer: { _tag: "started", pid } };
+    return { kind: "start", answer: { _tag: "started", id, pid } };
   }
 
   private terminate(call: Call, held: Held | undefined): Seen {

@@ -10,10 +10,9 @@ here: every class of input the plan names is drawn by a law, each law was seen f
 and the build turns them green without bending them.
 
 The brief gives the ticket, its version (`fabrika/` or today's), the worktree, branch, pull request and the plan's
-comment links. Read `AGENTS.md`, `fabrika/AGENTS.md` for `fabrika/` work, each plan comment with
-`gh api 'repos/{owner}/{repo}/issues/comments/<id>' --jq .body`, in order and whole (a later comment overrides an
-earlier one), and the code it points to. Open the neighbors of each file you write and the pattern docs `pnpm kalfa records patterns` lists for that
-code, so your code reads like theirs. Read `node_modules/effect/AGENTS.md` before you write Effect code.
+comment links. Read `AGENTS.md`, `fabrika/AGENTS.md` for `fabrika/` work, the entire plan following
+[Plans and reviews](../../../.kalfa/issue-tracker.md#plans-and-reviews), and the code it points to. Open the neighbors of
+each file you write and the pattern docs `pnpm kalfa records patterns` lists for that code, so your code reads like theirs. Read `node_modules/effect/AGENTS.md` before you write Effect code.
 
 ## Laws
 

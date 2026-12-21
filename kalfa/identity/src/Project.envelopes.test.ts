@@ -396,7 +396,7 @@ it.effect.prop(
   },
   ({ scene, short, long, keyShort, keyLong, noise }) =>
     Effect.sync(() => {
-      // A project with a key of every kind that signs, all in: the device and a second human key, and a window, an agent, a hands and a command key, with the sheet. Each is a key the signature is checked for.
+      // A project with a key of every kind that signs, all in: the device and a second human key, and a window, an agent, a computer and a command key, with the sheet. Each is a key the signature is checked for.
       const ctx = contextFor(scene);
       const pair = ctx.world;
 
@@ -404,7 +404,7 @@ it.effect.prop(
         grant(N.D, N.L, "human"),
         grant(N.D, N.W, "window"),
         grant(N.L, N.A, "agent"),
-        grant(N.D, N.H, "hands"),
+        grant(N.D, N.H, "computer"),
         grant(N.L, N.C, "command"),
       ]);
 

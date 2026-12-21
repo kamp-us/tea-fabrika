@@ -9,6 +9,11 @@ control's words, and none of one host's own.
 A remote that adds change requests, reviews, checks, rules and access grants on top of git.
 _Avoid_: GitHub, forge, server, platform
 
+**Local host**:
+A host kept on one computer: bare Git repositories for its branches and patch sets, and one SQLite file for its change
+requests, reviews and checks. Any process that opens the same files sees the same host.
+_Avoid_: fake GitHub, stand-in (the memory host's word), mock, server, local GitHub
+
 **Host account**:
 A name the host knows, a person's or the bot's, by the host's own numeric id. Its name is only shown; two are the same
 when their ids are. Identity says which human or agent is behind it.
@@ -32,6 +37,11 @@ _Avoid_: deleted user, gone author, no author, unknown, anonymous, null
 **Repository path**:
 The name a host knows a repository by, such as `kamp-us/tea-fabrika`.
 _Avoid_: slug, full name, owner/repo
+
+**Repository id**:
+The host's own number for a repository. It stays the same when the repository is renamed or moved, where the
+repository path changes. An access grant keeps it when the host names it.
+_Avoid_: node id, repository number, slug
 
 ### Change requests
 
@@ -60,6 +70,15 @@ _Avoid_: base, base branch, destination
 **Newest commit**:
 The last commit on a change request's source branch. Reviews and checks are judged against it.
 _Avoid_: head, head sha, tip
+
+**Patch set**:
+One newest commit of a change request, numbered in the order the host recorded it: 1 when it opened, and one more each
+time the host saw its source branch at another commit. Delivery's patch set is the same thing.
+_Avoid_: revision, version, head, push, iteration
+
+**Current patch set**:
+The change request's last patch set. Its commit is the newest commit.
+_Avoid_: latest revision, head, tip
 
 **Title**:
 The one line that names a change request.
@@ -94,7 +113,8 @@ them, ends closed. An issue is open or closed too, with no draft and no merge.
 _Avoid_: canceled, abandoned, rejected, declined
 
 **Close**:
-Ending a change request without merging it. A Closed request can still get a note.
+Ending a change request without merging it. A close posts nothing; a close note is its own write, and a Closed
+request can still get one.
 _Avoid_: cancel, abandon, decline
 
 **Open or find**:
@@ -190,8 +210,8 @@ saw it, or made when the caller says it is new. A Worker makes its commits this 
 _Avoid_: push, upload, save, commit through the API, remote commit
 
 **Write**:
-An ask that changes something on the host, as a value. It can make a host commit, post a comment, open a change
-request, close one, or post a check. It may fail as any write does, and
+An ask that changes something on the host, as a value. It can make a host commit, delete a branch, post a comment, open a change
+request, close one, post a close note, or post a check. It may fail as any write does, and
 only "may have applied" means something may have changed.
 _Avoid_: mutation, command, action (an access grant's word), request
 
@@ -199,6 +219,10 @@ _Avoid_: mutation, command, action (an access grant's word), request
 The service that makes host commits on one host. A host that makes none gives no commit writer, so a program that commits over it does
 not compile. An app records host commits by wrapping it.
 _Avoid_: committer, writer (one for every kind), commits service
+
+**Delete branch writer**:
+The service that removes one branch after checking its expected commit.
+_Avoid_: generic writer, close writer, cleanup job
 
 **Comment writer**:
 The service that posts comments on one host, as the commit writer makes host commits.
@@ -209,8 +233,14 @@ The service that opens change requests on one host.
 _Avoid_: opener, generic writer
 
 **Close writer**:
-The service that closes change requests and can post a note on one host.
+The service that closes change requests on one host and posts nothing.
 _Avoid_: closer, generic writer
+
+**Close note writer**:
+The service that posts a note on a change request on one host, and does nothing else: it never closes the request and
+never reads it. An app that closes, then notes, keeps the two as separate writes, so a lost note never stands for a lost
+close.
+_Avoid_: note writer, closer, comment writer (posts on any target, after reading it)
 
 **Post check writer**:
 The service that posts checks on one host.

@@ -1,7 +1,7 @@
 # Packs
 
 Words from the retiring Packs implementation in libfabrika. The current **Pack**, **Fabrika pack** and
-**Program name** are defined in the [kalfa OS glossary](../../../../../kalfa/fabos/GLOSSARY.md) under the
+**Program name** are defined in the [kalfa OS glossary](../../../../../kalfa/os/GLOSSARY.md) under the
 [adopted first-run design](https://github.com/kamp-us/tea-fabrika/issues/3793#issuecomment-7901169635).
 
 The words below record the older design in

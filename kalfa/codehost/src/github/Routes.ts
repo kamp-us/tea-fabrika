@@ -467,13 +467,20 @@ export const GetRef = GitHub.route("GET /repos/{owner}/{repo}/git/ref/{ref}", {
   success: Schema.Struct({ ref: Schema.String, object: Schema.Struct({ sha: Schema.String }) }),
 });
 
+/** GitHub accepts only the ref name. A 204 has no body. */
+export const DeleteRef = GitHub.route("DELETE /repos/{owner}/{repo}/git/refs/{ref}", {
+  successStatus: 204,
+});
+
 /**
  * Every ref whose name starts with the asked text, a page at a time: `heads/b` answers `heads/bx` too.
  *
  * @category routes
  */
 export const MatchingRefs = GitHub.route("GET /repos/{owner}/{repo}/git/matching-refs/{ref}", {
-  success: Schema.Array(Schema.Struct({ ref: Ref.RefName })),
+  success: Schema.Array(
+    Schema.Struct({ ref: Ref.RefName, object: Schema.Struct({ sha: Schema.String }) }),
+  ),
 });
 
 /**

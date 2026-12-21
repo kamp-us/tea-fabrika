@@ -79,20 +79,34 @@ it("P2 scenario: the package shows none of the engine under it: the root exports
   ]);
   expect(
     Object.keys(Program.Program).toSorted(),
-    "Program has init, make, inputs, outputs and supervise, and a step's delivery: DeliveryId, Metadata, Step and deliver",
+    "Program has its declaration, callable and delivery names",
   ).toEqual([
     "DeliveryId",
+    "InvalidProgram",
     "Metadata",
+    "Schema",
+    "Service",
     "Step",
+    "bind",
+    "binding",
     "deliver",
+    "derive",
+    "emit",
+    "flow",
+    "gen",
+    "implement",
     "init",
     "inputs",
+    "inspect",
     "make",
     "outputs",
     "supervise",
   ]);
   expect(Object.keys(Program.State).toSorted(), "State has make").toEqual(["make"]);
-  expect(Object.keys(Program.Tool).toSorted(), "Tool has Key and make").toEqual(["Key", "make"]);
+  expect(
+    Object.keys(Program.Tool).toSorted(),
+    "Tool has only its public constructors and Key",
+  ).toEqual(["Key", "deferred", "fail", "make", "succeed"]);
   expect(
     Object.keys(Program.Journal),
     "Journal has its memory layer, its TakenOver error and the service's own members",
@@ -121,6 +135,8 @@ it("P2 scenario: the package shows none of the engine under it: the root exports
       "monitor",
       "send",
       "startChild",
+      "startChildren",
+      "Id",
       "terminateChild",
       "whereis",
       "Exit",
@@ -340,11 +356,19 @@ it("L15 scenario: the ledger entry point names no Ledger layer: no product file 
   expect(files.toSorted(), "the rule's product files").toEqual([
     "kalfa/program/src/InboxLedger.ts",
     "kalfa/program/src/JournalLedger.ts",
+    "kalfa/program/src/ProcessLedger.exitAdmission.ts",
     "kalfa/program/src/ProcessLedger.ts",
     "kalfa/program/src/SupervisorLedger.ts",
     "kalfa/program/src/internal/ledger.ts",
     "kalfa/program/src/internal/ledgerFacts.ts",
     "kalfa/program/src/internal/ledgerInbox.ts",
+    "kalfa/program/src/internal/ledgerPublications.ts",
+    "kalfa/program/src/internal/ledgerRecovery.ts",
+    "kalfa/program/src/internal/ledgerRegistration.ts",
+    "kalfa/program/src/internal/ledgerRegistrationFacts.ts",
+    "kalfa/program/src/internal/ledgerSignalHistory.ts",
+    "kalfa/program/src/internal/ledgerSignalReader.ts",
+    "kalfa/program/src/internal/ledgerSignals.ts",
     "kalfa/program/src/ledger.ts",
   ]);
 

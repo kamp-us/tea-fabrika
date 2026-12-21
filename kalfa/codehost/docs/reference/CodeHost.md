@@ -19,17 +19,22 @@ get: <A>(read: Read.Read<A>) => Effect<A, ReadError>;
 One service for each kind of [write](Write.md). Each has one member, `write`, which takes a write of its own kind and
 of no other.
 
-| Service                    | Kind          | `write` answers                             |
-| -------------------------- | ------------- | ------------------------------------------- |
-| `CodeHost.CommitWriter`    | `"commit"`    | `CommitId`                                  |
-| `CodeHost.CommentWriter`   | `"comment"`   | `Comment.Posted`                            |
-| `CodeHost.OpenWriter`      | `"open"`      | `ChangeRequest.Draft \| ChangeRequest.Open` |
-| `CodeHost.CloseWriter`     | `"close"`     | `ChangeRequest.Closed`                      |
-| `CodeHost.PostCheckWriter` | `"postCheck"` | `Check.Check`                               |
+| Service                       | Kind             | `write` answers                             |
+| ----------------------------- | ---------------- | ------------------------------------------- |
+| `CodeHost.CommitWriter`       | `"commit"`       | `CommitId`                                  |
+| `CodeHost.DeleteBranchWriter` | `"deleteBranch"` | `void`                                      |
+| `CodeHost.CommentWriter`      | `"comment"`      | `Comment.Posted`                            |
+| `CodeHost.OpenWriter`         | `"open"`         | `ChangeRequest.Draft \| ChangeRequest.Open` |
+| `CodeHost.CloseWriter`        | `"close"`        | `ChangeRequest.Closed`                      |
+| `CodeHost.CloseNoteWriter`    | `"closeNote"`    | `Comment.Posted`                            |
+| `CodeHost.PostCheckWriter`    | `"postCheck"`    | `Check.Check`                               |
 
 A host that does not offer a kind gives no writer for it, so a program that writes that kind over it keeps the writer
 as a requirement and does not compile. Over two hosts' layers composed, each kind's writer is the one the host that
 gave it made. A writer never retries. Every writer a host gives is frozen.
+
+The delete branch writer checks the exact branch against the expected commit. A missing or changed branch
+returns `RefMoved` with the observed commit or none. [GitHub](github.md#branch-deletion) takes two calls.
 
 ## `CodeHost.RepositoryVariables`
 

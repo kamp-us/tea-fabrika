@@ -12,17 +12,47 @@
  * `ProgramUnavailable`, with the failure as its `reason`, never tried again: a `started` that fails ends that life, an `exited` that fails is
  * reported and changes nothing. Each process reads `inbox/<process name>` as its input, and `send` appends to it (see `InboxLedger`).
  */
-import { RemoteLedger } from "@kalfa/ledger";
-import { Duration, Effect, Layer, Option, Schema, Stream } from "effect";
+import { EntryId, type Ledger, RemoteLedger } from "@kalfa/ledger";
+import {
+  Context,
+  Duration,
+  Exit,
+  Effect,
+  Layer,
+  Option,
+  Result,
+  Schema,
+  Scope,
+  Stream,
+} from "effect";
 
 import * as facts from "./internal/facts.ts";
-import { appendFact, processesOf, readFacts, unavailable } from "./internal/ledgerFacts.ts";
+import {
+  appendFact,
+  inboxOf,
+  processesOf,
+  readFacts,
+  unavailable,
+} from "./internal/ledgerFacts.ts";
 import { readerOn, sendOn } from "./internal/ledgerInbox.ts";
-import { makeRegistry } from "./internal/registry.ts";
-import { Name, Pid, Place } from "./internal/schemas.ts";
+import { recoverable } from "./internal/ledgerRecovery.ts";
+import { registrations, publishReady } from "./internal/ledgerRegistration.ts";
+import { registration } from "./internal/ledgerRegistrationFacts.ts";
+import { signalsOn } from "./internal/ledgerSignals.ts";
+import { runnableOf } from "./internal/parts.ts";
+import { type CallOptions, type Installation, makeRegistry } from "./internal/registry.ts";
+import { Id, Name, NoProcess, Pid, Place, type SendError } from "./internal/schemas.ts";
+import { selfIn, Writer } from "./internal/self.ts";
 import { PROCESSES } from "./internal/streams.ts";
-import type { ProgramUnavailable } from "./JournalLedger.ts";
-import { Process, serviceOver } from "./Process.ts";
+import type { Journal } from "./Journal.ts";
+import {
+  type ProgramUnavailable,
+  Settings as JournalSettings,
+  defaults as journalDefaults,
+} from "./JournalLedger.ts";
+import { Process, serviceOver, type ChildSpec, type RequirementsOf } from "./Process.ts";
+import type { Any, Declaration } from "./Program.ts";
+import type { Supervisor } from "./Supervisor.ts";
 
 /**
  * A process's facts stream: the kind first, then the process name whole.
@@ -80,6 +110,7 @@ export const Fact = facts.Fact;
  * @category models
  */
 export const Registered = Schema.Struct({
+  id: Schema.optionalKey(Id),
   process: Name,
   pid: Pid,
   place: Place,
@@ -143,7 +174,9 @@ const whereisOn = (ledger: RemoteLedger["Service"], name: Name) =>
  * @category layers
  */
 export const layer = (
-  options: { readonly place: Place } & Partial<(typeof Settings)["Encoded"]>,
+  options: { readonly place: Place; readonly conflicts?: number } & Partial<
+    (typeof Settings)["Encoded"]
+  >,
 ): Layer.Layer<Process, never, RemoteLedger> =>
   Layer.effect(
     Process,
@@ -153,17 +186,23 @@ export const layer = (
         answer: yield* setting("answer", options.answer ?? defaults.answer),
       };
       const ledger = yield* RemoteLedger;
+      const { conflicts } = yield* Schema.decodeUnknownEffect(JournalSettings)({
+        conflicts: options.conflicts ?? journalDefaults.conflicts,
+      }).pipe(Effect.orDie);
       const registry = yield* makeRegistry(
         options.place,
         {
-          started: (fact) =>
-            Effect.orDie(appendFact(ledger, fact.process, fact)).pipe(
-              Effect.map((placed) => Option.some(placed.position)),
-            ),
+          started: (fact) => publishReady(ledger, fact),
           exited: (process, fact) => appendFact(ledger, process, fact),
           decided: (process, fact) => appendFact(ledger, process, fact),
         },
         readerOn(ledger, settings),
+        registrations(ledger, conflicts),
+        signalsOn(
+          ledger,
+          settings.recheck,
+          Effect.provideService(readRegistry, RemoteLedger, ledger),
+        ),
       );
 
       return serviceOver(
@@ -205,4 +244,164 @@ export const readRegistry: Effect.Effect<
   }
 
   return live.toSorted((a, b) => (a.process < b.process ? -1 : a.process > b.process ? 1 : 0));
+});
+
+export type { ChildSpec, RequirementsOf } from "./Process.ts";
+export { Recipient } from "./internal/self.ts";
+
+export { registrationsOn } from "./internal/ledgerRecovery.ts";
+export type { Starting } from "./internal/facts.ts";
+/** Read the build of the process making a Ledger write. Only the host binds it. */
+export const writerBuild = Effect.map(Writer, (build) => build);
+
+interface Recovery<P extends readonly Any[]> {
+  readonly installation?: Installation;
+  readonly programs: P;
+  readonly place: Place;
+  readonly versions?: ReadonlyMap<Any, string>;
+  readonly root?: Id;
+  /** Keep these registrations and their healthy children after the restart budget runs out. */
+  readonly holdOnExhaustion?: (name: Name) => boolean;
+  readonly sendFrom?: (
+    issuer: Id,
+    name: Name,
+    key: string,
+    message: unknown,
+    metadata: Schema.Json,
+    replay: boolean,
+  ) => Effect.Effect<void, SendError>;
+}
+
+/** Reattach this place's processes on the Ledger in the caller's context. */
+export const recover = <const P extends readonly Any[]>(options: Recovery<P>) =>
+  Effect.flatMap(RemoteLedger, (ledger) => recoverOn(ledger, options));
+
+/** A host can keep its private Ledger out of the services inherited by every step. */
+export const recoverOn = <const P extends readonly Any[]>(
+  ledger: RemoteLedger["Service"],
+  options: Recovery<P>,
+): Effect.Effect<
+  Process["Service"] & {
+    readonly start: <A extends P[number]>(
+      child: ChildSpec<A>,
+      call: CallOptions,
+    ) => Effect.Effect<typeof Process.StartAnswer.Type>;
+  },
+  ProgramUnavailable,
+  | Scope.Scope
+  | Journal
+  | Supervisor
+  | Exclude<RequirementsOf<P[number]>, Process | Journal | Supervisor>
+> =>
+  Effect.gen(function* () {
+    const settings = {
+      recheck: yield* setting("recheck", defaults.recheck),
+      answer: yield* setting("answer", defaults.answer),
+    };
+    const claims = registrations(ledger, journalDefaults.conflicts);
+    const { saved, installed } = yield* recoverable(
+      ledger,
+      claims,
+      options.place,
+      options.programs,
+      options.versions,
+      options.root,
+      options.holdOnExhaustion,
+      options.installation,
+    );
+    const scope = yield* Scope.fork(yield* Effect.scope);
+    const registry = yield* makeRegistry(
+      options.place,
+      {
+        started: (fact) => publishReady(ledger, fact),
+        exited: (process, fact) => appendFact(ledger, process, fact),
+        decided: (process, fact) => appendFact(ledger, process, fact),
+      },
+      readerOn(ledger, settings),
+      claims,
+      signalsOn(
+        ledger,
+        settings.recheck,
+        Effect.provideService(readRegistry, RemoteLedger, ledger),
+      ),
+      installed,
+      options.holdOnExhaustion,
+      options.installation,
+    ).pipe(Scope.provide(scope));
+    const sendFrom = options.sendFrom;
+    const checked =
+      (replay: boolean): typeof registry.send =>
+      (name, message, options) =>
+        Effect.contextWith((context: Context.Context<never>) => {
+          const caller = selfIn(context);
+          const issuer = caller && registry.registered(caller);
+          if (!sendFrom || !issuer || !caller?.source || caller !== options.caller)
+            return replay
+              ? Effect.die(new Error("unverified replay"))
+              : Effect.fail(new NoProcess({ process: name }));
+          return sendFrom(issuer, name, options.id, message, caller.source, replay);
+        });
+    const service = sendFrom
+      ? serviceOver({ ...registry, verify: checked(true) }, registry.whereis, checked(false))
+      : serviceOver(registry, registry.whereis, sendOn(ledger, settings));
+    yield* registry.restore(saved).pipe(
+      Effect.provideService(Process, service),
+      Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause))),
+    );
+    const runtime = Context.add(yield* Effect.context(), Process, service);
+    const start = <A extends P[number]>(child: ChildSpec<A>, call: CallOptions) =>
+      registry
+        .start(child, {
+          ...call,
+          id: JSON.stringify([runnableOf(child.program).parts.name, child.version, call.id]),
+        })
+        .pipe(Effect.provideContext(runtime));
+    return { ...service, start };
+  });
+
+export { registration };
+export { ExitAdmission, exitAdmission, type MayStop } from "./ProcessLedger.exitAdmission.ts";
+export { SIGNALS } from "./internal/streams.ts";
+export { Exit } from "./internal/signalEntry.ts";
+
+export { Addressed, acceptsInput } from "./internal/addressed.ts";
+
+/** The room belongs to the registration. The write checks that registration again inside its transaction. */
+export const roomOf = (ledger: RemoteLedger["Service"], name: Name, id: Id) =>
+  Effect.map(readFacts(ledger, name), ({ holder }) =>
+    holder?.id === id ? holder.room : undefined,
+  );
+
+/** Append through the checked client only while the same registration owns the room and name. */
+export const deliver = (
+  ledger: Ledger["Service"],
+  to: { readonly name: Name; readonly id: Id; readonly room: string },
+  delivery: string,
+  body: Schema.Json,
+) =>
+  ledger.transaction((tx) => {
+    const read = registration(tx, to.name);
+    if (Result.isFailure(read)) return false;
+    const { holder, life } = read.success;
+    if (holder?.id !== to.id || holder.room !== to.room || life.fate._tag !== "live") return false;
+    const sent = tx.append(inboxOf(to.name), EntryId.make(delivery), { type: "message", body });
+    if (Result.isFailure(sent)) throw sent.failure;
+    return true;
+  });
+export { publications } from "./internal/ledgerPublications.ts";
+export { propagate, republish, Event } from "./internal/step.ts";
+
+/** Verify a dynamic child against the installed binding, including all its providers, before any child starts. */
+export const prepared = Effect.fnUntraced(function* (
+  program: Any,
+  name: string,
+  declaration: Declaration,
+  args: unknown,
+) {
+  const { parts } = runnableOf(program);
+  if (parts.name !== name || parts.declaration !== declaration) return false;
+  if (!parts.prepare) return parts.committed !== undefined;
+  return Result.isSuccess(
+    yield* Effect.result(parts.prepare({ hasArgs: parts.args !== undefined, args })),
+  );
 });

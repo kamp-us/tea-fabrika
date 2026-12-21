@@ -8,7 +8,14 @@ import { expectTypeOf, it } from "@effect/vitest";
 import { Context, Effect, Layer, Schedule, Schema } from "effect";
 
 import { Process, Program } from "../index.ts";
-import { type Calls, type LedgerOf, RunnerObject, start } from "./index.ts";
+import {
+  type Calls,
+  type LedgerOf,
+  RegisteredRunnerObject,
+  RunnerObject,
+  start,
+  startHosted,
+} from "./index.ts";
 
 /** A service a program needs beyond `Process`. */
 class Desk extends Context.Service<Desk, { readonly note: Effect.Effect<void> }>()(
@@ -78,5 +85,32 @@ it("R17 type: services are asked for exactly when the programs need more than Pr
     () => start(runner, { name: Process.Name.make("a"), program: plain, args: { label: "x" } }),
   ];
 
+  expectTypeOf(refused).toBeArray();
+});
+
+it("H7 type: a registered start requires its selection and exactly the program's args", () => {
+  const place = Process.Place.make("host");
+  const installed = { program: withArgs, version: "v" };
+  const Hosted = RegisteredRunnerObject({ programs: [installed], place, ledger });
+  const project = { place, runners: { getByName: () => ({ start: async () => ({}) }) } };
+  const spec = { name: Process.Name.make("x"), request: "run", room: "public", ...installed };
+  const args = { label: "a" };
+  type Base = Exclude<keyof cf.CloudflareWorkersModule.DurableObject<unknown>, "alarm">;
+  expectTypeOf<Exclude<keyof InstanceType<typeof Hosted>, Base>>().toEqualTypeOf<
+    "start" | "woken" | "alarm"
+  >();
+  expectTypeOf(startHosted(project, { ...spec, args })).toEqualTypeOf(
+    startHosted(project, { ...spec, program: plain }),
+  );
+  const refused = [
+    // @ts-expect-error: the version is required
+    () => startHosted(project, { name: spec.name, program: plain, request: "run", room: "public" }),
+    // @ts-expect-error: the selected program needs args
+    () => startHosted(project, spec),
+    // @ts-expect-error: the selected program takes none
+    () => startHosted(project, { ...spec, program: plain, args }),
+    // @ts-expect-error: this installation needs Desk
+    () => RegisteredRunnerObject({ programs: [{ program: needing, version: "v" }], place, ledger }),
+  ];
   expectTypeOf(refused).toBeArray();
 });

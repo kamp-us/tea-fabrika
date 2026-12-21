@@ -1,48 +1,37 @@
-# A pack is a dependency a project lists, pins and locks
+# A project supplies a pack as a room of programs
 
-Packs are Fabrika's, not kalfa's: kalfa gives pieces that work alone and know how to work together, and Fabrika bundles
-them into packs. The pack design was decided between 2026-10-31 and 2026-11-12 and cut to decision 0019's one sentence
-when the decision log was shortened on 2026-11-18. We decided that the whole design stands, in today's words: a pack is
-a named bundle a project lists as a dependency, pins and locks, the way Cargo and Go handle theirs, and each pack owns
-one Configuration setting group under the Fabrika app. We chose this because the old records were worked through in
-detail and still fit, and copying how package managers work means nothing new to learn. The design ticket is
-https://github.com/kamp-us/tea-fabrika/issues/3374, and the words are in
-[the Packs glossary](../../fabrika/packages/libfabrika/src/packs/GLOSSARY.md).
+The project chooses its [packs](../../kalfa/os/GLOSSARY.md). Kalfa mounts each one as a room.
+We chose [direct room entries](https://github.com/kamp-us/tea-fabrika/issues/3793#issuecomment-7901169635)
+because the same entries can supply the names a person sees and the programs the host checks and loads.
 
 ## Decision
 
-- **Every program is in a pack,** named `<pack>/<program>`, except the programs in `/bin`, which the system installs
-  (3584). The core pack is `fabrika`; libfabrika is never called the core.
-- **A project lists each pack in one `[pack.<name>]` table** in the repo configuration, or in the user configuration
-  for a pack one person wants. A pack nobody lists does not load, whatever folder it sits in. When both files list one
-  pack, the repo's pin wins.
-- **A leading dot in `source` means a path pack:** a path from the folder of the file that lists it, which may lead
-  anywhere on the machine. A path pack has no `ref` and no lock line. Anything else in `source` is a remote pack, which
-  needs a `ref`. A table that fits neither shape fails to load. The key was named `from` until 3582 left that word to
-  scripts.
-- **`fabrika.lock` sits beside the repo configuration, committed.** It records each remote pack's commit and the hash
-  of its built code, checked at load.
-- **Downloaded pack code is cached in `~/.fabrika/cache/packs/`,** keyed by commit. A `packs/` folder holds only pack
-  source a person wrote.
-- **A pack's `pack.toml`** names the pack and its programs, and may name one settings module with `settings`. No entry
-  means the pack has no settings; Fabrika never looks for a file by name.
-- **Settings belong to the pack.** A pack owns one setting group, written under its table; a program has none of its
-  own and sees only its own pack's group, the way a Cloudflare Worker's code reads its one `env`.
+- The [project host](../../fabrikalfa/app/src/Packs.ts) imports the reviewed
+  [Fabrika pack](../packs/fabrika/index.ts) at build time. The project's commit pins the source and
+  its workspace lockfile pins dependencies.
+- A room supplies its direct programs. A child room has its own names and follows ordinary room access.
+  The project owns settings. A pack publishes programs only.
+- A [later loader](https://github.com/kamp-us/tea-fabrika/issues/3793#issuecomment-7898420878)
+  can supply the same checked entries for downloaded code. Keep the
+  [dependency rules](../../fabrika/packages/libfabrika/src/packs/GLOSSARY.md) for that loader.
+  List a remote pack with a source and a pin named `ref`. When both the user and the project list
+  the same pack, the project's pin wins. Commit `fabrika.lock` beside the repo configuration with the
+  resolved commit and built code hash for each remote pack. Check both at load. Cache downloads by
+  commit in `~/.fabrika/cache/packs/`. A path source starts with a dot and resolves relative to the
+  listing file. It has no pin or lock line.
 
 ## Considered Options
 
-- A VS Code extension pack, a bundle whose extensions each own their settings: rejected, because then a program would
-  own settings and a pack would only group them.
-- Loading every folder under `.fabrika/packs/`: rejected, because one list in one file is easier to read and lock.
-- Refusing a path pack that leaves the repo: rejected, as Neovim's runtime path and Cargo's path dependencies do not.
+- A flat `<pack>/<program>` name loses the distinction between `/packs/fabrika/plan` and
+  `/packs/fabrika/work/plan`.
+- A manifest or an export list gives the room a second list of names to keep in step.
+- A settings group per pack gives the package control of choices that belong to the project.
+- Loading every package found on disk could install code the project never chose.
 
 ## Consequences
 
-- Decision 0019 stays as the short form. The full old records are at commit
-  [8b99762](https://github.com/kamp-us/tea-fabrika/tree/8b997623af4d6f52f15872c474bb0fcb78b7c3d1/.decisions):
-  1889, 1906, 1911, 3589 and 3629, with the direction notes "one fabrika.toml per repo" and "add-on packs are programs".
-- None of this is built in `next/` beyond the `pack/program` name. The program list is still one table in the app's
-  source.
-- Still open, as in 2026-11: whether a pin may name a branch; how a pinned pack learns a newer one exists; how a pack's
-  code runs (one sandbox per pack version is the lean); and what a pack may hold besides programs.
-- A one-file program needs a `pack.toml` beside it.
+A caller chooses the room explicitly. A move to another room can break that import.
+Listing and importing start nothing and grant no access. Two programs with one local name can run
+under different qualified names. A script can be inspected before all its dependencies are available.
+
+The first build covers the reviewed project source. It does not fetch, verify or publish remote code.

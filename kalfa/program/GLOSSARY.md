@@ -5,13 +5,32 @@ What a program is, how it runs as processes, and what happens when one fails. On
 ## Language
 
 **Program**:
-A named piece of work, written `Program.make(name)`.
+A named piece of work. `Program.make` makes a callable **program** or its **declaration**. The host binds
+a **declaration** and its **implementation** to get the callable **program**.
 _Avoid_: Machine; actor, which is anything `@` reaches (fabsh)
 
+**Declaration**:
+The named schemas, direct actions and service requirements a caller can inspect before starting a program.
+_Avoid_: Manifest, implementation
+
+**Implementation**:
+The callbacks that supply a declaration's init, input handlers and output projection.
+_Avoid_: Declaration, process
+
+**Direct action**:
+Work a program's startup or an input can do itself.
+_Avoid_: Permission, guaranteed result
+
+**Service requirement**:
+An operation and the types a host must provide through Effect.
+_Avoid_: Grant, live binding
+
 **Program version**:
-In the design, the hash of one **program**'s code, dependencies and build settings, independent of the deploy commit.
-A ticket's own steps keep their versions until its **flow** ends, while a shared service can switch versions between
-**messages** if the new code can safely read its saved **state**.
+The full hash of one **program**'s source, resolved dependencies and build settings. The host build supplies it
+beside the declaration and implementation. Deployment revisions and bundle hashes are separate.
+A job keeps the versions of its own steps until its **flow** ends. If a version is missing, the job
+waits. A borrowed service keeps its own version. In the design, a shared service can switch versions
+between **messages** if the new code can safely read its saved **state**.
 _Avoid_: Deploy commit, bundle hash
 
 **Process**:
@@ -20,8 +39,8 @@ many processes.
 _Avoid_: Instance, run
 
 **Args**:
-The values a process is started with, declared with a schema. They stay fixed for the process's
-whole life.
+The values a process is started with, declared with one schema or a named schema map. They stay fixed
+for the process's whole life.
 _Avoid_: Flags, config, options, params
 
 **Init**:
@@ -35,8 +54,8 @@ value. Each process has its own value, private to that process.
 _Avoid_: Model, store
 
 **Input**:
-A kind of message a program accepts, declared with `Program.inputs`: its public API. What is sent to a process waits in
-its inbox stream until a step takes it.
+A kind of message a program accepts. A callable program can set its input with `Program.inputs`. A
+declaration names each input and its body schema. A message waits in the inbox stream until a step takes it.
 _Avoid_: Event stream, mailbox (the inbox stream's job)
 
 **Message**:
@@ -44,7 +63,8 @@ One value that comes from the input stream.
 _Avoid_: Msg, event, command, letter
 
 **Output**:
-What a process shows from its states, declared with `Program.outputs`.
+What a process shows from its states. A callable program can set it with `Program.outputs`. A declaration
+names each output and its schema, and the implementation supplies one projection.
 _Avoid_: View, render, result
 
 **Event**:
@@ -67,15 +87,14 @@ it fails. A confirmed step never runs twice.
 _Avoid_: Tick, update, reduce, turn
 
 **Confirmed step**:
-A step whose end the journal holds: its writes kept, or its typed error. A confirmed step never runs
+A step whose end the journal holds: its writes and any request to finish, or its typed error. A confirmed step never runs
 again. A step cut off, or one that ended on a defect, is not confirmed, and the next life runs it
 again.
 _Avoid_: Committed, acked, done, settled
 
 **Restart**:
-A supervised **process** starting again after a **defect** with the same **process name** and **journal** but a
-new **pid**, running the failed **step** first. In the design, it keeps its **id** and **args**, and the
-**program** decides how to catch up.
+A supervised **process** starting again after a **defect** with a new **pid**. It keeps its **id**,
+**args**, **journal**, name and healthy children. It runs the interrupted **step** first.
 _Avoid_: Retry, respawn, reboot
 
 **Manual restart**:
@@ -171,8 +190,8 @@ _Avoid_: Result, response, reply, outcome
 
 **Key** (a tool's):
 The id a **tool use** hands its outside work, built from the **step**'s **delivery id** and the use's number,
-so it stays the same each time that use runs. A key is unique only within one **process**, so today a step's
-**send** on the Ledger uses both the caller's **process name** and the key for its inbox entry id.
+so it stays the same each time that use runs. A key is unique only within one **process**, so the installed runner pairs
+the key with the caller's **id** for one **send**. The inbox entry has its own **delivery id**.
 _Avoid_: Idempotency key, request id, token (a deferred tool's), delivery id
 
 **Deferred tool**:
@@ -181,6 +200,11 @@ answer arrives, the hand-off is sent again on each wake. A hand-off failure the 
 error is the answer; any other failure is tried again. The work may be done anywhere, on another computer too.
 _Avoid_: Ask, owed tool, callback; task, `Task`, `Tasks`, `Executor` (fabrika/'s today's names for one call and its
 record)
+
+**Token** (a deferred tool's):
+What a deferred tool gives its doer to send back with one use's answer. It stays the same across
+resends and proves nothing about the sender.
+_Avoid_: Key, delivery id, permission, credential
 
 **Open**:
 One opening of a process's journal, counted on the journal itself: 1, 2, and so on, each with a
@@ -195,9 +219,8 @@ or an exit signal.
 _Avoid_: Kicked, evicted
 
 **Process name**:
-The name a process is started under, picked by whoever starts it: one or more parts joined by `/`,
-such as `tracker:1` or `ada/scout`. It says who, not where and not which program, and it stays the
-same across restarts and a takeover.
+A label chosen at start, with one or more parts joined by `/`, such as `tracker:1` or `ada/scout`.
+It stays with the process through restarts. A local flow releases its name after its last owned step ends.
 _Avoid_: Address, handle, key; registered name (OTP's: an OTP name is registered later, and lost when its pid dies)
 
 **Pid**:
@@ -206,12 +229,13 @@ is a new pid.
 _Avoid_: Process id, instance id, run id; `ProcessId`, life, process generation (fabrika/'s today's names)
 
 **Id**:
-What a process is: made once at a fresh start, kept across its restarts and never used again. A pid is
+The UUID assigned before init at a fresh start, kept across restarts and never used again. A pid is
 one life under it, and a fresh start under an old process name is a new id.
 _Avoid_: Process id (heard as a pid), lifetime; process name, which is a label
 
 **Exit reason**:
-Why a process ended: `normal`, `shutdown`, `killed`, `defect` or `taken_over`. A defect's reason
+Why a process ended: `normal`, `shutdown`, `killed`, `defect` or `taken_over`. A process that finishes its own
+last step successfully without being asked to stop ends with `normal`. A defect's reason
 names the error's class, never its message. A monitor or a link on a name with no live process is
 answered with `noproc`, an answer and never a way a process ended. A takeover keeps the pid, so
 `taken_over` reaches no link and no monitor.
@@ -221,6 +245,11 @@ _Avoid_: Exit code, status, cause; `crashed` and `kill` (fabrika/'s today's name
 What one process sends to end another: `shutdown` asks it to stop, `kill` stops it at once.
 _Avoid_: Stop request, cancel
 
+**Exit admission**:
+The Ledger rule that checks an **exit signal** against the live target and the app's permission check inside the append.
+A control's admission receipt records where the signal landed. Only the runner records how the process ended.
+_Avoid_: Sending guard, inbox admission
+
 **Follow**:
 In the design, one **process** observes another by **id** without starting or owning it. The follower sees only
 the activity, public **output** and ordered **events** it may read, including those of a **flow**'s steps and
@@ -229,8 +258,8 @@ _Avoid_: Monitor (reports when one pid ends), feed (a process's own queue)
 
 **Monitor**:
 One process's watch on another's pid. When that pid ends, the watcher gets one message with the
-exit reason. The watched process is not told. It belongs to the watcher's process name, so it lasts
-across the watcher's restarts and ends when that name ends.
+exit reason. An exact watch on an old pid returns `noproc` in a down message. The monitor belongs
+to the watcher's id, so it lasts across the watcher's restarts and ends with that process.
 _Avoid_: Watch, subscription, listener
 
 **Down message**:
@@ -271,9 +300,9 @@ started, not a step in this glossary's sense.
 _Avoid_: Pipeline, workflow, graph, state machine, pipe; run as a noun (the verb stays: a script runs)
 
 **Child**:
-A **process** another process or the app started. Today the memory runner knows the parent by **process name**.
-In the design, ownership follows the parent's **id** across **restarts**, so reusing its name gives no claim
-on its children.
+A **process** another process or the app started. Ownership follows the parent's **id** across
+**restarts**, so reusing its name gives no claim on its children. A **flow** ends its own children
+in reverse start order. A service it borrows stays with its own parent.
 _Avoid_: Subprocess, worker
 
 **Starter**:
@@ -306,19 +335,19 @@ reads it.
 _Avoid_: Pending restart, backoff
 
 **Send**:
-Handing one **message** to one **process**, in order from the same caller, as in OTP's `send`. Today a send goes by
-**process name**. In the design, it keeps the target **id** from the first lookup even if the name changes hands.
+Handing one **message** to one **process**, in order from the same caller, as in OTP's `send`. The installed runner
+keeps the target **id** from the first lookup even if the **process name** changes hands.
 A send refused for lack of permission stays refused, so using newly granted access takes a fresh send.
 _Avoid_: Tell (Agents' today's name), post, cast, mail; `ProgramMail`, letter (fabrika/'s today's names)
 
 **Send id**:
-In the design, the local id the issuing **process** pairs with its own stable **id** to identify one **send**
+The local id the issuing **process** pairs with its own stable **id** to identify one **send**
 across **restarts**. A fresh line gets a fresh send id, and two processes acting for the same **sender** can
 each use `42`.
 _Avoid_: Key (a tool's), delivery id (the recipient's), pid (one life of a process), sender id
 
 **Receipt**:
-Confirmation only that the inbox accepted a **send**. In the design, an exact authenticated retry gets only the first
+Confirmation only that the inbox accepted a **send**. On the installed runner an exact authenticated retry gets the first
 receipt even after the target ends. A retry that changes the **sender**, target **id** or **message** gets no
 receipt and sends no work. Looking up the receipt from a replacement device never resends the message.
 _Avoid_: Delivery confirmation, reply, refusal, result
@@ -346,8 +375,8 @@ permissions the receiving **computer** checks again at admission.
 _Avoid_: Pending send, retry, waiting press
 
 **Registry**:
-The list of live processes: each process name with its pid, its computer and its program, folded from
-the facts streams.
+The list of live processes, each name with its id, pid, computer and program. On the Ledger every
+computer reads the same facts streams. Older hosted entries can lack an id.
 _Avoid_: Directory, process table, lookup; `ProcessManager` (fabrika/'s today's name)
 
 **Computer**:
@@ -357,16 +386,17 @@ _Avoid_: Node, host, machine, location; place (today's name in the code, `Proces
 or place for a process's part of a journal (say its journal)
 
 **Process fact**:
-One of the entries written about one pid on its facts stream: `started` when the life is ready (its
-pid, process name, program name, parent, place and journal key); `exited` when it ends (its pid, exit
+One entry about one pid on its facts stream. A `started` entry records readiness (id, pid, process
+name, program name, parent, place and journal key). Other facts include `exited` when it ends (its pid, exit
 reason, and whether its name is awaiting restart); `owed` when the policy said yes; and
 `ended` when the name ended with no live pid after it. Time and sender come from the entry, never
 from a field.
 _Avoid_: Lifecycle event, history entry, record (the restart log's)
 
 **Facts stream**:
-The Ledger stream that holds one process name's facts, `processes/<process name>`. The registry is
-folded from these streams, so every computer reads the same list.
+The Ledger stream that holds one name's facts, `processes/<process name>`. It also holds the local
+registration before launch, the first answer for a refused or failed start and `released` at the
+permanent end. Only a `started` fact makes a pid live.
 _Avoid_: Registry stream, process stream, history
 
 **Journal key**:
@@ -434,10 +464,9 @@ The keys a view suggests for one of its inputs that carry no data: the first bin
 _Avoid_: Shortcut, binding (Keys'), hotkey
 
 **Inbox stream**:
-The Ledger stream that holds the messages sent to one process name, `inbox/<process name>`. Anyone
-may append; an entry is kept only while the name has a live process or is owed a restart. The
-process reads it in order as its input, and a new process under the name starts after the entries
-sent before it.
+The Ledger stream that holds the messages sent to one process name, `inbox/<process name>`. The installed
+runner admits an addressed message only for the exact **id** while it is live or owed a restart. A process reads
+its own messages in order. It skips mail for another id and anything before its first ready entry.
 _Avoid_: Mailbox (OTP's is in memory and dies with its pid; this one is kept, per name), queue, topic; inbox alone for
 a process's feed; `Mailbox`, inbox (fabrika/'s today's names)
 
@@ -479,8 +508,7 @@ still be recovered.
 _Avoid_: Recovery budget, headroom; `RecoveryReserveExhausted` (fabrika/'s today's name for running out of it)
 
 **Runner**:
-The part of kalfa that runs one **computer**'s **processes** on its **platform**. The Cloudflare runner
-exists today, and the Node.js runner for a person's own computer is planned.
+The part of kalfa that runs one **computer**'s **processes** on its **platform**. The Node.js runner runs a project or personal computer. The Cloudflare runner runs a hosted computer.
 _Avoid_: Worker (the platform's word for the script), host, server
 
 **Wake**:

@@ -2,7 +2,7 @@
 
 Decision 1853 says every write command takes `--direct`, and decision 1874 says a direct write is finished entries built by a plain function from the message. A check of every write command against its design found that none fits: each needs the stream's current state, and three also need the code host. We decided that a write command takes `--direct` only when its entries can be built from the Ledger, the device's settings and the message, and that the plain function takes the state as well as the message. We chose this because a device has no host login and should not get one for this, and because one function used by both the program and the direct write keeps the two from drifting apart. The design ticket is https://github.com/kamp-us/tea-fabrika/issues/1875.
 
-Eight commands take `--direct` (six when this was written; the paging-rule command and `kalfa program kill` were added on 2026-11-23, see the addition below and https://github.com/kamp-us/tea-fabrika/issues/1875#issuecomment-7110389958): Incidents' `declare`, `acknowledge`, `fix`, `resolve` and `learned`, Delivery's `withdraw`, the command that sets a paging rule and `kalfa program kill`. Three do not: Delivery's `ready`, and Reconciliation's `reconcile` and `adopt`.
+Seven commands take `--direct`. They are Incidents' `declare`, `acknowledge`, `fix`, `resolve` and `learned`, Delivery's `withdraw` and the command that sets a paging rule. Delivery's `ready`, Reconciliation's `reconcile` and `adopt`, and Program's `stop` and `kill` go through the app.
 
 The function is one per package, plain, with a named message type for each command:
 
@@ -43,11 +43,10 @@ How each path uses it:
 - A device on an old checkout may know an old list of severities, and a direct `declare` then carries it. The entry's sender says it was direct, so a reader can see where it came from.
 - A package that gains a write command says in its design whether its entries need only the Ledger.
 
-## Addition, 2026-11-23: eight commands take `--direct`
+## Addition, 2026-11-23
 
-Two more commands take `--direct`, so eight do. Both were decided on the design ticket's thread: https://github.com/kamp-us/tea-fabrika/issues/1875#issuecomment-7110389958.
+The command that sets a paging rule joined the original six. Its entries need only the Ledger, the device's settings and the message. See https://github.com/kamp-us/tea-fabrika/issues/1875#issuecomment-7110389958.
 
-- The command that sets a paging rule takes it. Its entries need only the Ledger, the device's settings and the message, so it passes the test above; the list of six was written before that command existed.
-- `kalfa program kill <name>` takes it, so a stuck control program cannot block stopping a process, for example an agent stuck in a loop and spending money. The stop is written straight into the app's log, and the log checks that the person may stop that process (Program's admission check).
+## Confirmed process controls
 
-The line at the top that names the commands that take `--direct` now says eight, with a pointer here.
+[Confirmed controls](https://github.com/kamp-us/tea-fabrika/issues/3754#issuecomment-7862439825) replace the exception for `kalfa program kill`. Both `stop` and `kill` need the kernel to bind a confirmation to one actor, action and live target. Neither offers `--direct`. An exit signal appended without the sending guard still faces [admission](./1881-admissions-join-as-a-list-and-run-on-every-entry.md).

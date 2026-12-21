@@ -1,11 +1,12 @@
 import { expect, it } from "@effect/vitest";
 import type * as GitHubTest from "@kalfa/github/test";
-import { type RemoteLedger, Unreachable } from "@kalfa/ledger";
+import { type RemoteLedger, TooBig, Unreachable } from "@kalfa/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
-import { Arbitrary, Cause, Deferred, Effect, Exit, Fiber, Redacted, Schema } from "effect";
+import { Arbitrary, Cause, Deferred, Effect, Exit, Fiber, Redacted, Result, Schema } from "effect";
 import { HttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
 
+import * as BotWrite from "./BotWrite.ts";
 import {
   APP_ID,
   APP_ROUTES,
@@ -17,6 +18,7 @@ import {
   REVOKE_ROUTE,
   TOKEN_ROUTE,
   USER_ROUTE,
+  issueAnswers,
   pull,
   pullAnswers,
 } from "./github-answers.test-support.ts";
@@ -24,6 +26,7 @@ import * as World from "./grant-world.test-support.ts";
 import * as Law from "./laws.test-support.ts";
 import { STREAM } from "./Record.ts";
 import { sendTogether } from "./RepositoryVariable.test-support.ts";
+import * as Target from "./Target.ts";
 
 const runs = { arbitrary: { runs: runsFor({ fast: 8, full: 40 }), seed: Law.SEED } };
 const drawn = {
@@ -45,6 +48,8 @@ const exact = { pull_requests: "write" } as const;
 const withMetadata = { ...exact, metadata: "read" };
 const OPEN = "ChangeRequestOpenAttempt";
 const CLOSE = "ChangeRequestCloseAttempt";
+const NOTE = "ChangeRequestNoteAttempt";
+const STARTED = "WriteStarted";
 const MESSAGE = "synthetic private upstream diagnostic";
 const uncertain = { reason: "write_may_have_applied" };
 const example = ({ word, name, bearer, token, repository, number }: Draw) => {
@@ -132,7 +137,9 @@ const signed = (draw: Example, input: unknown) => ({
   authorization: `Bearer ${draw.asker.token}`,
   body: JSON.stringify(input),
 });
-const entries = (run: World.Run) => run.entries.filter((entry) => entry.stream === STREAM);
+/** fabrikalfa's own records, in the order kept: the grant's on the records stream and each write's on its target's stream. */
+const isRecord = (stream: string) => stream === STREAM || stream.startsWith(Target.PREFIX);
+const entries = (run: World.Run) => run.entries.filter((entry) => isRecord(entry.stream));
 const routes = (run: World.Run) => run.seen.map(({ route }) => route);
 const hostRoutes = (run: World.Run) =>
   routes(run).filter((route) => ![...APP_ROUTES, USER_ROUTE].includes(route));
@@ -218,7 +225,7 @@ it.effect.prop(
                 inner.append(stream, id, value, placement).pipe(
                   Effect.tap(() =>
                     Effect.sync(() => {
-                      if (stream === STREAM) order.push(value.type);
+                      if (isRecord(stream)) order.push(value.type);
                     }),
                   ),
                 ),
@@ -228,6 +235,7 @@ it.effect.prop(
         expect(run.status).toBe(200);
         expect(order).toEqual([
           ...kept,
+          STARTED,
           `GET /repos/${repo}/pulls`,
           `POST /repos/${repo}/pulls`,
           OPEN,
@@ -246,7 +254,7 @@ it.effect.prop(
         );
         expect(entries(run)[3]?.body).toMatchObject({
           for: { repository: repo, actions },
-          given: { repository: repo, actions, gives: actions },
+          given: { repository: repo, repositoryId: 1, actions, gives: actions },
         });
       }
       const rejects = [
@@ -286,20 +294,32 @@ it.effect.prop(
   runs,
 );
 
+/** The records a write keeps after the grant's: its start and its result, and for an applied close, the note's start and result. */
+const writesOf = (tag: string, closed: boolean) =>
+  tag === CLOSE && closed ? [STARTED, CLOSE, STARTED, NOTE] : [STARTED, tag];
+
 const expectWrite = (
   run: World.Run,
   draw: Example,
   result: object,
   tag: typeof OPEN | typeof CLOSE,
+  note?: object,
 ) => {
   const rows = entries(run);
-  expect(rows.map(({ type }) => type)).toEqual([...kept, tag]);
+  expect(rows.map(({ type }) => type)).toEqual([...kept, ...writesOf(tag, note !== undefined)]);
   expect(JSON.parse(run.body)).toEqual({ records: rows.map(({ body }) => body) });
-  expect(rows.at(-1)?.body).toMatchObject({
+  expect(rows.find(({ type }) => type === tag)?.body).toMatchObject({
     asker: draw.asker.name,
     for: tag === OPEN ? draw.branches : draw.on,
     result,
   });
+  if (note !== undefined) {
+    expect(rows.find(({ type }) => type === NOTE)?.body).toMatchObject({
+      asker: draw.asker.name,
+      for: draw.on,
+      result: note,
+    });
+  }
 };
 
 it.effect.prop(
@@ -318,7 +338,7 @@ it.effect.prop(
         expect(replies.map(({ status }) => status)).toEqual([200, 200, 200, 200]);
         expectScope(run, draw);
         const rows = entries(run);
-        expect(new Set(rows.map(({ id }) => id)).size).toBe(20);
+        expect(new Set(rows.map(({ id }) => id)).size).toBe(28);
         const asked = [
           {
             routes: [LIST_PULLS_ROUTE, POST_PULL_ROUTE],
@@ -346,13 +366,19 @@ it.effect.prop(
           },
         ];
         let start = 0;
+        let row = 0;
         for (const [index, each] of asked.entries()) {
-          const written = rows.slice(5 * index, 5 * (index + 1));
-          expect(written.map(({ type }) => type)).toEqual([...kept, each.tag]);
+          const types = [...kept, ...writesOf(each.tag, each.tag === CLOSE)];
+          const written = rows.slice(row, row + types.length);
+          row += types.length;
+          expect(written.map(({ type }) => type)).toEqual(types);
           expect(JSON.parse(replies[index]?.body ?? "")).toEqual({
             records: written.map(({ body }) => body),
           });
-          expect(written.at(-1)?.body).toMatchObject({ for: each.for, result: each.result });
+          expect(written.find(({ type }) => type === each.tag)?.body).toMatchObject({
+            for: each.for,
+            result: each.result,
+          });
           expect(new Set(written.map(({ id }) => id.split(":")[1])).size).toBe(1);
           const sent = run.seen.slice(start, start + APP_ROUTES.length + each.routes.length + 2);
           expect(sent.map(({ route }) => route)).toEqual([
@@ -470,7 +496,7 @@ const failedWrite = (status: number, samePath: string) => {
 };
 
 it.effect.prop(
-  "P6: write refusals and partial or uncertain writes are reported without replay",
+  "P6: write refusals and uncertain writes are reported without replay, and a failed note leaves the applied close as it was",
   drawn,
   (data) =>
     Effect.gen(function* () {
@@ -539,7 +565,10 @@ it.effect.prop(
         );
         const run = yield* status === 429 ? TestClock.withLive(sending) : sending;
         expect(run.status, `close note POST ${status}`).toBe(502);
-        expectWrite(run, draw, { _tag: "Failed", why: uncertain }, CLOSE);
+        // The close applied; only the note failed, and its own result says how.
+        const why =
+          status === 403 ? reason : status === 429 ? { reason: "host_unavailable" } : uncertain;
+        expectWrite(run, draw, { _tag: "Closed" }, CLOSE, { _tag: "Failed", why });
         expect(hostRoutes(run)).toEqual([
           GET_PULL_ROUTE,
           CLOSE_PULL_ROUTE,
@@ -628,12 +657,17 @@ it.effect.prop(
           expect(run.status).toBe(fails === 1 ? 200 : 503);
           expect(attempts).toHaveLength(2);
           expect(attempts[0]).toEqual(attempts[1]);
+          // A close whose result is not kept is not known to have applied, so no note starts after it.
           expect(hostRoutes(run)).toEqual(
             tag === OPEN
               ? [LIST_PULLS_ROUTE, POST_PULL_ROUTE, REVOKE_ROUTE]
-              : [GET_PULL_ROUTE, CLOSE_PULL_ROUTE, COMMENT_ROUTE, REVOKE_ROUTE],
+              : fails === 1
+                ? [GET_PULL_ROUTE, CLOSE_PULL_ROUTE, COMMENT_ROUTE, REVOKE_ROUTE]
+                : [GET_PULL_ROUTE, CLOSE_PULL_ROUTE, REVOKE_ROUTE],
           );
-          expect(entries(run).map(({ type }) => type)).toEqual(fails === 1 ? [...kept, tag] : kept);
+          expect(entries(run).map(({ type }) => type)).toEqual(
+            fails === 1 ? [...kept, ...writesOf(tag, true)] : [...kept, STARTED],
+          );
           expect(JSON.parse(run.body)).toEqual({ records: entries(run).map(({ body }) => body) });
           noPrivateText(run, draw);
         }
@@ -678,12 +712,341 @@ it.effect.prop(
           }),
       );
       expect(stopped.failures).toHaveLength(1);
-      expect(entries(stopped).map(({ type }) => type)).toEqual([...kept, OPEN]);
+      expect(entries(stopped).map(({ type }) => type)).toEqual([...kept, STARTED, OPEN]);
       expect(entries(stopped).at(-1)?.body).toMatchObject({
         result: { _tag: "Failed", why: uncertain },
       });
       expect(hostRoutes(stopped)).toEqual([LIST_PULLS_ROUTE, POST_PULL_ROUTE, REVOKE_ROUTE]);
       noPrivateText(stopped, draw);
+    }),
+  runs,
+);
+
+// ---------------------------------------------------------------------------------------------------------
+// L5 to L9 of the plan for ticket 3803: each bot write keeps its start before it leaves
+// ---------------------------------------------------------------------------------------------------------
+
+/** Every host write and every record append of a run, in the order they happened. */
+const ordered = (setup: World.World) => {
+  const order: Array<string> = [];
+  const observed: World.World = {
+    ...setup,
+    mapClient: HttpClient.transform((reply, request) =>
+      Effect.tap(reply, () =>
+        Effect.sync(() => {
+          if (request.method !== "GET" && !new URL(request.url).pathname.startsWith("/app/"))
+            order.push(`${request.method} ${new URL(request.url).pathname}`);
+        }),
+      ),
+    ),
+    mapLedger: (inner) =>
+      Effect.succeed({
+        ...inner,
+        append: (stream, id, value, placement) =>
+          inner.append(stream, id, value, placement).pipe(
+            Effect.tap(() =>
+              Effect.sync(() => {
+                if (stream.startsWith(Target.PREFIX)) {
+                  const body = value.body as { readonly operation?: string };
+                  order.push(value.type === STARTED ? `start ${body.operation}` : value.type);
+                }
+              }),
+            ),
+          ),
+      }),
+  };
+  return { order, observed };
+};
+
+const closeAnswers = (
+  draw: Example,
+  close: "applied" | "refused" | "lost",
+  note: "applied" | "refused" | "lost",
+): ReadonlyArray<GitHubTest.Answer> => [
+  { route: GET_PULL_ROUTE, reply: () => json(pull(draw.pull)) },
+  {
+    route: CLOSE_PULL_ROUTE,
+    reply: () =>
+      close === "applied"
+        ? json(pull({ ...draw.pull, state: "Closed" }))
+        : json({ message: MESSAGE }, close === "refused" ? 403 : 502),
+  },
+  {
+    route: COMMENT_ROUTE,
+    reply: () =>
+      note === "applied"
+        ? json({ id: draw.on.number, html_url: "https://github.invalid/close-note" }, 201)
+        : json({ message: MESSAGE }, note === "refused" ? 403 : 502),
+  },
+];
+
+// L5. Plant: in `BotWrite.run`, send the call before the start's append.
+it.effect.prop(
+  "L5 every write GitHub sees follows the kept start of that ask and operation: the open's POST after its start, the close's PATCH after the close's start, the note's POST after the note's start, and each result after its write",
+  drawn,
+  (data) =>
+    Effect.gen(function* () {
+      const draw = example(data);
+      const repo = draw.on.repository;
+      const opening = ordered(world(draw, pullAnswers(draw.pull)));
+      const opened = yield* World.send(opening.observed, signed(draw, draw.open));
+      expect(opened.status).toBe(200);
+      expect(opening.order).toEqual([
+        "start open",
+        `POST /repos/${repo}/pulls`,
+        OPEN,
+        "DELETE /installation/token",
+      ]);
+      const closing = ordered(world(draw, closeAnswers(draw, "applied", "applied")));
+      const closed = yield* World.send(closing.observed, signed(draw, draw.close));
+      expect(closed.status).toBe(200);
+      expect(closing.order).toEqual([
+        "start close",
+        `PATCH /repos/${repo}/pulls/${draw.on.number}`,
+        CLOSE,
+        "start closeNote",
+        `POST /repos/${repo}/issues/${draw.on.number}/comments`,
+        NOTE,
+        "DELETE /installation/token",
+      ]);
+      for (const run of [opened, closed]) {
+        const starts = entries(run).filter(({ type }) => type === STARTED);
+        for (const start of starts)
+          expect(start.metadata["build"]).toMatchObject({ "vcs.ref.head.revision": World.COMMIT });
+        noPrivateText(run, draw);
+      }
+    }),
+  runs,
+);
+
+// L6. Plant: ignore the start's failure and send anyway (the unreachable class sends a PATCH); draw a fresh id when retrying the start (the
+// lost reply class keeps two starts and sends two PATCHes).
+it.effect.prop(
+  "L6 a start that is not kept sends nothing, and the ask answers 503; a start kept whose reply was lost is sent again under the same id, gets its first answer, and the write leaves once",
+  drawn,
+  (data) =>
+    Effect.gen(function* () {
+      const draw = example(data);
+      for (const [input, tag] of [
+        [draw.open, OPEN],
+        [draw.close, CLOSE],
+      ] as const) {
+        for (const how of ["Unreachable", "TooBig", "LostReply"] as const) {
+          let tries = 0;
+          const setup = world(
+            draw,
+            tag === OPEN ? pullAnswers(draw.pull) : closeAnswers(draw, "applied", "applied"),
+          );
+          const mapLedger = (inner: RemoteLedger["Service"]) =>
+            Effect.succeed({
+              ...inner,
+              append: (stream, id, value, placement) =>
+                Effect.suspend(() => {
+                  const append = inner.append(stream, id, value, placement);
+                  if (value.type !== STARTED || (tries++ > 0 && how !== "Unreachable"))
+                    return append;
+                  if (how === "TooBig") return Effect.fail(new TooBig({ limit: 1, bytes: 2 }));
+                  const lost = Effect.fail(new Unreachable({ cause: Redacted.make(MESSAGE) }));
+                  return how === "LostReply" ? Effect.andThen(append, lost) : lost;
+                }),
+            } satisfies RemoteLedger["Service"]);
+          const run = yield* World.send({ ...setup, mapLedger }, signed(draw, input));
+          const label = `${tag} ${how}`;
+          const writes = hostRoutes(run).filter(
+            (route) =>
+              route !== REVOKE_ROUTE && route !== GET_PULL_ROUTE && route !== LIST_PULLS_ROUTE,
+          );
+          if (how === "LostReply") {
+            expect(run.status, label).toBe(200);
+            expect(writes, label).toEqual(
+              tag === OPEN ? [POST_PULL_ROUTE] : [CLOSE_PULL_ROUTE, COMMENT_ROUTE],
+            );
+            expect(
+              entries(run).map(({ type }) => type),
+              label,
+            ).toEqual([...kept, ...writesOf(tag, true)]);
+          } else {
+            expect(run.status, label).toBe(503);
+            expect(hostRoutes(run), label).toEqual([REVOKE_ROUTE]);
+            expect(
+              entries(run).map(({ type }) => type),
+              label,
+            ).toEqual(kept);
+          }
+          noPrivateText(run, draw);
+        }
+      }
+    }),
+  runs,
+);
+
+// L7. Plant: map `write_may_have_applied` to not applied in the result classifier (the second close sends a PATCH).
+it.effect.prop(
+  "L7 scenario: the host closes the pull and the reply is lost; reopening the project over the same ledger finds that close Unknown, a second close ask answers 409 target_held with no read and no PATCH, and a comment ask on the same number posts once; GitHub saw one PATCH",
+  drawn,
+  (data) =>
+    Effect.gen(function* () {
+      const draw = example(data);
+      const ledger = yield* World.freshLedger;
+      let patches = 0;
+      const answers: ReadonlyArray<GitHubTest.Answer> = [
+        { route: GET_PULL_ROUTE, reply: () => json(pull(draw.pull)) },
+        {
+          route: CLOSE_PULL_ROUTE,
+          reply: () => {
+            patches += 1;
+            return json({ message: MESSAGE }, 502);
+          },
+        },
+      ];
+      const first = yield* World.send(
+        { ...world(draw, answers), ledger },
+        signed(draw, draw.close),
+      );
+      expect(first.status).toBe(502);
+      expect(hostRoutes(first)).toEqual([GET_PULL_ROUTE, CLOSE_PULL_ROUTE, REVOKE_ROUTE]);
+      const stream = entries(first).find(({ type }) => type === STARTED)?.stream ?? "";
+      const statuses = BotWrite.attempts(entries(first).filter((entry) => entry.stream === stream));
+      expect(Result.map(statuses, (all) => all.map((each) => each._tag))).toEqual(
+        Result.succeed(["Unknown"]),
+      );
+
+      // Reopened: a new world over the same ledger.
+      const again = yield* World.send(
+        { ...world(draw, answers), ledger },
+        signed(draw, draw.close),
+      );
+      expect(again.status).toBe(409);
+      expect(hostRoutes(again)).toEqual([REVOKE_ROUTE]);
+      const answered = JSON.parse(again.body);
+      expect(answered.refused).toBe("target_held");
+      expect(answered.records.map(({ _tag }: { readonly _tag: string }) => _tag)).toEqual(kept);
+
+      const commenting = commentWorld(draw);
+      const commented = yield* World.send(
+        { ...commenting, ledger },
+        signed(draw, { _tag: "CommentOnIssue", on: draw.on, text: draw.note }),
+      );
+      expect(commented.status).toBe(200);
+      expect(routes(commented).filter((route) => route === COMMENT_ROUTE)).toHaveLength(1);
+      expect(patches).toBe(1);
+      for (const run of [first, again, commented]) noPrivateText(run, draw);
+    }),
+  runs,
+);
+
+/** A world where the asker may comment, and GitHub answers an issue at the draw's number. */
+const commentWorld = (draw: Example): World.World => ({
+  file: Law.tomlOf({
+    appId: APP_ID,
+    askers: [draw.asker],
+    rows: [Law.holds(draw.asker.name, "comment", draw.on.repository), Law.FETCHER],
+  }),
+  env: Law.envOf(draw.pair.pkcs8, [draw.asker]),
+  answers: [
+    ...Law.answers({
+      appId: APP_ID,
+      repository: draw.on.repository,
+      installationToken: draw.token(9),
+      host: "good",
+    }).filter((answer) => answer.route !== TOKEN_ROUTE),
+    {
+      route: TOKEN_ROUTE,
+      reply: () =>
+        json(
+          {
+            token: draw.token(9),
+            expires_at: "2099-01-01T00:00:00Z",
+            repository_selection: "selected",
+            repositories: [repositoryAnswer(draw.on.repository)],
+            permissions: { issues: "write", metadata: "read" },
+          },
+          201,
+        ),
+    },
+    ...issueAnswers(draw.on.number, "https://github.invalid/comment"),
+  ],
+});
+
+const OUTCOMES = ["applied", "refused", "lost"] as const;
+
+// L8. Plant: keep one combined result as before (the note's failure written as the close's lost reply); start the note when the close is
+// unknown.
+it.effect.prop(
+  "L8 a close and its note keep separate starts and results: the note starts only after an applied close; the answer is 200 when both applied and 502 when either was refused or lost, for every pair of close and note outcomes",
+  drawn,
+  (data) =>
+    Effect.gen(function* () {
+      const draw = example(data);
+      const whyOf = (outcome: "refused" | "lost") =>
+        outcome === "refused" ? { reason: "host_refused", refused: "denied" } : uncertain;
+      for (const close of OUTCOMES) {
+        for (const note of OUTCOMES) {
+          const label = `close ${close}, note ${note}`;
+          const run = yield* World.send(
+            world(draw, closeAnswers(draw, close, note)),
+            signed(draw, draw.close),
+          );
+          expect(run.status, label).toBe(close === "applied" && note === "applied" ? 200 : 502);
+          const closeResult =
+            close === "applied" ? { _tag: "Closed" } : { _tag: "Failed", why: whyOf(close) };
+          const noteResult =
+            close !== "applied"
+              ? undefined
+              : note === "applied"
+                ? { _tag: "Posted" }
+                : { _tag: "Failed", why: whyOf(note) };
+          expectWrite(run, draw, closeResult, CLOSE, noteResult);
+          const starts = entries(run).filter(({ type }) => type === STARTED);
+          expect(
+            starts.map(({ body }) => (body as { readonly operation: string }).operation),
+            label,
+          ).toEqual(close === "applied" ? ["close", "closeNote"] : ["close"]);
+          expect(
+            new Set(
+              entries(run)
+                .filter(({ type }) => type !== "Decided" && type !== "Granted")
+                .map(({ stream }) => stream),
+            ).size,
+            label,
+          ).toBe(1);
+          // A refused close is read once more, since a refusal can race with a merge (codehost's own rule); a note follows only an applied one.
+          expect(hostRoutes(run), label).toEqual([
+            GET_PULL_ROUTE,
+            CLOSE_PULL_ROUTE,
+            ...(close === "refused" ? [GET_PULL_ROUTE] : []),
+            ...(close === "applied" ? [COMMENT_ROUTE] : []),
+            REVOKE_ROUTE,
+          ]);
+        }
+      }
+    }),
+  runs,
+);
+
+// L9. Plant: put the note into `ChangeRequestNoteAttempt` or the `WriteStarted` body.
+it.effect.prop(
+  "L9 no title, description, note, token or key fragment appears in any entry of any stream, the answer, the spans or the logs, for an open and for every pair of close and note outcomes",
+  drawn,
+  (data) =>
+    Effect.gen(function* () {
+      const draw = example(data);
+      const opened = yield* World.send(
+        world(draw, pullAnswers(draw.pull)),
+        signed(draw, { ...draw.open, description: draw.description }),
+      );
+      noPrivateText(opened, draw);
+      for (const close of OUTCOMES) {
+        for (const note of OUTCOMES) {
+          noPrivateText(
+            yield* World.send(
+              world(draw, closeAnswers(draw, close, note)),
+              signed(draw, draw.close),
+            ),
+            draw,
+          );
+        }
+      }
     }),
   runs,
 );

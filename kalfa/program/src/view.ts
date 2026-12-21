@@ -76,4 +76,5 @@ export { outputStream } from "./internal/streams.ts";
  *
  * @category admission
  */
-export { admissions, InboxAdmission } from "./ViewAdmission.ts";
+export { LiveNameAdmission } from "./internal/admission.ts";
+export { admissions, InboxAdmission, WriterAdmission } from "./ViewAdmission.ts";

@@ -373,10 +373,10 @@ it.effect.prop(
   { arbitrary: { runs: 100, seed: SEED } },
 );
 
-// Q6. Plant: answer the window case for every client kind (the hands and command lines are red); drop the agent's name; answer an agent sender with no key for a keyed
+// Q6. Plant: answer the window case for every client kind (the computer and command lines are red); drop the agent's name; answer an agent sender with no key for a keyed
 // agent.
 it.effect.prop(
-  "Q6 kinds: a window, hands or command key that is in gets that case with its key and the human it acts for, an agent key gets the agent case with its grant's id and name, its key and its human, a command key granted by a device acts for that device's human, and a key of kind human or the sheet is refused",
+  "Q6 kinds: a window, computer or command key that is in gets that case with its key and the human it acts for, an agent key gets the agent case with its grant's id and name, its key and its human, a command key granted by a device acts for that device's human, and a key of kind human or the sheet is refused",
   { scene: sceneTexture, challenge: challenges, at: between(0, 1_000_000) },
   ({ scene, challenge, at }) =>
     Effect.sync(() => {
@@ -400,9 +400,9 @@ it.effect.prop(
         _: "sender",
         sender: Sender.cases.window.make({ key: key(N.W), actsFor }),
       });
-      expect(admitted(N.H), "hands").toEqual({
+      expect(admitted(N.H), "computer").toEqual({
         _: "sender",
-        sender: Sender.cases.hands.make({ key: key(N.H), actsFor }),
+        sender: Sender.cases.computer.make({ key: key(N.H), actsFor }),
       });
       expect(admitted(N.C), "command, granted by a second human key").toEqual({
         _: "sender",
@@ -537,7 +537,7 @@ it.effect.prop(
   { arbitrary: { runs: 100, seed: SEED } },
 );
 
-// Q9. Plant: make `sender` answer some for a key that is out while check refuses it ((q3) red); let check build its own sender that names hands keys window.
+// Q9. Plant: make `sender` answer some for a key that is out while check refuses it ((q3) red); let check build its own sender that names computer keys window.
 it.effect.prop(
   "Q9 the same sender: for every history and every key, project.sender gives some sender exactly when a valid proof by that key checks to that sender, and none when it checks to UnknownKey or SignInRefused",
   { scene: sceneTexture, challenge: challenges, at: between(0, 1_000_000) },

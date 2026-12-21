@@ -866,6 +866,14 @@ it.effect.prop(
       const before = yield* contextKeys;
       const asks: ReadonlyArray<ReadonlyArray<unknown>> = [
         [commitWorlds.asks.a],
+        [
+          {
+            repository: commitWorlds.repository,
+            branch: commitWorlds.branches.x,
+            expected: commitWorlds.c1,
+          },
+        ],
+        [commitWorlds.repository, commitWorlds.branches.x, commitWorlds.c1],
         [{ on: commentWorlds.targets.b.on, text: commentWorlds.line }],
         [commentWorlds.targets.b.on, commentWorlds.line],
       ];
@@ -880,6 +888,7 @@ it.effect.prop(
           const start = yield* MemoryHost.get;
 
           for (const [, value] of [
+            ["forged DeleteBranchWriter", Option.getOrUndefined(found.deletions)],
             ["forged CommitWriter", Option.getOrUndefined(found.commits)],
             ["forged CommentWriter", Option.getOrUndefined(found.comments)],
             ...found.added,
@@ -894,7 +903,9 @@ it.effect.prop(
 
         // (r) first: the forge truly gets the writers, so what follows is not a pass for finding nothing.
         expect(
-          Option.isSome(seen.found.comments) && Option.isSome(seen.found.commits),
+          Option.isSome(seen.found.deletions) &&
+            Option.isSome(seen.found.comments) &&
+            Option.isSome(seen.found.commits),
           `${label}: the forge reaches the writer`,
         ).toBe(true);
         expect(
@@ -905,6 +916,9 @@ it.effect.prop(
           Option.getOrUndefined(seen.found.commits),
           `${label}: the forge reaches the writer`,
         ).toBe(Option.getOrUndefined(seen.found.ownCommits));
+        expect(Option.getOrUndefined(seen.found.deletions), label).toBe(
+          Option.getOrUndefined(seen.found.ownDeletions),
+        );
         expect(seen.found.old, `${label}: no old adapter or Writer key holds a value`).toEqual([]);
         expect(
           seen.found.added.map(([key]) => key).toSorted(),
@@ -913,9 +927,11 @@ it.effect.prop(
           [
             CodeHost.CodeHost.key,
             CodeHost.CommitWriter.key,
+            CodeHost.DeleteBranchWriter.key,
             CodeHost.CommentWriter.key,
             CodeHost.OpenWriter.key,
             CodeHost.CloseWriter.key,
+            CodeHost.CloseNoteWriter.key,
             CodeHost.PostCheckWriter.key,
             MemoryHost.MemoryHost.key,
           ].toSorted(),
@@ -931,9 +947,11 @@ it.effect.prop(
 
         const writerKeys = new Set<string>([
           CodeHost.CommitWriter.key,
+          CodeHost.DeleteBranchWriter.key,
           CodeHost.CommentWriter.key,
           CodeHost.OpenWriter.key,
           CodeHost.CloseWriter.key,
+          CodeHost.CloseNoteWriter.key,
           CodeHost.PostCheckWriter.key,
         ]);
         for (const [key, value] of seen.found.added.filter(([each]) => writerKeys.has(each))) {

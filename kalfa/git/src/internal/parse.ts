@@ -102,7 +102,7 @@ const refName = (name: string): Result.Result<Ref.RefName, Repository.GitUnavail
   );
 
 /**
- * Reads `for-each-ref` printed as `%(objectname) %(refname)`: each ref with the id it points at, whatever the id is.
+ * Reads `for-each-ref` printed as `%(objectname) %(refname)`: each ref with the id it points at, whatever object the id names.
  *
  * **Details**
  *
@@ -113,7 +113,7 @@ const refName = (name: string): Result.Result<Ref.RefName, Repository.GitUnavail
 export const refIds = (
   output: string,
 ): Result.Result<
-  ReadonlyArray<{ readonly id: string; readonly name: Ref.RefName }>,
+  ReadonlyArray<{ readonly id: CommitId; readonly name: Ref.RefName }>,
   Repository.GitUnavailable
 > =>
   Result.all(
@@ -125,7 +125,9 @@ export const refIds = (
 
         return id === undefined || name === undefined || rest.length > 0
           ? Result.fail(unreadable("a for-each-ref line has an unexpected form"))
-          : Result.map(refName(name), (named) => ({ id, name: named }));
+          : Result.flatMap(commitId(id, "a for-each-ref line"), (commit) =>
+              Result.map(refName(name), (named) => ({ id: commit, name: named })),
+            );
       }),
   );
 

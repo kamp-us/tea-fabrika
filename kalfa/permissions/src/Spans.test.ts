@@ -1,21 +1,16 @@
 // T1: the spans of a check and a guard. It runs in memory on every pull request. The spans are read from a tracer held in memory, which keeps every span
-// whatever its name. A draw's model, seed and checks are plain data (`Permissions.test-support.ts`).
+// whatever its name. A draw's model, seed and checks are plain data (`Check.test-support.ts`).
 import { expect, it } from "@effect/vitest";
-import { Effect } from "effect";
+import { Effect, Exit } from "effect";
 
-import {
-  checkCase,
-  checkTextures,
-  classFor,
-  endedAs,
-  failingStore,
-  memory,
-  oracle,
-  parentId,
-  SEED,
-  someFailure,
-  traced,
-} from "./Permissions.test-support.ts";
+import { checkCase, checkTextures } from "./Check.test-support.ts";
+import { denial, someFailure, unavailability } from "./Errors.test-support.ts";
+import { SEED } from "./Generators.test-support.ts";
+import { RelationshipStore } from "./index.ts";
+import { classFor, oracle } from "./Permission.test-support.ts";
+import { fact, graphs, secrets } from "./Rules.test-support.ts";
+import { endedAs, parentId, traced } from "./Spans.test-support.ts";
+import { failingStore, memory } from "./Store.test-support.ts";
 
 const check = (runs: number) => ({ arbitrary: { runs, seed: SEED } });
 
@@ -106,6 +101,79 @@ it.effect.prop(
         "an unavailable store ends the check's span failed",
       ).toEqual(["failure"]);
       expect(guarded.spans.map(endedAs), "and the guard's").toEqual(["failure"]);
+    }),
+  check(100),
+);
+
+it.effect.prop(
+  "Check and guard read once and trace the original decision through an intersection and arrow",
+  { graph: graphs },
+  ({ graph: { id, subject, order, noise } }) =>
+    Effect.gen(function* () {
+      const { model } = secrets(true);
+      const klass = classFor(model, "secret", "fetch");
+      const object = `secret:${id}`;
+      const project = `project:${id}`;
+      const base = [
+        fact(project, "project", object),
+        fact(subject, "reviewer", object),
+        ...noise("admin", "project"),
+      ];
+      const reason = someFailure();
+      const cases = [];
+      for (const outcome of ["pass", "denied", "down"]) {
+        const facts = outcome === "pass" ? [...base, fact(subject, "admin", project)] : base;
+        const layer = outcome === "down" ? failingStore(reason) : memory(model, order(facts));
+        const store = yield* RelationshipStore.pipe(Effect.provide(layer));
+        for (const call of ["check", "guard"]) {
+          cases.push(`${call} ${outcome}`);
+          let reads = 0;
+          let steps = 0;
+          const step = klass.pipe(
+            Effect.tap(() =>
+              Effect.sync(() => {
+                steps++;
+              }),
+            ),
+          );
+          const program =
+            call === "check"
+              ? klass.check(subject, object)
+              : step.pipe(klass.guard(subject, object));
+          const { exit, spans } = yield* traced(program).pipe(
+            Effect.provideService(RelationshipStore, {
+              ...store,
+              read: Effect.suspend(() => {
+                reads++;
+                return store.read;
+              }),
+            }),
+          );
+          expect(reads).toBe(1);
+          expect(steps).toBe(call === "guard" && outcome === "pass" ? 1 : 0);
+          expect(spans.map((s) => s.name)).toEqual([`permissions.${call}`]);
+          expect(spans.map(endedAs)).toEqual([outcome === "pass" ? "success" : "failure"]);
+          const fields = { subject, object, permission: "fetch" };
+          for (const [key, value] of Object.entries({ ...fields, id: klass.key })) {
+            expect(spans[0]?.attributes.get(`kalfa.permissions.${key}`)).toBe(value);
+          }
+          if (outcome === "down") {
+            expect(unavailability(exit)?.reason).toBe(reason);
+          } else if (outcome === "denied") {
+            expect(denial(exit)).toMatchObject(fields);
+          } else {
+            expect(Exit.isSuccess(exit) && exit.value).toEqual(fields);
+          }
+        }
+      }
+      expect(cases).toEqual([
+        "check pass",
+        "guard pass",
+        "check denied",
+        "guard denied",
+        "check down",
+        "guard down",
+      ]);
     }),
   check(100),
 );

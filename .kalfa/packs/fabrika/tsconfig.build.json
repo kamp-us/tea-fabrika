@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "rewriteRelativeImportExtensions": true,
+    "outDir": "dist",
+    "rootDir": "."
+  },
+  "exclude": ["**/*.test.ts", "**/*.test-support.ts", "vitest.config.ts", "node_modules", "dist"]
+}

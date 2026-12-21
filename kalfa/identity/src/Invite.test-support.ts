@@ -34,7 +34,7 @@ import * as Signed from "./Signed.ts";
 /** One day in milliseconds: how long an invite may be accepted after it was kept. */
 export const DAY = 86_400_000;
 
-export const OWN_KINDS: ReadonlyArray<OwnKind> = ["human", "window", "hands", "command"];
+export const OWN_KINDS: ReadonlyArray<OwnKind> = ["human", "window", "computer", "command"];
 
 /** A key no history ever uses as a key of the project: the stranger every bent accept names or signs with. */
 export const OTHER = 7777;
@@ -840,7 +840,13 @@ export const acceptProbes = (fx: Fixture & { readonly t0: number }): ReadonlyArr
       "WrongKind",
     ),
     probe("(a2)", "a new human with no sheet", accept(F, V.J, "human", undefined), "NoSheet"),
-    probe("(a2)", "an own key of another kind", accept(F, V.O, "hands", undefined), "WrongKind", o),
+    probe(
+      "(a2)",
+      "an own key of another kind",
+      accept(F, V.O, "computer", undefined),
+      "WrongKind",
+      o,
+    ),
     probe("(a2)", "an own key with a sheet", accept(F, V.O, "command", F + 1), "SheetCarried", o),
     probe("(a2)", "the key is another invite's key", accept(V.O, V.J, "human", F + 1), "KeyKnown"),
     probe("(a2)", "the sheet is a key of the project", accept(F, V.J, "human", N.W), "KeyKnown"),
@@ -969,12 +975,12 @@ export const probeAnswer = (probe: InviteProbe): string =>
 
 // ---- the start-over scene
 
-/** (s): h2 holds, beside L2, S2, W2 and A2, a second device, a hands key and a command key, and a window key already out by a revoke. D invites h2 back. */
+/** (s): h2 holds, beside L2, S2, W2 and A2, a second device, a computer key and a command key, and a window key already out by a revoke. D invites h2 back. */
 export const startOverScene = (fx: Fixture & { readonly t0: number }) => {
   const at = fx.t0 + 10_000;
   const S = {
     device: F + 10,
-    hands: F + 11,
+    computer: F + 11,
     command: F + 12,
     gone: F + 13,
     invite: F + 20,
@@ -985,7 +991,7 @@ export const startOverScene = (fx: Fixture & { readonly t0: number }) => {
     fx,
     [
       { _: "grant", signer: V.L2, target: S.device, kind: "human" } as const,
-      { _: "grant", signer: V.L2, target: S.hands, kind: "hands" } as const,
+      { _: "grant", signer: V.L2, target: S.computer, kind: "computer" } as const,
       { _: "grant", signer: V.L2, target: S.command, kind: "command" } as const,
       { _: "grant", signer: V.L2, target: S.gone, kind: "window" } as const,
       { _: "revoke", signer: V.L2, target: S.gone } as const,

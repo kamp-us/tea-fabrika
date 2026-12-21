@@ -1,3 +1,22 @@
+import { type BadRow, Failure, type RemoteLedger, Revision } from "@kalfa/ledger";
+import type { ParkedWaits, Reader } from "@kalfa/ledger/cloudflare";
+import {
+  Cause,
+  Clock,
+  Context,
+  Duration,
+  Effect,
+  ErrorReporter,
+  Exit,
+  Match,
+  Option,
+  Result,
+  Schema,
+  Semaphore,
+  Stream,
+} from "effect";
+import { SecureRandom } from "effect/crypto";
+
 /**
  * The runner's core: one wake, under the object's one lock. It reads every hosted row, serves each process that has work (a new inbox entry, a
  * due timer, or a wake cut before), writes what the next wake needs, and sets the one alarm. Nothing a later wake reads is kept in memory.
@@ -13,33 +32,20 @@
  * Each step's end goes to the process's output stream, `outputs/<name>`, as it ends (`outputs.ts`), and a life catches up at boot the ends
  * of steps a cut or failed wake kept on the journal but never wrote there.
  *
- * A life ends three ways: taken over (another place opened its journal) writes one `taken_over` fact and leaves the row; a defect, `BadRow` from the Ledger
+ * A step that finishes the process keeps its output first, then leaves a row that owes only the normal exit.
+ * A life can also be taken over (another place opened its journal), which writes one `taken_over` fact and leaves the row; a defect, `BadRow` from the Ledger
  * among them, and an output append the Ledger refuses, writes one `exited` fact and leaves the row; any other Ledger failure is reported and
  * kept, and a later wake tries again.
  */
-import { Failure, type RemoteLedger, Revision } from "@kalfa/ledger";
-import type { ParkedWaits, Reader } from "@kalfa/ledger/cloudflare";
-import {
-  Cause,
-  Clock,
-  Context,
-  Duration,
-  Effect,
-  ErrorReporter,
-  Exit,
-  Option,
-  Schema,
-  Semaphore,
-  Stream,
-} from "effect";
-import { SecureRandom } from "effect/crypto";
-
+import { forReader } from "../../internal/addressed.ts";
+import { type InvalidProgram, invalid } from "../../internal/declaration.ts";
 import { isTakenOver } from "../../internal/exit.ts";
 import { type Exited, fateOf, type Started, type TakenOverFact } from "../../internal/facts.ts";
 import { openLedgerJournal } from "../../internal/ledger.ts";
 import {
   appendFact,
   inboxOf,
+  processesOf,
   readFacts,
   startOnce,
   unavailable as unavailableOf,
@@ -48,12 +54,29 @@ import { deliveryOf } from "../../internal/ledgerInbox.ts";
 import { hasArgs, type Parts } from "../../internal/parts.ts";
 import { bootLife, mintPid } from "../../internal/process.ts";
 import { notStarted } from "../../internal/registry.ts";
-import { classOf, type Name, type Place, type StartAnswer } from "../../internal/schemas.ts";
+import {
+  classOf,
+  type Name,
+  type Place,
+  type HostedAnswer as StartAnswer,
+  type StartAnswer as RegisteredAnswer,
+} from "../../internal/schemas.ts";
+import { Recipient } from "../../internal/self.ts";
 import { ProgramUnavailable } from "../../JournalLedger.ts";
 import { Process } from "../../Process.ts";
-import { type Alarm, type Kv, type Live, type Row, rowsOn } from "./hosted.ts";
+import {
+  type Alarm,
+  type Ending,
+  type Finished,
+  type Kv,
+  type Live,
+  type Row,
+  rowsOn,
+  type Starting,
+} from "./hosted.ts";
 import { outputsOn } from "./outputs.ts";
 import { processOn } from "./process.ts";
+import { registeredOn, type Installation, type Reference } from "./registered.ts";
 import type { Settings } from "./settings.ts";
 
 /** Why a wake ran: a start, a wake from the Ledger, or the platform's alarm. */
@@ -68,6 +91,7 @@ export interface StartCall {
 
 /** What one runner object reaches: its place, its storage and alarm, the Ledger, its own reader, and the app's services. */
 export interface Ports {
+  readonly installed?: Installation;
   readonly place: Place;
   readonly kv: Kv;
   readonly alarm: Alarm;
@@ -78,9 +102,12 @@ export interface Ports {
   readonly services: Context.Context<never>;
 }
 
-/** The three doors of a runner object. Each runs one wake. */
+/** The shared runner core. Each class exposes just its own start. */
 export interface Runner {
-  /** Starts a process here, and answers once its init ended, or why it did not start. A Ledger failure fails it, the row kept. */
+  readonly register: (
+    ref: Reference,
+  ) => Effect.Effect<RegisteredAnswer, BadRow | ProgramUnavailable>;
+  /** Starts a process here, and answers once its init ended, or why it did not start. A temporary Ledger failure keeps the row for retry. */
   readonly start: (call: StartCall) => Effect.Effect<StartAnswer, ProgramUnavailable>;
   /** The Ledger's wake: the call goes to the reader first, with no lock, then a wake runs. It never fails. */
   readonly woken: (call: unknown) => Effect.Effect<void>;
@@ -148,11 +175,15 @@ const faultOf = (cause: Cause.Cause<unknown>): Fault => {
 };
 
 /** What one life's run in a wake did: how many inbox entries it took, the inbox revision its Model reached, and its earliest timer. */
-interface Ran {
-  readonly taken: number;
-  readonly cursor: number;
-  readonly earliest: number | undefined;
-}
+type Ran =
+  | { readonly _tag: "finished"; readonly taken: number }
+  | {
+      readonly _tag: "live";
+      readonly scanned: number;
+      readonly taken: number;
+      readonly cursor: number;
+      readonly earliest: number | undefined;
+    };
 
 /** An empty context, typed as one that holds what an erased run needs: merged onto the caller's, it says so. */
 const erased: Context.Context<unknown> = Context.makeUnsafe<unknown>(new Map());
@@ -175,6 +206,8 @@ export const makeRunner = (
   const lock = Semaphore.makeUnsafe(1);
   const rows = rowsOn(ports.kv);
   const { ledger, parked, place } = ports;
+  const registered =
+    ports.installed && registeredOn(ledger, rows, place, ports.installed, settings.conflicts);
   const process = processOn(ledger, settings);
   const retry = Duration.toMillis(settings.retry);
   const recheck = Duration.toMillis(settings.recheck);
@@ -197,11 +230,20 @@ export const makeRunner = (
       : Effect.succeed(parts);
   };
 
-  /** A row's args, read with its program's own schema. */
-  const argsOf = (parts: Parts, row: Row): Erased<unknown> =>
-    parts.args === undefined
-      ? Effect.void
-      : Schema.decodeUnknownEffect(Schema.toCodecJson(parts.args))(row.args).pipe(Effect.orDie);
+  /** Args on the wire or a stored row, checked before decoding can discard unknown fields. */
+  const argsOf = (parts: Parts, from: Pick<StartCall, "args">): Erased<unknown, InvalidProgram> => {
+    if (parts.checkArgs === undefined) {
+      return parts.args === undefined
+        ? Effect.void
+        : Schema.decodeUnknownEffect(Schema.toCodecJson(parts.args))(from.args).pipe(Effect.orDie);
+    }
+    if (parts.args === undefined) {
+      return Effect.fromResult(parts.checkArgs(from.args, Object.hasOwn(from, "args") ? 1 : 0));
+    }
+    return Schema.decodeUnknownEffect(Schema.toCodecJson(parts.args), {
+      onExcessProperty: "error",
+    })(from.args).pipe(Effect.mapError(() => invalid("args", "args")));
+  };
 
   /**
    * One life of a row's process in this wake: it opens the journal with the row's open id, boots, runs the step a cut wake left and every due
@@ -214,7 +256,7 @@ export const makeRunner = (
     Effect.flatMap(partsFor(row.program), (parts) =>
       Effect.scoped(
         Effect.gen(function* () {
-          const floor = row.floor;
+          let floor = Math.max(row.floor, row.cursor);
           const args = yield* argsOf(parts, row);
           const opened = yield* openLedgerJournal(
             ledger,
@@ -227,7 +269,7 @@ export const makeRunner = (
             self: { name: row.process, pid: row.pid },
             ready: Effect.void,
           });
-          const outputs = outputsOn(ledger, row.process, parts);
+          const outputs = outputsOn(ledger, row.process, parts, row.registration?.id);
           const recovered = yield* life.recovered;
           /** The row, put with what the life reached once every end so far is on the stream. */
           const written = Effect.suspend(() =>
@@ -238,21 +280,34 @@ export const makeRunner = (
             }),
           );
 
+          const answered = new Set(recovered.map((end) => end.answers));
           yield* outputs.write(recovered);
-          yield* outputs.catchUp(
-            Math.max(row.cursor, floor),
-            life,
-            new Set(recovered.map((end) => end.answers)),
-          );
-          yield* outputs.write(yield* life.fireDue);
-          yield* written;
-
+          // A cut after confirmation leaves no recovered step. A timer or local answer also
+          // leaves no inbox entry for catchUp. Retry its end under the original delivery id.
+          const final = life.finished();
+          if (final !== undefined && !answered.has(final)) {
+            const shown = yield* life.present;
+            if (Option.isSome(shown))
+              yield* outputs.write([{ _tag: "shown", answers: final, value: shown.value }]);
+            answered.add(final);
+          }
+          yield* outputs.catchUp(Math.max(row.cursor, floor), life, answered);
           let taken = 0;
+          const drain = Effect.gen(function* () {
+            yield* Stream.runForEach(life.pending, outputs.write);
+            // Leave the previous live hints until cleanup is durable. Otherwise the next wake could park.
+            if (life.finished() !== undefined) return true;
+            yield* written;
+            return false;
+          });
+          if (yield* drain) return { _tag: "finished", taken } satisfies Ran;
 
-          while (taken < budget) {
+          // A foreign entry spends one scan slot without starting a step.
+          let scanned = 0;
+          while (scanned < budget) {
             const after = Revision.make(Math.max(life.cursor(), floor));
             const entries = yield* Stream.runCollect(
-              ledger.read(inboxOf(row.process), after).pipe(Stream.take(budget - taken)),
+              ledger.read(inboxOf(row.process), after).pipe(Stream.take(budget - scanned)),
             );
 
             if (entries.length === 0) {
@@ -260,16 +315,22 @@ export const makeRunner = (
             }
 
             for (const entry of entries) {
+              scanned += 1;
+              if (!forReader(entry, row.registration?.id)) {
+                floor = entry.revision;
+                continue;
+              }
               yield* outputs.write(yield* life.handle(deliveryOf(entry, { inbox: true })));
-              yield* outputs.write(yield* life.fireDue);
-              yield* written;
               taken += 1;
+              if (yield* drain) return { _tag: "finished", taken } satisfies Ran;
             }
           }
 
           return {
+            _tag: "live",
+            scanned,
             taken,
-            cursor: life.cursor(),
+            cursor: Math.max(floor, life.cursor()),
             earliest: Option.getOrUndefined(life.earliest()),
           } satisfies Ran;
         }),
@@ -280,33 +341,64 @@ export const makeRunner = (
   const pointsOf = (row: Live): ReadonlyArray<number> =>
     row.earliest === null ? [] : [row.earliest];
 
-  /**
-   * A life that ended badly, by its fault: cut goes on being cut; taken over writes the pid's `taken_over` fact, then leaves the row; a Ledger failure is reported
-   * and the row kept, for a wake `retry` from now; a defect writes the pid's `exited` fact, then leaves the row. A fact that could not be
-   * kept is reported, and the row stays for a later wake to end it again.
-   */
-  const ended = (row: Row, cause: Cause.Cause<unknown>): Erased<ReadonlyArray<number>> =>
+  /** An unreadable reply may follow a saved start. Look only for this pid, never claim the name again. */
+  const keepLast = Effect.fnUntraced(function* (
+    row: Live | Ending | Finished,
+    fact: Exited | TakenOverFact,
+  ) {
+    if ("check" in row && row.check) {
+      const found = yield* unavailableOf(
+        ledger.read(processesOf(row.process), Revision.make(0), { types: ["started"] }).pipe(
+          Stream.filter((entry) => entry.id === `started:${row.pid}`),
+          Stream.runHead,
+        ),
+      );
+      if (Option.isNone(found)) return;
+    }
+    yield* appendFact(ledger, row.process, fact);
+  });
+
+  /** A temporary failure keeps the row for retry. A permanent one ends it, even if the last fact could not be kept. */
+  const ended = (
+    row: Live | Ending | Finished,
+    fault: Fault | { readonly _tag: "normal" },
+  ): Erased<ReadonlyArray<number>> =>
     Effect.gen(function* () {
-      const fault = faultOf(cause);
       const now = yield* Clock.currentTimeMillis;
 
-      /** Keeps the pid's last fact, then drops the row; a fact the Ledger could not keep is reported, and the row waits `retry`. */
       const endWith = (fact: Exited | TakenOverFact) =>
         Effect.gen(function* () {
-          const kept = yield* Effect.exit(appendFact(ledger, row.process, fact));
+          if (registered && row.registration) {
+            const cleanup: Finished = { ...row, _tag: "finished", end: fact };
+            yield* rows.put(cleanup);
+            return yield* registered.complete(cleanup).pipe(
+              Effect.as([]),
+              Effect.catchCause((cause) =>
+                faultOf(cause)._tag === "cut"
+                  ? Effect.interrupt
+                  : Effect.as(ErrorReporter.report(cause), [now + retry]),
+              ),
+            );
+          }
+          const kept = yield* Effect.exit(keepLast(row, fact));
 
-          if (Exit.isFailure(kept) && faultOf(kept.cause)._tag === "unavailable") {
-            yield* ErrorReporter.report(kept.cause);
-
-            return [now + retry];
+          if (Exit.isFailure(kept)) {
+            const failure = faultOf(kept.cause);
+            if (failure._tag === "cut") return yield* Effect.interrupt;
+            if (failure._tag === "unavailable") {
+              yield* ErrorReporter.report(kept.cause);
+              return [now + retry];
+            }
+            if ("check" in row) yield* ErrorReporter.report(kept.cause);
           }
 
           yield* rows.delete(row.process);
-
           return [];
         });
 
       switch (fault._tag) {
+        case "normal":
+          return yield* endWith({ _tag: "exited", pid: row.pid, reason: fault });
         case "cut":
           return yield* Effect.interrupt;
         case "taken_over":
@@ -336,7 +428,7 @@ export const makeRunner = (
 
       for (;;) {
         const waited = yield* parked.wait(
-          place,
+          row.registration?.id ?? place,
           inboxOf(row.process),
           Revision.make(Math.max(row.cursor, row.floor)),
         );
@@ -354,16 +446,21 @@ export const makeRunner = (
         const ran = yield* lifeOnce(row, budget);
 
         counts.taken += ran.taken;
-        budget -= ran.taken;
+        if (ran._tag === "finished") {
+          const finished: Finished = { ...row, _tag: "finished" };
+          yield* rows.put(finished);
+          return yield* ended(finished, { _tag: "normal" });
+        }
+        budget -= ran.scanned;
         row = { ...row, cursor: Math.max(ran.cursor, row.floor), earliest: ran.earliest ?? null };
         yield* rows.put(row);
 
         // A `Ready` that brought nothing is no reason to ask again in this wake: the recheck asks.
-        if (ran.taken === 0 && waited._tag === "Ready") {
+        if (ran.scanned === 0 && waited._tag === "Ready") {
           return pointsOf(row);
         }
       }
-    }).pipe(Effect.catchCause((cause) => ended(start, cause)));
+    }).pipe(Effect.catchCause((cause) => ended(start, faultOf(cause))));
 
   /** The pid's `started` fact, from its row. */
   const startedOf = (row: Row): Started => ({
@@ -387,37 +484,40 @@ export const makeRunner = (
       ),
     );
 
+  const boot = (row: Starting) =>
+    Effect.exit(
+      Effect.flatMap(partsFor(row.program), (parts) =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const args = yield* argsOf(parts, row);
+            const opened = yield* openLedgerJournal(
+              ledger,
+              row.journal,
+              row.open,
+              settings.conflicts,
+              unavailable,
+            );
+            const life = yield* bootLife(parts, { args, hasArgs: hasArgs(parts) }, opened, {
+              self: { name: row.process, pid: row.pid },
+              ready: Effect.void,
+            });
+
+            return Option.getOrNull(life.earliest());
+          }),
+        ).pipe(
+          Effect.withSpan("program.run", { attributes: { "kalfa.program.name": parts.name } }),
+        ),
+      ),
+    );
+
   /**
    * Finishes a start: boots the life on the row's journal, which runs the init once, then keeps the `started` fact once and puts the live row
    * with its floor. A failed init leaves the row and answers `not_started`; a name another pid took leaves the row and answers what it holds;
-   * a Ledger failure keeps the row `starting` for a later wake, and fails.
+   * a temporary Ledger failure keeps it `starting`. BadRow during the claim or floor read stops the start for good.
    */
-  const finish = (row: Row) =>
+  const finish = (row: Starting, attempt: "fresh" | "recovered") =>
     Effect.gen(function* () {
-      const booted = yield* Effect.exit(
-        Effect.flatMap(partsFor(row.program), (parts) =>
-          Effect.scoped(
-            Effect.gen(function* () {
-              const args = yield* argsOf(parts, row);
-              const opened = yield* openLedgerJournal(
-                ledger,
-                row.journal,
-                row.open,
-                settings.conflicts,
-                unavailable,
-              );
-              const life = yield* bootLife(parts, { args, hasArgs: hasArgs(parts) }, opened, {
-                self: { name: row.process, pid: row.pid },
-                ready: Effect.void,
-              });
-
-              return Option.getOrNull(life.earliest());
-            }),
-          ).pipe(
-            Effect.withSpan("program.run", { attributes: { "kalfa.program.name": parts.name } }),
-          ),
-        ),
-      );
+      const booted = yield* boot(row);
 
       if (Exit.isFailure(booted)) {
         const fault = faultOf(booted.cause);
@@ -438,9 +538,30 @@ export const makeRunner = (
         } as const;
       }
 
-      const claimed = yield* startOnce(ledger, startedOf(row), settings.conflicts);
+      // Save cleanup before doing it. A cut or a lost exit reply can then repeat only cleanup.
+      const stop = Effect.fnUntraced(function* (
+        error: ProgramUnavailable,
+        claim: "none" | "check" | "kept",
+      ) {
+        const ending: Ending | undefined =
+          claim === "none" ? undefined : { ...row, _tag: "ending", check: claim === "check" };
+        yield* ending === undefined ? rows.delete(row.process) : rows.put(ending);
+        return {
+          answer: { _tag: "not_started", reason: { _tag: "defect", class: classOf(error) } },
+          failed: Cause.fail(error),
+          next: ending,
+        } as const;
+      });
 
-      if (claimed._tag === "taken") {
+      const claimed = yield* startOnce(ledger, startedOf(row), settings.conflicts).pipe(
+        Effect.catchReason("ProgramUnavailable", "BadRow", (_, error) =>
+          stop(error, attempt === "fresh" ? "none" : "check"),
+        ),
+      );
+      if ("answer" in claimed) return claimed;
+      if ("error" in claimed) return yield* stop(claimed.error, "check");
+
+      if ("fate" in claimed) {
         yield* rows.delete(row.process);
 
         return {
@@ -451,7 +572,10 @@ export const makeRunner = (
         };
       }
 
-      const floor = yield* floorOf(row.process, claimed.position);
+      const floor = yield* floorOf(row.process, claimed.position).pipe(
+        Effect.catchReason("ProgramUnavailable", "BadRow", (_, error) => stop(error, "kept")),
+      );
+      if (typeof floor !== "number") return floor;
       const live: Live = {
         ...row,
         _tag: "live",
@@ -462,23 +586,26 @@ export const makeRunner = (
 
       yield* rows.put(live);
 
-      return { answer: { _tag: "started", pid: row.pid } as const, live };
+      return { answer: { _tag: "started", pid: row.pid } as const, next: live };
     });
 
-  /** One row: a start under way is finished first, then a live row is served. */
+  const endStart = (row: Ending) => ended(row, { _tag: "defect", class: "ProgramUnavailable" });
+
+  /** Every direct start has a row pass in the same wake. A recovered start is already in that pass. */
   const serve = (row: Row, counts: Counts): Erased<ReadonlyArray<number>> =>
-    row._tag === "live"
-      ? serveLive(row, counts)
-      : finish(row).pipe(
-          Effect.flatMap((done) =>
-            done.live !== undefined
-              ? serveLive(done.live, counts)
-              : // No caller waits on a start finished by a later wake, so a failed init is reported here.
-                Effect.as(
-                  done.failed === undefined ? Effect.void : ErrorReporter.report(done.failed),
-                  [],
-                ),
-          ),
+    Match.valueTags(row, {
+      live: (live) => serveLive(live, counts),
+      ending: endStart,
+      finished: (finished) => ended(finished, { _tag: "normal" }),
+      starting: (starting) =>
+        finish(starting, "recovered").pipe(
+          Effect.flatMap((done) => {
+            // A later wake has no caller to hear the failure.
+            return Effect.andThen(
+              done.failed === undefined ? Effect.void : ErrorReporter.report(done.failed),
+              done.next === undefined ? Effect.succeed([]) : serve(done.next, counts),
+            );
+          }),
           Effect.catchCause((cause) =>
             Effect.flatMap(Clock.currentTimeMillis, (now) =>
               faultOf(cause)._tag === "cut"
@@ -486,7 +613,42 @@ export const makeRunner = (
                 : Effect.as(ErrorReporter.report(cause), [now + retry]),
             ),
           ),
-        );
+        ),
+    });
+
+  /** A registered object can only resume its saved holder. Pending and cleanup rows survive
+   * lost replies, including the gap between publishing a new pid and writing the live row. */
+  const resume = Effect.fnUntraced(function* (saved: Row, counts: Counts) {
+    if (!registered) return saved.registration ? [] : yield* serve(saved, counts);
+    const checked = yield* registered.inspect(saved);
+    if (!checked) return [];
+    const { row, ref } = checked;
+    if (row._tag === "live") return yield* serveLive(row, counts);
+    if (row._tag === "ending") return yield* Effect.die(new Error("unexpected registered ending"));
+    const booted = yield* boot(row);
+    if (Exit.isFailure(booted)) {
+      const fault = faultOf(booted.cause);
+      if (fault._tag === "cut") return yield* Effect.interrupt;
+      if (fault._tag === "unavailable") return yield* fault.error;
+      if (row.previous) return yield* Effect.failCause(booted.cause);
+      const failed = notStarted(booted);
+      const cleanup: Finished = { ...row, _tag: "finished", failed };
+      yield* rows.put(cleanup);
+      yield* registered.complete(cleanup);
+      return [];
+    }
+    const first = yield* registered.publish(row, ref);
+    const floor = yield* floorOf(row.process, first);
+    const live: Live = {
+      ...row,
+      _tag: "live",
+      floor,
+      cursor: Math.max(floor, row.previous?.cursor ?? 0),
+      earliest: booted.value,
+    };
+    yield* rows.put(live);
+    return yield* serveLive(live, counts);
+  });
 
   /**
    * One wake of `cause`, under the lock: the guard alarm first, then `first` (a start's own work), then every row, then the one alarm. A
@@ -501,6 +663,7 @@ export const makeRunner = (
           yield* ports.alarm.set(now + retry);
 
           const done = yield* Effect.exit(first);
+          if (registered && Exit.isFailure(done)) return yield* done;
           const counts: Counts = { hosted: 0, taken: 0 };
           const points: Array<number> = [];
           const worked = yield* Effect.exit(
@@ -510,7 +673,11 @@ export const makeRunner = (
               counts.hosted = all.length;
 
               for (const row of all) {
-                points.push(...(yield* serve(row, counts)));
+                points.push(
+                  ...(yield* resume(row, counts).pipe(
+                    Effect.provideService(Recipient, row.registration?.id),
+                  )),
+                );
               }
             }),
           );
@@ -549,13 +716,18 @@ export const makeRunner = (
     Effect.gen(function* () {
       const parts = yield* partsFor(call.program);
 
-      if (parts.args === undefined && call.args !== undefined) {
-        return yield* Effect.die(
-          new Error(`program ${parts.name} takes no args, and the start gave some`),
-        );
-      }
-
-      if (parts.args !== undefined) {
+      if (parts.checkArgs !== undefined) {
+        const decoded = yield* Effect.result(argsOf(parts, call));
+        if (Result.isFailure(decoded)) {
+          return { _tag: "not_started", reason: notStarted(Exit.fail(decoded.failure)) } as const;
+        }
+      } else if (parts.args === undefined) {
+        if (call.args !== undefined) {
+          return yield* Effect.die(
+            new Error(`program ${parts.name} takes no args, and the start gave some`),
+          );
+        }
+      } else {
         yield* Schema.decodeUnknownEffect(Schema.toCodecJson(parts.args))(call.args).pipe(
           Effect.mapError(
             () =>
@@ -598,10 +770,25 @@ export const makeRunner = (
 
       yield* rows.put(row);
 
-      return (yield* finish(row)).answer;
+      return (yield* finish(row, "fresh")).answer;
     });
 
   return {
+    register: (ref) => {
+      if (!registered) return Effect.die(new Error("unregistered runner"));
+      return wake("start", registered.accept(ref)).pipe(
+        Effect.flatMap((answer) =>
+          answer
+            ? Effect.succeed(answer)
+            : readFacts(ledger, ref.process).pipe(
+                Effect.map((read) => read.answers.get(ref.request)),
+                Effect.flatMap((value) =>
+                  value ? Effect.succeed(value) : Effect.die(new Error("start reply pending")),
+                ),
+              ),
+        ),
+      );
+    },
     start: (call) => wake("start", startOne(call)),
     woken: (call) =>
       Effect.andThen(ports.reader.woken(call), wake("ledger", Effect.void)).pipe(

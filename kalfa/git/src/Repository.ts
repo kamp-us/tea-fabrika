@@ -239,12 +239,18 @@ export class TooLargeToWrite extends Schema.TaggedError<
 /**
  * A ref is not where the caller said it was: it is at another commit, it is gone, or it exists when the caller said it did not.
  *
+ * **Details**
+ *
+ * `at` is where the ref was when the move was refused, none when it was not there. It can be stale by the time the caller reads it: read
+ * the ref again before acting on it.
+ *
  * @category errors
  */
 export class RefMoved extends Schema.TaggedError<RefMoved, { readonly brand: unique symbol }>()(
   "RefMoved",
   {
     ref: Ref.RefName,
+    at: Schema.OptionFromNullOr(CommitId),
   },
 ) {}
 
@@ -449,7 +455,7 @@ type NewCommit = {
  * - `rebase` makes a new commit for each of the own commits of a branch, on `onto`, and answers them oldest first. The own commits are those `commit` reaches that neither `upstream` nor `onto` reaches. Each new commit keeps the old one's author and message and has the settings' committer at one whole second for all. It fails `CannotRebase` naming every merge commit among the own commits, else every root, `Conflict` naming the paths of the first commit whose files cannot be combined, and `NulInMessage` or `TooLargeToWrite` before any commit is written. The old commits stay as they were and no ref moves. It is one call of the service, with one span and one time limit.
  * - `squash` makes one new commit for the own commits of a branch, on `onto`, and answers it, or none when there are no own commits. The own commits are those `commit` reaches that neither `upstream` nor `onto` reaches. Its files are those of the last commit a `rebase` of the same commits makes, its one parent is `onto`, its author and message are the caller's, byte for byte, and its committer is the settings' one at one whole second, the second the rebase's commits get. It fails as `rebase` does, and `NulInMessage` for the caller's message or `TooLargeToWrite` for the squash commit before any commit is written. The commits the rebase makes on the way stay in the repository with no ref on them. The old commits stay as they were and no ref moves. It is one call of the service, with one span and one time limit.
  * - `mergeTrees` merges the trees of `ours` and `theirs` over the tree of `mergeBase`, file by file, and answers the id of the merged tree, which the repository then holds. It fails `Conflict` naming each path that cannot be combined. It reads no history, so a shallow repository answers, and it moves no ref. Merging needs git 2.40 in the git adapter.
- * - `moveRef` points `ref` at `to`, making it or moving it, only if the ref is at `from` now: `Option.none()` means it must not exist. It fails `RefMoved` when it is elsewhere and `RefInTheWay` when another ref is in the way, and then leaves every ref as it was. A call that ends in `TimedOut` may have moved the ref, so read it again.
+ * - `moveRef` points `ref` at `to`, making it or moving it, only if the ref is at `from` now: `Option.none()` means it must not exist. It fails `RefMoved` when it is elsewhere, saying where it was, and `RefInTheWay` when another ref is in the way, and then leaves every ref as it was. A call that ends in `TimedOut` may have moved the ref, so read it again.
  * - `fetch` reads the refs of a remote at `under` and below `under/`, by the remote's name or by its URL, and answers them sorted by their UTF-8 bytes. The repository then holds each answered commit and its history. No ref of this repository moves, and its config, refs and `shallow` file are as they were. `[]` means git proved the remote holds none. It asks the `Credentials` slot once, with the URL git will use (the configured one for a named remote), so its requirement is the slot. It fails with `NoSuchRemote`, `BadRemoteUrl`, `NoCredential`, `FetchFailed`, `HistoryTooShort` (this repository is shallow, or the remote's history is cut below an answered ref), `TooMany` and `RefNotCommit`, and never answers `[]` for a failure. A fetch that fails adds no commit, `TimedOut` included. The remote limit covers the fetch up to stowing the objects; stowing is one step that neither the limit nor an interrupt cuts, so once it starts the call answers the refs, a few renames past `limits.remote` at most. A disk that refuses a rename part way fails `GitUnavailable` and can leave one `.pack` that no reader uses, never an `.idx` without its `.pack`. A call interrupted from outside answers nothing and may have added a whole pack.
  *
  * In a shallow repository `walk`, `mergeBases` and `isAncestor` fail with `HistoryTooShort`.

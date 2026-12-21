@@ -1,0 +1,16 @@
+// The caller chooses whether a missing plan is worth preparing.
+from . use plan_work
+
+args    --ticket --by
+inputs  check worker.check
+        prepare worker.prepare
+        answer worker.answer
+outputs ready { brief, plan }
+        stopped {}
+
+plan_work --ticket $ticket --by $by as worker
+
+@worker: needs_plan -> needs_plan
+@worker: asks       -> ? -> @worker.answer
+@worker: ready      -> ready!
+@worker: blocked    -> stopped!

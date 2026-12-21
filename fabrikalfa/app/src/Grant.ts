@@ -60,6 +60,7 @@ import type * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import type { HttpClient } from "effect/http";
 
+import * as BotWrite from "./BotWrite.ts";
 import * as ChangeRequest from "./ChangeRequest.ts";
 import * as Comment from "./Comment.ts";
 import * as CommitWrite from "./CommitWrite.ts";
@@ -476,11 +477,24 @@ const run = (
       }
 
       const fields = { asker, ask: asking.id };
+      // A bot write names its repository by GitHub's repository id; a grant that kept none starts no write (409 no_repository_id).
+      const repository = BotWrite.repositoryOf(given.success.given);
       const writeChangeRequest = (changeRequest: ChangeRequest.Wanted) =>
-        ChangeRequest.write(changeRequest, fields, records).pipe(
-          Effect.provide(CodeHostGitHub.granted(given.success, settings)),
-          Effect.map((reply) => Outcome.ChangeRequest({ reply })),
-        );
+        Option.match(repository, {
+          onNone: () =>
+            Effect.succeed(
+              Outcome.ChangeRequest({
+                reply: { code: 409, records, refused: "no_repository_id" },
+              }),
+            ),
+          onSome: (named) =>
+            ChangeRequest.write(
+              changeRequest,
+              { ...fields, repository: named },
+              records,
+              CodeHostGitHub.granted(given.success, settings),
+            ).pipe(Effect.map((reply) => Outcome.ChangeRequest({ reply }))),
+        });
       return yield* Match.valueTags(operation.value, {
         OpenChangeRequest: writeChangeRequest,
         CloseChangeRequest: writeChangeRequest,
@@ -490,15 +504,33 @@ const run = (
             Effect.map((reply) => Outcome.Variable({ reply })),
           ),
         CommentOnIssue: (comment) =>
-          Comment.post(comment, fields, records).pipe(
-            Effect.provide(CodeHostGitHub.granted(given.success, settings)),
-            Effect.map((reply) => Outcome.Comment({ reply })),
-          ),
+          Option.match(repository, {
+            onNone: () =>
+              Effect.succeed(
+                Outcome.Comment({ reply: { code: 409, records, refused: "no_repository_id" } }),
+              ),
+            onSome: (named) =>
+              Comment.post(
+                comment,
+                { ...fields, repository: named },
+                records,
+                CodeHostGitHub.granted(given.success, settings),
+              ).pipe(Effect.map((reply) => Outcome.Comment({ reply }))),
+          }),
         CommitOnBranch: (commit) =>
-          CommitWrite.run(commit, fields, records).pipe(
-            Effect.provide(CodeHostGitHub.granted(given.success, settings)),
-            Effect.map((reply) => Outcome.Commit({ reply })),
-          ),
+          Option.match(repository, {
+            onNone: () =>
+              Effect.succeed(
+                Outcome.Commit({ reply: { code: 409, records, refused: "no_repository_id" } }),
+              ),
+            onSome: (named) =>
+              CommitWrite.run(
+                commit,
+                { ...fields, repository: named },
+                records,
+                CodeHostGitHub.granted(given.success, settings),
+              ).pipe(Effect.map((reply) => Outcome.Commit({ reply }))),
+          }),
       });
     });
 

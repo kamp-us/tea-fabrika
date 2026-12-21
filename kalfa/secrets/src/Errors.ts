@@ -35,7 +35,18 @@ export class StoreFailed extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("StoreFailed", {
   cause: Hidden.Cause,
-}) {}
+  hint: Schema.optionalKey(
+    Schema.Literals([
+      "Use a folder you own with mode 700 and files you own with mode 600. Remove extra access grants.",
+      "Give only your Windows user access to this folder and file. Check inherited permissions.",
+      "Owner-only access could not be verified on this system.",
+    ]),
+  ),
+}) {
+  override get message() {
+    return this.hint ?? super.message;
+  }
+}
 
 /**
  * A recorder could not write a fact. It says nothing of any value, and its cause is hidden.
@@ -167,7 +178,7 @@ export class RouteMissing extends Schema.TaggedError<
  * A route that cannot work, found when the app starts. The reason says what is wrong: `store` for a store no one listed, `item` for an
  * item the store does not read, `port` for a store that cannot do what the secret needs, which the `port` names (`generates` for a
  * generated key whose store cannot make keys), and `place` for a signing key whose store sits in a place looser than the key accepts,
- * which the `place` names.
+ * which the `place` names. A store in the wrong table is `scope`. A name in both tables is `duplicate`.
  *
  * @category errors
  */
@@ -177,7 +188,7 @@ export class RouteRefused extends Schema.TaggedError<
 >()("RouteRefused", {
   secret: Name.SecretName,
   store: Name.StoreId,
-  reason: Schema.Literals(["store", "item", "port", "place"]),
+  reason: Schema.Literals(["store", "item", "port", "place", "scope", "duplicate"]),
   port: Schema.optional(Schema.Literals(["holds", "signs", "generates"])),
   place: Schema.optional(Schema.Literals(["store", "runtime", "memory"])),
 }) {}

@@ -1,0 +1,779 @@
+import * as Hidden from "@kalfa/diagnostics/Hidden";
+import { ProjectId, Sender } from "@kalfa/identity";
+import { type RoomDoor, StartRefused } from "@kalfa/kernel";
+import {
+  child,
+  type Entry,
+  EntryId,
+  EntryName,
+  type Ledger,
+  Position,
+  Revision,
+  type Transaction,
+} from "@kalfa/ledger";
+import { Process, Program } from "@kalfa/program";
+import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
+import {
+  type Array as ReadonlyArrays,
+  Context,
+  Effect,
+  Equal,
+  Option,
+  Redacted,
+  Result,
+  Schema,
+} from "effect";
+import { Digest } from "effect/crypto";
+
+import { Reader, readersOf } from "./Access.ts";
+import { fabsh, type Fabsh, type Request, type Work } from "./Fabsh.ts";
+import { access, proof, reader } from "./Read.ts";
+import type { Rooms } from "./RoomFlow.ts";
+import type { Child } from "./ScriptRunner.ts";
+import { SendDoor } from "./Tree.ts";
+import { rows, strict } from "./TreeLedger.ts";
+import { stamped } from "./Writers.ts";
+
+const stream = "os/sends";
+const waiting = "os/pending";
+const { to: To, send: Send } = ProcessLedger.Addressed.fields;
+type Send = typeof Send.Type;
+const Recipient = Schema.Struct({ name: Process.Name, id: Process.Id });
+// An unsuccessful first name lookup has no registration. It can never gain one on a retry.
+const Destination = Schema.Struct({
+  ...To.fields,
+  id: Schema.optionalKey(Process.Id),
+  room: Schema.optionalKey(Schema.NonEmptyString),
+});
+type Destination = typeof Destination.Type;
+export const Decision = Schema.TaggedUnion({
+  accepted: {
+    stream: Schema.NonEmptyString,
+    entry: EntryId,
+    revision: Revision,
+    position: Position,
+  },
+  refused: { reason: Schema.Literals(["NoProcess", "denied", "invalid"]) },
+});
+type Decision = typeof Decision.Type;
+type Outcome = Decision | { readonly _tag: "pending" };
+type Attempt = Decision | { readonly _tag: "pending"; readonly after?: Revision };
+const pending = { _tag: "pending" } as const;
+const Claim = Schema.Struct({
+  send: Send,
+  project: ProjectId,
+  home: Process.Place,
+  requester: Reader,
+  senders: Schema.NonEmptyArray(Reader),
+  to: Destination,
+  fingerprint: Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u)),
+});
+type Claim = typeof Claim.Type;
+const Saved = Schema.Struct({ ...Claim.fields, decision: Decision });
+type Saved = typeof Saved.Type;
+type Visible = Pick<Saved, "send" | "to" | "decision">;
+const readSaved = Schema.decodeUnknownSync(Saved, strict);
+const readClaim = Schema.decodeUnknownSync(Claim, strict);
+const readAddress = Schema.decodeUnknownSync(ProcessLedger.Addressed, strict);
+const stamp = Schema.decodeUnknownOption(
+  Schema.TaggedStruct("stamped", { senders: Schema.NonEmptyArray(Sender) }),
+  strict,
+);
+export const keyOf = ({ issuer, local }: Send) =>
+  child(EntryName.make(issuer), EntryId.make(local));
+type Computer = { readonly project: ProjectId; readonly place: typeof Process.Place.Type };
+type Chain = ReadonlyArrays.NonEmptyReadonlyArray<Sender>;
+
+export class SendFailed extends Schema.TaggedError<SendFailed>()("SendFailed", {
+  reason: Schema.Literals(["unauthenticated", "invalid", "conflict", "unavailable", "denied"]),
+  cause: Schema.optional(Hidden.Cause),
+}) {}
+export const failure = (reason: SendFailed["reason"], cause?: unknown) =>
+  new SendFailed({ reason, cause: Redacted.make(cause) });
+const unavailable = (cause: unknown) => failure("unavailable", cause);
+const invalid = (cause: unknown) => failure("invalid", cause);
+const authenticate = (
+  tx: Transaction,
+  door: SendDoor["Service"],
+  computer: Computer,
+  senders: Chain,
+) =>
+  Result.gen(function* () {
+    const verified = yield* Result.mapError(door({ read: tx.read, head: tx.head }), (cause) =>
+      failure(cause.reason === "unavailable" ? "unavailable" : "unauthenticated", cause),
+    );
+    if (
+      verified.project !== computer.project ||
+      verified.computer !== computer.place ||
+      !Equal.equals(verified.senders, senders)
+    )
+      return yield* Result.fail(failure("unauthenticated"));
+    return verified.gate;
+  });
+
+const encode = new TextEncoder();
+const digest = (value: Schema.Json) => {
+  const text = JSON.stringify(value, (_key, v: unknown) =>
+    v !== null && typeof v === "object" && !Array.isArray(v)
+      ? Object.fromEntries(Object.entries(v).toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+      : v,
+  );
+  return Digest.Digest.use((d) => d.digestHex(Digest.sha256, encode.encode(text))).pipe(
+    Effect.provide(Digest.layerWebCrypto),
+  );
+};
+
+function evidence(tx: Transaction, row: Entry) {
+  const saved = readSaved(row.body);
+  const { send, to, senders, decision } = saved;
+  if (
+    row.type !== "decision" ||
+    row.stream !== stream ||
+    row.id !== keyOf(send) ||
+    !Equal.equals(saved.requester, senders[0]) ||
+    (to.room === undefined && !(decision._tag === "refused" && decision.reason === "NoProcess"))
+  )
+    throw new Error("invalid receipt");
+  if (decision._tag === "refused") return { saved };
+  const mail = Option.getOrThrow(tx.get(decision.stream, decision.entry));
+  const body = readAddress(mail.body);
+  if (
+    mail.stream !== InboxLedger.streamOf(to.name) ||
+    mail.stream !== decision.stream ||
+    mail.type !== "addressed" ||
+    mail.id !== decision.entry ||
+    mail.revision !== decision.revision ||
+    mail.position !== decision.position ||
+    mail.position >= row.position ||
+    !Equal.equals(body.send, send) ||
+    !Equal.equals(body.to, to) ||
+    !Equal.equals(body.senders, senders)
+  )
+    throw new Error("receipt does not match its inbox entry");
+  return { saved, message: body.message };
+}
+
+type Evidence = ReturnType<typeof evidence>;
+
+// Read both entries together. WebCrypto can then check that snapshot outside the synchronous Ledger step.
+const verify = Effect.fnUntraced(function* ({ saved, message }: Evidence) {
+  if (message !== undefined) {
+    const { decision: _decision, fingerprint, ...request } = saved;
+    if ((yield* digest({ ...request, message })) !== fingerprint)
+      return yield* unavailable(new Error("stored message does not match its receipt"));
+  }
+  return saved;
+});
+
+function append(
+  tx: Transaction,
+  stream: string,
+  key: EntryId,
+  type: string,
+  body: Schema.Json,
+  metadata: Program.Metadata = {},
+) {
+  const placed = tx.append(stream, key, { type, body, metadata });
+  if (Result.isFailure(placed)) throw placed.failure;
+  return placed.success;
+}
+
+const resolve = (tx: Transaction, name: typeof Process.Name.Type, id?: typeof Process.Id.Type) => {
+  const read = ProcessLedger.registration(tx, name, id);
+  if (Result.isFailure(read)) throw new Error(read.failure);
+  return read.success;
+};
+
+function current(tx: Transaction, to: Destination) {
+  const { holder, life, first } = resolve(tx, to.name);
+  if (
+    !Schema.is(To)(to) ||
+    !holder ||
+    holder.id !== to.id ||
+    holder.room !== to.room ||
+    holder.place !== to.computer ||
+    !first ||
+    life.started?.id !== to.id ||
+    life.closing ||
+    life.fate._tag === "gone"
+  )
+    return undefined;
+  return { holder, life, to };
+}
+
+function decide(
+  tx: Transaction,
+  claim: Claim,
+  message: Schema.Json,
+  programs: readonly Program.Any[],
+  gate: RoomDoor["Service"],
+  replay: boolean,
+  shared: boolean,
+  owned: boolean,
+  rooms: Rooms | undefined,
+  answer: boolean,
+  check?: (tx: Transaction, program: string, version?: string) => boolean,
+) {
+  const { send, senders } = claim;
+  const key = keyOf(send);
+  const previous = Option.getOrUndefined(tx.get(stream, key));
+  if (previous) return Result.succeed(evidence(tx, previous));
+  if (replay) return Result.fail(failure("unavailable"));
+  const original = Option.getOrUndefined(tx.get(waiting, key));
+  if (original) {
+    if (original.type !== "pending" || original.id !== key || original.stream !== waiting)
+      throw new Error("invalid pending send");
+    if (!Equal.equals(readClaim(original.body), claim)) return Result.fail(failure("conflict"));
+  }
+  const save = (decision: Decision) => {
+    append(tx, stream, key, "decision", { ...claim, decision });
+    return Result.succeed(decision);
+  };
+  const refuse = (reason: typeof Decision.cases.refused.Type.reason) =>
+    save({ _tag: "refused", reason });
+  const recipient = current(tx, claim.to);
+  if (!recipient) return refuse("NoProcess");
+  const { holder, life, to } = recipient;
+  if (to.name.startsWith("rooms/") !== shared) return refuse("denied");
+  if (owned) {
+    const parent = holder.parent;
+    if (!parent || parent.id !== send.issuer) return refuse("denied");
+    const flow = resolve(tx, Process.Name.make(parent.process)).holder;
+    if (
+      flow?.id !== send.issuer ||
+      flow.role !== "flow" ||
+      flow.room !== to.room ||
+      flow.place !== to.computer
+    )
+      return refuse("denied");
+  }
+  const target = rooms?.executable(holder);
+  if (life.fate._tag === "down" || (rooms && !target)) {
+    if (!original) append(tx, waiting, key, "pending", claim);
+    if (rooms && !target) return Result.succeed(pending);
+    return Result.succeed({ ...pending, after: tx.head(ProcessLedger.streamOf(to.name)).revision });
+  }
+  if (check && !check(tx, holder.program, holder.version)) return refuse("denied");
+  if (Result.isFailure(gate.check(to.room, "use"))) return refuse("denied");
+  if (
+    send.local.startsWith("timer:") ||
+    !ProcessLedger.acceptsInput(target ? [target] : programs, holder.program, message, answer)
+  )
+    return refuse("invalid");
+  const inbox = InboxLedger.streamOf(to.name);
+  let entry = EntryId.make(send.local);
+  while (Option.isSome(tx.get(inbox, entry))) entry = child(EntryName.make("message"), entry);
+  const { position, revision } = append(
+    tx,
+    inbox,
+    entry,
+    "addressed",
+    { send, to, senders, message },
+    shared ? { flow: { send, to } } : {},
+  );
+  return save({ _tag: "accepted", stream: inbox, entry, position, revision });
+}
+
+const settings = Schema.decodeUnknownSync(ProcessLedger.Settings)(ProcessLedger.defaults);
+const readRequest = Schema.decodeUnknownSync(
+  Schema.Struct({ to: Destination, local: Program.DeliveryId, message: Schema.Json }),
+  strict,
+);
+
+export const ScriptAction = Schema.Struct({
+  to: To,
+  local: Program.DeliveryId,
+  message: Schema.Json,
+  metadata: Program.Metadata,
+});
+export class ScriptHost extends Context.Service<
+  ScriptHost,
+  {
+    readonly ledger: Ledger["Service"];
+    readonly place: typeof Process.Place.Type;
+    readonly resolveChild?: (child: Child) => Child;
+    readonly verify: (input: Program.Metadata, room: string) => Effect.Effect<boolean>;
+    readonly dispatch: (
+      issuer: typeof Process.Id.Type,
+      action: typeof ScriptAction.Type,
+    ) => Effect.Effect<void>;
+  }
+>()("@kalfa/os/ScriptHost") {}
+/** Both the command and a registered step enter here. The caller receives only the command methods. */
+export function commands(
+  ledger: Ledger["Service"],
+  computer: Computer,
+  senders: Chain,
+  programs: readonly Program.Any[],
+  root: typeof Process.Id.Type,
+  raw?: Context.Context<Ledger>,
+  rooms?: Rooms,
+) {
+  const { place: home, project } = computer;
+  const validWork = (tx: Transaction, source: Chain, checked: Work) => {
+    const readers = readersOf(source);
+    const live = access(tx, project, source);
+    if (Result.isFailure(live)) throw live.failure;
+    const state = live.success;
+    const same = (read: Request["room"]) =>
+      Result.match(proof(state, read.room, project, home, readers), {
+        onFailure: () => false,
+        onSuccess: (value) => Equal.equals(value, read),
+      });
+    // The prompt may be browsing a read-only pack. Use belongs to the actual
+    // recipient at admission and to the shared room at its first claim.
+    if (!same(checked.room)) return false;
+    for (const { to, registration, version } of checked.endpoints) {
+      const actor = current(tx, to);
+      if (!actor || actor.holder.program !== registration || actor.holder.version !== version)
+        return false;
+    }
+    return checked.selections.every(({ source, read }) => {
+      const entry = state.view.rooms.get(read.room)?.entries.get(source.name);
+      if (
+        entry?.kind !== "program" ||
+        entry.id !== source.version ||
+        source.room !== read.room ||
+        !same(read)
+      )
+        return false;
+      let room = "root";
+      for (const part of source.registration.slice(1).split("/").slice(0, -1)) {
+        const next = state.view.rooms.get(room)?.entries.get(part);
+        if (next?.kind !== "room") return false;
+        room = next.id;
+      }
+      return room === source.room;
+    });
+  };
+  const execute = Effect.fnUntraced(
+    function* (
+      issuer: typeof Process.Id.Type,
+      target: Destination,
+      key: string,
+      body: unknown,
+      door: SendDoor["Service"],
+      source: Chain,
+      replay = false,
+      checked?: Request,
+      owned = false,
+      hostAnswer = false,
+    ): Effect.fn.Return<Outcome, SendFailed> {
+      const {
+        to: requested,
+        local,
+        message,
+      } = yield* Effect.try({
+        try: () => readRequest(structuredClone({ to: target, local: key, message: body })),
+        catch: invalid,
+      });
+      const send = { issuer, local };
+      const readers = readersOf(source);
+      const writer =
+        raw && !Equal.equals(source, senders)
+          ? (yield* Effect.scoped(stamped(raw, source))).runner
+          : ledger;
+      const transact = <A>(
+        step: (tx: Transaction, gate: RoomDoor["Service"]) => Result.Result<A, SendFailed>,
+      ) =>
+        writer
+          .transaction((tx) =>
+            Result.flatMap(authenticate(tx, door, computer, source), (gate) => step(tx, gate)),
+          )
+          .pipe(Effect.mapError(unavailable), Effect.flatMap(Effect.fromResult));
+      const to = Schema.is(To)(requested)
+        ? requested
+        : yield* transact<Destination>((tx) => {
+            const id = keyOf(send);
+            const previous = Option.getOrUndefined(tx.get(stream, id));
+            const pending = Option.getOrUndefined(tx.get(waiting, id));
+            const original = previous
+              ? readSaved(previous.body)
+              : pending
+                ? readClaim(pending.body)
+                : undefined;
+            if (original)
+              return Result.succeed({
+                ...original.to,
+                ...requested,
+                computer: original.to.computer,
+              });
+            const { holder, original: registered } = resolve(tx, requested.name, requested.id);
+            const chosen = requested.id === undefined ? holder : registered;
+            if (!chosen?.room) return Result.succeed(requested);
+            return Result.succeed({
+              ...requested,
+              id: chosen.id,
+              room: chosen.room,
+              computer: chosen.place,
+            });
+          });
+      const request = { send, project, home, requester: readers[0], senders: readers, to };
+      const fingerprint = yield* digest({ ...request, message });
+      const claim = { ...request, fingerprint };
+      const guard = checked
+        ? (tx: Transaction, program: string, version?: string) => {
+            if (
+              checked.actor &&
+              (checked.actor.registration !== program || checked.actor.version !== version)
+            )
+              return false;
+            if (checked.shared && (!rooms || !rooms.current(tx, checked.to))) return false;
+            return validWork(tx, source, checked);
+          }
+        : undefined;
+      const attempt = Effect.gen(function* (): Effect.fn.Return<Attempt, SendFailed> {
+        const answer = yield* transact<Attempt | Evidence>((tx, gate) =>
+          decide(
+            tx,
+            claim,
+            message,
+            programs,
+            gate,
+            replay,
+            !!checked?.shared,
+            owned,
+            rooms,
+            hostAnswer,
+            guard,
+          ),
+        );
+        if (!("saved" in answer)) return answer;
+        const { decision, ...first } = yield* verify(answer);
+        if (
+          !Equal.equals(claim, first) ||
+          (decision._tag === "accepted" && !Equal.equals(answer.message, message))
+        )
+          return yield* failure("conflict");
+        return decision;
+      });
+      const answer = yield* attempt;
+      if (answer._tag !== "pending") return answer;
+      const first = answer.after;
+      if (first === undefined) return pending;
+      const wait = Effect.gen(function* () {
+        let after = first;
+        for (;;) {
+          yield* writer
+            .wait(ProcessLedger.streamOf(to.name), after)
+            .pipe(Effect.timeoutOption(settings.recheck), Effect.mapError(unavailable));
+          const next = yield* attempt;
+          if (next._tag !== "pending") return next;
+          if (next.after === undefined) return pending;
+          after = next.after;
+        }
+      });
+      return Option.getOrElse(yield* Effect.timeoutOption(wait, settings.answer), () => pending);
+    },
+    Effect.catchDefect((cause) => Effect.fail(unavailable(cause))),
+  );
+
+  const submit = Effect.fn("os.submit")(function* (
+    to: typeof To.Type,
+    local: Program.DeliveryId,
+    body: Schema.Json,
+  ) {
+    const target = yield* Schema.decodeUnknownEffect(To, strict)(to).pipe(Effect.mapError(invalid));
+    return yield* execute(root, target, local, body, yield* SendDoor, senders);
+  });
+  const send = Effect.fn("os.send")(
+    function* (to: typeof Recipient.Type, local: Program.DeliveryId, body: Schema.Json) {
+      const recipient = yield* Schema.decodeUnknownEffect(
+        Recipient,
+        strict,
+      )(to).pipe(Effect.mapError(invalid));
+      const answer = yield* execute(
+        root,
+        { ...recipient, computer: home },
+        local,
+        body,
+        yield* SendDoor,
+        senders,
+      );
+      if (answer._tag === "pending") return yield* failure("unavailable");
+      if (answer._tag === "refused")
+        return yield* failure(answer.reason === "denied" ? "denied" : "invalid");
+    },
+    Effect.mapError(
+      (cause: SendFailed) =>
+        new StartRefused({
+          reason: cause.reason === "conflict" ? "invalid" : cause.reason,
+          cause: Redacted.make(cause),
+        }),
+    ),
+  );
+
+  const sendFrom = Effect.fnUntraced(function* (
+    issuer: typeof Process.Id.Type,
+    name: typeof Process.Name.Type,
+    key: string,
+    message: unknown,
+    metadata: Schema.Json,
+    replay: boolean,
+  ) {
+    const chain = Option.getOrUndefined(
+      stamp(
+        Option.getOrUndefined(Schema.decodeUnknownOption(Schema.JsonObject)(metadata))?.identity,
+      ),
+    )?.senders;
+    if (!chain) return yield* Effect.die(failure("unauthenticated"));
+    const result = yield* Effect.result(
+      execute(
+        issuer,
+        { name, computer: home },
+        key,
+        message,
+        SendDoor.bound(project, home, chain),
+        chain,
+        replay,
+      ),
+    );
+    if (Result.isFailure(result)) {
+      if (result.failure.reason === "conflict")
+        return yield* new Process.SendConflict({ process: name });
+      return yield* Effect.die(result.failure);
+    }
+    if (result.success._tag === "pending") return yield* Effect.die(failure("unavailable"));
+    if (result.success._tag === "refused") return yield* new Process.NoProcess({ process: name });
+  });
+
+  const read = Effect.fnUntraced(
+    function* (room: string | undefined, send: Send | undefined) {
+      const door = yield* SendDoor;
+      const requester = readersOf(senders)[0];
+      const visible = yield* ledger
+        .transaction((tx) =>
+          Result.gen(function* () {
+            const gate = yield* authenticate(tx, door, computer, senders);
+            const all = send
+              ? Option.toArray(tx.get(stream, keyOf(send)))
+              : yield* Result.mapError(rows(tx, stream), unavailable);
+            const shown: Evidence[] = [];
+            for (const row of all) {
+              const record = evidence(tx, row);
+              const { saved } = record;
+              const mine =
+                Equal.equals(saved.requester, requester) ||
+                (saved.decision._tag === "refused" &&
+                  saved.senders.some((s) => Equal.equals(s, requester)));
+              // A failed first lookup has no room. Only the verified project senders may see it.
+              // Never borrow the read permission of a later registration.
+              const original = saved.to.room;
+              if (
+                saved.project !== project ||
+                !mine ||
+                (original !== undefined && Result.isFailure(gate.check(original, "read")))
+              ) {
+                if (send) return yield* Result.fail(failure("denied"));
+                continue;
+              }
+              if (room === undefined || room === original) shown.push(record);
+            }
+            return shown;
+          }),
+        )
+        .pipe(Effect.mapError(unavailable), Effect.flatMap(Effect.fromResult));
+      return yield* Effect.forEach(visible, (record) =>
+        Effect.map(verify(record), ({ send, to, decision }): Visible => ({ send, to, decision })),
+      );
+    },
+    Effect.catchDefect((cause) => Effect.fail(unavailable(cause))),
+  );
+  const find = (room?: string) => read(room, undefined);
+  const lookup = Effect.fnUntraced(function* (
+    send: Send,
+  ): Effect.fn.Return<Outcome, SendFailed, SendDoor> {
+    const key = yield* Schema.decodeUnknownEffect(
+      Send,
+      strict,
+    )(send).pipe(Effect.mapError(invalid));
+    return (yield* read(undefined, key))[0]?.decision ?? pending;
+  });
+  const chainOf = (metadata: Program.Metadata) =>
+    Option.getOrUndefined(stamp(metadata.identity))?.senders;
+  const scripts = ScriptHost.of({
+    ...(rooms ? { resolveChild: rooms.resolveChild } : {}),
+    ledger,
+    place: home,
+    verify: (metadata, room) => {
+      const chain = chainOf(metadata);
+      if (!chain) return Effect.succeed(false);
+      return ledger
+        .transaction((tx) =>
+          Result.match(access(tx, project, chain), {
+            onSuccess: ({ gate }) => Result.isSuccess(gate.check(room, "use")),
+            onFailure: () => false,
+          }),
+        )
+        .pipe(Effect.orDie);
+    },
+    dispatch: Effect.fnUntraced(function* (issuer, { to, local, message, metadata }) {
+      const chain = chainOf(metadata);
+      if (!chain || (!raw && !Equal.equals(chain, senders)))
+        return yield* Effect.die(failure("unauthenticated"));
+      const reply = yield* execute(
+        issuer,
+        to,
+        local,
+        message,
+        SendDoor.bound(project, home, chain),
+        chain,
+        false,
+        undefined,
+        true,
+      ).pipe(Effect.orDie);
+      if (reply._tag === "pending") return yield* Effect.die(failure("unavailable"));
+    }),
+  });
+  const shell = (options: Fabsh) =>
+    fabsh(options, reader(ledger, project, home, senders), {
+      rooms,
+      resolve: Effect.fnUntraced(function* (work) {
+        const door = yield* SendDoor;
+        return yield* rooms!.resolve(
+          work.room.room,
+          (tx) =>
+            Result.flatMap(authenticate(tx, door, computer, senders), (gate) =>
+              Result.isFailure(gate.check(work.room.room, "use")) || !validWork(tx, senders, work)
+                ? Result.fail(failure("denied"))
+                : Result.void,
+            ),
+          options.confirm,
+        );
+      }),
+      open: Effect.gen(function* () {
+        const door = yield* SendDoor;
+        yield* ledger
+          .transaction((tx) => authenticate(tx, door, computer, senders))
+          .pipe(Effect.mapError(unavailable), Effect.flatMap(Effect.fromResult));
+      }),
+      send: Effect.fnUntraced(function* (issuer, local, request) {
+        const outcome = yield* execute(
+          issuer,
+          request.to,
+          local,
+          request.message,
+          yield* SendDoor,
+          senders,
+          false,
+          request,
+        );
+        if (outcome._tag === "refused")
+          return {
+            _tag: "refused" as const,
+            fault: {
+              code: outcome.reason,
+              range: request.range,
+              explanation: "The accepting computer refused this request.",
+              related: [],
+            },
+          };
+        return outcome;
+      }),
+    });
+  const step = Effect.fnUntraced(function* (send: Send) {
+    const key = yield* Schema.decodeUnknownEffect(
+      Send,
+      strict,
+    )(send).pipe(Effect.mapError(invalid));
+    const receipt = (yield* read(undefined, key))[0];
+    if (!rooms || !receipt || receipt.decision._tag !== "accepted") return;
+    const result = yield* rooms.step(key);
+    if (
+      result &&
+      (!Equal.equals(receipt.to, result.to) ||
+        !Equal.equals(result.senders, senders) ||
+        receipt.decision.entry !== result.entry)
+    )
+      return yield* failure("denied");
+    return result;
+  });
+  // A deferred use can wake without a Step. Recover the original receipt by
+  // registration and inbox entry, never by the current command caller or name.
+  const bind = Effect.fnUntraced(
+    function* (program: string, version: string, id: Program.DeliveryId, input: Schema.Json) {
+      const recipient = yield* ProcessLedger.Recipient;
+      if (!recipient) return yield* failure("denied");
+      const source = yield* ledger
+        .transaction((tx) => {
+          for (const row of Result.getOrThrow(rows(tx, stream))) {
+            const { to, decision, send } = readSaved(row.body);
+            if (
+              to.id !== recipient ||
+              !Decision.guards.accepted(decision) ||
+              decision.entry !== EntryId.make(id)
+            )
+              continue;
+            const live = current(tx, to);
+            if (!live || live.holder.program !== program || live.holder.version !== version) return;
+            const metadata = Option.getOrThrow(tx.get(decision.stream, decision.entry)).metadata;
+            return { route: { to: live.to, send }, metadata };
+          }
+        })
+        .pipe(Effect.mapError(unavailable));
+      if (!source) return yield* failure("denied");
+      const chain = yield* deliveryOf(
+        ledger,
+        source.route,
+        { id, metadata: source.metadata },
+        input,
+        computer,
+      ).pipe(Effect.mapError(unavailable));
+      const door = SendDoor.bound(project, home, chain);
+      const { to } = source.route;
+      yield* ledger
+        .transaction((tx) =>
+          Result.flatMap(authenticate(tx, door, computer, chain), (gate) =>
+            Result.mapError(gate.check(to.room, "use"), (cause) => failure("denied", cause)),
+          ),
+        )
+        .pipe(Effect.mapError(unavailable), Effect.flatMap(Effect.fromResult));
+      return {
+        recipient,
+        senders: chain,
+        answer: (token: string, message: Schema.Json) =>
+          execute(recipient, to, token, message, door, chain, false, undefined, false, true).pipe(
+            Effect.map((outcome) => outcome._tag === "accepted"),
+          ),
+      };
+    },
+    Effect.catchDefect((cause) => Effect.fail(unavailable(cause))),
+  );
+  return { submit, send, sendFrom, find, lookup, step, scripts, bind, fabsh: shell };
+}
+
+/** Verify the exact delivery, including its original sender stamp, before a step can start. */
+export const deliveryOf = Effect.fnUntraced(function* (
+  ledger: Ledger["Service"],
+  { send, to }: { send: Send; to: typeof To.Type },
+  step: Program.Step["Service"],
+  input: Schema.Json,
+  computer: Computer,
+) {
+  const checked = yield* ledger.transaction((tx) => {
+    const row = Option.getOrThrow(tx.get(stream, keyOf(send)));
+    const record = evidence(tx, row);
+    const { decision } = record.saved;
+    if (
+      decision._tag !== "accepted" ||
+      decision.entry !== EntryId.make(step.id) ||
+      !Equal.equals(
+        Option.getOrThrow(tx.get(decision.stream, decision.entry)).metadata,
+        step.metadata,
+      )
+    )
+      throw new Error("mismatched delivery");
+    return record;
+  });
+  const saved = yield* verify(checked);
+  const { senders } = Option.getOrThrow(stamp(step.metadata.identity));
+  if (
+    saved.project !== computer.project ||
+    saved.home !== computer.place ||
+    !Equal.equals(saved.to, to) ||
+    !Equal.equals(saved.senders, readersOf(senders)) ||
+    !Equal.equals(input, checked.message)
+  )
+    return yield* failure("invalid");
+  return senders;
+});

@@ -24,7 +24,14 @@ import { TestClock } from "effect/testing";
 
 import { JobName, Report } from "./Build.ts";
 import { HEX, ID_CHARS, asBuildId, between, buildText, text } from "./BuildHost.test-support.ts";
-import { BuildHost, HostCanceled, HostEnded, type HostBuild, HostRunning } from "./BuildHost.ts";
+import {
+  BuildHost,
+  HostCanceled,
+  HostEnded,
+  type HostBuild,
+  HostRunning,
+  HostWaiting,
+} from "./BuildHost.ts";
 import {
   entriesIn,
   follow,
@@ -136,6 +143,7 @@ export const jobsOf = (raw: RawSettings) => decodeJobs(raw.jobs.map((job) => job
 const toSecond = (at: DateTime.Utc): DateTime.Utc => DateTime.startOf(at, "second");
 
 const floored: (build: HostBuild) => HostBuild = Match.type<HostBuild>().pipe(
+  Match.tag("HostWaiting", (each) => new HostWaiting({ build: each.build, at: toSecond(each.at) })),
   Match.tag("HostRunning", (each) => new HostRunning({ build: each.build, at: toSecond(each.at) })),
   Match.tag(
     "HostEnded",

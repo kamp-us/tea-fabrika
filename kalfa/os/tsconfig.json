@@ -1,0 +1,9 @@
+{
+  "extends": "@kalfa/quality/tsconfig",
+  "compilerOptions": {
+    "erasableSyntaxOnly": true,
+    // Effect matches the reviewed branch patterns. B1 covers its wildcard semantics.
+    "plugins": [{ "name": "@effect/language-service", "allowedExperimentalApis": ["effect/Glob"] }]
+  },
+  "include": ["src", "vitest.config.ts", "vitest.integration.config.ts"]
+}

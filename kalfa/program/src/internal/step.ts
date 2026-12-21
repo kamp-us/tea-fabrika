@@ -1,7 +1,9 @@
 import { Cause, Context, Effect, type Exit, Option, Schema, Tracer } from "effect";
 
 import type * as State from "../State.ts";
-import { Step } from "../Step.ts";
+import { Metadata, Step } from "../Step.ts";
+import { type Declaration, isFinal } from "./declaration.ts";
+import { Ended as Reason } from "./schemas.ts";
 import type { Ref } from "./schemas.ts";
 import { InTool, type Self, SelfKey } from "./self.ts";
 import type { Changes, Link, Timer } from "./timers.ts";
@@ -33,7 +35,11 @@ export class Names {
   readonly program: string;
   readonly owners = new Map<string, State.Any>();
 
-  constructor(program: string) {
+  readonly declaration: Declaration | undefined;
+  readonly flow: boolean;
+  constructor(program: string, declaration?: Declaration, flow = false) {
+    this.declaration = declaration;
+    this.flow = flow;
     this.program = program;
   }
 
@@ -63,7 +69,9 @@ export class StepBuffer {
   readonly program: string;
   readonly names: Names;
   readonly model: Readonly<Record<string, unknown>>;
-  readonly writable: boolean;
+  readonly body: "init" | "step" | "outputs";
+  finish = false;
+  readonly events: Publication[] = [];
   // biome-ignore lint/suspicious/noExplicitAny: each entry holds the value type of its own state, and a map cannot say so
   readonly writes = new Map<string, { readonly state: State.Any; readonly value: any }>();
   /** The timers this body started and did not cancel, in start order. */
@@ -73,11 +81,11 @@ export class StepBuffer {
   /** The body's own span, read once when it begins: the link each timer it starts keeps. */
   span: Link | undefined;
 
-  constructor(names: Names, model: Readonly<Record<string, unknown>>, writable: boolean) {
+  constructor(names: Names, model: Readonly<Record<string, unknown>>, body: StepBuffer["body"]) {
     this.program = names.program;
     this.names = names;
     this.model = model;
-    this.writable = writable;
+    this.body = body;
   }
 
   /**
@@ -106,7 +114,7 @@ export class StepBuffer {
 
   /** Keeps a write for the end of the step. Outputs have no right to write: that is a defect past the types. */
   write<N extends string, A>(state: State.State<N, A>, value: A): Effect.Effect<void> {
-    if (!this.writable) {
+    if (this.body === "outputs") {
       return Effect.die(new Error(`program ${this.program}: outputs cannot write ${state.name}`));
     }
 
@@ -170,8 +178,19 @@ const bufferIn = (context: Context.Context<never>): StepBuffer => {
 export const timerBufferIn = (context: Context.Context<never>): StepBuffer | undefined => {
   const found: unknown = Context.getOrUndefined(context, BufferKey);
 
-  return found instanceof StepBuffer && found.writable ? found : undefined;
+  return found instanceof StepBuffer && found.body !== "outputs" ? found : undefined;
 };
+
+/** A supplied Step alone never makes an init or a projection an input handler. */
+export const finish: Effect.Effect<void, never, Step> = Effect.contextWith(
+  (context: Context.Context<Step>) => {
+    const buffer: unknown = Context.getOrUndefined(context, BufferKey);
+    if (!(buffer instanceof StepBuffer) || buffer.body !== "step")
+      return Effect.die(new Error("only a step can finish a process"));
+    buffer.finish = true;
+    return Effect.void;
+  },
+);
 
 /** One state call as a span of its own, in the span of the step or the outputs run it ran in. */
 const call = <A>(
@@ -237,7 +256,12 @@ const stepContext = (
   const withUses =
     uses === undefined ? withDelivery : Context.merge(withDelivery, usesContext(uses));
 
-  return self === undefined ? withUses : Context.add(withUses, SelfKey, self);
+  return self === undefined
+    ? withUses
+    : Context.add(withUses, SelfKey, {
+        ...self,
+        ...(delivery ? { source: structuredClone(delivery.metadata) } : {}),
+      });
 };
 
 /**
@@ -273,6 +297,8 @@ interface StepInput {
 interface Ended {
   readonly writes: Record<string, Schema.Json>;
   readonly timers?: Changes;
+  readonly finish?: true;
+  readonly events?: readonly Publication[];
 }
 
 /** What a step ended with, or the `Cause` it failed with, untouched. */
@@ -284,6 +310,7 @@ interface Run {
   readonly recovered: boolean;
   /** The span of the step or init that started the timer this step handles, when it is a timeout's. */
   readonly link?: Link | undefined;
+  readonly request?: Link | undefined;
 }
 
 /**
@@ -300,7 +327,11 @@ export const runStep = (
   read: (message: Schema.Json) => Effect.Effect<Message, unknown, unknown>,
   run: Run,
 ): Effect.Effect<Stepped, never, unknown> => {
-  const buffer = new StepBuffer(names, input.states, true);
+  const buffer = new StepBuffer(
+    names,
+    input.states,
+    input.delivery === undefined ? "init" : "step",
+  );
   const attributes = {
     "kalfa.program.name": names.program,
     ...(input.delivery === undefined ? {} : { "kalfa.program.delivery": input.delivery.id }),
@@ -311,9 +342,11 @@ export const runStep = (
     buffer.span = Option.getOrUndefined(
       Option.map(span, ({ traceId, spanId }) => ({ traceId, spanId })),
     );
+    if (input.uses !== undefined) input.uses.span = buffer.span;
   });
-  const links =
-    run.link === undefined ? [] : [{ span: Tracer.externalSpan(run.link), attributes: {} }];
+  const links = [run.link, run.request].flatMap((link) =>
+    link === undefined ? [] : [{ span: Tracer.externalSpan(link), attributes: {} }],
+  );
 
   // Suspended, so a body that throws before it gives its Effect is a defect of the step, in its span, with the rest.
   return Effect.andThen(spanOf, Effect.orDie(read(input.message))).pipe(
@@ -323,7 +356,12 @@ export const runStep = (
     Effect.map((writes): Ended => {
       const timers = buffer.timers();
 
-      return timers === undefined ? { writes } : { writes, timers };
+      return {
+        writes,
+        ...(timers === undefined ? {} : { timers }),
+        ...(buffer.events.length ? { events: [...buffer.events] } : {}),
+        ...(buffer.finish ? { finish: true } : {}),
+      };
     }),
     Effect.withSpan(run.span, { attributes, links }),
     Effect.exit,
@@ -336,3 +374,77 @@ export const runStep = (
  */
 export const isTyped = (cause: Cause.Cause<unknown>): boolean =>
   Cause.hasFails(cause) && !Cause.hasDies(cause);
+
+const named = { name: Schema.NonEmptyString, data: Schema.Json };
+export const Event = Schema.TaggedUnion({
+  event: named,
+  ending: named,
+  ended: { reason: Reason },
+});
+type Event = typeof Event.Type;
+// Native answers use their own command metadata. One flow wake can carry several authors.
+export const Publication = Schema.Union([
+  Event,
+  Schema.Struct({ event: Event, metadata: Metadata }),
+]);
+type Publication = typeof Publication.Type;
+
+/** Buffer one checked copy. The successful answer owns the entire batch, including finish. */
+export const emit = <D extends Declaration, K extends keyof D["events"] & string>(
+  declaration: D,
+  name: K,
+  data: NoInfer<D["events"][K]["Type"]>,
+): Effect.Effect<void, never, Step> => publish(declaration, name, data);
+
+export const republish = (
+  declaration: Declaration,
+  name: string,
+  data: unknown,
+  metadata: Metadata,
+) => publish(declaration, name, data, metadata);
+
+const publish = (
+  declaration: Declaration,
+  name: string,
+  data: unknown,
+  metadata?: Metadata,
+): Effect.Effect<void, never, Step> =>
+  Effect.contextWith((context: Context.Context<Step>) =>
+    Effect.gen(function* () {
+      const buffer = bufferIn(context);
+      if (
+        buffer.body !== "step" ||
+        buffer.finish ||
+        (metadata !== undefined && !buffer.names.flow) ||
+        buffer.names.declaration !== declaration ||
+        !Object.hasOwn(declaration.events, name)
+      )
+        return yield* Effect.die(new Error("invalid publication"));
+      const field = declaration.events[name]!;
+      const codec = Schema.toCodecJson(field);
+      const strict = { onExcessProperty: "error" } as const;
+      const value = structuredClone(
+        yield* Schema.encodeUnknownEffect(codec, strict)(data).pipe(Effect.orDie),
+      );
+      yield* Schema.decodeUnknownEffect(Schema.Json)(value).pipe(Effect.orDie);
+      yield* Schema.decodeUnknownEffect(codec, strict)(value).pipe(Effect.orDie);
+      if (buffer.finish) return yield* Effect.die(new Error("step already finished"));
+      const final = isFinal(field);
+      const event: Event = { _tag: final ? "ending" : "event", name, data: value };
+      buffer.events.push(
+        metadata === undefined ? event : { event, metadata: structuredClone(metadata) },
+      );
+      if (final) buffer.finish = true;
+    }),
+  );
+
+/** A runtime outcome is available only to the installed flow handler. */
+export const propagate = (reason: typeof Reason.Type): Effect.Effect<void, never, Step> =>
+  Effect.contextWith((context: Context.Context<Step>) => {
+    const buffer = bufferIn(context);
+    if (buffer.body !== "step" || buffer.finish || !buffer.names.flow)
+      return Effect.die(new Error("invalid flow outcome"));
+    buffer.events.push({ _tag: "ended", reason });
+    buffer.finish = true;
+    return Effect.void;
+  });

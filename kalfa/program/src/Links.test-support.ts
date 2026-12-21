@@ -307,6 +307,10 @@ export const model = (graph: Graph): Seen => {
       }
       break;
     case "terminate":
+      if (spec.traps) {
+        read[x]?.push({ from: "app", reason: { _tag: "shutdown" } });
+      }
+
       after[x] = { _tag: "ended", reason: { _tag: "shutdown" } };
       ended.push([x, { _tag: "shutdown" }]);
       break;

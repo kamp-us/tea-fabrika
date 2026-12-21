@@ -476,14 +476,15 @@ const lease = (
   on: HostCommit.OnBranch | HostCommit.NewBranch,
 ): Result.Result<void, RefMoved | RefInTheWay> => {
   const ref = toRef(on.branch);
-  const at = Option.getOrUndefined(HashMap.get(store.branches, on.branch));
+  const where = HashMap.get(store.branches, on.branch);
+  const at = Option.getOrUndefined(where);
 
   return Match.valueTags(on, {
     OnBranch: ({ parent }) =>
-      at === parent ? Result.succeed(undefined) : Result.fail(new RefMoved({ ref })),
+      at === parent ? Result.succeed(undefined) : Result.fail(new RefMoved({ ref, at: where })),
     NewBranch: () => {
       if (at !== undefined) {
-        return Result.fail(new RefMoved({ ref }));
+        return Result.fail(new RefMoved({ ref, at: where }));
       }
 
       return Option.match(inTheWay(ref, [...HashMap.keys(store.branches)].map(toRef)), {
@@ -639,11 +640,10 @@ const openRequest = (
 
 const closeRequest = (
   host: Host,
-  { id, note }: WriteAsk<"close">,
-  at: DateTime.Utc,
+  { id }: WriteAsk<"close">,
 ): Result.Result<
   readonly [Host, ChangeRequest.Closed],
-  NoSuchChangeRequest | ChangeRequestEnded | HostRefused
+  NoSuchChangeRequest | ChangeRequestEnded
 > => {
   const held = HashMap.get(host.changeRequests, id);
 
@@ -656,20 +656,25 @@ const closeRequest = (
     return Result.fail(new ChangeRequestEnded({ id }));
   }
 
-  const closed =
-    each._tag === "Closed" ? each : new ChangeRequest.Closed({ ...each, _tag: "Closed" });
-  const next =
-    each === closed
-      ? host
-      : { ...host, changeRequests: HashMap.set(host.changeRequests, id, closed) };
+  if (each._tag === "Closed") return Result.succeed([host, each]);
 
-  return note === undefined
-    ? Result.succeed([next, closed])
-    : Result.map(comment(next, new Comment.OnChangeRequest({ id }), note, at), ([after]) => [
-        after,
-        closed,
-      ]);
+  const closed = new ChangeRequest.Closed({ ...each, _tag: "Closed" });
+
+  return Result.succeed([
+    { ...host, changeRequests: HashMap.set(host.changeRequests, id, closed) },
+    closed,
+  ]);
 };
+
+// A close note on its own: the request must be held, in any state, and it is never changed; the note is a comment on it.
+const noteRequest = (
+  host: Host,
+  { id, note }: WriteAsk<"closeNote">,
+  at: DateTime.Utc,
+): Result.Result<readonly [Host, Comment.Posted], NoSuchChangeRequest | HostRefused> =>
+  HashMap.has(host.changeRequests, id)
+    ? comment(host, new Comment.OnChangeRequest({ id }), note, at)
+    : Result.fail(new NoSuchChangeRequest({ id }));
 
 // A write as the rule makes it on the host as it is now: its answer and the host after it, or its own failure.
 type Rule<A, E> = (now: Host) => Result.Result<readonly [Host, A], E>;
@@ -844,9 +849,11 @@ export const layer = (
 ): Layer.Layer<
   | CodeHost.CodeHost
   | CodeHost.CommitWriter
+  | CodeHost.DeleteBranchWriter
   | CodeHost.CommentWriter
   | CodeHost.OpenWriter
   | CodeHost.CloseWriter
+  | CodeHost.CloseNoteWriter
   | CodeHost.PostCheckWriter
   | MemoryHost
 > =>
@@ -860,6 +867,27 @@ export const layer = (
           step(
             "commit",
             (now) => commit(now, ask),
+            (error) => error,
+          ),
+        ).pipe(Effect.flatMap(Effect.fromResult)),
+      );
+
+      const deletions = writerOf("deleteBranch", ({ repository, branch, expected }) =>
+        SubscriptionRef.modify(
+          cell,
+          step(
+            "deleteBranch",
+            (now) => {
+              const store = storeOf(now, repository);
+              const at = HashMap.get(store.branches, branch);
+              if (!Option.contains(at, expected))
+                return Result.fail(new RefMoved({ ref: toRef(branch), at }));
+              const branches = HashMap.remove(store.branches, branch);
+              return Result.succeed([
+                withStore(now, repository, { ...store, branches }),
+                undefined,
+              ] as const);
+            },
             (error) => error,
           ),
         ).pipe(Effect.flatMap(Effect.fromResult)),
@@ -886,10 +914,21 @@ export const layer = (
       );
 
       const closes = writerOf("close", (ask) =>
+        SubscriptionRef.modify(
+          cell,
+          step("close", (now) => closeRequest(now, ask), denied),
+        ).pipe(Effect.flatMap(Effect.fromResult)),
+      );
+
+      const notes = writerOf("closeNote", (ask) =>
         Effect.flatMap(DateTime.now, (at) =>
           SubscriptionRef.modify(
             cell,
-            step("close", (now) => closeRequest(now, ask, at), denied),
+            step(
+              "closeNote",
+              (now) => noteRequest(now, ask, at),
+              (error) => error,
+            ),
           ),
         ).pipe(Effect.flatMap(Effect.fromResult)),
       );
@@ -917,9 +956,11 @@ export const layer = (
         CodeHost.make(readsFrom(SubscriptionRef.get(cell)), settings),
       ).pipe(
         Context.add(CodeHost.CommitWriter, commits),
+        Context.add(CodeHost.DeleteBranchWriter, deletions),
         Context.add(CodeHost.CommentWriter, comments),
         Context.add(CodeHost.OpenWriter, opens),
         Context.add(CodeHost.CloseWriter, closes),
+        Context.add(CodeHost.CloseNoteWriter, notes),
         Context.add(CodeHost.PostCheckWriter, postChecks),
         Context.add(MemoryHost, new Controls({ cell, most: settings.most })),
       );

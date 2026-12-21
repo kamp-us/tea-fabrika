@@ -1,20 +1,30 @@
-import { type Effect, Schema } from "effect";
+import { Effect, type Result, Schema } from "effect";
 
+import type { Declaration, Fields, InvalidProgram } from "./declaration.ts";
+import type { Start } from "./process.ts";
 import type { Body, Message } from "./step.ts";
 import type { Policy } from "./supervise.ts";
 
 /** What a program is made of, with its types erased: the run is generic in none of them, since the public types carry them. */
 export interface Parts {
+  readonly declaration?: Declaration;
+  readonly committed?: Effect.Effect<void, unknown, unknown>;
   readonly name: string;
   /** The schema of the args a process is started with, kept so a host that sleeps saves them in their JSON form. A program with none has none. */
   readonly args: Schema.Top | undefined;
   /** The schema of the messages, kept so a message is saved in its JSON form. A program with no inputs has none. */
   readonly input: Schema.Top | undefined;
+  /** Original payload schemas for named inputs, before the host wraps each in a tagged message. */
+  readonly inputFields?: Fields;
   readonly init: ((given: object) => Effect.Effect<unknown, unknown, unknown>) | undefined;
   readonly step: Body | undefined;
   readonly output: ((given: object) => Effect.Effect<unknown, unknown, unknown>) | undefined;
   /** The schema of what the program shows, kept so a page decodes it and the code that writes `shown` entries encodes it. */
   readonly outputs: Schema.Top | undefined;
+  /** Checks decoded args before a host can lose fields while encoding them. */
+  readonly checkArgs?: (args: Args, argumentCount?: number) => Result.Result<void, InvalidProgram>;
+  /** The checks a declared entry needs before a life starts or resumes. */
+  readonly prepare?: ((start: Start) => Effect.Effect<void, InvalidProgram>) | undefined;
 }
 
 const registry = new WeakMap<object, Parts>();
@@ -82,3 +92,26 @@ export const messagesOf = (parts: Parts) => {
       Schema.decodeUnknownEffect(codec)(json),
   };
 };
+
+/** Freeze the start's wire value before admission. Init and every restart see only the round trip. */
+export const snapshot = Effect.fnUntraced(function* (
+  parts: Parts,
+  child: { readonly args?: unknown },
+) {
+  const supplied = Object.hasOwn(child, "args");
+  if (parts.checkArgs !== undefined)
+    yield* Effect.fromResult(parts.checkArgs(child.args, supplied ? 1 : 0));
+  if (parts.args === undefined) {
+    if (supplied) return yield* Effect.die(new TypeError("unexpected arguments"));
+    return { value: undefined, fields: {} };
+  }
+  if (!supplied) return yield* Effect.die(new TypeError("missing arguments"));
+  const codec = Schema.toCodecJson(parts.args);
+  const encoded = yield* Schema.encodeUnknownEffect(codec, { onExcessProperty: "error" })(
+    child.args,
+  );
+  const json = yield* Schema.decodeUnknownEffect(Schema.Json)(encoded);
+  const args = structuredClone(json);
+  const value = yield* Schema.decodeUnknownEffect(codec)(structuredClone(args));
+  return { value, fields: { args } };
+});

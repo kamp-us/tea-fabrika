@@ -1,0 +1,48 @@
+{
+  "$schema": "../../node_modules/oxlint/configuration_schema.json",
+  "extends": ["../../.oxlintrc.json"],
+  "ignorePatterns": ["**/fixtures/**", "**/experiments/results/**", ".claude/**"],
+  "overrides": [
+    {
+      "files": ["src/Webhook.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "**",
+                  "!effect",
+                  "*/**",
+                  "!effect/crypto",
+                  "!effect/http",
+                  "!./internal/span.ts"
+                ],
+                "caseSensitive": true,
+                "message": "Webhook verification imports only Effect and the shared span helper."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/internal/span.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["**", "!effect", "*/**"],
+                "caseSensitive": true,
+                "message": "The shared span helper imports only Effect."
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -9,6 +9,7 @@
     "./memory": "./src/Memory.ts",
     "./test": "./src/Test.ts",
     "./ledger": "./src/MembershipLedger.ts",
+    "./program": "./src/Program.ts",
     "./cli": "./src/cli.ts",
     "./package.json": "./package.json"
   },
@@ -20,6 +21,7 @@
   "dependencies": {
     "@kalfa/diagnostics": "workspace:*",
     "@kalfa/ledger": "workspace:*",
+    "@kalfa/program": "workspace:*",
     "@noble/curves": "2.4.0",
     "@noble/hashes": "2.4.0",
     "@scure/bip39": "2.4.0"

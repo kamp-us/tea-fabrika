@@ -10,9 +10,11 @@ gave no reason to pay for more.
 ```ts
 const Ci = Program.make("ci", {
   args: { ticket: Schema.Int },
-  inputs: { check: Schema.Struct({ head: Commit }) },
+  inputs: { check: Schema.Struct({ head: Commit }).annotate({ actions: [] }) },
   events: { passed: Schema.Struct({ head: Commit }) },
   outputs: { runs: Schema.Finite },
+  startup: { actions: [] },
+  needs: [],
 });
 ```
 
@@ -35,4 +37,6 @@ const Ci = Program.make("ci", {
   beside the handlers is not designed here.
 - The form has no place of its own for a fact about one input or event. If one is ever needed, a Schema can carry it as
   an annotation without changing the shape.
-- This rewrites a shipped API, as 3588 already said, and is not built.
+- The four-map form ships alongside the callable forms. `Program.inspect` reads the declaration, and
+  `Program.bind` checks it against its implementation to produce a callable program.
+  [The entry](https://github.com/kamp-us/tea-fabrika/issues/3799) supplies the planned startup actions and service requirements.

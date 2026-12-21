@@ -1,5 +1,5 @@
 interface:
   display_name: "Chief Of Staff"
-  short_description: "Delegate the work to fresh subagents and leave a handoff on the cloud lead log"
+  short_description: "Find and coordinate current work through fresh subagents"
 policy:
   allow_implicit_invocation: false

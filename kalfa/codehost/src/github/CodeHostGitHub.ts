@@ -96,6 +96,7 @@ type Services =
   | CodeHost.CommentWriter
   | CodeHost.OpenWriter
   | CodeHost.CloseWriter
+  | CodeHost.CloseNoteWriter
   | CodeHost.PostCheckWriter;
 
 type HostError = HostUnavailable | HostRefused | HostUnreadable;
@@ -301,7 +302,13 @@ const reads = (ask: Ask, guard: Guard): Read.Reads => ({
         ),
         Effect.mapError(readError),
         Effect.flatMap((found) =>
-          Effect.transposeOption(Option.map(found, (pull) => changeRequest(id.repository, pull))),
+          Effect.transposeOption(
+            Option.map(found, (pull) =>
+              hasBase(id.repository, pull)
+                ? changeRequest(id.repository, pull)
+                : Effect.fail(new HostUnreadable({ cause: Redacted.make(pull) })),
+            ),
+          ),
         ),
       ),
     ),
@@ -440,10 +447,10 @@ const hosting = (
           ),
           Context.add(
             CodeHost.CloseWriter,
-            writerOf("close", ({ id, note }) =>
+            writerOf("close", ({ id }) =>
               Effect.andThen(
                 guard(id.repository, ["close"]),
-                ask(ChangeRequestWrites.close(id, note)),
+                ask(ChangeRequestWrites.close(id)),
               ).pipe(
                 Effect.mapError((error) => {
                   if (error._tag === "MissingPull")
@@ -452,6 +459,21 @@ const hosting = (
                     return new ChangeRequestEnded({ id, cause: error.cause });
                   return error;
                 }),
+              ),
+            ),
+          ),
+          Context.add(
+            CodeHost.CloseNoteWriter,
+            writerOf("closeNote", ({ id, note }) =>
+              Effect.andThen(
+                guard(id.repository, ["close"]),
+                ask(ChangeRequestWrites.note(id, note)),
+              ).pipe(
+                Effect.mapError((error) =>
+                  error._tag === "MissingPull"
+                    ? new NoSuchChangeRequest({ id, cause: error.cause })
+                    : error,
+                ),
               ),
             ),
           ),
@@ -481,7 +503,7 @@ const hosting = (
   );
 
 /**
- * Code hosting over `@kalfa/github`'s client, with the settings the core reads: the reads and the open, close, check, commit and comment writers.
+ * Code hosting over `@kalfa/github`'s client, with the settings the core reads: the reads and the open, close, close note, check, commit and comment writers.
  * It sends with whatever login the `GitHub` service has.
  *
  * **Details**
@@ -505,8 +527,10 @@ const hosting = (
  * of the pull request's own repository carries the asked path; any other, GitHub's `nameWithOwner`. Any `null` in the answer, or a node
  * that is not the one asked, is `HostUnreadable`.
  *
- * Closing reads the pull before updating it and skips the update if it is already closed. A note failure after a successful
- * update is `WriteMayHaveApplied`, because the pull has changed; the update and note are not atomic.
+ * Closing reads the pull before updating it and skips the update if it is already closed. It posts nothing.
+ * A close note on its own is one `POST /repos/{owner}/{repo}/issues/{issue_number}/comments` under the `close` action: it never reads
+ * or updates the pull. Its 404 is `NoSuchChangeRequest`; a 5xx, no answer to a post that left, and an answer that is not GitHub's 201
+ * with a comment are `WriteMayHaveApplied`; any other failure maps as a comment's does.
  * Posting a check finds its exact name on the requested commit, then creates or updates one run. An uncertain reply is not retried.
  *
  * A comment reads its target first, on the pulls route for a change request and on the issues route for an issue, and then posts
@@ -547,14 +571,18 @@ type TokenAnswer = typeof Answer.Type;
 /**
  * The repositories a token opens, as GitHub wrote them. No list is `"all"` only when GitHub says so. One name that is the asked path
  * but for letter case is `HostRefused` `letter_case`: GitHub finds a repository in any case, and Code hosting's paths are exact text.
+ * With exactly one repository listed, its GitHub id goes beside it.
  */
 const repositoriesOf = (
   asked: RepositoryPath,
   answer: TokenAnswer,
-): Effect.Effect<AccessGrant.Answer["repositories"], HostRefused | HostUnreadable> => {
+): Effect.Effect<
+  Pick<AccessGrant.Answer, "repositories" | "repositoryId">,
+  HostRefused | HostUnreadable
+> => {
   if (answer.repositories === undefined) {
     return answer.repository_selection === "all"
-      ? Effect.succeed("all")
+      ? Effect.succeed({ repositories: "all" })
       : Effect.fail(new HostUnreadable({}));
   }
 
@@ -570,7 +598,14 @@ const repositoriesOf = (
     return refuse("letter_case");
   }
 
-  return Schema.decodeUnknownEffect(Schema.Array(RepositoryPath))(names).pipe(
+  // GitHub's own number goes with the one repository the answer lists; with two or more, the core refuses the grant anyway.
+  const ids = answer.repositories.map((each) => each.id);
+  return Schema.decodeUnknownEffect(
+    Schema.Struct({
+      repositories: Schema.Array(RepositoryPath),
+      repositoryId: Schema.optionalKey(AccessGrant.RepositoryId),
+    }),
+  )({ repositories: names, ...(ids.length === 1 ? { repositoryId: ids[0] } : {}) }).pipe(
     Effect.mapError((cause) => new HostUnreadable({ cause: Redacted.make(cause) })),
   );
 };
@@ -681,7 +716,7 @@ const give =
           const actions = yield* Effect.fromOption(opened(answer.permissions)).pipe(
             Effect.mapError(() => new HostUnreadable({})),
           );
-          const repositories = yield* repositoriesOf(asked.repository, answer);
+          const listed = yield* repositoriesOf(asked.repository, answer);
           // A JWT reaches only the App's own routes, so the bot is read with the token just given.
           const bot = yield* GitHub.call(
             User,
@@ -695,7 +730,7 @@ const give =
 
           return {
             account,
-            repositories,
+            ...listed,
             actions,
             expires: answer.expires_at,
             secret: answer.token,
@@ -768,4 +803,24 @@ export const repositoryVariables = (
   Layer.effect(
     CodeHost.RepositoryVariables,
     GitHub.GitHub.use((github) => Effect.succeed(RepositoryVariables.scoped(grant, github))),
+  );
+
+/** Opt in separately. The push grant must still be live at the read and again at DELETE. */
+export const branchDeletion = (
+  grant: AccessGrant.AccessGrant,
+): Layer.Layer<CodeHost.DeleteBranchWriter, never, GitHub.GitHub> =>
+  Layer.effect(
+    CodeHost.DeleteBranchWriter,
+    Effect.map(GitHub.GitHub, (service) => {
+      const github = sendWith(grant, {
+        poll: service.poll,
+        send: (request) => service.send({ ...request, singleAttempt: true }),
+      });
+      const guard = guarded(grant);
+      return writerOf("deleteBranch", ({ repository, branch, expected }) =>
+        Commit.deleteBranch(repository, branch, expected, guard(repository, ["push"])).pipe(
+          Effect.provideService(GitHub.GitHub, github),
+        ),
+      );
+    }),
   );

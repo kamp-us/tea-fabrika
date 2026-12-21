@@ -621,7 +621,7 @@ export const gateProbes = (a: AFixture & { readonly s: Summons }): ReadonlyArray
   const kinds: ReadonlyArray<readonly [string, number]> = [
     ["window", N.W],
     ["agent", N.A],
-    ["hands", N.H],
+    ["computer", N.H],
     ["command", N.C],
     ["recovery", N.S],
   ];

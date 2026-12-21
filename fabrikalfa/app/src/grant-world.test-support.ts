@@ -1,7 +1,9 @@
 import * as GitHubTest from "@kalfa/github/test";
 import {
+  defaults,
   type Entry,
   type Failure,
+  LedgerMiddleware,
   type Refusal,
   RemoteLedger,
   Revision,
@@ -13,6 +15,7 @@ import { RelationshipStore } from "@kalfa/permissions";
 import { Secrets } from "@kalfa/secrets";
 import * as CloudflareStore from "@kalfa/secrets/cloudflare";
 import * as SecretsLedger from "@kalfa/secrets/ledger";
+import { BuildStamp, buildLayer } from "@kalfa/telemetry/ledger";
 import {
   Cause,
   Effect,
@@ -36,6 +39,7 @@ import {
   HttpServerResponse,
 } from "effect/http";
 
+import * as BotWriteGate from "./BotWriteGate.ts";
 import { type Seen, seenBy } from "./github-answers.test-support.ts";
 import * as Grant from "./Grant.ts";
 import { Commit } from "./Health.ts";
@@ -45,10 +49,13 @@ import * as Relationships from "./Relationships.ts";
 import * as Routes from "./Routes.ts";
 import * as Settings from "./Settings.ts";
 
-/** How a law's ledger fails: at the k-th append of the run, unreachable or refusing the entry as too big. */
+/**
+ * How a law's ledger fails: at the k-th append of the run, unreachable before keeping, refusing the entry as too big, or keeping it and
+ * losing the reply (`LostReply`: the entry is kept, the caller sees `Unreachable`).
+ */
 export interface Breaks {
   readonly at: number;
-  readonly as: "Unreachable" | "TooBig";
+  readonly as: "Unreachable" | "TooBig" | "LostReply";
 }
 
 /** One ask's world: the settings file's text, the Worker's env, GitHub's answers and the ledger's break, if any. */
@@ -58,6 +65,8 @@ export interface World {
   readonly answers: ReadonlyArray<GitHubTest.Answer>;
   readonly breaks?: Breaks;
   readonly mapLedger?: (inner: RemoteLedger["Service"]) => Effect.Effect<RemoteLedger["Service"]>;
+  /** A ledger kept from an earlier run, so a law can reopen the project over what it kept. A fresh one when left out. */
+  readonly ledger?: RemoteLedger["Service"];
   readonly mapClient?: (inner: HttpClient.HttpClient) => HttpClient.HttpClient;
 }
 
@@ -89,6 +98,12 @@ const counted = (
       if (breaks === undefined || count.n !== breaks.at) {
         return inner.append(stream, id, entry, options);
       }
+      if (breaks.as === "LostReply") {
+        return Effect.andThen(
+          inner.append(stream, id, entry, options),
+          Effect.fail(new Unreachable({ cause: Redacted.make("the law lost the reply") })),
+        );
+      }
       const broken: Refusal | Failure =
         breaks.as === "Unreachable"
           ? new Unreachable({ cause: Redacted.make("the law broke the ledger") })
@@ -101,13 +116,20 @@ const decodeBody = Schema.decodeUnknownSync(Schema.toCodecJson(GrantRecord));
 
 const decodeRecord = (entry: Entry): Kept => decodeBody(entry.body);
 
-/** Every entry the ledger holds, stream by stream. */
+/** Every entry the ledger holds, in the order it kept them across its streams. */
 const everything = (ledger: RemoteLedger["Service"]) =>
   ledger.streams("").pipe(
     Stream.flatMap((stream) => ledger.read(stream, Revision.make(0))),
     Stream.runCollect,
     Effect.orDie,
+    Effect.map((all) => all.toSorted((a, b) => a.position - b.position)),
   );
+
+/** A ledger as the Worker's Ledger object keeps one: with the bot write gate, the one admission list `worker.ts` uses. */
+export const freshLedger: Effect.Effect<RemoteLedger["Service"]> = Effect.provide(
+  RemoteLedger,
+  MemoryLedger.layer(defaults, BotWriteGate.admissions).pipe(Layer.provide(BotWriteGate.layer)),
+);
 
 /** What a program in the world may need. */
 type Needs =
@@ -152,18 +174,24 @@ export const within = <A>(
       logs.push(JSON.stringify(entry));
     });
 
-    const memory = yield* Effect.provide(RemoteLedger, MemoryLedger.layer());
+    const memory = world.ledger ?? (yield* freshLedger);
     const observed = counted(memory, world.breaks, count);
-    const ledger = Layer.succeed(
-      RemoteLedger,
-      yield* world.mapLedger?.(observed) ?? Effect.succeed(observed),
+    // Every append is stamped with the Worker's build, as `LedgerWriter.start` stamps it.
+    const ledger = LedgerMiddleware.wrapRemote(BuildStamp).pipe(
+      Layer.provide([
+        Layer.succeed(RemoteLedger, yield* world.mapLedger?.(observed) ?? Effect.succeed(observed)),
+        buildLayer({ revision: COMMIT, version: "0.0.0" }),
+      ]),
     );
     const settings = settingsLayer(world.file);
     const reads = { n: 0 };
     const relationships = Layer.effect(
       RelationshipStore,
       Effect.map(Effect.service(RelationshipStore), (store) =>
-        RelationshipStore.of({ read: Effect.suspend(() => ((reads.n += 1), store.read)) }),
+        RelationshipStore.of({
+          ...store,
+          read: Effect.suspend(() => ((reads.n += 1), store.read)),
+        }),
       ),
     ).pipe(
       Layer.provide(

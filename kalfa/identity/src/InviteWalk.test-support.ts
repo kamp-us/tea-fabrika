@@ -119,7 +119,7 @@ const nextInviteMove = (
         ? accept(
             device,
             target.n,
-            OWN_KINDS.find((kind) => kind !== brought.kind) ?? "hands",
+            OWN_KINDS.find((kind) => kind !== brought.kind) ?? "computer",
             undefined,
           )
         : accept(device, target.n, brought.kind, fresh + 1);

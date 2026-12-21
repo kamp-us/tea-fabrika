@@ -1,4 +1,4 @@
-import { StoreRefusedError } from "@demlik/tea";
+import { deliveryIdOf, owed, StoreRefusedError } from "@demlik/tea";
 import { Cmd, run, type StoreFailed } from "@demlik/tea/effect";
 import {
   Cause,
@@ -17,10 +17,22 @@ import { SecureRandom } from "effect/crypto";
 import { Journal, type Opened } from "../Journal.ts";
 import type { HasInit } from "../Program.ts";
 import { DeliveryId, type Metadata, Step } from "../Step.ts";
+import { prepare, definitionsOf, failureOf, replyOf } from "./deferred.ts";
 import { type Encoded, isDelivery, isEncoded, mint } from "./delivery.ts";
 import { type Feed, feedOf } from "./feed.ts";
 import { lifeOn, storeFor } from "./journal.ts";
-import { type Answered, arrival, cursorOf, dropped, Fired, logged, machine } from "./machine.ts";
+import {
+  type Part,
+  type Input,
+  Handoff,
+  Ignored,
+  arrival,
+  cursorOf,
+  dropped,
+  Fired,
+  logged,
+  machine,
+} from "./machine.ts";
 import { type Args, given, messagesOf, type Parts } from "./parts.ts";
 import { Pid } from "./schemas.ts";
 import { type Hooks, rawHooks, type Self } from "./self.ts";
@@ -80,6 +92,7 @@ export const mintPid: Effect.Effect<Pid> = Effect.sync(() => Pid.make(SecureRand
 interface LifeOf {
   readonly self: Self;
   readonly ready: Effect.Effect<void>;
+  readonly resume?: ((revision: number) => void) | undefined;
   readonly link: Tracer.AnySpan | undefined;
 }
 
@@ -143,25 +156,35 @@ const storeDefect = (failure: StoreFailed): Effect.Effect<never> => {
   );
 };
 
+export interface Start {
+  readonly args: Args;
+  readonly hasArgs: boolean;
+  /** For a callable start, the actual arity, including an explicitly passed undefined. */
+  readonly argumentCount?: number;
+}
+
 /**
  * One process of a program, as a stream: it opens its own place in the journal under its process name, pumps its input into its feed, mints
  * its one life's pid, and lives that life on the place (`runLife`). A raw run call's name is its program's.
  */
 export const runProcess = (
   parts: Parts,
-  options: { readonly args: Args; readonly hasArgs: boolean },
+  options: Start,
   input: Stream.Stream<unknown, unknown, unknown>,
   hooks: Hooks = rawHooks(parts.name),
 ): Stream.Stream<Labelled, unknown, unknown> =>
   Stream.unwrap(
     Effect.gen(function* () {
+      yield* parts.prepare?.(options) ?? Effect.void;
       const opened = yield* Effect.flatMap(Journal, (journal) => journal.open(hooks.journal));
       const feed = yield* feedOf(input);
       const pid = yield* Effect.tap(mintPid, hooks.begin);
 
-      return runLife(parts, options, opened, feed, {
+      const prepared = parts.prepare === undefined ? parts : { ...parts, prepare: undefined };
+      return runLife(prepared, options, opened, feed, {
         self: { name: hooks.name, pid },
         ready: hooks.ready(pid),
+        resume: hooks.resume,
         link: hooks.link,
       });
     }),
@@ -176,8 +199,10 @@ export interface Life {
   readonly recovered: Effect.Effect<ReadonlyArray<Labelled>, unknown, unknown>;
   /** One message of the input, plain, a delivery or an encoded delivery, as one step, and what its end shows. */
   readonly handle: (value: unknown) => Effect.Effect<ReadonlyArray<Labelled>, unknown, unknown>;
-  /** Every timer due by the `Clock`, earliest first, each one step, and what their ends show. */
-  readonly fireDue: Effect.Effect<ReadonlyArray<Labelled>, unknown, unknown>;
+  /** Pull after recovery or an input. Each pull settles one local answer or due timer before starting another. */
+  readonly pending: Stream.Stream<ReadonlyArray<Labelled>, unknown, unknown>;
+  /** The final delivery id from the committed answer, even after a replay. */
+  readonly finished: () => DeliveryId | undefined;
   /** The earliest timer's point, in epoch millis, if any. */
   readonly earliest: () => Option.Option<number>;
   /** The last inbox revision the Model took: 0 when it took none. */
@@ -201,15 +226,31 @@ export interface Life {
  */
 export const bootLife = (
   parts: Parts,
-  options: { readonly args: Args; readonly hasArgs: boolean },
+  options: Start,
   opened: Opened,
   lived: Omit<LifeOf, "link">,
 ): Effect.Effect<Life, unknown, unknown> =>
   Effect.gen(function* () {
-    const names = new Names(parts.name);
+    yield* parts.prepare?.(options) ?? Effect.void;
+    const names = new Names(parts.name, parts.declaration, parts.committed !== undefined);
     const life = lifeOn(opened);
     const extras = given(options.args, options.hasArgs);
+    const definitions = definitionsOf(parts);
     const messages = messagesOf(parts);
+    type Command = ReturnType<typeof Handoff>;
+    const waiting = new Map<string, { cmd: Command; answerTo: number }>();
+    const local: Array<{ cmd: Command; failure: Schema.Json }> = [];
+    // A recovered step may finish a hand-off itself. Boot must not resend that use twice.
+    const attempted = new Set<string>();
+
+    const handoff = (cmd: Command, ctx: unknown) =>
+      Effect.sync(() => {
+        const answerTo = deliveryIdOf(ctx);
+        if (answerTo === undefined) throw new Error("hand-off has no delivery");
+        waiting.set(cmd.request.token.id, { cmd, answerTo });
+        if (cmd.failure !== undefined) local.push({ cmd, failure: cmd.failure });
+        return owed();
+      });
     // How the last step ended: well, or with a typed error it reported, each with its delivery; or it died with this `Cause`.
     let ended:
       | { readonly _tag: "ok"; readonly delivery: StepDelivery }
@@ -239,7 +280,7 @@ export const bootLife = (
      * none, so it reads nothing. Every run is logged, so a cell with no `Cmd.answers` is a defect.
      */
     const usesFor = (id: DeliveryId, ctx: unknown): Effect.Effect<Uses> => {
-      const answers = Cmd.answers<Answered>(ctx);
+      const answers = Cmd.answers<Part>(ctx);
 
       if (answers === undefined) {
         return Effect.die(
@@ -254,7 +295,7 @@ export const bootLife = (
               const read = logged.state.safeParse(raw);
 
               return read.success
-                ? Effect.succeed<ReadonlyArray<Answered>>(read.data.answers[id] ?? [])
+                ? Effect.succeed<ReadonlyArray<Part>>(read.data.answers[id] ?? [])
                 : Effect.die(
                     new Error(
                       `program ${parts.name}: the saved Model does not fit, so step ${id} has no answers`,
@@ -262,12 +303,15 @@ export const bootLife = (
                   );
             },
           )
-        : Effect.succeed<ReadonlyArray<Answered>>([]);
+        : Effect.succeed<ReadonlyArray<Part>>([]);
 
       return Effect.map(
         saved,
         (found) =>
-          new Uses(parts.name, id, found, (answered) => answers.save(answered, answered.use)),
+          new Uses(parts.name, id, found, definitions, (answer, part) => {
+            if (booting && answer._tag === "requested") attempted.add(answer.token.id);
+            return answers.save(answer, part);
+          }),
       );
     };
 
@@ -284,6 +328,7 @@ export const bootLife = (
         readonly metadata: Metadata;
         readonly states: Readonly<Record<string, Schema.Json>>;
         readonly link?: Link;
+        readonly request?: Link;
       },
       ctx: unknown,
     ) => {
@@ -310,7 +355,7 @@ export const bootLife = (
             extras,
             { message: cmd.message, states: cmd.states, delivery, uses, self: lived.self },
             messages.read,
-            { span: "program.step", recovered: again, link: cmd.link },
+            { span: "program.step", recovered: again, link: cmd.link, request: cmd.request },
           ),
         ),
         Effect.flatMap((exit) => {
@@ -379,7 +424,7 @@ export const bootLife = (
           runFailed = true;
         }
       },
-      interpret: { step, init },
+      interpret: { step, init, handoff },
     });
 
     const live = yield* booted.ready.pipe(
@@ -404,8 +449,6 @@ export const bootLife = (
       return yield* classify(parts.name, bootEnd.cause);
     }
 
-    yield* lived.ready;
-
     /** What the program shows of the Model as it stands: none for a program with no outputs. */
     const present = Effect.suspend((): Effect.Effect<Option.Option<unknown>, unknown, unknown> => {
       const output = parts.output;
@@ -414,7 +457,7 @@ export const bootLife = (
         return Effect.succeedNone;
       }
 
-      const buffer = new StepBuffer(names, live.getState().states, false);
+      const buffer = new StepBuffer(names, live.getState().states, "outputs");
 
       return output(extras).pipe(
         Effect.provideContext(bufferContext(buffer)),
@@ -423,6 +466,17 @@ export const bootLife = (
       );
     });
 
+    // A cut after the save can leave a committed dispatch without its receipt.
+    // At boot repeat the same saved intent before admitting another step.
+    const committed = Effect.suspend(() =>
+      parts.committed === undefined
+        ? Effect.void
+        : parts.committed.pipe(
+            Effect.provideContext(
+              bufferContext(new StepBuffer(names, live.getState().states, "outputs")),
+            ),
+          ),
+    );
     /** What a step that ended well shows: the output of the Model it left, with the step's delivery id. */
     const outputs = (
       answers: DeliveryId,
@@ -450,8 +504,10 @@ export const bootLife = (
 
       switch (last._tag) {
         case "ok":
-          return outputs(last.delivery.id);
+          return Effect.andThen(committed, outputs(last.delivery.id));
         case "refused":
+          // A lost confirmation can replay a successful last step. Its saved answer still owns the output.
+          if (live.getState().finished === last.delivery.id) return outputs(last.delivery.id);
           return Effect.succeed([
             { _tag: "refused", answers: last.delivery.id, cause: last.cause } as const,
           ]);
@@ -479,23 +535,42 @@ export const bootLife = (
         arrival(parts.name, value.json, value.id, value.metadata, value.link, value.inbox),
       );
 
-    /** One message of the input, as one step, and what its end shows. */
+    /** Admission settles exactly the command this life saw. The message supplies neither the
+     * internal delivery number nor the span of the step that requested the work. */
+    const admit = Effect.fnUntraced(function* (message: Input) {
+      const reply = replyOf(definitions, message.message);
+      const matching = reply === undefined ? undefined : waiting.get(reply.payload.token.id);
+      if (reply !== undefined) {
+        if (matching === undefined || matching.cmd.request.tool !== reply.payload.token.tool) {
+          if (message.inbox !== undefined) {
+            yield* live
+              .dispatch(Ignored.make({ inbox: message.inbox }))
+              .pipe(Effect.catchTag("StoreFailed", storeDefect), Effect.orDie);
+          }
+          return [];
+        }
+        yield* Schema.decodeUnknownEffect(Schema.toCodecJson(reply.tool.answer))(
+          reply.payload,
+        ).pipe(Effect.orDie);
+      }
+      handed.set(message.id, message.metadata);
+      const sent =
+        matching === undefined
+          ? live.dispatch(message)
+          : live.dispatch(Handoff.ok(matching.cmd, message, yield* Clock.currentTimeMillis), {
+              answerTo: matching.answerTo,
+            });
+      yield* sent.pipe(
+        Effect.catchTag("StoreFailed", storeDefect),
+        Effect.orDie,
+        Effect.ensuring(Effect.sync(() => handed.delete(message.id))),
+      );
+      if (matching !== undefined) waiting.delete(matching.cmd.request.token.id);
+      return yield* settle();
+    });
+
     const handle = (value: unknown) =>
-      Effect.gen(function* () {
-        const message = yield* isEncoded(value) ? arriveEncoded(value) : arrivePlain(value);
-
-        handed.set(message.id, message.metadata);
-
-        yield* live
-          .dispatch(message)
-          .pipe(
-            Effect.catchTag("StoreFailed", storeDefect),
-            Effect.orDie,
-            Effect.ensuring(Effect.sync(() => handed.delete(message.id))),
-          );
-
-        return yield* settle();
-      });
+      (isEncoded(value) ? arriveEncoded(value) : arrivePlain(value)).pipe(Effect.flatMap(admit));
 
     /**
      * One due timer, as one step on its `Timeout`, saved through the program's own codec: a program that does not take a `Timeout` dies here.
@@ -526,20 +601,62 @@ export const bootLife = (
         return yield* settle();
       });
 
-    /** Every timer due by the `Clock`, earliest first, each one step. The `Clock` is read again before each, so none fires early. */
-    const fireDue = Effect.gen(function* () {
-      const shown: Array<Labelled> = [];
-
-      for (;;) {
-        const [next] = due(live.getState().timers ?? [], yield* Clock.currentTimeMillis);
-
-        if (next === undefined) {
-          return shown;
+    // A retry may send outside work. Resolve every surviving command against this program
+    // and decode its parameters before the first resend. A fresh use never enters this list.
+    const retries: Array<{ cmd: Command; run: Effect.Success<ReturnType<typeof prepare>> }> = [];
+    const prepareRetries = Effect.gen(function* () {
+      for (const { cmd } of waiting.values()) {
+        const { request } = cmd;
+        const tool = definitions.get(request.tool)?.tool;
+        if (tool === undefined || request.token.tool !== tool.name) {
+          return yield* Effect.die(new Error("missing deferred tool " + request.tool));
         }
-
-        shown.push(...(yield* fire(next)));
+        if (attempted.has(request.token.id)) continue;
+        const run = yield* prepare(parts.name, tool, request);
+        if (cmd.failure === undefined) retries.push({ cmd, run });
       }
+      attempted.clear();
     });
+
+    // The driver writes the preceding step's end before pulling again. A later answer or
+    // retry can die without swallowing any end the journal has already confirmed.
+    // A recovering registry must reject a missing doer before publishing a new pid.
+    // Only prepare its saved calls here. They still run in the ordinary pull order.
+    const finished = () => live.getState().finished;
+    let firstPull = lived.resume === undefined;
+    if (!firstPull && finished() === undefined) yield* prepareRetries;
+    const pending = Stream.fromEffectRepeat(
+      Effect.gen(function* () {
+        if (finished() !== undefined) return yield* Cause.done();
+        if (firstPull) {
+          yield* prepareRetries;
+          firstPull = false;
+        }
+        for (;;) {
+          const next = local.shift();
+          if (next !== undefined) {
+            const token = next.cmd.request.token;
+            const json = failureOf(definitions, token, next.failure);
+            const decoded = yield* messages.read(json).pipe(Effect.orDie);
+            const message = yield* messages.save(decoded).pipe(Effect.orDie);
+            const input = yield* arrival(parts.name, message, "answer:" + token.id, {});
+            return yield* admit(input);
+          }
+          const retry = retries.shift();
+          if (retry !== undefined) {
+            const failure = yield* retry.run;
+            if (failure !== undefined) local.push({ cmd: retry.cmd, failure });
+            continue;
+          }
+          const [timer] = due(live.getState().timers ?? [], yield* Clock.currentTimeMillis);
+          if (timer === undefined) return yield* Cause.done();
+          return yield* fire(timer);
+        }
+      }),
+    );
+    lived.resume?.(cursorOf(live.getState()));
+    yield* lived.ready;
+    if (recovered === 0) yield* committed;
 
     // A step run again at boot shows its end once, the first time it is asked.
     let shownRecovered = recovered === 0;
@@ -555,8 +672,10 @@ export const bootLife = (
         return settle();
       }),
       handle,
-      fireDue,
-      earliest: () => earliest(live.getState().timers ?? []),
+      pending,
+      finished,
+      earliest: () =>
+        finished() === undefined ? earliest(live.getState().timers ?? []) : Option.none(),
       cursor: () => cursorOf(live.getState()),
       present,
     } satisfies Life;
@@ -570,7 +689,7 @@ export const bootLife = (
  */
 export const runLife = (
   parts: Parts,
-  options: { readonly args: Args; readonly hasArgs: boolean },
+  options: Start,
   opened: Opened,
   feed: Feed,
   lived: LifeOf,
@@ -594,21 +713,19 @@ export const runLife = (
         yield* FiberHandle.run(sleeper, Effect.andThen(Effect.sleep(wait), feed.wake));
       });
 
-      /** What the life shows after a step: the step's own end, then each due timer's, and it sleeps again. */
-      const then = (shown: ReadonlyArray<Labelled>) =>
-        Effect.map(life.fireDue, (fired) => [...shown, ...fired]).pipe(Effect.tap(arm));
+      /** Emit this step before pulling any of the work it started, then arm the next timer. */
+      const then = (step: Life["recovered"]) =>
+        Stream.fromEffect(step).pipe(
+          Stream.concat(life.pending),
+          Stream.concat(Stream.fromEffectDrain(arm)),
+        );
 
-      // A step run again at boot shows its end first; then the timers that fell due while the process was down, before any new message.
-      const first = Stream.fromEffect(Effect.flatMap(life.recovered, then));
-
-      const taken = Stream.fromPull(
-        Effect.succeed(Effect.map(feed.take, (event) => [event] as const)),
+      const first = then(life.recovered);
+      const taken = Stream.fromEffectRepeat(
+        Effect.suspend(() => (life.finished() === undefined ? feed.take : Cause.done())),
       ).pipe(
-        Stream.mapEffect((event) =>
-          Effect.flatMap(
-            event._tag === "message" ? life.handle(event.value) : Effect.succeed([]),
-            then,
-          ),
+        Stream.flatMap((event) =>
+          then(event._tag === "message" ? life.handle(event.value) : Effect.succeed([])),
         ),
       );
 

@@ -1,0 +1,63 @@
+import { NodeServices } from "@effect/platform-node";
+import { Setting, SettingGroup } from "@kalfa/config";
+import * as Transport from "@kalfa/transport/Settings";
+import { Duration, Effect, Schema, Layer } from "effect";
+
+import { storage } from "./ProjectFile.ts";
+
+const group = SettingGroup.make(
+  "kalfa",
+  ...Transport.all,
+  Setting.make("project.authority-life", Setting.DurationText).pipe(
+    Setting.withDefault("520 weeks"),
+    Setting.withDescription("How long a new project authority lasts."),
+    Setting.files(["user"]),
+  ),
+  Setting.make("project.certificate-life", Setting.DurationText).pipe(
+    Setting.withDefault("12 weeks"),
+    Setting.withDescription("How long a project server certificate lasts."),
+    Setting.files(["user"]),
+  ),
+  Setting.make("project.renew-before", Setting.DurationText).pipe(
+    Setting.withDefault("1 week"),
+    Setting.withDescription("How early to replace the server certificate."),
+    Setting.files(["user"]),
+  ),
+  Setting.make("project.retry-after", Setting.DurationText).pipe(
+    Setting.withDefault("1 second"),
+    Setting.withDescription("How long to wait before the first reconnect."),
+    Setting.files(["user"]),
+  ),
+  Setting.make("project.retry-limit", Setting.DurationText).pipe(
+    Setting.withDefault("30 seconds"),
+    Setting.withDescription("How long to wait between later reconnects."),
+    Setting.files(["user"]),
+  ),
+);
+const read = Schema.decodeSync(Schema.DurationFromString);
+export const settings = Effect.gen(function* () {
+  const values = yield* group;
+  const initial = read(values.retryAfter);
+  const maximum = read(values.retryLimit);
+  const authority = Duration.toMillis(read(values.authorityLife));
+  const leaf = Duration.toMillis(read(values.certificateLife));
+  const renew = Duration.toMillis(read(values.renewBefore));
+  const { ping, connectWait } = Transport.durations(values);
+  if (
+    renew < 1000 ||
+    leaf <= renew + 1000 ||
+    authority <= leaf ||
+    Duration.isLessThan(maximum, initial) ||
+    Duration.toMillis(initial) < 1 ||
+    Duration.toMillis(ping) < 1 ||
+    Duration.toMillis(connectWait) < 1
+  )
+    return yield* storage();
+  return { initial, maximum, authority, leaf, renew, ping, connectWait };
+}).pipe(
+  Effect.provide(
+    SettingGroup.layer(group, { version: "0.0.0" }).pipe(Layer.provide(NodeServices.layer)),
+  ),
+  Effect.mapError(storage),
+);
+export type HostSettings = Effect.Success<typeof settings>;

@@ -48,7 +48,11 @@ import { hostSettingsSuite, type HostSettingsSubject } from "./HostSettingsTest.
 import { recordLaw } from "./internal/lawTally.test-support.ts";
 import { issueCommentSuite, type IssueCommentSubject } from "./IssueCommentTest.test-support.ts";
 import { issueSuite, type IssueSubject } from "./IssueTest.test-support.ts";
-import { postCheckSuite, type PostCheckSubject } from "./PostCheckTest.test-support.ts";
+import {
+  postCheckSuite,
+  type PostCheckSubject,
+  type PostCheckSuiteOptions,
+} from "./PostCheckTest.test-support.ts";
 import * as Read from "./Read.ts";
 import { reviewCheckSuite, type ReviewCheckSubject } from "./ReviewCheckTest.test-support.ts";
 import type * as Settings from "./Settings.ts";
@@ -189,7 +193,7 @@ export { POST_CHECK_LAWS, type PostCheckSubject } from "./PostCheckTest.test-sup
 export const postChecks = <R>(
   name: string,
   subject: PostCheckSubject<R>,
-  options: SuiteOptions,
+  options: PostCheckSuiteOptions,
 ): void => postCheckSuite(name, subject, options, recordLaw(name));
 
 export { HOST_SETTINGS_LAWS, type HostSettingsSubject } from "./HostSettingsTest.test-support.ts";

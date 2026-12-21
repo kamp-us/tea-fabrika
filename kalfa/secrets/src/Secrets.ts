@@ -108,7 +108,7 @@ export const layer = <const S extends ReadonlyArray<Store.Any>>(options: {
       >();
       const recorder = yield* Recorder.Recorder;
       const publicKeysSlot = yield* PublicKeys.PublicKeys;
-      const routed = yield* start({ ...options, routes: options.settings.routes });
+      const routed = yield* start(options);
       const world = {
         routed,
         recorder,

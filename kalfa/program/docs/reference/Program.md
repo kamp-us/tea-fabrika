@@ -77,6 +77,9 @@ const run: (
   declares them; a program with no args takes none.
 - The input holds plain messages and deliveries made with [`deliver`](#deliver), mixed.
 - The output stream gives one output after each step that ended well.
+- A step can [finish its own process](./Process.md#finish). The stream ends after that step, even with no outputs.
+  Reopening the journal after confirmation takes no input and emits nothing. If the journal kept the answer but
+  missed its confirmation, the handler runs again. The first saved answer decides whether the process finishes.
 - Its error is the input's and the init's. A step's typed error is never in it.
 - It needs `Journal` and what the init and the steps use. It needs nothing per state.
 - A program whose states clash by type, or that keeps a `Listed`, has no run call that compiles.

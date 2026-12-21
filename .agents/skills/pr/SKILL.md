@@ -178,7 +178,7 @@ People and the lead read the body, so it also holds:
 - **`## Config to set`**, above `## Merge Danger` when the change needs a repository variable set by hand: show the
   proposed JSON, the exact command that runs the same validator as CI, its expected exit status and diagnostic, and
   any owner action that must happen before landing. Say if merging first would break CI.
-- **Closing:** only when the merge finishes it. A GitHub issue takes `Closes #<N>`, and GitHub closes it at the merge.
+- **Closing:** follow [Pull requests](../../../.kalfa/issue-tracker.md#pull-requests) to link the tickets this merge finishes.
 - **A quest brief's `## pr` section** writes `### Summary`, `### Evidence` and `### Merge Danger`, because a one-word `## ` heading starts a new brief section and cuts the PR body short.
 - **The credit line** `🤖 Generated with [Claude Code](https://claude.com/claude-code)` goes at the end.
 - **Never** quote a person's chat words.

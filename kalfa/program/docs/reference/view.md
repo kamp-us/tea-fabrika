@@ -15,7 +15,7 @@ The entry point names no drawing library, and imports the Ledger only as types, 
 | A page         | `page`, `press`, `sent`, `heard`, and the types `Page`, `Press`                                                                  |
 | Output entries | `Shown`, `Refused`, `OutputEntry`, `decodeEntry`, and the type `Heard`                                                           |
 | The stream     | `outputStream`                                                                                                                   |
-| The admission  | `admissions`, `InboxAdmission`                                                                                                   |
+| The admission  | `admissions`, `InboxAdmission`, `LiveNameAdmission`, `WriterAdmission`                                                           |
 
 ## `define`
 
@@ -128,15 +128,31 @@ to the program's own type.
 | `InboxAdmission`       | `Context.Service` keyed `@kalfa/program/view/InboxAdmission`               | A `LedgerAdmission` that checks every append to `inbox/<process name>`.          |
 
 - Every other stream passes.
+- **Entry ids starting with `timer:` are refused.** An inbox entry keeps its id on delivery. The process reserves
+  `timer:<ref>` for its own timers.
 - **The name's program** is the newest `started` fact on `processes/<process name>`. A name with none is refused, and so
   is a program the list does not hold. Liveness is not checked: a name that ended keeps its newest program.
 - **The body** must decode with that program's inputs codec, the JSON form the journal saves messages in. A program
   with no inputs refuses every body.
 - **A `timeout` body is refused:** timers fire from the process's own saved timers, never through an inbox. A `down` body
-  passes.
+  passes if the program accepts it.
 - **A refusal** is the Ledger's `AdmissionRefused` keyed `@kalfa/program/view/InboxAdmission`, and the inbox does not
   move. Its reason names no body.
 - **Two different programs of one name** in the list die when the layer is built:
   `two different programs are named <name>`. One program listed twice, or beside its supervised self, is one.
-- Nothing checks who wrote the `started` fact or the inbox entry yet:
-  [#3334](https://github.com/kamp-us/tea-fabrika/issues/3334).
+
+## Checking writers
+
+`admissions(programs, { writer })` supplies three admissions in order.
+
+1. `WriterAdmission` asks the app about every stream outside `inbox/`.
+2. `LiveNameAdmission` is the same tag as `InboxLedger.LiveNameAdmission`. It requires a live name or an owed restart.
+3. `InboxAdmission` checks the inputs as above, then asks the app about the inbox entry. A writer refusal here names
+   `InboxAdmission`.
+
+`writer(entry, down)` takes the Ledger's checked `LedgerAdmission.Incoming` and a boolean. Only an inbox message that
+decodes as `Process.Down` sets the boolean. The app answers synchronously with `Result.void` or `Result.fail(reason)`.
+The one-argument form leaves writers open.
+
+Both inbox checks remember committed facts per Ledger and name. They read only new facts after the first walk.
+Earlier writes in a transaction count for the decision. Only committed history carries over to later transactions.

@@ -1,7 +1,14 @@
 # The Cloudflare entry point
 
 ```ts
-import { defaults, RunnerObject, Settings, start } from "@kalfa/program/cloudflare";
+import {
+  defaults,
+  RegisteredRunnerObject,
+  RunnerObject,
+  Settings,
+  start,
+  startHosted,
+} from "@kalfa/program/cloudflare";
 ```
 
 The runner: a Durable Object that hosts processes, one place per object, and sleeps between wakes. For the steps, see
@@ -48,14 +55,53 @@ start(runner, { name, program, args }): Effect<StartAnswer, Unreachable | BadRow
 Encodes `args` with the program's own schema, calls the object's `start` and reads its answer. `args` is there only and
 exactly when the program declares args.
 
-| Answer                         | When                                                                                                                                            |
-| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `started` with the pid         | The init ended well, and one `started` fact names this place and the journal key.                                                               |
-| `already_started` with the pid | The name is live, here or at another place. Two places that start one name at once keep one `started` fact; the other answers the winner's pid. |
-| `already_present`              | The name is held with no live pid: a start still running here, or a supervised name owed a restart.                                             |
-| `not_started` with the class   | The init failed. No fact and no row are kept.                                                                                                   |
+| Answer                         | When                                                                                                                                  |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `started` with the pid         | The init ended well, and one `started` fact names this place and the journal key.                                                     |
+| `already_started` with the pid | The runner finds a live pid and has no local start or cleanup pending. Two places racing to start one name get the same pid.          |
+| `already_present`              | A local start or its cleanup is pending, or a supervised name is owed a restart. During cleanup the Ledger may still show a live pid. |
+| `not_started` with the class   | The init failed, or the Ledger returned `BadRow` while the runner claimed the name or read the inbox floor.                           |
+
+If the init fails, the runner keeps no fact or row. A `BadRow` while finishing the start gives a `not_started` defect
+of class `ProgramUnavailable`. A later wake with no caller reports it to Effect's `ErrorReporter`. If the Ledger may
+have saved the start, the runner checks for that pid's `started` fact. It writes a matching `exited` fact only for a
+saved start. A temporary failure during cleanup holds the name here (`already_present`) and retries only cleanup.
+A `BadRow` during cleanup is reported and stops retries, even if the Ledger still shows the pid as live.
 
 A start of a program the runner does not host, args for a program with none, or args that do not fit, dies naming it.
+
+## `RegisteredRunnerObject(options)`
+
+This class hosts one registered process per object. It takes a fixed `place` and `ledger(env)`,
+the same settings and services as `RunnerObject`, and a list of `{ program, version, selection? }`.
+The host supplies the full program version. The selection defaults to the declaration name.
+Declaration names and selections must each be unique.
+
+The object's name and parked reader are its saved process id. A wake loads the registration from
+the project Ledger and checks it against the saved row and installed selection. Missing code leaves
+the row intact. An empty object can only start from a matching claim. The inbox reader and output
+catch-up skip mail addressed to any other id.
+
+A restart needs a saved down exit and an owed restart for the current pid. The object saves a
+replacement pid before publishing it. It keeps the id, arguments, journal and original inbox floor.
+Eviction alone preserves the pid. The class makes no restart policy decisions.
+
+## `startHosted(project, spec)`
+
+```ts
+startHosted({ place, runners }, { name, program, args, request, room, version, selection? })
+```
+
+This Effect needs the project's `RemoteLedger`. The args follow the same rule as `start`.
+The host saves the request, process id and selection before asking `runners.getByName(id)` to
+start it. The call carries only the process name, id and saved request. A pending retry must
+match the selection, including the args and room. A completed request returns its first
+`Process.StartAnswer` even after the name changes hands. A successful start includes both id and pid.
+
+A Ledger failure gives `ProgramUnavailable`, a rejected object call gives `Unreachable` and an
+invalid reply gives `BadRow`. Retry an uncertain call with the same request. A definite init failure
+saves `not_started` before release. After a final exit the object retains its cleanup row until it
+can confirm release. A fresh use of the name gets a new id and an empty journal.
 
 ## Settings
 
@@ -63,7 +109,7 @@ A start of a program the runner does not host, args for a program with none, or 
 | ----------- | -------------- | ------------------------------------------------------------------------------------------------- |
 | `recheck`   | `"5 minutes"`  | The longest a runner sleeps with no wake before it looks at every inbox again.                    |
 | `retry`     | `"10 seconds"` | How soon a wake that failed on the Ledger tries again; also the guard alarm each wake sets first. |
-| `batch`     | `100`          | The most inbox entries one process takes in one wake. With more waiting, the alarm is set to now. |
+| `batch`     | `100`          | The most inbox entries one process scans in one wake. With more waiting, the alarm is set to now. |
 | `answer`    | `"10 seconds"` | How long `Process.send` waits on a name awaiting restart.                                         |
 | `conflicts` | `5`            | The journal's bound of conflicts in a row before a save fails.                                    |
 
@@ -89,8 +135,9 @@ Every call is one wake, under one lock:
 1. Set the alarm to now plus `retry`, so a wake the platform cuts is run again.
 2. Read the hosted rows from the object's storage.
 3. Serve each row: ask the Ledger whether its inbox has new entries, and with entries, a due timer or a step a cut wake
-   left, open its journal with the row's own open id, run the left step and the due timers, then take up to `batch`
-   inbox entries past the Model's cursor, firing the due timers after each. Each step's end goes to the process's
+   left, open its journal with the row's own open id, run the left step and the due timers, then scan up to `batch`
+   inbox entries past the saved cursor. Skipped mail advances the cursor and counts toward the batch. Only handled
+   entries count toward the wake's `taken` total. Fire due timers after each step. Each step's end goes to the process's
    [output stream](./streams.md) before the next step, and then the row is put with the cursor it reached. A step the
    journal kept past the row's cursor, whose end a cut or failed wake did not write, is caught up first.
 4. Set the alarm to the earliest of every row's earliest timer, now plus `recheck`, now when a process had more than
@@ -100,9 +147,13 @@ Nothing a later wake reads is kept in memory.
 
 ## How a process ends
 
+This table describes `RunnerObject`. A registered process also saves the start answer and releases
+the name as described under [startHosted](#starthostedproject-spec).
+
 | What happened                                                                                     | The runner                                                                                                                                                            |
 | ------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A step died, or the Ledger answered `BadRow`                                                      | Writes one `exited` fact with the defect's class, then drops the row. A later send to the name fails `NoProcess`.                                                     |
+| A step called `Process.finish` and ended well                                                     | Keeps its last output, if any, writes one `exited` fact with reason `normal`, then drops the row.                                                                     |
+| A step died, or the Ledger answered `BadRow` for a live process                                   | Writes one `exited` fact with the defect's class, then drops the row. A later send to the name fails `NoProcess`.                                                     |
 | The Ledger refused an output entry (`AdmissionRefused`, `TooBig`, `BadEntry`, `RevisionConflict`) | Writes one `exited` fact naming the refusal, then drops the row: it never heals, so the runner does not retry it. `IdReused` counts as written.                       |
 | The init died or failed                                                                           | Writes no fact and drops the row: the start answers `not_started` with why. When a later wake finished the start, it reports the failure to Effect's `ErrorReporter`. |
 | A newer open took the journal over                                                                | Writes one `taken_over` fact, then drops the row. The name no longer reads live here, so a later send fails `NoProcess`.                                              |
@@ -117,6 +168,7 @@ The runner gives the step a `Process` with these calls:
 | -------------------------------------------------------------- | ------------------------------------------------------------------------------- |
 | `send`                                                         | Appends one entry to the target's inbox; a step run again appends nothing more. |
 | `whereis`                                                      | Answers from the name's facts.                                                  |
+| `finish`                                                       | Ends after the successful step, even in the middle of a batch.                  |
 | `startTimer`, `cancelTimer`                                    | Kept in the journal; the alarm wakes the runner for the earliest.               |
 | `terminateChild`                                               | Dies naming [#3344](https://github.com/kamp-us/tea-fabrika/issues/3344).        |
 | `startChild`, `link`, `unlink`, `exit`, `monitor`, `demonitor` | Die naming [#3345](https://github.com/kamp-us/tea-fabrika/issues/3345).         |
@@ -126,6 +178,10 @@ The runner gives the step a `Process` with these calls:
 | Key                     | Holds                                                                                                                                                                                                                                                                                                                                       |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `hosted/<process name>` | One row per hosted process: its program, args, pid, journal key and open id, and, once live, the floor of its inbox, the inbox revision it reached, and its earliest timer. The revision and the timer are hints for asking the Ledger; the journal is the truth. The revision also marks how far the output stream holds every step's end. |
+
+A finishing step leaves its delivery id in the journal. After a cut the runner uses that id to retry
+the final output, even for a timer or a local answer. Once the output is safe, a `finished` row owes
+only the normal exit. A temporary failure retries that fact with the same pid, without opening the inbox.
 
 The object has one alarm. The journal and the inbox are on the Ledger: see [Streams](./streams.md).
 

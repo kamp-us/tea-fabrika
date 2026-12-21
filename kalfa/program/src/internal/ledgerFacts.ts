@@ -1,7 +1,7 @@
 import {
+  BadRow,
   child,
   type EmptyTypes,
-  type Entry,
   EntryId,
   EntryName,
   Failure,
@@ -10,10 +10,12 @@ import {
   Revision,
   RevisionConflict,
 } from "@kalfa/ledger";
-import { Effect, Option, Result, Schema, Stream } from "effect";
+import { Effect, Result, Schema, Stream } from "effect";
 
 import { ProgramUnavailable } from "../JournalLedger.ts";
 import * as facts from "./facts.ts";
+import { factsIn } from "./ledgerRegistrationFacts.ts";
+export { factsIn } from "./ledgerRegistrationFacts.ts";
 import type { Name } from "./schemas.ts";
 import { INBOX, PROCESSES } from "./streams.ts";
 
@@ -23,54 +25,11 @@ export const processesOf = (name: Name): string => `${PROCESSES}${name}`;
 /** A process's inbox stream: the kind first, then the process name whole. */
 export const inboxOf = (name: Name): string => `${INBOX}${name}`;
 
-/** The entry types of the facts, the ones a read of a facts stream keeps. */
-export const TYPES = [
-  "started",
-  "exited",
-  "owed",
-  "ended",
-  "taken_over",
-] as const satisfies ReadonlyArray<facts.Fact["_tag"]>;
-
 /** A fact's entry id: its tag and its pid, so a fact sent again gets the first answer. */
 const idOf = (fact: facts.Fact): EntryId =>
   child(EntryName.make(fact._tag), EntryId.make(fact.pid));
 
 const encodeFact = Schema.encodeSync(Schema.toCodecJson(facts.Fact));
-
-const decodeFact = Schema.decodeUnknownOption(Schema.toCodecJson(facts.Fact));
-
-/**
- * The facts of `process` from the entries of its stream, in order, or why they do not read: a body no fact schema reads, or a `started` that
- * names another process. Pure, so the admission reads them inside an append as the sender reads them outside one.
- */
-export const factsIn = (
-  entries: Iterable<Pick<Entry, "body" | "revision">>,
-  process: Name,
-  stream: string,
-): Result.Result<ReadonlyArray<facts.Fact>, string> => {
-  const read: Array<facts.Fact> = [];
-
-  for (const entry of entries) {
-    const fact = Option.getOrUndefined(decodeFact(entry.body));
-
-    if (fact === undefined) {
-      return Result.fail(
-        `the facts stream ${stream} holds an entry no fact reads, at ${entry.revision}`,
-      );
-    }
-
-    if (fact._tag === "started" && fact.process !== process) {
-      return Result.fail(
-        `the facts stream ${stream} holds a started of ${fact.process}, at ${entry.revision}`,
-      );
-    }
-
-    read.push(fact);
-  }
-
-  return Result.succeed(read);
-};
 
 const isFailure = Schema.is(Failure);
 
@@ -95,28 +54,35 @@ export const readFacts = (
   process: Name,
   stream: string = processesOf(process),
 ) =>
-  unavailable(Stream.runCollect(ledger.read(stream, Revision.make(0), { types: TYPES }))).pipe(
+  unavailable(
+    Stream.runCollect(ledger.read(stream, Revision.make(0), { types: facts.TYPES })),
+  ).pipe(
     Effect.flatMap((entries) =>
       Result.match(factsIn(entries, process, stream), {
         onFailure: (reason) => Effect.die(new Error(reason)),
         onSuccess: (read) =>
-          Effect.succeed({ facts: read, head: entries.at(-1)?.revision ?? Revision.make(0) }),
+          Effect.succeed({ ...read, entries, head: entries.at(-1)?.revision ?? Revision.make(0) }),
       }),
     ),
   );
 
-/** What a start's one `started` fact came to: kept at a log position, or not kept, since the name is another pid's (its fate). */
+/** An unreadable append reply leaves the claim unconfirmed. A read failure alone never writes a fact. */
 type Claimed =
+  | { readonly _tag: "unconfirmed"; readonly error: ProgramUnavailable }
   | { readonly _tag: "kept"; readonly position: number }
-  | { readonly _tag: "taken"; readonly fate: Exclude<facts.Fate, { readonly _tag: "gone" }> };
+  | {
+      readonly _tag: "taken";
+      readonly fate: Exclude<facts.Fate, { readonly _tag: "gone" }> | { readonly _tag: "held" };
+    };
 
 const isConflict = Schema.is(RevisionConflict);
+const isBadRow = Schema.is(BadRow);
 
 /**
  * Keeps a start's `started` fact once, by deciding on what was read (decision 0090): it reads the name's facts; the fact kept already, by a
  * start cut after its append, answers where it sits; a name another pid holds, live, down or owed, answers that it is taken; else the fact is
  * appended with the head read as its expected revision, so two places that read one head never both keep one. A conflict reads again and
- * decides again, up to `conflicts` times, then fails `ProgramUnavailable` with the last conflict. A Ledger failure fails `ProgramUnavailable`.
+ * decides again, up to `conflicts` times, then fails `ProgramUnavailable` with the last conflict. An unreadable append reply leaves the claim unconfirmed. Other Ledger failures fail `ProgramUnavailable`.
  */
 export const startOnce = (
   ledger: RemoteLedger["Service"],
@@ -127,16 +93,8 @@ export const startOnce = (
     const stream = processesOf(fact.process);
 
     for (let seen = 1; ; seen += 1) {
-      const entries = yield* unavailable(
-        Stream.runCollect(ledger.read(stream, Revision.make(0), { types: TYPES })),
-      );
-      const read = yield* Result.match(factsIn(entries, fact.process, stream), {
-        onFailure: (reason) => Effect.die(new Error(reason)),
-        onSuccess: Effect.succeed,
-      });
-      const mine = read.findIndex((one) => one._tag === "started" && one.pid === fact.pid);
-      const kept = mine === -1 ? undefined : entries[mine];
-
+      const { entries, facts: read, holder } = yield* readFacts(ledger, fact.process);
+      const kept = entries.find((e) => e.type === "started" && e.id === idOf(fact));
       if (kept !== undefined) {
         return { _tag: "kept", position: kept.position };
       }
@@ -147,6 +105,7 @@ export const startOnce = (
         return { _tag: "taken", fate };
       }
 
+      if (holder !== undefined) return { _tag: "taken", fate: { _tag: "held" } };
       const head = entries.at(-1)?.revision ?? Revision.make(0);
       const appended = yield* Effect.result(
         ledger.append(
@@ -162,6 +121,10 @@ export const startOnce = (
       }
 
       const error = appended.failure;
+
+      if (isBadRow(error)) {
+        return { _tag: "unconfirmed", error: new ProgramUnavailable({ reason: error }) };
+      }
 
       if (!isConflict(error)) {
         return yield* unavailable(Effect.fail(error));

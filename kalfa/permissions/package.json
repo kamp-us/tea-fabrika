@@ -6,7 +6,9 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./ledger": "./src/RelationshipsLedger.ts",
     "./memory": "./src/MemoryStore.ts",
+    "./test": "./src/StoreTest.ts",
     "./package.json": "./package.json"
   },
   "scripts": {

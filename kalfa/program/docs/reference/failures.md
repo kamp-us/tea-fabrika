@@ -4,7 +4,10 @@ What a typed error, a defect and an interrupt do to a step, an init and a proces
 
 ## A step
 
-A failed step keeps none of its writes and shows nothing.
+A failed step drops its writes and any request to finish. It shows nothing.
+
+If the journal kept a successful last step but lost its confirmation, the handler runs again.
+A typed error on that retry is reported, but the saved success still supplies the final output.
 
 | How it failed                                                                                                        | What happens                                                                                                                                                                                          |
 | -------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -29,13 +32,14 @@ A failed step keeps none of its writes and shows nothing.
 
 ## How a process stops
 
-A process has no stop call. It stops the way any Effect stream stops:
+A step can finish its own process. The caller can also end the input, interrupt the fiber or set a time limit.
 
-| Stop                                                                               | What happens                                                                                         |
-| ---------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| **Gentle:** the input stream ends                                                  | The last step runs to its end, its output is shown, and the run ends well.                           |
-| **Hard:** the fiber that runs the stream is interrupted, as with `Fiber.interrupt` | The step in flight is interrupted at once, its writes are dropped, and nothing is shown or reported. |
-| **Time limit:** `Effect.timeout` around the run                                    | When it runs out, the process stops as in a hard stop, and the run fails with `Cause.TimeoutError`.  |
+| Stop                                                                               | What happens                                                                                           |
+| ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| [`Process.finish`](./Process.md#finish) inside a step                              | The successful step keeps its writes and shows its output. The run ends before taking another message. |
+| **Gentle:** the input stream ends                                                  | The last step runs to its end, its output is shown, and the run ends well.                             |
+| **Hard:** the fiber that runs the stream is interrupted, as with `Fiber.interrupt` | The step in flight is interrupted at once, its writes are dropped, and nothing is shown or reported.   |
+| **Time limit:** `Effect.timeout` around the run                                    | When it runs out, the process stops as in a hard stop, and the run fails with `Cause.TimeoutError`.    |
 
 A hard stop during an init interrupts it, as it would a step. A started process ends each pid with an
 [exit reason](./Process.md#exit-reasons).
@@ -58,6 +62,7 @@ A hard stop during an init interrupts it, as it would a step. A started process 
 | `program <program>: step <id> cannot keep a tool's answer`                            | The engine gave the step no way to keep a tool's answer: a bug under the package.                       |
 | `program <program>: the saved Model does not fit, so step <id> has no answers`        | A step runs again on a journal whose saved answers no longer read.                                      |
 | `program <program>: a message ended no step`                                          | The engine ended a message with no step's end: a bug under the package.                                 |
+| `only a step can finish a process`                                                    | An init, an output or plain code uses `Process.finish`.                                                 |
 | `a process call was used outside a step`                                              | `Process.startChild` and the other in-step calls, outside a step.                                       |
 | `<call>: <caller> is not a process this place runs`                                   | The plain `link` or `unlink` with a caller this place does not run.                                     |
 | `program <program>: its inputs do not list Process.Down, so it cannot monitor <name>` | A watcher whose inputs do not take every down message calls `monitor`.                                  |
