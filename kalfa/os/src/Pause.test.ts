@@ -766,3 +766,54 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   depth,
 );
+
+it.effect.prop(
+  "P6 an older child init timer belongs to the parent input, even when another sender opened the registry",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const events: string[] = [];
+      const probe = yield* Deferred.make<void>();
+      const ready = yield* Deferred.make<Process.Id>();
+      const child = Program.make("child").pipe(
+        Program.init(() => Effect.asVoid(Process.startTimer(50))),
+        Program.inputs(Schema.Union([Schema.Int, Process.Timeout]), function* (value) {
+          events.push(typeof value === "number" ? "probe" : "timer");
+          if (typeof value === "number") yield* Deferred.succeed(probe, undefined);
+        }),
+      );
+      const name = nameOf("child");
+      const room = "public";
+      const parent = Program.make("parent").pipe(
+        Program.inputs(Schema.Int, function* () {
+          const result = yield* Process.startChild({ program: child, name, room });
+          if (result._tag === "started") yield* Deferred.succeed(ready, result.id);
+        }),
+      );
+      const programs = [child, parent];
+      const f = yield* lab(draw, programs);
+      const host = yield* f.connect([f.host]);
+      const to = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const registry = yield* ProcessLedger.recover({
+            programs,
+            place: f.computer,
+            root: f.root,
+          }).pipe(
+            Effect.provide(Layer.merge(JournalLedger.layer(), SupervisorLedger.layer)),
+            Effect.provideService(RemoteLedger, draw.order ? host.runner : f.runner),
+          );
+          const p = yield* f.start(registry, nameOf("parent"), parent);
+          yield* (draw.order ? f : host).send(p, "start-child", draw.word);
+          return { room, name, id: yield* Deferred.await(ready), computer: f.computer };
+        }),
+      );
+      yield* f.revoke;
+      yield* host.open;
+      yield* TestClock.adjust(55);
+      yield* host.send(to, "probe", draw.id);
+      yield* Deferred.await(probe);
+      expect(events).toEqual(draw.order ? ["probe"] : ["timer", "probe"]);
+    }).pipe(Effect.scoped),
+  depth,
+);
