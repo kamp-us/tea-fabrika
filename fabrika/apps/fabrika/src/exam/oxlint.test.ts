@@ -1,8 +1,8 @@
 // L2 (ticket 3660): oxlint's configs sit where its nearest-config lookup needs them. Every package under fabrika/ that
 // has a tracked .tsx, and only such a package, has an .oxlintrc.json that extends the root config and the shared React
 // file and repeats the root's skip list, which oxlint reads only from the nearest config; it holds nothing else.
-// X1 (ticket 2667), O6 (ticket 3802) and B1 (ticket 2168) restrict imports that code-graph cannot see. Each rule lives in the package
-// it guards (decision 2563). The root extends the shared baseline, skips no part of frozen/, and
+// X1 (ticket 2667), O6 (ticket 3802), B1 (ticket 2168) and W10 (ticket 1960) restrict imports that code-graph
+// cannot see. Each rule lives in the package it guards (decision 2563). The root extends the shared baseline, skips no part of frozen/, and
 // names no package. No oxlint rule reads a config file, so this law reads them: every tracked .tsx under fabrika/ and
 // every tracked .oxlintrc.json.
 import { execFileSync } from "node:child_process";
@@ -35,6 +35,7 @@ const root = resolve(import.meta.dirname, "../../../../..");
 const X1 = "fabrikalfa/app/.oxlintrc.json";
 const B1 = "kalfa/ci/.oxlintrc.json";
 const O6 = "kalfa/os/.oxlintrc.json";
+const W10 = "kalfa/github/.oxlintrc.json";
 
 const tracked = (pattern: string) =>
   execFileSync("git", ["ls-files", "--", pattern], { cwd: root, encoding: "utf8" })
@@ -70,10 +71,10 @@ describe("L2: where oxlint's configs sit", () => {
   const packages = [...new Set(views.map(packageOf))].sort();
   const configs = tracked("*.oxlintrc.json").sort();
 
-  it("scenario: only the packages with a view, X1, O6 or B1 have an oxlint config", () => {
+  it("scenario: only the packages with a view or a named import guard have an oxlint config", () => {
     expect(views.length).toBeGreaterThan(0);
     expect(configs).toEqual(
-      [".oxlintrc.json", X1, O6, B1, ...packages.map((p) => `${p}/.oxlintrc.json`)].sort(),
+      [".oxlintrc.json", X1, O6, B1, W10, ...packages.map((p) => `${p}/.oxlintrc.json`)].sort(),
     );
   });
 
@@ -110,8 +111,8 @@ describe("L2: where oxlint's configs sit", () => {
     expect((config.ignorePatterns ?? []).filter((p) => p.startsWith("frozen"))).toEqual([]);
   });
 
-  for (const file of [X1, O6, B1]) {
-    it(`scenario: ${file} extends the root, repeats its skip list and holds one import restriction`, () => {
+  for (const file of [X1, O6, B1, W10]) {
+    it(`scenario: ${file} extends the root, repeats its skip list and guards imports`, () => {
       const raw = read(file);
       const config = decode(raw);
       expect(Object.keys(Object(raw)).sort()).toEqual([
@@ -126,11 +127,59 @@ describe("L2: where oxlint's configs sit", () => {
         "node_modules/oxlint/configuration_schema.json",
       );
       const overrides = config.overrides ?? [];
-      expect(overrides).toHaveLength(1);
+      expect(overrides).toHaveLength(file === W10 ? 2 : 1);
       if (file === X1) expect(overrides[0]?.files).toEqual(["src/**"]);
-      expect(Object.keys(overrides[0]?.rules ?? {})).toEqual(["no-restricted-imports"]);
+      for (const override of overrides) {
+        expect(Object.keys(override.rules)).toEqual(["no-restricted-imports"]);
+      }
     });
   }
+
+  it("scenario: W10 allows only Effect and the shared span helper for webhook verification", () => {
+    expect(decode(read(W10)).overrides).toEqual([
+      {
+        files: ["src/Webhook.ts"],
+        rules: {
+          "no-restricted-imports": [
+            "error",
+            {
+              patterns: [
+                {
+                  group: [
+                    "**",
+                    "!effect",
+                    "*/**",
+                    "!effect/crypto",
+                    "!effect/http",
+                    "!./internal/span.ts",
+                  ],
+                  caseSensitive: true,
+                  message: expect.any(String),
+                },
+              ],
+            },
+          ],
+        },
+      },
+      {
+        files: ["src/internal/span.ts"],
+        rules: {
+          "no-restricted-imports": [
+            "error",
+            {
+              patterns: [
+                {
+                  group: ["**", "!effect", "*/**"],
+                  caseSensitive: true,
+                  message: expect.any(String),
+                },
+              ],
+            },
+          ],
+        },
+      },
+    ]);
+  });
 
   it("scenario: only OS programs have the O6 import restriction", () => {
     expect(decode(read(O6)).overrides).toEqual([
