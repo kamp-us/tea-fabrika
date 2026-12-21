@@ -285,3 +285,20 @@ it("M1 type: rules take only local parts and arrows pair a relation with a name 
   const local = (r: Model.Rules<"book" | "read">) => r.union("book");
   library().type("page", { relations, permissions: { read: local } });
 });
+
+it("M1 type: an arrow keeps each startup choice of relation and name together", () => {
+  const start = Model.make("choices")
+    .type("human", {})
+    .type("book", { relations: { reader: Relation.many(["human"]) } })
+    .type("draft", { relations: { author: Relation.one(["human"]) } });
+
+  for (const useBook of [true, false]) {
+    const pair: ["book", "reader"] | ["draft", "author"] = useBook
+      ? ["book", "reader"]
+      : ["draft", "author"];
+    start.type("page", {
+      relations: { book: Relation.one(["book"]), draft: Relation.one(["draft"]) },
+      permissions: { view: (r) => r.arrow(...pair) },
+    });
+  }
+});
