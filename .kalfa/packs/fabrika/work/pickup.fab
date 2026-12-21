@@ -1,0 +1,15 @@
+from ../tickets use read_ticket
+from . use reserve
+
+args    --ticket read_ticket.ticket
+outputs held { brief }
+        blocked { why }
+
+read_ticket --ticket $ticket as lookup
+reserve --work land as slot
+
+@lookup: found   -> @slot.take
+@lookup: missing -> blocked!
+@slot: held      -> held!
+@slot: busy      -> blocked!
+@slot: failed    -> blocked!

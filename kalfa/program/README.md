@@ -73,6 +73,15 @@ A program that can import only this package can reach Effect's schema module as 
 `Context.Service` as `Program.Service` and `Effect.gen` as `Program.gen`.
 `Program.Setup<typeof declaration>` describes the callbacks for that declaration.
 
+Two programs can share the same field check by using `Program.PositiveInt` for a safe integer greater
+than zero or `Program.NonBlankString` for text containing a non-whitespace character. Both keep the
+supplied value unchanged.
+
+Use `Program.retryWhile(() => provider.call(request), isPending)` only when the provider can replay
+the same request safely. Keep the original delivery id. The interruptible wait uses exponential
+backoff with jitter. It ends when the provider returns a definitive answer. Pending replies use
+none of the supervisor's restarts. A stopped process recovers its unfinished step from the Journal.
+
 ## Install
 
 ```sh

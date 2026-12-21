@@ -1,7 +1,9 @@
 import { Effect, Option, Path, Redacted, Result, Schema } from "effect";
-import type { Metafile, Plugin } from "esbuild";
+import type { Metafile, Plugin, ResolveResult } from "esbuild";
 
 import { compile, type CompilerOptions, failure } from "./build-compiler.ts";
+
+export type Resolutions = Map<string, ResolveResult>;
 
 const binding = "program-binding";
 const initialization = "program-initialization";
@@ -118,6 +120,7 @@ const bindingSource = ({ id, names }: Probe, joins: Joins, representative: Repre
     .join("\n");
 
 const bindings = (
+  resolutions: Resolutions,
   byId: ReadonlyMap<string, Probe>,
   byPath: ReadonlyMap<string, Candidate>,
   inputsByPath: ReadonlyMap<string, Metafile["inputs"][string]>,
@@ -145,18 +148,22 @@ const bindings = (
         );
       const candidate = edge === undefined ? undefined : byPath.get(absolute(edge.path));
       if (candidate === undefined) return;
-      const resolved = await plugin.resolve(args.path, {
+      const request = {
         importer: args.importer,
         kind: args.kind,
         namespace: args.namespace,
         resolveDir: args.resolveDir,
         with: args.with,
-        pluginData: resolving,
-      });
+      };
+      const key = JSON.stringify([args.path, request]);
+      const resolved =
+        resolutions.get(key) ??
+        (await plugin.resolve(args.path, { ...request, pluginData: resolving }));
       if (resolved.errors.length > 0) return resolved;
       if (resolved.path !== candidate.path || resolved.namespace !== "file" || resolved.external) {
         throw new Error("Analysis resolution differs from the original build");
       }
+      resolutions.set(key, resolved);
       if (resolved.sideEffects) sides.add(candidate.key);
       if (!byId.has(candidate.id)) return resolved;
       return { ...resolved, path: candidate.id, namespace: binding };
@@ -216,6 +223,7 @@ export const selectInputs = Effect.fnUntraced(function* (
   options: CompilerOptions & { absWorkingDir: string },
   entryOptions: CompilerOptions,
   selected: Set<string>,
+  resolutions: Resolutions,
 ) {
   const path = yield* Path.Path;
   const directory = options.absWorkingDir;
@@ -275,7 +283,17 @@ export const selectInputs = Effect.fnUntraced(function* (
     const probeOptions = (joins: Joins, representative: Representative) => ({
       ...entryOptions,
       plugins: [
-        bindings(byId, sources, inputsByPath, absolute, sides, joins, representative, wrapper),
+        bindings(
+          resolutions,
+          byId,
+          sources,
+          inputsByPath,
+          absolute,
+          sides,
+          joins,
+          representative,
+          wrapper,
+        ),
         ...(entryOptions.plugins ?? []),
       ],
     });
