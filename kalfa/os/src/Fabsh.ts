@@ -2,7 +2,7 @@ import { LineHost, openPrompt, type Range, type Reply, Step } from "@kalfa/fabsh
 import { type TreeRefused } from "@kalfa/kernel";
 import { Process, type Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Effect, Equal, Schema } from "effect";
+import { Effect, Equal, Match, Schema } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { SecureRandom } from "effect/crypto";
 
@@ -132,6 +132,9 @@ const edge = ({ to, from: source, cap }: Edge, actors: Endpoints): Schema.Json =
 });
 
 interface Admission {
+  readonly personal?:
+    | ReturnType<typeof import("./PersonalScript.ts").personalScripts>["select"]
+    | undefined;
   readonly posts: PostClient<SendDoor> | undefined;
   readonly rooms?: Rooms | undefined;
   readonly resolve?: (
@@ -190,10 +193,25 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
           ),
         ),
       );
+    const personal = admission.personal?.();
     const waiting = new Map<Program.DeliveryId, Work>();
     const prepare: LineHost["Service"]["prepare"] = (line, node) =>
       Effect.gen(function* () {
         if (node?._tag === "post") return refuse("invalid", node.range);
+        if (
+          personal &&
+          node &&
+          Match.value(node).pipe(
+            Match.tag("imports", "start", "summon", "input", () => true),
+            Match.orElse(() => false),
+          )
+        ) {
+          const prepared = yield* personal(issuer, path, line, node).pipe(
+            Effect.provideContext(proof),
+          );
+          if (!("line" in prepared)) return prepared;
+          line = prepared.line;
+        }
         const program = node?._tag === "start" ? node.program.text : undefined;
         const source =
           node?._tag === "imports"
@@ -206,11 +224,13 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
           !/^\/users\/[^/]+\/computers\//u.test(source)
         ) {
           yield* admission.open.pipe(Effect.provideContext(proof));
-          const selected = line.choices.filter((c) =>
-            node?._tag === "imports"
-              ? node.names.some((n) => n.text === c.name)
-              : c.name === program,
-          );
+          const selected = personal
+            ? line.choices
+            : line.choices.filter((c) =>
+                node?._tag === "imports"
+                  ? node.names.some((n) => n.text === c.name)
+                  : c.name === program,
+              );
           return yield* options.remote.prepare(issuer, path, { ...line, choices: selected });
         }
         if (opened._tag === "Failure" && opened.failure.reason === "unavailable")

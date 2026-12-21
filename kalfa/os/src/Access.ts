@@ -258,3 +258,26 @@ export function permits(
     }),
   );
 }
+
+/** The local host grants only this owner access, inherited by the ordinary child room. */
+export function homeGate(owner: HumanId, readers: readonly Reader[]): RoomDoor["Service"] {
+  const contextual: Contextual[] = [
+    { object: "room:home", relation: "reader", subject: `human:${owner}` },
+    { object: "room:home", relation: "writer", subject: `human:${owner}` },
+    { object: "room:home-bin", relation: "parent", subject: "room:home" },
+  ];
+  return {
+    check: (room, action) =>
+      readers.every((reader) => {
+        const subject = Reader.match(reader, {
+          human: ({ id }) => `human:${id}` as const,
+          agent: ({ id }) => `agent:${encodeURIComponent(id)}` as const,
+        });
+        return Result.isSuccess<unknown, unknown>(
+          checks[action].checkIn(permissions.empty, subject, `room:${room}`, { contextual }),
+        );
+      })
+        ? Result.void
+        : Result.fail(new TreeRefused({ reason: "denied" })),
+  };
+}
