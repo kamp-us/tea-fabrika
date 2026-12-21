@@ -1,14 +1,15 @@
 import { expect, it } from "@effect/vitest";
 import { ProjectId } from "@kalfa/identity";
 import { EntryId, Ledger } from "@kalfa/ledger";
-import { Process } from "@kalfa/program";
+import { Process, Program } from "@kalfa/program";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
-import { Deferred, Effect, Equal, Fiber, Option, Schema } from "effect";
+import { Deferred, Effect, Equal, Fiber, Option, Schedule, Schema } from "effect";
 
 import { status } from "./Fabsh.test-support.ts";
 import { SendDoor } from "./index.ts";
-import { delivery, started } from "./node.test-support.ts";
+import { delivery, started, waitFor } from "./node.test-support.ts";
 import { version } from "./Pack.test-support.ts";
+import { decide, Input } from "./programs/Flow.ts";
 import { checkInput, decisions, facts, mailOf, setup } from "./RoomFlow.test-support.ts";
 import { id, read, wrap } from "./Send.test-support.ts";
 import { depth, draws } from "./Tree.test-support.ts";
@@ -524,6 +525,138 @@ it.effect.prop(
       ).toMatchObject({ _tag: "refused", reason: "NoProcess" });
       expect(f.inputs).toHaveLength(1);
       expect(f.starts).toEqual([draw.id, draw.id + 1]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "R3 distinct saved room ids keep their own receiver even with an unpaired surrogate",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw);
+      const host = yield* f.memory();
+      const ids = [f.room, String.fromCharCode(0xd800 + (draw.word % 2048)), "\ufffd"];
+      const names = new Set<string>();
+      for (const [index, room] of ids.entries()) {
+        const path = "legacy" + index;
+        if (index) yield* f.add("public", room, path);
+        const prompt = yield* host.prompt(index ? "/public/" + path : f.path);
+        status(yield* prompt.line("from /bin use ci"), "local");
+        status(yield* prompt.line(f.first), "accepted");
+        const [receipt] = yield* host.run(host.p.find(room));
+        expect(receipt!.to.room).toBe(room);
+        if (index === 0)
+          expect(receipt!.to.name).toBe("rooms/" + Schema.encodeSync(Schema.StringFromHex)(room));
+        names.add(receipt!.to.name);
+      }
+      expect(names.size).toBe(ids.length);
+      yield* decisions(f.ledger, ids.length);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "R7 a saved step shadows a public local binding and no private binding leaks",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw);
+      const host = yield* f.memory();
+      const name = Process.Name.make("worker");
+      const { id } = started(
+        yield* host.registry.start(
+          {
+            name,
+            program: f.program,
+            room: f.room,
+            args: { ticket: draw.word },
+            version: f.release,
+          },
+          { root: f.root, caller: { name: "root", pid: Process.Pid.make("root") }, id: "worker" },
+        ),
+      );
+      const binding = {
+        ...f.selected,
+        registration: f.registration,
+        to: { name, id, room: f.room, computer: f.computer },
+      };
+      const q = yield* host.prompt(f.path, {
+        local: (room, alias) => (room === f.room && alias === "after" ? binding : undefined),
+        top: () => {
+          throw new Error("local binding shadowed");
+        },
+      });
+      const input = "@after check --commit c1";
+      status(yield* q.line(input), "accepted");
+      expect((yield* host.run(host.p.find()))[0]!.to).toEqual(binding.to);
+      status(yield* q.line(f.first), "accepted");
+      const [winner] = yield* decisions(f.ledger, 1);
+      status(yield* q.line(input), "accepted");
+      const direct = (yield* host.run(host.p.find()))[2]!;
+      expect(direct.to.id).not.toBe(id);
+      expect(winner).toMatchObject({ result: { _tag: "started", to: direct.to } });
+      const privateActor = {
+        ...binding,
+        to: { ...binding.to, name: direct.to.name, id: direct.to.id! },
+      };
+      for (const options of [{ local: () => privateActor }, { top: () => privateActor }])
+        status(
+          yield* (yield* host.prompt(f.path, options)).line("@other check --commit c1"),
+          "refused",
+        );
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "R7 bounded receiver exhaustion preserves the named child across reopen",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const flow = {
+        version: version(7),
+        program: Program.supervise(
+          Program.make("/bin/flow").pipe(
+            Program.inputs(Input, function* (input) {
+              if (Input.guards.start(input) && input.alias === "trip")
+                return yield* Effect.die("receiver failed");
+              yield* decide(input);
+            }),
+          ),
+          { restart: Schedule.recurs(1) },
+        ),
+      };
+      const f = yield* setup(draw, Effect.void, flow);
+      const input = "@after check --commit c1";
+      const original = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const host = yield* f.memory();
+          const q = yield* host.prompt();
+          status(yield* q.line(f.first), "accepted");
+          const [winner] = yield* decisions(f.ledger, 1);
+          const [receipt] = yield* host.run(host.p.find());
+          status(yield* q.line(f.line(draw.word, "trip")), "accepted");
+          const rows = yield* Effect.repeat(
+            read(f.ledger, ProcessLedger.streamOf(receipt!.to.name)),
+            {
+              until: (rows) => rows.some((r) => r.type === "ended"),
+            },
+          );
+          expect(rows.map((r) => r.type)).toContain("owed");
+          status(yield* q.line(input), "accepted");
+          const direct = (yield* host.run(host.p.find()))[2]!;
+          expect(winner).toMatchObject({ result: { _tag: "started", to: direct.to } });
+          yield* waitFor(() => f.inputs.length === 1);
+          return direct.to;
+        }),
+      );
+      const reopened = yield* f.memory(Effect.die("root requested"));
+      status(yield* reopened.exec(f.line(draw.id, "later")), "pending");
+      const other = yield* reopened.connect(f.other);
+      status(yield* other.exec(input), "accepted");
+      yield* checkInput(f, original.id!, draw.id);
+      expect((yield* facts(f.ledger)).map((row) => row.type)).not.toContain("released");
     }).pipe(Effect.scoped),
   depth,
 );

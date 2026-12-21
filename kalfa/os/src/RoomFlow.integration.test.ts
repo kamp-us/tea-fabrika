@@ -3,13 +3,13 @@ import { expect, it } from "@effect/vitest";
 import { Door } from "@kalfa/kernel";
 import { Program } from "@kalfa/program";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
-import { Effect, Option, Schedule } from "effect";
+import { Effect, Option, Schedule, Schema } from "effect";
 
 import { status } from "./Fabsh.test-support.ts";
-import { SendDoor, Tree } from "./index.ts";
+import { Script, SendDoor, Tree } from "./index.ts";
 import { delivery, disk, fileOf, seed, waitFor } from "./node.test-support.ts";
 import { open } from "./node.ts";
-import { build, native, version } from "./Pack.test-support.ts";
+import { build, native, root, script, version } from "./Pack.test-support.ts";
 import { decide, Input } from "./programs/Flow.ts";
 import { decisions, facts, mailOf, setup } from "./RoomFlow.test-support.ts";
 import { shared } from "./RoomFlow.ts";
@@ -169,6 +169,102 @@ it.effect.prop(
       );
       expect((yield* Effect.flip(Effect.scoped(open({ ...options, flow: shared })))).reason).toBe(
         "program",
+      );
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  depth,
+);
+
+it.effect.prop(
+  "R8 a checked mounted script owns its native step and keeps the original activation",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw);
+      const declaration = Program.make("worker", {
+        args: { ticket: Schema.Int },
+        inputs: {},
+        outputs: {},
+        events: { passed: Schema.Struct({ ticket: Schema.Int }).annotate({ final: true }) },
+        startup: { actions: [] },
+        needs: [],
+      });
+      const starts: number[] = [];
+      const implementation = Program.implement(declaration, {
+        init: ({ args }) =>
+          Effect.sync(() => {
+            starts.push(args.ticket);
+          }),
+        inputs: {},
+      });
+      const pack = yield* build([
+        native("worker", { declaration, implementation }),
+        script(
+          "task",
+          `from . use worker
+args --ticket
+outputs done { ticket }
+worker --ticket $ticket as job
+@job: passed -> done!`,
+        ),
+      ]);
+      for (const change of pack.changes) yield* f.change(change);
+      const { tree, sendDoor } = yield* f.bind(f.chain);
+      const plan = yield* Script.prepare(pack, root, "task").pipe(
+        Effect.provideService(Tree, tree),
+      );
+      const file = yield* fileOf;
+      const options = { ...f.installed, file, programs: plan.programs, versions: plan.versions };
+      yield* Effect.scoped(open(options)).pipe(Effect.provideService(Tree, tree));
+      yield* seed(file, f.ledger);
+      const original = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const host = yield* open(options);
+          const prompt = yield* host
+            .fabsh({
+              packs: new Map([["sample", pack]]),
+              script: () => Effect.succeed(plan.declaration),
+            })
+            .prompt(f.path);
+          status(yield* prompt.line("from /packs/sample use task"), "local");
+          const line = "task --ticket " + draw.id + " as after";
+          const receipt = yield* prompt.line(line, f.key);
+          status(receipt, "accepted");
+          const [first] = yield* host.find();
+          const decision = yield* Effect.repeat(host.step(first!.send), {
+            until: (value) => !!value,
+          });
+          expect(decision!.result).toMatchObject({ _tag: "started" });
+          if (decision?.result._tag !== "started") return yield* Effect.die("missing script");
+          const to = decision.result.to;
+          expect(yield* prompt.line(line, f.key)).toEqual(receipt);
+          const child = Script.childName(to.id, 0);
+          const worker = yield* Effect.repeat(host.whereis(child), { until: Option.isSome });
+          expect(starts).toEqual([draw.id]);
+          return { to, child, id: Option.getOrThrow(worker).id, owner: first!.to.id };
+        }).pipe(Effect.provideService(Tree, tree), Effect.provideService(SendDoor, sendDoor)),
+      );
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const ledger = yield* disk(file);
+          const inbox = yield* read(ledger, InboxLedger.streamOf(original.to.name));
+          expect(inbox).toHaveLength(1);
+          expect(mailOf(inbox[0]!)).toMatchObject({
+            send: { issuer: original.owner },
+            senders: f.chain,
+            to: original.to,
+            message: { _tag: "@wake" },
+          });
+          const [start] = yield* read(ledger, ProcessLedger.streamOf(original.to.name));
+          expect(start!.body).toMatchObject({ role: "flow", parent: { id: original.owner } });
+          const [worker] = yield* read(ledger, ProcessLedger.streamOf(original.child));
+          expect(worker!.body).toMatchObject({ parent: { id: original.to.id } });
+        }),
+      );
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const reopened = yield* open({ ...options, senders: f.other });
+          expect(Option.getOrThrow(yield* reopened.whereis(original.child)).id).toBe(original.id);
+        }).pipe(Effect.provideService(Tree, tree)),
       );
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   depth,

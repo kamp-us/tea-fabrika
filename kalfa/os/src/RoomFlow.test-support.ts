@@ -17,6 +17,7 @@ import { stamped } from "./Writers.ts";
 export const setup = Effect.fnUntraced(function* (
   draw: Parameters<typeof fixture>[0],
   init: Effect.Effect<void> = Effect.void,
+  flow = shared,
 ) {
   const starts: number[] = [];
   const inputs: unknown[] = [];
@@ -58,7 +59,7 @@ export const setup = Effect.fnUntraced(function* (
   );
   const release = version(draw.word + 1);
   const programs = [program] as const;
-  const f = yield* fixture(draw, [program, shared.program]);
+  const f = yield* fixture(draw, [program, flow.program]);
   const selected = { room: "bin", version: release, declaration };
   const options: Fabsh = { direct: new Map([[registration, selected]]) };
   const agent = yield* f.summon;
@@ -73,7 +74,13 @@ export const setup = Effect.fnUntraced(function* (
     parent: "bin",
     entry: { kind: "program", id: release, name: "ci" },
   });
-  const installed = { computer, programs, versions: new Map([[program, release]]), senders: chain };
+  const installed = {
+    computer,
+    flow,
+    programs,
+    versions: new Map([[program, release]]),
+    senders: chain,
+  };
   const key = delivery("key" + draw.id);
   const line = (n: number, alias = "after") => "ci --ticket " + n + (alias ? " as " + alias : "");
   const first = line(draw.id);
