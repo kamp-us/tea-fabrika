@@ -3,7 +3,11 @@ import { SecureRandom } from "effect/crypto";
 import { ChildProcessSpawner } from "effect/process";
 
 import * as Client from "./internal/client.ts";
+import * as Servers from "./internal/servers.ts";
 import {
+  CannotReopen,
+  ServersDiffer,
+  type SignedOut,
   type Selection,
   type NotOffered,
   type Ended,
@@ -28,6 +32,7 @@ interface Input {
 
 interface Live {
   readonly scope: Scope.Closeable;
+  readonly signal: AbortSignal;
   readonly answer: (request: RequestId, reply: "allow" | "reject") => boolean;
   readonly session: () => Session;
   readonly set: (to: Selection) => Effect.Effect<Session, NotOffered | HarnessFailed | NoSession>;
@@ -49,17 +54,14 @@ const make = Effect.fnUntraced(function* (rows: Readonly<Record<string, Harness>
   const parent = yield* Scope.Scope;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const sessions = new Map<SessionId, Live>();
-
-  const open = Effect.fn("agents.open")(function* (value: Open) {
-    const { harness } = value;
-    const row = Object.hasOwn(rows, harness) ? rows[harness] : undefined;
-    if (!row) return yield* new UnknownHarness();
-    const id = SessionId.make(SecureRandom.uuidV4Unsafe());
-    return yield* Effect.uninterruptibleMask((restore) =>
+  const opening = new Set<SessionId>();
+  const find = (name: string) => (Object.hasOwn(rows, name) ? rows[name] : undefined);
+  const attach = (row: Harness, start: Client.Start, id: SessionId, servers: Servers.Snapshot) =>
+    Effect.uninterruptibleMask((restore) =>
       Effect.gen(function* () {
         const scope = yield* Scope.fork(parent);
         const connection = yield* restore(
-          Client.connect(row, value, id).pipe(
+          Client.connect(row, start, id, servers).pipe(
             Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
             Scope.provide(scope),
           ),
@@ -67,10 +69,47 @@ const make = Effect.fnUntraced(function* (rows: Readonly<Record<string, Harness>
         sessions.set(id, { scope, ...connection });
         yield* Scope.addFinalizer(
           scope,
-          Effect.sync(() => sessions.delete(id)),
+          Effect.sync(() => {
+            if (sessions.get(id)?.scope === scope) sessions.delete(id);
+          }),
         );
         return Redacted.make(connection.session());
       }),
+    );
+
+  const open = Effect.fn("agents.open")(function* (input: Open) {
+    const row = find(input.harness);
+    if (!row) return yield* new UnknownHarness();
+    const servers = yield* Servers.snapshot(input.servers);
+    const id = SessionId.make(SecureRandom.uuidV4Unsafe());
+    // Only the restore branch can report missing history.
+    return yield* attach(row, { input }, id, servers).pipe(
+      Effect.catchTag("CannotReopen", Effect.die),
+    );
+  });
+
+  const reopen = Effect.fn("agents.reopen")(function* (
+    session: Session,
+    again: Pick<Open, "servers">,
+  ) {
+    const { id } = session;
+    const row = find(session.harness);
+    if (!row) return yield* new CannotReopen();
+    return yield* Effect.acquireUseRelease(
+      Effect.suspend(() => {
+        const old = sessions.get(id);
+        if (opening.has(id) || (old && !old.signal.aborted)) return new CannotReopen();
+        opening.add(id);
+        return Effect.succeed(old);
+      }),
+      (old) =>
+        Effect.gen(function* () {
+          const servers = yield* Servers.snapshot(again.servers);
+          if (servers.serversHash !== session.serversHash) return yield* new ServersDiffer();
+          if (old) yield* Effect.uninterruptible(Scope.close(old.scope, Exit.void));
+          return yield* attach(row, { session }, id, servers);
+        }),
+      () => Effect.sync(() => opening.delete(id)),
     );
   });
 
@@ -124,6 +163,7 @@ const make = Effect.fnUntraced(function* (rows: Readonly<Record<string, Harness>
 
   return {
     open: reveal(open),
+    reopen: reveal(reopen),
     session: reveal(session),
     set: reveal(set),
     turn,
@@ -139,7 +179,14 @@ export class Agents extends Context.Service<
   {
     readonly open: (
       value: Open,
-    ) => Effect.Effect<Session, UnknownHarness | NotOffered | HarnessFailed>;
+    ) => Effect.Effect<Session, UnknownHarness | SignedOut | NotOffered | HarnessFailed>;
+    readonly reopen: (
+      session: Session,
+      again: Pick<Open, "servers">,
+    ) => Effect.Effect<
+      Session,
+      CannotReopen | ServersDiffer | SignedOut | NotOffered | HarnessFailed
+    >;
     readonly set: (
       id: SessionId,
       to: Selection,

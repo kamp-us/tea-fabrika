@@ -230,8 +230,8 @@ GitHub's REST API has no compare-and-swap on a ref, so a small window stays open
 
 ## Open, close and post checks
 
-`layer` and `granted` both give the change request and check writers. Closing a closed pull request can still post a
-note, and a failed note after the pull was updated is `WriteMayHaveApplied`. Posting a check finds the run of that
+`layer` and `granted` both give the change request and check writers. Closing a closed pull request sends no update
+and posts nothing; a close note is its own write. Posting a check finds the run of that
 exact name on that commit and updates it, or creates one. A writer runs one lookup and write at a time; separate writer
 layers do not share that order. A confirmed post answers with the run GitHub returned. A later check read can still
 fail `HostUnreadable` when an untimed run and a legacy status share a name and disagree.
@@ -328,16 +328,16 @@ a grant. An ask of `putRepositoryVariable` must be that action alone, and its to
 `layer` sent with one grant's secret, on every request, pages included. Each call is checked against the grant, as
 exact text, at the instant it is asked:
 
-| Call                                             | Needs                |
-| ------------------------------------------------ | -------------------- |
-| a read, issue comments included                  | `read`               |
-| a host commit                                    | `push`               |
-| a comment on an issue                            | `comment`            |
-| a comment on a change request                    | `read` and `comment` |
-| opening a change request                         | `open`               |
-| closing a change request, with or without a note | `close`              |
-| a Draft and Open list for one known source       | `open` is enough     |
-| posting a check                                  | `postCheck`          |
+| Call                                        | Needs                |
+| ------------------------------------------- | -------------------- |
+| a read, issue comments included             | `read`               |
+| a host commit                               | `push`               |
+| a comment on an issue                       | `comment`            |
+| a comment on a change request               | `read` and `comment` |
+| opening a change request                    | `open`               |
+| closing a change request, or its close note | `close`              |
+| a Draft and Open list for one known source  | `open` is enough     |
+| posting a check                             | `postCheck`          |
 
 A grant that does not open the call fails `HostRefused` `grant`, and one that has expired `HostRefused` `expired`;
 nothing is sent. A list read checks once, before its first page. A grant that ends while later pages are asked gets

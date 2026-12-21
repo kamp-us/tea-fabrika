@@ -205,7 +205,7 @@ it.effect("CW2 scenario: open, close and post-check writers publish only applied
         new WriteMayHaveApplied({}),
       );
       yield* trouble("close", true);
-      expect(yield* Effect.flip(ChangeRequests.close(opened.id, world.note))).toEqual(
+      expect(yield* Effect.flip(ChangeRequests.close(opened.id))).toEqual(
         new WriteMayHaveApplied({}),
       );
       const closed = new ChangeRequest.Closed({ ...edited, _tag: "Closed" });
