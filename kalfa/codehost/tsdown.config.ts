@@ -15,6 +15,8 @@ export default defineConfig({
     index: "src/index.ts",
     memory: "src/MemoryHost.ts",
     github: "src/github/CodeHostGitHub.ts",
+    // Not `github/deliveries`: `unbundle` writes github/Deliveries.ts beside it, and a disk that ignores letter case holds one of the two.
+    "github/webhook": "src/github/Webhook.ts",
     local: "src/local/index.ts",
   },
   // No Node built-in is exempt, so the build fails on a `node:` import. `github` too: it reaches GitHub through

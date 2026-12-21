@@ -9,8 +9,7 @@
  * refusal, since GitHub lists a refused one as failed and it would be asked for again.
  */
 import type { RepositoryPath } from "@kalfa/codehost";
-// oxlint-disable-next-line no-restricted-imports -- this module reads only the webhook events and their type: it builds no layer and asks for no grant (X1)
-import * as CodeHostGitHub from "@kalfa/codehost/github";
+import { type Delivery, events } from "@kalfa/codehost/github/webhook";
 import { verify } from "@kalfa/github/Webhook";
 import { Program } from "@kalfa/program";
 import { type ByteSize, type Duration, Effect, Option, type Redacted, Schema } from "effect";
@@ -27,7 +26,7 @@ export interface Heard {
   readonly id: Program.DeliveryId;
   /** The path the listener was given with, whatever letter case GitHub spelled it in. */
   readonly repository: RepositoryPath.RepositoryPath;
-  readonly delivery: CodeHostGitHub.Delivery;
+  readonly delivery: Delivery;
   readonly body: Uint8Array;
 }
 
@@ -125,7 +124,7 @@ export const receive = (options: {
     const delivery = yield* verify(
       yield* options.secret,
       { headers: request.headers, body },
-      CodeHostGitHub.events,
+      events,
     );
     const id = deliveryId(`github:${delivery.id}`);
     if (Option.isNone(id)) return yield* refuse("BadId");
