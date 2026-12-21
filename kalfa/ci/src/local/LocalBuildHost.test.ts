@@ -1,0 +1,575 @@
+import { expect, expectTypeOf, it } from "@effect/vitest";
+import type { CommitId } from "@kalfa/git/CommitId";
+import type { Repository } from "@kalfa/git/Repository";
+import { runsFor } from "@kampus/vitest";
+import {
+  Arbitrary,
+  Array as Arr,
+  Context,
+  DateTime,
+  Deferred,
+  Effect,
+  Fiber,
+  Exit,
+  type FileSystem,
+  Layer,
+  Option,
+  Schema,
+  Stream,
+} from "effect";
+import type { ChildProcessSpawner } from "effect/process";
+import { TestClock } from "effect/testing";
+
+import { type BuildId, JobName, Report } from "../Build.ts";
+import {
+  asBuildId,
+  between,
+  pick,
+  buildText,
+  commitsFrom,
+  eventually,
+  HEX,
+  ID_CHARS,
+  text,
+  toJob,
+} from "../BuildHost.test-support.ts";
+import { BuildHost, HostEnded } from "../BuildHost.ts";
+import * as Suite from "../BuildHostTest.ts";
+import { watching } from "../CI.test-support.ts";
+import type { HostError } from "../Errors.ts";
+import * as Local from "./index.ts";
+import {
+  client,
+  connect,
+  exited,
+  platform,
+  platformFailure,
+  poll,
+  signal,
+} from "./LocalBuildHost.test-support.ts";
+import * as Store from "./Store.ts";
+
+it("P1 type: the client needs the repository and the independent host needs process and file services", () => {
+  expectTypeOf<ReturnType<typeof Local.layer>>().toEqualTypeOf<
+    Layer.Layer<BuildHost | Local.Builds, HostError, Repository>
+  >();
+  expectTypeOf<ReturnType<typeof Local.serve>>().toEqualTypeOf<
+    Effect.Effect<never, HostError, ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem>
+  >();
+});
+
+const runs = runsFor({ fast: 8, full: 100 });
+const check = { arbitrary: { runs } };
+const tick = TestClock.adjust(poll);
+const rejected = <A>(call: Effect.Effect<A, HostError>) =>
+  Effect.map(Effect.exit(call), (exit) =>
+    Option.map(Exit.findErrorOption(exit), (error) => error._tag).pipe(Option.getOrUndefined),
+  );
+
+// Drive the host side of the database by hand in the shared scenes. Only the test clock advances.
+class Control extends Context.Service<Control, { held: Set<CommitId>; store: Store.Store }>()(
+  "local/Control",
+) {}
+const suiteHost = (initial: ReadonlyArray<CommitId>) =>
+  Layer.unwrap(
+    Effect.gen(function* () {
+      const held = new Set(initial);
+      const database = yield* connect(":memory:");
+      const store = yield* Store.open(database).pipe(Effect.orDie);
+      const subject = Layer.effect(
+        BuildHost,
+        BuildHost.use((inner) =>
+          Effect.succeed(
+            BuildHost.of({
+              ...inner,
+              start: (...args) => Effect.andThen(inner.start(...args), tick),
+            }),
+          ),
+        ),
+      ).pipe(Layer.provide(client(database, held)), Layer.orDie);
+      return Layer.merge(subject, Layer.succeed(Control)({ held, store }));
+    }),
+  );
+
+const progress = (build: BuildId) =>
+  Control.use(({ store }) =>
+    Effect.gen(function* () {
+      const request = (yield* store.read(build)).pipe(Option.getOrThrow).request;
+      yield* store.claim(build);
+      yield* store.verified(request, request.commit);
+      return request;
+    }),
+  ).pipe(Effect.orDie);
+
+Suite.suite(
+  "local",
+  {
+    host: suiteHost,
+    hold: (id) =>
+      Control.use(({ held }) =>
+        Effect.sync(() => {
+          held.add(id);
+        }),
+      ),
+    progress: (build) => Effect.asVoid(progress(build)),
+    end: (build, jobs) =>
+      Effect.gen(function* () {
+        const request = yield* progress(build);
+        const { store } = yield* Control;
+        for (const job of request.jobs) {
+          yield* store
+            .record(request, job, exited(jobs[job] === "passed" ? 0 : 1))
+            .pipe(Effect.orDie);
+        }
+      }),
+  },
+  { runs, timeout: 60_000 },
+);
+
+it("scenario: every shared host law finished on the local host", () =>
+  expect(Suite.lawsRun("local")).toEqual(Suite.LAWS));
+
+const draw = {
+  id: text(ID_CHARS, 1, 36),
+  pool: text(HEX, 40, 100),
+  selection: Arbitrary.array(pick(["constructor", "check", "LiNt", "test.3", "toString"]), {
+    minLength: 1,
+    maxLength: 9,
+  }).pipe(Arbitrary.map((names) => [...new Set(names)])),
+  codes: Arbitrary.array(between(-254, 255).pipe(Arbitrary.map((n) => Math.max(0, n))), {
+    minLength: 5,
+    maxLength: 5,
+  }),
+};
+const scene = Effect.fnUntraced(function* ({
+  id,
+  pool,
+  selection,
+  codes,
+}: {
+  id: string;
+  pool: string;
+  selection: readonly string[];
+  codes: readonly number[];
+}) {
+  const build = asBuildId(buildText(id));
+  const next = asBuildId(buildText(id + ".again"));
+  const commits = commitsFrom(pool, 2);
+  const commit = Arr.getUnsafe(commits, 0);
+  const other = Arr.getUnsafe(commits, 1);
+  const jobs = Schema.decodeUnknownSync(Schema.NonEmptyArray(JobName))(selection);
+  const code = (job: JobName) => Arr.getUnsafe(codes, jobs.indexOf(job));
+  const file = "file:local?mode=memory&cache=shared";
+  const db = yield* connect(file);
+  const reopen = Effect.gen(function* () {
+    const connection = yield* connect(file);
+    const context = yield* Layer.build(client(connection, new Set([commit]), other));
+    return {
+      connection,
+      host: Context.get(context, BuildHost),
+      read: Context.get(context, Local.Builds).read,
+    };
+  });
+  const { host, read } = yield* reopen;
+  const saved = (id: BuildId = build) => Effect.map(read(id), Option.getOrThrow);
+  return { build, next, commit, other, jobs, code, db, reopen, host, read, saved };
+});
+
+it.effect.prop(
+  "L1 one request survives simultaneous starts, competing claims and replay",
+  draw,
+  (input) =>
+    Effect.gen(function* () {
+      const { build, next, commit, other, jobs, db, host, saved, reopen, code } =
+        yield* scene(input);
+      const second = yield* reopen;
+      const repeat = second.host.start(build, commit, jobs);
+      const gate = yield* Deferred.make<void>();
+      const side = asBuildId(buildText(input.id + ".side"));
+      const parallel = toJob("parallel");
+      const configured = [...jobs, parallel];
+      const machine = platform({
+        job: (job) => ({
+          status:
+            job === parallel
+              ? Effect.succeed(exited(0))
+              : Effect.as(Deferred.await(gate), exited(code(job))),
+        }),
+      });
+      yield* Effect.all([host.start(build, commit, jobs), repeat], { concurrency: "unbounded" });
+      const initial = yield* saved();
+      yield* machine.serve(db, configured);
+      yield* machine.serve(second.connection, configured);
+      yield* eventually(
+        Effect.sync(() => machine.calls.length > 0),
+        "the first job starts",
+      );
+      yield* repeat;
+      yield* host.start(side, commit, [parallel]);
+      yield* tick;
+      expect((yield* saved(side)).state._tag).toBe("HostEnded");
+      expect((yield* saved()).state).toEqual(initial.state);
+      expect(yield* rejected(host.start(build, other, jobs))).toBe("HostError");
+      expect(yield* rejected(host.start(build, commit, [...jobs, toJob("extra")]))).toBe(
+        "HostError",
+      );
+      yield* Deferred.succeed(gate, undefined);
+      yield* tick;
+      const ended = yield* saved();
+      expect(ended.request).toEqual({ build, commit, jobs });
+      expect(ended.state._tag).toBe("HostEnded");
+      yield* repeat;
+      yield* host.cancel(initial.state);
+      yield* host.start(next, commit, jobs);
+      yield* tick;
+      expect(yield* saved()).toEqual(ended);
+      expect((yield* saved(next)).state._tag).toBe("HostEnded");
+      expect(machine.calls.map((c) => c.job)).toEqual([
+        jobs[0],
+        parallel,
+        ...jobs.slice(1),
+        ...jobs,
+      ]);
+      expect(machine.checkouts).toEqual(machine.calls.map(() => commit));
+    }),
+  check,
+);
+
+it.effect.prop(
+  "L2 validate every name and each detached checkout before running a command",
+  draw,
+  (input) =>
+    Effect.gen(function* () {
+      const { build, next, commit, other, jobs, host, db, reopen, saved } = yield* scene(input);
+      const missing = yield* Layer.build(client(db, new Set()));
+      expect(yield* Context.get(missing, BuildHost).holds(commit)).toBe(false);
+      expect(yield* rejected(host.holds(other))).toBe("HostError");
+      expect(yield* rejected(host.start(build, commit, [...jobs, jobs[0]]))).toBe("HostError");
+      const unknown = jobs.includes(toJob("constructor")) ? toJob("unknown") : toJob("constructor");
+      yield* host.start(build, commit, [...jobs, unknown]);
+      const good = asBuildId(buildText(input.id + ".good"));
+      const wrong = asBuildId(buildText(input.id + ".wrong"));
+      yield* host.start(next, other, jobs);
+      yield* host.start(wrong, commit, jobs);
+      let changed = false;
+      const machine = platform({
+        job: () => ({ status: Effect.succeed(exited(0)) }),
+        checkout: (sha) => {
+          if (sha === other) return undefined;
+          if (changed) return sha;
+          changed = true;
+          return other;
+        },
+      });
+      yield* machine.serve((yield* reopen).connection, jobs);
+      yield* tick;
+      expect(machine.calls).toEqual([]);
+      expect(machine.removed).toHaveLength(1);
+      for (const id of [build, next, wrong]) {
+        expect(yield* saved(id)).toMatchObject({ state: { _tag: "HostRunning" }, outcomes: {} });
+      }
+      yield* host.start(good, commit, jobs);
+      yield* tick;
+      expect(machine.calls.map(({ job, args, head }) => ({ job, args, head }))).toEqual(
+        jobs.map((job) => ({ job, args: ["one argument"], head: commit })),
+      );
+      const directories = machine.calls.map((c) => c.cwd);
+      expect(new Set(directories).size).toBe(jobs.length);
+      expect(machine.removed.slice(1)).toEqual(directories);
+    }),
+  check,
+);
+
+it.effect.prop(
+  "L3 each exit decides only its own job, even after an earlier failure",
+  draw,
+  (input) =>
+    Effect.gen(function* () {
+      const { build, commit, jobs, code, db, host, saved } = yield* scene(input);
+      const machine = platform({ job: (job) => ({ status: Effect.succeed(exited(code(job))) }) });
+      yield* host.start(build, commit, jobs);
+      yield* machine.serve(db, jobs);
+      yield* tick;
+      const evidence = yield* saved();
+      expect(evidence.outcomes).toEqual(
+        Object.fromEntries(jobs.map((job) => [job, exited(code(job))])),
+      );
+      expect(evidence.state).toMatchObject({
+        _tag: "HostEnded",
+        jobs: Object.fromEntries(jobs.map((job) => [job, code(job) === 0 ? "passed" : "failed"])),
+      });
+    }),
+  check,
+);
+
+it.effect.prop(
+  "L3 only confirmed cancellation ends interrupted work and a claim is never reissued",
+  {
+    ...draw,
+    mode: pick(["before", "during", "stop", "signal", "spawn", "lost"]),
+    at: between(0, 100),
+  },
+  (input) =>
+    Effect.gen(function* () {
+      const { build, commit, jobs, db, host, saved, reopen } = yield* scene(input);
+      const gate = yield* Deferred.make<void>();
+      const killed = yield* Deferred.make<void>();
+      const at = input.at % jobs.length;
+      const machine = platform({
+        job: (job) => {
+          if (job !== jobs[at]) return { status: Effect.succeed(exited(1)) };
+          switch (input.mode) {
+            case "signal":
+              return { status: Effect.succeed(signal) };
+            case "spawn":
+              return undefined;
+            case "lost":
+              return { status: Effect.fail(platformFailure) };
+            default:
+              return {
+                status: Effect.as(Deferred.await(gate), signal),
+                kill: () => Effect.asVoid(Deferred.succeed(killed, undefined)),
+              };
+          }
+        },
+      });
+      yield* host.start(build, commit, jobs);
+      const cancel = host.cancel((yield* saved()).state);
+      if (input.mode === "before") yield* cancel;
+      const server = yield* machine.serve(db, jobs);
+      yield* tick;
+      if (input.mode === "during") {
+        yield* cancel;
+        yield* tick;
+        expect(yield* Deferred.isDone(killed)).toBe(true);
+        expect((yield* saved()).state._tag).toBe("HostRunning");
+        yield* Deferred.succeed(gate, undefined);
+        yield* tick;
+      }
+      yield* Fiber.interrupt(server);
+      yield* machine.serve((yield* reopen).connection, jobs);
+      yield* tick;
+      const evidence = yield* saved();
+      expect(evidence.state._tag).toBe(
+        ["before", "during"].includes(input.mode) ? "HostCanceled" : "HostRunning",
+      );
+      const n = input.mode === "before" ? 0 : at;
+      expect(evidence.outcomes).toEqual(
+        Object.fromEntries([
+          ...jobs.slice(0, n).map((job) => [job, exited(1)]),
+          ...(["signal", "during"].includes(input.mode) ? [[jobs[at], signal]] : []),
+        ]),
+      );
+      expect(machine.calls).toHaveLength(input.mode === "before" ? 0 : at + 1);
+    }),
+  check,
+);
+
+it.effect.prop(
+  "L4 a fresh reader distinguishes missing, unfinished, complete and broken evidence",
+  draw,
+  (input) =>
+    Effect.gen(function* () {
+      const { db, build, next, commit, other, jobs, host, reopen, saved, read } =
+        yield* scene(input);
+      expect(yield* read(build)).toEqual(Option.none());
+      const machine = platform({ job: () => ({ status: Effect.succeed(exited(0)) }) });
+      yield* host.start(build, commit, jobs);
+      const pending = yield* saved();
+      const watcher = yield* host.changes.pipe(
+        Stream.take(1),
+        Stream.runCollect,
+        Effect.forkScoped({ startImmediately: true }),
+      );
+      yield* machine.serve(db, jobs);
+      yield* tick;
+      const complete = yield* saved();
+      expect(complete.actual).toBe(commit);
+      expect(complete.state._tag).toBe("HostEnded");
+      expect(yield* Fiber.join(watcher)).toEqual([complete.state]);
+      yield* TestClock.adjust("1 minute");
+      const fresh = yield* reopen;
+      expect(yield* fresh.read(build)).toEqual(Option.some(complete));
+      expect(yield* fresh.host.list(yield* DateTime.now)).toEqual([]);
+      const json = Schema.encodeSync(Schema.fromJsonString(Schema.toCodecJson(Local.Evidence)));
+      const replace = (raw: string) =>
+        db.run("UPDATE builds SET evidence=? WHERE id=?", [raw, build]);
+      const one = jobs[0];
+      replace(
+        json({
+          ...complete,
+          request: { ...complete.request, build: next },
+          state: new HostEnded({
+            build: next,
+            at: complete.state.at,
+            jobs: Report.make(Object.fromEntries(jobs.map((job) => [job, "passed"]))),
+          }),
+        }),
+      );
+      expect(yield* rejected(fresh.read(build))).toBe("HostError");
+      const noHead = db.run("SELECT json_remove(?, '$.actual') AS raw", [json(complete)])[0]?.[
+        "raw"
+      ];
+      const changed = (path: string, value: string) =>
+        db.run("UPDATE builds SET evidence=json_set(?, ?, json(?)) WHERE id=?", [
+          json(complete),
+          path,
+          value,
+          build,
+        ]);
+      for (const [path, value] of [
+        ["$.request.build", JSON.stringify(next)],
+        ["$.state.build", JSON.stringify(next)],
+        ["$.actual", JSON.stringify(other)],
+        ["$.state._tag", '"bad"'],
+        ["$.outcomes", "{}"],
+        ["$.outcomes.extra", JSON.stringify(exited(0))],
+        ["$.state.jobs.extra", '"passed"'],
+        [`$.state.jobs."${one}"`, '"failed"'],
+        ["$.state.jobs", "{}"],
+      ] as const) {
+        changed(path, value);
+        expect(yield* rejected(fresh.read(build)), path).toBe("HostError");
+      }
+      for (const raw of ["{", Schema.decodeUnknownSync(Schema.String)(noHead)]) {
+        replace(raw);
+        expect(yield* rejected(fresh.read(build))).toBe("HostError");
+        expect(yield* rejected(host.start(build, commit, jobs))).toBe("HostError");
+      }
+      replace(json(pending));
+      expect(yield* fresh.read(build)).toEqual(Option.some(pending));
+      db.run("DROP TABLE builds", []);
+      expect(yield* rejected(fresh.read(build))).toBe("HostError");
+      expect(machine.calls).toHaveLength(jobs.length);
+    }),
+  check,
+);
+
+it.effect.prop(
+  "L4 reopening a damaged host database cannot turn saved work into a new request",
+  { ...draw, drop: pick(["builds", "changes", "both"]) },
+  (input) =>
+    Effect.gen(function* () {
+      const { build, commit, jobs, db, host, reopen } = yield* scene(input);
+      yield* host.start(build, commit, jobs);
+      if (input.drop !== "changes") db.run("DROP TABLE builds", []);
+      if (input.drop !== "builds") db.run("DROP TABLE changes", []);
+      expect(yield* Effect.isFailure(reopen)).toBe(true);
+      expect(yield* rejected(host.start(build, commit, jobs))).toBe("HostError");
+    }),
+  check,
+);
+
+it.effect.prop(
+  "L4 a missing build with surviving history stays unreadable on reconnect and replay",
+  draw,
+  (input) =>
+    Effect.gen(function* () {
+      const { build, commit, jobs, host, db, reopen } = yield* scene(input);
+      yield* host.start(build, commit, jobs);
+      db.run("DELETE FROM builds WHERE id=?", [build]);
+      const fresh = yield* reopen;
+      const lookup = yield* rejected(fresh.read(build));
+      const replay = yield* rejected(fresh.host.start(build, commit, jobs));
+      const machine = platform({ job: () => ({ status: Effect.succeed(exited(0)) }) });
+      yield* machine.serve(db, jobs);
+      yield* tick;
+      expect([lookup, replay, machine.checkouts.length]).toEqual(["HostError", "HostError", 0]);
+    }),
+  check,
+);
+
+it.effect.prop(
+  "L1 a cleared claim after checkout or a saved exit never runs another command",
+  { ...draw, prefix: between(0, 5) },
+  (input) =>
+    Effect.gen(function* () {
+      const { build, commit, jobs, db, host, reopen, saved } = yield* scene(input);
+      const selection = [...jobs, toJob("last")] as const;
+      const prefix = input.prefix % selection.length;
+      const machine = platform({
+        job: (name) => ({
+          status: name === selection[prefix] ? Effect.never : Effect.succeed(exited(1)),
+        }),
+      });
+      yield* host.start(build, commit, selection);
+      const server = yield* machine.serve(db, selection);
+      yield* tick;
+      yield* Fiber.interrupt(server);
+      expect(Object.keys((yield* saved()).outcomes)).toHaveLength(prefix);
+      db.run("UPDATE builds SET claimed=0 WHERE id=?", [build]);
+      const fresh = yield* reopen;
+      const lookup = yield* rejected(fresh.read(build));
+      const replay = yield* rejected(fresh.host.start(build, commit, selection));
+      yield* machine.serve(fresh.connection, selection);
+      yield* tick;
+      expect(machine.checkouts).toHaveLength(prefix + 1);
+      expect(machine.calls.map((call) => call.job)).toEqual(selection.slice(0, prefix + 1));
+      expect([lookup, replay]).toEqual(["HostError", "HostError"]);
+    }),
+  check,
+);
+
+it.effect.prop(
+  "L3 the final exit wins until the host acts on a cancellation",
+  { ...draw, pollFirst: pick([true, false]) },
+  (input) =>
+    Effect.gen(function* () {
+      const { build, commit, jobs, db, host, saved, code } = yield* scene(input);
+      const gate = yield* Deferred.make<void>();
+      const killed = yield* Deferred.make<void>();
+      const last = Arr.lastNonEmpty(jobs);
+      const machine = platform({
+        job: (name) =>
+          name === last
+            ? {
+                status: Effect.as(Deferred.await(gate), exited(code(name))),
+                kill: () => Effect.asVoid(Deferred.succeed(killed, undefined)),
+              }
+            : { status: Effect.succeed(exited(code(name))) },
+      });
+      yield* host.start(build, commit, jobs);
+      yield* machine.serve(db, jobs);
+      yield* tick;
+      expect(machine.calls.map((call) => call.job)).toEqual(jobs);
+      yield* host.cancel((yield* saved()).state);
+      if (input.pollFirst) yield* tick;
+      expect(yield* Deferred.isDone(killed)).toBe(input.pollFirst);
+      expect((yield* saved()).state._tag).toBe("HostRunning");
+      yield* Deferred.succeed(gate, undefined);
+      yield* tick;
+      const evidence = yield* saved();
+      expect(yield* Deferred.isDone(killed)).toBe(input.pollFirst);
+      expect(evidence.outcomes).toEqual(
+        Object.fromEntries(jobs.map((job) => [job, exited(code(job))])),
+      );
+      expect(evidence.state._tag).toBe(input.pollFirst ? "HostCanceled" : "HostEnded");
+    }),
+  check,
+);
+
+it.effect.prop(
+  "L1 an unreadable queued id cannot block other builds now or later",
+  { ...draw, bad: pick(["", "bad id", "?"]) },
+  (input) =>
+    Effect.gen(function* () {
+      const { build, next, commit, jobs, db, host, saved } = yield* scene(input);
+      const tracer = yield* watching;
+      const later = asBuildId(buildText(input.id + ".later"));
+      yield* host.start(build, commit, jobs);
+      db.run("UPDATE builds SET id=? WHERE id=?", [input.bad, build]);
+      yield* host.start(next, commit, jobs);
+      const machine = platform({ job: () => ({ status: Effect.succeed(exited(0)) }) });
+      yield* machine.serve(db, jobs).pipe(Effect.withTracer(tracer.tracer));
+      yield* tick;
+      expect((yield* saved(next)).state._tag).toBe("HostEnded");
+      yield* host.start(later, commit, jobs);
+      yield* tick;
+      expect((yield* saved(later)).state._tag).toBe("HostEnded");
+      expect(machine.calls.map((call) => call.job)).toEqual([...jobs, ...jobs]);
+      expect(tracer.spans.map((span) => span.attributes.get("error.type"))).toContain(
+        "InvalidBuildId",
+      );
+    }),
+  check,
+);

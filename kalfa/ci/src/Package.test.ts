@@ -33,7 +33,7 @@ const part = (...pieces: ReadonlyArray<string>): string => pieces.join("");
 
 // P1. Plant: add `@kalfa/github` to the dependencies; make the `@kalfa/github` peer required; drop `@kalfa/github` from the dev dependencies; add `@kalfa/diagnostics`; move `@kalfa/ledger` to the dev dependencies; add `./DocsOnly` back to the exports; drop `./memory`, `./test` or `./github`; point `.` or `./github` at a file that is not there;
 // make `vitest` a required peer; make the package public; name `@kalfa/codehost` as a peer.
-it("P1 scenario: the manifest is a private package whose only kalfa dependencies are source control, the settings engine and the Ledger, with GitHub's client only as an optional peer and a dev dependency, effect as a peer and the test tools as optional peers, and the root, memory host, host laws, GitHub host and manifest exports, each to a file that exists", () => {
+it("P1 scenario: the manifest is a private package whose only kalfa dependencies are source control, the settings engine and the Ledger, with GitHub's client only as an optional peer and a dev dependency, effect as a peer and the test tools as optional peers, and the root, memory host, host laws, GitHub host, local host and manifest exports, each to a file that exists", () => {
   // scenario: the package's own manifest at head; no generated input says what a manifest holds.
   const found = manifest();
 
@@ -98,6 +98,7 @@ it("P1 scenario: the manifest is a private package whose only kalfa dependencies
     "./memory": "./src/MemoryBuildHost.ts",
     "./test": "./src/BuildHostTest.ts",
     "./github": "./src/github/index.ts",
+    "./local": "./src/local/index.ts",
     "./package.json": "./package.json",
   });
 
