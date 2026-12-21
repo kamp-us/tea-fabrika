@@ -1,5 +1,5 @@
-import type { SessionUpdate } from "@agentclientprotocol/sdk";
-import { Deferred, Duration, Effect, Layer, Schema } from "effect";
+import type { RequestPermissionRequest, SessionUpdate } from "@agentclientprotocol/sdk";
+import { Deferred, Duration, Effect, Layer, Queue, Schema } from "effect";
 import { ChildProcessSpawner } from "effect/process";
 
 import {
@@ -79,17 +79,36 @@ export const reports = (n: number): ReadonlyArray<{ fields: object; tokens: Toke
   ];
 };
 
-const Request = Schema.fromJsonString(
-  Schema.Struct({
-    jsonrpc: Schema.Literal("2.0"),
-    id: Schema.optionalKey(Schema.Union([Schema.Number, Schema.String])),
-    method: Schema.String,
-    params: Schema.Unknown,
-  }),
+const Frame = Schema.fromJsonString(
+  Schema.Union([
+    Schema.Struct({
+      jsonrpc: Schema.Literal("2.0"),
+      id: Schema.Union([Schema.Number, Schema.String]),
+      result: Schema.Unknown,
+    }),
+    Schema.Struct({
+      jsonrpc: Schema.Literal("2.0"),
+      id: Schema.Union([Schema.Number, Schema.String]),
+      error: Schema.Unknown,
+    }),
+    Schema.Struct({
+      jsonrpc: Schema.Literal("2.0"),
+      id: Schema.optionalKey(Schema.Union([Schema.Number, Schema.String])),
+      method: Schema.String,
+      params: Schema.Unknown,
+    }),
+  ]),
 );
 
 type Reply = object | "reject" | "eof";
-interface Wire {
+export interface Wire {
+  readonly responses: Queue.Dequeue<Exclude<typeof Frame.Type, { method: string }>>;
+  request(
+    id: string | number,
+    params: Omit<RequestPermissionRequest, "sessionId">,
+    sessionId?: string,
+  ): void;
+  withdraw(requestId: string | number): void;
   notify(update: SessionUpdate, sessionId?: string): void;
   respond(reply: Reply): void;
 }
@@ -125,6 +144,7 @@ export const peer = (
           released.push(folder);
         }),
       );
+      const responses = yield* Queue.unbounded<Exclude<typeof Frame.Type, { method: string }>>();
       let index = 0;
       let reader: ReadableStreamDefaultController<Uint8Array>;
       const input = new ReadableStream<Uint8Array>({
@@ -137,9 +157,12 @@ export const peer = (
       });
       const output = new WritableStream<Uint8Array>({
         write(bytes) {
-          const { id, method, params } = Schema.decodeUnknownSync(Request)(
-            new TextDecoder().decode(bytes),
-          );
+          const frame = Schema.decodeUnknownSync(Frame)(new TextDecoder().decode(bytes));
+          if (!("method" in frame)) {
+            Queue.offerUnsafe(responses, frame);
+            return;
+          }
+          const { id, method, params } = frame;
           if (id === undefined) {
             notifications.push({ method, params });
             if (rejectNotification) throw new Error(`failure-${n}`);
@@ -163,6 +186,15 @@ export const peer = (
           if (typeof reply !== "function") return respond(reply);
           reply({
             respond,
+            responses,
+            request: (
+              id: string | number,
+              params: Omit<RequestPermissionRequest, "sessionId">,
+              sessionId = remote,
+            ) =>
+              send({ id, method: "session/request_permission", params: { ...params, sessionId } }),
+            withdraw: (requestId: string | number) =>
+              send({ method: "$/cancel_request", params: { requestId } }),
             notify: (update: SessionUpdate, sessionId = remote) =>
               send({ method: "session/update", params: { sessionId, update } }),
           });

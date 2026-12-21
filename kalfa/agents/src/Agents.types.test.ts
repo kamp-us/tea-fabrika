@@ -1,4 +1,9 @@
-import type { McpServer, SessionUpdate } from "@agentclientprotocol/sdk";
+import type {
+  McpServer,
+  PermissionOption,
+  RequestPermissionRequest,
+  SessionUpdate,
+} from "@agentclientprotocol/sdk";
 import { expectTypeOf, it } from "@effect/vitest";
 import type { Duration, Effect, Layer, Scope, Stream } from "effect";
 import type { ChildProcessSpawner } from "effect/process";
@@ -12,6 +17,8 @@ import type {
   Harness,
   HarnessFailed,
   NoSession,
+  RequestId,
+  NoSuchRequest,
   Session,
   SessionId,
   TurnId,
@@ -67,11 +74,41 @@ const contract = (service: Agents["Service"]) => {
   expectTypeOf(service.open).toEqualTypeOf<
     (value: Input) => Effect.Effect<Session, UnknownHarness | HarnessFailed>
   >();
-  expectTypeOf<Update>().toEqualTypeOf<{
-    readonly _tag: "update";
-    readonly turn: TurnId;
-    readonly update: SessionUpdate;
-  }>();
+  expectTypeOf<SessionId>().not.toMatchTypeOf<RequestId>();
+  expectTypeOf<TurnId>().not.toMatchTypeOf<RequestId>();
+  expectTypeOf<string>().not.toMatchTypeOf<RequestId>();
+  expectTypeOf(service.answer).toEqualTypeOf<
+    (
+      session: SessionId,
+      request: RequestId,
+      reply: "allow" | "reject",
+    ) => Effect.Effect<void, NoSuchRequest>
+  >();
+  expectTypeOf<Harness["cancels"]>().toEqualTypeOf<ReadonlyArray<string> | undefined>();
+  expectTypeOf<Update>().toEqualTypeOf<
+    | {
+        readonly _tag: "permission_request";
+        readonly turn: TurnId;
+        readonly request: RequestId;
+        readonly toolCall: RequestPermissionRequest["toolCall"];
+        readonly options: ReadonlyArray<PermissionOption>;
+      }
+    | {
+        readonly _tag: "permission_answered";
+        readonly turn: TurnId;
+        readonly request: RequestId;
+        readonly toolCallId: string;
+        readonly answerer: "session" | "sender" | "harness";
+        readonly reason: "rule" | "reply" | "timeout" | "cancel" | "withdrawn" | "ended" | "close";
+        readonly reply: "allow" | "reject" | "cancelled";
+        readonly optionId: string | null;
+      }
+    | {
+        readonly _tag: "update";
+        readonly turn: TurnId;
+        readonly update: SessionUpdate;
+      }
+  >();
   expectTypeOf<typeof startSession>().toEqualTypeOf<
     (opened: Pick<Session, "id" | "harness" | "folder">) => Session
   >();
