@@ -1,7 +1,7 @@
 import { HumanId, Sender, Sheet } from "@kalfa/identity";
 import { defaults, Ledger } from "@kalfa/ledger";
 import * as Memory from "@kalfa/ledger/memory";
-import { Process, Program, State } from "@kalfa/program";
+import { Process, Program, State, Tool } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Context, Effect, Layer, Schedule, Schema } from "effect";
 
@@ -18,6 +18,15 @@ export const service = Effect.fnUntraced(function* (
 ) {
   const base = yield* lab(n, 1);
   const events: unknown[] = [];
+  const attempts: Tool.Token<"read", number, never>[] = [];
+  const later = Tool.deferred("read", {
+    parameters: Schema.Int,
+    success: Schema.Int,
+    execute: (_, __, token) =>
+      Effect.sync(() => {
+        attempts.push(token);
+      }),
+  });
   const hooks = {
     before: Effect.void,
     output: Effect.void,
@@ -41,7 +50,10 @@ export const service = Effect.fnUntraced(function* (
     });
     const declaration = Program.make("counter", {
       args: { seed: kind === "args" ? Schema.Int.check(Schema.isGreaterThan(n)) : Schema.Int },
-      inputs: { add: (kind === "narrow" ? Schema.Natural : Schema.Int).annotate({ actions: [] }) },
+      inputs: {
+        "@read": later.answer.annotate({ actions: [] }),
+        add: (kind === "narrow" ? Schema.Natural : Schema.Int).annotate({ actions: [] }),
+      },
       outputs: { value: Schema.Int },
       events: {},
       startup: { actions: [] },
@@ -51,7 +63,7 @@ export const service = Effect.fnUntraced(function* (
       kind === "noTimer"
         ? Program.implement(declaration, {
             states: [count, extra],
-            inputs: { add: () => Effect.void },
+            inputs: { "@read": () => Effect.void, add: () => Effect.void },
             outputs: () => Effect.succeed({ value: n }),
           })
         : Program.implement(declaration, {
@@ -75,6 +87,10 @@ export const service = Effect.fnUntraced(function* (
                 events.push(["timer", kind]);
               }),
             inputs: {
+              "@read": (reply) =>
+                Effect.sync(() => {
+                  events.push(["reply", kind, reply.result]);
+                }),
               add: (value, { args }) =>
                 Effect.gen(function* () {
                   events.push([
@@ -90,6 +106,7 @@ export const service = Effect.fnUntraced(function* (
                     hooks.crash = false;
                     return yield* Effect.die("restart");
                   }
+                  if (value === -4) yield* later(n);
                   if (value === -2) return yield* Effect.fail("refused");
                   yield* count.update((v) => v + value);
                 }),
@@ -192,6 +209,15 @@ export const service = Effect.fnUntraced(function* (
     start,
     send,
     hooks,
+    attempts,
+    reply: () =>
+      human.runner.append("inbox/" + alias, key("answer"), {
+        type: "message",
+        body: {
+          _tag: "@read",
+          data: Schema.encodeSync(Schema.toCodecJson(later.answer))(Tool.succeed(attempts[0]!, n)),
+        },
+      }),
     revisions,
     admission,
     human,

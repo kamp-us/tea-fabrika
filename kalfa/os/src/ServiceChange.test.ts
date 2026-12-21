@@ -300,3 +300,124 @@ it.effect.prop(
     }),
   depth,
 );
+
+it.effect.prop(
+  "U2 a pending handoff stays on A until the original reply settles",
+  draws,
+  ({ id, order }) =>
+    Effect.gen(function* () {
+      const f = yield* service(id, order);
+      const p = yield* f.open();
+      const { change } = yield* f.start(p);
+      yield* f.send(-4);
+      yield* waitFor(() => f.events.length === 3);
+      expect((yield* p.changeService(change))._tag).toBe("refused");
+      expect(f.attempts).toHaveLength(1);
+      yield* f.reply();
+      yield* waitFor(() => f.events.length === 5);
+      expect(f.events.at(-2)).toEqual(["reply", "a", { _tag: "success", value: id }]);
+      expect((yield* p.changeService({ ...change, request: key("after") }))._tag).toBe("selected");
+      expect(f.attempts).toHaveLength(1);
+    }),
+  depth,
+);
+
+it.effect.prop(
+  "U5 an unreadable commit parks A and recovery observes the durable winner",
+  draws,
+  ({ id, order }) =>
+    Effect.gen(function* () {
+      const f = yield* service(id, order);
+      const change = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const p = yield* f.open();
+          const { change, facts, journal } = yield* f.start(p);
+          f.state.change = (tx) => ({
+            ...tx,
+            append: (stream, k, row, ...rest) => {
+              if (stream === facts && row.type === "selected")
+                f.state.ack = Effect.suspend(() => {
+                  f.state.change = () => {
+                    throw new Error("unreadable");
+                  };
+                  f.state.ack = Effect.void;
+                  return Effect.die("lost");
+                });
+              return tx.append(stream, k, row, ...rest);
+            },
+          });
+          expect((yield* Effect.flip(p.changeService(change))).reason).toBe("unavailable");
+          f.state.change = (tx) => tx;
+          expect(yield* p.registry.whereis(change.name)).toEqual(Option.none());
+          const history = yield* read(f.ledger, facts);
+          expect(history.at(-1)?.type).toBe("selected");
+          expect((yield* read(f.ledger, journal)).at(-1)!.position).toBeLessThan(
+            history.at(-1)!.position,
+          );
+          yield* f.send(1);
+          expect(f.events).toHaveLength(1);
+          return change;
+        }),
+      );
+      const p = yield* f.open(f.b, []);
+      yield* waitFor(() => f.events.length === 3);
+      expect(f.events.at(-2)).toEqual(["b", 1, id, id, "m1", change.id]);
+      expect((yield* p.changeService(change))._tag).toBe("selected");
+    }),
+  depth,
+);
+
+it.effect.prop(
+  "U5 racing changes have one winner and a protected selection",
+  draws,
+  ({ id, order }) =>
+    Effect.gen(function* () {
+      const f = yield* service(id, order);
+      const p = yield* f.open();
+      const { change, facts } = yield* f.start(p);
+      const second = { ...change, request: key("second"), to: version(id + 2) };
+      const attempts = order ? [change, second] : [second, change];
+      const results = yield* Effect.forEach(attempts, p.changeService, {
+        concurrency: "unbounded",
+      });
+      expect(results.map((r) => r._tag).sort()).toEqual(["refused", "selected"]);
+      const winner = results.find((r) => r._tag === "selected")!;
+      const history = yield* read(f.ledger, facts);
+      const fact = history.find((e) => e.type === "selected")!;
+      expect(fact.body).toMatchObject({ id: change.id, version: winner.to });
+      expect(
+        (yield* Effect.flip(
+          f.human.runner.append(facts, key("forged"), { type: "selected", body: fact.body }),
+        ))._tag,
+      ).toBe("AdmissionRefused");
+      for (const edit of [
+        { from: version(id + 8) },
+        { id: fresh() },
+        { journalRevision: 0 },
+        { inboxRevision: 10 },
+      ]) {
+        f.state.change = (tx) => ({
+          ...tx,
+          read: (stream, after, opts) => {
+            const page = tx.read(stream, after, opts);
+            return {
+              ...page,
+              entries: page.entries.map((e) =>
+                e.stream !== facts || e.type !== "selected"
+                  ? e
+                  : {
+                      ...e,
+                      body: {
+                        ...Schema.decodeUnknownSync(ProcessLedger.Selected)(e.body),
+                        ...edit,
+                      },
+                    },
+              ),
+            };
+          },
+        });
+        expect((yield* Effect.flip(p.changeService(change))).reason).toBe("history");
+      }
+    }),
+  depth,
+);
