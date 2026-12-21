@@ -213,7 +213,11 @@ it.effect.prop(
       yield* settle();
       expect(fresh.heard).toEqual([exit("shutdown", w.caller.pid)]);
       expect((yield* live(a, target)).pid).toBe(fresh.caller.pid);
-      expect((yield* entriesOf(ledger, signals)).length).toBe(2);
+      expect((yield* entriesOf(ledger, signals)).map((e) => e.type)).toEqual([
+        "exit",
+        "noproc",
+        "exit",
+      ]);
     }).pipe(Effect.provide(services), Effect.scoped),
   depth,
 );
@@ -549,6 +553,242 @@ it.effect.prop(
         "unlink",
         "exit",
       ]);
+    }).pipe(Effect.provide(services), Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "S5 an exit to a missing pid keeps the first answer across places and retries",
+  { base: goodNames, n: between(1, 340) },
+  ({ base, n }) =>
+    Effect.gen(function* () {
+      const ledger = yield* admittingLedger;
+      const a = yield* at(ledger);
+      const b = yield* at(ledger, "b");
+      const { watch, target } = names(base);
+      const w = yield* listen(a, watch);
+      const t = yield* listen(b, target);
+      const id = "q".repeat(n);
+      const missing = Process.Pid.make("missing");
+      const raw = { name: "raw", pid: Process.Pid.make("raw") };
+      for (const call of [{ id }, { id, caller: raw }, { id, caller: w.caller }]) {
+        yield* a.exit(missing, "shutdown", call);
+        const retry = "caller" in call && call.caller === w.caller ? a : b;
+        yield* retry.exit(t.caller.pid, "kill", call);
+      }
+      yield* settle();
+      expect(yield* ends(ledger, target)).toEqual([]);
+      expect(t.heard).toEqual([]);
+      expect((yield* entriesOf(ledger, signals)).map((e) => e.type)).toEqual([
+        "noproc",
+        "noproc",
+        "noproc",
+      ]);
+    }).pipe(Effect.provide(services), Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "S8 ordinary app ids cannot suppress a Down, a linked Exit or a direct Exit",
+  { base: goodNames, n: between(1, 3) },
+  ({ base, n }) =>
+    Effect.gen(function* () {
+      const ledger = yield* admittingLedger;
+      const b = yield* at(ledger, "b");
+      const { watch, target } = names(base);
+      const expected: unknown[] = [];
+      const claims = new Map<string, number>();
+      let lost = false;
+      // Claim the exact candidate ids through the ordinary send API. Lose the first
+      // successful signal reply too, so the retry has to find the same fallback id.
+      const a = yield* at(
+        RemoteLedger.of({
+          ...ledger,
+          append: (stream, id, entry, options) =>
+            Effect.gen(function* () {
+              const append = ledger.append(stream, id, entry, options);
+              if (
+                stream !== "inbox/" + watch ||
+                (!entry.type.startsWith("down:") && !entry.type.startsWith("exit:"))
+              )
+                return yield* append;
+              const kind = entry.type.startsWith("down:")
+                ? "down"
+                : JSON.stringify(entry.metadata?.["signal"]);
+              if ((claims.get(kind) ?? 0) < n) {
+                claims.set(kind, (claims.get(kind) ?? 0) + 1);
+                const msg = Poke.make({ label: "before" + expected.length });
+                expected.push(msg);
+                yield* b.send(watch, msg, { id }).pipe(Effect.orDie);
+              }
+              const placed = yield* append;
+              if (!claims.has(kind + "kept")) {
+                claims.set(kind + "kept", 1);
+                expected.push(entry.body);
+              }
+              if (!lost) {
+                lost = true;
+                return yield* failureOf("Unreachable");
+              }
+              return placed;
+            }),
+        }),
+      );
+      const w = yield* listen(a, watch);
+      const { pid } = ready(
+        yield* b.startChild({ name: target, program: plain }, { id: "target" }),
+      );
+      const ref = yield* a.monitor(target, { caller: w.caller, id: "watch" });
+      yield* a.link(target, w.caller);
+      yield* b.terminateChild(target, { id: "end" });
+      yield* settle();
+      yield* b.exit(w.caller.pid, "shutdown", { id: "next" });
+      yield* TestClock.adjust("30 seconds");
+      yield* settle();
+      expect(expected.filter((message) => !Schema.is(Poke)(message))).toEqual([
+        exit("shutdown", pid),
+        { _tag: "down", ref, pid, process: target, reason: { _tag: "shutdown" } },
+        exit("shutdown"),
+      ]);
+      expect(w.heard).toEqual(expected);
+      expect((yield* inboxOf(ledger, watch)).map((e) => e.body)).toEqual(expected);
+    }).pipe(Effect.provide(services), Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "S4 a link made while replaying a step can end the boot pid before it is ready",
+  { base: goodNames, signal: pick(["shutdown", "kill"] as const) },
+  ({ base, signal }) =>
+    Effect.gen(function* () {
+      const ledger = yield* admittingLedger;
+      const a = yield* at(ledger);
+      const b = yield* at(ledger, "b");
+      const { watch, target } = names(base);
+      const t = yield* listen(b, target);
+      const links: unknown[] = [];
+      const program = Program.supervise(
+        Program.make("booter").pipe(
+          Program.inputs(Poke, function* () {
+            links.push(yield* Process.link(target));
+            if (links.length === 1) return yield* Effect.die(new Error("first life"));
+            return yield* Effect.never;
+          }),
+        ),
+        { restart: policyOf(2) },
+      );
+      const first = ready(
+        yield* a
+          .startChild({ name: watch, program }, { id: "watch" })
+          .pipe(Effect.provideService(Process, a)),
+      );
+      yield* say(a, watch, "go");
+      yield* until(() => links.length === 2, "linked during replay");
+      expect(links[1]).toEqual({ _tag: "linked", pid: t.caller.pid });
+      const last = (yield* entriesOf(ledger, signals)).at(-1);
+      const { pid } = Schema.decodeUnknownSync(Schema.Struct({ pid: Process.Pid }))(
+        last?.metadata["signal"],
+      );
+      expect(pid).not.toBe(first.pid);
+      if (signal === "shutdown") yield* b.terminateChild(target, { id: "shutdown" });
+      else yield* b.exit(t.caller.pid, "kill", { id: "kill" });
+      yield* settle();
+      expect((yield* ends(ledger, watch)).slice(1)).toEqual([
+        { _tag: "exited", pid, reason: { _tag: signal === "kill" ? "killed" : "shutdown" } },
+      ]);
+      expect(links.length).toBe(2);
+    }).pipe(Effect.provide(services), Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "S8 a peer wait advances past unrelated entries and wakes on the next exit",
+  { base: goodNames, n: between(1, 4) },
+  ({ base, n }) =>
+    Effect.gen(function* () {
+      const ledger = yield* admittingLedger;
+      const { watch, target } = names(base);
+      const stream = "processes/" + target;
+      const waits: number[] = [];
+      const a = yield* at(
+        RemoteLedger.of({
+          ...ledger,
+          wait: (name, after) => {
+            if (name === stream) {
+              waits.push(after);
+              if (waits.at(-2) === after) return Effect.never;
+            }
+            return ledger.wait(name, after);
+          },
+        }),
+      );
+      const w = yield* listen(a, watch);
+      yield* hosted(ledger, target, "old");
+      const ref = yield* a.monitor(target, { id: "monitor", caller: w.caller });
+      yield* settle();
+      for (let i = 0; i < n; i++) {
+        const saved = yield* ledger.append(stream, EntryId.make("extra" + i), {
+          type: "unrelated",
+          body: {},
+        });
+        yield* settle();
+        expect(waits.at(-1)).toBe(saved.revision);
+      }
+      yield* ledger.append(stream, EntryId.make("exit"), {
+        type: "exited",
+        body: { _tag: "exited", pid: "old", reason: { _tag: "normal" } },
+      });
+      yield* settle();
+      expect(w.heard).toEqual([
+        { _tag: "down", process: target, pid: "old", ref, reason: { _tag: "normal" } },
+      ]);
+    }).pipe(Effect.provide(services), Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "S8 after a signal is kept an app can still send and retry using its id",
+  { base: goodNames, n: between(1, 3) },
+  ({ base, n }) =>
+    Effect.gen(function* () {
+      const ledger = yield* admittingLedger;
+      const a = yield* at(ledger);
+      const b = yield* at(ledger, "b");
+      const { watch, target } = names(base);
+      const w = yield* listen(a, watch);
+      const t = ready(yield* b.startChild({ name: target, program: plain }, { id: "target" }));
+      const ref = yield* a.monitor(target, { caller: w.caller, id: "watch" });
+      yield* a.link(target, w.caller);
+      yield* b.terminateChild(target, { id: "end" });
+      yield* b.exit(w.caller.pid, "shutdown", { id: "direct" });
+      yield* settle();
+      const kept = yield* inboxOf(ledger, watch);
+      expect(kept.map((e) => e.body)).toEqual([
+        exit("shutdown", t.pid),
+        { _tag: "down", ref, pid: t.pid, process: target, reason: { _tag: "shutdown" } },
+        exit("shutdown"),
+      ]);
+      const expected = kept.map((e) => e.body);
+      const message = Poke.make({ label: "app" });
+      for (const signal of kept) {
+        let id = signal.id;
+        for (let index = 0; index < n; index++) {
+          yield* a.send(watch, message, { id });
+          yield* b.send(watch, message, { id });
+          expect(
+            Exit.isFailure(
+              yield* Effect.exit(a.send(watch, Poke.make({ label: "changed" }), { id })),
+            ),
+          ).toBe(true);
+          expected.push(message);
+          const row = (yield* inboxOf(ledger, watch)).at(-1);
+          if (!row) return yield* Effect.die("empty inbox");
+          id = row.id;
+        }
+      }
+      yield* b.exit(w.caller.pid, "shutdown", { id: "last" });
+      yield* settle();
+      expect(w.heard).toEqual([...expected, exit("shutdown")]);
     }).pipe(Effect.provide(services), Effect.scoped),
   depth,
 );
