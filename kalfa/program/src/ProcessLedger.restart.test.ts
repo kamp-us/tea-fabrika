@@ -1,10 +1,21 @@
 import { expect, it } from "@effect/vitest";
-import { EntryId } from "@kalfa/ledger";
-import { Cause, Deferred, Effect, Exit, Fiber, Layer, Option, Schedule, Schema } from "effect";
+import { EntryId, RemoteLedger } from "@kalfa/ledger";
+import {
+  Cause,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Option,
+  Schedule,
+  Schema,
+  Stream,
+} from "effect";
 import { TestClock } from "effect/testing";
 
-import { check } from "./InboxLedger.test-support.ts";
-import { Journal, Process, Program, State } from "./index.ts";
+import { admittingLedger, check, press } from "./InboxLedger.test-support.ts";
+import { Journal, Process, Program, State, Tool } from "./index.ts";
 import { memoryLedger, standIn } from "./JournalLedger.test-support.ts";
 import { JournalLedger, ProcessLedger } from "./ledger.ts";
 import {
@@ -337,6 +348,10 @@ it.effect.prop(
         id: child.id,
         pid: child.pid,
       });
+      yield* p.terminateChild({ name, id: first.id }, { id: "explicit" });
+      yield* p.terminateChild({ name, id: first.id }, { id: "repeat" });
+      expect((yield* tags(ledger, name)).filter((t) => t === "released")).toHaveLength(1);
+      expect(ready(yield* p.startChild(spec, { id: "fresh" })).id).not.toBe(first.id);
     }).pipe(
       Effect.provide(Layer.mergeAll(Journal.layerMemory, SupervisorMemory.layer, lab.layer)),
       Effect.scoped,
@@ -640,4 +655,232 @@ it.effect.prop(
     }).pipe(Effect.provide(servicesOf(lab)));
   },
   depth,
+);
+
+it.effect.prop(
+  "I3 retry a committed claim after losing its reply and reconciliation read",
+  { drawn: goodNames },
+  ({ drawn }) => {
+    const lab = makeLab();
+    return Effect.gen(function* () {
+      const ledger = yield* memoryLedger();
+      const lost = standIn(ledger, {
+        _tag: "Fails",
+        kind: "append",
+        at: 0,
+        failure: "Unreachable",
+        kept: true,
+      });
+      const broken = standIn(lost.service, {
+        _tag: "Fails",
+        kind: "read",
+        at: 1,
+        failure: "Unreachable",
+        kept: false,
+      });
+      const p = yield* serviceOf(placeOn(broken.service, "a"));
+      const name = nameOf(drawn);
+      const spec = { name, program: kid, args: calm("first") };
+      expect(Exit.isFailure(yield* Effect.exit(p.startChild(spec, { id: "s" })))).toBe(true);
+      expect(yield* tags(ledger, name)).toEqual(["starting"]);
+      const answer = ready(yield* p.startChild({ ...spec, args: calm("changed") }, { id: "s" }));
+      expect(yield* p.startChild(spec, { id: "s" })).toEqual(answer);
+      expect(runsOf(lab.bench, "first/init")).toBe(1);
+      expect(runsOf(lab.bench, "changed/init")).toBe(0);
+      expect(yield* tags(ledger, name)).toEqual(["starting", "started"]);
+    }).pipe(Effect.provide(Layer.merge(Journal.layerMemory, lab.layer)), Effect.scoped);
+  },
+  check(5),
+);
+
+it.effect.prop(
+  "I7 retry release after cleanup without asking the child twice",
+  { drawn: goodNames },
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      const ledger = yield* memoryLedger();
+      const broken = standIn(ledger, {
+        _tag: "Fails",
+        kind: "append",
+        at: 0,
+        failure: "Unreachable",
+        kept: false,
+      });
+      const service = RemoteLedger.of({
+        ...ledger,
+        append: (stream, id, entry, options) =>
+          (entry.type === "released" ? broken.service : ledger).append(stream, id, entry, options),
+      });
+      const p = yield* serviceOf(placeOn(service, "a"));
+      const name = nameOf(drawn);
+      let stops = 0;
+      const worker = Program.make("worker").pipe(
+        Program.inputs(Process.Exit, () =>
+          Effect.sync(() => {
+            stops++;
+          }),
+        ),
+      );
+      const { id } = ready(yield* p.startChild({ name, program: worker }, { id: "s" }));
+      expect(
+        Exit.isFailure(yield* Effect.exit(p.terminateChild({ name, id }, { id: "stop" }))),
+      ).toBe(true);
+      yield* p.terminateChild({ name, id }, { id: "retry" });
+      yield* p.terminateChild({ name, id }, { id: "again" });
+      expect(stops).toBe(1);
+      expect((yield* tags(ledger, name)).filter((t) => t === "released")).toHaveLength(1);
+      expect(ready(yield* p.startChild({ name, program: worker }, { id: "fresh" })).id).not.toBe(
+        id,
+      );
+    }).pipe(Effect.provide(Journal.layerMemory), Effect.scoped),
+  check(5),
+);
+
+it.effect.prop(
+  "I7 close admission before a trapped shutdown is observable in another place",
+  { drawn: goodNames },
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      const ledger = yield* admittingLedger;
+      const p = yield* serviceOf(placeOn(ledger, "a"));
+      const q = yield* serviceOf(placeOn(ledger, "b"));
+      const name = nameOf(drawn);
+      const hold = yield* Deferred.make<void>();
+      const asked = yield* Deferred.make<void>();
+      const worker = Program.make("worker").pipe(
+        Program.inputs(Process.Exit, function* () {
+          yield* Deferred.succeed(asked, undefined);
+          yield* Deferred.await(hold);
+        }),
+      );
+      const spec = { name, program: worker };
+      const { id } = ready(yield* p.startChild(spec, { id: "start" }));
+      const stopping = yield* Effect.forkChild(p.terminateChild({ name, id }, { id: "stop" }));
+      yield* Deferred.await(asked);
+      const contender = yield* q.startChild(spec, { id: "late" });
+      const send = yield* Effect.exit(q.send(name, Poke.make({ label: "late" }), { id: "late" }));
+      const append = yield* Effect.exit(press(ledger, name, "late"));
+      expect(yield* tags(ledger, name)).not.toContain("released");
+      yield* Deferred.succeed(hold, undefined);
+      yield* Fiber.join(stopping);
+      expect(contender).toEqual({ _tag: "already_present", id });
+      expect(Exit.isFailure(send) && Cause.squash(send.cause)).toEqual(
+        new Process.NoProcess({ process: name }),
+      );
+      expect(Exit.isFailure(append) && Cause.squash(append.cause)).toMatchObject({
+        _tag: "AdmissionRefused",
+        reason: "no process",
+      });
+    }).pipe(Effect.provide(Journal.layerMemory), Effect.scoped),
+  check(5),
+);
+
+it.effect.prop(
+  "I4 decode the saved args again when a step mutates them and crashes",
+  { n: between(1, 50) },
+  ({ n }) =>
+    Effect.gen(function* () {
+      const ledger = yield* memoryLedger();
+      const p = yield* serviceOf(placeOn(ledger, "a"));
+      const name = nameOf("restore");
+      const seen: number[] = [];
+      const child = Program.make("worker", {
+        args: Schema.Struct({ n: Schema.NumberFromString }),
+      }).pipe(
+        Program.inputs(Poke, function* (_, { args }) {
+          seen.push(args.n);
+          if (seen.length === 1) {
+            Object.assign(args, { n: 99 });
+            return yield* Effect.die("cut");
+          }
+        }),
+      );
+      const program = Program.supervise(child, { restart: policyOf(1) });
+      ready(yield* p.startChild({ name, program, args: { n } }, { id: "s" }));
+      yield* p.send(name, Poke.make({ label: "cut" }), { id: "cut" });
+      yield* until(() => seen.length === 2, "step retried");
+      expect(seen).toEqual([n, n]);
+    }).pipe(
+      Effect.provide(Layer.merge(Journal.layerMemory, SupervisorMemory.layer)),
+      Effect.scoped,
+    ),
+  check(5),
+);
+
+it.effect.prop(
+  "I2 preserve the first answer across places before checking changed arguments",
+  { drawn: goodNames },
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      const ledger = yield* memoryLedger();
+      const p = yield* serviceOf(placeOn(ledger, "a"));
+      const q = yield* serviceOf(placeOn(ledger, "b"));
+      const name = nameOf(drawn);
+      const program = Program.make("worker", { args: Schema.Struct({ n: Schema.Number }) }).pipe(
+        Program.inputs(Poke, () => Effect.void),
+      );
+      const good = { name, program, args: { n: 7 } };
+      const bad = { name, program, args: { n: 7, extra: "omitted" } };
+      const result = yield* p.startChild(bad, { id: "invalid" });
+      expect(result._tag).toBe("not_started");
+      expect(JSON.stringify(yield* rows(ledger, name))).not.toContain("omitted");
+      const retry = yield* q.startChild(good, { id: "invalid" });
+      expect(retry).toEqual(result);
+      const answer = ready(yield* p.startChild(good, { id: "valid" }));
+      expect(yield* q.startChild(bad, { id: "valid" })).toEqual(answer);
+      yield* p.terminateChild({ name, id: answer.id }, { id: "stop" });
+      const third = yield* serviceOf(placeOn(ledger, "c"));
+      expect(yield* third.startChild(good, { id: "invalid" })).toEqual(result);
+      expect(yield* third.startChild(bad, { id: "valid" })).toEqual(answer);
+    }).pipe(Effect.provide(Journal.layerMemory), Effect.scoped),
+  check(5),
+);
+
+it.effect.prop(
+  "I3 resume a saved pid-only start without inventing an id or dispatching",
+  { drawn: goodNames },
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      const name = nameOf(drawn);
+      const pid = Process.Pid.make("old");
+      const old = Tool.make("program.startChild", {
+        parameters: Schema.Struct({ name: Process.Name, program: Schema.String }),
+        success: Schema.TaggedStruct("started", { pid: Process.Pid }),
+        execute: () => Effect.succeed({ _tag: "started" as const, pid }),
+      });
+      const before = Program.make("owner").pipe(
+        Program.inputs(Poke, function* () {
+          yield* old({ name, program: "worker" });
+          return yield* Effect.die("cut");
+        }),
+      );
+      let starts = 0;
+      const program = Program.make("worker").pipe(
+        Program.init(() =>
+          Effect.sync(() => {
+            starts++;
+          }),
+        ),
+        Program.inputs(Poke, () => Effect.void),
+      );
+      const answers: unknown[] = [];
+      const after = Program.make("owner").pipe(
+        Program.inputs(Poke, function* () {
+          answers.push(yield* Process.startChild({ name, program }));
+        }),
+      );
+      expect(
+        Exit.isFailure(
+          yield* Stream.make(Poke.make({ label: "cut" })).pipe(
+            before(),
+            Stream.runDrain,
+            Effect.exit,
+          ),
+        ),
+      ).toBe(true);
+      yield* Stream.empty.pipe(after(), Stream.runDrain);
+      expect(answers).toEqual([{ _tag: "started", pid }]);
+      expect(starts).toBe(0);
+    }).pipe(Effect.provide(Layer.merge(Process.layerMemory(), Journal.layerMemory))),
+  check(5),
 );
