@@ -643,7 +643,7 @@ export const makeRunner = (
       ...row,
       _tag: "live",
       floor,
-      cursor: row.previous?.cursor ?? floor,
+      cursor: Math.max(floor, row.previous?.cursor ?? 0),
       earliest: booted.value,
     };
     yield* rows.put(live);

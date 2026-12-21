@@ -2,7 +2,7 @@ import { BadRow, EntryId, RemoteLedger, RevisionConflict, Unreachable } from "@k
 import { Effect, Equal, Exit, Redacted, Result, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
-import { Fact, type Starting, type Answered } from "../../internal/facts.ts";
+import { Fact, Started, type Starting, type Answered } from "../../internal/facts.ts";
 import { appendFact, processesOf, readFacts, unavailable } from "../../internal/ledgerFacts.ts";
 import { registrations } from "../../internal/ledgerRegistration.ts";
 import { partsOf, snapshot } from "../../internal/parts.ts";
@@ -240,8 +240,29 @@ export const registeredOn = (
     const ref = Reference.make({ process: start.process, id: start.id, request: start.request });
     const history = yield* readFacts(ledger, start.process);
     if (history.holder?.id !== start.id) {
-      if (history.entries.some((e) => e.id === "released:" + start.id))
+      if (history.entries.some((e) => e.id === "released:" + start.id)) {
         yield* rows.delete(row.process);
+        return;
+      }
+      // A takeover clears ownership before release. Only finish cleanup for the
+      // registration and pid that the Ledger actually recorded as taken over.
+      if (
+        row._tag === "finished" &&
+        row.end?._tag === "taken_over" &&
+        row.end.pid === row.pid &&
+        row.process === start.process &&
+        history.entries.some((e) => e.type === "starting" && Equal.equals(e.body, start)) &&
+        history.entries.some(
+          (e) =>
+            e.type === "started" &&
+            Schema.is(Started)(e.body) &&
+            e.body.id === start.id &&
+            e.body.pid === row.pid,
+        ) &&
+        history.entries.some((e) => e.type === "taken_over" && Equal.equals(e.body, row.end))
+      ) {
+        yield* release(start);
+      }
       return;
     }
     const { life, holder, answers } = yield* check(ref, row, history);
@@ -265,12 +286,15 @@ export const registeredOn = (
       yield* complete(row);
       return;
     }
-    if (row._tag === "live" && owed(history, row.pid)) {
+    // The ready append can commit before the pending row changes to live. A
+    // subsequent down and owed decision already belongs to that pending pid.
+    if ((row._tag === "live" || row._tag === "starting") && owed(history, row.pid)) {
+      const cursor = row._tag === "live" ? row.cursor : (row.previous?.cursor ?? 0);
       const replacement: Pending = {
         ...row,
         _tag: "starting",
         pid: yield* mintPid,
-        previous: { pid: row.pid, cursor: row.cursor },
+        previous: { pid: row.pid, cursor },
       };
       yield* rows.put(replacement);
       return { ref, row: replacement };
