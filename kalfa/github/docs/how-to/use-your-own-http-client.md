@@ -8,7 +8,7 @@ any other login fits the same place.
 
 ## Join GitHub's settings into your group
 
-`@kalfa/github/Settings` exports `all`, GitHub's four settings. Spread it into your app's group beside your own. Each
+`@kalfa/github/Settings` exports `all`, GitHub's five settings. Spread it into your app's group beside your own. Each
 has a default, so the group starts with no file at all.
 
 ```ts

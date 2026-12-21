@@ -27,11 +27,13 @@ The package has no other entry point. `@kalfa/github/package.json` is exported f
 
 ## Words
 
-| Word         | Meaning                                                                                                     |
-| ------------ | ----------------------------------------------------------------------------------------------------------- |
-| Route text   | A route as GitHub's description writes it: the method in capitals, one space, the path with `{name}` parts. |
-| Operation    | A route declared with `route`, with the parts the caller reads and sends.                                   |
-| Description  | GitHub's OpenAPI description of its REST API, as `@octokit/openapi-types` gives it.                         |
-| Login        | What the live Layer sends requests as: a plain token, none (`Injected`), the App, or one installation.      |
-| Longest wait | `github.longest-wait`: how long one request may wait out rate limits, in all.                               |
-| Stand-in     | `GitHubTest.httpClient`, a fake HTTP client under the live Layer.                                           |
+| Word              | Meaning                                                                                                                                 |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Route text        | A route as GitHub's description writes it: the method in capitals, one space, the path with `{name}` parts.                             |
+| Operation         | A route declared with `route`, with the parts the caller reads and sends.                                                               |
+| Description       | GitHub's OpenAPI description of its REST API, as `@octokit/openapi-types` gives it.                                                     |
+| Login             | What the live Layer sends requests as: a plain token, none (`Injected`), the App, or one installation.                                  |
+| Longest wait      | `github.longest-wait`: how long one request may wait out rate limits, in all.                                                           |
+| Stand-in          | `GitHubTest.httpClient`, a fake HTTP client under the live Layer.                                                                       |
+| Remembered answer | A GET's reply the live client kept, and gives again when GitHub answers `304 Not Modified`. _Avoid_: cache hit, snapshot, cached value. |
+| ETag              | GitHub's tag for one version of an answer, sent back as `If-None-Match`. _Avoid_: hash, version number.                                 |
