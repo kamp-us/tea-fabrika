@@ -30,6 +30,7 @@ import {
   Tracer,
 } from "effect";
 import * as Digest from "effect/crypto/Digest";
+import * as Mac from "effect/crypto/Mac";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import {
   HttpClient,
@@ -61,7 +62,7 @@ export interface Breaks {
 /** One ask's world: the settings file's text, the Worker's env, GitHub's answers and the ledger's break, if any. */
 export interface World {
   readonly file: string;
-  readonly env: Readonly<Record<string, string>>;
+  readonly env: Readonly<Record<string, unknown>>;
   readonly answers: ReadonlyArray<GitHubTest.Answer>;
   readonly breaks?: Breaks;
   readonly mapLedger?: (inner: RemoteLedger["Service"]) => Effect.Effect<RemoteLedger["Service"]>;
@@ -140,6 +141,7 @@ type Needs =
   | CloudflareStore.WorkerVersion
   | HttpClient.HttpClient
   | Digest.Digest
+  | Mac.Mac
   | SecureRandom.SecureRandom;
 
 /** Runs `program` in `world`, under a recording tracer and logger, and gives what happened. */
@@ -217,6 +219,7 @@ export const within = <A>(
           client,
           Digest.layerWebCrypto,
           SecureRandom.layerWebCrypto,
+          Mac.layerWebCrypto.pipe(Layer.provide(SecureRandom.layerWebCrypto)),
         ),
       ),
       Effect.withTracer(tracer),

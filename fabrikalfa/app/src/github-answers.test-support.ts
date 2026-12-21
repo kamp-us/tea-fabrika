@@ -191,12 +191,16 @@ export const INSTALLATION_TOKEN = "ghs_workerdLawToken";
 /** The repository the test asks on. */
 export const REPOSITORY = "kamp-us/tea-fabrika";
 
-/** The env variables the test sets before it loads this module: the key's PEM and the asker's hash. */
+/** The env variables the test sets before it loads this module: the key's PEM, the asker's hash and the digest key. */
 export const KEY_VARIABLE = "FABRIKALFA_LAW_KEY";
 export const HASH_VARIABLE = "FABRIKALFA_LAW_HASH";
+export const DIGEST_VARIABLE = "FABRIKALFA_LAW_DIGEST_KEY";
 
 /** The Worker secret the asker's hash is under. */
 export const ASKER_BINDING = "ASKER_LAW_SHA256";
+
+/** The Worker secret the request digests are keyed with. */
+export const DIGEST_BINDING = "BOT_WRITE_DIGEST_KEY";
 
 interface PullFixture {
   readonly repository: string;
