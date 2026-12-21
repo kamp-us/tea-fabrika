@@ -1,0 +1,309 @@
+import { type ProjectId, Sender } from "@kalfa/identity";
+import {
+  EntryId,
+  type Ledger,
+  type Placed,
+  type Refusal,
+  RemoteLedger,
+  RevisionConflict,
+  type Transaction,
+} from "@kalfa/ledger";
+import { Journal, Process, Program } from "@kalfa/program";
+import { ProcessLedger } from "@kalfa/program/ledger";
+import { Context, Effect, Equal, Exit, Option, Result, Schema, Stream } from "effect";
+import { SecureRandom } from "effect/crypto";
+
+import type { Fabsh, Request } from "./Fabsh.ts";
+import { FlowSteps, Input, Outcome, Route, shared } from "./programs/Flow.ts";
+import { StartRoom, installedRoot } from "./programs/Root.ts";
+import { failure, keyOf, deliveryOf, type SendFailed } from "./Send.ts";
+import { strict } from "./TreeLedger.ts";
+import { stamped } from "./Writers.ts";
+
+const hex = Schema.encodeSync(Schema.StringFromHex);
+const roomName = (room: string) => Process.Name.make("rooms/" + hex(room));
+const stepName = (owner: typeof Process.Id.Type, alias: string) =>
+  Process.Name.make("steps/" + owner + "/" + hex(alias));
+const stream = "os/steps";
+const Decision = Schema.Struct({
+  ...Route.fields,
+  entry: EntryId,
+  senders: Schema.NonEmptyArray(Sender),
+  result: Outcome,
+});
+const decode = Schema.decodeUnknownSync(Decision, strict);
+type Check = (tx: Transaction) => Result.Result<void, SendFailed>;
+type Choice = {
+  readonly name: typeof Process.Name.Type;
+  readonly check: Check;
+  readonly approve: (id: typeof Process.Id.Type) => Effect.Effect<boolean>;
+};
+class Permission extends Context.Service<Permission, Choice>()("@kalfa/os/RoomPermission") {}
+
+/** The registry supplies the expected revision. Compare it and recheck use on the same draft. */
+function protectedLedger(ledger: Ledger["Service"]) {
+  return RemoteLedger.of({
+    ...ledger,
+    append: (stream, id, entry, options) => {
+      if (entry.type !== "starting" || !stream.startsWith("processes/rooms/"))
+        return ledger.append(stream, id, entry, options);
+      return Effect.gen(function* () {
+        const permit = Option.getOrThrow(yield* Effect.serviceOption(Permission));
+        const expected = options?.expectedRevision;
+        if (expected === undefined || ProcessLedger.streamOf(permit.name) !== stream)
+          return yield* Effect.die("invalid room claim");
+        const { id: child } = Schema.decodeUnknownSync(Schema.Struct({ id: Process.Id }))(
+          entry.body,
+        );
+        if (!(yield* permit.approve(child))) return yield* Effect.die("confirmation required");
+        return yield* ledger
+          .transaction<Result.Result<Placed, Refusal>>((tx) => {
+            const actual = tx.head(stream).revision;
+            if (actual !== expected) return Result.fail(new RevisionConflict({ expected, actual }));
+            const checked = permit.check(tx);
+            if (Result.isFailure(checked)) throw checked.failure;
+            return tx.append(stream, id, entry);
+          })
+          .pipe(Effect.flatMap(Effect.fromResult));
+      });
+    },
+  });
+}
+
+interface Installation<P extends readonly Program.Any[]> {
+  readonly programs: P;
+  readonly versions?: ReadonlyMap<Program.Any, string>;
+  readonly computer: { readonly place: typeof Process.Place.Type; readonly project: ProjectId };
+  readonly flow?: typeof shared;
+  readonly rootAvailable?: Effect.Effect<boolean>;
+}
+
+export function roomHost<P extends readonly Program.Any[]>(
+  options: Installation<P>,
+  ledger: Ledger["Service"],
+  root: typeof Process.Id.Type,
+  raw: Context.Context<Ledger>,
+) {
+  const {
+    computer: { place },
+    flow = shared,
+  } = options;
+  const programs = [...options.programs, flow.program];
+  const versions = new Map(options.versions).set(flow.program, flow.version);
+  const installed = new Map(
+    options.programs.map((program) => {
+      const { name, declaration } = Program.binding(program);
+      return [name, { program, declaration, version: versions.get(program) }] as const;
+    }),
+  );
+  const matches = (
+    registration: string,
+    version: string,
+    declaration: Program.Declaration,
+    program?: Program.Any,
+  ) => {
+    const found = installed.get(registration);
+    return (
+      found?.version === version &&
+      found.declaration === declaration &&
+      (!program || program === found.program)
+    );
+  };
+  const { name: program } = Program.binding(flow.program);
+  const operation = (room: string) => JSON.stringify(["room", room]);
+  const request = (room: string) =>
+    JSON.stringify([
+      JSON.stringify(["root", root]),
+      JSON.stringify([program, flow.version, operation(room)]),
+    ]);
+  const choice = (tx: Transaction, room: string) => {
+    const name = roomName(room);
+    const registration = ProcessLedger.registration(tx, name);
+    if (Result.isFailure(registration)) return {};
+    const saved = registration.success;
+    const { holder, life, first } = saved;
+    if (!holder) return tx.head(ProcessLedger.streamOf(name)).revision === 0 ? undefined : {};
+    if (
+      holder.parent?.id !== root ||
+      holder.parent.process !== "root" ||
+      holder.program !== program ||
+      holder.version !== flow.version ||
+      holder.place !== place ||
+      holder.room !== room ||
+      holder.role !== "flow" ||
+      holder.request !== request(room) ||
+      holder.args !== undefined ||
+      life.closing
+    )
+      return {};
+    const to = { name, id: holder.id, computer: place, room };
+    return { to, ready: !!first && life.started?.id === holder.id && life.fate._tag === "live" };
+  };
+  const current = (tx: Transaction, to: Request["to"]) => {
+    const saved = choice(tx, to.room);
+    return !!saved?.ready && Equal.equals(to, saved.to);
+  };
+  const unavailable = (cause: unknown) => Effect.fail(failure("unavailable", cause));
+  const local = (room: string, alias: string) =>
+    ledger
+      .transaction((tx) => {
+        const flow = choice(tx, room)?.to;
+        if (!flow) return;
+        const name = stepName(flow.id, alias);
+        const { holder, life, first } = Result.getOrThrow(ProcessLedger.registration(tx, name));
+        if (!holder) return;
+        const selected = installed.get(holder.program);
+        if (
+          !first ||
+          life.closing ||
+          life.started?.id !== holder.id ||
+          holder.parent?.id !== flow.id ||
+          holder.parent.process !== flow.name ||
+          holder.room !== room ||
+          holder.place !== place ||
+          !selected?.declaration ||
+          !selected.version ||
+          selected.version !== holder.version
+        )
+          throw new Error("invalid named step");
+        return {
+          to: { name, id: holder.id, computer: place, room },
+          registration: holder.program,
+          declaration: selected.declaration,
+          version: selected.version,
+        };
+      })
+      .pipe(
+        Effect.mapError((cause) => failure("unavailable", cause)),
+        Effect.catchDefect(unavailable),
+      );
+  const steps: FlowSteps["Service"] = Effect.fnUntraced(function* (input, step) {
+    const route = Schema.decodeUnknownSync(Route, strict)(step.metadata.flow);
+    const { to, send } = route;
+    const registration = yield* ProcessLedger.Recipient;
+    if (registration !== to.id) return yield* Effect.die("wrong flow");
+    const senders = yield* deliveryOf(ledger, route, step, input, options.computer).pipe(
+      Effect.orDie,
+    );
+    if (Input.guards.edge(input)) return;
+    const {
+      start: { program, args },
+      alias,
+    } = input;
+    const found = installed.get(program.source.registration);
+    if (
+      !found?.declaration ||
+      found.version !== program.version ||
+      found.declaration.name !== program.name
+    )
+      return yield* Effect.die("missing selected executable");
+    const name = alias
+      ? stepName(to.id, alias)
+      : Process.Name.make("unnamed/" + to.id + "/" + hex(step.id));
+    const fields = found.declaration.args;
+    const decoded = yield* Schema.decodeUnknownEffect(
+      Schema.toCodecJson(Schema.Struct(fields)),
+      strict,
+    )(args).pipe(Effect.orDie);
+    const child = { name, program: found.program, room: to.room, version: program.version };
+    if (Object.keys(fields).length) Object.assign(child, { args: decoded });
+    const record = Effect.fnUntraced(function* (result: typeof Outcome.Type) {
+      const body = Decision.make({ ...route, entry: EntryId.make(step.id), senders, result });
+      const { runner } = yield* Effect.scoped(stamped(raw, senders));
+      yield* runner.append(stream, keyOf(send), { type: "decision", body }).pipe(Effect.orDie);
+    });
+    return { route, child, record };
+  });
+  const step = (send: typeof Route.fields.send.Type) =>
+    ledger
+      .transaction((tx) => {
+        const row = Option.getOrUndefined(tx.get(stream, keyOf(send)));
+        if (!row) return;
+        const decision = decode(row.body);
+        if (
+          row.type !== "decision" ||
+          !Equal.equals(decision.send, send) ||
+          !Equal.equals(row.metadata.identity, { _tag: "stamped", senders: decision.senders })
+        )
+          throw new Error("invalid step outcome");
+        return decision;
+      })
+      .pipe(
+        Effect.mapError((cause) => failure("unavailable", cause)),
+        Effect.catchDefect(unavailable),
+      );
+  let launch: StartRoom["Service"] | undefined;
+  const recover = Effect.fnUntraced(function* (
+    sendFrom: NonNullable<Parameters<typeof ProcessLedger.recoverOn>[1]["sendFrom"]>,
+  ) {
+    const registry = yield* ProcessLedger.recoverOn(protectedLedger(ledger), {
+      place,
+      programs,
+      versions,
+      root,
+      sendFrom,
+    }).pipe(Effect.provideService(FlowSteps, steps));
+    const caller = { name: "root", pid: Process.Pid.make(SecureRandom.uuidV4Unsafe()) };
+    launch = (room) =>
+      registry
+        .start(
+          {
+            name: roomName(room),
+            program: flow.program,
+            version: flow.version,
+            role: "flow",
+            room,
+          },
+          { root, caller, id: operation(room) },
+        )
+        .pipe(Effect.asVoid);
+    return registry;
+  });
+  const resolve = Effect.fnUntraced(function* (
+    room: string,
+    check: Check,
+    confirm: Fabsh["confirm"],
+  ) {
+    const name = roomName(room);
+    let approved: typeof Process.Id.Type | undefined;
+    let required = false;
+    const approve = Effect.fnUntraced(function* (id: typeof Process.Id.Type) {
+      if (approved === id || !confirm) return true;
+      required = (yield* confirm({ id, name, computer: place, room })) === "required";
+      if (!required) approved = id;
+      return !required;
+    });
+    const read = ledger
+      .transaction((tx) => Result.map(check(tx), () => choice(tx, room)))
+      .pipe(
+        Effect.mapError((cause) => failure("unavailable", cause)),
+        Effect.flatMap(Effect.fromResult),
+        Effect.catchDefect(unavailable),
+      );
+    const existing = yield* read;
+    if (existing) {
+      if (!existing.ready || !existing.to) return;
+      return (yield* approve(existing.to.id)) ? existing.to : ("required" as const);
+    }
+    if (!launch || !(yield* options.rootAvailable ?? Effect.succeed(true))) return;
+    const result = yield* Stream.make(room).pipe(
+      installedRoot(),
+      Stream.runDrain,
+      Effect.provide(Journal.layerMemory),
+      Effect.provideService(StartRoom, launch),
+      Effect.provideService(Permission, { name, check, approve }),
+      Effect.exit,
+    );
+    if (required) return "required" as const;
+    const chosen = yield* read;
+    if (Exit.isFailure(result)) return yield* failure("unavailable", result.cause);
+    if (!chosen?.ready || !chosen.to) return;
+    return (yield* approve(chosen.to.id)) ? chosen.to : ("required" as const);
+  });
+  return { programs, matches, step, current, local, resolve, recover };
+}
+
+export type Rooms = Pick<
+  ReturnType<typeof roomHost>,
+  "current" | "resolve" | "local" | "matches" | "step"
+>;

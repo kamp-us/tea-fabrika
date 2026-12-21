@@ -19,7 +19,7 @@ const Source = Schema.Struct({
   version: ProgramVersion,
 });
 export const Evidence = Schema.Struct({ source: Source, read: Read });
-type Resolved = Selected & typeof Evidence.Type;
+type Resolved = Selected & typeof Evidence.Type & { readonly program?: Program.Any };
 const valid = Schema.is(Entry.fields.name);
 const invalid = () => new TreeRefused({ reason: "invalid" });
 
@@ -99,6 +99,7 @@ export function selection(options: Fabsh, tree: Tree["Service"], base: string, l
       const registration = direct(path, name);
       const source = { room: read.room, name, registration, version: entry.id };
       const pack = options.packs?.get(path.split("/")[2] ?? "");
+      let program: Program.Any | undefined;
       let declaration: Program.Declaration;
       if (path.startsWith("/packs/") && pack) {
         const inspection = yield* pack.inspect(path, name).pipe(Effect.provideService(Tree, tree));
@@ -115,6 +116,7 @@ export function selection(options: Fabsh, tree: Tree["Service"], base: string, l
         } else {
           const loaded = yield* pack.resolve(inspection).pipe(Effect.provideService(Tree, tree));
           if (loaded.name !== registration || loaded.version !== entry.id) return yield* mismatch();
+          program = loaded.program;
           declaration = loaded.declaration;
         }
       } else {
@@ -131,6 +133,7 @@ export function selection(options: Fabsh, tree: Tree["Service"], base: string, l
         source,
         read,
         declaration,
+        ...(program ? { program } : {}),
         version: entry.id,
         ...(origin ? { origin } : {}),
       });
