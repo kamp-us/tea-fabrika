@@ -22,6 +22,8 @@ Replies with `f`'s value, status 200 or the status given.
 
 - **`f` is handed** the request's `params`, `query` and `payload` ([`Asked`](#types)), as encoded: a number a Schema
   reads from text is the text, and `payload` is `undefined` when no body was sent.
+- **`f` runs on each send**, so an answer that reads state the test changes gives a new value to the next read: a
+  `GitHub.watch` sees the change.
 - **The value** is part of the description's answer: every key is optional, at any depth, and a key the description
   lacks does not compile. Fields the caller does not read are fine, as GitHub sends them. `undefined` makes an empty
   body, for a status with none. A text route's value is sent as the text itself; any other is written as JSON.
@@ -63,7 +65,8 @@ A fake `GitHub` service. It answers each request with the first answer in the li
 its name, kind and document).
 
 - **A request no answer covers dies**, naming the route, since a test that forgot to declare it has a bug.
-- **`poll`** is the service's poll interval: 30 seconds unless given.
+- **`poll`** is the service's poll interval, the one `GitHub.watch` waits when it gives no `every`: 30 seconds unless
+  given.
 - **`longestWait`** is the longest wait: 15 minutes, `github.longest-wait`'s default, unless given. A test whose answer
   is a rate limit waits on `TestClock`, so it hangs unless it moves the clock; give `{ longestWait: "0 seconds" }` to
   see the `RateLimited` at once. Each try calls the answer again, so an answer that counts can limit, then answer.
