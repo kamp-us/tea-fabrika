@@ -184,7 +184,10 @@ export const registeredOn = (
   place: Place,
   installed: Installation,
   conflicts: number,
-  stopRequested: (holder: Starting) => Effect.Effect<boolean, ProgramUnavailable>,
+  stopRequested: (
+    holder: Starting,
+    operation?: string,
+  ) => Effect.Effect<boolean, ProgramUnavailable>,
 ) => {
   const claims = registrations(ledger, conflicts);
   const check = Effect.fnUntraced(function* (ref: Reference, row?: Row, known?: History) {
@@ -283,7 +286,7 @@ export const registeredOn = (
   // A held child and a scheduled restart still belong to the same owner.
   // Neither has a live pid to signal. Cancel any restart before releasing the name.
   const stopped = Effect.fnUntraced(function* (holder: Starting, life: History["life"]) {
-    if (!holder.parent || !(yield* stopRequested(holder))) return false;
+    if (!holder.parent || !(yield* stopRequested(holder, life.stopping))) return false;
     if (life.fate._tag === "owed")
       yield* appendFact(ledger, holder.process, { _tag: "ended", pid: life.fate.last });
     yield* release(holder);
@@ -472,6 +475,7 @@ export const registeredOn = (
       return;
     }
     if (life.fate._tag === "down") return;
+    if (life.stopping && life.fate._tag === "live") yield* stopRequested(holder, life.stopping);
     if (row._tag === "finished") {
       if (
         row.failed

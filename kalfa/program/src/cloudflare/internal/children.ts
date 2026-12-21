@@ -3,7 +3,7 @@ import type { ParkedWaits } from "@kalfa/ledger/cloudflare";
 import { Duration, Effect, Equal, Exit, Option, Schema, Stream } from "effect";
 import { SecureRandom } from "effect/crypto";
 
-import { Answered, Starting } from "../../internal/facts.ts";
+import { Answered, Registration, Starting } from "../../internal/facts.ts";
 import { processesOf, readFacts, unavailable } from "../../internal/ledgerFacts.ts";
 import { scopedId } from "../../internal/ledgerInbox.ts";
 import { snapshot } from "../../internal/parts.ts";
@@ -61,19 +61,31 @@ const save = (ledger: Ledger, stream: string, body: Receipt, entry = key) =>
   );
 
 // A kill can overtake a pending shutdown. Both wait for the same release.
-export const shutdown = Effect.fnUntraced(function* (ledger: Ledger, start: Starting) {
-  const stop = yield* read(ledger, stopsOf(start.id));
-  if (!stop) return;
+export const shutdown = Effect.fnUntraced(function* (
+  ledger: Ledger,
+  start: Starting,
+  operation?: string,
+) {
+  const stream = stopsOf(start.id);
+  const queued = yield* read(ledger, stream);
+  if (queued && queued._tag !== "owned") return yield* invalid();
+  const request = queued?.signal ? queued.request : (operation ?? queued?.request);
+  if (request === undefined) return;
+  const stop = yield* read(ledger, streamOf(request));
   if (
-    stop._tag !== "owned" ||
+    stop?._tag !== "owned" ||
+    stop.request !== request ||
     stop.id !== start.id ||
     stop.parent !== start.parent?.id ||
     stop.name !== start.process ||
     stop.shutdown !== start.shutdown ||
-    (stop.startRequest !== undefined && stop.startRequest !== start.request) ||
-    !Equal.equals(stop, yield* read(ledger, streamOf(stop.request)))
+    (stop.startRequest !== undefined && stop.startRequest !== start.request)
   )
     return yield* invalid();
+  // A lost reply to the process append can leave the wake stream empty.
+  if (!queued || (stop.signal && !queued.signal))
+    yield* save(ledger, stream, stop, stop.signal ? kill : key);
+  else if (!Equal.equals(stop, queued)) return yield* invalid();
   return stop;
 });
 export const awaitingRelease = Symbol("awaiting child release");
@@ -218,10 +230,29 @@ export const childrenOn = (
         return yield* invalid();
       if (released?.id === stop.id) return;
       if (!child || child.id !== stop.id || child.parent?.id !== parent.id) return yield* invalid();
-      const pending = yield* shutdown(ledger, child);
-      if (!pending || (stop.signal && !pending.signal))
+      const pending = yield* shutdown(ledger, child, saved.life.stopping);
+      let after = saved.head;
+      if (!pending || (stop.signal && !pending.signal)) {
+        // Publish and stop contend on the same revision. The separate wake stream
+        // can be rebuilt from this fact and the parent's saved operation.
+        const body = Schema.encodeSync(Registration)({
+          _tag: "stopping",
+          process: name,
+          id: stop.id,
+          operation: request,
+        });
+        const placed = yield* unavailable(
+          ledger.append(
+            processesOf(name),
+            EntryId.make((stop.signal ? "kill:" : "stopping:") + stop.id),
+            { type: "stopping", body },
+          ),
+        );
+        // Skip only our own append. A release may have landed between the read and the stop.
+        if (placed.revision === after + 1) after = placed.revision;
         yield* save(ledger, stopsOf(stop.id), stop, stop.signal ? kill : key);
-      const waited = yield* unavailable(parked.wait(parent.id, processesOf(name), saved.head));
+      }
+      const waited = yield* unavailable(parked.wait(parent.id, processesOf(name), after));
       if (waited._tag === "Ready") {
         const latest = yield* readFacts(ledger, name, processesOf(name), stop.id);
         if (latest.released) return;

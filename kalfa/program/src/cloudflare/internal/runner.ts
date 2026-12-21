@@ -224,8 +224,8 @@ export const makeRunner = (
       place,
       ports.installed,
       settings.conflicts,
-      Effect.fnUntraced(function* (holder) {
-        if (yield* shutdown(ledger, holder)) return true;
+      Effect.fnUntraced(function* (holder, operation) {
+        if (yield* shutdown(ledger, holder, operation)) return true;
         const wait = yield* unavailableOf(
           parked.wait(holder.id, stopsOf(holder.id), Revision.make(0)),
         );

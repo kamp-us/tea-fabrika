@@ -122,6 +122,7 @@ of them. Only an explicit link carries a failure.
 `Process.terminateChild` binds a name or an exact name and id to one owned child. The child
 handles shutdown on its own wake. A trapping child reads one exit before input ends. The parent
 retries until the Ledger confirms release. Repeating a refusal still gives `NotChild`.
+A stop or kill recorded before a scheduled restart takes effect cancels that restart.
 A host can require a matching `startRequest` even after the name changes hands. A host that
 sets `signal` to `"kill"` ends that child on its next wake without delivering a trapped exit.
 Group shutdown, deadlines and escalation are tracked in
