@@ -1,5 +1,5 @@
 // P1, P2 and L1: what the package's own files say. P1 reads the manifest at head, P2 the source and the root entry point, L1 each source file's imports. They
-// run in memory on every pull request. The package imports the Ledger's error classes and nothing else of this repository (decision 0091). The words P2
+// run in memory on every pull request. Only /ledger may also import the transaction API beside the Ledger's errors (decision 0091). The words P2
 // looks for are written in pieces, so this file does not hold them whole.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { builtinModules } from "node:module";
@@ -44,7 +44,7 @@ const part = (...pieces: ReadonlyArray<string>): string => pieces.join("");
 
 // P1. Plant: add `@kalfa/config` to the dependencies; point `./memory` at another file; drop `@kalfa/ledger` from the dependencies; make `vitest` a peer;
 // make the package public.
-it("P1 scenario: the manifest is a private package with the Ledger its one dependency, effect its one peer and no other package of this repository in any list, and the root, memory, test and manifest exports, each to a file that exists", () => {
+it("P1 scenario: the manifest is a private package with the Ledger its one dependency, effect its one peer and no other package of this repository in any list, and the root, ledger, memory, test and manifest exports, each to a file that exists", () => {
   // scenario: the package's own manifest at head; no generated input says what a manifest holds.
   const found = manifest();
   const LEDGER = part("@kal", "fa/ledger");
@@ -72,6 +72,7 @@ it("P1 scenario: the manifest is a private package with the Ledger its one depen
   expect(found.peerDependenciesMeta, "and it is not optional").toBeUndefined();
   expect(found.exports, "the entry points, each to its source file").toEqual({
     ".": "./src/index.ts",
+    "./ledger": "./src/RelationshipsLedger.ts",
     "./memory": "./src/MemoryStore.ts",
     "./test": "./src/StoreTest.ts",
     "./package.json": "./package.json",
@@ -223,7 +224,7 @@ const isNode = (from: string): boolean => from.startsWith("node:") || builtinMod
 
 // L1. Plant: import `Ledger` from `@kalfa/ledger` in `Errors.ts`: red; write `import * as Ledger from "@kalfa/ledger"`: red; import `Failure` in
 // `MemoryStore.ts`: red; write `export const later = () => import("@kalfa/ledger/memory")` in `Errors.ts`: red.
-it("L1 scenario: the core imports only named errors and Failure from the Ledger, by name, no other package of this repository, no telemetry and no Node module, and neither /memory nor /test imports a package of this repository", () => {
+it("L1 scenario: only /ledger may import the transaction API besides named Ledger errors, with no other kalfa package, telemetry or Node module", () => {
   // scenario: the package's source files at head; no generated input says what a file imports.
   const LEDGER = part("@kal", "fa/ledger");
   const files = sources();
@@ -231,6 +232,7 @@ it("L1 scenario: the core imports only named errors and Failure from the Ledger,
   expect(files, "the files the law reads").toEqual(
     expect.arrayContaining([
       "Errors.ts",
+      "RelationshipsLedger.ts",
       "MemoryStore.ts",
       "StoreTest.ts",
       "Relationships.test-support.ts",
@@ -245,6 +247,9 @@ it("L1 scenario: the core imports only named errors and Failure from the Ledger,
       expect(isNode(from), `${where}: no Node module`).toBe(false);
       expect(from.startsWith("@opentelemetry/"), `${where}: no telemetry`).toBe(false);
 
+      if (file !== "RelationshipsLedger.ts") {
+        expect(from.endsWith("/RelationshipsLedger.ts"), where).toBe(false);
+      }
       if (!from.startsWith(part("@kal", "fa/"))) {
         continue;
       }
@@ -257,9 +262,13 @@ it("L1 scenario: the core imports only named errors and Failure from the Ledger,
         from,
         `${where}: the Ledger's root is the one package of this repository the core imports`,
       ).toBe(LEDGER);
+      const allowed =
+        file === "RelationshipsLedger.ts"
+          ? [...LEDGER_NAMES, "Revision", "Transaction"]
+          : LEDGER_NAMES;
       expect(
-        names.filter((name) => !LEDGER_NAMES.includes(name)),
-        `${where}: the Ledger's error classes by name, and nothing else`,
+        names.filter((name) => !allowed.includes(name)),
+        `${where}: only named Ledger imports allowed for this file`,
       ).toEqual([]);
     }
   }
