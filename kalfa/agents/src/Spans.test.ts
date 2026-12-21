@@ -1,9 +1,9 @@
 import { inspect } from "node:util";
 
 import { expect, it } from "@effect/vitest";
-import { Effect, Fiber, Match, Option, Queue, Stream, Tracer } from "effect";
+import { Duration, Effect, Fiber, Match, Option, Queue, Schema, Stream, Tracer } from "effect";
 
-import { Agents, TurnId } from "./index.ts";
+import { Agents, Session, TurnId, type Permissions } from "./index.ts";
 import {
   draw,
   handshake,
@@ -521,4 +521,151 @@ it.effect.prop("M7 turn spans report only resolved choices at dispatch", draw, (
         expect(rendered).not.toContain(marker + "-" + n);
     }
   }),
+);
+
+it.effect.prop(
+  "R8 restore the permission rule and keep private data out of spans and errors",
+  draw,
+  ({ n, text }) =>
+    Effect.gen(function* () {
+      const rules: ReadonlyArray<Permissions> = [
+        { _tag: "allow" },
+        { _tag: "reject" },
+        { _tag: "ask", within: Duration.millis(n) },
+        { _tag: "ask", within: Duration.infinity },
+      ];
+      const codec = Schema.fromJsonString(Session);
+      for (const permissions of rules) {
+        const spans: Tracer.NativeSpan[] = [];
+        const tracer = Tracer.make({
+          span: (options) => {
+            const span = new Tracer.NativeSpan(options);
+            spans.push(span);
+            return span;
+          },
+        });
+        const input = { ...options(n), permissions, model: "word-" + n + text };
+        const offers = {
+          configOptions: [
+            {
+              id: "config-" + n,
+              type: "select",
+              category: "model",
+              currentValue: "resolved-" + n,
+              options: [{ value: input.model }],
+            },
+          ],
+        };
+        const first = peer(n, [
+          { protocolVersion: 1 },
+          { sessionId: "remote-" + n, ...offers },
+          offers,
+        ]);
+        const init = { protocolVersion: 1, agentCapabilities: { loadSession: true } };
+        const held = hold();
+        const next = peer(n, [
+          init,
+          ({ notify, respond }) => {
+            notify({
+              sessionUpdate: "agent_message_chunk",
+              content: { type: "text", text: "replay-" + n },
+            });
+            respond(offers);
+          },
+          offers,
+          held.receive,
+        ]);
+        const failed = peer(n, [init, ({ reject }) => reject(-32603)]);
+        const failure = yield* Effect.gen(function* () {
+          const opened = yield* Agents.use((a) => a.open(input)).pipe(
+            Effect.provide(layer({ first: first.row })),
+          );
+          const encoded = Schema.encodeSync(codec)(opened);
+          for (const marker of ["arg", "env", "http", "sse"])
+            expect(encoded).not.toContain(marker + "-" + n);
+          const saved = Schema.decodeSync(codec)(encoded);
+          expect(saved.permissions).toStrictEqual(permissions);
+          yield* Effect.gen(function* () {
+            const a = yield* Agents;
+            const session = yield* a.reopen(saved, { servers: input.servers });
+            const reader = yield* a.turn(session.id, { text: "prompt-" + n }).pipe(
+              Stream.tap((item) =>
+                "toolCall" in item &&
+                "within" in permissions &&
+                Duration.isFinite(permissions.within)
+                  ? a.answer(session.id, item.request, "allow")
+                  : Effect.void,
+              ),
+              Stream.runCollect,
+              Effect.forkChild,
+            );
+            const wire = yield* held.wire;
+            wire.request(n, {
+              toolCall: { toolCallId: "tool-" + n },
+              options: [
+                { optionId: "yes-" + n, name: "yes", kind: "allow_once" },
+                { optionId: "no-" + n, name: "no", kind: "reject_once" },
+              ],
+            });
+            const [reason, optionId] = Match.valueTags(permissions, {
+              allow: () => ["rule", "yes-" + n],
+              reject: () => ["rule", "no-" + n],
+              ask: ({ within }) =>
+                Duration.isFinite(within) ? ["reply", "yes-" + n] : ["timeout", "no-" + n],
+            });
+            expect(yield* Queue.take(wire.responses)).toMatchObject({
+              id: n,
+              result: { outcome: { outcome: "selected", optionId } },
+            });
+            wire.respond({ stopReason: "end_turn" });
+            const items = yield* Fiber.join(reader);
+            expect(items.filter((item) => "optionId" in item)).toMatchObject([
+              { reason, optionId },
+            ]);
+            const again = Schema.encodeSync(codec)(yield* a.session(session.id));
+            expect(again).not.toContain("prompt-" + n);
+            expect(again).not.toContain("tool-" + n);
+            expect(again).not.toContain(optionId);
+          }).pipe(Effect.provide(layer({ first: next.row })));
+          return yield* Agents.use((a) => a.reopen(saved, input)).pipe(
+            Effect.provide(layer({ first: failed.row })),
+            Effect.flip,
+          );
+        }).pipe(Effect.withTracerEnabled(true), Effect.provideService(Tracer.Tracer, tracer));
+        expect(spans.filter((span) => span.name === "agents.reopen").map(exit)).toStrictEqual([
+          "Success",
+          "Failure",
+        ]);
+        const rendered = inspect(
+          {
+            failure,
+            spans: spans.map(({ name, status, attributes, events, links }) => ({
+              name,
+              status,
+              attributes,
+              events,
+              links,
+            })),
+          },
+          { depth: null, customInspect: false, showHidden: true },
+        );
+        for (const marker of [
+          "arg",
+          "env",
+          "http",
+          "sse",
+          "word",
+          "config",
+          "remote",
+          "replay",
+          "failure",
+          "detail",
+          "prompt",
+          "tool",
+          "yes",
+          "no",
+        ])
+          expect(rendered).not.toContain(marker + "-" + n);
+      }
+    }),
 );
