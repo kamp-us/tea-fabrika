@@ -1180,3 +1180,44 @@ it.effect.prop(
     }),
   rememberedRuns,
 );
+
+// R6, Injected (ticket 1947, plan rule 2). Kept in its own commits, since the owner may still rule that `Login.Injected` reads
+// are remembered too. Plant: remember under `Injected` as under any login (the no-token rows send a tag).
+it.effect.prop(
+  "R6 Injected: under Login.Injected a call with no token of its own remembers nothing, and a call with its own token is remembered",
+  { draw: draws },
+  ({ draw }) =>
+    Effect.gen(function* () {
+      const tag = `"${opaqueOf(draw.marker)}"`;
+      const own = tokenOf(draw.marker);
+      const injected = new GitHub.Login.Injected();
+
+      for (const [name, read] of [
+        ["a login route", readZen()],
+        ["an auth: none route", GitHub.call(Zen, {})],
+      ] as const) {
+        const run = yield* remembering(
+          Effect.all([read, Effect.exit(read)]),
+          scriptedReplies(saved(`answer:${draw.marker}`, tag), unchanged()),
+          { login: "", as: injected },
+        );
+
+        expect(validators(run.seen), name).toEqual([undefined, undefined]);
+        expect(
+          run.seen.map((each) => each.headers.authorization),
+          name,
+        ).toEqual([undefined, undefined]);
+        unpaired(readValues(run)[1]);
+      }
+
+      const owned = yield* remembering(
+        Effect.all([readZen(own), readZen(), readZen(own)]),
+        scriptedReplies(saved("own", tag), saved("proxied", tag), unchanged()),
+        { login: "", as: injected },
+      );
+
+      expect(validators(owned.seen)).toEqual([undefined, undefined, tag]);
+      expect(readValues(owned)).toEqual(["own", "proxied", "own"]);
+    }),
+  rememberedRuns,
+);
