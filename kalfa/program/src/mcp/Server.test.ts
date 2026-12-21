@@ -114,6 +114,12 @@ it.effect.prop(
       yield* rejected(make(draw.name, ""), caller, "", "bad_name");
       yield* rejected(make(draw.name, tag + punctuation), caller, tag + punctuation, "bad_name");
       yield* rejected(make(draw.name + punctuation, tag), caller, "first", "bad_name");
+      yield* rejected(
+        Program.make(draw.name + punctuation, { ...base, inputs: {} }),
+        caller,
+        "",
+        "bad_name",
+      );
       for (const prefix of ["claude-code-", "codex-"]) {
         const name = prefix + draw.name;
         const limit = 64 - ("mcp__" + name + "__").length;
@@ -148,6 +154,9 @@ it.effect.prop(
           Schema.Struct({ valid: Schema.Int, bad: Schema.optionalKey(leaf) }),
           Schema.Array(leaf),
           Schema.Record(Schema.String, leaf),
+          Schema.StructWithRest(Schema.Struct({ label: Schema.String }), [
+            Schema.Record(Schema.String, leaf),
+          ]),
           Schema.Tuple([Schema.Int, leaf]),
           Schema.Union([Schema.String, leaf]),
           Schema.Struct({
@@ -187,6 +196,9 @@ it.effect.prop(
         tuple: Schema.Tuple([Schema.String, Schema.NumberFromString]).annotate(described),
         choice: Schema.Union([Schema.String, Schema.Int]).annotate(described),
         record: Schema.Record(Schema.String, Schema.Int).annotate({ ...described, examples: [{}] }),
+        labeled: Schema.StructWithRest(Schema.Struct({ label: Schema.String }), [
+          Schema.Record(Schema.String, Schema.String),
+        ]).annotate(described),
         scalar: Schema.Int.check(Schema.isGreaterThan(0)).annotate(described),
         empty: Schema.Struct({}).annotate(described),
         nested: Schema.Struct({ children: Schema.Array(Schema.Struct({})) }).annotate(described),
@@ -203,6 +215,7 @@ it.effect.prop(
         tuple: [draw.text, String(draw.line)],
         choice: draw.text,
         record: { [draw.tag]: draw.line },
+        labeled: { label: draw.name, ["extra_" + draw.tag]: draw.text },
         scalar: draw.line,
         empty: {},
         nested: { children: [{}] },
@@ -219,6 +232,13 @@ it.effect.prop(
           {},
         ]);
       }
+      answer(
+        yield* client.callTool({
+          name: "labeled",
+          arguments: { data: { label: draw.name, extra: draw.line } },
+        }),
+        refused("bad_input"),
+      );
       for (const data of [draw.line, [], { [draw.tag]: true }]) {
         answer(
           yield* client.callTool({ name: "empty", arguments: { data } }),
@@ -230,6 +250,36 @@ it.effect.prop(
         );
       }
     }).pipe(Effect.scoped),
+  runs,
+);
+
+it.effect.prop(
+  "M4 property: malformed keyword values fail before listing a nested schema",
+  { draw: draws },
+  ({ draw }) =>
+    Effect.gen(function* () {
+      const { caller } = host(draw);
+      for (const malformed of [
+        { minimum: draw.text },
+        { maximum: false },
+        { minLength: -draw.line },
+        { multipleOf: 0 },
+        { uniqueItems: draw.line },
+        { required: [draw.line] },
+        { properties: { nested: { exclusiveMaximum: draw.text } } },
+      ]) {
+        const count = Schema.Int.check(
+          Schema.makeFilter(() => true, { toJsonSchema: () => malformed }),
+        );
+        const inputs = { [draw.tag]: Schema.Struct({ count }).annotate(described) };
+        yield* rejected(
+          Program.make(draw.name, { ...base, inputs }),
+          caller,
+          draw.tag,
+          "no_json_schema",
+        );
+      }
+    }),
   runs,
 );
 
@@ -356,6 +406,31 @@ it.effect.prop(
         }
         expect(calls).toEqual([]);
       }
+    }).pipe(Effect.scoped),
+  runs,
+);
+
+it.effect.prop(
+  "M6 property: final admission can still deny a send or a read after the first check permits it",
+  { draw: draws },
+  ({ draw }) =>
+    Effect.gen(function* () {
+      const { caller, calls, target, sender } = host(draw);
+      const deny = () => Effect.fail<"not_allowed">("not_allowed");
+      const client = yield* connect(
+        yield* ProgramMcp.server(review(draw.name), { ...caller, send: deny, read: deny }),
+      );
+      const send = yield* client.callTool({
+        name: "note",
+        arguments: { data: { line: String(draw.line) } },
+      });
+      const read = yield* client.callTool({ name: "read", arguments: {} });
+      expect(calls).toEqual([
+        ["check", target, sender, { _tag: "send", tag: "note" }],
+        ["check", target, sender, { _tag: "read" }],
+      ]);
+      answer(send, refused("not_allowed"));
+      answer(read, refused("not_allowed"));
     }).pipe(Effect.scoped),
   runs,
 );
