@@ -18,6 +18,7 @@ nearest `package.json`'s dependencies give.
 ## Entry points
 
 - `@kalfa/cli/Subcommand`: `Subcommand.make` and the types around it. What a package that gives a subcommand imports.
+- `@kalfa/cli/bin` exports `run()` for a Node executable that embeds the command. Call it once from the main module. It reads the process arguments and exits with the command’s status.
 - The `kalfa` bin: the command a person or an agent runs.
 
 ## Learn more
@@ -33,8 +34,7 @@ A package that reports imports `@kalfa/diagnostics`: it declares codes with `Dia
 `Diagnostics.report`. Diagnostics' page on npm says [how to write a message and a hint](https://www.npmjs.com/package/@kalfa/diagnostics), so
 an agent can act on them.
 
-A package that only gives a subcommand imports `@kalfa/cli` only for `Subcommand`. Nothing else in this package is
-public.
+A package that only gives a subcommand imports `@kalfa/cli` only for `Subcommand`.
 
 ## The store
 

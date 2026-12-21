@@ -16,7 +16,7 @@ import { entry } from "./internal/entry.ts";
 import { layerNode, Packages } from "./internal/packages.ts";
 import { main } from "./internal/run.ts";
 
-if (import.meta.main) {
+export const run = () => {
   const started = entry(process.argv.slice(2), process.env, process.cwd());
 
   // Read once: a `kalfa` that a subcommand starts, in another folder, finds its own.
@@ -69,4 +69,8 @@ if (import.meta.main) {
       process.stdout.write("", () => process.stderr.write("", () => onExit(code)));
     },
   });
+};
+
+if (import.meta.main) {
+  run();
 }

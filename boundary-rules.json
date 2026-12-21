@@ -122,6 +122,22 @@
         "kalfa-telemetry"
       ],
       "pure": false
+    },
+    "kalfa-kernel": {
+      "imports": ["kalfa-diagnostics", "kalfa-program", "kalfa-quality"],
+      "pure": false
+    },
+    "kalfa-os": {
+      "imports": [
+        "kalfa-program",
+        "kalfa-kernel",
+        "kalfa-identity",
+        "kalfa-permissions",
+        "kalfa-ledger",
+        "kalfa-cli",
+        "kalfa-quality"
+      ],
+      "pure": false
     }
   },
   "libraries": {
@@ -155,7 +171,9 @@
     "kalfa/ledger": "kalfa-ledger",
     "kalfa/telemetry": "kalfa-telemetry",
     "kalfa/turbo-cache": "kalfa-turbo-cache",
-    "fabrikalfa/app": "fabrikalfa-app"
+    "fabrikalfa/app": "fabrikalfa-app",
+    "kalfa/kernel": "kalfa-kernel",
+    "kalfa/os": "kalfa-os"
   },
   "libraryRoots": ["fabrika", "fabrikalfa", "kalfa"],
   "acrossDeployables": ["relative-import-crosses-workspace"],
