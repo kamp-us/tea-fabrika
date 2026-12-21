@@ -56,7 +56,7 @@ export const pack = assemble("fabrika", [
 type Pack = Effect.Success<typeof pack>;
 
 /** What the host does around a call: a law makes it fail, or stops the process just after it. */
-export interface Meets {
+interface Meets {
   readonly read: Effect.Effect<void, Errors.HostUnavailable>;
   readonly write: <A, E, R>(
     what: "commit" | "open",
