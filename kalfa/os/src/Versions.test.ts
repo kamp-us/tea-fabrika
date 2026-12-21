@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import { EntryId, Ledger, RemoteLedger } from "@kalfa/ledger";
+import { EntryId, Ledger, RemoteLedger, Revision } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
 import {
@@ -13,6 +13,7 @@ import {
   Result,
   Schedule,
   Schema,
+  Stream,
 } from "effect";
 
 import { Script, SendDoor, Tree } from "./index.ts";
@@ -346,6 +347,10 @@ for (const reverse of [false, true])
       depth,
     );
 
+const stepSucceeded = Schema.is(
+  Schema.Struct({ record: Schema.Struct({ msg: Schema.TaggedStruct("step_ok", {}) }) }),
+);
+
 for (const cut of ["before activation", "after handoff"] as const)
   it.effect.prop(
     "V4 V5 missing descendants hold the whole job " + cut,
@@ -417,7 +422,15 @@ for (const cut of ["before activation", "after handoff"] as const)
             const job = yield* host.child(to.id);
             const writer = yield* host.child(job.id);
             if (original.writer) expect(writer).toEqual(original.writer);
-            yield* Deferred.await(f.delivered);
+            // The callback can still be cut before its answer is saved. Reopen only
+            // after the writer confirms that step, past its earlier init confirmation.
+            const journal = "journal/" + writer.name + "#" + writer.id;
+            const confirmed = yield* f.ledger.follow(journal, Revision.make(0)).pipe(
+              Stream.dropWhile((row) => !stepSucceeded(row.body)),
+              Stream.filter((row) => row.type === "confirmed"),
+              Stream.runHead,
+            );
+            expect(Option.isSome(confirmed)).toBe(true);
             expect(f.calls).toEqual([[1, String(draw.word), writer.id]]);
             return writer;
           }),
