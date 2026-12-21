@@ -20,6 +20,19 @@ const witness = (
   id: typeof Process.Id.Type,
 ) => {
   const file = open(options);
+  const retained = Program.make("job").pipe(Program.inputs(Schema.Int, () => Effect.void));
+  const installed = open({
+    ...options,
+    programs: [retained, program],
+    versions: new Map<Program.Any, string>([
+      [retained, "a".repeat(64)],
+      [program, "b".repeat(64)],
+    ]),
+  });
+  expectTypeOf<Effect.Services<typeof installed>>().toEqualTypeOf<Scope.Scope | Doer>();
+  // @ts-expect-error a description is never executable
+  void open({ ...options, programs: [{ name: "job", version: "a".repeat(64) }] });
+  expectTypeOf<Effect.Success<typeof installed>["availability"]>().toBeFunction();
   expectTypeOf<Effect.Services<typeof file>>().toEqualTypeOf<Scope.Scope | Doer>();
   return Effect.map(file, (p) => {
     const shell = p.fabsh({});
@@ -51,6 +64,6 @@ const witness = (
     });
   });
 };
-it("R1 S1 type: cold work keeps its doer and each command needs a door", () => {
+it("R1 S1 V8 type: cold work keeps its doer and each command needs a door", () => {
   expectTypeOf(witness).toBeFunction();
 });

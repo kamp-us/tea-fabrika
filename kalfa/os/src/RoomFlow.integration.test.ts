@@ -86,7 +86,24 @@ it.effect.prop(
         }),
       );
       const missing = { ...options, versions: new Map([[f.program, version(draw.word + 2)]]) };
-      expect((yield* Effect.flip(Effect.scoped(open(missing)))).reason).toBe("program");
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const host = yield* open(missing);
+          expect(yield* host.availability()).toMatchObject({
+            _tag: "waiting",
+            missing: [
+              {
+                process: child.name,
+                id: child.id,
+                registration: f.registration,
+                version: f.release,
+                path: [],
+              },
+            ],
+          });
+          expect(yield* host.whereis(child.name)).toEqual(Option.none());
+        }),
+      );
       const next = yield* f.bind(f.other);
       yield* Effect.scoped(
         Effect.gen(function* () {
@@ -168,8 +185,14 @@ it.effect.prop(
           expect(f.starts).toEqual([draw.id]);
         }).pipe(Effect.provideService(SendDoor, sendDoor)),
       );
-      expect((yield* Effect.flip(Effect.scoped(open({ ...options, flow: shared })))).reason).toBe(
-        "program",
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const host = yield* open({ ...options, flow: shared });
+          expect(yield* host.availability()).toMatchObject({
+            _tag: "waiting",
+            missing: [{ registration: "/bin/flow", version: flow.version, path: [] }],
+          });
+        }),
       );
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   depth,
