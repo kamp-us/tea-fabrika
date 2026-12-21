@@ -30,7 +30,27 @@ import {
   type Types,
 } from "effect";
 
+import {
+  type Declaration,
+  declare,
+  hasDeclarationFields,
+  type InvalidProgram,
+  type MatchingNeeds,
+  type Needs,
+  type Options,
+} from "./internal/declaration.ts";
 import type { RetryServices } from "./internal/deferred.ts";
+import {
+  type ArgsOf,
+  type Implementation,
+  type InitErrors,
+  type InputsOf,
+  type OutputsOf,
+  partsFrom,
+  type Setup,
+  type SetupServices,
+  type StepErrors,
+} from "./internal/implementation.ts";
 import {
   type Args,
   hasArgs,
@@ -47,6 +67,15 @@ import type * as State from "./State.ts";
 import type { Delivery, Step } from "./Step.ts";
 import type { Supervisor } from "./Supervisor.ts";
 
+export {
+  type Declaration,
+  type Description,
+  inspect,
+  InvalidProgram,
+  type Operation,
+  type Provider,
+} from "./internal/declaration.ts";
+export { implement, type Implementation } from "./internal/implementation.ts";
 export { DeliveryId, type Delivery, deliver, Metadata, Step } from "./Step.ts";
 
 /**
@@ -183,33 +212,69 @@ const build = (made: Parts): any =>
     Object.assign(
       (...args: ReadonlyArray<Args>) =>
         (input: Stream.Stream<Message, unknown, unknown>) =>
-          shownOnly(runProcess(made, { args: args[0], hasArgs: hasArgs(made) }, input)),
+          shownOnly(
+            runProcess(
+              made,
+              { args: args[0], hasArgs: hasArgs(made), argumentCount: args.length },
+              input,
+            ),
+          ),
       Pipeable.Prototype,
     ),
     made,
   );
 
 /**
- * Starts a program with a name, and with args when it takes them: values a process is started with, which stay fixed for its life.
+ * Makes a callable program, or declares its four schema maps, startup actions and service requirements.
  *
  * @category constructors
  */
 export const make: {
+  <const Name extends string, const Spec extends Options>(
+    name: Name,
+    options: Spec & { readonly needs: MatchingNeeds<Spec["needs"]> },
+  ): Declaration<Name, Spec>;
   <const Name extends string>(name: Name): Program<Name, never, never, never, never, never>;
   <const Name extends string, A extends Schema.Top>(
     name: Name,
     options: { readonly args: A },
   ): Program<Name, A["Type"], never, never, never, never>;
-} = (name: string, options?: { readonly args: Schema.Top }) =>
-  build({
-    name,
-    args: options?.args,
-    input: undefined,
-    init: undefined,
-    step: undefined,
-    output: undefined,
-    outputs: undefined,
-  });
+} = (name: string, options?: { readonly args: unknown }): any =>
+  hasDeclarationFields(options)
+    ? declare(name, options)
+    : build({
+        name,
+        args: options?.args as Schema.Top | undefined,
+        input: undefined,
+        init: undefined,
+        step: undefined,
+        output: undefined,
+        outputs: undefined,
+      });
+
+/**
+ * Checks the exported declaration and implementation, and registers them as a callable program.
+ *
+ * @category constructors
+ */
+export const bind: <const D extends Declaration, const S extends Setup<D>>(entry: {
+  readonly declaration: D;
+  readonly implementation: Implementation<NoInfer<D>, S>;
+}) => Result.Result<
+  ClashOr<
+    SetupServices<S>,
+    Program<
+      D["name"],
+      ArgsOf<D>,
+      InputsOf<D>,
+      OutputsOf<D>,
+      StepErrors<S>,
+      Needs<D>,
+      HasInit<InitErrors<S> | InvalidProgram>
+    >
+  >,
+  InvalidProgram
+> = (entry: unknown): any => Result.map(partsFrom(entry), build);
 
 /**
  * Declares what a program reads: one schema for its messages, and the step that handles each, as a generator or as a function that gives
@@ -389,7 +454,12 @@ export const supervise: {
       (...args: ReadonlyArray<Args>) =>
         (input: Stream.Stream<Message, unknown, unknown>) =>
           shownOnly(
-            runSupervised(made, { args: args[0], hasArgs: hasArgs(made) }, input, options.restart),
+            runSupervised(
+              made,
+              { args: args[0], hasArgs: hasArgs(made), argumentCount: args.length },
+              input,
+              options.restart,
+            ),
           ),
       Pipeable.Prototype,
     ),

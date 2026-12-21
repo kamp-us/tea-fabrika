@@ -28,12 +28,14 @@ import {
   ErrorReporter,
   Exit,
   Option,
+  Result,
   Schema,
   Semaphore,
   Stream,
 } from "effect";
 import { SecureRandom } from "effect/crypto";
 
+import { type InvalidProgram, invalid } from "../../internal/declaration.ts";
 import { isTakenOver } from "../../internal/exit.ts";
 import { type Exited, fateOf, type Started, type TakenOverFact } from "../../internal/facts.ts";
 import { openLedgerJournal } from "../../internal/ledger.ts";
@@ -197,11 +199,20 @@ export const makeRunner = (
       : Effect.succeed(parts);
   };
 
-  /** A row's args, read with its program's own schema. */
-  const argsOf = (parts: Parts, row: Row): Erased<unknown> =>
-    parts.args === undefined
-      ? Effect.void
-      : Schema.decodeUnknownEffect(Schema.toCodecJson(parts.args))(row.args).pipe(Effect.orDie);
+  /** Args on the wire or a stored row, checked before decoding can discard unknown fields. */
+  const argsOf = (parts: Parts, from: Pick<StartCall, "args">): Erased<unknown, InvalidProgram> => {
+    if (parts.checkArgs === undefined) {
+      return parts.args === undefined
+        ? Effect.void
+        : Schema.decodeUnknownEffect(Schema.toCodecJson(parts.args))(from.args).pipe(Effect.orDie);
+    }
+    if (parts.args === undefined) {
+      return Effect.fromResult(parts.checkArgs(from.args, Object.hasOwn(from, "args") ? 1 : 0));
+    }
+    return Schema.decodeUnknownEffect(Schema.toCodecJson(parts.args), {
+      onExcessProperty: "error",
+    })(from.args).pipe(Effect.mapError(() => invalid("args", "args")));
+  };
 
   /**
    * One life of a row's process in this wake: it opens the journal with the row's open id, boots, runs the step a cut wake left and every due
@@ -549,13 +560,18 @@ export const makeRunner = (
     Effect.gen(function* () {
       const parts = yield* partsFor(call.program);
 
-      if (parts.args === undefined && call.args !== undefined) {
-        return yield* Effect.die(
-          new Error(`program ${parts.name} takes no args, and the start gave some`),
-        );
-      }
-
-      if (parts.args !== undefined) {
+      if (parts.checkArgs !== undefined) {
+        const decoded = yield* Effect.result(argsOf(parts, call));
+        if (Result.isFailure(decoded)) {
+          return { _tag: "not_started", reason: notStarted(Exit.fail(decoded.failure)) } as const;
+        }
+      } else if (parts.args === undefined) {
+        if (call.args !== undefined) {
+          return yield* Effect.die(
+            new Error(`program ${parts.name} takes no args, and the start gave some`),
+          );
+        }
+      } else {
         yield* Schema.decodeUnknownEffect(Schema.toCodecJson(parts.args))(call.args).pipe(
           Effect.mapError(
             () =>

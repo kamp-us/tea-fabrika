@@ -9,7 +9,15 @@ is belongs to Identity.
 **kalfa**:
 The operating system project, called kalfa OS where it has to be told apart from kalfa's loose packages. It installs
 as one package, `@kalfa/os`, over one kernel, `@kalfa/kernel`, and fabsh is its shell.
-_Avoid_: fabOS (its first name, and still this folder's), `@kalfa/fabos` (a package name that was never made), the OS
+_Avoid_: fabOS (its first name), `@kalfa/fabos` (a package name that was never made), the OS
+
+**Kernel**:
+The part of kalfa that runs processes and calls the door before accepting work.
+_Avoid_: runtime, supervisor
+
+**Door**:
+The service the kernel asks whether this caller may do this work. Kalfa OS supplies it.
+_Avoid_: gateway, login, permission store
 
 **Root**:
 The top of the tree, written `/`. It is the project: another project is another tree.

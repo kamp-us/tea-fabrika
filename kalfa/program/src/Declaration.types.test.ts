@@ -1,0 +1,153 @@
+import { expectTypeOf, it } from "@effect/vitest";
+import { Context, Duration, Effect, Result, Schema, Stream } from "effect";
+
+import { InitRefused, read, Reads, Total, watch, Watches } from "./Declaration.test-support.ts";
+import { Journal, Program, State } from "./index.ts";
+import type { ChildSpec, RequirementsOf } from "./Process.ts";
+
+class Extra extends Context.Service<Extra, number>()("declaration-test/extra") {}
+
+const useExtra = () => Effect.asVoid(Extra);
+
+it("D1 type: author callbacks, service layers and the stream agree with the declaration", () => {
+  const spec = {
+    args: { initial: Schema.Int, age: Schema.Duration },
+    inputs: {
+      add: Schema.Struct({ by: Schema.Int }).annotate({ actions: [] }),
+      clear: Schema.Struct({}).annotate({ actions: [] }),
+    },
+    outputs: { total: Schema.Int },
+    events: { changed: Schema.Int },
+    startup: { actions: [] },
+    needs: [
+      { service: Reads, contract: read },
+      { service: Watches, contract: watch },
+    ],
+  } as const;
+  const declaration = Program.make("counter", spec);
+  const implementation = Program.implement(declaration, {
+    init: ({ args }) => {
+      expectTypeOf(args.initial).toEqualTypeOf<number>();
+      return args.initial === 0 ? Effect.fail(new InitRefused()) : Total.set(args.initial);
+    },
+    inputs: {
+      add: ({ by }, { args }) =>
+        Effect.gen(function* () {
+          expectTypeOf(by).toEqualTypeOf<number>();
+          expectTypeOf(args.initial).toEqualTypeOf<number>();
+          const service = yield* Reads;
+          const answer = yield* service.call({ ticket: by });
+          expectTypeOf(answer).toEqualTypeOf<{ readonly count: number }>();
+          yield* Program.Step;
+          yield* Total.update((total) => total + answer.count);
+        }),
+      clear: () => Total.set(0),
+    },
+    outputs: () => Effect.map(Total, (total) => ({ total })),
+  });
+  const result = Program.bind({ declaration, implementation });
+  if (Result.isFailure(result)) throw result.failure;
+  const program = result.success;
+  const stream = Stream.make({ _tag: "add", data: { by: 1 } } as const).pipe(
+    program({ initial: 1, age: Duration.seconds(3) }),
+  );
+  expectTypeOf(stream).toEqualTypeOf<
+    Stream.Stream<
+      { readonly total: number },
+      Program.InvalidProgram | InitRefused,
+      Journal | Reads | Watches
+    >
+  >();
+  expectTypeOf<RequirementsOf<typeof program>>().toEqualTypeOf<Reads | Watches>();
+
+  const negative = () => {
+    const { events: _events, ...missingMap } = spec;
+    // @ts-expect-error The event map is required.
+    Program.make("missing", missingMap);
+    // @ts-expect-error No provider type can change the contract expected by this key.
+    Program.make("wrong-key", { ...spec, needs: [{ service: Reads, contract: watch }] });
+    Program.implement(declaration, {
+      // @ts-expect-error Each input needs its own handler.
+      inputs: { add: () => Effect.void },
+      outputs: () => Effect.succeed({ total: 0 }),
+    });
+    Program.implement(declaration, {
+      inputs: {
+        // @ts-expect-error An input callback's argument is determined by its schema.
+        add: ({ by }: { by: string }) => Effect.asVoid(Effect.succeed(by)),
+        clear: () => Effect.void,
+      },
+      outputs: () => Effect.succeed({ total: 0 }),
+    });
+    Program.implement(declaration, {
+      inputs: { add: () => Effect.void, clear: () => Effect.void },
+      // @ts-expect-error A projection must show the declared output type.
+      outputs: () => Effect.succeed({ total: "wrong" }),
+    });
+    Program.implement(declaration, {
+      inputs: { add: () => Effect.void, clear: () => Effect.void },
+      // @ts-expect-error A projection can read states, and only read states.
+      // @effect-diagnostics-next-line missingEffectContext:off -- the compiler error on this line is the law
+      outputs: () => Effect.as(Total.set(0), { total: 0 }),
+    });
+    Program.implement(declaration, {
+      inputs: {
+        // @ts-expect-error A helper's service requirement must also appear in the declaration.
+        // @effect-diagnostics-next-line missingEffectContext:off -- the compiler error on this line is the law
+        add: useExtra,
+        clear: () => Effect.void,
+      },
+      outputs: () => Effect.succeed({ total: 0 }),
+    });
+    Program.implement(declaration, {
+      // @ts-expect-error Init's service requirements must also appear in the declaration.
+      // @effect-diagnostics-next-line missingEffectContext:off -- the compiler error on this line is the law
+      init: useExtra,
+      inputs: { add: () => Effect.void, clear: () => Effect.void },
+      outputs: () => Effect.succeed({ total: 0 }),
+    });
+    const withJournal = Stream.runDrain(stream).pipe(Effect.provide(Journal.layerMemory));
+    // @ts-expect-error The memory journal alone leaves the declared services unsupplied.
+    // @effect-diagnostics-next-line missingEffectContext:off -- the compiler error on this line is the law
+    Effect.runPromise(withJournal);
+  };
+  expectTypeOf(negative).toEqualTypeOf<() => void>();
+
+  const CountText = State.make("total", { schema: Schema.String, defaultValue: () => "" });
+  const conflict = Program.implement(declaration, {
+    inputs: { add: () => Total.set(1), clear: () => CountText.set("") },
+    outputs: () => Effect.map(Total, (total) => ({ total })),
+  });
+  expectTypeOf(Program.bind({ declaration, implementation: conflict })).toEqualTypeOf<
+    Result.Result<Program.StateClash<"total">, Program.InvalidProgram>
+  >();
+});
+
+it("D7 type: callable overloads and typed child requirements remain available", () => {
+  const without = Program.make("without");
+  const withArgs = Program.make("with", { args: Schema.Int });
+  expectTypeOf(without).toEqualTypeOf<
+    Program.Program<"without", never, never, never, never, never>
+  >();
+  expectTypeOf(withArgs).toEqualTypeOf<
+    Program.Program<"with", number, never, never, never, never>
+  >();
+  const declaration = Program.make("entry", {
+    args: { age: Schema.Duration },
+    inputs: {},
+    events: {},
+    outputs: {},
+    startup: { actions: [] },
+    needs: [{ service: Reads, contract: read }],
+  });
+  const binding = Program.bind({
+    declaration,
+    implementation: Program.implement(declaration, { inputs: {} }),
+  });
+  if (Result.isFailure(binding)) throw binding.failure;
+  expectTypeOf(binding.success).toExtend<Program.Plain>();
+  expectTypeOf<ChildSpec<typeof binding.success>["args"]>().toEqualTypeOf<{
+    readonly age: typeof Schema.Duration.Type;
+  }>();
+  expectTypeOf<RequirementsOf<typeof binding.success>>().toEqualTypeOf<Reads>();
+});

@@ -432,6 +432,7 @@ interface WorldOptions {
   readonly settings?: Partial<typeof Settings.Encoded>;
   readonly bytes?: number;
   readonly refuseOutputs?: boolean;
+  readonly programs?: ReadonlyArray<Program.Plain>;
 }
 
 /** An app's admission that refuses every append to `outputs/`, as an app whose policy forgot the stream would. */
@@ -465,9 +466,10 @@ const ledgerOf = (options: WorldOptions) =>
 
 const decodeSettings = Schema.decodeUnknownSync(Settings);
 
-const programs: ReadonlyMap<string, Parts> = new Map(
-  PROGRAMS.map((program) => [partsOf(program).name, partsOf(program)]),
-);
+const programsOf = (entries: ReadonlyArray<object>): ReadonlyMap<string, Parts> =>
+  new Map(entries.map((program) => [partsOf(program).name, partsOf(program)]));
+
+const usualPrograms = programsOf(PROGRAMS);
 
 const entriesOf = (ledger: RemoteLedger["Service"], stream: string) =>
   Effect.map(
@@ -481,6 +483,7 @@ const headOf = (ledger: RemoteLedger["Service"], stream: string) =>
 /** A world of runner places over one memory Ledger, in the law's scope. */
 export const world = (options: WorldOptions = {}) =>
   Effect.gen(function* () {
+    const programs = options.programs === undefined ? usualPrograms : programsOf(options.programs);
     const raw = yield* ledgerOf(options);
     const lab = yield* makeLab;
     const heard: Array<Cause.Cause<unknown>> = [];

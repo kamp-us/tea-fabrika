@@ -5,8 +5,25 @@ What a program is, how it runs as processes, and what happens when one fails. On
 ## Language
 
 **Program**:
-A named piece of work, written `Program.make(name)`.
+A named piece of work. `Program.make` makes a callable **program** or its **declaration**. The host binds
+a **declaration** and its **implementation** to get the callable **program**.
 _Avoid_: Machine; actor, which is anything `@` reaches (fabsh)
+
+**Declaration**:
+The named schemas, direct actions and service requirements a caller can inspect before starting a program.
+_Avoid_: Manifest, implementation
+
+**Implementation**:
+The callbacks that supply a declaration's init, input handlers and output projection.
+_Avoid_: Declaration, process
+
+**Direct action**:
+Work a program's startup or an input can do itself.
+_Avoid_: Permission, guaranteed result
+
+**Service requirement**:
+An operation and the types a host must provide through Effect.
+_Avoid_: Grant, live binding
 
 **Program version**:
 In the design, the hash of one **program**'s code, dependencies and build settings, independent of the deploy commit.
@@ -20,8 +37,8 @@ many processes.
 _Avoid_: Instance, run
 
 **Args**:
-The values a process is started with, declared with a schema. They stay fixed for the process's
-whole life.
+The values a process is started with, declared with one schema or a named schema map. They stay fixed
+for the process's whole life.
 _Avoid_: Flags, config, options, params
 
 **Init**:
@@ -35,8 +52,8 @@ value. Each process has its own value, private to that process.
 _Avoid_: Model, store
 
 **Input**:
-A kind of message a program accepts, declared with `Program.inputs`: its public API. What is sent to a process waits in
-its inbox stream until a step takes it.
+A kind of message a program accepts. A callable program can set its input with `Program.inputs`. A
+declaration names each input and its body schema. A message waits in the inbox stream until a step takes it.
 _Avoid_: Event stream, mailbox (the inbox stream's job)
 
 **Message**:
@@ -44,7 +61,8 @@ One value that comes from the input stream.
 _Avoid_: Msg, event, command, letter
 
 **Output**:
-What a process shows from its states, declared with `Program.outputs`.
+What a process shows from its states. A callable program can set it with `Program.outputs`. A declaration
+names each output and its schema, and the implementation supplies one projection.
 _Avoid_: View, render, result
 
 **Event**:

@@ -1,0 +1,108 @@
+import { Repository } from "@kalfa/git/Repository";
+import type { Database } from "@kalfa/ledger/sqlite";
+import {
+  type Array as Arr,
+  Config,
+  Context,
+  Duration,
+  Effect,
+  type FileSystem,
+  Layer,
+  Option,
+  Schema,
+  Stream,
+} from "effect";
+import type { ChildProcessSpawner } from "effect/process";
+
+import { BuildId, type JobName } from "../Build.ts";
+import { BuildHost } from "../BuildHost.ts";
+import type { HostError } from "../Errors.ts";
+import * as Jobs from "./Jobs.ts";
+import { type Evidence, failure, open } from "./Store.ts";
+
+/** One scoped connection to the host database, outside the checkout. */
+export interface ClientOptions {
+  readonly database: Database;
+  readonly poll: Duration.Duration;
+}
+
+/** Only the host process gets the absolute Git directory and trusted argument vectors. */
+export interface HostOptions extends ClientOptions {
+  readonly gitDirectory: string;
+  readonly commands: ReadonlyMap<JobName, Arr.NonEmptyReadonlyArray<string>>;
+}
+
+/** Read a build by id, even if the host clock is behind the project clock. */
+export class Builds extends Context.Service<
+  Builds,
+  {
+    readonly read: (id: BuildId) => Effect.Effect<Option.Option<typeof Evidence.Type>, HostError>;
+  }
+>()("@kalfa/ci/local/Builds") {}
+
+const connect = ({ database, poll }: ClientOptions) =>
+  Duration.isPositive(poll) && Duration.isFinite(poll) ? open(database) : failure("InvalidPoll");
+
+/** The project's connection. Closing it never stops the independent host. */
+export const layer = (
+  options: ClientOptions,
+): Layer.Layer<BuildHost | Builds, HostError, Repository> =>
+  Layer.effectContext(
+    Effect.gen(function* () {
+      const repo = yield* Repository;
+      const store = yield* connect(options);
+      const host = BuildHost.of({
+        holds: Effect.fn("ci.local.holds")(function* (commit) {
+          return yield* repo.readCommit(commit).pipe(
+            Effect.as(true),
+            Effect.catchTag("NoSuchCommit", () => Effect.succeed(false)),
+            Effect.catch((error) => failure(error._tag)),
+          );
+        }),
+        start: (build, commit, jobs) => store.start({ build, commit, jobs }),
+        cancel: ({ build }) => store.cancel(build),
+        list: store.list,
+        changes: Stream.unwrap(
+          Effect.map(store.latest, (initial) =>
+            Stream.paginate(initial, (cursor) =>
+              Effect.gen(function* () {
+                yield* Effect.sleep(options.poll);
+                const rows = yield* store.after(cursor);
+                return [
+                  rows.map((row) => row.state),
+                  Option.some(rows.at(-1)?.position ?? cursor),
+                ] as const;
+              }),
+            ),
+          ),
+        ),
+      });
+      return Context.make(BuildHost, host).pipe(Context.add(Builds, { read: store.read }));
+    }),
+  );
+
+/** Run in a separate process. A lost claim remains pending because its jobs may have run. */
+export const serve = (
+  options: HostOptions,
+): Effect.Effect<
+  never,
+  HostError,
+  ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem
+> =>
+  Effect.gen(function* () {
+    const store = yield* connect(options);
+    const path = yield* Config.String("PATH").pipe(Effect.catch(() => failure("MissingPath")));
+    while (true) {
+      for (const raw of yield* store.pending) {
+        // A broken request or checkout affects only that build. Its span names the fault.
+        yield* Effect.gen(function* () {
+          const id = yield* Schema.decodeUnknownEffect(BuildId)(raw).pipe(
+            Effect.catchTag("SchemaError", () => failure("InvalidBuildId")),
+          );
+          const request = yield* store.claim(id);
+          if (request) yield* Jobs.run(options, path, store, request);
+        }).pipe(Effect.withSpan("ci.local.dispatch"), Effect.ignore, Effect.forkScoped);
+      }
+      yield* Effect.sleep(options.poll);
+    }
+  }).pipe(Effect.scoped);

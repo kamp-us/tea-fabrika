@@ -6,7 +6,7 @@
  * The types refuse every mistake a written declaration can hold. A value that got past them with a cast is refused here, at the call that
  * declares it, with a message that names the model and the place.
  */
-import { Schema } from "effect";
+import { Predicate, Schema } from "effect";
 
 import type { Holds, Relation } from "../Relation.ts";
 
@@ -22,16 +22,53 @@ type IsUnion<U, Each = U> = [U] extends [never]
 export type Literal<N extends string> =
   Record<never, never> extends Record<N, 1> ? never : IsUnion<N> extends true ? never : N;
 
-/** The value a rule's body makes: the names it holds together. Only a union exists so far. */
-export interface Rule {
-  readonly kind: "union";
-  readonly names: ReadonlyArray<string>;
+type Part<N extends string, L extends object> = N | Expression<N, L>;
+
+type Parts<N extends string, L extends object> = readonly [
+  first: Part<N, L>,
+  ...rest: ReadonlyArray<Part<N, L>>,
+];
+
+type Pair<L extends object> = {
+  [K in keyof L & string]: [relation: K, name: L[K] & string];
+}[keyof L & string];
+
+// Distribute over the pairs so a startup choice keeps each relation with its own target.
+type Arrow<A> = A extends [infer Relation, infer Name]
+  ? { readonly _tag: "arrow"; readonly relation: Relation; readonly name: Name }
+  : never;
+
+/** Even a rule returned directly must pair the relation with one of its targets. */
+export type Expression<N extends string, L extends object> =
+  | { readonly _tag: "union" | "intersection"; readonly parts: Parts<N, L> }
+  | Arrow<Pair<L>>;
+
+export interface Rules<N extends string, L extends object> {
+  readonly union: <const A extends Parts<N, L>>(
+    ...parts: A
+  ) => { readonly _tag: "union"; readonly parts: A };
+  readonly intersection: <const A extends Parts<N, L>>(
+    ...parts: A
+  ) => { readonly _tag: "intersection"; readonly parts: A };
+  readonly arrow: <A extends Pair<L>>(...pair: A) => Arrow<A>;
 }
 
-/** What a rule's body is handed to build its rule from. */
-export interface Rules<Names extends string> {
-  readonly union: (first: Names, ...rest: ReadonlyArray<Names>) => Rule;
-}
+const node = <S extends Schema.Constraint>(part: S) =>
+  Schema.TaggedUnion({
+    union: { parts: Schema.Array(part) },
+    intersection: { parts: Schema.Array(part) },
+    arrow: { relation: Schema.String, name: Schema.String },
+  });
+
+// Check one node at a time so a bad inner part gets its own refusal.
+const Node = node(Schema.Unknown);
+const isNode = Schema.is(Node);
+export type Rule =
+  | { readonly _tag: "union" | "intersection"; readonly parts: ReadonlyArray<string | Rule> }
+  | { readonly _tag: "arrow"; readonly relation: string; readonly name: string };
+export const Rule = node(
+  Schema.Union([Schema.String, Schema.suspend((): Schema.Schema<Rule> => Rule)]),
+);
 
 /** One declared relation, as the walk reads it. */
 interface RelationData {
@@ -49,8 +86,19 @@ interface TypeData {
 /** Every declared type of a model, by name. */
 export type Declared = ReadonlyMap<string, TypeData>;
 
-/** The helper a rule's body gets. It takes any text, since a value past the types is refused below with its place. */
-const rules: Rules<string> = { union: (...names) => ({ kind: "union", names }) };
+function arrow<A extends [string, string]>(...pair: A): Arrow<A>;
+function arrow(relation: string, name: string): Arrow<[string, string]> {
+  return { _tag: "arrow", relation, name };
+}
+
+/** The same builders for every type. The declaration checks their output before keeping it. */
+function builders<N extends string, L extends object>(): Rules<N, L> {
+  return {
+    union: (...parts) => ({ _tag: "union", parts }),
+    intersection: (...parts) => ({ _tag: "intersection", parts }),
+    arrow,
+  };
+}
 
 const NAME_RULE = "a name starts with a lowercase letter and holds only letters, digits and _";
 
@@ -58,23 +106,86 @@ const isName = Schema.is(Schema.String.check(Schema.isPattern(/^[a-z][A-Za-z0-9_
 
 const refusal = (model: string, text: string): Error => new Error(`model ${model}: ${text}`);
 
+const snapshot = (model: string, place: string, value: unknown): Rule => {
+  if (!isNode(value)) {
+    const kind = Predicate.hasProperty(value, "_tag") ? String(value._tag) : "undefined";
+    if (Object.hasOwn(Node.cases, kind)) {
+      throw refusal(model, `${place} has a malformed ${kind} rule`);
+    }
+    throw refusal(model, `${place} has a rule of kind "${kind}", which is no kind of rule`);
+  }
+
+  const group = ({ _tag, parts }: Exclude<typeof Node.Type, { _tag: "arrow" }>): Rule => {
+    if (parts.length === 0) {
+      throw refusal(model, `${place} names nothing`);
+    }
+    const copy = Array.from(parts, (part) =>
+      Predicate.isString(part) ? part : snapshot(model, place, part),
+    );
+    return Object.freeze({ _tag, parts: Object.freeze(copy) });
+  };
+  return Node.match(value, {
+    union: group,
+    intersection: group,
+    arrow: ({ _tag, relation, name }) => Object.freeze({ _tag, relation, name }),
+  });
+};
+
+const validate = (
+  model: string,
+  declared: Declared,
+  type: string,
+  each: string,
+  rule: Rule,
+): void => {
+  const place = `${type}.${each}`;
+  const checkName = (on: string, name: string) => {
+    const data = declared.get(on);
+    if (!data?.relations.has(name) && !data?.permissions.has(name)) {
+      throw refusal(model, `${place} names ${name}, which is no relation or permission of ${on}`);
+    }
+  };
+  const group = ({ parts }: { readonly parts: ReadonlyArray<string | Rule> }) => {
+    for (const part of parts) {
+      if (Predicate.isString(part)) {
+        checkName(type, part);
+      } else {
+        validate(model, declared, type, each, part);
+      }
+    }
+  };
+  Rule.match(rule, {
+    union: group,
+    intersection: group,
+    arrow: ({ relation, name }) => {
+      const link = declared.get(type)?.relations.get(relation);
+      if (link === undefined) {
+        throw refusal(model, `${place} names ${relation}, which is no relation of ${type}`);
+      }
+      for (const subject of link.subjects) {
+        checkName(subject, name);
+      }
+    },
+  });
+};
+
 /**
  * Adds one type to a model's declared types and gives the result, or throws at the first mistake.
  *
  * **Details**
  *
  * The earlier map is left as it was. The order of the checks is the order of the messages: names, a repeat, a name that is both a relation
- * and a permission, each relation, each permission read in full, the names each union takes, then each `change`.
+ * and a permission, each relation, each permission read in full, the names each rule takes, then each `change`.
  */
-export const declareType = (
+export const declareType = <N extends string, L extends object, P extends string>(
   model: string,
   declared: Declared,
   name: string,
   relations: Readonly<Record<string, Relation<string, Holds, string>>>,
-  permissions: Readonly<Record<string, (rules: Rules<string>) => Rule>>,
+  permissions: Readonly<Record<P, (rules: Rules<N, L>) => unknown>> | undefined,
 ): Declared => {
   const relationNames = Object.keys(relations);
-  const permissionNames = Object.keys(permissions);
+  const permissionNames = Object.keys(permissions ?? {});
 
   for (const each of [name, ...relationNames, ...permissionNames]) {
     if (!isName(each)) {
@@ -113,41 +224,18 @@ export const declareType = (
     kept.set(each, Object.freeze({ holds, subjects, change }));
   }
 
-  const unions = new Map<string, Rule>();
-
-  for (const [each, body] of Object.entries(permissions)) {
-    const rule = body(rules);
-    // A value past the types may carry any kind: it is read as plain text and refused, never walked as a union.
-    const kind: string = rule.kind;
-    const names = Object.freeze([...rule.names]);
-
-    if (kind !== "union") {
-      throw refusal(
-        model,
-        `${name}.${each} has a rule of kind "${kind}", which is no kind of rule`,
-      );
-    }
-
-    if (names.length === 0) {
-      throw refusal(model, `${name}.${each} names nothing`);
-    }
-
-    unions.set(each, Object.freeze({ kind: "union", names }));
+  const rules = new Map<string, Rule>();
+  const helper = builders<N, L>();
+  for (const [each, body] of Object.entries<(rules: Rules<N, L>) => unknown>(permissions ?? {})) {
+    rules.set(each, snapshot(model, `${name}.${each}`, body(helper)));
   }
-
-  for (const [each, rule] of unions) {
-    const missing = rule.names.find((union) => !kept.has(union) && !unions.has(union));
-
-    if (missing !== undefined) {
-      throw refusal(
-        model,
-        `${name}.${each} names ${missing}, which is no relation or permission of ${name}`,
-      );
-    }
+  const next = new Map([...declared, [name, { relations: kept, permissions: rules }] as const]);
+  for (const [each, rule] of rules) {
+    validate(model, next, name, each, rule);
   }
 
   for (const [each, relation] of kept) {
-    if (relation.change !== undefined && !unions.has(relation.change)) {
+    if (relation.change !== undefined && !rules.has(relation.change)) {
       throw refusal(
         model,
         `${name}.${each} changes by ${relation.change}, which is no permission of ${name}`,
@@ -155,7 +243,7 @@ export const declareType = (
     }
   }
 
-  return new Map([...declared, [name, { relations: kept, permissions: unions }]]);
+  return next;
 };
 
 /** What each model has declared, kept beside the model where only this package reads it: the model itself holds no declared data a caller could reach. */
