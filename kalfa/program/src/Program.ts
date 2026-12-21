@@ -256,23 +256,12 @@ export const make: {
         outputs: undefined,
       });
 
-/**
- * Checks the exported declaration and implementation, and registers them as a callable program.
- * A host may supply a qualified registration name. The declaration keeps its local name.
- *
- * @category constructors
- */
-export const bind: <
-  const D extends Declaration,
-  const S extends Setup<D>,
-  const Name extends string = D["name"],
->(
-  entry: {
-    readonly declaration: D;
-    readonly implementation: Implementation<NoInfer<D>, S>;
-  },
-  options?: { readonly name: Name },
-) => Result.Result<
+type Pair<D extends Declaration, S extends Setup<D>> = {
+  readonly declaration: D;
+  readonly implementation: Implementation<NoInfer<D>, S>;
+};
+
+type Bound<D extends Declaration, S extends Setup<D>, Name extends string> = Result.Result<
   ClashOr<
     SetupServices<S>,
     Program<
@@ -286,7 +275,28 @@ export const bind: <
     >
   >,
   InvalidProgram
-> = (entry: unknown, options?: { readonly name: string }): any =>
+>;
+
+/**
+ * Checks the exported declaration and implementation, and registers them as a callable program.
+ * A host may supply a qualified registration name. The declaration keeps its local name.
+ *
+ * @category constructors
+ */
+export const bind: {
+  <const D extends Declaration, const S extends Setup<D>>(
+    entry: Pair<D, S>,
+    options?: undefined,
+  ): Bound<D, S, D["name"]>;
+  <const D extends Declaration, const S extends Setup<D>, const Name extends string>(
+    entry: Pair<D, S>,
+    options: { readonly name: Name },
+  ): Bound<D, S, Name>;
+  <const D extends Declaration, const S extends Setup<D>, const Name extends string>(
+    entry: Pair<D, S>,
+    options: { readonly name: Name } | undefined,
+  ): Bound<D, S, D["name"] | Name>;
+} = (entry: unknown, options?: { readonly name: string }): any =>
   Result.map(partsFrom(entry), (parts) =>
     build(options === undefined ? parts : { ...parts, name: options.name }),
   );

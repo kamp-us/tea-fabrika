@@ -2,7 +2,7 @@ import { isName, read } from "@kalfa/fabsh";
 import { Directory, Entry } from "@kalfa/kernel";
 import { Program } from "@kalfa/program";
 import { Effect, FileSystem, Path, Predicate, Redacted, Schema } from "effect";
-import { Digest, SecureRandom } from "effect/crypto";
+import { Digest } from "effect/crypto";
 
 import { type BuildError, failure } from "./build-compiler.ts";
 import { type Checked, mismatch, mount, PackRefused } from "./Pack.ts";
@@ -82,6 +82,7 @@ const suffix = /\.fab(?:\.ts)?$/u;
 
 /** Fold the entire installation before returning any changes to the installer. */
 export const assemble = Effect.fnUntraced(function* (pack: string, files: ReadonlyArray<File>) {
+  const digest = yield* Digest.Digest;
   const directory = new Directory();
   const changes: Array<typeof TreeChange.cases.added.Type> = [];
   const rooms = new Map<string, Map<string, Checked>>();
@@ -109,7 +110,14 @@ export const assemble = Effect.fnUntraced(function* (pack: string, files: Readon
         room = child.id;
         continue;
       }
-      const id = SecureRandom.uuidV4Unsafe();
+      // A fresh host must reproduce the original installation, even after a source edit.
+      // Directory forbids reusing that id if the installed room has since moved.
+      const id =
+        "pack-" +
+        (yield* digest.digestHex(
+          Digest.sha256,
+          new TextEncoder().encode("kalfa/os/pack-room/1\0" + room + "/" + part),
+        ));
       yield* add(room, { kind: "room", id, name: part });
       rooms.set(id, new Map());
       room = id;
@@ -140,10 +148,14 @@ const skipped = new Set([
 type Compile = (
   entry: string,
 ) => Effect.Effect<
-  Omit<Native, "path">,
+  Omit<Native, "path"> & { readonly inputs: ReadonlyMap<string, string> },
   BuildError,
   FileSystem.FileSystem | Path.Path | Digest.Digest
 >;
+
+// Node caches the entry and its imports by URL for the lifetime of the host.
+// Reserve all inputs together before loading. A changed graph needs a fresh host.
+const imported = new Map<string, string>();
 
 /** Walk just this reviewed package, with no glob that can swallow a failed directory read. */
 export const readPack = Effect.fnUntraced(function* (source: URL, compile: Compile) {
@@ -170,9 +182,16 @@ export const readPack = Effect.fnUntraced(function* (source: URL, compile: Compi
       if (!suffix.test(child.name)) continue;
       if (info.type !== "File") return yield* invalid();
       const relative = path.relative(root, file).split(path.sep).join("/");
-      if (child.name.endsWith(".fab.ts"))
-        entries.push({ path: relative, ...(yield* compile(file)) });
-      else
+      if (child.name.endsWith(".fab.ts")) {
+        const { inputs, version, load } = yield* compile(file);
+        for (const [url, hash] of inputs) {
+          const previous = imported.get(url);
+          if (previous !== undefined && previous !== hash)
+            return yield* input(new Error("Native module changed since import"));
+        }
+        for (const [url, hash] of inputs) imported.set(url, hash);
+        entries.push({ path: relative, version, load });
+      } else
         entries.push({
           path: relative,
           bytes: yield* fs.readFile(file).pipe(Effect.mapError(input)),
