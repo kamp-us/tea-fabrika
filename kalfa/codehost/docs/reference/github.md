@@ -83,6 +83,14 @@ A lost reply after send, a server error that may have applied, another success s
   `HostUnreadable`. Equal states among all the possible newest still give an answer.
 - GitHub can cap the suites it shows even with `filter=all`, and separate pages and routes are not one view in time.
 
+## Watches
+
+`CodeHost.watch` asks GitHub at once, then again `GitHub.poll` after each answer, while the caller pulls: the interval
+is `@kalfa/github`'s setting `github.poll-interval`, 30 seconds unless set. Each read is the same as `get`'s, with the
+same requests and the same failures. Through `granted`, each read is checked against the grant first, so a grant that
+runs out during a watch fails the next read `HostRefused` `expired` and sends nothing. A watch with a list of pages sends
+every page on each read. No webhook and no conditional request is used yet.
+
 ## Host settings
 
 One `GET /repos/{owner}/{repo}`, with the login or a grant that opens `read` on that exact path. GitHub lists
