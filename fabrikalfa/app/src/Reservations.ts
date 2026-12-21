@@ -63,7 +63,7 @@ const processAt = (
         ),
         unavailable,
       );
-    const { original, holder, life } = yield* read(prefix);
+    const { original, holder, life, released } = yield* read(prefix);
     if (!original) return yield* prefix.length ? refuse() : Result.fail(unavailable());
     const start = prefix.findIndex(
       (row) => row.type === "starting" && Equal.equals(row.body, original),
@@ -76,8 +76,11 @@ const processAt = (
       .filter((row) => row.type !== "closing");
     const { life: last, facts } = yield* read(rows);
     const pid = last.started?.pid;
+    // Exhaustion ends a pid. Both hold and room keep the registration until release.
+    const retained = last.final === false && original.restart?.exhaustion !== "end" && !released;
     const ended =
       !!pid &&
+      !retained &&
       Predicate.isTagged(last.fate, "gone") &&
       facts.some(
         (fact) =>
