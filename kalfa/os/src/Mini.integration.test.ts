@@ -3,6 +3,8 @@ import { once } from "node:events";
 import {
   chmod,
   copyFile,
+  link,
+  lstat,
   mkdir,
   mkdtemp,
   readFile,
@@ -16,6 +18,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
+import { DatabaseSync } from "node:sqlite";
 
 import { expect, it } from "@effect/vitest";
 import { Schema } from "effect";
@@ -131,7 +134,23 @@ it("P6 scenario: installed mini and receivers reopen after a lost completion and
     if (!address || typeof address === "string") throw Error("Missing port");
     const port = address.port;
     await step(mini, init(port));
-    const project = await readFile(join(mini, "project.json"), "utf8");
+    const path = join(mini, "project.json");
+    const project = await readFile(path, "utf8");
+    // A lost reply can leave the completed output under both names.
+    const staging = path + "." + crypto.randomUUID();
+    await link(path, staging);
+    await step(mini, init(port));
+    expect((await lstat(path)).nlink).toBe(1);
+    // An unrelated file sharing the same inode must never be removed or trusted.
+    const alias = path + ".other";
+    await link(path, alias);
+    await step(mini, init(port), false);
+    expect((await lstat(alias)).nlink).toBe(2);
+    await unlink(alias);
+    await writeFile(path, "sentinel");
+    await step(mini, init(port), false);
+    expect((await readFile(path, "utf8")) === "sentinel").toBe(true);
+    await writeFile(path, project);
     await step(mini, init(port));
     expect((await readFile(join(mini, "project.json"), "utf8")) === project).toBe(true);
 
@@ -191,21 +210,25 @@ it("P6 scenario: installed mini and receivers reopen after a lost completion and
     await left.ask("sync", "synced");
     await left.ask("status r42", "waiting");
     await projectHost.ask("forward a r42", "waiting");
-    await right.ask("edit b1 local", "accepted");
+    await right.ask("edit r42 local", "accepted");
     const inspect = async (child: typeof right, local: string) => {
       for (;;) {
         const seen = await child.ask("inspect " + local, "accepted");
         if (seen.actions) return seen;
       }
     };
-    expect(await inspect(right, "b1")).toMatchObject({
+    const local = await inspect(right, "b r42");
+    expect(local).toMatchObject({
       admissions: 1,
       actions: 1,
       issuer: second.issuer,
     });
     await right.ask("online", "online");
     await right.ask("", "dropped");
-    const original = await inspect(right, "r42");
+    const original = await inspect(right, "a r42");
+    expect(await inspect(right, "b r42")).toEqual(local);
+    expect(original.receipt).not.toEqual(local.receipt);
+    await right.ask("inspect r42", "refused");
     expect(original).toMatchObject({
       admissions: 1,
       actions: 1,
@@ -218,6 +241,37 @@ it("P6 scenario: installed mini and receivers reopen after a lost completion and
     await right.stop();
     await projectHost.stop();
     for (const home of [a, b]) await unlink(join(home, "connection.json"));
+    // Inspect only the exact receiver's saved model with its exclusive writer closed.
+    const names = () => {
+      const db = new DatabaseSync(join(b, ".kalfa-mini", "history.db"), { readOnly: true });
+      try {
+        return db
+          .prepare(`SELECT json_extract(body, '$.record.state.states.last') AS name
+          FROM ledger_entries WHERE stream = ? AND type = 'applied' AND name IS NOT NULL
+          ORDER BY revision`)
+          .all("journal/remember#" + second.target)
+          .map((row) => row.name)
+          .filter((name, index, all) => name !== all[index - 1]);
+      } finally {
+        db.close();
+      }
+    };
+    expect(names()).toEqual(["local", "remote"]);
+    const cold = run(b, "up");
+    expect(await cold.ask("", "offline")).toMatchObject({
+      issuer: second.issuer,
+      target: second.target,
+    });
+    await cold.ask("edit b2 newer", "accepted");
+    expect(await inspect(cold, "b2")).toMatchObject({
+      actions: 1,
+      admissions: 1,
+      issuer: second.issuer,
+    });
+    expect(await inspect(cold, "a r42")).toEqual(original);
+    expect(await inspect(cold, "b r42")).toEqual(local);
+    await cold.stop();
+    expect(names()).toEqual(["local", "remote", "newer"]);
     projectHost = run(mini, "mini serve");
     await projectHost.ask("", "ready");
     right = run(b, "up");
@@ -232,21 +286,22 @@ it("P6 scenario: installed mini and receivers reopen after a lost completion and
       await left.ask("status r42", "accepted"),
     ])
       expect(seen.receipt).toEqual(original.receipt);
-    expect(await inspect(right, "r42")).toEqual(original);
+    expect(await inspect(right, "a r42")).toEqual(original);
+    expect(await inspect(right, "b r42")).toEqual(local);
     await left.ask("send r42 changed", "refused");
     await left.ask("sentinel", "refused");
-    await right.ask("send r42 reverse", "waiting");
+    await right.ask("send r44 reverse", "waiting");
     await right.ask("sync", "synced");
     await left.ask("sync", "synced");
     await right.ask("sync", "synced");
-    const reverse = await inspect(left, "r42");
+    const reverse = await inspect(left, "r44");
     expect(reverse).toMatchObject({
       actions: 1,
       admissions: 1,
       issuer: second.issuer,
       target: first.target,
     });
-    expect((await right.ask("status r42", "accepted")).receipt).toEqual(reverse.receipt);
+    expect((await right.ask("status r44", "accepted")).receipt).toEqual(reverse.receipt);
     await left.ask("revoke-self", "saved");
     await transfer(a, mini, "remove");
     await projectHost.ask("apply remove.json", "revoked");
@@ -256,6 +311,7 @@ it("P6 scenario: installed mini and receivers reopen after a lost completion and
     await left.stop();
     await step(a, "up", false);
     await right.close();
+    expect(names()).toEqual(["local", "remote", "newer"]);
     await projectHost.stop();
   } finally {
     listener.close();

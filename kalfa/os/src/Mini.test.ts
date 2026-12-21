@@ -8,6 +8,7 @@ import { Effect, Result, Schema, type Scope } from "effect";
 
 import { connect } from "./Connection.ts";
 import { projectHost } from "./Gateway.ts";
+import { publication } from "./MiniHome.ts";
 import {
   answer,
   checkChain,
@@ -189,6 +190,12 @@ it.effect.prop(
         second,
       } = yield* chain(draw);
       for (const item of [request, candidate, invitation, accepted, granted]) {
+        const text = JSON.stringify(item);
+        expect(publication(item)).toBe(text);
+        expect(publication(item, text)).toBeUndefined();
+        expect(() => publication({ ...item, project: ProjectId.make("other") }, text)).toThrow(
+          "Conflicting handoff",
+        );
         const parse = (value: unknown) => transfer(item._tag, JSON.stringify(value));
         expect(yield* parse(item)).toEqual(item);
         for (const change of [
