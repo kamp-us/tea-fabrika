@@ -330,3 +330,79 @@ it.effect(
       expect(seen).toEqual([first]);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
+
+it.effect.prop(
+  "V7 SQLite holds a paused fix across installations until the exact executable returns",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const file = yield* fileOf;
+      const base = installation(file, () => Effect.void);
+      const a = "a".repeat(64),
+        b = a.slice(0, -1) + "b";
+      const calls: unknown[] = [];
+      let paused = true;
+      const make = (version: string) =>
+        Program.make("fix").pipe(
+          Program.inputs(Schema.Int, function* (n) {
+            if (paused) {
+              calls.push("paused");
+              yield* Effect.never;
+            }
+            calls.push([version, n, yield* ProcessLedger.Recipient]);
+          }),
+        );
+      const cold = (...versions: string[]) => {
+        const programs = versions.map(make);
+        return { ...base, programs, versions: new Map(programs.map((p, i) => [p, versions[i]!])) };
+      };
+      const first = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const options = cold(a);
+          const host = yield* open(options);
+          const start = started(
+            yield* host.start(target, {
+              name: target.name,
+              program: options.programs[0]!,
+              version: a,
+            }),
+          );
+          yield* host.send({ name: target.name, id: start.id }, delivery("pending"), draw.id);
+          yield* waitFor(() => calls.length === 1);
+          return start;
+        }),
+      );
+      paused = false;
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const waiting = yield* open(cold(b));
+          expect(yield* waiting.availability()).toMatchObject({
+            _tag: "waiting",
+            missing: [
+              { process: target.name, id: first.id, registration: "fix", version: a, path: [] },
+            ],
+          });
+          expect(yield* waiting.whereis(target.name)).toEqual(Option.none());
+          expect((yield* Effect.flip(open(cold(a)))).reason).toBe("busy");
+          expect(calls).toEqual(["paused"]);
+        }),
+      );
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const restored = yield* open(cold(b, a));
+          expect(Option.getOrThrow(yield* restored.whereis(target.name)).id).toBe(first.id);
+          yield* waitFor(() => calls.length >= 2);
+          expect(calls).toEqual(["paused", [a, draw.id, first.id]]);
+        }),
+      );
+      yield* edit(file, "DELETE FROM ledger_entries WHERE stream LIKE 'journal/%'");
+      yield* Effect.flip(Effect.scoped(open(cold(b))));
+      expect(calls).toHaveLength(2);
+    }).pipe(
+      Effect.scoped,
+      Effect.provideService(Door, allowed),
+      Effect.provideService(SendDoor, isolated),
+      Effect.provide(NodeServices.layer),
+    ),
+  depth,
+);

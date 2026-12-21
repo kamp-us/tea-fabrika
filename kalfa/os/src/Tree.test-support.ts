@@ -62,6 +62,7 @@ export const fixture = Effect.fnUntraced(function* (
   },
   programs: readonly Program.Any[] = [],
   mayStop?: ProcessLedger.MayStop,
+  resolve?: Parameters<typeof rules>[2],
 ) {
   const project = ProjectId.make("p" + draw.id);
   const computer = Process.Place.make("place:" + draw.word);
@@ -71,7 +72,7 @@ export const fixture = Effect.fnUntraced(function* (
   const install = yield* key("install");
   const other = yield* key("other");
   const admitted = treeAdmissions(project, install.key);
-  const inputs = rules(programs, mayStop);
+  const inputs = rules(programs, mayStop, resolve);
   const ledger = yield* Ledger.pipe(
     Effect.provide(
       Memory.layer(defaults, [...admitted.list, ...inputs.list]).pipe(

@@ -32,6 +32,7 @@ type State = typeof State.Type;
 type Chain = Array.NonEmptyReadonlyArray<Sender>;
 type To = Call["to"];
 interface Settings {
+  readonly build?: Schema.Json;
   readonly ledger: Ledger["Service"];
   readonly computer: { project: Binding["project"]; place: To["computer"] };
   readonly root: Binding["root"];
@@ -60,7 +61,9 @@ export function routing(settings: Settings) {
     : Owner.cases.project.make({ project, root });
   const raw = Context.make(Ledger, ledger);
   const saved = mail(ledger);
-  const writer = Effect.map(Effect.scoped(stamped(raw, senders)), ({ runner }) => mail(runner));
+  const writer = Effect.map(Effect.scoped(stamped(raw, senders, settings.build)), ({ runner }) =>
+    mail(runner),
+  );
   let stopped: ConnectionFailed["reason"] | undefined;
   const mount = Effect.fnUntraced(function* (path: string) {
     const found = mounts.filter((m) => m.path === path);
@@ -108,7 +111,7 @@ export function routing(settings: Settings) {
     return service;
   });
   const admit = Effect.fnUntraced(function* (call: Call, check: SendDoor["Service"]) {
-    const { runner } = yield* Effect.scoped(stamped(raw, call.senders));
+    const { runner } = yield* Effect.scoped(stamped(raw, call.senders, settings.build));
     return yield* commands(runner, computer, call.senders, programs, call.send.issuer, raw, rooms)
       .admit(call.to, call.send.local, call.message)
       .pipe(Effect.provideService(SendDoor, check));

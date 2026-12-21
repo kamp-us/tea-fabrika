@@ -34,7 +34,7 @@ export const projectHost = Effect.fnUntraced(function* (
   computer: { project: ProjectId; place: typeof Process.Place.Type },
   root: typeof Process.Id.Type,
   programs: readonly Program.Any[],
-  installed?: { readonly rooms: Rooms; readonly options: Fabsh },
+  installed?: { readonly rooms: Rooms; readonly options: Fabsh; readonly host?: Schema.Json },
 ) {
   const members = yield* Membership.make.pipe(
     Effect.provide(Identity.layer),
@@ -105,9 +105,11 @@ export const projectHost = Effect.fnUntraced(function* (
     }
     yield* members.submit(grant).pipe(Effect.mapError(access));
     const ready = yield* binding(p);
-    const { runner } = yield* stamped(Context.make(Ledger, ledger), [ready.sender]).pipe(
-      Effect.scoped,
-    );
+    const { runner } = yield* stamped(
+      Context.make(Ledger, ledger),
+      [ready.sender],
+      installed?.host,
+    ).pipe(Effect.scoped);
     yield* runner
       .append(
         registry,
@@ -142,8 +144,8 @@ export const projectHost = Effect.fnUntraced(function* (
       !(yield* installed.rooms.publicActor(to).pipe(Effect.orElseSucceed(() => false)))
     )
       return { _tag: "failed", reason: "denied" } as const;
-    const { runner } = yield* stamped(Context.make(Ledger, ledger), chain);
-    return yield* commands(runner, computer, chain, programs, issuer)
+    const { runner } = yield* stamped(Context.make(Ledger, ledger), chain, installed?.host);
+    return yield* commands(runner, computer, chain, programs, issuer, undefined, installed?.rooms)
       .submit(to, local, message)
       .pipe(
         Effect.provideService(SendDoor, SendDoor.bound(project, computer.place, chain)),
@@ -192,7 +194,7 @@ export const projectHost = Effect.fnUntraced(function* (
     if (!ok) return yield* failure("denied");
   });
   const stampedMail = Effect.fnUntraced(function* (call: Call) {
-    const { runner } = yield* Effect.scoped(stamped(raw, call.senders));
+    const { runner } = yield* Effect.scoped(stamped(raw, call.senders, installed?.host));
     return mail(runner);
   });
   const forward = Effect.fnUntraced(function* (call: Call) {
@@ -233,7 +235,7 @@ export const projectHost = Effect.fnUntraced(function* (
       const agent = op._tag === "route" ? op.request.agent : op.agent;
       if (agent && agent.actsFor !== sender.actsFor) return yield* failure("unauthenticated");
       const chain = agent ? ([agent, sender] as const) : ([sender] as const);
-      const { runner } = yield* Effect.scoped(stamped(raw, chain));
+      const { runner } = yield* Effect.scoped(stamped(raw, chain, installed?.host));
       const door = SendDoor.bound(project, computer.place, chain);
       const command = (root: typeof Process.Id.Type) =>
         commands(
