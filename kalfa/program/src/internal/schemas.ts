@@ -67,7 +67,8 @@ export const HostedAnswer = Schema.Union([
 export type HostedAnswer = typeof HostedAnswer.Type;
 
 export const StartAnswer = Schema.Union([
-  Schema.TaggedStruct("started", { id: Id, pid: Pid }),
+  /** A journal written before registration has only the original pid. */
+  Schema.TaggedStruct("started", { id: Schema.optionalKey(Id), pid: Pid }),
   Schema.TaggedStruct("already_started", { id: Schema.optionalKey(Id), pid: Pid }),
   Schema.TaggedStruct("already_present", { id: Schema.optionalKey(Id) }),
   Schema.TaggedStruct("not_started", { reason: NotStarted }),

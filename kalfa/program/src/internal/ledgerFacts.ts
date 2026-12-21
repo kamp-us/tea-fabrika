@@ -55,6 +55,7 @@ const factsIn = (
       case "answered":
         answers.set(fact.request, fact.answer);
         break;
+      case "closing":
       case "released":
         if (holder?.id === fact.id) read.length = 0;
         break;
@@ -67,7 +68,7 @@ const factsIn = (
         read.push(fact);
     }
   }
-  return Result.succeed({ facts: read, holder: life.holder, answers });
+  return Result.succeed({ facts: life.closing ? [] : read, holder: life.holder, answers });
 };
 
 const isFailure = Schema.is(Failure);

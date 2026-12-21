@@ -41,25 +41,29 @@ export const registrations = (
   ledger: RemoteLedger["Service"],
   conflicts: number,
 ): Registrations => ({
-  claim: Effect.fnUntraced(function* (start) {
+  claim: Effect.fnUntraced(function* (name, request, prepare) {
     for (let seen = 1; ; seen++) {
-      const { facts, answers, holder, head } = yield* readFacts(ledger, start.process);
-      const first = answers.get(start.request);
+      const { facts, answers, holder, head } = yield* readFacts(ledger, name);
+      const first = answers.get(request);
       if (first !== undefined) return first;
-      if (holder?.id === start.id && holder.request === start.request) return undefined;
+      const start = yield* prepare;
+      if (holder?.request === request) {
+        if (start._tag === "starting" && holder.id === start.id) return holder;
+        return { _tag: "already_present", id: holder.id } as const;
+      }
       const fate = fateOf(facts);
       const answer: StartAnswer | undefined =
-        fate._tag === "live"
-          ? {
-              _tag: "already_started",
-              pid: fate.pid,
-              ...(fate.id === undefined ? {} : { id: fate.id }),
-            }
-          : holder !== undefined || fate._tag !== "gone"
-            ? { _tag: "already_present", ...(holder === undefined ? {} : { id: holder.id }) }
-            : undefined;
-      if (holder?.request === start.request)
-        return { _tag: "already_present", id: holder.id } as const;
+        start._tag === "answered"
+          ? start.answer
+          : fate._tag === "live"
+            ? {
+                _tag: "already_started",
+                pid: fate.pid,
+                ...(fate.id === undefined ? {} : { id: fate.id }),
+              }
+            : holder !== undefined || fate._tag !== "gone"
+              ? { _tag: "already_present", ...(holder === undefined ? {} : { id: holder.id }) }
+              : undefined;
       const row =
         answer === undefined
           ? start
@@ -71,7 +75,8 @@ export const registrations = (
               answer,
             };
       const result = yield* Effect.result(write(ledger, row, head));
-      if (Result.isSuccess(result)) return answer;
+      if (Result.isSuccess(result))
+        return start._tag === "answered" ? start.answer : (answer ?? start);
       const error = result.failure;
       if (Schema.is(RevisionConflict)(error)) {
         if (seen >= conflicts) return yield* new ProgramUnavailable({ reason: error });
@@ -82,11 +87,12 @@ export const registrations = (
         const saved = check.answers.get(start.request);
         if (saved !== undefined) return saved;
         if (check.holder?.id === start.id && check.holder.request === start.request)
-          return undefined;
+          return check.holder;
       }
       return yield* unavailable(Effect.fail(error));
     }
   }),
+  close: ({ process, id }) => confirm(ledger, { _tag: "closing", process, id }).pipe(Effect.asVoid),
   finish: Effect.fnUntraced(function* (start, failed) {
     const { process, id, request } = start;
     if (failed !== undefined)

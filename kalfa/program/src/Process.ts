@@ -283,7 +283,7 @@ export class Process extends Context.Service<
       const acquired: Array<{ name: Name; id: schemas.Id }> = [];
       for (const child of children) {
         const answer = yield* Process.startChild(child);
-        if (answer._tag !== "started") break;
+        if (answer._tag !== "started" || answer.id === undefined) break;
         acquired.push({ name: child.name, id: answer.id });
       }
       let ready = acquired.length === children.length;

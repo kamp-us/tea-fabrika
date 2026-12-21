@@ -86,7 +86,7 @@ It answers once the child is ready, a `Process.StartAnswer`:
 
 | Answer                         | When                                                                                                                                         |
 | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `started { id, pid }`          | The child is ready, with this life's pid.                                                                                                    |
+| `started { id?, pid }`         | A fresh start supplies the id and pid. Replaying a journal from before registration returns the saved pid alone.                             |
 | `already_started { id?, pid }` | The name already has a live process.                                                                                                         |
 | `already_present { id? }`      | The name is held with no live pid: a start still waiting for its child, or a restart owed.                                                   |
 | `not_started { reason }`       | The child's init failed. `reason` is `error { class }` or `defect { class }`, named by the class, never the message. The name is free again. |
@@ -99,6 +99,7 @@ It answers once the child is ready, a `Process.StartAnswer`:
   name has no authority over that child.
 - A host can record the selected `room` and `version` in the child spec. The optional `role` says which
   ownership rules apply. A `"root"` keeps its name and children when its restart policy runs out.
+  Its owner can still stop that exact root and wait for its release.
 
 ## `startChildren`
 

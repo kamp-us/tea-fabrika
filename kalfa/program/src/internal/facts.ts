@@ -31,13 +31,20 @@ export const Answered = Schema.TaggedStruct("answered", {
   id: Id,
   answer: StartAnswer,
 });
+export type Answered = typeof Answered.Type;
+export const Closing = Schema.TaggedStruct("closing", { process: Name, id: Id });
 export const Released = Schema.TaggedStruct("released", { process: Name, id: Id });
-export const Registration = Schema.Union([Starting, Answered, Released]);
+export const Registration = Schema.Union([Starting, Answered, Closing, Released]);
 export type Registration = typeof Registration.Type;
 
 /** Only the registry whose proposed id was committed can launch. A pending retry elsewhere can check back. */
 export interface Registrations {
-  readonly claim: (start: Starting) => Effect.Effect<StartAnswer | undefined, unknown>;
+  readonly claim: (
+    name: Name,
+    request: string,
+    prepare: Effect.Effect<Starting | Answered>,
+  ) => Effect.Effect<StartAnswer | Starting, unknown>;
+  readonly close: (start: Starting) => Effect.Effect<void, unknown>;
   readonly finish: (
     start: Starting,
     failed: StartAnswer | undefined,
@@ -135,6 +142,7 @@ const GONE: Fate = { _tag: "gone" };
 export const TYPES = [
   "starting",
   "answered",
+  "closing",
   "released",
   "started",
   "exited",
@@ -167,6 +175,7 @@ export const decode = Schema.decodeUnknownOption(
 
 export interface Life {
   readonly holder?: Starting;
+  readonly closing?: boolean;
   readonly started: Started | undefined;
   readonly fate: Fate;
 }
@@ -178,6 +187,9 @@ export const advance = (life: Life, fact: Fact | Registration): Life => {
   if (fact._tag === "starting") return { ...life, holder: fact };
   if (fact._tag === "answered") return life;
   if (fact._tag === "released") return life.holder?.id === fact.id ? empty : life;
+  if (fact._tag === "closing")
+    return life.holder?.id === fact.id ? { ...life, closing: true, fate: GONE } : life;
+  if (life.closing) return life;
   if (fact._tag === "started")
     return {
       ...life,
@@ -216,9 +228,8 @@ export const accepts = ({ holder }: Life, fact: Fact | Registration, name: strin
       return (
         Option.isSome(decodeRequest(fact.request)) &&
         fact.answer._tag !== "started" &&
-        (fact.answer._tag === "not_started"
-          ? holder?.id === fact.id && holder.request === fact.request
-          : holder?.request !== fact.request)
+        (holder?.request !== fact.request ||
+          (fact.answer._tag === "not_started" && holder.id === fact.id))
       );
     case "started":
       return (

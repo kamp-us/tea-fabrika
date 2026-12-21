@@ -94,8 +94,12 @@ journal; an older open's next save is refused.
   id and pid at the call. The host can also record role, room and version. Only the winning registry
   opens the journal. A conflict reads again up to `conflicts`, with the same default as JournalLedger.
 - **One answer per request.** The first `started` for the id answers the winning request. A collision
-  or failed init has an `answered` entry. A replay reads the original answer even after `released`,
+  or failed init has an `answered` entry. Invalid arguments leave only the refusal. A replay reads the original answer even after `released`,
   which records the name and id when permanent cleanup finishes. A restart writes no release.
+  Every restart decodes a new copy of the saved arguments.
+- **Closing before cleanup.** The registry appends `closing` with the name and id before it asks a
+  child to stop. Until `released`, a contender sees `already_present` and the inbox refuses new work.
+  A repeat stop after a failed release resumes cleanup and skips completed child stops.
   These registration entries share the stream with the per-pid facts. Select by type before
   decoding a `Fact`. Older hosted starts may lack an id.
 - **Facts per life.** When a life is ready, its stream gets a `started` fact. `parent` is the process that started
@@ -114,7 +118,8 @@ journal; an older open's next save is refused.
   out, or after one that failed but was kept, still gets its `exited`. An `exited` whose `started` was never kept stands alone, and the fold
   ignores it.
 - **A failed Ledger is `ProgramUnavailable`.** After a lost registration or ready reply, the registry
-  checks what the Ledger kept. A missing `started` ends that life, so a plain child answers
+  checks what the Ledger kept. If that read fails, the original place keeps its proposed id and
+  arguments until the caller retries the operation. A missing `started` ends that life, so a plain child answers
   `not_started` and a supervised one restarts. An `exited` that fails is reported to Effect's `ErrorReporter`,
   and the process ends or restarts as it would have. `readRegistry` fails with it; `whereis` dies with it.
 - **A broken entry is loud.** These end `readRegistry` and `whereis` with a defect naming the stream:

@@ -18,7 +18,7 @@ import { SecureRandom } from "effect/crypto";
 
 import { deliver as wrapped } from "../Step.ts";
 import { classifyExit } from "./exit.ts";
-import { type Facts, noFacts, type Registrations, type Starting } from "./facts.ts";
+import { type Answered, type Facts, noFacts, type Registrations, type Starting } from "./facts.ts";
 import { Monitors, noproc } from "./monitors.ts";
 import { hasArgs, runnableOf, snapshot } from "./parts.ts";
 import { runProcess } from "./process.ts";
@@ -121,7 +121,9 @@ interface Entry {
   readonly mailbox: Queue.Queue<unknown, Cause.Done>;
   readonly shutdown: Duration.Duration;
   /** Done once the child's run has ended, however it ended. */
-  readonly ended: Deferred.Deferred<void>;
+  ended: Deferred.Deferred<void>;
+  /** Outstanding cleanup after a failed write, or a retained root awaiting an explicit stop. */
+  resume?: Effect.Effect<void>;
   fiber: Fiber.Fiber<unknown, unknown> | undefined;
   /** Whether its program lists the exit message among its inputs. */
   readonly traps: boolean;
@@ -315,8 +317,13 @@ export const makeRegistry = (
         : JSON.stringify(["root", root]);
     };
     const requestOf = (options: CallOptions) => JSON.stringify([ownerOf(options), options.id]);
+    // Retain the original launch across a lost claim reply, including a failed reconciliation read.
+    const pending = new Map<
+      string,
+      { proposal: Starting | Answered; child: Child; args: unknown }
+    >();
     const starts = new Answers<Deferred.Deferred<StartAnswer>>(requestOf);
-    const ends = new Answers<Deferred.Deferred<void, NotChild>>(requestOf);
+    const ends = new Answers<NotChild | { name: Name; id: Id }>(requestOf);
     const sends = new Answers<Exit.Exit<void, NoProcess>>(requestOf);
     const signals = new Answers<true>(requestOf);
     const watches = new Answers<Ref>(requestOf);
@@ -393,6 +400,19 @@ export const makeRegistry = (
 
         return Effect.andThen(links, monitors.fire(pid, reason));
       });
+
+    /** An interrupted ending can be joined or resumed. Completed child stops are skipped on retry. */
+    const complete = (entry: Entry, cleanup: Effect.Effect<void>) =>
+      cleanup.pipe(
+        Effect.onError((cause) =>
+          Effect.suspend(() => {
+            entry.resume = cleanup;
+            return Deferred.failCause(entry.ended, cause);
+          }),
+        ),
+        Effect.andThen(Deferred.succeed(entry.ended, undefined)),
+        Effect.asVoid,
+      );
 
     /** Forks the child's run under `name`, as `starting`, and settles the start's answer when it is ready or its run ends. */
     const launch = (
@@ -620,10 +640,8 @@ export const makeRegistry = (
             const failure: StartAnswer | undefined = ready
               ? undefined
               : { _tag: "not_started", reason: notStarted(exit) };
-            if (
-              reason._tag !== "taken_over" &&
-              !(registration.role === "root" && entry.exhausted && !entry.asked)
-            ) {
+            const cleanup = Effect.gen(function* () {
+              if (reason._tag === "taken_over") return;
               if (ready && pid === undefined && entry.life._tag === "ended" && !entry.exhausted) {
                 yield* tellDecided({ _tag: "ended", pid: entry.life.last });
               }
@@ -645,27 +663,34 @@ export const makeRegistry = (
               if (registrations !== undefined)
                 yield* Effect.orDie(registrations.finish(registration, failure));
               entry.released = true;
+            });
+            if (registration.role === "root" && entry.exhausted && !entry.asked) {
+              entry.resume = cleanup;
+              yield* Deferred.succeed(entry.ended, undefined);
+            } else {
+              yield* complete(entry, cleanup);
             }
             if (failure !== undefined) {
               if (table.get(child.name) === entry) table.delete(child.name);
               yield* Deferred.succeed(answer, failure);
             }
-          }).pipe(
-            Effect.onError((cause) =>
-              Effect.andThen(
-                Deferred.failCause(answer, cause),
-                Deferred.failCause(entry.ended, cause),
-              ),
-            ),
-            Effect.ensuring(Deferred.succeed(entry.ended, undefined)),
-          );
+          }).pipe(Effect.onError((cause) => Deferred.failCause(answer, cause)));
 
         const given = { args, hasArgs: hasArgs(parts) };
+        const codec = parts.args === undefined ? undefined : Schema.toCodecJson(parts.args);
+        const restore =
+          codec === undefined
+            ? undefined
+            : Effect.suspend(() =>
+                Schema.decodeUnknownEffect(codec)(structuredClone(registration.args)).pipe(
+                  Effect.orDie,
+                ),
+              );
         const input = inputs(child.name, mailbox, Deferred.await(since));
         const run =
           policy === undefined
             ? runProcess(parts, given, input, hooks)
-            : runSupervised(parts, given, input, policy, hooks);
+            : runSupervised(parts, given, input, policy, hooks, restore);
 
         table.set(child.name, entry);
         const issuer = parent === undefined ? undefined : lookup(parent);
@@ -695,52 +720,85 @@ export const makeRegistry = (
             const first = starts.get(options);
             if (first !== undefined) return first;
             const answer = yield* Deferred.make<StartAnswer>();
-            const held = table.get(child.name);
-            const parts = runnableOf(child.program).parts;
-            const saved = yield* Effect.exit(
-              snapshot(parts, child).pipe(
-                Effect.updateContext((ctx: Context.Context<never>) => withoutStep(ctx)),
-              ),
-            );
-            if (Exit.isFailure(saved)) {
-              yield* Deferred.succeed(answer, { _tag: "not_started", reason: notStarted(saved) });
-              starts.set(options, answer);
+            const request = requestOf(options);
+            const owner = ownerOf(options);
+            const original = pending.get(request);
+            const name = original?.child.name ?? child.name;
+            const held = table.get(name);
+            const prepare = Effect.gen(function* () {
+              const previous = pending.get(request);
+              if (previous !== undefined) return previous.proposal;
+              const parts = runnableOf(child.program).parts;
+              const saved = yield* Effect.exit(
+                snapshot(parts, child).pipe(
+                  Effect.updateContext((ctx: Context.Context<never>) => withoutStep(ctx)),
+                ),
+              );
+              const id = Id.make(SecureRandom.uuidV4Unsafe());
+              if (Exit.isFailure(saved)) {
+                const proposal: Answered = {
+                  _tag: "answered",
+                  id,
+                  process: name,
+                  request,
+                  answer: { _tag: "not_started", reason: notStarted(saved) },
+                };
+                pending.set(request, {
+                  proposal,
+                  child: { name, program: child.program },
+                  args: undefined,
+                });
+                return proposal;
+              }
+              const issuer = parent?.start.id ?? options.root;
+              const registration: Starting = {
+                _tag: "starting",
+                id,
+                process: child.name,
+                program: parts.name,
+                request,
+                place,
+                journal: child.name + "#" + id,
+                shutdown: Duration.toMillis(Duration.fromInputUnsafe(child.shutdown ?? SHUTDOWN)),
+                ...saved.value.fields,
+                ...(child.role === undefined ? {} : { role: child.role }),
+                ...(child.room === undefined ? {} : { room: child.room }),
+                ...(child.version === undefined ? {} : { version: child.version }),
+                ...(caller === undefined
+                  ? {}
+                  : {
+                      parent: {
+                        process: caller.name,
+                        pid: caller.pid,
+                        ...(issuer === undefined ? {} : { id: issuer }),
+                      },
+                    }),
+              };
+              pending.set(request, {
+                proposal: registration,
+                child: { name, program: child.program },
+                args: saved.value.value,
+              });
+              return registration;
+            });
+            const decision =
+              registrations === undefined
+                ? yield* prepare
+                : yield* Effect.orDie(registrations.claim(name, request, prepare));
+            const launchable = pending.get(request);
+            pending.delete(request);
+            if (decision._tag !== "starting") {
+              const previous = decision._tag === "answered" ? decision.answer : decision;
+              yield* Deferred.succeed(answer, previous);
+              if (previous._tag !== "already_present") starts.set(options, answer);
               return answer;
             }
-            const id = Id.make(SecureRandom.uuidV4Unsafe());
-            const owner = ownerOf(options);
-            const issuer = parent?.start.id ?? options.root;
-            const registration: Starting = {
-              _tag: "starting",
-              id,
-              process: child.name,
-              program: parts.name,
-              request: requestOf(options),
-              place,
-              journal: child.name + "#" + id,
-              shutdown: Duration.toMillis(Duration.fromInputUnsafe(child.shutdown ?? SHUTDOWN)),
-              ...saved.value.fields,
-              ...(child.role === undefined ? {} : { role: child.role }),
-              ...(child.room === undefined ? {} : { room: child.room }),
-              ...(child.version === undefined ? {} : { version: child.version }),
-              ...(caller === undefined
-                ? {}
-                : {
-                    parent: {
-                      process: caller.name,
-                      pid: caller.pid,
-                      ...(issuer === undefined ? {} : { id: issuer }),
-                    },
-                  }),
-            };
-            if (registrations !== undefined) {
-              const previous = yield* Effect.orDie(registrations.claim(registration));
-              if (previous !== undefined) {
-                yield* Deferred.succeed(answer, previous);
-                if (previous._tag !== "already_present") starts.set(options, answer);
-                return answer;
-              }
-            } else if (held !== undefined && !held.released && held.life._tag !== "taken_over") {
+            if (
+              registrations === undefined &&
+              held !== undefined &&
+              !held.released &&
+              held.life._tag !== "taken_over"
+            ) {
               yield* Deferred.succeed(
                 answer,
                 held.life._tag === "live" && !held.closed
@@ -750,7 +808,8 @@ export const makeRegistry = (
               starts.set(options, answer);
               return answer;
             }
-            yield* launch(child, caller, owner, registration, saved.value.value, answer, link);
+            if (launchable === undefined) return yield* Effect.die(new Error("no launch proposal"));
+            yield* launch(launchable.child, caller, owner, decision, launchable.args, answer, link);
             starts.set(options, answer);
             return answer;
           }),
@@ -777,7 +836,18 @@ export const makeRegistry = (
 
     const ask = (entry: Entry, from: Pid | undefined) =>
       Effect.gen(function* () {
-        if (entry.closed || entry.released || isOver(entry.life)) return;
+        if (entry.released) return;
+        if (entry.resume !== undefined) {
+          const cleanup = entry.resume;
+          delete entry.resume;
+          entry.ended = yield* Deferred.make<void>();
+          entry.asked = true;
+          yield* Effect.forkIn(complete(entry, cleanup), scope);
+          return;
+        }
+        if (entry.start.role === "root" && entry.exhausted) entry.asked = true;
+        if (entry.closed || isOver(entry.life)) return;
+        if (registrations !== undefined) yield* Effect.orDie(registrations.close(entry.start));
         entry.closed = true;
         entry.asked = true;
         if (entry.life._tag === "live" && entry.traps) {
@@ -793,28 +863,29 @@ export const makeRegistry = (
 
     const terminate = (target: Target, options: CallOptions): Effect.Effect<void, NotChild> =>
       Effect.gen(function* () {
-        const name = typeof target === "string" ? target : target.name;
-        const answer = yield* locked(
+        // Bind the request to its first target, while allowing a transient write failure to be retried.
+        const wait = yield* locked(
           Effect.gen(function* () {
-            const first = ends.get(options);
-            if (first !== undefined) return first;
-            const made = yield* Deferred.make<void, NotChild>();
-            const entry = table.get(name);
-            ends.set(options, made);
-            if (
-              entry === undefined ||
-              entry.owner !== ownerOf(options) ||
-              (typeof target !== "string" && entry.start.id !== target.id)
-            ) {
-              yield* Deferred.fail(made, new NotChild({ process: name }));
-            } else {
-              yield* ask(entry, options.caller?.pid);
-              yield* Effect.forkIn(Deferred.complete(made, Deferred.await(entry.ended)), scope);
+            let first = ends.get(options);
+            if (first === undefined) {
+              const name = typeof target === "string" ? target : target.name;
+              const entry = table.get(name);
+              first =
+                entry === undefined ||
+                entry.owner !== ownerOf(options) ||
+                (typeof target !== "string" && entry.start.id !== target.id)
+                  ? new NotChild({ process: name })
+                  : { name, id: entry.start.id };
+              ends.set(options, first);
             }
-            return made;
+            if (first instanceof NotChild) return yield* first;
+            const bound = table.get(first.name);
+            if (bound?.start.id !== first.id) return Effect.void;
+            yield* Effect.uninterruptible(ask(bound, options.caller?.pid));
+            return Deferred.await(bound.ended);
           }),
         );
-        return yield* Deferred.await(answer);
+        return yield* wait;
       });
 
     const whereis = (name: Name): Effect.Effect<Option.Option<Where>> =>
