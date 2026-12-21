@@ -15,7 +15,7 @@ export const factsIn = (
 ) => {
   let original: facts.Starting | undefined;
   let released: facts.Starting | undefined;
-  const read: Array<facts.Fact> = [];
+  const read: Array<facts.RegisteredFact> = [];
   const starts: Array<{ start: facts.Starting; position: number; revision: number }> = [];
   const answers = new Map<string, StartAnswer>();
   let life = facts.empty;

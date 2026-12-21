@@ -2,6 +2,7 @@ import { expect, it } from "@effect/vitest";
 import * as GitHub from "@kalfa/github";
 import * as GitHubTest from "@kalfa/github/test";
 import {
+  Cause,
   Context,
   DateTime,
   Deferred,
@@ -199,14 +200,16 @@ const checkCall = (
             : {}),
         },
         markers,
-        result.answer._tag,
+        Exit.isFailure(result.answer) && Cause.hasInterruptsOnly(result.answer.cause)
+          ? "Interrupted"
+          : result.answer._tag,
       );
     }
   }
 };
 
 it.effect(
-  "HS5 scenario: interrupting a blocked settings GET keeps the interruption out of both native spans",
+  "HS5 scenario: interrupting a blocked settings GET keeps the interruption's cause out of both native spans, and the github.call span ends interrupted with no fiber id",
   () =>
     Effect.gen(function* () {
       const asked = target("Interrupt");

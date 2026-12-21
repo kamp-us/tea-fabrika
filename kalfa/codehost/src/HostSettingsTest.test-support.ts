@@ -34,7 +34,8 @@ export const checkSettingsSpan = (
   span: Tracer.NativeSpan,
   attributes: Readonly<Record<string, unknown>>,
   markers: ReadonlyArray<string>,
-  outcome: "Success" | "Failure",
+  /** `Interrupted`: a failure of interruptions only, with no fiber id, the way a `github.call` span keeps a call cut short. */
+  outcome: "Success" | "Failure" | "Interrupted",
 ): void => {
   expect(Object.fromEntries(span.attributes)).toStrictEqual(attributes);
   expect(span.events).toEqual([]);
@@ -44,9 +45,12 @@ export const checkSettingsSpan = (
   const status = span.status;
   expect(status._tag).toBe("Ended");
   if (status._tag === "Ended") {
-    expect(status.exit._tag).toBe(outcome);
+    expect(status.exit._tag).toBe(outcome === "Interrupted" ? "Failure" : outcome);
     if (Exit.isSuccess(status.exit)) expect(status.exit.value).toBeUndefined();
-    else expect(status.exit.cause.reasons).toEqual([]);
+    else if (outcome === "Interrupted") {
+      expect(Cause.hasInterruptsOnly(status.exit.cause)).toBe(true);
+      expect(Cause.interruptors(status.exit.cause)).toEqual(new Set());
+    } else expect(status.exit.cause.reasons).toEqual([]);
   }
 };
 

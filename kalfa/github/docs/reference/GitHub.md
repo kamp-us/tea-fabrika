@@ -288,7 +288,7 @@ Each call runs in one span, `github.call`. No path, query, header or value is pu
 
 `pages` runs in the span `github.pages`, with `http.request.method` and `kalfa.github.operation`. Each page sent is a
 child span `github.call` with the attributes of a call and `kalfa.github.page`, its place in the list from 1. Neither span
-keeps a value or the failure cause; a failed one ends failed.
+keeps a value or a cause; a failed one ends failed, and a read cut short ends interrupted.
 
 `watch` runs in the span `github.watch`, with `http.request.method`, `kalfa.github.operation` and `kalfa.github.every`
 (the interval in ms). Each read is a child span `github.call` with the attributes of a call and `kalfa.github.read`, its

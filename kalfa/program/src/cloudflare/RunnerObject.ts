@@ -7,6 +7,7 @@ import { BadRow, RemoteLedger, Unreachable } from "@kalfa/ledger";
 import { ParkedWaits, Reader, stub } from "@kalfa/ledger/cloudflare";
 import { Context, Effect, Exit, Layer, Option, Redacted, Result, Schema, Scope } from "effect";
 
+import type { Policy } from "../internal/facts.ts";
 import { partsOf, runnableOf, type Parts } from "../internal/parts.ts";
 import { notStarted } from "../internal/registry.ts";
 import {
@@ -19,11 +20,14 @@ import {
 import type { Journal } from "../Journal.ts";
 import type { Process, RequirementsOf } from "../Process.ts";
 import type * as Program from "../Program.ts";
+import type { Supervisor } from "../Supervisor.ts";
+import * as SupervisorLedger from "../SupervisorLedger.ts";
 import type { Alarm } from "./internal/hosted.ts";
 import { objectClass } from "./internal/object.ts";
 import { Reference } from "./internal/registered.ts";
 import { makeRunner } from "./internal/runner.ts";
 import { defaults, Settings } from "./internal/settings.ts";
+import { installedProgram, type Hosted, type Original } from "./internal/supervision.ts";
 
 export { defaults, Settings };
 
@@ -174,15 +178,22 @@ const buildRunner = <Env>(
           `RunnerObject: the object's name ${JSON.stringify(ctx.id.name)} is no place: 1 to 255 letters, digits, _, ., : or -`,
         ),
     );
-  const byName = programsOf(options.programs);
+  const byName = programsOf(project ? [] : options.programs);
+  const policies = new Map<string, Policy>();
+  const declarations = new Set<string>();
   const programs = new Map<string, Parts>();
   const versions = new Map<string, string>();
   for (const item of project?.installed ?? []) {
-    const parts = partsOf(item.program);
+    const selected = installedProgram(item.program);
+    if (!selected) throw new Error("a registered supervisor needs bounded waits");
+    const { parts, restart } = selected;
+    if (declarations.has(parts.name)) throw new Error("duplicate program name");
+    declarations.add(parts.name);
     const name = item.selection ?? parts.name;
     if (!name || !item.version || programs.has(name))
       throw new Error("ambiguous or missing program selection");
     programs.set(name, parts);
+    if (restart) policies.set(name, restart);
     versions.set(name, item.version);
   }
   const id = project ? Schema.decodeUnknownSync(Id)(ctx.id.name) : undefined;
@@ -196,12 +207,15 @@ const buildRunner = <Env>(
   );
   const context = Effect.runSync(
     Layer.buildWithScope(
-      Layer.merge(ledgerLayer, options.services?.(env) ?? Layer.empty),
+      Layer.merge(
+        project ? SupervisorLedger.layer.pipe(Layer.provideMerge(ledgerLayer)) : ledgerLayer,
+        options.services?.(env) ?? Layer.empty,
+      ),
       Scope.makeUnsafe(),
     ),
   );
   return makeRunner(project ? programs : byName, settings, {
-    ...(id === undefined ? {} : { installed: { id, versions } }),
+    ...(id === undefined ? {} : { installed: { id, versions, policies } }),
     place,
     kv: ctx.storage.kv,
     alarm: alarmOf(ctx.storage),
@@ -301,8 +315,12 @@ export const start = <P extends AnyProgram>(
     );
   });
 
+type RegisteredServices<R, Env> = [R] extends [never]
+  ? { readonly services?: (env: Env) => Layer.Layer<never> }
+  : { readonly services: (env: Env) => Layer.Layer<R> };
+
 interface Installed {
-  readonly program: AnyProgram;
+  readonly program: Hosted;
   readonly version: string;
   readonly selection?: string;
 }
@@ -314,10 +332,11 @@ interface Installed {
  * @category constructors
  */
 export const RegisteredRunnerObject = <const Items extends readonly Installed[], Env = unknown>(
-  options: Omit<
-    RunnerOptions<ReadonlyArray<Items[number]["program"]>, Env>,
-    "programs" | "ledger"
+  options: RegisteredServices<
+    Exclude<RequirementsOf<Original<Items[number]["program"]>>, Process | Journal | Supervisor>,
+    Env
   > & {
+    readonly settings?: Partial<typeof Settings.Encoded>;
     readonly programs: Items;
     readonly place: Place;
     readonly ledger: (env: Env) => LedgerOf;

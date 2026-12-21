@@ -28,7 +28,6 @@ import { LiveNameAdmission } from "../InboxLedger.ts";
 import { ProgramUnavailable } from "../JournalLedger.ts";
 import { addressed, forReader } from "./addressed.ts";
 import { deliverEncoded } from "./delivery.ts";
-import { fateOf } from "./facts.ts";
 import { inboxOf, processesOf, readFacts, unavailable } from "./ledgerFacts.ts";
 import type { CallOptions, Inputs } from "./registry.ts";
 import { type Name, NoProcess } from "./schemas.ts";
@@ -130,7 +129,7 @@ export const sendOn =
             yield* unavailable(waitOrRecheck(ledger, facts, after, settings.recheck));
 
             const read = yield* readFacts(ledger, name);
-            const fate = fateOf(read.facts);
+            const fate = read.life.fate;
 
             if (fate._tag !== "down") {
               return fate;
@@ -146,7 +145,7 @@ export const sendOn =
        */
       const settled = Effect.gen(function* () {
         const read = yield* readFacts(ledger, name);
-        const fate = fateOf(read.facts);
+        const fate = read.life.fate;
 
         if (fate._tag !== "down") {
           return Option.some(fate);
