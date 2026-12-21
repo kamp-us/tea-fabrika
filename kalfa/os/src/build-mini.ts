@@ -4,10 +4,16 @@ import { fileURLToPath } from "node:url";
 
 import { build } from "esbuild";
 
+import { binding } from "./build-binding.ts";
+import { snapshot } from "./build-snapshot.ts";
+
+const before = snapshot();
+const { plugin } = await binding("mini");
 const destination = process.argv[2] ?? "dist/mini";
 await mkdir(destination, { recursive: true });
 const outfile = join(destination, "kalfa");
 await build({
+  plugins: [plugin],
   entryPoints: ["src/mini-bin.ts"],
   outfile,
   platform: "node",
@@ -29,3 +35,5 @@ await cp(
   join(destination, "node_modules", "ws"),
   { recursive: true, dereference: true },
 );
+
+if (snapshot() !== before) throw new Error("The mini inputs changed during packaging");
