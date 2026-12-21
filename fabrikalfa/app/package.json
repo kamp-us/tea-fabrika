@@ -5,6 +5,7 @@
   "description": "fabrikalfa, the app that runs this repo's own work: its own Cloudflare Worker and Alchemy stack, deployed from a cloud session (runbook: .kalfa/runbooks/deploy-fabrikalfa.md).",
   "type": "module",
   "exports": {
+    "./changes": "./src/Changes.ts",
     "./ci": "./src/CI.ts",
     "./packs": "./src/Packs.ts"
   },
