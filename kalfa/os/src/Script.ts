@@ -1,4 +1,11 @@
-import { checkScript, importPath, inspectScript, type Fault, type ScriptFile } from "@kalfa/fabsh";
+import {
+  checkPaths,
+  checkScript,
+  importPath,
+  inspectScript,
+  type Fault,
+  type ScriptFile,
+} from "@kalfa/fabsh";
 import type { TreeRefused } from "@kalfa/kernel";
 import { Process, type Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
@@ -13,12 +20,14 @@ import { ProgramVersion } from "./version.ts";
 
 // buildProgram({ entry: "kalfa/os/src/InterpreterBuild.ts", target: "es2022" }).
 const interpreterVersion = ProgramVersion.make(
-  "48fe9feccb1afc57a79db83acd2216454d3ea440c327e336344591186077878a",
+  "64c03a36607fffbc7e6dc69280b4847357e1524be47f5c32c1c8addb6a5aa649",
 );
 
 type Mount = ReturnType<typeof mount>;
 type Failure = TreeRefused | PackRefused | Fault;
-type To = typeof ProcessLedger.Addressed.fields.to.Type;
+type To = (typeof Launch.Type)["borrowed"][number];
+const bindingsOf = (borrowed: readonly To[]) =>
+  new Map(borrowed.map((to) => [to.role ?? to.name, to.id]));
 type Spec = {
   name: typeof Process.Name.Type;
   room: string;
@@ -28,6 +37,8 @@ type Spec = {
   args: typeof Launch.Type;
 };
 interface Plan extends Child {
+  readonly paths: Parameters<typeof checkPaths>[0];
+  readonly summary: Result.Result.Success<ReturnType<typeof checkPaths>>;
   readonly program: ReturnType<typeof runner>;
   readonly choice: typeof Choice.Type;
   readonly actors: ScriptFile["actors"];
@@ -197,6 +208,25 @@ const prepare = Effect.fn("os.script.prepare")(function* (
       )(launch.args);
       const checked = yield* Effect.fromResult(checkScript(file, args));
       if (!(yield* borrowedMatch(launch, checked, metadata))) return yield* mismatch();
+      if (launch.borrowed.length)
+        yield* Effect.fromResult(
+          checkPaths(checked.paths, { bindings: bindingsOf(launch.borrowed) }),
+        );
+      // Borrowed publications need their own delivery path. Never poll them
+      // as owned children or silently ignore an installed connection.
+      const borrowed = checked.routes.find(
+        (r) =>
+          r.source >= children.length ||
+          (r.send && r.send.slot >= children.length) ||
+          (r.limit?.refill && r.limit.refill.source >= children.length),
+      );
+      if (borrowed)
+        return yield* Effect.fail<Fault>({
+          code: "unsupported",
+          explanation: "This runner cannot deliver a borrowed connection.",
+          range: borrowed.range,
+          related: [],
+        });
       // Check selected descendants before the first sibling can acquire anything.
       for (const [slot, child] of children.entries()) {
         const values = checked.steps[slot]!.args;
@@ -222,21 +252,25 @@ const prepare = Effect.fn("os.script.prepare")(function* (
       if (!Equal.equals(ownedOf(children), choice.owned))
         throw new Error("invalid supervised script binding");
       const spec: Plan["spec"] = (name, room, args, borrowed) =>
-        Result.map(checkScript(file, args), (checked) => ({
-          name,
-          room,
-          program,
-          role: "flow",
-          version,
-          args: {
+        Result.gen(function* () {
+          const checked = yield* checkScript(file, args);
+          if (borrowed.length) yield* checkPaths(checked.paths, { bindings: bindingsOf(borrowed) });
+          return {
             name,
             room,
-            ...structuredClone(choice),
-            args: checked.encoded,
-            selections: structuredClone(selections),
-            borrowed: structuredClone(borrowed),
-          },
-        }));
+            program,
+            role: "flow" as const,
+            version,
+            args: {
+              name,
+              room,
+              ...structuredClone(choice),
+              args: checked.encoded,
+              selections: structuredClone(selections),
+              borrowed: structuredClone(borrowed),
+            },
+          };
+        });
       const check: NonNullable<Child["validate"]> = (launch, metadata) =>
         Effect.flatMap(ScriptHost, ({ resolveChild }) =>
           validate(resolveChild ? children.map(resolveChild) : children, launch, metadata),
@@ -253,6 +287,12 @@ const prepare = Effect.fn("os.script.prepare")(function* (
         validate: check,
       });
       return {
+        paths: contract.paths,
+        summary: {
+          outcomes: contract.outcomes,
+          worstCase: contract.worstCase,
+          caps: contract.caps,
+        },
         actors: contract.actors,
         source: file.source,
         choice: structuredClone(choice),

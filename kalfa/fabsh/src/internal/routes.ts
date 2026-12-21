@@ -18,12 +18,17 @@ export interface Slot {
   readonly declaration: Program.Declaration;
 }
 type Fields = ReadonlyMap<string, Field>;
-type Send = { readonly slot: number; readonly input: string; readonly schema: Field };
+export type Send = {
+  readonly range: Range;
+  readonly slot: number;
+  readonly input: string;
+  readonly schema: Field;
+};
 interface Limit {
   readonly count: number;
   readonly refill?: { readonly source: number; readonly event: string };
 }
-interface Route {
+export interface Route {
   readonly line: number;
   readonly range: Range;
   readonly limit?: Limit;
@@ -33,6 +38,7 @@ interface Route {
   readonly schema: Field;
   readonly target: Target;
   readonly send?: Send;
+  readonly answer?: Send;
   readonly mapping: ReadonlyMap<string, string>;
 }
 export const invalid = (at: Range, related: readonly Range[] = []) =>
@@ -85,16 +91,20 @@ function includes(target: SchemaAST.AST, source: SchemaAST.AST): boolean {
 export const fits = (source: Field, target: Field) =>
   includes(SchemaAST.toType(target.ast), SchemaAST.toType(source.ast));
 const ended = Schema.Struct({ reason: Process.ExitReason });
-function destination(slots: readonly Slot[], step: Text, input: Text) {
-  const slot = slots.findIndex((s) => s.start.alias?.text === step.text);
+interface Endpoint {
+  readonly alias?: Text;
+  readonly declaration: Program.Declaration;
+}
+function destination(slots: readonly Endpoint[], step: Text, input: Text) {
+  const slot = slots.findIndex((s) => s.alias?.text === step.text);
   const schema = get(slots[slot]?.declaration.inputs, input.text);
   return schema
-    ? Result.succeed({ slot, input: input.text, schema })
+    ? Result.succeed({ slot, range: step.range, input: input.text, schema })
     : invalid(slot < 0 ? step.range : input.range);
 }
 const combine = (values: readonly Field[]) =>
   values.length === 1 ? values[0]! : Schema.Union(values);
-function routesFor(schema: Field): readonly Fields[] | undefined {
+export function routesFor(schema: Field): readonly Fields[] | undefined {
   const ast = SchemaAST.toType(schema.ast);
   if (!SchemaAST.isUnion(ast)) {
     const fields = inputFields(schema);
@@ -103,24 +113,15 @@ function routesFor(schema: Field): readonly Fields[] | undefined {
   const variants = ast.types.map((t) => routesFor(Schema.make<Field>(t)));
   return variants.every((v) => v !== undefined) ? variants.flat() : undefined;
 }
-function cyclic(routes: readonly Route[]) {
-  const pending = routes.filter((r) => r.send);
-  while (pending.length) {
-    const index = pending.findIndex((r) => !pending.some((other) => other.source === r.send?.slot));
-    if (index < 0) return pending[0];
-    pending.splice(index, 1);
-  }
-  return undefined;
-}
 type Branch = Pick<Route, "line" | "source" | "event" | "limit" | "otherwise">;
 // Refills run before the match. A positive cap refilled by its own match never runs out.
-function unreachable(branch: Branch) {
+export function unreachable(branch: Branch) {
   const refill = branch.limit?.refill;
   return branch.otherwise && refill?.source === branch.source && refill.event === branch.event;
 }
 // Two counters with the same refill history see the same number of occurrences.
 // A primary owns [0, count), a fallback [count, infinity). Other histories can overlap.
-function overlap(a: Branch, b: Branch) {
+export function overlap(a: Branch, b: Branch) {
   if (a.line === b.line || unreachable(a) || unreachable(b)) return false;
   if (!a.limit || !b.limit || a.otherwise === b.otherwise) return true;
   const x = a.limit.refill;
@@ -129,23 +130,33 @@ function overlap(a: Branch, b: Branch) {
   return a.otherwise ? b.limit.count > a.limit.count : a.limit.count > b.limit.count;
 }
 
-export function connections(reading: Reading, slots: readonly Slot[], outputs: readonly Output[]) {
+export function connections(
+  reading: Reading,
+  slots: readonly Slot[],
+  outputs: readonly Output[],
+  roles: readonly Endpoint[],
+) {
   return Result.gen(function* () {
+    const owned = slots.map(({ start, declaration }) => ({
+      declaration,
+      ...(start.alias ? { alias: start.alias } : {}),
+    }));
+    const endpoints = [...owned, ...roles];
     const inputLines = reading.nodes.filter(Line.guards.inputs).flatMap((n) => n.items);
     yield* unique(inputLines.map((i) => i.name));
     yield* unique(outputs.map((o) => o.name));
     for (const o of outputs) yield* unique(o.fields);
     const inputs = new Map<string, Send>();
     for (const item of inputLines)
-      inputs.set(item.name.text, yield* destination(slots, item.step, item.input));
+      inputs.set(item.name.text, yield* destination(owned, item.step, item.input));
     const events = new Map<string, Fields[]>();
     const routes: Route[] = [];
-    let pending: Range | undefined;
+
     for (const [line, { from, to, cap, range }] of reading.nodes
       .filter(Line.guards.edge)
       .entries()) {
-      const source = slots.findIndex((s) => s.start.alias?.text === from.actor.text);
-      const origin = slots[source];
+      const source = endpoints.findIndex((s) => s.alias?.text === from.actor.text);
+      const origin = endpoints[source];
       if (!origin) return yield* invalid(from.actor.range);
       const event = from.event.text;
       const schema = event === "ended" ? ended : get(origin.declaration.events, event);
@@ -156,16 +167,16 @@ export function connections(reading: Reading, slots: readonly Slot[], outputs: r
         const count = Number(cap.count.text);
         const per = cap.refill;
         if (per) {
-          const slot = slots.findIndex((s) => s.start.alias?.text === per.actor.text);
+          const slot = endpoints.findIndex((s) => s.alias?.text === per.actor.text);
           if (slot < 0) return yield* invalid(per.actor.range);
-          if (!get(slots[slot]!.declaration.events, per.event.text))
+          if (!get(endpoints[slot]!.declaration.events, per.event.text))
             return yield* invalid(per.event.range);
           limit = { count, refill: { source: slot, event: per.event.text } };
         } else limit = { count };
       }
       for (const target of cap ? [to, cap.otherwise] : [to]) {
         const send =
-          "actor" in target ? yield* destination(slots, target.actor, target.input) : undefined;
+          "actor" in target ? yield* destination(endpoints, target.actor, target.input) : undefined;
         const name = "event" in target ? target.event : undefined;
         const ending = Target.guards.ending(target);
         const output = outputs.find((o) => o.name.text === name?.text);
@@ -181,18 +192,24 @@ export function connections(reading: Reading, slots: readonly Slot[], outputs: r
           otherwise: target !== to,
           ...(limit ? { limit } : {}),
         };
-        if (ending) {
+        if (ending || Target.guards.question(target)) {
           const earlier = routes.find(
             (r) =>
               r.source === source &&
               r.event === event &&
-              Target.guards.ending(r.target) &&
+              (Target.guards.ending(r.target) || (ending && Target.guards.question(r.target))) &&
               overlap(r, branch),
           );
           if (earlier) return yield* invalid(target.range, [earlier.target.range]);
         }
         if (Target.guards.question(target)) {
-          pending ??= target.range;
+          if (target.map || !send) return yield* invalid(target.range);
+          if (
+            source === send.slot &&
+            (event === "ended" || Schema.resolveAnnotations(schema)?.final === true)
+          )
+            return yield* invalid(target.range, [from.range]);
+          routes.push({ ...branch, answer: send, mapping: new Map() });
           continue;
         }
         const fields = send && inputFields(send.schema);
@@ -244,9 +261,6 @@ export function connections(reading: Reading, slots: readonly Slot[], outputs: r
         if (event === "ended" || !routes.some((r) => r.source === source && r.event === event))
           return yield* invalid(s.start.range);
     for (const o of outputs) if (!events.has(o.name.text)) return yield* invalid(o.name.range);
-    if (pending) return yield* unsupported(pending);
-    const cycle = cyclic(routes);
-    if (cycle) return yield* unsupported(cycle.target.range);
     const emitted = new Map<string, Field>();
     for (const [name, variants] of events) {
       const final = outputs.some((o) => o.name.text === name);

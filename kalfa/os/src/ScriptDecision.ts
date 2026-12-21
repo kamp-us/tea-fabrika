@@ -29,7 +29,18 @@ const Branch = Schema.Struct({
   before: Schema.optionalKey(Schema.Natural),
   after: Schema.optionalKey(Schema.Natural),
 });
+const Question = Schema.Struct({
+  owner: Process.Id,
+  trigger: trigger.cases.event,
+  line: Schema.Natural,
+  branch: Schema.Literals(["take", "otherwise"]),
+  slot: Schema.Natural,
+  input: Schema.NonEmptyString,
+  recipient: Process.Id,
+  publicInputs: Schema.NonEmptyArray(Schema.NonEmptyString),
+});
 const Saved = Schema.Struct({
+  questions: Schema.optionalKey(Schema.Array(Question)),
   children: Schema.Array(ProcessLedger.Addressed.fields.to),
   activation: Program.Metadata,
   progress: Schema.Array(progress),
@@ -193,19 +204,38 @@ export const choose = Effect.fnUntraced(function* (
   const progress = [...state.progress.filter((p) => p.source !== source), point];
   const metadata = ProcessLedger.Event.guards.ended(event) ? state.activation : current.metadata;
   const name = ProcessLedger.Event.guards.ended(event) ? "ended" : event.name;
-  const choice = decide(owner, state, contract, (yield* Program.Step).id, {
+  const cause: typeof trigger.cases.event.Type = {
     _tag: "event",
     ...point,
     event,
     turn,
-  });
+  };
+  const choice = decide(owner, state, contract, (yield* Program.Step).id, cause);
+  const questions = [...(state.questions ?? [])];
   const { selected, counts } = select(contract, state, slot, name, choice.branches);
   if (!selected.length && ProcessLedger.Event.guards.ended(event)) {
-    yield* save({ ...choice.finish(event), progress, counts }, "idle");
+    yield* save({ ...choice.finish(event), progress, counts, questions: [] }, "idle");
     return yield* ProcessLedger.propagate(event.reason);
   }
   let answer: typeof ProcessLedger.Event.cases.ending.Type | undefined;
   for (const [i, route] of selected.entries()) {
+    if (route.answer) {
+      const { slot, input } = route.answer;
+      const { publicInputs } = contract.questions.find(
+        (q) => !q.path.length && q.line === route.line && q.otherwise === route.otherwise,
+      )!;
+      questions.push({
+        owner,
+        trigger: cause,
+        line: route.line,
+        branch: route.otherwise ? "otherwise" : "take",
+        slot,
+        input,
+        recipient: state.children[slot]!.id,
+        publicInputs,
+      });
+      continue;
+    }
     const fields = shape(current, route);
     if (route.send) {
       const { input, schema, slot: target } = route.send;
@@ -230,7 +260,10 @@ export const choose = Effect.fnUntraced(function* (
       } else yield* ProcessLedger.republish(contract.declaration, emitted, fields, metadata);
     }
   }
-  yield* save({ ...choice.finish(answer), progress, counts }, "again");
+  yield* save(
+    { ...choice.finish(answer), progress, counts, questions: answer ? [] : questions },
+    "again",
+  );
   if (answer) {
     const data = yield* Schema.decodeUnknownEffect(
       Schema.toCodecJson(contract.events[answer.name]!),

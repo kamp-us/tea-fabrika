@@ -4,6 +4,7 @@ import { Equal, Result, Schema } from "effect";
 import { checkCall, inspectCall, type Selected } from "./Check.ts";
 import { type Field } from "./internal/fields.ts";
 import { locate } from "./internal/location.ts";
+import { inspectPaths, type Paths } from "./internal/paths.ts";
 import { read } from "./internal/read.ts";
 import {
   connections,
@@ -26,6 +27,7 @@ import {
 } from "./Syntax.ts";
 
 interface Choice extends Selected {
+  readonly paths?: Paths;
   readonly room: string;
   readonly registration: string;
 }
@@ -151,10 +153,12 @@ export function inspectScript(file: ScriptFile) {
       start,
       declaration: programs.get(start.program.text)!.declaration,
     }));
+    const roles = requirements.map(({ actor: alias }) => ({ alias, ...actors.get(alias.text)! }));
     const routes = yield* connections(
       reading,
       slots,
       nodes.filter(Line.guards.outputs).flatMap((n) => n.items),
+      roles,
     );
     const other = nodes.find(
       (n) =>
@@ -185,7 +189,14 @@ export function inspectScript(file: ScriptFile) {
     });
     if (Result.isFailure(derived)) return yield* invalid(range);
     const declaration = derived.success;
-    return { declaration, reading, slots, ...routes, programs, actors, range };
+    const summary = yield* inspectPaths({
+      declaration,
+      handle: file.handle,
+      roles,
+      ...routes,
+      slots: slots.map(({ start }) => ({ ...programs.get(start.program.text)!, start })),
+    });
+    return { declaration, reading, slots, ...routes, programs, actors, range, ...summary };
   });
 }
 
