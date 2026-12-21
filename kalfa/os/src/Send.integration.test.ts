@@ -3,10 +3,10 @@ import { expect, it } from "@effect/vitest";
 import { Door } from "@kalfa/kernel";
 import { Revision } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
-import { Effect, Option, Schema, Stream } from "effect";
+import { Effect, Option, Queue, Schema, Stream } from "effect";
 
 import { SendDoor } from "./index.ts";
-import { delivery, disk, seed, fileOf, started, waitFor } from "./node.test-support.ts";
+import { delivery, disk, seed, fileOf, started } from "./node.test-support.ts";
 import { Computer, open } from "./node.ts";
 import { depth, draws, fixture } from "./Tree.test-support.ts";
 
@@ -18,9 +18,12 @@ it.effect.prop(
       const f = yield* fixture(draw);
       const name = Process.Name.make("receiver");
       const seen: string[] = [];
+      const delivered = yield* Queue.unbounded<void>();
+      const sent = yield* Queue.unbounded<void>();
       const receiver = Program.make("receiver").pipe(
         Program.inputs(Schema.Int, function* (value) {
           seen.push((yield* Program.Step).id);
+          yield* Queue.offer(delivered, undefined);
           if (value === -1) yield* Process.finish;
         }),
       );
@@ -33,6 +36,7 @@ it.effect.prop(
         Program.inputs(Schema.Int, function* (message) {
           yield* Process.send(name, message);
           attempts++;
+          yield* Queue.offer(sent, undefined);
           if (blocked) yield* Effect.never;
         }),
       );
@@ -64,7 +68,9 @@ it.effect.prop(
             );
             yield* p.submit({ ...to, name: other, id }, delivery("call-" + label), draw.id);
           }
-          yield* waitFor(() => seen.length === 3 && attempts === 2);
+          yield* Queue.takeN(delivered, 3);
+          yield* Queue.takeN(sent, 2);
+          expect(attempts).toBe(2);
           yield* p.send({ name, id: first.id }, delivery("end"), -1);
           yield* Effect.repeat(p.whereis(name), { until: Option.isNone });
           return to;
@@ -75,7 +81,8 @@ it.effect.prop(
       yield* Effect.scoped(
         Effect.gen(function* () {
           yield* open({ ...options, senders: [f.host] });
-          yield* waitFor(() => attempts === 4);
+          yield* Queue.takeN(sent, 2);
+          expect(attempts).toBe(4);
         }),
       );
       const row = yield* Effect.scoped(

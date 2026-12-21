@@ -2,9 +2,9 @@ import { expect, it } from "@effect/vitest";
 import { EntryId, RemoteLedger } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
-import { Effect, Layer, Option, Result, Schedule, Schema } from "effect";
+import { Effect, Layer, Option, Queue, Result, Schedule, Schema } from "effect";
 
-import { delivery, started, waitFor } from "./node.test-support.ts";
+import { delivery, started } from "./node.test-support.ts";
 import { lab, read } from "./Send.test-support.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 
@@ -15,9 +15,11 @@ it.effect.prop(
     Effect.gen(function* () {
       const target = Process.Name.make("sink");
       const seen: string[] = [];
+      const delivered = yield* Queue.unbounded<void>();
       const sink = Program.make("sink").pipe(
         Program.inputs(Schema.Int, function* () {
           seen.push((yield* Program.Step).id);
+          yield* Queue.offer(delivered, undefined);
         }),
       );
       let cut = true;
@@ -61,7 +63,7 @@ it.effect.prop(
           yield* registry.terminateChild(name, { id: "stop" });
         }
         expect(sent.revision).toBeGreaterThan(0);
-        yield* waitFor(() => seen.length >= i + 1);
+        yield* Queue.take(delivered);
       }
       const records = yield* run(p.find());
       expect(records.map((e) => e.send.issuer)).toEqual(ids);
@@ -88,6 +90,7 @@ it.effect.prop(
       const sink = Process.Name.make("sink");
       const missing = Process.Name.make("other");
       const answers: string[] = [];
+      const replayed = yield* Queue.unbounded<void>();
       const target = Program.make("sink").pipe(Program.inputs(Schema.Int, () => Effect.void));
       let replay = false;
       const relay = Program.supervise(
@@ -104,6 +107,7 @@ it.effect.prop(
               replay = true;
               return yield* Effect.die("after tool answers");
             }
+            yield* Queue.offer(replayed, undefined);
           }),
         ),
         { restart: Schedule.recurs(1) },
@@ -120,7 +124,7 @@ it.effect.prop(
         yield* registry.start({ name, program: relay, room }, { id: "relay" }),
       );
       yield* run(p.submit({ room, computer: place, name, id }, delivery("trigger"), draw.id));
-      yield* waitFor(() => answers.length === 8);
+      yield* Queue.take(replayed);
       expect(answers).toEqual([
         "accepted",
         "NoProcess",
