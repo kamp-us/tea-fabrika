@@ -1,13 +1,14 @@
-// F3, F4, F9, L14, F11, F12 and F13: a write as a value. F3 holds that a write gives a program nothing to carry it out with but a writer of its kind; F4 that the
+// F3, F4, F9, L14, F11, F12, F13 and F14: a write as a value. F3 holds that a write gives a program nothing to carry it out with but a writer of its kind; F4 that the
 // recorders of docs/how-to/record-every-write.md, each kind's writer built over the context's one, still see each write once and the host still holds it; F9 that `Write`
 // and every writer `writerOf` makes are frozen, so no program re-points a constructor or a writer for the code after it; L14
 // that a close note's attributes never name its note; F11 that each write hands its adapter a frozen ask; F12 that a commit write's adapter is handed
 // the bytes and entries as made, whatever the caller does after; F13 that whatever an adapter does to its ask, the next call is handed the
-// ask as made. That each host's own
+// ask as made; F14 that a commit write throws on an ask its Schema refuses. That each host's own
 // writers are frozen is H11 and W7 of `/test`, run by every adapter; F10, over a GitHub grant, is in `github/Frozen.test.ts`. F6, that a
 // writer carries a write only to its own layer's host, is in `github/CodeHostGitHub.forgers.test.ts`, since it builds GitHub hosts too. The moves are
 // in `Moves.test-support.ts`. They run in memory on every pull request.
 import { Buffer } from "node:buffer";
+import { isDeepStrictEqual } from "node:util";
 
 import { expect, it } from "@effect/vitest";
 import type { Path } from "@kalfa/git/Tree";
@@ -40,6 +41,8 @@ import {
   encodedAsk,
   filePath,
   reachedCommits,
+  REFUSED_ASK_CLASSES,
+  refusedAsks,
 } from "./HostCommit.test-support.ts";
 import * as HostCommit from "./HostCommit.ts";
 import { CommentWrite, CommitWrite, writerOf } from "./internal/write.ts";
@@ -522,7 +525,7 @@ it.effect.prop(
 );
 
 // ---------------------------------------------------------------------------------------------------------
-// F12 and F13: a commit write owns its bytes and its changes map
+// F12, F13 and F14: a commit write owns its bytes and its changes map, and refuses an ask its Schema refuses
 // ---------------------------------------------------------------------------------------------------------
 
 type Change = Uint8Array | "absent";
@@ -789,5 +792,60 @@ it.effect.prop(
         "every adapter move changed what it was handed, and both ways of running twice were reached",
       ).toEqual(["(b)", "(k) clear", "(k) delete each", "(k) set", "(r)", "(w)"]);
     }),
+  RUNS,
+);
+
+// F14. Plant: in `internal/write.ts`, build `ownedCommit`'s copy by hand with `Object.create(HostCommit.prototype)`, its byte copy and
+// freezes kept, no Schema read ((v), (x), (y) red); decode the ask with no encode first ((x) red); keep the ask when the Schema read
+// throws ((v), (x), (y) red).
+it.prop(
+  "F14 a commit write throws on an ask HostCommit's Schema refuses: each refused class as a plain value, a whole ask that is no HostCommit, and a real HostCommit with one field broken after it was made",
+  { commits: commitScene },
+  ({ commits }) => {
+    const world = commitWorld(commits);
+    const good = encodedAsk(world.asks.a);
+
+    expect(
+      () => Write.Write.commit(world.asks.a),
+      "the ask every case breaks is accepted",
+    ).not.toThrow();
+    expect(
+      Schema.decodeUnknownSync(HostCommit.HostCommit)(good),
+      "(x) is refused only for being no HostCommit",
+    ).toBeInstanceOf(HostCommit.HostCommit);
+
+    const cases: Array<readonly [string, unknown]> = [
+      ["(x) a whole ask that is no HostCommit", good],
+    ];
+    const refused = refusedAsks(world);
+    expect(
+      refused.map(([label]) => label),
+      "every refused class",
+    ).toEqual([...REFUSED_ASK_CLASSES]);
+
+    for (const [label, input] of refused) {
+      cases.push([`(v) ${label}`, input]);
+      const broken = freshAsk(world.asks.a);
+      const fields = Object.entries(input as object).filter(
+        ([key, value]) => !isDeepStrictEqual(value, Reflect.get(good, key)),
+      );
+      expect(fields, `(y) ${label}: one field is broken`).toHaveLength(1);
+      for (const [key, value] of fields) {
+        expect(
+          Reflect.set(broken, key, value),
+          `(y) ${label}: the field takes the broken value`,
+        ).toBe(true);
+      }
+      expect(broken, `(y) ${label}: still a HostCommit`).toBeInstanceOf(HostCommit.HostCommit);
+      cases.push([`(y) ${label}`, broken]);
+    }
+
+    for (const [label, input] of cases) {
+      expect(
+        () => Reflect.apply(Write.Write.commit, undefined, [input]),
+        `${label}: Write.commit throws`,
+      ).toThrow();
+    }
+  },
   RUNS,
 );

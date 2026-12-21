@@ -1,0 +1,298 @@
+import { ProjectId, type Sender } from "@kalfa/identity";
+import { type RoomDoor } from "@kalfa/kernel";
+import { type Entry, Position, Revision, type Transaction } from "@kalfa/ledger";
+import { Process, Program } from "@kalfa/program";
+import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
+import { type Array as Arrays, Equal, Option, Result, Schema } from "effect";
+
+import { Reader } from "./Access.ts";
+import { access, proof, Read } from "./Read.ts";
+import type { Rooms } from "./RoomFlow.ts";
+import { scriptStart } from "./Script.ts";
+import { childName, type Child } from "./ScriptRunner.ts";
+import { failure, keyOf } from "./Send.ts";
+import { rows, strict } from "./TreeLedger.ts";
+
+const Point = Schema.Struct({
+  id: Process.Id,
+  name: Process.Name,
+  owner: Schema.optionalKey(Process.Id),
+  start: Position,
+  before: Revision,
+  journal: Revision,
+  facts: Revision,
+  inbox: Revision,
+  reads: Schema.Array(Read),
+});
+type Point = typeof Point.Type;
+export const Scope = Schema.Struct({
+  project: ProjectId,
+  place: Process.Place,
+  readers: Schema.NonEmptyArray(Reader),
+  follower: Process.Id,
+  initiating: Schema.optionalKey(Program.DeliveryId),
+  id: Program.DeliveryId,
+});
+export const Boundary = Schema.Struct({
+  ...Scope.fields,
+  target: Process.Id,
+  name: Process.Name,
+  after: Schema.optionalKey(Program.DeliveryId),
+  through: Program.DeliveryId,
+  sources: Schema.NonEmptyArray(Point),
+  finished: Schema.Boolean,
+});
+export type Boundary = typeof Boundary.Type;
+export const Stop = Schema.Struct({
+  ...Scope.fields,
+  target: Process.Id,
+  reason: Schema.Literals(["history", "access", "left"]),
+});
+export type Source = {
+  point: Point;
+  start: ProcessLedger.Starting;
+  label: string;
+  program: Program.Any;
+  previous?: Point;
+  facts: readonly Entry[];
+  journal: readonly Entry[];
+  inbox: ReadonlyMap<string, Delivery>;
+};
+export class Lost extends Error {}
+export class Revoked extends Error {}
+
+const zero = Revision.make(0);
+const head = (entries: readonly Entry[]) => entries.at(-1)?.revision ?? zero;
+
+// A malformed row or failed read alone proves no loss. A skipped revision or
+// a stream shorter than its recorded prefix does.
+function prefix(tx: Transaction, stream: string, previous = zero, through?: Revision) {
+  const current = tx.head(stream);
+  if (current.revision < Math.max(previous, through ?? 0)) throw new Lost();
+  const all = rows(
+    {
+      head: () => current,
+      read: (name, after, options) => {
+        const page = tx.read(name, after, options);
+        let revision: number = after;
+        for (const row of page.entries) {
+          if (row.stream === stream && row.revision > revision + 1) throw new Lost();
+          revision = row.revision;
+          // A later process may already own this name. Its gaps cannot
+          // invalidate an earlier reply, even on the same page.
+          if (revision === through) return page;
+        }
+        if (Option.isSome(page.next) && page.next.value > revision) throw new Lost();
+        if (Option.isNone(page.next) && revision < (through ?? current.revision)) throw new Lost();
+        return page;
+      },
+    },
+    stream,
+    through,
+  );
+  return Result.getOrThrow(all);
+}
+
+type Delivery = { row: Entry; mail: typeof ProcessLedger.Addressed.Type; decision: Entry };
+
+// An addressed entry and its decision commit together. Other jobs can have
+// unrelated gaps on the shared stream.
+function deliveries(tx: Transaction, inbox: readonly Entry[], id: typeof Process.Id.Type) {
+  const result = new Map<string, Delivery>();
+  for (const row of inbox) {
+    if (row.type !== "addressed") continue;
+    const mail = Schema.decodeUnknownSync(ProcessLedger.Addressed, strict)(row.body);
+    if (mail.to.id !== id) continue;
+    const key = keyOf(mail.send);
+    if (result.has(key)) throw failure("unavailable");
+    const decision = Option.getOrUndefined(tx.get("os/sends", key));
+    if (!decision) throw new Lost();
+    result.set(key, { row, mail, decision });
+  }
+  return result;
+}
+
+export const frozen = (facts: readonly Entry[], journal: readonly Entry[] = []) => ({
+  read: (name: string, after: Revision) => ({
+    entries: (name.startsWith("processes/") ? facts : journal).slice(after),
+    next: Option.none(),
+  }),
+});
+
+type Start = ProcessLedger.Starting;
+type Binding = {
+  owner: Start;
+  choice: Child["choice"];
+  label: string;
+  room: string;
+  reads: readonly Read[];
+  registration: string;
+  version: string;
+};
+
+export function capture(
+  tx: Transaction,
+  gate: RoomDoor["Service"],
+  senders: Arrays.NonEmptyReadonlyArray<Sender>,
+  scope: typeof Scope.Type,
+  name: typeof Process.Name.Type,
+  target: typeof Process.Id.Type,
+  executable: Rooms["executable"] | undefined,
+  previous?: Boundary,
+  replay?: Boundary,
+) {
+  const { project, place, readers } = scope;
+  const state = Result.getOrThrow(access(tx, project, senders));
+  const permissions = new Map<string, Read>();
+  const permitted = (room: string) => {
+    if (permissions.has(room)) return permissions.get(room);
+    const path = state.view.route(room);
+    if (
+      !path.length ||
+      !path.every(
+        (id) =>
+          Result.isSuccess(gate.check(id, "read")) &&
+          Result.isSuccess(state.gate.check(id, "read")),
+      )
+    )
+      return;
+    const current = Result.getOrThrow(proof(state, room, project, place, readers));
+    permissions.set(room, current);
+    return current;
+  };
+  const root = previous ?? replay;
+  const seen = new Set<string>();
+  const sources: Source[] = [];
+  const visit = (name: typeof Process.Name.Type, binding?: Binding) => {
+    // A private selection hides even the existence of its registration.
+    const selected = binding && permitted(binding.room);
+    if (binding && !selected) return;
+    const saved = replay?.sources.filter((p) => p.name === name);
+    if (saved && !saved.length) return;
+    const old = previous?.sources.filter((p) => p.name === name);
+    const facts = prefix(tx, ProcessLedger.streamOf(name), old?.[0]?.facts, saved?.[0]?.facts);
+    const history = Result.getOrThrow(ProcessLedger.registration(frozen(facts), name));
+    const starts = history.starts.filter(({ start }) => binding || start.id === target);
+    if (!binding && starts.length !== 1) {
+      if (root) throw new Lost();
+      throw failure("denied");
+    }
+    for (const { start, position, revision } of starts) {
+      const { id, room, version, parent } = start;
+      if (!binding && parent?.id && name.startsWith("flow/" + parent.id + "/"))
+        throw failure("denied");
+      if (
+        seen.has(id) ||
+        start.place !== place ||
+        !room ||
+        !version ||
+        (binding &&
+          (parent?.id !== binding.owner.id ||
+            parent.process !== binding.owner.process ||
+            room !== binding.owner.room ||
+            start.program !== binding.registration ||
+            version !== binding.version))
+      )
+        throw failure("unavailable");
+      seen.add(id);
+      const job = permitted(room);
+      if (!job) throw new Revoked();
+      const program = executable?.(start);
+      if (!program) throw failure("unavailable");
+      const script = scriptStart(program);
+      if (binding && !Equal.equals(script?.choice, binding.choice)) throw failure("unavailable");
+      const selection = script?.selections.find((s) => s.registration === start.program);
+      const source = selection ? permitted(selection.room) : selected;
+      // A directly started native program has no script launch.
+      let direct: Read | undefined;
+      if (!binding && !script && start.program.startsWith("/")) {
+        let room = "root";
+        for (const part of start.program.slice(1).split("/").slice(0, -1)) {
+          const item = state.view.rooms.get(room)?.entries.get(part);
+          if (item?.kind !== "room") throw new Revoked();
+          room = item.id;
+        }
+        direct = permitted(room);
+        if (!direct) throw new Revoked();
+      }
+      if (selection && !source) {
+        if (!binding) throw new Revoked();
+        continue;
+      }
+      const reads = [
+        ...new Set([
+          ...(binding?.reads ?? [job]),
+          ...(selected ? [selected] : []),
+          ...(source ? [source] : []),
+          ...(direct ? [direct] : []),
+        ]),
+      ];
+      const prior = old?.find((s) => s.id === id);
+      const bound = saved?.find((s) => s.id === id);
+      if (!binding && root && !Equal.equals(root.sources[0].reads, reads)) throw new Revoked();
+      if (replay && (!bound || !Equal.equals(bound.reads, reads))) continue;
+      const ready = facts.some((r) => Schema.is(ProcessLedger.Started)(r.body) && r.body.id === id);
+      if (!ready && facts.some((r) => r.type === "released" && r.revision > revision)) continue;
+      const journal = prefix(tx, "journal/" + start.journal, prior?.journal, bound?.journal);
+      if (journal[0] && journal[0].position <= position) throw failure("unavailable");
+      if (ready && !journal.length) throw new Lost();
+      const inbox = prefix(tx, InboxLedger.streamOf(name), prior?.inbox, bound?.inbox);
+      const point: Point = {
+        id,
+        name,
+        ...(binding ? { owner: binding.owner.id } : {}),
+        start: Position.make(position),
+        before: Revision.make(revision - 1),
+        journal: head(journal),
+        facts: head(facts),
+        inbox: head(inbox),
+        reads,
+      };
+      if (bound && !Equal.equals(point, bound)) throw failure("unavailable");
+      const fresh = previous && !prior && reads.every((r) => r.since <= position);
+      const from =
+        prior && Equal.equals(prior.reads, reads)
+          ? prior
+          : fresh
+            ? { ...point, journal: zero, inbox: zero, facts: point.before }
+            : undefined;
+      const alias =
+        parent?.id && name.startsWith("steps/" + parent.id + "/")
+          ? Schema.decodeUnknownSync(Schema.StringFromHex)(name.split("/").at(-1))
+          : undefined;
+      const label =
+        binding?.label ??
+        alias ??
+        (name.startsWith("unnamed/") ? start.program.split("/").at(-1)! : name);
+      sources.push({
+        point,
+        start,
+        label,
+        program,
+        facts,
+        journal,
+        inbox: deliveries(tx, inbox, id),
+        ...(from ? { previous: from } : {}),
+      });
+      if (!script) continue;
+      for (const [slot, child] of script.children.entries()) {
+        const chosen = script.selections.find((s) => s.registration === child.registration);
+        if (!chosen) throw failure("unavailable");
+        const { alias, program } = script.contract.slots[slot]!.start;
+        visit(childName(id, slot), {
+          owner: start,
+          choice: child.choice,
+          label: alias?.text ?? program.text,
+          room: chosen.room,
+          reads,
+          registration: child.registration,
+          version: child.version,
+        });
+      }
+    }
+  };
+  visit(name);
+  if (!sources.length) throw failure("unavailable");
+  const points: [Point, ...Point[]] = [sources[0]!.point, ...sources.slice(1).map((s) => s.point)];
+  return { sources, points };
+}
