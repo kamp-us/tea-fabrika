@@ -3,10 +3,10 @@ import { type Sender } from "@kalfa/identity";
 import { Ledger, RemoteLedger } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
-import { type Array, Context, Effect, Layer, Result, Schema, Stream } from "effect";
+import { type Array, Context, Effect, Layer, Queue, Result, Schema, Stream } from "effect";
 
 import { type Fabsh, SendDoor } from "./index.ts";
-import { delivery, waitFor } from "./node.test-support.ts";
+import { delivery } from "./node.test-support.ts";
 import { version } from "./Pack.test-support.ts";
 import { shared, roomHost } from "./RoomFlow.ts";
 import { id, read } from "./Send.test-support.ts";
@@ -21,9 +21,15 @@ export const setup = Effect.fnUntraced(function* (
 ) {
   const starts: number[] = [];
   const inputs: unknown[] = [];
+  const delivered = yield* Queue.unbounded<void>();
+  const received = Effect.fnUntraced(function* (count: number) {
+    while (inputs.length < count) yield* Queue.take(delivered);
+    expect(inputs).toHaveLength(count);
+  });
   const declaration = Program.make("ci", {
     args: { ticket: Schema.NumberFromString },
     inputs: {
+      pause: Schema.Struct({}).annotate({ actions: [] }),
       finish: Schema.Struct({}).annotate({ actions: [] }),
       check: Schema.Struct({ commit: Schema.String }).annotate({ actions: [] }),
     },
@@ -39,6 +45,11 @@ export const setup = Effect.fnUntraced(function* (
         yield* init;
       }),
     inputs: {
+      pause: () =>
+        Effect.gen(function* () {
+          inputs.push("ordinary pause");
+          yield* Queue.offer(delivered, undefined);
+        }),
       finish: () => Process.finish,
       check: (data, { args }) =>
         Effect.gen(function* () {
@@ -50,6 +61,7 @@ export const setup = Effect.fnUntraced(function* (
             identity: metadata.identity,
             child: yield* ProcessLedger.Recipient,
           });
+          yield* Queue.offer(delivered, undefined);
         }),
     },
   });
@@ -128,6 +140,7 @@ export const setup = Effect.fnUntraced(function* (
     installed,
     options,
     starts,
+    received,
     inputs,
     memory,
     line,
@@ -155,7 +168,7 @@ export const checkInput = Effect.fnUntraced(function* (
   child: typeof Process.Id.Type,
   ticket: number,
 ) {
-  yield* waitFor(() => f.inputs.length === 2);
+  yield* f.received(2);
   expect(f.inputs).toMatchObject(
     [f.chain, f.other].map((senders) => ({
       child,

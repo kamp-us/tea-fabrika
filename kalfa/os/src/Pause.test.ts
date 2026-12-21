@@ -1,0 +1,532 @@
+import { expect, it } from "@effect/vitest";
+import { BadEntry, EntryId, Ledger, Position, Revision } from "@kalfa/ledger";
+import { Process, Program, State, Tool } from "@kalfa/program";
+import { Deferred, Effect, Exit, Option, Queue, Result, Schema, Scope } from "effect";
+import { TestClock } from "effect/testing";
+
+import { denied, signals } from "./Control.test-support.ts";
+import { type ControlRules, Script } from "./index.ts";
+import { lab, nameOf, request } from "./Pause.test-support.ts";
+import { decisions, setup } from "./RoomFlow.test-support.ts";
+import { id, read, wrap } from "./Send.test-support.ts";
+import { depth, draws } from "./Tree.test-support.ts";
+
+it.effect.prop(
+  "P2 prompt and exec bind the public room name and skip shell callbacks",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw);
+      const { prompt, exec } = yield* f.memory();
+      const p = yield* prompt(f.path, { control: () => Effect.succeed({ _tag: "local" }) });
+      expect((yield* p.line(f.first))._tag).toBe("accepted");
+      yield* decisions(f.ledger, 1);
+      const pause = yield* p.line("pause @after", f.key);
+      expect(pause._tag).toBe("accepted");
+      expect(yield* p.line("pause @after", f.key)).toEqual(pause);
+      expect((yield* exec("@after check --commit c1"))._tag).toBe("accepted");
+      expect((yield* exec("@after pause"))._tag).toBe("accepted");
+      expect((yield* exec(f.line(draw.word, "sibling")))._tag).toBe("accepted");
+      yield* decisions(f.ledger, 2);
+      expect(f.inputs).toEqual([]);
+      expect((yield* exec("resume @after"))._tag).toBe("accepted");
+      yield* f.received(2);
+      expect(f.inputs[1]).toBe("ordinary pause");
+      expect(f.inputs[0]).toMatchObject({ identity: { senders: f.chain } });
+      expect(yield* read(f.ledger, signals)).toEqual([]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "P2 each contributor needs use and the independently selected action",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* lab(draw);
+      const { room, me, them, book } = f;
+      const agent = yield* f.summon;
+      const who = "agent:" + encodeURIComponent(agent.id);
+      const chain = yield* f.connect([f.host, agent]);
+      yield* f.add("public", room, room, "own");
+      yield* f.setup(room);
+      yield* f.add(room, "nested", "nested");
+      for (const r of ["reader", "user"]) yield* f.grant(room, r);
+      for (const r of ["agentReader", "agentUser"]) yield* f.grant(room, r, who);
+      for (const role of ["role:a", "role:b"]) {
+        yield* f.fact(role, "owner", me, "First");
+        yield* f.fact(role, "member", them);
+        yield* f.fact(role, "agentMember", who);
+      }
+      const { to } = yield* f.fake(nameOf("job"), "nested");
+      const exercise = Effect.fnUntraced(function* (rules: ControlRules, allow: boolean) {
+        for (const action of ["pause", "resume"] as const) {
+          book.set((effective, asked) =>
+            effective === room && asked === action ? rules : { project: allow ? "deny" : "allow" },
+          );
+          expect((yield* chain.control(to, action))._tag).toBe(allow ? "accepted" : "refused");
+        }
+      });
+      yield* exercise({}, true);
+      yield* exercise({ project: "deny", everyone: "neutral" }, false);
+      yield* exercise({ project: "deny", everyone: "allow" }, true);
+      const roles = new Map([
+        ["role:a", "allow"],
+        ["role:b", "deny"],
+      ] as const);
+      for (const order of [roles, new Map([...roles].reverse())])
+        yield* exercise(
+          { roles: order, everyone: "deny", individuals: new Map([[me, "allow"]]) },
+          true,
+        );
+      for (const subject of [me, them, who])
+        yield* exercise({ roles, individuals: new Map([[subject, "deny"]]) }, false);
+      yield* f.grant(room, "user", them, "Delete");
+      yield* exercise({ everyone: "allow" }, false);
+      yield* f.leave(agent.id);
+      expect((yield* Effect.flip(chain.control(to, "pause"))).reason).toBe("unauthenticated");
+      expect(book.checks).toBe(0);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "P2 only the exact public holder can be controlled",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* lab(draw);
+      const { to, fact } = yield* f.fake();
+      const ask = request(to, "pause", "first");
+      expect((yield* f.act(ask))._tag).toBe("accepted");
+      for (const change of [
+        { id: id() },
+        { computer: Process.Place.make("wrong") },
+        { room: "root" },
+      ])
+        expect((yield* f.control({ ...to, ...change }, "pause"))._tag).toBe("refused");
+      for (const bad of [
+        { ...ask, pid: "other" },
+        { ...ask, confirmation: "wrong" },
+        { ...ask, to: { ...to, pid: "other" } },
+      ])
+        expect((yield* Effect.flip(f.act(bad))).reason).toBe("invalid");
+      expect((yield* Effect.flip(f.submit("resume @" + to.name, "exec", ask))).reason).toBe(
+        "invalid",
+      );
+      expect((yield* f.control(to, "pause", nameOf("alias")))._tag).toBe("refused");
+      for (const name of [
+        Script.childName(to.id, 0),
+        nameOf("rooms/shared"),
+        nameOf("steps/private"),
+        nameOf("unnamed/work"),
+      ]) {
+        const privateJob = yield* f.fake(name, "public", to);
+        expect((yield* f.control(privateJob.to, "pause", nameOf("job")))._tag).toBe("refused");
+      }
+      yield* fact({ _tag: "closing", process: to.name, id: to.id });
+      expect((yield* f.control(to, "resume"))._tag).toBe("refused");
+      yield* fact({ _tag: "released", process: to.name, id: to.id });
+      const replacement = yield* f.fake(to.name);
+      expect((yield* f.control(to, "pause"))._tag).toBe("refused");
+      expect(yield* f.inspect(replacement.to)).toMatchObject({ own: false, inherited: false });
+      expect((yield* f.act(ask))._tag).toBe("accepted");
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "P3 private receipts and their transitions agree across cuts and retries",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* lab(draw);
+      const { to } = yield* f.fake();
+      const ask = request(to, "pause", "hold");
+      const streams = ["os/pauses", "os/controls"];
+      const retry = Effect.fnUntraced(function* (change: Parameters<typeof wrap>[1]) {
+        const other = yield* f.connect([f.guest], wrap(f.ledger, change));
+        expect((yield* Effect.flip(other.act(ask))).reason).toBe("unavailable");
+      });
+      for (const stream of streams) {
+        yield* retry((tx) => ({
+          ...tx,
+          append: (s, k, e) =>
+            s === stream ? Result.fail(new BadEntry({ part: "entry" })) : tx.append(s, k, e),
+        }));
+        for (const s of streams) expect(yield* read(f.ledger, s)).toEqual([]);
+        yield* Effect.flip(
+          f.client.append(stream, EntryId.make("fake"), { type: "pause", body: {} }),
+        );
+      }
+      const saved = yield* f.act(ask);
+      expect(saved._tag).toBe("accepted");
+      expect(yield* f.act(ask)).toEqual(saved);
+      const other = yield* f.connect([f.host]);
+      expect((yield* Effect.flip(other.act(ask))).reason).toBe("conflict");
+      expect((yield* Effect.flip(f.act({ ...ask, _tag: "resume" }))).reason).toBe("conflict");
+      expect((yield* other.control(to, "pause"))._tag).toBe("accepted");
+      expect((yield* f.control(to, "resume"))._tag).toBe("accepted");
+      expect(yield* f.inspect(to)).toMatchObject({ own: false });
+      f.book.set({ project: "deny" });
+      expect(yield* f.act(ask)).toEqual(saved);
+      expect(yield* f.control(to, "pause")).toEqual(denied);
+      for (const stream of streams) {
+        for (const patch of [
+          { metadata: {} },
+          { id: EntryId.make("bad") },
+          { type: "bad" },
+          { revision: Revision.make(42) },
+          { position: Position.make(1) },
+          { body: null },
+        ]) {
+          yield* retry((tx) => ({
+            ...tx,
+            get: (s, k) =>
+              s === stream ? Option.map(tx.get(s, k), (e) => ({ ...e, ...patch })) : tx.get(s, k),
+          }));
+        }
+        yield* retry((tx) => ({
+          ...tx,
+          read: (s, r) => (s === stream ? { entries: [], next: Option.none() } : tx.read(s, r)),
+        }));
+      }
+      expect(yield* read(f.ledger, signals)).toEqual([]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "P4 only the last relevant clear releases a descendant",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* lab(draw);
+      const { to: parent } = yield* f.fake();
+      const { to: child } = yield* f.fake(nameOf("child"), "public", parent);
+      const { to: grand } = yield* f.fake(nameOf("grand"), "public", child);
+      const { to: peer } = yield* f.fake(nameOf("service"));
+      const order = draw.order ? ([parent, child] as const) : ([child, parent] as const);
+      for (const to of order) expect((yield* f.control(to, "pause"))._tag).toBe("accepted");
+      expect(yield* f.inspect(child)).toMatchObject({ own: true, inherited: true });
+      expect(yield* f.inspect(peer)).toMatchObject({ own: false, inherited: false });
+      for (const to of order) {
+        expect(yield* f.inspect(grand)).toMatchObject({ own: false, inherited: true });
+        expect((yield* f.control(to, "resume"))._tag).toBe("accepted");
+      }
+      expect(yield* f.inspect(grand)).toMatchObject({ own: false, inherited: false });
+      const { to: orphan } = yield* f.fake(nameOf("orphan"), "public", { ...parent, id: id() });
+      expect((yield* Effect.flip(f.inspect(orphan))).reason).toBe("unavailable");
+      yield* f.revoke;
+      expect((yield* Effect.flip(f.inspect(child))).reason).toBe("unauthenticated");
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "P5 a revoked send is refused once in order without a refill",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const seen: unknown[] = [];
+      const progress = yield* Queue.unbounded<void>();
+      const remaining = State.make("remaining", { schema: Schema.Int, defaultValue: () => 2 });
+      const worker = Program.make("worker").pipe(
+        Program.inputs(Schema.Int, function* (n) {
+          const left = yield* remaining;
+          if (left) yield* remaining.set(left - 1);
+          seen.push({ n, left, identity: (yield* Program.Step).metadata.identity });
+          yield* Queue.offer(progress, undefined);
+        }),
+      );
+      const f = yield* lab(draw, [worker]);
+      const host = yield* f.connect([f.host]);
+      const mixed = yield* f.connect([f.host, f.guest]);
+      const registry = yield* host.open;
+      const to = yield* f.start(registry, nameOf("worker"), worker);
+      const peer = yield* f.start(registry, nameOf("other"), worker);
+      yield* host.send(to, "initial", draw.word);
+      yield* Queue.take(progress);
+      expect((yield* host.control(to, "pause"))._tag).toBe("accepted");
+      yield* mixed.send(to, "revoked", 1);
+      yield* host.send(to, "second", 2);
+      yield* host.send(to, "third", 3);
+      yield* f.revoke;
+      yield* host.send(peer, "proof", 4);
+      yield* Queue.take(progress);
+      expect(seen).toMatchObject([
+        { left: 2, n: draw.word },
+        { left: 2, n: 4 },
+      ]);
+      expect((yield* host.control(to, "resume"))._tag).toBe("accepted");
+      yield* Queue.take(progress);
+      yield* Queue.take(progress);
+      expect(seen.slice(2)).toEqual(
+        [2, 3].map((n, i) => ({
+          n,
+          left: 1 - i,
+          identity: { _tag: "stamped", senders: [f.host] },
+        })),
+      );
+      expect(yield* read(f.ledger, "os/refusals")).toHaveLength(1);
+      expect((yield* read(f.ledger)).map((row) => row.body)).toMatchObject(
+        Array.from({ length: 5 }, () => ({ decision: { _tag: "accepted" } })),
+      );
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "P5 a saved refusal survives a cut before the cursor and a later regrant",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const replies = yield* Queue.unbounded<string>();
+      const worker = Program.make("worker").pipe(
+        Program.inputs(Schema.String, (value) => Queue.offer(replies, value).pipe(Effect.asVoid)),
+      );
+      const f = yield* lab(draw, [worker]);
+      yield* f.add("public", f.room, f.name, "own");
+      yield* f.setup(f.room);
+      for (const role of ["reader", "user"]) yield* f.grant(f.room, role);
+      const cut = yield* Deferred.make<void>();
+      const source = Ledger.of({
+        ...f.ledger,
+        transaction: (step) =>
+          Effect.gen(function* () {
+            let saved = false;
+            const value = yield* f.ledger.transaction((tx) =>
+              step({
+                ...tx,
+                append: (stream, key, row) => {
+                  if (stream === "os/refusals") saved = true;
+                  return tx.append(stream, key, row);
+                },
+              }),
+            );
+            if (saved) {
+              yield* Deferred.succeed(cut, undefined);
+              return yield* Effect.never;
+            }
+            return value;
+          }),
+      });
+      const host = yield* f.connect([f.host], source);
+      const to = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const registry = yield* host.open;
+          const to = yield* f.start(registry, nameOf("worker"), worker, f.room);
+          yield* host.control(to, "pause");
+          yield* f.send(to, "blocked", "blocked");
+          yield* f.grant(f.room, "user", f.them, "Delete");
+          yield* host.control(to, "resume");
+          yield* Deferred.await(cut);
+          return to;
+        }),
+      );
+      yield* f.grant(f.room, "user");
+      yield* f.open;
+      yield* f.send(to, "after", "after");
+      expect(yield* Queue.take(replies)).toBe("after");
+      expect(yield* read(f.ledger, "os/refusals")).toHaveLength(1);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "P6 each handoff waits separately and a committed answer can settle once",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const events: string[] = [];
+      const changed = yield* Queue.unbounded<void>();
+      const record = (event: string) =>
+        Effect.gen(function* () {
+          events.push(event);
+          yield* Queue.offer(changed, undefined);
+        });
+      const observed = (event: string) =>
+        Effect.gen(function* () {
+          while (!events.includes(event)) yield* Queue.take(changed);
+        });
+      const first = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const quick = Tool.make("quick", {
+        parameters: Schema.Int,
+        success: Schema.Int,
+        execute: Effect.fnUntraced(function* (n) {
+          yield* record("quick");
+          yield* Deferred.succeed(first, undefined);
+          yield* Deferred.await(release);
+          return n;
+        }),
+      });
+      const deferred = Tool.deferred("later", {
+        parameters: Schema.Int,
+        success: Schema.Int,
+        error: Schema.String,
+        execute: (n, _key, token) =>
+          Effect.gen(function* () {
+            tokens.push(token);
+            yield* record("later" + n);
+          }),
+      });
+      const tokens: Array<Tool.Token<"later", number, string>> = [];
+      const peer = nameOf("peer");
+      const other = Program.make("other").pipe(
+        Program.inputs(Schema.Int, (n) => record("peer" + n)),
+      );
+      const worker = Program.make("worker").pipe(
+        Program.inputs(Schema.Union([Schema.Int, deferred.answer, Process.Timeout]), function* (n) {
+          if (typeof n === "number") {
+            yield* Process.startTimer(5);
+            yield* deferred(yield* quick(n));
+            return;
+          }
+          if (n._tag === "timeout") {
+            yield* record("timer");
+            return;
+          }
+          yield* record("answer");
+          yield* Process.send(peer, 3);
+        }),
+      );
+      const f = yield* lab(draw, [worker, other]);
+      const registry = yield* f.open;
+      const to = yield* f.start(registry, nameOf("worker"), worker);
+      const sibling = yield* f.start(registry, peer, other);
+      yield* f.send(to, "one", draw.word);
+      yield* Deferred.await(first);
+      expect((yield* f.control(to, "pause"))._tag).toBe("accepted");
+      yield* Deferred.succeed(release, undefined);
+      yield* f.send(sibling, "progress", 1);
+      yield* observed("peer1");
+      expect(events).toEqual(["quick", "peer1"]);
+      yield* f.control(to, "resume");
+      yield* observed("later" + draw.word);
+      yield* f.control(to, "pause");
+      const answer = Schema.encodeSync(Schema.toCodecJson(deferred.answer))(
+        Tool.succeed(tokens[0]!, draw.word),
+      );
+      for (const key of ["reply", "repeat"]) yield* f.send(to, key, answer);
+      yield* observed("answer");
+      yield* TestClock.adjust(10);
+      yield* f.send(sibling, "progress2", 2);
+      yield* observed("peer2");
+      expect(events).toEqual(["quick", "peer1", "later" + draw.word, "answer", "peer2"]);
+      yield* f.control(to, "resume");
+      yield* observed("timer");
+      yield* observed("peer3");
+      expect(events.filter((s) => s === "answer")).toHaveLength(1);
+      expect(events.filter((s) => s === "quick")).toHaveLength(1);
+      expect(yield* read(f.ledger, "inbox/peer")).toHaveLength(3);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "P6 a deferred retry rejoins its original key during a pause",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const called = yield* Queue.unbounded<{
+        key: string;
+        token: Tool.Token<"pay", number, string>;
+        n: number;
+      }>();
+      const answer = yield* Deferred.make<void>();
+      const ready = yield* Deferred.make<void>();
+      const pay = Tool.deferred("pay", {
+        parameters: Schema.Int,
+        success: Schema.Int,
+        error: Schema.String,
+        execute: (n, key, token) => Queue.offer(called, { n, key, token }).pipe(Effect.asVoid),
+      });
+      const worker = Program.make("worker").pipe(
+        Program.inputs(Schema.Union([Schema.Int, pay.answer]), function* (n) {
+          if (typeof n === "number") {
+            if (n < 0) yield* Deferred.succeed(ready, undefined);
+            else yield* pay(n);
+          } else yield* Deferred.succeed(answer, undefined);
+        }),
+      );
+      const f = yield* lab(draw, [worker]);
+      const { first, to } = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const registry = yield* f.open;
+          const to = yield* f.start(registry, nameOf("worker"), worker);
+          yield* f.send(to, "start", draw.word);
+          const first = yield* Queue.take(called);
+          yield* f.send(to, "confirm", -1);
+          yield* Deferred.await(ready);
+          expect((yield* f.control(to, "pause"))._tag).toBe("accepted");
+          return { to, first };
+        }),
+      );
+      yield* f.revoke;
+      const host = yield* f.connect([f.host]);
+      yield* host.open;
+      expect(yield* Queue.take(called)).toEqual(first);
+      expect(yield* host.inspect(to)).toMatchObject({ own: true });
+      const reply = Schema.encodeSync(Schema.toCodecJson(pay.answer))(
+        Tool.succeed(first.token, draw.word),
+      );
+      yield* host.send(to, "settled", reply);
+      yield* Deferred.await(answer);
+      expect(yield* read(f.ledger, "os/handoffs")).toMatchObject([
+        {
+          body: {
+            source: { identity: { senders: [f.guest] } },
+            key: first.key,
+            token: first.token,
+          },
+        },
+      ]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "P7 a held child claim releases the registry and survives cold replay",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const attempted = yield* Queue.unbounded<void>();
+      const release = yield* Deferred.make<void>();
+      const leaf = Program.make("leaf").pipe(Program.inputs(Schema.Int, () => Effect.void));
+      const name = nameOf("leaf");
+      const launched = yield* Queue.unbounded<boolean>();
+      const job = Program.make("owner").pipe(
+        Program.inputs(Schema.Int, function* () {
+          yield* Queue.offer(attempted, undefined);
+          yield* Deferred.await(release);
+          const children = yield* Process.startChildren([{ name, program: leaf, room: "public" }]);
+          yield* Queue.offer(launched, Option.isSome(children));
+        }),
+      );
+      const f = yield* lab(draw, [job, leaf]);
+      const scope = yield* Scope.fork(yield* Effect.scope);
+      const registry = yield* f.open.pipe(Scope.provide(scope));
+      const to = yield* f.start(registry, nameOf("owner"), job);
+      yield* f.send(to, "start", draw.word);
+      yield* Queue.take(attempted);
+      expect((yield* f.control(to, "pause"))._tag).toBe("accepted");
+      yield* Deferred.succeed(release, undefined);
+      yield* f.start(registry, nameOf("peer"), leaf);
+      expect(yield* read(f.ledger, "processes/leaf")).toEqual([]);
+      if (draw.order) {
+        yield* Scope.close(scope, Exit.void);
+        const next = yield* f.open;
+        yield* Queue.take(attempted);
+        yield* f.start(next, nameOf("another"), leaf);
+      }
+      expect(yield* f.inspect(to)).toMatchObject({ own: true });
+      expect(yield* read(f.ledger, "processes/leaf")).toEqual([]);
+      expect((yield* f.control(to, "resume"))._tag).toBe("accepted");
+      expect(yield* Queue.take(launched)).toBe(true);
+      expect(
+        (yield* read(f.ledger, "processes/leaf")).filter((e) => e.type === "starting"),
+      ).toHaveLength(1);
+    }).pipe(Effect.scoped),
+  depth,
+);
