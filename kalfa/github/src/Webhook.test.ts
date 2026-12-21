@@ -1,6 +1,5 @@
 import { assert, expect, it } from "@effect/vitest";
 import * as Webhook from "@kalfa/github/Webhook";
-import { runsFor } from "@kalfa/quality/vitest";
 import {
   Arbitrary,
   Cause,
@@ -97,7 +96,7 @@ const counted = (decode: () => void) =>
 const marker = between(1, 0x7fffffff).pipe(Arbitrary.map((n) => `marker-${n.toString(36)}`));
 const letter = Arbitrary.schema(Schema.Literals(["é", "𐐷", "漢", "ø"]));
 const whitespace = Arbitrary.schema(Schema.Literals([" ", "  ", "\t", "\r\n"]));
-const depth = { arbitrary: { seed: SEED, runs: runsFor({ fast: 30, full: 300 }) } };
+const depth = { arbitrary: { seed: SEED, runs: 300 } };
 const cryptoError = (detail: string) =>
   new CryptoError.CryptoError({
     module: "Mac",
