@@ -1,6 +1,6 @@
 import { check } from "@kalfa/fabsh";
 import { type ProjectId, type Sender } from "@kalfa/identity";
-import { control, ControlDoor, ControlFailed, ControlOutcome, ControlRequest } from "@kalfa/kernel";
+import { control, ControlDoor, ControlFailed, ControlOutcome, ProcessControl } from "@kalfa/kernel";
 import { type Entry, type Ledger, type Transaction } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
@@ -9,6 +9,7 @@ import { type Array, Effect, Equal, Option, Redacted, Result, Schema } from "eff
 import { readersOf } from "./Access.ts";
 import {
   admission,
+  buildOf,
   authorize,
   Claim,
   type ControlAuthority,
@@ -19,6 +20,7 @@ import {
   signalId,
   writer,
 } from "./ControlAdmission.ts";
+import { decidePause, inspection } from "./Pause.ts";
 import { access } from "./Read.ts";
 import { strict } from "./TreeLedger.ts";
 import { identityOf } from "./Writers.ts";
@@ -43,7 +45,7 @@ function recover(tx: Transaction, row: Entry) {
   const { identity } = row.metadata;
   if (
     !identity ||
-    !Equal.equals(row.metadata, { writer, identity }) ||
+    !Equal.equals(row.metadata, { writer, identity, ...buildOf(row.metadata) }) ||
     row.stream !== stream ||
     row.type !== "decision" ||
     row.id !== keyOf(claim)
@@ -62,7 +64,12 @@ function recover(tx: Transaction, row: Entry) {
       signal.position >= row.position ||
       signal.type !== expected.type ||
       !Equal.equals(signal.body, expected.body) ||
-      !Equal.equals(signal.metadata, { ...expected.metadata, identity, writer })
+      !Equal.equals(signal.metadata, {
+        ...expected.metadata,
+        identity,
+        writer,
+        ...buildOf(row.metadata),
+      })
     )
       throw new Error("control receipt does not match signal");
   } else if (evidence || signal) throw new Error("refused control has a signal");
@@ -90,6 +97,7 @@ function decide(tx: Transaction, host: Host, claim: Claim) {
   const { gate } = current.success;
   const previous = Option.getOrUndefined(tx.get(stream, keyOf(claim)));
   if (previous) {
+    if (previous.type === "pause") return failure("conflict");
     const record = recover(tx, previous);
     if (!Equal.equals(stable(record.claim), stable(claim))) return failure("conflict");
     if (Result.isFailure(gate.check(to.room, "read"))) return denied;
@@ -132,14 +140,22 @@ const stamp = Effect.fnUntraced(function* (senders: Claim["senders"]) {
   return Option.getOrThrow(fill({ type: "exit", body: null }));
 });
 
-function door(ledger: Ledger["Service"], host: Host, issuer: Claim["issuer"]) {
+function door(
+  ledger: Ledger["Service"],
+  host: Host,
+  issuer: Claim["issuer"],
+  root: Claim["issuer"],
+) {
   const { project, computer, senders } = host;
   return ControlDoor.of({
     submit: Effect.fnUntraced(
       function* (request): Effect.fn.Return<ControlOutcome, ControlFailed> {
         const { answer: result } = yield* ledger
           .transaction((tx) => ({
-            answer: decide(tx, host, { project, computer, senders, issuer, request }),
+            answer:
+              "_tag" in request
+                ? decidePause(tx, host, issuer, root, request)
+                : decide(tx, host, { project, computer, senders, issuer, request }),
           }))
           .pipe(
             Effect.catchTag("AdmissionRefused", (cause) =>
@@ -162,7 +178,7 @@ function door(ledger: Ledger["Service"], host: Host, issuer: Claim["issuer"]) {
   });
 }
 
-const decode = Schema.decodeUnknownResult(ControlRequest, strict);
+const decode = Schema.decodeUnknownResult(ProcessControl, strict);
 const choices = { programs: new Map(), actors: new Map() };
 export const controls = Effect.fnUntraced(function* (
   { project, place }: { project: ProjectId; place: typeof Process.Place.Type },
@@ -171,12 +187,12 @@ export const controls = Effect.fnUntraced(function* (
 ) {
   const senders = structuredClone(source);
   const host = { project, computer: place, senders, identity: yield* stamp(senders), authority };
-  const forRunner = (ledger: Ledger["Service"], issuer: Claim["issuer"]) => {
-    const installed = door(ledger, host, issuer);
+  const forRunner = (ledger: Ledger["Service"], issuer: Claim["issuer"], root = issuer) => {
+    const installed = door(ledger, host, issuer, root);
     return (
       line: string,
       mode: "prompt" | "exec",
-      input: ControlRequest,
+      input: ProcessControl,
     ): Effect.Effect<ControlOutcome, ControlFailed> => {
       if ((mode !== "prompt" && mode !== "exec") || typeof line !== "string")
         return Effect.fail(failure("invalid"));
@@ -189,13 +205,15 @@ export const controls = Effect.fnUntraced(function* (
       if (
         nodes.length !== 1 ||
         node?._tag !== "control" ||
-        node.actor.text !== request.success.to.name ||
-        node.action !== request.success.action
+        node.actor.text !==
+          ("_tag" in request.success ? request.success.name : request.success.to.name) ||
+        node.action !== ("_tag" in request.success ? request.success._tag : request.success.action)
       )
         return Effect.fail(failure("invalid"));
-      if (!node.yes) return Effect.succeed({ _tag: "confirmationRequired" });
+      if (!("_tag" in request.success) && !node.yes)
+        return Effect.succeed({ _tag: "confirmationRequired" });
       return control(request.success).pipe(Effect.provideService(ControlDoor, installed));
     };
   };
-  return { mayStop: admission(host), forRunner };
+  return { inspect: inspection(host), mayStop: admission(host), forRunner };
 });

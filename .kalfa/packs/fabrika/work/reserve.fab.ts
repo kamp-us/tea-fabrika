@@ -1,4 +1,4 @@
-import { Program, State } from "@kalfa/program";
+import { Program, State, Tool } from "@kalfa/program";
 
 const { Schema } = Program;
 const delivery = { id: Program.DeliveryId, metadata: Program.Metadata };
@@ -96,6 +96,18 @@ export const reserve = {
 export class Reserve extends Program.Service<Reserve, Program.Provider<typeof reserve>>()(
   "@kalfa/fabrika/work/Reserve",
 ) {}
+const call = Tool.make(reserve.operation, {
+  parameters: reserve.input,
+  success: Result,
+  execute: (input) =>
+    Program.gen(function* () {
+      const provider = yield* Reserve;
+      return yield* Program.retryWhile(
+        () => provider.call(input),
+        reserve.answer.guards.unavailable,
+      );
+    }),
+});
 const answer = Schema.NullOr(Result);
 const latest = State.make("latest", { schema: answer, defaultValue: () => null });
 export const declaration = Program.make("reserve", {
@@ -111,12 +123,8 @@ export const implementation = Program.implement(declaration, {
     take: ({ brief }, { args }) =>
       Program.gen(function* () {
         const { id, metadata } = yield* Program.Step;
-        const provider = yield* Reserve;
         const request = { args, brief, id, metadata };
-        const result = yield* Program.retryWhile(
-          () => provider.call(request),
-          reserve.answer.guards.unavailable,
-        );
+        const result = yield* call(request);
         yield* latest.set(result);
         yield* Result.match(result, {
           held: ({ brief }) => Program.emit(declaration, "held", { brief }),
