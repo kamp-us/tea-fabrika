@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, readdirSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { Schema } from "effect";
@@ -93,24 +93,25 @@ export function snapshot(files?: readonly string[], required: readonly string[] 
       lookups.add(dir);
     }
   }
+  const checked = new Set<string>();
   const members = (dir: string, modules = false) => {
+    const key = JSON.stringify([dir, modules]);
+    if (checked.has(key)) return;
+    checked.add(key);
     const entries = readdirSync(dir, { withFileTypes: true });
     for (const item of entries) {
       if (item.name.startsWith(".") || (item.name === "dist" && !dir.includes("/node_modules/")))
         continue;
       const path = join(dir, item.name);
-      hash.update(
-        JSON.stringify([
-          path,
-          item.isDirectory(),
-          item.isSymbolicLink() ? realpathSync.native(path) : null,
-        ]),
-      );
-      if (modules && item.name.startsWith("@") && item.isDirectory()) members(path, true);
-      else if (modules && item.isDirectory()) {
-        // A nearer, empty package can gain an entry without changing node_modules.
-        members(path);
-        const candidate = join(path, "package.json");
+      const target = item.isSymbolicLink() ? realpathSync.native(path) : undefined;
+      hash.update(JSON.stringify([path, item.isDirectory(), target]));
+      if (!modules || !(item.isDirectory() || (target && statSync(target).isDirectory()))) continue;
+      const folder = target ?? path;
+      if (item.name.startsWith("@")) members(folder, true);
+      else {
+        // An empty package can gain an entry without changing node_modules or its link.
+        members(folder);
+        const candidate = join(folder, "package.json");
         if (existsSync(candidate)) hash.update(readFileSync(candidate));
       }
     }
