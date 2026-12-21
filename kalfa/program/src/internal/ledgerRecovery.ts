@@ -2,7 +2,7 @@ import { type RemoteLedger, Revision } from "@kalfa/ledger";
 import { Effect, Equal, Exit, Option, Result, Schema, Stream } from "effect";
 
 import type { Any } from "../Program.ts";
-import type { Registrations, Starting } from "./facts.ts";
+import { keepOnExhaustion, type Registrations, type Starting } from "./facts.ts";
 import { factsIn, unavailable } from "./ledgerFacts.ts";
 import { runnableOf } from "./parts.ts";
 import { notStarted, type Saved } from "./registry.ts";
@@ -55,6 +55,7 @@ export const recoverable = Effect.fnUntraced(function* (
   programs: ReadonlyArray<Any>,
   versions: ReadonlyMap<Any, string> | undefined,
   root: Id | undefined,
+  holdOnExhaustion?: (name: Name) => boolean,
 ) {
   const catalog = new Map<string, Any>();
   const installed = new Map<object, string | undefined>();
@@ -103,7 +104,8 @@ export const recoverable = Effect.fnUntraced(function* (
     }
     owners.set(start.id, start);
     const pending = first === undefined && !answers.has(start.request);
-    const held = life.fate._tag === "down" || (start.role === "root" && exhausted);
+    const held =
+      life.fate._tag === "down" || (keepOnExhaustion(start, holdOnExhaustion) && exhausted);
     const flow = closing.get(owner);
     if (life.closing || flow || (!pending && !held && life.fate._tag === "gone")) {
       const stop: Closing = { start, pending, children: [] };

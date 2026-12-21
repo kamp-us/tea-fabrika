@@ -13,6 +13,7 @@ import { controls } from "./Control.ts";
 import type { ControlAuthority } from "./ControlAdmission.ts";
 import { projectHost } from "./Gateway.ts";
 import { projectService } from "./ProjectTLS.ts";
+import { shared, roomHost } from "./RoomFlow.ts";
 import { commands, ScriptHost } from "./Send.ts";
 import { stamped, rules } from "./Writers.ts";
 
@@ -27,6 +28,8 @@ type Required<P extends Programs> = Exclude<
 >;
 type Needs<P extends Programs> = Exclude<Required<P>, ScriptHost>;
 interface Installation<P extends Programs> {
+  readonly rootAvailable?: Effect.Effect<boolean>;
+  readonly flow?: typeof shared;
   readonly file: string;
   readonly computer: typeof Computer.Type;
   readonly programs: P;
@@ -67,7 +70,7 @@ const install = Effect.fnUntraced(function* <P extends Programs>(options: Instal
   const versions = new Map(options.versions);
   const db = yield* acquire(options.file);
   const bound = yield* controls(computer, senders, options.authority);
-  const admitted = rules(programs, bound.mayStop);
+  const admitted = rules([...programs, (options.flow ?? shared).program], bound.mayStop);
   const raw = yield* Layer.build(
     Sqlite.layer(Sqlite.fromNodeSqlite(db), defaults, admitted.list).pipe(
       Layer.provide(admitted.layer),
@@ -80,14 +83,15 @@ const install = Effect.fnUntraced(function* <P extends Programs>(options: Instal
       Layer.provide(Layer.succeed(RemoteLedger, runner)),
     ),
   );
-
-  const { sendFrom, submit, send, find, lookup, fabsh, scripts } = commands(
+  const rooms = roomHost({ ...options, computer, programs, versions }, runner, root, raw);
+  const { sendFrom, submit, send, find, lookup, step, fabsh, scripts } = commands(
     runner,
     computer,
     senders,
-    programs,
+    rooms.programs,
     root,
     raw,
+    rooms,
   );
   const services = Context.merge(
     yield* Effect.context<Scope.Scope | Required<P>>().pipe(
@@ -95,13 +99,9 @@ const install = Effect.fnUntraced(function* <P extends Programs>(options: Instal
     ),
     provided,
   );
-  const processes = yield* ProcessLedger.recoverOn(runner, {
-    sendFrom,
-    programs,
-    place: computer.place,
-    versions,
-    root,
-  }).pipe(Effect.provideContext(services), Effect.mapError(failed("history")));
+  const processes = yield* rooms
+    .recover(sendFrom, scripts)
+    .pipe(Effect.provideContext(services), Effect.mapError(failed("history")));
   const caller = { name: "root", pid: Process.Pid.make(SecureRandom.uuidV4Unsafe()) };
   const check = Effect.fnUntraced(function* (target: typeof Target.Type) {
     const { project, sender, senders: checked } = yield* (yield* Door).check(Object.freeze(target));
@@ -119,6 +119,7 @@ const install = Effect.fnUntraced(function* <P extends Programs>(options: Instal
     )(target).pipe(Effect.mapError(invalid));
     const spec = { ...child, room: request.room };
     if (
+      /^(?:rooms|steps|unnamed)\//u.test(request.name) ||
       request.name !== child.name ||
       (child.room !== undefined && request.room !== child.room) ||
       !programs.includes(child.program) ||
@@ -143,6 +144,7 @@ const install = Effect.fnUntraced(function* <P extends Programs>(options: Instal
     submit,
     find,
     lookup,
+    step,
     fabsh,
     gateway: Computer.guards.project(computer)
       ? projectService(

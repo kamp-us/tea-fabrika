@@ -1,0 +1,167 @@
+import { expect } from "@effect/vitest";
+import { type Sender } from "@kalfa/identity";
+import { Ledger, RemoteLedger } from "@kalfa/ledger";
+import { Process, Program } from "@kalfa/program";
+import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
+import { type Array, Context, Effect, Layer, Result, Schema, Stream } from "effect";
+
+import { type Fabsh, SendDoor } from "./index.ts";
+import { delivery, waitFor } from "./node.test-support.ts";
+import { version } from "./Pack.test-support.ts";
+import { shared, roomHost } from "./RoomFlow.ts";
+import { id, read } from "./Send.test-support.ts";
+import { commands } from "./Send.ts";
+import { fixture } from "./Tree.test-support.ts";
+import { stamped } from "./Writers.ts";
+
+export const setup = Effect.fnUntraced(function* (
+  draw: Parameters<typeof fixture>[0],
+  init: Effect.Effect<void> = Effect.void,
+  flow = shared,
+) {
+  const starts: number[] = [];
+  const inputs: unknown[] = [];
+  const declaration = Program.make("ci", {
+    args: { ticket: Schema.NumberFromString },
+    inputs: {
+      finish: Schema.Struct({}).annotate({ actions: [] }),
+      check: Schema.Struct({ commit: Schema.String }).annotate({ actions: [] }),
+    },
+    events: {},
+    outputs: {},
+    startup: { actions: [] },
+    needs: [],
+  });
+  const implementation = Program.implement(declaration, {
+    init: ({ args }) =>
+      Effect.gen(function* () {
+        starts.push(args.ticket);
+        yield* init;
+      }),
+    inputs: {
+      finish: () => Process.finish,
+      check: (data, { args }) =>
+        Effect.gen(function* () {
+          const { id, metadata } = yield* Program.Step;
+          inputs.push({
+            data,
+            args,
+            id,
+            identity: metadata.identity,
+            child: yield* ProcessLedger.Recipient,
+          });
+        }),
+    },
+  });
+  const registration = "/bin/ci";
+  const program = Result.getOrThrow(
+    Program.bind({ declaration, implementation }, { name: registration }),
+  );
+  const release = version(draw.word + 1);
+  const programs = [program] as const;
+  const f = yield* fixture(draw, [program, flow.program]);
+  const selected = { room: "bin", version: release, declaration };
+  const options: Fabsh = { direct: new Map([[registration, selected]]) };
+  const agent = yield* f.summon;
+  const chain = [f.guest, agent, f.host, f.guest] as const;
+  const other = [f.host] as const;
+  const room = "İşA" + draw.id;
+  const place = { project: f.project, place: f.computer };
+  const computer = { _tag: "project", ...place } as const;
+  yield* f.add("public", room, f.name);
+  yield* f.change({
+    _tag: "added",
+    parent: "bin",
+    entry: { kind: "program", id: release, name: "ci" },
+  });
+  const installed = {
+    computer,
+    flow,
+    programs,
+    versions: new Map([[program, release]]),
+    senders: chain,
+  };
+  const key = delivery("key" + draw.id);
+  const line = (n: number, alias = "after") => "ci --ticket " + n + (alias ? " as " + alias : "");
+  const first = line(draw.id);
+  const second = line(draw.id + 1);
+  const root = id();
+  const memory = Effect.fnUntraced(function* (
+    rootAvailable = Effect.succeed(true),
+    source = f.ledger,
+    operator: Array.NonEmptyReadonlyArray<Sender> = chain,
+  ) {
+    const raw = Context.make(Ledger, source);
+    const { runner, client } = yield* stamped(raw, operator);
+    const rooms = roomHost({ ...installed, rootAvailable }, runner, root, raw);
+    const connect = Effect.fnUntraced(function* (senders: Array.NonEmptyReadonlyArray<Sender>) {
+      const { runner } = yield* stamped(raw, senders);
+      const p = commands(runner, place, senders, rooms.programs, root, raw, rooms);
+      const { sendDoor } = yield* f.bind(senders);
+      const run = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+        effect.pipe(Effect.provideService(SendDoor, sendDoor));
+      const prompt = (path = f.path, changes: Partial<Fabsh> = {}) =>
+        run(p.fabsh({ ...options, ...changes }).prompt(path));
+      const exec = (line: string, path = f.path) => run(p.fabsh(options).exec(path, line));
+      return { p, run, prompt, exec };
+    });
+    const caller = yield* connect(chain);
+    const registry = yield* rooms
+      .recover(caller.p.sendFrom, caller.p.scripts)
+      .pipe(
+        Effect.provide(Layer.merge(JournalLedger.layer(), SupervisorLedger.layer)),
+        Effect.provideService(RemoteLedger, runner),
+      );
+    return { ...caller, registry, runner, client, connect };
+  });
+  return {
+    ...f,
+    room,
+    chain,
+    other,
+    program,
+    declaration,
+    implementation,
+    registration,
+    release,
+    selected,
+    installed,
+    options,
+    starts,
+    inputs,
+    memory,
+    line,
+    first,
+    second,
+    key,
+    root,
+  };
+});
+
+export const facts = Effect.fnUntraced(function* (ledger: Ledger["Service"]) {
+  const names = yield* Stream.runCollect(ledger.streams("processes/"));
+  return (yield* Effect.forEach(names, (stream) => read(ledger, stream)))
+    .flat()
+    .sort((a, b) => a.position - b.position);
+});
+export const decisions = (ledger: Ledger["Service"], n: number) =>
+  Effect.repeat(read(ledger, "os/steps"), { until: (rows) => rows.length >= n }).pipe(
+    Effect.map((rows) => rows.map((row) => row.body)),
+  );
+export const mailOf = (row: { body: Schema.Json }) =>
+  Schema.decodeUnknownSync(ProcessLedger.Addressed)(row.body);
+export const checkInput = Effect.fnUntraced(function* (
+  f: Effect.Success<ReturnType<typeof setup>>,
+  child: typeof Process.Id.Type,
+  ticket: number,
+) {
+  yield* waitFor(() => f.inputs.length === 2);
+  expect(f.inputs).toMatchObject(
+    [f.chain, f.other].map((senders) => ({
+      child,
+      args: { ticket },
+      data: { commit: "c1" },
+      identity: { _tag: "stamped", senders },
+    })),
+  );
+});

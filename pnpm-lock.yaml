@@ -1671,6 +1671,9 @@ importers:
       '@kalfa/cli':
         specifier: workspace:*
         version: link:../cli
+      '@kalfa/codehost':
+        specifier: workspace:*
+        version: link:../codehost
       '@kalfa/config':
         specifier: workspace:*
         version: link:../config
@@ -1680,6 +1683,9 @@ importers:
       '@kalfa/fabsh':
         specifier: workspace:*
         version: link:../fabsh
+      '@kalfa/git':
+        specifier: workspace:*
+        version: link:../git
       '@kalfa/identity':
         specifier: workspace:*
         version: link:../identity

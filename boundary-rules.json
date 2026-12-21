@@ -147,7 +147,9 @@
     },
     "kalfa-os": {
       "imports": [
+        "kalfa-codehost",
         "kalfa-config",
+        "kalfa-git",
         "kalfa-secrets",
         "kalfa-transport",
         "kalfa-fabsh",
