@@ -81,7 +81,7 @@ import {
   rowsOn,
   type Starting,
 } from "./hosted.ts";
-import { outputsOn } from "./outputs.ts";
+import { outputsOn, readTag } from "./outputs.ts";
 import { processOn } from "./process.ts";
 import { registeredOn, type Installation, type Reference } from "./registered.ts";
 import type { Settings } from "./settings.ts";
@@ -284,6 +284,9 @@ export const makeRunner = (
             self: { name: row.process, pid: row.pid },
             ready: Effect.void,
             died,
+            ...(row.recover && previous && parts.output
+              ? { replay: { id: previous.delivery, tag: readTag } }
+              : {}),
           });
           const outputs = outputsOn(ledger, row.process, parts, row.registration?.id);
           const recovered = yield* life.recovered;
@@ -315,6 +318,23 @@ export const makeRunner = (
               );
             yield* outputs.resume(entry, delivery);
             answered.add(delivery);
+          } else if (
+            row.recover &&
+            previous &&
+            life.replayed?.id === previous.delivery &&
+            recovered.length === 0
+          ) {
+            // The journal can confirm a replay before the first pending KV write.
+            // Its state still shows that step's value, or the tag of its typed refusal.
+            const { id, refusal } = life.replayed;
+            if (refusal !== undefined)
+              yield* outputs.resume({ _tag: "refused", answers: id, error: refusal }, id);
+            else {
+              const value = yield* life.present;
+              if (Option.isSome(value))
+                yield* outputs.write([{ _tag: "shown", answers: id, value: value.value }]);
+            }
+            answered.add(id);
           }
           yield* outputs.write(
             recovered,
@@ -757,7 +777,11 @@ export const makeRunner = (
         Effect.gen(function* () {
           const now = yield* Clock.currentTimeMillis;
 
-          yield* ports.alarm.set(now + retry);
+          // A wake can lose access to KV before it learns the deadline from any row.
+          const armed = registered ? Option.getOrUndefined(yield* ports.alarm.get) : undefined;
+          const guard =
+            armed !== undefined && armed > now ? Math.min(armed, now + retry) : now + retry;
+          yield* ports.alarm.set(guard);
 
           const done = yield* Effect.exit(first);
 
@@ -798,7 +822,7 @@ export const makeRunner = (
             if (Cause.hasInterruptsOnly(left.cause)) return yield* Effect.interrupt;
             yield* ErrorReporter.report(left.cause);
             if (!counts.dormant && faultOf(left.cause)._tag === "unavailable")
-              yield* ports.alarm.set(Math.min(now + retry, after + recheck, ...points));
+              yield* ports.alarm.set(Math.min(guard, after + recheck, ...points));
             else yield* ports.alarm.clear;
           } else if (!left.value.length || counts.dormant) {
             yield* ports.alarm.clear;
