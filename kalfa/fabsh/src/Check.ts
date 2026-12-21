@@ -160,6 +160,8 @@ const withOrigin = (problem: Fault, selected: Selected): Fault =>
     ? problem
     : { ...problem, related: [...problem.related, selected.origin] };
 
+// Only inspection can put this marker in a frame. Never hand it to a child or codec.
+const unresolved = Symbol("unresolved argument");
 function finish(call: Call, values: ReadonlyMap<string, unknown>): Answer<Payload> {
   const entries: Array<[string, unknown]> = [];
   for (const [name, field] of call.fields) {
@@ -180,6 +182,7 @@ function finish(call: Call, values: ReadonlyMap<string, unknown>): Answer<Payloa
     }
   }
   const payload = Object.fromEntries(entries);
+  if (entries.some(([, value]) => value === unresolved)) return Result.succeed(payload);
   const accepted = Schema.decodeUnknownResult(Schema.toType(call.payload), {
     onExcessProperty: "error",
   })(payload);
@@ -213,7 +216,11 @@ const step = (call: StartCall, args: Payload): Step => ({
   args,
 });
 
-function argumentsFor(root: Call, choices: Choices): Answer<Payload> {
+function argumentsFor(
+  root: Call,
+  choices: Choices,
+  substitutions?: Payload | typeof unresolved,
+): Answer<Payload> {
   // A child becomes a candidate only after its own declarations and fields pass.
   const parents: Array<Frame> = [];
   let current = frame(root);
@@ -226,6 +233,11 @@ function argumentsFor(root: Call, choices: Choices): Answer<Payload> {
         return Result.fail(withOrigin(finished.failure, call.selected));
       const parent = parents.pop();
       if (parent === undefined || returnTo === undefined) return finished;
+      if (Object.values(finished.success).includes(unresolved)) {
+        current = parent;
+        current.values.set(returnTo.arg.name.text, unresolved);
+        continue;
+      }
       const child = step(returnTo.child, finished.success);
       const decoded = decode(returnTo.field, returnTo.arg.value, [child]);
       if (Result.isFailure(decoded))
@@ -257,7 +269,17 @@ function argumentsFor(root: Call, choices: Choices): Answer<Payload> {
       current = frame(child.success, { field, arg: argument, child: child.success });
       continue;
     }
-    let candidates = ordinaryCandidates(value, shapes);
+    if (substitutions === unresolved && Value.guards.reference(value)) {
+      values.set(name.text, unresolved);
+      continue;
+    }
+    let candidates =
+      substitutions !== unresolved &&
+      Value.guards.reference(value) &&
+      substitutions &&
+      Object.hasOwn(substitutions, value.text)
+        ? [substitutions[value.text]]
+        : ordinaryCandidates(value, shapes);
     if (isWord(value) && shapes.has("program")) {
       const selected = select(value, choices.programs, true);
       if (Result.isSuccess(selected)) candidates = [identity(selected.success), ...candidates];
@@ -270,9 +292,20 @@ function argumentsFor(root: Call, choices: Choices): Answer<Payload> {
   }
 }
 
-function checkCall(start: UnnamedStart, choices: Choices): Answer<Step> {
+/** Inspect each literal and required field, including in nested calls with unresolved arguments. */
+export function inspectCall(start: UnnamedStart, choices: Choices): Answer<void> {
   return Result.flatMap(startCall(start, choices), (call) =>
-    Result.map(argumentsFor(call, choices), (args) => step(call, args)),
+    Result.map(argumentsFor(call, choices, unresolved), () => undefined),
+  );
+}
+
+export function checkCall(
+  start: UnnamedStart,
+  choices: Choices,
+  substitutions?: Payload,
+): Answer<Step> {
+  return Result.flatMap(startCall(start, choices), (call) =>
+    Result.map(argumentsFor(call, choices, substitutions), (args) => step(call, args)),
   );
 }
 

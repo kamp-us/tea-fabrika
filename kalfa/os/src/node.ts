@@ -13,16 +13,17 @@ import { controls } from "./Control.ts";
 import type { ControlAuthority } from "./ControlAdmission.ts";
 import { shared } from "./programs/Flow.ts";
 import { roomHost } from "./RoomFlow.ts";
-import { commands } from "./Send.ts";
+import { commands, ScriptHost } from "./Send.ts";
 import { stamped, rules } from "./Writers.ts";
 
 export { Computer, OpenFailed };
 
 type Programs = readonly Program.Any[];
-type Needs<P extends Programs> = Exclude<
+type Required<P extends Programs> = Exclude<
   ProcessLedger.RequirementsOf<P[number]>,
   Process | Journal | Supervisor
 >;
+type Needs<P extends Programs> = Exclude<Required<P>, ScriptHost>;
 interface Installation<P extends Programs> {
   readonly rootAvailable?: Effect.Effect<boolean>;
   readonly flow?: typeof shared;
@@ -34,7 +35,10 @@ interface Installation<P extends Programs> {
   readonly versions?: ReadonlyMap<Program.Any, string>;
 }
 
-export interface Runner<P extends Programs> extends Omit<ReturnType<typeof commands>, "sendFrom"> {
+export interface Runner<P extends Programs> extends Omit<
+  ReturnType<typeof commands>,
+  "sendFrom" | "scripts"
+> {
   readonly control: ReturnType<Effect.Success<ReturnType<typeof controls>>["forRunner"]>;
   readonly whereis: Process["Service"]["whereis"];
   readonly start: <A extends P[number]>(
@@ -75,9 +79,8 @@ const install = Effect.fnUntraced(function* <P extends Programs>(options: Instal
       Layer.provide(Layer.succeed(RemoteLedger, runner)),
     ),
   );
-  const services = Context.merge(yield* Effect.context<Scope.Scope | Needs<P>>(), provided);
   const rooms = roomHost({ ...options, computer, programs, versions }, runner, root, raw);
-  const { sendFrom, submit, send, find, lookup, step, fabsh } = commands(
+  const { sendFrom, submit, send, find, lookup, step, fabsh, scripts } = commands(
     runner,
     computer,
     senders,
@@ -85,6 +88,12 @@ const install = Effect.fnUntraced(function* <P extends Programs>(options: Instal
     root,
     raw,
     rooms,
+  );
+  const services = Context.merge(
+    yield* Effect.context<Scope.Scope | Required<P>>().pipe(
+      Effect.provideService(ScriptHost, scripts),
+    ),
+    provided,
   );
   const processes = yield* rooms
     .recover(sendFrom)

@@ -72,11 +72,13 @@ export {
   type Declaration,
   type Description,
   inspect,
+  derive,
   InvalidProgram,
   type Operation,
   type Provider,
 } from "./internal/declaration.ts";
 export { Schema };
+export { emit } from "./internal/step.ts";
 export { Service } from "effect/Context";
 export { gen } from "effect/Effect";
 export { implement, type Implementation, type Setup } from "./internal/implementation.ts";
@@ -499,3 +501,11 @@ export const supervise: {
     options.restart,
   );
 });
+
+/** Give a flow its checked event contract. Send only from the saved state, also on recovery. */
+export const flow =
+  <R>(declaration: Declaration, committed: Effect.Effect<void, never, R>) =>
+  <N extends string, A, I, O, E, S, B>(
+    program: Program<N, A, I, O, E, S, B>,
+  ): Program<N, A, I, O, E, S | R, B> =>
+    build({ ...partsOf(program), declaration, committed });

@@ -45,8 +45,7 @@ export class Runner extends RunnerObject({
 
 ## Wire the Ledger's Waker to the runners
 
-The Ledger object wakes a reader when its stream grows. A runner's reader name is its place, so the Waker reaches it by
-that name. Keep Program's live-name admission in the Ledger, so a send to an ended process keeps nothing:
+The Ledger object wakes a reader when its stream grows. Use the reader name as the object name. A shared runner uses its place, and a registered runner uses the saved process id. Keep Program's live-name admission in the Ledger, so a send to an ended process keeps nothing:
 
 ```ts
 import { defaults } from "@kalfa/ledger";
@@ -88,6 +87,40 @@ const started = (env: Env) =>
 
 Send a message by appending to the process's inbox, `inbox/<process name>`, as a page does. The append wakes the
 runner through the Waker. Inside a step, `Process.send` does the same.
+
+## Give one process its own object
+
+Use a separate binding for a project whose processes each have their own Durable Object. Keep the binding
+private. Give the host and every object the same project Ledger. The build supplies the full version of
+`counter` as `counterVersion`. If the host chose a qualified program name, include it as `selection`
+in the installation and the start.
+
+```ts
+import { RemoteLedger } from "@kalfa/ledger";
+import { Process } from "@kalfa/program";
+import { RegisteredRunnerObject, startHosted } from "@kalfa/program/cloudflare";
+import { Effect } from "effect";
+
+const place = Process.Place.make("eu-1");
+const installed = { program: counter, version: counterVersion };
+
+export class ProjectRunner extends RegisteredRunnerObject({
+  place,
+  programs: [installed],
+  ledger: (env: Env) => ({ namespace: env.LEDGER, name: "workspace" }),
+}) {}
+
+const launch = (env: Env, writer: RemoteLedger["Service"], request: string) =>
+  startHosted(
+    { place, runners: env.PROJECT_RUNNERS },
+    { ...installed, name: Process.Name.make("counter:1"), room: "public", request },
+  ).pipe(Effect.provideService(RemoteLedger, writer));
+```
+
+Use `env.PROJECT_RUNNERS` in the [Waker](#wire-the-ledgers-waker-to-the-runners) for this Ledger.
+Pass the same request and selection to recover a lost reply. Keep the returned id with the process
+name when addressing a message. Have the receiving OS authenticate the send and keep its receipt in
+the Ledger transaction. A new start after the process ends needs a new request.
 
 ## Read a pane's outputs
 

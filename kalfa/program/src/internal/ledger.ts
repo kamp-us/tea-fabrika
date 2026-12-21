@@ -91,6 +91,16 @@ const idOf = (record: Record): EntryId => {
   }
 };
 
+/** A publication comes from the entry the journal would have written for this record. */
+export function framed(entry: {
+  readonly body: Schema.Json;
+  readonly type: string;
+  readonly id: EntryId;
+}) {
+  const { record } = decodeFrame(entry.body);
+  return record._tag === entry.type && idOf(record) === entry.id;
+}
+
 /** A call that died, or was cut, rejects with what it died of. */
 const thrown = (cause: Cause.Cause<unknown>): never => {
   throw Cause.squash(cause);

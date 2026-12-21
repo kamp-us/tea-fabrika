@@ -7,8 +7,9 @@ import type { Policy } from "./supervise.ts";
 
 /** What a program is made of, with its types erased: the run is generic in none of them, since the public types carry them. */
 export interface Parts {
-  readonly name: string;
   readonly declaration?: Declaration;
+  readonly committed?: Effect.Effect<void, unknown, unknown>;
+  readonly name: string;
   /** The schema of the args a process is started with, kept so a host that sleeps saves them in their JSON form. A program with none has none. */
   readonly args: Schema.Top | undefined;
   /** The schema of the messages, kept so a message is saved in its JSON form. A program with no inputs has none. */

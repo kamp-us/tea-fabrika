@@ -4,13 +4,15 @@
  */
 import { Effect, Option, Schema } from "effect";
 
-import { Name, Pid } from "../../internal/schemas.ts";
+import { Starting as Registration, Exited, TakenOverFact } from "../../internal/facts.ts";
+import { Name, Pid, NotStarted } from "../../internal/schemas.ts";
 
 /** An inbox revision a row counts from: 0 before the first entry. */
 const Cursor = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 
 /** What every row holds: the process, its program's name, its args' JSON form, its pid, its journal key and this place's open of it. */
 const Common = {
+  registration: Schema.optionalKey(Registration),
   process: Name,
   program: Schema.String,
   /** The args in their JSON form, by the program's own schema; none for a program with none. */
@@ -31,11 +33,18 @@ const Common = {
  * step up to it is there.
  */
 export const Row = Schema.Union([
-  Schema.TaggedStruct("starting", Common),
+  Schema.TaggedStruct("starting", {
+    ...Common,
+    previous: Schema.optionalKey(Schema.Struct({ pid: Pid, cursor: Cursor })),
+  }),
   // BadRow stopped the start. Only its exit remains. Check for our started fact first if the append may not have landed.
   Schema.TaggedStruct("ending", { ...Common, check: Schema.Boolean }),
   // Output kept. Retry only the normal exit, even if there is no more mail.
-  Schema.TaggedStruct("finished", Common),
+  Schema.TaggedStruct("finished", {
+    ...Common,
+    failed: Schema.optionalKey(NotStarted),
+    end: Schema.optionalKey(Schema.Union([Exited, TakenOverFact])),
+  }),
   Schema.TaggedStruct("live", {
     ...Common,
     floor: Cursor,
@@ -77,14 +86,17 @@ const codec = Schema.toCodecJson(Row);
 
 const encodeRow = Schema.encodeSync(codec);
 
-const decodeRow = Schema.decodeUnknownOption(codec);
+const decodeRow = Schema.decodeUnknownOption(codec, { onExcessProperty: "error" });
 
 /** A stored value as a row, or a defect that names its key: bad bytes are never read as no row. */
 const read = (key: string, value: unknown): Effect.Effect<Row> =>
   Option.match(decodeRow(value), {
     onNone: () =>
       Effect.die(new Error(`the runner's row ${key} does not read as a hosted process`)),
-    onSome: Effect.succeed,
+    onSome: (row) =>
+      key === keyOf(row.process)
+        ? Effect.succeed(row)
+        : Effect.die(new Error("wrong hosted row key")),
   });
 
 /** The rows of the KV storage `kv`, by name. */

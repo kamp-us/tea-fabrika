@@ -27,7 +27,7 @@ import { forReader } from "../../internal/addressed.ts";
 import { inboxOf, unavailable } from "../../internal/ledgerFacts.ts";
 import type { Parts } from "../../internal/parts.ts";
 import type { Labelled, Life } from "../../internal/process.ts";
-import { classOf, type Name } from "../../internal/schemas.ts";
+import { classOf, type Id, type Name } from "../../internal/schemas.ts";
 import { outputStream } from "../../internal/streams.ts";
 import { OutputEntry, showCodec } from "../../internal/view.ts";
 import { ProgramUnavailable } from "../../JournalLedger.ts";
@@ -76,6 +76,7 @@ export const outputsOn = (
   ledger: RemoteLedger["Service"],
   process: Name,
   parts: Parts,
+  id?: Id,
 ): Outputs => {
   const codec = showCodec<unknown>(parts);
   const stream = outputStream(process);
@@ -131,7 +132,7 @@ export const outputsOn = (
           ),
         );
         const gap = entries.flatMap((entry) =>
-          !forReader(entry) || answered.has(entry.id) ? [] : [DeliveryId.make(entry.id)],
+          !forReader(entry, id) || answered.has(entry.id) ? [] : [DeliveryId.make(entry.id)],
         );
         const last = gap.at(-1);
 
