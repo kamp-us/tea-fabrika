@@ -7,6 +7,7 @@ import {
   Effect,
   Equal,
   Exit,
+  Fiber,
   Option,
   Result,
   Schema,
@@ -22,12 +23,13 @@ import { type AgentsUnavailable, bad, read, UnknownTurn } from "../ledger/histor
 import {
   NoSession,
   type Open,
+  Permissions,
   type RequestId,
   type SessionId,
   type Tokens,
   type TurnId,
 } from "../values.ts";
-import { checkWork, Work } from "./agent.ts";
+import { checkWork, whereis, Work } from "./agent.ts";
 import { original } from "./receipts.ts";
 import { operation, Prompt, Turns, type TurnOperation } from "./turn.ts";
 import { type Binding, key, type Origin, Reply, store } from "./work.ts";
@@ -255,15 +257,28 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
     Cause.hasInterruptsOnly(cause) ? Effect.interrupt : host.failure(cause);
   const send = (receipt: Reply) => deliver(receipt).pipe(Effect.catchCause(report));
 
+  const failed =
+    (live: Live) =>
+    <E>(cause: Cause.Cause<E>) => {
+      live.closed = true;
+      return Scope.close(live.scope, Exit.failCause(cause));
+    };
+  const tools = Effect.fnUntraced(function* (
+    { declaration, caller }: ReturnType<typeof host.open>,
+    scope: Scope.Closeable,
+  ) {
+    const server = yield* ProgramMcp.server(declaration, caller);
+    return yield* host.transport(server).pipe(Scope.provide(scope));
+  });
   const open = Effect.fnUntraced(function* (
     b: Binding,
     live: Live,
     selection: Pick<Open, "model" | "effort">,
   ) {
     const args = yield* checked(b);
-    const { declaration, caller, folder, permissions } = host.open(b);
-    const server = yield* ProgramMcp.server(declaration, caller);
-    const servers = yield* host.transport(server).pipe(Scope.provide(live.scope));
+    const options = host.open(b);
+    const { folder, permissions } = options;
+    const servers = yield* tools(options, live.scope);
     const h = yield* history(b, live.scope);
     const session = yield* Effect.acquireRelease(
       h.open({
@@ -281,6 +296,89 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
     live.session = session.id;
     return session.id;
   });
+  const confirmed = Effect.fnUntraced(function* (b: Binding) {
+    if (b.request._tag === "prompt") yield* ended(b);
+    else yield* configured(b);
+  });
+  // A dispatch can outlive a failed attachment write, before the session
+  // shows a pending turn. A lost receipt is safe only with a saved result.
+  const outstanding = Effect.fnUntraced(function* (b: Binding, id: SessionId) {
+    const name = key(b);
+    for (const { binding } of yield* log.admissions(b.start)) {
+      if (binding.reference === b.reference || key(binding) !== name) continue;
+      if (yield* log.savedReply(binding.reference)) continue;
+      if (!(yield* log.dispatched(binding.reference))) continue;
+      if ((yield* log.session(binding)) !== id) return yield* new UnknownTurn();
+      yield* checked(binding);
+      yield* confirmed(binding);
+    }
+  });
+  const eligible = Effect.fnUntraced(function* (b: Binding, id: SessionId) {
+    const args = yield* checked(b);
+    yield* verify(b, "reopen");
+    const saved = yield* read(book, id);
+    yield* outstanding(b, id);
+    const current = yield* whereis(args.human, "@" + args.name);
+    if (!Option.exists(current, (entry) => entry.id === b.start)) return yield* new NoSession();
+    const options = host.open(b);
+    if (
+      retired.has(b.start) ||
+      saved.session.harness !== args.harness ||
+      saved.session.folder !== options.folder ||
+      !Schema.toEquivalence(Permissions)(saved.session.permissions, options.permissions)
+    )
+      return yield* new NoSession();
+    if (saved.pending) return yield* new UnknownTurn();
+    return options;
+  });
+  const restore = Effect.fnUntraced(function* (
+    state: Effect.Success<ReturnType<typeof create>>,
+    b: Binding,
+  ) {
+    const id = yield* log.session(b);
+    if (!id || !(yield* log.dispatched(b.reference))) return yield* new NoSession();
+    const name = key(b);
+    const old = state.workers.get(name);
+    if ((old?.session && old.session !== id) || !(yield* agents.closed(id)))
+      return yield* new NoSession();
+
+    const options = yield* eligible(b, id);
+    yield* confirmed(b);
+
+    // Close the old handle before reusing its id. Its finalizer must never
+    // run against the connection we are about to acquire.
+    if (old) yield* Scope.close(old.scope, Exit.void);
+    const scope = yield* Scope.fork(state.scope);
+    const live: Live = { scope, questions: new Set(), closed: false };
+    state.workers.set(name, live);
+    return yield* Effect.gen(function* () {
+      const servers = yield* tools(options, scope);
+      const h = yield* history(b, scope);
+      yield* Effect.acquireRelease(
+        h.reopen(id, { servers }),
+        (session) => agents.close(session.id),
+        { interruptible: true },
+      ).pipe(Scope.provide(scope));
+      yield* eligible(b, id);
+      if ((yield* agents.closed(id)) || retired.has(b.start)) return yield* new NoSession();
+      live.session = id;
+      return yield* Effect.void;
+    }).pipe(Effect.onError(failed(live)));
+  });
+  // A live turn can hold the gate indefinitely. Refuse a live connection
+  // before waiting, then check it again inside the gate against a competitor.
+  const reopen = Effect.fnUntraced(function* (origin: Origin, reference: string) {
+    const b = yield* log.admitted(origin, reference);
+    const state = yield* group(b.start);
+    const active = state.workers.get(key(b));
+    if (active?.session && !(yield* agents.closed(active.session))) return yield* new NoSession();
+    // Both the caller and final retirement can interrupt a held handshake.
+    return yield* Effect.acquireUseRelease(
+      Effect.forkIn(state.gate.withPermit(restore(state, b)), state.scope),
+      Fiber.join,
+      (fiber) => Fiber.interrupt(fiber),
+    );
+  }, hidden);
   const prompt = Effect.fnUntraced(function* (b: Binding, live: Live, id: SessionId, text: string) {
     const h = yield* history(b, live.scope);
     live.turn = b.turn;
@@ -376,13 +474,7 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
         }
         const id =
           worker.session ??
-          (yield* open(b, worker, selection).pipe(
-            Effect.onError(() =>
-              Effect.sync(() => {
-                worker.closed = true;
-              }),
-            ),
-          ));
+          (yield* open(b, worker, selection).pipe(Effect.onError(failed(worker))));
         if (yield* agents.closed(id)) return "refused" as const;
         yield* log.attach(b, id);
         if (b.request._tag === "config") {
@@ -400,7 +492,7 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
       const response = yield* Effect.result(attempt(live));
       if (Result.isFailure(response)) {
         const error = response.failure;
-        if (error._tag === "HarnessFailed") live.closed = true;
+        if (error._tag === "HarnessFailed") yield* failed(live)(Cause.fail(error));
         if (
           live.turn ||
           error._tag === "AgentsUnavailable" ||
@@ -484,5 +576,5 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
       );
     }),
   });
-  return { provider, state, deliver, issue: log.issue };
+  return { provider, state, reopen, deliver, issue: log.issue };
 });
