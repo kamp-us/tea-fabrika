@@ -1187,9 +1187,11 @@ it.effect.prop(
       );
 
       yield* settle();
-      expect(yield* Effect.exit(process.send(name, go, { id: "late" }))).toEqual(
-        Exit.fail(new Process.NoProcess({ process: name })),
-      );
+      const late = yield* process
+        .send(name, go, { id: "late" })
+        .pipe(Effect.match({ onFailure: (error) => error, onSuccess: () => undefined }));
+
+      expect(late).toMatchObject({ _tag: "NoProcess", process: name });
       yield* TestClock.adjust(seconds * 500);
       if (hold !== "work") {
         yield* open(lab.bench, "go");
