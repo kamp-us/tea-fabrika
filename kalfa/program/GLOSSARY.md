@@ -25,6 +25,10 @@ _Avoid_: Permission, guaranteed result
 An operation and the types a host must provide through Effect.
 _Avoid_: Grant, live binding
 
+**Offer**:
+An operation a program declares it can serve to a role's users, with its version and types.
+_Avoid_: Capability, export, implementation, grant
+
 **Program version**:
 The full hash of one **program**'s source, resolved dependencies and build settings. The host build supplies it
 beside the declaration and implementation. Deployment revisions and bundle hashes are separate.

@@ -31,6 +31,15 @@ export interface Provider<C extends Operation> {
   readonly call: (input: C["input"]["Type"]) => Effect.Effect<C["answer"]["Type"]>;
 }
 
+/** One operation a program can serve to a role's users. A need's own contract object fits here as it is. */
+export interface Offer {
+  readonly operation: string;
+  readonly version: string;
+  readonly input: Field;
+  readonly answer: Field;
+  readonly events: Fields;
+}
+
 interface Requirement {
   readonly service: Context.Key<unknown, unknown>;
   readonly contract: Operation;
@@ -43,6 +52,8 @@ export interface Options {
   readonly outputs: Fields;
   readonly startup: { readonly actions: ReadonlyArray<string> };
   readonly needs: ReadonlyArray<Requirement>;
+  /** What the program serves. Absent means it serves nothing, so no binding can choose it. */
+  readonly provides?: ReadonlyArray<Offer>;
 }
 
 type Providers<N extends Options["needs"]> = {
@@ -71,7 +82,8 @@ export type MatchingNeeds<D extends Options> = [
 /** The schemas, actions and service requirements of a program, before it has handlers. */
 export type Declaration<Name extends string = string, Spec extends Options = Options> = {
   readonly name: Name;
-} & Readonly<Pick<Spec, keyof Options>>;
+  readonly provides: ReadonlyArray<Offer>;
+} & Readonly<Pick<Spec, Exclude<keyof Options, "provides">>>;
 
 /** A public refusal, with only the reason and the path of the rejected item. */
 export class InvalidProgram extends Schema.TaggedError<InvalidProgram>()("InvalidProgram", {
@@ -89,6 +101,14 @@ export class InvalidProgram extends Schema.TaggedError<InvalidProgram>()("Invali
 interface DescribedType {
   readonly type: string;
   readonly fields?: Readonly<Record<string, DescribedType>>;
+}
+
+interface DescribedOffer {
+  readonly operation: string;
+  readonly version: string;
+  readonly input: DescribedType;
+  readonly answer: DescribedType;
+  readonly events: Readonly<Record<string, DescribedType>>;
 }
 
 interface DescribedOperation {
@@ -115,6 +135,7 @@ export interface Description {
   readonly outputs: Readonly<Record<string, DescribedType>>;
   readonly startup: { readonly actions: ReadonlyArray<string> };
   readonly needs: ReadonlyArray<DescribedOperation>;
+  readonly provides: ReadonlyArray<DescribedOffer>;
 }
 
 interface CheckedNeed extends Requirement {
@@ -256,6 +277,52 @@ const checkNeed = (
   });
 };
 
+const checkOffer = (offer: unknown, index: number): Result.Result<Offer, InvalidProgram> => {
+  const path = ["provides", String(index)];
+  const operation = own(offer, "operation");
+  const version = own(offer, "version");
+  const input = own(offer, "input");
+  const answer = own(offer, "answer");
+  const events = fieldsOf(own(offer, "events"));
+  if (!isName(operation)) return Result.fail(invalid("declaration", ...path, "operation"));
+  if (!isName(version)) return Result.fail(invalid("declaration", ...path, "version"));
+  if (!Schema.isSchema(input)) return Result.fail(invalid("declaration", ...path, "input"));
+  if (!Schema.isSchema(answer)) return Result.fail(invalid("declaration", ...path, "answer"));
+  if (events === undefined) return Result.fail(invalid("declaration", ...path, "events"));
+  return Result.succeed(
+    Object.freeze({
+      operation,
+      version,
+      input: input as Field,
+      answer: answer as Field,
+      events,
+    }),
+  );
+};
+
+const checkOffers = (value: unknown): Result.Result<ReadonlyArray<Offer>, InvalidProgram> => {
+  if (value === undefined) return Result.succeed(Object.freeze([]));
+  if (!Array.isArray(value)) return Result.fail(invalid("declaration", "provides"));
+  const offers: Array<Offer> = [];
+  for (const [index, item] of value.entries()) {
+    const checked = checkOffer(item, index);
+    if (Result.isFailure(checked)) return Result.fail(checked.failure);
+    const { operation, version } = checked.success;
+    if (offers.some((o) => o.operation === operation && o.version === version))
+      return Result.fail(invalid("declaration", "provides", String(index)));
+    offers.push(checked.success);
+  }
+  return Result.succeed(Object.freeze(offers));
+};
+
+const describeOffer = ({ operation, version, input, answer, events }: Offer): DescribedOffer => ({
+  operation,
+  version,
+  input: describeType(input.ast),
+  answer: describeType(answer.ast),
+  events: describeFields(events),
+});
+
 const describeOperation = ({
   role,
   path,
@@ -285,7 +352,7 @@ const mapNames = ["args", "inputs", "events", "outputs"] as const;
 export const hasDeclarationFields = (options: unknown): boolean =>
   options !== undefined &&
   (!Schema.isSchema(own(options, "args")) ||
-    ["inputs", "events", "outputs", "startup", "needs"].some(
+    ["inputs", "events", "outputs", "startup", "needs", "provides"].some(
       (key) => typeof options === "object" && options !== null && Object.hasOwn(options, key),
     ));
 
@@ -331,6 +398,8 @@ const checkDeclaration = (
     serviceKeys.add(checked.success.service.key);
     needs.push(checked.success);
   }
+  const provides = checkOffers(own(options, "provides"));
+  if (Result.isFailure(provides)) return Result.fail(provides.failure);
 
   return Result.succeed({
     declaration: Object.freeze({
@@ -340,6 +409,7 @@ const checkDeclaration = (
       needs: Object.freeze(
         needs.map(({ service, contract }) => Object.freeze({ service, contract })),
       ),
+      provides: provides.success,
     }),
     description: {
       name,
@@ -357,6 +427,7 @@ const checkDeclaration = (
       outputs: describeFields(maps.outputs),
       startup,
       needs: needs.map(({ contract }) => describeOperation(contract)),
+      provides: provides.success.map(describeOffer),
     },
     needs,
   });

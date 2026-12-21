@@ -94,9 +94,13 @@ it.prop(
     expect(Result.getOrThrow(Program.inspect(shared)).provides).toEqual([
       expect.objectContaining({ operation: watch.operation, version: watch.version }),
     ]);
-    expect(Object.keys(shared.provides[0]!).sort()).toEqual(
-      ["answer", "events", "input", "operation", "version"],
-    );
+    expect(Object.keys(shared.provides[0]!).sort()).toEqual([
+      "answer",
+      "events",
+      "input",
+      "operation",
+      "version",
+    ]);
   },
   check,
 );

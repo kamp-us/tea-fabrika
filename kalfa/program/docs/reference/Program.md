@@ -65,6 +65,15 @@ Program.init(({ args }) => effect)
   An init that interrupts itself ends it with the defect `program <program>: init interrupted itself`.
 - `init` removes `Listed<M>` when the inputs came first and take `M`.
 
+### `provides`
+
+A declaration may list what the program serves to a role's users:
+`make(name, { ..., needs, provides: [watch] })`. Each offer has an `operation`, a `version`, an `input`, an `answer`
+and its `events`. A need's own contract object is an offer as it is, so a provider lists the same object its users
+need. `inspect` describes each offer under `provides`. An absent list means the program serves nothing, so no binding
+can choose it. An offer with an empty name or version, a value that is not a schema, events that are not a plain map,
+or a repeated operation and version refuses the declaration at `["provides", index, ...]`.
+
 ## The run call
 
 ```ts
