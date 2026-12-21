@@ -191,7 +191,7 @@ const refusals = modelTypes(library());
 const ruleTypes = (rules: Rules) => {
   expectTypeOf(rules.union).toBeCallableWith("a");
   expectTypeOf(rules.union).toBeCallableWith("a", "b", "a");
-  expectTypeOf(rules.union).parameter(0).toEqualTypeOf<"a" | "b">();
+  expectTypeOf(rules.intersection).toBeCallableWith("a", rules.union("b"));
   expectTypeOf(rules.union).returns.not.toBeAny();
 
   // @ts-expect-error a union that names nothing
@@ -202,9 +202,82 @@ const ruleTypes = (rules: Rules) => {
   return [nothing, outside];
 };
 
-const ruleRefusals = ruleTypes({ union: () => ({ kind: "union", names: [] }) });
+const ruleRefusals = Model.make("rules").type("pair", {
+  permissions: {
+    a: (r) => {
+      expectTypeOf(ruleTypes(r)).toBeArray();
+      return r.union("b");
+    },
+    b: (r) => r.intersection("a"),
+  },
+});
 
 it("M1 type: a model's types take a declared subject, union and change and refuse an undeclared one, a `type#relation` subject, an empty list, a name that is no literal word and a look at the declared data; the rules a body is handed are public", () => {
   expectTypeOf(refusals).toBeArray();
-  expectTypeOf(ruleRefusals).toBeArray();
+  expectTypeOf(ruleRefusals.name).toBeString();
+});
+
+it("M1 type: rules take only local parts and arrows pair a relation with a name on every linked type", () => {
+  library()
+    .type("draft", { relations: { read: Relation.many(["reader"]) } })
+    .type("page", {
+      relations: {
+        source: Relation.one(["book", "draft"]),
+        book: Relation.one(["book"]),
+        parent: Relation.one(["page"]),
+        related: Relation.many(["book", "page"]),
+      },
+      permissions: {
+        view: (r) => {
+          expectTypeOf<keyof typeof r>().toEqualTypeOf<"union" | "intersection" | "arrow">();
+          // @ts-expect-error an intersection needs a part
+          const empty = () => r.intersection();
+          // @ts-expect-error a union needs a part
+          const noUnion = () => r.union();
+          // @ts-expect-error even a nested part must be local
+          const missing = () => r.union(r.intersection("read", "editor"));
+          // @ts-expect-error the left side is a relation
+          const left = () => r.arrow("view", "read");
+          // @ts-expect-error edit belongs to book, not page
+          const wrong = () => r.arrow("parent", "edit");
+          // @ts-expect-error draft has no editor
+          const mixed = () => r.arrow("source", "editor");
+          // @ts-expect-error page lacks editor even in a list with another type
+          const self = () => r.arrow("related", "editor");
+          // @ts-expect-error exclusion is still reserved
+          const exclusion = () => r.exclusion("read", "view");
+          // @ts-expect-error union has no second spelling
+          const anyOf = () => r.anyOf("read");
+          // @ts-expect-error intersection has no second spelling
+          const allOf = () => r.allOf("read");
+          // @ts-expect-error arrow has no second spelling
+          const through = () => r.through("source", "read");
+          expectTypeOf([
+            empty,
+            noUnion,
+            missing,
+            left,
+            wrong,
+            mixed,
+            self,
+            exclusion,
+            anyOf,
+            allOf,
+            through,
+          ]).toBeArray();
+          return r.union(
+            r.arrow("parent", "read"),
+            r.intersection(r.arrow("source", "read"), r.arrow("book", "editor")),
+            r.arrow("related", "read"),
+          );
+        },
+        read: (r) => r.arrow("book", "edit"),
+      },
+    });
+
+  const relations = { book: Relation.one(["book"]) };
+  const invalid = { _tag: "arrow", relation: "book", name: "none" } as const;
+  // @ts-expect-error returning an invalid arrow directly must fail too
+  const direct = () => library().type("page", { relations, permissions: { view: () => invalid } });
+  expectTypeOf(direct).toBeFunction();
 });

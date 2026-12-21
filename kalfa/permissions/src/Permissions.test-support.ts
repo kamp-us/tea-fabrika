@@ -280,7 +280,7 @@ export const nameClasses = (spec: ModelSpec): ReadonlyArray<string> => {
 
 // ---- a declaration through the loose door
 
-/** What a rule's body is handed: the name `union` only, taking names as plain texts. */
+/** What a rule's body is handed: only the part used here, `union`, taking names as plain texts. */
 interface Rules {
   readonly union: (...names: ReadonlyArray<string>) => object;
 }
@@ -309,7 +309,7 @@ export const declare = (model: Loose, declaration: Declaration): Loose => {
       (rules: Rules) =>
         each.kind === undefined
           ? rules.union(...each.names)
-          : { kind: each.kind, names: [...each.names] },
+          : { _tag: each.kind, parts: [...each.names] },
     ]),
   );
 
@@ -407,7 +407,7 @@ export const MISTAKE_IDS: ReadonlyArray<string> = [
   "subject: a relation spelled type#relation",
   "subject: a permission spelled type#permission",
   "subject: a permission name",
-  "rule: a kind that is no union",
+  "rule: a reserved kind",
   "rule: a drawn word as its kind",
   "rule: an unknown kind that names nothing",
 ];
@@ -554,10 +554,10 @@ export const mistakes = (spec: ModelSpec, texture: Texture): ReadonlyArray<Mista
     ),
     ...(
       [
-        ["rule: a kind that is no union", "intersection", [rel]],
+        ["rule: a reserved kind", "exclusion", [rel]],
         ["rule: a drawn word as its kind", `${texture.word}_kind`, [rel]],
         // The kind is refused before the names are read: a rule of an unknown kind is refused for its kind whatever it names.
-        ["rule: an unknown kind that names nothing", "intersection", []],
+        ["rule: an unknown kind that names nothing", "exclusion", []],
       ] as const
     ).map(([id, kind, named]) =>
       made(
