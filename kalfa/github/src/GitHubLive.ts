@@ -183,8 +183,7 @@ export const layer = <L extends Login.Login>(options: {
           rest &&
           request.method === "GET" &&
           request.singleAttempt !== true &&
-          (token !== undefined || options.login._tag !== "Injected") &&
-          options.settings.rememberedAnswers > 0
+          (token !== undefined || options.login._tag !== "Injected")
             ? [query === "" ? request.path : `${request.path}?${query}`, accept, token]
             : undefined;
         const sent = selection === undefined ? undefined : answers.validator(selection);

@@ -85,7 +85,7 @@ export const make = (capacity: typeof RememberedAnswers.Type) => {
       if (
         sent === undefined ||
         stored?.validator.entry !== sent.entry ||
-        (etag !== undefined && !(isEntityTag(etag) && opaque(etag) === opaque(sent.etag)))
+        (etag !== undefined && opaque(etag) !== opaque(sent.etag))
       ) {
         return reply;
       }
@@ -116,7 +116,7 @@ export const make = (capacity: typeof RememberedAnswers.Type) => {
     // A fresh answer ends the old one, even when the new one cannot be kept.
     MutableHashMap.remove(answers, selection);
 
-    if (capacity > 0 && storable(reply)) {
+    if (storable(reply)) {
       MutableHashMap.set(answers, selection, {
         validator: { etag: reply.headers.etag, entry: Symbol("remembered answer") },
         reply,
