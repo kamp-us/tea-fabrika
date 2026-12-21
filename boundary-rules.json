@@ -125,6 +125,9 @@
     "fabrikalfa-app": {
       "imports": [
         "fabrika-pack",
+        "kalfa-agents",
+        "kalfa-ci",
+        "kalfa-git",
         "kalfa-os",
         "kalfa-codehost",
         "kalfa-config",

@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./index.ts",
+    "./ci": "./ci.fab.ts",
     "./tickets/assign_ticket": "./tickets/assign_ticket.fab.ts",
     "./tickets/unassign_ticket": "./tickets/unassign_ticket.fab.ts",
     "./work/reserve": "./work/reserve.fab.ts",
