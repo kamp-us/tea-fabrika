@@ -48,21 +48,23 @@ finish_change --by $reviewer --reviewMaxAge $reviewMaxAge as checks
 @checks: stopped   -> stopped!
 ```
 
-The [adopted program list](https://github.com/kamp-us/tea-fabrika/blob/b3eba68dfab3e5669a9618326f38d67824edec40/kalfa/fabsh/prototype/fabrika/PROGRAMS.md)
+The [adopted program list](https://github.com/kamp-us/tea-fabrika/blob/808096917be71605f3d3d4f40073fbfc65ce84f1/kalfa/fabsh/prototype/fabrika/PROGRAMS.md)
 gives each program's inputs, results, access and cost. Landing has three direct steps:
 
-- [`prepare_change`](https://github.com/kamp-us/tea-fabrika/blob/b3eba68dfab3e5669a9618326f38d67824edec40/.kalfa/packs/fabrika/work/prepare_change.fab) reserves
+- [`prepare_change`](https://github.com/kamp-us/tea-fabrika/blob/808096917be71605f3d3d4f40073fbfc65ce84f1/.kalfa/packs/fabrika/work/prepare_change.fab) reserves
   the ticket, keeps any assignee, reads the linked change and checks for a fitting plan if there is no change.
   It may ask its planner to prepare one. It forwards planning questions through `answer`. An open change goes
   to observation, and a queued or merged change goes to delivery. A closed change without a merge stops.
-- [`build_change`](https://github.com/kamp-us/tea-fabrika/blob/b3eba68dfab3e5669a9618326f38d67824edec40/.kalfa/packs/fabrika/work/build_change.fab) waits
+- [`build_change`](https://github.com/kamp-us/tea-fabrika/blob/808096917be71605f3d3d4f40073fbfc65ce84f1/.kalfa/packs/fabrika/work/build_change.fab) waits
   for a checked `write` or a valid `fix`. Its line `from . use edit, verify, push` imports the three TypeScript
-  programs beside it in `work/`. They edit the files, verify the result and request a push. A fix goes through
-  all three too, so every requested push has checked contents.
-- [`finish_change`](https://github.com/kamp-us/tea-fabrika/blob/b3eba68dfab3e5669a9618326f38d67824edec40/.kalfa/packs/fabrika/work/finish_change.fab) checks a
-  new push, observes existing checks or follows existing delivery. Only a confirmed `unchecked` from observation
-  can request a new check. It reviews passing changes and uses `deliver` to queue an approved change or observe one
-  already queued. Missing replies remain pending. It observes replacements before deciding whether a check is needed.
+  programs beside it in `work/`: [`edit.fab.ts`](https://github.com/kamp-us/tea-fabrika/blob/808096917be71605f3d3d4f40073fbfc65ce84f1/.kalfa/packs/fabrika/work/edit.fab.ts)
+  edits the files, [`verify.fab.ts`](https://github.com/kamp-us/tea-fabrika/blob/808096917be71605f3d3d4f40073fbfc65ce84f1/.kalfa/packs/fabrika/work/verify.fab.ts)
+  checks the result, and [`push.fab.ts`](https://github.com/kamp-us/tea-fabrika/blob/808096917be71605f3d3d4f40073fbfc65ce84f1/.kalfa/packs/fabrika/work/push.fab.ts)
+  requests a verified push. A fix goes through all three too, so every requested push has checked contents.
+- [`finish_change`](https://github.com/kamp-us/tea-fabrika/blob/808096917be71605f3d3d4f40073fbfc65ce84f1/.kalfa/packs/fabrika/work/finish_change.fab) checks a
+  new push by requesting CI directly. For an open change it observes existing checks and requests a new check
+  only if observation confirms `unchecked`. For a queued or merged change it follows existing delivery.
+  It reviews passing changes and uses `deliver` to queue an approved change or observe one already queued. Missing replies remain pending. It observes replacements before deciding whether a check is needed.
 
 The `outputs` line declares both endings. Only `@checks: landed` leads to `done!`, so `done { commit }`
 carries the actual merged commit. `stopped {}` carries no fields.
@@ -201,7 +203,7 @@ line                         it is                 goes to            example
 #                            a message             the room           # @scout is the footer fix in c11?
 //                           a quiet comment       nobody             // try the footer first
 from                         names brought in      this prompt        from /bin use join
-use                          refused here          nobody             use @github
+use                          refused here          nobody             use @changes
 one of seven words           a fabsh word          see below          pause @t7
 any other first word         a program to start    the room's flow    build --ticket 7 --by @forge as builder
 ```
@@ -259,13 +261,13 @@ any other first word         a program to start    the room's flow    build --ti
   [mount ruling](https://github.com/kamp-us/tea-fabrika/issues/3793#issuecomment-7899244881).
 - A prompt's `from` line belongs to that prompt, so two people in one room can mean different things by one word.
 - At the start of a line, `use` declares an [actor requirement](#actor-requirements) in a script only, as in
-  `use @github`. It takes no room path and is refused at the prompt or in `exec`. Bare `use github` and `use land`
+  `use @changes`. It takes no room path and is refused at the prompt or in `exec`. Bare `use changes` and `use land`
   fail everywhere. The normalizer never supplies a missing dot or `@`. A line starting with `#` is still a post,
   even if its message contains `use land` ([import ruling](https://github.com/kamp-us/tea-fabrika/issues/3774#issuecomment-7883588667)).
 
 ### Actor requirements
 
-Declare a role where the script uses it. For example, the planned `catch_up.fab` declares `use @github` to call
+Declare a role where the script uses it. For example, the planned `catch_up.fab` declares `use @changes` to call
 the listener's `catch_up` input. Each caller exposes
 [what its steps need](https://github.com/kamp-us/tea-fabrika/issues/3764#issuecomment-7882160675)
 without repeating their `use` lines. A declared role stays required even when an argument lets the script skip a
@@ -290,7 +292,7 @@ watch_request --request 42 as normal
   The checker refuses `use @changes` and `as changes` in the same scope because both claim the name directly.
 - With no enclosing binding, `normal` needs `@changes` in the project's
   [start file](https://github.com/kamp-us/tea-fabrika/issues/3725#issuecomment-7833320642). A project with only
-  `@github` would need an explicit `with { changes: @github }` on that call. If a required project line is missing,
+  `@alternate` would need an explicit `with { changes: @alternate }` on that call. If a required project line is missing,
   the checker refuses the script before any step starts. The root reuses a running process or, after a deliberate
   stop, starts a fresh one from the current line with nobody behind it.
 - Fabsh derives requirements from scripts. A TypeScript program declares the operations it needs, and Effect checks
@@ -326,7 +328,7 @@ job. Order activations by project history, so a later approved setting affects f
 their saved value. An explicit `--reviewMaxAge 30sec` skips the read. The declared role must still be compatible
 and the actual listener's minimum interval must fit before any paid work.
 The age measures time since the last successful observation. It does not expire review verdicts every five minutes.
-See the [adopted setting design](https://github.com/kamp-us/tea-fabrika/blob/b3eba68dfab3e5669a9618326f38d67824edec40/kalfa/fabsh/prototype/fabrika/PLAN.md#3-the-project-supplies-review-freshness).
+See the [adopted setting design](https://github.com/kamp-us/tea-fabrika/blob/808096917be71605f3d3d4f40073fbfc65ce84f1/kalfa/fabsh/prototype/fabrika/PLAN.md#3-the-project-supplies-review-freshness).
 
 ### Inspecting a program
 
@@ -349,10 +351,10 @@ selected. Neither starts that program, reads live settings or checks whether a l
 
 ### When a launch waits
 
-For this launch, Ada supplies the project's `@github` listener for the `changes` role at the prompt.
+For this launch, Ada supplies the project's `@alternate` listener for the `changes` role at the prompt.
 
 ```text
-land --ticket 7 --planner @scribe --builder @forge --reviewer @scout with { changes: @github } as t7
+land --ticket 7 --planner @scribe --builder @forge --reviewer @scout with { changes: @alternate } as t7
 ```
 
 Ada gets her prompt back at once. [What she can do](https://github.com/kamp-us/tea-fabrika/issues/3751#issuecomment-7864058046)
@@ -363,7 +365,7 @@ depends on what each computer has saved. Closing the prompt leaves the request o
 | Her computer knows it cannot send yet.   | A private waiting request. She can cancel it with `stop --request r7` before dispatch. It reserves no name. |
 | The request left but no reply came back. | The outcome is unknown. Her computer checks the original send. She can no longer cancel it locally.         |
 | The room's inbox kept the request.       | A receipt. The room still has to decide whether to start the run. The receipt reserves no name.             |
-| The room recorded the start of `t7`.     | Everyone in the room can follow the same `t7`. It keeps its name and id even while it waits for `@github`.  |
+| The room recorded the start of `t7`.     | Everyone in the room can follow the same `t7`. It keeps its name and id even while it waits for `@alternate`.  |
 
 - If Noor starts `t7` first, only Ada sees her launch refused. On reconnect, unchanged work continues as Ada
   under current permissions. If the work changed or was uncertain while offline, fabsh asks again.
@@ -459,7 +461,7 @@ read_ticket --ticket $ticket as lookup
 
 The program's name is `read_ticket`, and `@lookup` is the actor that this step started. Two flows may each name
 one of their steps `lookup` and read the same ticket on the project's Ledger. Each receives its own step's answer.
-The project can run [`sync_tickets`](https://github.com/kamp-us/tea-fabrika/blob/b3eba68dfab3e5669a9618326f38d67824edec40/.kalfa/packs/fabrika/sync_tickets.fab)
+The project can run [`sync_tickets`](https://github.com/kamp-us/tea-fabrika/blob/808096917be71605f3d3d4f40073fbfc65ce84f1/.kalfa/packs/fabrika/sync_tickets.fab)
 to sync changes with GitHub, including changes saved before a caller ended. A read needs no
 [`use @tracker`](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7863361030).
 
@@ -631,8 +633,8 @@ a project ticket and need no provider argument. An outside issue is brought into
   owns end. Its caller hears `ended { reason }` in turn, until a script handles it or the room's flow shows a notice
   saying what ended and why. The room stays open. The checker knows this route at each level. Only an explicit
   final arrow produces a script's declared answer. The runner never chooses an output name for the script. If
-  `lookup` runs out of restarts before answering, neither of its two result lines runs. Unless landing handles
-  `ended`, it ends too. The builder gets no brief and the project's `@tracker` integration keeps running.
+  `lookup` in the reader example runs out of restarts before answering, neither of its two result lines runs.
+  The reader ends and its caller hears `ended`. The project's `@tracker` integration keeps running.
   [Progress 21](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7837069057) replaces the
   [earlier `stopped { why }` fallback](https://github.com/kamp-us/tea-fabrika/issues/3573#issuecomment-7691007060).
 - For the same step id, the first final result saved wins, even across restarts. The result and its delivery id stay
@@ -642,10 +644,11 @@ a project ticket and need no provider argument. An outside issue is brought into
   `found` event leaves the step running, as does a crash the step can recover from. A fresh process with the same name
   has a different id
   ([Progress 22](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7837368056)).
-- In the reader example, suppose landing declares `stopped {}` and adds `@lookup: ended -> stopped!`. If `lookup`
-  saves its final `found` answer for ticket 7 at revision 2 and crashes, landing sends that brief to the builder once,
-  even if the exit notice arrives first and the final answer arrives twice. If the permanent exit was saved first, only the stop line
-  runs, and the late answer never reaches the builder. The same rule applies to programs and scripts.
+- In the reader example, suppose the reader also declares `stopped {}` and adds `@lookup: ended -> stopped!`.
+  If `lookup` saves its final `found` answer for ticket 7 at revision 2 and crashes, the reader saves its own
+  `found` once, even if the exit notice arrives first and the final answer arrives twice. If the permanent exit
+  was saved first, only the stop line runs and the late answer has no effect. The same rule applies to programs
+  and scripts.
 - A flow is gone for good on any final event, an unhandled exit of an unanswered step as above, `stop` or `kill`.
   The steps it owns end then, last started first, each asked first and then killed. A restart leaves them alone
   ([3610](https://github.com/kamp-us/tea-fabrika/issues/3607#issuecomment-7695866684)).
@@ -703,7 +706,7 @@ a project ticket and need no provider argument. An outside issue is brought into
 ### Manual restart
 
 - When automatic restarts run out, [supervision offers recovery](https://github.com/kamp-us/tea-fabrika/issues/3751#issuecomment-7864114970)
-  for `@root` and shared project services such as `@tracker` and `@github`. Closing the prompt leaves the offer
+  for `@root` and shared project services such as `@tracker` and `@changes`. Closing the prompt leaves the offer
   open. A person with current permission approves one more attempt with a passkey. Two approvals or a lost
   reply still give that process one attempt for that failure. A stop before the attempt cancels it.
   If the same step crashes again, it needs fresh approval.
