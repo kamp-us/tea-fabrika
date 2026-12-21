@@ -1,4 +1,6 @@
 /** A single project or personal computer, for the lifetime of the caller's scope. */
+import { dirname } from "node:path";
+
 import { Sender } from "@kalfa/identity";
 import { Door, StartRefused, Target } from "@kalfa/kernel";
 import { defaults, Ledger, RemoteLedger } from "@kalfa/ledger";
@@ -11,13 +13,20 @@ import { SecureRandom } from "effect/crypto";
 import { acquire, Computer, failed, OpenFailed, owner } from "./Computer.ts";
 import { controls } from "./Control.ts";
 import type { ControlAuthority } from "./ControlAdmission.ts";
+import type { Fabsh } from "./Fabsh.ts";
 import { projectHost } from "./Gateway.ts";
+import { attachPersonal, directory } from "./Personal.ts";
+import { connection } from "./ProjectConnection.ts";
+import { access, type ConnectionFailed } from "./ProjectFile.ts";
 import { projectService } from "./ProjectTLS.ts";
 import { shared, roomHost } from "./RoomFlow.ts";
+import { routing } from "./Routing.ts";
+import type { Binding, Call } from "./RoutingLedger.ts";
 import { commands, ScriptHost } from "./Send.ts";
 import { stamped, rules } from "./Writers.ts";
 
 export { Computer, OpenFailed };
+export { Owner } from "./RoutingLedger.ts";
 export { prepare } from "./Personal.ts";
 export { connectProject, confirmTrust } from "./ProjectConnection.ts";
 
@@ -31,6 +40,8 @@ interface Installation<P extends Programs> {
   readonly rootAvailable?: Effect.Effect<boolean>;
   readonly flow?: typeof shared;
   readonly file: string;
+  readonly authorityHome?: string;
+  readonly shell?: Fabsh;
   readonly computer: typeof Computer.Type;
   readonly programs: P;
   readonly senders: Array.NonEmptyReadonlyArray<Sender>;
@@ -40,10 +51,16 @@ interface Installation<P extends Programs> {
 
 export interface Runner<P extends Programs> extends Omit<
   ReturnType<typeof commands>,
-  "sendFrom" | "scripts" | "bind"
+  "sendFrom" | "scripts" | "bind" | "admit" | "prepare"
 > {
   readonly control: ReturnType<Effect.Success<ReturnType<typeof controls>>["forRunner"]>;
   readonly gateway: ReturnType<typeof projectService> | undefined;
+  readonly calls: ReturnType<typeof routing> | undefined;
+  readonly attach: (
+    binding: Binding,
+    inputs: readonly Call["to"][],
+    mounts?: readonly { path: string; binding: Binding }[],
+  ) => Effect.Effect<ReturnType<typeof connection>, ConnectionFailed, Scope.Scope>;
   readonly whereis: Process["Service"]["whereis"];
   readonly start: <A extends P[number]>(
     target: typeof Target.Type,
@@ -152,7 +169,39 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
       .start(spec, { id, root, caller })
       .pipe(Effect.catchDefect((cause) => Effect.fail(unavailable(cause))));
   });
+  const ledger = Context.get(raw, Ledger);
+  const host = Computer.guards.project(computer)
+    ? yield* projectHost(ledger, computer, root, programs, { rooms, options: options.shell ?? {} })
+    : undefined;
+  const route = { ledger, computer, root, senders, programs, rooms };
+  const attach: Runner<P>["attach"] = Effect.fnUntraced(function* (binding, inputs, mounts = []) {
+    if (
+      !Computer.guards.personal(computer) ||
+      root !== binding.issuer ||
+      computer.project !== binding.project ||
+      computer.owner !== binding.sender.actsFor ||
+      !Equal.equals(senders.at(-1), binding.sender) ||
+      (senders.length !== 1 &&
+        !(
+          senders.length === 2 &&
+          Sender.guards.agent(senders[0]) &&
+          senders[0].actsFor === computer.owner
+        ))
+    )
+      return yield* access();
+    const home = yield* attachPersonal(
+      ledger,
+      root,
+      computer,
+      yield* directory(dirname(options.file)),
+    );
+    const saved = yield* home.saved;
+    if (saved.key !== binding.sender.key || saved.grant !== binding.grant) return yield* access();
+    return connection(home, routing({ ...route, binding, inputs, mounts }));
+  });
   return {
+    attach,
+    calls: host ? routing({ ...route, host }) : undefined,
     start,
     send,
     submit,
@@ -160,12 +209,7 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
     lookup,
     step,
     fabsh,
-    gateway: Computer.guards.project(computer)
-      ? projectService(
-          yield* projectHost(Context.get(raw, Ledger), computer, root, programs),
-          runner,
-        )
-      : undefined,
+    gateway: host ? projectService(host, runner, options.authorityHome) : undefined,
     control: bound.forRunner(runner, root),
     whereis: processes.whereis,
   };

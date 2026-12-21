@@ -371,5 +371,5 @@ export function roomHost<P extends readonly Program.Any[]>(
 
 export type Rooms = Pick<
   ReturnType<typeof roomHost>,
-  "current" | "resolve" | "local" | "publicActor" | "matches" | "step"
+  "current" | "resolve" | "local" | "publicActor" | "matches" | "step" | "programs"
 >;

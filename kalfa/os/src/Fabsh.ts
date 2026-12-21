@@ -22,6 +22,14 @@ type Submission = Parameters<LineHost["Service"]["prepare"]>[0];
 
 /** These bindings are installed by the signed-in host. Only public actors have a binding. */
 export interface Fabsh {
+  readonly remote?: {
+    prepare: (
+      prompt: typeof Process.Id.Type,
+      path: string,
+      line: Submission,
+    ) => Effect.Effect<Effect.Success<ReturnType<LineHost["Service"]["prepare"]>>>;
+    admit: (id: Program.DeliveryId, request: Schema.Json) => Effect.Effect<Reply>;
+  };
   readonly home?: string;
   readonly profile?: readonly {
     readonly base: string;
@@ -52,7 +60,7 @@ const Work = Schema.Struct({
   ),
 });
 export type Work = typeof Work.Type;
-const Request = Schema.Struct({
+export const Request = Schema.Struct({
   ...Work.fields,
   to: To,
   shared: Schema.optionalKey(Schema.Literal(true)),
@@ -135,7 +143,7 @@ interface Admission {
 }
 
 export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admission) {
-  const open = Effect.fnUntraced(function* (path: string, entry: "prompt" | "exec") {
+  const host = Effect.fnUntraced(function* (path: string) {
     const proof = yield* Effect.context<SendDoor>();
     const issuer = Process.Id.make(SecureRandom.uuidV4Unsafe());
     const enter = Effect.result(
@@ -145,6 +153,25 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
     const waiting = new Map<Program.DeliveryId, Work>();
     const prepare: LineHost["Service"]["prepare"] = (line, node) =>
       Effect.gen(function* () {
+        const program = node?._tag === "start" ? node.program.text : undefined;
+        const source =
+          node?._tag === "imports"
+            ? node.room.text
+            : line.choices.find((c) => c.name === program)?.room;
+        if (
+          node &&
+          options.remote &&
+          source?.startsWith("/") &&
+          !/^\/users\/[^/]+\/computers\//u.test(source)
+        ) {
+          yield* admission.open.pipe(Effect.provideContext(proof));
+          const selected = line.choices.filter((c) =>
+            node?._tag === "imports"
+              ? node.names.some((n) => n.text === c.name)
+              : c.name === program,
+          );
+          return yield* options.remote.prepare(issuer, path, { ...line, choices: selected });
+        }
         if (opened._tag === "Failure" && opened.failure.reason === "unavailable")
           opened = yield* enter;
         if (opened._tag === "Failure")
@@ -267,28 +294,31 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
           ),
         ),
       );
-    return yield* openPrompt(entry).pipe(
-      Effect.provideService(LineHost, {
-        prepare,
-        admit: (id, raw) =>
-          Schema.decodeUnknownEffect(
-            Request,
-            strict,
-          )(raw).pipe(
-            Effect.orDie,
-            Effect.flatMap((request) =>
-              admission
-                .send(issuer, id, request)
-                .pipe(
-                  Effect.catchTag("SendFailed", (cause) =>
-                    Effect.succeed(trouble(cause, request.range)),
+    return LineHost.of({
+      prepare,
+      admit: (id, raw) =>
+        options.remote && Schema.is(Schema.Struct({ routed: Schema.Json }))(raw)
+          ? options.remote.admit(id, raw.routed)
+          : Schema.decodeUnknownEffect(
+              Request,
+              strict,
+            )(raw).pipe(
+              Effect.orDie,
+              Effect.flatMap((request) =>
+                admission
+                  .send(issuer, id, request)
+                  .pipe(
+                    Effect.catchTag("SendFailed", (cause) =>
+                      Effect.succeed(trouble(cause, request.range)),
+                    ),
                   ),
-                ),
+              ),
+              Effect.provideContext(proof),
             ),
-            Effect.provideContext(proof),
-          ),
-      }),
-    );
+    });
+  });
+  const open = Effect.fnUntraced(function* (path: string, entry: "prompt" | "exec") {
+    return yield* openPrompt(entry).pipe(Effect.provideService(LineHost, yield* host(path)));
   });
   const prompt = (room: string) => open(room, "prompt");
   const exec = (room: string, source: string) =>
@@ -306,5 +336,5 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
   const command = Command.make("program").pipe(
     Command.withSubcommands([Command.make("fabsh").pipe(Command.withSubcommands([run]))]),
   );
-  return { prompt, exec, command };
+  return { prompt, exec, command, host };
 }

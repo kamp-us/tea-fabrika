@@ -1,47 +1,40 @@
 import { createHash } from "node:crypto";
 
+import { read as parse } from "@kalfa/fabsh";
 import { Membership, ProjectId, Sender, Signed, SignIn } from "@kalfa/identity";
 import * as Identity from "@kalfa/identity/ledger";
 import { EntryId, Ledger, RemoteLedger, Revision } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
-import { ProcessLedger } from "@kalfa/program/ledger";
 import { Context, Effect, Equal, Option, Result, Schema, Stream } from "effect";
 
+import { Request, type Fabsh } from "./Fabsh.ts";
 import { grantOf, Prepared } from "./Preparation.ts";
 import { access, storage, strict } from "./ProjectFile.ts";
-import { commands, Decision } from "./Send.ts";
+import { access as permissions } from "./Read.ts";
+import type { Rooms } from "./RoomFlow.ts";
+import {
+  Binding,
+  type Call,
+  type Submission,
+  type Operation,
+  type Outcome,
+  Owner,
+  mail,
+  fingerprint,
+  validDecision,
+} from "./RoutingLedger.ts";
+import { commands, type SendFailed, failure, keyOf } from "./Send.ts";
 import { SendDoor } from "./Tree.ts";
 import { stamped } from "./Writers.ts";
 
-export const Binding = Schema.Struct({
-  project: ProjectId,
-  root: Process.Id,
-  issuer: Process.Id,
-  prefix: Schema.NonEmptyString,
-  grant: Schema.NonEmptyString,
-  sender: Sender.cases.computer,
-});
-export type Binding = typeof Binding.Type;
-export const Submission = Schema.Struct({
-  to: ProcessLedger.Addressed.fields.to,
-  local: Program.DeliveryId,
-  message: Schema.Json,
-  agent: Schema.optionalKey(Sender.cases.agent),
-});
-export type Submission = typeof Submission.Type;
-export const Reply = Schema.Union([
-  Decision,
-  Schema.TaggedStruct("pending", {}),
-  Schema.TaggedStruct("failed", {
-    reason: Schema.Literals(["unauthenticated", "invalid", "conflict", "unavailable", "denied"]),
-  }),
-]);
+export { Binding, type Submission } from "./RoutingLedger.ts";
 
 export const projectHost = Effect.fnUntraced(function* (
   ledger: Ledger["Service"],
   computer: { project: ProjectId; place: typeof Process.Place.Type },
   root: typeof Process.Id.Type,
   programs: readonly Program.Any[],
+  installed?: { readonly rooms: Rooms; readonly options: Fabsh },
 ) {
   const members = yield* Membership.make.pipe(
     Effect.provide(Identity.layer),
@@ -144,6 +137,11 @@ export const projectHost = Effect.fnUntraced(function* (
     if (agent && agent.actsFor !== sender.actsFor)
       return { _tag: "failed", reason: "unauthenticated" } as const;
     const chain = agent ? ([agent, sender] as const) : ([sender] as const);
+    if (
+      installed &&
+      !(yield* installed.rooms.publicActor(to).pipe(Effect.orElseSucceed(() => false)))
+    )
+      return { _tag: "failed", reason: "denied" } as const;
     const { runner } = yield* stamped(Context.make(Ledger, ledger), chain);
     return yield* commands(runner, computer, chain, programs, issuer)
       .submit(to, local, message)
@@ -154,6 +152,179 @@ export const projectHost = Effect.fnUntraced(function* (
         ),
       );
   }, Effect.scoped);
-  return { root, project, register, current, authenticate, submit };
+  const here = Owner.cases.project.make({ project, root });
+  const raw = Context.make(Ledger, ledger);
+  const saved = mail(ledger);
+  const storageFailure = (cause: unknown) => failure("unavailable", cause);
+  const check = Effect.fnUntraced(function* (owner: Owner) {
+    if (owner.project !== project || owner.root !== root) return yield* failure("denied");
+    if (Owner.guards.personal(owner)) {
+      const binding = yield* current(owner.sender.key).pipe(
+        Effect.mapError((e) =>
+          failure(e.reason === "storage" ? "unavailable" : "unauthenticated", e),
+        ),
+      );
+      if (!Equal.equals(owner, Owner.cases.personal.make(binding)))
+        return yield* failure("unauthenticated");
+    }
+  });
+  const authorized = Effect.fnUntraced(function* (call: Call) {
+    yield* check(call.origin);
+    yield* check(call.owner);
+    const ok = yield* ledger
+      .transaction((tx) => {
+        const state = permissions(tx, project, call.senders);
+        if (Result.isFailure(state)) return false;
+        const can = (action: "use" | "read") =>
+          Result.isSuccess(state.success.gate.check(call.to.room, action));
+        if (!can("use") || !can("read")) return false;
+        if (Owner.guards.personal(call.owner)) {
+          const recipient = permissions(tx, project, [call.owner.sender]);
+          if (
+            Result.isFailure(recipient) ||
+            Result.isFailure(recipient.success.gate.check(call.to.room, "use"))
+          )
+            return false;
+        }
+        return true;
+      })
+      .pipe(Effect.mapError(storageFailure));
+    if (!ok) return yield* failure("denied");
+  });
+  const stampedMail = Effect.fnUntraced(function* (call: Call) {
+    const { runner } = yield* Effect.scoped(stamped(raw, call.senders));
+    return mail(runner);
+  });
+  const forward = Effect.fnUntraced(function* (call: Call) {
+    yield* authorized(call);
+    if (!Owner.guards.personal(call.owner) || Equal.equals(call.origin, call.owner))
+      return yield* failure("denied");
+    yield* (yield* stampedMail(call)).put("forward", { call });
+    const item = (yield* saved.pending("forward")).get(keyOf(call.send));
+    if (!item || !Equal.equals(item.call, call)) return yield* failure("unavailable");
+    return item.decision ?? ({ _tag: "pending" } as const);
+  });
+  const exchange = Effect.fnUntraced(
+    function* (binding: Binding, op: Operation): Effect.fn.Return<Outcome, SendFailed> {
+      const origin = Owner.cases.personal.make(binding);
+      const { sender, issuer } = binding;
+      if (op._tag === "submit") return yield* submit(binding, op.request);
+      yield* check(origin);
+      if (op._tag === "receive") {
+        const calls: Call[] = [];
+        for (const item of (yield* saved.pending("forward")).values()) {
+          if (item.decision || !Equal.equals(item.call.owner, origin)) continue;
+          const allowed = yield* Effect.result(authorized(item.call));
+          if (Result.isSuccess(allowed)) calls.push(item.call);
+          else if (allowed.failure.reason === "unavailable") return yield* allowed.failure;
+        }
+        return { _tag: "deliver", calls };
+      }
+      if (op._tag === "complete") {
+        if (!Equal.equals(op.call.owner, origin) || !validDecision(op.call, op.decision))
+          return yield* failure("denied");
+        yield* authorized(op.call);
+        yield* (yield* stampedMail(op.call)).put("completed", {
+          call: op.call,
+          decision: op.decision,
+        });
+        return op.decision;
+      }
+      const agent = op._tag === "route" ? op.request.agent : op.agent;
+      if (agent && agent.actsFor !== sender.actsFor) return yield* failure("unauthenticated");
+      const chain = agent ? ([agent, sender] as const) : ([sender] as const);
+      const { runner } = yield* Effect.scoped(stamped(raw, chain));
+      const door = SendDoor.bound(project, computer.place, chain);
+      const command = (root: typeof Process.Id.Type) =>
+        commands(
+          runner,
+          computer,
+          chain,
+          installed?.rooms.programs ?? programs,
+          root,
+          raw,
+          installed?.rooms,
+        );
+      if (op._tag === "prepare") {
+        if (!installed) return yield* failure("denied");
+        const { line, path, prompt } = op;
+        const { nodes, faults } = parse(line.source, line.entry);
+        const node = nodes[0];
+        if (
+          faults.length ||
+          nodes.length !== 1 ||
+          !node ||
+          (node._tag !== "imports" && node._tag !== "start")
+        )
+          return yield* failure("invalid");
+        const names = node._tag === "imports" ? node.names.map((n) => n.text) : [node.program.text];
+        if (
+          !names.every((name) =>
+            line.choices.some((c) => c.name === name && c.room.startsWith("/")),
+          )
+        )
+          return yield* failure("invalid");
+        const manager = yield* command(issuer)
+          .prepare(installed.options, path)
+          .pipe(Effect.provideService(SendDoor, door));
+        const result = yield* manager.prepare(line, node);
+        if (result._tag === "refused") return yield* failure("invalid");
+        if (result._tag !== "dispatch") {
+          if (result._tag === "accepted") return yield* failure("invalid");
+          return result;
+        }
+        const checked = yield* Schema.decodeUnknownEffect(
+          Request,
+          strict,
+        )(result.request).pipe(Effect.mapError(storageFailure));
+        if (!checked.shared) return yield* failure("denied");
+        const prior = [...(yield* saved.all("prepared")).values()].find(
+          (row) => row.prompt === prompt && Equal.equals(row.call.origin, origin),
+        );
+        const send = {
+          issuer: prior?.call.send.issuer ?? Process.Id.make(crypto.randomUUID()),
+          local: line.id,
+        };
+        const call: Call = {
+          origin,
+          owner: here,
+          send,
+          senders: chain,
+          to: checked.to,
+          message: checked.message,
+          checked,
+        };
+        yield* mail(runner).put("prepared", { call, prompt });
+        return { _tag: "prepared", call };
+      }
+      let call: Call;
+      if (op._tag === "commit") {
+        const original = (yield* saved.all("prepared")).get(keyOf(op.send));
+        if (
+          !original ||
+          !Equal.equals(original.call.origin, origin) ||
+          !Equal.equals(original.call.send, op.send) ||
+          !Equal.equals(original.call.senders, chain) ||
+          op.fingerprint !== fingerprint(original.call)
+        )
+          return yield* failure("denied");
+        call = original.call;
+      } else {
+        const { local, to, message } = op.request;
+        call = { origin, owner: op.owner, send: { issuer, local }, senders: chain, to, message };
+        if (Owner.guards.personal(op.owner)) return yield* forward(call);
+        yield* check(op.owner);
+      }
+      if (!call.checked && installed && !(yield* installed.rooms.publicActor(call.to)))
+        return yield* failure("denied");
+      return yield* command(call.send.issuer)
+        .admit(call.to, call.send.local, call.message, call.checked)
+        .pipe(Effect.provideService(SendDoor, door));
+    },
+    Effect.catchTag("SendFailed", (error) =>
+      Effect.succeed({ _tag: "failed", reason: error.reason } as const),
+    ),
+  );
+  return { root, project, register, current, authenticate, submit, exchange, forward };
 });
 export type ProjectHost = Effect.Success<ReturnType<typeof projectHost>>;

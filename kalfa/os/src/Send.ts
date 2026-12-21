@@ -352,7 +352,7 @@ export function commands(
       replay = false,
       checked?: Request,
       owned = false,
-      hostAnswer = false,
+      mode: "normal" | "answer" | "route" = "normal",
     ): Effect.fn.Return<Outcome, SendFailed> {
       const {
         to: requested,
@@ -428,7 +428,7 @@ export function commands(
             replay,
             !!checked?.shared,
             owned,
-            hostAnswer,
+            mode === "answer",
             guard,
           ),
         );
@@ -443,6 +443,7 @@ export function commands(
       });
       const answer = yield* attempt;
       if (answer._tag !== "pending") return answer;
+      if (mode === "route") return pending;
       const wait = Effect.gen(function* () {
         let after = answer.after;
         for (;;) {
@@ -466,6 +467,25 @@ export function commands(
   ) {
     const target = yield* Schema.decodeUnknownEffect(To, strict)(to).pipe(Effect.mapError(invalid));
     return yield* execute(root, target, local, body, yield* SendDoor, senders);
+  });
+  const admit = Effect.fnUntraced(function* (
+    to: typeof To.Type,
+    local: Program.DeliveryId,
+    message: Schema.Json,
+    checked?: Request,
+  ) {
+    return yield* execute(
+      root,
+      to,
+      local,
+      message,
+      yield* SendDoor,
+      senders,
+      false,
+      checked,
+      false,
+      "route",
+    );
   });
   const send = Effect.fn("os.send")(
     function* (to: typeof Recipient.Type, local: Program.DeliveryId, body: Schema.Json) {
@@ -722,14 +742,40 @@ export function commands(
         recipient,
         senders: chain,
         answer: (token: string, message: Schema.Json) =>
-          execute(recipient, to, token, message, door, chain, false, undefined, false, true).pipe(
-            Effect.map((outcome) => outcome._tag === "accepted"),
-          ),
+          execute(
+            recipient,
+            to,
+            token,
+            message,
+            door,
+            chain,
+            false,
+            undefined,
+            false,
+            "answer",
+          ).pipe(Effect.map((outcome) => outcome._tag === "accepted")),
       };
     },
     Effect.catchDefect((cause) => Effect.fail(unavailable(cause))),
   );
-  return { submit, send, sendFrom, find, lookup, step, scripts, bind, fabsh: shell };
+  const prepare = (options: Fabsh, path: string) => shell(options).host(path);
+  const client = (options: Fabsh) => {
+    const { prompt, exec, command } = shell(options);
+    return { prompt, exec, command };
+  };
+  return {
+    submit,
+    admit,
+    send,
+    sendFrom,
+    find,
+    lookup,
+    step,
+    scripts,
+    bind,
+    prepare,
+    fabsh: client,
+  };
 }
 
 /** Verify the exact delivery, including its original sender stamp, before a step can start. */
