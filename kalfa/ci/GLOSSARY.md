@@ -60,7 +60,8 @@ _Avoid_: offset, cursor, sequence, revision (the Ledger's word, which counts eve
 **Canceler**:
 What stopped a canceled build: a person, and with later tickets the asker, a preempt, the floor or triage. The asker is
 the canceler once it is gone for good: CI then cancels its build, and keeps the build across the asker's crash and
-restart. Today CI sends no cancel of its own, so a cancel the host reports is a person's.
+restart. Today CI sends no cancel of its own, so a cancel the host reports is a person's. A person's cancel may carry the
+host account the host confirms, and carries none when the host cannot say.
 _Avoid_: by, canceled by, source; actor, which is anything `@` reaches (fabsh)
 
 **Watch**:
@@ -157,8 +158,13 @@ Whether one job passed or failed. Only the jobs that count decide the build's ve
 _Avoid_: job result, job status, conclusion
 
 **Job notes**:
-The short lines a host pins to one job, each with a file, a line and a message. A failed build's why is made from them.
+The short lines a host pins to one job, each with a file, a line and a message. A failed build's why is made from them,
+or from the log tail when the host pins none.
 _Avoid_: annotations, problems, diagnostics
+
+**Log tail**:
+The last part of what one job printed, both outputs together, that the host keeps when the job ends.
+_Avoid_: log, output, excerpt
 
 **Report**:
 What the host said of each job of one build when it ended: each job's name with its job verdict. CI keeps the whole
