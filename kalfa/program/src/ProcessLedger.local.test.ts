@@ -4,7 +4,7 @@ import { Clock, Effect, Exit, Option, Redacted, Schedule, Schema } from "effect"
 import { TestClock } from "effect/testing";
 
 import { check } from "./InboxLedger.test-support.ts";
-import { Process, Program } from "./index.ts";
+import { Journal, Process, Program } from "./index.ts";
 import { entriesOf, memoryLedger } from "./JournalLedger.test-support.ts";
 import { ProcessLedger } from "./ledger.ts";
 import { nameOf, settle, until, untilEffect } from "./Process.test-support.ts";
@@ -280,39 +280,66 @@ it.effect.prop(
   draw,
   ({ drawn, n }) =>
     Effect.gen(function* () {
-      for (const mode of ["owed", "live", "settled"]) {
+      for (const mode of ["owed", "live", "lost", "settled", "lostSettled"]) {
         const { ledger, name, history, calls, reaches, install } = yield* service(drawn, n);
         const legacy = install();
-        const first = yield* on(
-          ledger,
-          Effect.flatMap(legacy.open, (p) => legacy.start(p)),
-        );
-        const stream = ProcessLedger.streamOf(name);
-        const pid = first.pid;
-        for (const body of [
-          { _tag: "exited", pid, down: true, reason: { _tag: "defect", class: "Error" } },
-          { _tag: "owed", pid },
-        ])
-          yield* ledger.append(stream, EntryId.make(body._tag + ":" + pid), {
-            type: body._tag,
-            body,
+        if (mode.startsWith("lost")) {
+          const outage = RemoteLedger.of({
+            ...ledger,
+            append: (stream, id, row, options) =>
+              row.type === "exited"
+                ? Effect.fail(new Unreachable({ cause: Redacted.make("lost exit") }))
+                : ledger.append(stream, id, row, options),
           });
-        if (mode !== "owed") {
-          const next = Process.Pid.make("next" + n);
-          yield* ledger.append(stream, EntryId.make("started:" + next), {
-            type: "started",
-            body: { ...fields((yield* history)[1]!.body), pid: next },
-          });
+          yield* on(
+            outage,
+            Effect.gen(function* () {
+              const p = yield* legacy.open;
+              yield* legacy.start(p);
+              yield* p.send(name, 0, { id: "output" });
+              yield* reaches("started", 2);
+            }),
+          );
+          expect((yield* history).map((e) => e.type)).toEqual([
+            "starting",
+            "started",
+            "owed",
+            "started",
+          ]);
+        } else {
+          const first = yield* on(
+            ledger,
+            Effect.flatMap(legacy.open, (p) => legacy.start(p)),
+          );
+          const stream = ProcessLedger.streamOf(name);
+          const pid = first.pid;
+          for (const body of [
+            { _tag: "exited", pid, down: true, reason: { _tag: "defect", class: "Error" } },
+            { _tag: "owed", pid },
+          ])
+            yield* ledger.append(stream, EntryId.make(body._tag + ":" + pid), {
+              type: body._tag,
+              body,
+            });
+          if (mode !== "owed") {
+            const next = Process.Pid.make("next" + n);
+            yield* ledger.append(stream, EntryId.make("started:" + next), {
+              type: "started",
+              body: { ...fields((yield* history)[1]!.body), pid: next },
+            });
+          }
         }
+        const before = calls.length;
+        const registration = fields((yield* history)[0]!.body).id;
         const { open } = install([0, 0]);
         yield* on(
           ledger,
           Effect.gen(function* () {
             const p = yield* open;
-            expect((yield* current(p, name)).id).toBe(first.id);
-            if (mode === "settled") {
+            expect((yield* current(p, name)).id).toBe(registration);
+            if (mode === "settled" || mode === "lostSettled") {
               yield* p.send(name, -1, { id: "answer" });
-              yield* until(() => calls.length === 1, "answer");
+              yield* until(() => calls.length === before + 1, "answer");
               yield* settle();
             }
           }),
@@ -323,7 +350,9 @@ it.effect.prop(
             const p = yield* open;
             yield* p.send(name, 1, { id: "die" });
             yield* reaches("ended", 1);
-            expect(count(yield* history, "owed")).toBe(mode === "settled" ? 3 : 1);
+            expect(count(yield* history, "owed")).toBe(
+              mode === "settled" || mode === "lostSettled" ? 3 : 1,
+            );
           }),
         );
       }
@@ -485,4 +514,67 @@ it.effect.prop(
       );
     }).pipe(Effect.scoped),
   check(2),
+);
+
+it.effect.prop(
+  "L4 opening the journal during a live or recovered wait fences the sleeper",
+  draw,
+  ({ drawn, n }) =>
+    Effect.gen(function* () {
+      for (const cold of [false, true]) {
+        const { ledger, name, history, calls, reaches, install } = yield* service(drawn, n);
+        const { open, start } = install([n]);
+        const begin = Effect.gen(function* () {
+          const p = yield* open;
+          const first = yield* start(p);
+          yield* p.send(name, 1, { id: "fault" });
+          yield* reaches("owed", 1);
+          return first;
+        });
+        yield* on(
+          ledger,
+          Effect.gen(function* () {
+            const first = yield* cold ? Effect.scoped(begin) : begin;
+            if (cold) yield* open;
+            yield* settle();
+            yield* (yield* Journal).open(name + "#" + first.id);
+            yield* TestClock.adjust(n);
+            yield* settle();
+            expect(calls).toEqual([n + 1]);
+            expect(count(yield* history, "started")).toBe(1);
+          }),
+        );
+      }
+    }).pipe(Effect.scoped),
+  check(2),
+);
+
+it.effect.prop(
+  "L6 a late started fact alone cannot authorize recovery after exhaustion",
+  draw,
+  ({ drawn, n }) =>
+    Effect.gen(function* () {
+      const { ledger, name, history, calls, reaches, install } = yield* service(drawn, n);
+      const { open, start } = install(Array(n % 3).fill(0));
+      yield* on(
+        ledger,
+        Effect.gen(function* () {
+          const p = yield* open;
+          yield* start(p);
+          yield* p.send(name, 1, { id: "fault" });
+          yield* reaches("ended", 1);
+        }),
+      );
+      const prior = fields((yield* history).find((e) => e.type === "started")!.body);
+      const pid = Process.Pid.make("late" + n);
+      yield* ledger.append(ProcessLedger.streamOf(name), EntryId.make("started:" + pid), {
+        type: "started",
+        body: { ...prior, pid },
+      });
+      const attempts = calls.length;
+      const reopened = yield* Effect.exit(on(ledger, open));
+      expect(calls).toHaveLength(attempts);
+      expect(Exit.isFailure(reopened)).toBe(true);
+    }).pipe(Effect.scoped),
+  check(3),
 );
