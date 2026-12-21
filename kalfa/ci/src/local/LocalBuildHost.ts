@@ -9,11 +9,12 @@ import {
   type FileSystem,
   Layer,
   Option,
+  Schema,
   Stream,
 } from "effect";
 import type { ChildProcessSpawner } from "effect/process";
 
-import type { BuildId, JobName } from "../Build.ts";
+import { BuildId, type JobName } from "../Build.ts";
 import { BuildHost } from "../BuildHost.ts";
 import type { HostError } from "../Errors.ts";
 import * as Jobs from "./Jobs.ts";
@@ -92,12 +93,15 @@ export const serve = (
     const store = yield* connect(options);
     const path = yield* Config.String("PATH").pipe(Effect.catch(() => failure("MissingPath")));
     while (true) {
-      for (const id of yield* store.pending) {
+      for (const raw of yield* store.pending) {
         // A broken request or checkout affects only that build. Its span names the fault.
         yield* Effect.gen(function* () {
+          const id = yield* Schema.decodeUnknownEffect(BuildId)(raw).pipe(
+            Effect.catchTag("SchemaError", () => failure("InvalidBuildId")),
+          );
           const request = yield* store.claim(id);
           if (request) yield* Jobs.run(options, path, store, request);
-        }).pipe(Effect.ignore, Effect.forkScoped);
+        }).pipe(Effect.withSpan("ci.local.dispatch"), Effect.ignore, Effect.forkScoped);
       }
       yield* Effect.sleep(options.poll);
     }

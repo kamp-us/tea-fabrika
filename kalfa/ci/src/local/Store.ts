@@ -63,6 +63,7 @@ const encode = Schema.encodeSync(json);
 const decode = Schema.decodeUnknownSync(json, { onExcessProperty: "error" });
 const readId = Schema.decodeUnknownSync(BuildId);
 const position = Schema.decodeUnknownSync(Schema.Int);
+const flag = Schema.decodeUnknownSync(Schema.Literals([0, 1]));
 const parseRequest = Schema.decodeUnknownSync(Request);
 const same = Schema.toEquivalence(Request);
 
@@ -85,26 +86,52 @@ export const open = Effect.fn("ci.local.open")(function* (database: Database) {
   const { run, transaction } = database;
   yield* sql(() =>
     transaction(() => {
+      // SQLite increments schema_version on every schema change, even a DROP.
+      // Only an untouched file can be initialized as an empty host database.
+      if (run("PRAGMA schema_version", [])[0]?.["schema_version"] !== 0) {
+        const tables = run(
+          "SELECT name FROM sqlite_schema WHERE type='table' AND name IN ('builds','changes')",
+          [],
+        );
+        if (tables.length !== 2) throw new HostError();
+        return;
+      }
       run(
-        "CREATE TABLE IF NOT EXISTS builds(id TEXT PRIMARY KEY, evidence TEXT NOT NULL, changed INTEGER NOT NULL, claimed INTEGER NOT NULL DEFAULT 0, canceling INTEGER NOT NULL DEFAULT 0) STRICT",
+        "CREATE TABLE builds(id TEXT PRIMARY KEY, evidence TEXT NOT NULL, changed INTEGER NOT NULL, claimed INTEGER NOT NULL DEFAULT 0, canceling INTEGER NOT NULL DEFAULT 0) STRICT",
         [],
       );
       run(
-        "CREATE TABLE IF NOT EXISTS changes(position INTEGER PRIMARY KEY, id TEXT NOT NULL, evidence TEXT NOT NULL) STRICT",
+        "CREATE TABLE changes(position INTEGER PRIMARY KEY, id TEXT NOT NULL, evidence TEXT NOT NULL) STRICT",
         [],
       );
+      run("CREATE INDEX changes_by_build ON changes(id)", []);
     }),
   );
 
+  const current = (id: BuildId, row: Readonly<Record<string, unknown>>) => {
+    const data = checked(id, row["evidence"]);
+    const claimed = flag(row["claimed"]) === 1;
+    const canceling = flag(row["canceling"]) === 1;
+    if (
+      !claimed &&
+      (data.actual !== undefined || canceling || !Predicate.isTagged(data.state, "HostRunning"))
+    )
+      throw new HostError();
+    return { data, claimed, canceling };
+  };
   const find = (id: BuildId) => {
-    const row = run("SELECT evidence,claimed,canceling FROM builds WHERE id=?", [id])[0];
-    return (
-      row && {
-        data: checked(id, row["evidence"]),
-        claimed: row["claimed"] === 1,
-        canceling: row["canceling"] === 1,
-      }
-    );
+    // Check both records in one snapshot so a concurrent start cannot look orphaned.
+    const row = run(
+      `SELECT evidence, claimed, canceling, EXISTS(SELECT 1 FROM changes WHERE id=?) AS history
+       FROM (SELECT ? AS id) LEFT JOIN builds USING(id)`,
+      [id, id],
+    )[0];
+    if (!row) throw new HostError();
+    if (row["history"] === 0) {
+      if (row["evidence"] !== null) throw new HostError();
+      return undefined;
+    }
+    return current(id, row);
   };
   const save = (data: Evidence, now: DateTime.Utc, notify: boolean) => {
     const raw = encode(data);
@@ -160,9 +187,7 @@ export const open = Effect.fn("ci.local.open")(function* (database: Database) {
         return !row.canceling;
       }),
     pending: sql(() =>
-      run("SELECT id FROM builds WHERE claimed=0 ORDER BY rowid", []).map((row) =>
-        readId(row["id"]),
-      ),
+      run("SELECT id FROM builds WHERE claimed=0 ORDER BY rowid", []).map((row) => row["id"]),
     ),
     claim: (id: BuildId) =>
       write(() => {
@@ -178,7 +203,7 @@ export const open = Effect.fn("ci.local.open")(function* (database: Database) {
         if (actual !== request.commit) throw new HostError();
         save({ ...data, actual }, at, false);
       }),
-    record: (request: Request, job: JobName, status: typeof Status.Type) =>
+    record: (request: Request, job: JobName, status: typeof Status.Type, stopped = false) =>
       write((at) => {
         const { data, canceling } = active(request);
         if (
@@ -187,7 +212,7 @@ export const open = Effect.fn("ci.local.open")(function* (database: Database) {
         )
           throw new HostError();
         const outcomes = { ...data.outcomes, [job]: status };
-        if (canceling) {
+        if (stopped && canceling) {
           cancelNow({ ...data, outcomes }, at);
           return false;
         }
@@ -198,9 +223,9 @@ export const open = Effect.fn("ci.local.open")(function* (database: Database) {
       }),
     list: (since: DateTime.Utc) =>
       sql(() =>
-        run("SELECT id,evidence FROM builds WHERE changed>=? ORDER BY rowid", [
+        run("SELECT id,evidence,claimed,canceling FROM builds WHERE changed>=? ORDER BY rowid", [
           DateTime.toEpochMillis(since),
-        ]).map((row) => checked(readId(row["id"]), row["evidence"]).state),
+        ]).map((row) => current(readId(row["id"]), row).data.state),
       ),
     latest: sql(() =>
       position(run("SELECT coalesce(max(position),0) AS last FROM changes", [])[0]?.["last"]),

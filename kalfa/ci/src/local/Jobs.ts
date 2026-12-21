@@ -64,13 +64,14 @@ export const run = Effect.fn("ci.local.run")(
         stdout: "ignore",
         stderr: "ignore",
       });
-      const stop = Effect.gen(function* () {
+      const cancellation = Effect.gen(function* () {
         while (!(yield* store.canceling(request))) yield* Effect.sleep(options.poll);
-        yield* child.kill();
-        return yield* child.exitStatus;
       });
-      const status = yield* Effect.raceFirst(child.exitStatus, stop);
-      return yield* store.record(request, name, status);
+      // A queued request alone says nothing about why this child exited.
+      const status = yield* Effect.raceFirst(child.exitStatus, cancellation);
+      if (status !== undefined) return yield* store.record(request, name, status);
+      yield* child.kill();
+      return yield* store.record(request, name, yield* child.exitStatus, true);
     }, Effect.scoped);
 
     if (!request.jobs.every((name) => options.commands.has(name)))
