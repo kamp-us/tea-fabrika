@@ -45,6 +45,7 @@ const feed = (
         ready: Effect.void,
       });
       yield* life.recovered;
+      yield* Stream.runDrain(life.pending);
       return yield* Effect.forEach(values, (value) =>
         Effect.map(life.handle(value), (shown) => ({ shown, cursor: life.cursor() })),
       );

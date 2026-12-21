@@ -16,7 +16,7 @@
  */
 import { type Effect, Schema } from "effect";
 
-import { bind, TokenId } from "./internal/deferred.ts";
+import { bind, type Retry, TokenId } from "./internal/deferred.ts";
 import { type Declared, Key as ToolKey, use, handOff } from "./internal/tool.ts";
 import type { Listed } from "./Program.ts";
 
@@ -143,7 +143,7 @@ export interface Deferred<
     Token<N, S["Type"], E["Type"]>,
     { readonly tool: N; readonly id: string }
   >;
-  readonly answer: Schema.Codec<Answer<N, S["Type"], E["Type"]>, unknown>;
+  readonly answer: Schema.Codec<Answer<N, S["Type"], E["Type"]>, unknown> & Retry<R>;
 }
 
 /**

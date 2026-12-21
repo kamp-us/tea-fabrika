@@ -178,7 +178,7 @@ const play = (
           break;
         case "advance":
           yield* TestClock.adjust(move.millis);
-          yield* life.fireDue;
+          yield* Stream.runDrain(life.pending);
           break;
       }
 

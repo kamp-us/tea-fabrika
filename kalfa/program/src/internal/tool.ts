@@ -3,7 +3,7 @@ import { Digest, SecureRandom } from "effect/crypto";
 import { Base64Url } from "effect/encoding";
 
 import type { DeliveryId } from "../Step.ts";
-import { attempt, type Definition, type Definitions, TokenId } from "./deferred.ts";
+import { prepare, type Definition, type Definitions, TokenId } from "./deferred.ts";
 import type { Answered, Part, Requested } from "./machine.ts";
 import type { Link } from "./timers.ts";
 
@@ -260,7 +260,7 @@ export const handOff = (tool: Definition, params: unknown) =>
       };
       if (uses.saved.some((one) => one.use === n && one._tag === "returned")) return;
       yield* uses.keep(request, part);
-      const failure = yield* attempt(uses.program, tool, request);
+      const failure = yield* Effect.flatten(prepare(uses.program, tool, request));
       yield* uses.keep(
         {
           _tag: "returned",

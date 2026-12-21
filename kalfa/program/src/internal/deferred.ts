@@ -7,7 +7,24 @@ export const TokenId = Schema.String.check(Schema.isUUID(4)).pipe(
   Schema.brand("@kalfa/program/TokenId"),
 );
 export const Ticket = Schema.Struct({ tool: Schema.String, id: TokenId });
-export const Reply = Schema.TaggedStruct("tool_answer", { token: Ticket });
+export const Reply = Schema.TaggedStruct("tool_answer", {
+  token: Ticket,
+  result: Schema.Struct({ _tag: Schema.Literals(["success", "failure"]) }),
+});
+
+declare const services: unique symbol;
+
+/** The schema stays service-free. The host needs R to retry a use even if the current handler never calls it. */
+export interface Retry<R> {
+  readonly [services]: R;
+}
+
+export type RetryServices<M> =
+  M extends Retry<infer R>
+    ? R
+    : M extends { readonly members: ReadonlyArray<infer A> }
+      ? RetryServices<A>
+      : never;
 
 /** The declaration behind an answer schema. Its public types connect execute with the parameters and token. */
 export interface Definition {
@@ -65,8 +82,8 @@ export const definitionsOf = (input: Schema.Top | undefined): Definitions => {
   return found;
 };
 
-/** A returned hand-off either leaves work outstanding or supplies a listed failure in its wire form. */
-export const attempt = Effect.fnUntraced(function* (
+/** Decode first so boot can validate every pending request before calling any outside service. */
+export const prepare = Effect.fnUntraced(function* (
   program: string,
   tool: Definition,
   request: Requested,
@@ -74,6 +91,16 @@ export const attempt = Effect.fnUntraced(function* (
   const params = yield* Schema.decodeUnknownEffect(Schema.toCodecJson(tool.parameters))(
     request.params,
   ).pipe(Effect.orDie);
+  return attempt(program, tool, request, params);
+});
+
+/** A returned hand-off either leaves work outstanding or supplies a listed failure in its wire form. */
+const attempt = Effect.fnUntraced(function* (
+  program: string,
+  tool: Definition,
+  request: Requested,
+  params: unknown,
+) {
   const exit = yield* Effect.suspend(() => tool.execute(params, request.key, request.token)).pipe(
     Effect.withSpan(tool.name, {
       ...(request.link === undefined ? {} : { parent: Tracer.externalSpan(request.link) }),

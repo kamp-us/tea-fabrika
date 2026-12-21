@@ -30,6 +30,7 @@ import {
   type Types,
 } from "effect";
 
+import type { RetryServices } from "./internal/deferred.ts";
 import {
   type Args,
   hasArgs,
@@ -231,7 +232,7 @@ export const inputs: {
       M["Type"],
       Out,
       E | ErrorsIn<Eff>,
-      Unlisted<R | StepServices<ServicesIn<Eff>>, M["Type"]>,
+      Unlisted<R | StepServices<ServicesIn<Eff>>, M["Type"]> | RetryServices<M>,
       I
     >
   >;
@@ -242,7 +243,15 @@ export const inputs: {
     self: Program<Name, Args, never, Out, E, R, I>,
   ) => ClashOr<
     R | StepServices<R1>,
-    Program<Name, Args, M["Type"], Out, E | E1, Unlisted<R | StepServices<R1>, M["Type"]>, I>
+    Program<
+      Name,
+      Args,
+      M["Type"],
+      Out,
+      E | E1,
+      Unlisted<R | StepServices<R1>, M["Type"]> | RetryServices<M>,
+      I
+    >
   >;
 } =
   (schema: Schema.Top, step: (message: any, given: any) => any) =>
