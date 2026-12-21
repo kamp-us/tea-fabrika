@@ -1,4 +1,4 @@
-import { expect, it } from "@effect/vitest";
+import { expect, expectTypeOf, it } from "@effect/vitest";
 import { Cause, Effect, Exit, Layer, Result, Schema, Stream } from "effect";
 
 import {
@@ -522,5 +522,23 @@ it.effect.prop(
       );
       expect(log.at(-1)).toBe("only");
     }),
+  check,
+);
+
+it.prop(
+  "D9 shared fields preserve positive integers and text containing a non-space",
+  { n: Schema.Number, text: Schema.String },
+  ({ n, text }) => {
+    expectTypeOf<typeof Program.PositiveInt.Type>().toEqualTypeOf<number>();
+    expectTypeOf<typeof Program.NonBlankString.Type>().toEqualTypeOf<string>();
+    for (const value of [n, 0, -1, 1, 0.5, Number.MAX_SAFE_INTEGER, 2 ** 53, "1"])
+      expect(Schema.is(Program.PositiveInt)(value)).toBe(
+        typeof value === "number" && Number.isSafeInteger(value) && value > 0,
+      );
+    for (const value of [text, "", " ", "\t\n", " a ", "☃", 1])
+      expect(Schema.is(Program.NonBlankString)(value)).toBe(
+        typeof value === "string" && /\S/u.test(value),
+      );
+  },
   check,
 );

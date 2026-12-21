@@ -19,7 +19,7 @@ import { StartRoom, installedRoot } from "./programs/Root.ts";
 import { Script } from "./Script.ts";
 import { Choice as ScriptChoice } from "./ScriptRunner.ts";
 import { failure, keyOf, deliveryOf, type ScriptHost, type SendFailed } from "./Send.ts";
-import { strict } from "./TreeLedger.ts";
+import { rows, strict, unavailable as unavailableStep } from "./TreeLedger.ts";
 import { ProgramVersion } from "./version.ts";
 import { installation } from "./Versions.ts";
 import { stamped } from "./Writers.ts";
@@ -57,6 +57,36 @@ const Decision = Schema.Struct({
   }),
 });
 const decode = Schema.decodeUnknownSync(Decision, strict);
+/** The first sender of the single stamped start for this room child. */
+export const roomStarter = (
+  tx: Pick<Transaction, "read" | "head">,
+  room: typeof to.Type,
+  job: Pick<typeof to.Type, "name" | "id">,
+) =>
+  Result.gen(function* () {
+    const entries = yield* rows(tx, stream);
+    let starter: Sender | undefined;
+    for (const row of entries) {
+      const decision = yield* Result.mapError(
+        Schema.decodeUnknownResult(Decision, strict)(row.body),
+        unavailableStep,
+      );
+      const { result, senders } = decision;
+      if (result._tag !== "started" || result.to.id !== job.id) continue;
+      if (
+        starter ||
+        row.type !== "decision" ||
+        row.id !== keyOf(decision.send) ||
+        !Equal.equals(decision.to, room) ||
+        !Equal.equals(result.to, { ...room, ...job }) ||
+        !Equal.equals(row.metadata.identity, { _tag: "stamped", senders })
+      )
+        return yield* Result.fail(unavailableStep());
+      starter = senders[0];
+    }
+    if (!starter) return yield* Result.fail(unavailableStep());
+    return starter;
+  });
 type Check = (tx: Transaction) => Result.Result<void, SendFailed>;
 type Choice = {
   readonly name: typeof Process.Name.Type;

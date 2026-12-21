@@ -277,8 +277,9 @@ _Avoid_: Receipt, startup, current activity
 
 **Monitor**:
 One process's watch on another's pid. When that pid ends, the watcher gets one message with the
-exit reason. An exact watch on an old pid returns `noproc` in a down message. The monitor belongs
-to the watcher's id, so it lasts across the watcher's restarts and ends with that process.
+exit reason. An exact watch on an old pid returns `noproc` in a down message. On the registered Cloudflare runner the
+monitor belongs to the watching pid. It survives sleep and ends when that pid ends. In memory
+and on a local Ledger it belongs to the watcher's id and lasts across the watcher's restarts.
 _Avoid_: Watch, subscription, listener
 
 **Down message**:
