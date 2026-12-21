@@ -15,6 +15,7 @@ import {
   type Session,
   startSession,
   type TurnId,
+  type TurnIdReused,
   type Update,
   SessionId,
   UnknownHarness,
@@ -22,6 +23,7 @@ import {
 
 interface Input {
   readonly text: string;
+  readonly id?: TurnId;
 }
 
 interface Live {
@@ -30,9 +32,9 @@ interface Live {
   value: Session;
   readonly cancel: (turn: TurnId) => Effect.Effect<void>;
   readonly send: (
-    text: string,
+    input: Input,
     publish: (item: Update | Ended) => void,
-  ) => Stream.Stream<Update | Ended, NoSession | HarnessFailed>;
+  ) => Stream.Stream<Update | Ended, NoSession | HarnessFailed | TurnIdReused>;
 }
 
 const make = Effect.fnUntraced(function* (rows: Readonly<Record<string, Harness>>) {
@@ -73,12 +75,12 @@ const make = Effect.fnUntraced(function* (rows: Readonly<Record<string, Harness>
 
   const turn = (
     id: SessionId,
-    { text }: Input,
-  ): Stream.Stream<Update | Ended, NoSession | HarnessFailed> =>
+    input: Input,
+  ): Stream.Stream<Update | Ended, NoSession | HarnessFailed | TurnIdReused> =>
     Stream.suspend(() => {
       const live = sessions.get(id);
       if (!live) return Stream.fail(new NoSession());
-      return live.send(text, (item) => {
+      return live.send(input, (item) => {
         live.value = applyUpdate(live.value, item);
       });
     });
@@ -120,11 +122,11 @@ export class Agents extends Context.Service<
     readonly turn: (
       id: SessionId,
       input: Input,
-    ) => Stream.Stream<Update | Ended, NoSession | HarnessFailed>;
+    ) => Stream.Stream<Update | Ended, NoSession | HarnessFailed | TurnIdReused>;
     readonly prompt: (
       id: SessionId,
       turn: Input,
-    ) => Effect.Effect<Ended, NoSession | HarnessFailed>;
+    ) => Effect.Effect<Ended, NoSession | HarnessFailed | TurnIdReused>;
     readonly answer: (
       id: SessionId,
       request: RequestId,
