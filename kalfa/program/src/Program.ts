@@ -24,7 +24,7 @@ import {
   Function,
   Pipeable,
   Result,
-  Schedule,
+  type Schedule,
   Schema,
   Stream,
   type Types,
@@ -38,6 +38,7 @@ import {
   type MatchingNeeds,
   type Needs,
   type Options,
+  type Unavailable,
 } from "./internal/declaration.ts";
 import type { RetryServices } from "./internal/deferred.ts";
 import {
@@ -63,6 +64,7 @@ import {
 import { type InitError, runProcess } from "./internal/process.ts";
 import type { Message } from "./internal/step.ts";
 import { type Policy, runSupervised } from "./internal/supervise.ts";
+import { retryDelay } from "./internal/waiting.ts";
 import type { Journal } from "./Journal.ts";
 import type * as State from "./State.ts";
 import type { Delivery, Step } from "./Step.ts";
@@ -85,20 +87,19 @@ export const PositiveInt = Schema.Int.check(Schema.isGreaterThan(0));
 /** Text containing a non-whitespace character. Preserves the text as supplied. */
 export const NonBlankString = Schema.String.check(Schema.isPattern(/\S/u));
 
-const retryDelay = Schedule.min([
-  Schedule.exponential("100 millis", 1.5),
-  Schedule.spaced("5 seconds"),
-]).pipe(Schedule.jittered);
-
 /**
- * Repeat an idempotent request while the answer is pending. Keep the original
- * delivery id in the request. The interruptible schedule caps the delay only.
- * A defect still reaches the supervisor.
+ * Repeat an idempotent request while the answer is pending or while its provider
+ * is away. When the host finds no provider for the role now, the call fails with
+ * `BindingUnavailable`, no call was made, and the program waits here for the
+ * provider to come back. Keep the original delivery id in the request. The
+ * interruptible schedule caps the delay only: the wait itself has no limit, and
+ * the process reads no other message during it. A defect still reaches the
+ * supervisor.
  *
  * @category combinators
  */
 export const retryWhile = <A, B extends A>(
-  request: () => Effect.Effect<A>,
+  request: () => Effect.Effect<A, Unavailable>,
   pending: (answer: A) => answer is B,
 ): Effect.Effect<Exclude<A, B>> =>
   Effect.suspend(request).pipe(

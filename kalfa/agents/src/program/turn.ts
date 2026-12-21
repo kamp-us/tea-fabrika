@@ -67,7 +67,14 @@ export class Turns extends Context.Service<
 const control = Tool.make("agents.control", {
   parameters: Schema.Union([Control, Consume]),
   success: Schema.Boolean,
-  execute: (input) => Turns.use((host) => host.call(input)),
+  // While the provider is away no call was made, so the step waits for it with the same delivery.
+  execute: (input) =>
+    Turns.use((host) =>
+      Program.retryWhile(
+        () => host.call(input),
+        (_answer): _answer is never => false,
+      ),
+    ),
 });
 
 const pending = State.make("pending", { schema: Schema.Array(Parameters), defaultValue: () => [] });

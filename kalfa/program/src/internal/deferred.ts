@@ -3,6 +3,7 @@ import { Cause, Effect, Exit, Option, Schema, SchemaAST, Tracer } from "effect";
 import type { Requested } from "./machine.ts";
 import type { Parts } from "./parts.ts";
 import type { Key } from "./tool.ts";
+import { isUnavailable, retryDelay } from "./waiting.ts";
 
 export const TokenId = Schema.String.check(Schema.isUUID(4)).pipe(
   Schema.brand("@kalfa/program/TokenId"),
@@ -135,14 +136,19 @@ export const prepare = Effect.fnUntraced(function* (
   return attempt(program, tool, request, params);
 });
 
-/** A returned hand-off either leaves work outstanding or supplies a listed failure in its wire form. */
+/**
+ * A returned hand-off either leaves work outstanding or supplies a listed failure in its wire form. While its provider is away
+ * no hand-off was made, so it asks again with the same key and token, unless the tool lists that failure as an answer.
+ */
 const attempt = Effect.fnUntraced(function* (
   program: string,
   tool: Definition,
   request: Requested,
   params: unknown,
 ) {
+  const listed = Schema.is(tool.error);
   const exit = yield* Effect.suspend(() => tool.execute(params, request.key, request.token)).pipe(
+    Effect.retry({ while: (e) => isUnavailable(e) && !listed(e), schedule: retryDelay }),
     Effect.withSpan(tool.name, {
       ...(request.link === undefined ? {} : { parent: Tracer.externalSpan(request.link) }),
       attributes: {
@@ -159,7 +165,7 @@ const attempt = Effect.fnUntraced(function* (
     return yield* Effect.orDie(Effect.failCause(exit.cause));
   }
   const error = Cause.findErrorOption(exit.cause);
-  if (Option.isNone(error) || !Schema.is(tool.error)(error.value)) return undefined;
+  if (Option.isNone(error) || !listed(error.value)) return undefined;
   return yield* Schema.encodeUnknownEffect(Schema.toCodecJson(tool.error))(error.value).pipe(
     Effect.orDie,
   );
