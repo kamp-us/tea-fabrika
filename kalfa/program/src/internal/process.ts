@@ -328,6 +328,7 @@ export const bootLife = (
         readonly message: Schema.Json;
         readonly id: DeliveryId;
         readonly metadata: Metadata;
+        readonly source?: Metadata;
         readonly states: Readonly<Record<string, Schema.Json>>;
         readonly link?: Link;
         readonly request?: Link;
@@ -355,7 +356,13 @@ export const bootLife = (
             names,
             body,
             extras,
-            { message: cmd.message, states: cmd.states, delivery, uses, self: lived.self },
+            {
+              message: cmd.message,
+              states: cmd.states,
+              delivery,
+              uses,
+              self: cmd.source ? { ...lived.self, source: cmd.source } : lived.self,
+            },
             messages.read,
             { span: "program.step", recovered: again, link: cmd.link, request: cmd.request },
           ),

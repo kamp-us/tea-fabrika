@@ -125,6 +125,7 @@ const StepFields = {
   message: Schema.Json,
   id: Id,
   metadata: Slots,
+  source: Schema.optionalKey(Slots),
   states: States,
   request: Schema.optionalKey(Link),
   link: Schema.optionalKey(Link),
@@ -288,7 +289,9 @@ export const machine = Machine.make({
               Step({
                 message: m.message,
                 id: m.id,
-                metadata: timer.metadata ?? {},
+                // A timeout is a system delivery. Only the driver sees who started the timer.
+                metadata: {},
+                ...(timer.metadata ? { source: timer.metadata } : {}),
                 states: model.states,
                 ...link,
               }),
