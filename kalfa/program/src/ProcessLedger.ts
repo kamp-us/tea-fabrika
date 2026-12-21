@@ -39,6 +39,7 @@ import { recoverable } from "./internal/ledgerRecovery.ts";
 import { registrations, publishReady } from "./internal/ledgerRegistration.ts";
 import { registration } from "./internal/ledgerRegistrationFacts.ts";
 import { signalsOn } from "./internal/ledgerSignals.ts";
+import { localRestarts } from "./internal/localRestart.ts";
 import { runnableOf } from "./internal/parts.ts";
 import { type CallOptions, type Installation, makeRegistry } from "./internal/registry.ts";
 import { Id, Name, NoProcess, Pid, Place, type SendError } from "./internal/schemas.ts";
@@ -337,6 +338,7 @@ export const recoverOn = <const P extends readonly Any[]>(
       installed,
       options.holdOnExhaustion,
       options.installation,
+      localRestarts(ledger),
     ).pipe(Scope.provide(scope));
     const sendFrom = options.sendFrom;
     const checked =
@@ -370,6 +372,7 @@ export const recoverOn = <const P extends readonly Any[]>(
   });
 
 export { registration };
+export { restartAfter, isRestart, type Restart } from "./internal/supervise.ts";
 export { ExitAdmission, exitAdmission, type MayStop } from "./ProcessLedger.exitAdmission.ts";
 export { SIGNALS } from "./internal/streams.ts";
 export { Exit } from "./internal/signalEntry.ts";

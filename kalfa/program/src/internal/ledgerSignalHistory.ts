@@ -178,7 +178,9 @@ export class History {
               pid,
               reason,
               process,
-              ...(fact.decision ? { owed: fact.decision._tag === "restart" } : {}),
+              ...(fact.decision || fact.local
+                ? { owed: (fact.decision ?? fact.local)?._tag === "restart" }
+                : {}),
             },
             source,
           });

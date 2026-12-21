@@ -1,4 +1,4 @@
-import { Effect, Option, Schema } from "effect";
+import { Effect, Equal, Option, Schema } from "effect";
 
 import { DeliveryId } from "../Step.ts";
 import { Ended, Id, Name, Pid, Place, StartAnswer, type Where } from "./schemas.ts";
@@ -23,6 +23,20 @@ export const Decision = Schema.Union([
 ]);
 export type Decision = typeof Decision.Type;
 
+const LocalFailure = {
+  id: Id,
+  version: Schema.String,
+  at: Count,
+  restarts: Count,
+  // Only the first decision for a registration older than the finite policy needs this.
+  waits: Schema.optionalKey(Policy.fields.waits),
+};
+export const LocalDecision = Schema.Union([
+  Schema.TaggedStruct("restart", { ...LocalFailure, due: Count, next: Pid }),
+  Schema.TaggedStruct("stop", LocalFailure),
+]);
+export type LocalDecision = typeof LocalDecision.Type;
+
 export const Starting = Schema.TaggedStruct("starting", {
   process: Name,
   id: Id,
@@ -37,6 +51,7 @@ export const Starting = Schema.TaggedStruct("starting", {
   room: Schema.optionalKey(Schema.String),
   version: Schema.optionalKey(Schema.String),
   restart: Schema.optionalKey(Policy),
+  waits: Schema.optionalKey(Policy.fields.waits),
 });
 export type Starting = typeof Starting.Type;
 
@@ -111,9 +126,12 @@ export const Exited = Schema.TaggedStruct("exited", {
 export const RegisteredExit = Schema.Struct({
   ...Exited.fields,
   decision: Schema.optionalKey(Decision),
+  local: Schema.optionalKey(LocalDecision),
 }).check(
   Schema.makeFilter((fact) =>
-    fact.down === undefined ? !fact.decision : fact.reason._tag === "defect",
+    fact.down === undefined
+      ? !fact.decision && !fact.local
+      : fact.reason._tag === "defect" && !(fact.decision && fact.local),
   ),
 );
 
@@ -242,6 +260,7 @@ export interface Life {
   readonly holder?: Starting;
   readonly stopping?: string;
   readonly closing?: boolean;
+  readonly local?: LocalDecision;
   readonly previous?: Decision;
   readonly decision?: Decision;
   readonly approval?: NonNullable<(typeof RegisteredOwed.Type)["approval"]>;
@@ -267,6 +286,12 @@ export const advance = (life: Life, fact: RegisteredFact | Registration): Life =
   if (fact._tag === "started")
     return {
       ...(life.holder ? { holder: life.holder } : {}),
+      ...(life.holder?.role === "root" && !life.holder.restart
+        ? {
+            pids: new Set([...(life.pids ?? []), fact.pid]),
+            ...(life.local ? { local: life.local } : {}),
+          }
+        : {}),
       ...(life.holder?.restart
         ? {
             pids: new Set([...(life.pids ?? []), fact.pid]),
@@ -304,7 +329,7 @@ export const advance = (life: Life, fact: RegisteredFact | Registration): Life =
     }
     if (
       life.started.id !== undefined &&
-      (life.fate._tag !== "down" || life.decision?._tag === "stop")
+      (life.fate._tag !== "down" || life.decision?._tag === "stop" || life.local?._tag === "stop")
     )
       return life;
   }
@@ -312,6 +337,13 @@ export const advance = (life: Life, fact: RegisteredFact | Registration): Life =
     const held = life.decision?._tag === "stop" && life.fate._tag === "down";
     return { ...life, fate: GONE, final: !held };
   }
+  if (fact._tag === "exited" && fact.local && life.holder)
+    return {
+      ...life,
+      holder: fact.local.waits ? { ...life.holder, waits: fact.local.waits } : life.holder,
+      local: fact.local,
+      fate: { _tag: "down", last: fact.pid },
+    };
   if (fact._tag === "exited" && fact.decision)
     return { ...life, decision: fact.decision, fate: { _tag: "down", last: fact.pid } };
   const fate: Fate =
@@ -353,13 +385,45 @@ export const successor = (life: Life) =>
       ? life.decision.next
       : life.approval?.next;
 
+// A reset to the first wait also needs a later step answer. Recovery checks
+// that proof against the journal, which the process stream alone cannot see.
+const validLocal = (life: Life, pid: Pid, decision: LocalDecision) => {
+  const { holder, fate } = life;
+  if (
+    !holder ||
+    holder.restart ||
+    holder.role !== "root" ||
+    holder.id !== decision.id ||
+    holder.version !== decision.version ||
+    fate._tag !== "live" ||
+    fate.pid !== pid ||
+    life.stopping ||
+    (holder.waits && decision.waits && !Equal.equals(holder.waits, decision.waits))
+  )
+    return false;
+  const waits = holder.waits ?? decision.waits;
+  if (!waits) return decision._tag === "stop" && decision.restarts === 0;
+  const count = decision.restarts - (decision._tag === "restart" ? 1 : 0);
+  if (count !== 0 && count !== (life.local?.restarts ?? 0)) return false;
+  if (decision._tag === "stop") return count === waits.length;
+  const wait = waits[count];
+  return (
+    wait !== undefined && decision.due === decision.at + wait && !life.pids?.has(decision.next)
+  );
+};
+
 /** The live admission and the registry check the same binding, including after a cached prefix. */
 export const accepts = (life: Life, fact: RegisteredFact | Registration, name: string): boolean => {
   const { holder } = life;
   if ("process" in fact && fact.process !== name) return false;
   switch (fact._tag) {
     case "starting":
-      return fromIssuer(fact) && holder === undefined && fact.journal === name + "#" + fact.id;
+      return (
+        (!fact.waits || (!fact.restart && fact.role === "root" && fact.version !== undefined)) &&
+        fromIssuer(fact) &&
+        holder === undefined &&
+        fact.journal === name + "#" + fact.id
+      );
     case "answered":
       return (
         Option.isSome(decodeRequest(fact.request)) &&
@@ -368,13 +432,22 @@ export const accepts = (life: Life, fact: RegisteredFact | Registration, name: s
           (fact.answer._tag === "not_started" && holder.id === fact.id))
       );
     case "exited":
-      if (!fact.decision) return !holder?.restart || !fact.down;
+      if (fact.local) return validLocal(life, fact.pid, fact.local);
+      if (!fact.decision) return !(holder?.restart || holder?.waits) || !fact.down;
       return (
         life.fate._tag === "live" &&
         life.fate.pid === fact.pid &&
         validDecision(life, fact.decision)
       );
     case "started":
+      if (
+        holder?.waits &&
+        (life.pids?.has(fact.pid) ||
+          life.fate._tag === "down" ||
+          (life.fate._tag === "owed" &&
+            (life.local?._tag !== "restart" || life.local.next !== fact.pid)))
+      )
+        return false;
       if (holder?.restart && life.started && successor(life) !== fact.pid) return false;
       return (
         holder === undefined ||
