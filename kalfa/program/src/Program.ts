@@ -78,6 +78,13 @@ export {
   type Provider,
 } from "./internal/declaration.ts";
 export { Schema };
+
+/** A safe integer greater than zero. */
+export const PositiveInt = Schema.Int.check(Schema.isGreaterThan(0));
+
+/** Text containing a non-whitespace character. Preserves the text as supplied. */
+export const NonBlankString = Schema.String.check(Schema.isPattern(/\S/u));
+
 export { emit } from "./internal/step.ts";
 export { Service } from "effect/Context";
 export { type Effect, gen } from "effect/Effect";

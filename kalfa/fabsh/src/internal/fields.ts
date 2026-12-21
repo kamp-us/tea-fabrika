@@ -1,4 +1,4 @@
-import { Duration, Option, Result, Schema, SchemaAST } from "effect";
+import { Duration, Option, Predicate, Result, Schema, SchemaAST } from "effect";
 
 import { Value } from "../Syntax.ts";
 import { fault } from "./location.ts";
@@ -124,13 +124,19 @@ export function ordinaryCandidates(
   });
 }
 
+// A type-only brand stays on the schema, not its AST. Keep the declared field
+// when it has the expected type, including through a union of object variants.
+export const declaredField = (value: unknown, type: SchemaAST.AST): value is Field =>
+  Schema.isSchema(value) && value.ast === type;
+
 export function inputFields(schema: Field): ReadonlyMap<string, Field> | undefined {
   const ast = SchemaAST.toType(schema.ast);
   if (!SchemaAST.isObjects(ast) || ast.indexSignatures.length !== 0) return undefined;
   const fields = new Map<string, Field>();
   for (const { name, type } of ast.propertySignatures) {
     if (typeof name !== "string") return undefined;
-    fields.set(name, Schema.make<Field>(type));
+    const original = "fields" in schema && Predicate.isObject(schema.fields) && schema.fields[name];
+    fields.set(name, declaredField(original, type) ? original : Schema.make<Field>(type));
   }
   return fields;
 }

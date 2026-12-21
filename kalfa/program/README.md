@@ -73,6 +73,10 @@ A program that can import only this package can reach Effect's schema module as 
 `Context.Service` as `Program.Service` and `Effect.gen` as `Program.gen`.
 `Program.Setup<typeof declaration>` describes the callbacks for that declaration.
 
+Two programs can share the same field check by using `Program.PositiveInt` for a safe integer greater
+than zero or `Program.NonBlankString` for text containing a non-whitespace character. Both keep the
+supplied value unchanged.
+
 ## Install
 
 ```sh
