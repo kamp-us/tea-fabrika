@@ -13,7 +13,7 @@ pnpm --dir kalfa/os run build:mini
 (cd kalfa/os/dist/mini && find . -type f | LC_ALL=C sort | xargs shasum -a 256 | shasum -a 256)
 ```
 
-The tested source revision was `28d4e66a146d7ebe621ace3799ceea7c43428852`. The digest of its sorted file checksums was `16d3adfd3ed28c6021640c61f56ae938dcc5aaeab4a805687e13e110cb49c007`. Record both values again for a new revision.
+The tested source revision was `c56adc1596d1d6db44912da85e91ffaf4363318f`. The digest of its sorted file checksums was `b12521322bc62d6e5c91a21b22b232118b78e855d58a274ef4d9f15bc4f4b765`. Record both values again for a new revision.
 
 Copy the entire `kalfa/os/dist/mini` directory over a trusted channel to a fresh directory on each host. It includes the command, package metadata and the WebSocket library. Each machine needs Node 26.13.0. From inside that directory, outside the checkout, run
 
