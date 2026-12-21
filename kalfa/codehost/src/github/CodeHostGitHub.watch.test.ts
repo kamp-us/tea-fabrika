@@ -1,7 +1,7 @@
 // The watch laws on GitHub: the shared ones, over a fake GitHub that answers from cells and polls at a drawn interval, and the laws of a
 // polled watch, CW9 and CW10, which count the requests the layer sends while the test clock moves. No law reaches real GitHub.
 import { expect, it } from "@effect/vitest";
-import { Arbitrary, DateTime, Duration, Effect, Fiber, Option, Result, Stream } from "effect";
+import { Arbitrary, DateTime, Duration, Effect, Option, Result, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
 import type * as Check from "../Check.ts";
