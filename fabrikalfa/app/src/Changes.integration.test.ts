@@ -417,53 +417,53 @@ it.effect.prop(
   depth,
 );
 
-it.effect.prop(
-  "A1 a request the host cannot hold is refused once under its asker, not left waiting, and writes nothing",
-  {
-    first: chain,
-    job: Arbitrary.schema(word),
-    bad: Arbitrary.schema(Schema.Literals(["base", "branch", "target", "repository"])),
-  },
-  ({ first, job, bad }) =>
-    Effect.gen(function* () {
-      const f = yield* scene;
-      const app = yield* f.open("caller");
-      const { to, target } = yield* app.start(
-        "one",
-        bad === "branch" ? "a..b" : "fabrikalfa/" + job,
-        {
-          ...(bad === "target" ? { target: "a..b" } : {}),
-          ...(bad === "repository" ? { path: "local/other" } : {}),
-        },
-      );
-      const asker = { job, turn: "turn" };
-      const data = {
-        ...asker,
-        base: bad === "base" ? job : f.root,
-        title: "title",
-        description: "",
-        commits: commitsOf("first", first),
-      };
-      expect((yield* app.submit(to, "d1", { _tag: "propose", data }))._tag).toBe("accepted");
-      const why = bad === "repository" ? "denied" : "host";
-      expect(yield* app.events(target, 1)).toEqual([
-        {
-          event: {
-            _tag: "event",
-            name: "refused",
-            data: { ...asker, request: "d1", why, head: null },
+for (const bad of ["base", "branch", "target", "repository"] as const)
+  it.effect.prop(
+    `A1 a request the host cannot hold is refused once under its asker, not left waiting, and writes nothing (${bad})`,
+    {
+      first: chain,
+      job: Arbitrary.schema(word),
+    },
+    ({ first, job }) =>
+      Effect.gen(function* () {
+        const f = yield* scene;
+        const app = yield* f.open("caller");
+        const { to, target } = yield* app.start(
+          "one",
+          bad === "branch" ? "a..b" : "fabrikalfa/" + job,
+          {
+            ...(bad === "target" ? { target: "a..b" } : {}),
+            ...(bad === "repository" ? { path: "local/other" } : {}),
           },
-          identity: { _tag: "stamped", senders: [f.caller] },
-        },
-      ]);
-      expect(f.writes()).toBe(0);
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(Layer.merge(NodeServices.layer, Digest.layerWebCrypto)),
-      TestClock.withLive,
-    ),
-  { arbitrary: { ...depth.arbitrary, runs: runsFor({ fast: 6, full: 12 }) } },
-);
+        );
+        const asker = { job, turn: "turn" };
+        const data = {
+          ...asker,
+          base: bad === "base" ? job : f.root,
+          title: "title",
+          description: "",
+          commits: commitsOf("first", first),
+        };
+        expect((yield* app.submit(to, "d1", { _tag: "propose", data }))._tag).toBe("accepted");
+        const why = bad === "repository" ? "denied" : "host";
+        expect(yield* app.events(target, 1)).toEqual([
+          {
+            event: {
+              _tag: "event",
+              name: "refused",
+              data: { ...asker, request: "d1", why, head: null },
+            },
+            identity: { _tag: "stamped", senders: [f.caller] },
+          },
+        ]);
+        expect(f.writes()).toBe(0);
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(Layer.merge(NodeServices.layer, Digest.layerWebCrypto)),
+        TestClock.withLive,
+      ),
+    { arbitrary: { ...depth.arbitrary, runs: runsFor({ fast: 3, full: 6 }) } },
+  );
 
 it.live(
   "A3 scenario: killed after the branch, after a later commit and after the open, a publish still makes one change with one patch set",
