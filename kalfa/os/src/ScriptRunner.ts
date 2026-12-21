@@ -157,7 +157,7 @@ const committed = Effect.gen(function* () {
 type Verdict = "ready" | "waiting" | "refused";
 
 /** Resolve every role this launch's uses leave to its caller. A replacement that serves them is ready. */
-export const check = Effect.fnUntraced(function* (
+const check = Effect.fnUntraced(function* (
   launch: typeof Launch.Type,
   uses: ReadonlyArray<Traced>,
   metadata: Program.Metadata,

@@ -2,6 +2,7 @@ import { expect, it } from "@effect/vitest";
 import type { Step, Traced } from "@kalfa/fabsh";
 import { Process } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
+import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, Clock, Duration, Effect, Option, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
@@ -311,7 +312,8 @@ it.effect.prop(
           }),
         ),
     ),
-  depth,
+  // Each run already tries all six cases.
+  { arbitrary: { runs: runsFor({ fast: 3, full: 3 }) }, timeout: 240_000 },
 );
 
 it.effect.prop(

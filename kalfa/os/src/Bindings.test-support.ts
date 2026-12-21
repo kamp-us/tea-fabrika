@@ -76,7 +76,7 @@ push as p`;
 export const slots = { a: 0, b: 1, p1: 2, p2: 3, i1: 4, i2: 5 } as const;
 export const inputs = { p1: "one", p2: "two", i1: "three", i2: "four" } as const;
 
-export interface Options {
+interface Options {
   readonly wait?: Duration.Duration;
   readonly recheck?: Duration.Duration;
   /** Runs before a runner sends an action, with the target's name. */
@@ -88,7 +88,7 @@ export interface Options {
   };
 }
 
-export interface Call {
+interface Call {
   readonly to: string;
   readonly id: string;
   readonly n: number;
