@@ -1,0 +1,252 @@
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import {
+  chmod,
+  copyFile,
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rm,
+  symlink,
+  unlink,
+  writeFile,
+} from "node:fs/promises";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createInterface } from "node:readline";
+
+import { expect, it } from "@effect/vitest";
+import { Schema } from "effect";
+
+// Only the harness sees this file. The normal installed command has no fault controls.
+const preload = `
+import dns from "node:dns";
+import {WebSocket} from "ws";
+const lookup=dns.lookup;
+let dropped=false;
+dns.lookup=(host,...args)=>{
+  if(!["mini.local","127.0.0.1"].includes(host)) throw Error("unexpected network");
+  if(dropped) return queueMicrotask(()=>args.at(-1)(Object.assign(Error(),{code:"ENOTFOUND"})));
+  return lookup("127.0.0.1",...args);
+};
+const send=WebSocket.prototype.send;
+WebSocket.prototype.send=function(frame,...args){
+  const body=JSON.parse(frame.toString());
+  if(process.env.DROP && !dropped && body.params?.value?.op?._tag==="complete"){
+    dropped=true;
+    process.stdout.write('{"state":"dropped"}\\n');
+    return this.close(1000);
+  }
+  return send.call(this,frame,...args);
+};
+`;
+const decode = Schema.decodeUnknownSync(
+  Schema.fromJsonString(
+    Schema.Struct({
+      state: Schema.String,
+      receipt: Schema.optionalKey(Schema.Json),
+      issuer: Schema.optionalKey(Schema.String),
+      target: Schema.optionalKey(Schema.String),
+      actions: Schema.optionalKey(Schema.Int),
+      admissions: Schema.optionalKey(Schema.Int),
+    }),
+  ),
+);
+it("P6 scenario: installed mini and receivers reopen after a lost completion and enforce live removal", async () => {
+  const temp = await realpath(await mkdtemp(join(tmpdir(), "mini-")));
+  const install = join(temp, "install");
+  const mapper = join(install, "lookup.mjs");
+  const homes = ["mini", "a", "b", "copy"].map((name) => join(temp, name));
+  const [mini, a, b, copy] = [homes[0]!, homes[1]!, homes[2]!, homes[3]!] as const;
+  const children = new Set<ReturnType<typeof spawn>>();
+  const transfer = async (from: string, to: string, ...files: string[]) => {
+    for (const file of files) await copyFile(join(from, file + ".json"), join(to, file + ".json"));
+  };
+  const run = (cwd: string, args: string, drop = false) => {
+    const child = spawn(
+      process.execPath,
+      ["--import", mapper, join(install, "kalfa"), ...args.split(" ")],
+      { cwd, env: { HOME: cwd, ...(drop ? { DROP: "yes" } : {}) } },
+    );
+    children.add(child);
+    const ended = once(child, "close").then(([code]) => {
+      children.delete(child);
+      return code;
+    });
+    let output = "";
+    child.stderr.on("data", (data) => {
+      output += data;
+    });
+    const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+    const next = async () => {
+      const line = await lines.next();
+      if (line.done) throw Error("No reply for " + args + " (exit " + String(await ended) + ")");
+      output += line.value;
+      return decode(line.value);
+    };
+    const ask = async (command: string, state: string) => {
+      if (command) child.stdin.write(command + "\n");
+      const result = await next();
+      expect(result.state, command || args).toBe(state);
+      return result;
+    };
+    const close = async (code = 0) => {
+      child.stdin.end();
+      expect(await ended, args).toBe(code);
+      expect(/sentinel|PRIVATE KEY|ed25519:|signature|words/u.test(output)).toBe(false);
+    };
+    const stop = async () => {
+      await ask("stop", "stopped");
+      await close();
+    };
+    return { ask, close, stop };
+  };
+  const step = async (cwd: string, args: string, ok = true) => {
+    const child = run(cwd, args);
+    await child.ask("", ok ? "saved" : "refused");
+    await child.close(ok ? 0 : 1);
+  };
+  const init = (port: number) => "mini init mini.local 127.0.0.1 " + port;
+  const listener = createServer();
+  try {
+    await Promise.all(homes.map((path) => mkdir(path, { mode: 0o700 })));
+    const builder = spawn(process.execPath, ["src/build-mini.ts", install], {
+      cwd: join(import.meta.dirname, ".."),
+      stdio: "inherit",
+    });
+    expect((await once(builder, "close"))[0]).toBe(0);
+    await writeFile(mapper, preload);
+    listener.listen(0, "127.0.0.1");
+    await once(listener, "listening");
+    const address = listener.address();
+    if (!address || typeof address === "string") throw Error("Missing port");
+    const port = address.port;
+    await step(mini, init(port));
+    const project = await readFile(join(mini, "project.json"), "utf8");
+    await step(mini, init(port));
+    expect((await readFile(join(mini, "project.json"), "utf8")) === project).toBe(true);
+    await step(mini, init(port === 65535 ? 1 : port + 1), false);
+    await transfer(mini, b, "project");
+    await transfer(mini, a, "project");
+    await chmod(b, 0o755);
+    await step(b, "mini candidate project.json", false);
+    await chmod(b, 0o700);
+    await step(b, "mini candidate project.json");
+    await transfer(b, a, "candidate");
+    await step(a, "mini invite project.json candidate.json");
+    await transfer(a, b, "invitation");
+    await transfer(a, mini, "invitation");
+    await step(b, "mini accept invitation.json");
+    await transfer(b, a, "answer");
+    await transfer(b, mini, "answer");
+    await step(a, "mini finish answer.json");
+    await transfer(a, mini, "members");
+    const serve = "mini serve invitation.json answer.json members.json";
+    await step(mini, serve, false);
+    listener.close();
+    await once(listener, "close");
+    let projectHost = run(mini, serve);
+    await projectHost.ask("", "ready");
+    await step(mini, "mini serve", false);
+    for (const home of [a, b, copy]) await transfer(mini, home, "connection");
+    const up = "up connection.json";
+    await step(copy, up, false);
+    await symlink(join(a, "connection.json"), join(a, "bad.json"));
+    await step(a, "up bad.json", false);
+    let left = run(a, up);
+    let right = run(b, up, true);
+    const first = await left.ask("", "ready");
+    const second = await right.ask("", "ready");
+    expect(first.issuer).toBeDefined();
+    expect(first.issuer).not.toBe(second.issuer);
+    expect(first.target).not.toBe(second.target);
+    await step(a, up, false);
+    await left.ask("export", "saved");
+    await right.ask("export", "saved");
+    await transfer(a, mini, "a");
+    await transfer(b, mini, "b");
+    await projectHost.ask("pair a.json b.json", "saved");
+    await transfer(mini, a, "for-a");
+    await transfer(mini, b, "for-b");
+    await left.ask("peer for-a.json", "saved");
+    await right.ask("peer for-b.json", "saved");
+    await right.ask("offline", "offline");
+    await left.ask("send r42 remote", "waiting");
+    await left.ask("sync", "synced");
+    await left.ask("status r42", "waiting");
+    await projectHost.ask("forward a r42", "waiting");
+    await right.ask("edit b1 local", "accepted");
+    const inspect = async (child: typeof right, local: string) => {
+      for (;;) {
+        const seen = await child.ask("inspect " + local, "accepted");
+        if (seen.actions) return seen;
+      }
+    };
+    expect(await inspect(right, "b1")).toMatchObject({
+      admissions: 1,
+      actions: 1,
+      issuer: second.issuer,
+    });
+    await right.ask("online", "online");
+    await right.ask("", "dropped");
+    const original = await inspect(right, "r42");
+    expect(original).toMatchObject({
+      admissions: 1,
+      actions: 1,
+      issuer: first.issuer,
+      target: second.target,
+    });
+    expect(original.receipt).toBeDefined();
+    await projectHost.ask("forward a r42", "waiting");
+    await left.stop();
+    await right.stop();
+    await projectHost.stop();
+    for (const home of [a, b]) await unlink(join(home, "connection.json"));
+    projectHost = run(mini, "mini serve");
+    await projectHost.ask("", "ready");
+    right = run(b, "up");
+    expect(await right.ask("", "ready")).toEqual(second);
+    await right.ask("sync", "synced");
+    left = run(a, "up");
+    expect(await left.ask("", "ready")).toEqual(first);
+    await left.ask("sync", "synced");
+    for (const seen of [
+      await projectHost.ask("forward a r42", "accepted"),
+      await left.ask("send r42 remote", "accepted"),
+      await left.ask("status r42", "accepted"),
+    ])
+      expect(seen.receipt).toEqual(original.receipt);
+    expect(await inspect(right, "r42")).toEqual(original);
+    await left.ask("send r42 changed", "refused");
+    await left.ask("sentinel", "refused");
+    await right.ask("send r42 reverse", "waiting");
+    await right.ask("sync", "synced");
+    await left.ask("sync", "synced");
+    await right.ask("sync", "synced");
+    const reverse = await inspect(left, "r42");
+    expect(reverse).toMatchObject({
+      actions: 1,
+      admissions: 1,
+      issuer: second.issuer,
+      target: first.target,
+    });
+    expect((await right.ask("status r42", "accepted")).receipt).toEqual(reverse.receipt);
+    await left.ask("revoke-self", "saved");
+    await transfer(a, mini, "remove");
+    await projectHost.ask("apply remove.json", "revoked");
+    await left.ask("send r43 refused", "refused");
+    await projectHost.ask("forward a r43", "absent");
+    await right.ask("sync", "synced");
+    await left.stop();
+    await step(a, "up", false);
+    await right.close();
+    await projectHost.stop();
+  } finally {
+    listener.close();
+    for (const child of children) child.stdin?.end();
+    await Promise.all([...children].map((child) => once(child, "close")));
+    await rm(temp, { recursive: true, force: true });
+  }
+});
