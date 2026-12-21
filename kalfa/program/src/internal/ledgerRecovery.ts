@@ -1,42 +1,17 @@
 import { type RemoteLedger, Revision } from "@kalfa/ledger";
-import { Context, Effect, Equal, Exit, Option, Result, Schema, Stream } from "effect";
+import { Context, Effect, Exit, Option, Result, Schema, Stream } from "effect";
 
 import type { Any } from "../Program.ts";
+import { argumentsOf } from "./arguments.ts";
 import { keepOnExhaustion, type Registrations, type Starting } from "./facts.ts";
 import { factsIn, unavailable } from "./ledgerFacts.ts";
 import { runnableOf } from "./parts.ts";
 import { buildOf, notStarted, type Saved, type Installation } from "./registry.ts";
 import { type Id, Name, type Place } from "./schemas.ts";
 import { Writer } from "./self.ts";
-import { withoutStep } from "./step.ts";
 import { PROCESSES } from "./streams.ts";
 
 const invalid = (reason: string) => Effect.die(new Error(reason));
-
-export const argumentsOf = Effect.fnUntraced(function* (start: Starting, program: object) {
-  const { parts } = runnableOf(program);
-  const hasArgs = Object.hasOwn(start, "args");
-  if (hasArgs !== (parts.args !== undefined)) return yield* invalid("missing or unexpected args");
-  const args =
-    parts.args === undefined
-      ? undefined
-      : yield* Schema.decodeUnknownEffect(Schema.toCodecJson(parts.args), {
-          onExcessProperty: "error",
-        })(start.args).pipe(Effect.updateContext(withoutStep), Effect.orDie);
-  // A permissive decoder can turn malformed text into a different value (for example NaN).
-  // Require the wire form this exact program would have recorded.
-  if (parts.args !== undefined) {
-    const wire = yield* Schema.encodeUnknownEffect(Schema.toCodecJson(parts.args))(args).pipe(
-      Effect.updateContext(withoutStep),
-      Effect.orDie,
-    );
-    if (!Equal.equals(wire, start.args)) return yield* invalid("invalid argument encoding");
-  }
-  if (parts.checkArgs)
-    yield* Effect.fromResult(parts.checkArgs(args, hasArgs ? 1 : 0)).pipe(Effect.orDie);
-  if (parts.prepare) yield* parts.prepare({ args, hasArgs }).pipe(Effect.orDie);
-  return args;
-});
 
 const requestOf = Schema.decodeUnknownSync(
   Schema.fromJsonString(Schema.Tuple([Schema.String, Schema.String])),

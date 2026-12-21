@@ -1,14 +1,13 @@
 import { isLoggedStore, logLedger } from "@demlik/tea";
-import type { Entry } from "@kalfa/ledger";
 import { type Context, Effect, Equal, Exit, Schema } from "effect";
 
 import type { Opened } from "../Journal.ts";
 import { addressed, forReader } from "./addressed.ts";
+import { argumentsOf } from "./arguments.ts";
 import { type Fields, isFinal } from "./declaration.ts";
 import { definitionsOf, replyOf } from "./deferred.ts";
 import type { Starting } from "./facts.ts";
 import { logOf, storeFor } from "./journal.ts";
-import { argumentsOf } from "./ledgerRecovery.ts";
 import { cursorOf, type Model } from "./machine.ts";
 import { messagesOf, type Parts, runnableOf } from "./parts.ts";
 import type { Id, Name, Pid } from "./schemas.ts";
@@ -31,11 +30,17 @@ export interface Turn {
     model: Model,
   ) => Effect.Effect<Replacement | undefined, never, unknown>;
 }
+interface InboxEntry {
+  readonly revision: number;
+  readonly position: number;
+  readonly type: string;
+  readonly body: Schema.Json;
+}
 interface Check {
   readonly current: () => boolean;
   readonly pid: Pid;
   readonly open: { readonly count: number; readonly id: string };
-  readonly fits: (entries: readonly Entry[], first: number) => Effect.Effect<boolean>;
+  readonly fits: (entries: readonly InboxEntry[], first: number) => Effect.Effect<boolean>;
 }
 export interface Change {
   readonly name: Name;
@@ -65,7 +70,7 @@ const fits = Effect.fnUntraced(function* (
   b: Parts,
   opened: Opened,
   model: Model,
-  entries: readonly Entry[],
+  entries: readonly InboxEntry[],
   first: number,
   id: Id,
 ) {
@@ -125,7 +130,7 @@ export const turn = Effect.fnUntraced(function* (
   const restore = argumentsOf(start, change.program).pipe(Effect.provideContext(providers));
   const runtime = yield* Effect.context<unknown>();
   let replacement: Replacement | undefined;
-  const check = Effect.fnUntraced(function* (entries: readonly Entry[], first: number) {
+  const check = Effect.fnUntraced(function* (entries: readonly InboxEntry[], first: number) {
     const checked = yield* Effect.exit(
       Effect.gen(function* () {
         const args = yield* restore;
