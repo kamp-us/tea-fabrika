@@ -20,7 +20,11 @@ const rotateTypes = (project: Ids.ProjectId, key: Ids.KeyId, signed: Signed) => 
       sentBy?: Sender,
     ) => Effect.Effect<Ids.Revision, ChangeRefused | IdentityUnavailable>
   >();
-  expectTypeOf<Kept["sentBy"]>().toEqualTypeOf<Sender | undefined>();
+  expectTypeOf<Kept["sentBy"]>().toEqualTypeOf<
+    | Sender
+    | { readonly _tag: "hands"; readonly key: Ids.KeyId; readonly actsFor: Ids.HumanId }
+    | undefined
+  >();
   expectTypeOf<keyof typeof Change.Rotated.Type>().toEqualTypeOf<
     "_tag" | "project" | "key" | "next"
   >();
@@ -35,7 +39,7 @@ const rotateTypes = (project: Ids.ProjectId, key: Ids.KeyId, signed: Signed) => 
   return [unstamped, noNext, keyStamp];
 };
 
-it("Y7 type: submit takes a signed change and an optional Sender and answers a Revision or ChangeRefused or IdentityUnavailable, a kept change's stamp is a Sender or nothing, and a rotated has exactly its tag, project, key and next", () => {
+it("Y7 type: submit takes a signed change and an optional Sender and answers a Revision or ChangeRefused or IdentityUnavailable, a kept change's stamp is a Sender, a historical hands stamp or nothing, and a rotated has exactly its tag, project, key and next", () => {
   // These compile-time laws need tsc, which the lead runs after build.
   expectTypeOf(rotateTypes).toBeFunction();
 });

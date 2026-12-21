@@ -36,7 +36,7 @@ const Named = Schema.Struct({ id: AgentId, name: AgentName });
 export const Granted = Schema.TaggedStruct("granted", {
   project: ProjectId,
   key: KeyId,
-  kind: Schema.Literals(["human", "window", "agent", "hands", "command"]),
+  kind: Schema.Literals(["human", "window", "agent", "computer", "command"]),
   agent: Schema.optionalKey(Named),
   invite: Schema.optionalKey(KeyId),
 }).check(
@@ -180,3 +180,25 @@ export const read = (body: string): Result.Result<Change, "NotAChange"> =>
       () => "NotAChange" as const,
     ),
   );
+
+// Only the log can carry the former kind. Read the original canonical bytes and
+// retain its own tag so a replay cannot grant a computer sign-in.
+const oldKind = Schema.Literal("hands");
+const previous = Schema.fromJsonString(
+  Schema.Union([
+    Schema.Struct({ ...Granted.fields, kind: oldKind }).check(
+      Schema.makeFilter((grant) => grant.agent === undefined),
+    ),
+    Schema.Struct({ ...Invited.fields, brings: Schema.TaggedStruct("ownKey", { kind: oldKind }) }),
+    Schema.Struct({ ...Accepted.fields, kind: oldKind }),
+  ]),
+);
+export type KeptChange = Change | typeof previous.Type;
+export const historical = (body: string) => body.includes('"kind":"hands"');
+export const readKept = (body: string): Result.Result<KeptChange, "NotAChange"> => {
+  if (!historical(body)) return read(body);
+  const old = Schema.decodeUnknownResult(previous)(body, { onExcessProperty: "error" });
+  return Result.isSuccess(old) && Schema.encodeSync(previous)(old.success) + "\n" === body
+    ? Result.succeed(old.success)
+    : Result.fail("NotAChange");
+};

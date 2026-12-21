@@ -159,7 +159,7 @@ const stampFor = (item: Submitted, index: number): Sender | undefined => {
     case 0:
       return Sender.cases.window.make({ key, actsFor });
     case 1:
-      return Sender.cases.hands.make({ key, actsFor });
+      return Sender.cases.computer.make({ key, actsFor });
     case 2:
       return Sender.cases.command.make({ key, actsFor });
     case 3:
@@ -953,7 +953,7 @@ const changeLaws = <E>(subject: Subject<E>, options: SuiteOptions): void => {
           "a sheet",
         ).toBe("refused SheetCarried");
         expect(
-          answered(yield* submit(accept(V.FRESH, V.O, "hands", undefined))),
+          answered(yield* submit(accept(V.FRESH, V.O, "computer", undefined))),
           "another kind",
         ).toBe("refused WrongKind");
         expect((yield* log.read(rev(0))).length, "each keeps nothing").toBe(length);

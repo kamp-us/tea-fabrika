@@ -106,6 +106,7 @@ export const fixture = Effect.fnUntraced(function* (
   );
   const host = yield* login(install);
   const invite = yield* key("invite");
+  const recovery = yield* key("sheet");
   yield* submit(
     Change.Invited.make({
       project,
@@ -115,11 +116,7 @@ export const fixture = Effect.fnUntraced(function* (
     }),
   );
   yield* members.submit(
-    yield* Signed.accept(
-      { project, kind: "human", sheet: (yield* key("sheet")).key },
-      other,
-      invite,
-    ),
+    yield* Signed.accept({ project, kind: "human", sheet: recovery.key }, other, invite),
   );
   yield* submit(
     Change.Granted.make({ project, key: other.key, kind: "human", invite: invite.key }),
@@ -187,6 +184,12 @@ export const fixture = Effect.fnUntraced(function* (
     return Sender.cases.agent.make({ ...agent, actsFor: member });
   });
   return {
+    device,
+    other,
+    members,
+    submit,
+    recovery,
+    key,
     project,
     computer,
     owner,

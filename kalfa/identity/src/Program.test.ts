@@ -41,7 +41,7 @@ it.effect.prop(
     Effect.gen(function* () {
       const actsFor = HumanId.make(word);
       const window = { _tag: "window", key: first.key, actsFor } as const;
-      const hands = { _tag: "hands", key: second.key, actsFor } as const;
+      const computer = { _tag: "computer", key: second.key, actsFor } as const;
       const agent = {
         _tag: "agent",
         id: AgentId.make(word),
@@ -50,13 +50,8 @@ it.effect.prop(
       } as const;
       const keyed = { ...agent, id: AgentId.make("k" + word), key: second.key };
       const connection = command(author.key, word);
-      const clients = [window, hands, agent, keyed, connection];
-      const saved = (senders: ReadonlyArray<Sender>) =>
-        stamped(
-          ...senders.map((sender) =>
-            sender._tag === "hands" ? { ...sender, _tag: "computer" } : sender,
-          ),
-        );
+      const clients = [window, computer, agent, keyed, connection];
+      const saved = (senders: ReadonlyArray<Sender>) => stamped(...senders);
       const other = stamped(command(first.key, "b" + word));
       for (const sender of clients) {
         expect(yield* read({ other, identity: saved([sender]) })).toStrictEqual([sender]);
@@ -64,7 +59,7 @@ it.effect.prop(
 
       const event = [
         window,
-        hands,
+        computer,
         agent,
         window,
         ...middle.map((n) => clients[n] ?? window),

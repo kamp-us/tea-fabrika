@@ -169,11 +169,11 @@ yield *
 An invite is a one-time key pair. The project knows its public key as the invite's id; the link the app makes holds its private half,
 and that half signs one thing, the accept text. It brings one of three things:
 
-| `brings`                                                   | What the grant does                                                                                                                                                                           |
-| ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `newHuman`                                                 | the human named in the invite joins, with the accepting key (kind `human`) and its sheet                                                                                                      |
-| `sameHuman`                                                | the human starts over: every key of theirs that is in, of every kind, the sheet included, goes to `startedOver`, and the new key and sheet come in; the human keeps their id and gains a join |
-| `ownKey` (`kind`: `human`, `window`, `hands` or `command`) | one more key of the inviter's own human comes in; nothing goes out, no sheet, no join                                                                                                         |
+| `brings`                                                      | What the grant does                                                                                                                                                                           |
+| ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `newHuman`                                                    | the human named in the invite joins, with the accepting key (kind `human`) and its sheet                                                                                                      |
+| `sameHuman`                                                   | the human starts over: every key of theirs that is in, of every kind, the sheet included, goes to `startedOver`, and the new key and sheet come in; the human keeps their id and gains a join |
+| `ownKey` (`kind`: `human`, `window`, `computer` or `command`) | one more key of the inviter's own human comes in; nothing goes out, no sheet, no join                                                                                                         |
 
 ```ts
 // 1. A key of kind human makes the invite. The invite key is drawn by the app; its private half goes in the link.
@@ -258,12 +258,12 @@ key: the signature checks against the key the proof names.
 
 `Sender` is a Schema of four kinds, each with `actsFor`, the human it acts for:
 
-| Kind                         | Fields                                                                 |
-| ---------------------------- | ---------------------------------------------------------------------- |
-| `window`, `hands`, `command` | `key`, `actsFor`                                                       |
-| `agent`                      | `id`, `name`, `actsFor`, and `key` for an agent that signs in with one |
+| Kind                            | Fields                                                                 |
+| ------------------------------- | ---------------------------------------------------------------------- |
+| `window`, `computer`, `command` | `key`, `actsFor`                                                       |
+| `agent`                         | `id`, `name`, `actsFor`, and `key` for an agent that signs in with one |
 
-A key of kind `window`, `hands` or `command` acts for its own human, who is the human of the key that granted it. An agent's key gives
+A key of kind `window`, `computer` or `command` acts for its own human, who is the human of the key that granted it. An agent's key gives
 the agent its grant named. `project.sender(key)` gives the same sender `check` gives, without a proof.
 
 Every key above a sender is live: only a key of kind `human` grants, every such key is a root, and a revoke takes out every client key
@@ -390,8 +390,8 @@ The name never changes: a new name reads an empty project. **The entry.** Its ty
 **The Ledger object's sign-in check.** `signIn` is what an app passes the Ledger object's class as `LedgerObject(settings, { ..., signIn })`, so each
 connection to the Ledger signs in against the membership log on that very Ledger. `issue` draws a challenge of 32 random bytes for each connection.
 `check` reads the project through the `RemoteLedger` and runs `SignIn.check`: a sender of a client kind is answered `SignedIn` with its `sender`
-(`LedgerAnswer`); a `hands` sender, an unknown or revoked key, a bad signature and no project yet each get the same `Refused`, which names no reason.
-A `hands` key opens no log at all (decisions 1878 and 1882). A membership log that cannot be read dies, so the connection ends as a failed handler. The
+(`LedgerAnswer`); an unknown or revoked key, a bad signature and no project yet each get the same `Refused`, which names no reason.
+Historical `hands` grants replay but never sign in. A membership log that cannot be read dies, so the connection ends as a failed handler. The
 shape fits the Ledger's `SignIn` as it is; Identity's product files import nothing of the Ledger's transport.
 
 **What each Ledger answer becomes.**
@@ -489,7 +489,7 @@ signs one change that names the old one:
 hands over the sender it stamped there: `membership.submit(rotated, sender)`. Both proofs are in one change: the old key proved
 itself at sign-in, and the new key signs the change.
 
-- **Who may rotate.** Only a key that has a sender: kinds `window`, `agent`, `hands` and `command`, while in. A key of kind `human`,
+- **Who may rotate.** Only a key that has a sender: kinds `window`, `agent`, `computer` and `command`, while in. A key of kind `human`,
   a sheet and a passkey never sign in, so no stamp names them. A device's new id would also orphan every key it granted.
 - **The stamp is matched whole.** It must equal `project.sender(key)` field for field: its kind, key, human, and for an agent its id
   and name. One rule covers a stamp of another key, of the right key with another kind, human or agent name, and a key that is out
@@ -542,7 +542,7 @@ never disagree. The check has three steps, in order:
    project, keyed or summoned, now or before, else `AgentKnown`; its name is not the name of an agent of the signer's human that is
    here, else `NameTaken`. The key comes in with its granter's human, and the agent with it.
 9. A revoke: the key is in the project and in, else `NotIn`; it is not the signer, else `SelfRevoke`; it is not the sheet, else
-   `SheetNotRevoked`. It goes out, and so does every key that is in, of kind `window`, `agent`, `hands` or `command`, that it let in.
+   `SheetNotRevoked`. It goes out, and so does every key that is in, of kind `window`, `agent`, `computer` or `command`, that it let in.
    A key of kind `human` never goes out with another: every device is an equal root. The agents a key summoned leave with it.
 
 10. An invite: the invite key was never used in the project, else `KeyKnown`. A new human is not in the project, else `HumanKnown`;

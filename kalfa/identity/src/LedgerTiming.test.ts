@@ -59,7 +59,7 @@ const history = (): ReadonlyArray<Signed.Signed> => {
   const entries = [
     signedBy(0, Change.Created.make({ project, human, device: key(0).id, sheet: key(1).id })),
   ];
-  const kinds = ["window", "agent", "hands", "command"] as const;
+  const kinds = ["window", "agent", "computer", "command"] as const;
   const clients: Array<number> = [];
   let fresh = 2;
 

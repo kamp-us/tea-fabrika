@@ -51,7 +51,13 @@ const DAY = 86_400_000;
 const refuse = (reason: Reason): Result.Result<never, ChangeRefused> =>
   Result.fail(new ChangeRefused({ reason }));
 
-const CLIENT_KINDS: ReadonlyArray<Kind> = ["window", "agent", "hands", "command"];
+const CLIENT_KINDS: ReadonlyArray<Key["kind"]> = [
+  "window",
+  "agent",
+  "hands",
+  "computer",
+  "command",
+];
 
 const signs = (signed: Signed): boolean =>
   verifies(signed.signature, encoder.encode(signed.body), publicKey(signed.key));
@@ -120,11 +126,11 @@ const sameAccount = (one: OutsideAccount, other: OutsideAccount): boolean =>
 
 const isIn = (key: Key): boolean => State.guards.in(key.state);
 
-type Accepted = typeof Change.Accepted.Type;
+type Accepted = Extract<Change.KeptChange, { _tag: "accepted" }>;
 
-type Granted = typeof Change.Granted.Type;
+type Granted = Extract<Change.KeptChange, { _tag: "granted" }>;
 
-type Invited = typeof Change.Invited.Type;
+type Invited = Extract<Change.KeptChange, { _tag: "invited" }>;
 
 type Added = typeof Change.Added.Type;
 
@@ -187,7 +193,7 @@ export class Project {
 
   /** The project a signed `created` starts: its human, the device key of kind `human` and the sheet's key of kind `recovery`. */
   static created(signed: Signed): Result.Result<Project, ChangeRefused> {
-    const read = Change.read(signed.body);
+    const read = Change.readKept(signed.body);
 
     if (Result.isFailure(read)) {
       return refuse("NotAChange");
@@ -195,7 +201,7 @@ export class Project {
 
     const change = read.success;
 
-    if (!Change.Change.guards.created(change)) {
+    if (change._tag !== "created") {
       return refuse("NotCreated");
     }
 
@@ -232,7 +238,7 @@ export class Project {
 
     if (signer === undefined) {
       // Only a change that brings its own new key is signed by a key the project does not have: an accept, and a rotate.
-      const read = Change.read(signed.body);
+      const read = Change.readKept(signed.body);
 
       if (Result.isFailure(read)) {
         return refuse("UnknownKey");
@@ -256,7 +262,7 @@ export class Project {
       return refuse("BadSignature");
     }
 
-    const read = Change.read(signed.body);
+    const read = Change.readKept(signed.body);
 
     if (Result.isFailure(read)) {
       return refuse("NotAChange");
@@ -268,17 +274,17 @@ export class Project {
       return refuse("OtherProject");
     }
 
-    if (Change.Change.guards.created(change)) {
+    if (change._tag === "created") {
       return refuse("AlreadyCreated");
     }
 
     // The accepting key and the next key are new: a key of the project never signs the change that brings it.
-    if (Change.Change.guards.accepted(change) || Change.Change.guards.rotated(change)) {
+    if (change._tag === "accepted" || change._tag === "rotated") {
       return refuse("KeyKnown");
     }
 
     // The signer's kind picks the path: a sheet recovers, a key of kind human brings a new sheet.
-    if (Change.Change.guards.added(change)) {
+    if (change._tag === "added") {
       switch (signer.kind) {
         case "recovery":
           return this.#recover(signer, change);
@@ -322,7 +328,7 @@ export class Project {
   }
 
   /**
-   * The sender a key signs in as: none unless the key is in and of a client kind. A window, hands or command key is that case with its human; an agent's key
+   * The sender a key signs in as: none unless the key is in and of a client kind. A window, computer or command key is that case with its human; an agent's key
    * is its agent.
    */
   sender(id: KeyId): Option.Option<Sender> {
@@ -331,7 +337,7 @@ export class Project {
       Option.flatMap((key) => {
         switch (key.kind) {
           case "window":
-          case "hands":
+          case "computer":
           case "command":
             return Option.some(Sender.cases[key.kind].make({ key: key.id, actsFor: key.human }));
           case "agent":
@@ -344,6 +350,7 @@ export class Project {
               }),
             );
           case "human":
+          case "hands":
           case "passkey":
           case "recovery":
             return Option.none();
@@ -562,7 +569,9 @@ export class Project {
 
     if (
       old === undefined ||
-      !Option.exists(this.sender(old.id), (now) => Equal.equals(now, stamp))
+      !(old.kind === "hands"
+        ? isIn(old) && stamp._tag === "hands" && old.id === stamp.key && old.human === stamp.actsFor
+        : Option.exists(this.sender(old.id), (now) => Equal.equals(now, stamp)))
     ) {
       return refuse("OtherSender");
     }
