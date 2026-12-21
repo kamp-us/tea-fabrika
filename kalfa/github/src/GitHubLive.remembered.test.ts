@@ -206,7 +206,8 @@ it.effect.prop(
 // R2. Plants: give back the earlier decoded value (the counted decode runs once, and the refusing Schema succeeds); decode the
 // 304's empty body (every JSON read fails); report the stored status as 200 when it was 204 (the 204 route refuses it); drop the
 // stored `link` (the second traversal stops at page 1); give a remembered 204 as a 200 (the body-less route decodes ""); ignore a `link` the 304 sent (the fourth traversal never reaches the new
-// tail); take the 304's `content-length` (the reply's header is 0).
+// tail); take the 304's `content-length` (the reply's header is 0); freshen a late 304 from the headers its send took, not the
+// current entry's (the race row's late read and the read after it get the old `link`).
 it.effect.prop(
   "R2 a paired 304 reads exactly as a fresh 2xx with the remembered body would: same value or refusal, same status checks, same link paging",
   { draw: draws },
@@ -369,6 +370,46 @@ it.effect.prop(
       });
       expect(second.headers["content-length"]).toBe(first.headers["content-length"]);
       expect(third.headers).toMatchObject({ "x-ratelimit-remaining": "8", link: newLink });
+
+      // (k) Two sends of the same stored answer out at once: the one answered first freshens the entry, so the late one starts
+      // from the entry's newer headers, not the ones it took, and the table keeps them.
+      const waiting = yield* Deferred.make<void>();
+      const complete = yield* Deferred.make<Response>();
+      const racing = yield* remembering(
+        Effect.gen(function* () {
+          yield* send(request);
+
+          const held = yield* Effect.forkChild(send(request));
+
+          yield* Deferred.await(waiting);
+
+          const answered = yield* send(request);
+
+          yield* Deferred.succeed(complete, unchanged());
+
+          const late = yield* Fiber.join(held);
+          const after = yield* send(request);
+
+          return [answered, late, after] as const;
+        }),
+        (_seen, index) =>
+          index === 1
+            ? Effect.runPromise(
+                Deferred.succeed(waiting, undefined).pipe(Effect.andThen(Deferred.await(complete))),
+              )
+            : index === 0
+              ? saved(body, tag, { link })
+              : index === 2
+                ? unchanged({ link: newLink })
+                : unchanged(),
+      );
+
+      expect(validators(racing.seen)).toEqual([undefined, tag, tag, tag]);
+      expect(readValues(racing).map((each) => [each.remembered, each.headers.link])).toEqual([
+        [true, newLink],
+        [true, newLink],
+        [true, newLink],
+      ]);
 
       // (f) Pages: each page has its own tag; a 304 with no link keeps the stored one; a 304 with a changed link is followed.
       const { pages, size } = draw;
