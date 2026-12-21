@@ -1,9 +1,11 @@
 /** A single project or personal computer, for the lifetime of the caller's scope. */
+import { dirname } from "node:path";
+
 import { Sender } from "@kalfa/identity";
 import { Door, StartRefused, Target } from "@kalfa/kernel";
 import { defaults, EntryId, Ledger, RemoteLedger } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
-import { type Journal, Process, type Program, type Supervisor } from "@kalfa/program";
+import { type Journal, Process, Program, type Supervisor } from "@kalfa/program";
 import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
 import { type Array, Context, Effect, Equal, Exit, Layer, Redacted, Schema, Scope } from "effect";
 import { SecureRandom } from "effect/crypto";
@@ -11,16 +13,23 @@ import { SecureRandom } from "effect/crypto";
 import { acquire, Computer, owner } from "./Computer.ts";
 import { controls } from "./Control.ts";
 import type { ControlAuthority } from "./ControlAdmission.ts";
+import type { Fabsh } from "./Fabsh.ts";
 import { projectHost } from "./Gateway.ts";
 import { failed, OpenFailed } from "./OpenFailed.ts";
+import { attachPersonal, directory } from "./Personal.ts";
+import { connection } from "./ProjectConnection.ts";
+import { access, type ConnectionFailed } from "./ProjectFile.ts";
 import { projectService } from "./ProjectTLS.ts";
 import { shared } from "./RoomFlow.ts";
+import { routing } from "./Routing.ts";
+import type { Binding, Call } from "./RoutingLedger.ts";
 import { declaration as roomHost, implementation as commands } from "./RunnerBuild.ts";
 import { scriptStart } from "./Script.ts";
 import { ScriptHost } from "./Send.ts";
 import { stamped, rules } from "./Writers.ts";
 
 export { Computer, OpenFailed };
+export { Owner } from "./RoutingLedger.ts";
 export { prepare } from "./Personal.ts";
 export { connectProject, confirmTrust } from "./ProjectConnection.ts";
 
@@ -29,11 +38,13 @@ type Required<P extends Programs> = Exclude<
   ProcessLedger.RequirementsOf<P[number]>,
   Process | Journal | Supervisor
 >;
-type Needs<P extends Programs> = Exclude<Required<P>, ScriptHost>;
+type Needs<P extends Programs> = Exclude<Exclude<Required<P>, ScriptHost>, Program.Follow>;
 interface Installation<P extends Programs> {
   readonly rootAvailable?: Effect.Effect<boolean>;
   readonly flow?: typeof shared;
   readonly file: string;
+  readonly authorityHome?: string;
+  readonly shell?: Fabsh;
   readonly deployment?: string;
   readonly computer: typeof Computer.Type;
   readonly programs: P;
@@ -44,11 +55,19 @@ interface Installation<P extends Programs> {
 
 export interface Runner<P extends Programs> extends Omit<
   ReturnType<typeof commands>,
-  "sendFrom" | "scripts" | "bind"
+  "sendFrom" | "scripts" | "bind" | "admit" | "prepare" | "observer"
 > {
   readonly availability: ReturnType<typeof roomHost>["availability"];
   readonly control: ReturnType<Effect.Success<ReturnType<typeof controls>>["forRunner"]>;
   readonly gateway: ReturnType<typeof projectService> | undefined;
+  readonly calls:
+    | Pick<ReturnType<typeof routing>, "send" | "status" | "mount" | "door">
+    | undefined;
+  readonly attach: (
+    binding: Binding,
+    inputs: readonly Call["to"][],
+    mounts?: readonly { path: string; binding: Binding }[],
+  ) => Effect.Effect<ReturnType<typeof connection>, ConnectionFailed, Scope.Scope>;
   readonly whereis: Process["Service"]["whereis"];
   readonly start: <A extends P[number]>(
     target: typeof Target.Type,
@@ -95,18 +114,18 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
     ),
   ).pipe(Effect.mapError(failed("storage")));
   // buildProgram({ entry: "kalfa/os/src/RunnerBuild.ts", target: "es2022" }).
-  const host = {
+  const build = {
     registration: "/bin/runner",
-    version: "6c37e3824180b7085e0a190b0f05e56b7da7c0762ae3eb64cb247def3cb8ff61",
+    version: "a79b6478d6cd1845601f14faa7736c2c55042496bf60563bee9296742b256be3",
     ...(options.deployment ? { deployment: options.deployment } : {}),
   };
   const bootstrap = yield* stamped(raw, senders);
   const root = yield* owner(bootstrap.runner, computer);
-  const { runner } = yield* stamped(raw, senders, host);
+  const { runner } = yield* stamped(raw, senders, build);
   yield* runner
     .append("os/code", EntryId.make(SecureRandom.uuidV4Unsafe()), {
       type: "code.loaded",
-      body: { _tag: "code.loaded", ...host },
+      body: { _tag: "code.loaded", ...build },
     })
     .pipe(Effect.mapError(failed("storage")));
   const provided = yield* Layer.build(
@@ -115,22 +134,16 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
     ),
   );
   const rooms = roomHost({ ...options, computer, programs, versions }, runner, root, raw);
-  const { sendFrom, submit, send, find, lookup, step, fabsh, scripts, bind } = commands(
-    runner,
-    computer,
-    senders,
-    rooms.programs,
-    root,
-    raw,
-    rooms,
-  );
+  const { sendFrom, submit, send, find, lookup, step, follow, observer, fabsh, scripts, bind } =
+    commands(runner, computer, senders, rooms.programs, root, raw, rooms);
   const services = Context.merge(
     Context.merge(
       Context.make(Scope.Scope, yield* Effect.scope),
       yield* provide({ ledger: Context.get(raw, Ledger), bind }).pipe(
         Effect.provideService(ScriptHost, scripts),
+        Effect.provideService(Program.Follow, observer),
       ),
-    ).pipe(Context.add(ScriptHost, scripts)),
+    ).pipe(Context.add(ScriptHost, scripts), Context.add(Program.Follow, observer)),
     provided,
   );
   const processes = yield* rooms.recover(sendFrom, scripts).pipe(
@@ -186,21 +199,56 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
         ),
       );
   });
+  const ledger = Context.get(raw, Ledger);
+  const host = Computer.guards.project(computer)
+    ? yield* projectHost(ledger, computer, root, programs, {
+        rooms,
+        host: build,
+        options: options.shell ?? {},
+      })
+    : undefined;
+  const route = { ledger, computer, root, senders, programs, rooms, build };
+  const attach: Runner<P>["attach"] = Effect.fnUntraced(function* (binding, inputs, mounts = []) {
+    if (
+      !Computer.guards.personal(computer) ||
+      root !== binding.issuer ||
+      computer.project !== binding.project ||
+      computer.owner !== binding.sender.actsFor ||
+      !Equal.equals(senders.at(-1), binding.sender) ||
+      (senders.length !== 1 &&
+        !(
+          senders.length === 2 &&
+          Sender.guards.agent(senders[0]) &&
+          senders[0].actsFor === computer.owner
+        ))
+    )
+      return yield* access();
+    const home = yield* attachPersonal(
+      ledger,
+      root,
+      computer,
+      yield* directory(dirname(options.file)),
+    );
+    const saved = yield* home.saved;
+    if (saved.key !== binding.sender.key || saved.grant !== binding.grant) return yield* access();
+    return connection(home, routing({ ...route, binding, inputs, mounts }));
+  });
+  const calls = host ? routing({ ...route, host }) : undefined;
   return {
+    attach,
+    calls: calls
+      ? { send: calls.send, status: calls.status, mount: calls.mount, door: calls.door }
+      : undefined,
     start,
     send,
     submit,
     find,
     lookup,
     step,
+    follow,
     fabsh,
+    gateway: host ? projectService(host, runner, options.authorityHome) : undefined,
     availability: rooms.availability,
-    gateway: Computer.guards.project(computer)
-      ? projectService(
-          yield* projectHost(Context.get(raw, Ledger), computer, root, programs, { rooms, host }),
-          runner,
-        )
-      : undefined,
     control: bound.forRunner(runner, root),
     whereis: processes.whereis,
   };
@@ -210,7 +258,11 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
 export const openWith = <const P extends Programs, R>(
   options: Installation<P>,
   provide: Services<P, R>,
-): Effect.Effect<Runner<P>, OpenFailed, Scope.Scope | Exclude<R, ScriptHost>> =>
+): Effect.Effect<
+  Runner<P>,
+  OpenFailed,
+  Scope.Scope | Exclude<Exclude<R, ScriptHost>, Program.Follow>
+> =>
   Effect.gen(function* () {
     const scope = yield* Scope.fork(yield* Effect.scope);
     return yield* install(options, provide).pipe(

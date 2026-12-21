@@ -1,9 +1,16 @@
 import { type checkScript } from "@kalfa/fabsh";
 import { TreeRefused } from "@kalfa/kernel";
-import { type Position, StorageFailed, Unreachable } from "@kalfa/ledger";
+import {
+  type Ledger,
+  type Failure,
+  type Refusal,
+  type Position,
+  StorageFailed,
+  Unreachable,
+} from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Effect, Option, Result, Schema } from "effect";
+import { Context, Effect, Option, Result, Schema } from "effect";
 
 import {
   choose,
@@ -14,8 +21,8 @@ import {
   type Inspected,
   type Occurrence,
   type Saved,
+  type ScriptAction,
 } from "./ScriptDecision.ts";
-import { ScriptHost } from "./Send.ts";
 import type { Tree } from "./Tree.ts";
 import { ProgramVersion } from "./version.ts";
 
@@ -78,6 +85,23 @@ export interface Child {
     borrowed: readonly To[],
   ) => Result.Result<{ args: typeof Launch.Type }, unknown>;
 }
+export class ScriptHost extends Context.Service<
+  ScriptHost,
+  {
+    readonly ledger: Ledger["Service"];
+    readonly place: typeof Process.Place.Type;
+    readonly resolveChild?: (child: Child) => Child;
+    readonly verify: (
+      input: Program.Metadata,
+      room: string,
+    ) => Effect.Effect<boolean, Failure | Refusal>;
+    readonly dispatch: (
+      issuer: typeof Process.Id.Type,
+      action: typeof ScriptAction.Type,
+    ) => Effect.Effect<void>;
+  }
+>()("@kalfa/os/ScriptHost") {}
+
 const wake = { _tag: "@wake" } as const;
 const strict = { onExcessProperty: "error" } as const;
 const checkedInput = (contract: Inspected) =>

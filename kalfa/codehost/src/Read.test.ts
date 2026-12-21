@@ -18,6 +18,7 @@ import {
   failureWord,
   lying,
   passes,
+  polled,
   SEED,
   shown,
   traced,
@@ -94,6 +95,7 @@ it.effect.prop(
             },
           }),
           withMost(limit),
+          polled,
         );
       expect(plainReviews((yield* host(at).get(Read.Read.reviews(id))).reviews)).toEqual(
         plainReviews(reviews),
@@ -175,23 +177,24 @@ it.effect.prop(
       ]) {
         const observe = (host: CodeHost.CodeHost["Service"]) =>
           traced(Effect.result(host.get<unknown>(read)));
-        const success = yield* observe(CodeHost.make(successful, withMost(2)));
+        const success = yield* observe(CodeHost.make(successful, withMost(2), polled));
         expect(Result.isSuccess(success.answer)).toBe(true);
         assertSpan(success.spans, { ...attrs, "kalfa.codehost.count": count }, privateTexts);
         const empty = yield* observe(
           CodeHost.make(
             lying([], { reviews: () => Effect.succeed([]), checks: () => Effect.succeed([]) }),
             withMost(2),
+            polled,
           ),
         );
         expect(Result.isSuccess(empty.answer)).toBe(true);
         assertSpan(empty.spans, { ...attrs, "kalfa.codehost.count": 0 }, privateTexts);
-        const denied = yield* observe(CodeHost.make(refused, withMost(2)));
+        const denied = yield* observe(CodeHost.make(refused, withMost(2), polled));
         expect(failureWord(Result.getOrThrow(Result.flip(denied.answer)))).toBe(
           "HostRefused missing",
         );
         assertSpan(denied.spans, attrs, privateTexts);
-        const overflow = yield* observe(CodeHost.make(successful, withMost(1)));
+        const overflow = yield* observe(CodeHost.make(successful, withMost(1), polled));
         expect(failureWord(Result.getOrThrow(Result.flip(overflow.answer)))).toBe("TooMany");
         assertSpan(overflow.spans, attrs, privateTexts);
       }
@@ -206,7 +209,11 @@ it.effect.prop(
 type Answers = ReadonlyArray<Read.Closing>;
 
 const closingHost = (answers: Answers, most: number) =>
-  CodeHost.make(lying([], { closingIssues: () => Effect.succeed(answers) }), withMost(most));
+  CodeHost.make(
+    lying([], { closingIssues: () => Effect.succeed(answers) }),
+    withMost(most),
+    polled,
+  );
 
 const closingOutcome = (
   answers: Answers,
@@ -361,6 +368,7 @@ it.effect.prop(
             issue: () => Effect.succeed(one),
           }),
           withMost(here.length + 1),
+          polled,
         );
       const everything = new Issue.Filter({});
 
@@ -438,6 +446,7 @@ it.effect.prop(
             },
           }),
           withMost(most),
+          polled,
         );
       const everything = filterOf(undefined, before(world));
 

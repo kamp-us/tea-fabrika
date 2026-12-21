@@ -22,6 +22,8 @@ Replies with `f`'s value, status 200 or the status given.
 
 - **`f` is handed** the request's `params`, `query` and `payload` ([`Asked`](#types)), as encoded: a number a Schema
   reads from text is the text, and `payload` is `undefined` when no body was sent.
+- **`f` runs on each send**, so an answer that reads state the test changes gives a new value to the next read: a
+  `GitHub.watch` sees the change.
 - **The value** is part of the description's answer: every key is optional, at any depth, and a key the description
   lacks does not compile. Fields the caller does not read are fine, as GitHub sends them. `undefined` makes an empty
   body, for a status with none. A text route's value is sent as the text itself; any other is written as JSON.
@@ -53,6 +55,17 @@ every page after the first, under `https://api.github.com`. Each page is typed a
 least one page. A request past the end dies, naming the route and the page. Only a GET with a declared answer compiles.
 A plain `answer` on a list route sends no `link` header, so `GitHub.pages` reads it as one page.
 
+## `answerDeviceFlow`
+
+```ts
+answerDeviceFlow(f: (asked: DeviceFlowRequest) => { status?, body }): DeviceFlowAnswer
+```
+
+The fake's answer for the device flow, in the list `layer` takes. `f` is called once per request, the code request and
+each poll, and its `body` goes back as JSON with its `status`, 200 unless given. Script GitHub's own JSON, such as
+`{ error: "authorization_pending" }` then `{ access_token: "..." }`, and the flow's real reading runs. The flow waits
+between polls on the Clock, so a test on `TestClock` moves it.
+
 ## `layer`
 
 ```ts
@@ -62,8 +75,10 @@ layer(answers, { poll?, longestWait? }?): Layer<GitHub>
 A fake `GitHub` service. It answers each request with the first answer in the list for its route text (or, for GraphQL,
 its name, kind and document).
 
-- **A request no answer covers dies**, naming the route, since a test that forgot to declare it has a bug.
-- **`poll`** is the service's poll interval: 30 seconds unless given.
+- **A request no answer covers dies**, naming the route, since a test that forgot to declare it has a bug. A device
+  flow request with no `answerDeviceFlow` in the list dies naming the device flow.
+- **`poll`** is the service's poll interval, the one `GitHub.watch` waits when it gives no `every`: 30 seconds unless
+  given.
 - **`longestWait`** is the longest wait: 15 minutes, `github.longest-wait`'s default, unless given. A test whose answer
   is a rate limit waits on `TestClock`, so it hangs unless it moves the clock; give `{ longestWait: "0 seconds" }` to
   see the `RateLimited` at once. Each try calls the answer again, so an answer that counts can limit, then answer.
@@ -108,6 +123,7 @@ App's JWT and the token ask included, and the same answers `layer` takes reply.
 | `StatusOption<Op>` | `answer`'s status option: required when 200 is not one of the route's 2xx statuses.                              |
 | `Status4xx`        | A status from 400 to 499.                                                                                        |
 | `Answer`           | One REST answer: the route text it covers, and its `reply`.                                                      |
+| `DeviceFlowAnswer` | The device flow's answer, made by `answerDeviceFlow`.                                                            |
 | `GraphQLAnswer`    | One GraphQL answer: the operation's name, kind and document, and its `reply`.                                    |
 | `App`              | `{ appId, publicKey }`: the App whose JWTs `httpClient` takes.                                                   |
 | `Client`           | What `httpClient` gives: `layer` and `sent()`.                                                                   |

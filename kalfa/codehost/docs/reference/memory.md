@@ -18,14 +18,14 @@ A `Host` is a value, and pure functions over it each answer a new host. Most ans
 
 ## The live host
 
-| Export                     | Is                                                                                                                                                              |
-| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `MemoryHost`               | The service. Its value holds nothing a program can call: only this module's functions open it.                                                                  |
-| `get`                      | `Effect<Host, never, MemoryHost>`: the host as it is now.                                                                                                       |
-| `update(step)`             | Takes one step, `(host) => Result<Host, BadHost>`, on the live host. A step that fails changes nothing.                                                         |
-| `markMerged(id, commit)`   | Marks a held Draft or Open change request as `Merged` as `commit`. `BadHost` `not held` or `ended`.                                                             |
-| `hostSettings(repository)` | Reads the held settings directly, as `Read.hostSettings` does.                                                                                                  |
-| `watch(read)`              | `Stream<A, ReadError, MemoryHost>`: the current answer, then each different answer in order, until the consumer stops or a read fails. Only on the memory host. |
+| Export                     | Is                                                                                                                                                                                     |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `MemoryHost`               | The service. Its value holds nothing a program can call: only this module's functions open it.                                                                                         |
+| `get`                      | `Effect<Host, never, MemoryHost>`: the host as it is now.                                                                                                                              |
+| `update(step)`             | Takes one step, `(host) => Result<Host, BadHost>`, on the live host. A step that fails changes nothing.                                                                                |
+| `markMerged(id, commit)`   | Marks a held Draft or Open change request as `Merged` as `commit`. `BadHost` `not held` or `ended`.                                                                                    |
+| `hostSettings(repository)` | Reads the held settings directly, as `Read.hostSettings` does.                                                                                                                         |
+| `watch(read)`              | `Stream<A, ReadError, MemoryHost>`: the current answer, then each different answer in order, until the consumer stops or a read fails. The same watch as the layer's `CodeHost.watch`. |
 
 ## The value
 
@@ -112,20 +112,20 @@ A read failure set with `fail` comes before every other answer of that read.
 
 ### Access grants
 
-`host.access` is plain data: the repositories the host is installed on (exact text), the account every grant acts as,
+`host.access` is plain data: the repositories the host is installed on (exact text), each with its number, the account every grant acts as,
 what each grant opens (none for exactly what was asked), how long a grant lasts, the trouble grants fail with now,
 every secret handed out (`handed`) and every secret revoked (`revoked`).
 
-| Function                                        | Does                                                                                            |
-| ----------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `install(host, repository)`                     | Installs the host on a repository.                                                              |
-| `grantAs(host, { account?, opens?, lasts? })`   | Sets how grants are given from now on.                                                          |
-| `failGrants(host, trouble)`                     | Every grant fails with a `GrantTrouble` (`HostUnavailable`, `HostRefused` or `HostUnreadable`). |
-| `answerGrants(host)`                            | Grants answer again.                                                                            |
-| `give(host, asked, at, secret, revoke)`         | The grant rule, pure.                                                                           |
-| `handOut(host, secret)`, `revoke(host, secret)` | Keep a secret as handed out, or as revoked.                                                     |
+| Function                                        | Does                                                                                                   |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `install(host, repository)`                     | Installs the host on a repository. A new path takes the next number, from 1; a held one keeps its own. |
+| `grantAs(host, { account?, opens?, lasts? })`   | Sets how grants are given from now on.                                                                 |
+| `failGrants(host, trouble)`                     | Every grant fails with a `GrantTrouble` (`HostUnavailable`, `HostRefused` or `HostUnreadable`).        |
+| `answerGrants(host)`                            | Grants answer again.                                                                                   |
+| `give(host, asked, at, secret, revoke)`         | The grant rule, pure.                                                                                  |
+| `handOut(host, secret)`, `revoke(host, secret)` | Keep a secret as handed out, or as revoked.                                                            |
 
 The rule: a trouble set fails first. A repository it is not installed on is `HostRefused`: `letter_case` when it is
-installed in another letter case, else `missing`. Else the grant opens the asked repository until its own time is up.
+installed in another letter case, else `missing`. Else the grant opens the asked repository, with its number, until its own time is up.
 Each secret is `memory-access-grant-` and 64 random bits. A second revoke of one secret is kept twice. Its revoke never
 fails, and no key signs anything.

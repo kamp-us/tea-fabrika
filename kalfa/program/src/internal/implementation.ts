@@ -18,6 +18,7 @@ import {
 import type { ListedAnswers } from "./deferred.ts";
 import type { Args, Parts } from "./parts.ts";
 import type { Start } from "./process.ts";
+import { Timeout } from "./timers.ts";
 
 export type ArgsOf<D extends Declaration> = keyof D["args"] extends never
   ? never
@@ -43,17 +44,30 @@ type Projection<D extends Declaration> = (
   given: Given<D>,
 ) => Effect.Effect<Values<D["outputs"]>, never, State.Any>;
 
-export type Setup<D extends Declaration> = {
-  readonly init?: (given: Given<D>) => Work<D>;
+type Handlers<D extends Declaration, T> = {
+  readonly init?: (given: Given<D>) => Work<D, T>;
   readonly inputs: {
     readonly [K in keyof D["inputs"]]: (
       data: D["inputs"][K]["Type"],
       given: Given<D>,
-    ) => Work<D, Step>;
+    ) => Work<D, Step | T>;
   };
-} & (keyof D["outputs"] extends never
-  ? { readonly outputs?: Projection<D> }
-  : { readonly outputs: Projection<D> });
+};
+
+/**
+ * The handlers of one declaration. With a `timeout` handler, the program's own timers run it, one step each, so its init and its steps may
+ * set and cancel them. Without one, neither may.
+ */
+export type Setup<D extends Declaration> = (
+  | (Handlers<D, never> & { readonly timeout?: undefined })
+  | (Handlers<D, Listed<Timeout>> & {
+      /** One fired timer of this process, as one step: its ref and the point it was set for. */
+      readonly timeout: (timeout: Timeout, given: Given<D>) => Work<D, Step | Listed<Timeout>>;
+    })
+) &
+  (keyof D["outputs"] extends never
+    ? { readonly outputs?: Projection<D> }
+    : { readonly outputs: Projection<D> });
 
 type ServicesOf<F> = F extends (
   ...args: ReadonlyArray<never>
@@ -68,14 +82,16 @@ type ErrorsOf<F> = F extends (
 interface Callbacks {
   readonly init?: unknown;
   readonly inputs: object;
+  readonly timeout?: unknown;
   readonly outputs?: unknown;
 }
 
-export type SetupServices<S extends Callbacks> = ServicesOf<
-  S["init"] | S["inputs"][keyof S["inputs"]] | S["outputs"]
->;
+/** The steps of a setup: one per input, and the timeout handler when it has one. */
+type Steps<S extends Callbacks> = S["inputs"][keyof S["inputs"]] | S["timeout"];
+
+export type SetupServices<S extends Callbacks> = ServicesOf<S["init"] | Steps<S> | S["outputs"]>;
 export type InitErrors<S extends Callbacks> = ErrorsOf<S["init"]>;
-export type StepErrors<S extends Callbacks> = ErrorsOf<S["inputs"][keyof S["inputs"]]>;
+export type StepErrors<S extends Callbacks> = ErrorsOf<Steps<S>>;
 
 declare const ImplementationTypeId: unique symbol;
 
@@ -111,10 +127,12 @@ export const implement: <const D extends Declaration, const S extends Setup<NoIn
 const structOf = (fields: Fields) =>
   Object.keys(fields).length === 0 ? undefined : Schema.Struct(fields);
 
-const inputOf = (fields: Fields) => {
-  const cases = Object.entries(fields).map(([name, body]) =>
+/** The program's messages: one case per declared input, and the `Timeout` when it handles its own timers. */
+const inputOf = (fields: Fields, timers: boolean) => {
+  const cases: Array<Schema.Top> = Object.entries(fields).map(([name, body]) =>
     Schema.TaggedStruct(name, { data: body }),
   );
+  if (timers) cases.push(Timeout);
   const first = cases[0];
   return cases.length > 1 ? Schema.Union(cases) : first;
 };
@@ -154,6 +172,14 @@ export const partsFrom = (entry: unknown): Result.Result<Parts, InvalidProgram> 
   const init = own(found.setup, "init");
   if (init !== undefined && typeof init !== "function")
     return Result.fail(invalid("handler", "init"));
+  // A declared input named `timeout` would decode as the same tag as a timer.
+  const timeout = own(found.setup, "timeout");
+  if (
+    timeout !== undefined &&
+    (typeof timeout !== "function" || Object.hasOwn(spec.inputs, "timeout"))
+  )
+    return Result.fail(invalid("handler", "timeout"));
+  const onTimeout = timeout as Handler | undefined;
   const output = own(found.setup, "outputs");
   const outputs = structOf(spec.outputs);
   if ((output !== undefined || outputs !== undefined) && typeof output !== "function") {
@@ -188,15 +214,17 @@ export const partsFrom = (entry: unknown): Result.Result<Parts, InvalidProgram> 
     name: spec.name,
     declaration: spec,
     args,
-    input: inputOf(spec.inputs),
+    input: inputOf(spec.inputs, onTimeout !== undefined),
     inputFields: spec.inputs,
     init: init as Body | undefined,
     step:
-      handlers.size === 0
+      handlers.size === 0 && onTimeout === undefined
         ? undefined
         : (message, given) => {
             const { _tag, data } = message as Cases<Fields>;
-            return handlers.get(_tag)!(data, given);
+            return onTimeout !== undefined && _tag === "timeout"
+              ? onTimeout(message, given)
+              : handlers.get(_tag)!(data, given);
           },
     output: outputs === undefined ? undefined : (output as Body),
     outputs,

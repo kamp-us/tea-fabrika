@@ -12,12 +12,14 @@ and sends a new design call to the owner. The plan carries no approval line.
 
 ## Look first
 
-1. Read `AGENTS.md`, then `fabrika/AGENTS.md` for `fabrika/` work, then the ticket and its comments, then its parent if
+1. In a fresh worktree, run `pnpm install --frozen-lockfile` once: `pnpm kalfa records` needs `node_modules`, and an
+   install from the lockfile changes no tracked file.
+2. Read `AGENTS.md`, then `fabrika/AGENTS.md` for `fabrika/` work, then the ticket and its comments, then its parent if
    it has one (often the spec it was cut from), following [Conventions](../../../.kalfa/issue-tracker.md#conventions), then [designing](../../../.kalfa/guidelines/practice/designing.md).
-2. Read the code the plan changes, and its neighbors, on main. Check every API against the version in
+3. Read the code the plan changes, and its neighbors, on main. Check every API against the version in
    `pnpm-lock.yaml`. Before you change a package (tea, demlik, Manti, Effect, Alchemy), read its decisions and
    source, and name what you found.
-3. Lead with the known way: how the makers do it (Elm and Erlang/OTP first, then Effect and the industry). Cite what
+4. Lead with the known way: how the makers do it (Elm and Erlang/OTP first, then Effect and the industry). Cite what
    you read. Before a new helper, look for one in the repo, its installed packages and npm.
 
 ## What the plan holds
@@ -47,7 +49,8 @@ put the doubt at the top. Anything a person sees, a run on the owner's Mac, or a
 ## Rules
 
 - Write only the plan. Draft and post it to the ticket following [Plans and reviews](../../../.kalfa/issue-tracker.md#plans-and-reviews).
-- No code, no test, no commit, no install, no subagents. Reading is the job.
+- No code, no test, no commit, no subagents. Reading is the job. The one install is the frozen one above; never add or
+  change a package.
 - Public repo: no secrets, no absolute paths from anyone's machine, no personal names.
 - Report the answer first: the plan comment's link (each part's, in order), the scope in up to five bullets, each call with how sure you are, and
   each question only the owner can answer. End with `answer: done <why>` or `answer: ask owner <the question>`.

@@ -37,7 +37,7 @@ export interface Seen {
 }
 
 /** What the stand-in answers for a request: a `Response`, or a throw or a rejection, which `fetch` does for a failed exchange. */
-type Script = (seen: Seen, index: number) => Response | Promise<Response>;
+export type Script = (seen: Seen, index: number) => Response | Promise<Response>;
 
 /** A `fetch` that makes a real `Request`, records it, and answers as `script` says, with every request it saw. */
 const standIn = (script: Script) => {
@@ -56,22 +56,26 @@ const standIn = (script: Script) => {
       body,
     };
 
-    seen.push(entry);
+    const index = seen.push(entry) - 1;
 
     // A turn of the event loop before each answer, so a law whose code sends again with no wait still lets `bounded`'s real
     // timer fire: a loop of Promises alone would starve it, and the law would hang with no message.
     await new Promise((resolve) => setImmediate(resolve));
 
-    return script(entry, seen.length - 1);
+    return script(entry, index);
   };
 
   return { fetch, seen };
 };
 
+/** The `If-None-Match` each request carried, in order: `undefined` where it carried none. */
+export const validators = (seen: ReadonlyArray<Seen>) =>
+  seen.map((each) => each.headers["if-none-match"]);
+
 // ---- running a program over the live Layer
 
 /** What one run did: how it ended, what the stand-in `fetch` saw, every span it made and every log line it wrote. */
-interface Run<A, E> {
+export interface Run<A, E> {
   readonly exit: Exit.Exit<A, E>;
   readonly seen: ReadonlyArray<Seen>;
   readonly spans: ReadonlyArray<Tracer.Span>;
@@ -89,6 +93,8 @@ interface Options {
   readonly layer?: (
     settings: Settings.Values,
   ) => Layer.Layer<GitHub.GitHub, GitHub.GitHubError | GitHub.RateLimited, HttpClient.HttpClient>;
+  /** The settings whole, in place of the ones made from `apiUrl`, `redirects` and `longestWait`. */
+  readonly settings?: Settings.Values;
   readonly apiUrl?: string;
   /** An address put in past its brand by a cast, as a caller who skipped the types could: the Layer takes it as it is. */
   readonly unchecked?: string;
@@ -132,9 +138,10 @@ const bounded = <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R
 /** The live Layer over the real `FetchHttpClient.layer`, for a login's token (or `layer`'s own) and the settings. */
 const liveLayer = (options: Options) => {
   const settings =
-    options.unchecked === undefined
+    options.settings ??
+    (options.unchecked === undefined
       ? liveSettings(options)
-      : { ...liveSettings(options), apiUrl: untyped(options.unchecked) };
+      : { ...liveSettings(options), apiUrl: untyped(options.unchecked) });
   const live =
     options.layer === undefined
       ? GitHubLive.layer({
@@ -362,6 +369,18 @@ export const waitedLive = <A, E>(
       sent: stand.seen.map((request, index) => ({ at: times[index] ?? -1, request })),
       spans,
     };
+  });
+
+/** Runs `program` over a `GitHub` Layer of the law's own, driven, with every span it made. The Layer records its own sends. */
+export const waitedService = <A, E>(
+  program: Effect.Effect<A, E, GitHub.GitHub>,
+  service: Layer.Layer<GitHub.GitHub>,
+): Effect.Effect<Driven<A, E> & { readonly spans: ReadonlyArray<Tracer.Span> }> =>
+  Effect.gen(function* () {
+    const { tracer, spans } = yield* recording;
+    const run = yield* drive(program.pipe(Effect.provide(service), Effect.withTracer(tracer)));
+
+    return { ...run, spans };
   });
 
 /** Runs `program` over the fake of these answers, driven, with when each request was asked and what it was. */

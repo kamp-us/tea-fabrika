@@ -17,6 +17,7 @@ import {
   REACHED,
   reached,
   scene,
+  polled,
   SEED,
   withMost,
   traced,
@@ -87,7 +88,7 @@ it.effect.prop(
       const all = new ChangeRequest.Filter({});
 
       // A limit far above any list here, so a list is never too long and only the guard under test can refuse it.
-      const host = (reads: Read.Reads) => CodeHost.make(reads, withMost(1000));
+      const host = (reads: Read.Reads) => CodeHost.make(reads, withMost(1000), polled);
 
       /** An honest adapter's answer, and then three lies for each of the ones a stand-in can tell. */
       const cases: ReadonlyArray<{
@@ -199,7 +200,7 @@ it.effect.prop(
         const handed: Handed = { most: [] };
 
         const answer = yield* Effect.result(
-          CodeHost.make(longReads(items, handed), withMost(most)).get(
+          CodeHost.make(longReads(items, handed), withMost(most), polled).get(
             Read.Read.changeRequests(world.repository, new ChangeRequest.Filter({})),
           ),
         );
@@ -231,6 +232,7 @@ it.effect.prop(
           CodeHost.make(
             longReads(listing(world, world.repository, most + 1, drawn.number), { most: [] }),
             withMost(most),
+            polled,
           ).get(Read.Read.changeRequests(world.repository, new ChangeRequest.Filter({}))),
         ),
       );

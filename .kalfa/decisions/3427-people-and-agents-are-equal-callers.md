@@ -18,7 +18,7 @@ https://github.com/kamp-us/tea-fabrika/issues/3313.
 
 - Supersedes decision 1815's line that a harness reaches its program "only through opened inputs". The harness reaches
   it through the program's inputs, lent as tools, and Permissions checks each call.
-- `@kalfa/program/mcp` (designed in https://github.com/kamp-us/tea-fabrika/issues/1817, not built) takes no `open`
+- `@kalfa/program/mcp` (designed in https://github.com/kamp-us/tea-fabrika/issues/1817) takes no `open`
   list. Which inputs a session may call is a permission granted to that agent.
 - Permissions' words have no relation yet for "may send this input to this process". The first build that needs it adds
   one.

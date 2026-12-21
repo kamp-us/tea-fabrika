@@ -201,10 +201,12 @@ describe.skipIf(MISSING)(
         const key = Redacted.make(APP_KEY ?? "");
         const settings = {
           apiUrl: Schema.decodeUnknownSync(Settings.ApiUrl)("https://api.github.com"),
+          webUrl: Schema.decodeUnknownSync(Settings.WebUrl)("https://github.com"),
           pollInterval: Schema.decodeUnknownSync(Settings.PollInterval)("30 seconds"),
           redirects: Schema.decodeUnknownSync(Settings.Redirects)(20),
           // Well inside the 5 minute cut: a rate limit longer than this fails the step, and the branch is still deleted.
           longestWait: Schema.decodeUnknownSync(Settings.LongestWait)("1 minute"),
+          rememberedAnswers: Option.getOrThrow(Settings.rememberedAnswers.default),
         };
         const live = GitHubLive.layer({
           login: new GitHub.Login.App({ appId: Number(APP_ID), key }),

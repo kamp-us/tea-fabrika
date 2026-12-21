@@ -45,11 +45,17 @@ const target = Program.make("target", {
 export const send = "@sink.check { commit: head }";
 export const review = "@audit.examine { commit: head }";
 const wake = { _tag: "@wake" };
+// A private audit can occupy any slot, including the first.
+type Audit = "local" | boolean | number;
+const auditSlot = (audit: Audit) => (typeof audit === "number" ? audit : 3);
 export const packOf = Effect.fnUntraced(function* (
   routes: readonly string[],
   cancel = "stopped!",
-  audit = true,
+  audit: Audit = "local",
 ) {
+  const slots = ["source as left", "source as right", "target as sink"];
+  const separate = audit === true || typeof audit === "number";
+  if (audit !== false) slots.splice(auditSlot(audit), 0, "alias as audit");
   const ordinary: string[] = [];
   const reviews: string[] = [];
   const delivered = yield* Queue.unbounded<void>();
@@ -89,22 +95,23 @@ export const packOf = Effect.fnUntraced(function* (
       },
       version(2),
     ),
-    script("alias", "from . use target\ninputs examine worker.inspect\ntarget as worker"),
+    script(
+      separate ? "private/alias" : "alias",
+      "from /packs/sample use target\ninputs examine worker.inspect\ntarget as worker",
+    ),
     script(
       "task",
       [
-        audit ? "from . use source, target, alias" : "from . use source, target",
+        audit === "local" ? "from . use source, target, alias" : "from . use source, target",
+        ...(separate ? ["from /packs/sample/private use alias"] : []),
         "inputs report left.report",
         "       cancel right.cancel",
-        ...(audit ? ["       request audit.examine"] : []),
+        ...(audit !== false ? ["       request audit.examine"] : []),
         "       timeout sink.check",
         "       refill right.reset",
         "       unrelated left.reset",
         "outputs stopped {}",
-        "source as left",
-        "source as right",
-        "target as sink",
-        ...(audit ? ["alias as audit"] : []),
+        ...slots,
         ...routes.map((target) => "@left: passed -> " + target),
         "@left: fresh -> fresh",
         "@left: canceled -> stopped!",
@@ -194,7 +201,7 @@ export const setup = Effect.fnUntraced(function* (
   draw: { id: number; word: number; order: boolean },
   routes: readonly string[],
   cancel?: string,
-  audit = true,
+  audit: Audit = "local",
 ) {
   const sample = yield* packOf(routes, cancel, audit);
   const view = yield* lab(draw);
@@ -321,7 +328,7 @@ export const setup = Effect.fnUntraced(function* (
         return { ...to, name, id: (yield* child(name)).id! };
       }),
     );
-    if (audit) yield* child(Script.childName(children[3]!.id, 0));
+    if (audit !== false) yield* child(Script.childName(children[auditSlot(audit)]!.id, 0));
     const rows = read(ledger, stream(to));
     const ready = (key: string) => appliedAnswer(stream(to), key);
     yield* ready("start" + key);

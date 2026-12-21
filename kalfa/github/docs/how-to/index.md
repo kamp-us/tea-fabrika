@@ -17,8 +17,15 @@ Each guide gets one job done, for someone who has made a call before. If you hav
 - [How to ask for a narrowed installation token](./ask-for-a-narrowed-token.md): ask for a token of your own for some
   repositories and permissions, read GitHub's answer, and end the token.
 
+## Linking a person's account
+
+- [How to link a person's GitHub account](./link-a-user-with-the-device-flow.md): run the device flow, show the code,
+  call `GET /user` with the person's token, and drop it.
+
 ## Calling and testing
 
 - [How to read a long list](./read-a-long-list.md): read a list route page by page as a Stream, and bound the read.
-- [How to test code that calls GitHub](./test-a-caller.md): answer calls with a fake service, test a rate limit and a
-  paged list, and test below the login with a fake HTTP client.
+- [How to watch a read](./watch-a-read.md): follow one GET as a Stream of its changes, set how often it reads, and stop
+  it.
+- [How to test code that calls GitHub](./test-a-caller.md): answer calls with a fake service, test a rate limit, a
+  paged list and a watch, and test below the login with a fake HTTP client.

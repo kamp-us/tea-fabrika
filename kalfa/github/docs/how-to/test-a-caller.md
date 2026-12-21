@@ -60,6 +60,45 @@ const layer = GitHubTest.layer([
 ]);
 ```
 
+## Test a watch
+
+`GitHubTest.answer` runs your function on each send, so a watch sees whatever the test changes between reads. Run the
+watch in a fiber of its own, change the answer, and move `TestClock` by the interval to make the next read.
+
+```ts
+import { it } from "@effect/vitest";
+import * as GitHub from "@kalfa/github";
+import * as GitHubTest from "@kalfa/github/test";
+import { Effect, Fiber, Stream } from "effect";
+import { TestClock } from "effect/testing";
+
+it.effect("gives the new name after it changes", () =>
+  Effect.gen(function* () {
+    let name = "Hello-World";
+    const layer = GitHubTest.layer([GitHubTest.answer(GetRepo, () => ({ full_name: name }))]);
+
+    const fiber = yield* Effect.forkScoped(
+      GitHub.watch(
+        GetRepo,
+        { params: { owner: "octocat", repo: "Hello-World" } },
+        { every: "1 minute" },
+      ).pipe(Stream.take(2), Stream.runCollect, Effect.provide(layer)),
+    );
+
+    yield* TestClock.adjust("1 minute"); // the same answer: the watch gives nothing new
+    name = "Hello-There";
+    yield* TestClock.adjust("1 minute"); // a new answer: the watch gives it
+
+    yield* Fiber.join(fiber); // [{ full_name: "Hello-World" }, { full_name: "Hello-There" }]
+  }),
+);
+```
+
+- **The first read** goes out when the stream starts, with the clock untouched.
+- **The interval** is the watch's `every`, else the fake's `poll` (30 seconds, or `layer`'s `poll` option).
+- **An equal answer** gives nothing: move the clock again to read once more.
+- **The fake answers `200` each time**, so it tests what your code does with the changes, not GitHub's `304`.
+
 ## Answer a GraphQL operation
 
 For a GraphQL query or mutation, `answer` takes the declared operation, and your function returns GitHub's raw

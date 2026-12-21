@@ -1,7 +1,7 @@
 // P1, P2, L1, L2 and L3: what the package's own files say. P1 reads the manifest at head, P2 the root entry point, L1, L2 and L3 each file's imports and
 // the globals it reads. They run in memory on every pull request. The package stands nearly alone (decision 1712): it depends on the signature library, held
 // at an exact version, and on the Ledger, whose three error classes the core takes by name in one file (decision 0091). `/memory` and `/test` import no
-// package of this repository. The words these laws look for are written in pieces, so this file does not hold them whole.
+// package of this repository. The `/cli` entry point, the `identity` command, alone reports through Diagnostics (ticket 2962). The words these laws look for are written in pieces, so this file does not hold them whole.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { builtinModules } from "node:module";
 import { join } from "node:path";
@@ -13,6 +13,7 @@ import { parseSync } from "oxc-parser";
 import * as AccountsFile from "./Accounts.ts";
 import * as AccountsTest from "./AccountsTest.ts";
 import * as Change from "./Change.ts";
+import * as DeviceFile from "./Device.ts";
 import * as Errors from "./Errors.ts";
 import * as Ids from "./Ids.ts";
 import * as Root from "./index.ts";
@@ -22,6 +23,8 @@ import * as Held from "./internal/held.ts";
 import * as Words from "./internal/words.ts";
 import * as KeptFile from "./Kept.ts";
 import * as Key from "./Key.ts";
+import * as LinkingFile from "./Linking.ts";
+import * as LinkTest from "./LinkTest.ts";
 import * as Membership from "./Membership.ts";
 import * as MembershipLog from "./MembershipLog.ts";
 import * as MembershipTest from "./MembershipTest.ts";
@@ -52,7 +55,13 @@ const SCURE_BIP39 = part("@scure/", "bip39");
 
 const LEDGER = part("@kal", "fa/ledger");
 
+// The one more package of this repository the `/cli` entry point reports through, and only it (ticket 2962).
+const DIAGNOSTICS = part("@kal", "fa/diagnostics");
+
 const PROGRAM = part("@kal", "fa/program");
+
+// The GitHub client: a dev dependency and an optional peer, imported by the `/github` entry point alone (decision 1797).
+const GITHUB = part("@kal", "fa/github");
 
 const Manifest = Schema.Struct({
   name: Schema.String,
@@ -79,16 +88,18 @@ const OURS = [
   part("@dem", "lik/"),
 ];
 
-// P1. Plant: add `@kalfa/diagnostics`; point `./test` at another file; make `vitest` a required peer; take `@scure/bip39` at `^2.4.0`; point `./memory` back
+// P1. Plant: add `@kalfa/config`; make `@kalfa/github` a plain dependency; leave it out of the peers; point `./github` at another file; point `./test` at another file; drop `./cli`; make `vitest` a required peer; take `@scure/bip39` at `^2.4.0`; point `./memory` back
 // at `MemoryLog.ts`; drop `./ledger`; point `./ledger` at another file.
-it("P1 scenario: the manifest is a private package whose dependencies are @noble/curves, @noble/hashes and @scure/bip39, each at exactly 2.4.0, and the Ledger and Program from this workspace, with effect a peer and @effect/vitest and vitest optional peers, the root, /memory (src/Memory.ts), /test (src/Test.ts), /ledger (src/MembershipLedger.ts), /program (src/Program.ts) and manifest exports each to a file that exists, and no other package of this repository in any list but the shared test settings as a dev dependency", () => {
+it("P1 scenario: the manifest is a private package whose dependencies are @noble/curves, @noble/hashes and @scure/bip39, each at exactly 2.4.0, and the Ledger, Program and Diagnostics from this workspace, with effect a peer and @effect/vitest, vitest and the GitHub client optional peers, the root, /memory (src/Memory.ts), /test (src/Test.ts), /ledger (src/MembershipLedger.ts), /program (src/Program.ts), /cli (src/cli.ts), /github (src/GitHubAccounts.ts) and manifest exports each to a file that exists, and no other package of this repository in any list but the shared test settings as a dev dependency and the GitHub client as a dev dependency and an optional peer", () => {
   // scenario: the package's own manifest at head; no generated input says what a manifest holds.
   const found = manifest();
 
   const named = [
-    ...Object.keys(found.dependencies).filter((name) => name !== LEDGER && name !== PROGRAM),
-    ...Object.keys(found.devDependencies).filter((name) => name !== QUALITY),
-    ...Object.keys(found.peerDependencies),
+    ...Object.keys(found.dependencies).filter(
+      (name) => name !== LEDGER && name !== PROGRAM && name !== DIAGNOSTICS,
+    ),
+    ...Object.keys(found.devDependencies).filter((name) => name !== QUALITY && name !== GITHUB),
+    ...Object.keys(found.peerDependencies).filter((name) => name !== GITHUB),
     ...Object.keys(found.optionalDependencies ?? {}),
   ];
 
@@ -100,8 +111,9 @@ it("P1 scenario: the manifest is a private package whose dependencies are @noble
   ).toEqual([]);
   expect(
     found.dependencies,
-    "the signature, hash and word-list libraries at exactly 2.4.0, and the Ledger and Program",
+    "the signature, hash and word-list libraries at exactly 2.4.0, the Ledger, Program and Diagnostics",
   ).toEqual({
+    [DIAGNOSTICS]: "workspace:*",
     [LEDGER]: "workspace:*",
     [PROGRAM]: "workspace:*",
     [NOBLE_CURVES]: "2.4.0",
@@ -114,9 +126,17 @@ it("P1 scenario: the manifest is a private package whose dependencies are @noble
   ).not.toContain(NOBLE_CURVES);
   expect(Object.keys(found.peerDependencies).toSorted(), "the peers").toEqual([
     "@effect/vitest",
+    GITHUB,
     "effect",
     "vitest",
   ]);
+  expect(
+    [found.devDependencies[GITHUB], found.peerDependencies[GITHUB]],
+    "the GitHub client from this workspace, as a dev dependency and a peer",
+  ).toEqual(["workspace:*", "workspace:*"]);
+  expect(found.peerDependenciesMeta?.[GITHUB]?.optional, "the GitHub client is optional").toBe(
+    true,
+  );
   expect(found.peerDependenciesMeta?.["effect"]?.optional, "effect is not optional").not.toBe(true);
   expect(
     found.peerDependenciesMeta?.["@effect/vitest"]?.optional,
@@ -130,6 +150,8 @@ it("P1 scenario: the manifest is a private package whose dependencies are @noble
     "./test": "./src/Test.ts",
     "./ledger": "./src/MembershipLedger.ts",
     "./program": "./src/Program.ts",
+    "./cli": "./src/cli.ts",
+    "./github": "./src/GitHubAccounts.ts",
     "./package.json": "./package.json",
   });
 
@@ -138,11 +160,14 @@ it("P1 scenario: the manifest is a private package whose dependencies are @noble
   }
 });
 
-// P2. Plant: export `internal/ed25519.ts`'s `verifies` from the root; export `internal/held.ts`'s `Held`; export `SignIn`'s `text`; export `internal/accept.ts`'s
+// P2. Plant: leave `Device` out of the root; export `internal/ed25519.ts`'s `verifies` from the root; export `internal/held.ts`'s `Held`; export `SignIn`'s `text`; export `internal/accept.ts`'s
 // `text`; export `internal/words.ts`'s `seed` from `Sheet.ts`; leave `MemorySite` out of `/memory`.
-it("P2 scenario: the root entry point exports exactly AccountId, Accounts, AccountsUnavailable, AgentId, AgentName, Authorizing, Change, ChangeRefused, HumanId, IdentityUnavailable, KeyId, Kept, Kind, Membership, MembershipLog, NotAuthorized, OutsideAccount, Project, ProjectId, Revision, RevisionConflict, Sender, Sheet, Signed, SignIn, SignInRefused, Site, UnknownKey, WordsRefused and readOrigin, the very ones their files make, Kept with only Kept and Json, Signed with accept, SignIn with only Challenge, Proof, check, fromBytes and prove, Sheet with only Label, make and signer, the types Agent, Invite, Key, Human, Link and Signer, and nothing from internal/; /memory exports exactly accounts, layer, make and MemorySite, /program exactly NoSender and sender, and /test exactly accounts, admissions and suite, each the very one its file makes", () => {
+it("P2 scenario: the root entry point exports exactly AccountId, Accounts, AccountsUnavailable, AgentId, AgentName, Authorizing, Change, ChangeRefused, Device, DeviceUnavailable, HumanId, IdentityUnavailable, KeyId, Kept, Kind, link, Linking, Membership, MembershipLog, NotAuthorized, OutsideAccount, Project, ProjectId, Revision, RevisionConflict, Sender, Sheet, Signed, SignIn, SignInRefused, Site, UnknownKey, WordsRefused and readOrigin, the very ones their files make, Kept with only Kept and Json, Signed with accept, SignIn with only Challenge, Proof, check, fromBytes and prove, Sheet with only Label, make and signer, the types Agent, Invite, Key, Human, Link and Signer, and nothing from internal/; /memory exports exactly accounts, layer, make and MemorySite, /program exactly NoSender and sender, and /test exactly accounts, admissions, linkLaws and suite, each the very one its file makes", () => {
   // scenario: the root entry point at head; no generated input says what a module re-exports.
-  expect(Object.keys(Root).toSorted(), "the root exports its thirty names and no other").toEqual([
+  expect(
+    Object.keys(Root).toSorted(),
+    "the root exports its thirty-four names and no other",
+  ).toEqual([
     "AccountId",
     "Accounts",
     "AccountsUnavailable",
@@ -151,11 +176,14 @@ it("P2 scenario: the root entry point exports exactly AccountId, Accounts, Accou
     "Authorizing",
     "Change",
     "ChangeRefused",
+    "Device",
+    "DeviceUnavailable",
     "HumanId",
     "IdentityUnavailable",
     "Kept",
     "KeyId",
     "Kind",
+    "Linking",
     "Membership",
     "MembershipLog",
     "NotAuthorized",
@@ -172,6 +200,7 @@ it("P2 scenario: the root entry point exports exactly AccountId, Accounts, Accou
     "Site",
     "UnknownKey",
     "WordsRefused",
+    "link",
     "readOrigin",
   ]);
   expect(Root.Accounts, "the port").toBe(AccountsFile.Accounts);
@@ -181,6 +210,10 @@ it("P2 scenario: the root entry point exports exactly AccountId, Accounts, Accou
   expect(Root.Site, "the site").toBe(Ids.Site);
   expect(Root.NotAuthorized, "not authorized").toBe(Errors.NotAuthorized);
   expect(Root.AccountsUnavailable, "the site could not answer").toBe(Errors.AccountsUnavailable);
+  expect(Root.Device, "the device port").toBe(DeviceFile.Device);
+  expect(Root.DeviceUnavailable, "the device could not sign").toBe(Errors.DeviceUnavailable);
+  expect(Root.link, "the link flow").toBe(LinkingFile.link);
+  expect(Root.Linking, "what the link flow gives").toBe(LinkingFile.Linking);
   expect(Object.keys(MemoryEntry).toSorted(), "/memory's four names").toEqual([
     "MemorySite",
     "accounts",
@@ -195,9 +228,11 @@ it("P2 scenario: the root entry point exports exactly AccountId, Accounts, Accou
   expect(Object.keys(TestEntry).toSorted(), "/test's names").toEqual([
     "accounts",
     "admissions",
+    "linkLaws",
     "suite",
   ]);
   expect(TestEntry.admissions, "/test's admissions").toBe(MembershipTest.admissions);
+  expect(TestEntry.linkLaws, "/test's linkLaws").toBe(LinkTest.linkLaws);
   expect(TestEntry.suite, "/test's suite").toBe(MembershipTest.suite);
   expect(TestEntry.accounts, "/test's accounts").toBe(AccountsTest.accounts);
   expect(Object.keys(Root.Sheet).toSorted(), "Sheet's three names").toEqual([
@@ -465,9 +500,10 @@ const CORE = [
   "./SignIn.ts",
 ];
 
-// L1. Plant: import `Failure` in `Errors.ts`; write `import * as Ledger from "@kalfa/ledger"`; import `BadRow` in `Membership.ts`; import `@kalfa/ledger/memory`
+// L1. Plant: import `Diagnostics` in `Linking.ts`; import `effect/cli` in `Linking.ts`; import `Failure` in `Errors.ts`; write
+// `import * as Ledger from "@kalfa/ledger"`; import `BadRow` in `Membership.ts`; import `@kalfa/ledger/memory`
 // or `MemoryLog.ts` in `MembershipLedger.ts`.
-it("L1 scenario: only Program.ts takes Program by name alongside Effect and Identity core, and other product files import no package of this repository but the Ledger's root, by name, only in Errors.ts (only Unreachable, StorageFailed and BadRow) and in MembershipLedger.ts (which imports no /memory, /test or test support), no telemetry, no Node module and no effect/crypto, every dynamic import names a quoted module, and no product file reads the global crypto, console, process or Buffer", () => {
+it("L1 scenario: only Program.ts takes Program by name alongside Effect and Identity core, and other product files import no package of this repository but the Ledger's root, by name, only in Errors.ts (only Unreachable, StorageFailed and BadRow) and in MembershipLedger.ts (which imports no /memory, /test or test support), and Diagnostics' Diagnostic and Diagnostics entries and effect/cli only in cli.ts, which no other product file imports; no telemetry, no Node module and no effect/crypto, every dynamic import names a quoted module, and no product file reads the global crypto, console, process or Buffer", () => {
   // scenario: the package's product files at head; no generated input says what a file imports.
   const files = sources();
 
@@ -476,8 +512,12 @@ it("L1 scenario: only Program.ts takes Program by name alongside Effect and Iden
       "index.ts",
       "Accounts.ts",
       "AccountsTest.ts",
+      "cli.ts",
+      "Device.ts",
       "Errors.ts",
       "Ids.ts",
+      "Linking.ts",
+      "LinkTest.ts",
       "Membership.ts",
       "MembershipLedger.ts",
       "MembershipLog.ts",
@@ -510,6 +550,23 @@ it("L1 scenario: only Program.ts takes Program by name alongside Effect and Iden
         from === "effect/crypto" || from.startsWith("effect/crypto/"),
         `${where}: no effect/crypto`,
       ).toBe(false);
+      expect(
+        from !== "./cli.ts" || file === "cli.ts",
+        `${where}: no product file reaches the command`,
+      ).toBe(true);
+
+      if (from === "effect/cli" || from.startsWith("effect/cli/")) {
+        expect(file, `${where}: only the command imports effect/cli`).toBe("cli.ts");
+      }
+
+      if (from === DIAGNOSTICS || from.startsWith(`${DIAGNOSTICS}/`)) {
+        expect(file, `${where}: only the command reports through Diagnostics`).toBe("cli.ts");
+        expect(
+          [`${DIAGNOSTICS}/Diagnostic`, `${DIAGNOSTICS}/Diagnostics`],
+          `${where}: its Diagnostic and Diagnostics entries`,
+        ).toContain(from);
+        continue;
+      }
 
       if (file === "Program.ts") {
         if (from === PROGRAM) {
@@ -521,6 +578,11 @@ it("L1 scenario: only Program.ts takes Program by name alongside Effect and Iden
       }
 
       if (!OURS.some((scope) => from.startsWith(scope))) {
+        continue;
+      }
+
+      // The `/github` entry point's one import of the GitHub client: L4 reads it.
+      if (file === "GitHubAccounts.ts" && from === GITHUB) {
         continue;
       }
 
@@ -616,12 +678,19 @@ const supportImports = (file: string): ReadonlyArray<string> =>
     .imports.filter(({ from }) => from.startsWith("./") && from.endsWith(".test-support.ts"))
     .map(({ from }) => from.slice(2));
 
-// L3. Plant: import `BadRow` from `@kalfa/ledger` in `MembershipTest.ts`; import `Log.test-support.ts` from `MembershipTest.ts`; import `@kalfa/ledger` in
+// L3. Plant: import `@kalfa/diagnostics/TestDiagnostics` in `Link.test-support.ts`; import `BadRow` from `@kalfa/ledger` in `MembershipTest.ts`; import
+// `Log.test-support.ts` from `MembershipTest.ts`; import `@kalfa/ledger` in
 // `AccountsTest.ts`.
-it("L3 scenario: /memory and /test stand alone: Memory.ts, Test.ts, the files they re-export (MemoryLog.ts, MemoryAccounts.ts, MembershipTest.ts and AccountsTest.ts) and every test-support file they reach through local imports import no package of this repository", () => {
+it("L3 scenario: /memory and /test stand alone: Memory.ts, Test.ts, the files they re-export (MemoryLog.ts, MemoryAccounts.ts, MembershipTest.ts, AccountsTest.ts and LinkTest.ts) and every test-support file they reach through local imports import no package of this repository", () => {
   // scenario: as L1, followed through the test-support files the entry points import. The two entry files re-export these four files and no other.
   const ENTRIES = ["Memory.ts", "Test.ts"];
-  const REEXPORTED = ["AccountsTest.ts", "MembershipTest.ts", "MemoryAccounts.ts", "MemoryLog.ts"];
+  const REEXPORTED = [
+    "AccountsTest.ts",
+    "LinkTest.ts",
+    "MembershipTest.ts",
+    "MemoryAccounts.ts",
+    "MemoryLog.ts",
+  ];
   const local = (file: string) =>
     parse(file)
       .imports.filter(({ from }) => from.startsWith("./"))
@@ -629,7 +698,7 @@ it("L3 scenario: /memory and /test stand alone: Memory.ts, Test.ts, the files th
 
   expect(
     [...new Set(ENTRIES.flatMap(local))].toSorted(),
-    "the entry files re-export these four files and no other",
+    "the entry files re-export these five files and no other",
   ).toEqual(REEXPORTED);
 
   const reached = new Set<string>([...ENTRIES, ...REEXPORTED]);
@@ -651,6 +720,9 @@ it("L3 scenario: /memory and /test stand alone: Memory.ts, Test.ts, the files th
     "History.test-support.ts",
     "Invite.test-support.ts",
     "Keys.test-support.ts",
+    "Link.test-support.ts",
+    "LinkTest.ts",
+    "Links.test-support.ts",
     "MembershipTest.ts",
     "Memory.ts",
     "MemoryAccounts.ts",
@@ -668,4 +740,43 @@ it("L3 scenario: /memory and /test stand alone: Memory.ts, Test.ts, the files th
       ).toBe(false);
     }
   }
+});
+
+/** The local files the `/github` entry point may import: the port, its failures and its ids. */
+const GITHUB_LOCAL = ["./Accounts.ts", "./Errors.ts", "./Ids.ts"];
+
+// L4. Plant: import `@kalfa/github/live` in `GitHubAccounts.ts`; import `./MemoryAccounts.ts` in it; import it in `Linking.ts`; declare
+// `GitHub.route("POST /login/oauth/access_token", ...)` in it.
+it("L4 scenario: GitHubAccounts.ts is the only product file that imports the GitHub client, and only its root; it imports only effect, the client and Accounts.ts, Errors.ts and Ids.ts, declares exactly one route and names no /login/ path, and no other product file imports it", () => {
+  // scenario: the package's product files at head; no generated input says what a file imports.
+  const ENTRY = "GitHubAccounts.ts";
+
+  for (const file of sources()) {
+    for (const { from, names } of parse(file).imports) {
+      const where = `${file} imports ${names.join(", ")} from ${from}`;
+
+      if (from === GITHUB || from.startsWith(`${GITHUB}/`)) {
+        expect(file, `${where}: only the /github entry point imports the GitHub client`).toBe(
+          ENTRY,
+        );
+        expect(from, `${where}: only its root`).toBe(GITHUB);
+      }
+
+      expect(
+        from !== `./${ENTRY}`,
+        `${where}: no product file reaches the /github entry point`,
+      ).toBe(true);
+    }
+  }
+
+  const text = readFileSync(join(root, "src", ENTRY), "utf8");
+
+  expect(
+    parse(ENTRY)
+      .imports.map(({ from }) => from)
+      .filter((from) => from !== "effect" && from !== GITHUB && !GITHUB_LOCAL.includes(from)),
+    `${ENTRY} imports only effect, the GitHub client and the core's port, failures and ids`,
+  ).toEqual([]);
+  expect(text.match(/\broute\(/gu)?.length ?? 0, `${ENTRY} declares exactly one route`).toBe(1);
+  expect(text.includes("/login/"), `${ENTRY} names no /login/ path`).toBe(false);
 });

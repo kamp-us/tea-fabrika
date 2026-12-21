@@ -41,14 +41,14 @@ Its dependencies outside kalfa are `@octokit/auth-app`, for the App and installa
 
 ## Entry points meant for outside use
 
-| Import                      | What it gives                                                                                            |
-| --------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `@kalfa/github`             | `route` to declare an operation, `call` and `pages` to run it, the `GitHub` service, `Login`, the errors |
-| `@kalfa/github/live`        | `layer`, the live `GitHub` service over your app's HTTP client                                           |
-| `@kalfa/github/Settings`    | GitHub's four settings, to join into your app's settings group                                           |
-| `@kalfa/github/AccessToken` | The ask for a narrowed installation token, and the route that ends one                                   |
-| `@kalfa/github/Webhook`     | Verify a delivery signature and decode the payload for a declared event                                  |
-| `@kalfa/github/test`        | A fake GitHub for your tests, and a stand-in HTTP client to test below the login                         |
+| Import                      | What it gives                                                                                                     |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `@kalfa/github`             | `route` to declare an operation, `call`, `pages` and `watch` to run it, the `GitHub` service, `Login`, the errors |
+| `@kalfa/github/live`        | `layer`, the live `GitHub` service over your app's HTTP client                                                    |
+| `@kalfa/github/Settings`    | GitHub's six settings, to join into your app's settings group                                                     |
+| `@kalfa/github/AccessToken` | The ask for a narrowed installation token, and the route that ends one                                            |
+| `@kalfa/github/Webhook`     | Verify a delivery signature and decode the payload for a declared event                                           |
+| `@kalfa/github/test`        | A fake GitHub for your tests, and a stand-in HTTP client to test below the login                                  |
 
 `@kalfa/github/package.json` is exported for tools that read the manifest.
 
@@ -57,7 +57,7 @@ Its dependencies outside kalfa are `@octokit/auth-app`, for the App and installa
 - [Tutorials](./docs/tutorials/index.md): make your first call to GitHub, then see the client refuse a missing
   repository and a misspelled field.
 - [How-to guides](./docs/how-to/index.md): build the live Layer on your app's own HTTP client, call GitHub through a
-  proxy that adds the credential, log in as an App, ask for a narrowed token, read a long list, and test a caller.
+  proxy that adds the credential, log in as an App, ask for a narrowed token, read a long list, watch a read, and test a caller.
 - [Reference](./docs/reference/index.md): every export of the six entry points, the errors, and the routes checked
   only at run time.
 - [Explanation](./docs/explanation/index.md): why a route is GitHub's own text checked against GitHub's description,

@@ -1,6 +1,7 @@
 /**
- * The settings `@kalfa/github` reads: where GitHub's API answers, how often a watch asks again, how many redirects one call
- * follows, and how long one request may wait out GitHub's rate limits.
+ * The settings `@kalfa/github` reads: where GitHub's API answers, where its web pages answer for the device flow, how often a
+ * watch asks again, how many redirects one call follows, how long one request may wait out GitHub's rate limits, and how many
+ * GET answers the live client remembers.
  *
  * **Details**
  *
@@ -59,6 +60,30 @@ export const ApiUrl = Schema.String.check(
   .pipe(Schema.brand("@kalfa/github/ApiUrl"));
 
 /**
+ * Where GitHub's web pages answer, for the device flow: an https address with no user, password, query or fragment.
+ *
+ * **Details**
+ *
+ * The same pattern as {@link ApiUrl}, so it takes exactly the texts that one takes, and its editor's JSON Schema checks it
+ * exactly. The device code goes to this address, so `http:` is refused. The refusal's message names the rule and holds no part
+ * of the text.
+ *
+ * @category models
+ */
+export const WebUrl = Schema.String.check(
+  Schema.isPattern(PATTERN, {
+    message:
+      "Expected an https address with no user, password, query or fragment, as https://github.com.",
+  }),
+)
+  .annotate({
+    title: "an https address",
+    description:
+      "Write it as https://, a host, and an optional port and path, with no user, password, query or fragment, such as https://github.com or https://<host>.",
+  })
+  .pipe(Schema.brand("@kalfa/github/WebUrl"));
+
+/**
  * A length of time above zero, as `30 seconds`: config's duration text, branded.
  *
  * @category models
@@ -114,6 +139,18 @@ export const apiUrl = Setting.make("github.api-url", ApiUrl).pipe(
 );
 
 /**
+ * `github.web-url`, GitHub's own web address unless an Enterprise Server's is set: the device flow's two requests go there.
+ *
+ * @category settings
+ */
+export const webUrl = Setting.make("github.web-url", WebUrl).pipe(
+  Setting.withDefault(WebUrl.make("https://github.com")),
+  Setting.withDescription(
+    "Where GitHub's web pages answer, for the device flow: https://github.com, or https://<host> for GitHub Enterprise Server.",
+  ),
+);
+
+/**
  * `github.poll-interval`, how long a watch waits before it asks GitHub again.
  *
  * @category settings
@@ -148,11 +185,39 @@ export const longestWait = Setting.make("github.longest-wait", LongestWait).pipe
 );
 
 /**
+ * How many GET answers one live client remembers: a whole number from 0 up.
+ *
+ * @category models
+ */
+export const RememberedAnswers = Schema.Natural.pipe(
+  Schema.brand("@kalfa/github/RememberedAnswers"),
+);
+
+/**
+ * `github.remembered-answers`, how many GET answers the live client keeps to ask GitHub whether they changed: 500, or 0 for none.
+ *
+ * @category settings
+ */
+export const rememberedAnswers = Setting.make("github.remembered-answers", RememberedAnswers).pipe(
+  Setting.withDefault(RememberedAnswers.make(500)),
+  Setting.withDescription(
+    "How many GET answers the live client keeps to ask GitHub whether they changed. 0 keeps none.",
+  ),
+);
+
+/**
  * Every setting of the package, to join into an app's own group.
  *
  * @category settings
  */
-export const all = [apiUrl, pollInterval, redirects, longestWait] as const;
+export const all = [
+  apiUrl,
+  webUrl,
+  pollInterval,
+  redirects,
+  longestWait,
+  rememberedAnswers,
+] as const;
 
 /**
  * What the live Layer reads: the app's own values, or any record with these fields. A plain text or number does not compile, so
@@ -162,5 +227,5 @@ export const all = [apiUrl, pollInterval, redirects, longestWait] as const;
  */
 export type Values = Pick<
   SettingGroup.Values<typeof all>,
-  "apiUrl" | "pollInterval" | "redirects" | "longestWait"
+  "apiUrl" | "webUrl" | "pollInterval" | "redirects" | "longestWait" | "rememberedAnswers"
 >;

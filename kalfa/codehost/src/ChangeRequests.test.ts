@@ -3,7 +3,7 @@ import { Effect, Option, Redacted, Result } from "effect";
 
 import { changeScene, type ChangeWorld, changeWorld } from "./ChangeRequest.test-support.ts";
 import * as ChangeRequest from "./ChangeRequest.ts";
-import { SEED, hostErrors, truthfulReads, withMost } from "./CodeHost.test-support.ts";
+import { SEED, hostErrors, polled, truthfulReads, withMost } from "./CodeHost.test-support.ts";
 import * as CodeHost from "./CodeHost.ts";
 import * as Errors from "./Errors.ts";
 import { ChangeRequests } from "./index.ts";
@@ -41,6 +41,7 @@ const script = (
       },
     },
     withMost(most),
+    polled,
   );
   const writer = writerOf("open", ({ ask }) => {
     calls.push("open");
