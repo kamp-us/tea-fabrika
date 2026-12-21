@@ -379,7 +379,7 @@ function expand(connection: Connection, index: number, hops: Hop[], caps: Allowa
   const { bindings, counts, canAnswer } = connection;
   let clash: ReturnType<typeof invalid> | undefined;
   const delegated = connection.paths.questions.filter((q) => canAnswer?.(q));
-  const visit = (paths: Paths, path: Path, key: string) => {
+  const visit = (paths: Paths, path: Path, key: string, parent?: string) => {
     const ids: string[] = [];
     const question = (route: Route) =>
       !!route.answer &&
@@ -389,9 +389,9 @@ function expand(connection: Connection, index: number, hops: Hop[], caps: Allowa
           q.otherwise === route.otherwise &&
           q.path.join("/") === path.join("/"),
       );
-    const add = (child: Selection, id: string, range: Range) => {
+    const add = (child: Selection, id: string, range: Range, owner?: string) => {
       ids.push(id);
-      if (child.paths) visit(child.paths, [...path, ids.length - 1], id);
+      if (child.paths) visit(child.paths, [...path, ids.length - 1], id, owner);
       else
         for (const name of Object.keys(child.declaration.inputs)) {
           for (const [out, schema] of Object.entries(child.declaration.events)) {
@@ -406,7 +406,8 @@ function expand(connection: Connection, index: number, hops: Hop[], caps: Allowa
           }
         }
     };
-    for (const [i, child] of paths.slots.entries()) add(child, key + "/" + i, child.start.range);
+    for (const [i, child] of paths.slots.entries())
+      add(child, key + "/" + i, child.start.range, key);
     for (const child of paths.roles) {
       const role = child.alias.text;
       const id = bindings?.get(role);
@@ -453,6 +454,8 @@ function expand(connection: Connection, index: number, hops: Hop[], caps: Allowa
           range: r.range,
           ...(sourceOfRefill ? { refill: sourceOfRefill } : {}),
           owner: key,
+          ...(parent ? { parent } : {}),
+          producer: ids[source]!,
           ...(singleUse(r) ? { finalSource: ids[source]! } : {}),
           ...(refill?.final ? { finalClock: ids[refill.source]! } : {}),
           finalRefill: refill?.final ?? false,
@@ -478,6 +481,9 @@ function expand(connection: Connection, index: number, hops: Hop[], caps: Allowa
         range: target.range,
         question: question(r),
         terminal: last,
+        ...(Target.guards.ending(target)
+          ? { ending: { producer: ids[source]!, final: singleUse(r), fixed: !limit } }
+          : {}),
         ...(allowance ? { allowance } : {}),
       });
     }
