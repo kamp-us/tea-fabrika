@@ -1,5 +1,5 @@
 import * as CommitEdit from "@kalfa/git/CommitEdit";
-import type { CommitId } from "@kalfa/git/CommitId";
+import { CommitId } from "@kalfa/git/CommitId";
 import * as Ref from "@kalfa/git/Ref";
 import { NoSuchCommit, RefInTheWay, RefMoved } from "@kalfa/git/Repository";
 /**
@@ -21,7 +21,7 @@ import { NoSuchCommit, RefInTheWay, RefMoved } from "@kalfa/git/Repository";
  * not change. An answer it cannot read, or one about something else, is `HostUnreadable`. Only the ref step may have applied.
  */
 import * as GitHub from "@kalfa/github";
-import { Effect, Match, Option, Predicate, Redacted, Stream } from "effect";
+import { Effect, Match, Option, Predicate, Redacted, Schema, Stream } from "effect";
 import { Base64 } from "effect/encoding";
 
 import {
@@ -268,6 +268,10 @@ const postCommit = (where: Where, message: string, tree: string, parent: CommitI
     Effect.map((posted) => posted.sha),
   );
 
+/** A ref's commit as GitHub answers it: one that is no commit id is not an answer this package can read. */
+const shaOf = (sha: string): Effect.Effect<CommitId, HostUnreadable> =>
+  Effect.mapError(Schema.decodeUnknownEffect(CommitId)(sha), () => new HostUnreadable({}));
+
 /** Where a branch is now, or none: the lease read. An answer about another ref is not about what was asked. */
 const branchAt = (where: Where, branch: Ref.BranchName) =>
   orNone(GitHub.call(GetRef, { params: { ...where, ref: `heads/${branch}` } })).pipe(
@@ -275,7 +279,7 @@ const branchAt = (where: Where, branch: Ref.BranchName) =>
     Effect.flatMap((found) =>
       Option.isSome(found) && found.value.ref !== Ref.toRef(branch)
         ? Effect.fail(new HostUnreadable({}))
-        : Effect.succeed(Option.map(found, (each) => each.object.sha)),
+        : Effect.transposeOption(Option.map(found, (each) => shaOf(each.object.sha))),
     ),
   );
 
@@ -319,13 +323,15 @@ const refWrite = <A, E>(
 /** Step 4 and 5 for a branch it is on: the branch is at the parent, then it moves to the new commit by a fast-forward only. */
 const moveBranch = (where: Where, branch: Ref.BranchName, parent: CommitId, made: CommitId) =>
   Effect.gen(function* () {
-    const moved = new RefMoved({ ref: Ref.toRef(branch) });
     const elsewhere = Effect.map(branchAt(where, branch), (at) =>
-      Option.getOrUndefined(at) === parent ? Option.none<RefMoved>() : Option.some(moved),
+      Option.getOrUndefined(at) === parent
+        ? Option.none<RefMoved>()
+        : Option.some(new RefMoved({ ref: Ref.toRef(branch), at })),
     );
+    const moved = yield* elsewhere;
 
-    if (Option.isSome(yield* elsewhere)) {
-      return yield* moved;
+    if (Option.isSome(moved)) {
+      return yield* moved.value;
     }
 
     const answer = GitHub.call(UpdateRef, {
@@ -358,8 +364,12 @@ const inTheWay = (where: Where, branch: Ref.BranchName) => {
         return Effect.fail(new HostUnreadable({}));
       }
 
-      if (names.includes(ref)) {
-        return Effect.succeed(Option.some<RefMoved | RefInTheWay>(new RefMoved({ ref })));
+      const there = found.find((each) => each.ref === ref);
+
+      if (there !== undefined) {
+        return Effect.map(shaOf(there.object.sha), (at) =>
+          Option.some<RefMoved | RefInTheWay>(new RefMoved({ ref, at: Option.some(at) })),
+        );
       }
 
       return Effect.succeed(

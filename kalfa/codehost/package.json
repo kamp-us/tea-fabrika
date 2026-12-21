@@ -1,7 +1,7 @@
 {
   "name": "@kalfa/codehost",
   "version": "0.1.2",
-  "description": "Read a change request from a code host, write to it, and ask it for an access grant: three services, a host held in memory for tests, and a host over GitHub.",
+  "description": "Read a change request from a code host, write to it, and ask it for an access grant: three services, a host held in memory for tests, a host kept on one computer over Git and SQLite, and a host over GitHub.",
   "homepage": "https://github.com/kamp-us/tea-fabrika/tree/main/kalfa/codehost#readme",
   "license": "MIT",
   "repository": {
@@ -21,6 +21,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./github": "./src/github/CodeHostGitHub.ts",
+    "./local": "./src/local/index.ts",
     "./memory": "./src/MemoryHost.ts",
     "./package.json": "./package.json"
   },
@@ -28,6 +29,7 @@
     "exports": {
       ".": "./dist/index.js",
       "./github": "./dist/github.js",
+      "./local": "./dist/local.js",
       "./memory": "./dist/memory.js",
       "./package.json": "./package.json"
     },
