@@ -1,0 +1,261 @@
+import { ProjectId } from "@kalfa/identity";
+import { child, EntryId, EntryName, type Ledger, type Transaction } from "@kalfa/ledger";
+import { Process } from "@kalfa/program";
+import { ProcessLedger } from "@kalfa/program/ledger";
+import { Effect, Equal, Option, Result, Schema } from "effect";
+
+import { Choice, Decision, fail, Start, StartupFailed, type StartupHost } from "./Start.ts";
+import { File, Line } from "./StartFile.ts";
+import { rows, strict } from "./TreeLedger.ts";
+import { startup } from "./Writers.ts";
+
+type Host = StartupHost["Service"];
+type Name = typeof Process.Name.Type;
+export const Report = Schema.Struct({
+  ...Line.fields,
+  status: Schema.Literals([
+    "started",
+    "running",
+    "changed",
+    "removed",
+    "waiting",
+    "stopped",
+    "refused",
+    "pending",
+  ]),
+  name: Schema.optionalKey(Process.Name),
+  actual: Schema.optionalKey(Start),
+  reason: Schema.optionalKey(Schema.String),
+});
+export type Report = typeof Report.Type;
+const Use = Schema.Struct({ request: EntryId, names: Schema.Array(Process.Name) });
+const Record = Schema.TaggedUnion({
+  activated: { file: File },
+  requested: { choice: Choice },
+  confirmed: { start: Start },
+  refused: { request: EntryId },
+  reported: { request: EntryId, reports: Schema.Array(Report) },
+  asked: Use.fields,
+  accepted: { request: EntryId, decision: Decision },
+});
+const Body = Schema.Struct({
+  project: ProjectId,
+  root: Process.Id,
+  place: Process.Place,
+  record: Record,
+});
+const decode = Schema.decodeUnknownResult(Body, strict);
+const key = (tag: string, id: EntryId) => child(EntryName.make(tag), id);
+const keyOf = (r: typeof Record.Type) =>
+  key(
+    r._tag,
+    Record.match(r, {
+      activated: (r) => r.file.request,
+      requested: (r) => r.choice.request,
+      confirmed: (r) => r.start.request,
+      refused: (r) => r.request,
+      reported: (r) => r.request,
+      asked: (r) => r.request,
+      accepted: (r) => r.request,
+    }),
+  );
+export const history = fail("history");
+const unwrap = <A, E>(value: Result.Result<A, E>) => {
+  if (Result.isFailure(value)) throw history(value.failure);
+  return value.success;
+};
+const append = (tx: Transaction, host: Host, record: typeof Record.Type) => {
+  const { project, place } = host.computer;
+  return unwrap(
+    tx.append(startup, keyOf(record), {
+      type: record._tag,
+      body: { project, place, root: host.root, record },
+    }),
+  );
+};
+export const transaction = <A>(ledger: Ledger["Service"], f: (tx: Transaction) => A) =>
+  ledger
+    .transaction((tx) => ({ result: f(tx) }))
+    .pipe(
+      Effect.map((r) => r.result),
+      Effect.mapError(fail("unavailable")),
+      Effect.catchDefect((cause) =>
+        Effect.fail(Schema.is(StartupFailed)(cause) ? cause : fail("unavailable")(cause)),
+      ),
+    );
+
+export const registration = (tx: Transaction, name: Name, known?: typeof Process.Id.Type) => {
+  const stream = ProcessLedger.streamOf(name);
+  const facts = unwrap(rows(tx, stream));
+  const read = unwrap(ProcessLedger.registration(tx, name, known));
+  return { ...read, facts };
+};
+const call = (host: Host, c: Choice) =>
+  JSON.stringify([
+    JSON.stringify(["root", host.root]),
+    JSON.stringify([c.program, c.version, c.request]),
+  ]);
+/** Bind the saved decision to this exact registration, including its first ready life after release. */
+export function evidence(tx: Transaction, host: Host, c: Choice, position: number) {
+  const request = call(host, c);
+  const { answers, holder, facts } = registration(tx, c.name);
+  const answer = answers.get(request);
+  if (answer?._tag === "not_started") return "refused";
+  if (answer && (answer._tag !== "started" || !answer.id)) throw history();
+  const id = answer?.id ?? (holder?.request === request ? holder.id : undefined);
+  if (!id) {
+    if (holder) throw history();
+    return;
+  }
+  const original = registration(tx, c.name, id).original;
+  const row = facts.find((e) => e.id === "starting:" + id);
+  if (
+    !original ||
+    !row ||
+    row.position <= position ||
+    original.request !== request ||
+    original.parent?.id !== host.root ||
+    original.parent.process !== "root" ||
+    original.role !== "root" ||
+    original.program !== c.program ||
+    original.room !== c.room ||
+    original.version !== c.version ||
+    original.place !== host.computer.place ||
+    !Equal.equals(original.args, c.launch ?? c.args)
+  )
+    throw history();
+  if (!answer) return "starting";
+  const ready = facts.find((e) => e.id === "started:" + answer.pid);
+  if (!ready || ready.type !== "started" || ready.position <= row.position) throw history();
+  const fact = unwrap(Schema.decodeUnknownResult(ProcessLedger.Started, strict)(ready.body));
+  if (fact.id !== id || fact.pid !== answer.pid) throw history();
+  return { start: { ...c, id, pid: answer.pid, at: ready.arrivedAt }, position: ready.position };
+}
+
+export function book(tx: Transaction, host: Host) {
+  const { project, place } = host.computer;
+  const files = new Map<EntryId, File>();
+  const pending = new Map<Name, { choice: Choice; position: number }>();
+  const actual = new Map<Name, Start>();
+  const starts = new Map<EntryId, Start>();
+  const declined = new Set<EntryId>();
+  const reports = new Map<EntryId, readonly Report[]>();
+  const uses = new Map<EntryId, readonly Name[]>();
+  const decisions = new Map<EntryId, Decision>();
+  let active: File | undefined;
+  for (const entry of unwrap(rows(tx, startup))) {
+    const body = unwrap(decode(entry.body));
+    const r = body.record;
+    if (
+      entry.type !== r._tag ||
+      entry.id !== keyOf(r) ||
+      body.project !== project ||
+      body.root !== host.root ||
+      body.place !== place ||
+      !Equal.equals(entry.metadata, {
+        writer: { _tag: "runner" },
+        identity: { _tag: "project", project, program: "root" },
+      })
+    )
+      throw history();
+    Record.match(r, {
+      activated: ({ file }) => {
+        if (files.has(file.request)) throw history();
+        files.set(file.request, file);
+        active = file;
+      },
+      requested: ({ choice: c }) => {
+        if (
+          !active ||
+          c.activation !== active.request ||
+          c.deploy !== active.deploy ||
+          active.source.split(/\r?\n/u)[c.number - 1] !== c.line ||
+          pending.has(c.name) ||
+          starts.has(c.request) ||
+          declined.has(c.request)
+        )
+          throw history();
+        pending.set(c.name, { choice: c, position: entry.position });
+      },
+      confirmed: ({ start }) => {
+        const claim = pending.get(start.name);
+        if (!claim) throw history();
+        const proof = evidence(tx, host, claim.choice, claim.position);
+        if (
+          typeof proof !== "object" ||
+          proof.position >= entry.position ||
+          !Equal.equals(start, proof.start)
+        )
+          throw history();
+        pending.delete(start.name);
+        actual.set(start.name, start);
+        starts.set(start.request, start);
+      },
+      refused: ({ request }) => {
+        const claim = Array.from(pending.values()).find((p) => p.choice.request === request);
+        if (!claim || evidence(tx, host, claim.choice, claim.position) !== "refused")
+          throw history();
+        pending.delete(claim.choice.name);
+        declined.add(request);
+      },
+      reported: (r) => {
+        if (!files.has(r.request) || reports.has(r.request)) throw history();
+        for (const [index, report] of r.reports.entries()) {
+          if (report.actual && !Equal.equals(starts.get(report.actual.request), report.actual))
+            throw history();
+          for (const destination of ["deploy", "etc"]) {
+            const kept = Option.getOrUndefined(
+              tx.get(startup + "/" + destination, key("line" + index, r.request)),
+            );
+            if (!kept || kept.type !== "report" || !Equal.equals(kept.body, report))
+              throw history();
+          }
+        }
+        reports.set(r.request, r.reports);
+      },
+      asked: (r) => {
+        if (uses.has(r.request)) throw history();
+        uses.set(r.request, r.names);
+      },
+      accepted: (r) => {
+        const names = uses.get(r.request);
+        const d = r.decision;
+        if (
+          !names ||
+          decisions.has(r.request) ||
+          ("starts" in d &&
+            (!Equal.equals(
+              names,
+              d.starts.map((s) => s.name),
+            ) ||
+              d.starts.some((s) => !Equal.equals(actual.get(s.name), s))))
+        )
+          throw history();
+        decisions.set(r.request, d);
+      },
+    });
+  }
+  return {
+    active,
+    files,
+    actual,
+    pending,
+    declined,
+    reports,
+    uses,
+    decisions,
+    write: (record: typeof Record.Type) => append(tx, host, record),
+    publish: (request: EntryId, reports: readonly Report[]) => {
+      for (const [index, body] of reports.entries())
+        for (const destination of ["deploy", "etc"])
+          unwrap(
+            tx.append(startup + "/" + destination, key("line" + index, request), {
+              type: "report",
+              body,
+            }),
+          );
+      append(tx, host, { _tag: "reported", request, reports });
+      return reports;
+    },
+  };
+}

@@ -1,0 +1,9 @@
+// Rehearsal. Only this project file chooses the running provider.
+from . use config
+from /packs/fabrika use listener, sync_tickets
+from /packs/fabrika/tickets/providers use local
+
+summon config as config
+summon listener --repo kamp-us/tea-fabrika --min-watch-interval 10sec --catch-up-every 5min as changes
+summon local as board
+summon sync_tickets with { provider: @board } as tracker

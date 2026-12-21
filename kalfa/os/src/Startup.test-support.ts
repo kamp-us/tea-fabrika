@@ -1,0 +1,317 @@
+import { ProjectId } from "@kalfa/identity";
+import { defaults, EntryId, Ledger, RemoteLedger, type Transaction } from "@kalfa/ledger";
+import * as Memory from "@kalfa/ledger/memory";
+import { Process, Program } from "@kalfa/program";
+import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
+import { Context, Effect, Layer, Schedule, Schema, Scope } from "effect";
+import { Digest } from "effect/crypto";
+
+import { assemble } from "./build-pack.ts";
+import { native, script, source, version } from "./Pack.test-support.ts";
+import { Script } from "./Script.ts";
+import { id } from "./Send.test-support.ts";
+import { ScriptHost } from "./Send.ts";
+import { openStartup, prepareStartup, StartupHost } from "./startup.ts";
+import { fixture } from "./Tree.test-support.ts";
+import { Tree } from "./Tree.ts";
+import { rules } from "./Writers.ts";
+
+const contract = {
+  role: "provider",
+  operation: "watch",
+  path: ["tickets"],
+  version: "1",
+  input: Schema.Int,
+  answer: Schema.Int,
+  events: {},
+};
+class Watch extends Context.Service<Watch, Program.Provider<typeof contract>>()("test/Watch") {}
+const other = { ...contract, role: "other" };
+class Other extends Context.Service<Other, Program.Provider<typeof other>>()("test/Other") {}
+export const flow = Program.make("shared-flow").pipe(
+  Program.inputs(Schema.String, () => Effect.void),
+);
+export const key = EntryId.make;
+export const name = Process.Name.make;
+export const listener = "/packs/fabrika/listener";
+export const file = (request: string, source: string, deploy = request) => ({
+  request: key(request),
+  source,
+  deploy,
+});
+export const line = (repo: string, alias = "changes") =>
+  'summon listener --repo "' +
+  repo +
+  '" --min-watch-interval 10sec --catch-up-every 5min as ' +
+  alias;
+export const both = (repo: string) =>
+  [
+    "from /packs/fabrika use listener",
+    "from . use config",
+    line(repo),
+    "summon config as board",
+  ].join("\n");
+export const stamp = (project: ProjectId) => ({
+  writer: { _tag: "runner" },
+  identity: { _tag: "project", project, program: "root" },
+});
+export const lab = Effect.fnUntraced(function* (
+  n: number,
+  retries = 0,
+  mode = "",
+  reverse = false,
+) {
+  const project = ProjectId.make("p" + n);
+  const root = id();
+  const computer = { _tag: "project", project, place: Process.Place.make("place" + n) } as const;
+  const calls: unknown[] = [];
+  const denied = new Set<string>();
+  const state = {
+    opens: 0,
+    root: true,
+    launch: true,
+    compatible: true,
+    init: Effect.void as Effect.Effect<void, string>,
+    change: (tx: Transaction) => tx,
+    ack: Effect.void,
+  };
+  const common = {
+    args: {},
+    inputs: { crash: Schema.Int.annotate({ actions: [] }) },
+    events: {},
+    outputs: {},
+    startup: { actions: ["read"] },
+    needs: [],
+  };
+  const declaration = Program.make("listener", {
+    ...common,
+    args: {
+      repo: Schema.String,
+      "min-watch-interval": Schema.Duration,
+      "catch-up-every": Schema.Duration,
+    },
+  });
+  const implementation = Program.implement(declaration, {
+    init: ({ args }) =>
+      Effect.suspend(() => {
+        calls.push(args);
+        return state.init;
+      }),
+    inputs: { crash: () => Effect.die("crash") },
+  });
+  const tracker = (key: string) => {
+    const needs = [
+      { service: Watch, contract },
+      ...(mode === "siblings" ? [{ service: Other, contract: other }] : []),
+    ];
+    const sync = Program.make(key, { ...common, needs: reverse ? needs.reverse() : needs });
+    return {
+      declaration: sync,
+      implementation: Program.implement(sync, {
+        init: () =>
+          Effect.gen(function* () {
+            yield* (yield* Watch).call(n);
+          }),
+        inputs: { crash: () => Effect.void },
+      }),
+    };
+  };
+  const tick = Program.make("tick", {
+    ...common,
+    startup: { actions: [] },
+    inputs: { update: Schema.Struct({ value: Schema.Int }).annotate({ actions: [] }) },
+  });
+  const scripts = mode === "script" || mode === "imports";
+  const programs = scripts
+    ? [
+        script(
+          "sync_tickets",
+          "use @provider\nfrom . use tick, listener\ninputs update t.update\ntick as t",
+        ),
+        ...(mode === "script"
+          ? [
+              script(
+                "outer",
+                "use @provider\nfrom . use sync_tickets\ninputs update t.update\nsync_tickets as t",
+              ),
+            ]
+          : []),
+        native("tick", {
+          declaration: tick,
+          implementation: Program.implement(tick, {
+            init: () =>
+              Effect.sync(() => {
+                calls.push("tick");
+              }),
+            inputs: { update: () => Effect.void },
+          }),
+        }),
+      ]
+    : [
+        native("sync_tickets", tracker("sync_tickets")),
+        ...(mode === "shared" ? [native("mirror", tracker("mirror"))] : []),
+      ];
+  const config = source("config", "config", calls);
+  const pack = yield* assemble("fabrika", [
+    native("listener", { declaration, implementation }, version(n)),
+    native("tickets/providers/local", source("local", "local", calls)),
+    native("other/listener", { declaration, implementation }, version(n + 1)),
+    native(
+      "broken",
+      source("broken", "ok", calls),
+      version(1),
+      Effect.succeed(source("broken", "wrong", calls)),
+    ),
+    ...(reverse ? programs.reverse() : programs),
+  ]).pipe(Effect.provide(Digest.layerWebCrypto));
+  const scriptSetup = yield* Effect.gen(function* () {
+    if (!scripts) return;
+    const f = yield* fixture({ id: n, word: n, order: false });
+    for (const change of pack.changes) yield* f.change(change);
+    const tree = yield* f.browser();
+    const selected = yield* pack
+      .inspect("/packs/fabrika/tickets/providers", "local")
+      .pipe(Effect.provideService(Tree, tree));
+    const provider = yield* pack.resolve(selected).pipe(Effect.provideService(Tree, tree));
+    const prepare = (name: string) =>
+      Script.prepare(
+        pack,
+        "/packs/fabrika",
+        name,
+        new Map([
+          [
+            "provider",
+            {
+              registration: provider.name,
+              version: provider.version,
+              room: selected.room,
+              declaration: provider.declaration,
+            },
+          ],
+        ]),
+      ).pipe(Effect.provideService(Tree, tree));
+    const plan = yield* prepare("sync_tickets");
+    const outer = mode === "script" ? yield* prepare("outer") : undefined;
+    return { plan, tree, outer };
+  });
+  const local = {
+    room: "etc",
+    path: "/etc/config",
+    version: version(1),
+    load: Effect.succeed({ ...config, version: version(1) }),
+  };
+  const installation = yield* prepareStartup({
+    packs: [pack],
+    restart: Schedule.recurs(retries),
+    changes: ["config", "stale", "other"].map((name) => ({
+      _tag: "added",
+      parent: "etc",
+      entry: { kind: "program", name, id: version(1) },
+    })),
+    direct: [
+      local,
+      {
+        ...local,
+        path: "/etc/stale",
+        version: version(2),
+        load: Effect.succeed({ ...source("stale", "stale", calls), version: version(2) }),
+      },
+      {
+        ...local,
+        path: "/etc/other",
+        room: "bin",
+        load: Effect.succeed({ ...source("other", "other", calls), version: version(1) }),
+      },
+    ],
+    ...(scriptSetup
+      ? {
+          script: ({ path }) =>
+            Effect.succeed(
+              path === "/packs/fabrika/outer" && scriptSetup.outer
+                ? scriptSetup.outer
+                : scriptSetup.plan,
+            ),
+        }
+      : {}),
+  });
+  const admission = rules([...installation.programs, flow]);
+  const raw = yield* Layer.build(
+    Memory.layer(defaults, admission.list).pipe(Layer.provide(admission.layer)),
+  );
+  const ledger = Context.get(raw, Ledger);
+  const host = StartupHost.of({
+    computer,
+    root,
+    installation,
+    ledger: Ledger.of({
+      ...ledger,
+      transaction: (step) =>
+        ledger.transaction((tx) => step(state.change(tx))).pipe(Effect.tap(() => state.ack)),
+    }),
+    contracts: new Map([
+      [Watch.key, contract],
+      [Other.key, other],
+    ]),
+    registry: Effect.fnUntraced(function* ({ runner, services, programs, versions }) {
+      state.opens++;
+      const provided = yield* Layer.build(
+        Layer.merge(JournalLedger.layer(), SupervisorLedger.layer).pipe(
+          Layer.provide(Layer.succeed(RemoteLedger, runner)),
+        ),
+      );
+      const all = Context.merge(Context.add(provided, Scope.Scope, yield* Effect.scope), services);
+      const runtime = scriptSetup
+        ? Context.add(Context.add(all, Tree, scriptSetup.tree), ScriptHost, {
+            ledger: runner,
+            place: computer.place,
+            verify: () => Effect.succeed(true),
+            dispatch: (_, action) =>
+              Effect.sync(() => {
+                calls.push(action.to.name);
+              }),
+          })
+        : all;
+      return yield* ProcessLedger.recoverOn(runner, {
+        programs: [...programs, flow],
+        versions,
+        root,
+        place: computer.place,
+      }).pipe(Effect.provideContext(runtime));
+    }),
+    available: () => state.root,
+    authorize: () => state.launch,
+    grants: (_, scope, path, actions) =>
+      scope === project &&
+      !denied.has(path) &&
+      (path === "root"
+        ? actions.join() === "start"
+        : path.endsWith("/listener") ||
+            (!scripts && path.endsWith("/sync_tickets")) ||
+            path.endsWith("/mirror")
+          ? actions.join() === "read"
+          : actions.length === 0),
+    supply: (choice, need) =>
+      state.compatible && choice.bindings[0]?.role === "provider"
+        ? {
+            contract: need,
+            call: (value) =>
+              Effect.sync(() => {
+                calls.push([choice.program, choice.bindings[0]?.id, value]);
+                return value;
+              }),
+          }
+        : undefined,
+  });
+  const open = openStartup.pipe(Effect.provideService(StartupHost, host));
+  return { host, open, ledger, root, project, calls, state, denied, raw };
+});
+export const stop = (
+  p: Effect.Success<typeof openStartup>,
+  root: typeof Process.Id.Type,
+  target: { name: typeof Process.Name.Type; id: typeof Process.Id.Type },
+) =>
+  p.registry.terminateChild(target, {
+    root,
+    id: "stop" + target.id,
+    caller: { name: "root", pid: Process.Pid.make("caller") },
+  });

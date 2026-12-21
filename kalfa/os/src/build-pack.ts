@@ -42,7 +42,7 @@ const script = Effect.fnUntraced(function* (
   return { path, version, detail: { _tag: "script", reading } };
 });
 
-const native = Effect.fnUntraced(function* (
+export const native = Effect.fnUntraced(function* (
   path: string,
   name: string,
   file: Native,
@@ -71,7 +71,16 @@ const native = Effect.fnUntraced(function* (
         current.implementation !== implementation
       )
         return yield* mismatch();
-      return Object.freeze({ name: path, version, declaration, implementation, program });
+      const supervise = (options: Program.SuperviseOptions<never>) =>
+        Program.supervise(program, options);
+      return Object.freeze({
+        name: path,
+        version,
+        declaration,
+        implementation,
+        program,
+        supervise,
+      });
     }),
   );
   return { path, version, detail: { _tag: "native", description }, load: selected };
