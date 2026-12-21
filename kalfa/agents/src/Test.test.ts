@@ -14,6 +14,7 @@ import {
   HarnessFailed,
   NotOffered,
   RequestId,
+  type Session,
   type SessionId,
   TurnId,
   type Update,
@@ -302,6 +303,33 @@ it.effect.prop(
         }),
         "H4",
       );
+      // Let the queued reader speak before cancellation, then keep every real end in order.
+      for (const queued of subject.next) {
+        const spoke = yield* Deferred.make<void>();
+        yield* fails(
+          (a) => ({
+            ...a,
+            turn: (id, prompt) => {
+              const stream = a.turn(id, prompt);
+              if (prompt.text !== queued || !prompt.id) return stream;
+              const early: Update = {
+                _tag: "update",
+                turn: prompt.id,
+                update: {
+                  sessionUpdate: "agent_message_chunk",
+                  content: { type: "text", text: value.text },
+                },
+              };
+              return Stream.concat(
+                Stream.fromEffect(Effect.as(Deferred.succeed(spoke, undefined), early)),
+                stream,
+              );
+            },
+            cancel: (id, turn) => Effect.andThen(Deferred.await(spoke), a.cancel(id, turn)),
+          }),
+          "H4",
+        );
+      }
       const later = yield* Deferred.make<void>();
       yield* fails(
         (a) => ({
@@ -402,6 +430,45 @@ it.effect.prop("H6 Model and effort follow their category", input, (value) =>
     const initial = structuredClone(offers);
     yield* run();
     expect(offers).toStrictEqual(initial);
+    const resolved = { model: "actual-" + value.text, effort: "level-" + value.level };
+    const different = { ...subject, resolved };
+    for (const [wrong, option] of [
+      [null, null],
+      ["open", "model"],
+      ["open", "effort"],
+      ["set", "model"],
+      ["set", "effort"],
+    ]) {
+      const confirm =
+        (path: string) =>
+        (s: Session): Session => ({
+          ...s,
+          model:
+            wrong === path && option === "model"
+              ? s.model
+              : { ...s.model, resolved: resolved.model },
+          effort:
+            wrong === path && option === "effort"
+              ? s.effort
+              : { ...s.effort, resolved: resolved.effort },
+        });
+      const result = yield* Test.suite(different).pipe(
+        Effect.updateService(Agents, (a) => ({
+          ...a,
+          open: (to) => Effect.map(a.open(to), confirm("open")),
+          set: (id, to) => Effect.map(a.set(id, to), confirm("set")),
+        })),
+        Effect.provide(layer({ [subject.open.harness]: memory })),
+        Effect.result,
+      );
+      if (wrong === null) {
+        if (Result.isFailure(result)) return yield* result.failure;
+      } else
+        expect(result).toMatchObject({
+          _tag: "Failure",
+          failure: { _tag: "LawFailed", law: expect.stringContaining("H6") },
+        });
+    }
     yield* Agents.use((a) =>
       Effect.gen(function* () {
         const opened = yield* a.open(options(value.n));
