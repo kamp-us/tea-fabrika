@@ -1,8 +1,9 @@
 /**
- * The ledger entry point, `@kalfa/identity/ledger`: the membership log kept on one Ledger stream, and Identity's admission, which checks every entry on that
- * stream inside the append.
+ * The ledger entry point, `@kalfa/identity/ledger`: Identity's stamp, direct signing, the membership log and its admission.
  *
  * **Details**
+ *
+ * `stamp` records the host's senders in `metadata.identity`. A command writing directly calls `signDirect` instead. Neither path reads a sender from the body.
  *
  * A project's changes are kept on `identity/membership`, one entry per change, its revision the change's. An entry's type is the change's tag and its body
  * the kept change (`Kept`: the signed change, the time and the stamp, if any), never metadata, so a sender claimed in a slot is never read as a stamp. Its
@@ -24,23 +25,135 @@ import {
   EntryId,
   EntryName,
   type LedgerAdmission,
+  LedgerMiddleware,
+  Metadata,
+  type NewEntry,
   RemoteLedger,
   Revision as LedgerRevision,
   type Transaction,
 } from "@kalfa/ledger";
-import { Context, Effect, Layer, Option, Result, Schema, Stream } from "effect";
+import { type Array as Arr, Context, Effect, Layer, Option, Result, Schema, Stream } from "effect";
 
 import * as Change from "./Change.ts";
 import { ChangeRefused, IdentityUnavailable } from "./Errors.ts";
-import { Revision } from "./Ids.ts";
+import { ProjectId, Revision } from "./Ids.ts";
 import { Held } from "./internal/held.ts";
 import { draw } from "./internal/words.ts";
 import { Json as KeptJson, Kept } from "./Kept.ts";
 import { Membership } from "./Membership.ts";
 import { MembershipLog, RevisionConflict } from "./MembershipLog.ts";
 import { Sender } from "./Sender.ts";
-import type { Signed } from "./Signed.ts";
+import * as Sent from "./Sent.ts";
+import type { Signed, Signer } from "./Signed.ts";
 import * as SignIn from "./SignIn.ts";
+
+// ---- the sender on each entry
+
+/**
+ * Everyone behind the send, read in the caller's context before each append or transaction.
+ *
+ * @category services
+ */
+export class Senders extends Context.Service<
+  Senders,
+  Effect.Effect<Arr.NonEmptyReadonlyArray<Sender>>
+>()("@kalfa/identity/MembershipLedger.Senders") {}
+
+/**
+ * Identity's slot in a wrapped Ledger. A caller's own value is always replaced.
+ *
+ * @category services
+ */
+export class Stamp extends LedgerMiddleware.Service<Stamp, { requires: Senders }>()(
+  "@kalfa/identity/MembershipLedger.Stamp",
+  { slot: "identity" },
+) {}
+
+/**
+ * Read and encode once. Every append in a synchronous step gets this call's snapshot.
+ *
+ * @category layers
+ */
+export const stamp: Layer.Layer<Stamp, never, Senders> = LedgerMiddleware.layer(
+  Stamp,
+  Effect.gen(function* () {
+    const source = yield* Senders;
+    const senders = yield* source;
+    const slot = Sent.encode({ _tag: "stamped", senders });
+    if (Option.isNone(slot)) {
+      return yield* Effect.die(new Error("invalid Identity senders"));
+    }
+    return () => slot;
+  }),
+);
+
+type Command = typeof Sender.cases.command.Type;
+
+const Covered = Schema.Struct({
+  project: ProjectId,
+  stream: Schema.NonEmptyString,
+  id: EntryId,
+  type: Schema.NonEmptyString,
+  body: Schema.Json,
+  metadata: Metadata,
+  sender: Sender.cases.command,
+});
+
+const snapshot = Schema.decodeUnknownOption(Schema.fromJsonString(Covered), {
+  onExcessProperty: "error",
+});
+const encoder = new TextEncoder();
+
+/** The snapshot for signing and admission. Read the JSON back in schema order, keeping the Ledger's order inside the body and other slots. */
+const directMessage = (
+  project: ProjectId,
+  stream: string,
+  id: EntryId,
+  entry: NewEntry,
+  sender: Command,
+) => {
+  const metadata = Object.fromEntries(
+    Object.entries(entry.metadata ?? {}).filter(([slot]) => slot !== Stamp.slot),
+  );
+  const saved = snapshot(
+    JSON.stringify({ project, stream, id, type: entry.type, body: entry.body, metadata, sender }),
+  );
+  return Option.map(saved, (covered) => ({
+    ...covered,
+    bytes: encoder.encode(`kalfa-identity-direct\n${JSON.stringify(covered)}\n`),
+  }));
+};
+
+/**
+ * Sign a direct entry with the command's own key. Finish all other slots first and append the returned entry without a gateway stamp.
+ * A wrong sender, mismatched key or malformed signature is a caller defect. The signer's own error passes through.
+ *
+ * @category constructors
+ */
+export const signDirect = Effect.fn("identity.signDirect")(function* <E, R>(
+  project: ProjectId,
+  command: Command,
+  signer: Signer<E, R>,
+  stream: string,
+  id: EntryId,
+  entry: NewEntry,
+): Effect.fn.Return<NewEntry, E, R> {
+  const saved = directMessage(project, stream, id, entry, command);
+  if (Option.isNone(saved) || saved.value.sender.key !== signer.key) {
+    return yield* Effect.die(new Error("invalid direct entry or command key"));
+  }
+  const { type, body, sender, metadata, bytes } = saved.value;
+  yield* Effect.annotateCurrentSpan({
+    "kalfa.identity.project": project,
+    "kalfa.identity.key": sender.key,
+  });
+  const signature = yield* signer.sign(bytes);
+  const slot = Sent.encode({ _tag: "direct", sender, signature });
+  if (Option.isNone(slot)) {
+    return yield* Effect.die(new Error("invalid direct signature"));
+  }
+  return { type, body, metadata: { ...metadata, [Stamp.slot]: slot.value } };
+});
 
 /**
  * The one Ledger stream a project's membership log is kept on. Never changed: a new name starts an empty project.
