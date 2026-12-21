@@ -1,10 +1,10 @@
 import { expect, it } from "@effect/vitest";
-import { Unify, Cause, Deferred, Effect, Exit, Fiber, Result } from "effect";
+import { Arbitrary, Unify, Cause, Deferred, Effect, Exit, Fiber, Result } from "effect";
 
 import { directory, home, model, name, pathOf, ports, read } from "./FileStore.test-support.ts";
 import { macAccess } from "./internal/file/acl.ts";
 import { type Info } from "./internal/file/disk.ts";
-import { marker, outcome, SEED } from "./Secrets.test-support.ts";
+import { between, marker, outcome, pick, reading, SEED } from "./Secrets.test-support.ts";
 import { ed25519 } from "./Signature.ts";
 
 const run = { arbitrary: { runs: 8, seed: SEED } };
@@ -169,7 +169,7 @@ it.effect.prop(
 );
 
 it.effect.prop(
-  "F4 on Windows only a private ACL permits content access and on macOS direct, inherited and unreadable grants fail closed",
+  "F4 on Windows only a private ACL permits content access",
   { text: marker },
   ({ text }) =>
     Effect.gen(function* () {
@@ -186,16 +186,152 @@ it.effect.prop(
           expect(fs.events.includes("read")).toBe(acl === "private");
         }
       }
-      const entry = "drwx------+ " + text;
-      expect(macAccess("drwx------  " + text)).toBe("private");
-      expect(macAccess(entry + "\n 0: group:everyone deny delete")).toBe("private");
-      for (const rule of [
+    }),
+  run,
+);
+
+const uuid = Arbitrary.array(pick([..."0123456789ABCDEF"]), { minLength: 32, maxLength: 32 }).pipe(
+  Arbitrary.map((digits) =>
+    digits.join("").replace(/(.{8})(.{4})(.{4})(.{4})(.{12})/u, "$1-$2-$3-$4-$5"),
+  ),
+);
+const mac = { text: marker, uuid };
+const folder = "drwx------+ 2 501 20 fixture\n";
+const file = "-rw-------+ 1 501 20 fixture\n";
+
+it.prop(
+  "F4 recognition of direct and inherited Mac denials",
+  mac,
+  ({ text, uuid }) => {
+    expect(macAccess("drwx------  " + text)).toBe("private");
+    expect(macAccess(folder + " 0: AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE deny delete\n")).toBe(
+      "private",
+    );
+    for (const who of [uuid, "user:" + text, "group:everyone"]) {
+      const denial = " 0: " + who + " deny delete\n";
+      const inherited = " 1: " + who + " inherited deny ";
+      expect(macAccess(folder + denial)).toBe("private");
+      expect(
+        macAccess(
+          folder +
+            denial +
+            inherited +
+            "list,add_file,search,add_subdirectory,delete_child,file_inherit,directory_inherit,limit_inherit,only_inherit",
+        ),
+      ).toBe("private");
+      expect(
+        macAccess(
+          file +
+            denial +
+            inherited +
+            "read,write,execute,append,readattr,writeattr,readextattr,writeextattr,readsecurity,writesecurity,chown,limit_inherit",
+        ),
+      ).toBe("private");
+    }
+  },
+  run,
+);
+
+it.prop(
+  "F4 structure of Mac headers and numbered principals",
+  { ...mac, count: between(2, 24) },
+  ({ text, uuid, count }) => {
+    const deny = "group:everyone deny delete";
+    for (const mode of ["drwx------ ", "-rw------- ", "drwx------@"]) {
+      expect(macAccess(mode + "\n")).not.toBe("private");
+      expect(macAccess(mode + " ".repeat(count) + "\n")).not.toBe("private");
+    }
+    const rule = (index: number) => " " + index + ": " + uuid + " deny delete\n";
+    const prefix = folder + Array.from({ length: count }, (_, i) => rule(i)).join("");
+    expect(macAccess(prefix + rule(count))).toBe("private");
+    expect(macAccess(folder + rule(1))).not.toBe("private");
+    expect(macAccess(prefix + rule(count - 1))).not.toBe("private");
+    expect(macAccess(prefix + rule(count + 1))).not.toBe("private");
+    expect(macAccess("?" + folder.slice(1) + " 0: " + deny)).not.toBe("private");
+    expect(macAccess(folder)).not.toBe("private");
+    expect(macAccess(folder + deny)).not.toBe("private");
+    expect(macAccess(folder + text)).not.toBe("private");
+    for (const who of [
+      "user:",
+      "group:",
+      text,
+      uuid.slice(1),
+      "G" + uuid.slice(1),
+      "a" + uuid.slice(1),
+      uuid.replace("-", ""),
+    ]) {
+      expect(macAccess(folder + " 0: " + who + " deny delete")).not.toBe("private");
+    }
+  },
+  run,
+);
+
+it.prop(
+  "F4 all rules must deny Mac access",
+  mac,
+  ({ text, uuid }) => {
+    for (const who of [uuid, "user:" + text, "group:everyone"]) {
+      const deny = "group:everyone deny delete";
+      for (const action of ["allow", "inherited allow", text]) {
+        const rule = who + " " + action + " delete";
+        expect(macAccess(folder + " 0: " + rule + "\n 1: " + deny)).not.toBe("private");
+        expect(macAccess(folder + " 0: " + deny + "\n 1: " + rule)).not.toBe("private");
+      }
+    }
+  },
+  run,
+);
+
+it.prop(
+  "F4 permissions must fit the Mac object and precede any flags",
+  mac,
+  ({ text, uuid }) => {
+    for (const who of [uuid, "user:" + text]) {
+      const deny = " 0: " + who + " deny ";
+      for (const tokens of [
         "",
-        " 0: user:" + text + " allow read",
-        " 0: group:everyone inherited allow read",
         text,
+        "read",
+        "file_inherit",
+        "delete,,list",
+        "delete,",
+        "delete," + text,
+        "delete " + text,
+        "delete,file_inherit,list",
       ]) {
-        expect(macAccess(entry + "\n" + rule)).not.toBe("private");
+        expect(macAccess(folder + deny + tokens)).not.toBe("private");
+      }
+      for (const tokens of ["list", "read,file_inherit", "limit_inherit"]) {
+        expect(macAccess(file + deny + tokens)).not.toBe("private");
+      }
+    }
+  },
+  run,
+);
+
+it.effect.prop(
+  "F4 store reads under a Mac denial only while the file stays the same",
+  mac,
+  ({ text, uuid }) =>
+    Effect.gen(function* () {
+      const path = yield* pathOf(name);
+      const entry = folder + " 0: " + uuid;
+      const denied = macAccess(entry + " deny delete");
+      for (const [acl, replace, allowed] of [
+        [denied, false, true],
+        [macAccess(entry + " allow delete"), false, false],
+        [macAccess(folder), false, false],
+        [denied, true, false],
+      ] as const) {
+        const fs = model(undefined, "darwin");
+        fs.put(path, text);
+        fs.change(home, { acl });
+        if (replace) fs.hooks.beforeOpen = () => fs.put(path, text);
+        const result = yield* read().pipe(Effect.provide(fs.layer()), Effect.result);
+        expect(fs.events.includes("read")).toBe(allowed);
+        if (allowed)
+          expect(Result.isSuccess(result) && reading(result.success, text)?.exact).toBe(true);
+        else expect(Result.isFailure(result) && result.failure._tag).toBe("StoreFailed");
       }
     }),
   run,

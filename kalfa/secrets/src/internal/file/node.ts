@@ -46,17 +46,51 @@ const windowsAccess = async (
   return stdout.trim();
 };
 
-const access = async (path: string, stats: BigIntStats): Promise<Info["acl"]> => {
-  if (system === "linux") return "private";
+type Observation = Pick<
+  BigIntStats,
+  "isDirectory" | "isFile" | "dev" | "ino" | "uid" | "gid" | "mode"
+> & { readonly ctimeNs: bigint | undefined };
+const sameDirectory = (first: Observation, now: Observation) =>
+  now.isDirectory() &&
+  now.dev === first.dev &&
+  now.ino !== 0n &&
+  now.ino === first.ino &&
+  now.uid === first.uid &&
+  now.gid === first.gid &&
+  now.mode === first.mode &&
+  typeof now.ctimeNs === "bigint";
+
+export const access = async (
+  platform: NodeJS.Platform,
+  stats: Observation,
+  listing: () => Promise<string>,
+  restat: () => Promise<Observation>,
+  wait: (attempt: number) => Promise<boolean>,
+): Promise<Info["acl"]> => {
+  if (platform === "linux") return "private";
   if (!stats.isDirectory() && !stats.isFile()) return "unknown";
+  if (platform === "darwin" && stats.isDirectory()) {
+    // A sibling can change the directory's ctime during ls. Discard that listing
+    // and require a stable one on the original directory with the same permissions.
+    let before = stats;
+    for (let attempt = 0; ; attempt++) {
+      if (!sameDirectory(stats, before)) return "unknown";
+      if (macAccess(await listing()) !== "private") return "unknown";
+      const after = await restat();
+      if (!sameDirectory(stats, after)) return "unknown";
+      if (after.ctimeNs === before.ctimeNs) return "private";
+      if (!(await wait(attempt))) return "unknown";
+      before = await restat();
+    }
+  }
   const permission =
-    system === "win32"
-      ? await windowsAccess(path, stats.isDirectory() ? "directory" : "file", "check")
-      : system === "darwin"
-        ? macAccess((await run("/bin/ls", ["-ldne", path], { env: { LC_ALL: "C" } })).stdout)
+    platform === "win32"
+      ? await listing()
+      : platform === "darwin"
+        ? macAccess(await listing())
         : "unknown";
   // Only accept a path-based ACL while the path still names the opened object.
-  const after = await lstat(path, { bigint: true });
+  const after = await restat();
   if (after.dev !== stats.dev || after.ino !== stats.ino || after.ctimeNs !== stats.ctimeNs)
     return "unknown";
   return permission === "private" || permission === "trusted" ? permission : "unknown";
@@ -76,9 +110,22 @@ const info = async (path: string, stats: BigIntStats): Promise<Info> => ({
   mode: stats.mode,
   ctimeNs: stats.ctimeNs,
   mtimeNs: stats.mtimeNs,
-  acl: await access(path, stats),
+  acl: await access(
+    system,
+    stats,
+    () =>
+      system === "win32"
+        ? windowsAccess(path, stats.isDirectory() ? "directory" : "file", "check")
+        : run("/bin/ls", ["-ldne", path], { env: { LC_ALL: "C" } }).then(({ stdout }) => stdout),
+    () => lstat(path, { bigint: true }),
+    backoff,
+  ),
 });
 
+// Exponential backoff lets the OS complete another process's link cleanup or
+// rename. Stop after about four seconds of waiting, without breaking a lock.
+const backoff = (attempt: number) =>
+  attempt < 10 ? delay(4 * 2 ** attempt, true) : Promise.resolve(false);
 const disk: Disk = {
   system,
   get uid() {
@@ -165,10 +212,7 @@ const disk: Disk = {
         });
     }),
   unlink: (path) => io(() => unlink(path)),
-  // Exponential backoff lets the OS complete another process's link cleanup or
-  // rename. Stop after about four seconds of waiting, without breaking a lock.
-  wait: (attempt) =>
-    attempt < 10 ? Effect.promise(() => delay(4 * 2 ** attempt, true)) : Effect.succeed(false),
+  wait: (attempt) => Effect.promise(() => backoff(attempt)),
   temporary: (path) => path + "." + randomUUID() + ".tmp",
 };
 
