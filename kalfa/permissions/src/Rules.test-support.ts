@@ -1,15 +1,11 @@
 import { expect } from "@effect/vitest";
 import { Arbitrary, Effect, Exit, Schema } from "effect";
 
+import { causeTexts, denial } from "./Errors.test-support.ts";
+import { SEED } from "./Generators.test-support.ts";
 import { Model, Relation } from "./index.ts";
-import {
-  causeTexts,
-  classFor,
-  denial,
-  type Fact,
-  memory,
-  SEED,
-} from "./Permissions.test-support.ts";
+import { classFor } from "./Permission.test-support.ts";
+import { type Fact, memory } from "./Store.test-support.ts";
 
 export const check = { arbitrary: { runs: 100, seed: SEED } };
 

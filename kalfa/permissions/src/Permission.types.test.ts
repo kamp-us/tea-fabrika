@@ -113,7 +113,11 @@ const guardTypes = () => {
 
   expectTypeOf<Effect.Services<typeof guarded>>().toEqualTypeOf<RelationshipStore>();
   expectTypeOf(run).toBeCallableWith(
-    Effect.provideService(guarded, RelationshipStore, { read: Effect.die("no read") }),
+    Effect.provideService(guarded, RelationshipStore, {
+      read: Effect.die("no read"),
+      first: () => Effect.die("no first"),
+      change: () => Effect.die("no change"),
+    }),
   );
   expectTypeOf<Effect.Error<typeof guarded>>().toEqualTypeOf<Denied | PermissionsUnavailable>();
   expectTypeOf<Effect.Success<typeof guarded>>().toEqualTypeOf<string>();

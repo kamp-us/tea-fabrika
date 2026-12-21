@@ -1,19 +1,13 @@
 // F1 and F2: a proof names its one object in a plain public field, and a value no check made is never taken for one. They run in memory on every pull
-// request. A draw's model, seed and checks are plain data (`Permissions.test-support.ts`); a forged proof is handed through `provide`, which takes any value.
+// request. A draw's model, seed and checks are plain data (`Check.test-support.ts`); a forged proof is handed through `provide`, which takes any value.
 import { expect, it } from "@effect/vitest";
 import { Effect, Exit } from "effect";
 
-import {
-  checkCase,
-  checkTextures,
-  classFor,
-  defectMessage,
-  memory,
-  MESSAGES,
-  oracle,
-  SEED,
-  type Seal,
-} from "./Permissions.test-support.ts";
+import { checkCase, checkTextures } from "./Check.test-support.ts";
+import { defectMessage, MESSAGES } from "./Errors.test-support.ts";
+import { SEED } from "./Generators.test-support.ts";
+import { classFor, oracle, type Seal } from "./Permission.test-support.ts";
+import { memory } from "./Store.test-support.ts";
 
 const check = (runs: number) => ({ arbitrary: { runs, seed: SEED } });
 

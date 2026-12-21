@@ -41,6 +41,10 @@ export {
   /** @category errors */
   Denied,
   /** @category errors */
+  NotFirst,
+  /** @category errors */
+  PermissionsRefused,
+  /** @category errors */
   PermissionsUnavailable,
 } from "./Errors.ts";
 
@@ -50,3 +54,6 @@ export {
   /** @category services */
   RelationshipStore,
 } from "./Store.ts";
+
+/** Changes to the kept relationships. @category permissions */
+export * as Relationships from "./Relationships.ts";

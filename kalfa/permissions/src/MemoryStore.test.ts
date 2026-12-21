@@ -1,23 +1,14 @@
 // S1 and S2: the memory store gives back what it was handed, and refuses a seed no real store could hold. They run in memory on every pull request. A draw's
-// model and seed are plain data (`Permissions.test-support.ts`); a seed past the types reaches the layer through a loose call, with no cast.
+// model and seed are plain data (`Check.test-support.ts`); a seed past the types reaches the layer through a loose call, with no cast.
 import { expect, it } from "@effect/vitest";
 import { Array as Arr, Effect, Exit } from "effect";
 
-import {
-  badReferences,
-  type CheckCase,
-  checkCase,
-  checkTextures,
-  classFor,
-  type Fact,
-  memory,
-  MESSAGES,
-  oracle,
-  ref,
-  refusal,
-  SEED,
-  typeName,
-} from "./Permissions.test-support.ts";
+import { type CheckCase, checkCase, checkTextures } from "./Check.test-support.ts";
+import { MESSAGES, refusal } from "./Errors.test-support.ts";
+import { SEED } from "./Generators.test-support.ts";
+import { classFor, oracle } from "./Permission.test-support.ts";
+import { badReferences, ref, typeName } from "./Reference.test-support.ts";
+import { type Fact, memory } from "./Store.test-support.ts";
 
 const check = (runs: number) => ({ arbitrary: { runs, seed: SEED } });
 
