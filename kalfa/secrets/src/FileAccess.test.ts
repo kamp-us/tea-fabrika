@@ -1,0 +1,202 @@
+import { expect, it } from "@effect/vitest";
+import { Unify, Cause, Deferred, Effect, Exit, Fiber, Result } from "effect";
+
+import { directory, home, model, name, pathOf, ports, read } from "./FileStore.test-support.ts";
+import { macAccess } from "./internal/file/acl.ts";
+import { type Info } from "./internal/file/disk.ts";
+import { marker, outcome, SEED } from "./Secrets.test-support.ts";
+import { ed25519 } from "./Signature.ts";
+
+const run = { arbitrary: { runs: 8, seed: SEED } };
+
+it.effect.prop(
+  "F4 refuse unsafe objects and changed handles before touching contents, distinguish absence and give safe repair instructions",
+  { text: marker },
+  ({ text }) =>
+    Effect.gen(function* () {
+      const path = yield* pathOf(name);
+      const { generate } = ports();
+      for (const target of [directory, path]) {
+        const folder = target === directory;
+        const mode = folder ? 0o700n : 0o600n;
+        const patches: Partial<Info>[] = [
+          { uid: 8n },
+          { uid: undefined },
+          { mode: mode | 0o040n },
+          { mode: mode | 0o004n },
+          { kind: "link" },
+          { kind: folder ? "file" : "directory" },
+          { kind: "special" },
+          { ino: 0n },
+          { acl: "unknown" },
+          { acl: "grant" },
+          { acl: "inherited" },
+        ];
+        if (!folder) patches.push({ nlink: 2n }, { mtimeNs: undefined }, { ctimeNs: undefined });
+        for (const patch of patches) {
+          const fs = model();
+          fs.put(path, text);
+          fs.change(target, patch);
+          for (const operation of [read(), generate(name, name, ed25519)]) {
+            const error = yield* Unify.unify(operation).pipe(
+              Effect.provide(fs.layer()),
+              Effect.flip,
+            );
+            expect(error._tag).toBe("StoreFailed");
+            expect(Boolean(error.hint && error.message.includes(error.hint))).toBe(true);
+            expect(error.message.includes(target)).toBe(false);
+          }
+          expect(fs.events).not.toContain("read");
+          expect(fs.events).not.toContain("write");
+        }
+        const absent = model();
+        absent.entries.delete(target);
+        expect(outcome(yield* read().pipe(Effect.provide(absent.layer())))).toBe("missing absent");
+      }
+      for (const patch of [
+        { uid: 99n },
+        { mode: 0o722n },
+        { kind: "link" },
+        { acl: "inherited" },
+      ] as const) {
+        const fs = model();
+        fs.entries.delete(directory);
+        fs.change(home, patch);
+        yield* Effect.flip(generate(name, name, ed25519).pipe(Effect.provide(fs.layer())));
+        expect(fs.entries.has(directory)).toBe(false);
+      }
+      for (const target of [path, directory]) {
+        const fs = model();
+        fs.put(path, text);
+        fs.hooks.beforeOpen = () => {
+          fs.put(target, text, target === directory);
+        };
+        yield* Effect.flip(read().pipe(Effect.provide(fs.layer())));
+        expect(fs.events).not.toContain("read");
+      }
+      const fs = model();
+      fs.hooks.created = (target) => fs.change(target, { mode: 0o640n });
+      yield* Effect.flip(generate(name, name, ed25519).pipe(Effect.provide(fs.layer())));
+      expect(fs.events).not.toContain("write");
+      expect(fs.entries.has(path)).toBe(false);
+    }),
+  run,
+);
+
+it.effect.prop(
+  "F6 one publication wins, staging failures and interruption keep the original and remove only owned names",
+  { text: marker },
+  ({ text }) =>
+    Effect.gen(function* () {
+      const path = yield* pathOf(name);
+      const { generate, rotate } = ports();
+      const make = generate(name, name, ed25519);
+      const renew = rotate(name, name, ed25519);
+      const fs = model();
+      const made = yield* Effect.all([make, make], { concurrency: 2 }).pipe(
+        Effect.provide(fs.layer()),
+      );
+      expect(made.map((answer) => answer._tag).sort()).toEqual(["Found", "Taken"]);
+      expect(fs.events).toContain("link");
+      expect(fs.events).not.toContain("rename");
+      for (const initial of ["missing", "empty", "generated"]) {
+        const operation = initial === "generated" ? renew : make;
+        for (const fault of [
+          "write",
+          "sync",
+          initial === "missing" ? "link" : "rename",
+          "interrupt",
+          "manual",
+          "foreign",
+          "directory",
+          "locked",
+        ]) {
+          if (fault === "locked" && initial === "missing") continue;
+          const disk = model();
+          const layer = disk.layer();
+          if (initial === "empty") disk.put(path);
+          if (initial === "generated") yield* make.pipe(Effect.provide(layer));
+          const before = disk.entries.get(path);
+          let foreign = "";
+          disk.events.length = 0;
+          disk.hooks.failure = fault;
+          if (fault === "locked") {
+            foreign = path + ".lock";
+            disk.put(foreign, text);
+          }
+          disk.hooks.staged = (stage) => {
+            if (fault === "manual") disk.put(path, text);
+            if (fault === "directory") disk.put(directory, "", true);
+            if (fault === "foreign") {
+              foreign = stage;
+              disk.put(foreign, text);
+            }
+          };
+          if (fault === "interrupt") {
+            const entered = yield* Deferred.make<void>();
+            disk.hooks.duringWrite = Deferred.succeed(entered, undefined).pipe(
+              Effect.andThen(Effect.never),
+            );
+            const fiber = yield* Unify.unify(operation).pipe(
+              Effect.provide(layer),
+              Effect.forkChild,
+            );
+            yield* Deferred.await(entered);
+            yield* Fiber.interrupt(fiber);
+            const exit = yield* Fiber.await(fiber);
+            expect(Exit.isFailure(exit) && Cause.hasInterrupts(exit.cause)).toBe(true);
+          } else {
+            const result = yield* Unify.unify(operation).pipe(Effect.provide(layer), Effect.result);
+            expect(Result.isFailure(result) || result.success._tag !== "Found", fault).toBe(true);
+            if (fault === "manual" && initial !== "generated")
+              expect(Result.isSuccess(result) && result.success._tag === "Taken").toBe(true);
+          }
+          expect(
+            fault === "manual"
+              ? disk.entries.get(path)?.text === text
+              : disk.entries.get(path) === before,
+            fault,
+          ).toBe(true);
+          if (foreign) expect(disk.entries.get(foreign)?.text === text).toBe(true);
+          if (fault !== "directory")
+            expect(
+              [...disk.entries.keys()].filter((each) => each !== foreign && each !== path),
+            ).toEqual([home, directory]);
+        }
+      }
+    }),
+  run,
+);
+
+it.effect.prop(
+  "F4 on Windows only a private ACL permits content access and on macOS direct, inherited and unreadable grants fail closed",
+  { text: marker },
+  ({ text }) =>
+    Effect.gen(function* () {
+      const path = yield* pathOf(name);
+      for (const acl of ["private", "trusted", "grant", "inherited", "unknown"] as const) {
+        for (const target of [directory, path]) {
+          const fs = model(undefined, "win32");
+          fs.put(path, text);
+          fs.change(target, { mode: 0o777n, acl });
+          const answer = yield* read().pipe(Effect.provide(fs.layer()), Effect.result);
+          expect(Result.isSuccess(answer) && answer.success._tag === "Found").toBe(
+            acl === "private",
+          );
+          expect(fs.events.includes("read")).toBe(acl === "private");
+        }
+      }
+      const entry = "drwx------+ " + text;
+      expect(macAccess("drwx------  " + text)).toBe("private");
+      expect(macAccess(entry + "\n 0: group:everyone deny delete")).toBe("private");
+      for (const rule of [
+        "",
+        " 0: user:" + text + " allow read",
+        " 0: group:everyone inherited allow read",
+        text,
+      ]) {
+        expect(macAccess(entry + "\n" + rule)).not.toBe("private");
+      }
+    }),
+  run,
+);
