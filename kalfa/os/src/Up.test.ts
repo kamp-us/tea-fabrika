@@ -1,0 +1,181 @@
+import { expect, it } from "@effect/vitest";
+import * as Memory from "@kalfa/transport/memory";
+import { Effect, Duration, Fiber, Result, Tracer, Deferred } from "effect";
+import { TestClock } from "effect/testing";
+
+import { gateway } from "./Connection.ts";
+import type { ProjectHost } from "./Gateway.ts";
+import { room, authority } from "./Project.test-support.ts";
+import { failed, type ProjectFile } from "./ProjectFile.ts";
+import { id, read } from "./Send.test-support.ts";
+import { draws, depth } from "./Tree.test-support.ts";
+import { once, run, diagnostic, history, handoff } from "./Up.ts";
+
+const wire = (host: ProjectHost) =>
+  Effect.gen(function* () {
+    const [client, server] = yield* Memory.pair;
+    yield* Effect.forkScoped(
+      Effect.scoped(gateway(host, server, Duration.seconds(10))).pipe(Effect.ignore),
+    );
+    return client;
+  });
+it.effect.prop(
+  "H1 trust changes only after a matching grant, independent handoff and atomic save",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, a, prepared, second, host } = yield* room(draw);
+      const binding = yield* host.register(prepared);
+      const file = {
+        version: 1 as const,
+        name: "sample" + draw.id,
+        address: "wss://mini.local:4000/",
+        project: f.project,
+        ca: yield* authority(),
+      };
+      const input = JSON.stringify(file);
+      const replacement = { ...file, ca: yield* authority() };
+      const fresh = JSON.stringify(replacement);
+      let dials = 0;
+      const dial = () =>
+        Effect.suspend(() => {
+          dials++;
+          return wire(host);
+        });
+      const old = () => history(a.ledger);
+      expect(
+        (yield* Effect.flip(once(a.home, input, () => Effect.fail(failed("temporary")())))).reason,
+      ).toBe("temporary");
+      expect((yield* old()).saved).toEqual({ file });
+      const home = yield* a.restart();
+      expect((yield* once(home, undefined, dial)).binding).toEqual(binding);
+      expect((yield* once(home, input, dial)).binding).toEqual(binding);
+      const stable = yield* old();
+      expect(stable.saved).toEqual({ file, binding });
+      const proof = yield* handoff(host, prepared.key, file.ca, replacement.ca);
+      const checks = yield* read(a.ledger, "secrets/uses/os/computer");
+      for (const bad of ["{", JSON.stringify({ ...file, project: "wrong" }), fresh]) {
+        expect(Result.isFailure(yield* Effect.result(once(home, bad, dial)))).toBe(true);
+      }
+      for (const altered of [
+        { ...proof, ca: file.ca },
+        { ...proof, previous: replacement.ca },
+        ...[
+          { root: id() },
+          { prefix: "different" },
+          { grant: second.grant },
+          { issuer: id() },
+          { sender: { ...binding.sender, actsFor: f.owner } },
+          { sender: { ...binding.sender, key: second.key } },
+        ].map((patch) => ({ ...proof, binding: { ...binding, ...patch } })),
+      ]) {
+        expect((yield* Effect.flip(once(home, fresh, dial, altered))).reason).toBe("trust");
+      }
+      expect(dials).toBe(2);
+      expect(yield* read(a.ledger, "secrets/uses/os/computer")).toHaveLength(checks.length);
+      const stopped = yield* Effect.forkChild(once(home, fresh, () => Effect.never, proof));
+      yield* Fiber.interrupt(stopped);
+      yield* Effect.flip(once(home, fresh, () => Effect.fail(failed("trust")()), proof));
+      const broken = { ...home, ledger: { ...home.ledger, transaction: () => Effect.die("disk") } };
+      expect((yield* Effect.exit(once(broken, fresh, dial, proof)))._tag).toBe("Failure");
+      expect(yield* old()).toEqual(stable);
+      const moved = { ...file, address: "wss://moved.local:4001/" };
+      const stale = once(
+        home,
+        fresh,
+        () => Effect.andThen(once(home, JSON.stringify(moved), dial), dial()),
+        proof,
+      );
+      expect(Result.isFailure(yield* Effect.result(stale))).toBe(true);
+      expect((yield* old()).saved?.file).toEqual(moved);
+      yield* once(home, fresh, dial, proof);
+      expect((yield* old()).saved).toEqual({ file: replacement, binding });
+      expect((yield* once(yield* a.restart(), undefined, dial)).binding).toEqual(binding);
+      expect(yield* read(f.ledger)).toHaveLength(0);
+    }).pipe(Effect.scoped),
+  depth,
+);
+it.effect.prop(
+  "R1 only a temporary failure retries, closes each attempt and reports waiting once",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, a, prepared, host } = yield* room(draw);
+      yield* host.register(prepared);
+      const file: ProjectFile = {
+        version: 1,
+        name: "sample" + draw.id,
+        address: "wss://mini.local:4000/",
+        project: f.project,
+        ca: yield* authority(),
+      };
+      const lines: string[] = [];
+      const print = (line: string) =>
+        Effect.sync(() => {
+          lines.push(line);
+        });
+      const shown = yield* Deferred.make<void>();
+      let open = 0,
+        attempts = 0;
+      const dial = () =>
+        Effect.gen(function* () {
+          expect(open).toBe(0);
+          open++;
+          attempts++;
+          yield* Effect.addFinalizer(() =>
+            Effect.sync(() => {
+              open--;
+            }),
+          );
+          if (attempts < 3) return yield* failed("temporary")();
+          return yield* wire(host);
+        });
+      const retry = { initial: Duration.millis(10), maximum: Duration.millis(20) };
+      const waiting = yield* Effect.forkChild(
+        run(a.home, JSON.stringify(file), dial, print, retry, () =>
+          Deferred.succeed(shown, undefined).pipe(Effect.asVoid),
+        ),
+      );
+      yield* TestClock.adjust("40 millis");
+      yield* Deferred.await(shown);
+      expect(attempts).toBe(3);
+      expect(lines).toHaveLength(2);
+      yield* Fiber.interrupt(waiting);
+      expect(open).toBe(0);
+      const secret = "must-not-render" + draw.word;
+      const delegate = yield* Tracer.Tracer;
+      const spans: Tracer.Span[] = [];
+      const tracer = Tracer.make({
+        span: (options) => {
+          const span = delegate.span(options);
+          spans.push(span);
+          return span;
+        },
+      });
+      for (const reason of ["unknown", "trust", "access", "storage"] as const) {
+        let count = 0;
+        const refusal = failed(reason)(secret);
+        const result = yield* Effect.flip(
+          run(
+            a.home,
+            undefined,
+            () =>
+              Effect.suspend(() => {
+                count++;
+                return Effect.fail(refusal);
+              }),
+            print,
+            retry,
+          ),
+        ).pipe(Effect.withTracer(tracer));
+        expect(result.reason).toBe(reason);
+        expect(count).toBe(1);
+        expect(diagnostic(result, file.name)).not.toContain(secret);
+      }
+      expect(JSON.stringify([lines, spans.map((s) => [s.name, [...s.attributes]])])).not.toContain(
+        secret,
+      );
+      expect(JSON.stringify(lines)).not.toContain(file.ca);
+    }).pipe(Effect.scoped),
+  depth,
+);
