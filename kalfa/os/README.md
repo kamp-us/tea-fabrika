@@ -13,7 +13,7 @@ pnpm --dir kalfa/os run build:mini
 (cd kalfa/os/dist/mini && find . -type f | LC_ALL=C sort | xargs shasum -a 256 | shasum -a 256)
 ```
 
-The tested source revision was `c56adc1596d1d6db44912da85e91ffaf4363318f`. The digest of its sorted file checksums was `b12521322bc62d6e5c91a21b22b232118b78e855d58a274ef4d9f15bc4f4b765`. Record both values again for a new revision.
+The tested source revision was `c85ddd2e2a69d1300ee2c48197460aeb9781e01c`. The digest of its sorted file checksums was `f6b5e0c4cc26af0f08d307ebe9744bc29686d111dab124f2672f8d7aef138a2f`. Record both values again for a new revision.
 
 Copy the entire `kalfa/os/dist/mini` directory over a trusted channel to a fresh directory on each host. It includes the command, package metadata and the WebSocket library. Each machine needs Node 26.13.0. From inside that directory, outside the checkout, run
 
@@ -33,7 +33,7 @@ export HOME="$PWD"
 
 ## Prepare the members
 
-The trusted operator transfers only the named files into the recipient's test home, mode 600, owned by that user. Check the source at every step. Relay transfers between laptops through the mini. Keep setup files private. Never transfer a home, database or anything under `.kalfa-mini`. Each command through step 5 prints a JSON line with state `saved`. Retry a step with exactly the same files. A refusal means stop and check the file, role and home.
+The trusted operator transfers only the named files into the recipient's test home, mode 600, owned by that user. Check the source at every step. Relay transfers between laptops through the mini. Keep setup files private. Never transfer a home, database or anything under `.kalfa-mini`. Each command through step 5 prints a JSON line with state `saved`. If a handoff stops midway, retry the step with exactly the same files. A matching staged output can finish on retry. A changed output is refused. A refusal means stop and check the file, role and home.
 
 1. On the mini set `HOSTNAME_LOCAL` to its Bonjour name ending in `.local`, `PRIVATE_IP` to the private IPv4 address to listen on, and `PORT` to a free, stable port. Run `kalfa mini init "$HOSTNAME_LOCAL" "$PRIVATE_IP" "$PORT"`. Give `project.json` to A and B.
 2. On B run `kalfa mini candidate project.json`. Give `candidate.json` to A.
@@ -55,18 +55,19 @@ Type one line at a time on the named computer. Each line gets a JSON reply. Wait
 | B            | `offline`                                      | `offline`. Only B's project connection stops.                                                                                 |
 | A            | `send r42 remote`, `sync`, `status r42`        | `waiting`, `synced`, `waiting`.                                                                                               |
 | Mini         | `forward a r42`                                | `waiting`. The mini has saved A's call.                                                                                       |
-| B            | `edit b1 local`, `inspect b1`                  | `accepted`. Repeat inspection until both admissions and actions equal 1.                                                      |
-| B            | `online`, `sync`, `inspect r42`                | A's issuer, B's target, one admission and one action.                                                                         |
+| B            | `edit r42 local`, `inspect b r42`              | `accepted`. Repeat inspection until both admissions and actions equal 1.                                                      |
+| B            | `online`, `sync`, `inspect a r42`              | A's issuer, B's target, one admission and one action.                                                                         |
 | A            | `sync`, `status r42`                           | Once accepted, compare the receipt's stream, entry, position and revision with B's inspection and the mini's `forward a r42`. |
 
-An accepted receipt proves admission. Zero actions means the journal has yet to confirm one successful step. Continue inspecting while it catches up. Use a distinct id for a local edit and a received call. The two senders can use the same id.
+An accepted receipt proves admission. Zero actions means the journal has yet to confirm one successful step. Continue inspecting while it catches up. B has two records for `r42`. On B use `inspect b r42` for B's edit and `inspect a r42` for A's call. Compare the two distinct receipts. The short form `inspect r42` is refused when both match.
 
 ## Restart and revoke
 
 1. Type `stop` on both laptops, then the mini. Wait for each process to exit. EOF also stops it. Move the transferred `connection.json` out of the way on both laptops with `mv connection.json connection.saved`.
-2. In the same terminals run `kalfa mini serve` on the mini and then `kalfa up` on each laptop. Verify both original issuers and targets. On A repeat `send r42 remote` and `status r42`. Expect the original receipt. On B repeat `inspect r42` and verify one admission and one action.
-3. On B enter `send r42 reverse` then `sync`. On A enter `sync` then `inspect r42`. On B enter `sync` then `status r42`. Compare the new receipt with A's inspection. An exact retry keeps it. A changed message with the same id is refused.
-4. On A enter `revoke-self`. Give `remove.json` to the mini. With both laptops still connected enter `apply remove.json` on the mini. Expect `revoked`.
-5. On A enter `send r43 refused`. Expect `refused`. On the mini `forward a r43` must report `absent`. On B `sync` still reports `synced` on its original connection. Stop A and try `kalfa up` again. Expect refusal. Stop B and the mini. Revocation ends this disposable exercise.
+2. With the mini still stopped, run `kalfa up` on B. A previously verified receiver reports `offline` with the saved issuer and target. It retries the connection automatically. Enter `edit b2 newer` and repeat `inspect b2` until it shows one action. Type `stop`.
+3. In the same terminals run `kalfa mini serve` on the mini and then `kalfa up` on each laptop. Verify both original issuers and targets. On A repeat `send r42 remote` and `status r42`. Expect the original receipt. On B repeat `inspect a r42` and `inspect b r42`. Verify each original receipt, one admission and one action.
+4. On B enter `send r44 reverse` then `sync`. On A enter `sync` then `inspect r44`. On B enter `sync` then `status r44`. Compare the new receipt with A's inspection. An exact retry keeps it. A changed message with the same id is refused.
+5. On A enter `revoke-self`. Give `remove.json` to the mini. With both laptops still connected enter `apply remove.json` on the mini. Expect `revoked`.
+6. On A enter `send r43 refused`. Expect `refused`. On the mini `forward a r43` must report `absent`. On B `sync` still reports `synced` on its original connection. Stop A and try `kalfa up` again. Expect refusal. Stop B and the mini. Revocation ends this disposable exercise.
 
-[The installed test](./src/Mini.integration.test.ts) uses loopback and a test preload to drop the first completion before restarting all three. It verifies that replay returns the first receipt without repeating the action. The test cannot verify real network discovery, device permissions or the full [hardware rehearsal](https://github.com/kamp-us/tea-fabrika/issues/3859).
+[The installed test](./src/Mini.integration.test.ts) uses loopback and a test preload to drop the first completion before restarting all three. It reads the names in B's saved journal and verifies that replay returns the first receipt without repeating the action. The test cannot verify real network discovery, device permissions or the full [hardware rehearsal](https://github.com/kamp-us/tea-fabrika/issues/3859).
