@@ -57,7 +57,8 @@ the stream as `deliveries`:
 ```ts
 import * as CodeHostGitHub from "@kalfa/codehost/github";
 import * as Webhook from "@kalfa/github/Webhook";
-import { Effect, Option, PubSub, Stream } from "effect";
+import { Effect, Layer, Option, PubSub, Stream } from "effect";
+import { Mac, SecureRandom } from "effect/crypto";
 
 const checked = received.pipe(
   Stream.mapEffect((delivery) =>
@@ -65,6 +66,8 @@ const checked = received.pipe(
   ),
   Stream.filter(Option.isSome),
   Stream.map((each) => each.value),
+  // `verify` needs a Mac; `deliveries` takes a stream that needs nothing.
+  Stream.provide(Mac.layerWebCrypto.pipe(Layer.provide(SecureRandom.layerWebCrypto))),
 );
 
 const hosting = CodeHostGitHub.granted(grant, settings, { deliveries: checked });
