@@ -61,8 +61,7 @@ export const linkWorld = (scene: Scene, draw: LinkRun["draw"]): LinkWorld => {
 };
 
 /** A site that is not this one: one the other links of a class are made on. */
-const otherSite = (site: Site): string =>
-  site === SITES.slack ? SITES.github : SITES.slack;
+const otherSite = (site: Site): string => (site === SITES.slack ? SITES.github : SITES.slack);
 
 /**
  * Where a run starts: the changes the membership log holds, the device's key, its human when it has one, and where the flow must stop before the site is
