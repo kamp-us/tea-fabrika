@@ -1,6 +1,6 @@
 import { Journal, Program, State, Tool } from "@kalfa/program";
 import { Context, Deferred, Effect, Fiber, Queue, Schema, Stream } from "effect";
-import { SecureRandom } from "effect/crypto";
+import { Digest, SecureRandom } from "effect/crypto";
 
 import { fault } from "./internal/location.ts";
 import { read } from "./internal/read.ts";
@@ -22,7 +22,11 @@ const Reply = Schema.TaggedUnion({
   pending: {},
 });
 export type Reply = typeof Reply.Type;
-const Ref = Schema.Struct({ id: Program.DeliveryId, source: Schema.String });
+const Ref = Schema.Struct({
+  id: Program.DeliveryId,
+  source: Schema.String,
+  post: Schema.optionalKey(Schema.Literal(true)),
+});
 const Request = Schema.Struct({
   ...Ref.fields,
   entry: Schema.Literals(["prompt", "exec"]),
@@ -34,6 +38,7 @@ const Plan = Schema.Union([Reply, Schema.TaggedStruct("dispatch", { request: Sch
 export class LineHost extends Context.Service<
   LineHost,
   {
+    readonly post?: (id: Program.DeliveryId, words?: string) => Effect.Effect<Reply>;
     readonly prepare: (
       line: typeof Request.Type,
       node: Line | undefined,
@@ -48,6 +53,15 @@ const prepare = Tool.make("select", {
   parameters: Request,
   success: Schema.Struct({ choices: Choices, plan: Plan }),
   execute: Effect.fnUntraced(function* (line) {
+    if (line.post) {
+      const { post } = yield* LineHost;
+      return {
+        choices: line.choices,
+        plan: post
+          ? yield* post(line.id)
+          : refused(fault("unsupported", "This prompt cannot post.", { start: 0, end: 0 })),
+      };
+    }
     const { faults, nodes } = read(line.source, line.entry);
     const node = nodes[0];
     let choices = line.choices;
@@ -140,6 +154,8 @@ export const openPrompt = Effect.fn("fabsh.openPrompt")(function* (
   entry: typeof Message.fields.entry.Type,
 ) {
   const host = yield* LineHost;
+  const live = new Map<Program.DeliveryId, string>();
+  yield* Effect.addFinalizer(() => Effect.sync(() => live.clear()));
   const queue = yield* Queue.unbounded<Program.Delivery<typeof Message.Type>>();
   const waiting = new Map<Program.DeliveryId, Deferred.Deferred<typeof Answer.Type>>();
   const worker = yield* Stream.fromQueue(queue).pipe(
@@ -149,13 +165,30 @@ export const openPrompt = Effect.fn("fabsh.openPrompt")(function* (
       waiting.delete(answer.id);
       return waiter ? Deferred.succeed(waiter, answer) : Effect.void;
     }),
-    Effect.provideService(LineHost, host),
+    Effect.provideService(LineHost, {
+      ...host,
+      post: (id) =>
+        Effect.suspend(() => {
+          const words = live.get(id);
+          live.delete(id);
+          return host.post
+            ? host.post(id, words)
+            : Effect.succeed(
+                refused(fault("unsupported", "This prompt cannot post.", { start: 0, end: 0 })),
+              );
+        }),
+    }),
     Effect.provide(Journal.layerMemory),
     Effect.forkScoped,
   );
   const attempts = new Map<
     Program.DeliveryId,
-    { source: string; id: Program.DeliveryId; answer: Deferred.Deferred<typeof Answer.Type> }
+    {
+      post: boolean;
+      source: string;
+      id: Program.DeliveryId;
+      answer: Deferred.Deferred<typeof Answer.Type>;
+    }
   >();
   const submit = Effect.fnUntraced(function* (
     input: typeof Submission.Type,
@@ -165,8 +198,16 @@ export const openPrompt = Effect.fn("fabsh.openPrompt")(function* (
     if (decoded._tag === "None")
       return refused(fault("invalid", "Submit a single line.", { start: 0, end: 0 }));
     const { source } = decoded.value;
+    const parsed = read(source, entry);
+    const post = parsed.nodes[0];
+    const posting = post?._tag === "post" && !parsed.faults.length;
+    const reference = posting
+      ? yield* Digest.Digest.use((d) =>
+          d.digestHex(Digest.sha256, new TextEncoder().encode(JSON.stringify(source))),
+        ).pipe(Effect.provide(Digest.layerWebCrypto), Effect.orDie)
+      : source;
     const prior = key === undefined ? undefined : attempts.get(key);
-    if (prior && prior.source !== source)
+    if ((prior && prior.source !== reference) || (prior && prior.post !== posting))
       return refused(
         fault("conflict", "This request already has another line.", {
           start: 0,
@@ -178,17 +219,18 @@ export const openPrompt = Effect.fn("fabsh.openPrompt")(function* (
         Effect.raceFirst(Fiber.join(worker).pipe(Effect.andThen(Effect.interrupt))),
       );
     const saved = prior ? yield* wait(prior.answer) : undefined;
-    if (saved && !saved.retry) return saved.reply;
+    if (!posting && saved && !saved.retry) return saved.reply;
     const answer = yield* Deferred.make<typeof Answer.Type>();
     const id = prior?.id ?? fresh();
     const delivery = fresh();
-    if (key !== undefined) attempts.set(key, { source, id, answer });
+    if (key !== undefined) attempts.set(key, { post: posting, source: reference, id, answer });
     waiting.set(delivery, answer);
+    if (posting && !prior) live.set(id, post.text);
     yield* Queue.offer(
       queue,
       Program.deliver(
         {
-          source,
+          ...(posting ? { source: "", post: true as const } : { source }),
           entry,
           id,
           ...(saved?.retry ? { retry: saved.retry } : {}),
@@ -196,7 +238,7 @@ export const openPrompt = Effect.fn("fabsh.openPrompt")(function* (
         { id: delivery },
       ),
     );
-    return (yield* wait(answer)).reply;
+    return (yield* wait(answer).pipe(Effect.ensuring(Effect.sync(() => live.delete(id))))).reply;
   });
   return { submit, line: (source: string, key?: Program.DeliveryId) => submit({ source }, key) };
 });

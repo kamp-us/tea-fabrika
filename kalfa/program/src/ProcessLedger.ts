@@ -420,6 +420,7 @@ export const deliver = (
   });
 export {
   childOrigin,
+  hostedPublications,
   observation,
   publications,
   readStepPosition,

@@ -17,6 +17,8 @@ import type { Fabsh } from "./Fabsh.ts";
 import { projectHost } from "./Gateway.ts";
 import { failed, OpenFailed } from "./OpenFailed.ts";
 import { attachPersonal, directory } from "./Personal.ts";
+import { sqliteContent } from "./PostContent.ts";
+import { projectPosts } from "./Posts.ts";
 import { connection } from "./ProjectConnection.ts";
 import { access, type ConnectionFailed } from "./ProjectFile.ts";
 import { projectService } from "./ProjectTLS.ts";
@@ -57,6 +59,7 @@ export interface Runner<P extends Programs> extends Omit<
   ReturnType<typeof commands>,
   "sendFrom" | "scripts" | "bind" | "admit" | "prepare" | "observer"
 > {
+  readonly posts: ReturnType<typeof projectPosts>["client"] | undefined;
   readonly availability: ReturnType<typeof roomHost>["availability"];
   readonly inspect: (
     target: typeof import("@kalfa/kernel").PauseTarget.Type,
@@ -119,7 +122,7 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
   // buildProgram({ entry: "kalfa/os/src/RunnerBuild.ts", target: "es2022" }).
   const build = {
     registration: "/bin/runner",
-    version: "812c2c07001687c88f2e590a4dd934dd07371b2d8e1ee3426010a672961bb35b",
+    version: "c76a973f5b617eece9f58353935a74eb15762d098ea945a6f0e50487ed10608b",
     ...(options.deployment ? { deployment: options.deployment } : {}),
   };
   const bootstrap = yield* stamped(raw, senders);
@@ -137,8 +140,34 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
     ),
   );
   const rooms = roomHost({ ...options, computer, programs, versions }, runner, root, raw);
+  const content = Computer.guards.project(computer)
+    ? yield* Effect.try({ try: () => sqliteContent(db), catch: failed("storage") })
+    : undefined;
+  const posts = content
+    ? (shell: Fabsh) =>
+        projectPosts(
+          runner,
+          computer.place,
+          { _tag: "project", project: computer.project, root },
+          senders,
+          content,
+          shell,
+          rooms,
+        ).client
+    : undefined;
   const { sendFrom, submit, send, find, lookup, step, follow, observer, fabsh, scripts, bind } =
-    commands(runner, computer, senders, rooms.programs, root, raw, rooms, rooms.executable, bound);
+    commands(
+      runner,
+      computer,
+      senders,
+      rooms.programs,
+      root,
+      raw,
+      rooms,
+      rooms.executable,
+      posts,
+      bound,
+    );
   const services = Context.merge(
     Context.merge(
       Context.make(Scope.Scope, yield* Effect.scope),
@@ -204,11 +233,18 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
   });
   const ledger = Context.get(raw, Ledger);
   const host = Computer.guards.project(computer)
-    ? yield* projectHost(ledger, computer, root, programs, {
-        rooms,
-        host: build,
-        options: options.shell ?? {},
-      })
+    ? yield* projectHost(
+        ledger,
+        computer,
+        root,
+        programs,
+        {
+          rooms,
+          host: build,
+          options: options.shell ?? {},
+        },
+        content,
+      )
     : undefined;
   const route = { ledger, computer, root, senders, programs, rooms, build };
   const attach: Runner<P>["attach"] = Effect.fnUntraced(function* (binding, inputs, mounts = []) {
@@ -239,6 +275,7 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
   const calls = host ? routing({ ...route, host }) : undefined;
   return {
     attach,
+    posts: posts?.(options.shell ?? {}),
     calls: calls
       ? { send: calls.send, status: calls.status, mount: calls.mount, door: calls.door }
       : undefined,

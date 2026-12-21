@@ -52,9 +52,16 @@ export const Answered = Schema.TaggedStruct("answered", {
   answer: StartAnswer,
 });
 export type Answered = typeof Answered.Type;
+// The owning parent's exact operation. Unlike closing, a stop still lets a live
+// child handle its shutdown input. Its revision fences a competing restart.
+const Stopping = Schema.TaggedStruct("stopping", {
+  process: Name,
+  id: Id,
+  operation: Schema.String,
+});
 export const Closing = Schema.TaggedStruct("closing", { process: Name, id: Id });
 export const Released = Schema.TaggedStruct("released", { process: Name, id: Id });
-export const Registration = Schema.Union([Starting, Answered, Closing, Released]);
+export const Registration = Schema.Union([Starting, Answered, Stopping, Closing, Released]);
 export type Registration = typeof Registration.Type;
 
 /** Only the registry whose proposed id was committed can launch. A pending retry elsewhere can check back. */
@@ -199,6 +206,7 @@ const GONE: Fate = { _tag: "gone" };
 export const TYPES = [
   "starting",
   "answered",
+  "stopping",
   "closing",
   "released",
   "started",
@@ -233,6 +241,7 @@ export const decode = Schema.decodeUnknownOption(
 
 export interface Life {
   readonly holder?: Starting;
+  readonly stopping?: string;
   readonly closing?: boolean;
   readonly previous?: Decision;
   readonly decision?: Decision;
@@ -251,6 +260,8 @@ export const advance = (life: Life, fact: RegisteredFact | Registration): Life =
   if (fact._tag === "starting") return { ...life, holder: fact };
   if (fact._tag === "answered") return life;
   if (fact._tag === "released") return life.holder?.id === fact.id ? empty : life;
+  if (fact._tag === "stopping")
+    return life.holder?.id === fact.id ? { ...life, stopping: fact.operation } : life;
   if (fact._tag === "closing")
     return life.holder?.id === fact.id ? { ...life, closing: true, fate: GONE } : life;
   if (life.closing) return life;

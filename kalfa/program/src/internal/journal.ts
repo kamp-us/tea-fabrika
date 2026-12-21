@@ -130,6 +130,26 @@ export const timerOrigin = (opened: Opened, ref: string) =>
     return priorTimer((await store.readLog()).records, ref);
   });
 
+/** A fatal signal may finish the last applied answer, but must never run an owed command. */
+export const lastAppliedStep = (opened: Opened) =>
+  Effect.promise(async () => {
+    const store = storeFor(opened);
+    if (!isLoggedStore(store)) return;
+    const { records } = await store.readLog();
+    const applied = new Map<string, Model>();
+    for (const { record } of records.toReversed()) {
+      if (record._tag === "applied") applied.set(record.sourceId, record.state);
+      if (record._tag !== "message") continue;
+      const model = applied.get(record.id);
+      if (!model) continue;
+      const message = logged.message.safeParse(record.msg);
+      if (!message.success) continue;
+      const { data } = message;
+      if ((data._tag === "step_ok" || data._tag === "step_err") && data.cmd._tag === "step")
+        return { id: data.cmd.id, model, refusal: model.replayed?.refusal };
+    }
+  });
+
 const fencedStore = (journal: FencedJournal, key: string) =>
   eventSourcedStore(journal, { ...logged, key, fenced: true });
 

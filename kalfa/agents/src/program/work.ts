@@ -1,0 +1,238 @@
+import { EntryId, type Ledger, Revision } from "@kalfa/ledger";
+import { Process, Program } from "@kalfa/program";
+import { Effect, Option, Result, Schema, Stream } from "effect";
+import { SecureRandom } from "effect/crypto";
+
+import { bad, unavailable, write } from "../ledger/history.ts";
+import { NoSession, RequestId, SessionId, TurnId } from "../values.ts";
+import { Work } from "./agent.ts";
+import { HandOff, Prompt } from "./turn.ts";
+
+const Request = Schema.TaggedUnion({
+  prompt: { text: Schema.String },
+  config: { model: Schema.optionalKey(Schema.String), effort: Schema.optionalKey(Schema.String) },
+  answer: { turn: TurnId, request: RequestId, reply: Schema.Literals(["allow", "reject"]) },
+  cancel: { turn: TurnId },
+});
+export type PrivateRequest = typeof Request.Type;
+const Origin = Schema.Struct({ start: Process.Id, work: Work, caller: Schema.NonEmptyString });
+export type Origin = typeof Origin.Type;
+const Issued = Schema.Struct({ ...Origin.fields, request: Request });
+const Link = Schema.Struct({
+  traceId: Schema.String,
+  spanId: Schema.String,
+  sampled: Schema.Boolean,
+});
+const Binding = Schema.Struct({ ...Issued.fields, ...HandOff.fields });
+const Admission = Schema.Struct({ binding: Binding, link: Schema.NullOr(Link) });
+export type Binding = typeof Binding.Type;
+export const Reply = Schema.Struct({
+  ...Origin.fields,
+  reference: HandOff.fields.reference,
+  turn: TurnId,
+  token: Prompt.token,
+  delivery: Program.DeliveryId,
+  outcome: Schema.Literals(["ended", "set", "refused"]),
+});
+export type Reply = typeof Reply.Type;
+// A denied setting before first open leaves the work eligible. Only the
+// private queue distinguishes this from a refusal after an open attempt.
+const SavedReply = Schema.Struct({
+  ...Reply.fields,
+  outcome: Schema.Literals(["ended", "set", "refused", "denied"]),
+});
+const reply = ({ outcome, ...rest }: typeof SavedReply.Type): Reply => ({
+  ...rest,
+  outcome: outcome === "denied" ? "refused" : outcome,
+});
+export const key = ({ start, work: { starter, room, agent, role, job } }: Origin) =>
+  JSON.stringify([start, starter, room, agent, role, job]);
+const strict = { onExcessProperty: "error" } as const;
+const stream = (start: Origin["start"]) => "agents/queue/" + start;
+const requests = "agents/issued";
+const same = Schema.toEquivalence(Binding);
+const Session = Schema.Struct({ session: SessionId, work: Work });
+const dispatch = Schema.Struct({ reference: HandOff.fields.reference });
+const Bound = Schema.Struct({ delivery: Program.DeliveryId });
+const decode = <S extends Schema.ConstraintDecoder<unknown>>(schema: S, value: unknown) =>
+  Schema.decodeUnknownEffect(schema)(value, strict).pipe(Effect.mapError(bad));
+
+export const store = (book: Ledger["Service"]) => {
+  const issue = Effect.fnUntraced(function* (origin: Origin, request: PrivateRequest) {
+    const reference = SecureRandom.uuidV4Unsafe();
+    const body = yield* decode(Issued, { ...origin, request });
+    if (
+      body.request._tag === "config" &&
+      body.request.model === undefined &&
+      body.request.effort === undefined
+    )
+      return yield* new NoSession();
+    yield* write(book.append(requests, EntryId.make(reference), { type: "issued", body }));
+    return { reference };
+  }, Effect.withTracerEnabled(false));
+
+  const get = Effect.fnUntraced(function* <S extends Schema.ConstraintDecoder<unknown>>(
+    name: string,
+    id: EntryId,
+    type: string,
+    schema: S,
+  ) {
+    const row = yield* write(book.transaction((tx) => tx.get(name, id)));
+    if (Option.isNone(row)) return;
+    if (row.value.stream !== name || row.value.id !== id || row.value.type !== type)
+      return yield* bad(row);
+    return yield* decode(schema, row.value.body);
+  });
+  const issued = Effect.fnUntraced(function* (reference: string) {
+    if (!Schema.is(HandOff.fields.reference)(reference)) return yield* new NoSession();
+    const saved = yield* get(requests, EntryId.make(reference), "issued", Issued);
+    if (!saved) return yield* new NoSession();
+    return saved;
+  });
+
+  const admissions = Effect.fnUntraced(function* (start: Origin["start"]) {
+    const name = stream(start);
+    const rows = yield* book
+      .read(name, Revision.make(0))
+      .pipe(
+        Stream.runCollect,
+        Effect.catchTag("EmptyTypes", Effect.die),
+        Effect.mapError(unavailable),
+      );
+    const result: (typeof Admission.Type)[] = [];
+    for (const row of rows) {
+      const item = yield* decode(Admission, row.body);
+      const { binding: b } = item;
+      if (
+        row.type !== "admitted" ||
+        row.stream !== name ||
+        row.revision !== result.length + 1 ||
+        row.id.toString() !== b.reference ||
+        b.start !== start ||
+        b.agent !== b.work.agent ||
+        b._tag !== b.request._tag
+      )
+        return yield* bad(row);
+      result.push(item);
+    }
+    return result;
+  });
+  // The process order is durable before its step can finish. A redelivery keeps
+  // the original span, even when Program retries from a different life.
+  const admit = Effect.fnUntraced(function* (
+    binding: Binding,
+    link: (typeof Admission.Type)["link"],
+  ) {
+    const name = stream(binding.start);
+    const id = EntryId.make(binding.reference);
+    const current = yield* admissions(binding.start);
+    for (const item of current) {
+      const prior = item.binding;
+      if (prior.reference === binding.reference) {
+        if (!same(prior, binding)) return yield* new NoSession();
+        return;
+      }
+      if (
+        prior.turn === binding.turn ||
+        prior.delivery === binding.delivery ||
+        prior.token.id === binding.token.id
+      )
+        return yield* new NoSession();
+    }
+    yield* write(
+      book.append(
+        name,
+        id,
+        {
+          type: "admitted",
+          body: Schema.encodeSync(Admission)({ binding, link }),
+        },
+        { expectedRevision: Revision.make(current.length) },
+      ),
+    );
+  });
+  const bindControl = (reference: string, delivery: Program.DeliveryId) =>
+    write(
+      book.append("agents/controls", EntryId.make(reference), {
+        type: "control",
+        body: Bound.make({ delivery }),
+      }),
+    );
+  const binding = Effect.fnUntraced(function* (start: Origin["start"], reference: string) {
+    const saved = yield* get(stream(start), EntryId.make(reference), "admitted", Admission);
+    if (!saved || saved.binding.start !== start || saved.binding.reference !== reference)
+      return yield* new NoSession();
+    return saved.binding;
+  });
+  const admitted = Effect.fnUntraced(function* (origin: Origin, reference: string) {
+    const current = yield* decode(Origin, origin);
+    const saved = yield* issued(reference);
+    if (!Schema.toEquivalence(Origin)(current, saved)) return yield* new NoSession();
+    return yield* binding(current.start, reference);
+  });
+  const dispatched = Effect.fnUntraced(function* (reference: string) {
+    const row = yield* get("agents/dispatch", EntryId.make(reference), "dispatch", dispatch);
+    if (row && row.reference !== reference) return yield* bad(row);
+    return row !== undefined;
+  });
+  // An exact append may be a resend. Only insertion inside the transaction buys a turn.
+  const claim = Effect.fnUntraced(function* ({ reference }: Binding) {
+    const id = EntryId.make(reference);
+    const name = "agents/dispatch";
+    const result = yield* write(
+      book.transaction((tx) =>
+        Option.isSome(tx.get(name, id))
+          ? undefined
+          : tx.append(name, id, { type: "dispatch", body: dispatch.make({ reference }) }),
+      ),
+    );
+    if (!result) return false;
+    if (Result.isFailure(result)) return yield* write(Effect.fail(result.failure));
+    return true;
+  });
+  const attach = (b: Binding, session: SessionId) =>
+    write(
+      book.append("agents/sessions", EntryId.make(b.reference), {
+        type: "attached",
+        body: { session, work: b.work },
+      }),
+    );
+  const session = Effect.fnUntraced(function* (b: Binding) {
+    const row = yield* get("agents/sessions", EntryId.make(b.reference), "attached", Session);
+    if (row && !Schema.toEquivalence(Work)(row.work, b.work)) return yield* bad(row);
+    return row?.session;
+  });
+  const savedReply = (reference: string) =>
+    get("agents/replies", EntryId.make(reference), "reply", SavedReply);
+  const receipt = (reference: string) =>
+    Effect.map(savedReply(reference), (saved) => saved && reply(saved));
+  const finish = Effect.fnUntraced(function* (
+    { start, work, caller, reference, turn, token, delivery }: Binding,
+    outcome: typeof SavedReply.Type.outcome,
+  ) {
+    const body = { start, work, caller, reference, turn, token, delivery, outcome };
+    yield* write(
+      book.append("agents/replies", EntryId.make(reference), {
+        type: "reply",
+        body: Schema.encodeSync(SavedReply)(body),
+      }),
+    );
+    return reply(body);
+  });
+  return {
+    issue,
+    issued,
+    admitted,
+    admissions,
+    admit,
+    bindControl,
+    binding,
+    claim,
+    dispatched,
+    session,
+    attach,
+    savedReply,
+    receipt,
+    finish,
+  };
+};

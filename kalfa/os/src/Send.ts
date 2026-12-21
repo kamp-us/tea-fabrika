@@ -27,11 +27,13 @@ import {
 import { Digest } from "effect/crypto";
 
 import { Reader, readersOf } from "./Access.ts";
+import { ConnectionFailed } from "./ConnectionFailed.ts";
 import { controls } from "./Control.ts";
 import { fabsh, type Fabsh, type Request, type Work } from "./Fabsh.ts";
 import { followOn } from "./Follow.ts";
 import { Boundary } from "./FollowLedger.ts";
 import { waiting as held, pauses } from "./Pause.ts";
+import type { PostClient } from "./Posts.ts";
 import { access, proof, reader } from "./Read.ts";
 import type { Rooms } from "./RoomFlow.ts";
 import { ScriptHost } from "./ScriptRunner.ts";
@@ -92,6 +94,7 @@ type Chain = ReadonlyArrays.NonEmptyReadonlyArray<Sender>;
 
 export class SendFailed extends Schema.TaggedError<SendFailed>()("SendFailed", {
   reason: Schema.Literals(["unauthenticated", "invalid", "conflict", "unavailable", "denied"]),
+  connection: Schema.optional(ConnectionFailed),
   cause: Schema.optional(Hidden.Cause),
 }) {}
 export const failure = (reason: SendFailed["reason"], cause?: unknown) =>
@@ -190,7 +193,7 @@ const resolve = (tx: Transaction, name: typeof Process.Name.Type, id?: typeof Pr
   return read.success;
 };
 
-function current(tx: Transaction, to: Destination) {
+export function current(tx: Transaction, to: Destination) {
   const { holder, life, first } = resolve(tx, to.name);
   if (
     !Schema.is(To)(to) ||
@@ -304,6 +307,7 @@ export function commands(
   raw?: Context.Context<Ledger>,
   rooms?: Rooms,
   executable = rooms?.executable,
+  posts?: (options: Fabsh) => PostClient<SendDoor>,
   bound?: Effect.Success<ReturnType<typeof controls>>,
 ) {
   const { place: home, project } = computer;
@@ -687,6 +691,7 @@ export function commands(
               (installed) => installed.forRunner(ledger, issuer, root)(line, mode, ask),
             )
         : undefined,
+      posts: posts?.(options),
       resolve: Effect.fnUntraced(function* (work) {
         const door = yield* SendDoor;
         return yield* rooms!.resolve(

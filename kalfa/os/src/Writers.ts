@@ -49,6 +49,8 @@ export const writer = (
     stream !== "os/branch-dispatches" &&
     stream !== "os/branch-outcomes" &&
     !/^os\/(?:outgoing|dispatched|forward|completed|prepared|answers)$/u.test(stream) &&
+    !stream.startsWith("os/rooms/") &&
+    !stream.startsWith("os/post-") &&
     stream !== "os/pending" &&
     !stream.startsWith("processes/") &&
     !stream.startsWith("outputs/") &&
