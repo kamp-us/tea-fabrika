@@ -173,7 +173,7 @@ const setupFor = (draw: Example, setup: Setup = {}) => {
 const request = (draw: Example, input: unknown = draw.input) => ({
   method: "POST",
   authorization: `Bearer ${draw.asker.token}`,
-  body: JSON.stringify(input),
+  body: JSON.stringify(Law.identified(input)),
 });
 
 /** fabrikalfa's own records, in the order kept: the grant's on the records stream and the commit's start and result on its branch's stream. */
@@ -226,12 +226,14 @@ it.effect.prop(
         expect(JSON.parse(run.body)).toEqual({ records: saved(run).map((entry) => entry.body) });
         expect(new Set(saved(run).map(({ body }) => readAsk(body).ask)).size).toBe(1);
         // L5: the commit's reads and writes follow its kept start.
-        expect(events.slice(-5)).toEqual([
+        expect(events.slice(-6)).toEqual([
           "Granted",
           "WriteStarted",
           "read commit",
           "CommitWritten",
           REVOKE_ROUTE,
+          // The request's own answer, once the write is done with.
+          "Answered",
         ]);
         expect(saved(run).find(({ type }) => type === "Granted")?.body).toEqual({
           _tag: "Granted",
@@ -417,14 +419,20 @@ it.effect.prop(
 
       const { host, world } = setupFor(draw);
       const noKey = yield* World.send(
-        { ...world, env: { [draw.asker.binding]: Law.sha256(draw.asker.token) } },
+        {
+          ...world,
+          env: {
+            [Law.DIGEST_BINDING]: Law.DIGEST_KEY,
+            [draw.asker.binding]: Law.sha256(draw.asker.token),
+          },
+        },
         request(draw),
       );
       expect(noKey.status).toBe(503);
       expect(noKey.seen).toEqual([]);
       expect(recordTags(noKey)).toEqual(["Decided", "Decided", "GrantFailed"]);
       const noGrantRecord = yield* World.send(
-        { ...world, breaks: { at: 4, as: "Unreachable" } },
+        { ...world, breaks: { at: 5, as: "Unreachable" } },
         request(draw),
       );
       expect(noGrantRecord.status).toBe(503);

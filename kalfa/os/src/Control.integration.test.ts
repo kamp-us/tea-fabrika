@@ -61,7 +61,7 @@ it.effect.prop(
       const { ask, saved, workerId } = yield* Effect.scoped(
         Effect.gen(function* () {
           const stamp = Writers.stamped;
-          const spy = vi.spyOn(Writers, "stamped").mockImplementationOnce((...args) =>
+          const spy = vi.spyOn(Writers, "stamped").mockImplementation((...args) =>
             Effect.map(stamp(...args), ({ runner, client }) => ({
               client,
               runner: {

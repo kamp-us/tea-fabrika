@@ -6,7 +6,9 @@ import { Effect } from "effect";
 
 import { checkout, depth, packageJson, services, word } from "./build.test-support.ts";
 
-const { buildPack }: typeof import("./build.ts") = createRequire(import.meta.url)("./build.ts");
+const { buildPack }: typeof import("./build-api.ts") = createRequire(import.meta.url)(
+  "./build-api.ts",
+);
 
 it.effect.prop(
   "P8 the native build refuses malformed exports and links and versions scripts by content",

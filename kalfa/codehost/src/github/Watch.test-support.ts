@@ -19,6 +19,7 @@ import {
   OnePull,
   type Held as PullsHeld,
   Hosted as Pulls,
+  raw,
   recorded,
   subject as pullSubject,
   type Sent,
@@ -37,34 +38,69 @@ class Interval extends Context.Service<Interval, Duration.Duration>()(
   "@kalfa/codehost/github/test/Interval",
 ) {}
 
+/** The default branch the fake's repositories have: a host settings read answers it, and a law changes it. */
+export class DefaultBranch extends Context.Service<DefaultBranch, Ref.Ref<string>>()(
+  "@kalfa/codehost/github/test/DefaultBranch",
+) {}
+
 /** What a watch subject's host holds, past `CodeHost`: the cells the fake answers from, its interval and the requests it was sent. */
-type Watched = Pulls | ReviewChecks | Interval | Sent;
+export type Watched = Pulls | ReviewChecks | DefaultBranch | Interval | Sent;
+
+/** What the GitHub layers take besides the settings, as a law hands it on. */
+type Options = Parameters<typeof CodeHostGitHub.layer>[1];
 
 const PULL_ROUTES: ReadonlySet<string> = new Set([OnePull.route, ManyPulls.route]);
 
-/** A fake GitHub whose `poll` is `every`, answering each request from what the two cells hold when it is sent. */
+const SETTINGS = "GET /repos/{owner}/{repo}";
+const ONE_ISSUE = "GET /repos/{owner}/{repo}/issues/{issue_number}";
+/** The issue routes, each answered as a repository that has no issues and no comments. */
+const NO_ISSUES: ReadonlyArray<GitHubTest.Answer> = [
+  raw(ONE_ISSUE, 404, '{"message":"Not Found"}'),
+  raw("GET /repos/{owner}/{repo}/issues", 200, "[]"),
+  raw("GET /repos/{owner}/{repo}/issues/comments", 200, "[]"),
+  raw("GET /repos/{owner}/{repo}/issues/{issue_number}/comments", 200, "[]"),
+];
+
+/** A repository's settings, with the default branch the cell holds. */
+const settingsOf = (branch: string): GitHubTest.Answer =>
+  raw(
+    SETTINGS,
+    200,
+    JSON.stringify({
+      allow_merge_commit: true,
+      allow_squash_merge: true,
+      allow_rebase_merge: false,
+      default_branch: branch,
+      delete_branch_on_merge: true,
+      allow_auto_merge: false,
+    }),
+  );
+
+/** A fake GitHub whose `poll` is `every`, answering each request from what the cells hold when it is sent. */
 const fromCells = (
   every: Duration.Duration,
-): Layer.Layer<GitHub.GitHub, never, Pulls | ReviewChecks> =>
+): Layer.Layer<GitHub.GitHub, never, Pulls | ReviewChecks | DefaultBranch> =>
   Layer.effect(
     GitHub.GitHub,
     Effect.gen(function* () {
       const pulls = yield* Pulls;
       const reviewChecks = yield* ReviewChecks;
+      const branch = yield* DefaultBranch;
 
       return GitHub.GitHub.of({
         send: (request) =>
-          Effect.flatMap(Ref.get(pulls), (now) =>
-            GitHub.GitHub.use((fake) => fake.send(request)).pipe(
-              Effect.provide(
-                GitHubTest.layer(
-                  PULL_ROUTES.has(request.route)
-                    ? answersFor(now, request)
-                    : [answer(reviewChecks, request)],
-                ),
-              ),
-            ),
-          ),
+          Effect.gen(function* () {
+            const answers = PULL_ROUTES.has(request.route)
+              ? answersFor(yield* Ref.get(pulls), request)
+              : request.route === SETTINGS
+                ? [settingsOf(yield* Ref.get(branch))]
+                : request.route.includes("/issues")
+                  ? NO_ISSUES
+                  : [answer(reviewChecks, request)];
+            return yield* GitHub.GitHub.use((fake) => fake.send(request)).pipe(
+              Effect.provide(GitHubTest.layer(answers)),
+            );
+          }),
         poll: every,
       });
     }),
@@ -85,21 +121,23 @@ const over = <A>(
           ReviewChecks,
           Effect.sync(() => hold(seed)),
         ),
+        Layer.effect(DefaultBranch, Ref.make("main")),
         Layer.succeed(Interval, every),
       ),
     ),
   );
 
-/** A host over GitHub's layer with these settings, asking again every `every`. */
+/** A host over GitHub's layer with these settings and options, asking again every `every`. */
 export const hostEvery =
-  (every: Duration.Duration) => (seed: ReviewCheckSeed, settings: Settings.Values) =>
-    over(seed, every, CodeHostGitHub.layer(settings));
+  (every: Duration.Duration, options?: Options) =>
+  (seed: ReviewCheckSeed, settings: Settings.Values) =>
+    over(seed, every, CodeHostGitHub.layer(settings, options));
 
 /** The same, over a grant's layer: each read is checked against the grant first. */
 export const grantedEvery =
-  (every: Duration.Duration, grant: AccessGrant.AccessGrant) =>
+  (every: Duration.Duration, grant: AccessGrant.AccessGrant, options?: Options) =>
   (seed: ReviewCheckSeed, settings: Settings.Values) =>
-    over(seed, every, CodeHostGitHub.granted(grant, settings));
+    over(seed, every, CodeHostGitHub.granted(grant, settings, options));
 
 /** An interval of 1 to 3600 whole seconds read off the seed, so each drawn world watches at its own pace. */
 const intervalOf = (seed: ReviewCheckSeed): Duration.Duration =>
@@ -139,3 +177,11 @@ export const subject: WatchSubject<Watched> = {
       ? reviewCheckSubject.fail(name, error)
       : pullSubject.fail(name, error),
 };
+
+/** The subject, over a layer handed these options: the shared laws run on it unchanged. */
+export const subjectWith = (
+  options: (seed: ReviewCheckSeed) => Options,
+): WatchSubject<Watched> => ({
+  ...subject,
+  host: (seed, settings) => hostEvery(intervalOf(seed), options(seed))(seed, settings),
+});

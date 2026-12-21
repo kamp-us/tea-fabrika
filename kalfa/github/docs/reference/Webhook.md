@@ -31,6 +31,12 @@ Success gives `{ id, _tag, payload }`. The delivery id comes from `X-GitHub-Deli
 name from `X-GitHub-Event` and narrows the type of the decoded payload. Both headers are unsigned. The app receives
 the delivery and handles replay and storage.
 
+## `Verified`
+
+`Verified<E>` is the type of what `verify` gives for the declared events `E`, such as
+`Verified<(typeof events)[number]>`. A caller that hands deliveries on, such as `@kalfa/codehost/github`'s `deliveries`,
+names them by it.
+
 ## `WebhookRefused`
 
 A refusal gives a `reason._tag` and includes the delivery id as `id` and event name as `event` when each is usable.

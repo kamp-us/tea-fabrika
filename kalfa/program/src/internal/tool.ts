@@ -2,10 +2,23 @@ import { Cause, Context, Effect, Equal, Exit, Option, Schema } from "effect";
 import { Digest, SecureRandom } from "effect/crypto";
 import { Base64Url } from "effect/encoding";
 
-import type { DeliveryId } from "../Step.ts";
+import { type DeliveryId } from "../Step.ts";
 import { prepare, type Definition, type Definitions, TokenId } from "./deferred.ts";
+import { Guard } from "./guard.ts";
 import type { Answered, Part, Requested } from "./machine.ts";
+import { SelfKey } from "./self.ts";
 import type { Link } from "./timers.ts";
+
+class HandoffDenied extends Schema.TaggedError<HandoffDenied>()("HandoffDenied", {}) {}
+
+/** An inconclusive reply keeps the same tool use open. Recheck before polling again. */
+export const beforeRetry = Effect.gen(function* () {
+  const guard = yield* Guard;
+  if (!guard) return;
+  const self = yield* Effect.serviceOption(SelfKey);
+  const metadata = Option.getOrUndefined(self)?.source;
+  if (!metadata || !(yield* guard.retry(metadata))) return yield* Effect.die(new HandoffDenied({}));
+});
 
 /** A tool's key: 1 to 255 letters, digits, `-`, `_`, `.` and `:`, a Ledger entry id as it is. `Tool.Key` is this schema. */
 export const Key = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_.:-]{1,255}$/u)).pipe(
@@ -84,7 +97,7 @@ const LIMIT = 255;
  * The key of use `n` of a step: the Ledger's child id of the name `tool-<n>` under the delivery id, `tool-<n>:<delivery id>`, or
  * `tool-<n>.h:<base64url SHA-256 of the delivery id>` when that is longer than 255 characters.
  */
-const keyFor = (n: number, delivery: DeliveryId): Effect.Effect<Key> => {
+export const keyFor = (n: number, delivery: DeliveryId): Effect.Effect<Key> => {
   const plain = `tool-${n}:${delivery}`;
 
   if (plain.length <= LIMIT) {
@@ -174,6 +187,13 @@ const runUse = (
     yield* Effect.annotateCurrentSpan("kalfa.program.key", key);
 
     if (saved !== undefined) {
+      if (yield* Guard) {
+        const paramsNow = yield* Schema.encodeUnknownEffect(json(tool.parameters))(params).pipe(
+          Effect.orDie,
+        );
+        if (!Equal.equals(paramsNow, saved.params))
+          return yield* Effect.die(new Error("quick use changed during replay: " + tool.name));
+      }
       if (tool[verifySend]) yield* tool[verifySend](key);
       yield* uses.keep(saved, part);
 
@@ -184,6 +204,15 @@ const runUse = (
     const encoded = yield* Schema.encodeUnknownEffect(json(tool.parameters))(params).pipe(
       Effect.orDie,
     );
+    const guard = yield* Guard;
+    if (
+      guard &&
+      !(yield* guard.handoff(
+        { id: uses.delivery, key, tool: tool.name, use: n, params: encoded },
+        (yield* SelfKey).source,
+      ))
+    )
+      return yield* new HandoffDenied({});
     const exit = yield* Effect.exit(Effect.suspend(() => tool.execute(params, key)));
     const answer = yield* answerOf(tool, exit);
 
@@ -251,6 +280,8 @@ export const handOff = (tool: Definition, params: unknown) =>
       ) {
         return yield* Effect.die(new Error("deferred use changed during replay: " + tool.name));
       }
+      const guard = yield* Guard;
+      const source = guard ? (yield* SelfKey).source : undefined;
       const request: Requested = saved ?? {
         _tag: "requested",
         id: uses.delivery,
@@ -259,10 +290,12 @@ export const handOff = (tool: Definition, params: unknown) =>
         token: { tool: tool.name, id: TokenId.make(SecureRandom.uuidV4Unsafe()) },
         key: yield* keyFor(n, uses.delivery),
         params: encoded,
+        ...(source ? { source } : {}),
         ...(uses.span === undefined ? {} : { link: uses.span }),
       };
       if (uses.saved.some((one) => one.use === n && one._tag === "returned")) return;
       yield* uses.keep(request, part);
+      if (guard && !(yield* guard.handoff(request, source))) return yield* new HandoffDenied({});
       const failure = yield* Effect.flatten(prepare(uses.program, tool, request));
       yield* uses.keep(
         {

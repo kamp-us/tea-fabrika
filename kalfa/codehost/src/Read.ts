@@ -3,10 +3,10 @@
  *
  * **Details**
  *
- * An adapter fills `Reads`, one typed function for each kind of read: it never switches on a kind and never casts. Each `Read` constructor uses its own function, so every type comes from a signature. The core counts each list against the settings' limit before ordering change requests or folding check candidates. Reviews and checks arrive in host order for the exact target asked. An issue read and an issue comment read are never too long: the core cuts each into a page of at most the limit, and says where the next page starts.
+ * An adapter fills `Reads`, one typed function for each kind of read: it never switches on a kind and never casts. Each `Read` constructor uses its own function, so every type comes from a signature. A host that can be woken fills `Wakes` the same way: one function for each kind of read, given what the read asks. The core counts each list against the settings' limit before ordering change requests or folding check candidates. Reviews and checks arrive in host order for the exact target asked. An issue read and an issue comment read are never too long: the core cuts each into a page of at most the limit, and says where the next page starts.
  */
 import type { CommitId } from "@kalfa/git/CommitId";
-import { DateTime, Effect, Option } from "effect";
+import { DateTime, Effect, Option, type Scope, type Stream } from "effect";
 
 import * as ChangeRequest from "./ChangeRequest.ts";
 import * as Check from "./Check.ts";
@@ -91,6 +91,31 @@ export interface Reads {
   ) => Effect.Effect<ReadonlyArray<Closing>, ReadError>;
 }
 
+/**
+ * Signs that a read's answer may have changed: subscribed once the effect ends, in its scope, one element for each sign. A sign never
+ * carries the answer.
+ *
+ * @category models
+ */
+export type Wake = Effect.Effect<Stream.Stream<void>, never, Scope.Scope>;
+
+/**
+ * What a host that can be woken fills: one function for each kind of read, given what the read asks (never the limit).
+ *
+ * @category models
+ */
+export interface Wakes {
+  readonly hostSettings: (repository: RepositoryPath) => Wake;
+  readonly changeRequest: (id: ChangeRequest.ChangeRequestId) => Wake;
+  readonly changeRequests: (repository: RepositoryPath, filter: ChangeRequest.Filter) => Wake;
+  readonly reviews: (id: ChangeRequest.ChangeRequestId) => Wake;
+  readonly checks: (repository: RepositoryPath, commit: CommitId) => Wake;
+  readonly issue: (id: Issue.IssueId) => Wake;
+  readonly issues: (repository: RepositoryPath, filter: Issue.Filter) => Wake;
+  readonly issueComments: (repository: RepositoryPath, filter: Comment.Filter) => Wake;
+  readonly closingIssues: (repository: RepositoryPath, filter: ChangeRequest.Filter) => Wake;
+}
+
 const ISSUE_STATE: Readonly<Record<Issue.Issue["_tag"], string>> = {
   Open: "open",
   Closed: "closed",
@@ -113,8 +138,9 @@ const STATE: Readonly<Record<ChangeRequest.ChangeRequest["_tag"], string>> = {
  * @category models
  */
 export class Read<out A> {
-  // The function is a `#` member, so no object made by hand can match a `Read`: only the constructors below make one.
+  // The functions are `#` members, so no object made by hand can match a `Read`: only the constructors below make one.
   readonly #from: (reads: Reads, most: Settings.Most) => Effect.Effect<A, ReadError>;
+  readonly #wake: (wakes: Wakes) => Wake;
   readonly name: Name;
   readonly attributes: Readonly<Record<string, string>>;
 
@@ -122,10 +148,12 @@ export class Read<out A> {
     name: Name,
     attributes: Readonly<Record<string, string>>,
     from: (reads: Reads, most: Settings.Most) => Effect.Effect<A, ReadError>,
+    wake: (wakes: Wakes) => Wake,
   ) {
     this.name = name;
     this.attributes = attributes;
     this.#from = from;
+    this.#wake = wake;
   }
 
   /** Asks an adapter's `Reads` with the settings' limit, and checks the answer is about what was asked. */
@@ -133,10 +161,18 @@ export class Read<out A> {
     return this.#from(reads, most);
   }
 
+  /** The signs that this read's answer may have changed, from a host's `Wakes`. */
+  wake(wakes: Wakes): Wake {
+    return this.#wake(wakes);
+  }
+
   /** Reads the complete settings for one repository. */
   static hostSettings(repository: RepositoryPath): Read<HostSettings> {
-    return new Read("hostSettings", { "kalfa.codehost.repository": repository }, (reads) =>
-      reads.hostSettings(repository),
+    return new Read(
+      "hostSettings",
+      { "kalfa.codehost.repository": repository },
+      (reads) => reads.hostSettings(repository),
+      (wakes) => wakes.hostSettings(repository),
     );
   }
 
@@ -168,6 +204,7 @@ export class Read<out A> {
 
           return found;
         }),
+      (wakes) => wakes.changeRequest(id),
     );
   }
 
@@ -176,22 +213,26 @@ export class Read<out A> {
     repository: RepositoryPath,
     filter: ChangeRequest.Filter,
   ): Read<ReadonlyArray<ChangeRequest.ChangeRequest>> {
-    return new Read("changeRequests", { "kalfa.codehost.repository": repository }, (reads, most) =>
-      Effect.gen(function* () {
-        const items = yield* reads.changeRequests(repository, filter, most);
+    return new Read(
+      "changeRequests",
+      { "kalfa.codehost.repository": repository },
+      (reads, most) =>
+        Effect.gen(function* () {
+          const items = yield* reads.changeRequests(repository, filter, most);
 
-        if (items.length > most) {
-          return yield* new TooMany({ most });
-        }
+          if (items.length > most) {
+            return yield* new TooMany({ most });
+          }
 
-        if (items.some((each) => each.id.repository !== repository || !filter.matches(each))) {
-          return yield* new HostUnreadable({});
-        }
+          if (items.some((each) => each.id.repository !== repository || !filter.matches(each))) {
+            return yield* new HostUnreadable({});
+          }
 
-        yield* Effect.annotateCurrentSpan({ "kalfa.codehost.count": items.length });
+          yield* Effect.annotateCurrentSpan({ "kalfa.codehost.count": items.length });
 
-        return items.toSorted((a, b) => a.id.number - b.id.number);
-      }),
+          return items.toSorted((a, b) => a.id.number - b.id.number);
+        }),
+      (wakes) => wakes.changeRequests(repository, filter),
     );
   }
 
@@ -209,6 +250,7 @@ export class Read<out A> {
           yield* Effect.annotateCurrentSpan({ "kalfa.codehost.count": reviews.reviews.length });
           return reviews;
         }),
+      (wakes) => wakes.reviews(id),
     );
   }
 
@@ -226,6 +268,7 @@ export class Read<out A> {
           yield* Effect.annotateCurrentSpan({ "kalfa.codehost.count": checks.checks.length });
           return checks;
         }),
+      (wakes) => wakes.checks(repository, commit),
     );
   }
 
@@ -255,6 +298,7 @@ export class Read<out A> {
 
           return found;
         }),
+      (wakes) => wakes.issue(id),
     );
   }
 
@@ -264,24 +308,28 @@ export class Read<out A> {
    * `HostUnreadable`.
    */
   static issues(repository: RepositoryPath, filter: Issue.Filter): Read<Issue.Page> {
-    return new Read("issues", { "kalfa.codehost.repository": repository }, (reads, most) =>
-      Effect.gen(function* () {
-        const items = yield* reads.issues(repository, filter, most);
+    return new Read(
+      "issues",
+      { "kalfa.codehost.repository": repository },
+      (reads, most) =>
+        Effect.gen(function* () {
+          const items = yield* reads.issues(repository, filter, most);
 
-        if (items.some((each) => each.id.repository !== repository || !filter.matches(each))) {
-          return yield* new HostUnreadable({});
-        }
+          if (items.some((each) => each.id.repository !== repository || !filter.matches(each))) {
+            return yield* new HostUnreadable({});
+          }
 
-        // Stable, so the host's order stands among the issues of one second.
-        const sorted = items.toSorted((a, b) => DateTime.Order(a.updatedAt, b.updatedAt));
-        const page = Issue.Page.cut(filter.updatedSince, sorted, most);
-        yield* Effect.annotateCurrentSpan({
-          "kalfa.codehost.count": page.issues.length,
-          "kalfa.codehost.more": Option.isSome(page.next),
-        });
+          // Stable, so the host's order stands among the issues of one second.
+          const sorted = items.toSorted((a, b) => DateTime.Order(a.updatedAt, b.updatedAt));
+          const page = Issue.Page.cut(filter.updatedSince, sorted, most);
+          yield* Effect.annotateCurrentSpan({
+            "kalfa.codehost.count": page.issues.length,
+            "kalfa.codehost.more": Option.isSome(page.next),
+          });
 
-        return page;
-      }),
+          return page;
+        }),
+      (wakes) => wakes.issues(repository, filter),
     );
   }
 
@@ -315,6 +363,7 @@ export class Read<out A> {
 
           return page;
         }),
+      (wakes) => wakes.issueComments(repository, filter),
     );
   }
 
@@ -327,39 +376,46 @@ export class Read<out A> {
     repository: RepositoryPath,
     filter: ChangeRequest.Filter,
   ): Read<ReadonlyArray<ChangeRequest.ClosingIssues>> {
-    return new Read("closingIssues", { "kalfa.codehost.repository": repository }, (reads, most) =>
-      Effect.gen(function* () {
-        const answers = yield* reads.closingIssues(repository, filter, most);
+    return new Read(
+      "closingIssues",
+      { "kalfa.codehost.repository": repository },
+      (reads, most) =>
+        Effect.gen(function* () {
+          const answers = yield* reads.closingIssues(repository, filter, most);
 
-        if (answers.length > most) {
-          return yield* new TooMany({ most });
-        }
+          if (answers.length > most) {
+            return yield* new TooMany({ most });
+          }
 
-        const numbers = new Set(answers.map((each) => each.changeRequest.id.number));
-        if (
-          numbers.size !== answers.length ||
-          answers.some(
-            ({ changeRequest }) =>
-              changeRequest.id.repository !== repository || !filter.matches(changeRequest),
-          )
-        ) {
-          return yield* new HostUnreadable({});
-        }
+          const numbers = new Set(answers.map((each) => each.changeRequest.id.number));
+          if (
+            numbers.size !== answers.length ||
+            answers.some(
+              ({ changeRequest }) =>
+                changeRequest.id.repository !== repository || !filter.matches(changeRequest),
+            )
+          ) {
+            return yield* new HostUnreadable({});
+          }
 
-        if (answers.some((each) => each.issues.length > most)) {
-          return yield* new TooMany({ most });
-        }
+          if (answers.some((each) => each.issues.length > most)) {
+            return yield* new TooMany({ most });
+          }
 
-        const closing = answers
-          .map((each) => ChangeRequest.ClosingIssues.of(each.changeRequest.id, each.issues))
-          .toSorted((a, b) => a.id.number - b.id.number);
-        yield* Effect.annotateCurrentSpan({
-          "kalfa.codehost.count": closing.length,
-          "kalfa.codehost.issue.count": closing.reduce((sum, each) => sum + each.issues.length, 0),
-        });
+          const closing = answers
+            .map((each) => ChangeRequest.ClosingIssues.of(each.changeRequest.id, each.issues))
+            .toSorted((a, b) => a.id.number - b.id.number);
+          yield* Effect.annotateCurrentSpan({
+            "kalfa.codehost.count": closing.length,
+            "kalfa.codehost.issue.count": closing.reduce(
+              (sum, each) => sum + each.issues.length,
+              0,
+            ),
+          });
 
-        return closing;
-      }),
+          return closing;
+        }),
+      (wakes) => wakes.closingIssues(repository, filter),
     );
   }
 }

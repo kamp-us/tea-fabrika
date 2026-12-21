@@ -3,6 +3,8 @@
 // (grant-worker.test-support.ts). What only this shows: the Ledger object's calls, the store's env read and auth-app's WebCrypto signing in
 // workerd with no Node compatibility. It starts workerd and binds a port on 127.0.0.1, so it runs in CI and in a cloud session, never on the
 // laptop. One draw per run, a fixed seed and no shrinking: each draw is a workerd start.
+import { createHmac } from "node:crypto";
+
 import { NodeServices } from "@effect/platform-node";
 import { expect, layer } from "@effect/vitest";
 import { runsFor } from "@kalfa/quality/vitest";
@@ -31,6 +33,7 @@ import {
   POST_PULL_ROUTE,
   TOKEN_ROUTE,
   APP_ID,
+  DIGEST_VARIABLE,
   HASH_VARIABLE,
   INSTALLATION_TOKEN,
   KEY_VARIABLE,
@@ -74,7 +77,13 @@ const COMMIT = "0123456789abcdef0123456789abcdef01234567";
 
 class Deployed extends Context.Service<
   Deployed,
-  { readonly url: string; readonly pair: Law.Pair; readonly token: string }
+  {
+    readonly url: string;
+    readonly pair: Law.Pair;
+    readonly token: string;
+    readonly digestKey: string;
+    readonly request: string;
+  }
 >()("fabrikalfa/grant.integration.test/Deployed") {}
 
 /** Sets each variable for the scope, and puts back what was there when it closes. */
@@ -110,7 +119,12 @@ const deployed = Layer.effect(
     const home = yield* fs.makeTempDirectoryScoped({ prefix: "fabrikalfa-grant-" });
     // The one draw of a run, with the seed: each draw is a workerd start.
     const [drawn] = yield* Arbitrary.sampleEffect(
-      Arbitrary.all({ key: Law.pick([0, 1]), token: Law.token }),
+      Arbitrary.all({
+        key: Law.pick([0, 1]),
+        token: Law.token,
+        digestKey: Law.digestKey,
+        request: Law.requestId,
+      }),
       {
         count: runsFor({ fast: 1, full: 1 }),
         seed: Law.SEED,
@@ -118,12 +132,15 @@ const deployed = Layer.effect(
     ).pipe(Effect.orDie);
     const pair = Law.keyAt(drawn?.key ?? 0);
     const token = drawn?.token ?? "0".repeat(64);
+    const digestKey = drawn?.digestKey ?? Law.DIGEST_KEY;
+    const request = drawn?.request ?? "law";
 
     yield* withEnv({
       ALCHEMY_HOME: path.join(home, "alchemy"),
       DO_NOT_TRACK: "1",
       [KEY_VARIABLE]: pair.pkcs8,
       [HASH_VARIABLE]: Law.sha256(token),
+      [DIGEST_VARIABLE]: digestKey,
     });
 
     const snapshot = yield* Settings.snapshot.pipe(
@@ -183,11 +200,11 @@ const deployed = Layer.effect(
       Effect.orDie,
     );
 
-    return { url: String(outputs.url), pair, token };
+    return { url: String(outputs.url), pair, token, digestKey, request };
   }).pipe(Effect.provide([NodeServices.layer])),
 );
 
-/** One request to the Worker: its status and its body as text. */
+/** One request to the Worker: its status and its body as text. A bot write that names no request id gets one of its own. */
 const call = (method: "GET" | "POST", path: string, body?: unknown) =>
   Effect.gen(function* () {
     const { url, token } = yield* Deployed;
@@ -195,7 +212,7 @@ const call = (method: "GET" | "POST", path: string, body?: unknown) =>
       HttpClientRequest.setHeader("authorization", `Bearer ${token}`),
       body === undefined
         ? (self) => self
-        : HttpClientRequest.bodyText(JSON.stringify(body), "application/json"),
+        : HttpClientRequest.bodyText(JSON.stringify(Law.identified(body)), "application/json"),
     );
     const response = yield* HttpClient.execute(request);
 
@@ -433,6 +450,49 @@ layer(Layer.mergeAll(deployed, FetchHttpClient.layer), {
         expect(kinds(yield* ledgerNow).slice(kept + 5)).toEqual([["Decided", "refused"]]);
       }),
   );
+
+  // D14 of the plan for ticket 3912. Plant: read another binding name in `Ask.ts` (every bot write answers 503).
+  it.effect(
+    "D14 in workerd, with the digest key on the Worker's own env and the request on its real Ledger object: a comment sent twice gives one answer and one POST, a changed one 409 request_changed and nothing sent, and the kept digest is Node's HMAC of the ask",
+    () =>
+      Effect.gen(function* () {
+        const { digestKey, request } = yield* Deployed;
+        const before = (yield* seenDetails).length;
+        const input = {
+          _tag: "CommentOnIssue",
+          request,
+          on: { repository: REPOSITORY, number: 2411 },
+          text: "synthetic private **retry** 漢字",
+        };
+        const first = yield* call("POST", "/grants", input);
+        expect(first.status, first.body).toBe(200);
+        const sent = (yield* seenDetails).slice(before);
+        expect(sent.filter(({ route }) => route === COMMENT_ROUTE)).toHaveLength(1);
+
+        const again = yield* call("POST", "/grants", input);
+        expect([again.status, again.body]).toEqual([200, first.body]);
+        const changed = yield* call("POST", "/grants", { ...input, text: `${input.text}.` });
+        expect(changed.status, changed.body).toBe(409);
+        expect(JSON.parse(changed.body)).toEqual({ records: [], refused: "request_changed" });
+        expect((yield* seenDetails).slice(before), "one run's requests").toEqual(sent);
+
+        const entries = yield* ledgerNow;
+        const kept = entries.filter(
+          ({ stream }) => stream === `fabrikalfa/requests/law/${request}`,
+        );
+        expect(kept.map(({ type }) => type)).toEqual(["Requested", "Answered"]);
+        expect(kept[0]?.body).toMatchObject({
+          request,
+          digest: createHmac("sha256", Buffer.from(digestKey, "base64"))
+            .update(JSON.stringify(["fabrikalfa bot write 1", "law", input]))
+            .digest("hex"),
+        });
+        const shown = [JSON.stringify(entries), first.body, again.body, changed.body];
+        for (const mark of ["synthetic private", ...Law.windows(digestKey)])
+          expect(shown.some((text) => text.includes(mark))).toBe(false);
+      }),
+  );
+
   it.effect("P5 scenario: workerd opens one draft, finds it again, and closes with a note", () =>
     Effect.gen(function* () {
       const before = (yield* seenDetails).length;

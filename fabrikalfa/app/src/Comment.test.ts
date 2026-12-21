@@ -171,7 +171,7 @@ const repositoryAnswer = (full_name: string, index = 0) => ({
 const signed = (draw: Example, input: unknown = draw.input) => ({
   method: "POST",
   authorization: `Bearer ${draw.asker.token}`,
-  body: JSON.stringify(input),
+  body: JSON.stringify(Law.identified(input)),
 });
 const write = (draw: Example, setup = world(draw)) => World.send(setup, signed(draw));
 /** fabrikalfa's own records, in the order kept: the grant's on the records stream and the comment's start and result on its target's. */
@@ -203,8 +203,7 @@ it.effect.prop(
       for (const raw of [onlyIssues, permissions]) {
         const events: Array<string> = [];
         const setup = world(draw, { tokenFields: { permissions: raw }, events });
-        const request = signed(draw);
-        const run = yield* VariableLaw.sendTogether(setup, [request, request]);
+        const run = yield* VariableLaw.sendTogether(setup, [signed(draw), signed(draw)]);
         expect(tags(run)).toEqual([...kept, ...kept]);
         const replies: ReadonlyArray<{ readonly status: number; readonly body: string }> =
           JSON.parse(run.body);
@@ -356,7 +355,8 @@ it.effect.prop(
         const run = yield* write(draw, world(draw, { rows }));
         expect(run.status).toBe(403);
         expect(run.seen).toEqual([]);
-        expect(run.entries).toHaveLength(index === 3 ? 2 : 1);
+        // The request's own two entries, and each decision.
+        expect(run.entries).toHaveLength(index === 3 ? 4 : 3);
         expect(records(run).map(({ body }) => body)).toEqual(
           index === 3
             ? [
@@ -394,19 +394,22 @@ it.effect.prop(
       const setup = world(draw);
       const unavailable = yield* write(draw, {
         ...setup,
-        env: { [draw.asker.binding]: Law.sha256(draw.asker.token) },
+        env: {
+          [Law.DIGEST_BINDING]: Law.DIGEST_KEY,
+          [draw.asker.binding]: Law.sha256(draw.asker.token),
+        },
       });
       expect(unavailable.status).toBe(503);
       expect(routes(unavailable)).toEqual([]);
       expect(tags(unavailable)).toEqual(["Decided", "Decided", "GrantFailed"]);
       expect(foot(unavailable)).toMatchObject({ why: { reason: "key_missing" } });
 
-      for (const at of [1, 4]) {
+      for (const at of [2, 5]) {
         const run = yield* write(draw, { ...setup, breaks: { at, as: "Unreachable" } });
         expect(run.status).toBe(503);
-        expect(tags(run)).toEqual(at === 1 ? [] : ["Decided", "Decided"]);
+        expect(tags(run)).toEqual(at === 2 ? [] : ["Decided", "Decided"]);
         expect(routes(run)).toEqual(
-          at === 1 ? [] : [APP_ROUTE, INSTALLATION_ROUTE, TOKEN_ROUTE, USER_ROUTE, REVOKE_ROUTE],
+          at === 2 ? [] : [APP_ROUTE, INSTALLATION_ROUTE, TOKEN_ROUTE, USER_ROUTE, REVOKE_ROUTE],
         );
       }
 
