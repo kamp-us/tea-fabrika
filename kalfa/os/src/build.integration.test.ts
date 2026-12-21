@@ -104,6 +104,155 @@ it.effect.prop(
 );
 
 it.effect.prop(
+  "V2 exact users follow selected bindings and inlined values",
+  {
+    ...properties,
+    mode: Schema.Literals(["named", "star", "namespace", "enum-barrel"]),
+    sideEffects: Schema.Boolean,
+  },
+  ({ sample, label, mode, sideEffects }) =>
+    Effect.gen(function* () {
+      const tree = yield* checkout(label);
+      yield* tree.write(
+        "package.json",
+        packageJson("programs", "1.0.0", sideEffects ? {} : { sideEffects: false }),
+      );
+      const common = "export const value = () => 1;";
+      const live = 'import { value } from "./common.ts"; export { value as used };';
+      const dead = 'import { value } from "./common.ts"; export { value as spare };';
+      yield* tree.write("common.ts", common);
+      yield* tree.write("live.ts", live);
+      yield* tree.write("dead.ts", dead);
+      const barrel =
+        mode === "star"
+          ? 'export * from "./live.ts"; export * from "./dead.ts";'
+          : 'export { used } from "./live.ts"; export { spare } from "./dead.ts";';
+      yield* tree.write(
+        "barrel.ts",
+        barrel + (mode === "enum-barrel" ? 'export { Foo } from "./enum.ts";' : ""),
+      );
+      const enumeration = "export const enum Foo { a = 1 }";
+      yield* tree.write("enum.ts", enumeration);
+      const uses = mode === "namespace" ? "* as bindings" : "{ used }";
+      const value = mode === "namespace" ? "bindings.used()" : "used()";
+      yield* tree.write(
+        "ci.ts",
+        `import ${uses} from "./barrel.ts"; import { Foo } from "./${mode === "enum-barrel" ? "barrel" : "enum"}.ts";` +
+          entry("1", `() => [${value}, Foo.a]`),
+      );
+      yield* tree.write(
+        "review.ts",
+        'import { spare } from "./barrel.ts";' + entry("2", "() => spare()"),
+      );
+      const names = ["ci", "review"];
+      const builds = Effect.forEach(names, (name) =>
+        Effect.gen(function* () {
+          const { version } = yield* build(tree.file(`${name}.ts`));
+          const reported = yield* Effect.promise(() =>
+            bundle({
+              absWorkingDir: tree.file(),
+              entryPoints: [`./${name}.ts`],
+              bundle: true,
+              write: false,
+              format: "esm",
+              platform: "neutral",
+              target: "es2022",
+              tsconfigRaw: "{}",
+            }),
+          );
+          return { version, output: reported.outputFiles[0]?.text };
+        }),
+      );
+      const before = yield* builds;
+      const edits = [
+        ["dead.ts", dead, dead + `// ${label}`, ["review"], []],
+        ["live.ts", live, live + `// ${label}`, ["ci"], []],
+        [
+          "enum.ts",
+          enumeration,
+          enumeration.replace("1", String((sample % 8) + 2)),
+          ["ci"],
+          ["ci"],
+        ],
+        ["common.ts", common, common.replace("1", String((sample % 8) + 2)), names, names],
+      ] as const;
+      const outcomes = [];
+      for (const [file, original, changed, versionUsers, outputUsers] of edits) {
+        yield* tree.write(file, changed);
+        const after = yield* builds;
+        outcomes.push({
+          file,
+          versions: names.filter((_, index) => before[index]?.version !== after[index]?.version),
+          output: names.filter((_, index) => before[index]?.output !== after[index]?.output),
+          versionUsers,
+          outputUsers,
+        });
+        yield* tree.write(file, original);
+      }
+      expect(outcomes.map(({ file, versions, output }) => ({ file, versions, output }))).toEqual(
+        outcomes.map(({ file, versionUsers, outputUsers }) => ({
+          file,
+          versions: versionUsers,
+          output: outputUsers,
+        })),
+      );
+    }).pipe(Effect.provide(services), Effect.scoped),
+  depth,
+);
+
+it.effect(
+  "V2 scenario: shared star bindings and bare initialization retain their actual paths",
+  () =>
+    Effect.gen(function* () {
+      const tree = yield* checkout("star");
+      const value = 'export { value } from "./common.ts";';
+      const init = "globalThis.initialized = 1;";
+      for (const [file, source] of Object.entries({
+        "ci.ts":
+          'import { value } from "./barrel.ts"; import "./forward.ts";' +
+          entry("1", "() => value()"),
+        "review.ts": entry("2", "() => 0"),
+        "common.ts": "export const value = () => 1;",
+        "barrel.ts":
+          'export * from "./left.ts"; export * from "./right.ts"; export * from "./pure.ts";',
+        "left.ts": value,
+        "right.ts": value,
+        "pure.ts": 'export { value as unused } from "./common.ts";',
+        "forward.ts": 'import "./init.ts";',
+        "init.ts": init,
+      }))
+        yield* tree.write(file, source);
+      const versions = Effect.forEach(["ci", "review"], (name) =>
+        Effect.map(build(tree.file(`${name}.ts`)), ({ version }) => version),
+      );
+      for (const initialization of [true, false]) {
+        yield* tree.write(
+          "package.json",
+          packageJson("programs", "1.0.0", initialization ? {} : { sideEffects: false }),
+        );
+        const before = yield* versions;
+        const results = [];
+        for (const [file, original, used] of [
+          ["left.ts", value, true],
+          ["right.ts", value, true],
+          ["forward.ts", 'import "./init.ts";', initialization],
+          ["init.ts", init, initialization],
+          ["pure.ts", 'export { value as unused } from "./common.ts";', false],
+        ] as const) {
+          yield* tree.write(file, original + "// revised");
+          const after = yield* versions;
+          results.push({ file, changed: before[0] !== after[0], used });
+          expect(after[1]).toBe(before[1]);
+          yield* tree.write(file, original);
+        }
+        expect(results.map(({ file, changed }) => ({ file, changed }))).toEqual(
+          results.map(({ file, used }) => ({ file, changed: used })),
+        );
+      }
+    }).pipe(Effect.provide(services), Effect.scoped),
+);
+
+it.effect.prop(
   "V3 versions follow installed dependency bytes, identities and each importer's resolution",
   properties,
   ({ sample, label }) =>
