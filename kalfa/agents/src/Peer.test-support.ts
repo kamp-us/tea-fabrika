@@ -1,0 +1,138 @@
+import { Deferred, Duration, Effect, Layer, Schema } from "effect";
+import { ChildProcessSpawner } from "effect/process";
+
+import { Agents, HarnessFailed, type Harness, type Open, type Tokens } from "./index.ts";
+
+export const draw = {
+  n: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1_000_000 })),
+  text: Schema.String,
+};
+
+export const options = (n: number, harness = "first"): Open => ({
+  harness,
+  folder: `/folder-${n}`,
+  servers: [
+    {
+      name: "local",
+      command: "/tool",
+      args: [`arg-${n}`],
+      env: [{ name: "ENV", value: `env-${n}` }],
+    },
+    {
+      name: "http",
+      type: "http",
+      url: "https://example.invalid",
+      headers: [{ name: "marker", value: `http-${n}` }],
+    },
+    {
+      name: "sse",
+      type: "sse",
+      url: "https://example.invalid/stream",
+      headers: [{ name: "marker", value: `sse-${n}` }],
+    },
+  ],
+  permissions: { _tag: "ask", within: Duration.millis(n) },
+});
+
+export const layer = (rows: Readonly<Record<string, Harness>>) =>
+  Agents.layer(rows).pipe(
+    Layer.provide(
+      Layer.succeed(
+        ChildProcessSpawner.ChildProcessSpawner,
+        ChildProcessSpawner.make(() => Effect.die("unexpected spawn")),
+      ),
+    ),
+  );
+
+export const reports = (n: number): ReadonlyArray<{ fields: object; tokens: Tokens | null }> => {
+  const counts = { inputTokens: n + 2, outputTokens: n + 1, totalTokens: 2 * n + 3 };
+  const tokens = { input: n + 2, output: n + 1, cached: null };
+  return [
+    { fields: {}, tokens: null },
+    { fields: { usage: null }, tokens: null },
+    {
+      fields: { usage: { inputTokens: 0, outputTokens: 0, cachedReadTokens: 0, totalTokens: 0 } },
+      tokens: { input: 0, output: 0, cached: 0 },
+    },
+    { fields: { usage: counts }, tokens },
+    { fields: { usage: { ...counts, cachedReadTokens: null } }, tokens },
+    ...[0, n].map((cached) => ({
+      fields: { usage: { ...counts, cachedReadTokens: cached } },
+      tokens: { ...tokens, cached },
+    })),
+  ];
+};
+
+const Request = Schema.fromJsonString(
+  Schema.Struct({
+    jsonrpc: Schema.Literal("2.0"),
+    id: Schema.Union([Schema.Number, Schema.String]),
+    method: Schema.String,
+    params: Schema.Unknown,
+  }),
+);
+
+type Reply = object | "reject" | "eof" | "wait";
+
+/** Observe the wire independently. Every open gets its own reader, even for identical remote ids. */
+export const peer = (n: number, replies: ReadonlyArray<Reply> = []) => {
+  const calls: Array<{ method: string; params: unknown }> = [];
+  const started: string[] = [];
+  const released: string[] = [];
+  const cancelled: string[] = [];
+  const waiting = Deferred.makeUnsafe<void>();
+  const remote = `remote-${n}`;
+  const row: Harness = {
+    start: Effect.fnUntraced(function* (folder) {
+      started.push(folder);
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          released.push(folder);
+        }),
+      );
+      let index = 0;
+      let reader: ReadableStreamDefaultController<Uint8Array>;
+      const input = new ReadableStream<Uint8Array>({
+        start(controller) {
+          reader = controller;
+        },
+        cancel() {
+          cancelled.push(folder);
+        },
+      });
+      const output = new WritableStream<Uint8Array>({
+        write(bytes) {
+          const { id, method, params } = Schema.decodeUnknownSync(Request)(
+            new TextDecoder().decode(bytes),
+          );
+          calls.push({ method, params });
+          const reply = replies[index++] ?? "reject";
+          if (reply === "eof") return reader.close();
+          if (reply === "wait") {
+            Deferred.doneUnsafe(waiting, Effect.void);
+            return;
+          }
+          const result =
+            reply === "reject"
+              ? { error: { code: -32603, message: `failure-${n}` } }
+              : { result: reply };
+          return reader.enqueue(
+            new TextEncoder().encode(JSON.stringify({ jsonrpc: "2.0", id, ...result }) + "\n"),
+          );
+        },
+      });
+
+      return { input, output };
+    }),
+  };
+  return { row, calls, started, released, cancelled, remote, waiting: Deferred.await(waiting) };
+};
+
+export const handshake = (n: number) => [
+  { protocolVersion: 1 },
+  { sessionId: `remote-${n}`, _meta: { title: `title-${n}` } },
+];
+
+export const refused: Harness = {
+  start: () => Effect.fail(new HarnessFailed({ operation: "start" })),
+};
