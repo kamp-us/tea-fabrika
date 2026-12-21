@@ -527,13 +527,13 @@ export const nearExpiry = Arbitrary.all({
 });
 
 /** How long a 429 with no headers is waited out, in seconds: GitHub's one minute, plus the one second margin. */
-export const LIMIT_WAIT = 61;
+const LIMIT_WAIT = 61;
 
 /** A 429 with no rate limit headers, as the reviewer's case sent it. */
 const LIMITED: GitHub.Reply = json({ message: "API rate limit exceeded." }, 429);
 
 /** One case of (l): its code times, the answer to request k, and what the flow must do. */
-export interface ExpiryCase {
+interface ExpiryCase {
   readonly name: string;
   readonly times: { readonly expiresIn: number; readonly interval: number };
   readonly answer: (index: number) => GitHub.Reply;
