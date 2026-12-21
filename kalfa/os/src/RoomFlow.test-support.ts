@@ -107,7 +107,7 @@ export const setup = Effect.fnUntraced(function* (
     });
     const caller = yield* connect(chain);
     const registry = yield* rooms
-      .recover(caller.p.sendFrom)
+      .recover(caller.p.sendFrom, caller.p.scripts)
       .pipe(
         Effect.provide(Layer.merge(JournalLedger.layer(), SupervisorLedger.layer)),
         Effect.provideService(RemoteLedger, runner),

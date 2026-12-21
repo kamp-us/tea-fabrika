@@ -16,7 +16,8 @@ import { SecureRandom } from "effect/crypto";
 import type { Fabsh, Request } from "./Fabsh.ts";
 import { decide, FlowSteps, Input, Outcome } from "./programs/Flow.ts";
 import { StartRoom, installedRoot } from "./programs/Root.ts";
-import { failure, keyOf, deliveryOf, type SendFailed } from "./Send.ts";
+import { scriptStart } from "./Script.ts";
+import { failure, keyOf, deliveryOf, type ScriptHost, type SendFailed } from "./Send.ts";
 import { strict } from "./TreeLedger.ts";
 import { ProgramVersion } from "./version.ts";
 import { stamped } from "./Writers.ts";
@@ -31,7 +32,16 @@ export const shared = {
 };
 
 const hex = Schema.encodeSync(Schema.StringFromHex);
-const roomName = (room: string) => Process.Name.make("rooms/" + hex(room));
+// Keep the original UTF-8 names. JSON escapes lone surrogates without replacing
+// them, and "j" cannot begin a hex encoding.
+const roomName = (room: string) =>
+  Process.Name.make(
+    "rooms/" +
+      Result.getOrElse(
+        Schema.encodeResult(Schema.StringFromHex)(room),
+        () => "j" + hex(JSON.stringify(room)),
+      ),
+  );
 const stepName = (owner: typeof Process.Id.Type, alias: string) =>
   Process.Name.make("steps/" + owner + "/" + hex(alias));
 const stream = "os/steps";
@@ -190,50 +200,65 @@ export function roomHost<P extends readonly Program.Any[]>(
         Effect.mapError((cause) => failure("unavailable", cause)),
         Effect.catchDefect(unavailable),
       );
-  const steps: FlowSteps["Service"] = Effect.fnUntraced(function* (input, step) {
-    const route = Schema.decodeUnknownSync(Route, strict)(step.metadata.flow);
-    const { to, send } = route;
-    const registration = yield* ProcessLedger.Recipient;
-    if (registration !== to.id) return yield* Effect.die("wrong flow");
-    const senders = yield* deliveryOf(ledger, route, step, input, options.computer).pipe(
-      Effect.orDie,
-    );
-    if (Input.guards.edge(input)) return;
-    const {
-      start: { program, args },
-      alias,
-    } = input;
-    const found = installed.get(program.source.registration);
-    if (
-      !found?.declaration ||
-      found.version !== program.version ||
-      found.declaration.name !== program.name
-    )
-      return yield* Effect.die("missing selected executable");
-    const name = alias
-      ? stepName(to.id, alias)
-      : Process.Name.make("unnamed/" + to.id + "/" + hex(step.id));
-    const fields = found.declaration.args;
-    const decoded = yield* Schema.decodeUnknownEffect(
-      Schema.toCodecJson(Schema.Struct(fields)),
-      strict,
-    )(args).pipe(Effect.orDie);
-    const child = { name, program: found.program, room: to.room, version: program.version };
-    if (Object.keys(fields).length) Object.assign(child, { args: decoded });
-    const record = Effect.fnUntraced(function* (result: typeof Outcome.Type) {
-      const body = Decision.make({
-        ...route,
-        entry: EntryId.make(step.id),
-        senders,
-        result: Outcome.guards.started(result)
-          ? { _tag: "started", to: { ...to, name, id: result.id } }
-          : result,
+  const steps = (scripts: ScriptHost["Service"]): FlowSteps["Service"] =>
+    Effect.fnUntraced(function* (input, step) {
+      const route = Schema.decodeUnknownSync(Route, strict)(step.metadata.flow);
+      const { to, send } = route;
+      const registration = yield* ProcessLedger.Recipient;
+      if (registration !== to.id) return yield* Effect.die("wrong flow");
+      const senders = yield* deliveryOf(ledger, route, step, input, options.computer).pipe(
+        Effect.orDie,
+      );
+      if (Input.guards.edge(input)) return;
+      const {
+        start: { program, args },
+        alias,
+      } = input;
+      const found = installed.get(program.source.registration);
+      if (
+        !found?.declaration ||
+        found.version !== program.version ||
+        found.declaration.name !== program.name
+      )
+        return yield* Effect.die("missing selected executable");
+      const name = alias
+        ? stepName(to.id, alias)
+        : Process.Name.make("unnamed/" + to.id + "/" + hex(step.id));
+      const fields = found.declaration.args;
+      const decoded = yield* Schema.decodeUnknownEffect(
+        Schema.toCodecJson(Schema.Struct(fields)),
+        strict,
+      )(args).pipe(Effect.orDie);
+      const child = { name, program: found.program, room: to.room, version: program.version };
+      const spec = scriptStart(found.program);
+      if (spec) {
+        const prepared = yield* Effect.fromResult(spec(name, to.room, decoded, [])).pipe(
+          Effect.orDie,
+        );
+        Object.assign(child, prepared);
+      } else if (Object.keys(fields).length) Object.assign(child, { args: decoded });
+      const record = Effect.fnUntraced(function* (result: typeof Outcome.Type) {
+        const body = Decision.make({
+          ...route,
+          entry: EntryId.make(step.id),
+          senders,
+          result: Outcome.guards.started(result)
+            ? { _tag: "started", to: { ...to, name, id: result.id } }
+            : result,
+        });
+        if (spec && body.result._tag === "started") {
+          yield* scripts.dispatch(to.id, {
+            to: body.result.to,
+            local: Program.DeliveryId.make(step.id),
+            metadata: step.metadata,
+            message: { _tag: "@wake" },
+          });
+        }
+        const { runner } = yield* Effect.scoped(stamped(raw, senders));
+        yield* runner.append(stream, keyOf(send), { type: "decision", body }).pipe(Effect.orDie);
       });
-      const { runner } = yield* Effect.scoped(stamped(raw, senders));
-      yield* runner.append(stream, keyOf(send), { type: "decision", body }).pipe(Effect.orDie);
+      return { child, record };
     });
-    return { child, record };
-  });
   const step = (send: typeof Route.fields.send.Type) =>
     ledger
       .transaction((tx) => {
@@ -255,6 +280,7 @@ export function roomHost<P extends readonly Program.Any[]>(
   let launch: StartRoom["Service"] | undefined;
   const recover = Effect.fnUntraced(function* (
     sendFrom: NonNullable<Parameters<typeof ProcessLedger.recoverOn>[1]["sendFrom"]>,
+    scripts: ScriptHost["Service"],
   ) {
     const registry = yield* ProcessLedger.recoverOn(protectedLedger(ledger), {
       place,
@@ -262,7 +288,8 @@ export function roomHost<P extends readonly Program.Any[]>(
       versions,
       root,
       sendFrom,
-    }).pipe(Effect.provideService(FlowSteps, steps));
+      holdOnExhaustion: (name) => name.startsWith("rooms/"),
+    }).pipe(Effect.provideService(FlowSteps, steps(scripts)));
     const caller = { name: "root", pid: Process.Pid.make(SecureRandom.uuidV4Unsafe()) };
     launch = (room) =>
       registry

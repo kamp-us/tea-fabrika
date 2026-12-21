@@ -164,13 +164,20 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
           return refuse("unsupported", node.range);
         }
         const lookup = Effect.fnUntraced(function* (name: string) {
-          const local = admission.rooms
-            ? yield* admission.rooms.local(read.room, name)
-            : options.local?.(read.room, name);
-          if (local) return local;
-          const top = options.top?.(name);
-          if (admission.rooms && top && /^(?:steps|unnamed|rooms)\//u.test(top.to.name)) return;
-          return top;
+          if (admission.rooms) {
+            const saved = yield* admission.rooms.local(read.room, name);
+            if (saved) return saved;
+          }
+          const local = options.local?.(read.room, name);
+          if (local && local.to.room !== read.room) return;
+          const binding = local ?? options.top?.(name);
+          if (
+            admission.rooms &&
+            binding &&
+            /^(?:steps|unnamed|rooms|flow)\//u.test(binding.to.name)
+          )
+            return;
+          return binding;
         });
         const endpoints = new Map<string, Binding>();
         const alias = node._tag === "input" ? node.actor.text : undefined;

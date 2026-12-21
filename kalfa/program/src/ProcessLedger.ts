@@ -254,6 +254,8 @@ interface Recovery<P extends readonly Any[]> {
   readonly place: Place;
   readonly versions?: ReadonlyMap<Any, string>;
   readonly root?: Id;
+  /** Keep these registrations and their healthy children after the restart budget runs out. */
+  readonly holdOnExhaustion?: (name: Name) => boolean;
   readonly sendFrom?: (
     issuer: Id,
     name: Name,
@@ -298,6 +300,7 @@ export const recoverOn = <const P extends readonly Any[]>(
       options.programs,
       options.versions,
       options.root,
+      options.holdOnExhaustion,
     );
     const scope = yield* Scope.fork(yield* Effect.scope);
     const registry = yield* makeRegistry(
@@ -315,6 +318,7 @@ export const recoverOn = <const P extends readonly Any[]>(
         Effect.provideService(readRegistry, RemoteLedger, ledger),
       ),
       installed,
+      options.holdOnExhaustion,
     ).pipe(Scope.provide(scope));
     const sendFrom = options.sendFrom;
     const checked =

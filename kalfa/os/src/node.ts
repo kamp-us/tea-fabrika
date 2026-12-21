@@ -95,7 +95,7 @@ const install = Effect.fnUntraced(function* <P extends Programs>(options: Instal
     provided,
   );
   const processes = yield* rooms
-    .recover(sendFrom)
+    .recover(sendFrom, scripts)
     .pipe(Effect.provideContext(services), Effect.mapError(failed("history")));
   const caller = { name: "root", pid: Process.Pid.make(SecureRandom.uuidV4Unsafe()) };
   const check = Effect.fnUntraced(function* (target: typeof Target.Type) {

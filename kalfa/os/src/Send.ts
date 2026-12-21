@@ -314,8 +314,9 @@ export function commands(
         onFailure: () => false,
         onSuccess: (value) => Equal.equals(value, read),
       });
-    if (!same(checked.room) || Result.isFailure(state.gate.check(checked.room.room, "use")))
-      return false;
+    // The prompt may be browsing a read-only pack. Use belongs to the actual
+    // recipient at admission and to the shared room at its first claim.
+    if (!same(checked.room)) return false;
     for (const { to, registration, version } of checked.endpoints) {
       const actor = current(tx, to);
       if (!actor || actor.holder.program !== registration || actor.holder.version !== version)
