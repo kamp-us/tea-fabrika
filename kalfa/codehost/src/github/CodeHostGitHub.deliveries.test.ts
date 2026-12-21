@@ -1,4 +1,4 @@
-// D0 to D6 and D8: GitHub watches woken by webhook deliveries the app already checked. The layer runs over a fake GitHub that answers
+// D0 to D6, D8 and D10: GitHub watches woken by webhook deliveries the app already checked. The layer runs over a fake GitHub that answers
 // from cells (Watch.test-support.ts) on the test clock; deliveries come from a test PubSub. No law reaches real GitHub, and the only
 // secret is a synthetic one that signs D0's bodies.
 import { expect, it } from "@effect/vitest";
@@ -561,6 +561,64 @@ it.effect.prop(
           markers.flatMap(forms).filter((needle) => visible.includes(needle)),
           span.name,
         ).toEqual([]);
+      }
+    }),
+  run,
+);
+
+// D10. Plant: replace the layer's `PubSub` with one shared queue, so each delivery reaches one watch.
+it.effect.prop(
+  "D10 one delivery reaches every watch of one layer that it touches: with two or more watches on one layer, of one read or of each read, each gives its new answer at the delivery's instant, before the interval",
+  { world: reviewCheckScene, timing, copies: between(2, 6) },
+  ({ world, timing: { seconds, into }, copies }) =>
+    Effect.gen(function* () {
+      const every = Duration.seconds(seconds);
+      const seed = yield* seedOf(world);
+      const row = seed.changeRequests.find(Schema.is(ChangeRequest.Draft));
+      if (row === undefined) return yield* Effect.die("the seed holds a draft");
+      const cases = changes(world, row);
+      const layers = [
+        ...cases.map((each) => ({
+          label: each.label,
+          watched: [each],
+          delivery: each.delivery,
+        })),
+        {
+          label: "each read by repository",
+          watched: cases,
+          delivery: deliver.repository("d", world.repository),
+        },
+      ];
+      for (const { label, watched, delivery } of layers) {
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const source = yield* PubSub.unbounded<Delivery>();
+            const context = yield* Layer.build(hostOver(seed, every, source));
+            yield* Effect.gen(function* () {
+              yield* turns;
+              const waits = yield* Effect.forEach(
+                Array.from({ length: copies }, () => watched).flat(),
+                ({ read }) =>
+                  Effect.gen(function* () {
+                    const pull = yield* Stream.toPull(watch(read).pipe(Stream.rechunk(1)));
+                    const [first] = yield* pull;
+                    const waiting = yield* Effect.forkChild(pull, { startImmediately: true });
+                    return { read, first, waiting };
+                  }),
+              );
+              yield* TestClock.adjust(instant(every, into));
+              yield* Effect.forEach(watched, ({ change }) => change);
+              yield* PubSub.publish(source, delivery);
+              yield* turns;
+              for (const [index, { read, first, waiting }] of waits.entries()) {
+                const which = `${label}: watch ${index + 1} of ${waits.length}`;
+                const answer = yield* finished(waiting, which);
+                expect(answer, which).toEqual([yield* get(read)]);
+                expect(answer, `${which}: a new answer`).not.toEqual([first]);
+              }
+            }).pipe(Effect.provide(context));
+          }),
+        );
       }
     }),
   run,
