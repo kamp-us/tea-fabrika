@@ -216,7 +216,8 @@ export class CommitWrite {
   constructor(ask: HostCommit.HostCommit) {
     const owned = ownedCommit(ask);
 
-    this.#ask = owned;
+    Object.freeze(owned.on);
+    this.#ask = Object.freeze(owned);
     this.attributes = Object.freeze({
       "kalfa.codehost.repository": owned.repository,
       "vcs.ref.head.name": owned.on.branch,
@@ -264,7 +265,9 @@ export class CommentWrite {
             "vcs.change.id": String(owned.on.id.number),
           };
 
-    this.#ask = owned;
+    Object.freeze(owned.on.id);
+    Object.freeze(owned.on);
+    this.#ask = Object.freeze(owned);
     this.attributes = Object.freeze({
       "kalfa.codehost.repository": owned.on.id.repository,
       ...kind,
