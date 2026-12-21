@@ -14,7 +14,7 @@ The named schemas, direct actions and service requirements a caller can inspect 
 _Avoid_: Manifest, implementation
 
 **Implementation**:
-The callbacks that supply a declaration's init, input handlers and output projection.
+The callbacks that supply a declaration's init, input handlers, timeout handler and output projection.
 _Avoid_: Declaration, process
 
 **Direct action**:
