@@ -165,6 +165,21 @@ export class AccountsUnavailable extends Schema.TaggedError<
 }) {}
 
 /**
+ * The site said no to our app itself, not to the person: no retry helps until whoever runs the app fixes it. `switchedOff`: device flow is off in the app's
+ * settings on the site. `unknownApp`: the site does not know the client id we run with. `unexpected`: the site answered in a way this kalfa does not read.
+ * It holds the site and the reason, and no code, address, token or client id.
+ *
+ * @category refusals
+ */
+export class AppRefused extends Schema.TaggedError<AppRefused, { readonly brand: unique symbol }>()(
+  "AppRefused",
+  {
+    site: Site,
+    reason: Schema.Literals(["switchedOff", "unknownApp", "unexpected"]),
+  },
+) {}
+
+/**
  * The device could not sign: it holds no key of kind `human` under its name (`missing`), or its key store did not sign (`failed`). It holds no key, no bytes
  * and no cause text.
  *
