@@ -67,8 +67,14 @@ export const streamOf = processesOf;
  *
  * @category models
  */
-export const Selected = facts.Selected;
 export const Started = facts.Started;
+
+/**
+ * A live service selected a new program version between messages.
+ *
+ * @category models
+ */
+export const Selected = facts.Selected;
 
 /**
  * Schema for an `exited` fact: a life ended, and how; `down` when it died of a defect and its policy has not answered yet.

@@ -23,12 +23,16 @@ A step is no longer a plain function from state and message to state, so a test 
 stream or runs one step from states it names. A step's writes land together when it ends well: a typed error drops
 them, and a step cut by a crash runs again from the saved values. A state shows in each step's requirements and on the
 program's type, and the program provides it, so two declarations with one name in one program do not compile. By default,
-a saved value that no longer fits its schema fails at the first read. A [replacement for a live shared service](https://github.com/kamp-us/tea-fabrika/issues/3860#issuecomment-7925854937) lists
-its declarations in `Program.implement`, even when the list is empty. Before changing versions, the runner checks
-that every saved key has a declaration and its value round trips through that declaration's JSON codec. Values that must change together are one state with a union schema. A state has no reset and no delete. Nothing
+a program lists no states, so a saved value that no longer fits its schema is found at the first read and not at start, as a
+defect. Values that must change together are one state with a union schema. A state has no reset and no delete. Nothing
 here was type-checked when it was decided.
 
 Note, 2026-11-28 (ticket 2126, which type-checked it): "two declarations with one name do not compile" holds only when the two
 have different value types. Two declarations with one name and one value type are one type to TypeScript, so they compile, and
 the run refuses them at the first touch of the second one, as a defect: `program <program>: two states are named <state>`
 (law R2 of `@kalfa/program`).
+
+A [candidate to replace a live shared service](https://github.com/kamp-us/tea-fabrika/issues/3860#issuecomment-7925854937)
+lists its state declarations in `Program.implement`, even when the list is empty. Binding checks this list for duplicate
+names. A step might never read a saved key, so the runner checks every saved key and value against these declarations
+before it changes versions.

@@ -20,8 +20,9 @@ type Event =
 export interface Feed {
   /** The next event; once the input ended, the end, and once it failed, its failure. */
   readonly take: Effect.Effect<Event, unknown>;
-  /** A nudge to look at the timers. Harmless when nothing is due. */
+  /** Ask the current life to check a replacement between two deliveries. */
   readonly offer: (turn: Turn) => Effect.Effect<boolean>;
+  /** A nudge to look at the timers. Harmless when nothing is due. */
   readonly wake: Effect.Effect<void>;
   /** Whether the input failed on its own. */
   readonly failed: () => boolean;
