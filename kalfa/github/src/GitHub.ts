@@ -782,7 +782,7 @@ const run = (
  * `null` is. The call fails with `GitHubError` when the input cannot be encoded (nothing is sent then), when GitHub answers
  * with a 4xx, or when the answer cannot be read, and with `RateLimited` when the service says so. It runs in the span
  * `github.call`, with `http.request.method`, `http.response.status_code` and `kalfa.github.operation`: no path, no query and
- * no value is put in it. The span keeps its success or failure status, not the value or failure cause. On a rate-limited
+ * no value is put in it. The span keeps its success, failure or interruption, never the value or a cause. On a rate-limited
  * reply the live client and the fake add its status. On a call that gives up on a limit, the span also keeps `kalfa.github.limit`, `kalfa.github.until` and `kalfa.github.resource` (when recognized) of the last limit; and
  * on a wait `kalfa.github.waits` (how many) and `kalfa.github.waited` (ms, from the first limit to the last resend), each there
  * only when it happened. GraphQL takes variables directly and adds only the static operation name and kind.
@@ -941,7 +941,8 @@ const paged = (op: AnyRoute, given: CallInput) =>
  * header, or none with a next link, ends the stream. A page that fails fails the stream with the error `call` gives, and so does a
  * header that cannot be read, two next links, and a next link back to a query already sent. The page size is the caller's own
  * `per_page`. The stream runs in the span `github.pages`, and each page sent is a child span `github.call` with
- * `kalfa.github.page`, its place in the list from 1. Neither span keeps a value or the failure cause; a failed one ends failed.
+ * `kalfa.github.page`, its place in the list from 1. Neither span keeps a value or a cause; a failed one ends failed, and a read
+ * cut short ends interrupted.
  *
  * **Example** (Reading the branches of a repository, one per page)
  *
