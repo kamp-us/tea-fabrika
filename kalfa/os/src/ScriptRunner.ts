@@ -16,13 +16,16 @@ import { Clock, Context, DateTime, Duration, Effect, Option, Result, Schema } fr
 import {
   BindingExpired,
   BindingRecheck,
+  BindingRefused,
   BindingWait,
   Borrowed,
   childName,
   type Declarations,
   KnownPrograms,
   ownerOf,
+  type RefusedCause,
   resolve,
+  type Resolved,
   type Shape,
   sliceFor,
 } from "./Bindings.ts";
@@ -180,7 +183,14 @@ const committed = Effect.gen(function* () {
   for (const action of state.actions) yield* host.dispatch(id, action);
 });
 
-type Verdict = "ready" | "waiting" | "refused";
+type Verdict =
+  | { readonly _tag: "ready" | "waiting" }
+  | {
+      readonly _tag: "refused";
+      readonly role: string;
+      /** Why, or `access`: the sender may not use the provider's room. */
+      readonly cause: RefusedCause | "access";
+    };
 
 /** Resolve every role this launch's uses leave to its caller. A replacement that serves them is ready. */
 const check = Effect.fnUntraced(function* (
@@ -193,26 +203,27 @@ const check = Effect.fnUntraced(function* (
   const service = yield* Process;
   const open = uses.filter((u) => u.choice._tag === "outstanding");
   const resolved = yield* host.ledger.transaction((tx) =>
-    open.flatMap((use) => {
+    open.flatMap((use): (Resolved & { readonly role: string })[] => {
       const entry = launch.borrowed.find((b) => b.role === use.role);
       // A role with no entry is only a step's operation, which its own calls refuse.
       if (!entry && "need" in use) return [];
-      return [resolve(tx, entry, use, ownerOf(entry), declarations)];
+      return [{ ...resolve(tx, entry, use, ownerOf(entry), declarations), role: use.role }];
     }),
   );
-  let verdict: Verdict = "ready";
+  let ready = true;
   for (const answer of resolved) {
-    if (answer._tag === "refused") return "refused" as Verdict;
+    if (answer._tag === "refused") return answer satisfies Verdict;
     if (answer._tag === "waiting") {
-      verdict = "waiting";
+      ready = false;
       continue;
     }
-    if (!(yield* host.verify(metadata, answer.to.room))) return "refused" as Verdict;
+    if (!(yield* host.verify(metadata, answer.to.room)))
+      return { _tag: "refused", role: answer.role, cause: "access" } satisfies Verdict;
     const current = yield* service.whereis(answer.to.name);
     if (!Option.exists(current, (r) => r.id === answer.to.id && r.place === answer.to.computer))
-      verdict = "waiting";
+      ready = false;
   }
-  return verdict;
+  return { _tag: ready ? "ready" : "waiting" } satisfies Verdict;
 });
 
 const activate = Effect.fnUntraced(function* (
@@ -458,8 +469,19 @@ export function runner(
             metadata,
             (program, at) => declarations(program, at) ?? known(program, at),
           );
-          if (verdict === "refused") return yield* Process.finish;
-          if (verdict === "waiting") {
+          if (verdict._tag === "refused") {
+            const { role, cause } = verdict;
+            // Access can come back during a wait. The sender's own input is not kept.
+            if (paused && cause === "access") {
+              held = paused.held;
+              return yield* stay(paused, rechecking);
+            }
+            yield* Effect.logWarning("Refused a borrowed service").pipe(
+              Effect.annotateLogs({ role, cause }),
+            );
+            return yield* ProcessLedger.propagate(BindingRefused);
+          }
+          if (verdict._tag === "waiting") {
             if (paused) return yield* stay(paused, rechecking);
             const now = yield* clock({});
             // The first block anywhere in the job saves its one deadline. Every later block reads it.

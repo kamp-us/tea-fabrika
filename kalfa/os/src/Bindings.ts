@@ -30,11 +30,14 @@ export const Borrowed = Schema.TaggedUnion({
 });
 export type Borrowed = typeof Borrowed.Type;
 
+/** Why a role's provider is refused: none was given, its id never held its name, or it is another program. */
+export type RefusedCause = "missing" | "unknown" | "program";
+
 /** What a role's provider is now. `waiting` may still change; `refused` never will. */
 export type Resolved =
   | { readonly _tag: "ready"; readonly to: To }
   | { readonly _tag: "waiting"; readonly role: string }
-  | { readonly _tag: "refused"; readonly role: string };
+  | { readonly _tag: "refused"; readonly role: string; readonly cause: RefusedCause };
 
 /** The declaration of a registered program at a version, for checking a replacement's offers. */
 export type Declarations = (program: string, version: string) => Program.Declaration | undefined;
@@ -52,17 +55,18 @@ export function resolve(
   declarations: Declarations,
 ): Resolved {
   const role = use.role;
-  if (entry === undefined) return { _tag: "refused", role };
+  if (entry === undefined) return { _tag: "refused", role, cause: "missing" };
   const name = entry._tag === "process" ? entry.to.name : entry.name;
   const read = ProcessLedger.registration(
     tx,
     name,
     entry._tag === "process" ? entry.to.id : undefined,
   );
-  if (Result.isFailure(read)) return { _tag: "refused", role };
+  if (Result.isFailure(read)) return { _tag: "refused", role, cause: "unknown" };
   const { holder, life, original } = read.success;
   // A saved id that never held the name was never a choice to wait for.
-  if (entry._tag === "process" && original === undefined) return { _tag: "refused", role };
+  if (entry._tag === "process" && original === undefined)
+    return { _tag: "refused", role, cause: "unknown" };
   if (!holder || life.closing || life.fate._tag !== "live") return { _tag: "waiting", role };
   const to = {
     name,
@@ -88,7 +92,7 @@ export function resolve(
   if (holder.id === entry.to.id)
     return "need" in use || (verdict !== undefined && Result.isSuccess(verdict))
       ? { _tag: "ready", to: entry.to }
-      : { _tag: "refused", role };
+      : { _tag: "refused", role, cause: "program" };
   return verdict !== undefined && Result.isSuccess(verdict)
     ? { _tag: "ready", to }
     : { _tag: "waiting", role };
@@ -166,6 +170,9 @@ export const BindingRecheck = Context.Reference<Duration.Duration>("@kalfa/os/Bi
 
 /** How a job ends when its borrowed service was not back by its recovery deadline. */
 export const BindingExpired = { _tag: "defect", class: "BindingExpired" } as const;
+
+/** How a job ends when a role it was started with can never be served. The log says which role and why. */
+export const BindingRefused = { _tag: "defect", class: "BindingRefused" } as const;
 
 /** A role's provider is not there now, or the caller may not reach it. It fails the call, which can be tried again. */
 export class BindingUnavailable extends Schema.TaggedError<BindingUnavailable>()(
