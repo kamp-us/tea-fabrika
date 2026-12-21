@@ -1,11 +1,20 @@
-import { client, methods, ndJsonStream, PROTOCOL_VERSION } from "@agentclientprotocol/sdk";
-import { Effect, Schema } from "effect";
+import {
+  client,
+  methods,
+  ndJsonStream,
+  PROTOCOL_VERSION,
+  type SessionNotification,
+  type SessionUpdate,
+} from "@agentclientprotocol/sdk";
+import { type Cause, Deferred, Effect, Fiber, Queue, Schema, Semaphore, Stream } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import {
   Ended,
   type Harness,
   HarnessFailed,
+  NoSession,
+  type Update,
   type Open,
   type SessionId,
   StopReason,
@@ -56,14 +65,54 @@ const ended = (turn: TurnId, { stopReason, usage }: typeof Reply.Type): Ended =>
     },
   });
 
+/** One child per tool id, including calls completed in their first update. */
+const tools = () => {
+  const calls = new Map<string, Effect.Effect<void>>();
+  const observe = Effect.fnUntraced(function* (update: SessionUpdate) {
+    if (update.sessionUpdate !== "tool_call" && update.sessionUpdate !== "tool_call_update") return;
+    const { toolCallId, status } = update;
+    if (update.sessionUpdate === "tool_call" && !calls.has(toolCallId)) {
+      const done = yield* Deferred.make<void>();
+      const child = yield* Deferred.await(done).pipe(
+        Effect.withSpan("agents.tool", {
+          attributes: {
+            "gen_ai.operation.name": "execute_tool",
+            "gen_ai.tool.call.id": toolCallId,
+          },
+        }),
+        Effect.forkChild({ startImmediately: true }),
+      );
+      calls.set(toolCallId, Effect.andThen(Deferred.succeed(done, undefined), Fiber.join(child)));
+    }
+    if (status === "completed" || status === "failed") {
+      const finish = calls.get(toolCallId);
+      if (finish) {
+        yield* finish;
+        calls.set(toolCallId, Effect.void);
+      }
+    }
+  });
+  const finish = Effect.suspend(() => Effect.all(calls.values(), { discard: true }));
+  return { observe, finish };
+};
+
 export const connect = Effect.fnUntraced(function* (row: Harness, value: Open, id: SessionId) {
   const { input, output } = yield* row.start(value.folder);
+  let receive: ((params: SessionNotification) => void) | undefined;
+  let closed = false;
   const { agent } = yield* Effect.acquireRelease(
     Effect.try({
-      try: () => client().connect(ndJsonStream(output, input)),
+      try: () =>
+        client()
+          .onNotification(methods.client.session.update, ({ params }) => receive?.(params))
+          .connect(ndJsonStream(output, input)),
       catch: () => new HarnessFailed({ operation: "start" }),
     }),
-    (connection) => Effect.sync(() => connection.close()),
+    (connection) =>
+      Effect.sync(() => {
+        closed = true;
+        connection.close();
+      }),
   );
   yield* request("initialize", Initialized, () =>
     agent.request(methods.agent.initialize, { protocolVersion: PROTOCOL_VERSION }),
@@ -75,18 +124,54 @@ export const connect = Effect.fnUntraced(function* (row: Harness, value: Open, i
     }),
   );
 
-  return Effect.fn("agents.turn")(function* (text: string) {
+  // ACP routes by session alone. A reader can leave while its request is still on the wire.
+  const gate = yield* Semaphore.make(1);
+  let pending = Promise.resolve();
+
+  const run = Effect.fn("agents.turn")(function* (
+    text: string,
+    publish: (item: Update | Ended) => void,
+  ) {
     const turn = TurnId.make(SecureRandom.uuidV4Unsafe());
     yield* Effect.annotateCurrentSpan({
       "gen_ai.operation.name": "invoke_agent",
       "gen_ai.conversation.id": id,
       "kalfa.agents.turn.id": turn,
     });
-    const reply = yield* request("prompt", Reply, () =>
-      agent.request(methods.agent.session.prompt, {
+    const inbox = yield* Queue.unbounded<SessionUpdate, Cause.Done>();
+    const result = yield* Deferred.make<unknown, HarnessFailed>();
+    const calls = tools();
+    receive = (params) => {
+      if (params.sessionId === sessionId) Queue.offerUnsafe(inbox, params.update);
+    };
+    const settle = (reply: Effect.Effect<unknown, HarnessFailed>) => {
+      receive = undefined;
+      Deferred.doneUnsafe(result, reply);
+      Queue.endUnsafe(inbox);
+    };
+    pending = agent
+      .request(methods.agent.session.prompt, {
         sessionId,
         prompt: [{ type: "text", text }],
-      }),
+      })
+      .then(
+        (value) => settle(Effect.succeed(value)),
+        () => settle(Effect.fail(new HarnessFailed({ operation: "prompt" }))),
+      );
+    yield* Stream.fromQueue(inbox).pipe(
+      Stream.runForEach((update) =>
+        Effect.map(calls.observe(update), () => publish({ _tag: "update", turn, update })),
+      ),
+      Effect.ensuring(
+        Effect.sync(() => {
+          receive = undefined;
+        }),
+      ),
+      Effect.ensuring(calls.finish),
+    );
+    const reply = yield* Deferred.await(result).pipe(
+      Effect.flatMap(Schema.decodeUnknownEffect(Reply)),
+      Effect.mapError(() => new HarnessFailed({ operation: "prompt" })),
     );
     const end = ended(turn, reply);
     const { tokens } = end.usage;
@@ -99,6 +184,19 @@ export const connect = Effect.fnUntraced(function* (row: Harness, value: Open, i
       if (tokens.cached !== null)
         yield* Effect.annotateCurrentSpan("gen_ai.usage.cache_read.input_tokens", tokens.cached);
     }
-    return end;
+    publish(end);
   });
+
+  return (text: string, fold: (item: Update | Ended) => void) =>
+    Stream.callback<Update | Ended, HarnessFailed | NoSession>((output) =>
+      Effect.gen(function* () {
+        yield* Effect.promise(() => pending);
+        if (closed) return yield* new NoSession();
+        yield* run(text, (item) => {
+          fold(item);
+          Queue.offerUnsafe(output, item);
+        });
+        yield* Queue.end(output);
+      }).pipe(gate.withPermit),
+    );
 });
