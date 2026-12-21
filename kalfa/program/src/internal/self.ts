@@ -35,6 +35,7 @@ export interface Hooks {
   /** A life begins with this pid, before it boots: a step it runs again at boot already calls as this pid. */
   readonly begin: (pid: Pid) => Effect.Effect<void>;
   /** A life booted, its init or its step run again included, and takes its first message next. */
+  readonly stopping?: () => boolean;
   readonly ready: (pid: Pid) => Effect.Effect<void>;
   /**
    * A supervised life died on a defect, this one, and its restart policy is about to be asked: the pid has ended, and no pid is live until

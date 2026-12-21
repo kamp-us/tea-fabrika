@@ -10,6 +10,10 @@ export const Name = Schema.String.check(
 
 export type Name = typeof Name.Type;
 
+/** The id of one start, kept for every life of that process. */
+export const Id = Schema.String.check(Schema.isUUID(4)).pipe(Schema.brand("@kalfa/program/Id"));
+export type Id = typeof Id.Type;
+
 /** One life's id: a random UUID, minted per life, with a Ledger entry id's shape. */
 export const Pid = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_.:-]{1,255}$/u)).pipe(
   Schema.brand("@kalfa/program/Pid"),
@@ -24,8 +28,19 @@ export const Place = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_.:-]{1,25
 
 export type Place = typeof Place.Type;
 
-/** What `whereis` answers for a name with a live process: its pid, its place and its program's name. */
-export const Where = Schema.Struct({ pid: Pid, place: Place, program: Schema.String });
+/** Stop the child that owns the name, optionally requiring an exact id. */
+export const Target = Schema.Union([Name, Schema.Struct({ name: Name, id: Id })]);
+export type Target = typeof Target.Type;
+export const Observed = Schema.Union([Name, Schema.Struct({ name: Name, pid: Pid })]);
+export type Observed = typeof Observed.Type;
+
+/** A live process. Older hosted lives may lack a stable id. */
+export const Where = Schema.Struct({
+  id: Schema.optionalKey(Id),
+  pid: Pid,
+  place: Place,
+  program: Schema.String,
+});
 
 export type Where = typeof Where.Type;
 
@@ -38,7 +53,7 @@ export const NotStarted = Schema.Union([
 export type NotStarted = typeof NotStarted.Type;
 
 /** What a start answers. */
-export const StartAnswer = Schema.Union([
+export const HostedAnswer = Schema.Union([
   /** The child is ready, with this life's pid. */
   Schema.TaggedStruct("started", { pid: Pid }),
   /** The name already has a live process. */
@@ -49,6 +64,14 @@ export const StartAnswer = Schema.Union([
   Schema.TaggedStruct("not_started", { reason: NotStarted }),
 ]);
 
+export type HostedAnswer = typeof HostedAnswer.Type;
+
+export const StartAnswer = Schema.Union([
+  Schema.TaggedStruct("started", { id: Id, pid: Pid }),
+  Schema.TaggedStruct("already_started", { id: Schema.optionalKey(Id), pid: Pid }),
+  Schema.TaggedStruct("already_present", { id: Schema.optionalKey(Id) }),
+  Schema.TaggedStruct("not_started", { reason: NotStarted }),
+]);
 export type StartAnswer = typeof StartAnswer.Type;
 
 /**

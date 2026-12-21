@@ -106,7 +106,7 @@ export const runSupervised = (
                   return takenOver(cause, pid);
                 }
 
-                if (!Cause.hasDies(cause) || feed.failed()) {
+                if (!Cause.hasDies(cause) || feed.failed() || hooks.stopping?.()) {
                   return Stream.failCause(cause);
                 }
 

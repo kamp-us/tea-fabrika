@@ -75,7 +75,7 @@ export const admission: Layer.Layer<LiveNameAdmission> = Layer.succeed(
         return Result.fail(`the facts of ${name} do not read`);
       }
 
-      const fate = fateOf(read.success);
+      const fate = fateOf(read.success.facts);
 
       switch (fate._tag) {
         case "live":

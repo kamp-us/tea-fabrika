@@ -1,17 +1,56 @@
 import { Effect, Option, Schema } from "effect";
 
-import { Ended, Name, Pid, Place, type Where } from "./schemas.ts";
+import { Ended, Id, Name, Pid, Place, StartAnswer, type Where } from "./schemas.ts";
 
 /** How a pid ended, the down message's reason too: no pid ends taken over (decision 1811). */
 export { Ended };
 
-/** A life is ready: its pid, its process name, its program's name, its parent when a process started it, its place and its journal key. */
+/** The parent at launch. Hosted starts and unregistered callers can lack an id. */
+const Parent = Schema.Struct({ process: Schema.String, id: Schema.optionalKey(Id), pid: Pid });
+
+export const Starting = Schema.TaggedStruct("starting", {
+  process: Name,
+  id: Id,
+  request: Schema.String,
+  program: Schema.String,
+  place: Place,
+  journal: Schema.String,
+  parent: Schema.optionalKey(Parent),
+  shutdown: Schema.Finite,
+  args: Schema.optionalKey(Schema.Json),
+  role: Schema.optionalKey(Schema.Literals(["flow", "root"])),
+  room: Schema.optionalKey(Schema.String),
+  version: Schema.optionalKey(Schema.String),
+});
+export type Starting = typeof Starting.Type;
+
+/** The first ready fact answers a successful start. Other requests need their own answer. */
+export const Answered = Schema.TaggedStruct("answered", {
+  process: Name,
+  request: Schema.String,
+  id: Id,
+  answer: StartAnswer,
+});
+export const Released = Schema.TaggedStruct("released", { process: Name, id: Id });
+export const Registration = Schema.Union([Starting, Answered, Released]);
+export type Registration = typeof Registration.Type;
+
+/** Only the registry whose proposed id was committed can launch. A pending retry elsewhere can check back. */
+export interface Registrations {
+  readonly claim: (start: Starting) => Effect.Effect<StartAnswer | undefined, unknown>;
+  readonly finish: (
+    start: Starting,
+    failed: StartAnswer | undefined,
+  ) => Effect.Effect<void, unknown>;
+}
+
 export const Started = Schema.TaggedStruct("started", {
+  id: Schema.optionalKey(Id),
   pid: Pid,
   process: Name,
   program: Schema.String,
   /** The process that started it, by name and by its pid at the start. Left out: the app started it. */
-  parent: Schema.optionalKey(Schema.Struct({ process: Schema.String, pid: Pid })),
+  parent: Schema.optionalKey(Parent),
   place: Place,
   /** The key its journal is opened under: the same for every life of one start, new for each start of the name. */
   journal: Schema.String,
@@ -79,7 +118,13 @@ export const noFacts: Facts = {
 
 /** What a send may do with a name, folded from its facts: send to its live pid, wait for a down one's answer, keep for an owed restart, or not. */
 export type Fate =
-  | { readonly _tag: "live"; readonly pid: Pid; readonly place: Place; readonly program: string }
+  | {
+      readonly _tag: "live";
+      readonly id?: Id;
+      readonly pid: Pid;
+      readonly place: Place;
+      readonly program: string;
+    }
   | { readonly _tag: "down"; readonly last: Pid }
   | { readonly _tag: "owed"; readonly last: Pid }
   | { readonly _tag: "gone" };
@@ -98,7 +143,13 @@ export const fateOf = (facts: Iterable<Fact>): Fate => {
   for (const fact of facts) {
     if (fact._tag === "started") {
       newest = fact.pid;
-      fate = { _tag: "live", pid: fact.pid, place: fact.place, program: fact.program };
+      fate = {
+        _tag: "live",
+        ...(fact.id === undefined ? {} : { id: fact.id }),
+        pid: fact.pid,
+        place: fact.place,
+        program: fact.program,
+      };
     } else if (fact.pid === newest) {
       fate =
         fact._tag === "owed"
@@ -117,6 +168,11 @@ export const whereisFrom = (facts: Iterable<Fact>): Option.Option<Where> => {
   const fate = fateOf(facts);
 
   return fate._tag === "live"
-    ? Option.some({ pid: fate.pid, place: fate.place, program: fate.program })
+    ? Option.some({
+        ...(fate.id === undefined ? {} : { id: fate.id }),
+        pid: fate.pid,
+        place: fate.place,
+        program: fate.program,
+      })
     : Option.none();
 };

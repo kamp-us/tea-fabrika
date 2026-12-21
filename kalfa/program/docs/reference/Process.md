@@ -67,6 +67,7 @@ again with the step: a step run again on a new pid links that pid, which is the 
 | Schema          | Shape                                                                                                                                                                                |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `Process.Name`  | One or more parts joined by `/`, each a lower-case letter or a digit, then lower-case letters, digits, `.`, `_`, `:` and `-`: `tracker:1`, `ada/scout`, `ada/scout/helper`. Branded. |
+| `Process.Id`    | A UUID made before init. A restart keeps it. A fresh start gets a new one.                                                                                                           |
 | `Process.Pid`   | One life's id: a random UUID, new for each life. Branded, with a Ledger entry id's shape.                                                                                            |
 | `Process.Place` | Where a process runs: 1 to 255 letters, digits, `-`, `_`, `.` and `:`. Branded.                                                                                                      |
 | `Process.Ref`   | A monitor's or a timer's id: a random UUID. Branded, with a Ledger entry id's shape.                                                                                                 |
@@ -83,18 +84,32 @@ again with the step: a step run again on a new pid links that pid, which is the 
 
 It answers once the child is ready, a `Process.StartAnswer`:
 
-| Answer                    | When                                                                                                                                         |
-| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `started { pid }`         | The child is ready, with this life's pid.                                                                                                    |
-| `already_started { pid }` | The name already has a live process.                                                                                                         |
-| `already_present`         | The name is held with no live pid: a start still waiting for its child, or a restart owed.                                                   |
-| `not_started { reason }`  | The child's init failed. `reason` is `error { class }` or `defect { class }`, named by the class, never the message. The name is free again. |
+| Answer                         | When                                                                                                                                         |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `started { id, pid }`          | The child is ready, with this life's pid.                                                                                                    |
+| `already_started { id?, pid }` | The name already has a live process.                                                                                                         |
+| `already_present { id? }`      | The name is held with no live pid: a start still waiting for its child, or a restart owed.                                                   |
+| `not_started { reason }`       | The child's init failed. `reason` is `error { class }` or `defect { class }`, named by the class, never the message. The name is free again. |
 
 - The child runs with the services of the call that started it. `RequirementsOf<P>` is its program's needs without
   states, and the `Supervisor` for a supervised one.
 - Its `program.run` span is a root, linked to the call's span.
 - A name stays starting until its first ready life, whatever its init's deaths.
-- `startChild` links nothing. An unlinked child outlives its parent, and a new parent under a reused name owns it.
+- `startChild` links nothing. An ordinary unlinked child outlives its parent. A fresh parent with the same
+  name has no authority over that child.
+- A host can record the selected `room` and `version` in the child spec. The optional `role` says which
+  ownership rules apply. A `"root"` keeps its name and children when its restart policy runs out.
+
+## `startChildren`
+
+A step of a process started with `role: "flow"` calls `Process.startChildren(specs)` with an ordered
+list of child specs. The call needs the services of all the children. It returns `Option.some` of the
+ordered `{ name, id }` pairs once all are ready. Send the first work input after that answer.
+A failed start, a name collision or a lost child stops the sequence. It asks each step it acquired
+to stop, last first, and answers `Option.none` after cleanup. Leave borrowed services out of the list.
+
+When the flow ends permanently, its children end in reverse order, even after a kill. Each gets its
+own shutdown time starting when asked. A flow restart leaves healthy children alone.
 
 ## `terminateChild`
 
@@ -102,17 +117,17 @@ It answers once the child is ready, a `Process.StartAnswer`:
   `{ _tag: "shutdown" }` behind earlier mailbox messages. The message carries the calling parent's current pid.
   A call from the app leaves out the `pid` field.
 - It then closes input and starts the shutdown time. A repeated call adds no message, even with another id.
-  The step in flight, queued work and cleanup share that time. A supervised step that dies can run again from
-  its journal. When time runs out, the child is killed, even if cleanup has yet to start.
+  The step in flight, queued work and cleanup share that time. A defect during a deliberate stop ends
+  the child. When time runs out, the child is killed, even if cleanup has yet to start.
 - It answers once the child has ended.
 - A name the caller did not start, or one nothing runs under, fails `Process.NotChild { process }`.
-- A parent is known by its process name, so a parent that restarted still owns its children, and a child is not ended
-  when its parent ends.
+- Pass `{ name, id }` to end only that child. A replacement under the same name fails `NotChild`.
+  A restarted parent keeps its authority under its new pid.
 - A kill while a restart is owed ends the name: no new life, and no restart record.
 
 ## `whereis`
 
-Answers `Option<Where>`: `{ pid, place, program }` for a name with a live pid, else none. While a supervised name is
+Answers `Option<Where>`: `{ id?, pid, place, program }` for a name with a live pid, else none. While a supervised name is
 down or owed a restart, it answers none.
 
 ## `send`
@@ -189,7 +204,8 @@ during the wait leaves the defect on record.
   down message, after every message that pid sent it.
 - A name with no live pid answers a ref and puts a `noproc` down message in the watcher's input at once.
 - A restart is a new pid, so a monitor fires at a supervised death. Monitor again to watch the next life.
-- A monitor belongs to the watcher's process name. It lasts across the watcher's restarts and ends when that name ends.
+- Pass `monitor({ name, pid })` to watch the observed life. A stale pid gives `noproc`.
+- A monitor belongs to the watcher's id. It lasts across the watcher's restarts and ends when that name ends.
 - The watcher must list `Process.Down` among its inputs. One that does not dies at the call:
   `program <program>: its inputs do not list Process.Down, so it cannot monitor <name>`. A raw run call, which has no
   name in the table, dies too: `program <caller>: a process with no name in the table cannot monitor <name>`.

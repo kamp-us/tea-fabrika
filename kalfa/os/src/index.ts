@@ -1,9 +1,11 @@
 /** One host for a signed-in command caller and the installed room's id. */
 import type { ProjectId, Sender } from "@kalfa/identity";
 import { Door, start, StartRefused, Target } from "@kalfa/kernel";
+import { RemoteLedger } from "@kalfa/ledger";
 import { Journal, Process } from "@kalfa/program";
-import { JournalLedger } from "@kalfa/program/ledger";
+import { JournalLedger, ProcessLedger } from "@kalfa/program/ledger";
 import { Context, Effect, Layer, Redacted, Schema } from "effect";
+import { SecureRandom } from "effect/crypto";
 
 import * as Access from "./Door.ts";
 import { remember, root } from "./programs/Root.ts";
@@ -21,6 +23,8 @@ interface Installation {
   readonly caller: Sender | undefined;
 }
 
+const roots = new WeakMap<object, typeof Process.Id.Type>();
+
 export class Host extends Context.Service<
   Host,
   {
@@ -33,7 +37,7 @@ export class Host extends Context.Service<
 >()("@kalfa/os/Host") {
   static readonly layer = (
     { project, room, caller }: Installation,
-    processes: Layer.Layer<Process> = Process.layerMemory(),
+    processes: Layer.Layer<Process> | undefined = undefined,
   ) => {
     // Capture the same command identity as the door before any request can wait on a check.
     const principal = [project, room, caller?.key, caller?.actsFor];
@@ -43,6 +47,10 @@ export class Host extends Context.Service<
         const door = yield* Door;
         const journal = yield* Journal;
         const registry = yield* Process;
+        // Rebuilding the command host over the same computer must preserve the root's calls.
+        const computer = processes === undefined ? yield* RemoteLedger : registry;
+        const owner = roots.get(computer) ?? Process.Id.make(SecureRandom.uuidV4Unsafe());
+        roots.set(computer, owner);
         const target = Effect.fnUntraced(function* (input: unknown) {
           const resolved = yield* Schema.decodeUnknownEffect(Room)(room).pipe(
             Effect.mapError(invalid),
@@ -61,21 +69,35 @@ export class Host extends Context.Service<
           whereis: registry.whereis,
           start: Effect.fn("os.start")(function* (input) {
             const checked = yield* target(input);
+            if (checked.name === "root") return yield* new StartRefused({ reason: "invalid" });
             // The registry sees root as the caller. Only an exact retry may reuse its answer.
             const bound = Process.of({
               ...registry,
               startChild: (child, call) => {
                 if (child.name !== checked.name || !Object.is(child.program, remember))
                   return Effect.die(new Error("root asked for a different child"));
-                return registry.startChild(child, {
-                  ...call,
-                  id: JSON.stringify([...principal, checked.name, call.id]),
-                });
+                return registry
+                  .startChild(
+                    { ...child, room: checked.room },
+                    {
+                      ...call,
+                      root: owner,
+                      id: JSON.stringify([...principal, checked.name, call.id]),
+                    },
+                  )
+                  .pipe(Effect.provideService(Journal, journal));
               },
             });
             const [answer] = yield* start(checked, root).pipe(
               Effect.provideService(Process, bound),
               Effect.provide(provide),
+              Effect.catchDefect((cause) =>
+                Schema.is(JournalLedger.ProgramUnavailable)(cause)
+                  ? Effect.fail(
+                      new StartRefused({ reason: "unavailable", cause: Redacted.make(cause) }),
+                    )
+                  : Effect.die(cause),
+              ),
             );
             if (answer === undefined) return yield* new StartRefused({ reason: "unavailable" });
             return answer;
@@ -90,7 +112,11 @@ export class Host extends Context.Service<
       }),
     ).pipe(
       Layer.provide(
-        Layer.mergeAll(Access.layer(project, caller), JournalLedger.layer(), processes),
+        Layer.mergeAll(
+          Access.layer(project, caller),
+          JournalLedger.layer(),
+          processes ?? ProcessLedger.layer({ place: Process.Place.make("local") }),
+        ),
       ),
     );
   };

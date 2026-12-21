@@ -9,7 +9,7 @@ import { Context, Effect, Exit, Layer, Option, Redacted, Result, Schema, Scope }
 
 import { partsOf, runnableOf, type Parts } from "../internal/parts.ts";
 import { notStarted } from "../internal/registry.ts";
-import { Name, Place, StartAnswer } from "../internal/schemas.ts";
+import { Name, Place, HostedAnswer as StartAnswer } from "../internal/schemas.ts";
 import type { Journal } from "../Journal.ts";
 import type { Process, RequirementsOf } from "../Process.ts";
 import type * as Program from "../Program.ts";

@@ -18,10 +18,15 @@ import { Duration, Effect, Layer, Option, Schema, Stream } from "effect";
 import * as facts from "./internal/facts.ts";
 import { appendFact, processesOf, readFacts, unavailable } from "./internal/ledgerFacts.ts";
 import { readerOn, sendOn } from "./internal/ledgerInbox.ts";
+import { registrations, publishReady } from "./internal/ledgerRegistration.ts";
 import { makeRegistry } from "./internal/registry.ts";
-import { Name, Pid, Place } from "./internal/schemas.ts";
+import { Id, Name, Pid, Place } from "./internal/schemas.ts";
 import { PROCESSES } from "./internal/streams.ts";
-import type { ProgramUnavailable } from "./JournalLedger.ts";
+import {
+  type ProgramUnavailable,
+  Settings as JournalSettings,
+  defaults as journalDefaults,
+} from "./JournalLedger.ts";
 import { Process, serviceOver } from "./Process.ts";
 
 /**
@@ -80,6 +85,7 @@ export const Fact = facts.Fact;
  * @category models
  */
 export const Registered = Schema.Struct({
+  id: Schema.optionalKey(Id),
   process: Name,
   pid: Pid,
   place: Place,
@@ -143,7 +149,9 @@ const whereisOn = (ledger: RemoteLedger["Service"], name: Name) =>
  * @category layers
  */
 export const layer = (
-  options: { readonly place: Place } & Partial<(typeof Settings)["Encoded"]>,
+  options: { readonly place: Place; readonly conflicts?: number } & Partial<
+    (typeof Settings)["Encoded"]
+  >,
 ): Layer.Layer<Process, never, RemoteLedger> =>
   Layer.effect(
     Process,
@@ -153,17 +161,18 @@ export const layer = (
         answer: yield* setting("answer", options.answer ?? defaults.answer),
       };
       const ledger = yield* RemoteLedger;
+      const { conflicts } = yield* Schema.decodeUnknownEffect(JournalSettings)({
+        conflicts: options.conflicts ?? journalDefaults.conflicts,
+      }).pipe(Effect.orDie);
       const registry = yield* makeRegistry(
         options.place,
         {
-          started: (fact) =>
-            Effect.orDie(appendFact(ledger, fact.process, fact)).pipe(
-              Effect.map((placed) => Option.some(placed.position)),
-            ),
+          started: (fact) => publishReady(ledger, fact),
           exited: (process, fact) => appendFact(ledger, process, fact),
           decided: (process, fact) => appendFact(ledger, process, fact),
         },
         readerOn(ledger, settings),
+        registrations(ledger, conflicts),
       );
 
       return serviceOver(

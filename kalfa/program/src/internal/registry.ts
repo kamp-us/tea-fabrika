@@ -7,7 +7,6 @@ import {
   ErrorReporter,
   Exit,
   Fiber,
-  Match,
   Option,
   Queue,
   Schema,
@@ -19,9 +18,9 @@ import { SecureRandom } from "effect/crypto";
 
 import { deliver as wrapped } from "../Step.ts";
 import { classifyExit } from "./exit.ts";
-import { type Facts, noFacts } from "./facts.ts";
+import { type Facts, noFacts, type Registrations, type Starting } from "./facts.ts";
 import { Monitors, noproc } from "./monitors.ts";
-import { hasArgs, runnableOf } from "./parts.ts";
+import { hasArgs, runnableOf, snapshot } from "./parts.ts";
 import { runProcess } from "./process.ts";
 import {
   classOf,
@@ -30,6 +29,9 @@ import {
   type Ended,
   Exit as ExitMessage,
   type ExitSignal,
+  Id,
+  type Target,
+  type Observed,
   type LinkAnswer,
   Name,
   NoProcess,
@@ -56,6 +58,8 @@ interface Caller {
 export interface CallOptions {
   readonly id: string;
   readonly caller?: Caller | undefined;
+  /** A trusted host's stable owner for calls from its short, checked root inputs. */
+  readonly root?: Id;
 }
 
 /** What a start takes, with its types erased: the public `ChildSpec` carries them. */
@@ -64,6 +68,9 @@ interface Child {
   readonly program: object;
   readonly args?: unknown;
   readonly shutdown?: Duration.Input | undefined;
+  readonly role?: "flow" | "root";
+  readonly room?: string;
+  readonly version?: string;
 }
 
 /** What a monitor call takes: the id whose first answer a repeat gets, and the watcher, a process: the app has no mailbox. */
@@ -102,9 +109,13 @@ type Life =
 
 /** One name in the table: its program's name, who started it, its life, its mailbox and how long ending it waits. */
 interface Entry {
+  readonly start: Starting;
+  readonly owner: string;
+  readonly children: Entry[];
+  closed: boolean;
+  released: boolean;
+  exhausted: boolean;
   readonly program: string;
-  /** The process that started it, by name and by its pid at the start, or none when the app did. */
-  readonly parent: Caller | undefined;
   life: Life;
   /** The child's input: only this package writes to it. */
   readonly mailbox: Queue.Queue<unknown, Cause.Done>;
@@ -149,7 +160,7 @@ const fromMailbox: Inputs = (_name, mailbox) => Stream.fromQueue(mailbox);
 export interface Registry {
   readonly place: Place;
   readonly start: (child: Child, options: CallOptions) => Effect.Effect<StartAnswer>;
-  readonly terminate: (name: Name, options: CallOptions) => Effect.Effect<void, NotChild>;
+  readonly terminate: (name: Target, options: CallOptions) => Effect.Effect<void, NotChild>;
   readonly whereis: (name: Name) => Effect.Effect<Option.Option<Where>>;
   /** Ties the caller's pid to the live pid of `name`, both ways, or answers `noproc` when it has none. */
   readonly link: (name: Name, caller: Caller) => Effect.Effect<LinkAnswer>;
@@ -157,7 +168,7 @@ export interface Registry {
   readonly unlink: (pid: Pid, caller: Caller) => Effect.Effect<void>;
   /** Sends an exit signal to `pid`, once per caller and id. A pid that is not live gets nothing. */
   readonly exit: (pid: Pid, signal: ExitSignal, options: CallOptions) => Effect.Effect<void>;
-  readonly monitor: (name: Name, options: MonitorOptions) => Effect.Effect<Ref>;
+  readonly monitor: (name: Observed, options: MonitorOptions) => Effect.Effect<Ref>;
   readonly demonitor: (ref: Ref, options: { readonly caller: Caller }) => Effect.Effect<void>;
   /** Hands one message to `name`'s live process, or keeps it while a restart is owed; any other name fails `NoProcess`. */
   readonly send: (
@@ -176,28 +187,18 @@ export interface Registry {
 /** The shutdown time when a child spec names none: five seconds, OTP's worker default. */
 const SHUTDOWN: Duration.Input = "5 seconds";
 
-/**
- * The first answer of each call, by its caller's name, or the app's `null`, then by its id, so two callers' equal ids never meet. A name started
- * again drops what its callers kept, so a new process under a reused name gets no answer of the old one.
- */
+/** Calls belong to the issuing process across pid changes. Raw callers have their own namespace. */
 class Answers<A> {
-  private readonly byCaller = new Map<string | null, Map<string, A>>();
-
-  get(options: CallOptions): A | undefined {
-    return this.byCaller.get(options.caller?.name ?? null)?.get(options.id);
+  private readonly kept = new Map<string, A>();
+  private readonly key: (options: CallOptions) => string;
+  constructor(key: (options: CallOptions) => string) {
+    this.key = key;
   }
-
-  set(options: CallOptions, answer: A): void {
-    const caller = options.caller?.name ?? null;
-    const kept = this.byCaller.get(caller) ?? new Map<string, A>();
-
-    kept.set(options.id, answer);
-    this.byCaller.set(caller, kept);
+  get(options: CallOptions) {
+    return this.kept.get(this.key(options));
   }
-
-  /** Forgets every answer `name`'s calls kept, when a new process starts under it. */
-  forget(name: Name): void {
-    this.byCaller.delete(name);
+  set(options: CallOptions, value: A) {
+    this.kept.set(this.key(options), value);
   }
 }
 
@@ -230,11 +231,7 @@ const move = (entry: Entry, life: Life): Effect.Effect<void> =>
 /** What one try of a send found: its answer, or a name still `down`, whose policy's answer the send waits for before it tries again. */
 type Tried =
   | { readonly _tag: "answered"; readonly exit: Exit.Exit<void, NoProcess> }
-  | { readonly _tag: "wait"; readonly until: Deferred.Deferred<void> };
-
-/** The journal key of one start of a name: the name, `#` and a new random id, so no two starts share one, in this app or a later one. */
-const journalKey = (name: Name): Effect.Effect<string> =>
-  Effect.sync(() => `${name}#${SecureRandom.uuidV4Unsafe()}`);
+  | { readonly _tag: "wait"; readonly entry: Entry; readonly until: Deferred.Deferred<void> };
 
 /** The made-up ref, name and pid of the sample down messages. */
 const sample = { ref: Ref.make("sample"), name: Name.make("sample"), pid: Pid.make("sample") };
@@ -292,18 +289,37 @@ export const notStarted = (exit: Exit.Exit<unknown, unknown>): NotStarted => {
  * Each life is told to `facts`: `started` once it is ready, before it is `live`, and `exited` once it ends, before its name does, for every
  * pid whose `started` was sent, kept or not.
  */
-export const makeRegistry = (place: Place, facts: Facts = noFacts, inputs: Inputs = fromMailbox) =>
+export const makeRegistry = (
+  place: Place,
+  facts: Facts = noFacts,
+  inputs: Inputs = fromMailbox,
+  registrations?: Registrations,
+) =>
   Effect.gen(function* () {
     const scope = yield* Effect.scope;
     const lock = yield* Semaphore.make(1);
     const locked = lock.withPermits(1);
     const table = new Map<Name, Entry>();
-    const starts = new Answers<Deferred.Deferred<StartAnswer>>();
-    const ends = new Answers<Deferred.Deferred<void, NotChild>>();
-    const sends = new Answers<Exit.Exit<void, NoProcess>>();
-    const signals = new Answers<true>();
     const pids = new Map<Pid, Linked>();
-    const watches = new Answers<Ref>();
+    const retired = new Set<Pid>();
+    const lookup = (caller: Caller): Entry | undefined => {
+      const found = pids.get(caller.pid)?.entry;
+      return found?.start.process === caller.name ? found : undefined;
+    };
+    const ownerOf = ({ caller, root }: CallOptions) => {
+      if (caller === undefined) return "app";
+      const entry = lookup(caller);
+      if (entry !== undefined) return entry.start.id;
+      return root === undefined
+        ? JSON.stringify(["raw", caller.name, caller.pid])
+        : JSON.stringify(["root", root]);
+    };
+    const requestOf = (options: CallOptions) => JSON.stringify([ownerOf(options), options.id]);
+    const starts = new Answers<Deferred.Deferred<StartAnswer>>(requestOf);
+    const ends = new Answers<Deferred.Deferred<void, NotChild>>(requestOf);
+    const sends = new Answers<Exit.Exit<void, NoProcess>>(requestOf);
+    const signals = new Answers<true>(requestOf);
+    const watches = new Answers<Ref>(requestOf);
     const monitors = new Monitors<Entry>();
 
     /**
@@ -334,6 +350,7 @@ export const makeRegistry = (place: Place, facts: Facts = noFacts, inputs: Input
           const fiber = entry.fiber;
 
           entry.stopping ??= landing.reason;
+          entry.closed = true;
 
           return fiber === undefined
             ? Effect.void
@@ -351,6 +368,7 @@ export const makeRegistry = (place: Place, facts: Facts = noFacts, inputs: Input
         const own = pids.get(pid);
 
         pids.delete(pid);
+        retired.add(pid);
 
         if (entry.current === pid) {
           entry.current = undefined;
@@ -380,6 +398,9 @@ export const makeRegistry = (place: Place, facts: Facts = noFacts, inputs: Input
     const launch = (
       child: Child,
       parent: Caller | undefined,
+      owner: string,
+      registration: Starting,
+      args: unknown,
       answer: Deferred.Deferred<StartAnswer>,
       link: Tracer.AnySpan | undefined,
     ) =>
@@ -387,11 +408,16 @@ export const makeRegistry = (place: Place, facts: Facts = noFacts, inputs: Input
         const { parts, policy } = runnableOf(child.program);
         const mailbox = yield* Queue.make<unknown, Cause.Done>();
         const entry: Entry = {
+          start: registration,
+          owner,
+          children: [],
+          closed: false,
+          released: false,
+          exhausted: false,
           program: parts.name,
-          parent,
           life: { _tag: "starting" },
           mailbox,
-          shutdown: Duration.fromInputUnsafe(child.shutdown ?? SHUTDOWN),
+          shutdown: Duration.millis(registration.shutdown),
           ended: yield* Deferred.make<void>(),
           fiber: undefined,
           traps: traps(parts.input),
@@ -402,7 +428,7 @@ export const makeRegistry = (place: Place, facts: Facts = noFacts, inputs: Input
           sent: undefined,
         };
         let ready = false;
-        const journal = yield* journalKey(child.name);
+        const { journal, id } = registration;
         // The log position of this start's first `started` fact: the input of this start reads only what came after it.
         const since = yield* Deferred.make<Option.Option<number>>();
 
@@ -467,11 +493,14 @@ export const makeRegistry = (place: Place, facts: Facts = noFacts, inputs: Input
           link,
           begin: (pid) =>
             locked(
-              Effect.sync(() => {
+              Effect.suspend(() => {
+                if (entry.closed) return Effect.interrupt;
                 entry.current = pid;
                 pids.set(pid, { entry, links: new Set() });
+                return Effect.void;
               }),
             ),
+          stopping: () => entry.closed,
           ready: (pid) =>
             Effect.suspend(() => {
               // Marked before the append: a life ended while the append is out, or after one that failed but was kept, still owes its end.
@@ -479,12 +508,11 @@ export const makeRegistry = (place: Place, facts: Facts = noFacts, inputs: Input
 
               return facts.started({
                 _tag: "started",
+                id,
                 pid,
                 process: child.name,
                 program: parts.name,
-                ...(parent === undefined
-                  ? {}
-                  : { parent: { process: parent.name, pid: parent.pid } }),
+                ...(registration.parent === undefined ? {} : { parent: registration.parent }),
                 place,
                 journal,
               });
@@ -497,7 +525,7 @@ export const makeRegistry = (place: Place, facts: Facts = noFacts, inputs: Input
 
                     return Effect.andThen(
                       move(entry, { _tag: "live", pid }),
-                      Deferred.succeed(answer, { _tag: "started", pid }),
+                      Deferred.succeed(answer, { _tag: "started", id, pid }),
                     );
                   }),
                 ),
@@ -527,10 +555,11 @@ export const makeRegistry = (place: Place, facts: Facts = noFacts, inputs: Input
               Effect.gen(function* () {
                 const life = entry.life;
 
-                if (life._tag !== "down") {
+                if (life._tag !== "down" || life.last !== pid) {
                   return false;
                 }
 
+                entry.exhausted = !owed;
                 yield* move(
                   entry,
                   owed
@@ -558,71 +587,80 @@ export const makeRegistry = (place: Place, facts: Facts = noFacts, inputs: Input
          * again; the port hears a `taken_over` fact, no `exited`, so the name no longer reads live. A child never ready did not start, and its name is free again; any other ends its name. Either way the monitors this
          * start of the name made end with it.
          */
+        // This finalizer runs in the registry scope, also when a kill interrupts the parent.
+        // Mark closing first. Join children without the lock so each can settle its own pid.
         const settle = (exit: Exit.Exit<unknown, unknown>) =>
-          Effect.suspend(() => {
-            const told = reasonOf(exit);
-
-            return told._tag === "taken_over"
-              ? tellTakenOver(entry.current)
-              : tellEnd(entry.current, told);
+          Effect.gen(function* () {
+            const reason = yield* locked(
+              Effect.sync(() => {
+                entry.closed = true;
+                return reasonOf(exit);
+              }),
+            );
+            const pid = entry.current;
+            if (reason._tag === "taken_over") yield* tellTakenOver(pid);
+            else yield* tellEnd(pid, reason);
+            yield* locked(
+              Effect.gen(function* () {
+                monitors.dropWatcher(entry);
+                const before = entry.life;
+                if (reason._tag === "taken_over") {
+                  if (pid !== undefined) {
+                    pids.delete(pid);
+                    retired.add(pid);
+                    entry.current = undefined;
+                    yield* move(entry, { _tag: "taken_over", last: pid });
+                  }
+                } else {
+                  if (pid !== undefined) yield* exited(entry, pid, reason);
+                  if (ready) yield* move(entry, endOf(before, pid, reason));
+                }
+              }),
+            );
+            const failure: StartAnswer | undefined = ready
+              ? undefined
+              : { _tag: "not_started", reason: notStarted(exit) };
+            if (
+              reason._tag !== "taken_over" &&
+              !(registration.role === "root" && entry.exhausted && !entry.asked)
+            ) {
+              if (ready && pid === undefined && entry.life._tag === "ended" && !entry.exhausted) {
+                yield* tellDecided({ _tag: "ended", pid: entry.life.last });
+              }
+              for (const member of entry.children.toReversed()) {
+                const wait = yield* locked(
+                  Effect.gen(function* () {
+                    if (
+                      member.owner !== id ||
+                      table.get(member.start.process) !== member ||
+                      member.released
+                    )
+                      return false;
+                    yield* ask(member, pid);
+                    return true;
+                  }),
+                );
+                if (wait) yield* Deferred.await(member.ended);
+              }
+              if (registrations !== undefined)
+                yield* Effect.orDie(registrations.finish(registration, failure));
+              entry.released = true;
+            }
+            if (failure !== undefined) {
+              if (table.get(child.name) === entry) table.delete(child.name);
+              yield* Deferred.succeed(answer, failure);
+            }
           }).pipe(
-            Effect.andThen(
-              locked(
-                Effect.gen(function* () {
-                  const pid = entry.current;
-
-                  monitors.dropWatcher(entry);
-                  const reason = reasonOf(exit);
-
-                  if (reason._tag === "taken_over") {
-                    if (pid !== undefined) {
-                      pids.delete(pid);
-                      entry.current = undefined;
-                    }
-
-                    if (ready && pid !== undefined) {
-                      yield* move(entry, { _tag: "taken_over", last: pid });
-
-                      return undefined;
-                    }
-                  } else {
-                    if (pid !== undefined) {
-                      yield* exited(entry, pid, reason);
-                    }
-
-                    if (ready) {
-                      const before = entry.life;
-
-                      yield* move(entry, endOf(before, pid, reason));
-
-                      // Stopped while down or owed: no pid ended now, so the name's end is its own fact.
-                      return pid === undefined &&
-                        (before._tag === "down" || before._tag === "restarting")
-                        ? before.last
-                        : undefined;
-                    }
-                  }
-
-                  if (table.get(child.name) === entry) {
-                    table.delete(child.name);
-                  }
-
-                  yield* Deferred.succeed(answer, {
-                    _tag: "not_started",
-                    reason: notStarted(exit),
-                  });
-
-                  return undefined;
-                }),
+            Effect.onError((cause) =>
+              Effect.andThen(
+                Deferred.failCause(answer, cause),
+                Deferred.failCause(entry.ended, cause),
               ),
             ),
-            Effect.flatMap((last) =>
-              last === undefined ? Effect.void : tellDecided({ _tag: "ended", pid: last }),
-            ),
-            Effect.andThen(Deferred.succeed(entry.ended, undefined)),
+            Effect.ensuring(Deferred.succeed(entry.ended, undefined)),
           );
 
-        const given = { args: child.args, hasArgs: hasArgs(parts) };
+        const given = { args, hasArgs: hasArgs(parts) };
         const input = inputs(child.name, mailbox, Deferred.await(since));
         const run =
           policy === undefined
@@ -630,6 +668,8 @@ export const makeRegistry = (place: Place, facts: Facts = noFacts, inputs: Input
             : runSupervised(parts, given, input, policy, hooks);
 
         table.set(child.name, entry);
+        const issuer = parent === undefined ? undefined : lookup(parent);
+        if (issuer?.start.role === "flow") issuer.children.push(entry);
         entry.fiber = yield* Stream.runDrain(run).pipe(
           Effect.onExit(settle),
           // The fork takes the caller's context, set whole without its step's keys and its span, not merged onto it, so none of them
@@ -642,36 +682,80 @@ export const makeRegistry = (place: Place, facts: Facts = noFacts, inputs: Input
     const start = (child: Child, options: CallOptions): Effect.Effect<StartAnswer> =>
       Effect.gen(function* () {
         const link = Option.getOrUndefined(yield* Effect.option(Effect.currentSpan));
-        const answer = yield* locked(
+        const decide = locked(
           Effect.gen(function* () {
+            const { caller } = options;
+            const parent = caller === undefined ? undefined : lookup(caller);
+            if (
+              caller !== undefined &&
+              (retired.has(caller.pid) || parent?.closed || (pids.has(caller.pid) && !parent))
+            ) {
+              return yield* Effect.die(new Error("the issuing process has ended"));
+            }
             const first = starts.get(options);
-
-            if (first !== undefined) {
-              return first;
-            }
-
-            const made = yield* Deferred.make<StartAnswer>();
+            if (first !== undefined) return first;
+            const answer = yield* Deferred.make<StartAnswer>();
             const held = table.get(child.name);
-
-            if (held?.life._tag === "live") {
-              yield* Deferred.succeed(made, { _tag: "already_started", pid: held.life.pid });
-            } else if (held !== undefined && !isOver(held.life)) {
-              yield* Deferred.succeed(made, { _tag: "already_present" });
-            } else {
-              starts.forget(child.name);
-              ends.forget(child.name);
-              sends.forget(child.name);
-              signals.forget(child.name);
-              watches.forget(child.name);
-              yield* launch(child, options.caller, made, link);
+            const parts = runnableOf(child.program).parts;
+            const saved = yield* Effect.exit(
+              snapshot(parts, child).pipe(
+                Effect.updateContext((ctx: Context.Context<never>) => withoutStep(ctx)),
+              ),
+            );
+            if (Exit.isFailure(saved)) {
+              yield* Deferred.succeed(answer, { _tag: "not_started", reason: notStarted(saved) });
+              starts.set(options, answer);
+              return answer;
             }
-
-            starts.set(options, made);
-
-            return made;
+            const id = Id.make(SecureRandom.uuidV4Unsafe());
+            const owner = ownerOf(options);
+            const issuer = parent?.start.id ?? options.root;
+            const registration: Starting = {
+              _tag: "starting",
+              id,
+              process: child.name,
+              program: parts.name,
+              request: requestOf(options),
+              place,
+              journal: child.name + "#" + id,
+              shutdown: Duration.toMillis(Duration.fromInputUnsafe(child.shutdown ?? SHUTDOWN)),
+              ...saved.value.fields,
+              ...(child.role === undefined ? {} : { role: child.role }),
+              ...(child.room === undefined ? {} : { room: child.room }),
+              ...(child.version === undefined ? {} : { version: child.version }),
+              ...(caller === undefined
+                ? {}
+                : {
+                    parent: {
+                      process: caller.name,
+                      pid: caller.pid,
+                      ...(issuer === undefined ? {} : { id: issuer }),
+                    },
+                  }),
+            };
+            if (registrations !== undefined) {
+              const previous = yield* Effect.orDie(registrations.claim(registration));
+              if (previous !== undefined) {
+                yield* Deferred.succeed(answer, previous);
+                if (previous._tag !== "already_present") starts.set(options, answer);
+                return answer;
+              }
+            } else if (held !== undefined && !held.released && held.life._tag !== "taken_over") {
+              yield* Deferred.succeed(
+                answer,
+                held.life._tag === "live" && !held.closed
+                  ? { _tag: "already_started", id: held.start.id, pid: held.life.pid }
+                  : { _tag: "already_present", id: held.start.id },
+              );
+              starts.set(options, answer);
+              return answer;
+            }
+            yield* launch(child, caller, owner, registration, saved.value.value, answer, link);
+            starts.set(options, answer);
+            return answer;
           }),
         );
-
+        const answer = yield* Fiber.join(yield* Effect.forkIn(decide, scope));
         return yield* Deferred.await(answer);
       });
 
@@ -691,48 +775,45 @@ export const makeRegistry = (place: Place, facts: Facts = noFacts, inputs: Input
         ),
       );
 
-    const terminate = (name: Name, options: CallOptions): Effect.Effect<void, NotChild> =>
+    const ask = (entry: Entry, from: Pid | undefined) =>
       Effect.gen(function* () {
+        if (entry.closed || entry.released || isOver(entry.life)) return;
+        entry.closed = true;
+        entry.asked = true;
+        if (entry.life._tag === "live" && entry.traps) {
+          yield* deliver(entry, { _tag: "exit", signal: "shutdown" }, from);
+        }
+        yield* Queue.end(entry.mailbox);
+        const waiting = entry.life._tag === "down" || entry.life._tag === "restarting";
+        yield* Effect.forkIn(
+          waiting && entry.fiber !== undefined ? Fiber.interrupt(entry.fiber) : stop(entry),
+          scope,
+        );
+      });
+
+    const terminate = (target: Target, options: CallOptions): Effect.Effect<void, NotChild> =>
+      Effect.gen(function* () {
+        const name = typeof target === "string" ? target : target.name;
         const answer = yield* locked(
           Effect.gen(function* () {
             const first = ends.get(options);
-
-            if (first !== undefined) {
-              return first;
-            }
-
+            if (first !== undefined) return first;
             const made = yield* Deferred.make<void, NotChild>();
             const entry = table.get(name);
-
             ends.set(options, made);
-
-            if (entry === undefined || entry.parent?.name !== options.caller?.name) {
+            if (
+              entry === undefined ||
+              entry.owner !== ownerOf(options) ||
+              (typeof target !== "string" && entry.start.id !== target.id)
+            ) {
               yield* Deferred.fail(made, new NotChild({ process: name }));
-            } else if (isOver(entry.life)) {
-              yield* Deferred.succeed(made, undefined);
             } else {
-              // Queue.end keeps earlier messages and refuses another shutdown even from a call with a fresh id.
-              if (entry.traps) {
-                yield* Match.value(entry.life).pipe(
-                  Match.tag("live", () =>
-                    deliver(entry, { _tag: "exit", signal: "shutdown" }, options.caller?.pid),
-                  ),
-                  Match.orElse(() => Effect.void),
-                );
-              }
-
-              entry.asked = true;
-              yield* Queue.end(entry.mailbox);
-              yield* Effect.forkIn(
-                Effect.andThen(stop(entry), Deferred.succeed(made, undefined)),
-                scope,
-              );
+              yield* ask(entry, options.caller?.pid);
+              yield* Effect.forkIn(Deferred.complete(made, Deferred.await(entry.ended)), scope);
             }
-
             return made;
           }),
         );
-
         return yield* Deferred.await(answer);
       });
 
@@ -741,7 +822,7 @@ export const makeRegistry = (place: Place, facts: Facts = noFacts, inputs: Input
         const entry = table.get(name);
 
         return entry?.life._tag === "live"
-          ? Option.some({ pid: entry.life.pid, place, program: entry.program })
+          ? Option.some({ id: entry.start.id, pid: entry.life.pid, place, program: entry.program })
           : Option.none();
       });
 
@@ -798,17 +879,14 @@ export const makeRegistry = (place: Place, facts: Facts = noFacts, inputs: Input
         }),
       );
 
-    /** The caller's start of its name: none for a raw run call, whose name is its program's and is in no table. */
-    const lookup = (caller: Caller): Entry | undefined =>
-      Schema.is(Name)(caller.name) ? table.get(caller.name) : undefined;
-
     /**
      * Binds a monitor to the live pid of `name`, for the caller's start of its name, or, with no live pid, puts `noproc` in the caller's mailbox
      * at once. A caller with no name in the table, a raw run call, or whose program cannot read a down message dies here, where the mistake is.
      */
-    const monitor = (name: Name, options: MonitorOptions): Effect.Effect<Ref> =>
+    const monitor = (observed: Observed, options: MonitorOptions): Effect.Effect<Ref> =>
       locked(
         Effect.gen(function* () {
+          const name = typeof observed === "string" ? observed : observed.name;
           const first = watches.get(options);
 
           if (first !== undefined) {
@@ -838,7 +916,10 @@ export const makeRegistry = (place: Place, facts: Facts = noFacts, inputs: Input
 
           watches.set(options, ref);
 
-          if (target?.life._tag === "live") {
+          if (
+            target?.life._tag === "live" &&
+            (typeof observed === "string" || observed.pid === target.life.pid)
+          ) {
             monitors.add(ref, name, target.life.pid, watcher);
           } else {
             yield* noproc(watcher, ref, name);
@@ -865,7 +946,12 @@ export const makeRegistry = (place: Place, facts: Facts = noFacts, inputs: Input
       );
 
     /** One try of a send, under the lock: the first answer of its caller and id, a wait on a `down` name, or a new answer, kept. */
-    const trySend = (name: Name, message: unknown, options: CallOptions): Effect.Effect<Tried> =>
+    const trySend = (
+      name: Name,
+      message: unknown,
+      options: CallOptions,
+      expected?: Entry,
+    ): Effect.Effect<Tried> =>
       locked(
         Effect.gen(function* () {
           const first = sends.get(options);
@@ -876,14 +962,17 @@ export const makeRegistry = (place: Place, facts: Facts = noFacts, inputs: Input
 
           const entry = table.get(name);
 
-          if (entry?.life._tag === "down") {
-            return { _tag: "wait", until: entry.life.answered } as const;
+          const matches = expected === undefined || entry === expected;
+          if (matches && entry?.life._tag === "down") {
+            return { _tag: "wait", entry, until: entry.life.answered } as const;
           }
 
           const owed = entry?.life._tag === "live" || entry?.life._tag === "restarting";
           // A mailbox already ended, by `terminateChild`, takes nothing.
           const offered =
             entry !== undefined &&
+            matches &&
+            !entry.closed &&
             owed &&
             (yield* Queue.offer(entry.mailbox, wrapped(message, {})));
           const exit: Exit.Exit<void, NoProcess> = offered
@@ -900,11 +989,12 @@ export const makeRegistry = (place: Place, facts: Facts = noFacts, inputs: Input
       name: Name,
       message: unknown,
       options: CallOptions,
+      expected?: Entry,
     ): Effect.Effect<void, NoProcess> =>
-      Effect.flatMap(trySend(name, message, options), (tried) =>
+      Effect.flatMap(trySend(name, message, options, expected), (tried) =>
         tried._tag === "answered"
           ? tried.exit
-          : Effect.andThen(Deferred.await(tried.until), send(name, message, options)),
+          : Effect.andThen(Deferred.await(tried.until), send(name, message, options, tried.entry)),
       );
 
     const lastExit = (name: Name): Exited | undefined => {

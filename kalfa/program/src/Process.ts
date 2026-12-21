@@ -98,6 +98,10 @@ export type ChildSpec<P extends Startable> = {
   readonly name: Name;
   readonly program: P;
   readonly shutdown?: Duration.Input;
+  /** A flow owns its steps through restarts. Root keeps its children even after restart exhaustion. */
+  readonly role?: "flow" | "root";
+  readonly room?: string;
+  readonly version?: string;
 } & ([ArgsOf<P>] extends [never] ? { readonly args?: never } : { readonly args: ArgsOf<P> });
 
 /**
@@ -159,7 +163,10 @@ export class Process extends Context.Service<
      * Queues one shutdown Exit for a live child that traps exits, then closes the child's input in all cases.
      * Kills the child if its shutdown time runs out. Answers once it has ended.
      */
-    readonly terminateChild: (name: Name, options: CallOptions) => Effect.Effect<void, NotChild>;
+    readonly terminateChild: (
+      name: schemas.Target,
+      options: CallOptions,
+    ) => Effect.Effect<void, NotChild>;
     /** The live pid, place and program of a name, or none. */
     readonly whereis: (name: Name) => Effect.Effect<Option.Option<Where>>;
     /**
@@ -188,7 +195,7 @@ export class Process extends Context.Service<
      * Watches the live pid of a name for the caller, a process that lists `Process.Down`: when that pid ends, the caller gets one down message
      * with the answered ref; with no live pid, it gets `noproc` at once. A caller that cannot read a down message dies here.
      */
-    readonly monitor: (name: Name, options: MonitorOptions) => Effect.Effect<Ref>;
+    readonly monitor: (name: schemas.Observed, options: MonitorOptions) => Effect.Effect<Ref>;
     /** Stops the caller's monitor, so its down message never comes. One that fired or never was does nothing; another's is a defect. */
     readonly demonitor: (ref: Ref, options: { readonly caller: Caller }) => Effect.Effect<void>;
   }
@@ -198,6 +205,8 @@ export class Process extends Context.Service<
    * `/`, as `tracker:1`, `ada/scout` and `ada/scout/helper`.
    */
   static readonly Name = schemas.Name;
+  /** The id a process keeps through every restart. */
+  static readonly Id = schemas.Id;
   /** Schema for a pid: one life's id, new each time a process starts or starts again. */
   static readonly Pid = schemas.Pid;
   /** Schema for a place: where a process runs. The app's layer names it; no program reads its own. */
@@ -261,8 +270,37 @@ export class Process extends Context.Service<
         ).pipe(Effect.provideService(InTool, true)),
     })({ name: child.name, program: runnableOf(child.program).parts.name });
 
+  /** Start a flow's steps in order. On failure unwind exactly this attempt's acquisitions. */
+  static readonly startChildren = <const P extends readonly Startable[]>(children: {
+    readonly [K in keyof P]: ChildSpec<P[K]>;
+  }): Effect.Effect<
+    Option.Option<ReadonlyArray<{ name: Name; id: schemas.Id }>>,
+    never,
+    Process | Journal | RequirementsOf<P[number]>
+  > =>
+    Effect.gen(function* () {
+      const service = yield* Process;
+      const acquired: Array<{ name: Name; id: schemas.Id }> = [];
+      for (const child of children) {
+        const answer = yield* Process.startChild(child);
+        if (answer._tag !== "started") break;
+        acquired.push({ name: child.name, id: answer.id });
+      }
+      let ready = acquired.length === children.length;
+      for (const target of acquired) {
+        if (!ready) break;
+        const live = yield* service.whereis(target.name);
+        ready = Option.isSome(live) && live.value.id === target.id;
+      }
+      if (ready) return Option.some(acquired);
+      for (const target of acquired.toReversed()) {
+        yield* Process.terminateChild(target).pipe(Effect.catchTag("NotChild", () => Effect.void));
+      }
+      return Option.none();
+    });
+
   /** Inside a step: ends the step's own child, as a tool. */
-  static readonly terminateChild = (name: Name): Effect.Effect<void, NotChild, Process> =>
+  static readonly terminateChild = (name: schemas.Target): Effect.Effect<void, NotChild, Process> =>
     terminateTool(name);
 
   /** Inside a step: the live pid, place and program of a name, as a tool, so a step run again reads what its first run read. */
@@ -303,7 +341,8 @@ export class Process extends Context.Service<
     })(name);
 
   /** Inside a step: watches a name's live pid, as a tool, so a step run again gets the first ref and makes no second monitor. */
-  static readonly monitor = (name: Name): Effect.Effect<Ref, never, Process> => monitorTool(name);
+  static readonly monitor = (name: schemas.Observed): Effect.Effect<Ref, never, Process> =>
+    monitorTool(name);
 
   /** Inside a step: stops the step's own monitor, as a tool. */
   static readonly demonitor = (ref: Ref): Effect.Effect<void, never, Process> => demonitorTool(ref);
@@ -341,7 +380,12 @@ export const serviceOver = (
       terminateChild: (name, call) =>
         registry
           .terminate(name, call)
-          .pipe(traced("program.terminateChild", attributesOf(name, call.caller))),
+          .pipe(
+            traced(
+              "program.terminateChild",
+              attributesOf(typeof name === "string" ? name : name.name, call.caller),
+            ),
+          ),
       whereis: (name) =>
         whereis(name).pipe(traced("program.whereis", attributesOf(name, undefined))),
       link: (name, caller) =>
@@ -360,7 +404,10 @@ export const serviceOver = (
       monitor: (name, call) =>
         registry.monitor(name, call).pipe(
           Effect.tap((ref) => Effect.annotateCurrentSpan("kalfa.program.ref", ref)),
-          traced("program.monitor", monitorAttributes(call.caller, name)),
+          traced(
+            "program.monitor",
+            monitorAttributes(call.caller, typeof name === "string" ? name : name.name),
+          ),
         ),
       demonitor: (ref, call) =>
         registry.demonitor(ref, call).pipe(
@@ -386,7 +433,7 @@ const callerOf: Effect.Effect<Caller> = Effect.contextWith((context: Context.Con
 });
 
 const terminateTool = Tool.make("program.terminateChild", {
-  parameters: schemas.Name,
+  parameters: schemas.Target,
   error: schemas.NotChild,
   execute: (name, key) =>
     Effect.flatMap(callerOf, (caller) =>
@@ -412,7 +459,7 @@ const exitTool = Tool.make("program.exit", {
 });
 
 const monitorTool = Tool.make("program.monitor", {
-  parameters: schemas.Name,
+  parameters: schemas.Observed,
   success: schemas.Ref,
   execute: (name, key) =>
     Effect.flatMap(callerOf, (caller) =>

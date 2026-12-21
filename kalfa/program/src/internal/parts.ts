@@ -1,4 +1,4 @@
-import { type Effect, type Result, Schema } from "effect";
+import { Effect, type Result, Schema } from "effect";
 
 import type { Fields, InvalidProgram } from "./declaration.ts";
 import type { Start } from "./process.ts";
@@ -90,3 +90,26 @@ export const messagesOf = (parts: Parts) => {
       Schema.decodeUnknownEffect(codec)(json),
   };
 };
+
+/** Freeze the start's wire value before admission. Init and every restart see only the round trip. */
+export const snapshot = Effect.fnUntraced(function* (
+  parts: Parts,
+  child: { readonly args?: unknown },
+) {
+  const supplied = Object.hasOwn(child, "args");
+  if (parts.checkArgs !== undefined)
+    yield* Effect.fromResult(parts.checkArgs(child.args, supplied ? 1 : 0));
+  if (parts.args === undefined) {
+    if (supplied) return yield* Effect.die(new TypeError("unexpected arguments"));
+    return { value: undefined, fields: {} };
+  }
+  if (!supplied) return yield* Effect.die(new TypeError("missing arguments"));
+  const codec = Schema.toCodecJson(parts.args);
+  const encoded = yield* Schema.encodeUnknownEffect(codec, { onExcessProperty: "error" })(
+    child.args,
+  );
+  const json = yield* Schema.decodeUnknownEffect(Schema.Json)(encoded);
+  const args = structuredClone(json);
+  const value = yield* Schema.decodeUnknownEffect(codec)(structuredClone(args));
+  return { value, fields: { args } };
+});
