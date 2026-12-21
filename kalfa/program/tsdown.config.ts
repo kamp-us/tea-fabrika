@@ -17,6 +17,8 @@ export default defineConfig({
     index: "src/index.ts",
     memory: "src/SupervisorMemory.ts",
     mcp: "src/mcp/index.ts",
+    pipe: "src/stdio/pipe.ts",
+    stdio: "src/stdio/index.ts",
     ledger: "src/ledger.ts",
     view: "src/view.ts",
     cloudflare: "src/cloudflare/index.ts",

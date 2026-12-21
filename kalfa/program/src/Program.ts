@@ -107,6 +107,7 @@ export const retryWhile = <A, B extends A>(
     Effect.orDie,
   );
 
+export { Clock, DateTime, Duration } from "effect";
 export { emit } from "./internal/step.ts";
 export { Service } from "effect/Context";
 export { Follow, FollowReply, FollowRequest } from "./internal/observation.ts";

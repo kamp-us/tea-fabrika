@@ -8,6 +8,34 @@
         "name": "@effect/language-service",
         "overrides": [
           {
+            "include": ["src/stdio/pipe.ts"],
+            "options": {
+              "allowedUnstableApis": [
+                "@effect/platform-node-shared/NodeSocket#makeNet",
+                "@effect/platform-node/NodeStdio#layer"
+              ]
+            }
+          },
+          {
+            "include": ["src/stdio/serve.ts"],
+            "options": {
+              "allowedUnstableApis": [
+                "effect/ai/McpProtocol#v2025_11_25",
+                "effect/ai/McpServer#layerStdio",
+                "@effect/platform-node-shared/NodeSocketServer#make",
+                "effect/FileSystem#FileSystem",
+                "effect/Path#Path",
+                "effect/PlatformError#PlatformError",
+                "effect/Stdio#Stdio",
+                "effect/Stdio#make",
+                "effect/socket/Socket#Socket",
+                "effect/socket/Socket#SocketError",
+                "effect/socket/Socket#Writer",
+                "effect/socket/Socket#readerBytes"
+              ]
+            }
+          },
+          {
             "include": ["src/mcp/index.ts", "src/mcp/schemas.ts", "src/mcp/Server.test-support.ts"],
             "options": {
               "allowedUnstableApis": [
