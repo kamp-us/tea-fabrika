@@ -45,7 +45,7 @@ it.effect.prop(
     Effect.gen(function* () {
       const actsFor = HumanId.make(word);
       const window = { _tag: "window", key: first.key, actsFor } as const;
-      const computer = { _tag: "hands", key: second.key, actsFor } as const;
+      const computer = { _tag: "computer", key: second.key, actsFor } as const;
       const command = {
         _tag: "command",
         key: author.key,
@@ -81,9 +81,7 @@ it.effect.prop(
         lists.map((list) => ({
           identity: {
             _tag: "stamped",
-            senders: list.map((sender) =>
-              sender._tag === "hands" ? { ...sender, _tag: "computer" } : sender,
-            ),
+            senders: list,
           },
         })),
       );

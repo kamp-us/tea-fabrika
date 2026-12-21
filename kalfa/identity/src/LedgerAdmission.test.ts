@@ -602,6 +602,7 @@ it.effect.prop(
         const [answer, next] = doorStep(held, value);
 
         if (answer === "kept" && value.sentBy !== undefined) {
+          if (value.sentBy._tag === "hands") return expect.fail("a fresh stamp");
           const bare = new Kept({ signed: value.signed, keptAt: value.keptAt });
           const exit = yield* Effect.exit(
             rawAppend(remote, bare, { metadata: { identity: encodeSender(value.sentBy) } }),

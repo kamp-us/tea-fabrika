@@ -43,6 +43,7 @@ it.effect.prop(
 
         for (const value of walk.values) {
           yield* TestClock.setTime(value.keptAt);
+          if (value.sentBy?._tag === "hands") return expect.fail("a fresh stamp");
           yield* Effect.exit(first.submit(value.signed, value.sentBy));
         }
 
