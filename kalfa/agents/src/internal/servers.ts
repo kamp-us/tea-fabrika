@@ -14,7 +14,14 @@ const failed = () => new HarnessFailed({ operation: "start" });
 
 /** Compare the very same server values we send. Object keys have no order, arrays do. */
 export const snapshot = Effect.fnUntraced(function* (servers: Open["servers"]) {
-  const mcpServers = yield* Effect.try({ try: () => structuredClone([...servers]), catch: failed });
+  const mcpServers = yield* Effect.try({
+    try: () => {
+      // Cloning strips class prototypes, including any custom JSON representation.
+      Schema.decodeUnknownSync(Schema.Json)(servers);
+      return structuredClone([...servers]);
+    },
+    catch: failed,
+  });
   const text = yield* Schema.encodeUnknownEffect(wire)(mcpServers).pipe(Effect.mapError(failed));
   const digest = yield* Digest.Digest;
   const serversHash = yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(text));
