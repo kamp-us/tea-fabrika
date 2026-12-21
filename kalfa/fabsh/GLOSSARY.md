@@ -119,7 +119,7 @@ name is not an actor, and neither is a program or a room.
 _Avoid_: member, which is who joined a room (Rooms); subject, which holds a relation (Permissions); target, recipient
 
 **Name**:
-A label people type for an **actor** in a **flow** or at the top. A **room** scopes no names. A **step** may
+A label people type for an **actor** in a **flow** or at the top. A **room** scopes no actor names. A **step** may
 leave out `as`, starting an unnamed **process** that `@` cannot reach. A direct send or **edge** looks up the name
 once, when the **line** is read, and keeps the process's **id**.
 _Avoid_: address, handle, alias; id, which is what a process is (Program)
@@ -145,8 +145,9 @@ take `mention`.
 _Avoid_: tag, notify, highlight
 
 **`from` line**:
-A **line** that brings program or script names into scope from an explicit room. `from . use land, try_once`
-chooses the current room, and `from ~/bin use land` chooses another room. Every import starts with `from`.
+A **line** that brings direct program or script names into scope from an explicit room. In a script,
+`from . use edit, verify, push` chooses the script's own room, and `from ./work use build_change` chooses its child
+room. `from /packs/fabrika use land` chooses a room from the root. An import starts nothing and grants no access.
 _Avoid_: bare use, include, source
 
 **`use` line**:
@@ -180,13 +181,15 @@ _Avoid_: duration text, timestamp, deadline
 
 **`args` line**:
 The **line** where a **script** names every arg it takes, with its type inferred from uses (`args --ticket`)
-or taken from a program's declared arg (`args --ticket build.ticket`). The caller writes `--name value`
-or leaves the arg out to take a declared default.
+or taken from a program's declared arg (`args --ticket pickup.ticket`). An omitted arg takes a declared default,
+such as `--reviewMaxAge = @config.reviewMaxAge` which reads the project's setting once and saves its value and
+source (Configuration); an explicit arg skips the default read.
 _Avoid_: params, flags, options
 
 **`outputs` line**:
 The **Line** in a **Script** that declares every **ending** and the fields promised for that ending. The one final
-event emitted when the flow finishes carries the declared fields for that answer.
+event emitted when the flow finishes carries the declared fields for that answer, such as `done { commit }`
+with the merged commit (Source control).
 _Avoid_: results, return value, an event to wait for
 
 **fabsh word**:

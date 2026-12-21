@@ -66,10 +66,11 @@ words are ours. The client names no operation: each entry point declares the Git
 - **Plans and tickets.** A [plan](../../kalfa/fabrika/GLOSSARY.md) (Pipeline) lives in one or more comments on its ticket (Tracker).
 - **Evidence of a met criterion may be a landed change,** Delivery's word: Tracker reads that a change landed and
   never says patch set or verdict. A merged change request never closes a ticket by itself.
-- **Pin vs ref:** a pin (Packs) is the tag, branch or commit a remote pack's table asks for, written `ref`; a ref
-  (Source control) is a full name such as `refs/heads/main`.
-- **Pack vs app:** a pack (Packs) bundles programs and owns one setting group; an app (Configuration) owns all the
-  settings, and Fabrika is the one app.
+- **Pin vs ref:** in the [older Packs design](../../fabrika/packages/libfabrika/src/packs/GLOSSARY.md), a pin is
+  the tag, branch or commit a remote pack's table asks for, written `ref`. A ref (Source control) is a full name such
+  as `refs/heads/main`. Pack listing, pinning, locking and caching await the later loader.
+- **Pack vs app:** a [pack](../../kalfa/fabos/GLOSSARY.md) (kalfa OS) supplies a room of programs;
+  the project owns the settings used by those programs, under its app (Configuration).
 - **Assign, take and reserve.** Tracker assigns a ticket to a person or agent. Hands take a task (Dispatch).
   A flow [reserves the work it needs to do alone](../decisions/3681-a-flow-reserves-the-work-it-needs-to-do-alone.md)
   through the Fabrika pack. A reservation for landing a ticket still leaves it open to translation.
@@ -225,6 +226,8 @@ words are ours. The client names no operation: each entry point declares the Git
   holds on a project. Supplying an actor grants no permission.
 - **Duration and duration text.** A fabsh duration is a typed value such as `5min`. Configuration's duration text
   is a setting written as text, such as `5 minutes`.
+- **Program name vs actor name:** the program name (kalfa OS) belongs to a room and can be imported;
+  the actor name (fabsh) identifies an actor in a flow or at the top.
 - **Name vs id vs pid:** a name (fabsh) is the label people type for an actor; an id (Program) is what a process is,
   made once at a fresh start, kept across restarts and never used again; a pid (Program) is one life under it. Saved
   state and sends follow the id, and lifetime is dropped (3609). Program's Process name entry still says the name is
