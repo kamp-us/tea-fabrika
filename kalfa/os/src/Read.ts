@@ -68,6 +68,42 @@ export function access(
   });
 }
 
+export function proof(
+  {
+    view,
+    data,
+    joined,
+  }: Pick<Result.Result.Success<ReturnType<typeof access>>, "view" | "data" | "joined">,
+  room: string,
+  project: ProjectId,
+  computer: typeof Process.Place.Type,
+  readers: Read["readers"],
+) {
+  return Result.gen(function* () {
+    const path = view.route(room);
+    if (!Array.isArrayNonEmpty(path)) return yield* Result.fail(unavailable());
+    const prefix = layout();
+    let since: Position | undefined = prefix.view.rooms.has(room) ? joined : undefined;
+    // The route is stable by id. Replay only the tree and grants, retaining one prefix.
+    for (const row of data) {
+      yield* prefix.advance(row, project);
+      const ask = door(prefix.view, prefix.grants, readers);
+      if (!path.every((id) => Result.isSuccess(ask.check(id, "read")))) since = undefined;
+      else since ??= row.position;
+    }
+    if (since === undefined) return yield* Result.fail(unavailable());
+    const value = {
+      project,
+      computer,
+      room,
+      route: path,
+      readers: structuredClone(readers),
+      since: since > joined ? since : joined,
+    };
+    return value;
+  });
+}
+
 export function reader(
   ledger: Ledger["Service"],
   project: ProjectId,
@@ -90,26 +126,9 @@ export function reader(
       Effect.mapError((e) => (typeof target !== "string" && e.reason === "denied" ? ended() : e)),
     );
     const { room, entries, rooms } = shown;
-    const path = view.route(room);
-    if (!Array.isArrayNonEmpty(path)) return yield* unavailable();
-    const prefix = layout();
-    let since: Position | undefined = prefix.view.rooms.has(room) ? joined : undefined;
-    // The route is stable by id. Replay only the tree and grants, retaining one prefix.
-    for (const row of data) {
-      yield* Effect.fromResult(prefix.advance(row, project));
-      const ask = door(prefix.view, prefix.grants, readers);
-      if (!path.every((id) => Result.isSuccess(ask.check(id, "read")))) since = undefined;
-      else since ??= row.position;
-    }
-    if (since === undefined) return yield* unavailable();
-    const value = {
-      project,
-      computer,
-      room,
-      route: path,
-      readers: structuredClone(readers),
-      since: since > joined ? since : joined,
-    };
+    const value = yield* Effect.fromResult(
+      proof({ view, data, joined }, room, project, computer, readers),
+    );
     if (typeof target !== "string" && !Equal.equals(value, target)) return yield* ended();
     return { read: value, entries, rooms };
   });

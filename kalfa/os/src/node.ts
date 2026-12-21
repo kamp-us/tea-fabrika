@@ -72,7 +72,7 @@ const install = Effect.fnUntraced(function* <P extends Programs>(options: Instal
     ),
   );
   const services = Context.merge(yield* Effect.context<Scope.Scope | Needs<P>>(), provided);
-  const { sendFrom, submit, send, find, lookup } = commands(
+  const { sendFrom, submit, send, find, lookup, fabsh } = commands(
     runner,
     computer,
     senders,
@@ -128,6 +128,7 @@ const install = Effect.fnUntraced(function* <P extends Programs>(options: Instal
     submit,
     find,
     lookup,
+    fabsh,
     control: bound.forRunner(runner, root),
     whereis: processes.whereis,
   };
