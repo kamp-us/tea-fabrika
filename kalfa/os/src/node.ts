@@ -64,6 +64,9 @@ export interface Runner<P extends Programs> extends Omit<
 > {
   readonly posts: ReturnType<typeof projectPosts>["client"] | undefined;
   readonly availability: ReturnType<typeof roomHost>["availability"];
+  readonly inspect: (
+    target: typeof import("@kalfa/kernel").PauseTarget.Type,
+  ) => ReturnType<Effect.Success<ReturnType<typeof controls>>["inspect"]>;
   readonly control: ReturnType<Effect.Success<ReturnType<typeof controls>>["forRunner"]>;
   readonly gateway: ReturnType<typeof projectService> | undefined;
   readonly calls:
@@ -155,7 +158,18 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
         ).client
     : undefined;
   const { sendFrom, submit, send, find, lookup, step, follow, observer, fabsh, scripts, bind } =
-    commands(runner, computer, senders, rooms.programs, root, raw, rooms, undefined, posts);
+    commands(
+      runner,
+      computer,
+      senders,
+      rooms.programs,
+      root,
+      raw,
+      rooms,
+      rooms.executable,
+      posts,
+      bound,
+    );
   const services = Context.merge(
     Context.merge(
       Context.make(Scope.Scope, yield* Effect.scope),
@@ -277,6 +291,8 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
     fabsh,
     gateway: host ? projectService(host, runner, options.authorityHome) : undefined,
     availability: rooms.availability,
+    inspect: (target: typeof import("@kalfa/kernel").PauseTarget.Type) =>
+      bound.inspect(runner, root, target),
     control: bound.forRunner(runner, root),
     whereis: processes.whereis,
   };

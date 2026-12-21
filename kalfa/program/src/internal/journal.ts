@@ -5,6 +5,7 @@ import { Effect, type Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import type { Opened, OpenedTypeId } from "../Journal.ts";
+import type { Metadata } from "../Step.ts";
 import { logged, type Model } from "./machine.ts";
 import { claim, type Claim, owned } from "./owned.ts";
 
@@ -98,6 +99,35 @@ export const unfinished = (opened: Opened) =>
       const work = logged.command.safeParse(effect);
       if (work.success && work.data._tag === "step") return work.data.id;
     }
+  });
+
+/** Earlier timers kept only a ref and deadline. Follow successful steps back to their original delivery. */
+export function priorTimer(records: readonly { record: object }[], ref: string) {
+  const origins = new Map<string, Metadata | "init">();
+  for (const { record } of records) {
+    if (!("msg" in record)) continue;
+    const saved = logged.message.safeParse(record.msg);
+    if (!saved.success) return;
+    const msg = saved.data;
+    if (msg._tag !== "step_ok" && msg._tag !== "init_ok") continue;
+    const started = msg.value.timers?.started;
+    if (!started?.length) continue;
+    const { cmd } = msg;
+    const source =
+      cmd._tag === "init"
+        ? "init"
+        : (cmd.source ??
+          (cmd.id.startsWith("timer:") ? origins.get(cmd.id.slice(6)) : cmd.metadata));
+    if (source) for (const timer of started) origins.set(timer.ref, source);
+  }
+  return origins.get(ref);
+}
+
+export const timerOrigin = (opened: Opened, ref: string) =>
+  Effect.promise(async () => {
+    const store = storeFor(opened);
+    if (!isLoggedStore(store)) return;
+    return priorTimer((await store.readLog()).records, ref);
   });
 
 /** A fatal signal may finish the last applied answer, but must never run an owed command. */

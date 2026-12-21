@@ -28,6 +28,7 @@ import {
   type Registrations,
   type Starting,
 } from "./facts.ts";
+import { Guard, type GuardFor } from "./guard.ts";
 import { Monitors, noproc } from "./monitors.ts";
 import { hasArgs, runnableOf, snapshot } from "./parts.ts";
 import { runProcess } from "./process.ts";
@@ -387,6 +388,7 @@ export const makeRegistry = (
   installed?: ReadonlyMap<object, string | undefined>,
   holdOnExhaustion?: (name: Name) => boolean,
   installation?: Installation,
+  guardFor?: GuardFor,
 ) =>
   Effect.gen(function* () {
     const exclusive = installed !== undefined;
@@ -528,7 +530,11 @@ export const makeRegistry = (
       args: unknown,
       answer: Deferred.Deferred<StartAnswer>,
       link: Tracer.AnySpan | undefined,
-      saved?: { readonly registration: Saved; readonly gate: Deferred.Deferred<void> },
+      saved?: {
+        readonly registration: Saved;
+        readonly parked: Deferred.Deferred<void>;
+        readonly gate: Deferred.Deferred<void>;
+      },
     ) =>
       Effect.gen(function* () {
         const { parts, policy } = runnableOf(child.program);
@@ -930,6 +936,13 @@ export const makeRegistry = (
         const begin = saved === undefined ? Effect.void : Deferred.await(saved.gate);
         entry.fiber = yield* Effect.andThen(begin, Stream.runDrain(run)).pipe(
           Effect.provideService(Recipient, id),
+          Effect.provideService(
+            Guard,
+            guardFor?.(
+              { name: registration.process, id },
+              saved ? Deferred.succeed(saved.parked, undefined).pipe(Effect.asVoid) : Effect.void,
+            ),
+          ),
           Effect.onExit(settle),
           Effect.provideService(Writer, entry.build),
           // The fork takes the caller's context, set whole without its step's keys and its span, not merged onto it, so none of them
@@ -1048,6 +1061,8 @@ export const makeRegistry = (
                       buildOf(original?.child.program ?? child.program, installed, installation),
                     ),
                   );
+            if (decision._tag === "waiting")
+              return Effect.andThen(decision.wake, start(child, options));
             const launchable = pending.get(request);
             pending.delete(request);
             if (decision._tag !== "starting") {
@@ -1408,9 +1423,10 @@ export const makeRegistry = (
     // Reserve the whole table and ownership graph before any recovered step can call another process.
     const restore = Effect.fnUntraced(function* (saved: readonly Saved[]) {
       const gate = yield* Deferred.make<void>();
-      const waits: Effect.Effect<StartAnswer>[] = [];
+      const waits: Effect.Effect<unknown>[] = [];
       for (const item of saved) {
         const { start, program, args, owner } = item;
+        const parked = yield* Deferred.make<void>();
         const answer = yield* Deferred.make<StartAnswer>();
         yield* launch(
           { name: start.process, program },
@@ -1420,12 +1436,12 @@ export const makeRegistry = (
           args,
           answer,
           undefined,
-          { registration: item, gate },
+          { registration: item, gate, parked },
         );
         if (!item.held) {
           const wait = Deferred.await(answer);
           if (item.first === undefined) starts.set(start.request, wait);
-          waits.push(wait);
+          waits.push(guardFor ? Effect.raceFirst(wait, Deferred.await(parked)) : wait);
         }
       }
       yield* Deferred.succeed(gate, undefined);
