@@ -24,17 +24,23 @@ const unexpected = (): never => {
 const storageOf = (name: string) => {
   const rows = new Map<string, string>();
   let alarm: number | null = null;
+  const cut = { live: false, crash: false, badList: 0 };
   const kv: cf.SyncKvStorage = {
     get(key) {
       const value = rows.get(key);
       return value === undefined ? undefined : JSON.parse(value);
     },
     list({ prefix = "" } = {}) {
+      if (--cut.badList === 0) return [["hosted/broken", {}] as const];
       return [...rows]
         .filter(([k]) => k.startsWith(prefix))
         .map(([key, v]) => [key, JSON.parse(v)] as const);
     },
     put(key, value) {
+      if (cut.crash && Schema.is(Schema.Struct({ crash: Schema.JsonObject }))(value))
+        throw new Error("before staging");
+      if (cut.live && Schema.is(Schema.Struct({ _tag: Schema.Literal("live") }))(value))
+        throw new Error("cut before live");
       rows.set(key, JSON.stringify(value));
     },
     delete(key) {
@@ -87,7 +93,7 @@ const storageOf = (name: string) => {
       },
     },
   };
-  return { rows, state, alarm: () => alarm };
+  return { cut, rows, state, alarm: () => alarm };
 };
 
 export const started = (answer: typeof Process.StartAnswer.Type) => {
@@ -180,6 +186,8 @@ export const project = Effect.fnUntraced(function* (
     before: "",
     after: "",
     offline: false,
+    conflicts: 0,
+    bad: "",
     dispatch: false,
     lost: false,
   };
@@ -188,10 +196,24 @@ export const project = Effect.fnUntraced(function* (
     ...rpc,
     read: async (call) => {
       if (faults.offline) throw new Error("offline");
+      if (faults.bad && call.stream.startsWith(faults.bad + "/"))
+        return new ReadableStream({
+          start(c) {
+            c.enqueue(new TextEncoder().encode("bad\n"));
+            c.close();
+          },
+        });
       return rpc.read(call);
     },
     append: async (call) => {
       writes.push(call);
+      if (call.type === faults.bad) return {};
+      if (call.type === "shown" && faults.bad === "refusal")
+        return rpc.append({ ...call, expectedRevision: 99 });
+      if (call.type === "exited" && faults.conflicts > 0) {
+        faults.conflicts--;
+        await Effect.runPromise(fact({ _tag: "owed", pid: "stale" }));
+      }
       if (faults.before === call.type) throw new Error("cut before");
       if (faults.close && call.type === "started") {
         faults.close = false;
@@ -234,13 +256,17 @@ export const project = Effect.fnUntraced(function* (
   const objects = new Map<string, ReturnType<typeof build>>();
   const lookups: string[] = [];
   const history: string[] = [];
+  const current = (id: string) => {
+    const object = objects.get(id) ?? build(id);
+    objects.set(id, object);
+    return object;
+  };
   const runners = {
     getByName: (id: string) => {
       lookups.push(id);
       history.push("lookup:" + id);
       if (faults.dispatch) throw new Error("no object");
-      const object = objects.get(id) ?? build(id);
-      objects.set(id, object);
+      const object = current(id);
       return {
         start: async (ref: Parameters<typeof object.start>[0]) => {
           const result = await object.start(ref);
@@ -275,7 +301,7 @@ export const project = Effect.fnUntraced(function* (
       waker.wake({ reader: parked.get(s) ?? "missing", stream: s, revision: Revision.make(1) }),
     );
   const sleep = () => objects.clear();
-  const alarm = (id: string) => Effect.promise(async () => build(id).alarm());
+  const alarm = (id: string) => Effect.promise(async () => current(id).alarm());
   const row = (id: string) =>
     Schema.decodeUnknownSync(Schema.JsonObject)(storage(id).state.storage.kv.get("hosted/" + name));
   return {
@@ -297,6 +323,7 @@ export const project = Effect.fnUntraced(function* (
     mail,
     parked,
     writes,
+    boundary,
     faults,
     storage,
     build,
