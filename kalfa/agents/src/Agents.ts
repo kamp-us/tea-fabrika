@@ -1,24 +1,35 @@
-import { Context, Effect, Exit, Layer, Scope } from "effect";
+import { Context, Effect, Exit, Layer, Match, Option, Scope, Stream } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { ChildProcessSpawner } from "effect/process";
 
 import * as Client from "./internal/client.ts";
 import {
+  applyUpdate,
   type Ended,
   type Harness,
-  type HarnessFailed,
+  HarnessFailed,
   NoSession,
   type Open,
   type Permissions,
-  Session,
+  type Session,
+  startSession,
+  type Update,
   SessionId,
   UnknownHarness,
 } from "./values.ts";
 
+interface Input {
+  readonly text: string;
+}
+
 interface Live {
   readonly scope: Scope.Closeable;
   readonly permissions: Permissions;
-  readonly send: (text: string) => Effect.Effect<Ended, HarnessFailed>;
+  value: Session;
+  readonly send: (
+    text: string,
+    publish: (item: Update | Ended) => void,
+  ) => Stream.Stream<Update | Ended, NoSession | HarnessFailed>;
 }
 
 const make = Effect.fnUntraced(function* (rows: Readonly<Record<string, Harness>>) {
@@ -40,38 +51,63 @@ const make = Effect.fnUntraced(function* (rows: Readonly<Record<string, Harness>
             Scope.provide(scope),
           ),
         ).pipe(Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause))));
-        sessions.set(id, { scope, permissions, send });
-        return Session.make({ id, harness, folder });
+        const initial = startSession({ id, harness, folder });
+        sessions.set(id, { scope, permissions, send, value: initial });
+        yield* Scope.addFinalizer(
+          scope,
+          Effect.sync(() => sessions.delete(id)),
+        );
+        return initial;
       }),
     );
   });
 
-  const prompt = Effect.fn("agents.prompt")(function* (
-    id: SessionId,
-    { text }: { readonly text: string },
-  ) {
+  const session = Effect.fn("agents.session")(function* (id: SessionId) {
     const live = sessions.get(id);
     if (!live) return yield* new NoSession();
-    return yield* live.send(text);
+    return live.value;
+  });
+
+  const turn = (
+    id: SessionId,
+    { text }: Input,
+  ): Stream.Stream<Update | Ended, NoSession | HarnessFailed> =>
+    Stream.suspend(() => {
+      const live = sessions.get(id);
+      if (!live) return Stream.fail(new NoSession());
+      return live.send(text, (item) => {
+        live.value = applyUpdate(live.value, item);
+      });
+    });
+
+  const prompt = Effect.fn("agents.prompt")(function* (id: SessionId, input: Input) {
+    const last = yield* Stream.runLast(turn(id, input));
+    const missing = () => new HarnessFailed({ operation: "prompt" });
+    if (Option.isNone(last)) return yield* missing();
+    return yield* Match.valueTags(last.value, { ended: Effect.succeed, update: missing });
   });
 
   const close = Effect.fn("agents.close")(function* (id: SessionId) {
     const live = sessions.get(id);
     if (!live) return;
-    sessions.delete(id);
     yield* Scope.close(live.scope, Exit.void);
   }, Effect.uninterruptible);
 
-  return { open, prompt, close };
+  return { open, session, turn, prompt, close };
 });
 
 export class Agents extends Context.Service<
   Agents,
   {
     readonly open: (value: Open) => Effect.Effect<Session, UnknownHarness | HarnessFailed>;
+    readonly session: (id: SessionId) => Effect.Effect<Session, NoSession>;
+    readonly turn: (
+      id: SessionId,
+      input: Input,
+    ) => Stream.Stream<Update | Ended, NoSession | HarnessFailed>;
     readonly prompt: (
       id: SessionId,
-      turn: { readonly text: string },
+      turn: Input,
     ) => Effect.Effect<Ended, NoSession | HarnessFailed>;
     readonly close: (id: SessionId) => Effect.Effect<void>;
   }

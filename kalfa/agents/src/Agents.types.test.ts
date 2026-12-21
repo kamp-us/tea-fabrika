@@ -1,10 +1,13 @@
-import type { McpServer } from "@agentclientprotocol/sdk";
+import type { McpServer, SessionUpdate } from "@agentclientprotocol/sdk";
 import { expectTypeOf, it } from "@effect/vitest";
-import type { Duration, Effect, Layer, Scope } from "effect";
+import type { Duration, Effect, Layer, Scope, Stream } from "effect";
 import type { ChildProcessSpawner } from "effect/process";
 
 import type {
   Agents,
+  applyUpdate,
+  startSession,
+  Update,
   Ended,
   Harness,
   HarnessFailed,
@@ -29,6 +32,12 @@ const contract = (service: Agents["Service"]) => {
   type Count = { readonly input: number; readonly output: number; readonly cached: number | null };
   expectTypeOf<SessionId>().not.toMatchTypeOf<TurnId>();
   expectTypeOf<Session>().toEqualTypeOf<{
+    readonly usage: {
+      readonly used: number;
+      readonly size: number;
+      readonly cost: { readonly amount: number; readonly currency: string } | null;
+    } | null;
+    readonly last: Ended | null;
     readonly id: SessionId;
     readonly harness: string;
     readonly folder: string;
@@ -57,6 +66,26 @@ const contract = (service: Agents["Service"]) => {
   >();
   expectTypeOf(service.open).toEqualTypeOf<
     (value: Input) => Effect.Effect<Session, UnknownHarness | HarnessFailed>
+  >();
+  expectTypeOf<Update>().toEqualTypeOf<{
+    readonly _tag: "update";
+    readonly turn: TurnId;
+    readonly update: SessionUpdate;
+  }>();
+  expectTypeOf<typeof startSession>().toEqualTypeOf<
+    (opened: Pick<Session, "id" | "harness" | "folder">) => Session
+  >();
+  expectTypeOf<typeof applyUpdate>().toEqualTypeOf<
+    (session: Session, item: Update | Ended) => Session
+  >();
+  expectTypeOf(service.turn).toEqualTypeOf<
+    (
+      id: SessionId,
+      input: { readonly text: string },
+    ) => Stream.Stream<Update | Ended, NoSession | HarnessFailed>
+  >();
+  expectTypeOf(service.session).toEqualTypeOf<
+    (id: SessionId) => Effect.Effect<Session, NoSession>
   >();
   expectTypeOf(service.prompt).toEqualTypeOf<
     (

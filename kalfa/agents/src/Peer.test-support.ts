@@ -1,3 +1,4 @@
+import type { SessionUpdate } from "@agentclientprotocol/sdk";
 import { Deferred, Duration, Effect, Layer, Schema } from "effect";
 import { ChildProcessSpawner } from "effect/process";
 
@@ -87,10 +88,24 @@ const Request = Schema.fromJsonString(
   }),
 );
 
-type Reply = object | "reject" | "eof" | "wait";
+type Reply = object | "reject" | "eof";
+interface Wire {
+  notify(update: SessionUpdate, sessionId?: string): void;
+  respond(reply: Reply): void;
+}
+type Exchange = (wire: Wire) => void;
+
+/** The reader controls when each notification and the final response arrive. */
+export const hold = () => {
+  const pending = Deferred.makeUnsafe<Wire>();
+  const receive: Exchange = (wire) => {
+    Deferred.doneUnsafe(pending, Effect.succeed(wire));
+  };
+  return { receive, wire: Deferred.await(pending) };
+};
 
 /** Observe the wire independently. Every open gets its own reader, even for identical remote ids. */
-export const peer = (n: number, replies: ReadonlyArray<Reply> = []) => {
+export const peer = (n: number, replies: ReadonlyArray<Reply | "wait" | Exchange> = []) => {
   const calls: Array<{ method: string; params: unknown }> = [];
   const started: string[] = [];
   const released: string[] = [];
@@ -122,18 +137,25 @@ export const peer = (n: number, replies: ReadonlyArray<Reply> = []) => {
           );
           calls.push({ method, params });
           const reply = replies[index++] ?? "reject";
-          if (reply === "eof") return reader.close();
           if (reply === "wait") {
             Deferred.doneUnsafe(waiting, Effect.void);
             return;
           }
-          const result =
-            reply === "reject"
-              ? { error: { code: -32603, message: `failure-${n}` } }
-              : { result: reply };
-          return reader.enqueue(
-            new TextEncoder().encode(JSON.stringify({ jsonrpc: "2.0", id, ...result }) + "\n"),
-          );
+          const send = (frame: object) =>
+            reader.enqueue(
+              new TextEncoder().encode(JSON.stringify({ jsonrpc: "2.0", ...frame }) + "\n"),
+            );
+          const respond = (result: Reply) => {
+            if (result === "eof") return reader.close();
+            if (result === "reject") send({ id, error: { code: -32603, message: `failure-${n}` } });
+            else send({ id, result });
+          };
+          if (typeof reply !== "function") return respond(reply);
+          reply({
+            respond,
+            notify: (update: SessionUpdate, sessionId = remote) =>
+              send({ method: "session/update", params: { sessionId, update } }),
+          });
         },
       });
 
