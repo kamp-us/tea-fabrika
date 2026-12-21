@@ -284,6 +284,83 @@ it.effect.prop(
 );
 
 it.effect.prop(
+  "M4 property: draft 2020-12 checks schema positions and resolves references without reading examples as schemas",
+  { draw: draws },
+  ({ draw }) =>
+    Effect.gen(function* () {
+      const { caller } = host(draw);
+      const declaration = (keywords: Record<string, unknown>) => {
+        const body = Schema.String.check(
+          Schema.makeFilter(() => true, { toJsonSchema: () => keywords }),
+        ).annotate(described);
+        return Program.make(draw.name, { ...base, inputs: { [draw.tag]: body } });
+      };
+      for (const malformed of [
+        { $dynamicRef: 7 },
+        { deprecated: "yes" },
+        { examples: 42 },
+        { $dynamicRef: "#missing" },
+        { $ref: "invalid ref" },
+        { $ref: "#/properties/nope" },
+        { $id: "entry#fragment" },
+        { $id: "bad%escape" },
+        { $schema: "relative" },
+        { $vocabulary: { relative: true } },
+        { $vocabulary: { "urn:test": draw.line } },
+        { $anchor: "7" + draw.name },
+        { $dynamicAnchor: "bad/name" },
+        { $comment: draw.line },
+        { title: false },
+        { allOf: [{ description: draw.line }] },
+        { readOnly: draw.text },
+        { writeOnly: {} },
+        { contentMediaType: false },
+        { contentEncoding: draw.line },
+        { contentSchema: { examples: false } },
+        { format: draw.line },
+        { pattern: "[" },
+        { patternProperties: { "[": true } },
+        { type: ["string", "string"] },
+        { unevaluatedProperties: { default: true, title: draw.line } },
+        { definitions: { old: { $recursiveRef: false } } },
+        { dependencies: { a: [draw.line] } },
+        { $recursiveAnchor: false },
+        Object.fromEntries([["then", { deprecated: draw.line }]]),
+      ]) {
+        yield* rejected(declaration(malformed), caller, draw.tag, "no_json_schema");
+      }
+      const valid = declaration({
+        $schema: "https://json-schema.org/draft/2020-12/schema",
+        $id: "input.json",
+        $vocabulary: { "urn:example:terms": false },
+        $defs: {
+          "name/part": { type: "string", $anchor: "word", $dynamicAnchor: "label" },
+          embedded: { $id: "./types/item.json", type: "string" },
+        },
+        allOf: [
+          { $dynamicRef: "#label" },
+          { $ref: "#word" },
+          { $ref: "#/%24defs/name~1part" },
+          { $ref: "types/item.json" },
+          { type: ["string", "null"] },
+        ],
+        examples: [{ $dynamicRef: 7 }, draw.text],
+        default: { deprecated: "yes" },
+        deprecated: false,
+        writeOnly: true,
+        readOnly: false,
+        title: draw.text,
+        contentEncoding: "base64",
+        contentMediaType: "text/plain",
+      });
+      const client = yield* connect(yield* ProgramMcp.server(valid, caller));
+      expect((yield* client.listTools()).tools.map((t) => t.name)).toEqual([draw.tag]);
+      answer(yield* client.callTool({ name: draw.tag, arguments: { data: draw.text } }), taken);
+    }).pipe(Effect.scoped),
+  runs,
+);
+
+it.effect.prop(
   "M5 property: hand off the decoded message and only the two optional trace ids",
   { draw: draws },
   ({ draw }) =>
