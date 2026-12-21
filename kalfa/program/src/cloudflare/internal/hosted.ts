@@ -58,6 +58,7 @@ export const Row = Schema.Union([
   Schema.TaggedStruct("live", {
     ...Common,
     crash: Schema.optionalKey(RegisteredExit),
+    waiting: Schema.optionalKey(Schema.Boolean),
     recover: Schema.optionalKey(Schema.Literal(true)),
     // A replay can confirm a timer or local answer that has no inbox entry to catch up.
     pending: Schema.optionalKey(OutputEntry),

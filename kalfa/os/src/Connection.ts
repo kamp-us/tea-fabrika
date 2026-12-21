@@ -1,20 +1,43 @@
 import { ProjectId, Sender, SignIn, type Signer } from "@kalfa/identity";
 import * as Identity from "@kalfa/identity/ledger";
-import { Format, Transport } from "@kalfa/transport";
-import { type Duration, Effect, Equal, Fiber, Predicate, Queue, Schema, Semaphore } from "effect";
+import { ConnectWait, Format, Transport } from "@kalfa/transport";
+import {
+  type Duration,
+  Effect,
+  Equal,
+  Fiber,
+  Option,
+  Predicate,
+  Queue,
+  Schema,
+  Semaphore,
+} from "effect";
 import { Socket } from "effect/socket";
 
-import { Binding, type ProjectHost, Reply, Submission } from "./Gateway.ts";
+import { Binding, type ProjectHost, type Submission } from "./Gateway.ts";
 import type { Prepared } from "./Preparation.ts";
 import { access, ConnectionFailed, failed, strict, trust } from "./ProjectFile.ts";
+import { Operation, Outcome, Reply } from "./RoutingLedger.ts";
 
 const Challenge = Schema.Struct({ project: ProjectId, challenge: SignIn.Challenge });
 const Answer = Schema.TaggedUnion({ SignedIn: { binding: Binding }, Refused: {} });
 const versions = [1];
 const text = (frame: string | Uint8Array) =>
   typeof frame === "string" ? frame : new TextDecoder().decode(frame);
-const request = Schema.fromJsonString(Submission);
-const response = Schema.fromJsonString(Reply);
+const Exchange = Schema.Struct({ ref: Schema.NonEmptyString, op: Operation });
+const Response = Schema.Struct({ ...Exchange.fields, outcome: Outcome });
+const encode = (format: Format["Service"], method: string, value: Schema.Json) =>
+  format.write({ method, value, trace: Option.none() });
+const decode = Effect.fnUntraced(function* <A>(
+  format: Format["Service"],
+  method: string,
+  schema: Schema.Codec<A, unknown>,
+  frame: string,
+) {
+  const raw = yield* format.read(frame).pipe(Effect.mapError(trust));
+  if (raw.method !== method) return yield* trust();
+  return yield* Schema.decodeUnknownEffect(schema, strict)(raw.value).pipe(Effect.mapError(trust));
+});
 const temporary = failed("temporary");
 const transient = new Set([
   "ECONNREFUSED",
@@ -70,14 +93,12 @@ export const gateway = Effect.fnUntraced(
     const frames = yield* Transport.pingFrames;
     // One reader can answer pings while one worker waits for a target. The
     // client waits for each reply, so a full queue means an invalid pipeline.
-    const requests = yield* Queue.dropping<Submission>(1);
+    const format = yield* Format;
+    const requests = yield* Queue.dropping<typeof Exchange.Type>(1);
     const receive = Effect.fnUntraced(function* (value: string | Uint8Array) {
       const frame = text(value);
       if (frame === frames.ping) return yield* writer.write(frames.pong);
-      const submit = yield* Schema.decodeUnknownEffect(
-        request,
-        strict,
-      )(frame).pipe(Effect.mapError(access));
+      const submit = yield* decode(format, "call", Exchange, frame);
       if (!(yield* Queue.offer(requests, submit))) return yield* access();
     });
     const read = Effect.gen(function* () {
@@ -86,8 +107,9 @@ export const gateway = Effect.fnUntraced(
     });
     const respond = Effect.gen(function* () {
       for (;;) {
-        const outcome = yield* host.submit(answer.binding, yield* Queue.take(requests));
-        yield* writer.write(Schema.encodeSync(response)(outcome));
+        const request = yield* Queue.take(requests);
+        const outcome = yield* host.exchange(answer.binding, request.op);
+        yield* writer.write(yield* encode(format, "answerCall", { ...request, outcome }));
       }
     });
     return yield* Effect.raceFirst(read, respond);
@@ -120,16 +142,15 @@ export const connect = Effect.fnUntraced(
       !Equal.equals(binding.sender, expected)
     )
       return yield* trust();
-    const replies = yield* Queue.bounded<typeof Reply.Type, ConnectionFailed>(1);
+    const format = yield* Format;
+    const timeout = yield* ConnectWait;
+    const replies = yield* Queue.bounded<typeof Response.Type, ConnectionFailed>(1);
     const reader = yield* link.socket.reader;
     const writer = yield* link.socket.writer;
     const pump = Effect.gen(function* () {
       for (;;)
         for (const frame of yield* reader.pull) {
-          const reply = yield* Schema.decodeUnknownEffect(
-            response,
-            strict,
-          )(text(frame)).pipe(Effect.mapError(trust));
+          const reply = yield* decode(format, "answerCall", Response, text(frame));
           yield* Queue.offer(replies, reply);
         }
     }).pipe(
@@ -138,19 +159,36 @@ export const connect = Effect.fnUntraced(
     );
     const running = yield* Effect.forkScoped(pump);
     const permit = yield* Semaphore.make(1);
-    const submit = Effect.fnUntraced(
-      function* (value: Submission) {
-        const frame = yield* Schema.encodeEffect(
-          request,
+    const exchange = Effect.fnUntraced(
+      function* (value: Operation) {
+        const op = yield* Schema.decodeUnknownEffect(
+          Operation,
           strict,
         )(value).pipe(Effect.mapError(access));
-        yield* writer.write(frame).pipe(Effect.mapError(classify));
-        return yield* Queue.take(replies);
+        const ref = crypto.randomUUID();
+        const frame = yield* encode(format, "call", { ref, op }).pipe(Effect.mapError(access));
+        const attempt = writer
+          .write(frame)
+          .pipe(Effect.mapError(classify), Effect.andThen(Queue.take(replies)));
+        const reply = yield* op._tag === "submit"
+          ? attempt
+          : attempt.pipe(
+              Effect.timeoutOrElse({
+                duration: timeout,
+                orElse: () => Effect.fail(temporary()),
+              }),
+            );
+        if (reply.ref !== ref || !Equal.equals(reply.op, op)) return yield* trust();
+        return reply.outcome;
       },
       Effect.onInterrupt(() => writer.write(new Socket.CloseEvent(1000)).pipe(Effect.ignore)),
       permit.withPermit,
     );
-    return { binding, submit, serve: Fiber.join(running) };
+    const submit = Effect.fnUntraced(function* (request: Submission) {
+      const outcome = yield* exchange({ _tag: "submit", request });
+      return yield* Schema.decodeUnknownEffect(Reply, strict)(outcome).pipe(Effect.mapError(trust));
+    });
+    return { binding, submit, exchange, serve: Fiber.join(running) };
   },
   Effect.mapError(classify),
   Effect.provide(Format.layerJsonRpc),

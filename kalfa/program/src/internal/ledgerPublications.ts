@@ -1,13 +1,19 @@
 import { eventSourcedStore } from "@demlik/tea/persistence";
-import { type Entry, type Position, Revision, type Transaction } from "@kalfa/ledger";
-import { Effect, Equal, Match, Option, Result, Schema } from "effect";
+import {
+  type Entry,
+  type Position,
+  type RemoteLedger,
+  Revision,
+  type Transaction,
+} from "@kalfa/ledger";
+import { Effect, Equal, Match, Option, Result, Schema, Stream } from "effect";
 
 import type { Any } from "../Program.ts";
 import { DeliveryId, type Metadata } from "../Step.ts";
 import { isFinal } from "./declaration.ts";
 import * as facts from "./facts.ts";
 import { framed } from "./ledger.ts";
-import { factsIn, processesOf } from "./ledgerFacts.ts";
+import { factsIn, processesOf, unavailable } from "./ledgerFacts.ts";
 import { applySuccess, logged, type Input, type Model, Success } from "./machine.ts";
 import { viewOf } from "./owned.ts";
 import { given, runnableOf, type Parts } from "./parts.ts";
@@ -148,10 +154,12 @@ function matches({ cmd, value }: typeof Success.Type, next: Model) {
   );
 }
 
-// Copy one exact registration while the transaction is open. Decode the saved log outside it.
-function capture(tx: Pick<Transaction, "read">, name: Name, id: Id) {
+type Copy = (key: string) => readonly Entry[];
+
+// Capture one exact registration from a transaction or a bounded Ledger prefix.
+function capture(copy: Copy, name: Name, id: Id) {
   const stream = processesOf(name);
-  const entries = rows(tx, stream);
+  const entries = copy(stream);
   const history = factsIn(entries, name, stream, id);
   if (Result.isFailure(history)) return;
   const start = history.success.original;
@@ -165,7 +173,7 @@ function capture(tx: Pick<Transaction, "read">, name: Name, id: Id) {
   if (!ready) return;
   const exit = permanent(entries, id);
   const key = "journal/" + start.journal;
-  const all = rows(tx, key);
+  const all = copy(key);
   if (all[0]?.type !== "opened" || !all.every(framed)) return;
   const records = all.filter((row) => row.type !== "opened");
   const read = Effect.gen(function* () {
@@ -246,7 +254,7 @@ export function readStepPosition(
   id: Id,
   step: DeliveryId,
 ): Effect.Effect<Option.Option<Position>> {
-  const snapshot = capture(tx, name, id);
+  const snapshot = capture((stream) => rows(tx, stream), name, id);
   if (!snapshot) return Effect.succeedNone;
   return Effect.map(
     snapshot.read,
@@ -271,10 +279,66 @@ export function publications(
   );
 }
 
+type HostedSource = Source & { readonly owner: Id; readonly selection?: string };
+
+/** Fill each earlier stream through the last position already seen. A later write
+ * cannot move that boundary, even when a sibling keeps publishing. */
+export const hostedPublications = Effect.fnUntraced(function* (
+  ledger: RemoteLedger["Service"],
+  sources: readonly HostedSource[],
+) {
+  const streams = new Map<string, readonly Entry[]>();
+  for (const source of sources) {
+    for (const stream of [processesOf(source.name), "journal/" + source.name + "#" + source.id]) {
+      streams.set(
+        stream,
+        yield* unavailable(Stream.runCollect(ledger.read(stream, Revision.make(0)))),
+      );
+    }
+  }
+  const through = Math.max(
+    0,
+    ...Array.from(streams.values(), (entries) => entries.at(-1)?.position ?? 0),
+  );
+  for (const [stream, entries] of streams) {
+    const last = entries.at(-1);
+    if ((last?.position ?? 0) >= through) continue;
+    const rest = yield* unavailable(
+      Stream.runCollect(
+        ledger
+          .read(stream, last?.revision ?? Revision.make(0))
+          .pipe(Stream.takeWhile((e) => e.position <= through)),
+      ),
+    );
+    streams.set(stream, [...entries, ...rest]);
+  }
+  const events: Occurrence[] = [];
+  for (const source of sources) {
+    const snapshot = yield* project(
+      source,
+      (stream) => streams.get(stream) ?? [],
+      source.selection,
+    );
+    if (Option.isNone(snapshot)) return Option.none();
+    events.push(...snapshot.value.events);
+  }
+  return Option.some(events.sort((a, b) => a.position - b.position || a.index - b.index));
+});
+
 /** Validate a captured prefix. The host checks delivery evidence and selects only public fields. */
 export function observation(
   tx: Pick<Transaction, "read">,
   source: Source,
+  before?: Position,
+  follow = false,
+) {
+  return project(source, (stream) => rows(tx, stream), undefined, before, follow);
+}
+
+function project(
+  source: Source,
+  copy: Copy,
+  selection?: string,
   before?: Position,
   follow = false,
 ): Effect.Effect<
@@ -290,10 +354,14 @@ export function observation(
 > {
   const { name, id, owner, program, version } = source;
   const { parts } = runnableOf(program);
-  const snapshot = capture(tx, name, id);
+  const snapshot = capture(copy, name, id);
   if (!snapshot) return Effect.succeedNone;
   const { start, exit, read } = snapshot;
-  if (start.version !== version || start.program !== parts.name || start.parent?.id !== owner)
+  if (
+    start.version !== version ||
+    start.program !== (selection ?? parts.name) ||
+    start.parent?.id !== owner
+  )
     return Effect.succeedNone;
   return Effect.gen(function* () {
     const result = yield* read;

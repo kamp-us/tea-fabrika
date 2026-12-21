@@ -17,7 +17,7 @@ import {
 import { CryptoError, Mac, SecureRandom } from "effect/crypto";
 import type { Headers } from "effect/http";
 
-import { between, recordedRun, SEED } from "./GitHub.test-support.ts";
+import { between, endsInterrupted, recordedRun, SEED } from "./GitHub.test-support.ts";
 
 const signature = "X-Hub-Signature-256";
 const eventName = "X-GitHub-Event";
@@ -354,20 +354,21 @@ it.effect.prop(
 );
 
 it.effect(
-  "W4 scenario: a Mac interruption stays an interruption and the span completes without retaining it",
+  "W4 scenario: a Mac interruption stays an interruption and the span ends interrupted, keeping no cause",
   () =>
     Effect.gen(function* () {
       const body = bytes('{"zen":"valid"}');
       const headers = envelope(tagShape);
       const work = Webhook.verify(secret, { body, headers }, named);
       // A reported interrupt must not be caught as if it were a Mac error.
-      const reported = yield* work.pipe(
-        Effect.provide(standIn(() => Effect.failCause(Cause.interrupt(42)))),
-        Effect.exit,
+      const reported = yield* recordedRun(
+        work.pipe(Effect.provide(standIn(() => Effect.failCause(Cause.interrupt(42))))),
       );
-      assert(Exit.isFailure(reported));
-      expect(Cause.hasInterruptsOnly(reported.cause)).toBe(true);
-      expect(Cause.interruptors(reported.cause)).toEqual(new Set([42]));
+      assert(Exit.isFailure(reported.exit));
+      expect(Cause.hasInterruptsOnly(reported.exit.cause)).toBe(true);
+      expect(Cause.interruptors(reported.exit.cause)).toEqual(new Set([42]));
+      expect(reported.spans.map((span) => span.name)).toEqual(["github.webhook.verify"]);
+      endsInterrupted("the reported interruption's span", reported.spans[0], "");
 
       const started = yield* Deferred.make<void>();
       const canceled = yield* recordedRun(
@@ -389,10 +390,8 @@ it.effect(
       assert(Exit.isSuccess(canceled.exit));
       assert(Exit.isFailure(canceled.exit.value));
       expect(Cause.hasInterruptsOnly(canceled.exit.value.cause)).toBe(true);
-      const [span] = canceled.spans;
-      expect(canceled.spans).toHaveLength(1);
-      assert(span?.status._tag === "Ended");
-      expect(span.status.exit).toEqual(Exit.failCause(Cause.empty));
+      expect(canceled.spans.map((span) => span.name)).toEqual(["github.webhook.verify"]);
+      endsInterrupted("the interrupted check's span", canceled.spans[0], "");
     }),
 );
 

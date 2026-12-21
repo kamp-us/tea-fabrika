@@ -1,5 +1,5 @@
 import { Process, type Program } from "@kalfa/program";
-import { Result, Schema, SchemaAST } from "effect";
+import { Predicate, Result, Schema, SchemaAST } from "effect";
 
 import {
   Line,
@@ -10,7 +10,7 @@ import {
   type Start,
   type Text,
 } from "../Syntax.ts";
-import { type Field, inputFields } from "./fields.ts";
+import { declaredField, type Field, inputFields } from "./fields.ts";
 import { fault } from "./location.ts";
 
 export interface Slot {
@@ -54,6 +54,26 @@ export function unique(names: readonly Text[]) {
 export const get = (fields: Program.Declaration["args"] | undefined, key: string) =>
   fields && Object.hasOwn(fields, key) ? fields[key] : undefined;
 
+// Plain readonly arrays have a single repeated item. NonEmptyArray adds one required
+// copy of that same item. Fixed tuples must match in every position.
+function plain(ast: SchemaAST.Arrays) {
+  return (
+    !ast.isMutable &&
+    !ast.checks &&
+    !ast.annotations &&
+    !ast.encoding &&
+    !ast.encodingChecks &&
+    !ast.context
+  );
+}
+
+function listItem(ast: SchemaAST.Arrays) {
+  const item = ast.rest[0];
+  if (!item || ast.rest.length !== 1 || SchemaAST.isOptional(item)) return;
+  if (ast.elements.length === 0 || (ast.elements.length === 1 && ast.elements[0] === item))
+    return item;
+}
+
 // A matching label alone cannot establish a shared type or prove a refinement.
 function includes(target: SchemaAST.AST, source: SchemaAST.AST): boolean {
   if (target === source) return true;
@@ -63,6 +83,23 @@ function includes(target: SchemaAST.AST, source: SchemaAST.AST): boolean {
   if (target.checks || target.annotations?.identifier || target.annotations?.brands) return false;
   if (SchemaAST.isUnion(target)) return target.types.some((child) => includes(child, source));
   if (source.annotations?.identifier || source.annotations?.brands) return false;
+  if (SchemaAST.isArrays(target) && SchemaAST.isArrays(source)) {
+    if (!plain(source) || !plain(target)) return false;
+    if (!source.rest.length && !target.rest.length) {
+      return (
+        source.elements.length === target.elements.length &&
+        source.elements.every(
+          (item, i) =>
+            !SchemaAST.isOptional(item) &&
+            !SchemaAST.isOptional(target.elements[i]!) &&
+            includes(target.elements[i]!, item),
+        )
+      );
+    }
+    const from = listItem(source);
+    const to = listItem(target);
+    return !!from && !!to && source.elements.length >= target.elements.length && includes(to, from);
+  }
   if (SchemaAST.isObjects(target) && SchemaAST.isObjects(source)) {
     if (target.indexSignatures.length || source.indexSignatures.length) return false;
     return (
@@ -82,8 +119,35 @@ function includes(target: SchemaAST.AST, source: SchemaAST.AST): boolean {
     (SchemaAST.isBoolean(target) && SchemaAST.isBoolean(source))
   );
 }
+// Schema.brand keeps its underlying AST. Comparing just that AST would erase
+// the distinction between two branded items or lists.
+function needsIdentity(value: unknown): boolean {
+  if (!Schema.isSchema(value)) return false;
+  // TupleWithRest can have the same AST as Array while hiding its own item brand.
+  if ("rest" in value) return true;
+  if ("schema" in value && ("identifier" in value || needsIdentity(value.schema))) return true;
+  if ("value" in value && needsIdentity(value.value)) return true;
+  if (
+    "fields" in value &&
+    Predicate.isObject(value.fields) &&
+    Object.values(value.fields).some(needsIdentity)
+  )
+    return true;
+  if (
+    "cases" in value &&
+    Predicate.isObject(value.cases) &&
+    Object.values(value.cases).some(needsIdentity)
+  )
+    return true;
+  if ("members" in value && Array.isArray(value.members) && value.members.some(needsIdentity))
+    return true;
+  return "elements" in value && Array.isArray(value.elements) && value.elements.some(needsIdentity);
+}
 export const fits = (source: Field, target: Field) =>
-  includes(SchemaAST.toType(target.ast), SchemaAST.toType(source.ast));
+  source === target ||
+  (!needsIdentity(source) &&
+    !needsIdentity(target) &&
+    includes(SchemaAST.toType(target.ast), SchemaAST.toType(source.ast)));
 const ended = Schema.Struct({ reason: Process.ExitReason });
 function destination(slots: readonly Slot[], step: Text, input: Text) {
   const slot = slots.findIndex((s) => s.start.alias?.text === step.text);
@@ -100,7 +164,16 @@ function routesFor(schema: Field): readonly Fields[] | undefined {
     const fields = inputFields(schema);
     return fields ? [fields] : undefined;
   }
-  const variants = ast.types.map((t) => routesFor(Schema.make<Field>(t)));
+  const members: readonly unknown[] =
+    "members" in schema && Array.isArray(schema.members)
+      ? schema.members
+      : "cases" in schema && Predicate.isObject(schema.cases)
+        ? Object.values(schema.cases)
+        : [];
+  const variants = ast.types.map((t) => {
+    const original = members.find((member: unknown): member is Field => declaredField(member, t));
+    return routesFor(original ?? Schema.make<Field>(t));
+  });
   return variants.every((v) => v !== undefined) ? variants.flat() : undefined;
 }
 function cyclic(routes: readonly Route[]) {
