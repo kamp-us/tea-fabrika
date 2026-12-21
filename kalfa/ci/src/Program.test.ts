@@ -11,11 +11,11 @@ import { Tool } from "@kalfa/program";
 import { Array as Arr, DateTime, Effect, Exit, Option, Redacted, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
-import { eventually, toJob } from "./BuildHost.test-support.ts";
+import { eventually } from "./BuildHost.test-support.ts";
 import { failures } from "./CI.test-support.ts";
 import { ask, get, stored, trouble } from "./CI.world.test-support.ts";
 import { Build, BuildHost, CI, Errors, Slots } from "./index.ts";
-import { type Answer, draw, scene } from "./Program.test-support.ts";
+import { type Answer, draw, scene, WithoutFacts } from "./Program.test-support.ts";
 import { requestBuild, RequestBuild } from "./Program.ts";
 import { toRequest } from "./Slots.test-support.ts";
 
@@ -182,6 +182,13 @@ it.effect.prop(
             reason: { _tag: "Unreachable" },
           });
           yield* trouble({});
+          const missing = yield* first.read.pipe(
+            Effect.provideService(WithoutFacts, true),
+            Effect.flip,
+          );
+          expect(Schema.is(Errors.NoSuchBuild)(missing)).toBe(true);
+          expect(missing).toMatchObject({ build: first.build });
+          expect(r.answers).toEqual([]);
           expect(yield* first.read).toEqual(Option.none());
           const host = yield* BuildHost.BuildHost;
           yield* host.cancel(
@@ -189,12 +196,18 @@ it.effect.prop(
           );
           yield* ended(second.build);
           expect(yield* first.read).toEqual(Option.none());
-          const job = toJob(Arr.getUnsafe(r.names, 0));
-          yield* r.memory.end(first.build, { [job]: "failed" });
+          // Only the first job counts. Give the rest the opposite result so dropping them loses evidence.
+          const report = (counted: Build.JobVerdict, other: Build.JobVerdict) =>
+            Schema.decodeUnknownSync(Build.Report)(
+              Object.fromEntries(r.names.map((name, i) => [name, i === 0 ? counted : other])),
+            );
+          const failed = report("failed", "passed");
+          const passed = report("passed", "failed");
+          yield* r.memory.end(first.build, failed);
           yield* ended(first.build);
           yield* r.memory.end(third.build, {});
           yield* ended(third.build);
-          yield* r.memory.end(last.build, { [job]: "passed" });
+          yield* r.memory.end(last.build, passed);
           yield* ended(last.build);
           const before = yield* r.memory.calls;
           const facts = yield* stored;
@@ -211,6 +224,15 @@ it.effect.prop(
           expect(r.requests).toHaveLength(5);
           yield* r.open(answers, { callable: true });
           expect(r.answers).toEqual(answers);
+          expect(r.answers.map(({ result }) => result)).toMatchObject(
+            [
+              { _tag: "Canceled", canceler: "person" },
+              { _tag: "Failed", jobs: failed },
+              { _tag: "Failed", jobs: failed },
+              { _tag: "Failed", jobs: {} },
+              { _tag: "Passed", jobs: passed },
+            ].map((value) => ({ _tag: "success", value })),
+          );
         }),
       ),
     ),

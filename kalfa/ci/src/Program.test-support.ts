@@ -27,6 +27,11 @@ export type Answer = typeof RequestBuild.answer.Type;
 type Accepted = Parameters<Parameters<typeof layer>[0]>[0];
 type Failure = typeof RequestBuild.error.Type;
 
+// One read can see an empty ledger without losing the accepted build or changing other readers.
+export const WithoutFacts = Context.Reference<boolean>("@kalfa/ci/test/WithoutFacts", {
+  defaultValue: () => false,
+});
+
 export const draw = {
   texture: repeatTexture,
   delivery: text(ID_CHARS, 1, 220),
@@ -61,6 +66,10 @@ const setup = Effect.fnUntraced(function* ({ texture, long, delivery }: Draw) {
     RemoteLedger,
     RemoteLedger.of({
       ...ledger,
+      read: (...args) =>
+        Stream.unwrap(
+          Effect.map(WithoutFacts, (missing) => (missing ? Stream.empty : ledger.read(...args))),
+        ),
       append: (stream, id, entry, options) =>
         Effect.gen(function* () {
           if (entry.type === "Requested")

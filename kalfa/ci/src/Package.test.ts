@@ -100,3 +100,36 @@ it("P1 scenario: CI ships its entry points with GitHub and Program as optional p
     expect(existsSync(join(root, target)), `${target} is a file`).toBe(true);
   }
 });
+
+// The plain run guards the exact scope. The integration law exercises these imports through oxlint.
+it("B1 scenario: only the program entry has CI's import allowlist", () => {
+  const config: { readonly overrides: unknown } = JSON.parse(
+    readFileSync(join(root, ".oxlintrc.json"), "utf8"),
+  );
+  expect(config.overrides).toEqual([
+    {
+      files: ["src/Program.ts"],
+      rules: {
+        "no-restricted-imports": [
+          "error",
+          {
+            patterns: [
+              {
+                group: [
+                  "**",
+                  "!effect",
+                  "*/**",
+                  "!@kalfa/program",
+                  "@kalfa/program/**",
+                  "!./index.ts",
+                ],
+                caseSensitive: true,
+                message: expect.any(String),
+              },
+            ],
+          },
+        ],
+      },
+    },
+  ]);
+});
