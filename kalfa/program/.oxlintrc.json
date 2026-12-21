@@ -1,0 +1,39 @@
+{
+  "$schema": "../../node_modules/oxlint/configuration_schema.json",
+  "extends": ["../../.oxlintrc.json"],
+  "ignorePatterns": ["**/fixtures/**", "**/experiments/results/**", ".claude/**"],
+  "overrides": [
+    {
+      "files": [
+        "src/ExitAdmission.ts",
+        "src/internal/registration.ts",
+        "src/internal/signalEntry.ts"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [{ "name": "@kalfa/ledger", "allowTypeImports": true }],
+            "patterns": [
+              {
+                "group": [
+                  "**",
+                  "!effect",
+                  "!@kalfa/ledger",
+                  "@kalfa/ledger/**",
+                  "!./internal/**",
+                  "!./facts.ts",
+                  "!./schemas.ts",
+                  "!./streams.ts",
+                  "!./walk.ts"
+                ],
+                "caseSensitive": true,
+                "message": "The exit admission imports only local definitions, Effect and Ledger types."
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}
