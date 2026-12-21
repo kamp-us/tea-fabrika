@@ -12,7 +12,7 @@ import { ProgramVersion } from "./version.ts";
 type Submission = Parameters<LineHost["Service"]["prepare"]>[0];
 const direct = (path: string, name: string) => (path === "/" ? "" : path) + "/" + name;
 
-export const Source = Schema.Struct({
+const Source = Schema.Struct({
   room: Read.fields.room,
   name: Entry.fields.name,
   registration: Schema.NonEmptyString,
