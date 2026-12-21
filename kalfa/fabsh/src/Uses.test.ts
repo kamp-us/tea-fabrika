@@ -1,0 +1,551 @@
+import { expect, it } from "@effect/vitest";
+import { Program } from "@kalfa/program";
+import { Arbitrary, Context, Result, Schema } from "effect";
+
+import { inspectScript, rowOf, serves, type ScriptFile, type Use } from "./index.ts";
+import { checks, refusal, success } from "./Line.test-support.ts";
+
+const folder = "/packs/example";
+const blank = {
+  args: {},
+  inputs: {},
+  events: {},
+  outputs: {},
+  startup: { actions: [] },
+  needs: [],
+};
+const watch = {
+  role: "changes",
+  path: ["watch"],
+  operation: "watch_reviews",
+  version: "1",
+  input: Schema.Struct({ ticket: Schema.Int }),
+  answer: Schema.String,
+  events: { updated: Schema.Struct({ head: Schema.String }) },
+} as const;
+const apply = {
+  role: "board",
+  path: ["apply"],
+  operation: "apply",
+  version: "1",
+  input: Schema.String,
+  answer: Schema.Struct({}),
+  events: {},
+} as const;
+class Watch extends Context.Service<Watch, Program.Provider<typeof watch>>()("uses/watch") {}
+class Board extends Context.Service<Board, Program.Provider<typeof apply>>()("uses/board") {}
+
+const leaves = {
+  push: Program.make("push", { ...blank, needs: [{ service: Watch, contract: watch }] as const }),
+  sync: Program.make("sync", { ...blank, needs: [{ service: Board, contract: apply }] as const }),
+  both: Program.make("both", {
+    ...blank,
+    needs: [
+      { service: Watch, contract: watch },
+      { service: Board, contract: apply },
+    ] as const,
+  }),
+  listener: Program.make("listener", { ...blank, provides: [watch, apply] }),
+  other: Program.make("other", { ...blank, provides: [watch, apply] }),
+};
+type Leaf = keyof typeof leaves;
+type Selection = ScriptFile["programs"] extends ReadonlyMap<string, infer C> ? C : never;
+const select = (name: string, declaration: Program.Declaration, version = "1"): Selection => ({
+  declaration,
+  version,
+  room: "sample",
+  registration: folder + "/" + name,
+});
+const leaf = (name: Leaf) => select(name, leaves[name]);
+const host = (program: Leaf = "listener"): ScriptFile["actors"] =>
+  new Map(["changes", "board", "alt", "spare"].map((role) => [role, leaf(program)]));
+
+const file = (
+  name: string,
+  source: string,
+  programs: ReadonlyMap<string, Selection>,
+  actors = host(),
+): ScriptFile => ({
+  name,
+  source,
+  handle: { path: folder + "/" + name, revision: "r1" },
+  programs,
+  actors,
+});
+const nested = (script: ScriptFile) => {
+  const inspected = success(inspectScript(script));
+  return {
+    ...select(script.name, inspected.declaration, "v-" + script.name),
+    uses: inspected.uses,
+  };
+};
+const rows = (script: ScriptFile) => success(inspectScript(script)).uses.map(rowOf);
+const plain = Schema.decodeUnknownSync(Schema.Json);
+const at = (source: string, range: { start: number; end: number }) =>
+  source.slice(range.start, range.end).replace(/^@/u, "");
+
+/** Draws turn into choices one at a time, so a shrunk draw is a smaller tree. */
+const cursor = (draws: readonly number[]) => {
+  let next = 0;
+  return (count: number) => (draws[next++] ?? 0) % count;
+};
+const Draws = Arbitrary.schema(
+  Schema.Array(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 11 }))).check(
+    Schema.isMinLength(4),
+    Schema.isMaxLength(60),
+  ),
+);
+
+interface Built {
+  readonly script: ScriptFile;
+  /** The uses the binding rules give, worked out while the tree is drawn. */
+  readonly expected: ReadonlyArray<Use>;
+}
+const segment = (slot: number, step: string, selected: Selection) => ({
+  slot,
+  step,
+  program: selected.registration,
+  version: selected.version,
+});
+
+/** A script of one to three levels where each outstanding role is bound to an earlier step, renamed or left. */
+function build(pick: (count: number) => number, depth: number, name: string): Built {
+  const programs = new Map<string, Selection>();
+  const starts: string[] = [];
+  const own = new Set<string>();
+  const children: Use[] = [];
+  const provider = pick(2) === 1;
+  if (provider) {
+    programs.set("listener", leaf("listener"));
+    starts.push("listener as sandbox");
+  }
+  const count = 1 + pick(3);
+  for (let k = 0; k < count; k++) {
+    const slot = starts.length;
+    const alias = "c" + k;
+    let selected: Selection;
+    let inner: ReadonlyArray<Use>;
+    let program: string;
+    if (depth < 3 && pick(2) === 0) {
+      const child = build(pick, depth + 1, name + "_" + k);
+      program = child.script.name;
+      selected = nested(child.script);
+      inner = child.expected;
+    } else {
+      program = (["push", "sync", "both"] as const)[pick(3)]!;
+      selected = leaf(program as Leaf);
+      inner = Result.getOrThrow(Program.inspect(selected.declaration)).needs.map((contract) => ({
+        path: [],
+        role: contract.role,
+        requirement: { _tag: "operation", role: contract.role, contract: plain(contract) },
+        choice: { _tag: "outstanding" },
+      }));
+    }
+    programs.set(program, selected);
+    const step = segment(slot, alias, selected);
+    const prefixed = inner.map((use) => ({
+      ...use,
+      path: [step, ...use.path],
+      choice:
+        use.choice._tag === "step" ? { ...use.choice, at: [step, ...use.choice.at] } : use.choice,
+    }));
+    const roles = [
+      ...new Set(prefixed.filter((u) => u.choice._tag === "outstanding").map((u) => u.role)),
+    ];
+    const bindings: string[] = [];
+    const decided = new Map<string, Partial<Use>>();
+    for (const role of roles) {
+      const how = pick(3);
+      if (how === 1 && provider) {
+        bindings.push(role + ": @sandbox");
+        decided.set(role, { choice: { _tag: "step", at: [], step: "sandbox" } });
+      } else if (how === 2) {
+        own.add("alt");
+        bindings.push(role + ": @alt");
+        decided.set(role, { role: "alt" });
+      }
+    }
+    children.push(
+      ...prefixed.map((use) =>
+        use.choice._tag === "outstanding" ? { ...use, ...decided.get(use.role) } : use,
+      ),
+    );
+    starts.push(
+      program + (bindings.length ? " with { " + bindings.join(", ") + " }" : "") + " as " + alias,
+    );
+  }
+  const owned: Use[] = [...own].map((role) => ({
+    path: [],
+    role,
+    requirement: { _tag: "actor", role, program: folder + "/listener", version: "1" },
+    choice: { _tag: "outstanding" },
+  }));
+  const source = [
+    "from . use " + [...programs.keys()].join(", "),
+    ...[...own].map((role) => "use @" + role),
+    ...starts,
+  ].join("\n");
+  return { script: file(name, source, programs), expected: [...owned, ...children] };
+}
+
+it.prop(
+  "W1 a caller's with reaches only the child's outstanding uses, and a chosen use keeps its choice",
+  { draws: Draws },
+  ({ draws }) => {
+    const { script, expected } = build(cursor(draws), 1, "job");
+    expect(rows(script)).toEqual(expected);
+    // The child's own choices are unchanged at every level.
+    for (const use of rows(script))
+      if (use.choice._tag === "step")
+        expect(use.path.slice(0, use.choice.at.length)).toEqual(use.choice.at);
+  },
+  checks,
+);
+
+it.prop(
+  "W1 a caller's with leaves every use its child already chose untouched",
+  { draws: Draws },
+  ({ draws }) => {
+    const { script } = build(cursor(draws), 2, "inner");
+    const programs = new Map([
+      ...script.programs,
+      ["push", leaf("push")],
+      ["listener", leaf("listener")],
+    ]);
+    const source = [
+      "from . use " + [...programs.keys()].join(", "),
+      ...script.source.split("\n").slice(1),
+      "listener as lend",
+      "push with { changes: @lend } as pinned",
+      "push as loose",
+    ].join("\n");
+    const inner = nested(file("inner", source, programs));
+    const roles = [
+      ...new Set(inner.uses.filter((u) => u.choice._tag === "outstanding").map((u) => u.role)),
+    ];
+    const outer = file(
+      "outer",
+      "from . use inner, listener\nlistener as sandbox\ninner with { " +
+        roles.map((role) => role + ": @sandbox").join(", ") +
+        " } as job",
+      new Map([
+        ["inner", inner],
+        ["listener", leaf("listener")],
+      ]),
+    );
+    const step = segment(1, "job", inner);
+    expect(rows(outer)).toEqual(
+      inner.uses.map(rowOf).map((use) => ({
+        ...use,
+        path: [step, ...use.path],
+        choice:
+          use.choice._tag === "step"
+            ? { ...use.choice, at: [step, ...use.choice.at] }
+            : { _tag: "step", at: [], step: "sandbox" },
+      })),
+    );
+  },
+  checks,
+);
+
+const Siblings = Arbitrary.schema(
+  Schema.Struct({
+    calls: Schema.Array(Schema.Literals(["sandbox", "spare", "none"])).check(
+      Schema.isMinLength(2),
+      Schema.isMaxLength(3),
+    ),
+  }),
+);
+
+it.prop(
+  "W2 sibling calls of one program keep separate choices, one per path",
+  { draw: Siblings },
+  ({ draw }) => {
+    const lines = draw.calls.map(
+      (how, i) => "push" + (how === "none" ? "" : " with { changes: @" + how + " }") + " as p" + i,
+    );
+    const provider = "listener as sandbox";
+    const source = ["from . use push, listener", "use @spare", provider, ...lines].join("\n");
+    const script = file(
+      "job",
+      source,
+      new Map([
+        ["push", leaf("push")],
+        ["listener", leaf("listener")],
+      ]),
+    );
+    const uses = rows(script).filter((u) => u.requirement._tag === "operation");
+    expect(uses).toHaveLength(draw.calls.length);
+    for (const [i, how] of draw.calls.entries()) {
+      const use = uses.find((u) => u.path[0]?.step === "p" + i)!;
+      expect(use.path).toEqual([segment(i + 1, "p" + i, leaf("push"))]);
+      expect(use.choice).toEqual(
+        how === "sandbox" ? { _tag: "step", at: [], step: "sandbox" } : { _tag: "outstanding" },
+      );
+      expect(use.role).toBe(how === "spare" ? "spare" : "changes");
+    }
+  },
+  checks,
+);
+
+const Broken = Arbitrary.schema(
+  Schema.Struct({ off: Schema.Literals(["operation", "version", "input", "answer", "events"]) }),
+);
+type Off = "operation" | "version" | "input" | "answer" | "events";
+/** A provider that matches watch in all but one aspect, so it reaches its own comparison. */
+const offBy = (off: Off) =>
+  Program.make("broken", {
+    ...blank,
+    provides: [
+      {
+        ...watch,
+        ...(off === "operation" ? { operation: "watch_other" } : {}),
+        ...(off === "version" ? { version: "2" } : {}),
+        // A narrower input refuses some of what the need sends.
+        ...(off === "input" ? { input: Schema.Struct({ ticket: Schema.Literal(1) }) } : {}),
+        // A wider answer may give what the need cannot read.
+        ...(off === "answer" ? { answer: Schema.Union([Schema.String, Schema.Int]) } : {}),
+        ...(off === "events" ? { events: { updated: Schema.String } } : {}),
+      },
+    ],
+  });
+
+it.prop(
+  "W3 a broken nearer binding refuses at its own range, even when an outer binding would serve",
+  { draw: Broken },
+  ({ draw }) => {
+    const source = [
+      "from . use push, listener, broken",
+      "listener as good",
+      "broken as bad",
+      "push with { changes: @bad } as publisher",
+    ].join("\n");
+    const programs = new Map([
+      ["push", leaf("push")],
+      ["listener", leaf("listener")],
+      ["broken", select("broken", offBy(draw.off))],
+    ]);
+    const inner = file("inner", source, programs);
+    const fault = refusal(inspectScript(inner));
+    expect(fault.code).toBe("binding");
+    expect(fault.expected).toBe(draw.off);
+    expect(at(source, fault.range)).toBe("bad");
+  },
+  checks,
+);
+
+const Offers = Arbitrary.schema(
+  Schema.Struct({
+    off: Schema.Literals([
+      "operation",
+      "version",
+      "input",
+      "answer",
+      "events",
+      "missing-event",
+      "none",
+      "script",
+      "registration",
+      "actor-version",
+      "exact",
+      "wider-input",
+      "narrower-answer",
+    ]),
+  }),
+);
+const need = (selected: Selection) => {
+  const [use] = success(
+    inspectScript(file("probe", "from . use push\npush", new Map([["push", selected]]))),
+  ).uses;
+  return use!;
+};
+
+it.prop(
+  "W4 serves refuses each one-aspect-off provider and names it, and accepts the exact match, a wider input or a narrower answer",
+  { draw: Offers },
+  ({ draw }) => {
+    const use = need(leaf("push"));
+    const actor = success(inspectScript(file("probe", "use @changes", new Map(), host("listener"))))
+      .uses[0]!;
+    const provider = (declaration: Program.Declaration, version = "1", name = "provider") => ({
+      declaration,
+      registration: folder + "/" + name,
+      version,
+    });
+    const off = draw.off;
+    switch (off) {
+      case "operation":
+      case "version":
+      case "input":
+      case "answer":
+      case "events":
+        expect(serves(use, provider(offBy(off)))).toEqual(Result.fail(off));
+        break;
+      case "missing-event":
+        expect(
+          serves(
+            use,
+            provider(Program.make("p", { ...blank, provides: [{ ...watch, events: {} }] })),
+          ),
+        ).toEqual(Result.fail("events"));
+        break;
+      case "none":
+        expect(serves(use, provider(Program.make("p", blank)))).toEqual(Result.fail("operation"));
+        break;
+      case "script": {
+        const script = file(
+          "wrap",
+          "from . use listener\nlistener",
+          new Map([["listener", leaf("listener")]]),
+        );
+        const declaration = success(inspectScript(script)).declaration;
+        expect(serves(use, provider(declaration))).toEqual(Result.fail("operation"));
+        break;
+      }
+      case "registration":
+        expect(serves(actor, provider(leaves.listener, "1", "other"))).toEqual(
+          Result.fail("program"),
+        );
+        break;
+      case "actor-version":
+        expect(serves(actor, provider(leaves.listener, "2", "listener"))).toEqual(
+          Result.fail("version"),
+        );
+        break;
+      case "exact":
+        expect(serves(use, provider(leaves.listener))).toEqual(Result.void);
+        expect(serves(actor, provider(leaves.listener, "1", "listener"))).toEqual(Result.void);
+        break;
+      case "wider-input":
+        expect(
+          serves(
+            use,
+            provider(
+              Program.make("p", {
+                ...blank,
+                provides: [{ ...watch, input: Schema.Struct({ ticket: Schema.Number }) }],
+              }),
+            ),
+          ),
+        ).toEqual(Result.void);
+        break;
+      case "narrower-answer":
+        expect(
+          serves(
+            use,
+            provider(
+              Program.make("p", {
+                ...blank,
+                provides: [{ ...watch, answer: Schema.Literal("ok") }],
+              }),
+            ),
+          ),
+        ).toEqual(Result.void);
+        break;
+    }
+  },
+  checks,
+);
+
+const Invalid = Arbitrary.schema(
+  Schema.Struct({
+    kind: Schema.Literals(["unknown", "later", "same", "unused", "repeated"]),
+    draws: Schema.Array(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 11 }))).check(
+      Schema.isMaxLength(30),
+    ),
+  }),
+);
+
+it.prop(
+  "W5 an unknown actor, a later or same step, an unused role and a repeated role refuse at the binding",
+  { draw: Invalid },
+  ({ draw }) => {
+    const { script } = build(cursor(draw.draws), 2, "job");
+    const binding = {
+      unknown: "changes: @nowhere",
+      later: "changes: @after",
+      same: "changes: @target",
+      unused: "spare: @lend",
+      repeated: "changes: @lend, changes: @lend",
+    }[draw.kind];
+    const programs = new Map([
+      ...script.programs,
+      ["push", leaf("push")],
+      ["listener", leaf("listener")],
+    ]);
+    const lines = script.source.split("\n");
+    const source = [
+      "from . use " + [...programs.keys()].join(", "),
+      ...lines.slice(1),
+      "listener as lend",
+      "push with { " + binding + " } as target",
+      "listener as after",
+    ].join("\n");
+    const fault = refusal(inspectScript(file("job", source, programs)));
+    const line = source.indexOf("push with { ");
+    expect(fault.range.start).toBeGreaterThan(line);
+    expect(fault.range.end).toBeLessThan(source.indexOf("listener as after"));
+    expect(at(source, fault.range)).toBe(
+      { unknown: "nowhere", later: "after", same: "target", unused: "spare", repeated: "changes" }[
+        draw.kind
+      ],
+    );
+  },
+  checks,
+);
+
+it.prop(
+  "W6 a caller exposes every child's outstanding use, and one role cannot name two programs",
+  { draws: Draws, clash: Arbitrary.schema(Schema.Boolean) },
+  ({ draws, clash }) => {
+    const { script, expected } = build(cursor(draws), 1, "job");
+    const inspected = success(inspectScript(script));
+    const open = expected.filter((u) => u.choice._tag === "outstanding");
+    expect(new Set(inspected.declaration.needs.map((n) => n.contract.role))).toEqual(
+      new Set(
+        open.flatMap((u) => (u.requirement._tag === "operation" ? [u.requirement.role] : [])),
+      ),
+    );
+    expect(new Set(inspected.actors.keys())).toEqual(
+      new Set(open.flatMap((u) => (u.requirement._tag === "actor" ? [u.role] : []))),
+    );
+    // A child script's own actor, renamed to this script's role that names another program.
+    const child = file("child", "use @changes", new Map(), host(clash ? "other" : "listener"));
+    const caller = file(
+      "caller",
+      "from . use child\nuse @alt\nchild with { changes: @alt } as job",
+      new Map([["child", nested(child)]]),
+    );
+    if (clash) refusal(inspectScript(caller));
+    else expect(success(inspectScript(caller)).actors.has("alt")).toBe(true);
+  },
+  checks,
+);
+
+it.prop(
+  "W7 a with that renames to the script's own use shows the caller role and keeps the leaf role",
+  { draw: Arbitrary.schema(Schema.Literals(["push", "sync", "both"])) },
+  ({ draw }) => {
+    const source = `from . use ${draw}\nuse @alt\n${draw} with { ${draw === "sync" ? "board" : "changes"}: @alt } as step`;
+    const uses = rows(file("job", source, new Map([[draw, leaf(draw)]])));
+    const renamed = uses.filter((u) => u.requirement._tag === "operation" && u.role === "alt");
+    expect(renamed).toHaveLength(1);
+    expect(renamed[0]!.requirement.role).toBe(draw === "sync" ? "board" : "changes");
+    expect(renamed[0]!.choice).toEqual({ _tag: "outstanding" });
+  },
+  checks,
+);
+
+it.prop(
+  "W8 a binding changes no derived argument, input, event or output",
+  { draws: Draws },
+  ({ draws }) => {
+    const { script } = build(cursor(draws), 1, "job");
+    const unbound = script.source.replace(/ with \{[^}]*\}/gu, "");
+    const bound = success(inspectScript(script)).declaration;
+    const plain = success(inspectScript({ ...script, source: unbound })).declaration;
+    for (const key of ["args", "inputs", "events", "outputs"] as const)
+      expect(Object.keys(bound[key])).toEqual(Object.keys(plain[key]));
+  },
+  checks,
+);
