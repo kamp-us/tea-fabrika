@@ -36,7 +36,7 @@ export const shared = {
 const hex = Schema.encodeSync(Schema.StringFromHex);
 // Keep the original UTF-8 names. JSON escapes lone surrogates without replacing
 // them, and "j" cannot begin a hex encoding.
-const roomName = (room: string) =>
+export const roomName = (room: string) =>
   Process.Name.make(
     "rooms/" +
       Result.getOrElse(
@@ -56,7 +56,7 @@ const Decision = Schema.Struct({
     refused: { reason: Outcome.cases.refused.fields.reason },
   }),
 });
-const decode = Schema.decodeUnknownSync(Decision, strict);
+export const stepDecision = Schema.decodeUnknownSync(Decision, strict);
 /** The first sender of the single stamped start for this room child. */
 export const roomStarter = (
   tx: Pick<Transaction, "read" | "head">,
@@ -324,7 +324,7 @@ export function roomHost<P extends readonly Program.Any[]>(
       .transaction((tx) => {
         const row = Option.getOrUndefined(tx.get(stream, keyOf(send)));
         if (!row) return;
-        const decision = decode(row.body);
+        const decision = stepDecision(row.body);
         if (
           row.type !== "decision" ||
           !Equal.equals(decision.send, send) ||

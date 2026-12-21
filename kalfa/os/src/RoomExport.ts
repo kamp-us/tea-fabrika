@@ -1,0 +1,233 @@
+import { linkSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+
+import { roomAt, type RoomDoor } from "@kalfa/kernel";
+import type { Transaction } from "@kalfa/ledger";
+import { ProcessLedger } from "@kalfa/program/ledger";
+import { Effect, Equal, Option, Result, Schema } from "effect";
+
+import { readersOf } from "./Access.ts";
+import { formatHistory, jobRows, postRows } from "./ExportRows.ts";
+import { capture, Revoked, type Source } from "./FollowLedger.ts";
+import type { Content } from "./PostContent.ts";
+import { projectRoom, records, unavailable } from "./PostLedger.ts";
+import { Input } from "./programs/Flow.ts";
+import type { Read } from "./Read.ts";
+import { roomName, stepDecision, type Rooms } from "./RoomFlow.ts";
+import type { ExportChoice, ExportFile, Owner, PostAttempt } from "./RoutingLedger.ts";
+import { Decision, evidence, failure, keyOf, type SendFailed, verify } from "./Send.ts";
+import type { SendDoor } from "./Tree.ts";
+import { rows, strict } from "./TreeLedger.ts";
+
+type Gate = RoomDoor["Service"];
+type Host = {
+  check: <A>(
+    f: (tx: Transaction, gate: Gate) => Result.Result<A, SendFailed>,
+  ) => Effect.Effect<A, SendFailed, SendDoor>;
+  verify: (tx: Transaction, read: Read) => Result.Result<void, SendFailed>;
+  origin: Owner;
+  place: Read["computer"];
+  senders: PostAttempt["senders"];
+  rooms: Rooms | undefined;
+  content: Content;
+};
+type Job = {
+  sources: Source[];
+  points: ReturnType<typeof capture>["points"];
+  step: ReturnType<typeof stepDecision>;
+  record: ReturnType<typeof evidence>;
+};
+type Head = ReturnType<Transaction["head"]>;
+type Cut = { steps: Head; decisions: Head; posts: Head; jobs: Job[] };
+
+function jobs(tx: Transaction, gate: Gate, host: Host, read: Read, through: Head, previous?: Cut) {
+  const result: Job[] = [];
+  const {
+    senders,
+    place,
+    rooms,
+    origin: { project, root },
+  } = host;
+  const { room, readers } = read;
+  const seen = new Set<string>();
+  for (const row of Result.getOrThrow(rows(tx, "os/steps", through.revision))) {
+    const step = stepDecision(row.body);
+    const { to, send, entry } = step;
+    if (to.room !== room || !("to" in step.result)) continue;
+    const target = step.result.to;
+    if (
+      seen.has(target.id) ||
+      to.computer !== place ||
+      to.name !== roomName(room) ||
+      row.type !== "decision" ||
+      row.id !== keyOf(send) ||
+      !Equal.equals(row.metadata.writer, { _tag: "runner" }) ||
+      !Equal.equals(row.metadata.identity, { _tag: "stamped", senders: step.senders }) ||
+      target.computer !== place ||
+      target.room !== room
+    )
+      throw unavailable();
+    seen.add(target.id);
+    const prior = previous?.jobs.find((j) => j.step.entry === entry);
+    if (previous && !prior) continue;
+    const flow = Result.getOrThrow(ProcessLedger.registration(tx, to.name, to.id)).original;
+    if (
+      !flow ||
+      flow.role !== "flow" ||
+      flow.parent?.id !== root ||
+      flow.parent.process !== "root" ||
+      flow.room !== room ||
+      flow.place !== place ||
+      !flow.version ||
+      !rooms?.executable(flow)
+    )
+      throw unavailable();
+    const receipt = Option.getOrThrow(tx.get("os/sends", row.id));
+    const record = evidence(tx, receipt);
+    const { saved } = record;
+    if (
+      !Decision.guards.accepted(saved.decision) ||
+      saved.decision.entry !== entry ||
+      receipt.position >= row.position ||
+      !Equal.equals(saved.to, to) ||
+      saved.project !== project ||
+      saved.home !== place ||
+      !Equal.equals(saved.senders, readersOf(step.senders)) ||
+      !Equal.equals(
+        Option.getOrThrow(tx.get(saved.decision.stream, entry)).metadata.identity,
+        row.metadata.identity,
+      )
+    )
+      throw unavailable();
+    const launch = Schema.decodeUnknownSync(Input.cases.start, strict)(record.message);
+    const selected = launch.start.program;
+    let data: ReturnType<typeof capture>;
+    try {
+      data = capture(
+        tx,
+        gate,
+        senders,
+        { project, place, readers },
+        target.name,
+        target.id,
+        rooms.executable,
+        undefined,
+        prior ? { sources: prior.points } : undefined,
+      );
+    } catch (cause) {
+      if (!previous && cause instanceof Revoked) continue;
+      throw cause;
+    }
+    const first = data.sources[0]!;
+    const { start, point } = first;
+    if (
+      start.parent?.id !== to.id ||
+      start.parent.process !== to.name ||
+      start.room !== room ||
+      start.program !== selected.source.registration ||
+      start.version !== selected.version ||
+      point.start <= receipt.position ||
+      point.start >= row.position ||
+      (launch.alias
+        ? first.label !== launch.alias
+        : !target.name.startsWith("unnamed/" + to.id + "/"))
+    )
+      throw unavailable();
+    result.push({ ...data, step, record });
+  }
+  return result;
+}
+
+// Both transactions read the original prefix. Removal records and grant changes
+// have no upper bound: a deletion or a new period invalidates the whole attempt.
+function snapshot(
+  tx: Transaction,
+  gate: Gate,
+  host: Host,
+  read: Read,
+  choice: typeof ExportChoice.Type,
+  previous?: Cut,
+) {
+  const stream = Result.getOrThrow(roomAt(read.room, gate).read((name) => name));
+  for (const id of read.route) Result.getOrThrow(gate.check(id, "read"));
+  const posts = tx.head(stream);
+  const decisions = tx.head("os/post-decisions");
+  const steps = previous?.steps ?? tx.head("os/steps");
+  if (
+    previous &&
+    (posts.revision < previous.posts.revision || decisions.revision < previous.decisions.revision)
+  )
+    throw unavailable();
+  const items = records(tx, host.origin);
+  const visible = projectRoom(tx, stream, items, host.content);
+  const bound = previous?.decisions ?? decisions;
+  const trace = postRows(items, visible, read, choice.includeMine, bound.position);
+  const selected = jobs(tx, gate, host, read, steps, previous);
+  const evidence = selected.map(({ step, record, sources }) => ({
+    step,
+    record,
+    sources: sources.map(({ point, facts, journal, inbox }) => ({
+      point,
+      facts,
+      journal,
+      inbox: [...inbox],
+    })),
+  }));
+  const bindings = [...items.values()].filter(
+    (item) =>
+      item.position <= bound.position &&
+      item.request.room === read.room &&
+      item.decision &&
+      (item.decision._tag === "posted" ||
+        (choice.includeMine && Equal.equals(readersOf(item.request.senders), read.readers))),
+  );
+  return {
+    visible,
+    trace,
+    cut: { steps, posts, decisions, jobs: selected },
+    proof: { bindings, trace, evidence },
+  };
+}
+
+export const exportRoom = Effect.fnUntraced(
+  function* (host: Host, read: Read, choice: typeof ExportChoice.Type) {
+    const inspect = (cut?: Cut) =>
+      host.check((tx, gate) =>
+        Result.map(host.verify(tx, read), () => snapshot(tx, gate, host, read, choice, cut)),
+      );
+    const first = yield* inspect();
+    const rows = [...first.trace];
+    for (const { step, record, sources } of first.cut.jobs) {
+      yield* verify(record);
+      for (const source of sources)
+        rows.push(...(yield* jobRows(source, step.senders[0], read, first.visible)));
+    }
+    const file = formatHistory(read.room, choice.format, rows);
+    const final = yield* inspect(first.cut);
+    if (!Equal.equals(first.proof, final.proof)) return yield* failure("denied");
+    return file;
+  },
+  Effect.catchDefect((cause) => Effect.fail(unavailable(cause))),
+);
+
+// Reserve a private directory on the destination volume before asking for the
+// file. A hard link publishes a complete inode and cannot replace another file.
+export const saveHistory = Effect.fnUntraced(function* (
+  path: string,
+  release: Effect.Effect<typeof ExportFile.Type, SendFailed>,
+) {
+  const directory = yield* Effect.acquireRelease(
+    Effect.try({ try: () => mkdtempSync(join(dirname(path), ".history-")), catch: unavailable }),
+    (directory) => Effect.sync(() => rmSync(directory, { recursive: true, force: true })),
+  );
+  const file = yield* release;
+  return yield* Effect.try({
+    try: () => {
+      const stage = join(directory, "history");
+      writeFileSync(stage, file.body, { mode: 0o600, flag: "wx" });
+      linkSync(stage, path);
+      return file.through;
+    },
+    catch: unavailable,
+  });
+}, Effect.scoped);

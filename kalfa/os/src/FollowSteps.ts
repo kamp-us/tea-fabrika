@@ -55,7 +55,10 @@ const see = Effect.fnUntraced(function* (source: Source) {
 
 // Join the decision, exact inbox entry and original sender before considering a
 // delivery taken. A colliding local id can land under a different entry id.
-const receipts = Effect.fnUntraced(function* (details: Details, boundary: Boundary) {
+const receipts = Effect.fnUntraced(function* (
+  details: Details,
+  boundary: Pick<Boundary, "project" | "place">,
+) {
   const { source, view, taken } = details;
   const { start, program, inbox } = source;
   const to = { name: start.process, id: start.id, computer: start.place, room: start.room };
@@ -98,6 +101,15 @@ const receipts = Effect.fnUntraced(function* (details: Details, boundary: Bounda
     )
       taken.set(key, input);
   }
+});
+
+export const observations = Effect.fnUntraced(function* (
+  source: Source,
+  boundary: Pick<Boundary, "project" | "place">,
+) {
+  const details = yield* see(source);
+  if (details) yield* receipts(details, boundary);
+  return details;
 });
 
 function matched(action: Action, destination: Details, owner: Id) {
@@ -246,14 +258,13 @@ export const project = Effect.fnUntraced(function* (
       version: start.version!,
       ...(point.owner ? { owner: point.owner } : {}),
     };
-    const details = yield* see(source);
+    const details = yield* observations(source, boundary);
     if (!details) {
       steps.push({ ...base, worked: false, activity: "starting", outputs: {} });
       finished = false;
       continue;
     }
     all.set(id, details);
-    yield* receipts(details, boundary);
     const { view } = details;
     const first = Array.from(details.taken.values()).sort((a, b) => a.position - b.position)[0];
     if (first && from && first.revision > from.journal)

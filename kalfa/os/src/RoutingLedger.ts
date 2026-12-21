@@ -96,7 +96,19 @@ export const PostRow = Schema.TaggedUnion({
 });
 export type PostRow = typeof PostRow.Type;
 const agent = Submission.fields.agent;
+export const ExportChoice = Schema.Struct({
+  format: Schema.Literals(["text", "jsonl"]),
+  includeMine: Schema.Boolean,
+});
+export const ExportFile = Schema.Struct({
+  room: RoomId,
+  through: Schema.NonEmptyString,
+  format: ExportChoice.fields.format,
+  body: Schema.String,
+});
+const attempt = Schema.String.check(Schema.isUUID(4));
 const roomOperations = {
+  exportRoom: { read: Read, choice: ExportChoice, attempt, agent },
   openRoom: { path: Schema.NonEmptyString, agent },
   preparePost: {
     send: Send,
@@ -114,6 +126,7 @@ const roomOperations = {
 export const RoomOperation = Schema.TaggedUnion(roomOperations);
 export type RoomOperation = typeof RoomOperation.Type;
 export const RoomOutcome = Schema.TaggedUnion({
+  exported: { attempt, file: ExportFile },
   openedRoom: { read: Read },
   preparedPost: { request: PostAttempt },
   postResult: { decision: PostDecision },

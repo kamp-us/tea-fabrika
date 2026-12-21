@@ -19,8 +19,10 @@ import {
   valid,
 } from "./PostLedger.ts";
 import { access, proof, reader, type Read } from "./Read.ts";
+import { exportRoom as history } from "./RoomExport.ts";
 import type { Rooms } from "./RoomFlow.ts";
 import {
+  type ExportChoice,
   fingerprint,
   type Owner,
   type PostAttempt,
@@ -217,6 +219,14 @@ export function projectPosts(
       RoomOperation,
       strict,
     )(value).pipe(Effect.mapError((c) => failure("invalid", c)));
+    if (RoomOperation.guards.exportRoom(op)) {
+      const file = yield* history(
+        { check, verify, origin, senders, content, place, rooms },
+        op.read,
+        op.choice,
+      );
+      return { _tag: "exported", attempt: op.attempt, file };
+    }
     if (op._tag === "openRoom") {
       yield* check(() => Result.void);
       const { read } = yield* tree.open(op.path).pipe(Effect.mapError(treeError));
@@ -435,6 +445,18 @@ export function postClient<R>(
     const result = yield* exchange({ _tag: "removePost", room, send });
     if (result._tag !== "removed") return yield* unavailable();
   });
-  return { open, submit, read, lookup, remove, sync };
+  const exportRoom = Effect.fnUntraced(function* (read: Read, choice: typeof ExportChoice.Type) {
+    const attempt = crypto.randomUUID();
+    const result = yield* exchange({ _tag: "exportRoom", read, choice, attempt });
+    if (
+      !("file" in result) ||
+      result.attempt !== attempt ||
+      result.file.room !== read.room ||
+      result.file.format !== choice.format
+    )
+      return yield* unavailable();
+    return result.file;
+  });
+  return { open, submit, read, lookup, remove, sync, exportRoom };
 }
 export type PostClient<R> = ReturnType<typeof postClient<R>>;

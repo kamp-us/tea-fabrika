@@ -11,7 +11,7 @@ import type { PostClient } from "./Posts.ts";
 import { Read } from "./Read.ts";
 import type { Rooms } from "./RoomFlow.ts";
 import { Evidence, selection } from "./Selection.ts";
-import type { SendFailed } from "./Send.ts";
+import { SendFailed } from "./Send.ts";
 import type { SendDoor, Tree } from "./Tree.ts";
 import { strict } from "./TreeLedger.ts";
 
@@ -342,7 +342,14 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
           ),
         ),
       );
-    return LineHost.of({
+    const exportHistory = (format: "text" | "jsonl", includeMine = false) =>
+      Effect.gen(function* () {
+        if (!posts || !pinned) return yield* new SendFailed({ reason: "unavailable" });
+        if (pinned._tag === "Failure") return yield* pinned.failure;
+        yield* admission.open;
+        return yield* posts.exportRoom(pinned.success, { format, includeMine });
+      }).pipe(Effect.provideContext(proof));
+    const service = LineHost.of({
       prepare,
       post,
       admit: (id, raw) =>
@@ -365,9 +372,12 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
               Effect.provideContext(proof),
             ),
     });
+    return { ...service, exportHistory };
   });
   const open = Effect.fnUntraced(function* (path: string, entry: "prompt" | "exec") {
-    return yield* openPrompt(entry).pipe(Effect.provideService(LineHost, yield* host(path)));
+    const service = yield* host(path);
+    const prompt = yield* openPrompt(entry).pipe(Effect.provideService(LineHost, service));
+    return { ...prompt, exportHistory: service.exportHistory };
   });
   const prompt = (room: string) => open(room, "prompt");
   const exec = (room: string, source: string) =>
