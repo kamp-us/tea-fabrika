@@ -75,14 +75,14 @@ export type Why = typeof Why.Type;
 const asker = { ...from, request: Program.DeliveryId };
 
 /** What a push receipt proves: one patch set, for one job, request and turn. */
-const Receipt = Schema.Struct({
+const PushReceipt = Schema.Struct({
   repository: Words,
   change: Positive,
   patchSet: Positive,
   commit: Commit,
   ...asker,
 });
-export type Receipt = typeof Receipt.Type;
+export type PushReceipt = typeof PushReceipt.Type;
 
 const Moved = Schema.Struct({
   ...asker,
@@ -90,8 +90,8 @@ const Moved = Schema.Struct({
   found: Schema.NullOr(Commit),
 });
 const events = {
-  pushed: Schema.Struct({ ...Receipt.fields, account: Words }),
-  /** `head` is the commit the branch is at, which the next request must build on. */
+  pushed: Schema.Struct({ ...PushReceipt.fields, account: Words }),
+  /** `head` is the last commit this writer knows it put on the branch. After a move the branch is at another one. */
   refused: Schema.Struct({ ...asker, why: Why, head: Schema.NullOr(Commit) }),
   moved: Moved,
 };
@@ -103,8 +103,8 @@ const Event = Schema.TaggedUnion({
 export type Event = typeof Event.Type;
 
 /** Whether a `pushed` event is the receipt for this one request: every field of the receipt must agree. */
-export const isReceiptFor: (event: typeof events.pushed.Type, want: Receipt) => boolean =
-  Schema.toEquivalence(Receipt);
+export const isReceiptFor: (event: typeof events.pushed.Type, want: PushReceipt) => boolean =
+  Schema.toEquivalence(PushReceipt);
 
 const Writer = Schema.Struct({
   change: Schema.NullOr(Positive),

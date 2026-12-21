@@ -12,7 +12,7 @@ import {
   type Message,
   type Msg,
   type Ports,
-  type Receipt,
+  type PushReceipt,
   step,
   type Why,
   type Writer,
@@ -455,7 +455,9 @@ export const notBase64: Arbitrary.Arbitrary<string> = Arbitrary.all({
 // ---- (r) receipts
 
 /** For each field of a receipt, that field with another value. */
-export const changed = (receipt: Receipt): { readonly [K in keyof Receipt]: Pick<Receipt, K> } => ({
+export const changed = (
+  receipt: PushReceipt,
+): { readonly [K in keyof PushReceipt]: Pick<PushReceipt, K> } => ({
   repository: { repository: `${receipt.repository}x` },
   change: { change: receipt.change + 1 },
   patchSet: { patchSet: receipt.patchSet + 1 },
