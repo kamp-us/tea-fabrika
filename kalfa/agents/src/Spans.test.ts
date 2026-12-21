@@ -410,3 +410,115 @@ it.effect.prop(
       }
     }),
 );
+
+it.effect.prop("M7 turn spans report only resolved choices at dispatch", draw, ({ n, text }) =>
+  Effect.gen(function* () {
+    for (const enabled of [true, false]) {
+      const spans: Tracer.NativeSpan[] = [];
+      const tracer = Tracer.make({
+        span: (options) => {
+          const span = new Tracer.NativeSpan(options);
+          spans.push(span);
+          return span;
+        },
+      });
+      const name = "label-" + n;
+      const model = {
+        id: "private-" + n,
+        type: "select",
+        name,
+        category: "model",
+        currentValue: "default-" + n,
+        options: [{ name, value: "typed-" + n + text }],
+      } as const;
+      const effort = {
+        ...model,
+        id: "e" + n,
+        category: "thought_level",
+        currentValue: "level-" + n,
+      };
+      const held = hold();
+      const reply = { stopReason: "end_turn" };
+      const p = peer(n, [
+        { protocolVersion: 1 },
+        { sessionId: "remote-" + n, configOptions: [model, effort] },
+        { configOptions: [model, effort] },
+        reply,
+        held.receive,
+        ({ respond, notify }) => {
+          notify({
+            sessionUpdate: "config_option_update",
+            configOptions: [{ ...model, options: [], currentValue: "fallback-" + n }],
+          });
+          respond(reply);
+        },
+        ({ respond, notify }) => {
+          notify({ sessionUpdate: "config_option_update", configOptions: [] });
+          respond(reply);
+        },
+        reply,
+      ]);
+      yield* Effect.gen(function* () {
+        const agents = yield* Agents;
+        const { id } = yield* agents.open({ ...options(n), effort: "typed-" + n + text });
+        yield* agents.session(id);
+        const run = agents.prompt(id, { text });
+        yield* run;
+        const pending = yield* Effect.forkChild(agents.set(id, { model: "typed-" + n + text }));
+        const wire = yield* held.wire;
+        const prompt = agents.prompt(id, { text, id: TurnId.make("turn-" + n) });
+        const next = yield* Effect.forkChild(prompt, { startImmediately: true });
+        yield* Effect.yieldNow;
+        wire.respond({
+          configOptions: [
+            { ...model, currentValue: "resolved-" + n },
+            { ...effort, currentValue: "new-" + n },
+          ],
+          _meta: { name },
+        });
+        yield* Fiber.join(pending);
+        expect(yield* Fiber.join(next)).toStrictEqual(yield* prompt);
+        yield* run;
+        yield* run;
+        expect(
+          yield* Effect.flip(agents.set(id, { effort: "rejected-" + n + text })),
+        ).toMatchObject({ _tag: "NotOffered" });
+      }).pipe(
+        Effect.withSpan("caller"),
+        Effect.withTracerEnabled(enabled),
+        Effect.provideService(Tracer.Tracer, tracer),
+        Effect.provide(layer({ first: p.row })),
+      );
+      expect(p.calls).toHaveLength(8);
+      if (!enabled) {
+        expect(spans).toStrictEqual([]);
+        continue;
+      }
+      const named = (name: string) => spans.filter((span) => span.name === name);
+      expect(named("agents.set").map(exit)).toStrictEqual(["Success", "Failure"]);
+      const keys = ["gen_ai.request.model", "kalfa.agents.effort"];
+      const choices = (span: Tracer.NativeSpan) =>
+        Object.fromEntries([...span.attributes].filter(([key]) => keys.includes(key)));
+      expect(named("agents.turn").map(choices)).toStrictEqual([
+        { "gen_ai.request.model": "default-" + n, "kalfa.agents.effort": "level-" + n },
+        { "gen_ai.request.model": "resolved-" + n, "kalfa.agents.effort": "new-" + n },
+        { "gen_ai.request.model": "fallback-" + n },
+        {},
+      ]);
+      for (const span of spans)
+        if (span.name !== "agents.turn") expect(choices(span)).toStrictEqual({});
+      const rendered = inspect(
+        spans.map(({ name, status, attributes, events, links }) => ({
+          name,
+          status,
+          attributes,
+          events,
+          links,
+        })),
+        { depth: null, customInspect: false, showHidden: true },
+      );
+      for (const marker of ["typed", "rejected", "private", "label"])
+        expect(rendered).not.toContain(marker + "-" + n);
+    }
+  }),
+);

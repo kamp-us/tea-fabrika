@@ -7,6 +7,8 @@ import type {
 import { Match, Schema, type Effect, type Scope } from "effect";
 import type { ChildProcessSpawner } from "effect/process";
 
+import * as Options from "./internal/options.ts";
+
 export const SessionId = Schema.NonEmptyString.pipe(Schema.brand("@kalfa/agents/SessionId"));
 export type SessionId = typeof SessionId.Type;
 export const TurnId = Schema.NonEmptyString.pipe(Schema.brand("@kalfa/agents/TurnId"));
@@ -22,7 +24,12 @@ export const Permissions = Schema.TaggedUnion({
 });
 export type Permissions = typeof Permissions.Type;
 
-export interface Open {
+export interface Selection {
+  readonly model?: string;
+  readonly effort?: string;
+}
+
+export interface Open extends Selection {
   readonly harness: string;
   readonly folder: string;
   readonly servers: ReadonlyArray<McpServer>;
@@ -87,7 +94,14 @@ const Usage = Schema.Struct({
   cost: Schema.NullOr(Schema.Struct({ amount: Schema.Finite, currency: Schema.String })),
 });
 
+const Choice = Schema.Struct({
+  typed: Schema.NullOr(Schema.String),
+  resolved: Schema.NullOr(Schema.String),
+});
+
 export const Session = Schema.Struct({
+  model: Choice,
+  effort: Choice,
   id: SessionId,
   harness: Schema.String,
   folder: Schema.String,
@@ -101,7 +115,15 @@ export const startSession = ({
   harness,
   folder,
 }: Pick<Session, "id" | "harness" | "folder">): Session =>
-  Session.make({ id, harness, folder, usage: null, last: null });
+  Session.make({
+    id,
+    harness,
+    folder,
+    usage: null,
+    last: null,
+    model: { typed: null, resolved: null },
+    effort: { typed: null, resolved: null },
+  });
 
 /** ACP reports cumulative session cost. A new report replaces the whole snapshot. */
 export const applyUpdate = (session: Session, item: Update | Ended): Session =>
@@ -110,6 +132,8 @@ export const applyUpdate = (session: Session, item: Update | Ended): Session =>
     permission_answered: () => session,
     ended: (last) => ({ ...session, last }),
     update: ({ update }) => {
+      if (update.sessionUpdate === "config_option_update")
+        return Options.resolve(session, Options.offers(update.configOptions));
       if (update.sessionUpdate !== "usage_update") return session;
       const { used, size, cost } = update;
       return {
@@ -122,12 +146,15 @@ export const applyUpdate = (session: Session, item: Update | Ended): Session =>
 export class UnknownHarness extends Schema.TaggedError<UnknownHarness>()("UnknownHarness", {}) {}
 export class NoSuchRequest extends Schema.TaggedError<NoSuchRequest>()("NoSuchRequest", {}) {}
 export class TurnIdReused extends Schema.TaggedError<TurnIdReused>()("TurnIdReused", {}) {}
+export class NotOffered extends Schema.TaggedError<NotOffered>()("NotOffered", {
+  option: Schema.Literals(["model", "effort"]),
+}) {}
 export class NoSession extends Schema.TaggedError<NoSession>()("NoSession", {}) {}
 
 // SDK and schema errors can print the prompt or server data in a failed span.
 // Agents cannot depend on Diagnostics, so retain only the failed operation.
 export class HarnessFailed extends Schema.TaggedError<HarnessFailed>()("HarnessFailed", {
-  operation: Schema.Literals(["start", "initialize", "open", "prompt"]),
+  operation: Schema.Literals(["start", "initialize", "open", "set", "prompt"]),
 }) {}
 
 /** One dedicated pair of streams per session, owned by the supplied scope. */
