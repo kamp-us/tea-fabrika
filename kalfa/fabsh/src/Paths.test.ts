@@ -3013,3 +3013,246 @@ sink as worker
   },
   checks,
 );
+
+const waitForNotice = (wait: number) =>
+  noticeParent.replace(
+    "@child: notice -> @child.finish",
+    `@child: notice -> waiting max ${wait} then -> @child.finish`,
+  );
+
+const through = (choice: Choice) => {
+  const inner = choice.declaration.name;
+  const wrapper = success(
+    inspect(
+      `from . use ${inner}
+inputs start inner.start
+       finish inner.finish
+${inner} as inner
+${Object.keys(choice.declaration.events)
+  .map((event) => `@inner: ${event} -> ${event}`)
+  .join("\n")}`,
+      [choice],
+      "wrapper",
+    ),
+  );
+  return { ...selection(wrapper.declaration), paths: wrapper.paths };
+};
+
+it("scenario: F1 a caller can get a reply only before its child's last notice", () => {
+  let cases = 0;
+  for (const reverse of either)
+    for (const turns of [1, 2, 3]) {
+      const lines = ["notice", `early max ${turns} then -> finished!`];
+      const inner = cappedChild(reverse ? lines.toReversed() : lines);
+      for (const choice of [inner, through(inner)])
+        for (const wait of [1, 2, 3]) {
+          const source = waitForNotice(wait).replaceAll("job", choice.declaration.name);
+          const script = file(source.replace("inputs repair", "inputs fix"), [choice], "caller");
+          for (const result of [inspectScript(script), checkScript(script, {})]) {
+            if (wait < turns) success(result);
+            else expect(refusal(result).code).toBe("fix");
+          }
+          const repair = success(inspect(source, [choice], "caller"));
+          expect(repair.routes.some((r) => r.send?.input === "finish")).toBe(true);
+          for (let live = 0; live <= turns; live++)
+            for (let left = 0; left <= wait; left++) {
+              const path = choice === inner ? [0] : [0, 0];
+              const counts = [
+                { path, line: reverse ? 0 : 1, remaining: live },
+                { path: [], line: 2, remaining: left },
+              ];
+              const result = success(checkPaths(repair.paths, { counts }));
+              const events = result.outcomes.get("repair")!.map((o) => o.event);
+              expect(events.includes("seen")).toBe(true);
+              expect(events.includes("done")).toBe(left < live);
+              cases++;
+            }
+        }
+    }
+  expect(cases).toBe(324);
+});
+
+it.prop(
+  "F2 the selected notice leaves the relay's answer destination live",
+  { count, reverse: Schema.Boolean },
+  ({ count, reverse }) => {
+    for (const live of either) {
+      const lines = ["notice", `early max ${count + Number(live)} then -> finished!`];
+      const inner = cappedChild(reverse ? lines.toReversed() : lines);
+      for (const choice of [inner, through(inner)]) {
+        const source = waitForNotice(count)
+          .replaceAll("job", choice.declaration.name)
+          .replace("from . use ", "from . use editor, ")
+          .replace(
+            "inputs repair child.start",
+            "inputs repair child.start\n       answer child.finish\neditor as relay",
+          )
+          .replace(
+            "@child.finish { notes: commit }",
+            "@relay.edit { notes: commit }\n@relay: edited -> ? -> @child.finish",
+          );
+        const script = file(source, [choice, selection(editor)], "caller");
+        for (const result of [inspectScript(script), checkScript(script, {})]) {
+          if (live) success(result);
+          else {
+            const fault = refusal(result);
+            expect(fault.range.source?.path).toBe("/sample/caller");
+            expect(fault.related.map((r) => r.source?.path)).toContain("/sample/job");
+          }
+        }
+      }
+    }
+  },
+  checks,
+);
+
+it.prop(
+  "F1 F6 only notices on the same winning turn add together",
+  { reverse: Schema.Boolean, extra: integer(1, 3) },
+  ({ reverse, extra }) => {
+    for (const same of either) {
+      const lines = [
+        "@left: edited -> notice",
+        "@left: edited -> finished!",
+        "@right: edited -> finished!",
+        ...Array.from({ length: extra }, () => `@${same ? "left" : "right"}: edited -> notice`),
+      ];
+      const child = success(
+        inspect(
+          `from . use editor
+inputs start left.edit
+       finish right.edit
+outputs finished {}
+editor as left
+editor as right
+${(reverse ? lines.toReversed() : lines).join("\n")}`,
+          [selection(editor)],
+        ),
+      );
+      const inner = { ...selection(child.declaration), paths: child.paths };
+      for (const choice of [inner, through(inner)]) {
+        const name = choice.declaration.name;
+        const start = `from . use ${name}
+inputs fix child.start
+outputs done { commit }
+        stopped {}
+${name} as child
+@child: finished -> stopped!
+@child: notice -> waiting max ${extra} then -> done!`;
+        const script = file(start, [choice], "caller");
+        for (const result of [inspectScript(script), checkScript(script, {})]) {
+          if (same) success(result);
+          else expect(refusal(result).code).toBe("fix");
+        }
+        const sends = `from . use ${name}, sink
+inputs invoke child.start
+${name} as child
+sink as worker
+@child: notice -> @worker.edit${passNotes} max 4 then -> seen
+@child: finished -> seen`;
+        const result = success(inspect(sends, [choice, selection(sink)], "caller"));
+        for (let remaining = 0; remaining <= 4; remaining++) {
+          const counts = [{ path: [], line: 0, remaining }];
+          expect(success(checkPaths(result.paths, { counts })).worstCase).toEqual(
+            known(Math.min(remaining, extra + Number(same))),
+          );
+        }
+      }
+    }
+  },
+  checks,
+);
+
+it.prop(
+  "F5 F6 one saved fact follows its script across aliases and listener order",
+  { name: identifier, count },
+  ({ name, count }) => {
+    const child = success(
+      inspect(
+        `from . use editor, sink
+inputs start first.edit
+       finish first.edit
+editor as first
+sink as worker
+@first: edited -> @worker.edit${passNotes} max ${count} then -> done`,
+        [selection(editor), selection(sink)],
+      ),
+    );
+    const inner = { ...selection(child.declaration), paths: child.paths };
+    for (const choice of [inner, through(inner)]) {
+      const listener = (...roles: string[]) =>
+        success(
+          inspectScript({
+            ...file(
+              roles.map((role) => `use @${role}\n@${role}: done -> seen`).join("\n"),
+              [],
+              "listener",
+            ),
+            actors: new Map(roles.map((role) => [role, choice])),
+          }),
+        ).paths;
+      const first = listener(name);
+      const other = listener("second");
+      const both = listener(name, "second");
+      for (const same of either) {
+        const bindings = new Map([
+          [name, actor(1)],
+          ["second", actor(same ? 1 : 2)],
+        ]);
+        for (let remaining = 0; remaining <= count; remaining++) {
+          const saved = (slot: number) => [
+            { path: choice === inner ? [slot] : [slot, 0], line: 0, remaining },
+          ];
+          const before = { paths: other, bindings };
+          for (const result of [
+            checkPaths(first, { bindings, existing: [{ ...before, counts: saved(0) }] }),
+            checkPaths(first, { bindings, counts: saved(0), existing: [before] }),
+            checkPaths(both, { bindings, counts: saved(0) }),
+            checkPaths(both, { bindings, counts: saved(1) }),
+          ])
+            expect(success(result).worstCase).toEqual(known(remaining + (same ? 0 : count)));
+        }
+      }
+    }
+  },
+  checks,
+);
+
+it.prop(
+  "F5 contradictory saved counts are refused only for the same owner and line",
+  { count },
+  ({ count }) => {
+    const child = success(
+      inspect(
+        `from . use editor, sink
+editor as first
+sink as worker
+@first: edited -> @worker.edit${passNotes} max ${count} then -> done`,
+        [selection(editor), selection(sink)],
+      ),
+    );
+    const choice = { ...selection(child.declaration), paths: child.paths };
+    const listener = success(
+      inspectScript({
+        ...file("use @one\n@one: done -> seen", [], "listener"),
+        actors: new Map([["one", choice]]),
+      }),
+    ).paths;
+    const connection = (id: number, remaining: number) => ({
+      paths: listener,
+      bindings: new Map([["one", actor(id)]]),
+      counts: [{ path: [0], line: 0, remaining }],
+    });
+    for (const first of [0, count]) {
+      const check = (id: number, second: number) =>
+        checkPaths(listener, {
+          ...connection(1, first),
+          existing: [connection(id, second)],
+        });
+      expect(success(check(2, count - first)).worstCase).toEqual(known(count));
+      expect(success(check(1, first)).worstCase).toEqual(known(first));
+      expect(refusal(check(1, count - first)).code).toBe("contract");
+    }
+  },
+  checks,
+);
