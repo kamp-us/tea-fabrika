@@ -354,6 +354,7 @@ it("L15 scenario: the ledger entry point names no Ledger layer: no product file 
     "kalfa/program/src/internal/ledger.ts",
     "kalfa/program/src/internal/ledgerFacts.ts",
     "kalfa/program/src/internal/ledgerInbox.ts",
+    "kalfa/program/src/internal/ledgerRecovery.ts",
     "kalfa/program/src/internal/ledgerRegistration.ts",
     "kalfa/program/src/ledger.ts",
   ]);
