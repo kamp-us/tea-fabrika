@@ -20,6 +20,7 @@ export const service = Effect.fnUntraced(function* (
     | "system"
     | "events"
     | "provider"
+    | "range"
     | "filter"
     | "transform"
     | "noRestart" = "service",
@@ -72,22 +73,24 @@ export const service = Effect.fnUntraced(function* (
     });
     const contract = index === 0 ? hostContract : { ...hostContract };
     class Watch extends Context.Service<Watch, Program.Provider<typeof contract>>()("test/Watch") {}
-    const watch =
-      mode === "filter"
-        ? kind === "different"
+    const watch = () => {
+      if (mode === "range")
+        return Schema.Int.check(Schema.isGreaterThan(kind === "different" ? 1 : 0));
+      if (mode === "filter")
+        return kind === "different"
           ? Schema.Int.check(Schema.makeFilter((value) => value < 0))
-          : positive
-        : mode === "transform"
-          ? Schema.Int.pipe(
-              Schema.decodeTo(Schema.Int, {
-                decode: SchemaGetter.transform((value) => (kind === "different" ? -value : value)),
-                encode: SchemaGetter.transform((value) => (kind === "different" ? -value : value)),
-              }),
-            )
-          : kind === "different"
-            ? Schema.Natural
-            : Schema.Int;
-    const publishes = mode === "events" || mode === "filter" || mode === "transform";
+          : positive;
+      if (mode === "transform")
+        return Schema.Int.pipe(
+          Schema.decodeTo(Schema.Int, {
+            decode: SchemaGetter.transform((value) => (kind === "different" ? -value : value)),
+            encode: SchemaGetter.transform((value) => (kind === "different" ? -value : value)),
+          }),
+        );
+      return kind === "different" ? Schema.Natural : Schema.Int;
+    };
+    const publishes =
+      mode === "events" || mode === "filter" || mode === "transform" || mode === "range";
     const declaration = Program.make("counter", {
       args: { seed: kind === "args" ? Schema.Int.check(Schema.isGreaterThan(n)) : Schema.Int },
       inputs: {
@@ -99,8 +102,14 @@ export const service = Effect.fnUntraced(function* (
         ? {
             answered: Schema.Struct({
               checked: Schema.DateTimeUtc,
-              answer: Schema.Json,
-              watch,
+              answer:
+                mode === "range"
+                  ? Schema.Int.check(
+                      Schema.isBetween({ minimum: 0, maximum: n + 1 }),
+                      Schema.isMultipleOf(1),
+                    )
+                  : Schema.Json,
+              watch: watch(),
             }).annotate({ final: kind === "final" }),
           }
         : {},

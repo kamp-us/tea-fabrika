@@ -609,7 +609,7 @@ it.effect.prop(
   depth,
 );
 
-for (const mode of ["filter", "transform"] as const) {
+for (const mode of ["filter", "transform", "range"] as const) {
   it.effect.prop(
     "U2 a changed " + mode + " cannot reinterpret a published event",
     draws,
@@ -639,7 +639,7 @@ for (const mode of ["filter", "transform"] as const) {
           (yield* p.changeService({ ...change, to: version(id + 3), request: key("bad") }))._tag,
         ).toBe("refused");
         expect(yield* observe(f.a, change.from)).toEqual(before);
-        if (mode === "filter") {
+        if (mode === "filter" || mode === "range") {
           expect((yield* p.changeService(change))._tag).toBe("selected");
           expect(yield* observe(f.b, change.to)).toEqual(before);
         }
@@ -681,22 +681,35 @@ it.effect.prop(
   draws,
   ({ id, order, word }) =>
     Effect.gen(function* () {
-      const f = yield* service(id, order, [], "noRestart");
-      const p = yield* f.open();
-      const { change, facts } = yield* f.start(p);
-      f.hooks.output = Effect.die("after confirmation");
-      yield* f.send(word, "first");
-      yield* Effect.repeat(read(f.ledger, facts), {
-        until: (entries) => entries.filter((e) => e.type === "started").length === 2,
-      });
-      f.hooks.output = Effect.void;
-      expect((yield* p.changeService(change))._tag).toBe("refused");
-      yield* f.send(1, "second");
-      yield* waitFor(() => f.events.length === 4);
-      expect(f.events.at(-1)).toEqual(["out", "a", id + word + 1]);
-      expect((yield* p.changeService({ ...change, request: key("settled") }))._tag).toBe(
-        "selected",
-      );
+      for (const cold of [false, true]) {
+        const f = yield* service(id, order, [], "noRestart");
+        const restart = Effect.gen(function* () {
+          const p = yield* f.open();
+          const { change, facts } = yield* f.start(p);
+          f.hooks.output = Effect.die("after confirmation");
+          yield* f.send(word, "first");
+          yield* Effect.repeat(read(f.ledger, facts), {
+            until: (entries) => entries.filter((e) => e.type === "started").length === 2,
+          });
+          f.hooks.output = Effect.void;
+          return { p, change };
+        });
+        const settle = Effect.gen(function* () {
+          const { p, change } = yield* cold ? Effect.scoped(restart) : restart;
+          const active = cold ? yield* f.open() : p;
+          expect((yield* active.changeService(change))._tag).toBe("refused");
+          yield* f.send(1, "second");
+          yield* waitFor(() => f.events.length === 4);
+          expect(f.events.at(-1)).toEqual(["out", "a", id + word + 1]);
+          return { active, change };
+        });
+        const { active, change } = yield* cold ? Effect.scoped(settle) : settle;
+        const resumed = cold ? yield* f.open() : active;
+        expect((yield* resumed.changeService({ ...change, request: key("settled") }))._tag).toBe(
+          "selected",
+        );
+        expect(f.events).toHaveLength(4);
+      }
     }),
   depth,
 );
