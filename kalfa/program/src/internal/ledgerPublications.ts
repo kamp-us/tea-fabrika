@@ -170,7 +170,11 @@ export function publications(tx: Transaction, source: Source): Effect.Effect<Opt
   return Effect.gen(function* () {
     const log = yield* Effect.promise(() => journal(key, all));
     const events: Occurrence[] = [];
-    const pending = new Map<string, typeof Success.Type>();
+    // A transition validates the answer. Its later position cannot reorder that answer.
+    const pending = new Map<
+      string,
+      { answer: typeof Success.Type; position: number; revision: number }
+    >();
     const owed = new Map<number, unknown>();
     let terminal = false;
     let states: Readonly<Record<string, unknown>> = {};
@@ -186,30 +190,47 @@ export function publications(tx: Transaction, source: Source): Effect.Effect<Opt
             : !Equal.equals(owed.get(record.answerTo), cmd)
         )
           return Option.none();
-        pending.set(record.id, record.msg);
+        pending.set(record.id, {
+          answer: record.msg,
+          position: row.position,
+          revision: row.revision,
+        });
       }
       if (!("sourceId" in record && "state" in record) || terminal) continue;
-      if (exit && row.position >= exit.position) continue;
+      const saved = pending.get(record.sourceId);
+      pending.delete(record.sourceId);
+      if (exit && (saved?.position ?? row.position) >= exit.position) continue;
       states = record.state.states;
-      const answer = pending.get(record.sourceId);
-      if (!answer) continue;
-      const { value, cmd } = answer;
+      if (!saved) continue;
+      const {
+        answer: { value, cmd },
+        position,
+        revision,
+      } = saved;
       if (value.finish && record.state.finished !== cmd.id) return Option.none();
       if (!Equal.equals(states, { ...cmd.states, ...value.writes })) return Option.none();
-      for (const [index, event] of (value.events ?? []).entries()) {
+      for (const [index, publication] of (value.events ?? []).entries()) {
+        if ("event" in publication && !parts.committed) return Option.none();
+        const { event, metadata } =
+          "event" in publication ? publication : { event: publication, metadata: cmd.metadata };
         if (terminal || !valid(parts, event)) return Option.none();
         terminal = !Event.guards.event(event);
         if (terminal && !value.finish) return Option.none();
         events.push({
           source: id,
-          position: row.position,
-          revision: row.revision,
+          position,
+          revision,
           index,
           turn: cmd.id,
-          metadata: cmd.metadata,
+          metadata,
           event,
         });
       }
+    }
+    // A cut before application leaves the earlier occurrence undecided until replay.
+    for (const { answer, position } of pending.values()) {
+      if (!terminal && answer.value.events?.length && (!exit || position < exit.position))
+        return Option.none();
     }
     if (exit && !terminal) events.push(exit);
     const outputs = yield* projection(parts, start, states);

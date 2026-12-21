@@ -377,7 +377,7 @@ export const deliver = (
     return true;
   });
 export { publications } from "./internal/ledgerPublications.ts";
-export { propagate, Event } from "./internal/step.ts";
+export { propagate, republish, Event } from "./internal/step.ts";
 
 /** Verify a dynamic child against the installed binding, including all its providers, before any child starts. */
 export const prepared = Effect.fnUntraced(function* (

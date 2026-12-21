@@ -5,7 +5,7 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Equal, Match, Result, Schema } from "effect";
 
 import { type Inspection, type mount, mismatch, type PackRefused } from "./Pack.ts";
-import { childName, type Child, Launch, runner } from "./ScriptRunner.ts";
+import { borrowedMatch, childName, type Child, Launch, runner } from "./ScriptRunner.ts";
 import { Tree } from "./Tree.ts";
 
 type Mount = ReturnType<typeof mount>;
@@ -101,33 +101,44 @@ const prepare = Effect.fn("os.script.prepare")(function* (
           borrowed,
         },
       }));
-    const validate = Effect.fnUntraced(function* (launch: typeof Launch.Type) {
+    const validate = Effect.fnUntraced(function* (
+      launch: typeof Launch.Type,
+      metadata: Program.Metadata,
+      nested = false,
+    ) {
       if (
         launch.source !== file.source ||
         launch.version !== version ||
         !Equal.equals(launch.selections, selections)
       )
         return yield* mismatch();
-      for (const [key, inspection] of verify) {
-        const tree = yield* Tree;
-        yield* tree.resume(inspection.read);
-        const now = yield* pack.inspect(key.slice(0, -inspection.name.length - 1), inspection.name);
-        if (!Equal.equals(inspection, now)) return yield* mismatch();
-        if (!("reading" in now)) {
-          const actual = yield* pack.resolve(now);
-          if (
-            !versions.has(actual.program) ||
-            versions.get(actual.program) !== actual.version ||
-            actual.name !== key
-          )
-            return yield* mismatch();
+      // The root has all descendant selections. Pack.resolve rechecks native reads before and after loading.
+      if (!nested)
+        for (const [key, inspection] of verify) {
+          if ("reading" in inspection) {
+            const tree = yield* Tree;
+            yield* tree.resume(inspection.read);
+            const now = yield* pack.inspect(
+              key.slice(0, -inspection.name.length - 1),
+              inspection.name,
+            );
+            if (!Equal.equals(inspection, now)) return yield* mismatch();
+          } else {
+            const actual = yield* pack.resolve(inspection);
+            if (
+              !versions.has(actual.program) ||
+              versions.get(actual.program) !== actual.version ||
+              actual.name !== key
+            )
+              return yield* mismatch();
+          }
         }
-      }
       const args = yield* Schema.decodeUnknownEffect(
         Schema.toCodecJson(Schema.Struct(contract.declaration.args)),
         { onExcessProperty: "error" },
       )(launch.args);
       const checked = yield* Effect.fromResult(checkScript(file, args));
+      if (!(yield* borrowedMatch(launch, checked, metadata))) return yield* mismatch();
       // Check selected descendants before the first sibling can acquire anything.
       for (const [slot, child] of children.entries()) {
         const values = checked.steps[slot]!.args;
@@ -135,7 +146,7 @@ const prepare = Effect.fn("os.script.prepare")(function* (
           const nested = yield* Effect.fromResult(
             child.nested(launch.name, launch.room, values, launch.borrowed),
           );
-          yield* child.validate(nested.args);
+          yield* child.validate(nested.args, metadata, true);
         } else if (
           !(yield* ProcessLedger.prepared(
             child.program,

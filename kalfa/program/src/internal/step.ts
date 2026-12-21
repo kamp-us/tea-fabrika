@@ -1,7 +1,7 @@
 import { Cause, Context, Effect, type Exit, Option, Schema, Tracer } from "effect";
 
 import type * as State from "../State.ts";
-import { Step } from "../Step.ts";
+import { Metadata, Step } from "../Step.ts";
 import { type Declaration, isFinal } from "./declaration.ts";
 import { Ended as Reason } from "./schemas.ts";
 import type { Ref } from "./schemas.ts";
@@ -71,7 +71,7 @@ export class StepBuffer {
   readonly model: Readonly<Record<string, unknown>>;
   readonly body: "init" | "step" | "outputs";
   finish = false;
-  readonly events: Event[] = [];
+  readonly events: Publication[] = [];
   // biome-ignore lint/suspicious/noExplicitAny: each entry holds the value type of its own state, and a map cannot say so
   readonly writes = new Map<string, { readonly state: State.Any; readonly value: any }>();
   /** The timers this body started and did not cancel, in start order. */
@@ -298,7 +298,7 @@ interface Ended {
   readonly writes: Record<string, Schema.Json>;
   readonly timers?: Changes;
   readonly finish?: true;
-  readonly events?: readonly Event[];
+  readonly events?: readonly Publication[];
 }
 
 /** What a step ended with, or the `Cause` it failed with, untouched. */
@@ -382,12 +382,32 @@ export const Event = Schema.TaggedUnion({
   ended: { reason: Reason },
 });
 type Event = typeof Event.Type;
+// Native answers use their own command metadata. One flow wake can carry several authors.
+export const Publication = Schema.Union([
+  Event,
+  Schema.Struct({ event: Event, metadata: Metadata }),
+]);
+type Publication = typeof Publication.Type;
 
 /** Buffer one checked copy. The successful answer owns the entire batch, including finish. */
 export const emit = <D extends Declaration, K extends keyof D["events"] & string>(
   declaration: D,
   name: K,
   data: NoInfer<D["events"][K]["Type"]>,
+): Effect.Effect<void, never, Step> => publish(declaration, name, data);
+
+export const republish = (
+  declaration: Declaration,
+  name: string,
+  data: unknown,
+  metadata: Metadata,
+) => publish(declaration, name, data, metadata);
+
+const publish = (
+  declaration: Declaration,
+  name: string,
+  data: unknown,
+  metadata?: Metadata,
 ): Effect.Effect<void, never, Step> =>
   Effect.contextWith((context: Context.Context<Step>) =>
     Effect.gen(function* () {
@@ -395,6 +415,7 @@ export const emit = <D extends Declaration, K extends keyof D["events"] & string
       if (
         buffer.body !== "step" ||
         buffer.finish ||
+        (metadata !== undefined && !buffer.names.flow) ||
         buffer.names.declaration !== declaration ||
         !Object.hasOwn(declaration.events, name)
       )
@@ -409,7 +430,10 @@ export const emit = <D extends Declaration, K extends keyof D["events"] & string
       yield* Schema.decodeUnknownEffect(codec, strict)(value).pipe(Effect.orDie);
       if (buffer.finish) return yield* Effect.die(new Error("step already finished"));
       const final = isFinal(field);
-      buffer.events.push({ _tag: final ? "ending" : "event", name, data: value });
+      const event: Event = { _tag: final ? "ending" : "event", name, data: value };
+      buffer.events.push(
+        metadata === undefined ? event : { event, metadata: structuredClone(metadata) },
+      );
       if (final) buffer.finish = true;
     }),
   );

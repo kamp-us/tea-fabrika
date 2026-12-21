@@ -3,7 +3,7 @@ import { Effect, Schema } from "effect";
 
 import { DeliveryId, Metadata } from "../Step.ts";
 import { Ticket } from "./deferred.ts";
-import { Event } from "./step.ts";
+import { Publication } from "./step.ts";
 import { applied, Changes, KeptRef, Link, Timer } from "./timers.ts";
 import { Key } from "./tool.ts";
 
@@ -137,7 +137,7 @@ const InitWork = Schema.TaggedStruct("init", {});
 /** What a step or an init ends with: its writes, and what it did to the timers, when it touched any. */
 const Ended = Schema.Struct({
   writes: States,
-  events: Schema.optionalKey(Schema.Array(Event)),
+  events: Schema.optionalKey(Schema.Array(Publication)),
   timers: Schema.optionalKey(Changes),
   finish: Schema.optionalKey(Schema.Literal(true)),
 });

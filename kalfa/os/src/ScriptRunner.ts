@@ -50,7 +50,11 @@ const Saved = Schema.Struct({
 type Saved = typeof Saved.Type;
 const Current = State.make("script", { schema: Schema.NullOr(Saved), defaultValue: () => null });
 
-type Validate = (launch: typeof Launch.Type) => Effect.Effect<Checked, unknown, Tree>;
+type Validate = (
+  launch: typeof Launch.Type,
+  metadata: Program.Metadata,
+  nested?: boolean,
+) => Effect.Effect<Checked, unknown, Tree | ScriptHost | Process>;
 export interface Child {
   readonly validate?: Validate;
   readonly program: Program.Plain;
@@ -92,6 +96,39 @@ const committed = Effect.gen(function* () {
   for (const action of state.actions) yield* host.dispatch(id, action);
 });
 
+/** Check the whole selected tree before acquisition, and the local bindings again at activation. */
+export const borrowedMatch = Effect.fnUntraced(function* (
+  launch: typeof Launch.Type,
+  checked: Checked,
+  metadata: Program.Metadata,
+) {
+  const host = yield* ScriptHost;
+  const service = yield* Process;
+  for (const [name, actor] of checked.actors) {
+    const target = launch.borrowed.find((to) => to.name === name && to.room === actor.room);
+    if (!target) return false;
+    const selected = yield* host.ledger
+      .transaction((tx) => ProcessLedger.registration(tx, target.name, target.id))
+      .pipe(Effect.orDie);
+    if (
+      Result.isFailure(selected) ||
+      selected.success.original?.program !== actor.registration ||
+      selected.success.original.version !== actor.version ||
+      selected.success.original.room !== target.room ||
+      selected.success.original.place !== target.computer ||
+      selected.success.holder?.id !== target.id ||
+      selected.success.life.closing
+    )
+      return false;
+  }
+  for (const to of launch.borrowed) {
+    if (!(yield* host.verify(metadata, to.room))) return false;
+    const current = yield* service.whereis(to.name);
+    if (!Option.exists(current, (r) => r.id === to.id && r.place === to.computer)) return false;
+  }
+  return true;
+});
+
 const activate = Effect.fnUntraced(function* (
   id: Id,
   launch: typeof Launch.Type,
@@ -100,26 +137,7 @@ const activate = Effect.fnUntraced(function* (
   metadata: Program.Metadata,
 ) {
   const host = yield* ScriptHost;
-  const service = yield* Process;
-  for (const [name, actor] of checked.actors) {
-    const target = launch.borrowed.find((to) => to.name === name && to.room === actor.room);
-    if (!target) return yield* Process.finish;
-    const selected = yield* host.ledger
-      .transaction((tx) => ProcessLedger.registration(tx, target.name, target.id))
-      .pipe(Effect.orDie);
-    if (
-      Result.isFailure(selected) ||
-      selected.success.original?.program !== actor.registration ||
-      selected.success.original.version !== actor.version
-    )
-      return yield* Process.finish;
-  }
-  for (const to of launch.borrowed) {
-    if (!(yield* host.verify(metadata, to.room))) return yield* Process.finish;
-    const current = yield* service.whereis(to.name);
-    if (!Option.exists(current, (r) => r.id === to.id && r.place === to.computer))
-      return yield* Process.finish;
-  }
+  if (!(yield* borrowedMatch(launch, checked, metadata))) return yield* Process.finish;
   const specs = [];
   for (const [slot, child] of steps.entries()) {
     const name = childName(id, slot);
@@ -200,6 +218,7 @@ const hear = Effect.fnUntraced(function* (
     )
       break;
     progress.set(source, { source, revision, index, position });
+    const metadata = ProcessLedger.Event.guards.ended(event) ? state.activation : current.metadata;
     const name = ProcessLedger.Event.guards.ended(event) ? "ended" : event.name;
     const matches = contract.routes.filter((r) => r.source === slot && r.event === name);
     const next = { ...state, progress: [...progress.values()], actions };
@@ -220,7 +239,7 @@ const hear = Effect.fnUntraced(function* (
           to: state.children[target]!,
           local: local("edge-" + source + "-" + index + "-" + i, turn),
           message: { _tag: input, data },
-          metadata: ProcessLedger.Event.guards.ended(event) ? state.activation : current.metadata,
+          metadata,
         });
       } else if ("event" in route.target) {
         const name = route.target.event.text;
@@ -230,7 +249,7 @@ const hear = Effect.fnUntraced(function* (
             strict,
           )(fields).pipe(Effect.orDie);
           answer = { _tag: "ending", name, data };
-        } else yield* Program.emit(contract.declaration, name, fields);
+        } else yield* ProcessLedger.republish(contract.declaration, name, fields, metadata);
       }
     }
     if (answer) {
@@ -238,7 +257,7 @@ const hear = Effect.fnUntraced(function* (
       const data = yield* Schema.decodeUnknownEffect(
         Schema.toCodecJson(contract.events[answer.name]!),
       )(answer.data).pipe(Effect.orDie);
-      return yield* Program.emit(contract.declaration, answer.name, data);
+      return yield* ProcessLedger.republish(contract.declaration, answer.name, data, metadata);
     }
   }
   yield* Current.set({ ...state, actions, progress: [...progress.values()] });
@@ -258,7 +277,7 @@ export function runner(
       if (!id || !(yield* host.verify(metadata, args.room))) return;
       let state = yield* Current;
       const activating = !state;
-      const validated = yield* Effect.result(validate(args));
+      const validated = yield* Effect.result(validate(args, metadata));
       if (Result.isFailure(validated)) return yield* Process.finish;
       if (!state) {
         const initial = yield* activate(id, args, validated.success, steps, metadata);

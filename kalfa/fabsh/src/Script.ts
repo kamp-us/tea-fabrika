@@ -1,7 +1,7 @@
 import { Program } from "@kalfa/program";
 import { Equal, Result, Schema } from "effect";
 
-import { checkCall, type Selected } from "./Check.ts";
+import { checkCall, inspectCall, type Selected } from "./Check.ts";
 import { type Field } from "./internal/fields.ts";
 import { locate } from "./internal/location.ts";
 import { read } from "./internal/read.ts";
@@ -134,6 +134,7 @@ export function inspectScript(file: ScriptFile) {
     const names = args.map((a) => a.name);
     yield* unique(names);
     const uses = yield* inputsOf(starts, programs, names);
+    for (const start of starts) yield* inspectCall(start, { programs, actors });
     const fields = new Map<string, Field>();
     for (const { name, source } of args) {
       const all = [...uses.get(name.text)!];
