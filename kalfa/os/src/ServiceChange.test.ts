@@ -490,3 +490,54 @@ it.effect.prop(
     }),
   depth,
 );
+
+it.effect.prop(
+  "U5 a saved refusal still requires the runner's matching code record",
+  draws,
+  ({ id, order }) =>
+    Effect.gen(function* () {
+      const f = yield* service(id, order);
+      const p = yield* f.open();
+      const { change } = yield* f.start(p);
+      f.denied.add(change.registration);
+      const before = yield* p.changeService(change);
+      expect(before._tag).toBe("refused");
+      f.denied.clear();
+      f.state.change = (tx) => ({
+        ...tx,
+        get: (stream, k) => (stream === "os/code" ? Option.none() : tx.get(stream, k)),
+      });
+      const replay = yield* Effect.result(p.changeService(change));
+      expect(replay).toMatchObject({ _tag: "Failure", failure: { reason: "history" } });
+      f.state.change = (tx) => tx;
+      expect(yield* p.changeService(change)).toEqual(before);
+    }),
+  depth,
+);
+
+it.effect.prop(
+  "U6 an orphan selection cannot restart a service without its startup evidence",
+  draws,
+  ({ id, order }) =>
+    Effect.gen(function* () {
+      const f = yield* service(id, order);
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const p = yield* f.open();
+          const { change } = yield* f.start(p);
+          expect((yield* p.changeService(change))._tag).toBe("selected");
+        }),
+      );
+      const empty = (stream: string) => (stream === "os/startup" ? "empty" : stream);
+      f.state.change = (tx) => ({
+        ...tx,
+        head: (stream) => tx.head(empty(stream)),
+        read: (stream, after, opts) => tx.read(empty(stream), after, opts),
+      });
+      const reopened = yield* Effect.result(f.open(f.b, []));
+      expect(reopened._tag).toBe("Failure");
+      expect(reopened).toMatchObject({ failure: { reason: "history" } });
+      expect(f.state.opens).toBe(1);
+    }),
+  depth,
+);
