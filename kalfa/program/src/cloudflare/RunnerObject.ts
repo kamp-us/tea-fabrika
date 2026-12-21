@@ -5,9 +5,10 @@
 import type * as cf from "@cloudflare/workers-types";
 import { BadRow, RemoteLedger, Unreachable } from "@kalfa/ledger";
 import { ParkedWaits, Reader, stub } from "@kalfa/ledger/cloudflare";
-import { Context, Effect, Layer, Option, Redacted, Schema, Scope } from "effect";
+import { Context, Effect, Exit, Layer, Option, Redacted, Result, Schema, Scope } from "effect";
 
 import { partsOf, runnableOf, type Parts } from "../internal/parts.ts";
+import { notStarted } from "../internal/registry.ts";
 import { Name, Place, StartAnswer } from "../internal/schemas.ts";
 import type { Journal } from "../Journal.ts";
 import type { Process, RequirementsOf } from "../Process.ts";
@@ -231,7 +232,8 @@ export type StartSpec<P extends AnyProgram> = { readonly name: Name; readonly pr
 
 /**
  * Starts a process in a runner object: encodes the args with the program's own schema, calls the object's `start`, and decodes its answer. A
- * call that did not get through fails `Unreachable`; an answer that does not decode fails `BadRow`.
+ * call that did not get through fails `Unreachable`. An answer that does not decode fails `BadRow`. A declared program with invalid args
+ * answers `not_started` before the runner is called.
  *
  * @category constructors
  */
@@ -241,11 +243,17 @@ export const start = <P extends AnyProgram>(
 ): Effect.Effect<StartAnswer, Unreachable | BadRow> =>
   Effect.gen(function* () {
     const parts = partsOf(spec.program);
+    const supplied =
+      parts.args === undefined && parts.checkArgs === undefined ? undefined : spec.args;
+    const checked = parts.checkArgs?.(supplied, "args" in spec ? 1 : 0);
+    if (checked !== undefined && Result.isFailure(checked)) {
+      return { _tag: "not_started", reason: notStarted(Exit.fail(checked.failure)) };
+    }
     const args =
       parts.args === undefined
         ? undefined
         : yield* Effect.orDie(
-            Schema.encodeUnknownEffect(Schema.toCodecJson(parts.args))(spec.args),
+            Schema.encodeUnknownEffect(Schema.toCodecJson(parts.args))(supplied),
           ).pipe(
             // A program's args schema is erased in its parts; one that needs services is the app's to give, and none here does.
             Effect.updateContext((given: Context.Context<never>) => Context.merge(erased, given)),

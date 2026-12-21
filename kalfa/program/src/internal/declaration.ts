@@ -126,10 +126,11 @@ export const own = (value: unknown, key: PropertyKey): unknown =>
     ? Object.getOwnPropertyDescriptor(value, key)?.value
     : undefined;
 
-const keys = (value: unknown) =>
-  typeof value === "object" && value !== null && !Array.isArray(value)
-    ? Reflect.ownKeys(value)
-    : undefined;
+const keys = (value: unknown) => {
+  if (typeof value !== "object" || value === null) return undefined;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null ? Reflect.ownKeys(value) : undefined;
+};
 
 const fieldsOf = (value: unknown): Fields | undefined => {
   const names = keys(value);
@@ -365,9 +366,19 @@ export const checkedOf = (
 export const inspect = (declaration: Declaration): Result.Result<Description, InvalidProgram> =>
   Result.map(checkedOf(declaration), ({ description }) => structuredClone(description));
 
+/** A class can supply its operation as a prototype method. Reading an accessor could run host code. */
+const hasCall = (provider: unknown): boolean => {
+  if (typeof provider !== "object" || provider === null) return false;
+  for (let owner: object | null = provider; owner !== null; owner = Object.getPrototypeOf(owner)) {
+    const property = Object.getOwnPropertyDescriptor(owner, "call");
+    if (property !== undefined) return typeof property.value === "function";
+  }
+  return false;
+};
+
 export const matchesProvider = (provider: unknown, need: CheckedNeed): boolean => {
   const original = own(provider, "contract");
-  if (typeof own(provider, "call") !== "function") return false;
+  if (!hasCall(provider)) return false;
   if (original === need.contract) return true;
   if (original !== need.original) return false;
 

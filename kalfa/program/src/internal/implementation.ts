@@ -15,7 +15,7 @@ import {
   own,
   type Values,
 } from "./declaration.ts";
-import type { Parts } from "./parts.ts";
+import type { Args, Parts } from "./parts.ts";
 import type { Start } from "./process.ts";
 
 export type ArgsOf<D extends Declaration> = keyof D["args"] extends never
@@ -161,14 +161,15 @@ export const partsFrom = (entry: unknown): Result.Result<Parts, InvalidProgram> 
       : Schema.decodeUnknownOption(Schema.toType(args), {
           onExcessProperty: "error",
         });
-  const prepare = Effect.fnUntraced(function* (start: Start) {
-    if (
+  const checkArgs = (args: Args, count?: number): Result.Result<void, InvalidProgram> => {
+    const fits =
       accepts === undefined
-        ? start.args !== undefined || (start.argumentCount ?? 0) !== 0
-        : (start.argumentCount ?? 1) !== 1 || Option.isNone(accepts(start.args))
-    ) {
-      return yield* invalid("args", "args");
-    }
+        ? args === undefined && (count ?? 0) === 0
+        : (count ?? 1) === 1 && Option.isSome(accepts(args));
+    return fits ? Result.void : Result.fail(invalid("args", "args"));
+  };
+  const prepare = Effect.fnUntraced(function* (start: Start) {
+    yield* Effect.fromResult(checkArgs(start.args, start.argumentCount));
     for (const [index, need] of needs.entries()) {
       const provided = yield* Effect.serviceOption(need.service);
       if (Option.isNone(provided) || !matchesProvider(provided.value, need)) {
@@ -191,6 +192,7 @@ export const partsFrom = (entry: unknown): Result.Result<Parts, InvalidProgram> 
           },
     output: outputs === undefined ? undefined : (output as Body),
     outputs,
+    checkArgs,
     prepare,
   });
 };
