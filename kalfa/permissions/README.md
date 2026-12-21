@@ -135,6 +135,24 @@ PermissionsMemory.layer(model, [
   `Effect.provideService(step, MayEdit, value)` puts any value of the proof's type in the slot. A value no check made only gets there
   through a cast (`forged as never`, or an `any`), and nothing checks it at run time. Hand a proof to a step with `MayEdit.provide`.
 
+## Pass relationships for one check
+
+The app can vouch for facts that it knows at the time of a check. Here it confirms Ann can edit this book.
+
+```ts
+const contextual = [{ subject: "reader:ann", relation: "editor", object: "book:dune" }] as const;
+
+MayEdit.check("reader:ann", "book:dune", { contextual });
+rename.pipe(MayEdit.guard("reader:ann", "book:dune", { contextual }));
+```
+
+Verify each fact before passing it. A contextual relationship counts just like a kept one, even on a linked object.
+The check still reads the store once. It keeps none of the added facts, so supply current facts on every call.
+
+The same rules as for a [store seed](#the-relationship-store) apply. A bad fact is a defect before the store is read,
+even if the rule would skip it. A second distinct holder of a one-relation conflicts with a kept holder on the same
+object and fails after the read. Both defects use the seed messages with `contextual` in place of `memory store`.
+
 ## Record a decision
 
 The package records nothing (map https://github.com/kamp-us/tea-fabrika/issues/2659, decision 4). Both answers carry the same three plain

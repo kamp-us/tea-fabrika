@@ -1,5 +1,5 @@
 /**
- * The index of kept relationships, and the walk over it.
+ * The index of relationships, and the walk over it.
  *
  * **Details**
  *
@@ -13,16 +13,29 @@ import { Predicate } from "effect";
 import * as Reference from "../Reference.ts";
 import { type Declared, Rule } from "./declare.ts";
 
-/** One kept relationship, as text. */
+/** One relationship, as text. */
 interface Fact {
   readonly subject: string;
   readonly relation: string;
   readonly object: string;
 }
 
+const checkHolder = (
+  source: string,
+  object: string,
+  relation: string,
+  holders: ReadonlySet<string>,
+  subject: string,
+) => {
+  for (const first of holders) {
+    if (first === subject) continue;
+    throw new Error(`${source}: ${object} has two holders of ${relation}, ${first} and ${subject}`);
+  }
+};
+
 type Index = ReadonlyMap<string, ReadonlyMap<string, ReadonlySet<string>>>;
 
-/** Every kept relationship of a model, indexed for the walk. Only this package makes one. */
+/** Relationships of a model, indexed for the walk. Only this package makes one. */
 export class Relationships {
   readonly index: Index;
 
@@ -31,49 +44,68 @@ export class Relationships {
   }
 
   /** Checks each fact against the model and indexes them. Throws, naming the model or the fact, on the first fact that is refused. */
-  static make(model: string, declared: Declared, facts: ReadonlyArray<Fact>): Relationships {
+  static make(
+    model: string,
+    declared: Declared,
+    facts: ReadonlyArray<Fact>,
+    source = "memory store",
+  ): Relationships {
     const types = [...declared.keys()];
     const index = new Map<string, Map<string, Set<string>>>();
 
-    for (const fact of facts) {
-      for (const text of [fact.subject, fact.object]) {
+    for (const { subject, relation: name, object } of facts) {
+      for (const text of [subject, object]) {
         if (!Reference.isReference(text, types)) {
-          throw new Error(`memory store: ${Reference.refusal(model, text)}`);
+          throw new Error(`${source}: ${Reference.refusal(model, text)}`);
         }
       }
 
-      const type = Reference.typeOf(fact.object);
-      const subjectType = Reference.typeOf(fact.subject);
-      const relation = declared.get(type)?.relations.get(fact.relation);
+      const type = Reference.typeOf(object);
+      const subjectType = Reference.typeOf(subject);
+      const relation = declared.get(type)?.relations.get(name);
 
       if (relation === undefined) {
-        throw new Error(`memory store: ${type} has no relation ${fact.relation}`);
+        throw new Error(`${source}: ${type} has no relation ${name}`);
       }
 
       if (!relation.subjects.includes(subjectType)) {
-        throw new Error(
-          `memory store: ${fact.relation} of ${type} takes no subject of type ${subjectType}`,
-        );
+        throw new Error(`${source}: ${name} of ${type} takes no subject of type ${subjectType}`);
       }
 
-      const held = index.get(fact.object) ?? new Map<string, Set<string>>();
-      const subjects = held.get(fact.relation) ?? new Set<string>();
-      const [first] = subjects;
-
-      if (relation.holds === "one" && first !== undefined && first !== fact.subject) {
-        throw new Error(
-          `memory store: ${fact.object} has two holders of ${fact.relation}, ${first} and ${fact.subject}`,
-        );
+      const held = index.get(object) ?? new Map<string, Set<string>>();
+      const subjects = held.get(name) ?? new Set<string>();
+      if (relation.holds === "one") {
+        checkHolder(source, object, name, subjects, subject);
       }
 
-      subjects.add(fact.subject);
-      held.set(fact.relation, subjects);
-      index.set(fact.object, held);
+      subjects.add(subject);
+      held.set(name, subjects);
+      index.set(object, held);
     }
 
     return new Relationships(index);
   }
 }
+
+/** Combine just the touched pairs. Check all single holders, even on paths the walk will skip. */
+const together = (declared: Declared, kept: Index, contextual: Index): Index => {
+  const combined = new Map<string, Map<string, ReadonlySet<string>>>();
+  for (const [object, relations] of contextual) {
+    const type = declared.get(Reference.typeOf(object));
+    const held = new Map<string, ReadonlySet<string>>();
+    for (const [name, added] of relations) {
+      const existing = kept.get(object)?.get(name);
+      if (existing && type?.relations.get(name)?.holds === "one") {
+        for (const subject of added) {
+          checkHolder("contextual", object, name, existing, subject);
+        }
+      }
+      held.set(name, existing ? new Set([...existing, ...added]) : added);
+    }
+    combined.set(object, held);
+  }
+  return combined;
+};
 
 /** Whether `subject` holds `permission` on `object`, an object of `type`, over what `declared` says and `relationships` keeps. */
 export const holds = (
@@ -83,16 +115,21 @@ export const holds = (
   type: string,
   permission: string,
   object: string,
+  contextual?: Relationships,
 ): boolean => {
+  const combined = contextual && together(declared, relationships.index, contextual.index);
+  const holders = (current: string, name: string) =>
+    combined?.get(current)?.get(name) ?? relationships.index.get(current)?.get(name);
   const subjectType = Reference.typeOf(subject);
   const active = new Map<string, Set<string>>();
 
   const walk = (on: string, current: string, name: string): boolean => {
     const data = declared.get(on);
-    const held = relationships.index.get(current);
     const relation = data?.relations.get(name);
     if (relation !== undefined) {
-      return relation.subjects.includes(subjectType) && held?.get(name)?.has(subject) === true;
+      return (
+        relation.subjects.includes(subjectType) && holders(current, name)?.has(subject) === true
+      );
     }
 
     const rule = data?.permissions.get(name);
@@ -110,7 +147,7 @@ export const holds = (
             arrow: ({ relation, name }) => {
               const allowed = data?.relations.get(relation)?.subjects;
               // The store may have been seeded under a wider model. Check every hop against this one.
-              for (const holder of held?.get(relation) ?? []) {
+              for (const holder of holders(current, relation) ?? []) {
                 const linked = Reference.typeOf(holder);
                 if (allowed?.includes(linked) && walk(linked, holder, name)) {
                   return true;
