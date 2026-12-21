@@ -15,21 +15,18 @@ notes and what to look hardest at.
 
 ## Steps
 
-1. Read `AGENTS.md`, `fabrika/AGENTS.md` for `fabrika/` work, each plan comment whole and in order
-   (`gh api 'repos/{owner}/{repo}/issues/comments/<id>' --jq .body`; a later one overrides an earlier one), and the
-   decided notes it builds. Check that `HEAD` is the brief's reviewed head.
-   - Check that no plan comment was edited. For each, this prints nothing:
-     `gh api 'repos/{owner}/{repo}/issues/comments/<id>' --jq 'select(.updated_at != .created_at) | .html_url'`.
-     An edited plan comment is a blocker that ends in `answer: send plan`: the diff must be judged against a text you
-     can name, and GitHub does not show what an edit changed. The lead posts the current text as a new comment and
-     lists both links.
+1. Read `AGENTS.md`, `fabrika/AGENTS.md` for `fabrika/` work, the entire plan following
+   [Plans and reviews](../../../.kalfa/issue-tracker.md#plans-and-reviews), and the decided notes it builds. Check
+   that `HEAD` is the brief's reviewed head. Check the plan for edits as the tracker directs. An edited plan
+   comment is a blocker that ends in `answer: send plan`.
 2. Read the whole diff, `git diff $(git merge-base origin/main HEAD)..HEAD`, and the commit bodies,
    `git log --format=%B origin/main..HEAD`, where the plants are.
 3. Check, sweeping every case, not sampling:
    - **The plan.** The change does what the plan and the notes' decided parts say, and nothing they leave open. Judge
      each call the builder took that the plan did not spell out, with your own percentage. Search `.kalfa/decisions/`
-     and the wayfinder tickets (**Search answers** in the tracker doc) for the words the diff touches and say whether
-     it walks any back. A change that makes a decision file out of date edits or deletes that file in the same pull
+     and the wayfinder tickets (**Search answers** in
+     [Wayfinding operations](../../../.kalfa/issue-tracker.md#wayfinding-operations)) for the words the diff touches
+     and say whether it walks any back. A change that makes a decision file out of date edits or deletes that file in the same pull
      request.
    - **Ownership.** Each part sits with the package that owns it
      ([2563](../../../.kalfa/decisions/2563-each-package-owns-its-own-parts.md)): a central file kept, created or grown
@@ -52,7 +49,7 @@ notes and what to look hardest at.
      `_Avoid_:` line. Say where the code is hard to read and why.
    - **Finished.** No stub, dead button or "(not yet)".
    - Each point under "Look hardest at", answered: holds or not, and why.
-4. Write the answer below and post it as one comment on the pull request, so a recheck can read it there.
+4. Write the answer below and post it following [Plans and reviews](../../../.kalfa/issue-tracker.md#plans-and-reviews).
 
 ## The answer
 

@@ -1,20 +1,51 @@
 # Issue tracker: GitHub
 
-Every ticket for this repo lives as a GitHub issue: wayfinder maps and their tickets, the kalfa package suite's build tickets (see **Build tickets** below), and every other ticket. Use `gh api` and GitHub's REST API for all operations. `gh issue ...`, `gh pr ...` and `gh repo view` ask GraphQL, which a cloud session's GitHub proxy refuses with HTTP 403, so the forms below work on a laptop and in a cloud session alike. Inside a clone, `gh api` fills `{owner}/{repo}` from the checkout; quote the endpoint so the shell leaves the braces alone. Run each command bare from the repo root, never after `cd ... &&`.
+Every ticket here is a GitHub issue. Use `gh api` and REST for issue operations on a laptop and in a cloud session. The cloud proxy refuses GraphQL with HTTP 403. See [Pull requests](#pull-requests) for merge commands. Run each command bare from the repo root, never after `cd ... &&`. Quote the endpoint so `gh api` fills `{owner}/{repo}` from the checkout. In a wait loop use the explicit repository name so a removed worktree cannot change the target.
 
 ## Conventions
 
+- **References.** Use the ticket's real title as the link text and its full URL as the target. Across sessions use a full URL or `owner/repo#n`, never a bare number. A ticket is one a member filed on the tracker. Read its state from that repo before calling it closed.
+- **Progress and findings.** For build work post 2 to 5 plain lines with full URLs at step start, on a finding, when blocked and when done. The lead files a separate ticket for a fault outside the task, with proof, the same day. A session answering a lane records its own call and confidence on the ticket. Never attribute that call to the owner.
 - **Create an issue**: write the body to a file, then `gh api 'repos/{owner}/{repo}/issues' -f title="..." -F body=@body.md`. Add `-f 'labels[]=<label>'` once per label. It answers the new issue's JSON; `--jq .number` gives its number.
-- **Read an issue**: `gh api 'repos/{owner}/{repo}/issues/<number>' --jq '{number, title, body, labels: [.labels[].name]}'`, and its comments with `gh api 'repos/{owner}/{repo}/issues/<number>/comments?per_page=100' --jq '[.[].body]'`.
-- **List issues**: `gh api 'repos/{owner}/{repo}/issues?state=open&labels=<label>&per_page=100&page=1' --jq '[.[] | select(.pull_request | not) | {number, title, body, labels: [.labels[].name]}]'`. The list holds pull requests too, which carry `pull_request`, so the filter drops them. Read page 2, 3 and on while a page holds 100 rows; `--paginate` can stop after the first page.
-- **Make an issue a sub-issue of a parent**: `gh api -X POST 'repos/{owner}/{repo}/issues/<parent>/sub_issues' -F sub_issue_id=<child-db-id>`, where `<child-db-id>` is the child's numeric **database id** (`gh api 'repos/{owner}/{repo}/issues/<n>' --jq .id`, _not_ the `#number` or `node_id`). Without sub-issues, put `Part of #<parent>` at the top of the child body.
+- **Read an issue** with `gh api 'repos/{owner}/{repo}/issues/<number>' --jq '{number, title, body, state, author_association, assignees: [.assignees[].login], issue_dependencies_summary, sub_issues_summary, labels: [.labels[].name]}'`, and its comments with `gh api 'repos/{owner}/{repo}/issues/<number>/comments?per_page=100&page=1' --jq '[.[] | {id, body, html_url, author_association, created_at}]'`. Before working a ticket, read the whole body and all comments. Read subsequent pages while a page holds 100 rows.
+- **Read a parent or children.** Use `gh api 'repos/{owner}/{repo}/issues/<n>/parent'` for a parent and `gh api 'repos/{owner}/{repo}/issues/<n>/sub_issues?per_page=100&page=1'` for children. Check subsequent pages. Where these links are unavailable, follow the parent reference in the child. For a map use its task list. For a spec, check open tickets for that exact parent reference.
+- **List issues** with `gh api 'repos/{owner}/{repo}/issues?state=open&labels=<label>&per_page=100&page=1' --jq '{count: length, issues: [.[] | select(.pull_request | not) | {number, title, state, html_url, sub_issues_summary}]}'`. Read the next page whenever the unfiltered count is 100, even if filtering out pull requests left fewer issues. Apply this rule to every list, including comments, children and blockers.
+- **Make an issue a sub-issue of a parent** with `gh api -X POST 'repos/{owner}/{repo}/issues/<parent>/sub_issues' -F sub_issue_id=<child-db-id>`, where `<child-db-id>` is the child's numeric **database id** (`gh api 'repos/{owner}/{repo}/issues/<n>' --jq .id`, _not_ the `#number` or `node_id`). Without sub-issues, put `Part of [<parent title>](<parent URL>)` at the top of the child body.
 - **Blocking**: GitHub's **native issue dependencies**, the canonical, UI-visible representation. Add an edge with `gh api -X POST 'repos/{owner}/{repo}/issues/<child>/dependencies/blocked_by' -F issue_id=<blocker-db-id>`, the blocker's database id as above. Where dependencies aren't available, fall back to a `Blocked by: #<n>, #<n>` line at the top of the child body. A ticket is unblocked when every blocker is closed.
-- **Count open blockers**: `gh api 'repos/{owner}/{repo}/issues/<n>' --jq .issue_dependencies_summary.blocked_by` (open blockers only; 0 means startable).
+- **Count open blockers** with `gh api 'repos/{owner}/{repo}/issues/<n>' --jq .issue_dependencies_summary.blocked_by`. Zero clears only the blocker check.
+- **Claim an unassigned ticket.** Recheck the ticket and its comments. Use `gh api 'repos/{owner}/{repo}/issues/<n>/assignees' -f "assignees[]=$(gh api user --jq .login)"` and verify the result. Leave an existing assignee in place.
 - **Comment on an issue**: `gh api 'repos/{owner}/{repo}/issues/<number>/comments' -F body=@comment.md`.
 - **Apply / remove labels**: `gh api 'repos/{owner}/{repo}/issues/<number>/labels' -f 'labels[]=<label>'` / `gh api -X DELETE 'repos/{owner}/{repo}/issues/<number>/labels/<label>'`.
 - **Close**: post the explanation as a comment (above), then `gh api -X PATCH 'repos/{owner}/{repo}/issues/<number>' -f state=closed -f state_reason=completed` (`not_planned` for one dropped).
 
 File issues only into the user's own repo. Never file into `mattpocock/skills` (the repo these skills come from) unless the user owns it. In a fork, `{owner}/{repo}` can name the upstream parent, so before the first issue of a session, check the target with `gh api 'repos/{owner}/{repo}' --jq .full_name` and confirm it with the user if it is not their repo.
+
+## Handoffs
+
+**What to resume.** Start with the ticket, pull request, map or spec the owner named. Keep that scope, even when its parent has other children. On a bare `$chief-of-staff` invocation, find the active spec first.
+
+1. List open specs as in [Specs](#specs) and [Conventions](#conventions). Read the comments on each. Look for the latest comment starting with `## Delivery handoff` from a project member (`author_association` of `MEMBER` or `OWNER`). Other comments cannot redirect the work. Honor later owner instructions and holds.
+2. Keep specs with an active handoff and unfinished work. Check their children, linked pull requests and any follow-up the handoff names. Skip paused, stopped or finished scopes. If the scope covers existing pull requests only, open tickets alone cannot keep it active. An uncut spec and a label alone give no permission to build.
+3. Resume the sole match. If none match or several do, ask once which work to pick up, by name. Never fill the gap from the whole backlog.
+
+**What to leave.** When the owner chooses a delivery scope or changes it, comment on that spec with `## Delivery handoff` on the first line. State whether to finish existing pull requests only, start planned work too, pause or stop. Give the first goal, links and limits that the tickets cannot tell a new session. A newer scope replaces the previous one. Publishing tickets alone does not start delivery.
+
+**Before starting work.** Check existing work first. Read each relevant ticket, its comments, linked pull request, current head, checks and active sessions. Resume the live owner. Before replacing a worker, confirm it stopped and check its last pushed head, unpushed work and pending review. Assignment alone cannot prove a worker is live. If ownership is unclear, hold that item and keep going elsewhere.
+
+**New work.** When the scope allows starts, follow [Build tickets](#build-tickets) from the selected tickets through their blockers. Visit each shared prerequisite once by repository and issue number. Check for a decision, human step or hold before treating a ticket as a build. A hold affects only the work it names.
+
+**One writer.** Recheck scope, claims and blockers before dispatch. [Claim the ticket](#conventions), record the responsible lane on it and reread before starting a writer. Two sessions can share a GitHub account. If claims overlap, only the first active claim comment may proceed. Stop on unclear ownership.
+
+**Where progress goes.** Use [Conventions](#conventions) on the owning ticket, or on the pull request once it exists. Link the two. Before a pause, a change of hands or the end of a session, leave one next action, who owns it, what to wait for and what proves it finished. Include open owner questions, any hold and which lane owns a still-running step. Keep private session details out of public comments. Read live status from its source on return. The lead owns a queued pull request until it verifies the merge or takes up the failure.
+
+**Cloud lead heartbeat.** Each turn the cloud lead leaves a one-line heartbeat on the [cloud lead log](https://github.com/kamp-us/tea-fabrika/issues/2411) for the [quiet alarm](../.github/workflows/lead-quiet.yaml). This thread only signals activity. Keep handoffs and work selection on the work itself.
+
+## Incidents
+
+Use the incident's own issue for the handoff and the same-day closing write-up. For a single cause use its ticket. For several, link the cause tickets and their fixes from the incident issue. Link the incident from affected work when it explains a hold.
+
+- During a freeze, apply `sev-fix` only to an incident fix pull request using [Conventions](#conventions). It still goes through [Pull requests](#pull-requests).
+- If no annotation names a failing test, read the failed job log. See [An async fast-check property failure gets no run annotation](https://github.com/kamp-us/tea-fabrika/issues/3720).
 
 ## Pull requests as a triage surface
 
@@ -38,15 +69,15 @@ Read it as in **Read an issue** above.
 
 ## Wayfinding operations
 
-Used by `/wayfinder`. The **map** is a single issue with **child** issues as tickets.
+Used by `/wayfinder`. The **map** is a single issue with **child** issues as decision tickets. The map and its children carry only `wayfinder:` labels, never a triage label. Load the map body once per session. Find open children by query, and read related ticket bodies and comments on demand.
 
 - **Map**: a single issue labelled `wayfinder:map`, holding the Notes / Decisions-so-far / Fog body. Create it as in **Create an issue**, with `-f 'labels[]=wayfinder:map'`.
 - **One destination per map.** When charting or adding tickets, keep the decisions needed for one plan together. If a group of questions spans sessions and can produce its own usable plan while the rest stay open, give it a separate map. In **Notes**, link related maps by name and say when to open each.
 - **Index by topic.** Keep **Notes** for what every session needs. Put background for one question on its ticket. Group **Decisions so far** under topic headings.
-- **Child ticket**: an issue linked to the map as a GitHub sub-issue (see **Make an issue a sub-issue of a parent**). Where sub-issues aren't enabled, add the child to a task list in the map body and put `Part of #<map>` at the top of the child body. Labels: `wayfinder:<type>` (`research`/`prototype`/`grilling`/`task`). Once claimed, the ticket is assigned to the driving dev.
+- **Child ticket.** Link each question to its map as a GitHub sub-issue (see **Make an issue a sub-issue of a parent**). Where sub-issues are unavailable, add the parent link as above and list the child in the map body. Use `wayfinder:<type>` (`research`/`prototype`/`grilling`/`task`). Read the type from its label when taking a ticket. Link assets made while working the ticket from the issue. Create all new children before wiring dependencies and cross-references using their real identifiers. Remove each graduated question from **Not yet specified**. Once claimed, the ticket is assigned to the driving dev.
 - **Blocking**: see **Blocking** under Conventions. If a ticket needs an answer from another map, mark the ticket that will supply it as the blocker.
-- **Frontier query**: list the map's open children (`gh api 'repos/{owner}/{repo}/issues/<map>/sub_issues?per_page=100' --jq '[.[] | select(.state == "open") | {number, title, assignees: [.assignees[].login]}]'`, or the map's task list), drop any with an open blocker (see **Count open blockers**, or an open issue in the `Blocked by` line) or an assignee; first in map order wins.
-- **Claim**: `gh api 'repos/{owner}/{repo}/issues/<n>/assignees' -f "assignees[]=$(gh api user --jq .login)"`, the session's first write.
+- **Frontier query.** List the map's children using [Conventions](#conventions). Keep open, unassigned tickets with no open blocker. The first in map order wins unless the owner named a ticket.
+- **Claim** the chosen ticket as your first write using [Conventions](#conventions).
 - **When you claim a ticket,** state on it what the answer must settle. If a new question belongs on the map but its answer would not change this decision, give it its own ticket on the map and link it from this one.
 - **Before adding a new piece to a design,** walk through a concrete example using the existing pieces. Show what they can already express and guarantee, and where they fall short. Use the gap in the example to justify the addition.
 - **Before asking the owner,** [check what is settled](./guidelines/practice/designing.md#check-what-is-settled-first). Show who is trying to do what and what changes with the answer. If you use a demo, open on that scene with one action. Show its effect before offering the other cases and controls.
@@ -55,18 +86,39 @@ Used by `/wayfinder`. The **map** is a single issue with **child** issues as tic
 - **The talk stays, the work leaves**: a session that talks with the owner keeps two things, the talk and the ticket. The rest goes to subagents with fresh context windows: reading past one file, building a page, writing a records pull request. Brief each with pointers, take back a few lines, and read its change before it lands.
 - **Post first, then look.** Post the answer as a comment. A fresh reader looks for a clash, as **Open first, then look** in the `adr` skill says, with the posted answer in the pull request's place. Include related tickets on other maps that changed since work began. Report review as pending until the reader finishes and you answer each finding in a comment on the ticket.
 - **Resolve** after review. Close the issue and add one line under the right topic in **Decisions so far**. Link the ticket title directly to the answer comment and give the gist. Other sessions edit the same map, so reread its body right before you write it.
-- **The answer is the decision's home**: while the work is planned, a decision lives in its ticket's answer comment and in no decision file; the `adr` skill says when a file is written. A progress note or an answer whose ruling ends an existing decision file, or a line of one, names the file and the line, and leaves the file as it is. Keep that one comment true: a later ruling, on this ticket or another, edits it (`gh api -X PATCH 'repos/{owner}/{repo}/issues/comments/<comment-id>' -F body=@answer.md`), and a short new comment gives each changed line as it was, since the REST API returns only the current text.
+- **Out of scope**: close an existing ticket that falls beyond the destination with `state_reason=not_planned`. Add one line to the map under **Out of scope** with the ticket link, gist and reason. Leave it out of **Decisions so far**.
+- **The answer is the decision's home.** On any ticket, mark a guess as an open point. While work is planned, keep each ruling in its ticket's answer comment. Leave decision files alone until implementation. The `adr` skill says when a file is written. A progress note or an answer whose ruling ends an existing decision file, or a line of one, names the file and the line, and leaves the file as it is. Keep that one comment true: a later ruling, on this ticket or another, edits it (`gh api -X PATCH 'repos/{owner}/{repo}/issues/comments/<comment-id>' -F body=@answer.md`), and a short new comment gives each changed line as it was, since the REST API returns only the current text.
 - **Search answers**: before a question to the owner, search the wayfinder tickets, open and closed, beside the records search, with the same wordings: `gh api -X GET search/issues -f per_page=100 -f q="repo:$(gh api 'repos/{owner}/{repo}' --jq .full_name) is:issue label:wayfinder:grilling,wayfinder:research,wayfinder:prototype,wayfinder:task <wording>" --jq '.items[] | {number, state, title}'`. It matches titles, bodies and comments, so it finds a ruling in a progress note too.
 - **An input for another ticket**: a fact or request one session holds for a ticket it does not own goes on that ticket as a comment, by the session that holds it. A message between sessions does not reach the session that later takes the ticket.
+
+## Specs
+
+Used by `/to-spec`. Publish the spec as a GitHub issue titled `Spec: <name>` with the label `ready-for-agent`. This is the source for build tickets. When a planning map clears, gather all its decisions into the spec before cutting the build tickets. For a guidelines study, name the prototype branch and the approved page's pull request in the spec and file it the same day as the merge. A study on a map that only plans leaves the build requirements in its resolution instead, until the map clears.
+
+A spec is never itself a build ticket, including before the cut and after all its children close.
 
 ## Build tickets
 
 Used by `/to-tickets`, for any work in this repo: it is how work is cut into pull requests. Each build ticket then goes to the plan step before it is built.
 
-- **Source**: the issue the work is cut from, often a closed wayfinder ticket. Each build ticket is its sub-issue (see **Make an issue a sub-issue of a parent**). The source is left unedited.
-- **After a map clears**: `/to-spec` gathers the map's decisions into one spec issue, and `/to-tickets` cuts that spec into build tickets. The spec is their source, not a build ticket itself, even though it carries `ready-for-agent`.
-- **Blocking**: see **Blocking** under Conventions.
-- **Label**: `ready-for-agent`, and no `wayfinder:` label. It is the only triage label this repo has.
-- **Frontier query**: open issues labelled `ready-for-agent` with no open blocker, no assignee and no open sub-issue (a spec with open sub-issues is a source, not a ticket to build).
-- **In the pipeline**: where a step, a brief or a script asks for a ticket, give the GitHub issue's number.
-- **Close**: the pull request that builds a ticket closes it with `Closes #<n>` in its body.
+- **Publish.** After the owner's approval of the breakdown, create one issue per slice, in dependency order (blockers first). Wire blockers by database ID using **Blocking** under Conventions. Use body references only where native dependencies are unavailable. Apply `ready-for-agent` after the edges are in place. It is the only triage label this repo has. Build tickets carry no `wayfinder:` label.
+- **Source.** Use the issue the work is cut from, often a spec or a closed wayfinder ticket. Make each build ticket its sub-issue (see **Make an issue a sub-issue of a parent**). Where sub-issues are unavailable, use the titled parent reference in the child. Leave the source issue unedited and open or closed as it was. For a guidelines study, set each ticket's `from` to the approved page's pull request.
+- **Frontier query.** Select open build tickets in scope labeled `ready-for-agent` with no open blocker, no assignee and no open sub-issue. Exclude [specs](#specs) and other sources. Follow dependencies across sources with `gh api 'repos/{owner}/{repo}/issues/<n>/dependencies/blocked_by?per_page=100&page=1'` (page as needed), and check the actual state of each blocker. Where native dependencies aren't available, check the issues named in the `Blocked by` line. Work the unblocked tickets, blockers before dependents.
+- **In the pipeline.** Where a script asks for a ticket number, give the GitHub issue number. In a brief use the link and real title.
+- **Close** through [Pull requests](#pull-requests).
+
+## Plans and reviews
+
+- **Post the plan.** Draft it in the shared scratch folder as `t<n>-plan.md`. Post one ticket comment with `gh api 'repos/{owner}/{repo}/issues/<n>/comments' -F body=@<file> --jq .html_url`. Over 65,536 characters (`wc -m`), split at `## ` headings and post in order, each opening with `Plan, part i of k`. Include the heading when checking each part's length.
+- **Change the plan.** Post a new comment. Never edit a posted plan. The build and review briefs list every plan link, oldest first. Read each whole with `gh api 'repos/{owner}/{repo}/issues/comments/<id>' --jq .body`. Later comments override earlier ones.
+- **Check for edits.** The reviewer runs `gh api 'repos/{owner}/{repo}/issues/comments/<id>' --jq 'select(.updated_at != .created_at) | .html_url'` for each plan comment. An edit blocks review with `answer: send plan`. The lead posts the current text as a new comment and lists both links. Recheck against the replacement and keep the edited link only for history.
+- **Post the review.** Publish the [review skill's answer](../.agents/skills/review/SKILL.md#the-answer) as one comment on the pull request. A recheck reads the earlier findings there and posts its own answer on the same pull request.
+
+## Pull requests
+
+- **Briefs.** Read the ticket's actual title using [Conventions](#conventions). Give its full URL, version, worktree and branch. Before a pull request exists, use the worktree's branch. Once open, include its full URL and refresh the branch and head before each brief with `gh api 'repos/{owner}/{repo}/pulls/<n>' --jq '{branch: .head.ref, head: .head.sha, merged, draft}'`. Include [plan links](#plans-and-reviews) once posted.
+- **Open a draft.** Write the body with the [pr skill](../.agents/skills/pr/SKILL.md). Run `gh api 'repos/{owner}/{repo}/pulls' -f title="<title>" -f head="<branch>" -f base="<base>" -F draft=true -F body=@body.md --jq .html_url`.
+- **Related work.** Search open pull requests in the same area with `gh api -X GET search/issues -f q="repo:$(gh api 'repos/{owner}/{repo}' --jq .full_name) is:pr is:open <area>" --jq '.items[] | [.number, .title, .html_url]'`. Include relevant clashes in the brief.
+- **Closing.** Include `Closes #<n>` in the pull request body only if merging it finishes that issue. Verify closure after the merge to the default branch.
+- **Queue an ordinary PR.** The lead checks that CI passed on the reviewed head, marks the pull request ready and turns on auto-merge. On a laptop use `gh pr ready <n>` and `gh pr merge <n> --auto`. In a cloud session use `gh api -X PUT 'repos/{owner}/{repo}/pulls/<n>/ccr/auto_merge' -f merge_method=squash`. Check `merged` on the pull request itself. If the queue drops it, investigate and recheck the head. Never merge directly or approve a pull request.
+- **Stacked PRs.** Follow the [gh-stack skill](../.agents/skills/gh-stack/SKILL.md), landing the reviewed PR and approved layers below it with `gh stack merge <reviewed PR>`. Auto-merge goes only on a PR based on `main`; on a higher layer it merges into the branch below and never reaches `main`.
