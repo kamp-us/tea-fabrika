@@ -3,8 +3,9 @@ import { AgentId, IdentityUnavailable, Membership } from "@kalfa/identity";
 import { Ledger, StorageFailed } from "@kalfa/ledger";
 import { Process, Program, Tool } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Deferred, Effect, Exit, Fiber, Option, Redacted, Schema, Stream } from "effect";
+import { Cause, Deferred, Effect, Exit, Fiber, Option, Redacted, Schema, Stream } from "effect";
 
+import { AgentsUnavailable } from "./ledger.ts";
 import {
   calls,
   changes,
@@ -134,14 +135,18 @@ it.effect.prop(
 );
 
 it.effect.prop(
-  "H2 replay retries a typed outage with the same key but keeps a final refusal",
+  "H2 an unfinished summon dies with its cause and replays the same key while refusals stay saved",
   inputs,
   (draw) =>
     Effect.gen(function* () {
-      for (const cut of ["request", "receipt", "pending", "final"] as const) {
+      for (const cut of ["request", "receipt", "pending", "view", "final", "join"] as const) {
         yield* Effect.gen(function* () {
-          const { book, request, process, summonInStep, stop, address } = yield* setup(draw);
+          const { book, request, process, summonInStep, stop, address, members } =
+            yield* setup(draw);
           const trigger = Schema.TaggedStruct("test", {});
+          const final = cut === "final" || cut === "join";
+          const refusal = cut === "join" ? "IdentityUnavailable" : "SummonRefused";
+          const unavailable = new IdentityUnavailable({ reason: lost });
           const results: string[] = [];
           const keys: string[] = [];
           const later = Tool.make("later", {
@@ -155,10 +160,10 @@ it.effect.prop(
             Program.inputs(trigger, function* () {
               const answer = yield* summonInStep(request).pipe(Effect.result);
               results.push(answer._tag === "Success" ? answer.success._tag : answer.failure._tag);
-              if (answer._tag === "Failure" && answer.failure._tag === "AgentsUnavailable")
-                expect(answer.failure.reason).toBe(lost);
+              if (cut === "join" && results.length === 1 && answer._tag === "Failure")
+                expect(answer.failure).toBe(unavailable);
               yield* later(undefined);
-              if (results.length === 1) return yield* Effect.die("cut to force replay");
+              if (final && results.length === 1) return yield* Effect.die("cut after refusal");
             }),
           );
           const delivery = Program.DeliveryId.make("line" + draw.n);
@@ -170,6 +175,7 @@ it.effect.prop(
               ++writes === (cut === "request" ? 1 : 2) ? Effect.fail(lost) : book.transaction(step),
           });
           const partial = cut === "request" || cut === "receipt";
+          let reads = 0;
           let attempts = 0;
           const observed = Process.of({
             ...process,
@@ -183,9 +189,16 @@ it.effect.prop(
           ).pipe(
             Stream.runDrain,
             Effect.provideService(Ledger, partial ? broken : book),
+            Effect.provideService(Membership, {
+              ...members,
+              view: Effect.suspend(() =>
+                cut === "view" && ++reads === 2 ? Effect.fail(unavailable) : members.view,
+              ),
+              submit: cut === "join" ? () => Effect.fail(unavailable) : members.submit,
+            }),
             Effect.provideService(
               Process,
-              partial
+              cut !== "pending" && cut !== "final"
                 ? process
                 : {
                     ...process,
@@ -198,8 +211,24 @@ it.effect.prop(
                   },
             ),
           );
-          expect(Exit.isFailure(yield* Effect.exit(send))).toBe(true);
-          expect(results).toEqual([partial ? "AgentsUnavailable" : "SummonRefused"]);
+          const exit = yield* Effect.exit(send);
+          if (Exit.isSuccess(exit)) return expect.fail("the first step must stop");
+          expect(Cause.hasDies(exit.cause)).toBe(true);
+          const defect = Cause.squash(exit.cause);
+          if (partial) {
+            if (!Schema.is(AgentsUnavailable)(defect))
+              return expect.fail("expected AgentsUnavailable");
+            expect(defect.reason).toBe(lost);
+            expect(defect.cause).toBe(lost);
+          } else if (cut === "pending") {
+            expect(defect).toMatchObject({ _tag: "SummonRefused", reason: "unconfirmed" });
+          } else if (cut === "view") {
+            expect(defect).toBe(unavailable);
+          } else expect(defect).toBe("cut after refusal");
+          expect(results).toEqual(final ? [refusal] : []);
+          expect(keys).toEqual(final ? ["tool-2:" + delivery] : []);
+          const journal = JSON.stringify(yield* rows("journal/host"));
+          expect(journal.includes("agents.program.summon")).toBe(final);
           expect(yield* rows("agents/summons")).toHaveLength(0);
           const before = yield* process.whereis(address);
           expect(Option.isSome(before)).toBe(cut === "receipt");
@@ -207,10 +236,10 @@ it.effect.prop(
             Stream.runDrain,
             Effect.provideService(Process, observed),
           );
-          expect(results[1]).toBe(cut === "final" ? "SummonRefused" : "started");
+          expect(results).toEqual(final ? [refusal, refusal] : ["started"]);
           expect(keys).toEqual(["tool-2:" + delivery]);
-          expect(attempts).toBe(cut === "final" ? 0 : 1);
-          if (cut === "final") return;
+          expect(attempts).toBe(final ? 0 : 1);
+          if (final) return;
           const live = Option.getOrThrow(yield* process.whereis(address));
           if (Option.isSome(before)) expect(live).toEqual(before.value);
           expect((yield* rows("agents/summons")).map((row) => row.body)).toEqual([
