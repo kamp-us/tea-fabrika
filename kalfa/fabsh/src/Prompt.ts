@@ -1,0 +1,182 @@
+import { Journal, Program, State, Tool } from "@kalfa/program";
+import { Context, Deferred, Effect, Fiber, Queue, Schema, Stream } from "effect";
+import { SecureRandom } from "effect/crypto";
+
+import { fault } from "./internal/location.ts";
+import { read } from "./internal/read.ts";
+import { Fault, Line, Range } from "./Syntax.ts";
+
+const Submission = Schema.Struct({ source: Schema.String });
+const Choice = Schema.Struct({ name: Schema.String, room: Schema.String, origin: Range });
+const Choices = Schema.Array(Choice);
+const Reply = Schema.TaggedUnion({
+  local: {},
+  accepted: {
+    stream: Schema.String,
+    entry: Schema.String,
+    revision: Schema.Int,
+    position: Schema.Int,
+  },
+  refused: { fault: Fault },
+  confirmationRequired: {},
+  pending: {},
+});
+export type Reply = typeof Reply.Type;
+const Ref = Schema.Struct({ id: Program.DeliveryId, source: Schema.String });
+const Request = Schema.Struct({
+  ...Ref.fields,
+  entry: Schema.Literals(["prompt", "exec"]),
+  choices: Choices,
+});
+const Plan = Schema.Union([Reply, Schema.TaggedStruct("dispatch", { request: Schema.Json })]);
+
+/** Only the host sees declarations, room access and the authenticated accepting computer. */
+export class LineHost extends Context.Service<
+  LineHost,
+  {
+    readonly prepare: (line: typeof Request.Type, node: Line) => Effect.Effect<typeof Plan.Type>;
+    readonly admit: (local: Program.DeliveryId, request: Schema.Json) => Effect.Effect<Reply>;
+  }
+>()("@kalfa/fabsh/LineHost") {}
+
+const refused = (fault: Fault): Reply => ({ _tag: "refused", fault });
+const local = { _tag: "local" } as const;
+const prepare = Tool.make("select", {
+  parameters: Request,
+  success: Schema.Struct({ choices: Choices, plan: Plan }),
+  execute: Effect.fnUntraced(function* (line) {
+    const { faults, nodes } = read(line.source, line.entry);
+    const node = nodes[0];
+    let choices = line.choices;
+    if (faults[0]) return { choices, plan: refused(faults[0]) };
+    if (!node) return { choices, plan: local };
+    if (Line.guards.imports(node)) {
+      const names = new Map<string, Range>();
+      for (const { text, range } of node.names) {
+        const earlier = names.get(text);
+        if (earlier)
+          return {
+            choices,
+            plan: refused(
+              fault("duplicate", "Import this name only once.", range, { related: [earlier] }),
+            ),
+          };
+        names.set(text, range);
+      }
+      // Keep the intended source even when this check cannot open it.
+      choices = [
+        ...choices.filter((c) => !names.has(c.name)),
+        ...node.names.map(({ text, range }) => ({
+          name: text,
+          room: node.room.text,
+          origin: range,
+        })),
+      ];
+    }
+    const plan = yield* (yield* LineHost).prepare({ ...line, choices }, node);
+    return { choices, plan };
+  }),
+});
+const admit = Tool.make("admit", {
+  parameters: Schema.Struct({ id: Program.DeliveryId, request: Schema.Json }),
+  success: Reply,
+  execute: ({ id, request }) => LineHost.use((host) => host.admit(id, request)),
+});
+
+const Message = Schema.Struct({
+  ...Ref.fields,
+  entry: Request.fields.entry,
+  retry: Schema.optionalKey(Schema.Json),
+});
+const Answer = Schema.Struct({
+  id: Program.DeliveryId,
+  reply: Reply,
+  captured: Schema.optionalKey(Schema.Json),
+});
+const selections = State.make("imports", { schema: Choices, defaultValue: () => [] });
+const last = State.make("reply", {
+  schema: Answer,
+  defaultValue: () => ({ id: Program.DeliveryId.make("initial"), reply: local }),
+});
+const fabsh = Program.make("fabsh").pipe(
+  Program.inputs(Message, function* ({ retry, ...line }) {
+    const { choices, plan } =
+      retry === undefined
+        ? yield* prepare({ ...line, choices: yield* selections })
+        : { choices: yield* selections, plan: { _tag: "dispatch" as const, request: retry } };
+    yield* selections.set(choices);
+    const reply =
+      plan._tag === "dispatch" ? yield* admit({ id: line.id, request: plan.request }) : plan;
+    yield* last.set({
+      id: (yield* Program.Step).id,
+      reply,
+      ...(plan._tag === "dispatch" ? { captured: plan.request } : {}),
+    });
+  }),
+  Program.outputs(Answer, function* () {
+    return yield* last;
+  }),
+);
+const fresh = () => Program.DeliveryId.make(SecureRandom.uuidV4Unsafe());
+const decode = Schema.decodeUnknownOption(Submission, { onExcessProperty: "error" });
+
+/** One private journal and stream per prompt. The optional caller key identifies retries in this prompt only. */
+export const openPrompt = Effect.fn("fabsh.openPrompt")(function* (
+  entry: typeof Message.fields.entry.Type,
+) {
+  const host = yield* LineHost;
+  const queue = yield* Queue.unbounded<Program.Delivery<typeof Message.Type>>();
+  const waiting = new Map<Program.DeliveryId, Deferred.Deferred<typeof Answer.Type>>();
+  const worker = yield* Stream.fromQueue(queue).pipe(
+    fabsh(),
+    Stream.runForEach((answer) => {
+      const waiter = waiting.get(answer.id);
+      waiting.delete(answer.id);
+      return waiter ? Deferred.succeed(waiter, answer) : Effect.void;
+    }),
+    Effect.provideService(LineHost, host),
+    Effect.provide(Journal.layerMemory),
+    Effect.forkScoped,
+  );
+  const attempts = new Map<
+    Program.DeliveryId,
+    { source: string; id: Program.DeliveryId; answer: Deferred.Deferred<typeof Answer.Type> }
+  >();
+  const submit = Effect.fnUntraced(function* (
+    input: typeof Submission.Type,
+    key?: Program.DeliveryId,
+  ): Effect.fn.Return<Reply> {
+    const decoded = decode(input);
+    if (decoded._tag === "None")
+      return refused(fault("invalid", "Submit a single line.", { start: 0, end: 0 }));
+    const { source } = decoded.value;
+    const prior = key === undefined ? undefined : attempts.get(key);
+    if (prior && prior.source !== source)
+      return refused(
+        fault("conflict", "This request already has another line.", {
+          start: 0,
+          end: source.length,
+        }),
+      );
+    const wait = (answer: Deferred.Deferred<typeof Answer.Type>) =>
+      Deferred.await(answer).pipe(
+        Effect.raceFirst(Fiber.join(worker).pipe(Effect.andThen(Effect.interrupt))),
+      );
+    const saved = prior ? yield* wait(prior.answer) : undefined;
+    if (saved && saved.captured === undefined) return saved.reply;
+    const answer = yield* Deferred.make<typeof Answer.Type>();
+    const id = prior?.id ?? fresh();
+    const delivery = fresh();
+    if (key !== undefined) attempts.set(key, { source, id, answer });
+    waiting.set(delivery, answer);
+    yield* Queue.offer(
+      queue,
+      Program.deliver(
+        { source, entry, id, ...(saved ? { retry: saved.captured } : {}) },
+        { id: delivery },
+      ),
+    );
+    return (yield* wait(answer)).reply;
+  });
+  return { submit, line: (source: string, key?: Program.DeliveryId) => submit({ source }, key) };
+});

@@ -68,7 +68,7 @@ const install = Effect.fnUntraced(function* <P extends Programs>(options: Instal
     ),
   );
   const services = Context.merge(yield* Effect.context<Scope.Scope | Needs<P>>(), provided);
-  const { sendFrom, submit, send, find, lookup } = commands(
+  const { sendFrom, submit, send, find, lookup, fabsh } = commands(
     runner,
     computer,
     senders,
@@ -121,7 +121,7 @@ const install = Effect.fnUntraced(function* <P extends Programs>(options: Instal
       .start(spec, { id, root, caller })
       .pipe(Effect.catchDefect((cause) => Effect.fail(unavailable(cause))));
   });
-  return { start, send, submit, find, lookup, whereis: processes.whereis };
+  return { start, send, submit, find, lookup, fabsh, whereis: processes.whereis };
 });
 
 /** A failed open gives up all partial workers and the lock even if the caller keeps its scope. */

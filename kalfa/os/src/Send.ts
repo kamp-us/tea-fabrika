@@ -1,6 +1,6 @@
 import * as Hidden from "@kalfa/diagnostics/Hidden";
 import { ProjectId, Sender } from "@kalfa/identity";
-import { type RoomDoor, StartRefused, type TreeRefused } from "@kalfa/kernel";
+import { type RoomDoor, StartRefused } from "@kalfa/kernel";
 import {
   child,
   type Entry,
@@ -26,7 +26,9 @@ import {
 import { Digest } from "effect/crypto";
 
 import { Reader, readersOf } from "./Access.ts";
-import { access } from "./Read.ts";
+import { fabsh, type Fabsh, type Request } from "./Fabsh.ts";
+import { access, proof, reader } from "./Read.ts";
+import { SendDoor } from "./Tree.ts";
 import { rows, strict } from "./TreeLedger.ts";
 import { stamped } from "./Writers.ts";
 
@@ -79,33 +81,6 @@ const keyOf = ({ issuer, local }: Send) => child(EntryName.make(issuer), EntryId
 type Computer = { readonly project: ProjectId; readonly place: typeof Process.Place.Type };
 type Chain = ReadonlyArrays.NonEmptyReadonlyArray<Sender>;
 
-/** The host binds verified senders. Its check sees only reads on the receiver's transaction. */
-export class SendDoor extends Context.Service<
-  SendDoor,
-  (tx: Pick<Transaction, "read" | "head">) => Result.Result<
-    {
-      readonly project: ProjectId;
-      readonly computer: typeof Process.Place.Type;
-      readonly senders: Chain;
-      readonly gate: RoomDoor["Service"];
-    },
-    TreeRefused
-  >
->()("@kalfa/os/SendDoor") {
-  static readonly bound = (
-    project: ProjectId,
-    computer: typeof Process.Place.Type,
-    senders: Chain,
-  ) =>
-    SendDoor.of((tx) =>
-      Result.map(access(tx, project, senders), ({ gate }) => ({
-        project,
-        computer,
-        senders,
-        gate,
-      })),
-    );
-}
 export class SendFailed extends Schema.TaggedError<SendFailed>()("SendFailed", {
   reason: Schema.Literals(["unauthenticated", "invalid", "conflict", "unavailable", "denied"]),
   cause: Schema.optional(Hidden.Cause),
@@ -206,6 +181,7 @@ function decide(
   programs: readonly Program.Any[],
   gate: RoomDoor["Service"],
   replay: boolean,
+  check?: (tx: Transaction, program: string, version?: string) => boolean,
 ) {
   const { send, to, senders } = claim;
   const key = keyOf(send);
@@ -241,6 +217,7 @@ function decide(
     if (!original) append(tx, waiting, key, "pending", claim);
     return Result.succeed({ ...pending, after: tx.head(ProcessLedger.streamOf(to.name)).revision });
   }
+  if (check && !check(tx, holder.program, holder.version)) return refuse("denied");
   if (Result.isFailure(gate.check(to.room, "use"))) return refuse("denied");
   if (
     send.local.startsWith("timer:") ||
@@ -284,6 +261,7 @@ export function commands(
       door: SendDoor["Service"],
       source: Chain,
       replay = false,
+      checked?: Request,
     ): Effect.fn.Return<Outcome, SendFailed> {
       const {
         to: requested,
@@ -337,9 +315,44 @@ export function commands(
       const request = { send, project, home, requester: readers[0], senders: readers, to };
       const fingerprint = yield* digest({ ...request, message });
       const claim = { ...request, fingerprint };
+      const guard = checked
+        ? (tx: Transaction, program: string, version?: string) => {
+            if (
+              checked.actor &&
+              (checked.actor.registration !== program || checked.actor.version !== version)
+            )
+              return false;
+            const live = access(tx, project, source);
+            if (Result.isFailure(live)) throw live.failure;
+            const state = live.success;
+            const same = (read: Request["room"]) =>
+              Result.match(proof(state, read.room, project, home, readers), {
+                onFailure: () => false,
+                onSuccess: (value) => Equal.equals(value, read),
+              });
+            if (!same(checked.room)) return false;
+            return checked.selections.every(({ source, read }) => {
+              const entry = state.view.rooms.get(read.room)?.entries.get(source.name);
+              if (
+                entry?.kind !== "program" ||
+                entry.id !== source.version ||
+                source.room !== read.room ||
+                !same(read)
+              )
+                return false;
+              let room = "root";
+              for (const part of source.registration.slice(1).split("/").slice(0, -1)) {
+                const next = state.view.rooms.get(room)?.entries.get(part);
+                if (next?.kind !== "room") return false;
+                room = next.id;
+              }
+              return room === source.room;
+            });
+          }
+        : undefined;
       const attempt = Effect.gen(function* (): Effect.fn.Return<Attempt, SendFailed> {
         const answer = yield* transact<Attempt | Evidence>((tx, gate) =>
-          decide(tx, claim, message, programs, gate, replay),
+          decide(tx, claim, message, programs, gate, replay, guard),
         );
         if (!("saved" in answer)) return answer;
         const { decision, ...first } = yield* verify(answer);
@@ -489,5 +502,37 @@ export function commands(
     )(send).pipe(Effect.mapError(invalid));
     return (yield* read(undefined, key))[0]?.decision ?? pending;
   });
-  return { submit, send, sendFrom, find, lookup };
+  const shell = (options: Fabsh) =>
+    fabsh(options, reader(ledger, project, home, senders), {
+      open: Effect.gen(function* () {
+        const door = yield* SendDoor;
+        yield* ledger
+          .transaction((tx) => authenticate(tx, door, computer, senders))
+          .pipe(Effect.mapError(unavailable), Effect.flatMap(Effect.fromResult));
+      }),
+      send: Effect.fnUntraced(function* (local, request) {
+        const outcome = yield* execute(
+          root,
+          request.to,
+          local,
+          request.message,
+          yield* SendDoor,
+          senders,
+          false,
+          request,
+        );
+        if (outcome._tag === "refused")
+          return {
+            _tag: "refused" as const,
+            fault: {
+              code: outcome.reason,
+              range: request.range,
+              explanation: "The accepting computer refused this request.",
+              related: [],
+            },
+          };
+        return outcome;
+      }),
+    });
+  return { submit, send, sendFrom, find, lookup, fabsh: shell };
 }
