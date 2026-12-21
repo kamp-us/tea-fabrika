@@ -24,20 +24,29 @@ const unexpected = (): never => {
 const storageOf = (name: string) => {
   const rows = new Map<string, string>();
   let alarm: number | null = null;
-  const cut = { live: false, crash: false, badList: 0, temporaryList: 0 };
+  const cut = {
+    live: false,
+    crash: false,
+    badList: 0,
+    temporaryList: 0,
+    pending: false,
+    outage: false,
+  };
   const kv: cf.SyncKvStorage = {
     get(key) {
       const value = rows.get(key);
       return value === undefined ? undefined : JSON.parse(value);
     },
     list({ prefix = "" } = {}) {
-      if (--cut.temporaryList === 0) throw new Error("temporary KV outage");
+      if (cut.outage || --cut.temporaryList === 0) throw new Error("temporary KV outage");
       if (--cut.badList === 0) return [["hosted/broken", {}] as const];
       return [...rows]
         .filter(([k]) => k.startsWith(prefix))
         .map(([key, v]) => [key, JSON.parse(v)] as const);
     },
     put(key, value) {
+      if (cut.pending && Schema.is(Schema.Struct({ pending: Schema.JsonObject }))(value))
+        throw new Error("cut before pending output");
       if (cut.crash && Schema.is(Schema.Struct({ crash: Schema.JsonObject }))(value))
         throw new Error("before staging");
       if (cut.live && Schema.is(Schema.Struct({ _tag: Schema.Literal("live") }))(value))

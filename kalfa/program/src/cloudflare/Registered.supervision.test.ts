@@ -636,7 +636,7 @@ it.effect.prop(
     Effect.gen(function* () {
       for (const mode of [-1, -2])
         for (const refuse of [false, true])
-          for (const cut of ["before", "after"] as const) {
+          for (const cut of ["pending", "before", "after"] as const) {
             const w = yield* world(draw);
             const { id } = started(yield* w.launch());
             yield* w.mail(id, "arm", mode);
@@ -650,9 +650,14 @@ it.effect.prop(
             w.control.now += draw.wait;
             w.control.die = false;
             w.control.refuse = refuse;
-            w.faults[cut] = refuse ? "refused" : "shown";
+            if (cut === "pending") w.storage(id).cut.pending = true;
+            else w.faults[cut] = refuse ? "refused" : "shown";
             yield* w.wake(id, draw.order);
-            w.faults[cut] = "";
+            if (cut === "pending") {
+              w.storage(id).cut.pending = false;
+              expect(w.row(id)["pending"]).toBeUndefined();
+              expect(yield* w.outputs).toHaveLength(1);
+            } else w.faults[cut] = "";
             w.faults.offline = false;
             yield* w.wake(id, true);
             yield* w.wake(id);
@@ -672,14 +677,16 @@ it.effect.prop(
   cases,
   (draw) =>
     Effect.gen(function* () {
-      for (const cut of [1, 2]) {
+      for (const cut of [1, 2, 3]) {
         const w = yield* world(draw);
         const { id } = started(yield* w.launch());
         yield* w.mail(id, "arm", -1);
         yield* w.wake(id);
         expect(w.storage(id).alarm()).toBe(draw.now + draw.wait);
-        w.storage(id).cut.temporaryList = cut;
+        if (cut === 3) w.storage(id).cut.outage = true;
+        else w.storage(id).cut.temporaryList = cut;
         yield* w.wake(id, true);
+        w.storage(id).cut.outage = false;
         expect(w.storage(id).alarm()).toBe(draw.now + draw.wait);
         w.control.now += draw.wait;
         w.control.die = false;
@@ -740,6 +747,28 @@ it.effect.prop(
       yield* w.wake(id, true);
       expect(w.row(id)["pid"]).toBe(future);
       expect(w.calls).toEqual(["step", "step", "step", "step"]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "A13 an outage lasting a whole wake keeps the earlier restart deadline",
+  cases,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      const { id } = yield* w.crash();
+      const due = draw.now + draw.wait;
+      expect(w.storage(id).alarm()).toBe(due);
+      w.storage(id).cut.outage = true;
+      yield* w.wake(id, draw.order);
+      expect(w.storage(id).alarm()).toBe(due);
+      w.storage(id).cut.outage = false;
+      w.control.now = due;
+      w.control.die = false;
+      yield* w.wake(id, true);
+      yield* w.wake(id);
+      expect(w.calls).toEqual(["step", "step"]);
     }).pipe(Effect.scoped),
   depth,
 );
