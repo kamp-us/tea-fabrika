@@ -14,6 +14,7 @@ import { acquire, Computer, owner } from "./Computer.ts";
 import { controls } from "./Control.ts";
 import type { ControlAuthority } from "./ControlAdmission.ts";
 import type { Fabsh } from "./Fabsh.ts";
+import { installFiles, type Local } from "./Files.ts";
 import { projectHost } from "./Gateway.ts";
 import { command } from "./InstalledBindings.ts";
 import { failed, OpenFailed } from "./OpenFailed.ts";
@@ -45,12 +46,11 @@ type Required<P extends Programs> = Exclude<
   Process | Journal | Supervisor
 >;
 type Needs<P extends Programs> = Exclude<Exclude<Required<P>, ScriptHost>, Program.Follow>;
-interface Installation<P extends Programs> {
+interface Installation<P extends Programs> extends Local {
   readonly rootAvailable?: Effect.Effect<boolean>;
   readonly flow?: typeof shared;
   readonly file: string;
   readonly authorityHome?: string;
-  readonly shell?: Fabsh;
   readonly deployment?: string;
   readonly computer: typeof Computer.Type;
   readonly programs: P;
@@ -63,6 +63,8 @@ export interface Runner<P extends Programs> extends Omit<
   ReturnType<typeof commands>,
   "sendFrom" | "scripts" | "bind" | "admit" | "prepare" | "observer"
 > {
+  readonly files: Effect.Success<ReturnType<typeof installFiles>>["files"] | undefined;
+  readonly fileDoor: Effect.Success<ReturnType<typeof installFiles>>["door"] | undefined;
   readonly posts: ReturnType<typeof projectPosts>["client"] | undefined;
   readonly availability: ReturnType<typeof roomHost>["availability"];
   readonly inspect: (
@@ -131,6 +133,39 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
   const bootstrap = yield* stamped(raw, senders);
   const root = yield* owner(bootstrap.runner, computer);
   const { runner } = yield* stamped(raw, senders, build);
+  const personal =
+    Computer.guards.personal(computer) && Sender.guards.computer(senders.at(-1)!)
+      ? yield* Effect.gen(function* () {
+          const folder = yield* directory(dirname(options.file));
+          const home = yield* attachPersonal(runner, root, computer, folder);
+          const prepared = yield* home.saved;
+          if (
+            prepared.project !== computer.project ||
+            prepared.human !== computer.owner ||
+            prepared.issuer !== root ||
+            !Equal.equals(senders.at(-1), {
+              _tag: "computer",
+              key: prepared.key,
+              actsFor: computer.owner,
+            })
+          )
+            return yield* access();
+          yield* home.signer(prepared);
+          const content = yield* Effect.try({
+            try: () => sqliteContent(db, "personal_content"),
+            catch: failed("storage"),
+          });
+          return yield* installFiles({
+            ...options,
+            ledger: runner,
+            computer,
+            prepared,
+            issuer: root,
+            senders,
+            content,
+          });
+        }).pipe(Effect.mapError(failed("history")))
+      : undefined;
   yield* runner
     .append("os/code", EntryId.make(SecureRandom.uuidV4Unsafe()), {
       type: "code.loaded",
@@ -170,6 +205,7 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
       rooms.executable,
       posts,
       bound,
+      personal?.select,
     );
   const services = Context.merge(
     Context.merge(
@@ -278,6 +314,8 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
   const calls = host ? routing({ ...route, host }) : undefined;
   return {
     attach,
+    files: personal?.files,
+    fileDoor: personal?.door,
     posts: posts?.(options.shell ?? {}),
     calls: calls
       ? { send: calls.send, status: calls.status, mount: calls.mount, door: calls.door }
