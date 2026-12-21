@@ -60,6 +60,7 @@ export function access(
       return yield* Result.fail(unauthenticated());
     return {
       view: state.view,
+      grants: state.grants,
       gate: door(state.view, state.grants, readers),
       data,
       joined,

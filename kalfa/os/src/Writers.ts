@@ -3,6 +3,7 @@ import * as MembershipLedger from "@kalfa/identity/ledger";
 import { defaults, Ledger, type LedgerAdmission, LedgerMiddleware } from "@kalfa/ledger";
 import * as Memory from "@kalfa/ledger/memory";
 import { Process, type Program } from "@kalfa/program";
+import { ProcessLedger } from "@kalfa/program/ledger";
 import { admissions } from "@kalfa/program/view";
 import { type Array, Context, Effect, Layer, Option, Result, Schema } from "effect";
 
@@ -18,6 +19,7 @@ export const writer = (
   if (
     !inbox &&
     stream !== "os/sends" &&
+    stream !== "os/controls" &&
     stream !== "os/pending" &&
     !stream.startsWith("processes/") &&
     !stream.startsWith("outputs/") &&
@@ -35,27 +37,41 @@ export const writer = (
 
 class Stamp extends LedgerMiddleware.Service<Stamp>()("@kalfa/os/Writer", { slot: "writer" }) {}
 
+export function rules(
+  programs: readonly Program.Any[],
+  mayStop: ProcessLedger.MayStop = () => Result.fail("denied"),
+) {
+  const base = admissions(programs, { writer });
+  return {
+    list: [...base.list, ProcessLedger.ExitAdmission] as const,
+    layer: Layer.merge(base.layer, ProcessLedger.exitAdmission(mayStop)),
+  };
+}
+
 /** Both paths use the same private provider. Only the host holds the stamped ledgers. */
 export const provider = Effect.fnUntraced(function* (
   programs: ReadonlyArray<Program.Any>,
   senders: Array.NonEmptyReadonlyArray<Sender>,
 ) {
-  const admitted = admissions(programs, { writer });
+  const admitted = rules(programs);
   const raw = yield* Layer.build(
     Memory.layer(defaults, admitted.list).pipe(Layer.provide(admitted.layer)),
   );
   return yield* stamped(raw, senders);
 });
 
+export const identityOf = (senders: Array.NonEmptyReadonlyArray<Sender>) =>
+  MembershipLedger.Stamp.use((stamp) => stamp.fill).pipe(
+    Effect.provide(MembershipLedger.stamp),
+    Effect.provideService(MembershipLedger.Senders, Effect.succeed(senders)),
+  );
+
 export const stamped = Effect.fnUntraced(function* (
   raw: Context.Context<Ledger>,
   senders: Array.NonEmptyReadonlyArray<Sender>,
 ) {
   // Bind the chain before either path is available. A caller's Effect context cannot supply Senders.
-  const fill = yield* MembershipLedger.Stamp.use((stamp) => stamp.fill).pipe(
-    Effect.provide(MembershipLedger.stamp),
-    Effect.provideService(MembershipLedger.Senders, Effect.succeed(senders)),
-  );
+  const fill = yield* identityOf(senders);
   const identity = Layer.succeed(MembershipLedger.Stamp, { fill: Effect.succeed(fill) });
   const bind = Effect.fnUntraced(function* (role: typeof Writer.Type) {
     const stamp = LedgerMiddleware.layer(

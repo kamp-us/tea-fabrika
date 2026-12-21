@@ -12,7 +12,7 @@
  * `ProgramUnavailable`, with the failure as its `reason`, never tried again: a `started` that fails ends that life, an `exited` that fails is
  * reported and changes nothing. Each process reads `inbox/<process name>` as its input, and `send` appends to it (see `InboxLedger`).
  */
-import { EntryId, type Ledger, type Transaction, RemoteLedger, Revision } from "@kalfa/ledger";
+import { EntryId, type Ledger, RemoteLedger } from "@kalfa/ledger";
 import {
   Context,
   Duration,
@@ -29,7 +29,6 @@ import {
 import * as facts from "./internal/facts.ts";
 import {
   appendFact,
-  factsIn,
   inboxOf,
   processesOf,
   readFacts,
@@ -40,11 +39,11 @@ import { recoverable } from "./internal/ledgerRecovery.ts";
 import { registrations, publishReady } from "./internal/ledgerRegistration.ts";
 import { signalsOn } from "./internal/ledgerSignals.ts";
 import { runnableOf } from "./internal/parts.ts";
+import { registration } from "./internal/registration.ts";
 import { type CallOptions, makeRegistry } from "./internal/registry.ts";
 import { Id, Name, NoProcess, Pid, Place, type SendError } from "./internal/schemas.ts";
 import { selfIn } from "./internal/self.ts";
 import { PROCESSES } from "./internal/streams.ts";
-import { walk } from "./internal/walk.ts";
 import type { Journal } from "./Journal.ts";
 import {
   type ProgramUnavailable,
@@ -250,8 +249,7 @@ export const readRegistry: Effect.Effect<
 export type { ChildSpec, RequirementsOf } from "./Process.ts";
 export { Recipient } from "./internal/self.ts";
 
-/** Reattach this place's processes inside the lifetime of a privately owned Ledger. */
-export const recover = <const P extends readonly Any[]>(options: {
+interface Recovery<P extends readonly Any[]> {
   readonly programs: P;
   readonly place: Place;
   readonly versions?: ReadonlyMap<Any, string>;
@@ -264,7 +262,17 @@ export const recover = <const P extends readonly Any[]>(options: {
     metadata: Schema.Json,
     replay: boolean,
   ) => Effect.Effect<void, SendError>;
-}): Effect.Effect<
+}
+
+/** Reattach this place's processes on the Ledger in the caller's context. */
+export const recover = <const P extends readonly Any[]>(options: Recovery<P>) =>
+  Effect.flatMap(RemoteLedger, (ledger) => recoverOn(ledger, options));
+
+/** A host can keep its private Ledger out of the services inherited by every step. */
+export const recoverOn = <const P extends readonly Any[]>(
+  ledger: RemoteLedger["Service"],
+  options: Recovery<P>,
+): Effect.Effect<
   Process["Service"] & {
     readonly start: <A extends P[number]>(
       child: ChildSpec<A>,
@@ -273,13 +281,11 @@ export const recover = <const P extends readonly Any[]>(options: {
   },
   ProgramUnavailable,
   | Scope.Scope
-  | RemoteLedger
   | Journal
   | Supervisor
   | Exclude<RequirementsOf<P[number]>, Process | Journal | Supervisor>
 > =>
   Effect.gen(function* () {
-    const ledger = yield* RemoteLedger;
     const settings = {
       recheck: yield* setting("recheck", defaults.recheck),
       answer: yield* setting("answer", defaults.answer),
@@ -341,16 +347,10 @@ export const recover = <const P extends readonly Any[]>(options: {
     return { ...service, start };
   });
 
-/** Fold every page in the same step that decides a send. */
-export function registration(tx: Transaction, name: Name, known?: Id) {
-  const stream = processesOf(name);
-  return factsIn(
-    walk(Revision.make(0), (after) => tx.read(stream, after)),
-    name,
-    stream,
-    known,
-  );
-}
+export { registration };
+export { ExitAdmission, exitAdmission, type MayStop } from "./ExitAdmission.ts";
+export { SIGNALS } from "./internal/streams.ts";
+export { Exit } from "./internal/signalEntry.ts";
 
 export { Addressed, acceptsInput } from "./internal/addressed.ts";
 

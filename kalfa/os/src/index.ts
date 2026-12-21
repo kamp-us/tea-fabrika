@@ -149,3 +149,5 @@ export { TreeChange } from "./TreeLedger.ts";
 export { Pack, PackRefused, type Inspection } from "./Pack.ts";
 
 export { SendDoor, SendFailed } from "./Send.ts";
+export type { ControlRules } from "./Access.ts";
+export type { ControlAuthority } from "./ControlAdmission.ts";
