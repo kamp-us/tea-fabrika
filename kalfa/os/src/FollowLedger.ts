@@ -67,27 +67,30 @@ const head = (entries: readonly Entry[]) => entries.at(-1)?.revision ?? zero;
 // A malformed row or failed read alone proves no loss. A skipped revision or
 // a stream shorter than its recorded prefix does.
 function prefix(tx: Transaction, stream: string, previous = zero, through?: Revision) {
+  const current = tx.head(stream);
+  if (current.revision < Math.max(previous, through ?? 0)) throw new Lost();
   const all = rows(
     {
-      head: tx.head,
-      read: (name, after) => {
-        const page = tx.read(name, after);
+      head: () => current,
+      read: (name, after, options) => {
+        const page = tx.read(name, after, options);
         let revision: number = after;
         for (const row of page.entries) {
           if (row.stream === stream && row.revision > revision + 1) throw new Lost();
           revision = row.revision;
+          // A later process may already own this name. Its gaps cannot
+          // invalidate an earlier reply, even on the same page.
+          if (revision === through) return page;
         }
         if (Option.isSome(page.next) && page.next.value > revision) throw new Lost();
-        if (Option.isNone(page.next) && revision < (through ?? tx.head(name).revision))
-          throw new Lost();
+        if (Option.isNone(page.next) && revision < (through ?? current.revision)) throw new Lost();
         return page;
       },
     },
     stream,
+    through,
   );
-  if (Result.isFailure(all)) throw all.failure;
-  if (head(all.success) < Math.max(previous, through ?? 0)) throw new Lost();
-  return all.success.slice(0, through);
+  return Result.getOrThrow(all);
 }
 
 type Delivery = { row: Entry; mail: typeof ProcessLedger.Addressed.Type; decision: Entry };
