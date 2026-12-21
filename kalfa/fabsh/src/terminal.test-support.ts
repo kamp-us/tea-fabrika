@@ -61,7 +61,7 @@ export function cells(bytes: string, columns: number) {
 
 export const open = Effect.fnUntraced(function* (
   submit: Submit = () => Effect.succeed({ _tag: "local" }),
-  { reader = "a", canPrompt = true, canColor = false, size = small } = {},
+  { label = "land-7", reader = "a", canPrompt = true, canColor = false, size = small } = {},
 ) {
   const keys = yield* Queue.unbounded<Terminal.UserInput, Cause.Done>();
   const sizes = yield* Queue.unbounded<Terminal.Size, Cause.Done>();
@@ -90,7 +90,7 @@ export const open = Effect.fnUntraced(function* (
       }),
   });
   const fiber = yield* run(
-    { ...room, label: "land-7", reader, senders: [person], submit },
+    { ...room, label, reader, senders: [person], submit },
     Stream.fromQueue(rows).pipe(Stream.ensuring(done("rows"))),
   ).pipe(
     Effect.provideService(Terminal.Terminal, terminal),
@@ -111,7 +111,8 @@ export const open = Effect.fnUntraced(function* (
       if (strip(frame).includes(part)) return frame;
     }
   });
-  if (canPrompt) expect(strip(yield* until("land-7>"))).toContain("land-7> ");
+  if (canPrompt)
+    expect(strip(yield* until("> "))).toContain(label === "land-7" ? "land-7> " : "> ");
   return {
     fiber,
     ended,
@@ -131,3 +132,18 @@ export const open = Effect.fnUntraced(function* (
     }),
   };
 });
+
+// The old ASCII edit has already reflowed when the cursor moves up and
+// erases down. Keep every physical row above the erase point.
+export function reflow(old: ReturnType<typeof cells>, bytes: string, columns: number) {
+  const rows: string[] = [];
+  for (let i = 0; i < old.line.length; i += columns) rows.push(old.line.slice(i, i + columns));
+  let y = Math.min(rows.length - 1, Math.floor(old.cursor / columns));
+  rows.unshift("printed");
+  y++;
+  for (const move of bytes.matchAll(/\p{Cc}\[(\d*)([AJ])/gu)) {
+    if (move[2] === "A") y = Math.max(0, y - Number(move[1] || 1));
+    else rows.splice(y);
+  }
+  return [...rows, cells(bytes, columns).line];
+}

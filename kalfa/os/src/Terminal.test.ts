@@ -228,6 +228,12 @@ it.effect.prop(
         "·  one",
         "·  two",
       ]);
+      yield* s.wake({
+        ...update,
+        reply: { ...reply, changes: [{ ...reply.changes[0]!, occurrence: "typed" }] },
+        describe: (event) => ({ ...update.describe(event), kind: "line" as const }),
+      });
+      expect(yield* s.see("typed")).toContain(">  typed");
       expect((yield* other.read(f.room)).map((row) => row._tag)).toEqual(["posted"]);
       yield* f.grant(f.room, "reader", f.them, "Delete");
       yield* s.wake();
@@ -253,6 +259,124 @@ it.effect.prop(
         expect(s.log).toHaveLength(count);
         for (const row of s.log) expect(row).toContain("#   post" + draw.word);
       }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "T8 a post without a reply stays pending across a temporary read outage",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, a, A, open } = yield* network(draw);
+      const link = yield* open(a);
+      const lost = interrupt(link, "post", true);
+      const offline = interrupt(link, "readPosts", false);
+      const missed = yield* Deferred.make<void>();
+      let online = false;
+      const remote = A.remote({
+        ...link,
+        exchange: (op) =>
+          Effect.suspend(() => {
+            if (
+              !online &&
+              op._tag === "readPosts" &&
+              lost.sent.some((input) => input._tag === "post")
+            ) {
+              return Deferred.succeed(missed, undefined).pipe(
+                Effect.andThen(offline.link.exchange(op)),
+              );
+            }
+            return lost.link.exchange(op);
+          }),
+      });
+      const s = yield* screen(f, f.p.fabsh({ remote }));
+      const text = "saved" + draw.id;
+      yield* s.send(type("# " + text), enter);
+      yield* s.see(text);
+      yield* s.see("> ");
+      yield* Deferred.await(missed);
+      expect(yield* s.see("> ")).toContain("pending");
+      yield* s.send(type("next"));
+      expect(yield* s.see("> next")).toContain("pending");
+      online = true;
+      yield* s.wake();
+      expect(yield* s.see("#   " + text)).not.toContain("pending");
+      yield* s.send(key("c", undefined, true), key("d", undefined, true));
+      yield* Fiber.join(s.fiber);
+      expect(s.log).toHaveLength(1);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "T8 a restored read shows missed outcomes before the next permitted typed line",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, a, A, open, third } = yield* network(draw);
+      const link = yield* open(a);
+      const outage = interrupt(link, "readPosts", false);
+      const read = yield* A.remote(link).posts.open("/public");
+      const initial = yield* Deferred.make<void>();
+      const missed = yield* Deferred.make<void>();
+      let online = true;
+      const remote = A.remote({
+        ...link,
+        exchange: (op) =>
+          Effect.suspend(() => {
+            if (op._tag !== "readPosts") return link.exchange(op);
+            return online
+              ? link.exchange(op).pipe(Effect.tap(() => Deferred.succeed(initial, undefined)))
+              : Deferred.succeed(missed, undefined).pipe(Effect.andThen(outage.link.exchange(op)));
+          }),
+      });
+      const s = yield* screen(f, f.p.fabsh({ remote }));
+      yield* Deferred.await(initial);
+      const update = (occurrence: string, typed: boolean) => {
+        const fields = { at: 0, senders: [{ id: "job", name: "flow" }] as const, text: occurrence };
+        return {
+          read,
+          reply: {
+            _tag: "updated",
+            id: f.local,
+            target: third.to.id,
+            through: f.local,
+            steps: [],
+            changes: [
+              {
+                _tag: "event",
+                source: third.to.id,
+                occurrence,
+                event: { _tag: "event", name: "passed", data: occurrence },
+              },
+            ],
+          },
+          describe: () => {
+            expect(online).toBe(true);
+            return typed
+              ? { ...fields, kind: "line" as const }
+              : { ...fields, result: "failed" as const };
+          },
+        } as const;
+      };
+      const failure = update("broken" + draw.id, false);
+      const line = update("again" + draw.word, true);
+      online = false;
+      yield* s.wake(failure);
+      yield* Deferred.await(missed);
+      expect(s.log).toEqual([]);
+      online = true;
+      yield* s.wake(line);
+      yield* s.see("again");
+      expect(s.log).toHaveLength(2);
+      expect(s.log[0]).toContain("!  failed broken" + draw.id);
+      expect(s.log[1]).toContain(">  again" + draw.word);
+      yield* s.wake(failure);
+      yield* s.wake(line);
+      yield* s.wake(update("end", true));
+      yield* s.see("end");
+      expect(s.log).toHaveLength(3);
     }).pipe(Effect.scoped),
   depth,
 );

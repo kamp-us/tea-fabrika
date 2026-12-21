@@ -20,6 +20,7 @@ import {
   escape,
   strip,
   cells,
+  reflow,
 } from "./terminal.test-support.ts";
 import { run, type Row, type Action } from "./terminal.ts";
 
@@ -460,6 +461,131 @@ it.effect.prop(
       expect(sent).toEqual([name, "again"]);
       expect(s.output.join("").match(/to you/gu)).toHaveLength(2);
       expect(s.output.join("")).not.toContain("tail");
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "T3 input end and empty Ctrl+D drain Enters behind blocked admission",
+  { name: identifier },
+  ({ name }) =>
+    Effect.gen(function* () {
+      for (const close of ["end", "Ctrl+D"]) {
+        const first = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        const calls: string[] = [];
+        const s = yield* open((source) =>
+          Effect.gen(function* () {
+            calls.push(source);
+            yield* Deferred.succeed(first, undefined);
+            yield* Deferred.await(release);
+            return { _tag: "local" } as const;
+          }),
+        );
+        yield* s.send(type(name), enter);
+        yield* Deferred.await(first);
+        yield* s.send(type("second"), enter);
+        if (close === "end") yield* s.end;
+        else yield* s.send(eof);
+        yield* s.until("second");
+        yield* s.next;
+        yield* TestClock.adjust(0);
+        yield* Deferred.succeed(release, undefined);
+        yield* Fiber.join(s.fiber);
+        expect(calls).toEqual([name, "second"]);
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "T6 a pending reply survives a missed read and never outlives the matching result",
+  { name: identifier },
+  ({ name }) =>
+    Effect.gen(function* () {
+      for (const outcome of ["late", "early", "refusal"]) {
+        const first = yield* Deferred.make<string>();
+        const release = yield* Deferred.make<void>();
+        const s = yield* open((_, id) =>
+          Effect.gen(function* () {
+            yield* Deferred.succeed(first, id);
+            yield* Deferred.await(release);
+            return outcome === "refusal"
+              ? ({
+                  _tag: "refused",
+                  fault: {
+                    code: "denied",
+                    explanation: "denied",
+                    range: { start: 0, end: 0 },
+                    related: [],
+                  },
+                } as const)
+              : ({ _tag: "pending" } as const);
+          }),
+        );
+        yield* s.send(type("# " + name), enter, type("next"));
+        const id = yield* Deferred.await(first);
+        yield* s.until("> next");
+        const echo = { ...notice(id, "posted"), _tag: "talk" } as const;
+        const pending = { ...room, id, _tag: "pending", reader: "a" } as const;
+        if (outcome === "early") {
+          yield* s.show(echo);
+          yield* s.until("posted");
+        }
+        if (outcome === "refusal") {
+          yield* s.show(pending);
+          yield* s.until("pending");
+        }
+        yield* Deferred.succeed(release, undefined);
+        const frame = yield* s.next;
+        if (outcome === "late") {
+          expect(frame).toContain("pending");
+          yield* s.show({ ...echo, id: "unrelated" });
+          expect(yield* s.next).toContain("pending");
+          yield* s.show(echo);
+          expect(yield* s.next).not.toContain("pending");
+        } else expect(frame).not.toContain("pending");
+        yield* s.show(pending, notice("barrier"));
+        expect(yield* s.until("barrier")).not.toContain("pending");
+        yield* Fiber.interrupt(s.fiber);
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "T5 a long room name leaves room to edit and see pending status",
+  { length: integer(33, 100) },
+  ({ length }) =>
+    Effect.gen(function* () {
+      const s = yield* open(undefined, { label: "r".repeat(length) });
+      yield* s.send(type("draft"));
+      const frame = cells(yield* s.next, 36);
+      expect(frame.line).toMatch(/^r+> draft$/u);
+      expect(frame.cursor).toBeLessThan(36);
+      yield* s.show({ ...room, id: "id", reader: "a", _tag: "pending" });
+      expect(cells(yield* s.next, 36).line).toMatch(/^r+> draft pending$/u);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "T5 a letter at a wrap boundary does not leave stale rows",
+  { length: integer(26, 75) },
+  ({ length }) =>
+    Effect.gen(function* () {
+      for (const count of [28, 64, length]) {
+        const s = yield* open(undefined, { size: large });
+        yield* s.send(type("x".repeat(count) + "y"), key("left"));
+        yield* s.until("xy");
+        const old = cells(yield* s.next, large.columns);
+        yield* s.resize(small);
+        const screen = reflow(old, yield* s.next, small.columns);
+        expect(screen).toHaveLength(2);
+        expect(screen[0]).toBe("printed");
+        expect(screen[1]).toMatch(/^land-7> x+y$/u);
+        yield* Fiber.interrupt(s.fiber);
+      }
     }).pipe(Effect.scoped),
   depth,
 );
