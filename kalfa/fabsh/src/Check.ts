@@ -157,8 +157,13 @@ const withOrigin = (problem: Fault, selected: Selected): Fault =>
     : { ...problem, related: [...problem.related, selected.origin] };
 
 function finish(call: Call, values: ReadonlyMap<string, unknown>): Answer<Payload> {
+  const entries: Array<[string, unknown]> = [];
   for (const [name, field] of call.fields) {
-    if (!values.has(name) && !SchemaAST.isOptional(SchemaAST.toType(field.ast))) {
+    if (values.has(name)) {
+      entries.push([name, values.get(name)]);
+      continue;
+    }
+    if (!SchemaAST.isOptional(SchemaAST.toType(field.ast))) {
       const last = call.args.at(-1)?.value.range ?? call.subject.range;
       return Result.fail(
         fault(
@@ -170,7 +175,7 @@ function finish(call: Call, values: ReadonlyMap<string, unknown>): Answer<Payloa
       );
     }
   }
-  const payload = Object.fromEntries(values);
+  const payload = Object.fromEntries(entries);
   const accepted = Schema.decodeUnknownResult(Schema.toType(call.payload), {
     onExcessProperty: "error",
   })(payload);
