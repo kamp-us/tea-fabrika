@@ -40,24 +40,18 @@ const checked = Schema.decodeUnknownOption(Request, { onExcessProperty: "error" 
 const invalid = () => new SummonRefused({ reason: "invalid" });
 const startRequest = (agent: AgentId) => "agents.summon:" + agent;
 
-// A quick tool journals every typed error. Carry an unfinished attempt only
-// across that boundary as a defect, then restore the original typed failure.
-// A replay can retry the same use without renumbering the step's other tools.
-class IncompleteSummon extends Schema.TaggedError<IncompleteSummon>()("IncompleteSummon", {
-  reason: Schema.Union([IdentityUnavailable, AgentsUnavailable, SummonRefused]),
-}) {
-  override readonly cause = this.reason;
-}
+// After a join, an unfinished start has no answer for Program to save.
+// A bad row or a definite refusal cannot be fixed by replaying the step.
 const incomplete = (failure: unknown) => {
   if (Schema.is(AgentsUnavailable)(failure) || Schema.is(IdentityUnavailable)(failure))
-    return failure.reason._tag !== "BadRow" ? new IncompleteSummon({ reason: failure }) : undefined;
-  if (Schema.is(SummonRefused)(failure) && failure.reason === "unconfirmed")
-    return new IncompleteSummon({ reason: failure });
-  return undefined;
+    return failure.reason._tag !== "BadRow";
+  return Schema.is(SummonRefused)(failure) && failure.reason === "unconfirmed";
 };
 
 /** Bind a human signer and the stable host program. Always use the same
- * owning registry and caller for retries and controls, including after a crash. */
+ * owning registry and caller for retries and controls, including after a crash.
+ * Let defects from summonInStep escape the step. An unfinished start must
+ * replay with the same key before a later tool can act on the outcome. */
 export const make = <E, I, R>({
   signer,
   error,
@@ -84,7 +78,7 @@ export const make = <E, I, R>({
     );
   });
 
-  const start = Effect.fnUntraced(function* (request: typeof Request.Type, agent: AgentId) {
+  const join = Effect.fnUntraced(function* (request: typeof Request.Type, agent: AgentId) {
     const members = yield* Membership;
     const project = yield* projectOf(members, request.project);
     const key = project.key(signer.key);
@@ -99,6 +93,15 @@ export const make = <E, I, R>({
       agent: { id: agent, name: request.name },
     });
     yield* members.submit(yield* Signed.make(change, signer));
+    return { members, args, name };
+  });
+
+  const start = Effect.fnUntraced(function* ({
+    members,
+    args,
+    name,
+  }: Effect.Success<ReturnType<typeof join>>) {
+    const { human, agent } = args;
     const saved = yield* pin(args);
     if (saved) return Started.cases.already_started.make(saved);
     const current = yield* joined(members, args);
@@ -110,7 +113,7 @@ export const make = <E, I, R>({
       { id: startRequest(agent), caller, retryOnPending: true },
     );
     if (answer._tag === "already_started" || answer._tag === "not_started") {
-      const left = Change.Left.make({ project: project.id, agent });
+      const left = Change.Left.make({ project: args.project, agent });
       yield* leave(members, args, yield* Signed.make(left, signer));
       return yield* new SummonRefused({
         reason: answer._tag === "already_started" ? "occupied" : "not_started",
@@ -136,13 +139,12 @@ export const make = <E, I, R>({
       SummonRefused,
       error,
     ]),
-    execute: (request, key) =>
-      start(request, AgentId.make(key)).pipe(
-        Effect.catch((reason) => {
-          const pending = incomplete(reason);
-          return pending ? Effect.die(pending) : Effect.fail(reason);
-        }),
-      ),
+    execute: Effect.fnUntraced(function* (request, key) {
+      const membership = yield* join(request, AgentId.make(key));
+      return yield* start(membership).pipe(
+        Effect.catch((error) => (incomplete(error) ? Effect.die(error) : Effect.fail(error))),
+      );
+    }),
   });
   const summon = Effect.fn("agents.program.summon")(function* (
     request: typeof Request.Type,
@@ -150,18 +152,14 @@ export const make = <E, I, R>({
   ) {
     const input = checked(request);
     if (Option.isNone(input) || !Schema.is(AgentId)(id)) return yield* invalid();
-    return yield* start(input.value, id);
+    return yield* start(yield* join(input.value, id));
   });
   const summonInStep = Effect.fn("agents.program.summonInStep")(function* (
     request: typeof Request.Type,
   ) {
     const input = checked(request);
     if (Option.isNone(input)) return yield* invalid();
-    return yield* tool(input.value).pipe(
-      Effect.catchDefect((cause) =>
-        Schema.is(IncompleteSummon)(cause) ? Effect.fail(cause.reason) : Effect.die(cause),
-      ),
-    );
+    return yield* tool(input.value);
   });
 
   const end = (operation: "stop" | "kill") =>
