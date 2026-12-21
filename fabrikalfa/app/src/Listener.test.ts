@@ -111,9 +111,10 @@ it.effect(
     }),
 );
 
-// LA3. Plant: put `Effect.timeout` around the read itself, and a read that cannot be interrupted is never told.
+// LA3. Plant: put `Effect.timeout` around the read itself, and a read that cannot be interrupted is never told; or never interrupt the
+// read, and a hung one stays open.
 it.effect.prop(
-  "LA3 property: a read is told as `unavailable` at the limit and not before, whether or not it can be interrupted; one that ends before the limit is answered, and one that ends after it changes nothing",
+  "LA3 property: a read is told as `unavailable` at the limit and not before, whether or not it can be interrupted; one that ends before the limit is answered, and one that ends after it changes nothing. A read past the limit is interrupted if it can be, and then only",
   {
     ends: pick(["never", "before", "after"] as const),
     interruptible: Arbitrary.schema(Schema.Boolean),
@@ -125,8 +126,10 @@ it.effect.prop(
       const at = ends === "before" ? LIMIT - gap : LIMIT + gap;
       const wait =
         ends === "never" ? Effect.never : Effect.as(Effect.sleep(Duration.millis(at)), answer);
+      let interrupted = false;
+      const noted = Effect.onInterrupt(wait, () => Effect.sync(() => void (interrupted = true)));
       const fiber = yield* replying(
-        hostOf(interruptible ? wait : Effect.uninterruptible(wait)).service,
+        hostOf(interruptible ? noted : Effect.uninterruptible(noted)).service,
         checks,
       );
       const now = Effect.map(settled, () => fiber.pollUnsafe());
@@ -134,6 +137,7 @@ it.effect.prop(
       const last = Math.min(at, LIMIT) - 1;
       yield* TestClock.adjust(Duration.millis(last));
       expect(yield* now, "nothing is told before its time").toBeUndefined();
+      expect(interrupted, "nor is the read interrupted").toBe(false);
       yield* TestClock.adjust(Duration.millis(1));
       const told = Exit.succeed(
         ends === "before"
@@ -141,6 +145,8 @@ it.effect.prop(
           : { _tag: "none", reason: "unavailable" },
       );
       expect(yield* now, "told at its time").toEqual(told);
+      const stopped = interruptible && ends !== "before";
+      expect(interrupted, "a read past the limit is interrupted if it can be").toBe(stopped);
       yield* TestClock.adjust(Duration.millis(2 * LIMIT));
       expect(yield* now, "a late end changes nothing").toEqual(told);
     }),

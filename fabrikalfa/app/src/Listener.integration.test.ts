@@ -191,9 +191,9 @@ it.effect.prop(
   depth,
 );
 
-// LJ3. Plant: answer the listener only when the read gave an answer.
+// LJ3. Plant: answer the listener only when the read gave an answer; or send every reason as `unavailable`.
 it.effect.prop(
-  "LJ3 property: every read that fails, dies, hangs or has a subject codehost refuses ends: the watch is due again and unchecked, and a later good read is told",
+  "LJ3 property: every read that fails, dies, hangs or has a subject codehost refuses ends with its own reason: the watch is due again and unchecked, and a later good read is told",
   {
     kind: pick(KINDS),
     refusal: pick(readErrors.filter(([error]) => error._tag === "HostRefused")),
@@ -207,12 +207,30 @@ it.effect.prop(
         const ways = [
           ...readErrors
             .filter((each) => each === refusal || each[0]._tag !== "HostRefused")
-            .map(([error]) => [error._tag, Effect.fail(error)] as const),
-          ...Object.entries(defects),
-          ["never", Effect.never] as const,
+            .map(([error, reason]) => [error._tag, Effect.fail(error), reason] as const),
+          ...Object.entries(defects).map(([name, way]) => [name, way, "unreadable"] as const),
+          ["never", Effect.never, "unavailable"] as const,
         ];
         const healed: string[] = [];
-        for (const [n, [label, way]] of ways.entries()) {
+        /** The answer offered for a watch's one read says why there is none, in the listener's own words. */
+        const says = (watch: string, reason: string, label: string) => {
+          const { read, token } = app.asked.find((input) => input.read.watch === watch)!;
+          const sent = app.offers.filter((offer) => offer.watch === watch);
+          expect(
+            sent.map(({ message }) => message),
+            label + ": its reason",
+          ).toEqual([
+            {
+              _tag: "@read",
+              data: {
+                _tag: "tool_answer",
+                token,
+                result: { _tag: "failure", error: { read, reason } },
+              },
+            },
+          ]);
+        };
+        for (const [n, [label, way, reason]] of ways.entries()) {
           f.gate.before = way;
           const watch = yield* app.send(
             listener,
@@ -220,6 +238,7 @@ it.effect.prop(
             watchOf({ ...f.local.subjects[kind] }),
           );
           expect((yield* app.due(listener, watch)).checked, label + ": unchecked").toBeUndefined();
+          says(watch, reason, label);
           healed.push(watch);
         }
         f.gate.before = Effect.void;
@@ -233,6 +252,7 @@ it.effect.prop(
           (yield* app.due(listener, refused)).checked,
           "a refused subject: unchecked",
         ).toBeUndefined();
+        says(refused, "subject", "a refused subject");
         expect(f.reads.length, "the host is not asked for a refused subject").toBe(reads);
         expect(yield* app.events(listener), "nothing is told").toEqual([]);
         yield* app.send(listener, "again", { _tag: "catch_up", data: {} });
@@ -427,6 +447,36 @@ it.effect(
         const { length } = app.offers;
         yield* ends(waits);
         expect(app.offers.length, "nothing is offered to a listener that ended").toBe(length);
+      }),
+    ),
+);
+
+// LJ7. Plant: skip the check of the program, or of the version, that holds the listener's name: `bind` refuses every try, and there is no end.
+it.effect.each(["name", "version"] as const)(
+  "LJ7 scenario: after a restart with another program %s, a read of the listener that ran before is never offered, and its work stops",
+  (other) =>
+    lab((f) =>
+      Effect.gen(function* () {
+        const { listener, input } = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const app = yield* f.open();
+            const listener = yield* app.start("10min");
+            yield* app.send(listener, "w", watchOf({ ...f.local.subjects.checks }));
+            yield* when(() => app.offers[0]?.took === true);
+            return { listener, input: app.asked[0]! };
+          }),
+        );
+        const app = yield* f.open(undefined, other);
+        const reads = f.reads.length;
+        // (a new read of the host for the same token shows that the work before it ended)
+        yield* until(
+          Effect.andThen(
+            app.hand(listener.target.id, input),
+            Effect.sync(() => app.binds.length > 0 || f.reads.length >= reads + 3 || undefined),
+          ),
+        );
+        expect(app.binds.length, "the host's door is not asked").toBe(0);
+        expect(app.offers.length, "nothing is offered").toBe(0);
       }),
     ),
 );

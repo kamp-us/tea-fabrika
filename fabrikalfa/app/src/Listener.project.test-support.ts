@@ -81,22 +81,35 @@ export const scene = Effect.fnUntraced(function* (
   const senders = [caller] as const;
   const local = yield* localHost;
   const host = gated(local.host);
-  const selected = yield* Effect.scoped(
+  /** Installs the listener as an app does. With `other`, the pack gives it the name or the version of another program of the pack. */
+  const install = (other?: "name" | "version") =>
     Effect.gen(function* () {
       const db = Sqlite.fromNodeSqlite(yield* database(file));
       const tree = Tree.layer({ project, computer: place, senders });
-      return yield* installListener(pack, {
-        readTimeout: Setting.DurationText.make("500 millis"),
-        answerRetry: Setting.DurationText.make("20 millis"),
-        answerBytes: 200_000,
-      }).pipe(Effect.provide(tree.pipe(Layer.provide(Sqlite.layer(db)))));
-    }),
-  );
-  const { program, version } = selected;
+      const resolve: typeof pack.resolve = Effect.fnUntraced(function* (selection) {
+        const loaded = yield* pack.resolve(selection);
+        if (other === undefined) return loaded;
+        const { name, version } = yield* pack.inspect("/packs/fabrika", "ci");
+        return { ...loaded, ...(other === "name" ? { name } : { version }) };
+      });
+      return yield* installListener(
+        { ...pack, resolve },
+        {
+          readTimeout: Setting.DurationText.make("500 millis"),
+          answerRetry: Setting.DurationText.make("20 millis"),
+          answerBytes: 200_000,
+        },
+      ).pipe(Effect.provide(tree.pipe(Layer.provide(Sqlite.layer(db)))));
+    }).pipe(Effect.scoped);
   const door = SendDoor.bound(project, place, senders);
 
   /** One life of the project host, from here to the end of the scope. */
-  const open = Effect.fnUntraced(function* (answering: Answering = (call) => call) {
+  const open = Effect.fnUntraced(function* (
+    answering: Answering = (call) => call,
+    other?: "name" | "version",
+  ) {
+    const selected = yield* install(other);
+    const { program, version } = selected;
     const offers: Offer[] = [];
     const asked: Asked[] = [];
     const binds: string[] = [];
