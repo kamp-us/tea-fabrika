@@ -11,8 +11,7 @@ import { SecureRandom } from "effect/crypto";
 import { acquire, Computer, failed, OpenFailed, owner } from "./Computer.ts";
 import { controls } from "./Control.ts";
 import type { ControlAuthority } from "./ControlAdmission.ts";
-import { shared } from "./programs/Flow.ts";
-import { roomHost } from "./RoomFlow.ts";
+import { shared, roomHost } from "./RoomFlow.ts";
 import { commands, ScriptHost } from "./Send.ts";
 import { stamped, rules } from "./Writers.ts";
 

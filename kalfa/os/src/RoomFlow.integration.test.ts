@@ -10,8 +10,9 @@ import { SendDoor, Tree } from "./index.ts";
 import { delivery, disk, fileOf, seed, waitFor } from "./node.test-support.ts";
 import { open } from "./node.ts";
 import { build, native, version } from "./Pack.test-support.ts";
-import { shared, decide, Input } from "./programs/Flow.ts";
+import { decide, Input } from "./programs/Flow.ts";
 import { decisions, facts, mailOf, setup } from "./RoomFlow.test-support.ts";
+import { shared } from "./RoomFlow.ts";
 import { read } from "./Send.test-support.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 

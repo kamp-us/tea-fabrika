@@ -8,8 +8,7 @@ import { type Array, Context, Effect, Layer, Result, Schema, Stream } from "effe
 import { type Fabsh, SendDoor } from "./index.ts";
 import { delivery, waitFor } from "./node.test-support.ts";
 import { version } from "./Pack.test-support.ts";
-import { shared } from "./programs/Flow.ts";
-import { roomHost } from "./RoomFlow.ts";
+import { shared, roomHost } from "./RoomFlow.ts";
 import { id, read } from "./Send.test-support.ts";
 import { commands } from "./Send.ts";
 import { fixture } from "./Tree.test-support.ts";

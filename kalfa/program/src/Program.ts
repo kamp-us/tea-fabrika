@@ -80,7 +80,7 @@ export {
 export { Schema };
 export { emit } from "./internal/step.ts";
 export { Service } from "effect/Context";
-export { gen } from "effect/Effect";
+export { type Effect, gen } from "effect/Effect";
 export { implement, type Implementation, type Setup } from "./internal/implementation.ts";
 export { DeliveryId, type Delivery, deliver, Metadata, Step } from "./Step.ts";
 

@@ -10,15 +10,25 @@ import {
 } from "@kalfa/ledger";
 import { Journal, Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Context, Effect, Equal, Exit, Option, Result, Schema, Stream } from "effect";
+import { Context, Effect, Equal, Exit, Option, Result, Schedule, Schema, Stream } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import type { Fabsh, Request } from "./Fabsh.ts";
-import { FlowSteps, Input, Outcome, Route, shared } from "./programs/Flow.ts";
+import { decide, FlowSteps, Input, Outcome } from "./programs/Flow.ts";
 import { StartRoom, installedRoot } from "./programs/Root.ts";
 import { failure, keyOf, deliveryOf, type SendFailed } from "./Send.ts";
 import { strict } from "./TreeLedger.ts";
+import { ProgramVersion } from "./version.ts";
 import { stamped } from "./Writers.ts";
+
+const { to, send } = ProcessLedger.Addressed.fields;
+const Route = Schema.Struct({ to, send });
+export const shared = {
+  program: Program.supervise(Program.make("/bin/flow").pipe(Program.inputs(Input, decide)), {
+    restart: Schedule.recurs(3),
+  }),
+  version: ProgramVersion.make("1e487e886eea4c5d6a6ae32b060a0870c3de5356231fdc903a23f3973465a58b"),
+};
 
 const hex = Schema.encodeSync(Schema.StringFromHex);
 const roomName = (room: string) => Process.Name.make("rooms/" + hex(room));
@@ -29,7 +39,10 @@ const Decision = Schema.Struct({
   ...Route.fields,
   entry: EntryId,
   senders: Schema.NonEmptyArray(Sender),
-  result: Outcome,
+  result: Schema.TaggedUnion({
+    started: { to },
+    refused: { reason: Outcome.cases.refused.fields.reason },
+  }),
 });
 const decode = Schema.decodeUnknownSync(Decision, strict);
 type Check = (tx: Transaction) => Result.Result<void, SendFailed>;
@@ -208,11 +221,18 @@ export function roomHost<P extends readonly Program.Any[]>(
     const child = { name, program: found.program, room: to.room, version: program.version };
     if (Object.keys(fields).length) Object.assign(child, { args: decoded });
     const record = Effect.fnUntraced(function* (result: typeof Outcome.Type) {
-      const body = Decision.make({ ...route, entry: EntryId.make(step.id), senders, result });
+      const body = Decision.make({
+        ...route,
+        entry: EntryId.make(step.id),
+        senders,
+        result: Outcome.guards.started(result)
+          ? { _tag: "started", to: { ...to, name, id: result.id } }
+          : result,
+      });
       const { runner } = yield* Effect.scoped(stamped(raw, senders));
       yield* runner.append(stream, keyOf(send), { type: "decision", body }).pipe(Effect.orDie);
     });
-    return { route, child, record };
+    return { child, record };
   });
   const step = (send: typeof Route.fields.send.Type) =>
     ledger
