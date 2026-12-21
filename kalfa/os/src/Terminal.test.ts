@@ -41,9 +41,9 @@ const screen = Effect.fnUntraced(function* (
   const fiber = yield* f.run(inTerminal(shell, path, Stream.fromQueue(updates))).pipe(
     Effect.provideService(Terminal.Terminal, terminal),
     Effect.provideService(TerminalCapabilities.TerminalCapabilities, {
-      canPrompt: true,
+      canPrompt: interactive,
       canColor: false,
-      canAnimate: true,
+      canAnimate: interactive,
     }),
     Effect.forkScoped,
   );
@@ -242,14 +242,17 @@ it.effect.prop(
   (draw) =>
     Effect.gen(function* () {
       const { f } = yield* network(draw);
-      const s = yield* screen(f, f.p.fabsh({}), "/public", false);
-      const source = "# post" + draw.word;
-      yield* s.send(type(source), enter, type(source), enter, type("tail"));
-      yield* s.end;
-      yield* Fiber.join(s.fiber);
-      expect(yield* read(f.ledger, "os/rooms/public")).toHaveLength(2);
-      expect(s.log).toHaveLength(2);
-      for (const row of s.log) expect(row).toContain("#   post" + draw.word);
+      for (const interactive of [true, false]) {
+        const s = yield* screen(f, f.p.fabsh({}), "/public", interactive);
+        const source = "# post" + draw.word;
+        yield* s.send(type(source), enter, type(source), enter, type("tail"));
+        yield* s.end;
+        yield* Fiber.join(s.fiber);
+        const count = interactive ? 2 : 4;
+        expect(yield* read(f.ledger, "os/rooms/public")).toHaveLength(count);
+        expect(s.log).toHaveLength(count);
+        for (const row of s.log) expect(row).toContain("#   post" + draw.word);
+      }
     }).pipe(Effect.scoped),
   depth,
 );
