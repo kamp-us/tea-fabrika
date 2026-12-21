@@ -35,11 +35,11 @@ export const startJob = Effect.fnUntraced(function* (
   n: number,
   program = "plan",
   work = "land",
-  reuse?: string,
+  options: { reuse?: string; exhaustion?: "hold" | "room" | "end" } = {},
 ) {
   const root = actor("root", 9);
   const room = actor("rooms/1", 10);
-  const owner = actor(reuse ?? "steps/" + room.id + "/" + n, n);
+  const owner = actor(options.reuse ?? "steps/" + room.id + "/" + n, n);
   const helper = actor("flow/" + owner.id + "/0", n + 1);
   const step = actor("flow/" + helper.id + "/1", n + 2);
   const other = actor("flow/" + owner.id + "/2", n + 3);
@@ -64,6 +64,9 @@ export const startJob = Effect.fnUntraced(function* (
       version: origin.writer,
       room: origin.room,
       shutdown: 1,
+      ...(who === owner && options.exhaustion
+        ? { restart: { waits: [], exhaustion: options.exhaustion } }
+        : {}),
       request: JSON.stringify([parent.id, who.id]),
       ...(args ? { args } : entry.endsWith("assign_ticket") ? {} : { role: "flow" }),
     });

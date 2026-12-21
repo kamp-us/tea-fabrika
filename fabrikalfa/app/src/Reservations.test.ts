@@ -117,7 +117,7 @@ it.effect.prop(
           id: a.owner.id,
           process: a.owner.name,
         });
-        const b = yield* startJob(db, origin, 30, "build", "land", a.owner.name);
+        const b = yield* startJob(db, origin, 30, "build", "land", { reuse: a.owner.name });
         expect(yield* attempted({ ...original, holder: b.owner.id })).toBe(false);
         expect(yield* attempted({ ...original, version: 2 })).toBe(false);
         expect(yield* attempted({ ...original, work: "translation" })).toBe(false);
@@ -128,6 +128,71 @@ it.effect.prop(
         expect(yield* attempted({ ...latest, holder: a.owner.id })).toBe(false);
         expect(yield* attempted({ ...latest, version: 1 })).toBe(false);
         expect(yield* first()).toEqual(latest);
+      }
+    }),
+  depth,
+);
+
+it.effect.prop(
+  "R6 restart exhaustion keeps the original slot until the registration permanently ends",
+  draws,
+  ({ pid, order }) =>
+    Effect.gen(function* () {
+      for (const exhaustion of ["hold", "room", "end"] as const) {
+        const env = yield* setup(order);
+        const { db, origin, before } = env;
+        const op = operations(env, db);
+        const a = yield* startJob(db, origin, 20, "plan", "land", { exhaustion });
+        const b = yield* startJob(db, origin, 30, "build");
+        expect(yield* op.take("first", a, before)).toMatchObject({ _tag: "held" });
+        const original = (yield* op.current())!;
+        expect(original).toMatchObject({ holder: a.owner.id, version: 1 });
+        yield* fact(db.ledger, a.owner, {
+          _tag: "exited",
+          pid: a.owner.pid,
+          down: true,
+          reason: { _tag: "defect", class: "failure" },
+          decision: { _tag: "stop", delivery: "step", restarts: 0, at: 1 },
+        });
+        expect(yield* op.current()).toEqual(original);
+        yield* fact(db.ledger, a.owner, { _tag: "ended", pid: a.owner.pid });
+        if (exhaustion !== "end") {
+          expect(yield* op.take("exhausted", b, before)).toMatchObject({ _tag: "busy" });
+          expect(yield* op.current()).toEqual(original);
+          expect(
+            yield* db.ledger
+              .transaction((tx) => db.host.release(tx, original))
+              .pipe(Effect.flatMap(Effect.fromResult)),
+          ).toBe(false);
+        }
+        if (exhaustion === "hold") {
+          const next = Process.Pid.make("r" + pid.slice(0, 100));
+          yield* fact(db.ledger, a.owner, {
+            _tag: "owed",
+            pid: a.owner.pid,
+            approval: { id: a.owner.id, request: "manual", next },
+          });
+          expect(yield* op.current()).toEqual(original);
+          yield* a.restart(next);
+          expect(yield* op.take("resumed", a, before)).toMatchObject({ _tag: "held" });
+          expect(yield* op.current()).toEqual(original);
+          yield* fact(db.ledger, a.owner, {
+            _tag: "exited",
+            pid: next,
+            reason: { _tag: "killed" },
+          });
+        } else if (exhaustion === "room") {
+          yield* fact(db.ledger, a.owner, {
+            _tag: "released",
+            id: a.owner.id,
+            process: a.owner.name,
+          });
+        }
+        expect(yield* op.current()).toBeUndefined();
+        expect(yield* op.take("next", b, before)).toMatchObject({ _tag: "held" });
+        expect(yield* op.current()).toMatchObject({ holder: b.owner.id, version: 2 });
+        if (exhaustion !== "end")
+          expect(yield* op.take("exhausted", b, before)).toMatchObject({ _tag: "busy" });
       }
     }),
   depth,
