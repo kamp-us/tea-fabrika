@@ -1,0 +1,172 @@
+import { expect, it } from "@effect/vitest";
+import { Process, Program } from "@kalfa/program";
+import { Deferred, Effect, Option, Queue, Schema } from "effect";
+import { TestClock } from "effect/testing";
+
+import { actions, job, line, released } from "./Confirmation.test-support.ts";
+import { signals } from "./Control.test-support.ts";
+import { SendDoor } from "./index.ts";
+import { delivery, started } from "./node.test-support.ts";
+import { lab, nameOf } from "./Pause.test-support.ts";
+import { facts } from "./RoomFlow.test-support.ts";
+import { id, read } from "./Send.test-support.ts";
+import { commands } from "./Send.ts";
+import { depth, draws } from "./Tree.test-support.ts";
+
+const room = "public";
+it.effect.prop(
+  "F6 and F8 changing a tree requires a new question and release joins children in reverse start order",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const ready = yield* Queue.unbounded<string>();
+      const exits: string[] = [];
+      const child = Program.make("child").pipe(
+        Program.inputs(Process.Exit, function* () {
+          exits.push("child");
+        }),
+      );
+      const worker = Program.make("owner").pipe(
+        Program.inputs(Schema.Union([Schema.String, Process.Exit]), function* (value) {
+          if (typeof value !== "string") {
+            exits.push("owner");
+            return;
+          }
+          const name = nameOf(value);
+          const startedChild = started(
+            yield* Process.startChild({
+              program: child,
+              room,
+              name,
+              shutdown: (draw.word % 20) + 1,
+            }),
+          );
+          yield* Queue.offer(ready, startedChild.id);
+        }),
+      );
+      const f = yield* lab(draw, [worker, child]);
+      const registry = yield* f.open;
+      const peer = yield* f.start(registry, nameOf("peer"), child);
+      for (const action of actions) {
+        exits.length = 0;
+        const owner = yield* f.start(registry, nameOf(action + "job"), worker);
+        const submit = (choice: "ask" | "fresh") => {
+          const ask = job(owner, action, id(), { _tag: choice });
+          return f.submit(line(ask), "exec", ask);
+        };
+        const names = ["zz" + action, "aa" + action];
+        const children = [];
+        const preview = yield* submit("ask");
+        expect(preview._tag).toBe("confirmationRequired");
+        for (const name of names) {
+          yield* f.send(owner, name, name);
+          children.push(yield* Queue.take(ready));
+        }
+        const changed = yield* submit("fresh");
+        expect(changed._tag).toBe("confirmationRequired");
+        expect(changed).not.toEqual(preview);
+        expect((yield* submit("fresh"))._tag).toBe("ending");
+        const row = (yield* read(f.ledger, "os/endings")).at(-1);
+        expect(row?.body).toMatchObject({ choice: { owned: children.map((id) => ({ id })) } });
+        yield* TestClock.adjust("6 seconds");
+        const ended = yield* released(f.ledger, owner.name);
+        expect(ended.filter((r) => r.type === "exited")).toMatchObject([
+          { body: { reason: { _tag: action === "stop" ? "shutdown" : "killed" } } },
+        ]);
+        const releases = (yield* facts(f.ledger)).filter((r) => r.type === "released").slice(-3);
+        expect(releases.map((r) => r.stream)).toEqual(
+          [...names.toReversed(), owner.name].map((n) => "processes/" + n),
+        );
+        expect(exits).toEqual(action === "kill" ? ["child", "child"] : ["owner", "child", "child"]);
+        expect(Option.getOrThrow(yield* registry.whereis(peer.name)).id).toBe(peer.id);
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "F9 stopping an owed or down job cancels recovery before loading its code",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* lab(draw);
+      for (const action of actions) {
+        const { to, fact } = yield* f.fake(nameOf("dead" + action));
+        const stream = "processes/" + to.name;
+        const pid = Schema.decodeUnknownSync(Schema.Struct({ pid: Process.Pid }))(
+          (yield* read(f.ledger, stream)).at(-1)?.body,
+        ).pid;
+        const reason = { _tag: "defect", class: "failure" };
+        yield* fact({ _tag: "exited", pid, down: true, reason });
+        if (draw.order) yield* fact({ _tag: "owed", pid });
+        const ask = job(to, action, id());
+        expect((yield* f.submit(line(ask), "prompt", ask))._tag).toBe("ending");
+        expect(yield* read(f.ledger, signals)).toEqual([]);
+        const other = yield* f.connect([f.host]);
+        yield* Effect.scoped(other.open);
+        const end = yield* read(f.ledger, stream);
+        expect(end.filter((r) => r.type === "exited")).toMatchObject([{ body: { reason } }]);
+        expect(end.filter((r) => r.type === "ended")).toMatchObject([{ body: { pid } }]);
+        expect(end.at(-1)?.type).toBe("released");
+        expect((yield* f.submit(line(ask), "prompt", ask))._tag).toBe("ended");
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "F10 interrupted, quiet and never taken sends retain separate private outcomes",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const busy = yield* Deferred.make<void>();
+      const worker = Program.make("worker").pipe(
+        Program.inputs(Schema.String, function* (s) {
+          if (s === "block") {
+            yield* Deferred.succeed(busy, undefined);
+            yield* Effect.never;
+          }
+        }),
+      );
+      const f = yield* lab(draw, [worker]);
+      const registry = yield* f.open;
+      const to = yield* f.start(registry, nameOf("test"), worker);
+      const home = { project: f.project, place: f.computer };
+      const other = yield* f.connect([f.host]);
+      const sender = commands(f.runner, home, [f.guest], [worker], f.root);
+      const issuer = id();
+      const peer = commands(other.runner, home, [f.host], [worker], issuer);
+      const mine = (yield* f.bind([f.guest])).sendDoor;
+      const theirs = (yield* f.bind([f.host])).sendDoor;
+      yield* f.send(to, "quiet", "ok");
+      yield* f.send(to, "same", "block");
+      yield* Deferred.await(busy);
+      const local = delivery("same");
+      const receipt = yield* peer
+        .submit(to, local, "wait")
+        .pipe(Effect.provideService(SendDoor, theirs));
+      expect(receipt).toMatchObject({ _tag: "accepted" });
+      expect(yield* read(f.ledger, "os/takes")).toHaveLength(2);
+      const ask = job(to, "kill", id());
+      expect((yield* f.submit(line(ask), "prompt", ask))._tag).toBe("ending");
+      yield* released(f.ledger, to.name);
+      const history = yield* sender.find().pipe(Effect.provideService(SendDoor, mine));
+      expect(history).toMatchObject([
+        { outcome: { _tag: "answered" } },
+        { outcome: { _tag: "interrupted" } },
+      ]);
+      expect(yield* peer.find().pipe(Effect.provideService(SendDoor, theirs))).toMatchObject([
+        { outcome: { _tag: "untouched" } },
+      ]);
+      expect(
+        yield* peer.lookup({ issuer, local }).pipe(Effect.provideService(SendDoor, theirs)),
+      ).toEqual(receipt);
+      expect(
+        (yield* Effect.flip(
+          sender.result({ issuer, local }).pipe(Effect.provideService(SendDoor, mine)),
+        )).reason,
+      ).toBe("denied");
+      expect(yield* read(f.ledger)).toHaveLength(3);
+    }).pipe(Effect.scoped),
+  depth,
+);

@@ -1,0 +1,225 @@
+import { createHash, generateKeyPairSync, sign } from "node:crypto";
+
+import { expect, it } from "@effect/vitest";
+import { Change, PasskeyId, Signed } from "@kalfa/identity";
+import { Effect } from "effect";
+
+import { actions, job, line } from "./Confirmation.test-support.ts";
+import { denied, signals } from "./Control.test-support.ts";
+import { controls } from "./Control.ts";
+import { type ControlAuthority } from "./index.ts";
+import { delivery } from "./node.test-support.ts";
+import { lab, nameOf } from "./Pause.test-support.ts";
+import { network } from "./Routing.test-support.ts";
+import { id, read } from "./Send.test-support.ts";
+import { depth, draws } from "./Tree.test-support.ts";
+
+it.effect.prop(
+  "F5 a passkey verifies the checked selection and its human before one use",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* lab(draw);
+      const { to } = yield* f.fake();
+      const { publicKey, privateKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+      const key = PasskeyId.make(
+        "es256:" +
+          publicKey.export({ type: "spki", format: "der" }).subarray(-65).toString("base64url"),
+      );
+      const credential = Buffer.from("test" + draw.word).toString("base64url");
+      yield* f.members.submit(
+        yield* Signed.make(
+          Change.Granted.make({
+            project: f.project,
+            key,
+            kind: "passkey",
+            passkey: { credential, backupEligible: false, backedUp: false },
+          }),
+          f.other,
+        ),
+      );
+      const origin = "https://project.example";
+      const rpId = "project.example";
+      const hash = (value: string | Buffer) => createHash("sha256").update(value).digest();
+      const auth = Buffer.concat([hash(rpId), Buffer.from([5, 0, 0, 0, 1])]);
+      let calls = 0;
+      for (const scenario of ["missing", "holder", "origin", "challenge", "human", "valid"]) {
+        const authority: ControlAuthority = {
+          ...f.book.authority,
+          confirmation: () => ({
+            _tag: "passkey",
+            revision: "policy-" + draw.id,
+            human: scenario === "human" ? f.owner : f.member,
+            policy: {
+              origin,
+              rpId,
+              holders: scenario === "holder" ? { _tag: "only", keys: [] } : { _tag: "open" },
+            },
+          }),
+          prove: (challenge) =>
+            Effect.sync(() => {
+              calls++;
+              if (scenario === "missing") return;
+              const client = Buffer.from(
+                JSON.stringify({
+                  type: "webauthn.get",
+                  origin: scenario === "origin" ? origin + ".invalid" : origin,
+                  challenge: Buffer.from(
+                    scenario === "challenge" ? new Uint8Array(32) : challenge,
+                  ).toString("base64url"),
+                  crossOrigin: false,
+                }),
+              );
+              return {
+                credential,
+                clientDataJSON: client.toString("base64url"),
+                authenticatorData: auth.toString("base64url"),
+                signature: sign("sha256", Buffer.concat([auth, hash(client)]), privateKey).toString(
+                  "base64url",
+                ),
+              };
+            }),
+        };
+        const install = yield* controls(
+          { project: f.project, place: f.computer },
+          [f.guest],
+          authority,
+        );
+        const send = install.forRunner(f.runner, f.root);
+        const request = job(to, draw.order ? "kill" : "stop", id());
+        const result = yield* send(line(request), "exec", request);
+        if (scenario === "valid") {
+          expect(result._tag).toBe("ending");
+          const count = calls;
+          expect(yield* send(line(request), "exec", request)).toEqual(result);
+          expect(calls).toBe(count);
+        } else expect(result).toEqual(denied);
+      }
+      expect(yield* read(f.ledger, signals)).toHaveLength(1);
+      for (const stream of ["os/controls", "os/endings", "os/confirmations", signals])
+        expect(JSON.stringify(yield* read(f.ledger, stream))).not.toContain(credential);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "F11 only stop requests withdrawal and stale or private risks cannot be accepted silently",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* lab(draw);
+      yield* f.add("public", f.room, f.name, "own");
+      yield* f.setup(f.room);
+      for (const action of actions) {
+        const { to } = yield* f.fake(nameOf(action + "job"));
+        let revision = 1;
+        const privateHead = "hidden-" + draw.word;
+        const authority: ControlAuthority = {
+          ...f.book.authority,
+          outside: () => [
+            {
+              _tag: "queue",
+              id: "q",
+              revision: String(revision),
+              room: f.room,
+              change: "secret",
+              head: privateHead,
+              state: "queued",
+            },
+            {
+              _tag: "turn",
+              id: "turn",
+              revision: String(revision),
+              room: "public",
+              payer: "payer",
+              active: true,
+              amount: revision === 1 ? null : draw.word,
+            },
+          ],
+        };
+        const driver = yield* controls(
+          { project: f.project, place: f.computer },
+          [f.guest],
+          authority,
+        );
+        const send = driver.forRunner(f.runner, f.root);
+        const ask = job(to, action, id(), { _tag: "ask" });
+        const preview = yield* send(line(ask), "prompt", ask);
+        expect(preview._tag).toBe("confirmationRequired");
+        expect(JSON.stringify(preview)).not.toContain(privateHead);
+        revision++;
+        const yes = job(to, action, id());
+        const changed = yield* send(line(yes), "exec", yes);
+        expect(changed._tag).toBe("confirmationRequired");
+        expect(changed).not.toEqual(preview);
+        expect(JSON.stringify(changed)).not.toContain(privateHead);
+        const next = job(to, action, id());
+        const accepted = yield* send(line(next), "prompt", next);
+        expect(accepted._tag).toBe("ending");
+        expect((yield* read(f.ledger, "os/endings")).at(-1)?.body).toMatchObject({
+          withdraw: action === "stop" ? ["q"] : [],
+        });
+        revision++;
+        expect(yield* send(line(next), "prompt", next)).toMatchObject({ _tag: "ending" });
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "F12 an authenticated exchange reparses the control and retains the device on reconnect",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const n = yield* network(draw);
+      // Replace the raw adapter fixture with a real root-owned registration.
+      yield* n.f.fact({ _tag: "released", process: n.f.name, id: n.third.to.id });
+      const registration = id();
+      const life = {
+        process: n.f.name,
+        id: registration,
+        journal: n.f.name + "#" + registration,
+        program: "text",
+        place: n.f.computer,
+        parent: { id: n.f.root, process: "root", pid: "root" },
+      };
+      yield* n.f.fact({
+        ...life,
+        _tag: "starting",
+        room: "public",
+        shutdown: 1,
+        request: JSON.stringify([JSON.stringify(["root", n.f.root]), registration]),
+      });
+      yield* n.f.fact({ ...life, _tag: "started", pid: id() });
+      const link = yield* n.open(n.a);
+      const prompt = id();
+      const source = (draw.order ? "kill" : "stop") + " @" + n.f.name;
+      const query = {
+        _tag: "prepareControl",
+        path: "/public",
+        source,
+        prompt,
+        local: delivery("q"),
+        entry: "prompt",
+      } as const;
+      const answer = yield* link.exchange(query);
+      expect(answer).toMatchObject({
+        _tag: "controlReply",
+        reply: { _tag: "confirmationRequired" },
+      });
+      expect(yield* (yield* n.open(n.a)).exchange(query)).toEqual(answer);
+      const retry = { ...query, local: delivery("yes"), source: source + " --yes" };
+      const prepared = yield* link.exchange(retry);
+      expect(prepared._tag).toBe("controlPrepared");
+      if (prepared._tag !== "controlPrepared") return yield* Effect.die("missing preparation");
+      const decide = { _tag: "decideControl", reference: prepared.reference } as const;
+      expect((yield* (yield* n.open(n.b)).exchange(decide))._tag).toBe("failed");
+      const result = yield* link.exchange(decide);
+      expect(result).toMatchObject({ _tag: "controlReply", reply: { _tag: "ending" } });
+      expect(yield* (yield* n.open(n.a)).exchange(decide)).toEqual(result);
+      expect((yield* read(n.f.ledger, signals))[0]?.metadata.identity).toMatchObject({
+        senders: [n.left.sender],
+      });
+    }).pipe(Effect.scoped),
+  depth,
+);
