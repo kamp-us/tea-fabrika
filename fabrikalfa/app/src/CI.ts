@@ -103,13 +103,12 @@ export const installCI = Effect.fn("fabrikalfa.ci.install")(function* (
       const coming = yield* ledger.read(choices, Revision.make(0)).pipe(
         Stream.mapEffect((row) => Schema.decodeUnknownEffect(Selection, strict)(row.body)),
         Stream.filter(
-          ({ operation, commit: head, request, rule }) =>
+          ({ operation, commit: head, rule }) =>
             operation === "check" &&
             head === commit &&
-            // A check saved under other jobs is dropped, so it brings no build.
-            Equal.equals(rule.jobs, values.jobs) &&
-            request !== null &&
-            Option.isNone(slots.build(Build.buildFor(request))),
+            // A check saved under other jobs is dropped, so it brings no build. One whose build is
+            // already in `slots` ran today's jobs, so `select` has found it above.
+            Equal.equals(rule.jobs, values.jobs),
         ),
         Stream.runHead,
       );
@@ -188,7 +187,8 @@ export const installCI = Effect.fn("fabrikalfa.ci.install")(function* (
         if (
           !Schema.is(Fact.Requested)(fact) ||
           fact.commit !== commit ||
-          // An observe judges the same jobs, in the same order, by the rule of its own day.
+          // An observe judges the same jobs, in the same order, by the rule of its own day. `judge`
+          // refuses other jobs too, but only once the build ends, and it would look again forever.
           !Equal.equals(
             fact.jobs.map((job) => job.name),
             rule.jobs.map((job) => job.name),
@@ -223,13 +223,8 @@ export const installCI = Effect.fn("fabrikalfa.ci.install")(function* (
         const evidence = yield* Effect.result(builds.read(build));
         const held = Option.getOrUndefined(Option.flatten(Result.getSuccess(evidence)));
         const record = { ...choice, build, ...(held?.actual ? { actual: held.actual } : {}) };
-        const room =
-          defaults.limits.bytes -
-          size(record) -
-          size(results) -
-          size(entry) -
-          size("result") -
-          size({ outcome: { _tag: "failed", why: "" } });
+        // Every row the answer becomes must fit the Ledger: the program saves its why twice in one.
+        const room = Math.floor(defaults.limits.bytes / 3) - size(record);
         const judged = judge({
           build: current,
           evidence,

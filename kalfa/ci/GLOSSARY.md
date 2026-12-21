@@ -163,8 +163,9 @@ or from the log tail when the host pins none.
 _Avoid_: annotations, problems, diagnostics
 
 **Log tail**:
-The last part of what one job printed, both outputs together, that the host keeps when the job ends.
-_Avoid_: log, output, excerpt
+The last part of what one job printed, both outputs together, that the host keeps when the job ends. A
+name in code may say log alone, as `logs` and `ci.local.log-bytes` do, since the host keeps no whole one.
+_Avoid_: output, excerpt
 
 **Report**:
 What the host said of each job of one build when it ended: each job's name with its job verdict. CI keeps the whole
