@@ -1,4 +1,5 @@
 import {
+  BadRow,
   child,
   type EmptyTypes,
   type Entry,
@@ -106,8 +107,9 @@ export const readFacts = (
     ),
   );
 
-/** What a start's one `started` fact came to: kept at a log position, or not kept, since the name is another pid's (its fate). */
+/** An unreadable append reply leaves the claim unconfirmed. A read failure alone never writes a fact. */
 type Claimed =
+  | { readonly _tag: "unconfirmed"; readonly error: ProgramUnavailable }
   | { readonly _tag: "kept"; readonly position: number }
   | {
       readonly _tag: "taken";
@@ -115,12 +117,13 @@ type Claimed =
     };
 
 const isConflict = Schema.is(RevisionConflict);
+const isBadRow = Schema.is(BadRow);
 
 /**
  * Keeps a start's `started` fact once, by deciding on what was read (decision 0090): it reads the name's facts; the fact kept already, by a
  * start cut after its append, answers where it sits; a name another pid holds, live, down or owed, answers that it is taken; else the fact is
  * appended with the head read as its expected revision, so two places that read one head never both keep one. A conflict reads again and
- * decides again, up to `conflicts` times, then fails `ProgramUnavailable` with the last conflict. A Ledger failure fails `ProgramUnavailable`.
+ * decides again, up to `conflicts` times, then fails `ProgramUnavailable` with the last conflict. An unreadable append reply leaves the claim unconfirmed. Other Ledger failures fail `ProgramUnavailable`.
  */
 export const startOnce = (
   ledger: RemoteLedger["Service"],
@@ -159,6 +162,10 @@ export const startOnce = (
       }
 
       const error = appended.failure;
+
+      if (isBadRow(error)) {
+        return { _tag: "unconfirmed", error: new ProgramUnavailable({ reason: error }) };
+      }
 
       if (!isConflict(error)) {
         return yield* unavailable(Effect.fail(error));
