@@ -5,6 +5,7 @@ import { Program } from "@kalfa/program";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Option, Schedule, Schema } from "effect";
 
+import { readersOf } from "./Access.ts";
 import { status } from "./Fabsh.test-support.ts";
 import { Script, SendDoor, Tree } from "./index.ts";
 import { delivery, disk, fileOf, seed, waitFor } from "./node.test-support.ts";
@@ -248,9 +249,10 @@ worker --ticket $ticket as job
           const ledger = yield* disk(file);
           const inbox = yield* read(ledger, InboxLedger.streamOf(original.to.name));
           expect(inbox).toHaveLength(1);
+          expect(inbox[0]!.metadata.identity).toEqual({ _tag: "stamped", senders: f.chain });
           expect(mailOf(inbox[0]!)).toMatchObject({
             send: { issuer: original.owner },
-            senders: f.chain,
+            senders: readersOf(f.chain),
             to: original.to,
             message: { _tag: "@wake" },
           });
