@@ -25,6 +25,7 @@ of no other.
 | `CodeHost.CommentWriter`   | `"comment"`   | `Comment.Posted`                            |
 | `CodeHost.OpenWriter`      | `"open"`      | `ChangeRequest.Draft \| ChangeRequest.Open` |
 | `CodeHost.CloseWriter`     | `"close"`     | `ChangeRequest.Closed`                      |
+| `CodeHost.CloseNoteWriter` | `"closeNote"` | `Comment.Posted`                            |
 | `CodeHost.PostCheckWriter` | `"postCheck"` | `Check.Check`                               |
 
 A host that does not offer a kind gives no writer for it, so a program that writes that kind over it keeps the writer

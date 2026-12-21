@@ -43,8 +43,8 @@ const comments = recordingComments.pipe(Layer.provide(hostLayer));
 - A write is frozen when it is made, so a record says what the host was asked, whatever a program does to the write
   after.
 - An error is a Schema value: its `_tag` and fields record as they are, and a hidden cause encodes as `"<redacted>"`.
-- Wrap each kind your program uses the same way: `CommitWriter`, `CommentWriter`, `OpenWriter`, `CloseWriter` and
-  `PostCheckWriter`.
+- Wrap each kind your program uses the same way: `CommitWriter`, `CommentWriter`, `OpenWriter`, `CloseWriter`,
+  `CloseNoteWriter` and `PostCheckWriter`.
 
 Run only code you trust on the context that holds the recorders.
 [About the context](../explanation/about-the-context.md) says why.

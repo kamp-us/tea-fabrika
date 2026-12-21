@@ -96,6 +96,7 @@ type Services =
   | CodeHost.CommentWriter
   | CodeHost.OpenWriter
   | CodeHost.CloseWriter
+  | CodeHost.CloseNoteWriter
   | CodeHost.PostCheckWriter;
 
 type HostError = HostUnavailable | HostRefused | HostUnreadable;
@@ -456,6 +457,21 @@ const hosting = (
             ),
           ),
           Context.add(
+            CodeHost.CloseNoteWriter,
+            writerOf("closeNote", ({ id, note }) =>
+              Effect.andThen(
+                guard(id.repository, ["close"]),
+                ask(ChangeRequestWrites.note(id, note)),
+              ).pipe(
+                Effect.mapError((error) =>
+                  error._tag === "MissingPull"
+                    ? new NoSuchChangeRequest({ id, cause: error.cause })
+                    : error,
+                ),
+              ),
+            ),
+          ),
+          Context.add(
             CodeHost.PostCheckWriter,
             writerOf("postCheck", ({ repository, commit, post: requested }) =>
               Effect.andThen(
@@ -481,7 +497,7 @@ const hosting = (
   );
 
 /**
- * Code hosting over `@kalfa/github`'s client, with the settings the core reads: the reads and the open, close, check, commit and comment writers.
+ * Code hosting over `@kalfa/github`'s client, with the settings the core reads: the reads and the open, close, close note, check, commit and comment writers.
  * It sends with whatever login the `GitHub` service has.
  *
  * **Details**
@@ -507,6 +523,9 @@ const hosting = (
  *
  * Closing reads the pull before updating it and skips the update if it is already closed. A note failure after a successful
  * update is `WriteMayHaveApplied`, because the pull has changed; the update and note are not atomic.
+ * A close note on its own is one `POST /repos/{owner}/{repo}/issues/{issue_number}/comments` under the `close` action: it never reads
+ * or updates the pull. Its 404 is `NoSuchChangeRequest`; a 5xx, no answer to a post that left, and an answer that is not GitHub's 201
+ * with a comment are `WriteMayHaveApplied`; any other failure maps as a comment's does.
  * Posting a check finds its exact name on the requested commit, then creates or updates one run. An uncertain reply is not retried.
  *
  * A comment reads its target first, on the pulls route for a change request and on the issues route for an issue, and then posts

@@ -14,6 +14,7 @@ The constructors, frozen:
 | `comment(on: Comment.Target, text: Comment.Text)`      | `Write<"comment">`   | `CodeHost.CommentWriter`   |
 | `open(repository, ask: ChangeRequest.OpenAsk)`         | `Write<"open">`      | `CodeHost.OpenWriter`      |
 | `close(id, note?: Comment.Text)`                       | `Write<"close">`     | `CodeHost.CloseWriter`     |
+| `closeNote(id, note: Comment.Text)`                    | `Write<"closeNote">` | `CodeHost.CloseNoteWriter` |
 | `postCheck(repository, commit, post: Check.CheckPost)` | `Write<"postCheck">` | `CodeHost.PostCheckWriter` |
 
 A write holds its own copy of its ask, read once through the kind's Schema, so an ask the Schema refuses throws. It is
@@ -37,6 +38,7 @@ Every write can fail `WriteError`: `HostUnavailable`, `HostRefused` or `WriteMay
 | `"comment"`   | `Comment.Posted`                            | `HostUnreadable`                                                                                    |
 | `"open"`      | `ChangeRequest.Draft \| ChangeRequest.Open` | `AlreadyOpen`, `NoSuchBranch`                                                                       |
 | `"close"`     | `ChangeRequest.Closed`                      | `NoSuchChangeRequest`, `ChangeRequestEnded`                                                         |
+| `"closeNote"` | `Comment.Posted`                            | `NoSuchChangeRequest`, `HostUnreadable`                                                             |
 | `"postCheck"` | `Check.Check`                               | `NoSuchCommit`                                                                                      |
 
 The types: `Write.Name` is the kinds; `Write.Answer<K>` and `Write.Failure<K>` give a kind's answer and its own
@@ -78,6 +80,7 @@ link only; [`Read.issueComments`](Read.md#the-reads) gives the whole comment.
 | ----------------------------- | --------------- | ----------------------------------------------------------------------- | ------------------------ |
 | `open(repository, ask)`       | `Draft \| Open` | `OpenError`: `WriteError`, `AlreadyOpen`, `NoSuchBranch`                | `OpenWriter`             |
 | `close(id, note?)`            | `Closed`        | `CloseError`: `WriteError`, `NoSuchChangeRequest`, `ChangeRequestEnded` | `CloseWriter`            |
+| `noteClose(id, note)`         | `Posted`        | `WriteError`, `NoSuchChangeRequest`, `HostUnreadable`                   | `CloseNoteWriter`        |
 | `openOrFind(repository, ask)` | `Draft \| Open` | `ReadError`, `WriteError`, `NoSuchBranch`                               | `CodeHost`, `OpenWriter` |
 
 - `ChangeRequests.OpenAsk` is `ChangeRequest.OpenAsk`: `{ source: { repository, name }, target, title, description,
@@ -86,6 +89,9 @@ link only; [`Read.issueComments`](Read.md#the-reads) gives the whole comment.
   when the source or target branch does not exist.
 - `close` closes a Draft or Open change request. With a note it also posts the note, even on one already closed. A
   merged one fails `ChangeRequestEnded`, an absent one `NoSuchChangeRequest`.
+- `noteClose` posts the note on a change request and does nothing else: it neither closes nor reads the request, in any
+  state. An absent one fails `NoSuchChangeRequest`. A caller that closes, then notes, keeps the two outcomes apart, so a
+  lost note never reads as a lost close.
 - `openOrFind` reads the Draft and Open change requests from the exact source and answers the lowest-numbered. With
   none it opens one. If that open fails `AlreadyOpen`, it reads once more; if the read still finds none, it fails
   `HostUnreadable`. It has its own span, `codehost.openOrFind`.

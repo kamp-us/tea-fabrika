@@ -671,6 +671,16 @@ const closeRequest = (
       ]);
 };
 
+// A close note on its own: the request must be held, in any state, and it is never changed; the note is a comment on it.
+const noteRequest = (
+  host: Host,
+  { id, note }: WriteAsk<"closeNote">,
+  at: DateTime.Utc,
+): Result.Result<readonly [Host, Comment.Posted], NoSuchChangeRequest | HostRefused> =>
+  HashMap.has(host.changeRequests, id)
+    ? comment(host, new Comment.OnChangeRequest({ id }), note, at)
+    : Result.fail(new NoSuchChangeRequest({ id }));
+
 // A write as the rule makes it on the host as it is now: its answer and the host after it, or its own failure.
 type Rule<A, E> = (now: Host) => Result.Result<readonly [Host, A], E>;
 
@@ -847,6 +857,7 @@ export const layer = (
   | CodeHost.CommentWriter
   | CodeHost.OpenWriter
   | CodeHost.CloseWriter
+  | CodeHost.CloseNoteWriter
   | CodeHost.PostCheckWriter
   | MemoryHost
 > =>
@@ -894,6 +905,19 @@ export const layer = (
         ).pipe(Effect.flatMap(Effect.fromResult)),
       );
 
+      const notes = writerOf("closeNote", (ask) =>
+        Effect.flatMap(DateTime.now, (at) =>
+          SubscriptionRef.modify(
+            cell,
+            step(
+              "closeNote",
+              (now) => noteRequest(now, ask, at),
+              (error) => error,
+            ),
+          ),
+        ).pipe(Effect.flatMap(Effect.fromResult)),
+      );
+
       const postChecks = writerOf("postCheck", ({ repository, commit, post }) =>
         SubscriptionRef.modify(
           cell,
@@ -920,6 +944,7 @@ export const layer = (
         Context.add(CodeHost.CommentWriter, comments),
         Context.add(CodeHost.OpenWriter, opens),
         Context.add(CodeHost.CloseWriter, closes),
+        Context.add(CodeHost.CloseNoteWriter, notes),
         Context.add(CodeHost.PostCheckWriter, postChecks),
         Context.add(MemoryHost, new Controls({ cell, most: settings.most })),
       );

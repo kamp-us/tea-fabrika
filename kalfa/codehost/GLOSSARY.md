@@ -191,7 +191,7 @@ _Avoid_: push, upload, save, commit through the API, remote commit
 
 **Write**:
 An ask that changes something on the host, as a value. It can make a host commit, post a comment, open a change
-request, close one, or post a check. It may fail as any write does, and
+request, close one, post a close note, or post a check. It may fail as any write does, and
 only "may have applied" means something may have changed.
 _Avoid_: mutation, command, action (an access grant's word), request
 
@@ -211,6 +211,12 @@ _Avoid_: opener, generic writer
 **Close writer**:
 The service that closes change requests and can post a note on one host.
 _Avoid_: closer, generic writer
+
+**Close note writer**:
+The service that posts a note on a change request on one host, and does nothing else: it never closes the request and
+never reads it. An app that closes, then notes, keeps the two as separate writes, so a lost note never stands for a lost
+close.
+_Avoid_: note writer, closer, comment writer (posts on any target, after reading it)
 
 **Post check writer**:
 The service that posts checks on one host.

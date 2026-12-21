@@ -1,7 +1,7 @@
 # How to open or close a change request
 
-`ChangeRequests` holds three calls: `openOrFind`, `open` and `close`. They write through `CodeHost.OpenWriter` and
-`CodeHost.CloseWriter`.
+`ChangeRequests` holds four calls: `openOrFind`, `open`, `close` and `noteClose`. They write through
+`CodeHost.OpenWriter`, `CodeHost.CloseWriter` and `CodeHost.CloseNoteWriter`.
 
 ## Open one, or find the one already open
 
@@ -42,6 +42,22 @@ const closeWithNote = (id: ChangeRequest.ChangeRequestId) =>
 
 - The note is optional. With a note, `close` posts it even when the change request is already closed.
 - A merged change request fails `ChangeRequestEnded`. An absent one fails `NoSuchChangeRequest`.
+
+## Close one, then note it as its own write
+
+```ts
+const closeThenNote = (id: ChangeRequest.ChangeRequestId, note: Comment.Text) =>
+  Effect.gen(function* () {
+    const closed = yield* ChangeRequests.close(id); // Closed, no note
+    const posted = yield* ChangeRequests.noteClose(id, note); // Posted
+    return { closed, posted };
+  });
+```
+
+- `noteClose` posts the note and does nothing else: it never closes or reads the change request. It needs
+  `CloseNoteWriter`, which on GitHub runs under the `close` action.
+- An absent change request fails `NoSuchChangeRequest`. A lost reply is `WriteMayHaveApplied` for the note alone, so a
+  caller that records each write knows the close's outcome apart from the note's.
 
 ## After an unclear write
 
