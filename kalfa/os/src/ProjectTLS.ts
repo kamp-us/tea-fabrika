@@ -87,7 +87,7 @@ const endpoint = Schema.Struct({
   name: ProjectFile.fields.name,
   address: ProjectFile.fields.address,
 });
-const validate = Effect.fnUntraced(function* ({ hostname, bind, port, name }: Endpoint) {
+export const validate = Effect.fnUntraced(function* ({ hostname, bind, port, name }: Endpoint) {
   if (!privateNetworks.check(bind) || !Number.isInteger(port) || port < 0 || port > 65535)
     return yield* trust();
   yield* Schema.decodeUnknownEffect(endpoint)({
@@ -199,14 +199,14 @@ const stat = (path: string) =>
 
 // A crash between linking the revision and removing its temporary name leaves
 // two links. Only remove a staging name for this revision and this exact file.
-const inspect = async (path: string) => {
+export const inspect = async (path: string, suffix: ".tmp" | "" = ".tmp") => {
   const info = await stat(path);
   if (!info || info.nlink !== 2n || !info.isFile()) return info;
   const folder = dirname(path);
   const prefix = basename(path) + ".";
   for (const name of await readdir(folder)) {
-    if (!name.startsWith(prefix) || !name.endsWith(".tmp")) continue;
-    if (!temporaryId(name.slice(prefix.length, -4))) continue;
+    if (!name.startsWith(prefix) || !name.endsWith(suffix)) continue;
+    if (!temporaryId(name.slice(prefix.length, name.length - suffix.length))) continue;
     const other = join(folder, name);
     const staging = await stat(other);
     if (staging?.dev === info.dev && staging.ino === info.ino) {

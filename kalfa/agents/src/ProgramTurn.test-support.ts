@@ -5,7 +5,7 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { Cause, Effect, Layer, Option, Redacted, Schema, Stream } from "effect";
 import { McpProtocol, McpTest } from "effect/ai";
 
-import { Agents, NoSession, SessionId, type Permissions } from "./index.ts";
+import { Agents, NoSession, SessionId, type Open, type Permissions } from "./index.ts";
 import { memory, read, zero } from "./Ledger.test-support.ts";
 import { AgentsUnavailable } from "./ledger.ts";
 import { layer, options, type peer } from "./Peer.test-support.ts";
@@ -70,21 +70,40 @@ export const fixture = Effect.fnUntraced(function* (
   const text = "prompt-" + draw.n + ":" + draw.text;
   const { folder, permissions, servers } = options(draw.n);
   const prompts = () => p.calls.filter((c) => c.method === "session/prompt");
-  const grants = { call: true, admit: true, read: true, config: true, start: true, answers: true };
+  const grants = {
+    reopen: true,
+    call: true,
+    admit: true,
+    read: true,
+    config: true,
+    start: true,
+    answers: true,
+  };
   const messages: unknown[] = [];
   const clients: Effect.Success<ReturnType<typeof McpTest.makeClient>>[] = [];
+  const released: number[] = [];
   const calls: TurnOperation[] = [];
   const replies: Reply[] = [];
   const errors: Cause.Cause<unknown>[] = [];
-  const access: { work?: Key; caller?: string; rule: Permissions } = { rule: permissions };
+  const access: {
+    work?: Key;
+    caller?: string;
+    delivery?: Program.DeliveryId;
+    rule: Permissions;
+    folder: string;
+    servers: Open["servers"];
+  } = { rule: permissions, folder, servers };
   const identity = new Map<string, Key>();
   const starts = new Map<string, typeof Process.Id.Type>();
-  const cut = { consume: false, lookup: false, admitted: false, reply: false };
+  const cut = { attached: false, consume: false, lookup: false, admitted: false, reply: false };
   const outage = new StorageFailed({ cause: Redacted.make("private-" + draw.n) });
   const injected = Ledger.of({
     ...local,
     append: (name, id, row, options) => {
-      if ((row.type === "admitted" || row.type === "reply") && cut[row.type]) {
+      if (
+        (row.type === "attached" || row.type === "admitted" || row.type === "reply") &&
+        cut[row.type]
+      ) {
         cut[row.type] = false;
         return Effect.fail(outage);
       }
@@ -103,16 +122,26 @@ export const fixture = Effect.fnUntraced(function* (
             return yield* new AgentsUnavailable({ reason: outage });
           }
           if (!work || !start) return yield* new NoSession();
-          return { ...input, start, caller: access.caller ?? caller, work };
+          return {
+            ...input,
+            delivery: access.delivery ?? input.delivery,
+            start,
+            caller: access.caller ?? caller,
+            work,
+          };
         }),
       authorize: (origin, action) =>
         Effect.suspend(() => {
-          if ((action === "start" && !grants.start) || (action === "set" && !grants.config))
+          if (
+            (action === "reopen" && !grants.reopen) ||
+            (action === "start" && !grants.start) ||
+            (action === "set" && !grants.config)
+          )
             return new NoSession();
           return Effect.succeed(access.work ?? origin.work);
         }),
       open: () => ({
-        folder,
+        folder: access.folder,
         permissions: access.rule,
         declaration: target(valid),
         caller: {
@@ -136,7 +165,9 @@ export const fixture = Effect.fnUntraced(function* (
               protocols: [McpProtocol.v2025_11_25],
             }).pipe(Effect.orDie),
           );
-          return servers;
+          const index = clients.length - 1;
+          yield* Effect.addFinalizer(() => Effect.sync(() => released.push(index)));
+          return access.servers;
         }),
       send: (receipt, message) =>
         Effect.gen(function* () {
@@ -229,6 +260,7 @@ export const fixture = Effect.fnUntraced(function* (
     errors,
     messages,
     clients,
+    released,
     send,
     state,
     session,

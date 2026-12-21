@@ -274,11 +274,51 @@ cannot use it for another key.
 An invite may be accepted until one day (86,400,000 ms) after the time its `invited` was kept, by the `keptAt` of the `accepted`;
 exactly one day is still in time. The day bounds the accept, not the grant: a key accepted in time is granted whenever a human gets to
 it. One public key has one use in a project: a key, a sheet, an invite, or a key or sheet waiting on an accepted invite. Who may
-invite whom is the app's Permissions rule, not Identity's. A key of kind `human` may revoke a key of another human.
+invite whom is the app's Permissions rule, not Identity's. A key of kind `human` may revoke another human's device or client key.
 
 When a human starts over, every agent of theirs leaves in the same step: a keyed agent is here only while its key is in, and a summoned
 one while the key that summoned it is in. Its key gets no sender, `project.agent` gives none, its name is free again for that human,
 and its id stays used.
+
+## A passkey proof of one message
+
+An app verifies an ES256 registration before a human device signs the grant. Use `kind: "passkey"`, the
+`PasskeyId` (`es256:` and the uncompressed 65-byte P-256 public point in unpadded base64url), and
+`passkey: { credential, backupEligible, backedUp }`. The credential is the browser's raw id in unpadded base64url.
+The grant belongs to the signing human. Only their own live human devices may revoke it. A revoked
+credential and public point stay used.
+
+After the first passkey in a join, a device alone gets `PasskeyRequired` for another passkey or a replacement
+sheet. This still holds after revocation and device recovery by sheet. Only starting over as the same human
+clears that rule. [Adding another passkey or sheet](https://github.com/kamp-us/tea-fabrika/issues/2123)
+is separate work. A passkey never signs in or signs a membership change.
+
+```ts
+import { Presence } from "@kalfa/identity";
+import { Result } from "effect";
+
+const policy = { origin: "https://pay.shop.example", rpId: "shop.example" };
+const proposed = Presence.message(policy, stream, id, Order, order);
+const challenge = Result.map(proposed, Presence.fingerprint);
+
+// A reader can repeat the check using the kept text and the project at that revision.
+const kept = Presence.read(policy, stream, id, Order, body);
+const answer = Result.flatMap(kept, (message) => Presence.check(project, assertion, message));
+```
+
+1. Load the expected HTTPS origin and RP id from trusted settings. Authorize the exact host or its parent domain
+   there. Holders default to open. To restrict them, pass `holders: { _tag: "only", keys }` with passkey ids whose
+   holders the app trusted at registration. An empty list denies all. Backup flags tell you nothing about the provider.
+2. Allocate a fresh, unpredictable id before asking. Scope the stream and message to this project. Show the exact
+   action and payload on the app's page and keep its schema-ordered JSON with one trailing line feed.
+   The challenge is SHA-256 of the UTF-8 line `kalfa-identity-passkey-v1`, then the JSON tuple
+   `[stream,id,base64url(sha256(messageBytes))]`, each followed by a line feed.
+3. Ask for user verification without extensions. Keep the assertion separately. Its `credential`, `authenticatorData`,
+   `clientDataJSON` and DER `signature` are the original bytes in unpadded base64url. The verifier checks the signed
+   origin, challenge, RP id hash, user presence, verification and backup eligibility. The counter can stay zero.
+4. Compare the returned `Present.human` with the human the app's permission rule requires. Every failed proof
+   gives `PresenceRefused`. The check is pure, opens no span and keeps no used values. Ledger enforces one write
+   per stream and id. The app's admission must refuse direct entries for guarded acts.
 
 ## Sign-in
 
@@ -601,9 +641,9 @@ never disagree. The check has three steps, in order:
    kind it is `NotHuman`. Any other change: the signing key is of kind `human`, else `NotHuman`.
 8. A grant with no invite: the key was never used in the project, as a key in or out, an invite, or a waiting key or sheet, else `KeyKnown`. A grant of kind `agent`: its id is no agent's id in the
    project, keyed or summoned, now or before, else `AgentKnown`; its name is not the name of an agent of the signer's human that is
-   here, else `NameTaken`. The key comes in with its granter's human, and the agent with it.
+   here, else `NameTaken`. A passkey also needs an unused credential and must be the first in this join. The key comes in with its granter's human, and the agent with it.
 9. A revoke: the key is in the project and in, else `NotIn`; it is not the signer, else `SelfRevoke`; it is not the sheet, else
-   `SheetNotRevoked`. It goes out, and so does every key that is in, of kind `window`, `agent`, `computer` or `command`, that it let in.
+   `SheetNotRevoked`. A passkey must belong to the signer's human, else `OtherHuman`. It goes out, and so does every key that is in, of kind `window`, `agent`, `computer` or `command`, that it let in.
    A key of kind `human` never goes out with another: every device is an equal root. The agents a key summoned leave with it.
 
 10. An invite: the invite key was never used in the project, else `KeyKnown`. A new human is not in the project, else `HumanKnown`;
@@ -656,7 +696,7 @@ is `KeysChanged`.
 4. The device and the sheet were never used in the project and are not one key, else `KeyKnown`.
 
 **The new-sheet path**, for an `added` signed by a key of kind `human`: no device, else `DeviceCarried`; then `SeenAhead` and
-`KeysChanged` as above; then the sheet was never used, else `KeyKnown`. The signatures and the key's state come first, so nobody
+`KeysChanged` as above; then the sheet was never used, else `KeyKnown`. A human who held a passkey in this join gets `PasskeyRequired`. The signatures and the key's state come first, so nobody
 without a key learns the `seen` rule's answer.
 
 `Project.created` reads the body first, since the key is inside it: `NotAChange`, `NotCreated`, `BadSignature` (the envelope names

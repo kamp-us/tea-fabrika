@@ -1,4 +1,13 @@
-import { Change, HumanId, KeyId, ProjectId, Signed, type Signer } from "@kalfa/identity";
+import {
+  Change,
+  Device,
+  DeviceUnavailable,
+  HumanId,
+  KeyId,
+  ProjectId,
+  Signed,
+  type Signer,
+} from "@kalfa/identity";
 import { EntryId, type Ledger, Revision } from "@kalfa/ledger";
 import { Model, Permission, Relation, RelationshipStore } from "@kalfa/permissions";
 import * as Permissions from "@kalfa/permissions/memory";
@@ -11,7 +20,7 @@ import {
   type Store,
   Version,
 } from "@kalfa/secrets";
-import { Effect, Schema, Semaphore, Stream } from "effect";
+import { Effect, Layer, Schema, Semaphore, Stream } from "effect";
 
 import { access, storage, strict } from "./ProjectFile.ts";
 
@@ -31,23 +40,29 @@ class Sign extends Permission<Sign>()("@kalfa/os/Sign", {
   on: "secret",
   permission: "sign",
 }) {}
-const key = SigningKey.make("os/computer", {
+const options = {
   place: "memory",
   sign: Sign,
   rotate: Generate,
   algorithm: Signature.ed25519,
-});
-
+} as const;
+const key = SigningKey.make("os/computer", options);
+const setup = {
+  "os/device": SigningKey.make("os/device", options),
+  "os/command": SigningKey.make("os/command", options),
+  "os/invite": SigningKey.make("os/invite", options),
+};
+type Slot = typeof key | (typeof setup)[keyof typeof setup];
 // Only the owner recorded on the personal computer can use this slot.
-export const permission = (owner: HumanId) =>
-  Permissions.layer(model, [{ object: key.object, relation: "owner", subject: `human:${owner}` }]);
-export const keys = <S extends Store.Any>(store: S) => {
+export const permission = (owner: HumanId, slot: Slot = key) =>
+  Permissions.layer(model, [{ object: slot.object, relation: "owner", subject: `human:${owner}` }]);
+export const keys = <S extends Store.Any>(store: S, slot: Slot = key) => {
   const routes = Schema.decodeSync(SecretsSettings.Routes)({
-    [key.name]: { store: store.id, item: key.name },
+    [slot.name]: { store: store.id, item: slot.name },
   });
   return Secrets.layer({
     stores: [store],
-    declared: [key],
+    declared: [slot],
     settings: store.id === "file" ? { routes: [], privateRoutes: routes } : { routes },
   });
 };
@@ -177,20 +192,7 @@ export const personal = Effect.fnUntraced(function* (
           { expectedRevision: Revision.make(0) },
         )
         .pipe(Effect.mapError(storage));
-    const current = yield* key.publicKey.pipe(
-      Effect.catchTag(
-        "SecretMissing",
-        Effect.fnUntraced(function* (error) {
-          if (error.reason !== "absent" || (yield* key.publicKeys).length > 0) return yield* error;
-          return yield* key.generate.pipe(
-            Generate.guard(`human:${human}`, key.object),
-            Effect.catchTag("NameTaken", () => key.publicKey),
-          );
-        }),
-      ),
-      Effect.provideContext(context),
-      Effect.mapError(access),
-    );
+    const current = yield* ensure(key, human, true).pipe(Effect.provideContext(context));
     const id = yield* publicId(current.spki);
     const grant = yield* Signed.make(
       Change.Granted.make({ project, key: id, kind: "computer" }),
@@ -217,3 +219,50 @@ export const personal = Effect.fnUntraced(function* (
   return { saved, prepare, signer, ledger };
 });
 export type Personal = Effect.Success<ReturnType<typeof personal>>;
+
+const ensure = (slot: Slot, human: HumanId, create: boolean) =>
+  slot.publicKey.pipe(
+    Effect.catchTag(
+      "SecretMissing",
+      Effect.fnUntraced(function* (error) {
+        if (!create || error.reason !== "absent" || (yield* slot.publicKeys).length > 0)
+          return yield* error;
+        return yield* slot.generate.pipe(
+          Generate.guard(`human:${human}`, slot.object),
+          Effect.catchTag("NameTaken", () => slot.publicKey),
+        );
+      }),
+    ),
+
+    Effect.mapError(access),
+  );
+
+export const setupKey = (
+  name: "os/device" | "os/invite" | "os/command",
+  human: HumanId,
+  create: boolean,
+) => {
+  const slot = setup[name];
+  const signer = Effect.gen(function* () {
+    const context = yield* Effect.context<Secrets.Secrets | RelationshipStore>();
+    const current = yield* ensure(slot, human, create);
+    return Device.of({
+      key: yield* publicId(current.spki),
+      sign: Effect.fnUntraced(function* (bytes) {
+        const answer = yield* slot.sign(bytes).pipe(
+          Sign.guard(`human:${human}`, slot.object),
+          Effect.provideContext(context),
+          Effect.mapError(() => new DeviceUnavailable({ reason: "failed" })),
+        );
+        if (answer.version !== current.version)
+          return yield* new DeviceUnavailable({ reason: "failed" });
+        return answer.signature;
+      }),
+    });
+  });
+  return {
+    signer,
+    services: <S extends Store.Any>(store: S) =>
+      Layer.merge(keys(store, slot), permission(human, slot)),
+  };
+};
