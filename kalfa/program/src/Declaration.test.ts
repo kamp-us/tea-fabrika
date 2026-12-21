@@ -89,6 +89,7 @@ it.effect.prop(
             age: { _tag: "fixed", value: "3s" },
           },
         ],
+        provides: [],
       };
       const first = success(Program.inspect(declaration));
       expect(first).toEqual(expected);
