@@ -7,7 +7,7 @@ import { SecureRandom } from "effect/crypto";
 import type { Opened, OpenedTypeId } from "../Journal.ts";
 import type { Metadata } from "../Step.ts";
 import { logged, type Model } from "./machine.ts";
-import { claim, type Open, owned } from "./owned.ts";
+import { claim, type Claim, owned } from "./owned.ts";
 
 /** The states a process keeps: one key per state name, each holding that state's value in its JSON form. */
 export type Saved = Readonly<Record<string, Schema.Json>>;
@@ -27,8 +27,8 @@ class Log implements Opened {
   /** The key the journal was opened under. */
   readonly name: string;
   readonly guard: Guard;
-  /** This open's count and id on the log. */
-  readonly open: Open;
+  /** This open and its validated prefix. */
+  readonly open: Claim;
 
   constructor(parts: Parts) {
     this.journal = parts.journal;
@@ -50,7 +50,7 @@ interface Parts {
   readonly key: string;
   readonly name: string;
   readonly guard: Guard;
-  readonly open: Open;
+  readonly open: Claim;
 }
 
 /**

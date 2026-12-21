@@ -1,6 +1,6 @@
-import { Cause, Channel, Effect, Exit, Scope, Stream, Tracer } from "effect";
+import { Cause, Channel, type Duration, Effect, Exit, Queue, Scope, Stream, Tracer } from "effect";
 
-import type { Read } from "../Read.ts";
+import type { Read, Wake } from "../Read.ts";
 
 /**
  * A watch over a host's answers to one read: each answer that differs from the last one given, a failure that stays failed on the next
@@ -48,3 +48,25 @@ const traceWatch = <A, E, R>(
     ),
   );
 };
+
+/**
+ * A woken poll: it reads at once, then after `every` or the first sign, whichever comes first, and only while pulled. The signs are
+ * subscribed before the first read, so none is lost; many signs before the next read are one read, and a sign while nobody pulls waits
+ * for the next pull. When the signs end, the wait is the interval alone. The watch's scope lets go of the signs.
+ */
+export const woken = <A, E>(
+  once: Effect.Effect<A, E>,
+  every: Duration.Duration,
+  wake: Wake,
+): Stream.Stream<A, E> =>
+  Stream.unwrap(
+    Effect.gen(function* () {
+      const pending = yield* Queue.sliding<void>(1);
+      const signs = yield* wake;
+      yield* Effect.forkScoped(Stream.runForEach(signs, () => Queue.offer(pending, undefined)));
+      const next = Effect.raceFirst(Effect.sleep(every), Queue.take(pending)).pipe(
+        Effect.andThen(once),
+      );
+      return Stream.concat(Stream.fromEffect(once), Stream.fromEffectRepeat(next));
+    }),
+  );

@@ -1,10 +1,10 @@
 import { expectTypeOf, it } from "@effect/vitest";
 import type { CommitId } from "@kalfa/git/CommitId";
-import { type DateTime, Effect, type Option } from "effect";
+import { type DateTime, type Duration, Effect, type Option, type Scope, Stream } from "effect";
 
 import type * as ChangeRequest from "./ChangeRequest.ts";
 import type * as Check from "./Check.ts";
-import type * as CodeHost from "./CodeHost.ts";
+import * as CodeHost from "./CodeHost.ts";
 import * as Comment from "./Comment.ts";
 import type * as Errors from "./Errors.ts";
 import type { HostSettings } from "./HostSettings.ts";
@@ -189,4 +189,39 @@ const issueCommentTypes = (
 
 it("CV4 type: a comment read gives a page, never a list; the comment write answers Comment.Posted, which is not a Comment; a filter with no updatedSince does not compile", () => {
   expectTypeOf(issueCommentTypes).toBeFunction();
+});
+
+// K1, its type half. Plant: make the members of `Wakes` optional (the line leaving one out compiles, so its `@ts-expect-error` is
+// unused); let `Watching.Polled` take a `Partial<Wakes>` (its line compiles).
+const wakeTypes = (
+  wakes: Read.Wakes,
+  wake: Read.Wake,
+  every: Duration.Duration,
+  repository: RepositoryPath.RepositoryPath,
+  commit: CommitId,
+  id: ChangeRequest.ChangeRequestId,
+  byRepository: (repository: RepositoryPath.RepositoryPath) => Read.Wake,
+  byChange: (id: ChangeRequest.ChangeRequestId) => Read.Wake,
+) => {
+  expectTypeOf(Read.Read.checks(repository, commit).wake(wakes)).toEqualTypeOf<Read.Wake>();
+  expectTypeOf(wake).toEqualTypeOf<Effect.Effect<Stream.Stream<void>, never, Scope.Scope>>();
+  expectTypeOf(CodeHost.Watching.Polled(every, wakes)).toEqualTypeOf<CodeHost.Watching>();
+  const { checks, ...partial } = wakes;
+  return [
+    checks,
+    // @ts-expect-error every kind of read says what wakes it
+    partial satisfies Read.Wakes,
+    // @ts-expect-error a watch is woken by a whole Wakes, never part of one
+    CodeHost.Watching.Polled(every, partial),
+    // @ts-expect-error a review read is woken by its change request, not its repository
+    { ...wakes, reviews: byRepository } satisfies Read.Wakes,
+    // @ts-expect-error a check read is woken by its repository and commit, not a change request
+    { ...wakes, checks: byChange } satisfies Read.Wakes,
+    // @ts-expect-error a sign is a Stream of nothing, not an answer
+    { ...wakes, changeRequest: () => Effect.succeed(Stream.make(id)) } satisfies Read.Wakes,
+  ];
+};
+
+it("K1 type: every kind of read must say what wakes it, a read's wake gives a Wake, and Polled takes only a whole Wakes", () => {
+  expectTypeOf(wakeTypes).toBeFunction();
 });
