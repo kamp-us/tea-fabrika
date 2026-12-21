@@ -6,6 +6,7 @@ import { Effect, Exit, Fiber, Option, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
 import { Process } from "./index.ts";
+import { exitsOf, startNode, UnlinkFrom } from "./Links.test-support.ts";
 import {
   Ask,
   Asked,
@@ -43,6 +44,7 @@ import {
   notesOf,
   open,
   pick,
+  Poke,
   pidOf,
   SECRET,
   SEED,
@@ -760,5 +762,63 @@ it.effect.prop(
       );
     }).pipe(Effect.provide(servicesOf(lab)));
   },
+  check(10),
+);
+
+it.effect.prop(
+  "N5 property: a normal end follows the replies and releases both peers without restarting",
+  { sends: between(1, 5), reverse: pick([true, false]), repeats: between(1, 4) },
+  ({ sends, reverse, repeats }) =>
+    Effect.gen(function* () {
+      for (const supervised of [false, true]) {
+        const lab = makeLab();
+        yield* Effect.gen(function* () {
+          const p = yield* Process;
+          const registry = yield* registryIn;
+          const observer = yield* startWatcher;
+          const program = supervised ? targetSupervised(2, 0) : target;
+          const spec = { name: T, program, args: { label: "t" } };
+          const pid = yield* startPid(spec, "first");
+          const ref = yield* monitorFrom(observer, T, "watch");
+          const peers = yield* Effect.forEach(["plain", "trap"], (name) =>
+            Effect.map(startNode(name, { traps: name === "trap", supervised: false }), (other) => ({
+              name: nameOf(name),
+              pid: other,
+            })),
+          );
+          for (const peer of peers) {
+            for (let i = 0; i < repeats; i++) {
+              const linked = yield* reverse ? p.link(T, peer) : p.link(peer.name, { name: T, pid });
+              expect(linked).toEqual({ _tag: "linked", pid: reverse ? pid : peer.pid });
+            }
+          }
+          yield* send(T, Poke.make({ label: "old" }));
+          yield* send(T, Last.make({ ending: "normal", wait: false, to: "w", sends }));
+          yield* untilEffect(peekPid(T), Option.isNone, "normal exit");
+          yield* drain(lab.bench, W, "w", "mark");
+          const reason = { _tag: "normal" } as const;
+          expect(inboxOf(lab.bench, "w")).toEqual([
+            ...sent(sends),
+            downOf(ref, T, { pid, reason }),
+            { _tag: "poke", label: "mark" },
+          ]);
+          expect(registry.lastExit(T)).toEqual({ _tag: "ended", last: pid, reason });
+          expect(
+            yield* Effect.flip(p.send(T, Poke.make({ label: "late" }), { id: "late" })),
+          ).toEqual(new Process.NoProcess({ process: T }));
+          for (const peer of peers) {
+            expect(registry.linksOf(peer.pid)).toEqual([]);
+            yield* send(peer.name, UnlinkFrom.make({ pid }));
+            yield* until(() => notesOf(lab.bench, peer.name + "/unlinked").length === 1, "probe");
+            expect(yield* pidOf(peer.name)).toEqual(Option.some(peer.pid));
+          }
+          expect(exitsOf(lab.bench, "trap")).toEqual([Process.Exit.make({ pid, reason })]);
+          expect(yield* startPid(spec, "again")).not.toBe(pid);
+          yield* send(T, Poke.make({ label: "new" }));
+          yield* until(() => notesOf(lab.bench, "t").length === 2, "new child");
+          expect(notesOf(lab.bench, "t")).toEqual([1, 1]);
+        }).pipe(Effect.provide(servicesOf(lab)));
+      }
+    }),
   check(10),
 );

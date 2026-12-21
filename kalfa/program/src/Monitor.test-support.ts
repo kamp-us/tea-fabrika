@@ -42,11 +42,11 @@ const Count = State.make("count", { schema: Schema.Finite, defaultValue: () => 0
 
 // ---- the messages
 
-/** What a target is told last: wait at its gate or not, send `sends` pokes to the watcher `to`, and end as `ending` says: finish, block, or die. */
+/** What a target is told last: wait at its gate or not, send `sends` pokes to the watcher `to`, and end as `ending` says: finish the step, finish the process normally, block, or die. */
 export const Last = Schema.TaggedStruct("last", {
   to: Schema.String,
   sends: Schema.Int,
-  ending: Schema.Literals(["finish", "block", "die"]),
+  ending: Schema.Literals(["finish", "normal", "block", "die"]),
   wait: Schema.Boolean,
 });
 
@@ -114,6 +114,8 @@ export const target = Program.make("target", { args: Label }).pipe(
         for (let sent = 0; sent < message.sends; sent += 1) {
           yield* send(nameOf(message.to), Poke.make({ label: `sent-${sent}` }));
         }
+
+        if (message.ending === "normal") yield* Process.finish;
 
         if (message.ending === "die") {
           return yield* Effect.die(new Crash(SECRET));

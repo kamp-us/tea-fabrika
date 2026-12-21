@@ -27,8 +27,10 @@ import {
   between,
   check,
   counterCall,
+  finishing,
   type FailureTag,
   keeperCall,
+  nameOf,
   pick,
   refuser,
   runsOf,
@@ -862,4 +864,56 @@ it.effect.prop(
       }
     }).pipe(Effect.scoped),
   check(10),
+);
+
+it.effect.prop(
+  "N11 property: after the final output only normal exit is retried, and siblings keep their alarms",
+  { n: between(1, 999) },
+  ({ n }) =>
+    Effect.gen(function* () {
+      for (const exited of [
+        "cut",
+        "StorageFailed",
+        { lost: "Unreachable" },
+        { lost: "cut" },
+      ] as const) {
+        for (const sibling of [false, true]) {
+          const name = "p:0";
+          const w = yield* world({ settings: SETTINGS, programs: [finishing("press", true)] });
+          const call = { ...counterCall(name), program: "finishing" };
+          const started = yield* w.start(PLACE, call);
+          if (sibling) yield* w.start(PLACE, { ...call, process: nameOf("sibling") });
+          const fault = startTrouble(name, { exited });
+          yield* w.arm(PLACE, fault);
+          yield* w.append(name, Add.make({ n }), "last");
+          const result = yield* Effect.exit(w.deliver());
+          expect(Exit.isFailure(result)).toBe(
+            exited === "cut" || (typeof exited === "object" && exited.lost === "cut"),
+          );
+          expect((yield* w.rows(PLACE)).find((row) => row.process === name)?._tag).toBe("finished");
+          expect(yield* w.entries("outputs/" + name)).toHaveLength(1);
+          expect((yield* w.at(PLACE)).alarm).toBe((yield* Clock.currentTimeMillis) + RETRY);
+          fault.restoreCleanup();
+          const waits = fault.waits.length;
+          if (sibling) yield* w.append("sibling", Add.make({ n: 0 }), "work");
+          yield* w.reset(PLACE);
+          yield* w.ring(PLACE, 1);
+          expect(fault.waits.slice(waits)).not.toContain("inbox/" + name);
+          expect(w.lab.runs).toEqual(sibling ? ["last", "work"] : ["last"]);
+          expect(w.outputs.filter((o) => o.stream === "outputs/" + name)).toHaveLength(1);
+          expect((yield* w.facts(name)).filter((f) => f._tag === "exited")).toEqual([
+            {
+              _tag: "exited",
+              pid: started._tag === "started" ? started.pid : "",
+              reason: { _tag: "normal" },
+            },
+          ]);
+          expect((yield* w.rows(PLACE)).map((r) => r.process)).toEqual(sibling ? ["sibling"] : []);
+          expect((yield* w.at(PLACE)).alarm).toBe(
+            sibling ? (yield* Clock.currentTimeMillis) + RECHECK : undefined,
+          );
+        }
+      }
+    }).pipe(Effect.scoped),
+  check(5),
 );

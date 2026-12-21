@@ -366,6 +366,36 @@ const delayed = Program.make("delayed").pipe(
     return yield* Total;
   }),
 );
+/** A final delivery can be a press, a timer it arms, or the failure of a deferred call. */
+export const finishing = (source: "press" | "timer" | "local", outputs: boolean) => {
+  const base = Program.make("finishing").pipe(
+    Program.inputs(Schema.Union([Add, Later.answer, Process.Timeout]), function* (message) {
+      const lab = yield* Lab;
+      lab.runs.push((yield* Program.Step).id);
+      if (message._tag === "add") {
+        yield* Total.update((total) => total + message.n);
+        if (message.n === 0) return;
+        if (source === "timer") {
+          yield* Process.startTimer(100);
+          return;
+        }
+        if (source === "local") {
+          yield* Later(message.n);
+          return;
+        }
+      }
+      yield* Process.finish;
+      yield* Total.update((total) => total + 1);
+    }),
+  );
+  return outputs
+    ? base.pipe(
+        Program.outputs(Schema.Int, function* () {
+          return yield* Total;
+        }),
+      )
+    : base;
+};
 const PROGRAMS: ReadonlyArray<object> = [counter, keeper, refuser, shower, delayed];
 
 // ---- the world
@@ -381,7 +411,7 @@ type StartPoint = "claim" | "check" | "floor" | "started" | "exited";
 /** A persistent failure on one name, even across resets. A lost reply follows a real append. */
 export const startTrouble = (
   process: string,
-  faults: Partial<Record<StartPoint, "cut" | FailureTag | { readonly lost: FailureTag }>>,
+  faults: Partial<Record<StartPoint, "cut" | FailureTag | { readonly lost: FailureTag | "cut" }>>,
 ) => {
   const calls: Array<StartPoint> = [];
   const failures: Array<ReturnType<typeof failureOf>> = [];
@@ -391,7 +421,9 @@ export const startTrouble = (
     if (fault === undefined) return undefined;
     if (fault === "cut") return { lost: false, error: fault } as const;
     const lost = typeof fault !== "string";
-    const error = failureOf(lost ? fault.lost : fault);
+    const tag = lost ? fault.lost : fault;
+    if (tag === "cut") return { lost, error: tag } as const;
+    const error = failureOf(tag);
     failures.push(error);
     return { lost, error };
   };
@@ -400,6 +432,7 @@ export const startTrouble = (
     process,
     calls,
     failures,
+    waits: new Array<string>(),
     restoreCleanup: () => {
       delete faults.check;
       delete faults.exited;
@@ -619,8 +652,8 @@ export const world = (options: WorldOptions = {}) =>
             if (trouble?._tag === "Start") {
               const fault = trouble.append(stream, entry.type);
               if (fault !== undefined) {
-                if (fault.error === "cut") return yield* Effect.interrupt;
                 if (fault.lost) yield* shared.append(stream, id, entry, appendOptions);
+                if (fault.error === "cut") return yield* Effect.interrupt;
                 return yield* Effect.fail(fault.error);
               }
             }
@@ -731,6 +764,7 @@ export const world = (options: WorldOptions = {}) =>
       const waits = ParkedWaits.of({
         wait: (asker, stream, after) =>
           Effect.gen(function* () {
+            if (state.trouble?._tag === "Start") state.trouble.waits.push(stream);
             const failure = yield* failing("wait");
 
             if (failure !== undefined) {

@@ -8,7 +8,7 @@ import { check } from "./InboxLedger.test-support.ts";
 import { Process, Program, State, Tool } from "./index.ts";
 import { entriesOf, memoryLedger, standIn } from "./JournalLedger.test-support.ts";
 import { InboxLedger, ProcessLedger } from "./ledger.ts";
-import { nameOf, policyOf, settle, until } from "./Process.test-support.ts";
+import { nameOf, policyOf, settle, until, untilEffect } from "./Process.test-support.ts";
 import {
   current,
   draw,
@@ -679,6 +679,63 @@ it.effect.prop(
         yield* on(cut, recover(plain));
         expect(released(yield* history(cut)), stop.stream + " " + stop.type).toEqual(order);
       }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "N8 property: a finished registration needs no deferred tool on restore",
+  draw,
+  ({ drawn, n }) =>
+    Effect.gen(function* () {
+      const ledger = yield* memoryLedger();
+      const name = nameOf(drawn);
+      let showing = false;
+      const later = Tool.deferred("later", { parameters: Schema.Int, execute: () => Effect.void });
+      const program = Program.make("job").pipe(
+        Program.inputs(Schema.Union([Schema.Int, later.answer]), function* () {
+          yield* later(n);
+          yield* Process.finish;
+        }),
+        Program.outputs(Schema.Int, function* () {
+          showing = true;
+          return yield* Effect.never;
+        }),
+      );
+      yield* on(
+        ledger,
+        Effect.gen(function* () {
+          const p = yield* recover(program);
+          ready(yield* p.startChild({ name, program }, { id: "first" }));
+          yield* p.send(name, n, { id: "final" });
+          yield* until(() => showing, "confirmed before exit");
+        }),
+      );
+      yield* lost(ledger, name);
+      yield* mail(ledger, name, "later", n + 1);
+      const missing = Program.make("job").pipe(
+        Program.inputs(Schema.Int, () => Effect.die("extra mail")),
+      );
+      yield* on(
+        ledger,
+        Effect.gen(function* () {
+          yield* recover(missing);
+          yield* untilEffect(
+            rows(ledger, name),
+            (facts) => facts.some((f) => f.type === "released"),
+            "released",
+          );
+        }),
+      );
+      const facts = yield* rows(ledger, name);
+      const restored = facts.filter((f) => f.type === "started").at(-1);
+      expect(facts.filter((f) => f.type === "exited").map((f) => f.body)).toEqual([
+        {
+          _tag: "exited",
+          pid: Schema.decodeUnknownSync(Schema.Struct({ pid: Process.Pid }))(restored?.body).pid,
+          reason: { _tag: "normal" },
+        },
+      ]);
     }).pipe(Effect.scoped),
   depth,
 );
