@@ -6,15 +6,11 @@ import {
   type Event,
   type Failure,
 } from "../../../kalfa/fabsh/prototype/fabrika/native/program.ts";
+import { Commit, Text } from "../../../kalfa/fabsh/prototype/fabrika/native/work-schemas.ts";
 
-// The trial uses c1/m1 for simulated commits. Real commit IDs use the project's git schema.
-export const Commit = Schema.String.check(Schema.isPattern(/^[cm][0-9]+$/u))
-  .pipe(Schema.brand("fabrika.commit"))
-  .annotate({ identifier: "commit" });
 const Account = Schema.NonEmptyString.pipe(Schema.brand("fabrika.account")).annotate({
   identifier: "account",
 });
-const Text = Schema.String.annotate({ identifier: "text" });
 const CommitBody = Schema.Struct({ commit: Commit });
 
 export const declaration = Program.make("ci", {

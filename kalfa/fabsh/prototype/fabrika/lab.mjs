@@ -38,6 +38,7 @@ export function createProject() {
       revision: 2,
       requirement: "Add a keyboard-accessible Help link",
       assignee: null,
+      assignmentVersion: 0,
       plan: null,
     },
     claim: null,
@@ -83,7 +84,11 @@ for (const path of [
   "./work.mjs",
   "./delivery.mjs",
   "./native/program.ts",
+  "./native/work-schemas.ts",
   "../../../../.kalfa/packs/fabrika/ci.fab.ts",
+  "../../../../.kalfa/packs/fabrika/work/edit.fab.ts",
+  "../../../../.kalfa/packs/fabrika/work/verify.fab.ts",
+  "../../../../.kalfa/packs/fabrika/work/push.fab.ts",
 ]) {
   installed.update(readFileSync(new URL(path, import.meta.url)));
 }
@@ -208,10 +213,18 @@ function pickup(context, call) {
   }
   requireWork(db, job);
   if (call.name === pack + "tickets/assign_ticket") {
-    if (db.ticket.assignee) return event("kept", { brief });
-    expect(db.access.write, "Cannot assign this ticket");
-    db.ticket.assignee = "ada";
-    return event("assigned", { brief });
+    expect(call.input === "if_empty", "Unknown assignment operation");
+    // The project compares the assignment field, independent of discussion edits.
+    // Always pass on the current brief, including when somebody else won the race.
+    const ticket = db.ticket;
+    if (ticket.assignee !== null) return event("kept", { brief: copy(ticket) });
+    if (brief.assignee !== null || brief.assignmentVersion !== ticket.assignmentVersion)
+      return event("failed", { why: "Assignment changed after pickup" });
+    if (!db.access.write) return event("failed", { why: "Cannot assign this ticket" });
+    ticket.assignee = "ada";
+    ticket.assignmentVersion++;
+    ticket.revision++;
+    return event("assigned", { brief: copy(ticket) });
   }
   expect(call.name === pack + "work/read_change_request", "Unknown pickup operation");
   expect(!db.unavailable, "Unable to establish change request state");

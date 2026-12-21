@@ -11,9 +11,12 @@
 | Find or run checks              | `from /packs/fabrika use ci`                  | `observe` reads. `check` can spend CI capacity. Neither pays an agent.        |
 | Get this ticket merged          | `from /packs/fabrika use land`                | Can assign, plan, edit, push, check, review, request fixes and queue delivery |
 
-This is the proposed first-run inventory. The [scripts](../../../../.kalfa/packs/fabrika) run in the [rehearsal](README.md).
-The [native declarations](catalog.mjs) stand in for the operations they call. Only [ci.fab.ts](../../../../.kalfa/packs/fabrika/ci.fab.ts)
-has both a declaration and a typed implementation in the proposed form. The real program package still has its earlier API.
+This is the [adopted first-run inventory](https://github.com/kamp-us/tea-fabrika/issues/3793#issuecomment-7901169635).
+The [scripts](../../../../.kalfa/packs/fabrika) run in the [rehearsal](README.md).
+Open [edit](../../../../.kalfa/packs/fabrika/work/edit.fab.ts), [verify](../../../../.kalfa/packs/fabrika/work/verify.fab.ts),
+[push](../../../../.kalfa/packs/fabrika/work/push.fab.ts) and [ci](../../../../.kalfa/packs/fabrika/ci.fab.ts) for their typed
+declarations and implementations. The [catalog](catalog.mjs) reads their declarations and stands in for the other native
+entries. The real program package still has its earlier API.
 
 Mount [the reviewed project tree](https://github.com/kamp-us/tea-fabrika/issues/3793#issuecomment-7899244881)
 once at `/packs`. In this list all names start at `/packs/fabrika`. Each room supplies its direct entries.
@@ -38,6 +41,9 @@ Pass named arguments when starting a program. An input acts on a running process
 An ending such as `ready!` closes that step. The outer job keeps its ticket reservation until its own end.
 The flow records each accepted input, chosen connection, step version, question, counter and ending.
 A committed delivery keeps its destination through recovery.
+
+Direct `build` emits `pushed` and remains available for a fix. The job still holds its reservation. End it
+before using `land` to pick up that change. See the [handoff and concurrent assignment tests](lab.test.mjs).
 
 ## The work behind those scripts
 
@@ -86,6 +92,11 @@ A refused change leaves the revision alone. Retrying the exact authorized reques
 | `record_evidence`  | Criterion, wording version, opening and evidence        | Verify kind, subject and source. Return remaining work or the ticket's close.                                   |
 | `drop_criterion`   | Criterion, opening and reason                           | Authorized drop. Apply the same completion rule.                                                                |
 | `reopen_criterion` | Criterion, opening and reason                           | A new opening. Keep prior evidence in history.                                                                  |
+
+For landing, `assign_ticket.if_empty` expects an unchanged empty field and assigns the starter.
+Return `assigned` with the updated brief. On a concurrent change, read the new assignment. Keep the assignee
+and return `kept` with the current brief. A stale empty field or rejected request gives `failed`.
+An unknown outcome waits. Tracker's general assignment operation still reports `assigned`, `changed` or `rejected`.
 
 An opening is one attempt to satisfy a criterion. Reopening the same words makes a new opening.
 Only a ticket with at least one criterion and all criteria met or explicitly dropped is complete.

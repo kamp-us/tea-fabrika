@@ -3,7 +3,7 @@
 **Give the ticket to [land.fab](../../../../.kalfa/packs/fabrika/land.fab) again.** The script should know whether
 to ask for a plan, check an existing change or follow a delivery. The person should never have to name a step to resume.
 
-This is a proposal for [the pack inventory](https://github.com/kamp-us/tea-fabrika/issues/3793) on the
+This is the [adopted pack inventory](https://github.com/kamp-us/tea-fabrika/issues/3793#issuecomment-7901169635) on the
 [first-run map](https://github.com/kamp-us/tea-fabrika/issues/3464). [Run the local example](README.md)
 or [look up a program](PROGRAMS.md). The numbered work below starts after the design review and the relevant OS work.
 
@@ -152,7 +152,7 @@ Its fix requires an accepted brief or verified existing work.
 
 This proposal uses `commit` where the old example uses `head`. It adds the planner, the answer path and
 `ci.observe` with `unchecked`. It gives `deliver` an observation path for existing queues and merges.
-These are proposed contract changes. If adopted, update the guide, declarations, both callers, inspection and fixtures together.
+Update the guide, declarations, both callers, inspection and fixtures together.
 Run existing jobs with their accepted versions. The comparison in this branch checks the split against an earlier
 version of this proposal. It does not show compatibility with every older example.
 
@@ -214,6 +214,12 @@ durable delivery, [project save order](https://github.com/kamp-us/tea-fabrika/is
 or [the old bot's last write](https://github.com/kamp-us/tea-fabrika/issues/3789).
 Both real acceptance runs remain outstanding.
 
-## Open question for design review
+## Additional checks from independent review
 
-Adopt the proposed program names and split together?
+- Race an explicit provider reply with a local answer to the same published question. Save the winning answer
+  and accepted input together. After restart, replay the losing message against a second question. It must
+  cause no work. The sync fixture only shows delivery to the checker.
+- Change a workflow file. Obtain a green build and an agent's approval. Delivery must still wait for a qualified
+  person on this patch set. The local delivery fixture models agent reviews only.
+
+No unresolved design questions for the first-run inventory.

@@ -1,5 +1,9 @@
 import { Schema } from "effect";
 
+// The trial uses c1/m1 for simulated commits. Real commit IDs use the project's Git schema.
+export const Commit = Schema.String.check(Schema.isPattern(/^[cm][0-9]+$/u))
+  .pipe(Schema.brand("fabrika.commit"))
+  .annotate({ identifier: "commit" });
 export const Ticket = Schema.Int.check(Schema.isGreaterThan(0)).annotate({ identifier: "ticket" });
 export const Agent = Schema.NonEmptyString.check(Schema.isPattern(/^@[^@\s]+$/u)).annotate({
   identifier: "agent",

@@ -11,7 +11,8 @@ from /packs/fabrika use land
 land --ticket 7 --planner @scribe --builder @forge --reviewer @scout as t7
 ```
 
-That is the proposed fabsh call. To run the rehearsal, use the commands below.
+That is the [adopted fabsh call](https://github.com/kamp-us/tea-fabrika/issues/3793#issuecomment-7901169635).
+To run the rehearsal, use the commands below.
 
 ## Open the part you want to change
 
@@ -50,6 +51,25 @@ build --ticket 7 --by @forge as patch
 A direct build checks the existing plan and can pay a builder. It has no way to hire a planner.
 Both a first write and a later fix go through edit, verification and publication.
 Starting the edit step is free. Only a checked write or fix can spend.
+The direct builder keeps the reservation after a push so it can take a fix. End it before asking
+`land` to pick up the same ticket. A new direct build cannot take over an existing change.
+
+### Follow one import
+
+In [build_change.fab](../../../../.kalfa/packs/fabrika/work/build_change.fab), `.` means its own room.
+
+```fab
+from . use edit, verify, push
+```
+
+Open [edit.fab.ts](../../../../.kalfa/packs/fabrika/work/edit.fab.ts) for both the first write and the fix.
+[verify.fab.ts](../../../../.kalfa/packs/fabrika/work/verify.fab.ts) takes the worktree reference from that edit.
+[push.fab.ts](../../../../.kalfa/packs/fabrika/work/push.fab.ts) accepts the verified reference.
+Each exports its declaration and implementation. The [local host](work.mjs) checks the saved edit, turn
+and branch write behind those references. [Remove a handler or swap in a forged reference](work-entries.test.mjs)
+and the next step cannot publish.
+
+### Check an existing commit
 
 ```fab
 ci as checks
@@ -74,7 +94,7 @@ node "$trial/inspect.mjs" /packs/fabrika/land
 node "$trial/inspect.mjs" /packs/fabrika/build
 node "$trial/compare.mjs"
 node --test "$trial"/*.test.mjs "$trial"/native/*.test.ts
-pnpm exec tsc --ignoreConfig --noEmit --strict --exactOptionalPropertyTypes --target esnext --module nodenext --allowImportingTsExtensions --skipLibCheck "$trial"/native/*.ts
+pnpm exec tsc --ignoreConfig --noEmit --strict --exactOptionalPropertyTypes --target esnext --module nodenext --allowImportingTsExtensions --skipLibCheck "$trial"/native/*.ts .kalfa/packs/fabrika/work/*.fab.ts
 node "$trial/native/proof.ts"
 ```
 
@@ -115,6 +135,8 @@ independent turn endings, edits, checks, receipts and merge against an uninterru
 
 ### Where the first designs failed
 
+- A concurrent assignment survived on the ticket but the planner saw the old, empty field. Pass the current
+  brief on both assignment outcomes. If the field changed and became empty again, stop the stale request.
 - Starting a standalone builder during pickup could spend before an existing change was found. An idle
   `build_change` receives `write` only after preparation. The existing-change route can still accept a fix.
 - A builder could review its own work under another name. Compare the saved agent ID with the reviewer ID.

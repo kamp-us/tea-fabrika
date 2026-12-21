@@ -12,6 +12,80 @@ const once = { name: "/etc/try_once", args: { ticket: 7, builder: "@forge" } };
 const done = { event: "done", data: { commit: "m1" } };
 const restart = (db) => JSON.parse(JSON.stringify(db));
 
+test("a direct builder holds the slot for fixes until stopped, then land continues at c1", () => {
+  let db = createProject();
+  assert.equal(execute(db, "draft", plan).ending.event, "ready");
+  const edit = execute(db, "edit", {
+    name: "/packs/fabrika/build",
+    args: { ticket: 7, by: "@forge" },
+  });
+  assert.deepEqual(edit.events, [{ event: "pushed", data: { commit: "c1" } }]);
+  assert.equal(edit.status, "idle");
+  assert.equal(edit.spent, 160);
+  db = restart(db);
+  const busy = execute(db, "busy");
+  assert.deepEqual(busy.ending, { event: "stopped", data: {} });
+  assert.equal(db.claim.runId, "edit");
+  assert.equal(busy.spent, 160);
+  assert.equal(count(db.builds), 0);
+  stop(db, "edit");
+  const next = execute(restart(db), "land");
+  assert.deepEqual(next.ending, done);
+  assert.ok(path(next).includes("change.open"));
+  assert.equal(next.spent, 190);
+});
+
+test("the landing brief carries the assignee who won during pickup, including after restart", () => {
+  const db = createProject();
+  const first = execute(db, "t7", {
+    crashAt: "reserved",
+    onSave(label) {
+      if (label !== "reserved") return;
+      db.ticket.assignee = "noor";
+      db.ticket.revision++;
+      db.ticket.assignmentVersion = 1;
+    },
+  });
+  assert.equal(first.status, "interrupted");
+  const cold = restart(db);
+  assert.deepEqual(execute(cold, "t7").ending, done);
+  const kept = Object.values(cold.receipts).find(({ call }) => call.input === "if_empty");
+  assert.equal(kept.result.event, "kept");
+  assert.equal(kept.result.data.brief.assignee, "noor");
+  assert.equal(kept.result.data.brief.revision, 3);
+  assert.equal(cold.ticket.assignee, "noor");
+  assert.equal(calls(cold, "planner")[0].work.brief.assignee, "noor");
+});
+
+test("a fresh empty assignment after a change cannot authorize an old request", () => {
+  const db = createProject();
+  const result = execute(db, "t7", {
+    onSave(label) {
+      if (label !== "reserved") return;
+      // Someone assigned and then unassigned the ticket after the saved read.
+      db.ticket.revision += 2;
+      db.ticket.assignmentVersion = 2;
+    },
+  });
+  assert.deepEqual(result.ending, { event: "stopped", data: {} });
+  assert.equal(result.spent, 0);
+  assert.equal(db.ticket.assignee, null);
+  assert.equal(db.claim, null);
+});
+
+test("the assignment receipt and first paid turn agree on the saved ticket revision", () => {
+  const db = createProject();
+  assert.equal(execute(db, "t7", { crashAt: "paid:planner" }).status, "interrupted");
+  const cold = restart(db);
+  assert.deepEqual(execute(cold, "t7").ending, done);
+  const receipt = Object.values(cold.receipts).find(({ call }) => call.input === "if_empty");
+  assert.equal(receipt.result.event, "assigned");
+  assert.equal(receipt.result.data.brief.assignee, "ada");
+  assert.equal(receipt.result.data.brief.revision, 3);
+  assert.deepEqual(calls(cold, "planner")[0].work.brief, receipt.result.data.brief);
+  assert.equal(cold.ticket.assignmentVersion, 1);
+});
+
 test("a second land returns the same merged commit without a new plan, check, review or queue", () => {
   const db = createProject();
   db.ticket.assignee = "noor";

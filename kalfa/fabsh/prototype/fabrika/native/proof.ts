@@ -1,5 +1,4 @@
 import {
-  Commit,
   declaration,
   implementation,
   type Check,
@@ -7,6 +6,7 @@ import {
   type Services,
 } from "../../../../../.kalfa/packs/fabrika/ci.fab.ts";
 import { bind, describe, type Event, type Failure } from "./program.ts";
+import { Commit } from "./work-schemas.ts";
 
 // The host can supply another backend with the same operations.
 const receipts = new Map<string, Check>();

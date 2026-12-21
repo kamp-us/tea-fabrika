@@ -6,11 +6,11 @@ import {
   type Failure,
 } from "../../../../kalfa/fabsh/prototype/fabrika/native/program.ts";
 import {
+  Commit,
   Duration,
   Reason,
   VerifiedWorktree,
 } from "../../../../kalfa/fabsh/prototype/fabrika/native/work-schemas.ts";
-import { Commit } from "../ci.fab.ts";
 
 const Submit = Schema.Struct({ checked: VerifiedWorktree });
 
