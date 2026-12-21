@@ -140,23 +140,26 @@ export const open = (book: Ledger["Service"], session: Session, caller: string, 
     }),
   );
 
-const insert = Effect.fnUntraced(function* (
+const commit = Effect.fnUntraced(function* (
   book: Ledger["Service"],
   session: SessionId,
   revision: Revision,
   key: EntryId,
-  entry: NewEntry,
+  entry?: NewEntry,
 ) {
   const name = stream(session);
-  const placed = yield* write(
+  const result = yield* write(
     book.transaction((tx) => {
+      // Even an unchanged reopen can race a turn while the harness is loading.
+      if (tx.head(name).revision !== revision) return undefined;
+      if (!entry) return Result.succeed(undefined);
       // A successful append may be an exact resend. Only the insert owns dispatch.
-      if (tx.head(name).revision !== revision || Option.isSome(tx.get(name, key))) return undefined;
-      return tx.append(name, key, entry);
+      if (Option.isSome(tx.get(name, key))) return undefined;
+      return Result.map(tx.append(name, key, entry), () => undefined);
     }),
   );
-  if (!placed) return yield* new UnknownTurn();
-  if (Result.isFailure(placed)) return yield* write(Effect.fail(placed.failure));
+  if (!result) return yield* new UnknownTurn();
+  if (Result.isFailure(result)) return yield* write(Effect.fail(result.failure));
 });
 
 export const reopen = (
@@ -167,11 +170,14 @@ export const reopen = (
 ) => {
   const model = after.model.resolved;
   const effort = after.effort.resolved;
-  if (model === before.model.resolved && effort === before.effort.resolved) return Effect.void;
-  return insert(book, before.id, revision, reopened(revision), {
-    type: "reopened",
-    body: Reopened.make({ model, effort }),
-  });
+  const changed = model !== before.model.resolved || effort !== before.effort.resolved;
+  return commit(
+    book,
+    before.id,
+    revision,
+    reopened(revision),
+    changed ? { type: "reopened", body: Reopened.make({ model, effort }) } : undefined,
+  );
 };
 
 export const claim = Effect.fnUntraced(function* (
@@ -181,7 +187,7 @@ export const claim = Effect.fnUntraced(function* (
   body: Claim,
 ) {
   const parent = yield* parentOf(body.turn);
-  yield* insert(book, session, revision, claimed(parent), { type: "claimed", body });
+  yield* commit(book, session, revision, claimed(parent), { type: "claimed", body });
   return parent;
 });
 
