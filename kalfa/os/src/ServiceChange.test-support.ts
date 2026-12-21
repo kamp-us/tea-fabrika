@@ -5,7 +5,7 @@ import { Process, Program, State, Tool } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Context, Effect, Layer, Schedule, Schema } from "effect";
 
-import { version } from "./Pack.test-support.ts";
+import { source, version } from "./Pack.test-support.ts";
 import { file, flow, key, lab, name } from "./Startup.test-support.ts";
 import { openStartup, prepareStartup, StartupHost } from "./startup.ts";
 import { installation } from "./Versions.ts";
@@ -15,8 +15,22 @@ export const service = Effect.fnUntraced(function* (
   n: number,
   order: boolean,
   variations: string[] = [],
+  mode: "service" | "system" | "events" | "provider" = "service",
 ) {
   const base = yield* lab(n, 1);
+  const room = mode === "system" ? "bin" : "etc";
+  const registration = "/" + room + "/counter";
+  const withProvider = mode === "provider";
+  const config = source("config", "board", base.calls);
+  const hostContract = {
+    role: "provider",
+    operation: "watch",
+    path: ["tickets"],
+    version: "1",
+    input: Schema.Int,
+    answer: Schema.Int,
+    events: {},
+  };
   const events: unknown[] = [];
   const attempts: Tool.Token<"read", number, never>[] = [];
   const later = Tool.deferred("read", {
@@ -48,6 +62,8 @@ export const service = Effect.fnUntraced(function* (
         throw new Error("no default");
       },
     });
+    const contract = index === 0 ? hostContract : { ...hostContract };
+    class Watch extends Context.Service<Watch, Program.Provider<typeof contract>>()("test/Watch") {}
     const declaration = Program.make("counter", {
       args: { seed: kind === "args" ? Schema.Int.check(Schema.isGreaterThan(n)) : Schema.Int },
       inputs: {
@@ -55,9 +71,18 @@ export const service = Effect.fnUntraced(function* (
         add: (kind === "narrow" ? Schema.Natural : Schema.Int).annotate({ actions: [] }),
       },
       outputs: { value: Schema.Int },
-      events: {},
+      events:
+        mode === "events"
+          ? {
+              answered: Schema.Struct({
+                checked: Schema.DateTimeUtc,
+                answer: Schema.Json,
+                watch: kind === "different" ? Schema.Natural : Schema.Int,
+              }).annotate({ final: kind === "final" }),
+            }
+          : {},
       startup: { actions: [] },
-      needs: [],
+      needs: withProvider ? ([{ service: Watch, contract }] as const) : [],
     });
     const implementation =
       kind === "noTimer"
@@ -102,6 +127,7 @@ export const service = Effect.fnUntraced(function* (
                     yield* ProcessLedger.Recipient,
                   ]);
                   yield* hooks.before;
+                  if (withProvider) yield* (yield* Watch).call(value);
                   if (hooks.crash) {
                     hooks.crash = false;
                     return yield* Effect.die("restart");
@@ -121,22 +147,41 @@ export const service = Effect.fnUntraced(function* (
           });
     return yield* prepareStartup({
       changes: [
-        { _tag: "added", parent: "etc", entry: { kind: "program", name: "counter", id: digest } },
+        { _tag: "added", parent: room, entry: { kind: "program", name: "counter", id: digest } },
+        ...(withProvider
+          ? [
+              {
+                _tag: "added" as const,
+                parent: room,
+                entry: { kind: "program" as const, name: "config", id: version(n + 70) },
+              },
+            ]
+          : []),
       ],
       packs: [],
       restart: Schedule.recurs(1),
       direct: [
         {
-          room: "etc",
-          path: "/etc/counter",
+          room,
+          path: registration,
           version: digest,
           load: Effect.succeed({ version: digest, declaration, implementation }),
         },
+        ...(withProvider
+          ? [
+              {
+                room,
+                path: "/etc/config",
+                version: version(n + 70),
+                load: Effect.succeed({ version: version(n + 70), ...config }),
+              },
+            ]
+          : []),
       ],
     });
   });
   const [a, b, c, ...others] = yield* Effect.forEach(["a", "b", "c", ...variations], install);
-  const revisions = [b!, c!, ...others].map((i) => i.entries.get("/etc/counter")!);
+  const revisions = [b!, c!, ...others].map((i) => i.entries.get(registration)!);
   if (order) revisions.reverse();
   const versions = new Map([
     ...a!.versions,
@@ -158,6 +203,7 @@ export const service = Effect.fnUntraced(function* (
       Effect.provideService(StartupHost, {
         ...base.host,
         installation: current,
+        contracts: new Map([["test/Watch", hostContract]]),
         replacements,
         ledger: {
           ...source,
@@ -170,17 +216,25 @@ export const service = Effect.fnUntraced(function* (
     );
   const alias = name("counter" + n);
   const summon = (seed: number) =>
-    "from . use counter\nsummon counter --seed " + seed + " as " + alias;
+    "from " +
+    (room === "etc" ? "." : "/bin") +
+    " use counter" +
+    (withProvider ? ", config\nsummon config as board" : "") +
+    "\nsummon counter --seed " +
+    seed +
+    (withProvider ? " with { provider: @board }" : "") +
+    " as " +
+    alias;
   const original = file("initial", summon(n));
   const start = Effect.fnUntraced(function* (p: Effect.Success<typeof openStartup>) {
-    const [report] = yield* p.deploy(original);
+    const report = (yield* p.deploy(original)).find((r) => r.name === alias);
     if (!report?.actual) return yield* Effect.die(new Error(JSON.stringify(report)));
     const { id } = report.actual;
     const change = {
       request: key("select" + n),
       name: alias,
       id,
-      registration: "/etc/counter",
+      registration,
       from: version(n),
       to: version(n + 1),
     };
@@ -212,7 +266,7 @@ export const service = Effect.fnUntraced(function* (
       human.runner.append("inbox/" + alias, key(local), {
         type: "addressed",
         body: {
-          to: { name: alias, id, room: "etc", computer: base.host.computer.place },
+          to: { name: alias, id, room, computer: base.host.computer.place },
           send: { issuer: base.root, local },
           senders: [{}],
           message: { _tag: "add", data: value },

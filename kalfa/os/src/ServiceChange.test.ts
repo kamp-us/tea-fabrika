@@ -541,3 +541,69 @@ it.effect.prop(
     }),
   depth,
 );
+
+it.effect.prop(
+  "U1 system programs cannot switch even if summoned by a project",
+  draws,
+  ({ id, order }) =>
+    Effect.gen(function* () {
+      const f = yield* service(id, order, [], "system");
+      const p = yield* f.open();
+      const { change } = yield* f.start(p);
+      expect(change.registration).toBe("/bin/counter");
+      expect((yield* p.changeService(change))._tag).toBe("refused");
+    }),
+  depth,
+);
+
+it.effect.prop(
+  "U2 independently built events keep their wire, value and final contracts",
+  draws,
+  ({ id, order }) =>
+    Effect.gen(function* () {
+      const f = yield* service(id, order, ["different", "final"], "events");
+      const p = yield* f.open();
+      const { change } = yield* f.start(p);
+      for (const i of [3, 4]) {
+        const attempt = { ...change, request: key("events" + i), to: version(id + i) };
+        expect((yield* p.changeService(attempt))._tag).toBe("refused");
+      }
+      expect((yield* p.changeService(change))._tag).toBe("selected");
+    }),
+  depth,
+);
+
+it.effect.prop(
+  "U2 a separately built service keeps its original binding on change and reopen",
+  draws,
+  ({ id, order }) =>
+    Effect.gen(function* () {
+      const f = yield* service(id, order, [], "provider");
+      const binding = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const p = yield* f.open();
+          const { change, report } = yield* f.start(p);
+          const binding = report.actual!.bindings[0]!.id;
+          yield* f.send(1);
+          yield* waitFor(() => f.events.length === 3);
+          expect(f.calls.at(-1)).toEqual([change.registration, binding, 1]);
+          f.state.compatible = false;
+          expect((yield* p.changeService({ ...change, request: key("unavailable") }))._tag).toBe(
+            "refused",
+          );
+          f.state.compatible = true;
+          expect((yield* p.changeService(change))._tag).toBe("selected");
+          yield* f.send(2);
+          yield* waitFor(() => f.events.length === 5);
+          expect(f.events.at(-2)).toMatchObject(["b", 2, id + 1, id, "m2", change.id]);
+          expect(f.calls.at(-1)).toEqual([change.registration, binding, 2]);
+          return binding;
+        }),
+      );
+      yield* f.open(f.b, []);
+      yield* f.send(3);
+      yield* waitFor(() => f.events.length === 7);
+      expect(f.calls.at(-1)).toEqual(["/etc/counter", binding, 3]);
+    }),
+  depth,
+);
