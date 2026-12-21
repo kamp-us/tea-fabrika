@@ -16,6 +16,13 @@ type Reads = Pick<Transaction, "read">;
 export const childName = (owner: Id, slot: number) =>
   Process.Name.make("flow/" + owner + "/" + slot);
 
+const owned = /^flow\/(.+)\/\d+$/u;
+/** The script that made an entry: the owner in a step's own name, however many scripts passed the entry on. */
+export const ownerOf = (entry: Borrowed | undefined): Id | undefined => {
+  const owner = entry?._tag === "sibling" ? owned.exec(entry.name)?.[1] : undefined;
+  return owner === undefined ? undefined : Process.Id.make(owner);
+};
+
 /** One role a launch's caller supplied: a process by its saved id, or an owned step of the enclosing script. */
 export const Borrowed = Schema.TaggedUnion({
   process: { role: Schema.NonEmptyString, to: To },
@@ -34,7 +41,8 @@ export type Declarations = (program: string, version: string) => Program.Declara
 
 /**
  * Resolve a role's provider for one use. A saved process keeps its id while it holds the name. A replacement is used only
- * when it serves the use. A sibling is only the owner's own step with the selected version, never a project name.
+ * when it serves the use. A sibling is only the owner's own step with the selected version, never a project name. `owner` is the script that made the entry, as
+ * `ownerOf` reads it, not the script that passed it on.
  */
 export function resolve(
   tx: Reads,
@@ -226,7 +234,7 @@ const providerFor = (tx: Reads, plans: Plans, declarations: Declarations, key: s
             }
         : launch.borrowed.find((b) => b.role === use.role);
     return {
-      resolved: resolve(tx, entry, use, parent.id, declarations),
+      resolved: resolve(tx, entry, use, ownerOf(entry), declarations),
       contract: use.need.contract,
     };
   };

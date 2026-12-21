@@ -21,6 +21,7 @@ import {
   childName,
   type Declarations,
   KnownPrograms,
+  ownerOf,
   resolve,
   type Shape,
   sliceFor,
@@ -184,7 +185,6 @@ const check = Effect.fnUntraced(function* (
   launch: typeof Launch.Type,
   uses: ReadonlyArray<Traced>,
   metadata: Program.Metadata,
-  owner: Id | undefined,
   declarations: Declarations,
 ) {
   const host = yield* ScriptHost;
@@ -195,7 +195,7 @@ const check = Effect.fnUntraced(function* (
       const entry = launch.borrowed.find((b) => b.role === use.role);
       // A role with no entry is only a step's operation, which its own calls refuse.
       if (!entry && "need" in use) return [];
-      return [resolve(tx, entry, use, owner, declarations)];
+      return [resolve(tx, entry, use, ownerOf(entry), declarations)];
     }),
   );
   let verdict: Verdict = "ready";
@@ -427,7 +427,6 @@ export function runner(
             args,
             contract.uses,
             metadata,
-            start.parent?.id,
             (program, at) => declarations(program, at) ?? known(program, at),
           );
           if (verdict === "refused") return yield* Process.finish;
