@@ -90,6 +90,10 @@
       "imports": ["kalfa-ledger", "kalfa-program"],
       "pure": false
     },
+    "kalfa-fabsh": {
+      "imports": ["kalfa-program", "kalfa-quality"],
+      "pure": true
+    },
     "kalfa-program": {
       "imports": ["kalfa-ledger"],
       "pure": false
@@ -166,6 +170,7 @@
     "kalfa/codehost": "kalfa-codehost",
     "kalfa/permissions": "kalfa-permissions",
     "kalfa/identity": "kalfa-identity",
+    "kalfa/fabsh": "kalfa-fabsh",
     "kalfa/program": "kalfa-program",
     "kalfa/transport": "kalfa-transport",
     "kalfa/ledger": "kalfa-ledger",

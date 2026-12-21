@@ -517,6 +517,12 @@
       "imports": ["kalfa-program"]
     },
     {
+      "name": "kalfa-fabsh",
+      "layer": 1,
+      "paths": ["kalfa/fabsh/src"],
+      "imports": ["kalfa-program"]
+    },
+    {
       "name": "kalfa-kernel",
       "layer": 1,
       "paths": ["kalfa/kernel/src"],
@@ -733,6 +739,7 @@
     "kalfa/github/src",
     "kalfa/identity/src",
     "kalfa/kernel/src",
+    "kalfa/fabsh/src",
     "kalfa/ledger/src",
     "kalfa/markdown/src",
     "kalfa/os/src",
