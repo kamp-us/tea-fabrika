@@ -21,6 +21,8 @@ import { build, native, root, script, source, version } from "./Pack.test-suppor
 import { decide, Input } from "./programs/Flow.ts";
 import { setup } from "./RoomFlow.test-support.ts";
 import { roomHost } from "./RoomFlow.ts";
+import { prepareWithInterpreter } from "./Script.ts";
+import { runner } from "./ScriptRunner.ts";
 import { id, read } from "./Send.test-support.ts";
 import { commands, ScriptHost } from "./Send.ts";
 import { depth, draws, fixture } from "./Tree.test-support.ts";
@@ -36,11 +38,17 @@ type Draw = Parameters<typeof fixture>[0];
 const environment = Effect.fnUntraced(function* (draw: Draw) {
   let current: ReturnType<typeof roomHost> | undefined;
   const f = yield* fixture(draw, [], undefined, (start) => current?.executable(start));
+  const interpreted: string[] = [];
   const calls: unknown[] = [];
   const init: unknown[] = [];
   const owner = id();
   const tree = yield* f.browser();
-  const make = Effect.fnUntraced(function* (n: number, text = task, runtime = interpreter.version) {
+  const make = Effect.fnUntraced(function* (
+    n: number,
+    text = task,
+    runtime = interpreter.version,
+    enabled = true,
+  ) {
     const declaration = Program.make("edit", {
       args: {},
       inputs: { fix: Schema.Struct({ notes: Schema.String }).annotate({ actions: [] }) },
@@ -52,6 +60,7 @@ const environment = Effect.fnUntraced(function* (draw: Draw) {
     const implementation = Program.implement(declaration, {
       init: () =>
         Effect.gen(function* () {
+          if (!enabled) return yield* Effect.die("stale native callback");
           init.push([
             n,
             yield* ProcessLedger.Recipient,
@@ -94,9 +103,20 @@ const environment = Effect.fnUntraced(function* (draw: Draw) {
       resume: (proof) =>
         Equal.equals(snapshot.read, proof) ? resume : Effect.map(tree.resume(proof), listing),
     });
-    const plan = yield* Script.prepare(pack, root, "outer", new Map(), runtime).pipe(
-      Effect.provideService(Tree, installed),
-    );
+    const factory: typeof runner = (name, contract, children, validate) =>
+      runner(name, contract, children, (...args) =>
+        Effect.andThen(
+          Effect.sync(() => {
+            interpreted.push(runtime);
+          }),
+          validate(...args),
+        ),
+      );
+    const plan = yield* prepareWithInterpreter({ version: runtime, implementation: factory })(
+      pack,
+      root,
+      "outer",
+    ).pipe(Effect.provideService(Tree, installed));
     return { ...plan, tree: installed };
   });
   const name = Process.Name.make("job" + draw.id);
@@ -180,7 +200,7 @@ const environment = Effect.fnUntraced(function* (draw: Draw) {
       });
     return { owner, registry, rooms, runner, client, submit, child, start };
   });
-  return { ...f, open, name, a, b, make, calls, init };
+  return { ...f, open, name, a, b, make, calls, init, interpreted };
 });
 
 it.effect.prop(
@@ -237,7 +257,7 @@ it.effect.prop(
 
 for (const reverse of [false, true])
   it.effect.prop(
-    "V3 one saved choice selects both codecs and the original handlers, reversed " + reverse,
+    "V3 one saved choice selects the original input codec, reversed " + reverse,
     draws,
     (draw) =>
       Effect.gen(function* () {
@@ -287,11 +307,24 @@ for (const reverse of [false, true])
         expect((yield* host.submit(original.worker, "good", draw.id))._tag).toBe("accepted");
         yield* waitFor(() => nativeCalls.length > 0);
         expect(nativeCalls).toEqual([draw.id]);
-        const fresh = yield* host.start(f.b, Process.Name.make("new"), "new");
-        for (const [n, to] of [
-          [1, original.to],
-          [2, fresh],
-        ] as const) {
+      }).pipe(Effect.scoped),
+    depth,
+  );
+
+for (const reverse of [false, true])
+  for (const n of [1, 2])
+    it.effect.prop(
+      "V3 same-text plans dispatch to handler " + n + ", reversed " + reverse,
+      draws,
+      (draw) =>
+        Effect.gen(function* () {
+          const f = yield* environment(draw);
+          const old = yield* Effect.scoped(
+            Effect.flatMap(f.open([f.a]), (host) => host.start(f.a)),
+          );
+          const host = yield* f.open(reverse ? [f.b, f.a] : [f.a, f.b], { tree: f.b.tree });
+          const fresh = yield* host.start(f.b, Process.Name.make("new"), "new");
+          const to = n === 1 ? old : fresh;
           yield* host.submit(to, "wake" + n, wake);
           const job = yield* host.child(to.id);
           const writer = yield* host.child(job.id);
@@ -300,13 +333,12 @@ for (const reverse of [false, true])
           const receipt = yield* host.submit(to, key, message);
           expect(receipt._tag).toBe("accepted");
           expect(yield* host.submit(to, key, message)).toEqual(receipt);
-          yield* waitFor(() => f.calls.length >= n);
-          expect(f.calls[n - 1]).toEqual([n, String(draw.word), writer.id]);
+          yield* waitFor(() => f.calls.length === 1);
+          expect(f.calls[0]).toEqual([n, String(draw.word), writer.id]);
           expect(yield* read(f.ledger, "inbox/" + writer.name)).toHaveLength(1);
-        }
-      }).pipe(Effect.scoped),
-    depth,
-  );
+        }).pipe(Effect.scoped),
+      depth,
+    );
 
 for (const cut of ["before activation", "after handoff"] as const)
   it.effect.prop(
@@ -621,6 +653,92 @@ it.effect.prop(
       });
       expect(decision?.result._tag).toBe("started");
       expect(f.starts).toEqual([draw.id]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+const leafOf = (plan: Effect.Success<ReturnType<typeof environment>>["a"]) =>
+  [...plan.versions.keys()].find((program) => Program.binding(program).name === editor)!;
+
+it.effect.prop(
+  "V3 a retained plan executes the rebuilt native child and never the stale closure",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* environment(draw);
+      const retained = yield* f.make(1, task, interpreter.version, false);
+      const to = yield* Effect.scoped(
+        Effect.flatMap(f.open([retained]), (host) => host.start(retained)),
+      );
+      const host = yield* f.open([retained], {
+        omit: leafOf(retained),
+        extra: [[leafOf(f.a), version(1)]],
+      });
+      expect((yield* host.rooms.availability())._tag).toBe("ready");
+      yield* host.submit(to, "begin", wake);
+      const nested = yield* host.child(to.id);
+      const editor = yield* host.child(nested.id);
+      expect(f.init[0]).toMatchObject([1, editor.id]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "V4 same text without the exact plan waits at the owning path",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* environment(draw);
+      const to = yield* Effect.scoped(Effect.flatMap(f.open([f.a]), (host) => host.start(f.a)));
+      const host = yield* f.open([f.b], { extra: [[leafOf(f.a), version(1)]], tree: f.b.tree });
+      expect(yield* host.rooms.availability()).toMatchObject({
+        _tag: "waiting",
+        missing: expect.arrayContaining([
+          {
+            process: to.name,
+            id: to.id,
+            registration: root + "/outer",
+            version: f.a.version,
+            path: [],
+          },
+          {
+            process: to.name,
+            id: to.id,
+            registration: root + "/task",
+            version: f.a.children[0]!.version,
+            path: [0],
+          },
+        ]),
+      });
+      expect(yield* host.registry.whereis(to.name)).toEqual(Option.none());
+      const independent = yield* host.start(f.b, Process.Name.make("independent"), "new");
+      expect(Option.getOrThrow(yield* host.registry.whereis(independent.name)).id).toBe(
+        independent.id,
+      );
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "V4 the loaded interpreter factory executes only its own saved choices",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* environment(draw);
+      const other = yield* f.make(2, task, version(92));
+      const old = yield* Effect.scoped(Effect.flatMap(f.open([f.a]), (host) => host.start(f.a)));
+      const host = yield* f.open([other, f.a]);
+      const fresh = yield* host.start(other, Process.Name.make("fresh"), "new");
+      for (const [to, digest] of [
+        [old, interpreter.version],
+        [fresh, version(92)],
+      ] as const) {
+        f.interpreted.length = 0;
+        yield* host.submit(to, "wake-" + digest, wake);
+        const step = yield* host.child(to.id);
+        yield* host.child(step.id);
+        expect(new Set(f.interpreted)).toEqual(new Set([digest]));
+      }
     }).pipe(Effect.scoped),
   depth,
 );

@@ -697,3 +697,36 @@ it.effect.prop(
     }),
   depth,
 );
+
+it.effect.prop(
+  "V6 project startup records each loaded service before its claim and settlement",
+  draws,
+  ({ id }) =>
+    Effect.gen(function* () {
+      const { open, ledger, root } = yield* lab(id);
+      const host = yield* open;
+      const [report] = yield* host.deploy(deployed("repo"));
+      expect(report?.status).toBe("started");
+      const service = report!.actual!;
+      yield* stop(host, root, service);
+      const build = { registration: listener, version: version(id) };
+      const facts = yield* read(ledger, lives);
+      const journal = yield* read(ledger, "journal/" + changes + "#" + service.id);
+      expect(facts.at(-1)?.type).toBe("released");
+      expect(journal[0]?.type).toBe("opened");
+      const loaded = yield* read(ledger, "os/code");
+      const load = loaded.find(
+        (row) =>
+          row.type === "code.loaded" &&
+          Schema.is(Schema.Struct({ registration: Schema.Literal(listener) }))(row.body),
+      );
+      for (const row of [...facts, ...journal]) {
+        expect(row.metadata.build, row.type).toMatchObject(build);
+        expect(row.position).toBeGreaterThan(load!.position);
+      }
+      for (const row of yield* read(ledger, history))
+        expect(row.metadata.build).toMatchObject({ registration: "/bin/runner" });
+      expect(loaded[0]?.body).toMatchObject({ registration: "/bin/runner" });
+    }).pipe(Effect.scoped),
+  depth,
+);
