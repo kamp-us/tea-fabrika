@@ -1,6 +1,7 @@
 // The listener: one process per repository, which keeps its watches. A watch request gets one first answer, then only changes.
 // Each watch saves its own subject, last answer, last successful check and read in flight; one shared catch-up reads every watch,
-// and a watch that asks for an earlier check gets its own durable deadline.
+// and a watch that asks for an earlier check gets its own durable deadline. A webhook delivery makes the listener read at once, and names whom
+// to credit if the read shows what it told of; the read alone is the answer.
 //
 // The first half is the watch bookkeeping: what each watch saves, and how one message changes it. `step` does its outside work
 // only through the ports it is given, so the shell below hands it the real timers, reads and events, and a law hands it
@@ -48,9 +49,33 @@ export const Reason = Schema.Literals([
 ]);
 export type Reason = typeof Reason.Type;
 
+/** Whom a change is credited to: the host's account, or its stand-in for one it no longer has. The pack's own plain copy of codehost's. */
+const Account = Schema.TaggedUnion({
+  Account: { account: Schema.Struct({ id: Schema.Int, name: Schema.String }) },
+  Ghost: {},
+});
+
+/** What a webhook delivery describes: where to look, whom to credit, and what the answer holds once it shows the change. Never an answer. */
+export const Delivered = Schema.Struct({
+  touches: Schema.TaggedUnion({
+    subject: { subject: Subject },
+    repository: { repository: Repository },
+  }),
+  account: Schema.optionalKey(Account),
+  /** Fields some object inside the answer holds once it shows the change. */
+  shows: Schema.optionalKey(Schema.JsonObject),
+});
+export type Delivered = typeof Delivered.Type;
+
 /** What the listener tells: a watch's first answer and each change, a refused request, an ended watch. */
 const events = {
-  answered: Schema.Struct({ watch: WatchId, answer: Schema.Json, checked: Schema.DateTimeUtc }),
+  answered: Schema.Struct({
+    watch: WatchId,
+    answer: Schema.Json,
+    checked: Schema.DateTimeUtc,
+    /** Who made the change, when a delivery told of it and the answer shows it. No key when unknown. */
+    account: Schema.optionalKey(Account),
+  }),
   refused: Schema.Struct({
     watch: WatchId,
     reason: Schema.Literals(["interval", "repository"]),
@@ -84,13 +109,33 @@ const Seen = Schema.TaggedUnion({
   seen: { answer: Schema.Json, checked: Schema.DateTimeUtc },
 });
 
-/** The read in flight, if any. `asked` is when it was asked, the time a success renews the watch to. */
+/**
+ * The read in flight, if any. `asked` is when it was asked, the time a success renews the watch to. `again` says a delivery came since: the
+ * read may be older than the change it told of, so one more follows.
+ */
 const Reading = Schema.TaggedUnion({
   idle: {},
-  reading: { step: Program.DeliveryId, asked: Schema.DateTimeUtc },
+  reading: {
+    step: Program.DeliveryId,
+    asked: Schema.DateTimeUtc,
+    again: Schema.optionalKey(Schema.Literal(true)),
+  },
 });
 
-const Watch = Schema.Struct({ subject: Subject, pace: Pace, seen: Seen, read: Reading });
+/** The newest delivery about a watch's own subject, kept until an answer shows its change. */
+const Credit = Schema.Struct({
+  delivery: Program.DeliveryId,
+  account: Account,
+  shows: Schema.JsonObject,
+});
+
+const Watch = Schema.Struct({
+  subject: Subject,
+  pace: Pace,
+  seen: Seen,
+  read: Reading,
+  credit: Schema.optionalKey(Credit),
+});
 type Watch = typeof Watch.Type;
 
 /** The request that opened a watch, from what the watch saved: every read carries it whole, whatever started the read. */
@@ -132,8 +177,27 @@ export type Msg =
   | { readonly _tag: "CatchUp"; readonly step: DeliveryId; readonly now: Utc }
   /** One of the listener's own timers fired: the catch-up timer, a watch's deadline, or one no longer saved. */
   | { readonly _tag: "Timeout"; readonly ref: Ref; readonly step: DeliveryId; readonly now: Utc }
-  | { readonly _tag: "Answered"; readonly read: ReadId; readonly answer: Json }
-  | { readonly _tag: "Failed"; readonly read: ReadId; readonly reason: Reason; readonly now: Utc };
+  /** A webhook delivery the receiver sent. */
+  | {
+      readonly _tag: "Delivered";
+      readonly id: DeliveryId;
+      readonly delivered: Delivered;
+      readonly now: Utc;
+    }
+  | {
+      readonly _tag: "Answered";
+      readonly read: ReadId;
+      readonly answer: Json;
+      readonly step: DeliveryId;
+      readonly now: Utc;
+    }
+  | {
+      readonly _tag: "Failed";
+      readonly read: ReadId;
+      readonly reason: Reason;
+      readonly step: DeliveryId;
+      readonly now: Utc;
+    };
 
 /** What `step` may do outside: the shell gives the real ones, a law gives recording ones. */
 export interface Ports<R> {
@@ -151,6 +215,18 @@ export interface Limits {
 }
 
 const sameAnswer = Schema.toEquivalence(Schema.Json);
+const sameSubject = Schema.toEquivalence(Subject);
+
+/** Whether some object inside the answer holds every one of these fields. */
+const holds = (answer: Json, shows: typeof Schema.JsonObject.Type): boolean => {
+  if (answer === null || typeof answer !== "object") return false;
+  const fields = new Map<string, Json>(Object.entries(answer));
+  return (
+    Object.entries(shows).every(
+      ([key, value]) => fields.has(key) && sameAnswer(fields.get(key)!, value),
+    ) || [...fields.values()].some((one) => holds(one, shows))
+  );
+};
 
 const withWatch = (model: Listening, id: WatchId, watch: Watch): Listening => ({
   ...model,
@@ -212,43 +288,9 @@ const rearm = <R>(ports: Ports<R>, pace: Pace, from: Utc) =>
 const replied = (model: Listening, read: ReadId) => {
   const found = model.watches[read.watch];
   return found?.read._tag === "reading" && found.read.step === read.step
-    ? { watch: found, asked: found.read.asked }
+    ? { watch: found, asked: found.read.asked, again: found.read.again === true }
     : undefined;
 };
-
-const answered = <R>(
-  ports: Ports<R>,
-  model: Listening,
-  { read, answer }: Extract<Msg, { _tag: "Answered" }>,
-) =>
-  Program.gen(function* () {
-    const found = replied(model, read);
-    if (found === undefined) return model;
-    const { watch, asked } = found;
-    if (watch.seen._tag === "waiting" || !sameAnswer(watch.seen.answer, answer))
-      yield* ports.emit({ _tag: "answered", watch: read.watch, answer, checked: asked });
-    return withWatch(model, read.watch, {
-      ...watch,
-      pace: yield* rearm(ports, watch.pace, asked),
-      seen: { _tag: "seen", answer, checked: asked },
-      read: { _tag: "idle" },
-    });
-  });
-
-const failed = <R>(
-  ports: Ports<R>,
-  model: Listening,
-  { read, now }: Extract<Msg, { _tag: "Failed" }>,
-) =>
-  Program.gen(function* () {
-    const found = replied(model, read);
-    if (found === undefined) return model;
-    return withWatch(model, read.watch, {
-      ...found.watch,
-      pace: yield* rearm(ports, found.watch.pace, now),
-      read: { _tag: "idle" },
-    });
-  });
 
 /** Asks one read for each given watch that has none in flight. */
 const readIdle = <R>(
@@ -270,6 +312,87 @@ const readIdle = <R>(
   });
 
 const everyWatch = (model: Listening) => Object.keys(model.watches) as Array<WatchId>;
+
+const answered = <R>(
+  ports: Ports<R>,
+  model: Listening,
+  { read, answer, step, now }: Extract<Msg, { _tag: "Answered" }>,
+) =>
+  Program.gen(function* () {
+    const found = replied(model, read);
+    if (found === undefined) return model;
+    const { asked, again } = found;
+    const { credit, ...watch } = found.watch;
+    const shown = credit !== undefined && holds(answer, credit.shows);
+    // (the first answer is the state the watch joined at, not a change anybody made)
+    const by = shown && watch.seen._tag === "seen" ? { account: credit.account } : {};
+    if (watch.seen._tag === "waiting" || !sameAnswer(watch.seen.answer, answer))
+      yield* ports.emit({ _tag: "answered", watch: read.watch, answer, checked: asked, ...by });
+    const next = withWatch(model, read.watch, {
+      ...watch,
+      ...(credit === undefined || shown ? {} : { credit }),
+      pace: yield* rearm(ports, watch.pace, asked),
+      seen: { _tag: "seen", answer, checked: asked },
+      read: { _tag: "idle" },
+    });
+    return again ? yield* readIdle(ports, next, [read.watch], step, now) : next;
+  });
+
+const failed = <R>(
+  ports: Ports<R>,
+  model: Listening,
+  { read, step, now }: Extract<Msg, { _tag: "Failed" }>,
+) =>
+  Program.gen(function* () {
+    const found = replied(model, read);
+    if (found === undefined) return model;
+    const next = withWatch(model, read.watch, {
+      ...found.watch,
+      pace: yield* rearm(ports, found.watch.pace, now),
+      read: { _tag: "idle" },
+    });
+    return found.again ? yield* readIdle(ports, next, [read.watch], step, now) : next;
+  });
+
+/**
+ * The watch with this delivery about its subject kept as its credit. A delivery the last answer already shows is a repeat or an older one, so
+ * the one kept stays; one that names nobody, or does not say what it shows, clears it, since the next change may be its own.
+ */
+const credited = (watch: Watch, delivery: DeliveryId, { account, shows }: Delivered): Watch => {
+  if (shows !== undefined && watch.seen._tag === "seen" && holds(watch.seen.answer, shows))
+    return watch;
+  const { credit: _replaced, ...rest } = watch;
+  return account === undefined || shows === undefined
+    ? rest
+    : { ...rest, credit: { delivery, account, shows } };
+};
+
+/** Reads each watch the delivery touches at once, whatever the minimum, or once more after the read it already has in flight. */
+const delivery = <R>(
+  ports: Ports<R>,
+  limits: Limits,
+  model: Listening,
+  { id, delivered, now }: Extract<Msg, { _tag: "Delivered" }>,
+) =>
+  Program.gen(function* () {
+    const { touches } = delivered;
+    const { repository } = touches._tag === "subject" ? touches.subject : touches;
+    if (repository !== limits.repo) return model;
+    const touched = everyWatch(model).filter(
+      (one) =>
+        touches._tag === "repository" || sameSubject(model.watches[one]!.subject, touches.subject),
+    );
+    let next = model;
+    for (const one of touched) {
+      const found = next.watches[one]!;
+      const watch = touches._tag === "subject" ? credited(found, id, delivered) : found;
+      next = withWatch(next, one, {
+        ...watch,
+        read: watch.read._tag === "reading" ? { ...watch.read, again: true } : watch.read,
+      });
+    }
+    return yield* readIdle(ports, next, touched, id, now);
+  });
 
 const timeout = <R>(
   ports: Ports<R>,
@@ -317,6 +440,8 @@ export const step = <R>(
       return readIdle(ports, model, everyWatch(model), msg.step, msg.now);
     case "Timeout":
       return timeout(ports, limits, model, msg);
+    case "Delivered":
+      return delivery(ports, limits, model, msg);
     case "Answered":
       return answered(ports, model, msg);
     case "Failed":
@@ -410,6 +535,29 @@ export class Reader extends Program.Service<Reader, Program.Provider<typeof read
   "@kalfa/fabrika/listener/Reader",
 ) {}
 
+/** Whether the running step's own `delivered` was sent by the project's webhook receiver. The message itself cannot prove it. */
+export const origin = {
+  role: "codehost",
+  path: [],
+  operation: "fromReceiver",
+  version: "1",
+  input: Schema.Struct({}),
+  answer: Schema.Boolean,
+  events: {},
+} as const;
+export class Origin extends Program.Service<Origin, Program.Provider<typeof origin>>()(
+  "@kalfa/fabrika/listener/Origin",
+) {}
+
+const fromReceiver = Tool.make("listener.fromReceiver", {
+  parameters: Schema.Struct({}),
+  success: Schema.Boolean,
+  execute: (input) =>
+    Program.gen(function* () {
+      return yield* (yield* Origin).call(input);
+    }),
+});
+
 export const declaration = Program.make("listener", {
   args: {
     repo: Repository,
@@ -420,12 +568,16 @@ export const declaration = Program.make("listener", {
     watch: WatchRequest.annotate({ actions: ["watch"] }),
     cancel: Schema.Struct({ watch: WatchId }).annotate({ actions: ["watch"] }),
     catch_up: Schema.Struct({}).annotate({ actions: ["catch_up"] }),
+    delivered: Delivered.annotate({ actions: ["deliver"] }),
     "@read": reading.answer.annotate({ actions: [] }),
   },
   events,
   outputs: { watches: Shown },
   startup: { actions: [] },
-  needs: [{ service: Reader, contract: read }],
+  needs: [
+    { service: Reader, contract: read },
+    { service: Origin, contract: origin },
+  ],
 });
 
 const Saved = State.make("listening", { schema: Listening, defaultValue: () => empty });
@@ -444,8 +596,7 @@ const limitsOf = (args: Args) => ({
 
 const emit = (event: Event) =>
   Event.match(event, {
-    answered: ({ watch, answer, checked }) =>
-      Program.emit(declaration, "answered", { watch, answer, checked }),
+    answered: ({ _tag, ...told }) => Program.emit(declaration, "answered", told),
     refused: ({ watch, reason, minimum }) =>
       Program.emit(declaration, "refused", { watch, reason, minimum }),
     canceled: ({ watch }) => Program.emit(declaration, "canceled", { watch }),
@@ -494,14 +645,22 @@ export const implementation = Program.implement(declaration, {
       Program.gen(function* () {
         yield* run(args, { _tag: "CatchUp", ...(yield* here) });
       }),
+    delivered: (delivered, { args }) =>
+      Program.gen(function* () {
+        // Any member who may use the room can send this input, so one the receiver did not send does nothing at all.
+        if (!(yield* fromReceiver({}))) return;
+        const { step: id, now } = yield* here;
+        yield* run(args, { _tag: "Delivered", id, delivered, now });
+      }),
     "@read": ({ result }, { args }) =>
       Program.gen(function* () {
+        const at = yield* here;
         if (result._tag === "success") {
           const { read, answer } = result.value;
-          return yield* run(args, { _tag: "Answered", read, answer });
+          return yield* run(args, { _tag: "Answered", read, answer, ...at });
         }
         const { read, reason } = result.error;
-        yield* run(args, { _tag: "Failed", read, reason, now: yield* DateTime.now });
+        yield* run(args, { _tag: "Failed", read, reason, ...at });
       }),
   },
   timeout: ({ ref }, { args }) =>

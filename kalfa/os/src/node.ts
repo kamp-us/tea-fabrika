@@ -93,6 +93,7 @@ const strict = { onExcessProperty: "error" } as const;
 
 /** Private to the installer. Neither capability enters the runner or a program's context. */
 export interface ProjectHost {
+  readonly root: typeof Process.Id.Type;
   readonly ledger: Ledger["Service"];
   readonly bind: ReturnType<typeof commands>["bind"];
 }
@@ -174,7 +175,7 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
   const services = Context.merge(
     Context.merge(
       Context.make(Scope.Scope, yield* Effect.scope),
-      yield* provide({ ledger: Context.get(raw, Ledger), bind }).pipe(
+      yield* provide({ root, ledger: Context.get(raw, Ledger), bind }).pipe(
         Effect.provideService(ScriptHost, scripts),
         Effect.provideService(Program.Follow, observer),
       ),
