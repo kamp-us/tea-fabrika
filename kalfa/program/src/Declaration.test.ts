@@ -157,6 +157,31 @@ it.effect.prop(
           key,
         ]);
       }
+      for (const key of ["args", "inputs", "events", "outputs"]) {
+        const field = new Map([[draw.name, first]]);
+        invalid(
+          Program.inspect(Program.make(draw.name, { ...blank, [key]: field } as typeof blank)),
+          "declaration",
+          [key],
+        );
+        expect(
+          Result.isSuccess(
+            Program.inspect(Program.make(draw.name, { ...blank, [key]: Object.create(null) })),
+          ),
+        ).toBe(true);
+      }
+      invalid(
+        Program.inspect(
+          Program.make(draw.name, {
+            ...blank,
+            needs: [
+              { service: Watches, contract: { ...watch, events: new Map([[draw.name, first]]) } },
+            ],
+          } as never),
+        ),
+        "declaration",
+        ["needs", "0", "events"],
+      );
       for (const actions of [
         undefined,
         draw.delta,
@@ -345,6 +370,31 @@ it.effect.prop(
         invalid(refused, "service", ["needs", "1"]);
       }
       expect(log).toEqual([]);
+
+      class ReadProvider implements Program.Provider<typeof read> {
+        readonly contract = read;
+        readonly reader = liveRead(0);
+        call(input: typeof read.input.Type) {
+          return this.reader.call(input);
+        }
+      }
+      const classLayer = Layer.mergeAll(
+        Journal.layerMemory,
+        Layer.succeed(Reads, new ReadProvider()),
+        watchers(liveWatch),
+      );
+      const shown = yield* Stream.make(input).pipe(
+        start(args),
+        Stream.runCollect,
+        Effect.provide(classLayer),
+      );
+      expect(shown).toEqual([{ total: draw.start + draw.delta }]);
+      expect(log).toEqual([
+        ["init", draw.start],
+        ["add", expect.any(String)],
+        ["call", draw.delta],
+        ["outputs", draw.start + draw.delta],
+      ]);
     }),
   check,
 );
@@ -363,21 +413,29 @@ it.effect.prop(
         init: () => Effect.die("changed init"),
         outputs: () => Effect.die("changed outputs"),
       });
-      for (const offset of [0, draw.offset]) {
+      for (const [initial, by, offset] of [
+        [draw.start, draw.delta, 0],
+        [draw.start, draw.delta, draw.offset],
+        [0, 0, 0],
+      ] as const) {
         log.length = 0;
-        const total = draw.start + draw.delta + offset;
-        const shown = yield* Stream.make(Program.deliver(input, { id }), {
-          _tag: "toString",
-          data: {},
-        } as const).pipe(start(args), Stream.runCollect, Effect.provide(live(offset)));
-        expect(shown).toEqual([{ total }, { total: -total }]);
+        const total = initial + by + offset;
+        const cleared = total === 0 ? 0 : -total;
+        const shown = yield* Stream.make(
+          Program.deliver({ ...input, data: { ...input.data, by } }, { id }),
+          {
+            _tag: "toString",
+            data: {},
+          } as const,
+        ).pipe(start({ ...args, initial }), Stream.runCollect, Effect.provide(live(offset)));
+        expect(shown).toEqual([{ total }, { total: cleared }]);
         expect(log).toEqual([
-          ["init", draw.start],
+          ["init", initial],
           ["add", id],
-          ["call", draw.delta],
+          ["call", by],
           ["outputs", total],
           "toString",
-          ["outputs", -total],
+          ["outputs", cleared],
         ]);
       }
 
