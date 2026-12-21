@@ -17,6 +17,7 @@ import {
   until,
   untilEffect,
 } from "./Process.test-support.ts";
+import { on, recover } from "./ProcessLedger.recover.test-support.ts";
 import {
   at,
   hosted,
@@ -349,5 +350,95 @@ it.effect.prop(
       expect(fresh.heard).toEqual([]);
       expect(yield* inboxOf(ledger, watch)).toEqual([]);
     }).pipe(Effect.provide(services), Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "S3 a recovered registration keeps its watches and cursor without inheriting links",
+  { base: goodNames, n: between(1, 3) },
+  ({ base, n }) =>
+    Effect.gen(function* () {
+      const ledger = yield* admittingLedger;
+      const { watch, target } = names(base);
+      const heard: unknown[] = [];
+      const program = listener(heard);
+      const first = yield* on(
+        ledger,
+        Effect.gen(function* () {
+          const a = yield* recover(program, plain);
+          const w = ready(yield* a.startChild({ name: watch, program }, { id: "watch" }));
+          const caller = { name: watch, pid: w.pid };
+          const t = ready(
+            yield* a.startChild({ name: target, program: plain }, { id: "target", caller }),
+          );
+          for (let i = 0; i < n; i++) yield* say(a, watch, "poke" + i);
+          yield* until(() => heard.length === n, "all earlier messages");
+          const ref = yield* a.monitor(target, { caller, id: "watch" });
+          yield* a.link(target, caller);
+          yield* settle();
+          return { ref, t };
+        }),
+      );
+      yield* on(
+        ledger,
+        Effect.gen(function* () {
+          const a = yield* recover(program, plain);
+          const { pid } = yield* live(a, watch);
+          const caller = { name: watch, pid };
+          expect(yield* a.monitor(target, { caller, id: "watch" })).toBe(first.ref);
+          const next = yield* live(a, target);
+          expect(next.pid).not.toBe(first.t.pid);
+          yield* a.exit(next.pid, "shutdown", { id: "end" });
+          yield* settle();
+          expect(heard).toEqual(
+            Array.from({ length: n }, (_, i) => Poke.make({ label: "poke" + i })),
+          );
+          expect((yield* entriesOf(ledger, signals)).map((e) => e.type)).toEqual([
+            "monitor",
+            "link",
+            "exit",
+          ]);
+          expect(Option.isNone(yield* a.whereis(target))).toBe(true);
+        }),
+      );
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "S1 a supervised defect fires before the policy answers and no child link is implicit",
+  { base: goodNames, wait: between(1, 50) },
+  ({ base, wait }) => {
+    const lab = makeLab();
+    return Effect.gen(function* () {
+      const ledger = yield* admittingLedger;
+      const { target, watch } = names(base);
+      const a = yield* at(ledger);
+      const b = yield* at(ledger, "b");
+      const w = yield* listen(a, watch);
+      const parent = yield* listen(b, Process.Name.make(base + "/parent"), "parent");
+      const program = Program.supervise(listener([]), { restart: gatedPolicy("yes", wait) });
+      const { pid } = ready(
+        yield* b.startChild({ name: target, program }, { id: "child", caller: parent.caller }),
+      );
+      const ref = yield* a.monitor(target, { id: "watch", caller: w.caller });
+      yield* say(a, target, "die");
+      yield* waitFor(ledger, target, "exited");
+      yield* settle();
+      const expected = [
+        { _tag: "down", ref, process: target, pid, reason: { _tag: "defect", class: "Error" } },
+      ];
+      expect(w.heard).toEqual(expected);
+      yield* open(lab.bench, "policy");
+      yield* waitFor(ledger, target, "owed");
+      yield* TestClock.adjust(wait);
+      const next = yield* live(a, target);
+      expect(next.pid).not.toBe(pid);
+      yield* a.exit(next.pid, "kill", { id: "stop" });
+      yield* settle();
+      expect(w.heard).toEqual(expected);
+      expect(parent.heard).toEqual([]);
+    }).pipe(Effect.provide(Layer.merge(services, lab.layer)), Effect.scoped);
+  },
   depth,
 );

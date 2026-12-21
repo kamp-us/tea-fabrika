@@ -327,6 +327,7 @@ it.effect.prop(
       const valid = { type: "exit", body, metadata: { signal: { _tag: "app" } } };
       const invalid = [
         { type: "exit", body },
+        { ...valid, metadata: { signal: { _tag: "app", pid: "wrong" } } },
         { ...valid, metadata: { signal: { _tag: "process", name: "bad" } } },
         { ...valid, body: { ...body, signal: "unknown" } },
         { ...valid, type: "link" },
