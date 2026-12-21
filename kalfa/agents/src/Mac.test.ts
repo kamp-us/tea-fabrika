@@ -756,3 +756,43 @@ it.effect.prop(
     }).pipe(Effect.provide(services)),
   runs,
 );
+
+it.effect.prop(
+  "M5 the Mac provider reopens only the original isolated worker",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* fixture(draw);
+      f.grants.answer = false;
+      const receipt = yield* f.finish();
+      expect(receipt?.outcome).toBe("ended");
+      const ref = receipt!.reference;
+      yield* f.host.provider.retire(f.origin.start);
+      const next = peer(draw.n, [
+        { protocolVersion: 1, agentCapabilities: { sessionCapabilities: { resume: {} } } },
+        {},
+      ]);
+      const pool = { ...f.workers, rows: [{ ...f.job.row, harness: next.row }, f.jobs[1]!.row] };
+      const cold = yield* f.connect(f.local, pool);
+      const reopen = cold.reopen(f.origin, ref);
+      const original = f.job.disk.access;
+      f.job.disk.access = () => Promise.resolve();
+      yield* Effect.flip(reopen);
+      f.job.disk.access = original;
+      f.change.current = (o) => ({ ...f.current(o), payer: f.other });
+      yield* Effect.flip(reopen);
+      f.change.current = f.current;
+      expect(next.started).toEqual([]);
+      expect(yield* Effect.isSuccess(reopen)).toBe(true);
+      expect(next.started).toEqual([f.place.folder.path]);
+      expect(next.calls.map((c) => c.method)).toEqual(["initialize", "session/resume"]);
+      expect(next.calls[1]?.params).toMatchObject({ sessionId: f.p.remote });
+      expect((yield* cold.state(ref))._tag).toBe("idle");
+      yield* cold.provider.call(f.calls[0]!);
+      yield* until(() => f.replies.length === 2);
+      expect(f.replies).toEqual([receipt, receipt]);
+      expect(f.p.calls).toHaveLength(3);
+      expect(next.calls).toHaveLength(2);
+    }).pipe(Effect.provide(services)),
+  runs,
+);
