@@ -1,5 +1,5 @@
 // The device flow of ticket 1958, `GitHub.Login.deviceFlow`, on a `GitHub` service made by hand that answers from a script and on
-// the fake: D1 to D9, F1, SP1 and T1's fake half, all on `TestClock`. Nothing calls the real GitHub, and every token, code and
+// the fake: D1 to D10, F1, SP1 and T1's fake half, all on `TestClock`. Nothing calls the real GitHub, and every token, code and
 // host is a text made from a drawn marker. The live sender's laws are in GitHubLive.deviceFlow.test.ts, the types in
 // Login.types.test.ts, and the load order in Login.load.test.ts.
 import { describe, expect, it } from "@effect/vitest";
@@ -32,6 +32,7 @@ import {
   expiryCases,
   failureOf,
   isGitHubError,
+  markerOf,
   nearExpiry,
   pollReply,
   pollTimes,
@@ -46,9 +47,12 @@ import {
   type Step,
   timesOf,
   TOKEN_ROUTE,
+  wordedOf,
 } from "./DeviceFlow.test-support.ts";
 import {
   between,
+  endsInterrupted,
+  endsLikeACall,
   json,
   reachable,
   recordedRun,
@@ -540,6 +544,209 @@ describe("D9, nothing secret shows", () => {
             ),
             name,
           ).toEqual([]);
+        }
+      }),
+    { arbitrary: { seed: SEED, runs: 20 } },
+  );
+});
+
+/** How a span may end. */
+type Ending = "succeeded" | "failed" | "interrupted";
+
+/** How the spans of one run of D10 must end: the flow's, and its last call's. Every call before it succeeds. */
+interface Ended {
+  readonly name: string;
+  readonly flow: Ending;
+  readonly calls: number;
+  readonly lastCall: Ending;
+}
+
+const endsAs = (
+  label: string,
+  span: Tracer.NativeSpan | undefined,
+  ending: Ending,
+  marker: string,
+): void =>
+  ending === "interrupted"
+    ? endsInterrupted(label, span, marker)
+    : endsLikeACall(label, span, ending === "failed");
+
+// D10. The span's exit is read itself, not only its printed text: `Cause.pretty` prints a `GitHubError` as its name alone. The
+// caller's error is read with `toMatchObject` on plain fields: `toEqual` calls two of these errors equal when only `message`
+// differs. Plants: end the flow's span with `Stream.withSpan` (each of (m) to (r) red); end `asking`'s span with a plain `withSpan`
+// ((m), (n), (q) and (r) red); annotate the call's span with `reason.message` ((m) and (n) red); drop `error_description` or
+// `error_uri` from `oauthRefused` ((m) red), or a field of `said`'s 4xx ((n) red): the caller lost it; end the flow's span a success
+// for every end ((m) and (q) red, its expired and denied too); make `stripExit` keep its exit ((m), (n), (q) and (r) red), or only
+// an interruption's ((r) keeps the fiber id).
+describe("D10, GitHub's words", () => {
+  it.effect.prop(
+    "D10 property: GitHub's words are in the error and on no span: for an OAuth refusal at 200 and 400 and for a 4xx in REST words, on the code request and on a poll, the caller's ClientError has every word GitHub sent, field by field; and for these, a failure of the caller's own after ShowCode and after LoggedIn, an early stop, every end, and an interruption between polls and during one, each span ends with no event, no value and an empty cause, the flow's failed when the flow failed, interrupted when it was cut short and a success otherwise, and no span or log line holds a word of GitHub's",
+    { drawn: scripts },
+    ({ drawn }) =>
+      Effect.gen(function* () {
+        const marker = markerOf(drawn.marker);
+        const secrets = secretsOf(drawn.marker, drawn.host);
+        const times = timesOf(drawn);
+        const forms = [marker, ...secretTexts(secrets)].flatMap(tokenForms);
+        const code = codeAnswer(secrets, times);
+        const lasting = pollReply(secrets, { kind: "lasting" });
+
+        const checkSpans = (
+          each: Ended,
+          { spans, logs }: Effect.Success<ReturnType<typeof recordedRun>>,
+        ): void => {
+          expect(
+            spans.map((span) => span.name),
+            each.name,
+          ).toEqual([
+            "github.deviceFlow",
+            ...Array.from({ length: each.calls }, () => "github.call"),
+          ]);
+
+          const [flow, ...calls] = spans;
+
+          endsAs(`${each.name}: the flow's span`, flow, each.flow, marker);
+          calls.forEach((call, index) => {
+            const ending = index === calls.length - 1 ? each.lastCall : "succeeded";
+
+            endsAs(`${each.name}: request ${index}`, call, ending, marker);
+          });
+          expect(
+            showsAny(
+              [...spans.flatMap((span) => [spanText(span), statusText(span)]), ...logs],
+              forms,
+            ),
+            `${each.name}: a span or a log line holds a word of GitHub's`,
+          ).toEqual([]);
+        };
+
+        // (m) and (n): GitHub refuses, in its own words, on the code request and on a poll.
+        for (const { name, reply, reason } of wordedOf(marker, drawn.status4xx)) {
+          for (const at of [
+            { operation: CODE_ROUTE, calls: 1, code: reply, poll: lasting },
+            { operation: TOKEN_ROUTE, calls: 2, code, poll: reply },
+          ]) {
+            const label = `${name}, on ${at.operation}`;
+            const recorded = yield* recordedRun(runOne(drawn.options, at.code, at.poll));
+            const failed = Exit.isSuccess(recorded.exit)
+              ? failureOf(recorded.exit.value)
+              : undefined;
+
+            expect(failed, `${label}: the caller reads every word`).toMatchObject({
+              _tag: "GitHubError",
+              operation: at.operation,
+              reason,
+            });
+            checkSpans(
+              { name: label, flow: "failed", calls: at.calls, lastCall: "failed" },
+              recorded,
+            );
+          }
+        }
+
+        // (o): the flow does its part, and the caller's own stream fails with GitHub's words, as a refused call after it does.
+        const refused = new GitHub.GitHubError({
+          operation: "GET /user",
+          reason: new GitHub.ClientError({ status: 401, message: `GitHub says ${marker}.` }),
+        });
+
+        for (const [after, calls] of [
+          ["ShowCode", 1],
+          ["LoggedIn", 2],
+        ] as const) {
+          const name = `o: a failure downstream after ${after}`;
+          const sent: Array<Sent> = [];
+          const rest = { count: 0 };
+          const recorded = yield* recordedRun(
+            runUnder(
+              Login.deviceFlow(drawn.options).pipe(
+                Stream.mapEffect((item) =>
+                  item._tag === after ? Effect.fail(refused) : Effect.succeed(item),
+                ),
+              ),
+              scripted(code, () => lasting, sent, rest),
+              sent,
+              rest,
+            ),
+          );
+
+          expect(
+            Exit.isSuccess(recorded.exit) ? failureOf(recorded.exit.value) : undefined,
+            `${name}: the caller's own failure`,
+          ).toBe(refused);
+          checkSpans({ name, flow: "succeeded", calls, lastCall: "succeeded" }, recorded);
+        }
+
+        // (p): the caller stops once it has the code. `runHead` ends with the code it took, so an exit kept whole would show it.
+        const stopped = yield* recordedRun(
+          Login.deviceFlow(drawn.options).pipe(
+            Stream.runHead,
+            Effect.provide(scripted(code, () => lasting, [], { count: 0 })),
+          ),
+        );
+
+        expect(Exit.isSuccess(stopped.exit), "p: it stops with no failure").toBe(true);
+        checkSpans(
+          {
+            name: "p: an early stop after ShowCode",
+            flow: "succeeded",
+            calls: 1,
+            lastCall: "succeeded",
+          },
+          stopped,
+        );
+
+        // (q): every end of a script.
+        for (const { name, end } of endsOf(drawn)) {
+          const ending = givesToken(end.kind) ? "succeeded" : "failed";
+
+          checkSpans(
+            {
+              name: `q: ${name}`,
+              flow: ending,
+              calls: 1 + expected(times, drawn.steps, end).polls.length,
+              lastCall: ending,
+            },
+            yield* recordedRun(runScript(drawn.options, secrets, times, drawn.steps, end)),
+          );
+        }
+
+        // (r): the caller's fiber is interrupted one and a half intervals in, so after the first poll went and before the second.
+        const interval = Duration.seconds((times.interval ?? 5) * 1.5);
+
+        for (const { name, poll, lastCall } of [
+          {
+            name: "r: cut short between two polls",
+            poll: Effect.succeed(pollReply(secrets, { kind: "pending" })),
+            lastCall: "succeeded",
+          },
+          { name: "r: cut short during a poll", poll: Effect.never, lastCall: "interrupted" },
+        ] as const) {
+          const recorded = yield* recordedRun(
+            Effect.gen(function* () {
+              const fiber = yield* Effect.forkChild(
+                Stream.runDrain(Login.deviceFlow(drawn.options)).pipe(
+                  Effect.provideService(GitHub.GitHub, {
+                    send: () => Effect.die("the device flow sent a REST request"),
+                    poll: Duration.seconds(30),
+                    sendDeviceFlow: (request) =>
+                      request._tag === "AskCode" ? Effect.succeed(code) : poll,
+                  }),
+                ),
+              );
+
+              yield* TestClock.adjust(interval);
+              yield* Fiber.interrupt(fiber);
+
+              return yield* Fiber.await(fiber);
+            }),
+          );
+
+          expect(
+            Exit.isSuccess(recorded.exit) && Exit.hasInterrupts(recorded.exit.value),
+            `${name}: the caller was interrupted`,
+          ).toBe(true);
+          checkSpans({ name, flow: "interrupted", calls: 2, lastCall }, recorded);
         }
       }),
     { arbitrary: { seed: SEED, runs: 20 } },

@@ -19,7 +19,7 @@ import { Data, DateTime, Duration, Effect, Predicate, Redacted, Schema, Stream }
 import * as GitHub from "./GitHub.ts";
 import { routeOf } from "./internal/device.ts";
 import * as limit from "./internal/limit.ts";
-import { inCallSpan } from "./internal/span.ts";
+import { inCallSpan, inOutcomeStreamSpan } from "./internal/span.ts";
 import * as wire from "./internal/wire.ts";
 
 /**
@@ -523,12 +523,16 @@ const polling = Effect.fnUntraced(function* (
  * 400. Any other OAuth code fails as `GitHubError` with a `ClientError` whose `errors` is the code and whose `status` is GitHub's,
  * often 200. A 4xx, a 5xx, a rate limit past `github.longest-wait`, an answer that does not read and a request that got no answer
  * fail as `call` does, named by GitHub's route text; nothing is sent again after a connection fails. The device code and the
- * tokens stay `Redacted`, and no part of an answer goes into an error.
+ * tokens stay `Redacted`, and this package writes no device code, user code, token, client id or scope into an error. A
+ * `ClientError` holds GitHub's own words for a refusal as it sent them, and they may quote anything. A `RateLimited` holds what
+ * GitHub's reply says of the limit: which one, until when, how long to wait, and the resource. An answer that does not read fails
+ * with a fixed message.
  *
  * The stream runs in the span `github.deviceFlow`, with `kalfa.github.polls`, `kalfa.github.slow_downs`, and
  * `kalfa.github.ended` (`expired` or `denied`) when it ended that way; each request is a child `github.call`. No code, token,
- * client id, scope or address goes on a span. A `GitHub` service with no `sendDeviceFlow` makes the stream die before anything
- * is sent.
+ * client id, scope or address goes on a span, and none keeps a value or a failure cause, so GitHub's words for a refusal are on no
+ * span. The flow's span fails when the flow does, ends interrupted when the flow is cut short, and is a success when the caller
+ * stops early or fails after it. A `GitHub` service with no `sendDeviceFlow` makes the stream die before anything is sent.
  *
  * **Example** (Linking a person's account, then reading who they are)
  *
@@ -602,4 +606,4 @@ export const deviceFlow = (options: {
         new ShowCode({ userCode: code.user_code, address: code.verification_uri, expiresAt }),
       ).pipe(Stream.concat(Stream.fromEffect(poll)));
     }),
-  ).pipe(Stream.withSpan("github.deviceFlow"));
+  ).pipe(inOutcomeStreamSpan("github.deviceFlow"));
