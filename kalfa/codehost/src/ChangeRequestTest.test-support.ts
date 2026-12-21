@@ -166,7 +166,7 @@ export const changeRequestSuite = <R>(
     );
 
     it.effect.prop(
-      "CR2 close preserves fields, posts the exact note only on that request, and refuses ended or absent requests",
+      "CR2 close preserves fields, posts no comment, and refuses ended or absent requests",
       { drawn: changeScene },
       ({ drawn }) =>
         Effect.gen(function* () {
@@ -180,32 +180,23 @@ export const changeRequestSuite = <R>(
             world.remoteMissing,
           ];
           for (const change of [world.draft, world.open, world.closed]) {
-            for (const note of [undefined, world.note]) {
-              yield* Effect.gen(function* () {
-                for (const count of [1, 2]) {
-                  const closed = yield* ChangeRequests.close(change.id, note);
-                  expect(closed._tag).toBe("Closed");
-                  expect(fields(closed)).toEqual(fields(change));
-                  expect(yield* readChange(change.id)).toEqual(Option.some(closed));
-                  const comments = yield* subject.comments;
-                  expect(comments).toHaveLength(note === undefined ? 0 : count);
-                  for (const each of comments) {
-                    expect(each.on).toEqual(
-                      onChangeRequest(change.id.repository, change.id.number),
-                    );
-                    expect(each.text).toBe(note);
-                  }
-                  expect(yield* readChange(world.remote.id)).toEqual(Option.some(world.remote));
-                }
-              }).pipe(Effect.provide(layer(world, held)));
-            }
+            yield* Effect.gen(function* () {
+              for (let round = 0; round < 2; round += 1) {
+                const closed = yield* ChangeRequests.close(change.id);
+                expect(closed._tag).toBe("Closed");
+                expect(fields(closed)).toEqual(fields(change));
+                expect(yield* readChange(change.id)).toEqual(Option.some(closed));
+                expect(yield* subject.comments).toEqual([]);
+                expect(yield* readChange(world.remote.id)).toEqual(Option.some(world.remote));
+              }
+            }).pipe(Effect.provide(layer(world, held)));
           }
           yield* Effect.gen(function* () {
             for (const [id, tag] of [
               [world.merged.id, "ChangeRequestEnded"],
               [world.missing, "NoSuchChangeRequest"],
             ] as const) {
-              const result = yield* Effect.result(ChangeRequests.close(id, world.note));
+              const result = yield* Effect.result(ChangeRequests.close(id));
               expect(outcome(result)).toBe(tag);
               expect(Result.getFailure(result)).toMatchObject({ value: { id } });
             }
@@ -281,7 +272,7 @@ export const changeRequestSuite = <R>(
               const opened = yield* ChangeRequests.openOrFind(world.repository, ask);
               if (applied) expect(opened).toEqual(after[1]);
             }).pipe(Effect.provide(layer(world, [world.closed])));
-            for (const change of [world.draft, world.closed]) {
+            for (const change of [world.draft, world.open]) {
               yield* Effect.gen(function* () {
                 const before = yield* readChange(change.id);
                 const beforeComments = (yield* subject.comments).map(plainComment);
@@ -290,23 +281,9 @@ export const changeRequestSuite = <R>(
                   ? Option.some(plain(new ChangeRequest.Closed({ ...change, _tag: "Closed" })))
                   : Option.map(before, plain);
                 yield* subject.trouble("close", Option.some(trouble));
-                expect(
-                  outcome(yield* Effect.result(ChangeRequests.close(change.id, world.note))),
-                ).toBe(tag);
+                expect(outcome(yield* Effect.result(ChangeRequests.close(change.id)))).toBe(tag);
                 expect(Option.map(yield* readChange(change.id), plain)).toEqual(expected);
-                const comments = (yield* subject.comments).map(plainComment);
-                if (applied) {
-                  expect(comments).toHaveLength(beforeComments.length + 1);
-                  expect(comments.slice(0, beforeComments.length)).toEqual(beforeComments);
-                  expect(comments.slice(beforeComments.length)).toMatchObject([
-                    {
-                      text: world.note,
-                      on: `OnChangeRequest ${change.id.repository}#${change.id.number}`,
-                    },
-                  ]);
-                } else {
-                  expect(comments).toEqual(beforeComments);
-                }
+                expect((yield* subject.comments).map(plainComment)).toEqual(beforeComments);
               }).pipe(Effect.provide(layer(world, [change])));
             }
           }
@@ -317,9 +294,9 @@ export const changeRequestSuite = <R>(
               expect(
                 outcome(yield* Effect.result(ChangeRequests.open(world.repository, ask))),
               ).toBe("AlreadyOpen");
-              expect(
-                outcome(yield* Effect.result(ChangeRequests.close(world.merged.id, world.note))),
-              ).toBe("ChangeRequestEnded");
+              expect(outcome(yield* Effect.result(ChangeRequests.close(world.merged.id)))).toBe(
+                "ChangeRequestEnded",
+              );
               expect(yield* readList(world.repository)).toEqual([world.merged, world.draft]);
               expect(yield* subject.comments).toEqual([]);
             }).pipe(Effect.provide(layer(world, [world.draft, world.merged])));
@@ -348,14 +325,16 @@ export const changeRequestSuite = <R>(
             const { spans: found } = yield* traced(
               ChangeRequests.openOrFind(world.repository, ask),
             );
-            const { spans: closing } = yield* traced(ChangeRequests.close(opened.id, world.note));
             const failure = Option.some(
               new Errors.HostRefused({ reason: "denied", cause: Redacted.make(world.marker) }),
             );
+            // Refused while the request is live: a close of a Closed pull sends no write over GitHub, so no trouble could reach it.
             yield* subject.trouble("close", failure);
             const { spans: closeRefused } = yield* traced(
-              Effect.result(ChangeRequests.close(opened.id, world.note)),
+              Effect.result(ChangeRequests.close(opened.id)),
             );
+            yield* subject.trouble("close", Option.none());
+            const { spans: closing } = yield* traced(ChangeRequests.close(opened.id));
             yield* subject.trouble("open", failure);
             const { spans: helperRefused } = yield* traced(
               Effect.result(ChangeRequests.openOrFind(world.repository, ask)),
@@ -434,8 +413,8 @@ export const changeRequestSuite = <R>(
       run,
     );
 
-    // L13. Plant: send the note through the combined close, so a Draft or Open request reads Closed after its note; post it twice; post it on
-    // an absent request.
+    // L13. Plant: close a Draft or Open request when its note posts, so it reads Closed after its note; post it twice; post it on an
+    // absent request.
     it.effect.prop(
       "L13 a close note posts exactly its note, once, on that request whatever its state, and changes no request; a request held nowhere is NoSuchChangeRequest and posts nothing; the writer is frozen and its one span keeps the repository, the number and the posted comment, never the note",
       { drawn: changeScene },

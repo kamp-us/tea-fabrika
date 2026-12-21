@@ -10,6 +10,9 @@ import type { ChildProcessSpawner } from "effect/process";
 
 import type {
   Agents,
+  CannotReopen,
+  ServersDiffer,
+  SignedOut,
   applyUpdate,
   startSession,
   Update,
@@ -27,7 +30,7 @@ import type {
   UnknownHarness,
 } from "./index.ts";
 
-const contract = (service: Agents["Service"]) => {
+const contract = (service: Agents["Service"], saved: Session) => {
   type Rule =
     | { readonly _tag: "allow" }
     | { readonly _tag: "reject" }
@@ -52,6 +55,9 @@ const contract = (service: Agents["Service"]) => {
       readonly cost: { readonly amount: number; readonly currency: string } | null;
     } | null;
     readonly last: Ended | null;
+    readonly remote: string;
+    readonly permissions: Rule;
+    readonly serversHash: string;
     readonly id: SessionId;
     readonly harness: string;
     readonly folder: string;
@@ -79,8 +85,23 @@ const contract = (service: Agents["Service"]) => {
     ) => Layer.Layer<Agents, never, ChildProcessSpawner.ChildProcessSpawner>
   >();
   expectTypeOf(service.open).toEqualTypeOf<
-    (value: Input) => Effect.Effect<Session, UnknownHarness | NotOffered | HarnessFailed>
+    (
+      value: Input,
+    ) => Effect.Effect<Session, UnknownHarness | SignedOut | NotOffered | HarnessFailed>
   >();
+  expectTypeOf(service.reopen).toEqualTypeOf<
+    (
+      session: Session,
+      again: Pick<Input, "servers">,
+    ) => Effect.Effect<
+      Session,
+      CannotReopen | ServersDiffer | SignedOut | NotOffered | HarnessFailed
+    >
+  >();
+  // @ts-expect-error reopen needs the lent servers, even for an empty list
+  void service.reopen(saved);
+  // @ts-expect-error an empty options object does not supply servers
+  void service.reopen(saved, {});
   expectTypeOf(service.set).toEqualTypeOf<
     (
       id: SessionId,
@@ -90,7 +111,7 @@ const contract = (service: Agents["Service"]) => {
   expectTypeOf<NotOffered["option"]>().toEqualTypeOf<"model" | "effort">();
   expectTypeOf<NotOffered["_tag"]>().toEqualTypeOf<"NotOffered">();
   expectTypeOf<HarnessFailed["operation"]>().toEqualTypeOf<
-    "start" | "initialize" | "open" | "prompt" | "set"
+    "start" | "initialize" | "open" | "reopen" | "prompt" | "set"
   >();
   expectTypeOf<SessionId>().not.toMatchTypeOf<RequestId>();
   expectTypeOf<TurnId>().not.toMatchTypeOf<RequestId>();
@@ -128,7 +149,9 @@ const contract = (service: Agents["Service"]) => {
       }
   >();
   expectTypeOf<typeof startSession>().toEqualTypeOf<
-    (opened: Pick<Session, "id" | "harness" | "folder">) => Session
+    (
+      opened: Pick<Session, "id" | "harness" | "folder" | "remote" | "permissions" | "serversHash">,
+    ) => Session
   >();
   expectTypeOf<typeof applyUpdate>().toEqualTypeOf<
     (session: Session, item: Update | Ended) => Session
@@ -156,6 +179,6 @@ const contract = (service: Agents["Service"]) => {
   return service.open({ harness: "one", folder: "/folder", servers: [] });
 };
 
-it("T1 type: the caller chooses a rule and receives only plain session and end values", () => {
+it("T1 R1 type: opening and reopening require explicit servers and return plain sessions", () => {
   expectTypeOf(contract).toBeFunction();
 });

@@ -90,7 +90,7 @@ export class OpenWriter extends Context.Service<OpenWriter, Write.Writer<"open">
   "@kalfa/codehost/OpenWriter",
 ) {}
 
-/** Closes change requests and posts any note through this host. */
+/** Closes change requests through this host, and posts nothing: a note goes through `CloseNoteWriter`. */
 export class CloseWriter extends Context.Service<CloseWriter, Write.Writer<"close">>()(
   "@kalfa/codehost/CloseWriter",
 ) {}
