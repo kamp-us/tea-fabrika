@@ -15,6 +15,7 @@ import {
   RunnerObject,
   start,
   startHosted,
+  supervise,
 } from "./index.ts";
 
 /** A service a program needs beyond `Process`. */
@@ -115,6 +116,36 @@ it("H7 type: a registered start requires its selection and exactly the program's
   expectTypeOf(refused).toBeArray();
 });
 
+it("A1 type: bounded supervisors preserve args, services and the three calls", () => {
+  const place = Process.Place.make("host");
+  const project = { place, runners: { getByName: () => ({ start: async () => ({}) }) } };
+  const policy = { waits: [0], exhaustion: "end" } as const;
+  const installed = { program: supervise(withArgs, policy), version: "v" };
+  const programs = [installed, { program: supervise(needing, policy), version: "v" }];
+  const Hosted = RegisteredRunnerObject({ programs, place, ledger, services: () => desk });
+  type Base = Exclude<keyof cf.CloudflareWorkersModule.DurableObject<unknown>, "alarm">;
+  expectTypeOf<Exclude<keyof InstanceType<typeof Hosted>, Base>>().toEqualTypeOf<
+    "start" | "woken" | "alarm"
+  >();
+  const spec = { name: Process.Name.make("x"), request: "run", room: "public", ...installed };
+  expectTypeOf(startHosted(project, { ...spec, args: { label: "x" } })).toEqualTypeOf(
+    startHosted(project, { ...spec, program: plain }),
+  );
+  const refused = [
+    // @ts-expect-error: the supervised program takes args
+    () => startHosted(project, spec),
+    // @ts-expect-error: the program's args still have their original type
+    () => startHosted(project, { ...spec, args: { label: 1 } }),
+    // @ts-expect-error: only a recoverable policy can cross a wake
+    () => startHosted(project, { ...spec, program: supervised }),
+    () =>
+      // @ts-expect-error: this schedule cannot be reconstructed
+      RegisteredRunnerObject({ programs: [{ program: supervised, version: "v" }], place, ledger }),
+    // @ts-expect-error: the runner supplies the restart log, the host still supplies Desk
+    () => RegisteredRunnerObject({ programs, place, ledger }),
+  ];
+  expectTypeOf(refused).toBeArray();
+});
 it("C8 type: a child namespace accepts registered references and keeps the installation's needs", () => {
   const place = Process.Place.make("worker");
   const programs = [

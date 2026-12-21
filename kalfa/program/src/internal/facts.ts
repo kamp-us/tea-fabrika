@@ -1,5 +1,6 @@
 import { Effect, Option, Schema } from "effect";
 
+import { DeliveryId } from "../Step.ts";
 import { Ended, Id, Name, Pid, Place, StartAnswer, type Where } from "./schemas.ts";
 
 /** How a pid ended, the down message's reason too: no pid ends taken over (decision 1811). */
@@ -7,6 +8,20 @@ export { Ended };
 
 /** The parent at launch. Hosted starts and unregistered callers can lack an id. */
 const Parent = Schema.Struct({ process: Schema.String, id: Schema.optionalKey(Id), pid: Pid });
+
+const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
+export const Policy = Schema.Struct({
+  waits: Schema.Array(Count),
+  exhaustion: Schema.Literals(["end", "hold", "room"]),
+});
+export type Policy = typeof Policy.Type;
+
+const Failure = { delivery: DeliveryId, restarts: Count, at: Count };
+export const Decision = Schema.Union([
+  Schema.TaggedStruct("restart", { ...Failure, due: Count, next: Pid }),
+  Schema.TaggedStruct("stop", Failure),
+]);
+export type Decision = typeof Decision.Type;
 
 export const Starting = Schema.TaggedStruct("starting", {
   process: Name,
@@ -21,6 +36,7 @@ export const Starting = Schema.TaggedStruct("starting", {
   role: Schema.optionalKey(Schema.Literals(["flow", "root"])),
   room: Schema.optionalKey(Schema.String),
   version: Schema.optionalKey(Schema.String),
+  restart: Schema.optionalKey(Policy),
 });
 export type Starting = typeof Starting.Type;
 
@@ -78,10 +94,30 @@ export const Exited = Schema.TaggedStruct("exited", {
   down: Schema.optionalKey(Schema.Literal(true)),
 }).check(Schema.makeFilter((fact) => fact.down === undefined || fact.reason._tag === "defect"));
 
+export const RegisteredExit = Schema.Struct({
+  ...Exited.fields,
+  decision: Schema.optionalKey(Decision),
+}).check(
+  Schema.makeFilter((fact) =>
+    fact.down === undefined ? !fact.decision : fact.reason._tag === "defect",
+  ),
+);
+
 export type Exited = typeof Exited.Type;
 
 /** The restart policy answered yes after `pid`: a restart is owed, and the name keeps its messages. */
 export const Owed = Schema.TaggedStruct("owed", { pid: Pid });
+
+const RegisteredOwed = Schema.Struct({
+  ...Owed.fields,
+  approval: Schema.optionalKey(
+    Schema.Struct({
+      id: Id,
+      request: Schema.NonEmptyString,
+      next: Pid,
+    }),
+  ),
+});
 
 export type Owed = typeof Owed.Type;
 
@@ -102,6 +138,16 @@ export type TakenOverFact = typeof TakenOverFact.Type;
 export const Fact = Schema.Union([Started, Exited, Owed, EndedFact, TakenOverFact]);
 
 export type Fact = typeof Fact.Type;
+
+/** Only a registered process can carry a scheduled restart or an approved successor. */
+export const RegisteredFact = Schema.Union([
+  Started,
+  RegisteredExit,
+  RegisteredOwed,
+  EndedFact,
+  TakenOverFact,
+]);
+export type RegisteredFact = typeof RegisteredFact.Type;
 
 /** What the registry tells about each life. The memory layer's keeps nothing. */
 export interface Facts {
@@ -173,12 +219,19 @@ const fromIssuer = (start: Starting) => {
 };
 
 export const decode = Schema.decodeUnknownOption(
-  Schema.toCodecJson(Schema.Union([Fact, Registration])),
+  Schema.toCodecJson(Schema.Union([RegisteredFact, Registration])),
+  { onExcessProperty: "error" },
 );
 
 export interface Life {
   readonly holder?: Starting;
   readonly closing?: boolean;
+  readonly previous?: Decision;
+  readonly decision?: Decision;
+  readonly approval?: NonNullable<(typeof RegisteredOwed.Type)["approval"]>;
+  readonly final?: boolean;
+  readonly pids?: ReadonlySet<Pid>;
+  readonly requests?: ReadonlySet<string>;
   readonly started: Started | undefined;
   readonly fate: Fate;
 }
@@ -186,7 +239,7 @@ export interface Life {
 export const empty: Life = { started: undefined, fate: GONE };
 
 /** Only the newest start owns the name. Keep its pid even after an exit, for later restart decisions. */
-export const advance = (life: Life, fact: Fact | Registration): Life => {
+export const advance = (life: Life, fact: RegisteredFact | Registration): Life => {
   if (fact._tag === "starting") return { ...life, holder: fact };
   if (fact._tag === "answered") return life;
   if (fact._tag === "released") return life.holder?.id === fact.id ? empty : life;
@@ -195,7 +248,17 @@ export const advance = (life: Life, fact: Fact | Registration): Life => {
   if (life.closing) return life;
   if (fact._tag === "started")
     return {
-      ...life,
+      ...(life.holder ? { holder: life.holder } : {}),
+      ...(life.holder?.restart
+        ? {
+            pids: new Set([...(life.pids ?? []), fact.pid]),
+            requests: new Set([
+              ...(life.requests ?? []),
+              ...(life.approval ? [life.approval.request] : []),
+            ]),
+            ...(life.decision ? { previous: life.decision } : {}),
+          }
+        : {}),
       started: fact,
       fate: {
         _tag: "live",
@@ -206,6 +269,33 @@ export const advance = (life: Life, fact: Fact | Registration): Life => {
       },
     };
   if (fact.pid !== life.started?.pid) return life;
+  if (fact._tag === "owed") {
+    if (fact.approval) {
+      const { id, request, next } = fact.approval;
+      if (
+        life.holder?.restart?.exhaustion !== "hold" ||
+        life.holder.id !== id ||
+        life.decision?._tag !== "stop" ||
+        life.fate._tag !== "gone" ||
+        life.final ||
+        life.pids?.has(next) ||
+        life.requests?.has(request)
+      )
+        return life;
+      return { ...life, approval: fact.approval, fate: { _tag: "owed", last: fact.pid } };
+    }
+    if (
+      life.started.id !== undefined &&
+      (life.fate._tag !== "down" || life.decision?._tag === "stop")
+    )
+      return life;
+  }
+  if (fact._tag === "ended") {
+    const held = life.decision?._tag === "stop" && life.fate._tag === "down";
+    return { ...life, fate: GONE, final: !held };
+  }
+  if (fact._tag === "exited" && fact.decision)
+    return { ...life, decision: fact.decision, fate: { _tag: "down", last: fact.pid } };
   const fate: Fate =
     fact._tag === "owed"
       ? { _tag: "owed", last: fact.pid }
@@ -221,8 +311,33 @@ export const fateOf = (facts: Iterable<Fact>): Fate => {
   return life.fate;
 };
 
+/** Each step settles before another can fail. Only a different delivery starts a fresh count. */
+export const countBefore = (previous: Decision | undefined, delivery: DeliveryId) =>
+  previous?.delivery === delivery ? previous.restarts : 0;
+
+export const validDecision = (life: Life, decision: Decision) => {
+  const policy = life.holder?.restart;
+  if (!policy) return false;
+  const count = countBefore(life.previous, decision.delivery);
+  const wait = policy.waits[count];
+  return decision._tag === "stop"
+    ? wait === undefined && decision.restarts === count
+    : wait !== undefined &&
+        decision.restarts === count + 1 &&
+        decision.due === decision.at + wait &&
+        !life.pids?.has(decision.next);
+};
+
+export const successor = (life: Life) =>
+  life.fate._tag !== "owed"
+    ? undefined
+    : life.decision?._tag === "restart"
+      ? life.decision.next
+      : life.approval?.next;
+
 /** The live admission and the registry check the same binding, including after a cached prefix. */
-export const accepts = ({ holder }: Life, fact: Fact | Registration, name: string): boolean => {
+export const accepts = (life: Life, fact: RegisteredFact | Registration, name: string): boolean => {
+  const { holder } = life;
   if ("process" in fact && fact.process !== name) return false;
   switch (fact._tag) {
     case "starting":
@@ -234,7 +349,15 @@ export const accepts = ({ holder }: Life, fact: Fact | Registration, name: strin
         (holder?.request !== fact.request ||
           (fact.answer._tag === "not_started" && holder.id === fact.id))
       );
+    case "exited":
+      if (!fact.decision) return !holder?.restart || !fact.down;
+      return (
+        life.fate._tag === "live" &&
+        life.fate.pid === fact.pid &&
+        validDecision(life, fact.decision)
+      );
     case "started":
+      if (holder?.restart && life.started && successor(life) !== fact.pid) return false;
       return (
         holder === undefined ||
         (fact.id === holder.id &&

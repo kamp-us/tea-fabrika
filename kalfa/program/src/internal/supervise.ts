@@ -27,6 +27,12 @@ import type { Message } from "./step.ts";
  */
 export type Policy = Schedule.Schedule<unknown, Cause.Cause<unknown>, never, unknown>;
 
+/** The in-memory interpretation of the same finite waits a registered host saves. */
+export const bounded = (waits: readonly number[]): Schedule.Schedule<number> =>
+  Schedule.recurs(waits.length).pipe(
+    Schedule.addDelay<number, unknown>(({ attempt }) => Effect.succeed(waits[attempt - 1] ?? 0)),
+  );
+
 /**
  * What each life of a process did: how many bodies, init or step, began in it, and the span of the last one. Bodies run one at a time, and one
  * begins only once the one before it was folded, so a second body in a life means the step it ran again was confirmed.

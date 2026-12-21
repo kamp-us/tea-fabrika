@@ -45,12 +45,19 @@ export const readTag = (cause: Cause.Cause<unknown>): string => {
     : classOf(error);
 };
 
+type Stage = (entry: typeof OutputEntry.Type) => Effect.Effect<void>;
+
 /** What one process's life writes to its output stream. */
 export interface Outputs {
   /** Appends each end in order, a `shown` and a `refused` alike under `end:<id>`. */
   readonly write: (
     ends: ReadonlyArray<Labelled>,
+    stage?: Stage,
   ) => Effect.Effect<void, ProgramUnavailable, unknown>;
+  readonly resume: (
+    entry: typeof OutputEntry.Type,
+    delivery: DeliveryId,
+  ) => Effect.Effect<void, ProgramUnavailable>;
   /**
    * At boot: the inbox entries past `from` up to the Model's cursor that `answered` does not hold get one `shown` of the Model as it stands,
    * under `end:<the last of them>`. Nothing when there are none.
@@ -82,10 +89,11 @@ export const outputsOn = (
   const stream = outputStream(process);
 
   /** One entry, under the delivery id it answers, by the rule of the module's comment. */
-  const append = (entry: typeof OutputEntry.Type, answers: DeliveryId) =>
+  const append = (entry: typeof OutputEntry.Type, answers: DeliveryId, stage?: Stage) =>
     Effect.gen(function* () {
       const body = yield* Effect.orDie(encodeEntry(entry));
 
+      if (stage) yield* stage(entry);
       yield* ledger
         .append(stream, child(END, EntryId.make(answers)), { type: entry._tag, body })
         .pipe(
@@ -101,21 +109,33 @@ export const outputsOn = (
     });
 
   /** A shown value in its JSON form: a value its own schema refuses dies, since the program showed what its outputs refuse. */
-  const shown = (value: unknown, answers: ReadonlyArray<DeliveryId>, under: DeliveryId) =>
+  const shown = (
+    value: unknown,
+    answers: ReadonlyArray<DeliveryId>,
+    under: DeliveryId,
+    stage?: Stage,
+  ) =>
     codec === undefined
       ? Effect.void
       : Effect.flatMap(Effect.orDie(Schema.encodeEffect(codec)(value)), (json) =>
-          append({ _tag: "shown", answers, value: json }, under),
+          append({ _tag: "shown", answers, value: json }, under, stage),
         );
 
-  const one = (end: Labelled) =>
+  const one = (end: Labelled, stage?: Stage) =>
     end._tag === "shown"
-      ? shown(end.value, [end.answers], end.answers)
-      : append({ _tag: "refused", answers: end.answers, error: readTag(end.cause) }, end.answers);
+      ? shown(end.value, [end.answers], end.answers, stage)
+      : append(
+          { _tag: "refused", answers: end.answers, error: readTag(end.cause) },
+          end.answers,
+          stage,
+        );
 
   return {
-    write: (ends) =>
-      codec === undefined ? Effect.void : Effect.forEach(ends, one, { discard: true }),
+    resume: append,
+    write: (ends, stage) =>
+      codec === undefined
+        ? Effect.void
+        : Effect.forEach(ends, (end) => one(end, stage), { discard: true }),
     catchUp: (from, life, answered) =>
       Effect.gen(function* () {
         const to = life.cursor();

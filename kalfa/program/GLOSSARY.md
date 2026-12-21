@@ -122,6 +122,8 @@ _Avoid_: Headers, envelope, context, notes
 **Restart policy**:
 The `Schedule` given where the **program** is supervised, setting how often and how soon its **process**
 restarts automatically. The count resets only when the failed **step** succeeds or returns a typed **error**.
+A registered Cloudflare host saves a finite list of waits in milliseconds. Each wait allows one restart.
+The policy says whether exhaustion ends the process, holds a service or retains a room.
 _Avoid_: Retry policy, backoff
 
 **Supervisor**:
@@ -266,6 +268,8 @@ _Avoid_: Watch, subscription, listener
 The message a watcher gets once when a pid it monitors ends, with the monitor's ref, the process
 name, the pid and the exit reason; or at once, with `noproc` and no pid, when the name had no live
 process. A program gets it by listing `Process.Down` among its inputs.
+When a registered supervisor records a defect, `owed` says whether it granted that pid a restart.
+An absent `owed` leaves the decision unknown.
 OTP's `'DOWN'` message, and the only meaning "down" has.
 _Avoid_: Exit notice, death message
 
