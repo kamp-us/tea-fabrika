@@ -6,6 +6,7 @@ import { Effect, Option, Result, Schema } from "effect";
 
 import { ScriptAction, ScriptHost } from "./Send.ts";
 import type { Tree } from "./Tree.ts";
+import { ProgramVersion } from "./version.ts";
 
 type Id = typeof Process.Id.Type;
 const To = ProcessLedger.Addressed.fields.to;
@@ -16,18 +17,34 @@ type View = Option.Option.Value<Effect.Success<ReturnType<typeof ProcessLedger.p
 type Occurrence = View["events"][number];
 export const childName = (owner: Id, slot: number) =>
   Process.Name.make("flow/" + owner + "/" + slot);
+export const Selection = Schema.Struct({
+  registration: Schema.NonEmptyString,
+  version: ProgramVersion,
+});
+export const Owned = Schema.Struct({
+  ...Selection.fields,
+  path: Schema.Array(Schema.Natural),
+  source: Schema.optionalKey(Schema.String),
+  interpreter: Schema.optionalKey(Selection),
+});
+export const Choice = Schema.Struct({
+  ...Selection.fields,
+  source: Schema.String,
+  interpreter: Selection,
+  owned: Schema.Array(Owned),
+});
 export const Launch = Schema.Struct({
+  ...Choice.fields,
   name: Process.Name,
   room: Schema.NonEmptyString,
-  source: Schema.String,
-  version: Schema.NonEmptyString,
+
   args: Schema.Json,
   selections: Schema.Array(
     Schema.Struct({
       registration: Schema.NonEmptyString,
       room: Schema.NonEmptyString,
       name: Schema.NonEmptyString,
-      version: Schema.NonEmptyString,
+      version: ProgramVersion,
       read: Schema.Json,
     }),
   ),
@@ -55,12 +72,12 @@ const Current = State.make("script", { schema: Schema.NullOr(Saved), defaultValu
 type Validate = (
   launch: typeof Launch.Type,
   metadata: Program.Metadata,
-  nested?: boolean,
 ) => Effect.Effect<Checked, unknown, Tree | ScriptHost | Process>;
 export interface Child {
   readonly validate?: Validate;
   readonly program: Program.Any;
-  readonly version: string;
+  readonly version: ProgramVersion;
+  readonly choice?: typeof Choice.Type;
   readonly registration: string;
   readonly declaration: Program.Declaration;
   readonly nested?: (
@@ -279,12 +296,22 @@ export function runner(
       const host = yield* ScriptHost;
       const { metadata, id: turn } = yield* Program.Step;
       if (!id || !(yield* host.verify(metadata, args.room))) return;
+      const holder = yield* host.ledger
+        .transaction((tx) => ProcessLedger.registration(tx, args.name, id))
+        .pipe(Effect.orDie);
+      if (
+        Result.isFailure(holder) ||
+        holder.success.holder?.id !== id ||
+        holder.success.holder.room !== args.room
+      )
+        return yield* Process.finish;
       let state = yield* Current;
       const activating = !state;
       const validated = yield* Effect.result(validate(args, metadata));
       if (Result.isFailure(validated)) return yield* Process.finish;
       if (!state) {
-        const initial = yield* activate(id, args, validated.success, steps, metadata);
+        const selected = host.resolveChild ? steps.map(host.resolveChild) : steps;
+        const initial = yield* activate(id, args, validated.success, selected, metadata);
         if (!initial || message._tag === wake._tag) return;
         state = initial;
       }

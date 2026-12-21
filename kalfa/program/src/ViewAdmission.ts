@@ -14,6 +14,7 @@ import { Context, Effect, Layer, Option, Result, Schema } from "effect";
 
 import { Addressed, control, decode } from "./internal/addressed.ts";
 import { history, liveName, LiveNameAdmission } from "./internal/admission.ts";
+import type { Starting } from "./internal/facts.ts";
 import { type Parts, runnableOf } from "./internal/parts.ts";
 import { INBOX } from "./internal/streams.ts";
 import { Timeout } from "./internal/timers.ts";
@@ -38,6 +39,7 @@ export class WriterAdmission extends Context.Service<
 >()("@kalfa/program/view/WriterAdmission") {}
 
 interface Options {
+  readonly resolve?: (holder: Starting) => Any | undefined;
   readonly writer: (entry: LedgerAdmission.Incoming, down: boolean) => Result.Result<void, string>;
 }
 
@@ -61,12 +63,14 @@ const admitOver =
 
     const name = entry.stream.slice(INBOX.length);
 
-    const { program, unreadable } = read(name, tx, prefix);
+    const { program, unreadable, life } = read(name, tx, prefix);
     if (unreadable) return Result.fail(`the facts of ${name} do not read`);
     if (program === undefined) return Result.fail(`no program runs under ${name}`);
-    const parts = programs.get(program);
+    const picked = options?.resolve && life.holder ? options.resolve(life.holder) : undefined;
+    const parts =
+      options?.resolve && life.holder ? picked && runnableOf(picked).parts : programs.get(program);
 
-    if (parts === undefined) {
+    if (parts === undefined || parts.name !== program) {
       return Result.fail(`${program} is not among the view's programs`);
     }
 
@@ -141,7 +145,7 @@ export function admissions(programs: ReadonlyArray<Any>, options?: Options): Vie
   return {
     list: [WriterAdmission, LiveNameAdmission, InboxAdmission],
     layer: Layer.effectContext(
-      Effect.map(byName(programs), (named) => {
+      Effect.map(byName(options.resolve ? [] : programs), (named) => {
         const read = history("live");
         return Context.make(
           WriterAdmission,

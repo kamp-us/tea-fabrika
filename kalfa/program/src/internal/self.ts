@@ -1,4 +1,4 @@
-import { Context, Effect, type Tracer } from "effect";
+import { Context, Effect, type Schema, type Tracer } from "effect";
 
 import type { Metadata } from "../Step.ts";
 import type { Defect, Id, Pid } from "./schemas.ts";
@@ -63,4 +63,9 @@ export const rawHooks = (program: string): Hooks => ({
   ready: () => Effect.void,
   down: () => Effect.void,
   decided: () => Effect.void,
+});
+
+/** A host binds this before the first claim, including a refused start. */
+export const Writer = Context.Reference<Schema.Json | undefined>("@kalfa/program/Writer", {
+  defaultValue: () => undefined,
 });

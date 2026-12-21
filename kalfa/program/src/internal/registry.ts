@@ -54,7 +54,7 @@ import {
   type StartAnswer,
   type Where,
 } from "./schemas.ts";
-import { type Hooks, Recipient } from "./self.ts";
+import { type Hooks, Recipient, Writer } from "./self.ts";
 import { type Arrival, land, traps } from "./signal.ts";
 import { withoutStep } from "./step.ts";
 import { runSupervised } from "./supervise.ts";
@@ -71,6 +71,8 @@ export interface CallOptions {
   readonly caller?: Caller | undefined;
   /** A trusted host's stable owner for calls from its short, checked root inputs. */
   readonly root?: Id;
+  /** Admission for a fresh start only. A repeat returns its first answer. */
+  readonly beforeClaim?: Effect.Effect<void>;
 }
 
 /** What a start takes, with its types erased: the public `ChildSpec` carries them. */
@@ -121,6 +123,7 @@ type Life =
 /** One name in the table: its program's name, who started it, its life, its mailbox and how long ending it waits. */
 interface Entry {
   readonly start: Starting;
+  readonly build: Schema.Json | undefined;
   readonly owner: string;
   readonly children: Entry[];
   closed: boolean;
@@ -335,6 +338,28 @@ export const notStarted = (exit: Exit.Exit<unknown, unknown>): NotStarted => {
     : { _tag: "error", class: classOf(error.error) };
 };
 
+/** Hooks for a host that keeps several checked executables under a name. */
+export interface Installation {
+  readonly resolve: (start: Starting) => object | undefined;
+  readonly waiting: ReadonlySet<Id>;
+  readonly accepts: (start: Starting, program: object) => boolean;
+  readonly build: (program: object | undefined) => Schema.Json | undefined;
+}
+
+/** A host with one version per program can use the trusted installation directly. */
+export const buildOf = (
+  program: object | undefined,
+  installed?: ReadonlyMap<object, string | undefined>,
+  installation?: Installation,
+) => {
+  if (installation) return installation.build(program);
+  if (!program) return;
+  const version = installed?.get(program);
+  return version === undefined
+    ? undefined
+    : { registration: runnableOf(program).parts.name, version };
+};
+
 /**
  * The memory place: one table of names, changed under one lock, so a check and the start it leads to are one move. Each child runs in the
  * layer's scope, with the services of the call that started it but none of its step's, and reads its mailbox. A start answers once the child
@@ -351,6 +376,7 @@ export const makeRegistry = (
   adapter?: Signals,
   installed?: ReadonlyMap<object, string | undefined>,
   holdOnExhaustion?: (name: Name) => boolean,
+  installation?: Installation,
 ) =>
   Effect.gen(function* () {
     const exclusive = installed !== undefined;
@@ -499,6 +525,7 @@ export const makeRegistry = (
         const mailbox = yield* Queue.make<unknown, Cause.Done>();
         const entry: Entry = {
           start: registration,
+          build: buildOf(child.program, installed, installation),
           owner,
           children: [],
           closed: false,
@@ -894,6 +921,7 @@ export const makeRegistry = (
         entry.fiber = yield* Effect.andThen(begin, Stream.runDrain(run)).pipe(
           Effect.provideService(Recipient, id),
           Effect.onExit(settle),
+          Effect.provideService(Writer, entry.build),
           // The fork takes the caller's context, set whole without its step's keys and its span, not merged onto it, so none of them
           // reaches the child.
           Effect.updateContext((caller: Context.Context<never>) => withoutStep(caller)),
@@ -931,6 +959,7 @@ export const makeRegistry = (
             const prepare = Effect.gen(function* () {
               const previous = pending.get(request);
               if (previous !== undefined) return previous.proposal;
+              if (options.beforeClaim) yield* options.beforeClaim;
               const parts = runnableOf(child.program).parts;
               const saved = yield* Effect.exit(
                 snapshot(parts, child).pipe(
@@ -977,6 +1006,20 @@ export const makeRegistry = (
                       },
                     }),
               };
+              if (installation && !installation.accepts(registration, child.program)) {
+                const proposal: Answered = {
+                  _tag: "answered",
+                  id,
+                  process: name,
+                  request,
+                  answer: {
+                    _tag: "not_started",
+                    reason: { _tag: "error", class: "InvalidProgram" },
+                  },
+                };
+                pending.set(request, { proposal, child, args: undefined });
+                return proposal;
+              }
               pending.set(request, {
                 proposal: registration,
                 child: { name, program: child.program },
@@ -987,7 +1030,12 @@ export const makeRegistry = (
             const decision =
               registrations === undefined
                 ? yield* prepare
-                : yield* Effect.orDie(registrations.claim(name, request, prepare));
+                : yield* Effect.orDie(registrations.claim(name, request, prepare)).pipe(
+                    Effect.provideService(
+                      Writer,
+                      buildOf(original?.child.program ?? child.program, installed, installation),
+                    ),
+                  );
             const launchable = pending.get(request);
             pending.delete(request);
             if (decision._tag !== "starting") {
@@ -1062,7 +1110,7 @@ export const makeRegistry = (
           waiting && entry.fiber !== undefined ? Fiber.interrupt(entry.fiber) : stop(entry),
           scope,
         );
-      });
+      }).pipe(Effect.provideService(Writer, entry.build));
 
     const terminate = (target: Target, options: CallOptions): Effect.Effect<void, NotChild> =>
       Effect.gen(function* () {

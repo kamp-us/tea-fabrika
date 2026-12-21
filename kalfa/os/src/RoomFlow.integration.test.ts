@@ -1,9 +1,9 @@
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
-import { Door } from "@kalfa/kernel";
+import { Door, Target } from "@kalfa/kernel";
 import { Process, Program } from "@kalfa/program";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
-import { Effect, Option, Schedule, Schema } from "effect";
+import { Effect, Option, Result, Schedule, Schema } from "effect";
 
 import { readersOf } from "./Access.ts";
 import { status } from "./Fabsh.test-support.ts";
@@ -86,7 +86,24 @@ it.effect.prop(
         }),
       );
       const missing = { ...options, versions: new Map([[f.program, version(draw.word + 2)]]) };
-      expect((yield* Effect.flip(Effect.scoped(open(missing)))).reason).toBe("program");
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const host = yield* open(missing);
+          expect(yield* host.availability()).toMatchObject({
+            _tag: "waiting",
+            missing: [
+              {
+                process: child.name,
+                id: child.id,
+                registration: f.registration,
+                version: f.release,
+                path: [],
+              },
+            ],
+          });
+          expect(yield* host.whereis(child.name)).toEqual(Option.none());
+        }),
+      );
       const next = yield* f.bind(f.other);
       yield* Effect.scoped(
         Effect.gen(function* () {
@@ -168,8 +185,14 @@ it.effect.prop(
           expect(f.starts).toEqual([draw.id]);
         }).pipe(Effect.provideService(SendDoor, sendDoor)),
       );
-      expect((yield* Effect.flip(Effect.scoped(open({ ...options, flow: shared })))).reason).toBe(
-        "program",
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const host = yield* open({ ...options, flow: shared });
+          expect(yield* host.availability()).toMatchObject({
+            _tag: "waiting",
+            missing: [{ registration: "/bin/flow", version: flow.version, path: [] }],
+          });
+        }),
       );
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   depth,
@@ -335,6 +358,55 @@ it.effect.prop(
           );
         }).pipe(Effect.provideService(SendDoor, sendDoor)),
       );
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  depth,
+);
+
+it.effect.prop(
+  "V7 Node preserves an accepted script answer after its pack changes",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw);
+      const pack = yield* build([
+        native("ci", f, f.release),
+        script("task", "from . use ci\nci --ticket 1"),
+      ]);
+      for (const change of pack.changes) yield* f.change(change);
+      const { tree, door } = yield* f.bind(f.chain);
+      let replaced = false;
+      const installed = Tree.of({
+        ...tree,
+        open: (path) =>
+          Effect.map(tree.open(path), (listing) =>
+            replaced
+              ? { ...listing, entries: listing.entries.filter((entry) => entry.name !== "task") }
+              : listing,
+          ),
+      });
+      const plan = yield* Script.prepare(pack, root, "task").pipe(
+        Effect.provideService(Tree, installed),
+      );
+      const file = yield* fileOf;
+      const options = { ...f.installed, file, programs: plan.programs, versions: plan.versions };
+      const spec = Result.getOrThrow(plan.spec(Process.Name.make("job"), f.room, {}, []));
+      const launch = (id: string) =>
+        Effect.gen(function* () {
+          const service = yield* open(options);
+          return yield* service.start(
+            Target.make({ name: spec.name, room: f.room, id: delivery(id) }),
+            spec,
+          );
+        }).pipe(
+          Effect.scoped,
+          Effect.provideService(Tree, installed),
+          Effect.provideService(Door, door),
+        );
+      const first = yield* launch("accepted");
+      expect(first._tag).toBe("started");
+      replaced = true;
+      expect(yield* launch("accepted")).toEqual(first);
+      expect((yield* Effect.flip(launch("new"))).reason).toBe("invalid");
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   depth,
 );
