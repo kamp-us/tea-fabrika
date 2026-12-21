@@ -8,11 +8,11 @@ import { Door } from "@kalfa/kernel";
 import { Program, Process, Tool } from "@kalfa/program";
 import { Effect, FileSystem, Option, Schedule, Schema, Stream } from "effect";
 import { vi } from "vitest";
+import { WebSocket } from "ws";
 
 import { type Binding } from "./Gateway.ts";
 import { delivery, disk, fileOf, seed, started } from "./node.test-support.ts";
 import { Computer, open, prepare } from "./node.ts";
-import { failed } from "./ProjectFile.ts";
 import { issue, place } from "./Routing.test-support.ts";
 import { read } from "./Send.test-support.ts";
 import { fixture } from "./Tree.test-support.ts";
@@ -106,17 +106,48 @@ it.live(
           const owner = { _tag: "personal", ...right } as const;
           const request = { to, local, message: "remote" };
           expect(yield* issue(A, A.send(owner, request))).toMatchObject({ _tag: "waiting" });
-          yield* A.sync(x);
+          expect("exchange" in x).toBe(false);
+          yield* x.sync;
           expect(yield* issue(B, B.send(owner, { ...request, message: "local" }))).toMatchObject({
             decision: { _tag: "accepted" },
           });
           const y = yield* B.connect(input);
-          const lost = {
-            ...y,
-            exchange: (op: Parameters<typeof y.exchange>[0]) =>
-              op._tag === "complete" ? Effect.fail(failed("temporary")()) : y.exchange(op),
-          };
-          expect((yield* Effect.flip(B.sync(lost))).reason).toBe("temporary");
+          const send = WebSocket.prototype.send;
+          const complete = Schema.decodeUnknownOption(
+            Schema.fromJsonString(
+              Schema.Struct({
+                method: Schema.Literal("call"),
+                params: Schema.Struct({
+                  value: Schema.Struct({ op: Schema.Struct({ _tag: Schema.Literal("complete") }) }),
+                }),
+              }),
+            ),
+          );
+          let dropped = 0;
+          yield* Effect.acquireRelease(
+            Effect.sync(() =>
+              vi.spyOn(WebSocket.prototype, "send").mockImplementation(function (
+                this: WebSocket,
+                frame,
+                ...args
+              ) {
+                const text =
+                  typeof frame === "string"
+                    ? frame
+                    : frame instanceof Uint8Array
+                      ? new TextDecoder().decode(frame)
+                      : "";
+                if (Option.isSome(complete(text))) {
+                  dropped++;
+                  return this.close(1000);
+                }
+                Reflect.apply(send, this, [frame, ...args]);
+              }),
+            ),
+            (spy) => Effect.sync(() => spy.mockRestore()),
+          );
+          expect((yield* Effect.flip(y.sync)).reason).toBe("temporary");
+          expect(dropped).toBe(1);
           yield* Effect.repeat(
             Effect.sync(() => actions.length),
             { until: (n) => n === 2, schedule: Schedule.spaced("5 millis") },

@@ -38,8 +38,10 @@ export const wire = Effect.fnUntraced(function* (
 });
 
 export const place = Process.Place.make("personal");
-export const issue = <A, E, R>(calls: ReturnType<typeof routing>, action: Effect.Effect<A, E, R>) =>
-  Effect.provideService(action, SendDoor, calls.door);
+export const issue = <A, E, R>(
+  calls: Pick<ReturnType<typeof routing>, "door">,
+  action: Effect.Effect<A, E, R>,
+) => Effect.provideService(action, SendDoor, calls.door);
 
 export const network = Effect.fnUntraced(function* (draw: Parameters<typeof room>[0]) {
   const { f, a, b, host, prepared, second } = yield* room(draw);
