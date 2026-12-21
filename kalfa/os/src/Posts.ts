@@ -228,7 +228,6 @@ export function projectPosts(
     return yield* check<RoomOutcome>((tx, gate) =>
       Result.gen(function* () {
         const { room } = op;
-        const target = roomAt(room, gate);
         const items = records(tx, origin);
         if (op._tag === "removePost") {
           const key = keyOf(op.send);
@@ -252,7 +251,7 @@ export function projectPosts(
             return Result.void;
           };
           yield* Result.mapError(
-            target.remove(authorize, (stream) => {
+            roomAt(room, { ...gate, remove: authorize }).remove((stream) => {
               const post = projectRoom(tx, stream, items, content).get(key);
               if (!post) throw new Error("missing post");
               if (post.removed !== undefined) return;
@@ -269,7 +268,7 @@ export function projectPosts(
           return { _tag: "removed" as const };
         }
         const visible = yield* Result.mapError(
-          target.read((stream) => projectRoom(tx, stream, items, content)),
+          roomAt(room, gate).read((stream) => projectRoom(tx, stream, items, content)),
           treeError,
         );
         if (op._tag === "readPosts") {
@@ -353,7 +352,7 @@ export function postClient<R>(
   const attempt = (op: Arrival) =>
     arrive(op).pipe(
       Effect.catchTag("SendFailed", (cause) =>
-        cause.reason === "unavailable"
+        cause.connection || cause.reason === "unavailable"
           ? Effect.succeed({ _tag: "pending" } as const)
           : Effect.fail(cause),
       ),

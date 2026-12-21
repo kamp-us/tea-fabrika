@@ -26,6 +26,7 @@ import {
 import { Digest } from "effect/crypto";
 
 import { Reader, readersOf } from "./Access.ts";
+import { ConnectionFailed } from "./ConnectionFailed.ts";
 import { fabsh, type Fabsh, type Request, type Work } from "./Fabsh.ts";
 import { followOn } from "./Follow.ts";
 import { Boundary } from "./FollowLedger.ts";
@@ -90,6 +91,7 @@ type Chain = ReadonlyArrays.NonEmptyReadonlyArray<Sender>;
 
 export class SendFailed extends Schema.TaggedError<SendFailed>()("SendFailed", {
   reason: Schema.Literals(["unauthenticated", "invalid", "conflict", "unavailable", "denied"]),
+  connection: Schema.optional(ConnectionFailed),
   cause: Schema.optional(Hidden.Cause),
 }) {}
 export const failure = (reason: SendFailed["reason"], cause?: unknown) =>

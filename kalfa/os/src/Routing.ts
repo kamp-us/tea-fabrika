@@ -8,7 +8,7 @@ import type { Link } from "./Connection.ts";
 import type { Fabsh } from "./Fabsh.ts";
 import type { ProjectHost } from "./Gateway.ts";
 import { postClient } from "./Posts.ts";
-import { access, ConnectionFailed, failed, storage, trust } from "./ProjectFile.ts";
+import { access, ConnectionFailed, storage, trust } from "./ProjectFile.ts";
 import type { Rooms } from "./RoomFlow.ts";
 import {
   RoomOutcome,
@@ -20,7 +20,7 @@ import {
   validDecision,
   type Submission,
 } from "./RoutingLedger.ts";
-import { commands, Decision, failure, keyOf, type SendFailed } from "./Send.ts";
+import { commands, Decision, failure, keyOf, SendFailed } from "./Send.ts";
 import { SendDoor } from "./Tree.ts";
 import { changes, layout, strict } from "./TreeLedger.ts";
 import { stamped } from "./Writers.ts";
@@ -207,15 +207,18 @@ export function routing(settings: Settings) {
       (op) =>
         Effect.gen(function* () {
           if (!verify(link)) return yield* failure("unauthenticated");
-          const result = yield* link
-            .exchange({ ...op, ...agent })
-            .pipe(
-              Effect.mapError((cause) =>
-                failure(cause.reason === "temporary" ? "unavailable" : "unauthenticated", cause),
-              ),
-            );
+          const result = yield* link.exchange({ ...op, ...agent }).pipe(
+            Effect.mapError(
+              (cause) =>
+                new SendFailed({
+                  reason: cause.reason === "temporary" ? "unavailable" : "unauthenticated",
+                  connection: cause,
+                }),
+            ),
+          );
           if (result._tag === "failed") return yield* failure(result.reason);
-          if (!Schema.is(RoomOutcome)(result)) return yield* failure("invalid");
+          if (!Schema.is(RoomOutcome)(result))
+            return yield* new SendFailed({ reason: "invalid", connection: trust() });
           return result;
         }),
       Effect.map(Effect.scoped(stamped(raw, senders, settings.build)), ({ runner }) => runner),
@@ -224,11 +227,7 @@ export function routing(settings: Settings) {
     function* (link: Link) {
       if (!verify(link)) return yield* trust();
       stopped = undefined;
-      yield* posts(link).sync.pipe(
-        Effect.mapError((cause) =>
-          cause.reason === "unavailable" ? failed("temporary")(cause) : reason(cause),
-        ),
-      );
+      yield* posts(link).sync.pipe(Effect.mapError((cause) => cause.connection ?? reason(cause)));
       const outgoing = yield* saved.pending("outgoing");
       for (const { call, decision } of outgoing.values()) {
         if (decision || !own(call)) continue;

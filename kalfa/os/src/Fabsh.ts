@@ -176,7 +176,7 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
         Effect.provideContext(proof),
         Effect.catchTag("SendFailed", (cause) =>
           Effect.succeed(
-            cause.reason === "unavailable" && options.remote && pinned?._tag === "Failure"
+            cause.connection?.reason === "temporary"
               ? {
                   _tag: "refused" as const,
                   fault: {

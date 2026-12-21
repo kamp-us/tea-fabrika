@@ -119,7 +119,7 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
   // buildProgram({ entry: "kalfa/os/src/RunnerBuild.ts", target: "es2022" }).
   const build = {
     registration: "/bin/runner",
-    version: "634b5d4f55685bdb12c00b4d99bb15dce27930a8a7f8b226db1768fa3fbd3504",
+    version: "a2199535a4f65e37f67c711938b9afdc84c1e08b816cad142a55f2cd602cf729",
     ...(options.deployment ? { deployment: options.deployment } : {}),
   };
   const bootstrap = yield* stamped(raw, senders);
