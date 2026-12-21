@@ -19,6 +19,7 @@ import { mismatch } from "./Pack.ts";
 import { ProgramVersion } from "./version.ts";
 
 export { BuildError };
+export { assemble } from "./build-pack.ts";
 
 const PackageMetadata = Schema.fromJsonString(
   Schema.Struct({

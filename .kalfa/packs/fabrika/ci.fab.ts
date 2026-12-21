@@ -9,32 +9,56 @@ const events = {
   canceled: Schema.Struct({ account: Schema.NonEmptyString.annotate({ identifier: "account" }) }),
 };
 const observations = { ...events, unchecked: CommitBody };
-const request = {
-  role: "ci",
-  path: [],
-  version: "1",
-  input: Schema.Struct({ commit: Commit, id: Program.DeliveryId }),
-} as const;
+const Input = Schema.Struct({ commit: Commit, id: Program.DeliveryId });
+const outcomes = {
+  passed: events.passed.fields,
+  failed: events.failed.fields,
+  canceled: events.canceled.fields,
+};
+const Verdict = Schema.TaggedUnion(outcomes);
+const Observation = Schema.TaggedUnion({ ...outcomes, unchecked: observations.unchecked.fields });
+
+export const checked: Tool.Deferred<
+  "ci.check",
+  typeof Input,
+  typeof Verdict,
+  typeof Schema.Never,
+  Check
+> = Tool.deferred("ci.check", {
+  parameters: Input,
+  success: Verdict,
+  execute: (input, _key, token) =>
+    Program.gen(function* () {
+      yield* (yield* Check).call({ ...input, token });
+    }),
+});
+export const observed: Tool.Deferred<
+  "ci.observe",
+  typeof Input,
+  typeof Observation,
+  typeof Schema.Never,
+  Observe
+> = Tool.deferred("ci.observe", {
+  parameters: Input,
+  success: Observation,
+  execute: (input, _key, token) =>
+    Program.gen(function* () {
+      yield* (yield* Observe).call({ ...input, token });
+    }),
+});
+
+const request = { role: "ci", path: [], version: "2", answer: Schema.Void } as const;
 export const observe = {
   ...request,
   operation: "observe",
   events: observations,
-  answer: Schema.TaggedUnion({
-    passed: events.passed.fields,
-    failed: events.failed.fields,
-    canceled: events.canceled.fields,
-    unchecked: observations.unchecked.fields,
-  }),
+  input: Schema.Struct({ ...Input.fields, token: observed.token }),
 } as const;
 export const check = {
   ...request,
   operation: "check",
   events,
-  answer: Schema.TaggedUnion({
-    passed: events.passed.fields,
-    failed: events.failed.fields,
-    canceled: events.canceled.fields,
-  }),
+  input: Schema.Struct({ ...Input.fields, token: checked.token }),
 } as const;
 export class Observe extends Program.Service<Observe, Program.Provider<typeof observe>>()(
   "@kalfa/fabrika/ci/Observe",
@@ -48,6 +72,8 @@ export const declaration = Program.make("ci", {
   inputs: {
     observe: CommitBody.annotate({ actions: ["observe"] }),
     check: CommitBody.annotate({ actions: ["check"] }),
+    "@observed": observed.answer.annotate({ actions: [] }),
+    "@checked": checked.answer.annotate({ actions: [] }),
   },
   events: observations,
   outputs: {},
@@ -58,32 +84,29 @@ export const declaration = Program.make("ci", {
   ],
 });
 
-const inspect = Tool.make("ci.observe", {
-  parameters: observe.input,
-  success: observe.answer,
-  execute: (input) =>
-    Program.gen(function* () {
-      return yield* (yield* Observe).call(input);
-    }),
-});
-const requestCheck = Tool.make("ci.check", {
-  parameters: check.input,
-  success: check.answer,
-  execute: (input) =>
-    Program.gen(function* () {
-      return yield* (yield* Check).call(input);
-    }),
-});
+const report = (answer: typeof observed.answer.Type | typeof checked.answer.Type) =>
+  Program.gen(function* () {
+    const { result } = answer;
+    if (result._tag === "success")
+      yield* Observation.match(result.value, {
+        passed: ({ commit }) => Program.emit(declaration, "passed", { commit }),
+        failed: ({ why }) => Program.emit(declaration, "failed", { why }),
+        canceled: ({ account }) => Program.emit(declaration, "canceled", { account }),
+        unchecked: ({ commit }) => Program.emit(declaration, "unchecked", { commit }),
+      });
+  });
 
 export const implementation = Program.implement(declaration, {
   inputs: {
     observe: ({ commit }) =>
       Program.gen(function* () {
-        yield* inspect({ commit, id: (yield* Program.Step).id });
+        yield* observed({ commit, id: (yield* Program.Step).id });
       }),
     check: ({ commit }) =>
       Program.gen(function* () {
-        yield* requestCheck({ commit, id: (yield* Program.Step).id });
+        yield* checked({ commit, id: (yield* Program.Step).id });
       }),
+    "@checked": report,
+    "@observed": report,
   },
 });

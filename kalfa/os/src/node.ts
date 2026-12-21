@@ -40,7 +40,7 @@ interface Installation<P extends Programs> {
 
 export interface Runner<P extends Programs> extends Omit<
   ReturnType<typeof commands>,
-  "sendFrom" | "scripts"
+  "sendFrom" | "scripts" | "bind"
 > {
   readonly control: ReturnType<Effect.Success<ReturnType<typeof controls>>["forRunner"]>;
   readonly gateway: ReturnType<typeof projectService> | undefined;
@@ -57,7 +57,18 @@ const unavailable = (cause: unknown) =>
   new StartRefused({ reason: "unavailable", cause: Redacted.make(cause) });
 const strict = { onExcessProperty: "error" } as const;
 
-const install = Effect.fnUntraced(function* <P extends Programs>(options: Installation<P>) {
+/** Private to the installer. Neither capability enters the runner or a program's context. */
+export interface ProjectHost {
+  readonly ledger: Ledger["Service"];
+  readonly bind: ReturnType<typeof commands>["bind"];
+}
+type Services<P extends Programs, R> = (
+  host: ProjectHost,
+) => Effect.Effect<Context.Context<Required<P>>, OpenFailed, Scope.Scope | R>;
+const install = Effect.fnUntraced(function* <P extends Programs, R>(
+  options: Installation<P>,
+  provide: Services<P, R>,
+) {
   const computer = yield* Schema.decodeUnknownEffect(
     Computer,
     strict,
@@ -84,7 +95,7 @@ const install = Effect.fnUntraced(function* <P extends Programs>(options: Instal
     ),
   );
   const rooms = roomHost({ ...options, computer, programs, versions }, runner, root, raw);
-  const { sendFrom, submit, send, find, lookup, step, fabsh, scripts } = commands(
+  const { sendFrom, submit, send, find, lookup, step, fabsh, scripts, bind } = commands(
     runner,
     computer,
     senders,
@@ -94,9 +105,12 @@ const install = Effect.fnUntraced(function* <P extends Programs>(options: Instal
     rooms,
   );
   const services = Context.merge(
-    yield* Effect.context<Scope.Scope | Required<P>>().pipe(
-      Effect.provideService(ScriptHost, scripts),
-    ),
+    Context.merge(
+      Context.make(Scope.Scope, yield* Effect.scope),
+      yield* provide({ ledger: Context.get(raw, Ledger), bind }).pipe(
+        Effect.provideService(ScriptHost, scripts),
+      ),
+    ).pipe(Context.add(ScriptHost, scripts)),
     provided,
   );
   const processes = yield* rooms
@@ -158,14 +172,20 @@ const install = Effect.fnUntraced(function* <P extends Programs>(options: Instal
 });
 
 /** A failed open gives up all partial workers and the lock even if the caller keeps its scope. */
-export const open = <const P extends Programs>(
+export const openWith = <const P extends Programs, R>(
   options: Installation<P>,
-): Effect.Effect<Runner<P>, OpenFailed, Scope.Scope | Needs<P>> =>
+  provide: Services<P, R>,
+): Effect.Effect<Runner<P>, OpenFailed, Scope.Scope | Exclude<R, ScriptHost>> =>
   Effect.gen(function* () {
     const scope = yield* Scope.fork(yield* Effect.scope);
-    return yield* install(options).pipe(
+    return yield* install(options, provide).pipe(
       Scope.provide(scope),
       Effect.catchDefect((cause) => Effect.fail(failed("program")(cause))),
       Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause))),
     );
   });
+
+export const open = <const P extends Programs>(
+  options: Installation<P>,
+): Effect.Effect<Runner<P>, OpenFailed, Scope.Scope | Needs<P>> =>
+  openWith<P, Required<P>>(options, () => Effect.context<Required<P>>());
