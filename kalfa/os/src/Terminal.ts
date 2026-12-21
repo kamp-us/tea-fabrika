@@ -97,25 +97,15 @@ export const inTerminal = Effect.fnUntraced(function* (
   const prompt = yield* shell.prompt(path);
   const { pin, read, answered, issuer } = yield* prompt.display;
   const refresh = yield* Queue.unbounded<void>();
-  // Inbox decisions do not advance the room stream. Recheck only while
-  // this reader has a waiting occurrence, also across a temporary outage.
-  let waiting = false;
-  const retry = Stream.tick(recheck).pipe(
-    Stream.drop(1),
-    Stream.filter(() => waiting),
-  );
+  // A contributor can see a later refusal without seeing a waiting row.
+  // Keep checking the authorized view even if the last read failed.
+  const retry = Stream.tick(recheck).pipe(Stream.drop(1));
   const wakes = Stream.succeed<Update>(undefined).pipe(
     Stream.concat(Stream.merge(updates, Stream.merge(Stream.fromQueue(refresh), retry))),
   );
-  const permitted = Effect.map(read, (snapshot) => {
-    waiting = snapshot.some(
-      (row) =>
-        row._tag === "posted" &&
-        row.room === pin.room &&
-        row.mentions?.some((m) => ("state" in m ? m.state : m.result._tag) === "waiting"),
-    );
-    return snapshot.flatMap((row) => posts(pin, row, answered(row.send.issuer, row.send.local)));
-  });
+  const permitted = Effect.map(read, (snapshot) =>
+    snapshot.flatMap((row) => posts(pin, row, answered(row.send.issuer, row.send.local))),
+  );
   // Defer projection of this reader's updates until a read succeeds. A wake
   // with no new events can still release the earlier occurrences in order.
   const delayed: Update[] = [];
