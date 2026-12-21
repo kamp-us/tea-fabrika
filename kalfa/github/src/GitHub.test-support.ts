@@ -228,6 +228,31 @@ export const checkCallCompletion = (
   }
 };
 
+/**
+ * A span ends the way `call`'s does: no events, a success with no value, a failure with an empty cause, so neither the decoded
+ * page nor the failure, which can quote GitHub's answer, reaches tracing.
+ */
+export const endsLikeACall = (
+  label: string,
+  span: Tracer.NativeSpan | undefined,
+  failed: boolean,
+): void => {
+  expect(span?.status._tag, `${label}: ended`).toBe("Ended");
+  expect(span?.events, `${label}: no events`).toEqual([]);
+
+  if (span?.status._tag === "Ended") {
+    const ended = span.status.exit;
+
+    expect(Exit.isFailure(ended), `${label}: ${failed ? "failed" : "succeeded"}`).toBe(failed);
+
+    if (Exit.isSuccess(ended)) {
+      expect(ended.value, `${label}: no value`).toBeUndefined();
+    } else {
+      expect(ended.cause.reasons, `${label}: no failure cause`).toEqual([]);
+    }
+  }
+};
+
 // ---- an interruption, and what a span keeps of it
 
 /** A marker a caller puts on a cause with `Cause.annotate`: a span must never keep it. */
