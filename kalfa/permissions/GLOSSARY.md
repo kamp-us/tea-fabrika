@@ -53,7 +53,7 @@ One subject or one object: a declared type and an id, written `type:id`. SpiceDB
 _Avoid_: ref, key, handle, address, URN
 
 **Relationship store**:
-Where checks read the kept relationships and changes are checked and kept. `@kalfa/permissions/memory` is one.
+Where checks read the kept relationships and changes are checked and kept. The two stores are `@kalfa/permissions/ledger` and `@kalfa/permissions/memory`.
 _Avoid_: tuple store, datastore, repository, relationships database
 
 **First holder**:

@@ -1,12 +1,12 @@
 # @kalfa/permissions
 
 What a subject may do on an object. Declare a model, check a permission against the kept relationships, guard a step with its proof
-and change a relationship with the proof its relation requires. The words are in [`GLOSSARY.md`](./GLOSSARY.md). Use the memory store for checks in an Effect
-or read the Ledger directly inside a transaction. The [Ledger store and its admission](https://github.com/kamp-us/tea-fabrika/issues/2098) are separate work.
+and change a relationship with the proof its relation requires. The words are in [`GLOSSARY.md`](./GLOSSARY.md). Use the Ledger store with its admission
+for shared relationships or the memory store for a list kept in one process.
 
 The core imports only the Ledger's error classes from this repository (`Unreachable`, `StorageFailed`, `BadRow` and their union
 `Failure`, plus `AdmissionRefused`, `TooBig` and `IdReused`, by name, from the root of `@kalfa/ledger`, decision 0091). Only `/ledger` also imports
-the Ledger's `Transaction` and `Revision`. The package imports no Node
+the Ledger's remote service, transaction, admission and entry id helpers. The package imports no Node
 module and no telemetry. The `/memory` and `/test` entry points import no kalfa package directly. The model in the examples is made up: the package names no app's type, relation or permission.
 
 ## Declare a model
@@ -193,7 +193,8 @@ rename.pipe(MayEdit.guard("reader:ann", "book:dune", { contextual }));
 
 Verify each fact before passing it. A contextual relationship counts just like a kept one, even on a linked object.
 `check` and `guard` still read the store once. No call keeps the added facts, so supply current facts on every call.
-A write or delete checks the permission again against the kept relationships alone.
+A write or delete checks again. The memory store sees just the kept relationships. The Ledger admission also
+sees the fresh facts the app supplies at the append.
 
 The same rules as for a [store seed](#the-relationship-store) apply. A bad fact is a defect before the store is read,
 even if the rule would skip it. A second distinct holder of a one-relation conflicts with a kept holder on the same
@@ -221,6 +222,38 @@ const recorded =
 
 A store that cannot answer is no decision: it writes no record.
 
+## Wire the Ledger store
+
+Install `Admission` on the Ledger that keeps the stream. Give `layer(model)` a `RemoteLedger` that stamps each
+append with the caller. The store needs no transaction. Each read folds the whole stream again. The admission
+uses the transaction the Ledger gives it, so it sees earlier appends in that step, even on a direct write.
+
+This example runs in one process as Ann. A real app supplies a verified caller on each call. Authenticate
+a direct entry before trusting any metadata. The app's `identify` returns the acting subject and fresh contextual
+relationships for this decision, or `undefined` if the caller is unknown. The subject in the body is the proposed
+holder. No proof or contextual relationship goes into the change.
+
+```ts
+import { defaults, LedgerMiddleware } from "@kalfa/ledger";
+import * as MemoryLedger from "@kalfa/ledger/memory";
+import * as PermissionsLedger from "@kalfa/permissions/ledger";
+import { Layer, Option } from "effect";
+
+class Caller extends LedgerMiddleware.Service<Caller>()("library/Caller", { slot: "caller" }) {}
+const stamp = LedgerMiddleware.layer(
+  Caller,
+  Effect.succeed(() => Option.some("reader:ann")),
+);
+const rule = PermissionsLedger.admission(model, ({ metadata }) =>
+  metadata[Caller.slot] === "reader:ann" ? { subject: "reader:ann", contextual: [] } : undefined,
+);
+const ledger = MemoryLedger.layer(defaults, [PermissionsLedger.Admission]).pipe(
+  Layer.provide(rule),
+);
+const remote = LedgerMiddleware.wrapRemote(Caller).pipe(Layer.provide([ledger, stamp]));
+const store = PermissionsLedger.layer(model).pipe(Layer.provide(remote));
+```
+
 ## Change relationships
 
 ```ts
@@ -241,7 +274,7 @@ const transfer = Effect.gen(function* () {
   yield* Relationships.write(proof, { ...editor, relation: "author" });
   yield* Relationships.first<typeof model>("book:dune", "author", "reader:ann");
   // Pat remains the author. A change with Ann's old proof now fails Denied.
-}).pipe(Effect.provide(PermissionsMemory.layer(model, [])));
+}).pipe(Effect.provide(store));
 ```
 
 - **`first<typeof model>(object, relation, subject)`** sets the holder of a writable one-relation on an empty slot.
@@ -252,8 +285,8 @@ const transfer = Effect.gen(function* () {
   **`delete(proof, relationship)`** removes just that holder of a many-relation. Adding the same fact twice or
   removing an absent fact succeeds if the permission still holds.
 - The proof must be for the relation's declared `change` permission on that object in the store's model. The compiler
-  checks types and the store checks the exact model and object id. As it keeps the change the store checks the proof's
-  subject again, even when the fact names someone else. Losing the permission gives `Denied`. A forged or mismatched
+  checks types and the store checks the exact model and object id. The memory store checks the proof's
+  subject again. The Ledger admission checks the caller the app identifies, even when the fact names someone else. Losing the permission gives `Denied`. A forged or mismatched
   proof, invalid reference, or relation used outside its declaration is a defect.
 
 ## The relationship store
@@ -271,6 +304,10 @@ the list when `layer` is called and throws there, so a bad seed never loads, on 
 | a model no `Model.make` made                   | `memory store: the model is no model Model.make made`                        |
 
 The same fact twice is kept once. A seed written inline is checked by the types too.
+
+On the Ledger, `first` uses an id derived from the object and relation. A retry gets the original answer before
+admission runs. Each write or delete uses a new id and passes admission again. The admission skips identification
+for a first holder and checks that the slot is empty. Every other change needs the relation's change permission.
 
 Each build of the memory layer starts from the seed. The store's `change` and `first` operations check and update the
 relationships in one step. The next read sees the change and previous reads stay as they were.
@@ -298,4 +335,4 @@ are Effect's own: the package imports no telemetry.
 
 Each change makes one span, `permissions.write`, `permissions.delete` or `permissions.first`, with
 `kalfa.permissions.object` and `kalfa.permissions.relation`. A failed change ends it failed.
-The check inside the change makes no extra span.
+Ledger reads and appends run under the calling span. The admission makes no extra span.
