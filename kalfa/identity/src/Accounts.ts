@@ -4,7 +4,8 @@
  * **Details**
  *
  * A human links an account on another site by authorizing our app there: the site shows a code at an address, the person says yes, and the site tells us the
- * account's number. The adapter of a site holds whatever token the site hands out inside its own run, reads the account's number with it, and drops it before
+ * account's number. A run that gives no account ends in one of three failures: the person said no (`NotAuthorized`), the site could not answer
+ * (`AccountsUnavailable`), or the site said no to our app itself (`AppRefused`). The adapter of a site holds whatever token the site hands out inside its own run, reads the account's number with it, and drops it before
  * it answers: no value this port gives has a token, so no project, change, span or error past it can hold one. `Accounts.make` wraps an adapter so every
  * adapter gets the same checks and one span: exactly one `show`, then exactly one `authorized` of the adapter's own site, then the end. Each value is read
  * again through its schema, which keeps only its own fields, so a token an adapter wrongly hangs on a value is gone, and a failure is made again from its site
@@ -13,7 +14,7 @@
  */
 import { Cause, Context, Effect, Option, Ref, Result, Schema, Stream } from "effect";
 
-import { AccountsUnavailable, NotAuthorized } from "./Errors.ts";
+import { AccountsUnavailable, AppRefused, NotAuthorized } from "./Errors.ts";
 import { AccountId, Site } from "./Ids.ts";
 
 /**
@@ -39,7 +40,10 @@ export const Authorizing = Schema.TaggedUnion({
 export type Authorizing = typeof Authorizing.Type;
 
 /** The one stream of an adapter: show, then authorized. */
-type Authorize = Stream.Stream<Authorizing, NotAuthorized | AccountsUnavailable>;
+type Authorize = Stream.Stream<Authorizing, Refusal>;
+
+/** How an authorize ends with no account: the person's no, a site that could not answer, or a site that said no to our app itself. */
+type Refusal = NotAuthorized | AccountsUnavailable | AppRefused;
 
 /** Where a run stands: nothing yet, the code shown, or the account given. */
 type Stage = "start" | "shown" | "authorized";
@@ -48,8 +52,20 @@ type Stage = "start" | "shown" | "authorized";
 const decode = Schema.decodeUnknownResult(Authorizing);
 
 const decodeFailure = Schema.decodeUnknownResult(
-  Schema.Union([NotAuthorized, AccountsUnavailable]),
+  Schema.Union([NotAuthorized, AccountsUnavailable, AppRefused]),
 );
+
+/** A failure made again from its site and reason alone, so nothing an adapter hung on it gets past. */
+const remade = (failure: Refusal): Refusal => {
+  switch (failure._tag) {
+    case "NotAuthorized":
+      return new NotAuthorized({ site: failure.site, reason: failure.reason });
+    case "AccountsUnavailable":
+      return new AccountsUnavailable({ site: failure.site, reason: failure.reason });
+    case "AppRefused":
+      return new AppRefused({ site: failure.site, reason: failure.reason });
+  }
+};
 
 /** A bug in the adapter: the stream dies, with the fault and never the value, which may hold what no span or error may. */
 const fault = (site: Site, what: string): Effect.Effect<never> =>
@@ -105,7 +121,7 @@ const refused = (
   site: Site,
   stage: Ref.Ref<Stage>,
   error: unknown,
-): Effect.Effect<never, NotAuthorized | AccountsUnavailable> =>
+): Effect.Effect<never, Refusal> =>
   Effect.gen(function* () {
     if ((yield* Ref.get(stage)) === "authorized") {
       return yield* fault(site, "failed after an authorized");
@@ -114,7 +130,7 @@ const refused = (
     const made = decodeFailure(error);
 
     if (Result.isFailure(made)) {
-      return yield* fault(site, "failed with no NotAuthorized and no AccountsUnavailable");
+      return yield* fault(site, "failed with no NotAuthorized, AccountsUnavailable or AppRefused");
     }
 
     const failure = made.success;
@@ -125,9 +141,7 @@ const refused = (
 
     yield* Effect.annotateCurrentSpan({ "kalfa.identity.answer": failure.reason });
 
-    return yield* failure._tag === "NotAuthorized"
-      ? new NotAuthorized({ site: failure.site, reason: failure.reason })
-      : new AccountsUnavailable({ site: failure.site, reason: failure.reason });
+    return yield* Effect.fail(remade(failure));
   });
 
 /**
@@ -138,7 +152,7 @@ const stopped = (
   site: Site,
   stage: Ref.Ref<Stage>,
   cause: Cause.Cause<unknown>,
-): Effect.Effect<never, NotAuthorized | AccountsUnavailable> => {
+): Effect.Effect<never, Refusal> => {
   if (Cause.hasDies(cause)) {
     return fault(site, "died");
   }
@@ -168,7 +182,7 @@ export class Accounts extends Context.Service<
   Accounts,
   {
     readonly site: Site;
-    /** Show, then authorized, then the end; or `NotAuthorized` or `AccountsUnavailable`. No value holds a token. */
+    /** Show, then authorized, then the end; or `NotAuthorized`, `AccountsUnavailable` or `AppRefused`. No value holds a token. */
     readonly authorize: Authorize;
   }
 >()("@kalfa/identity/Accounts") {

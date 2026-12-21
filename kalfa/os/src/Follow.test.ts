@@ -6,8 +6,8 @@ import { Effect, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
 import { delayed, picture, reader, released, requests } from "./Follow.test-support.ts";
+import { Script } from "./index.ts";
 import { delivery } from "./node.test-support.ts";
-import { Script } from "./Script.ts";
 import { message, review, send, setup, stream, success } from "./ScriptOrder.test-support.ts";
 import { id, read } from "./Send.test-support.ts";
 import { depth, draws } from "./Tree.test-support.ts";
