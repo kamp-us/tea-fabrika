@@ -33,6 +33,11 @@ _Avoid_: deleted user, gone author, no author, unknown, anonymous, null
 The name a host knows a repository by, such as `kamp-us/tea-fabrika`.
 _Avoid_: slug, full name, owner/repo
 
+**Repository id**:
+The host's own number for a repository. It stays the same when the repository is renamed or moved, where the
+repository path changes. An access grant keeps it when the host names it.
+_Avoid_: node id, repository number, slug
+
 ### Change requests
 
 **Change request**:

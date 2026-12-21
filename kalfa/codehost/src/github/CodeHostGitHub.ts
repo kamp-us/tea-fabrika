@@ -566,14 +566,18 @@ type TokenAnswer = typeof Answer.Type;
 /**
  * The repositories a token opens, as GitHub wrote them. No list is `"all"` only when GitHub says so. One name that is the asked path
  * but for letter case is `HostRefused` `letter_case`: GitHub finds a repository in any case, and Code hosting's paths are exact text.
+ * With exactly one repository listed, its GitHub id goes beside it.
  */
 const repositoriesOf = (
   asked: RepositoryPath,
   answer: TokenAnswer,
-): Effect.Effect<AccessGrant.Answer["repositories"], HostRefused | HostUnreadable> => {
+): Effect.Effect<
+  Pick<AccessGrant.Answer, "repositories" | "repositoryId">,
+  HostRefused | HostUnreadable
+> => {
   if (answer.repositories === undefined) {
     return answer.repository_selection === "all"
-      ? Effect.succeed("all")
+      ? Effect.succeed({ repositories: "all" })
       : Effect.fail(new HostUnreadable({}));
   }
 
@@ -589,7 +593,14 @@ const repositoriesOf = (
     return refuse("letter_case");
   }
 
-  return Schema.decodeUnknownEffect(Schema.Array(RepositoryPath))(names).pipe(
+  // GitHub's own number goes with the one repository the answer lists; with two or more, the core refuses the grant anyway.
+  const ids = answer.repositories.map((each) => each.id);
+  return Schema.decodeUnknownEffect(
+    Schema.Struct({
+      repositories: Schema.Array(RepositoryPath),
+      repositoryId: Schema.optionalKey(AccessGrant.RepositoryId),
+    }),
+  )({ repositories: names, ...(ids.length === 1 ? { repositoryId: ids[0] } : {}) }).pipe(
     Effect.mapError((cause) => new HostUnreadable({ cause: Redacted.make(cause) })),
   );
 };
@@ -700,7 +711,7 @@ const give =
           const actions = yield* Effect.fromOption(opened(answer.permissions)).pipe(
             Effect.mapError(() => new HostUnreadable({})),
           );
-          const repositories = yield* repositoriesOf(asked.repository, answer);
+          const listed = yield* repositoriesOf(asked.repository, answer);
           // A JWT reaches only the App's own routes, so the bot is read with the token just given.
           const bot = yield* GitHub.call(
             User,
@@ -714,7 +725,7 @@ const give =
 
           return {
             account,
-            repositories,
+            ...listed,
             actions,
             expires: answer.expires_at,
             secret: answer.token,
