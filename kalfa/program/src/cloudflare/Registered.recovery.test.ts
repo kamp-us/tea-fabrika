@@ -14,7 +14,16 @@ it.effect.prop(
   cases,
   (draw) =>
     Effect.gen(function* () {
-      for (const stage of ["hold", "room", "before", "due", "publishing", "checking"] as const)
+      for (const stage of [
+        "append",
+        "lost",
+        "hold",
+        "room",
+        "before",
+        "due",
+        "publishing",
+        "checking",
+      ] as const)
         for (const signal of [undefined, "kill"] as const) {
           const policy =
             stage === "hold" || stage === "room"
@@ -33,7 +42,7 @@ it.effect.prop(
           const child = starts[0]!;
           yield* w.act(w.child, child.id, "die", Effect.die(new Error("interrupted")));
           expect(yield* w.count(w.child, "exited")).toHaveLength(1);
-          if (stage === "due" || stage === "publishing" || stage === "checking")
+          if (stage !== "hold" && stage !== "room" && stage !== "before")
             yield* TestClock.adjust(draw.n + 1);
           if (stage === "publishing") {
             w.faults.before = "started";
@@ -61,7 +70,21 @@ it.effect.prop(
               ends.push("done");
             }),
           );
-          if (stage === "checking") {
+          if (stage === "append" || stage === "lost") {
+            // Deliver the parent stop between the final read and the successor append.
+            w.actions.set("die", Effect.void);
+            w.fault.beforeStart = async () => {
+              if (stage === "lost") w.faults.after = "stopping";
+              await Effect.runPromise(stop);
+              w.faults.after = "";
+              w.faults.offline = false;
+            };
+            yield* w.wake(child.id);
+            expect(w.fault.beforeStart).toBeUndefined();
+            expect(yield* w.count(w.child, "started"), signal ?? "stop").toHaveLength(1);
+            expect(w.inputs.filter((i) => i.message === "die")).toHaveLength(1);
+            if (stage === "lost") expect(yield* w.count(w.child, "stopping")).toHaveLength(1);
+          } else if (stage === "checking") {
             w.fault.stream = "journal/" + w.child + "#" + child.id;
             w.fault.beforeRead = async () => {
               await Effect.runPromise(stop);

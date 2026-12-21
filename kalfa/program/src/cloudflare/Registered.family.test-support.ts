@@ -106,6 +106,7 @@ export const family = Effect.fnUntraced(function* (
   ];
   const fault: {
     reply: string;
+    beforeStart?: (() => Promise<void>) | undefined;
     beforeRead?: (() => Promise<void>) | undefined;
     stream: string;
     cut: boolean;
@@ -114,6 +115,11 @@ export const family = Effect.fnUntraced(function* (
   const boundary: typeof f.boundary = {
     ...f.boundary,
     append: async (call) => {
+      if (call.type === "started" && fault.beforeStart) {
+        const run = fault.beforeStart;
+        fault.beforeStart = undefined;
+        await run();
+      }
       const reply = await f.boundary.append(call);
       if (
         fault.answer &&
