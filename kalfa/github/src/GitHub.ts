@@ -249,6 +249,11 @@ export interface Reply {
   readonly status: number;
   readonly headers: Readonly<Record<string, string>>;
   readonly body: string;
+  /**
+   * There only when GitHub answered `304 Not Modified` and the live client gave the answer it remembered: the status and body
+   * are the remembered ones, and the headers the remembered ones freshened by the 304's.
+   */
+  readonly remembered?: true;
 }
 
 /**
@@ -649,7 +654,11 @@ const read = Effect.fnUntraced(function* (op: AnyRoute, request: Request) {
   const github = yield* GitHub;
   const reply = yield* github.send(request);
 
-  yield* Effect.annotateCurrentSpan({ "http.response.status_code": reply.status });
+  yield* Effect.annotateCurrentSpan(
+    reply.remembered === true
+      ? { "http.response.status_code": 304, "kalfa.github.remembered_answer": true }
+      : { "http.response.status_code": reply.status },
+  );
 
   if (reply.status >= 200 && reply.status < 300) {
     if (op.successStatus !== undefined && reply.status !== op.successStatus) {

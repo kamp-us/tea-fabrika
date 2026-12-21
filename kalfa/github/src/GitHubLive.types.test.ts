@@ -14,14 +14,17 @@ import * as GitHubSettings from "./Settings.ts";
 // needs line fails; type `redirects` as `number`, and the values line fails. Widened in 1949 to `longestWait`: leave it out of `Values`,
 // and the values line fails; type it as `string`, and its plain-text line compiles. Widened in 3217 to `Login.Injected`: drop it
 // from `Failure`'s `never` branch, and its `never` line fails; give `Injected` an optional `token`, and its `@ts-expect-error` is
-// unused.
+// unused. Widened in 1947 to `rememberedAnswers`: leave it out of `Values`, and the values line fails; drop its brand, and its
+// plain-number line compiles.
 const liveTypes = () => {
   const apiUrl = Schema.decodeUnknownSync(GitHubSettings.ApiUrl)("https://api.github.com");
   const pollInterval = Schema.decodeUnknownSync(GitHubSettings.PollInterval)("30 seconds");
   const redirects = Schema.decodeUnknownSync(GitHubSettings.Redirects)(20);
   const longestWait = Schema.decodeUnknownSync(GitHubSettings.LongestWait)("15 minutes");
 
-  const settings = { apiUrl, pollInterval, redirects, longestWait };
+  const rememberedAnswers = Schema.decodeUnknownSync(GitHubSettings.RememberedAnswers)(500);
+
+  const settings = { apiUrl, pollInterval, redirects, longestWait, rememberedAnswers };
   const login = new GitHub.Login.Token({ token: Redacted.make("ghp_x") });
 
   const layer = GitHubLive.layer({ login, settings });
@@ -89,11 +92,21 @@ const liveTypes = () => {
     settings: { ...settings, longestWait: "15 minutes" },
   });
 
+  // @ts-expect-error nor is a plain number a bound the setting checked
+  const plainBound = GitHubLive.layer({ login, settings: { ...settings, rememberedAnswers: 500 } });
+
   // A token is held as a `Redacted`, so a plain text is no login.
   // @ts-expect-error a plain text is no Redacted
   const plainToken = new GitHub.Login.Token({ token: "ghp_x" });
 
-  expectTypeOf([plainAddress, plainLength, plainLimit, plainWait, plainToken]).toBeArray();
+  expectTypeOf([
+    plainAddress,
+    plainLength,
+    plainLimit,
+    plainWait,
+    plainBound,
+    plainToken,
+  ]).toBeArray();
   expectTypeOf(login.token).toEqualTypeOf<Redacted.Redacted<string>>();
   expectTypeOf(login).toExtend<GitHub.Login.Login>();
 
@@ -102,6 +115,7 @@ const liveTypes = () => {
     readonly pollInterval: typeof GitHubSettings.PollInterval.Type;
     readonly redirects: typeof GitHubSettings.Redirects.Type;
     readonly longestWait: typeof GitHubSettings.LongestWait.Type;
+    readonly rememberedAnswers: number & Brand.Brand<"@kalfa/github/RememberedAnswers">;
   }>();
 };
 

@@ -58,6 +58,14 @@ A kind of message a program accepts. A callable program can set its input with `
 declaration names each input and its body schema. A message waits in the inbox stream until a step takes it.
 _Avoid_: Event stream, mailbox (the inbox stream's job)
 
+**MCP tool**:
+An ordinary input offered to a harness under its name, or the operation that reads the latest output.
+_Avoid_: Opened input, agent command, Tool (a program's own outside work)
+
+**Not listable** (`NotListable`):
+A tool cannot be described to a harness before a session opens.
+_Avoid_: Permission denial, refused call
+
 **Message**:
 One value that comes from the input stream.
 _Avoid_: Msg, event, command, letter

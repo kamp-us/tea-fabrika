@@ -14,6 +14,7 @@ import {
   Layer,
   Option,
   Path,
+  Predicate,
   Result,
   Schema,
   SchemaIssue,
@@ -681,4 +682,80 @@ it.effect.prop(
       }
     }),
   { arbitrary: { seed: SEED, runs: 20 } },
+);
+
+// R11 (ticket 1947). Plants: leave remembered-answers out of `all` (every row reads undefined); drop the check, `Schema.Number`
+// (the refusals start); change the default (the empty start reads it) or the name (the file and environment rows read 500).
+it.effect.prop(
+  "R11 github.remembered-answers is read through the real settings group: default 500, a whole number from 0 up from a file or the environment, the environment over the file, and each other value refused at its place",
+  {
+    draw: Arbitrary.all({ positive: between(1, 100000), pad: between(0, 10), marker: word }),
+  },
+  ({ draw }) =>
+    Effect.gen(function* () {
+      const file = (value: string) => ({
+        [REPO_FILE]: `${"# note\n".repeat(draw.pad)}[github]\nremembered-answers = ${value}\n`,
+      });
+      const remembered = (exit: Exit.Exit<unknown, unknown>) => {
+        const value = Exit.isSuccess(exit) ? exit.value : undefined;
+
+        return Predicate.hasProperty(value, "rememberedAnswers")
+          ? value.rememberedAnswers
+          : undefined;
+      };
+      const env = (value: string) => ({ DEMO_GITHUB_REMEMBERED_ANSWERS: value });
+
+      expect(remembered(yield* started({}, {})), "the default").toBe(500);
+      expect(remembered(yield* started(file(String(draw.positive)), {}))).toBe(draw.positive);
+      expect(remembered(yield* started({}, env(String(draw.positive))))).toBe(draw.positive);
+      expect(remembered(yield* started({}, env("0")))).toBe(0);
+      expect(
+        remembered(yield* started(file(String(draw.positive)), env("0"))),
+        "the environment over the file",
+      ).toBe(0);
+
+      const editors = (["repo", "user"] as const).map((kind) =>
+        editorFor(SettingGroup.jsonSchema(group, kind)),
+      );
+
+      for (const [value, accepted] of [
+        [0, true],
+        [draw.positive, true],
+        [Number.MAX_SAFE_INTEGER, true],
+        [-1, false],
+        [-draw.positive, false],
+        [1.5, false],
+        [draw.positive + 0.5, false],
+        [2 ** 53, false],
+        ["many", false],
+        [draw.marker, false],
+      ] as const) {
+        const exit = yield* started(file(JSON.stringify(value)), {});
+
+        expect(Exit.isSuccess(exit), `file: ${value}`).toBe(accepted);
+
+        if (Exit.isFailure(exit)) {
+          expect(Option.getOrUndefined(Cause.findErrorOption(exit.cause))).toMatchObject({
+            reason: "invalid",
+            place: { _tag: "repo", path: ".demo/demo.toml", line: draw.pad + 2 },
+          });
+        }
+
+        if (typeof value === "number") {
+          expect(Exit.isSuccess(yield* started({}, env(String(value)))), `env: ${value}`).toBe(
+            accepted,
+          );
+        }
+
+        for (const editor of editors) {
+          expect(
+            editorAccepts(editor, { github: { "remembered-answers": value } }),
+            String(value),
+          ).toBe(accepted);
+        }
+      }
+
+      expect(Exit.isSuccess(yield* started({}, env("many"))), "env: many").toBe(false);
+    }),
+  { arbitrary: { seed: SEED, runs: 30 } },
 );
