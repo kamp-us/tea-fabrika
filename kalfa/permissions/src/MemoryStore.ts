@@ -7,8 +7,9 @@
  * refuses what a real store's admission would refuse (decision 1881): a relation the object's type does not declare, a subject of a type the relation does
  * not list, a malformed reference, and two holders of a one-relation on one object. The same fact twice is kept once. Its reads never fail.
  */
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Ref } from "effect";
 
+import { change, first, type State } from "./internal/change.ts";
 import { recall } from "./internal/declare.ts";
 import { Relationships } from "./internal/walk.ts";
 import type { Model, Types } from "./Model.ts";
@@ -31,5 +32,23 @@ export const layer = <T extends Types>(
 
   const kept = Relationships.make(model.name, declared, relationships);
 
-  return Layer.succeed(RelationshipStore, RelationshipStore.of({ read: Effect.succeed(kept) }));
+  return Layer.effect(
+    RelationshipStore,
+    Effect.gen(function* () {
+      const state = yield* Ref.make<State>({ kept, first: new Map() });
+      return RelationshipStore.of({
+        read: Effect.map(Ref.get(state), (current) => current.kept),
+        change: (proof, request) =>
+          Effect.flatMap(
+            Ref.modify(state, (current) => change(model, declared, current, proof, request)),
+            Effect.fromResult,
+          ),
+        first: (fact) =>
+          Effect.flatMap(
+            Ref.modify(state, (current) => first(model, declared, current, fact)),
+            Effect.fromResult,
+          ),
+      });
+    }),
+  );
 };

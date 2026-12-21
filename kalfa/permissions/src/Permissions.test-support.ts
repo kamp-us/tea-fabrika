@@ -1085,6 +1085,8 @@ export const failingStore = (
   reads: Reads = { count: 0 },
 ): Layer.Layer<RelationshipStore> =>
   Layer.succeed(RelationshipStore, {
+    change: () => Effect.fail(new PermissionsUnavailable({ reason })),
+    first: () => Effect.fail(new PermissionsUnavailable({ reason })),
     read: Effect.suspend(() => {
       reads.count += 1;
 

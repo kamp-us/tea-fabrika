@@ -151,6 +151,7 @@ it.effect.prop(
               : step.pipe(klass.guard(subject, object));
           const { exit, spans } = yield* traced(program).pipe(
             Effect.provideService(RelationshipStore, {
+              ...store,
               read: Effect.suspend(() => {
                 reads++;
                 return store.read;

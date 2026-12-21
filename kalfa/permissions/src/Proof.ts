@@ -32,21 +32,24 @@ interface Fields {
 }
 
 /** Each proof `mint` made, with the class that made it. */
-const minted = new WeakMap<object, object>();
+const minted = new WeakMap<object, { readonly seal: object; readonly model: object }>();
 
 /** Makes the proof of `seal`, the class whose check passed: frozen, and kept with that class. */
-export function mint<P>(seal: object, fields: Fields): Proof<P>;
-export function mint(seal: object, fields: Fields): Fields {
+export function mint<P>(seal: object, model: object, fields: Fields): Proof<P>;
+export function mint(seal: object, model: object, fields: Fields): Fields {
   const proof = Object.freeze({
     subject: fields.subject,
     permission: fields.permission,
     object: fields.object,
   });
 
-  minted.set(proof, seal);
+  minted.set(proof, { seal, model });
 
   return proof;
 }
 
 /** The class that made this value as a proof, or undefined for a value `mint` never made. */
-export const sealed = (value: object): object | undefined => minted.get(value);
+export const sealed = (value: object): object | undefined => minted.get(value)?.seal;
+
+/** The exact model the check used. Copies and literals have no entry. */
+export const checkedModel = (value: object): object | undefined => minted.get(value)?.model;
