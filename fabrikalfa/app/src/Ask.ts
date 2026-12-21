@@ -84,6 +84,20 @@ const variableAnswer = (reply: RepositoryVariable.Response) =>
 const grantAnswer = (code: number, records: ReadonlyArray<Record>) =>
   HttpServerResponse.jsonUnsafe(encodeAnswer({ records }), { status: code });
 
+/** The answer of a bot write: its records, and why when the gate refused its start. */
+const writeAnswer = (
+  reply:
+    | { readonly code: number; readonly records: ReadonlyArray<Record> }
+    | {
+        readonly code: 409;
+        readonly records: ReadonlyArray<Record>;
+        readonly refused: BotWrite.Refusal;
+      },
+) =>
+  "refused" in reply
+    ? HttpServerResponse.jsonUnsafe(encodeRefused(reply), { status: reply.code })
+    : grantAnswer(reply.code, reply.records);
+
 /** The answer of an outcome: its status, and its records as JSON. */
 const answer = (outcome: Grant.Outcome) =>
   Grant.Outcome.$match(outcome, {
@@ -91,12 +105,9 @@ const answer = (outcome: Grant.Outcome) =>
     Refused: ({ records }) => grantAnswer(403, records),
     Failed: ({ why, records }) => grantAnswer(why.reason === "key_missing" ? 503 : 502, records),
     Variable: ({ reply }) => variableAnswer(reply),
-    Comment: ({ reply }) => grantAnswer(reply.code, reply.records),
-    ChangeRequest: ({ reply }) =>
-      reply.code === 409
-        ? HttpServerResponse.jsonUnsafe(encodeRefused(reply), { status: 409 })
-        : grantAnswer(reply.code, reply.records),
-    Commit: ({ reply }) => grantAnswer(reply.code, reply.records),
+    Comment: ({ reply }) => writeAnswer(reply),
+    ChangeRequest: ({ reply }) => writeAnswer(reply),
+    Commit: ({ reply }) => writeAnswer(reply),
   });
 
 /**

@@ -54,11 +54,11 @@ A ledger fact about an ask that reached the repository variable write step.
 _Avoid_: token log, config dump
 
 **Comment write record**:
-A ledger fact about an attempt to post an issue comment. It names the issue and holds the comment link or the reason the attempt failed.
+A ledger fact about an attempt to post an issue comment, kept on the issue's **target** stream after its **write start**. It names the issue and holds the comment link or the reason the attempt failed.
 _Avoid_: comment body, audit event
 
 **Commit write record**:
-A ledger fact for an ask that reached the host commit writer. It names the branch and requested old commit, and records the new commit or the reason the write failed.
+A ledger fact for an ask that reached the host commit writer, kept on the branch's **target** stream after its **write start**. It names the branch and requested old commit, and records the new commit or the reason the write failed.
 _Avoid_: author log, audit event
 
 **Bot write**:

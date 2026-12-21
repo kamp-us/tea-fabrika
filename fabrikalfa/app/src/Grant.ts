@@ -504,15 +504,33 @@ const run = (
             Effect.map((reply) => Outcome.Variable({ reply })),
           ),
         CommentOnIssue: (comment) =>
-          Comment.post(comment, fields, records).pipe(
-            Effect.provide(CodeHostGitHub.granted(given.success, settings)),
-            Effect.map((reply) => Outcome.Comment({ reply })),
-          ),
+          Option.match(repository, {
+            onNone: () =>
+              Effect.succeed(
+                Outcome.Comment({ reply: { code: 409, records, refused: "other_repository" } }),
+              ),
+            onSome: (named) =>
+              Comment.post(
+                comment,
+                { ...fields, repository: named },
+                records,
+                CodeHostGitHub.granted(given.success, settings),
+              ).pipe(Effect.map((reply) => Outcome.Comment({ reply }))),
+          }),
         CommitOnBranch: (commit) =>
-          CommitWrite.run(commit, fields, records).pipe(
-            Effect.provide(CodeHostGitHub.granted(given.success, settings)),
-            Effect.map((reply) => Outcome.Commit({ reply })),
-          ),
+          Option.match(repository, {
+            onNone: () =>
+              Effect.succeed(
+                Outcome.Commit({ reply: { code: 409, records, refused: "other_repository" } }),
+              ),
+            onSome: (named) =>
+              CommitWrite.run(
+                commit,
+                { ...fields, repository: named },
+                records,
+                CodeHostGitHub.granted(given.success, settings),
+              ).pipe(Effect.map((reply) => Outcome.Commit({ reply }))),
+          }),
       });
     });
 
