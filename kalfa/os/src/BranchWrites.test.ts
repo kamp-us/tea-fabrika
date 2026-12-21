@@ -1,6 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import { HostCommit } from "@kalfa/codehost";
 import * as Ref from "@kalfa/git/Ref";
+import { Path } from "@kalfa/git/Tree";
 import { BadEntry, EntryId } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
 import { Effect, HashMap, Option, Result } from "effect";
@@ -100,17 +101,23 @@ it.effect.prop(
   (draw) =>
     Effect.gen(function* () {
       const f = yield* lab(draw);
-      const block = Effect.gen(function* () {
-        const b = f.binding();
-        expect(yield* Effect.flip(f.run(f.ask, b))).toMatchObject(denied);
-        expect((yield* f.rows).at(-1)?.body).toMatchObject({
-          attempt: b.attempt,
-          sender: "denied",
-          push: "skipped",
-        });
+      const block = Effect.fnUntraced(function* (reason: "membership" | "use") {
+        for (const senders of [f.senders, [f.guest, f.host] as const]) {
+          const b = { ...f.binding(), senders };
+          const failure = yield* Effect.flip(f.run(f.ask, b));
+          expect(failure).toMatchObject(denied);
+          expect(failure).not.toHaveProperty("failed");
+          expect((yield* f.rows).at(-1)?.body).toMatchObject({
+            attempt: b.attempt,
+            sender: "denied",
+            failed: { _tag: "human", id: f.member },
+            reason,
+            push: "skipped",
+          });
+        }
       });
       yield* f.grant(f.room, "user", f.them, "Delete");
-      yield* block;
+      yield* block("use");
       yield* f.grant(f.room, "user");
       const broken = wrap(f.runner, (tx) => ({
         ...tx,
@@ -121,7 +128,7 @@ it.effect.prop(
         reason: "unavailable",
       });
       yield* f.revoke;
-      yield* block;
+      yield* block("membership");
       expect(f.calls).toEqual([]);
     }),
   depth,
@@ -307,15 +314,29 @@ it.effect.prop(
         const on = new operation({ branch: target, parent });
         const content = Uint8Array.from([...draw.bytes, f.writes.length]);
         const expected = content.slice();
-        const input = { ...ask, on, changes: new Map([[f.path, content]]) };
+        const shared = new Uint8Array(new SharedArrayBuffer(content.length));
+        shared.set(content);
+        const second = Path.make(f.path + "-shared");
+        const input = {
+          ...ask,
+          on,
+          changes: new Map<Path, Uint8Array>([
+            [f.path, content],
+            [second, shared],
+          ]),
+        };
         const log = wrap(f.runner, (tx) => {
           input.on = new HostCommit.NewBranch({ branch: branch("main"), parent: f.winner });
           input.message = "changed";
           input.changes.clear();
           content.fill(255);
+          shared.fill(255);
           return tx;
         });
-        const made = yield* f.run(input, f.binding(), log);
+        const pending = f.run(input, f.binding(), log);
+        content.fill(254);
+        shared.fill(254);
+        const made = yield* pending;
         expect(f.calls.splice(0)).toEqual(published);
         const store = yield* f.store;
         expect(HashMap.getUnsafe(store.branches, target)).toBe(made);
@@ -323,6 +344,7 @@ it.effect.prop(
         expect(commit.parents).toEqual([parent]);
         expect(commit.message).toBe(ask.message);
         expect(commit.files.get(f.path)?.bytes).toEqual(expected);
+        expect(commit.files.get(second)?.bytes).toEqual(expected);
         expect(f.writes.at(-1)?.attributes).toMatchObject({
           "kalfa.codehost.repository": repository,
           "vcs.ref.head.name": target,
