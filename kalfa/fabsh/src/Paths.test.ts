@@ -1746,3 +1746,196 @@ ${shared ? "" : "@right: sent -> ordinary\n@right: closed -> ordinary"}
     expect(checked.worstCase).toEqual(known(shared ? 1 : 2));
   }
 });
+
+it.prop(
+  "F6 listeners sharing an actor cannot choose different final answers",
+  { size: count, name: identifier },
+  ({ size, name }) => {
+    const native = Program.make("reply", { ...blank, events: finalChild().declaration.events });
+    const { paths } = success(
+      inspectScript({
+        ...file(
+          `from . use sink
+use @${name}
+sink as worker
+@${name}: sent -> @worker.edit${passNotes} max ${size} then -> ordinary
+@${name}: closed -> @worker.edit${passNotes} max ${size} then -> ordinary`,
+          [selection(sink)],
+        ),
+        actors: new Map([[name, selection(native)]]),
+      }),
+    );
+    const bindings = new Map([[name, actor(1)]]);
+    const counts = savedCounts([size, 0]);
+    for (const same of either) {
+      for (const match of either) {
+        const existing = [
+          {
+            paths,
+            bindings: new Map([[name, actor(same ? 1 : 2)]]),
+            counts: savedCounts(match ? [size, 0] : [0, size]),
+          },
+        ];
+        expect(success(checkPaths(paths, { bindings, counts, existing })).worstCase).toEqual(
+          same && !match ? { _tag: "unknown" } : known(2),
+        );
+      }
+    }
+  },
+  checks,
+);
+
+it.prop(
+  "F6 listeners sharing final actors cannot both take incompatible last turns",
+  { size: count, reverse: Schema.Boolean },
+  ({ size, reverse }) => {
+    const native = Program.make("reply", { ...blank, events: finalChild().declaration.events });
+    const listener = (early: string, last: string) => {
+      const lines = Array.from({ length: size }, () => sendLine(early + ": sent", 1));
+      lines.push(sendLine(last + ": sent", 1));
+      if (reverse) lines.reverse();
+      return success(
+        inspectScript({
+          ...file(
+            `from . use sink
+use @left
+use @right
+outputs finished {}
+sink as worker
+${sendsToWorker(lines, (event) => event)}
+@${last}: sent -> finished!`,
+            [selection(sink)],
+          ),
+          actors: new Map([
+            ["left", selection(native)],
+            ["right", selection(native)],
+          ]),
+        }),
+      ).paths;
+    };
+    const paths = listener("left", "right");
+    const peer = listener("right", "left");
+    const bindings = new Map([
+      ["left", actor(1)],
+      ["right", actor(2)],
+    ]);
+    for (const same of either) {
+      const existing = [
+        {
+          paths: peer,
+          bindings: same
+            ? bindings
+            : new Map([
+                ["left", actor(3)],
+                ["right", actor(4)],
+              ]),
+        },
+      ];
+      expect(success(checkPaths(paths, { bindings, existing })).worstCase).toEqual(
+        same ? { _tag: "unknown" } : known(2 * (size + 1)),
+      );
+    }
+  },
+  checks,
+);
+
+it.prop(
+  "F6 a competing answer cannot supply an independent child's required refill",
+  { size: count, reverse: Schema.Boolean },
+  ({ size, reverse }) => {
+    for (const same of either) {
+      const reply = same ? clocks[0]! : "clock: closed";
+      const group = [
+        sendLine(closed, 1, clocks[0]),
+        ...Array.from({ length: size }, () => sendLine(reply, 1)),
+      ];
+      const lines = reverse ? group.toReversed() : group;
+      const saved = reverse
+        ? [...Array<number>(size).fill(1), 0]
+        : [0, ...Array<number>(size).fill(1)];
+      const { checked } = answerScript(finalChild(), false, [], lines);
+      const expected = same ? known(size + 1) : { _tag: "unknown" };
+      expect(answerTrace(false, [], lines, saved)).toEqual(known(same ? size + 1 : size));
+      expect(success(checkPaths(checked.paths, { counts: savedCounts(saved) })).worstCase).toEqual(
+        expected,
+      );
+    }
+  },
+  checks,
+);
+
+it.prop(
+  "F6 branching final refill cycles stay unknown when one omitted dependency cannot free the rest",
+  { size: count, reverse: Schema.Boolean },
+  ({ size, reverse }) => {
+    const clock = clocks[0]!;
+    for (const branching of either) {
+      const group = [
+        sendLine(sent, 1, clock),
+        sendLine(closed, 1, sent),
+        sendLine(clock, 1, branching ? sent : closed),
+      ];
+      if (branching) group.push(sendLine(sent, 1, closed));
+      for (let extra = 1; extra < size; extra++) group.push(sendLine(closed, 1, sent));
+      const lines = reverse ? group.toReversed() : group;
+      const saved = lines.map(() => 0);
+      const { checked } = answerScript(finalChild(), false, [], lines);
+      const trace = answerTrace(false, [], lines, saved);
+      expect(trace).toEqual(known(size + 1));
+      expect(success(checkPaths(checked.paths, { counts: savedCounts(saved) })).worstCase).toEqual(
+        branching ? { _tag: "unknown" } : trace,
+      );
+    }
+  },
+  checks,
+);
+
+it.prop(
+  "F6 opposite final refill dependencies from different listeners stay unknown",
+  { size: count, reverse: Schema.Boolean },
+  ({ size, reverse }) => {
+    const native = Program.make("reply", { ...blank, events: finalChild().declaration.events });
+    const listener = (source: string, clock: string) =>
+      success(
+        inspectScript({
+          ...file(
+            `from . use sink
+use @left
+use @right
+sink as worker
+@${source}: sent -> @worker.edit${passNotes} max ${size} per @${clock}: sent then -> ordinary`,
+            [selection(sink)],
+          ),
+          actors: new Map([
+            ["left", selection(native)],
+            ["right", selection(native)],
+          ]),
+        }),
+      ).paths;
+    const paths = listener(reverse ? "right" : "left", reverse ? "left" : "right");
+    const peer = listener(reverse ? "left" : "right", reverse ? "right" : "left");
+    const bindings = new Map([
+      ["left", actor(1)],
+      ["right", actor(2)],
+    ]);
+    const counts = savedCounts([0]);
+    for (const same of either) {
+      const existing = [
+        {
+          paths: peer,
+          counts,
+          bindings: same
+            ? bindings
+            : new Map([
+                ["left", actor(3)],
+                ["right", actor(4)],
+              ]),
+        },
+      ];
+      expect(success(checkPaths(paths, { bindings, counts, existing })).worstCase).toEqual(
+        same ? { _tag: "unknown" } : known(2),
+      );
+    }
+  },
+  checks,
+);
