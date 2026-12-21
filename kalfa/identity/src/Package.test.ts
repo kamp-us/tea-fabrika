@@ -30,6 +30,7 @@ import * as MemoryAccounts from "./MemoryAccounts.ts";
 import * as MemoryLog from "./MemoryLog.ts";
 import * as Project from "./Project.ts";
 import * as SenderFile from "./Sender.ts";
+import * as Sent from "./Sent.ts";
 import * as SheetFile from "./Sheet.ts";
 import * as Signed from "./Signed.ts";
 import * as SignIn from "./SignIn.ts";
@@ -134,12 +135,9 @@ it("P1 scenario: the manifest is a private package whose dependencies are @noble
 
 // P2. Plant: export `internal/ed25519.ts`'s `verifies` from the root; export `internal/held.ts`'s `Held`; export `SignIn`'s `text`; export `internal/accept.ts`'s
 // `text`; export `internal/words.ts`'s `seed` from `Sheet.ts`; leave `MemorySite` out of `/memory`.
-it("P2 scenario: the root entry point exports exactly AccountId, Accounts, AccountsUnavailable, AgentId, AgentName, Authorizing, Change, ChangeRefused, HumanId, IdentityUnavailable, KeyId, Kept, Kind, Membership, MembershipLog, NotAuthorized, OutsideAccount, Project, ProjectId, Revision, RevisionConflict, Sender, Sheet, Signed, SignIn, SignInRefused, Site, UnknownKey and WordsRefused, the very ones their files make, Kept with only Kept and Json, Signed with accept, SignIn with only Challenge, Proof, check, fromBytes and prove, Sheet with only Label, make and signer, the types Agent, Invite, Key, Human, Link and Signer, and nothing from internal/; /memory exports exactly accounts, layer, make and MemorySite, and /test exactly accounts and suite, each the very one its file makes", () => {
+it("P2 scenario: the root entry point exports exactly AccountId, Accounts, AccountsUnavailable, AgentId, AgentName, Authorizing, Change, ChangeRefused, HumanId, IdentityUnavailable, KeyId, Kept, Kind, Membership, MembershipLog, NotAuthorized, OutsideAccount, Project, ProjectId, Revision, RevisionConflict, Sender, Sheet, Signed, SignIn, SignInRefused, Site, UnknownKey, WordsRefused and readOrigin, the very ones their files make, Kept with only Kept and Json, Signed with accept, SignIn with only Challenge, Proof, check, fromBytes and prove, Sheet with only Label, make and signer, the types Agent, Invite, Key, Human, Link and Signer, and nothing from internal/; /memory exports exactly accounts, layer, make and MemorySite, and /test exactly accounts and suite, each the very one its file makes", () => {
   // scenario: the root entry point at head; no generated input says what a module re-exports.
-  expect(
-    Object.keys(Root).toSorted(),
-    "the root exports its twenty-nine names and no other",
-  ).toEqual([
+  expect(Object.keys(Root).toSorted(), "the root exports its thirty names and no other").toEqual([
     "AccountId",
     "Accounts",
     "AccountsUnavailable",
@@ -169,6 +167,7 @@ it("P2 scenario: the root entry point exports exactly AccountId, Accounts, Accou
     "Site",
     "UnknownKey",
     "WordsRefused",
+    "readOrigin",
   ]);
   expect(Root.Accounts, "the port").toBe(AccountsFile.Accounts);
   expect(Root.Authorizing, "what the port gives").toBe(AccountsFile.Authorizing);
@@ -232,6 +231,7 @@ it("P2 scenario: the root entry point exports exactly AccountId, Accounts, Accou
   expect(Root.AgentId, "the agent id").toBe(Ids.AgentId);
   expect(Root.AgentName, "the agent name").toBe(Ids.AgentName);
   expect(Root.Sender, "the sender").toBe(SenderFile.Sender);
+  expect(Root.readOrigin, "the slot reader").toBe(Sent.readOrigin);
   expect(Root.SignInRefused, "the sign-in refusal").toBe(Errors.SignInRefused);
   expect(Root.UnknownKey, "the unknown key").toBe(Errors.UnknownKey);
   expect(Root.SignIn.check, "SignIn.check").toBe(SignIn.check);
@@ -447,6 +447,7 @@ const CORE = [
   "./Membership.ts",
   "./MembershipLog.ts",
   "./Sender.ts",
+  "./Sent.ts",
   "./Signed.ts",
   "./SignIn.ts",
 ];
@@ -475,6 +476,7 @@ it("L1 scenario: the product files import no package of this repository but the 
       "Sheet.ts",
       "Test.ts",
       "Signed.ts",
+      "Sent.ts",
       join("internal", "ed25519.ts"),
       join("internal", "held.ts"),
       join("internal", "words.ts"),

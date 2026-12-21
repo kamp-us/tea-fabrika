@@ -257,3 +257,10 @@ export type {
    */
   Signer,
 } from "./Signed.ts";
+
+/**
+ * Whether Identity's slot is stamped or direct, or none when it is missing or malformed.
+ *
+ * @category destructors
+ */
+export { readOrigin } from "./Sent.ts";
