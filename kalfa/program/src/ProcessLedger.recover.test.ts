@@ -385,6 +385,10 @@ it.effect.prop(
       expect(attempts.map((a) => a.to)).toEqual(owners.flatMap((id) => [id, id]));
       expect(attempts[0]?.key).toBe(attempts[2]?.key);
       expect(jobs.size).toBe(0);
+      const missing = Program.make("job").pipe(Program.inputs(Schema.Int, () => Effect.void));
+      const result = yield* Effect.exit(on(ledger, recover(missing)));
+      expect(Exit.isFailure(result), "a missing tool prevents readiness").toBe(true);
+      for (const name of names) yield* lost(ledger, name);
       available = true;
       const [first, second, foreign] = attempts;
       if (!first || !second || !foreign) return yield* Effect.die("missing requests");
