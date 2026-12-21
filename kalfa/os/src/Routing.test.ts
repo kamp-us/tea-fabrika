@@ -1,8 +1,8 @@
 import { expect, expectTypeOf, it } from "@effect/vitest";
 import { Change, ProjectId } from "@kalfa/identity";
-import { EntryId, type Ledger } from "@kalfa/ledger";
+import { EntryId, type Ledger, Revision } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
-import { Duration, Effect, Fiber, Schema, type Scope } from "effect";
+import { Duration, Effect, Fiber, Schema, type Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
 import { connect } from "./Connection.ts";
@@ -556,8 +556,17 @@ it.effect.prop(
       expect(tries).toBe(1);
       yield* TestClock.adjust("31 millis");
       expect(tries).toBe(2);
+      // Signing can outlast a test clock advance. Wait for the
+      // actual project write before letting the other computer pull its mail.
+      const recorded = (ledger: Ledger["Service"], stream: string) =>
+        Stream.runHead(ledger.follow(stream, Revision.make(0))).pipe(
+          Effect.raceFirst(Fiber.join(worker)),
+        );
+      yield* recorded(f.ledger, "os/forward");
       yield* B.sync(yield* open(b));
+      yield* recorded(f.ledger, "os/completed");
       yield* TestClock.adjust("30 millis");
+      yield* recorded(a.ledger, "os/answers");
       yield* accepted(A);
       expect((yield* mail(b.ledger))[0]?.body).toMatchObject({
         send: { issuer: left.issuer, local: f.local },
