@@ -1,6 +1,6 @@
 // I1 to I6 and IS1: what `Program.init` does when a process starts, checked against the steps' plain model with the init folded as the first message.
-// They run in memory on every pull request: the only journal is memory, and no law starts anything real. Every drawn run applies every class the plan
-// names (see `Init.test-support.ts`), so no run can pass on less.
+// They run on a memory journal on every pull request. Each I1 draw runs in three properties: writing init (b, c, d), quiet init (a, d)
+// and empty input (k). For the other properties, every drawn run applies every class that property names (see `Init.test-support.ts`).
 import { expect, it } from "@effect/vitest";
 import { Cause, Deferred, Effect, Exit, Fiber, Layer, Predicate, Stream } from "effect";
 
@@ -77,27 +77,46 @@ const agree = (
   expect(seen.heard, `${label}: the reporter hears nothing`).toEqual([]);
 };
 
-// I1. Plant: send the init Cmd on every input message, and the once line is red; read the Model and not the buffer inside init, and (b) is red; let
-// `update` in init start from the first value, and (c) is red; emit outputs after init, and the none-after-init line is red; boot init only when a
-// message arrives, and (k) is red.
+// I1 (b, c, d). Plant: read the Model and not the buffer inside init, and (b) is red; let `update` in init start from the first value,
+// and (c) is red; discard init's writes before the first step, and (d) is red.
 it.effect.prop(
-  "I1 property: init runs once, first, and its writes are what the first step reads: for an init that writes and reads and one that writes nothing, init's body runs once before the first step, a read in init sees init's own writes, the outputs, reads and saves follow the plain model with init folded first and no output after it, and with an empty input init still runs once and nothing is shown",
+  "I1 property: writing init runs once before the first step, sees its own writes, and leaves them for later reads",
   { draw: draws },
   ({ draw }) =>
     Effect.gen(function* () {
       const messages = afterInit(draw);
+      const init = busyInit(draw);
+      const record = initRecord();
+      const seen = yield* execute(withInit(init, record), messages);
 
-      for (const [label, init] of [
-        ["an init that writes and reads", busyInit(draw)],
-        ["an init that writes nothing", quietInit()],
-      ] as const) {
-        const record = initRecord();
-        const seen = yield* execute(withInit(init, record), messages);
+      agree(seen, record, foldedWith(init, messages), "an init that writes and reads");
+    }),
+  check(200),
+);
 
-        agree(seen, record, foldedWith(init, messages), label);
-      }
+// I1 (a, d). Plant: skip init or send the init Cmd on every input message, and the once line is red;
+// emit outputs after init, and the none-after-init line is red.
+it.effect.prop(
+  "I1 property: quiet init runs once before the first step even when it writes nothing",
+  { draw: draws },
+  ({ draw }) =>
+    Effect.gen(function* () {
+      const messages = afterInit(draw);
+      const init = quietInit();
+      const record = initRecord();
+      const seen = yield* execute(withInit(init, record), messages);
 
-      // (k) an empty input: init runs, its writes are saved, and nothing is shown
+      agree(seen, record, foldedWith(init, messages), "an init that writes nothing");
+    }),
+  check(200),
+);
+
+// I1 (k). Plant: boot init only when a message arrives, and the once line is red.
+it.effect.prop(
+  "I1 property: empty input still runs init once, saves its writes, and shows nothing",
+  { draw: draws },
+  ({ draw }) =>
+    Effect.gen(function* () {
       const init = busyInit(draw);
       const record = initRecord();
       const none = yield* execute(withInit(init, record), []);
