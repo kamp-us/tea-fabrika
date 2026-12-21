@@ -154,8 +154,69 @@ function questionsOf(script: Script) {
 const input = (key: string, name: string) => key + "/in/" + name;
 const event = (key: string, name: string) => key + "/out/" + name;
 const root = (index: number) => "script/" + index;
-// Bind both the trigger and its refill before comparing two branches.
-// An ending on the next occurrence makes all later occurrences impossible.
+
+// Count occurrences from zero. A fallback can first fire at its remaining
+// count. A primary ending fires immediately or cannot fire until a refill.
+function firstEnding(endings: readonly Route[], fresh: boolean) {
+  let first = Infinity;
+  for (const { limit, otherwise } of endings) {
+    if (!limit) return 0;
+    const n = fresh ? limit.count : limit.remaining;
+    if (otherwise) first = Math.min(first, n);
+    else if (n > 0) return 0;
+  }
+  return first;
+}
+
+// Only counters with the same refill have to start over together. For each
+// other group, delay its ending as long as its own refills permit.
+function lifetime(route: Route, routes: readonly Route[]) {
+  if (unreachable(route)) return;
+  const { source, event, limit, otherwise } = route;
+  const refillKey = (r: Route) => {
+    const refill = r.limit?.refill;
+    return refill ? refill.source + "/" + refill.event : "";
+  };
+  const own = refillKey(route);
+  const groups = new Map<string, Route[]>();
+  for (const r of routes) {
+    if (r.source !== source || r.event !== event || !Target.guards.ending(r.target)) continue;
+    const key = refillKey(r);
+    const group = groups.get(key) ?? [];
+    group.push(r);
+    groups.set(key, group);
+  }
+  const trigger = source + "/" + event;
+  let latest = Infinity;
+  for (const [key, group] of groups) {
+    if (key === own) continue;
+    const now = firstEnding(group, false);
+    const fresh = firstEnding(group, true);
+    const refill = group[0]!.limit?.refill;
+    // A self-refill happens before every match. A separate final event
+    // buys at most one more full interval. Ordinary refills can repeat.
+    if (key === trigger) latest = Math.min(latest, fresh === 0 ? 0 : Infinity);
+    else if (!refill || fresh === 0) latest = Math.min(latest, now);
+    else if (refill.final) latest = Math.min(latest, now + fresh);
+  }
+  const shared = groups.get(own) ?? [];
+  const once = event === "ended" || Schema.resolveAnnotations(route.schema)?.final === true;
+  // The earliest possible match in either interval is enough. Later
+  // matches cannot outlive an ending forced on or before the first one.
+  let status: "last" | undefined;
+  const intervals = !own ? [false] : own === trigger ? [true] : [false, true];
+  for (const fresh of intervals) {
+    const n = limit && (fresh ? limit.count : limit.remaining);
+    if (!otherwise && n === 0) continue;
+    const start = otherwise ? n! : 0;
+    const end = Math.min(latest, firstEnding(shared, fresh));
+    if (start > end || (once && start > 0)) continue;
+    if (start < end) return "live";
+    status = "last";
+  }
+  return status;
+}
+
 function activeRoutes(
   routes: readonly Route[],
   ids: readonly string[],
@@ -171,22 +232,10 @@ function activeRoutes(
     };
     return { ...r, source: slot(r.source), ...(limit ? { limit } : {}) };
   });
-  const forced = (r: Route) => {
-    if (!Target.guards.ending(r.target)) return false;
-    if (!r.limit) return true;
-    return r.otherwise ? !r.limit.refill && r.limit.remaining === 0 : r.limit.remaining > 0;
-  };
-  const last = (r: Route) =>
-    bound.some((s) => s.source === r.source && s.event === r.event && forced(s));
-  const active = bound.filter((r) => {
-    if (unreachable(r)) return false;
-    if (!r.limit) return true;
-    if (!r.otherwise) return r.limit.remaining > 0 || !!r.limit.refill;
-    return (
-      r.limit.remaining === 0 || (!last(r) && Schema.resolveAnnotations(r.schema)?.final !== true)
-    );
+  return bound.flatMap((route) => {
+    const status = lifetime(route, bound);
+    return status ? [{ route, last: status === "last" }] : [];
   });
-  return { active, last };
 }
 
 function expand(connection: Connection, index: number, hops: Hop[], caps: Allowance[]) {
@@ -243,9 +292,9 @@ function expand(connection: Connection, index: number, hops: Hop[], caps: Allowa
       });
     const origin = (source: number, name: string) => event(ids[source]!, name);
     const saved = counts?.filter((c) => c.path.join("/") === path.join("/"));
-    const { active, last } = activeRoutes(paths.routes, ids, saved);
+    const active = activeRoutes(paths.routes, ids, saved);
     const seen: Route[] = [];
-    for (const r of active) {
+    for (const { route: r, last } of active) {
       const earlier = conflict(seen, r);
       if (earlier) clash ??= invalid(r.target.range, [earlier.target.range]);
       seen.push(r);
@@ -259,7 +308,7 @@ function expand(connection: Connection, index: number, hops: Hop[], caps: Allowa
       const sourceOfRefill = refill && origin(refill.source, refill.event);
       // The send is still saved and dispatched. Its reply cannot be
       // heard by an owner that ended while dispatching it.
-      if (r.send && last(r)) continue;
+      if (r.send && last) continue;
       let allowance: Allowance | undefined;
       if (limit && !otherwise) {
         const fallback = paths.routes.find((f) => f.line === line && f.otherwise)!;
@@ -283,7 +332,7 @@ function expand(connection: Connection, index: number, hops: Hop[], caps: Allowa
         to: destination,
         range: target.range,
         question: question(r),
-        terminal: Target.guards.ending(target) || last(r),
+        terminal: last,
         ...(allowance ? { allowance } : {}),
       });
     }
