@@ -1,14 +1,14 @@
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import { Door } from "@kalfa/kernel";
-import { Program } from "@kalfa/program";
+import { Process, Program } from "@kalfa/program";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Option, Schedule, Schema } from "effect";
 
 import { readersOf } from "./Access.ts";
 import { status } from "./Fabsh.test-support.ts";
 import { Script, SendDoor, Tree } from "./index.ts";
-import { delivery, disk, fileOf, seed, waitFor } from "./node.test-support.ts";
+import { delivery, disk, fileOf, seed, started, waitFor } from "./node.test-support.ts";
 import { open } from "./node.ts";
 import { build, native, root, script, version } from "./Pack.test-support.ts";
 import { decide, Input } from "./programs/Flow.ts";
@@ -183,7 +183,7 @@ it.effect.prop(
       const f = yield* setup(draw);
       const declaration = Program.make("worker", {
         args: { ticket: Schema.Int },
-        inputs: {},
+        inputs: { check: Schema.Struct({ commit: Schema.String }).annotate({ actions: [] }) },
         outputs: {},
         events: { passed: Schema.Struct({ ticket: Schema.Int }).annotate({ final: true }) },
         startup: { actions: [] },
@@ -195,7 +195,7 @@ it.effect.prop(
           Effect.sync(() => {
             starts.push(args.ticket);
           }),
-        inputs: {},
+        inputs: { check: () => Effect.void },
       });
       const pack = yield* build([
         native("worker", { declaration, implementation }),
@@ -266,7 +266,74 @@ worker --ticket $ticket as job
         Effect.gen(function* () {
           const reopened = yield* open({ ...options, senders: f.other });
           expect(Option.getOrThrow(yield* reopened.whereis(original.child)).id).toBe(original.id);
+          const { sendDoor } = yield* f.bind(f.other);
+          const binding = {
+            ...plan.children[0]!,
+            to: { name: original.child, id: original.id!, room: f.room, computer: f.computer },
+          };
+          for (const options of [{ local: () => binding }, { top: () => binding }]) {
+            const reply = yield* reopened
+              .fabsh(options)
+              .exec(f.path, "@worker check --commit c1")
+              .pipe(Effect.provideService(SendDoor, sendDoor));
+            expect(reply).toMatchObject({ _tag: "refused", fault: { code: "unknown-actor" } });
+          }
         }).pipe(Effect.provideService(Tree, tree)),
+      );
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  depth,
+);
+
+it.effect.prop(
+  "R7 public flow-prefixed workers remain addressable through local and top bindings on reopen",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw);
+      const file = yield* fileOf;
+      const options = { ...f.installed, file };
+      yield* Effect.scoped(open(options));
+      yield* seed(file, f.ledger);
+      const { door, sendDoor } = yield* f.bind(f.chain);
+      const names = [
+        Process.Name.make("flow/ciworker" + draw.id),
+        Script.childName(f.root, draw.word),
+      ];
+      const bindings = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const host = yield* open(options);
+          return yield* Effect.forEach(names, (name) =>
+            Effect.gen(function* () {
+              const { id } = started(
+                yield* host.start(
+                  { name, room: f.room, id: delivery("public") },
+                  { name, program: f.program, args: { ticket: draw.id }, version: f.release },
+                ),
+              );
+              return {
+                ...f.selected,
+                registration: f.registration,
+                to: { name, id, room: f.room, computer: f.computer },
+              };
+            }),
+          );
+        }).pipe(Effect.provideService(Door, door)),
+      );
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const host = yield* open(options);
+          for (const binding of bindings) {
+            for (const source of [{ local: () => binding }, { top: () => binding }])
+              status(
+                yield* host.fabsh(source).exec(f.path, "@after check --commit c1"),
+                "accepted",
+              );
+          }
+          yield* waitFor(() => f.inputs.length === 4);
+          expect((yield* host.find()).map(({ to }) => to)).toEqual(
+            bindings.flatMap(({ to }) => [to, to]),
+          );
+        }).pipe(Effect.provideService(SendDoor, sendDoor)),
       );
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   depth,
