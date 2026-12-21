@@ -1,0 +1,139 @@
+import type { Fault, Hint, Range, SourceHandle, Text, Token } from "../Syntax.ts";
+import { fault, locate } from "./location.ts";
+
+type At = Pick<Hint, "expected" | "actor" | "room">;
+type CursorToken = Token | { readonly kind: "end"; readonly text: ""; readonly range: Range };
+
+export const isName = (name: string) => /^[A-Za-z0-9_][A-Za-z0-9_-]*$/u.test(name);
+
+export class Refused {
+  readonly fault: Fault;
+
+  constructor(problem: Fault) {
+    this.fault = problem;
+  }
+}
+
+export class Cursor {
+  readonly #tokens: ReadonlyArray<Token>;
+  readonly #end: CursorToken;
+  readonly #position: number | undefined;
+  #index = 0;
+  completion: Hint | undefined;
+  readonly range: (start: number, end: number) => Range;
+
+  constructor(
+    tokens: ReadonlyArray<Token>,
+    length: number,
+    handle?: SourceHandle,
+    position?: number,
+  ) {
+    this.#tokens = tokens.filter(({ kind }) => kind !== "gap" && kind !== "comment");
+    this.#position = position;
+    this.range = locate(handle);
+    this.#end = { kind: "end", text: "", range: this.range(length, length) };
+  }
+
+  peek(ahead = 0): CursorToken {
+    return this.#tokens[this.#index + ahead] ?? this.#end;
+  }
+
+  span(start: Range): Range {
+    return this.range(start.start, this.peek(-1).range.end);
+  }
+
+  at(text: string, ahead = 0): boolean {
+    const token = this.peek(ahead);
+    return (token.kind === "word" || token.kind === "sign") && token.text === text;
+  }
+
+  lineEnd(): boolean {
+    const { kind } = this.peek();
+    return kind === "break" || kind === "end";
+  }
+
+  flag(ahead = 0): boolean {
+    const token = this.peek(ahead);
+    return token.kind === "word" && token.text.startsWith("--");
+  }
+
+  offer(at: At): void {
+    const position = this.#position;
+    if (at.expected === undefined || position === undefined) return;
+    const token = this.peek();
+    const previous = this.peek(-1);
+    if (
+      token.kind !== "end" &&
+      token.kind !== "break" &&
+      token.range.start <= position &&
+      position <= token.range.end
+    ) {
+      this.completion = { range: token.range, ...at };
+    } else if (
+      (this.#index === 0 || previous.range.end < position) &&
+      position <= token.range.start
+    ) {
+      this.completion = { range: this.range(position, position), ...at };
+    }
+  }
+
+  take(at: At = {}): CursorToken {
+    const token = this.peek();
+    this.offer(at);
+    this.#index++;
+    return token;
+  }
+
+  eat(text: string): CursorToken | undefined {
+    return this.at(text) ? this.take({ expected: text }) : undefined;
+  }
+
+  want(text: string, related: ReadonlyArray<Range> = []): CursorToken {
+    return (
+      this.eat(text) ??
+      this.reject("expected", "This part of the line is incomplete.", { expected: text, related })
+    );
+  }
+
+  word(at: At): Text {
+    if (this.peek().kind !== "word") {
+      this.reject("expected", "A word is required here.", at);
+    }
+    const { text, range } = this.take(at);
+    return { text, range };
+  }
+
+  name(prefix = "", at: At = { expected: "name" }): Text {
+    const token = this.peek();
+    if (
+      token.kind !== "word" ||
+      !token.text.startsWith(prefix) ||
+      !isName(token.text.slice(prefix.length))
+    ) {
+      this.reject("name", "Use a name in the form this part of the line requires.", at);
+    }
+    this.take(at);
+    return { text: token.text.slice(prefix.length), range: token.range };
+  }
+
+  reject(
+    code: string,
+    explanation: string,
+    details: Partial<Omit<Fault, "code" | "explanation" | "range">> = {},
+  ): never {
+    const token = this.peek();
+    if (token.kind === "operator") {
+      throw new Refused(
+        token.text.startsWith("//")
+          ? fault(
+              "trailing-comment",
+              "Put the comment on its own line.",
+              this.range(token.range.start, token.range.start + 2),
+            )
+          : fault("operator", "This operator is not part of a fabsh line.", token.range),
+      );
+    }
+    const range = this.lineEnd() ? this.range(token.range.start, token.range.start) : token.range;
+    throw new Refused(fault(code, explanation, range, details));
+  }
+}
