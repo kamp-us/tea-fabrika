@@ -164,6 +164,12 @@ export const store = (book: Ledger["Service"]) => {
       return yield* new NoSession();
     return saved.binding;
   });
+  const admitted = Effect.fnUntraced(function* (origin: Origin, reference: string) {
+    const current = yield* decode(Origin, origin);
+    const saved = yield* issued(reference);
+    if (!Schema.toEquivalence(Origin)(current, saved)) return yield* new NoSession();
+    return yield* binding(current.start, reference);
+  });
   const dispatched = Effect.fnUntraced(function* (reference: string) {
     const row = yield* get("agents/dispatch", EntryId.make(reference), "dispatch", dispatch);
     if (row && row.reference !== reference) return yield* bad(row);
@@ -216,6 +222,7 @@ export const store = (book: Ledger["Service"]) => {
   return {
     issue,
     issued,
+    admitted,
     admissions,
     admit,
     bindControl,
