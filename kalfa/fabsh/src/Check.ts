@@ -12,7 +12,7 @@ import {
   type Field,
 } from "./internal/fields.ts";
 import { fault, locate } from "./internal/location.ts";
-import { read } from "./internal/read.ts";
+import { read, submittedStart } from "./internal/read.ts";
 import {
   Line,
   ProgramWord,
@@ -265,11 +265,15 @@ function argumentsFor(root: Call, choices: Choices): Answer<Payload> {
   }
 }
 
-/** Check a concrete start at its existing location, including a start read from a file. */
-export function checkStart(start: UnnamedStart, choices: Choices): Answer<Step> {
+function checkCall(start: UnnamedStart, choices: Choices): Answer<Step> {
   return Result.flatMap(startCall(start, choices), (call) =>
     Result.map(argumentsFor(call, choices), (args) => step(call, args)),
   );
+}
+
+/** Check a start from a reading after rereading the complete original submission. */
+export function checkStart(start: UnnamedStart, choices: Choices): Answer<Step> {
+  return Result.flatMap(submittedStart(start), (original) => checkCall(original, choices));
 }
 
 function checkInput(
@@ -334,13 +338,13 @@ export function check(
     node,
     {
       start: (start) =>
-        Result.map(checkStart(start, choices), (checked): Checked => ({
+        Result.map(checkCall(start, choices), (checked): Checked => ({
           _tag: "start",
           start: checked,
           ...(start.alias === undefined ? {} : { alias: start.alias.text }),
         })),
       summon: ({ start }) =>
-        Result.map(checkStart(start, choices), (checked): Checked => ({
+        Result.map(checkCall(start, choices), (checked): Checked => ({
           _tag: "summon",
           start: checked,
           ...(start.alias === undefined ? {} : { alias: start.alias.text }),

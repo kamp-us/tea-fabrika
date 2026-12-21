@@ -133,6 +133,7 @@ export class Cursor {
           : fault("operator", "This operator is not part of a fabsh line.", token.range),
       );
     }
+    this.offer(details);
     const range = this.lineEnd() ? this.range(token.range.start, token.range.start) : token.range;
     throw new Refused(fault(code, explanation, range, details));
   }

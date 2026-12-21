@@ -1,10 +1,13 @@
-import { Line } from "../Syntax.ts";
+import { Result } from "effect";
+
+import { Line, Value } from "../Syntax.ts";
 import type {
   Arg,
   Argument,
   ArgSource,
   Cap,
   Entry,
+  Fault,
   From,
   Hint,
   Input,
@@ -18,7 +21,6 @@ import type {
   Target,
   Text,
   UnnamedStart,
-  Value,
 } from "../Syntax.ts";
 import { Cursor, isName, Refused } from "./cursor.ts";
 import { fault, locate } from "./location.ts";
@@ -34,6 +36,7 @@ const count = /^\d+$/u;
 const isActor = (text: string) => text.startsWith("@");
 
 const isEdge = Line.isAnyOf(["edge"]);
+const isStep = Value.isAnyOf(["step"]);
 
 type ReadingEntry = { readonly reading: Reading; readonly completion?: Hint };
 
@@ -86,9 +89,64 @@ function parse(
   return cursor.completion === undefined ? { reading } : { reading, completion: cursor.completion };
 }
 
+interface Submission {
+  readonly source: string;
+  readonly entry: Entry;
+  readonly handle: SourceHandle | undefined;
+  readonly offset: number;
+}
+
+const submissions = new WeakMap<UnnamedStart, Submission>();
+
+function* startsIn(nodes: ReadonlyArray<Line>): Iterable<UnnamedStart> {
+  for (const node of nodes) {
+    const call = Line.matchOrElse(
+      node,
+      {
+        start: (start) => ({ start, args: start.args }),
+        summon: ({ start }) => ({ start, args: start.args }),
+        input: ({ args }) => ({ start: undefined, args }),
+      },
+      () => undefined,
+    );
+    if (call === undefined) continue;
+    if (call.start !== undefined) yield call.start;
+    const pending = [...call.args];
+    while (pending.length > 0) {
+      const argument = pending.pop();
+      if (argument === undefined || !isStep(argument.value)) continue;
+      const { start } = argument.value;
+      yield start;
+      for (const child of start.args) pending.push(child);
+    }
+  }
+}
+
 /** Read the original text, including any faults, with one grammar for every entry. */
-export const read = (source: string, entry: Entry, handle?: SourceHandle): Reading =>
-  parse(source, entry, handle).reading;
+export function read(source: string, entry: Entry, handle?: SourceHandle): Reading {
+  const origin = handle === undefined ? undefined : Object.freeze({ ...handle });
+  const { reading } = parse(source, entry, origin);
+  for (const start of startsIn(reading.nodes)) {
+    submissions.set(start, { source, entry, handle: origin, offset: start.range.start });
+  }
+  return reading;
+}
+
+export function submittedStart(start: UnnamedStart): Result.Result<UnnamedStart, Fault> {
+  const submission = submissions.get(start);
+  if (submission !== undefined) {
+    const { source, entry, handle, offset } = submission;
+    const { reading } = parse(source, entry, handle);
+    const problem = reading.faults[0];
+    if (problem !== undefined) return Result.fail(problem);
+    for (const original of startsIn(reading.nodes)) {
+      if (original.range.start === offset) return Result.succeed(original);
+    }
+  }
+  return Result.fail(
+    fault("unsubmitted-start", "Read the source before checking this start.", start.range),
+  );
+}
 
 /** Ask the grammar what fits at a UTF-16 cursor in the original text. */
 export function hint(source: string, entry: Entry, cursor: number, handle?: SourceHandle): Hint {
@@ -294,27 +352,26 @@ function argumentsOf(cursor: Cursor): ReadonlyArray<Argument> {
   }
 }
 
-function qualified(cursor: Cursor, actor: boolean): { owner: Text; field: Text; range: Range } {
-  const token = cursor.peek();
-  const text = actor ? token.text.slice(1) : token.text;
+function namesAtDot(text: string): { owner: string; field: string } | undefined {
   const dot = text.indexOf(".");
+  if (dot < 1) return undefined;
   const owner = text.slice(0, dot);
   const field = text.slice(dot + 1);
+  return isName(owner) && isName(field) ? { owner, field } : undefined;
+}
+
+function qualified(cursor: Cursor, actor: boolean): { owner: Text; field: Text; range: Range } {
+  const token = cursor.peek();
+  const names = namesAtDot(actor ? token.text.slice(1) : token.text);
   const expected = actor ? "@actor.input" : "name.field";
-  if (
-    token.kind !== "word" ||
-    (actor && !isActor(token.text)) ||
-    dot < 1 ||
-    !isName(owner) ||
-    !isName(field)
-  ) {
+  if (token.kind !== "word" || (actor && !isActor(token.text)) || names === undefined) {
     cursor.reject("qualified-name", "Give two names separated by a dot.", { expected });
   }
   cursor.take({ expected });
-  const separator = token.range.start + dot + Number(actor);
+  const separator = token.range.start + names.owner.length + Number(actor);
   return {
-    owner: { text: owner, range: cursor.range(token.range.start, separator) },
-    field: { text: field, range: cursor.range(separator + 1, token.range.end) },
+    owner: { text: names.owner, range: cursor.range(token.range.start, separator) },
+    field: { text: names.field, range: cursor.range(separator + 1, token.range.end) },
     range: token.range,
   };
 }
@@ -404,10 +461,10 @@ function declaration(cursor: Cursor, kind: "args" | "inputs" | "outputs", start:
   const more = (ahead: number) => {
     if (kind === "args") return cursor.flag(ahead);
     const token = cursor.peek(ahead);
-    if (token.kind !== "word" || !isName(token.text) || reserved.has(token.text)) return false;
+    if (token.kind !== "word" || !isName(token.text)) return false;
     if (kind === "outputs") return cursor.at("{", ahead + 1);
     const next = cursor.peek(ahead + 1);
-    return next.kind === "word" && !next.text.startsWith("--") && next.text.includes(".");
+    return next.kind === "word" && namesAtDot(next.text) !== undefined;
   };
   const items = <A>(item: () => A): ReadonlyArray<A> => {
     const found = [item()];
