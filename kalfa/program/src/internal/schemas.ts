@@ -168,3 +168,10 @@ export const Down = Schema.Union([
 ]);
 
 export type Down = typeof Down.Type;
+
+/** A local send id already names a different request from the same process. */
+export class SendConflict extends Schema.TaggedError<SendConflict>()("SendConflict", {
+  process: Name,
+}) {}
+export const SendError = Schema.Union([NoProcess, SendConflict]);
+export type SendError = typeof SendError.Type;

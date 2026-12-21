@@ -12,7 +12,7 @@
  * `ProgramUnavailable`, with the failure as its `reason`, never tried again: a `started` that fails ends that life, an `exited` that fails is
  * reported and changes nothing. Each process reads `inbox/<process name>` as its input, and `send` appends to it (see `InboxLedger`).
  */
-import { EntryId, type Ledger, RemoteLedger, Revision } from "@kalfa/ledger";
+import { EntryId, type Ledger, type Transaction, RemoteLedger, Revision } from "@kalfa/ledger";
 import {
   Context,
   Duration,
@@ -41,7 +41,8 @@ import { registrations, publishReady } from "./internal/ledgerRegistration.ts";
 import { signalsOn } from "./internal/ledgerSignals.ts";
 import { runnableOf } from "./internal/parts.ts";
 import { type CallOptions, makeRegistry } from "./internal/registry.ts";
-import { Id, Name, Pid, Place } from "./internal/schemas.ts";
+import { Id, Name, NoProcess, Pid, Place, type SendError } from "./internal/schemas.ts";
+import { selfIn } from "./internal/self.ts";
 import { PROCESSES } from "./internal/streams.ts";
 import { walk } from "./internal/walk.ts";
 import type { Journal } from "./Journal.ts";
@@ -255,6 +256,14 @@ export const recover = <const P extends readonly Any[]>(options: {
   readonly place: Place;
   readonly versions?: ReadonlyMap<Any, string>;
   readonly root?: Id;
+  readonly sendFrom?: (
+    issuer: Id,
+    name: Name,
+    key: string,
+    message: unknown,
+    metadata: Schema.Json,
+    replay: boolean,
+  ) => Effect.Effect<void, SendError>;
 }): Effect.Effect<
   Process["Service"] & {
     readonly start: <A extends P[number]>(
@@ -301,7 +310,22 @@ export const recover = <const P extends readonly Any[]>(options: {
       ),
       installed,
     ).pipe(Scope.provide(scope));
-    const service = serviceOver(registry, registry.whereis, sendOn(ledger, settings));
+    const sendFrom = options.sendFrom;
+    const checked =
+      (replay: boolean): typeof registry.send =>
+      (name, message, options) =>
+        Effect.contextWith((context: Context.Context<never>) => {
+          const caller = selfIn(context);
+          const issuer = caller && registry.registered(caller);
+          if (!sendFrom || !issuer || !caller?.source || caller !== options.caller)
+            return replay
+              ? Effect.die(new Error("unverified replay"))
+              : Effect.fail(new NoProcess({ process: name }));
+          return sendFrom(issuer, name, options.id, message, caller.source, replay);
+        });
+    const service = sendFrom
+      ? serviceOver({ ...registry, verify: checked(true) }, registry.whereis, checked(false))
+      : serviceOver(registry, registry.whereis, sendOn(ledger, settings));
     yield* registry.restore(saved).pipe(
       Effect.provideService(Process, service),
       Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause))),
@@ -317,6 +341,19 @@ export const recover = <const P extends readonly Any[]>(options: {
     return { ...service, start };
   });
 
+/** Fold every page in the same step that decides a send. */
+export function registration(tx: Transaction, name: Name, known?: Id) {
+  const stream = processesOf(name);
+  return factsIn(
+    walk(Revision.make(0), (after) => tx.read(stream, after)),
+    name,
+    stream,
+    known,
+  );
+}
+
+export { Addressed, acceptsInput } from "./internal/addressed.ts";
+
 /** The room belongs to the registration. The write checks that registration again inside its transaction. */
 export const roomOf = (ledger: RemoteLedger["Service"], name: Name, id: Id) =>
   Effect.map(readFacts(ledger, name), ({ holder }) =>
@@ -331,12 +368,7 @@ export const deliver = (
   body: Schema.Json,
 ) =>
   ledger.transaction((tx) => {
-    const stream = processesOf(to.name);
-    const read = factsIn(
-      walk(Revision.make(0), (after) => tx.read(stream, after)),
-      to.name,
-      stream,
-    );
+    const read = registration(tx, to.name);
     if (Result.isFailure(read)) return false;
     const { holder, life } = read.success;
     if (holder?.id !== to.id || holder.room !== to.room || life.fate._tag !== "live") return false;

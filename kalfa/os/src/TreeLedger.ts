@@ -46,7 +46,7 @@ export const apply = (view: Directory, entry: LedgerAdmission.Incoming) => {
 };
 
 /** A stream may skip positions, never revisions. Even the last page must account for its head. */
-export const rows = (tx: Transaction, name: string) =>
+export const rows = (tx: Pick<Transaction, "read" | "head">, name: string) =>
   Result.gen(function* () {
     const head = tx.head(name);
     let after = Revision.make(0);
@@ -105,7 +105,7 @@ export function layout() {
   };
 }
 
-export const changes = (tx: Transaction) =>
+export const changes = (tx: Pick<Transaction, "read" | "head">) =>
   Result.gen(function* () {
     const tree = yield* rows(tx, stream);
     const rules = yield* rows(tx, Permissions.STREAM);

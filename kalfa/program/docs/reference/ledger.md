@@ -171,7 +171,12 @@ be reconciled ends the call with a `ProgramUnavailable` defect. The app supplies
 - **The admission folds the facts inside the append.** An entry on `inbox/<name>` is kept only while the name is live or
   owed a restart. A down name is refused with `down`, any other with `no process`. A name whose facts do not read is
   refused naming it. Every stream not under `inbox/` passes, and the admission never reads an entry's metadata or body.
-- **A send appends once.** `Process.send` folds the name's facts: a name with no live process and no restart owed fails
+- **A registered send on the installed runner** uses the issuing process id and the tool key as its send id.
+  `ProcessLedger.recover` passes them to the host's `sendFrom` with the original delivery metadata.
+  A retry must match the saved sender chain, destination and message. The host keeps an accepted placement
+  and the `addressed` inbox entry in one transaction. An exact retry gets the same decision after the name
+  changes hands. A refusal writes no message. A receipt says only that the message entered the inbox.
+- **A standalone send appends once.** `Process.send` folds the name's facts: a name with no live process and no restart owed fails
   `NoProcess` with nothing appended; a down one waits for its policy's answer, up to `answer`, counted from the first
   read that finds it down; any other gets one append. In a step the entry id is
   `send:<base64url of the sender's process name>:<key>`, a long name carried in parts; outside one it is the caller's
@@ -184,6 +189,8 @@ be reconciled ends the call with a `ProgramUnavailable` defect. The app supplies
   again with another message dies naming the id.
 - **The reader pulls only when asked.** It reads the next entry past its cursor, placed after this start's first
   `started`, else waits on the Ledger, or `recheck`, and reads again. The place's own mailbox comes first.
+  Only the registration named in an `addressed` entry takes its enclosed message. Readers skip all other
+  addressed entries before decoding any input. Unaddressed entries keep the original start boundary.
 - **Each entry is an encoded delivery:** its id as the delivery id, its metadata whole, and the `trace` slot's span as a
   link when it holds a non-empty trace id and span id. Its body is read with the program's inputs before the journal
   saves it.

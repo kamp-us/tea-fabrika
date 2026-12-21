@@ -26,6 +26,7 @@ import { Base64Url } from "effect/encoding";
 
 import { LiveNameAdmission } from "../InboxLedger.ts";
 import { ProgramUnavailable } from "../JournalLedger.ts";
+import { addressed, forReader } from "./addressed.ts";
 import { deliverEncoded } from "./delivery.ts";
 import { fateOf } from "./facts.ts";
 import { inboxOf, processesOf, readFacts, unavailable } from "./ledgerFacts.ts";
@@ -227,7 +228,7 @@ const linkOf = (entry: Entry): Link | undefined => {
  * reads the inbox itself, a runner that sleeps, asks for the entry's revision too, which the journal keeps with the message.
  */
 export const deliveryOf = (entry: Entry, options?: { readonly inbox: true }) =>
-  deliverEncoded(entry.body, {
+  deliverEncoded(entry.type === "addressed" ? addressed(entry.body).message : entry.body, {
     id: entry.id,
     metadata: entry.metadata,
     link: linkOf(entry),
@@ -238,13 +239,13 @@ export const deliveryOf = (entry: Entry, options?: { readonly inbox: true }) =>
  * The input of a process on the Ledger: one pull-only stream of the place's own messages in its mailbox, first, and the entries of its inbox
  * stream, in order, each handed in as an encoded delivery under its entry id with its metadata whole. It reads the inbox only when asked: it
  * reads the next entry past its cursor, keeping only those placed after this start's first `started` fact, else waits for the stream to grow,
- * or `recheck` to pass, and reads again. The cursor moves only when an entry is handed out, so a mailbox message that wins the race loses no
+ * or `recheck` to pass, and reads again. The cursor moves only past foreign entries or when an entry is handed out, so a mailbox message that wins the race loses no
  * entry. An `Unreachable` or `StorageFailed` read or wait is reported as `ProgramUnavailable` and tried again after `recheck`; a `BadRow`
  * never heals, so it fails the input with it. The input ends when the mailbox ends, entries left unread.
  */
 export const readerOn =
   (ledger: RemoteLedger["Service"], settings: Settings): Inputs =>
-  (name, mailbox, since, resume) => {
+  (name, mailbox, since, resume, id) => {
     const stream = inboxOf(name);
     let cursor = Revision.make(0);
     let initialized = false;
@@ -265,7 +266,7 @@ export const readerOn =
         let skipped = cursor;
         const head = yield* ledger.read(stream, cursor).pipe(
           Stream.filter((entry) => {
-            if (first !== undefined && entry.position <= first) {
+            if ((first !== undefined && entry.position <= first) || !forReader(entry, id)) {
               skipped = entry.revision;
 
               return false;

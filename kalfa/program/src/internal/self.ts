@@ -1,5 +1,6 @@
 import { Context, Effect, type Tracer } from "effect";
 
+import type { Metadata } from "../Step.ts";
 import type { Defect, Id, Pid } from "./schemas.ts";
 
 /** The registration behind the current life, shared by a deferred use and its retries. */
@@ -11,6 +12,7 @@ export const Recipient = Context.Reference<Id | undefined>("@kalfa/program/Recip
 export interface Self {
   readonly name: string;
   readonly pid: Pid;
+  readonly source?: Metadata;
 }
 
 /** Where a step's context holds its `Self`. Only a step provides it. */

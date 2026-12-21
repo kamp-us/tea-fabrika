@@ -23,6 +23,7 @@ import {
 } from "@kalfa/ledger";
 import { Cause, Effect, Option, Predicate, Schema, Stream } from "effect";
 
+import { forReader } from "../../internal/addressed.ts";
 import { inboxOf, unavailable } from "../../internal/ledgerFacts.ts";
 import type { Parts } from "../../internal/parts.ts";
 import type { Labelled, Life } from "../../internal/process.ts";
@@ -130,7 +131,7 @@ export const outputsOn = (
           ),
         );
         const gap = entries.flatMap((entry) =>
-          answered.has(entry.id) ? [] : [DeliveryId.make(entry.id)],
+          !forReader(entry) || answered.has(entry.id) ? [] : [DeliveryId.make(entry.id)],
         );
         const last = gap.at(-1);
 

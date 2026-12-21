@@ -17,7 +17,7 @@
 import { type Effect, Schema } from "effect";
 
 import { type AnswerSchema, bind, TokenId } from "./internal/deferred.ts";
-import { type Declared, Key as ToolKey, use, handOff } from "./internal/tool.ts";
+import { verifySend, type Declared, Key as ToolKey, use, handOff } from "./internal/tool.ts";
 import type { Listed } from "./Program.ts";
 
 /**
@@ -72,6 +72,7 @@ export const make = <
   name: Name,
   options: {
     readonly parameters: P;
+    readonly [verifySend]?: Declared[typeof verifySend];
     readonly success?: S;
     readonly error?: E;
     readonly execute: (params: P["Type"], key: Key) => Effect.Effect<S["Type"], E["Type"], R>;
@@ -83,6 +84,7 @@ export const make = <
     success: options.success ?? Schema.Void,
     error: options.error ?? Schema.Never,
     execute: options.execute,
+    [verifySend]: options[verifySend],
   };
   const tool = (params: P["Type"]) => use(declared, params);
 

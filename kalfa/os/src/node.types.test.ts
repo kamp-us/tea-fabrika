@@ -35,7 +35,7 @@ const witness = (
     const forged = () => p.submit({ ...to, issuer: id }, target.id, {});
     expectTypeOf(forged).toBeFunction();
     // @ts-expect-error no raw writer
-    p.ledger;
+    void p.ledger;
     return Effect.map(answer, (outcome) => {
       if (outcome._tag === "accepted") return outcome.position;
       // @ts-expect-error only acceptance has a placement

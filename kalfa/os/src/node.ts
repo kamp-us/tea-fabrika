@@ -1,20 +1,20 @@
 /** A single project or personal computer, for the lifetime of the caller's scope. */
 import { Sender } from "@kalfa/identity";
 import { Door, StartRefused, Target } from "@kalfa/kernel";
-import { defaults, Failure, RemoteLedger } from "@kalfa/ledger";
+import { defaults, RemoteLedger } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
-import { type Journal, Process, Program, type Supervisor } from "@kalfa/program";
+import { type Journal, Process, type Program, type Supervisor } from "@kalfa/program";
 import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
 import { admissions } from "@kalfa/program/view";
 import { type Array, Context, Effect, Equal, Exit, Layer, Redacted, Schema, Scope } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { acquire, Computer, failed, OpenFailed, owner } from "./Computer.ts";
+import { commands } from "./Send.ts";
 import { stamped, writer } from "./Writers.ts";
 
 export { Computer, OpenFailed };
 
-const Recipient = Schema.Struct({ name: Process.Name, id: Process.Id });
 type Programs = readonly Program.Any[];
 type Needs<P extends Programs> = Exclude<
   ProcessLedger.RequirementsOf<P[number]>,
@@ -28,17 +28,12 @@ interface Installation<P extends Programs> {
   readonly versions?: ReadonlyMap<Program.Any, string>;
 }
 
-export interface Runner<P extends Programs> {
+export interface Runner<P extends Programs> extends Omit<ReturnType<typeof commands>, "sendFrom"> {
   readonly whereis: Process["Service"]["whereis"];
   readonly start: <A extends P[number]>(
     target: typeof Target.Type,
     child: ProcessLedger.ChildSpec<A>,
   ) => Effect.Effect<typeof Process.StartAnswer.Type, StartRefused, Door>;
-  readonly send: (
-    to: typeof Recipient.Type,
-    delivery: Program.DeliveryId,
-    body: Schema.Json,
-  ) => Effect.Effect<void, StartRefused, Door>;
 }
 
 const invalid = (cause?: unknown) =>
@@ -65,7 +60,7 @@ const install = Effect.fnUntraced(function* <P extends Programs>(options: Instal
       Layer.provide(admitted.layer),
     ),
   ).pipe(Effect.mapError(failed("storage")));
-  const { runner, client } = yield* stamped(raw, senders);
+  const { runner } = yield* stamped(raw, senders);
   const root = yield* owner(runner, computer);
   const provided = yield* Layer.build(
     Layer.merge(JournalLedger.layer(), SupervisorLedger.layer).pipe(
@@ -73,7 +68,16 @@ const install = Effect.fnUntraced(function* <P extends Programs>(options: Instal
     ),
   );
   const services = Context.merge(yield* Effect.context<Scope.Scope | Needs<P>>(), provided);
+  const { sendFrom, submit, send, find, lookup } = commands(
+    runner,
+    computer,
+    senders,
+    programs,
+    root,
+    raw,
+  );
   const processes = yield* ProcessLedger.recover({
+    sendFrom,
     programs,
     place: computer.place,
     versions,
@@ -117,27 +121,7 @@ const install = Effect.fnUntraced(function* <P extends Programs>(options: Instal
       .start(spec, { id, root, caller })
       .pipe(Effect.catchDefect((cause) => Effect.fail(unavailable(cause))));
   });
-  const send: Runner<P>["send"] = Effect.fn("os.node.send")(
-    function* (recipient, delivery, message) {
-      const { name, id } = yield* Schema.decodeUnknownEffect(
-        Recipient,
-        strict,
-      )(recipient).pipe(Effect.mapError(invalid));
-      if (!Schema.is(Program.DeliveryId)(delivery) || !Schema.is(Schema.Json)(message))
-        return yield* invalid();
-      const body = structuredClone(message);
-      const room = yield* ProcessLedger.roomOf(client, name, id).pipe(Effect.mapError(unavailable));
-      if (!room) return yield* invalid();
-      yield* check({ name, room, id: delivery });
-      const sent = yield* ProcessLedger.deliver(client, { name, id, room }, delivery, body).pipe(
-        Effect.mapError((cause) =>
-          Schema.is(Failure)(cause) ? unavailable(cause) : invalid(cause),
-        ),
-      );
-      if (!sent) return yield* invalid();
-    },
-  );
-  return { start, send, whereis: processes.whereis };
+  return { start, send, submit, find, lookup, whereis: processes.whereis };
 });
 
 /** A failed open gives up all partial workers and the lock even if the caller keeps its scope. */

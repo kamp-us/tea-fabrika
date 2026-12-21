@@ -12,12 +12,11 @@
 import type { LedgerAdmission } from "@kalfa/ledger";
 import { Context, Effect, Layer, Option, Result, Schema } from "effect";
 
+import { Addressed, control, decode } from "./internal/addressed.ts";
 import { history, liveName, LiveNameAdmission } from "./internal/admission.ts";
 import { type Parts, runnableOf } from "./internal/parts.ts";
-import { Down } from "./internal/schemas.ts";
 import { INBOX } from "./internal/streams.ts";
 import { Timeout } from "./internal/timers.ts";
-import { inputCodec } from "./internal/view.ts";
 import type { Any } from "./Program.ts";
 
 /**
@@ -43,8 +42,7 @@ interface Options {
 }
 
 const isTimeout = Schema.is(Timeout);
-const isDown = Schema.is(Down);
-
+const readAddress = Schema.decodeUnknownOption(Addressed, { onExcessProperty: "error" });
 /** The admission's rule over the programs, by name. */
 const admitOver =
   (
@@ -72,20 +70,23 @@ const admitOver =
       return Result.fail(`${program} is not among the view's programs`);
     }
 
-    const codec = inputCodec<unknown>(parts);
-    const message =
-      codec === undefined
-        ? Option.none()
-        : Result.getSuccess(Schema.decodeUnknownResult(codec)(entry.body));
+    const addressed =
+      entry.type === "addressed" ? Option.getOrUndefined(readAddress(entry.body)) : undefined;
+    if (entry.type === "addressed" && (!addressed || addressed.to.name !== name))
+      return Result.fail("invalid address");
+    const body = addressed ? addressed.message : entry.body;
+    const message = decode(parts, body);
 
     if (Option.isNone(message)) {
       return Result.fail(`the message does not fit ${program}'s inputs`);
     }
 
+    if (addressed && (control(message.value) || control(body)))
+      return Result.fail("controls cannot be addressed");
     return isTimeout(message.value)
       ? Result.fail("a timeout comes only from the process's own timers")
       : options
-        ? options.writer(entry, isDown(message.value))
+        ? options.writer(entry, control(message.value) || control(body))
         : Result.void;
   };
 

@@ -1,6 +1,7 @@
 import type { LedgerAdmission, Revision, Transaction } from "@kalfa/ledger";
 import { Brand, Context, Option, Result, Schema } from "effect";
 
+import { Addressed } from "./addressed.ts";
 import * as facts from "./facts.ts";
 import { Name } from "./schemas.ts";
 import { INBOX, PROCESSES } from "./streams.ts";
@@ -77,6 +78,7 @@ export const history = (mode: "view" | "live") => {
 };
 
 const validName = Schema.is(Name);
+const validAddress = Schema.is(Addressed);
 
 export const liveName = (read: ReturnType<typeof history>) =>
   LiveNameAdmission.of({
@@ -87,6 +89,16 @@ export const liveName = (read: ReturnType<typeof history>) =>
       const summary = read(name, tx, prefix);
       if (summary.unreadable) return Result.fail(`the facts of ${name} do not read`);
       const { holder, fate } = summary.life;
+      if (
+        entry.type === "addressed" &&
+        (!validAddress(entry.body) ||
+          !holder ||
+          entry.body.to.id !== holder.id ||
+          entry.body.to.name !== name ||
+          entry.body.to.room !== holder.room ||
+          entry.body.to.computer !== holder.place)
+      )
+        return Result.fail("no process");
       if (entry.type.startsWith("down:") && entry.type.slice(5) !== holder?.id)
         return Result.fail("no process");
       if (

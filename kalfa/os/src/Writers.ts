@@ -11,12 +11,14 @@ const isDown = Schema.is(Process.Down);
 const readWriter = Schema.decodeUnknownOption(Writer, { onExcessProperty: "error" });
 
 export const writer = (
-  { stream, body, metadata }: LedgerAdmission.Incoming,
+  { stream, body, metadata, type }: LedgerAdmission.Incoming,
   down: boolean,
 ): Result.Result<void, string> => {
   const inbox = stream.startsWith("inbox/");
   if (
     !inbox &&
+    stream !== "os/sends" &&
+    stream !== "os/pending" &&
     !stream.startsWith("processes/") &&
     !stream.startsWith("outputs/") &&
     !stream.startsWith("supervisor/")
@@ -26,7 +28,7 @@ export const writer = (
     return Result.fail("a stamped sender is required");
   const role = Option.getOrUndefined(readWriter(metadata.writer));
   if (!role) return Result.fail("a writer is required");
-  return (inbox && !down && !isDown(body)) || role._tag === "runner"
+  return (inbox && type !== "addressed" && !down && !isDown(body)) || role._tag === "runner"
     ? Result.void
     : Result.fail("only the runner may write here");
 };
