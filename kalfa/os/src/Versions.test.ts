@@ -2,11 +2,13 @@ import { expect, it } from "@effect/vitest";
 import { EntryId, Ledger, RemoteLedger } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
-import { Context, Deferred, Effect, Exit, Layer, Option, Result, Schema } from "effect";
+import { Context, Deferred, Effect, Exit, Layer, Option, Result, Schedule, Schema } from "effect";
 
 import { Script, SendDoor, Tree } from "./index.ts";
 import { delivery, started, waitFor } from "./node.test-support.ts";
 import { build, native, root, script, source, version } from "./Pack.test-support.ts";
+import { decide, Input } from "./programs/Flow.ts";
+import { setup } from "./RoomFlow.test-support.ts";
 import { roomHost } from "./RoomFlow.ts";
 import { id, read } from "./Send.test-support.ts";
 import { commands, ScriptHost } from "./Send.ts";
@@ -561,6 +563,50 @@ it.effect.prop(
           }),
         );
       }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "V4 an accepted line keeps its choice before the shared flow starts a child",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      let paused = true;
+      const flow = {
+        version: version(9),
+        program: Program.supervise(
+          Program.make("/bin/flow").pipe(
+            Program.inputs(Input, (input) => (paused ? Effect.never : decide(input))),
+          ),
+          { restart: Schedule.recurs(1) },
+        ),
+      };
+      const f = yield* setup(draw, Effect.void, flow);
+      const line = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const host = yield* f.memory();
+          expect((yield* host.exec(f.first))._tag).toBe("accepted");
+          return (yield* host.run(host.p.find()))[0]!;
+        }),
+      );
+      paused = false;
+      f.installed.versions.set(f.program, version(draw.word + 2));
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const host = yield* f.memory();
+          expect(yield* host.registry.whereis(line.to.name)).toEqual(Option.none());
+          expect(yield* host.run(host.p.step(line.send))).toBeUndefined();
+          expect(f.starts).toEqual([]);
+        }),
+      );
+      f.installed.versions.set(f.program, f.release);
+      const restored = yield* f.memory();
+      const decision = yield* Effect.repeat(restored.run(restored.p.step(line.send)), {
+        until: (value) => !!value,
+      });
+      expect(decision?.result._tag).toBe("started");
+      expect(f.starts).toEqual([draw.id]);
     }).pipe(Effect.scoped),
   depth,
 );
