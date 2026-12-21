@@ -3,7 +3,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import type { CommitId } from "@kalfa/git/CommitId";
 import * as Ref from "@kalfa/git/Ref";
-import { Deferred, Effect, Fiber, Option, Predicate, Result } from "effect";
+import { Deferred, Effect, Fiber, Layer, Option, Predicate, Result } from "effect";
 
 import * as ChangeRequest from "../ChangeRequest.ts";
 import * as ChangeRequests from "../ChangeRequests.ts";
@@ -34,6 +34,7 @@ import {
 import * as Local from "./index.ts";
 import {
   allRefs,
+  bot,
   branchAt,
   byBot,
   changeRow,
@@ -413,9 +414,9 @@ describe("local host: change requests", () => {
   );
 
   // L5. Plant: read the head before the last set (the stale reader records out of order); skip the catch-up after the host's own commit;
-  // create the set ref over one that is there (no lease of none).
+  // create the set ref over one that is there (no lease of none); record the writer's commit instead of reading the head again.
   it.effect.prop(
-    "L5 recorded patch sets are the heads seen, in true time order: numbered from 1 with no gap, no two in a row equal, each after the one before in the branch's history, every move through this host recorded, and an outside move recorded by the next read, a read paused between its two reads included",
+    "L5 recorded patch sets are the heads seen, in true time order: numbered from 1 with no gap, no two in a row equal, each after the one before in the branch's history; a host commit that is still the head at its catch-up is recorded, an outside move is recorded by the next read, and the current set is where the branch is, a read paused between its two reads and a host commit's catch-up paused while a person moves the branch included",
     { drawn: changeScene },
     ({ drawn }) =>
       Effect.gen(function* () {
@@ -525,6 +526,38 @@ describe("local host: change requests", () => {
               );
               break;
             }
+            case "stale commit": {
+              const pause = {
+                paused: yield* Deferred.make<void>(),
+                resume: yield* Deferred.make<void>(),
+              };
+              yield* held.hook({ pause: Option.some(pause) });
+              n += 1;
+              // The host's write moves the branch, and its catch-up stops after reading the sets.
+              const writer = yield* Effect.forkChild(commitOnHead(world, world.source, n));
+              yield* Deferred.await(pause.paused);
+              const written = Option.getOrThrow(yield* branchAt(world.repository, world.source));
+              history.push(written);
+              known.push(written);
+              // A person points the branch elsewhere, at a commit that is not the last set, and a read records it.
+              const last = (yield* recorded).at(-1)?.commit;
+              const choices = known.filter((each) => each !== written && each !== last);
+              const to = choices[pick % choices.length] ?? world.base;
+              yield* pointBranch(world.repository, world.source, Option.some(to));
+              history.push(to);
+              yield* patchSets(id);
+              yield* Deferred.succeed(pause.resume, undefined);
+              expect(
+                Result.getOrUndefined(yield* Fiber.join(writer)),
+                `${label}: the write landed`,
+              ).toBe(written);
+              const sets = yield* checkOrder(label);
+              expect(
+                sets.at(-1)?.commit,
+                `${label}: the current set is where the branch is, not the commit the host wrote`,
+              ).toBe(to);
+              break;
+            }
           }
         }
 
@@ -536,9 +569,10 @@ describe("local host: change requests", () => {
     run,
   );
 
-  // L6. Plant: stamp a review with the current set's commit; refuse a review on an older set; skip the membership check.
+  // L6. Plant: stamp a review with the current set's commit; refuse a review on an older set; skip the membership check; read the reviews of
+  // an unknown change without asking for the change.
   it.effect.prop(
-    "L6 each review and check keeps its own commit: after patch set 2 a review at patch set 1 still reads at its commit, checks cross no commit or repository, a review at a commit outside the change is refused, an unknown change is NoSuchChangeRequest and an ended one ChangeRequestEnded, each writing nothing",
+    "L6 each review and check keeps its own commit: after patch set 2 a review at patch set 1 still reads at its commit, checks cross no commit or repository, a review at a commit outside the change is refused, an unknown change is NoSuchChangeRequest and an ended one ChangeRequestEnded, each writing nothing, and the reviews of an unknown change read as missing",
     { drawn: changeScene },
     ({ drawn }) =>
       Effect.gen(function* () {
@@ -591,6 +625,18 @@ describe("local host: change requests", () => {
         expect(refusedOf(yield* add(approve(one), unknown)), "an unknown change").toBe(
           "NoSuchChangeRequest",
         );
+        const readRefused = (answer: Result.Result<unknown, Errors.ReadError>) =>
+          Result.isFailure(answer) && answer.failure._tag === "HostRefused"
+            ? `HostRefused ${answer.failure.reason}`
+            : tagOf(answer);
+        expect(
+          readRefused(yield* Effect.result(read(Read.reviews(unknown)))),
+          "the reviews of an unknown change are missing, never an empty list",
+        ).toBe("HostRefused missing");
+        expect(
+          readRefused(yield* Effect.result(read(Read.checks(world.repository, world.absent)))),
+          "the checks of a commit the repository lacks are missing, never an empty set",
+        ).toBe("HostRefused missing");
         expect(yield* snapshot, "a refused review writes nothing").toEqual(before);
 
         // An ended change, as a later merge would leave its row.
@@ -644,9 +690,10 @@ describe("local host: change requests", () => {
     run,
   );
 
-  // L7. Plant: keep patch sets in memory; read a decode error as none; skip the key check; take the highest set without checking for gaps.
+  // L7. Plant: keep patch sets in memory; read a decode error as none; skip the key check; take the highest set without checking for gaps;
+  // skip a check row's name against its column; skip the table check of a used file.
   it.effect.prop(
-    "L7 a fresh layer over the same database and repositories answers every read the same, and broken stored data is HostUnreadable, never absence",
+    "L7 a fresh layer over the same database and repositories answers every read the same, broken stored data is HostUnreadable, never absence, and a file that lacks the host's tables fails the layer HostUnreadable while one with an app's table beside them opens",
     { drawn: changeScene },
     ({ drawn }) =>
       Effect.gen(function* () {
@@ -703,6 +750,7 @@ describe("local host: change requests", () => {
             otherReviews: Effect.result(read(Read.reviews(ids.second))),
             checks: Effect.result(read(Read.checks(world.repository, ids.two))),
             forkChecks: Effect.result(read(Read.checks(world.fork, world.base))),
+            baseChecks: Effect.result(read(Read.checks(world.repository, world.base))),
           });
 
         const reopened = Effect.gen(function* () {
@@ -822,6 +870,16 @@ describe("local host: change requests", () => {
               ),
             ["forkChecks"],
           ],
+          [
+            "a check row under another name",
+            () =>
+              sql(
+                "UPDATE checks SET name = 'ci' WHERE repository = ? AND revision = ? AND name = 'review'",
+                world.repository,
+                world.base,
+              ),
+            ["baseChecks"],
+          ],
         ];
 
         for (const [label, fault, reads] of faults) {
@@ -839,6 +897,55 @@ describe("local host: change requests", () => {
               `${label}: ${name} is unreadable, never absent`,
             ).toBe("HostUnreadable");
           }
+        }
+
+        // A database file that is not a host's store: the layer fails HostUnreadable, never opening to fail each read as unavailable.
+        // A host's store with another table of the app's beside its own opens and answers.
+        const opening = (statements: ReadonlyArray<string>, before: boolean) =>
+          Effect.gen(function* () {
+            const held = yield* World;
+
+            if (before) {
+              yield* build.pipe(Effect.provide(host(settings)));
+            }
+
+            for (const statement of statements) {
+              held.db.exec(statement);
+            }
+
+            return yield* Effect.scoped(
+              Effect.result(
+                Layer.build(
+                  Local.layer({
+                    database: held.database,
+                    repositories: new Map(
+                      [...held.repositories].map(([path, each]) => [path, each.repository]),
+                    ),
+                    writer: bot,
+                    settings,
+                  }),
+                ),
+              ),
+            );
+          }).pipe(Effect.provide(worldOf(world.seed)));
+
+        for (const [label, statements, before, outcome] of [
+          ["another app's file", ["CREATE TABLE notes(text TEXT)"], false, "HostUnreadable"],
+          [
+            "a file with one of the host's tables alone",
+            ["CREATE TABLE changes(repository TEXT, number INTEGER, row TEXT)"],
+            false,
+            "HostUnreadable",
+          ],
+          [
+            "a host's store beside an app's table",
+            ["CREATE TABLE notes(text TEXT)"],
+            true,
+            "opened",
+          ],
+        ] as const) {
+          const opened = yield* opening(statements, before);
+          expect(Result.isSuccess(opened) ? "opened" : opened.failure._tag, label).toBe(outcome);
         }
       }),
     run,

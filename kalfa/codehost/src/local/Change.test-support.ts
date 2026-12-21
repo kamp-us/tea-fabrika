@@ -34,8 +34,11 @@ const TRICKY = ['"', "\\", "\n", "\t", "\0", "'"];
 /** The kinds of a drawn edit: a new file, the README replaced, and the settings file added where none is. */
 export const EDITS = ["new file", "replace", "settings"] as const;
 
-/** The moves of a schedule (d): a host commit, a person's move to a known commit, a delete, a read, and a read paused between its two reads. */
-const MOVES = ["commit", "outside", "delete", "read", "stale"] as const;
+/**
+ * The moves of a schedule (d): a host commit, a person's move to a known commit, a delete, a read, a read paused between its two reads
+ * while the host commits twice, and a host commit whose own catch-up is paused while a person moves the branch and a read records it.
+ */
+const MOVES = ["commit", "outside", "delete", "read", "stale", "stale commit"] as const;
 
 type Move = (typeof MOVES)[number];
 
