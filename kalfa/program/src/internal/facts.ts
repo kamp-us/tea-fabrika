@@ -47,7 +47,14 @@ export interface Registrations {
     name: Name,
     request: string,
     prepare: Effect.Effect<Starting | Answered>,
+    retryOnPending?: boolean,
   ) => Effect.Effect<StartAnswer | Starting | Waiting, unknown>;
+  readonly released: (
+    name: Name,
+    id: Id,
+    request: string,
+    place: Place,
+  ) => Effect.Effect<boolean, unknown>;
   readonly close: (start: Starting) => Effect.Effect<void, unknown>;
   readonly finish: (
     start: Starting,

@@ -60,7 +60,7 @@ export const registrations = (
   conflicts: number,
   claim?: InstallationGuard["claim"],
 ): Registrations => ({
-  claim: Effect.fnUntraced(function* (name, request, prepare) {
+  claim: Effect.fnUntraced(function* (name, request, prepare, retryOnPending) {
     for (let seen = 1; ; seen++) {
       const { facts, answers, holder, head } = yield* readFacts(ledger, name);
       const first = answers.get(request);
@@ -83,6 +83,7 @@ export const registrations = (
             : holder !== undefined || fate._tag !== "gone"
               ? { _tag: "already_present", ...(holder === undefined ? {} : { id: holder.id }) }
               : undefined;
+      if (retryOnPending && answer?._tag === "already_present") return answer;
       const row =
         answer === undefined
           ? start
@@ -128,6 +129,16 @@ export const registrations = (
       }
       return yield* unavailable(Effect.fail(error));
     }
+  }),
+  released: Effect.fnUntraced(function* (name, id, request, place) {
+    const { released, answers } = yield* readFacts(ledger, name, processesOf(name), id);
+    const answer = answers.get(request);
+    return (
+      released?.request === request &&
+      released.place === place &&
+      answer?._tag === "started" &&
+      answer.id === id
+    );
   }),
   close: ({ process, id }) => confirm(ledger, { _tag: "closing", process, id }).pipe(Effect.asVoid),
   finish: Effect.fnUntraced(function* (start, failed) {

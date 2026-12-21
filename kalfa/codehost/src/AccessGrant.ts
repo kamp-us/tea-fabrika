@@ -29,10 +29,11 @@ import {
 import * as HostAccount from "./HostAccount.ts";
 import { ACTIONS, Action, Actions, ordered } from "./internal/action.ts";
 import { Answered } from "./internal/answered.ts";
+import { RepositoryId } from "./internal/repositoryId.ts";
 import { RepositoryPath } from "./RepositoryPath.ts";
 import type * as Settings from "./Settings.ts";
 
-export { ACTIONS, Action, Actions, Answered };
+export { ACTIONS, Action, Actions, Answered, RepositoryId };
 
 /**
  * What an access grant reads from a proof: the object the app's permission check was for, and the actions it allowed there. The app's guard
@@ -142,21 +143,10 @@ export class Asked extends Schema.Class<Asked, { readonly brand: unique symbol }
 }) {}
 
 /**
- * The host's own number for a repository: a whole number above 0 that stays with the repository when it is renamed or moved, where its path
- * does not.
- *
- * @category models
- */
-export const RepositoryId = Schema.Int.check(Schema.isGreaterThan(0)).pipe(
-  Schema.brand("@kalfa/codehost/RepositoryId"),
-);
-
-export type RepositoryId = typeof RepositoryId.Type;
-
-/**
  * An access grant as given, everything but its secret: who it acts as, the one repository it opens, what the host gives for the ask (the set the
  * app checked), the actions it really opens, and the first instant it opens nothing. Plain, a Schema, and safe to record.
- * `repositoryId` is the host's own number for that repository, when the host named one in its answer; a record made before it was kept has none.
+ * `repositoryId` is the host's own number for that repository. This is what a record reads back, of any age: one made before the id was kept
+ * has none. A grant the core just made holds a `Fresh`, whose id is always there.
  *
  * @category models
  */
@@ -172,18 +162,28 @@ export class Given extends Schema.Class<Given, { readonly brand: unique symbol }
 }) {}
 
 /**
+ * What the core gives now: a `Given` whose repository id is always there, since every answer names the number of each repository it lists.
+ * It is a `Given`, so a record keeps it as one and writes the same fields.
+ *
+ * @category models
+ */
+export class Fresh extends Given.extend<Fresh>("@kalfa/codehost/AccessGrant/Fresh")({
+  repositoryId: RepositoryId,
+}) {}
+
+/**
  * A short-lived credential: what was given, and the secret, hidden. It is not a Schema, so no codec can write the secret; a record keeps `given`.
  *
  * @category models
  */
 export class AccessGrant {
-  readonly given: Given;
+  readonly given: Fresh;
   readonly secret: Redacted.Redacted<string>;
 
   readonly revoke: Answer["revoke"];
 
   constructor(fields: {
-    readonly given: Given;
+    readonly given: Fresh;
     readonly secret: Redacted.Redacted<string>;
     readonly revoke?: Answer["revoke"];
   }) {
@@ -219,15 +219,16 @@ export class AccessGrant {
 
 /**
  * What an adapter answers: the account the grant acts as, the repositories and the actions the host really opened, the host's own expiry, the
- * secret, and how to end that secret at the host. `"all"` is the host's word for every repository it can reach.
+ * secret, and how to end that secret at the host. Each listed repository is its path with the host's own number for it. `"all"` is the host's
+ * word for every repository it can reach.
  *
  * @category models
  */
 export interface Answer {
   readonly account: HostAccount.HostAccount;
-  readonly repositories: "all" | ReadonlyArray<RepositoryPath>;
-  /** The host's own number for the one repository `repositories` lists, when it lists exactly one and names its number. */
-  readonly repositoryId?: RepositoryId;
+  readonly repositories:
+    | "all"
+    | ReadonlyArray<{ readonly path: RepositoryPath; readonly id: RepositoryId }>;
   readonly actions: ReadonlyArray<Action>;
   readonly expires: DateTime.Utc;
   readonly secret: Redacted.Redacted<string>;
@@ -287,11 +288,16 @@ interface Bounds {
   readonly wider: boolean;
 }
 
-// The answer must open exactly the asked repository, as exact text, and no other.
-const sameRepository = <I>(ask: Ask<I>, answer: Answer): boolean =>
-  answer.repositories !== "all" &&
-  answer.repositories.length === 1 &&
-  answer.repositories[0] === ask.repository;
+// The answer must open exactly the asked repository, as exact text, and no other: its id is the one the answer lists for it.
+const askedRepositoryId = <I>(ask: Ask<I>, answer: Answer): Option.Option<RepositoryId> => {
+  if (answer.repositories === "all" || answer.repositories.length !== 1) {
+    return Option.none();
+  }
+
+  const [only] = answer.repositories;
+
+  return only !== undefined && only.path === ask.repository ? Option.some(only.id) : Option.none();
+};
 
 // The rule, steps 3 to 7: the repository, the actions (narrower, then wider), the expiry, then the grant and its success attributes.
 const check = Effect.fnUntraced(function* <I>(ask: Ask<I>, answer: Answer, bounds: Bounds) {
@@ -316,7 +322,9 @@ const check = Effect.fnUntraced(function* <I>(ask: Ask<I>, answer: Answer, bound
       ),
     );
 
-  if (!sameRepository(ask, answer)) {
+  const repositoryId = askedRepositoryId(ask, answer);
+
+  if (Option.isNone(repositoryId)) {
     return yield* refuse("repositories");
   }
 
@@ -338,10 +346,10 @@ const check = Effect.fnUntraced(function* <I>(ask: Ask<I>, answer: Answer, bound
     return yield* refuse("expired");
   }
 
-  const given = new Given({
+  const given = new Fresh({
     account: answer.account,
     repository: ask.repository,
-    ...(answer.repositoryId === undefined ? {} : { repositoryId: answer.repositoryId }),
+    repositoryId: repositoryId.value,
     gives: bounds.gives,
     actions: Schema.decodeSync(Actions)(opened),
     expires,

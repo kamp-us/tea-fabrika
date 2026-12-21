@@ -76,6 +76,16 @@ export interface CallOptions {
   readonly beforeClaim?: Effect.Effect<void>;
 }
 
+export type StartOptions = CallOptions & {
+  /** Leave an already_present result open to a fresh check under this same request. */
+  readonly retryOnPending?: boolean;
+};
+export type Termination = CallOptions & {
+  readonly signal?: "kill";
+  /** Require this caller's original start request. An exact released start also satisfies a retry. */
+  readonly startRequest?: string;
+};
+
 /** What a start takes, with its types erased: the public `ChildSpec` carries them. */
 interface Child {
   readonly name: Name;
@@ -190,8 +200,8 @@ export interface Saved {
 /** The memory place: the table of names, and what each call answers. */
 export interface Registry {
   readonly place: Place;
-  readonly start: (child: Child, options: CallOptions) => Effect.Effect<StartAnswer>;
-  readonly terminate: (name: Target, options: CallOptions) => Effect.Effect<void, NotChild>;
+  readonly start: (child: Child, options: StartOptions) => Effect.Effect<StartAnswer>;
+  readonly terminate: (name: Target, options: Termination) => Effect.Effect<void, NotChild>;
   readonly whereis: (name: Name) => Effect.Effect<Option.Option<Where>>;
   /** Ties the caller's pid to the live pid of `name`, both ways, or answers `noproc` when it has none. */
   readonly link: (name: Name, caller: Caller) => Effect.Effect<LinkAnswer>;
@@ -942,7 +952,7 @@ export const makeRegistry = (
         );
       });
 
-    const start = (child: Child, options: CallOptions): Effect.Effect<StartAnswer> =>
+    const start = (child: Child, options: StartOptions): Effect.Effect<StartAnswer> =>
       Effect.gen(function* () {
         const link = Option.getOrUndefined(yield* Effect.option(Effect.currentSpan));
         const decide = locked(
@@ -1043,7 +1053,9 @@ export const makeRegistry = (
             const decision =
               registrations === undefined
                 ? yield* prepare
-                : yield* Effect.orDie(registrations.claim(name, request, prepare)).pipe(
+                : yield* Effect.orDie(
+                    registrations.claim(name, request, prepare, options.retryOnPending),
+                  ).pipe(
                     Effect.provideService(
                       Writer,
                       buildOf(original?.child.program ?? child.program, installed, installation),
@@ -1065,13 +1077,13 @@ export const makeRegistry = (
               !held.released &&
               held.life._tag !== "taken_over"
             ) {
-              yield* Deferred.succeed(
-                answer,
+              const occupied: StartAnswer =
                 held.life._tag === "live" && !held.closed
                   ? { _tag: "already_started", id: held.start.id, pid: held.life.pid }
-                  : { _tag: "already_present", id: held.start.id },
-              );
-              starts.set(request, wait);
+                  : { _tag: "already_present", id: held.start.id };
+              yield* Deferred.succeed(answer, occupied);
+              if (!options.retryOnPending || occupied._tag !== "already_present")
+                starts.set(request, wait);
               return wait;
             }
             if (launchable === undefined) return yield* Effect.die(new Error("no launch proposal"));
@@ -1100,7 +1112,7 @@ export const makeRegistry = (
         ),
       );
 
-    const ask = (entry: Entry, from: Pid | undefined) =>
+    const ask = (entry: Entry, from: Pid | undefined, signal?: "kill") =>
       Effect.gen(function* () {
         if (entry.released) return;
         if (entry.resume !== undefined) {
@@ -1112,8 +1124,14 @@ export const makeRegistry = (
           return;
         }
         if (keepOnExhaustion(entry.start, holdOnExhaustion) && entry.exhausted) entry.asked = true;
-        if (entry.closed || isOver(entry.life)) return;
-        if (registrations !== undefined) yield* Effect.orDie(registrations.close(entry.start));
+        if (isOver(entry.life) || (entry.closed && !signal)) return;
+        if (!entry.closed && registrations !== undefined)
+          yield* Effect.orDie(registrations.close(entry.start));
+        // Kill may overtake a graceful stop already waiting on this life.
+        if (signal === "kill") {
+          entry.asked = true;
+          return yield* deliver(entry, { _tag: "exit", signal }, from);
+        }
         entry.closed = true;
         entry.asked = true;
         if (entry.life._tag === "live" && entry.traps) {
@@ -1127,7 +1145,7 @@ export const makeRegistry = (
         );
       }).pipe(Effect.provideService(Writer, entry.build));
 
-    const terminate = (target: Target, options: CallOptions): Effect.Effect<void, NotChild> =>
+    const terminate = (target: Target, options: Termination): Effect.Effect<void, NotChild> =>
       Effect.gen(function* () {
         // Bind the request to its first target, while allowing a transient write failure to be retried.
         const wait = yield* locked(
@@ -1136,18 +1154,33 @@ export const makeRegistry = (
             if (first === undefined) {
               const name = typeof target === "string" ? target : target.name;
               const entry = table.get(name);
-              first =
-                entry === undefined ||
-                entry.owner !== ownerOf(options) ||
-                (typeof target !== "string" && entry.start.id !== target.id)
-                  ? new NotChild({ process: name })
-                  : { name, id: entry.start.id };
+              const request =
+                options.startRequest === undefined
+                  ? undefined
+                  : requestOf({ ...options, id: options.startRequest });
+              if (
+                entry &&
+                entry.owner === ownerOf(options) &&
+                (typeof target === "string" || entry.start.id === target.id) &&
+                (request === undefined || entry.start.request === request)
+              ) {
+                first = { name, id: entry.start.id };
+              } else if (
+                typeof target !== "string" &&
+                request !== undefined &&
+                registrations &&
+                (yield* Effect.orDie(registrations.released(name, target.id, request, place)))
+              ) {
+                // Recovery has no in-memory end answer. A matching release proves
+                // this start ended even when a successor already owns the name.
+                first = { name, id: target.id };
+              } else first = new NotChild({ process: name });
               ends.set(options, first);
             }
             if (first instanceof NotChild) return yield* first;
             const bound = table.get(first.name);
             if (bound?.start.id !== first.id) return Effect.void;
-            yield* Effect.uninterruptible(ask(bound, options.caller?.pid));
+            yield* Effect.uninterruptible(ask(bound, options.caller?.pid, options.signal));
             return Deferred.await(bound.ended);
           }),
         );

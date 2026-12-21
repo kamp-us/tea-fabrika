@@ -260,7 +260,9 @@ const stepContext = (
     ? withUses
     : Context.add(withUses, SelfKey, {
         ...self,
-        ...(delivery ? { source: structuredClone(self.source ?? delivery.metadata) } : {}),
+        ...(delivery
+          ? { source: structuredClone(self.source ?? delivery.metadata), delivery: delivery.id }
+          : {}),
       });
 };
 

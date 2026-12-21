@@ -94,6 +94,7 @@ const setup = Effect.fnUntraced(function* (draw: Parameters<typeof lab>[0]) {
           yield* hooks.read;
           return yield* host.get(read);
         }),
+      watch: host.watch,
     },
     acquire: (path) =>
       Effect.gen(function* () {

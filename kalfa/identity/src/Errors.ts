@@ -156,3 +156,16 @@ export class AccountsUnavailable extends Schema.TaggedError<
   site: Site,
   reason: Schema.Literals(["unreachable", "rateLimited"]),
 }) {}
+
+/**
+ * The device could not sign: it holds no key of kind `human` under its name (`missing`), or its key store did not sign (`failed`). It holds no key, no bytes
+ * and no cause text.
+ *
+ * @category failures
+ */
+export class DeviceUnavailable extends Schema.TaggedError<
+  DeviceUnavailable,
+  { readonly brand: unique symbol }
+>()("DeviceUnavailable", {
+  reason: Schema.Literals(["missing", "failed"]),
+}) {}
