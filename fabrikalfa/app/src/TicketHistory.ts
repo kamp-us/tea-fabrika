@@ -236,7 +236,7 @@ export function decide(
 }
 
 /** Replay the same decision rule for every fact, checking its allocation, result and obligation. */
-export function historyOf(
+function historyOf(
   project: ProjectId,
   computer: Checked["computer"],
   entries: readonly Entry[],
