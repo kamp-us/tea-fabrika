@@ -1,0 +1,370 @@
+import { join } from "node:path";
+import { createInterface } from "node:readline";
+
+import { NodeRuntime } from "@effect/platform-node";
+import { Change, Device } from "@kalfa/identity";
+import type { Ledger } from "@kalfa/ledger";
+import { Process, Program } from "@kalfa/program";
+import { ConnectWait } from "@kalfa/transport";
+import {
+  Console,
+  Context,
+  Deferred,
+  Effect,
+  Equal,
+  Exit,
+  Fiber,
+  Option,
+  Schema,
+  Scope,
+  Stream,
+} from "effect";
+
+import { Computer } from "./Computer.ts";
+import { settings } from "./HostSettings.ts";
+import {
+  credential,
+  file,
+  folder,
+  init,
+  input,
+  load,
+  prepare,
+  profile,
+  publish,
+  recall,
+} from "./MiniHome.ts";
+import {
+  checkChain,
+  join as register,
+  membership,
+  pin,
+  removal,
+  saved,
+  Setup,
+  sign,
+  signed,
+  submit,
+} from "./MiniMember.ts";
+import { dispatch, inspect, receiver, recipient } from "./MiniReceiver.ts";
+import { openWith } from "./node.ts";
+import { attachPersonal } from "./Personal.ts";
+import { access, type ConnectionFailed, failed, storage, strict } from "./ProjectFile.ts";
+import { dial } from "./ProjectTLS.ts";
+import { mail, Owner } from "./RoutingLedger.ts";
+import { type Decision, keyOf } from "./Send.ts";
+import { SendDoor } from "./Tree.ts";
+import { history, Installed, once } from "./Up.ts";
+
+const invalid = failed("file");
+const say = (state: string, fields: Schema.Json = {}) =>
+  Console.log(JSON.stringify({ state, ...(typeof fields === "object" ? fields : {}) }));
+const receipt = (answer?: typeof Decision.Type) =>
+  answer
+    ? answer._tag === "accepted"
+      ? say("accepted", { receipt: answer })
+      : say("refused")
+    : say("waiting");
+const local = Schema.decodeUnknownEffect(Program.DeliveryId);
+const operator = Effect.fnUntraced(function* <E>(
+  action: (line: string) => Effect.Effect<void, E, Scope.Scope>,
+) {
+  const lines = yield* Effect.acquireRelease(
+    Effect.sync(() => createInterface({ input: process.stdin, terminal: false })),
+    (reader) =>
+      Effect.sync(() => {
+        reader.close();
+        process.stdin.pause();
+      }),
+  );
+  yield* Stream.fromAsyncIterable(lines, storage).pipe(
+    Stream.takeWhile((line) => line !== "stop"),
+    Stream.runForEach((line) => action(line).pipe(Effect.catch(() => say("refused")))),
+  );
+  yield* say("stopped");
+});
+const bootstrap = Effect.fnUntraced(function* (importing: boolean) {
+  const { intent, device, ledger, computer, project } = yield* profile();
+  if (intent._tag !== "mini" || !Computer.guards.project(computer)) return yield* access();
+  const request = yield* recall(ledger, "project");
+  if (request.command !== device.key || request.project !== project) return yield* access();
+  const invitation = yield* importing ? load("invitation") : recall(ledger, "invitation");
+  const answer = yield* importing ? load("answer") : recall(ledger, "answer");
+  const members = yield* importing ? load("members") : recall(ledger, "members");
+  const chain = yield* checkChain(request, invitation, answer, members);
+  for (const record of [invitation, answer, members]) yield* pin(ledger, record._tag, record);
+  const sender = yield* submit(yield* membership(ledger), chain, device);
+  const options = { hostname: intent.hostname, bind: intent.bind, port: intent.port, name: "mini" };
+  return { sender, computer, first: members.computer, second: answer.computer, options };
+}, Effect.scoped);
+const serve = Effect.fnUntraced(function* (importing: boolean) {
+  const { sender, computer, first, second, options } = yield* bootstrap(importing);
+  let store: Ledger["Service"] | undefined;
+  const { gateway } = yield* openWith(
+    { computer, file, authorityHome: join(folder, "authorities"), senders: [sender], programs: [] },
+    (host) => {
+      store = host.ledger;
+      return Effect.succeed(Context.empty());
+    },
+  );
+  if (!store || !gateway) return yield* storage();
+  const ledger: Ledger["Service"] = store;
+  const members = yield* membership(ledger);
+  const bindings = yield* register(gateway, first, second);
+  yield* pin(ledger, "bindings", bindings);
+  const prior = yield* saved(ledger, "published");
+  const connection = yield* Option.isSome(prior) ? gateway.listen(options) : gateway.setup(options);
+  yield* pin(ledger, "published", connection);
+  yield* publish("connection", connection);
+  yield* say("ready", { role: "mini" });
+  yield* operator(
+    Effect.fnUntraced(function* (line: string) {
+      if (line === "pair a.json b.json") {
+        const current = yield* register(gateway, first, second);
+        const a = yield* recipient(yield* load("recipient", "a"), current.a);
+        const b = yield* recipient(yield* load("recipient", "b"), current.b);
+        yield* pin(ledger, "pair", { a, b });
+        yield* publish("for-a", b);
+        yield* publish("for-b", a);
+        return yield* say("saved");
+      }
+      if (line === "apply remove.json") {
+        const record = yield* load("remove");
+        if (record.project !== computer.project) return yield* access();
+        const author = (yield* signed(record.revoked)).key;
+        yield* removal(members, author === first.author ? first : second, record.revoked);
+        return yield* say("revoked");
+      }
+      const [op, role, id, ...extra] = line.split(" ");
+      if (op !== "forward" || (role !== "a" && role !== "b") || extra.length)
+        return yield* invalid();
+      const send = { issuer: bindings[role].issuer, local: yield* local(id) };
+      const entry = (yield* mail(ledger).pending("forward")).get(keyOf(send));
+      return yield* entry ? receipt(entry.decision) : say("absent");
+    }),
+  );
+});
+
+const laptop = Effect.fnUntraced(function* (initial: boolean, scope: Scope.Scope) {
+  const { ledger, issuer, computer, device, project, human } = yield* profile();
+  if (!Computer.guards.personal(computer)) return yield* access();
+  const local = yield* attachPersonal(ledger, issuer, computer, folder);
+  const p = yield* local.saved;
+  const answer = yield* recall(ledger, "answer");
+  const invitation = yield* recall(ledger, "invitation");
+  const author = (yield* signed(invitation.created)).key;
+  const mine = human === "a" ? (yield* recall(ledger, "members")).computer : answer.computer;
+  if (
+    !Equal.equals(p, mine) ||
+    p.human !== human ||
+    p.project !== project ||
+    p.author !== device.key
+  )
+    return yield* access();
+  // A previous verified start can recover locally before the mini wakes.
+  // Match the whole saved binding before using it as a runner identity.
+  const previous = (yield* history(ledger)).saved?.binding;
+  const installed = yield* saved(ledger, "receiver");
+  if (Option.isSome(installed)) {
+    const own = yield* Schema.decodeUnknownEffect(
+      Setup.cases.recipient,
+      strict,
+    )(installed.value).pipe(Effect.mapError(storage));
+    if (
+      !previous ||
+      !Equal.equals(own.binding, previous) ||
+      previous.project !== project ||
+      previous.issuer !== p.issuer ||
+      previous.grant !== p.grant ||
+      previous.sender.key !== p.key ||
+      previous.sender.actsFor !== p.human
+    )
+      return yield* access();
+    yield* recipient(own, previous);
+  }
+  const config = yield* settings;
+  const text = initial ? yield* input("connection") : undefined;
+  const link =
+    !initial && previous && Option.isSome(installed)
+      ? undefined
+      : yield* once(local, text, dial(config.connectWait)).pipe(
+          Effect.provide(ConnectWait.layer(config.connectWait)),
+          Scope.provide(scope),
+        );
+  const verified = link?.binding ?? previous;
+  if (!verified) return yield* access();
+  return {
+    p,
+    verified,
+    link,
+    other: human === "a" ? answer.computer.author : author,
+    expected: human === "a" ? answer.computer : undefined,
+  };
+}, Effect.scoped);
+const up = Effect.fnUntraced(function* (initial: boolean) {
+  const scope = yield* Scope.fork(yield* Effect.scope);
+  const { p, verified, link, other, expected } = yield* laptop(initial, scope);
+  const { ledger, calls, self, peer: prior, owner } = yield* receiver(file, p, verified);
+  const { binding, to } = self;
+  const peerRole = p.human === "a" ? "b" : "a";
+  const check = Effect.fnUntraced(function* (record: typeof Setup.cases.recipient.Type) {
+    const peer = record.binding;
+    if (
+      peer.project !== binding.project ||
+      peer.root !== binding.root ||
+      peer.sender.actsFor !== peerRole ||
+      peer.issuer === binding.issuer ||
+      peer.sender.key === p.key ||
+      (expected &&
+        (expected.key !== peer.sender.key ||
+          expected.issuer !== peer.issuer ||
+          expected.grant !== peer.grant))
+    )
+      return yield* access();
+    const grant = yield* signed(peer.grant);
+    if (
+      grant.key !== other ||
+      grant.body !==
+        Change.text(
+          Change.Granted.make({ project: p.project, key: peer.sender.key, kind: "computer" }),
+        )
+    )
+      return yield* access();
+    return yield* recipient(record, peer);
+  });
+  let peer = prior ? yield* check(prior) : undefined;
+  let sync: Effect.Effect<void, ConnectionFailed> | undefined;
+  const attached = yield* Deferred.make<"ready" | "offline">();
+  let blocked = false;
+  const work = (first: boolean) =>
+    calls
+      .run(undefined, () => Effect.void)
+      .pipe(
+        Effect.provideService(Installed, {
+          ...(first && link
+            ? {
+                first: {
+                  ...link,
+                  serve: link.serve.pipe(Effect.ensuring(Scope.close(scope, Exit.void))),
+                },
+              }
+            : {}),
+          waiting: () => {
+            Deferred.doneUnsafe(attached, Effect.succeed("offline"));
+          },
+          connected: (value) => {
+            sync = value;
+            if (value) Deferred.doneUnsafe(attached, Effect.succeed("ready"));
+          },
+        }),
+        Effect.tapError(() =>
+          Effect.sync(() => {
+            blocked = true;
+          }),
+        ),
+        Effect.forkScoped,
+      );
+  let worker: Fiber.Fiber<void, ConnectionFailed> | undefined = yield* work(true);
+  const state = yield* Effect.raceFirst(
+    Deferred.await(attached),
+    Fiber.join(worker).pipe(Effect.andThen(Effect.fail(access()))),
+  );
+  yield* say(state, { role: p.human, issuer: p.issuer, target: to.id });
+  const authorize = Effect.provideService(SendDoor, calls.door);
+  yield* operator(
+    Effect.fnUntraced(function* (line: string) {
+      if (line === "offline" && worker) {
+        yield* Fiber.interrupt(worker);
+        yield* Scope.close(scope, Exit.void);
+        worker = undefined;
+        return yield* say("offline");
+      }
+      if (line === "online" && !worker) {
+        yield* say("online");
+        worker = yield* work(false);
+        return;
+      }
+      if (line === "sync") {
+        if (!sync) return yield* access();
+        yield* sync;
+        return yield* say("synced");
+      }
+      if (line === "export") {
+        yield* publish(p.human, self);
+        return yield* say("saved");
+      }
+      if (line === "peer for-" + p.human + ".json") {
+        const record = yield* check(yield* load("recipient", "for-" + p.human));
+        yield* pin(ledger, "peer", record);
+        peer = record;
+        return yield* say("saved");
+      }
+      if (line === "revoke-self") {
+        const device = yield* credential(ledger, p.human, false, "os/device");
+        if (device.key !== p.author) return yield* access();
+        const revoked = yield* sign(Change.Revoked.make({ project: p.project, key: p.key })).pipe(
+          Effect.provideService(Device, device),
+        );
+        yield* publish("remove", Setup.cases.remove.make({ project: p.project, revoked }));
+        return yield* say("saved");
+      }
+      const [op, id, name, ...extra] = line.split(" ");
+      if (extra.length) return yield* invalid();
+      if (op === "inspect" && name !== undefined) {
+        const issuer =
+          id === p.human ? p.issuer : id === peerRole ? peer?.binding.issuer : undefined;
+        if (!issuer) return yield* invalid();
+        const result = yield* inspect(ledger, to, issuer, yield* local(name));
+        return yield* Console.log(JSON.stringify(result ?? { state: "absent" }));
+      }
+      const request = yield* local(id);
+      if (op === "inspect" && name === undefined) {
+        const own = yield* inspect(ledger, to, p.issuer, request);
+        const remote = peer ? yield* inspect(ledger, to, peer.binding.issuer, request) : undefined;
+        if (own && remote) return yield* invalid();
+        return yield* Console.log(JSON.stringify(own ?? remote ?? { state: "absent" }));
+      }
+      if (op === "status" && name === undefined) {
+        const result = yield* calls.status(request).pipe(authorize);
+        return yield* result._tag === "stopped"
+          ? say("refused")
+          : receipt(result._tag === "decided" ? result.decision : undefined);
+      }
+      if (op !== "edit" && op !== "send") return yield* invalid();
+      const message = yield* Schema.decodeUnknownEffect(Process.Name)(name);
+      if (op === "send") {
+        if (!peer || blocked) return yield* access();
+        if (sync) yield* sync;
+      }
+      const dest = op === "edit" ? self : peer;
+      if (!dest) return yield* access();
+      const destination = op === "send" && owner ? owner : Owner.cases.personal.make(dest.binding);
+      const result = yield* dispatch(calls, destination, dest.to, request, message).pipe(authorize);
+      return yield* receipt(result._tag === "decided" ? result.decision : undefined);
+    }),
+  );
+});
+
+export const runMini = (args: readonly string[]) => {
+  process.umask(0o077);
+  const program = Effect.gen(function* () {
+    if (args.some((arg) => /\s/u.test(arg))) return yield* invalid();
+    const [command, action, host, bind, port] = args;
+    const line = args.join(" ");
+    if (line === "up" || line === "up connection.json") return yield* up(!!action);
+    if (line === "mini serve" || line === "mini serve invitation.json answer.json members.json")
+      return yield* serve(!!host);
+    if (command === "mini" && action === "init" && host && bind && port && args.length === 5)
+      yield* init(host, bind, Number(port));
+    else if (line === "mini invite project.json candidate.json") yield* prepare("invite");
+    else if (line === "mini candidate project.json") yield* prepare("candidate");
+    else if (line === "mini accept invitation.json") yield* prepare("accept");
+    else if (line === "mini finish answer.json") yield* prepare("finish");
+    else return yield* invalid();
+    yield* say("saved");
+  }).pipe(
+    Effect.scoped,
+    Effect.tapError(() => say("refused")),
+  );
+  NodeRuntime.runMain(program, { disableErrorReporting: true });
+};

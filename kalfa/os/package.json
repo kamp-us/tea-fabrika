@@ -32,6 +32,7 @@
     }
   },
   "scripts": {
+    "build:mini": "node src/build-mini.ts",
     "build": "node src/build-host.ts",
     "prepack": "node src/build-host.ts",
     "test": "node src/build-host.ts && vitest run --exclude '**/*.visual.test.*'",
