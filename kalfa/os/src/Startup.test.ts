@@ -664,7 +664,13 @@ it.effect.prop(
             args: {
               name: tracker,
               version: actual.version,
-              borrowed: [{ name: board, id: provider.id, room: provider.room }],
+              borrowed: [
+                {
+                  _tag: "process",
+                  role: "provider",
+                  to: { name: board, id: provider.id, room: provider.room },
+                },
+              ],
             },
           });
           const client = Sender.cases.command.make({
@@ -740,5 +746,42 @@ it.effect.prop(
         expect(row.metadata.build).toMatchObject({ registration: "/bin/runner" });
       expect(loaded[0]?.body).toMatchObject({ registration: "/bin/runner" });
     }).pipe(Effect.scoped),
+  depth,
+);
+
+// O7. Plant: in fabsh `inspectScript`, derive the script's needs from its own `use` lines only (drop the outstanding operation uses), and
+// both halves are red.
+it.effect.prop(
+  "O7 property: a start file's with reaches a role only a nested step needs, and a start line missing that role refuses before anything starts",
+  draws,
+  ({ id, order }) =>
+    Effect.gen(function* () {
+      const { open, ledger, calls } = yield* lab(id, 0, "relay", order);
+      const p = yield* open;
+      const relay = name("relay");
+      const prefix = "from . use config\nfrom /packs/fabrika use relay\nsummon config as board\n";
+      const missing = yield* p.deploy(file("missing", prefix + "summon relay as relay"));
+      expect(missing.at(-1)).toMatchObject({ status: "refused" });
+      expect(missing.at(-1)).not.toMatchObject({ reason: "Startup denied." });
+      expect(yield* read(ledger, ProcessLedger.streamOf(relay))).toEqual([]);
+      const reports = yield* p.deploy(
+        file("bound", prefix + "summon relay with { provider: @board } as relay"),
+      );
+      expect(reports.map((r) => r.status)).toEqual(["running", "started"]);
+      const board = reports[0]!.actual!;
+      const rows = yield* read(ledger, ProcessLedger.streamOf(relay));
+      expect(rows.find((e) => e.type === "starting")?.body).toMatchObject({
+        args: {
+          borrowed: [
+            {
+              _tag: "process",
+              role: "provider",
+              to: { name: name("board"), id: board.id, room: board.room },
+            },
+          ],
+        },
+      });
+      expect(calls.filter((c) => typeof c === "string" && c.startsWith("flow/"))).toEqual([]);
+    }),
   depth,
 );
