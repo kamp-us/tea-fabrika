@@ -24,10 +24,12 @@ export const reply = (
  */
 export const liveSettings = (options: {
   readonly apiUrl?: string;
+  readonly webUrl?: string;
   readonly redirects?: number;
   readonly longestWait?: string;
 }): Settings.Values => ({
   apiUrl: Schema.decodeUnknownSync(Settings.ApiUrl)(options.apiUrl ?? "https://api.github.com"),
+  webUrl: Schema.decodeUnknownSync(Settings.WebUrl)(options.webUrl ?? "https://github.com"),
   pollInterval: Schema.decodeUnknownSync(Settings.PollInterval)("30 seconds"),
   redirects: Schema.decodeUnknownSync(Settings.Redirects)(options.redirects ?? 20),
   longestWait: Schema.decodeUnknownSync(Settings.LongestWait)(options.longestWait ?? "0 seconds"),
