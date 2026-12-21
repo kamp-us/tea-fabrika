@@ -165,19 +165,28 @@ it.effect.prop(
 );
 
 /** Two memory ledgers whose lists hold one build of Identity's admission, shared, as an app that provides one layer to both would make. */
-const sharedPair = Effect.gen(function* () {
-  const shared = yield* Layer.build(MembershipLedger.admission);
-  const ledgerOf = Effect.map(
-    Layer.build(
-      MemoryLedger.layer(defaults, [MembershipLedger.Admission]).pipe(
-        Layer.provide(Layer.succeedContext(shared)),
+const sharedPair = (withPrefix = true) =>
+  Effect.gen(function* () {
+    const shared = Context.get(
+      yield* Layer.build(MembershipLedger.admission),
+      MembershipLedger.Admission,
+    );
+    const service = withPrefix
+      ? shared
+      : MembershipLedger.Admission.of({
+          admit: (entry, tx) => shared.admit(entry, tx),
+        });
+    const ledgerOf = Effect.map(
+      Layer.build(
+        MemoryLedger.layer(defaults, [MembershipLedger.Admission]).pipe(
+          Layer.provide(Layer.succeed(MembershipLedger.Admission, service)),
+        ),
       ),
-    ),
-    (built) => Context.get(built, RemoteLedger),
-  );
+      (built) => Context.get(built, RemoteLedger),
+    );
 
-  return { first: yield* ledgerOf, second: yield* ledgerOf };
-});
+    return { first: yield* ledgerOf, second: yield* ledgerOf };
+  });
 
 /** What the next append is put through first: nothing, an admission after Identity's that undoes it, or a step that appends it and throws. */
 const MODES = ["plain", "undone", "thrown"] as const;
@@ -258,14 +267,14 @@ it.effect.prop(
 // LG15. Plant: the cache checks the head's revision only, not its entry (u3: Z is kept, not NotIn); it skips the revision compare (u4: Z is kept, not
 // NotIn); it skips the text compare (u5: an accept on the late ledger is InviteExpired).
 it.effect.prop(
-  "LG15 one admission, two ledgers: with one admission build shared by two ledgers, a change on one answers as that ledger's own entries say, when the other's last entry differs, sits at another revision, or has the same id and revision with another body",
+  "LG15 one admission, two ledgers: with one admission build shared by two ledgers, ordinary writes and membership changes answer as each ledger's own entries say, even when histories end with the same change",
   { scene: sceneTexture },
   ({ scene }) =>
     Effect.gen(function* () {
       // (u3): one admission build shared by two ledgers. X grants K1 on the first, Y grants K2 on the second at the same revision, then Z revokes K2 on the
       // first: the first holds no K2.
       const ctx = contextFor(scene);
-      const [x, y] = validGrants(modelCreated, 2, scene.picks[3] ?? 0);
+      const [x, y, common] = validGrants(modelCreated, 3, scene.picks[3] ?? 0);
 
       if (x === undefined || y === undefined || x._ !== "grant" || y._ !== "grant") {
         return expect.fail("two valid grants");
@@ -275,7 +284,7 @@ it.effect.prop(
       const created = sent(createdSigned(ctx));
       const [grantX, grantY] = [sent(signedMove(ctx, x)), sent(signedMove(ctx, y))];
       const revokeY = sent(signedMove(ctx, { _: "revoke", signer: x.signer, target: y.target }));
-      const u3 = yield* sharedPair;
+      const u3 = yield* sharedPair();
 
       yield* rawAppend(u3.first, created);
       yield* rawAppend(u3.second, created);
@@ -287,9 +296,43 @@ it.effect.prop(
         "(u3) Z answers as the first ledger's entries",
       ).toBe(doorStep(heldOf([created, grantX]), revokeY)[0]);
 
+      // Ordinary writes follow each provider's own grants, with or without a provider prefix.
+      if (common === undefined) return expect.fail("a common grant");
+      const last = sent(signedMove(ctx, common));
+      for (const withPrefix of [true, false]) {
+        const { first, second } = yield* sharedPair(withPrefix);
+        for (const [remote, grant] of [
+          [first, grantX],
+          [second, grantY],
+        ] as const) {
+          for (const value of [created, grant, last]) yield* rawAppend(remote, value);
+        }
+        for (const move of [x, y]) {
+          const sender = Sender.cases.window.make({
+            key: ctx.world(move.target).key,
+            actsFor: ctx.human,
+          });
+          for (const [remote, own] of [
+            [first, x],
+            [second, y],
+          ] as const) {
+            const written = yield* Effect.exit(
+              remote.append("messages", EntryId.make(`message-${move.target}`), {
+                type: "message",
+                body: {},
+                metadata: { identity: { _tag: "stamped", senders: [sender] } },
+              }),
+            );
+            expect(outcome(written), "ordinary write follows this ledger's grants").toBe(
+              move === own ? "kept" : "OtherSender",
+            );
+          }
+        }
+      }
+
       // (u4): the same entry at two revisions. The first holds created and X; the second created, Y and X, so the shared cache last let in X at revision
       // 3. Z revokes K2 on the first, which holds no K2.
-      const u4 = yield* sharedPair;
+      const u4 = yield* sharedPair();
 
       yield* rawAppend(u4.first, created);
       yield* rawAppend(u4.first, grantX);
@@ -309,7 +352,7 @@ it.effect.prop(
         new Kept({ signed: createdSigned(invites.ctx), keptAt: invites.steps[0]?.at ?? 0 }),
         ...invites.steps.map((step) => new Kept({ signed: step.signed, keptAt: step.at })),
       ];
-      const u5 = yield* sharedPair;
+      const u5 = yield* sharedPair();
       const sides = [
         {
           name: "late",
@@ -494,34 +537,32 @@ it.effect.prop(
       const values = [sent(createdSigned(ctx)), ...grants.slice(0, count)];
       const built = yield* Layer.build(MembershipLedger.admission);
       const identity = Context.get(built, MembershipLedger.Admission);
+      let read = 0;
+      const counting = MembershipLedger.Admission.of({
+        admit: (entry, tx, prefix) =>
+          identity.admit(
+            entry,
+            {
+              ...tx,
+              read: (on, after, options) => {
+                const page = tx.read(on, after, options);
+                read += on === MembershipLedger.STREAM ? page.entries.length : 0;
+                return page;
+              },
+            },
+            prefix,
+          ),
+      });
       const ledgerBuilt = yield* Layer.build(
         MemoryLedger.layer(defaults, [MembershipLedger.Admission]).pipe(
-          Layer.provide(Layer.succeedContext(built)),
+          Layer.provide(Layer.succeed(MembershipLedger.Admission, counting)),
         ),
       );
       const remote = Context.get(ledgerBuilt, RemoteLedger);
-      const ledger = Context.get(ledgerBuilt, Ledger);
 
       for (const value of values) {
         yield* rawAppend(remote, value);
       }
-
-      /** Admits `kept` through a handle that counts the membership entries its reads give. */
-      const admitCounting = (kept: Kept) =>
-        ledger.transaction((tx) => {
-          let read = 0;
-          const answer = identity.admit(incomingOf(kept), {
-            ...tx,
-            read: (on, after, options) => {
-              const page = tx.read(on, after, options);
-              read += on === MembershipLedger.STREAM ? page.entries.length : 0;
-
-              return page;
-            },
-          });
-
-          return { answer, read };
-        });
 
       const next = grants[count];
 
@@ -529,12 +570,9 @@ it.effect.prop(
         return expect.fail("a next valid grant");
       }
 
-      const warm = yield* admitCounting(next);
-
-      expect(warm, `after ${values.length} changes: let in, no kept entry read`).toEqual({
-        answer: Result.void,
-        read: 0,
-      });
+      read = 0;
+      yield* rawAppend(remote, next);
+      expect(read, `after ${values.length} changes: let in, no kept entry read`).toBe(0);
     }).pipe(Effect.scoped),
   { arbitrary: { runs: 50, seed: SEED }, timeout: 120_000 },
 );

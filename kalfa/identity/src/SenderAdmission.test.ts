@@ -332,7 +332,7 @@ it.effect.prop(
       for (const cold of [true, false]) {
         let active = Context.get(yield* Layer.build(admission), Admission);
         const restartable = Layer.succeed(Admission, {
-          admit: (entry, tx) => active.admit(entry, tx),
+          admit: (entry, tx, prefix) => active.admit(entry, tx, prefix),
         });
         const later = Layer.succeed(App, {
           admit: (entry) => (entry.type === "undo" ? Result.fail("undone") : Result.void),
