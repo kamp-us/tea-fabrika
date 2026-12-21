@@ -260,6 +260,23 @@ write as b
     success(route(Schema.NonEmptyArray(item()), Schema.Array(item())));
     success(route(Schema.NonEmptyArray(item()), Schema.NonEmptyArray(item())));
     refusal(route(Schema.Array(item()), Schema.NonEmptyArray(item())));
+    const pair = () => Schema.Tuple([item(), Schema.Int]);
+    success(route(Schema.Tuple([]), Schema.Tuple([])));
+    success(route(Schema.Tuple([item()]), Schema.Tuple([item()])));
+    success(route(pair(), pair()));
+    for (const wrong of [
+      Schema.Tuple([]),
+      Schema.Tuple([item()]),
+      Schema.Tuple([item(), Schema.String]),
+      Schema.Tuple([item(), Schema.optionalKey(Schema.Int)]),
+      Schema.mutable(pair()),
+      pair().annotate({ description: field }),
+      pair().pipe(Schema.brand("Pair")),
+      pair().check(Schema.isMinLength(n)),
+    ]) {
+      refusal(route(wrong, pair()));
+      refusal(route(pair(), wrong));
+    }
     const list = Schema.Array(Schema.Int);
     const checked = list.check(Schema.isMinLength(n));
     success(route(checked, checked));
@@ -276,6 +293,11 @@ write as b
       refusal(route(list, wrong));
       refusal(route(wrong, list));
     }
+    const branded = list.pipe(Schema.brand("Same"));
+    success(route(branded, branded));
+    refusal(route(branded, list.pipe(Schema.brand("Same"))));
+    refusal(route(Schema.Array(Schema.Int.pipe(Schema.brand("Item"))), list));
+    refusal(route(Schema.Struct({ list }), Schema.Struct({ list: branded })));
     const other = () => Schema.Int.check(Schema.isGreaterThan(n)).annotate({ identifier: field });
     refusal(route(Schema.Array(other()), Schema.Array(other())));
   },
