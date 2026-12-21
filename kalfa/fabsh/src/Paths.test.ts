@@ -422,3 +422,201 @@ job as right
   },
   checks,
 );
+
+it.prop(
+  "F1 a send next to an ending cannot return to its owner",
+  { name: identifier, count },
+  ({ name, count }) => {
+    const pass = `@author: edited -> @${name}.edit { notes: commit }`;
+    const source = `from . use worker
+inputs fix author.edit
+outputs stopped {}
+        done { commit }
+worker as author
+worker as ${name}
+${pass}
+@author: stuck -> stopped!
+@${name}: edited -> done!
+@${name}: stuck -> stopped!`;
+    const run = (s: string) => inspect(s, [selection(worker)]);
+    success(run(source));
+    for (const ending of ["stopped!", `stopped! max ${count} then -> notice`]) {
+      const stop = "@author: edited -> " + ending;
+      for (const both of [
+        [pass, stop],
+        [stop, pass],
+      ]) {
+        const text = source.replace(pass, both.join("\n"));
+        expect(refusal(run(text)).code).toBe("fix");
+        const ordinary = success(run(text.replace("inputs fix", "inputs repair")));
+        expect(ordinary.routes.some((r) => r.send?.slot === 1)).toBe(true);
+        expect(ordinary.outcomes.get("repair")?.map((o) => o.event)).toEqual(["stopped"]);
+      }
+    }
+  },
+  checks,
+);
+
+it.prop(
+  "F1 a fix needs a result carrying the promised commit",
+  { name: identifier },
+  ({ name }) => {
+    const source = `from . use worker
+inputs fix author.edit
+outputs ${name} {}
+worker as author
+@author: edited -> ${name}!
+@author: stuck -> ${name}!`;
+    expect(refusal(inspect(source, [selection(worker)])).code).toBe("fix");
+    success(inspect(source.replace("inputs fix", "inputs repair"), [selection(worker)]));
+  },
+  checks,
+);
+
+it.prop(
+  "F2 the child must still be live when its notice asks for input",
+  { name: identifier, count },
+  ({ name, count }) => {
+    const source = `from . use loop
+inputs resume author.edit
+outputs done {}
+loop as author
+@author: again -> ${name}
+@author: again -> done!`;
+    const parent = `from . use job, sink
+inputs answer child.resume
+       other archive.edit
+job as child
+sink as archive
+@child: ${name} -> ? -> @child.resume
+@child: done -> report`;
+    const run = (inner: string, outer: string) => {
+      const child = success(inspect(inner, [selection(loop)]));
+      return inspect(
+        outer,
+        [{ ...selection(child.declaration), paths: child.paths }, selection(sink)],
+        "parent",
+      );
+    };
+    const bad = refusal(run(source, parent));
+    expect(bad.range.source?.path).toBe("/sample/parent");
+    expect(bad.related.map((r) => r.source?.path)).toContain("/sample/job");
+    success(run(source, parent.replace("@child.resume", "@archive.edit")));
+    const exclusive = source.replace(
+      "-> " + name + "\n@author: again -> done!",
+      `-> ${name} max ${count} then -> done!`,
+    );
+    success(run(exclusive, parent));
+  },
+  checks,
+);
+
+it.prop(
+  "F3 F5 one bound occurrence cannot choose two endings",
+  { name: identifier, count },
+  ({ name, count }) => {
+    const check = (first: string, second: string) =>
+      success(
+        inspectScript({
+          name: "task",
+          handle: { path: "/sample/task" },
+          programs: new Map(),
+          actors: new Map([
+            [name, selection(loop)],
+            ["peer", selection(loop)],
+          ]),
+          source: `use @${name}
+use @peer
+outputs done {}
+        other {}
+@${name}: again -> ${first}
+@peer: again -> ${second}`,
+        }),
+      ).paths;
+    const bindings = new Map([
+      [name, actor(1)],
+      ["peer", actor(1)],
+    ]);
+    const distinct = new Map([
+      [name, actor(1)],
+      ["peer", actor(2)],
+    ]);
+    const both = check("done!", "other!");
+    success(checkPaths(both, { bindings: distinct }));
+    expect(refusal(checkPaths(both, { bindings })).related).toHaveLength(1);
+    const mixed = check(`done! max ${count} then -> notice`, `notice max ${count} then -> other!`);
+    success(checkPaths(mixed, { bindings }));
+    for (let a = 0; a <= count; a++)
+      for (let b = 0; b <= count; b++) {
+        const counts = [a, b].map((remaining, line) => ({ path: [], remaining, line }));
+        const result = checkPaths(mixed, { bindings, counts });
+        if (a > 0 && b === 0) expect(refusal(result).related).toHaveLength(1);
+        else success(result);
+      }
+    success(
+      checkPaths(both, { bindings: distinct, existing: [{ paths: both, bindings: distinct }] }),
+    );
+  },
+  checks,
+);
+
+it.prop(
+  "F4 a primary ending prevents exhaustion until the saved count is zero",
+  { count },
+  ({ count }) => {
+    const text = cycle(`done! max ${count} then -> ${send}`).replace(
+      "loop as",
+      "outputs done {}\nloop as",
+    );
+    const { paths } = success(inspect(text, [selection(loop)]));
+    for (let remaining = 0; remaining <= count; remaining++) {
+      const result = checkPaths(paths, { counts: [{ path: [], line: 0, remaining }] });
+      if (remaining) success(result);
+      else expect(refusal(result).code).toBe("cycle");
+    }
+    expect(refusal(check(`notice max ${count} then -> ${send}`)).code).toBe("cycle");
+  },
+  checks,
+);
+
+it.prop(
+  "F6 a declared final event can refill a cap just once",
+  { name: identifier, count },
+  ({ name, count }) => {
+    const source = `from . use loop, peer
+loop as author
+peer as peer
+@author: again -> ${send} max ${count} per @peer: ${name} then -> notice
+@peer: ${name} -> report`;
+    const run = (peer: Choice) => success(inspect(source, [selection(loop), peer]));
+    const native = (final: boolean) =>
+      selection(
+        Program.make("peer", {
+          ...blank,
+          inputs: {},
+          events: { [name]: issue.annotate({ final }) },
+        }),
+      );
+    expect(run(native(false)).worstCase).toEqual({ _tag: "unknown" });
+    const child = success(
+      inspect(
+        `from . use loop
+outputs ${name} {}
+loop as one
+@one: again -> ${name}!`,
+        [selection(loop)],
+        "peer",
+      ),
+    );
+    for (const peer of [native(true), { ...selection(child.declaration), paths: child.paths }]) {
+      const result = run(peer);
+      expect(result.worstCase).toEqual({ _tag: "known", rounds: 2 * count });
+      for (let remaining = 0; remaining <= count; remaining++)
+        expect(
+          success(checkPaths(result.paths, { counts: [{ path: [], line: 0, remaining }] }))
+            .worstCase,
+        ).toEqual({ _tag: "known", rounds: remaining + count });
+    }
+  },
+  checks,
+);

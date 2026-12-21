@@ -279,6 +279,7 @@ it.prop(
     ])
       success(check(...pair));
     success(check("done!" + last + "done!"));
+    success(check("done!" + last + "@work.fix"));
     for (const [a, b] of [
       [fallback, fallback],
       [always, fallback],
@@ -302,7 +303,7 @@ it.prop(
       primary.replace("@work", "@other"),
       primary.replace("again", "absent"),
       "done!" + last + "notice { notes: missing }",
-      "done!" + last + "@work.fix",
+      "notice" + last + "@work.fix",
       "@work.fix" + last + "done!",
       "done!" + last + "? -> @work.fix",
     ])
