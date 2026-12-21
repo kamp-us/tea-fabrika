@@ -158,6 +158,29 @@ export const saves = (rows: readonly Entry[]) =>
 export const stream = ({ name, id }: { name: string; id: string }) => "journal/" + name + "#" + id;
 export const message = (_tag: string, head: string, count = 1) => ({ _tag, data: { head, count } });
 
+export const observeOn =
+  (ledger: Ledger["Service"]) =>
+  <A, E>(name: string, read: Effect.Effect<A, E>, done: (value: A) => boolean) =>
+    Effect.gen(function* () {
+      for (;;) {
+        const after = yield* ledger.transaction((tx) => tx.head(name).revision);
+        const value = yield* read;
+        if (done(value)) return value;
+        yield* ledger.wait(name, after);
+      }
+    });
+export const published = (rows: readonly Entry[]) => {
+  const confirmed = new Set(
+    rows.flatMap((r) =>
+      r.type === "applied" && Schema.is(applied)(r.body) ? [r.body.record.sourceId] : [],
+    ),
+  );
+  return rows.filter(
+    ({ body }) =>
+      Schema.is(success)(body) && body.record.msg.value.events && confirmed.has(body.record.id),
+  );
+};
+
 export const setup = Effect.fnUntraced(function* (
   draw: { id: number; word: number; order: boolean },
   routes: readonly string[],
@@ -236,15 +259,7 @@ export const setup = Effect.fnUntraced(function* (
   );
   const scope = yield* Scope.fork(yield* Effect.scope);
   const registry = yield* open.pipe(Scope.provide(scope));
-  const observe = <A, E>(name: string, read: Effect.Effect<A, E>, done: (value: A) => boolean) =>
-    Effect.gen(function* () {
-      for (;;) {
-        const after = yield* ledger.transaction((tx) => tx.head(name).revision);
-        const value = yield* read;
-        if (done(value)) return value;
-        yield* ledger.wait(name, after);
-      }
-    });
+  const observe = observeOn(ledger);
   const child = (name: typeof Process.Name.Type) =>
     observe(ProcessLedger.streamOf(name), registry.whereis(name), Option.isSome).pipe(
       Effect.map(Option.getOrThrow),

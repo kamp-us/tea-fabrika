@@ -11,7 +11,15 @@ import { delivery, fileOf, seed } from "./node.test-support.ts";
 import { openWith } from "./node.ts";
 import { root } from "./Pack.test-support.ts";
 import { mailOf, setup } from "./RoomFlow.test-support.ts";
-import { message, packOf, review, send, stream, success } from "./ScriptOrder.test-support.ts";
+import {
+  message,
+  observeOn,
+  packOf,
+  published,
+  review,
+  send,
+  stream,
+} from "./ScriptOrder.test-support.ts";
 import { read } from "./Send.test-support.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 
@@ -44,6 +52,7 @@ it.effect.prop(
       const original = yield* Effect.scoped(
         Effect.gen(function* () {
           const p = yield* host;
+          const observe = observeOn(ledger!);
           const prompt = yield* p
             .fabsh({
               packs: new Map([["sample", pack]]),
@@ -53,14 +62,14 @@ it.effect.prop(
           status(yield* prompt.line("from /packs/sample use task"), "local");
           status(yield* prompt.line("task as after", f.key), "accepted");
           const [request] = yield* p.find();
-          const decision = yield* Effect.repeat(p.step(request!.send), { until: (v) => !!v });
+          const decision = yield* observe("os/steps", p.step(request!.send), (v) => !!v);
           if (decision?.result._tag !== "started") return yield* Effect.die("missing script");
           const to = decision.result.to;
           const children = yield* Effect.forEach(plan.children, (_, slot) =>
             Effect.gen(function* () {
               const name = Script.childName(to.id, slot);
               const worker = Option.getOrThrow(
-                yield* Effect.repeat(p.whereis(name), { until: Option.isSome }),
+                yield* observe(ProcessLedger.streamOf(name), p.whereis(name), Option.isSome),
               );
               return { name, id: worker.id! };
             }),
@@ -74,11 +83,13 @@ it.effect.prop(
           ) {
             const call = message(slot === 0 ? "report" : "cancel", value);
             expect((yield* p.submit(to, delivery(key), call))._tag).toBe("accepted");
-            yield* Effect.repeat(read(ledger!, stream(children[slot]!)), {
-              until: (rows) =>
-                rows.filter((r) => Schema.is(success)(r.body) && r.body.record.msg.value.events)
-                  .length === count,
-            });
+            const journal = stream(children[slot]!);
+            // Do not spend the only clock advance while the publication still awaits application.
+            yield* observe(
+              journal,
+              read(ledger!, journal),
+              (rows) => published(rows).length === count,
+            );
           });
           yield* publish(0, "first", first, 1);
           yield* tick;
@@ -100,9 +111,10 @@ it.effect.prop(
           ).toBe("accepted");
           yield* tick;
 
-          yield* Effect.repeat(read(ledger!, ProcessLedger.streamOf(original.to.name)), {
-            until: (rows) => rows.some((r) => r.type === "released"),
-          });
+          const life = ProcessLedger.streamOf(original.to.name);
+          yield* observeOn(ledger!)(life, read(ledger!, life), (rows) =>
+            rows.some((r) => r.type === "released"),
+          );
           const sink = original.children[2]!;
           const sent = (yield* read(ledger!, "inbox/" + sink.name)).map(mailOf);
           expect(sent.map((m) => m.to.id)).toEqual(Array(4).fill(sink.id));
