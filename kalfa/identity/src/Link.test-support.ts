@@ -61,7 +61,7 @@ export const linkWorld = (scene: Scene, draw: LinkRun["draw"]): LinkWorld => {
 };
 
 /** A site that is not this one: one the other links of a class are made on. */
-export const otherSite = (site: Site): string =>
+const otherSite = (site: Site): string =>
   site === SITES.slack ? SITES.github : SITES.slack;
 
 /**
@@ -174,7 +174,7 @@ export const countingDevice = (
 export const deviceFailed = new DeviceUnavailable({ reason: "failed" });
 
 /** (d4) and (d5): a membership log that could not answer. */
-export const unavailable = (): IdentityUnavailable => IdentityUnavailable.badRow("a stand-in log");
+const unavailable = (): IdentityUnavailable => IdentityUnavailable.badRow("a stand-in log");
 
 /** How a stand-in membership breaks: its submit fails (d4), or its view does (d5). */
 export type Broken = "submit" | "view";

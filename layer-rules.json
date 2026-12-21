@@ -602,6 +602,12 @@
       "imports": ["kalfa-ledger"]
     },
     {
+      "name": "kalfa-identity-cli",
+      "layer": 3,
+      "paths": ["kalfa/identity/src/cli*.ts"],
+      "imports": ["kalfa-identity", "kalfa-diagnostics"]
+    },
+    {
       "name": "kalfa-identity",
       "layer": 2,
       "paths": ["kalfa/identity/src"],

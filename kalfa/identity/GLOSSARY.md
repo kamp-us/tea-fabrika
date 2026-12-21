@@ -28,6 +28,7 @@ _Avoid_: hands (today's name in the code for `computer`, until it is renamed), r
 
 **Device**:
 One machine a human owns, holding a key of kind `human`; every device is an equal root, so dropping one never drops another.
+In code, `Device` is the port a flow signs through: the id of the device's key of kind `human` and a function that signs with it. Identity declares it and never provides it.
 _Avoid_: machine, host, computer (Program's word for anything that runs processes; a device is named for the `human` key it holds)
 
 **Agent**:

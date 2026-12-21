@@ -1,7 +1,8 @@
 /**
  * The root entry point of `@kalfa/identity`: a project's keys, humans, invites, agents and links to accounts on other sites, each change signed over exact
  * bytes, the pure value that applies them, sign-in and the sender it finds, the Membership service that keeps the changes, each with the time it was kept,
- * in a membership log, and the Accounts port that authorizes our app on another site and answers the account.
+ * in a membership log, the Accounts port that authorizes our app on another site and answers the account, and `link`, the flow that links a human's
+ * account on a site through `Accounts`, `Membership` and the `Device` port.
  *
  * **Details**
  *
@@ -42,6 +43,15 @@ export * as Change from "./Change.ts";
 
 export {
   /**
+   * The port a flow signs through: the id of the device's key of kind `human`, and signing with it. Identity declares it and never provides it.
+   *
+   * @category services
+   */
+  Device,
+} from "./Device.ts";
+
+export {
+  /**
    * The site could not answer an authorize: unreachable, or rate limited. A retry may help.
    *
    * @category failures
@@ -53,6 +63,12 @@ export {
    * @category refusals
    */
   ChangeRefused,
+  /**
+   * The device could not sign: it holds no key of kind `human` (`missing`), or its key store did not sign (`failed`).
+   *
+   * @category failures
+   */
+  DeviceUnavailable,
   /**
    * The membership log could not answer: one of the Ledger's own three failures, which is also the cause.
    *
@@ -185,6 +201,21 @@ export type {
  * @category models
  */
 export * as Kept from "./Kept.ts";
+
+export {
+  /**
+   * Links the device's human to their account on the site `Accounts` names: show, then linked.
+   *
+   * @category flows
+   */
+  link,
+  /**
+   * What a link run gives: the code and address the person is shown, then the account and the revision it was kept at. No case has a token.
+   *
+   * @category models
+   */
+  Linking,
+} from "./Linking.ts";
 
 export {
   /**

@@ -24,6 +24,7 @@ import {
   type ProjectId,
   publicKey,
   Revision,
+  type Site,
 } from "./Ids.ts";
 import { text as acceptText } from "./internal/accept.ts";
 import { verifies } from "./internal/ed25519.ts";
@@ -383,6 +384,38 @@ export class Project {
     return this.links
       .filter((link) => link.human === human && this.#linkHere(link))
       .map((link) => link.account);
+  }
+
+  /**
+   * Whether a `linked` signed by this key, of an account no link here names, on this site, passes every check `apply` makes before it looks at the account:
+   * the key is known (`UnknownKey`), in (`KeyOut`), of kind `human` (`NotHuman`), and its human has no link here on this site (`SiteLinked`). Answers the
+   * key's human. A flow asks it before it sends the person to the site.
+   */
+  checkLink(key: KeyId, site: Site): Result.Result<HumanId, ChangeRefused> {
+    const signer = this.keys.find((each) => each.id === key);
+
+    if (signer === undefined) {
+      return refuse("UnknownKey");
+    }
+
+    if (!isIn(signer)) {
+      return refuse("KeyOut");
+    }
+
+    if (signer.kind !== "human") {
+      return refuse("NotHuman");
+    }
+
+    return this.#siteLinked(signer.human, site)
+      ? refuse("SiteLinked")
+      : Result.succeed(signer.human);
+  }
+
+  /** Whether this human has a link here on this site: one per site, so a second is `SiteLinked`. */
+  #siteLinked(human: HumanId, site: Site): boolean {
+    return this.links.some(
+      (link) => link.human === human && link.account.site === site && this.#linkHere(link),
+    );
   }
 
   /** Whether a link is here: while the key that signed its `linked` is in, so every way that key goes out takes the link away. */
@@ -911,7 +944,7 @@ export class Project {
       return refuse("AccountKnown");
     }
 
-    if (here.some((link) => link.human === signer.human && link.account.site === account.site)) {
+    if (this.#siteLinked(signer.human, account.site)) {
       return refuse("SiteLinked");
     }
 

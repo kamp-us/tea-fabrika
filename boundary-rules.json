@@ -87,7 +87,7 @@
       "pure": false
     },
     "kalfa-identity": {
-      "imports": ["kalfa-ledger"],
+      "imports": ["kalfa-ledger", "kalfa-diagnostics"],
       "pure": false
     },
     "kalfa-program": {
