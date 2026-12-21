@@ -101,14 +101,15 @@ GitHub's device flow ([RFC 8628](https://www.rfc-editor.org/rfc/rfc8628)) for yo
 
 | How it ends                                           | Failure                                                                                 |
 | ----------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| The code ran out, or GitHub says `expired_token`      | `DeviceFlowEnded { reason: "Expired" }`. No poll goes at or after the expiry.           |
+| The code ran out, or GitHub says `expired_token`      | `DeviceFlowEnded { reason: "Expired" }`, at the expiry. No request goes at or after it. |
 | GitHub says `access_denied`                           | `DeviceFlowEnded { reason: "Denied" }`                                                  |
 | Any other OAuth code, such as `device_flow_disabled`  | `GitHubError` with a `ClientError`: `errors` is the code, `status` GitHub's (often 200) |
 | A 4xx, a 5xx, no answer, an answer that does not read | `GitHubError`, as `call` gives it, named by the route text                              |
 | A rate limit past `github.longest-wait`               | `RateLimited`                                                                           |
 
-GitHub's OAuth answers read the same with a 200, as GitHub sends them, and with a 400, as the RFC does. Nothing is
-sent again after a connection fails. The stream runs in the span `github.deviceFlow`, with `kalfa.github.polls`,
+GitHub's OAuth answers read the same with a 200, as GitHub sends them, and with a 400, as the RFC does. A rate limit on a
+poll is waited out only when the poll would go again before the code's expiry; when it would go at or after it, the flow
+waits for the expiry and ends `Expired`. Nothing is sent again after a connection fails. The stream runs in the span `github.deviceFlow`, with `kalfa.github.polls`,
 `kalfa.github.slow_downs`, and `kalfa.github.ended` (`expired` or `denied`) when it ended that way. Each request is a
 child `github.call`. No code, token, client id, scope or address goes on a span or into an error. See
 [How to link a person's GitHub account](../how-to/link-a-user-with-the-device-flow.md).

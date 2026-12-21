@@ -207,7 +207,8 @@ export const layer = <L extends Login.Login>(options: {
       const { sendGraphQL } = service;
       return {
         ...service,
-        sendDeviceFlow: (request) => limit.sending(sendDevice(request), longest),
+        sendDeviceFlow: (request) =>
+          limit.sending(sendDevice(request), longest, device.deadlineOf(request)),
         send: (request) =>
           limit.sending(service.send(request), request.singleAttempt ? Duration.zero : longest),
         ...(sendGraphQL === undefined

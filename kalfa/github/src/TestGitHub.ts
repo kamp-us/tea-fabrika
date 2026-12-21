@@ -331,6 +331,7 @@ export const layer = (
               Effect.flatMap((reply) => limit.pass(operation, reply)),
             ),
             longest,
+            device.deadlineOf(request),
           );
     },
     poll: Duration.fromInputUnsafe(options?.poll ?? POLL),

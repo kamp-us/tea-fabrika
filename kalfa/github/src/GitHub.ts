@@ -8,7 +8,7 @@
  * compile. `call` sends a declared operation through the `GitHub` service and reads GitHub's answer, and `pages` reads a long
  * list as a Stream of pages. The package never logs and imports no Node module.
  */
-import type { Redacted } from "effect";
+import type { DateTime, Redacted } from "effect";
 import { Context, Data, Duration, Effect, Option, Predicate, Result, Schema, Stream } from "effect";
 import { GraphQL } from "effect/graphql";
 
@@ -246,14 +246,19 @@ export interface GraphQLRequest {
  * **Details**
  *
  * `AskCode` is `POST /login/device/code`, with the scope only when given. `AskToken` is `POST /login/oauth/access_token` with the
- * device code GitHub gave, which stays `Redacted` until the wire: anyone holding it can ask for the token. Neither goes to the
- * REST API, and neither carries the service's login.
+ * device code GitHub gave, which stays `Redacted` until the wire: anyone holding it can ask for the token. Its `expiresAt` is when
+ * that code runs out: a sender sends nothing at or after it, so a rate limit whose wait would end there is not waited out. Neither
+ * goes to the REST API, and neither carries the service's login.
  *
  * @category models
  */
 export type DeviceFlowRequest = Data.TaggedEnum<{
   AskCode: { readonly clientId: string; readonly scope?: string };
-  AskToken: { readonly clientId: string; readonly deviceCode: Redacted.Redacted<string> };
+  AskToken: {
+    readonly clientId: string;
+    readonly deviceCode: Redacted.Redacted<string>;
+    readonly expiresAt: DateTime.Utc;
+  };
 }>;
 
 /**

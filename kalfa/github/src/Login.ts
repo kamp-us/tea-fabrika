@@ -18,6 +18,7 @@ import { Data, DateTime, Duration, Effect, Predicate, Redacted, Schema, Stream }
 // Only function bodies below read GitHub.ts: it re-exports this module, so neither may read the other at its top level.
 import * as GitHub from "./GitHub.ts";
 import { routeOf } from "./internal/device.ts";
+import * as limit from "./internal/limit.ts";
 import { inCallSpan } from "./internal/span.ts";
 import * as wire from "./internal/wire.ts";
 
@@ -475,7 +476,25 @@ const polling = Effect.fnUntraced(function* (
     polls++;
     yield* Effect.annotateCurrentSpan({ "kalfa.github.polls": polls });
 
-    const polled = yield* asking(send, request, readPoll);
+    // The sender waits out no rate limit past the code's expiry (the request carries it): when the next try would go at or
+    // after it, wait for it, then end.
+    const polled = yield* asking(send, request, readPoll).pipe(
+      Effect.catchTag("RateLimited", (held) =>
+        Effect.gen(function* () {
+          const now = yield* DateTime.now;
+
+          if (
+            limit.retryAt(held, DateTime.toEpochMillis(now)) < DateTime.toEpochMillis(expiresAt)
+          ) {
+            return yield* held;
+          }
+
+          yield* Effect.sleep(DateTime.distance(now, expiresAt));
+
+          return yield* new DeviceFlowEnded({ reason: "Expired" });
+        }),
+      ),
+    );
 
     if (polled._tag === "Tokens") return new LoggedIn({ tokens: polled.tokens });
 
@@ -565,6 +584,7 @@ export const deviceFlow = (options: {
         GitHub.DeviceFlowRequest.AskToken({
           clientId: options.clientId,
           deviceCode: Redacted.make(code.device_code),
+          expiresAt,
         }),
         Duration.seconds(code.interval ?? 5),
         expiresAt,
