@@ -87,24 +87,48 @@ const permit = (asker, allowed, view) =>
 // asker's broad permission grant. The real binding must come from the runner
 // or old route itself. These labels are fixture identities, not caller input.
 const jobs = new Map([
-  ["old-close", "close"],
-  ["delivery", "queue"],
+  ["old-close", ["close"]],
+  ["delivery", ["queue", "withdraw"]],
 ]);
+
+// A positive enqueue reply ends the sending attempt but starts the continuing
+// delivery. Only definitive removal or a completed merge can end that work.
+function deliveryState(view, claim) {
+  if (claim.operation !== "queue") return undefined;
+  const result = view.results.get(claim.claimant);
+  if (!result) return "enqueue pending";
+  if (result.result !== "queued") return undefined;
+  const withdrawal = view.claims.find(
+    (other) => other.operation === "withdraw" && other.queueClaimant === claim.claimant,
+  );
+  if (!withdrawal) return "queued";
+  return view.results.get(withdrawal.claimant)?.result ?? "withdrawal pending";
+}
 
 function admissible(view, request) {
   if (view.pendingSwitch) return "installation pending";
   if (view.generation !== request.generation) return "stale writer";
   if (!view.allowed.get(request.asker)) return "permission refused";
-  if (jobs.get(request.program) !== request.operation) return "job refused";
+  if (!jobs.get(request.program)?.includes(request.operation)) return "job refused";
+  if (request.operation !== "withdraw" && request.queueClaimant !== undefined) return "job refused";
   if (view.claims.some((claim) => claim.attempt === request.attempt))
     return "attempt already admitted";
-  if (
-    view.claims.some(
-      (claim) => claim.target === request.target && !view.results.has(claim.claimant),
-    )
-  ) {
-    return "target pending";
+  const targetClaims = view.claims.filter((claim) => claim.target === request.target);
+  if (request.operation === "withdraw") {
+    const queue = targetClaims.find((claim) => claim.claimant === request.queueClaimant);
+    return queue?.program === request.program && deliveryState(view, queue) === "queued"
+      ? "fresh"
+      : "no matching queued delivery";
   }
+  // All other work must wait for a pending send or the queue's continuing work.
+  const states = targetClaims.map((claim) => deliveryState(view, claim));
+  if (states.includes("merged")) return "target merged";
+  if (
+    states.some((state) => state && state !== "removed") ||
+    targetClaims.some((claim) => !view.results.has(claim.claimant))
+  )
+    return "target pending";
+  if (host.get(request.target) !== "open") return "host ineligible";
   return "fresh";
 }
 
@@ -141,10 +165,27 @@ async function settle(evidence) {
     claim.asker !== evidence.asker ||
     claim.operation !== evidence.operation ||
     claim.program !== evidence.program ||
+    claim.queueClaimant !== evidence.queueClaimant ||
     evidence.kind !== "definitive host result"
   )
     return false;
   if (view.results.has(claim.claimant)) return false;
+  if (claim.operation === "close" && !["closed", "proved no effect"].includes(evidence.result))
+    return false;
+  if (claim.operation === "queue" && !["queued", "definitely not queued"].includes(evidence.result))
+    return false;
+  if (
+    claim.operation === "withdraw" &&
+    !(
+      (evidence.result === "merged" &&
+        typeof evidence.mergedCommit === "string" &&
+        evidence.mergedCommit.length > 0) ||
+      (evidence.result === "removed" &&
+        evidence.noRemainingDelivery === true &&
+        evidence.noMerge === true)
+    )
+  )
+    return false;
   await append("result:" + claim.claimant, "settled", evidence, view.revision);
   return true;
 }
@@ -170,7 +211,9 @@ const send = (claim) => {
   sends.push(claim);
 };
 // The host can apply a call arbitrarily late. It may also be changed by a person.
-const host = new Map([[close.target, "open"]]);
+const host = new Map(
+  ["repo/pr/7", "repo/pr/8", "repo/pr/9", "repo/pr/10"].map((target) => [target, "open"]),
+);
 
 try {
   await reopen();
@@ -287,6 +330,7 @@ try {
   host.set(close.target, "closed");
   const evidence = { ...original, kind: "definitive host result", result: "closed" };
   assert.equal(await settle({ ...evidence, kind: "observed closed" }), false);
+  assert.equal(await settle({ ...evidence, result: "unknown" }), false);
   assert.equal(await settle({ ...evidence, generation: 4 }), false);
   assert.equal(await settle({ ...evidence, program: "delivery" }), false);
   assert.equal(await settle({ ...evidence, asker: "delivery" }), false);
@@ -302,8 +346,9 @@ try {
   assert.equal(settled.generation, 4);
   assert.equal(await admit(settled, { ...old, generation: 4 }, send), "attempt already admitted");
   assert.equal(sends.length, 2);
-  // Host eligibility remains a separate check: reopening permits delivery to
-  // submit a new attempt after the old one is conclusively settled.
+  // Even an exact result cannot make a closed PR eligible.
+  assert.equal(await admit(settled, delivery, send), "host ineligible");
+  // Assume a fresh ready decision and passing checks after the reopen.
   host.set(close.target, "open");
   assert.equal(await admit(await snapshot(), delivery, send), "admitted");
   assert.equal(sends.length, 3);
@@ -354,6 +399,89 @@ try {
   console.log(
     "same build: distinct jobs cannot swap, pending queue holds a new close, unrelated close proceeds",
   );
+
+  // The queue's successful host response is NOT the end of delivery work.
+  // A close remains blocked even though enqueue's attempt is settled.
+  const queued7 = sends.find((claim) => claim.attempt === delivery.attempt);
+  const definitive = (claim, result, more = {}) => ({
+    ...claim,
+    kind: "definitive host result",
+    result,
+    ...more,
+  });
+  assert.equal(await settle(definitive(queued7, "queued")), true);
+  await reopen();
+  assert.equal(await admit(await snapshot(), sameBuildClose, send), "target pending");
+
+  // Withdrawal is its own recorded attempt, bound to the actual queue.
+  const withdraw7 = {
+    ...delivery,
+    operation: "withdraw",
+    attempt: "withdraw-7",
+    queueClaimant: queued7.claimant,
+  };
+  assert.equal(
+    await admit(await snapshot(), { ...withdraw7, queueClaimant: "wrong" }, send),
+    "no matching queued delivery",
+  );
+  assert.equal(await admit(await snapshot(), withdraw7, send), "admitted");
+  const removal7 = sends.at(-1);
+  assert.equal(await admit(await snapshot(), sameBuildClose, send), "target pending");
+  assert.equal(await settle(definitive(removal7, "unknown")), false);
+  assert.equal(await settle(definitive(removal7, "removed")), false);
+  await reopen();
+  const beforeRemoval = await snapshot();
+  assert.equal(await admit(beforeRemoval, sameBuildClose, send), "target pending");
+  assert.equal(await admit(beforeRemoval, withdraw7, send), "attempt already admitted");
+  assert.equal(
+    await admit(beforeRemoval, { ...withdraw7, attempt: "new-withdraw-7" }, send),
+    "no matching queued delivery",
+  );
+
+  // The fixture supplies proof that the exact delivery was removed with no
+  // remaining delivery and no merge. A generic acknowledgment is insufficient.
+  const removed7 = definitive(removal7, "removed", { noRemainingDelivery: true, noMerge: true });
+  assert.equal(await settle({ ...removed7, queueClaimant: "another-delivery" }), false);
+  assert.equal(await settle({ ...removed7, target: "repo/pr/8" }), false);
+  assert.equal(await settle({ ...removed7, generation: 3 }), false);
+  assert.equal(await settle({ ...removed7, program: "old-close" }), false);
+  assert.equal(await settle({ ...removed7, noMerge: false }), false);
+  assert.equal(await settle({ ...removed7, noRemainingDelivery: false }), false);
+  assert.equal(await settle(removed7), true);
+  await reopen();
+  host.set(close.target, "closed");
+  assert.equal(await admit(await snapshot(), sameBuildClose, send), "host ineligible");
+  host.set(close.target, "open");
+  assert.equal(await admit(beforeRemoval, sameBuildClose, send), "target pending");
+  // The caller deliberately starts a new close after the reopen.
+  const freshClose = { ...sameBuildClose, attempt: "new-close-after-reopen" };
+  assert.equal(await admit(await snapshot(), freshClose, send), "admitted");
+  console.log(
+    "enqueue settled: withdrawal pending or unknown holds close, verified removal and fresh open read release it",
+  );
+
+  // On PR 8, the merge wins before withdrawal finishes. The durable result
+  // bars a fresh close after restart even if the caller's read is stale.
+  const queued8 = sends.find((claim) => claim.attempt === "queue-8");
+  assert.equal(await settle(definitive(queued8, "queued")), true);
+  const withdraw8 = {
+    ...withdraw7,
+    target: queued8.target,
+    attempt: "withdraw-8",
+    queueClaimant: queued8.claimant,
+  };
+  assert.equal(await admit(await snapshot(), withdraw8, send), "admitted");
+  const removal8 = sends.at(-1);
+  host.set(queued8.target, "merged");
+  assert.equal(await settle(definitive(removal8, "merged")), false);
+  assert.equal(await settle(definitive(removal8, "merged", { mergedCommit: "m8" })), true);
+  await reopen();
+  const close8 = { ...sameBuildClose, target: queued8.target, attempt: "new-close-8" };
+  const merged = await snapshot();
+  assert.equal(merged.results.get(removal8.claimant).mergedCommit, "m8");
+  assert.equal(await admit(merged, close8, send), "target merged");
+  assert.equal(sends.length, 7);
+  console.log("merge wins before withdrawal: close remains refused after restart");
 } finally {
   db?.close();
   await rm(directory, { recursive: true, force: true });

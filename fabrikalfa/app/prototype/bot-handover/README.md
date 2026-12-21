@@ -86,6 +86,13 @@ With both handlers on the same build, a pending queue request wins over a fresh 
 same pull request. Neither handler can do the other’s job. A permission check made before
 revocation remains stale after access is restored.
 
+The first reverse-order test stopped too early. A reply accepting the queue request can arrive
+well before the merge. Restart after that reply. The close must still wait. Ask to remove the
+entry and lose the reply. Keep waiting until that delivery is conclusively over. On PR 7 the
+fixture confirms removal, no merge and no remaining delivery. A fresh authorized close can
+proceed when the PR is open. On PR 8 the merge wins. Keep the actual merge commit and refuse
+the close even after a restart. The host outcomes and eligibility checks are fixtures.
+
 The on-disk model accepts a simulated, exact host result as conclusive evidence. A deployed
 project has to establish where that evidence comes from. An observed open or closed state
 and a timeout provide insufficient proof of the old attempt's outcome.
