@@ -54,10 +54,56 @@ const joinConflicts = (cause: unknown, probes: ReadonlyMap<string, Probe>): Join
   return joins;
 };
 
-const bindingSource = ({ id, names }: Probe, joins: Joins) =>
+const addJoins = (known: Joins, discovered: Joins) => {
+  let changed = false;
+  for (const [id, byExport] of discovered) {
+    const previous = known.get(id) ?? new Map<number, Set<string>>();
+    for (const [index, routes] of byExport) {
+      const joined = previous.get(index) ?? new Set<string>();
+      const size = joined.size;
+      for (const route of routes) joined.add(route);
+      if (size !== joined.size) changed = true;
+      previous.set(index, joined);
+    }
+    known.set(id, previous);
+  }
+  return changed;
+};
+
+const representativeBindings = (joins: Joins, probes: ReadonlyMap<string, Probe>) => {
+  const aliases = new Map<string, Map<string, string>>();
+  const representative = (id: string, name: string) => {
+    const group = aliases.get(name);
+    let root = id;
+    for (let next = group?.get(root); next !== undefined; next = group?.get(root)) root = next;
+    return root;
+  };
+  for (const [id, byExport] of joins) {
+    for (const [index, routes] of byExport) {
+      const name = probes.get(id)?.names[index];
+      const first = routes.values().next().value;
+      if (name === undefined || first === undefined) continue;
+      const root = representative(first, name);
+      const group = aliases.get(name) ?? new Map<string, string>();
+      for (const route of routes) {
+        const current = representative(route, name);
+        if (current !== root) group.set(current, root);
+      }
+      aliases.set(name, group);
+    }
+  }
+  return representative;
+};
+
+type Representative = (id: string, name: string) => string;
+const sameBinding: Representative = (id) => id;
+
+const bindingSource = ({ id, names }: Probe, joins: Joins, representative: Representative) =>
   names
     .map((name, index) => {
       const quoted = JSON.stringify(name);
+      const shared = representative(id, name);
+      if (shared !== id) return `export { ${quoted} } from "${binding}:${shared}";`;
       const routes = joins.get(id)?.get(index);
       if (routes === undefined) {
         return `import { ${quoted} as a${index} } from "original"; var b${index} = a${index}; export { b${index} as ${quoted} };`;
@@ -78,6 +124,7 @@ const bindings = (
   absolute: (key: string) => string,
   sides: Set<string>,
   joins: Joins,
+  representative: Representative,
 ): Plugin => ({
   name: binding,
   setup(plugin) {
@@ -117,7 +164,9 @@ const bindings = (
     });
     plugin.onLoad({ filter: /.*/, namespace: binding }, ({ path: id }) => {
       const probe = byId.get(id);
-      return probe === undefined ? undefined : { contents: bindingSource(probe, joins) };
+      return probe === undefined
+        ? undefined
+        : { contents: bindingSource(probe, joins, representative) };
     });
   },
 });
@@ -181,23 +230,31 @@ export const selectInputs = Effect.fnUntraced(function* (
   if (seen.size !== byPath.size) return yield* failure("build", new Error("Missing export probe"));
 
   const sides = new Set<string>();
-  const probeOptions = (joins: Joins) => ({
+  const probeOptions = (joins: Joins, representative: Representative) => ({
     ...entryOptions,
     plugins: [
       ...(entryOptions.plugins ?? []),
-      bindings(byId, byPath, inputsByPath, absolute, sides, joins),
+      bindings(byId, byPath, inputsByPath, absolute, sides, joins, representative),
     ],
   });
-  const first = yield* Effect.result(compile(probeOptions(new Map())));
-  let probe;
-  if (Result.isSuccess(first)) {
-    probe = first.success;
-  } else {
-    const cause = first.failure.cause;
-    const joins = cause === undefined ? undefined : joinConflicts(Redacted.value(cause), byId);
-    if (joins === undefined) return yield* first.failure;
-    probe = yield* compile(probeOptions(joins));
+  const joins: Joins = new Map();
+  const separate: Joins = new Map();
+  let checked = yield* Effect.result(compile(probeOptions(separate, sameBinding)));
+  while (Result.isFailure(checked)) {
+    const cause = checked.failure.cause;
+    const discovered = cause === undefined ? undefined : joinConflicts(Redacted.value(cause), byId);
+    if (discovered === undefined || !addJoins(joins, discovered)) return yield* checked.failure;
+
+    // Esbuild reports two conflicting locations. Give known routes one identity so the
+    // next batch can reveal any other route before the final probe keeps them all.
+    const shared = yield* Effect.result(
+      compile(probeOptions(separate, representativeBindings(joins, byId))),
+    );
+    checked = Result.isFailure(shared)
+      ? shared
+      : yield* Effect.result(compile(probeOptions(joins, sameBinding)));
   }
+  const probe = checked.success;
   for (const output of Object.values(probe.metafile.outputs)) {
     for (const [key] of emitted(output)) {
       const id = keyOf(binding, key);
