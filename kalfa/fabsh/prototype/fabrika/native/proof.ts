@@ -6,15 +6,15 @@ import {
   type Checks,
   type Services,
 } from "../../../../../.kalfa/packs/fabrika/ci.fab.ts";
-import { bind, describe } from "./program.ts";
+import { bind, describe, type Event, type Failure } from "./program.ts";
 
 // The host can supply another backend with the same operations.
 const receipts = new Map<string, Check>();
-const commits = new Map<string, Check>();
+const commits = new Map<string, Event<typeof declaration, "passed">>();
 let builds = 0;
 const checks: Checks = {
   observe: ({ commit }) => commits.get(commit) ?? { event: "unchecked", data: { commit } },
-  check: ({ commit }, id) => {
+  check: ({ commit }, id): Check | Failure => {
     const saved = receipts.get(id);
     if (saved) {
       if (saved.event !== "passed" || saved.data.commit !== commit) {

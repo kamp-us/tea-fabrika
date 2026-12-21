@@ -19,7 +19,7 @@ export type Event<D extends Maps, K extends keyof D["events"] = keyof D["events"
 export type Failure = {
   readonly error: { readonly kind: "refused" | "unavailable"; readonly why: string };
 };
-export type Handlers<D extends Maps> = {
+type Handlers<D extends Maps> = {
   [K in keyof D["inputs"]]: (data: D["inputs"][K]["Type"], inputId: string) => Event<D> | Failure;
 };
 

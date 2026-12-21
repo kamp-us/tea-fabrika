@@ -269,13 +269,14 @@ test("landing refuses drift in the native CI contract and fallback field mapping
       ),
     /Expected then/,
   );
+  const finish = "/packs/fabrika/work/finish_change";
   assert.throws(
     () =>
       compile(
         land,
         {
           ...sources,
-          [land]: sources[land].replace(
+          [finish]: sources[finish].replace(
             /@ci: unchecked\s+-> @ci\.check max 1 per @merger: replaced\s+then -> stopped!/,
             "@ci: unchecked -> @ci.check",
           ),
@@ -309,7 +310,7 @@ test("project startup cannot silently replace the selected provider with a liste
 test("the shared builder cannot route an unchecked worktree straight to publication", async () => {
   const { declarations } = await import("./catalog.mjs");
   const { sources } = await import("./sources.mjs");
-  const builder = "/packs/fabrika/work/build_work";
+  const builder = "/packs/fabrika/work/build_change";
   const bypass = sources[builder].replace(
     "@verifier.check",
     "@publisher.submit { checked: worktree }",
@@ -322,5 +323,143 @@ test("the shared builder cannot route an unchecked worktree straight to publicat
   assert.throws(
     () => compile("/etc/try_once", { ...sources, [builder]: final }, declarations),
     /Undeclared ending pushed/,
+  );
+});
+
+test("a separate bounded event cannot keep replenishing a capped retry", () => {
+  const declarations = {
+    "/p/builder": native({ inputs: { fix: {} }, events: { pushed: {} } }),
+    "/p/checker": native({
+      inputs: { check: {} },
+      events: { failed: {}, changes: {}, passed: {} },
+    }),
+  };
+  const body = `from . use builder, checker
+inputs fix builder.fix
+outputs done {}
+        stopped {}
+builder as builder
+checker as checks
+@builder: pushed -> @checks.check
+@checks: failed -> @builder.fix max 3 per @checks: changes then -> stopped!
+@checks: changes -> @builder.fix max 2 then -> ? -> @builder.fix
+@checks: passed -> done!
+`;
+  const checked = compile("/p/main", { "/p/main": body }, declarations);
+  assert.equal(checked.edges["checks.failed"].cap.refill, "checks.changes");
+  assert.throws(
+    () =>
+      compile(
+        "/p/main",
+        {
+          "/p/main": body.replace(
+            "max 2 then -> ? -> @builder.fix",
+            "max 2 per @checks: failed then -> ? -> @builder.fix",
+          ),
+        },
+        declarations,
+      ),
+    /Cap can refill its own automatic loop/,
+  );
+  assert.throws(
+    () =>
+      compile(
+        "/p/main",
+        {
+          "/p/main": body.replace("per @checks: changes", "per @checks: failed"),
+        },
+        declarations,
+      ),
+    /Cap can refill its own automatic loop/,
+  );
+});
+
+test("co-emitted ordinary refill events cannot hide an endless retry", () => {
+  const declarations = {
+    "/p/builder": native({ inputs: { fix: {} }, events: { pushed: {} } }),
+    "/p/checker": native({ inputs: { check: {} }, events: { failed: {}, changed: {} } }),
+  };
+  const body = `from . use builder, checker
+outputs stopped {}
+builder as builder
+checker as checks
+@builder: pushed -> @checks.check
+@checks: failed -> @builder.fix max 1 per @checks: changed then -> stopped!
+@checks: changed -> changed
+`;
+  assert.throws(
+    () => compile("/p/main", { "/p/main": body }, declarations),
+    /Cap can refill its own automatic loop/,
+  );
+});
+
+test("combined routing across a shared process requires its own cycle proof", () => {
+  const provider = native({ inputs: { apply: {} }, events: { synced: {} } });
+  const declarations = {
+    "@provider": provider,
+    "/p/provider": provider,
+    "/p/worker": native({ inputs: { run: {} }, events: { pending: {} } }),
+  };
+  const sources = {
+    "/p/child": `from . use worker
+use @provider
+inputs run worker.run
+worker as worker
+@worker: pending -> @provider.apply
+@provider: synced -> synced
+`,
+    "/p/main": `from . use provider, child
+provider as board
+child with { provider: @board } as child
+@board: synced -> @child.run
+@child: synced -> synced
+`,
+  };
+  assert.throws(
+    () => compile("/p/main", sources, declarations),
+    /Shared automatic routing through @board needs a combined process check/,
+  );
+});
+
+test("startup cannot hide a disconnected fix from either builder caller", async () => {
+  const { declarations } = await import("./catalog.mjs");
+  const { sources } = await import("./sources.mjs");
+  const { checkBuilders, possible } = await import("./routes.mjs");
+  const worker = "/packs/fabrika/work/build_change";
+  const builder = compile("/packs/fabrika/build", sources, declarations);
+  const route = possible(builder, "fix", declarations);
+  assert.deepEqual(route.events, ["pushed", "stuck"]);
+  assert.deepEqual(
+    route.unverified,
+    ["edit", "push", "verify"].map((name) => "/packs/fabrika/work/" + name),
+  );
+  for (const reportsFailure of [true, false]) {
+    const withRecorder = {
+      ...declarations,
+      "/packs/fabrika/work/record": native({
+        inputs: { note: { notes: "text" } },
+        events: reportsFailure ? { failed: { why: "text" } } : {},
+      }),
+    };
+    const broken =
+      sources[worker]
+        .replace("use edit,", "use record, edit,")
+        .replace("fix editor.fix", "fix recorder.note")
+        .replace("verify as verifier", "verify as verifier\nrecord as recorder") +
+      (reportsFailure ? "@recorder: failed -> stuck\n" : "");
+    for (const name of ["/packs/fabrika/land", "/etc/try_once"]) {
+      const checked = compile(name, { ...sources, [worker]: broken }, withRecorder);
+      assert.throws(() => checkBuilders(checked, withRecorder), /no route from fix/);
+      checkBuilders(compile(name, sources, declarations), declarations);
+    }
+  }
+});
+
+test("a script and a TypeScript entry cannot silently share a name in the same room", async () => {
+  const { declarations } = await import("./catalog.mjs");
+  const { sources } = await import("./sources.mjs");
+  assert.throws(
+    () => compile("/packs/fabrika/land", { ...sources, "/packs/fabrika/ci": "" }, declarations),
+    /Multiple program entries/,
   );
 });

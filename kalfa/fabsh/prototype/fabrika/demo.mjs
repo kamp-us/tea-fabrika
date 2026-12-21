@@ -18,8 +18,15 @@ const labels = {
   "change.absent": "No change request yet",
   "change.open": "Pick up the open change",
   "change.merged": "Find the earlier merge",
-  "planner.needs_plan": "No fitting plan on file",
+  "worker.needs_plan": "No fitting plan on file",
+  "worker.ready": "Use the recorded plan",
+  "planner.needs_plan": "Request one planning turn",
   "planner.ready": "Use the recorded plan",
+  "start.ready": "Give the checked plan to the builder",
+  "start.open": "Reuse the open change",
+  "start.delivering": "Follow existing delivery",
+  "checks.landed": "Finish with the actual merged commit",
+  "checks.changes": "Use a repair attempt",
   "editor.edited": "Check the builder’s work",
   "verifier.verified": "Hand checked work to the publisher",
   "publisher.pushed": "Verify the writer’s receipt",
@@ -30,7 +37,7 @@ const labels = {
   "merger.landed": "Return the merged commit",
 };
 
-function evidence(step, db) {
+function evidence(step, db, forwarded) {
   const { brief, plan, commit, why, notes, question } = step.data;
   const turn = db.turns[step.receipt];
   const review = db.reviews[step.receipt];
@@ -47,7 +54,15 @@ function evidence(step, db) {
     proof.push("Assigned to " + db.ticket.assignee);
   if (plan) proof.push(plan.parts.length + " ordered plan parts");
   if (commit) proof.push("Commit " + commit);
-  if (turn) proof.push(turn.agent + " · " + money(turn.cents) + " · session " + turn.session);
+  if (turn && !forwarded)
+    proof.push(turn.agent + " · " + money(turn.cents) + " · session " + turn.session);
+  if (step.source === "start.open") proof.push("Read prior checks before requesting another");
+  if (step.source === "start.delivering") proof.push("Verify the saved delivery");
+  if (step.source === "checks.changes" && step.kind !== "question")
+    proof.push("Automatic repair " + step.count);
+  if (step.source === "change.absent") proof.push("No linked change or unresolved write");
+  if (step.source === "planner.needs_plan")
+    proof.push("Free check complete. Preparation can now spend");
   if (review?.source) proof.push("Verified review " + review.source);
   if (step.source === "builder.pushed")
     proof.push("Writer matched turn " + db.pushes[commit].turnId);
@@ -75,7 +90,8 @@ function describe(title, description, db, runId, result) {
     assert.ok(saved, "No receipt for " + step.source);
     assert.ok(code.startsWith("@" + step.source.split(".")[0] + ":"));
     const turn = db.turns[step.receipt];
-    if (turn && !charged.has(turn.id)) {
+    const forwarded = charged.has(step.receipt);
+    if (turn && !forwarded) {
       charged.add(turn.id);
       cents += turn.cents;
     }
@@ -93,8 +109,10 @@ function describe(title, description, db, runId, result) {
       kind:
         step.kind === "question"
           ? "Wait for a person"
-          : (labels[step.source] ?? step.source.replace(".", " · ").replaceAll("_", " ")),
-      evidence: evidence(step, db),
+          : step.source === "planner.ready" && forwarded
+            ? "Pass the checked brief and plan"
+            : (labels[step.source] ?? step.source.replace(".", " · ").replaceAll("_", " ")),
+      evidence: evidence(step, db, forwarded),
       cents,
     };
   });
@@ -122,7 +140,7 @@ export function scenarios() {
   cases.push(
     describe(
       "First landing",
-      "Ticket 7 needs a Help link. The first six decisions cost nothing.",
+      "Ticket 7 needs a Help link. A fitting plan would skip the planner.",
       fresh,
       "t7",
       first,

@@ -73,16 +73,16 @@ test("Discussion preserves a plan; reopening and changed parts do not", () => {
   db.ticket.plan = structuredClone(data.plan);
   db.ticket.opening++;
   assert.equal(checkedPlan(db), null);
-  assert.throws(() => build(context, call("build_work", "write", data)), /changed/);
+  assert.throws(() => build(context, call("build_change", "write", data)), /changed/);
   assert.equal(Object.keys(db.turns).length, 1);
 });
 
 test("An early fix stays refused after a plan and a verified push", () => {
   const context = fixture();
-  const early = call("build_work", "fix", { notes: "Footer" });
+  const early = call("build_change", "fix", { notes: "Footer" });
   assert.equal(build(context, early).event, "stuck");
   const { data } = prepare(context);
-  assert.equal(build(context, call("build_work", "write", data)).event, "pushed");
+  assert.equal(build(context, call("build_change", "write", data)).event, "pushed");
   assert.equal(build(context, early).event, "stuck");
   assert.equal(Object.keys(context.db.turns).length, 2);
   assert.equal(build(context, { ...early, id: "fresh-fix" }).event, "pushed");
@@ -92,7 +92,7 @@ test("An early fix stays refused after a plan and a verified push", () => {
 test("Writer reply lost after publication: same receipt, one paid turn", () => {
   const context = fixture();
   const { data } = prepare(context);
-  const write = call("build_work", "write", data);
+  const write = call("build_change", "write", data);
   context.save = (label) => {
     if (label === "writer") throw new Error("Lost reply");
   };
@@ -109,7 +109,7 @@ test("Writer reply lost after publication: same receipt, one paid turn", () => {
 test("A same-bot push belonging to another job cannot advance the builder", () => {
   const context = fixture({ wrongJob: true });
   const { data } = prepare(context);
-  const write = call("build_work", "write", data);
+  const write = call("build_change", "write", data);
   assert.throws(() => build(context, write), /authorized writer request/);
   assert.throws(() => build(context, write), /authorized writer request/);
   assert.equal(Object.keys(context.db.turns).length, 2);
@@ -128,7 +128,7 @@ test("An answered plan uses the prepared turn; changed work cannot use an old an
 test("verification failure cannot produce a publishable checked id", () => {
   const context = fixture({ verifyFailed: true });
   const { data } = prepare(context);
-  const calls = buildCalls(call("build_work", "write", data));
+  const calls = buildCalls(call("build_change", "write", data));
   const edited = work(context, calls.edit);
   const verified = work(context, calls.verify(edited.data.worktree));
   assert.equal(verified.event, "failed");
@@ -140,7 +140,7 @@ test("verification failure cannot produce a publishable checked id", () => {
 test("a forged worktree or checked id from a different build cannot publish", () => {
   const context = fixture();
   const { data } = prepare(context);
-  const calls = buildCalls(call("build_work", "write", data));
+  const calls = buildCalls(call("build_change", "write", data));
   const edited = work(context, calls.edit);
   const verified = work(context, calls.verify(edited.data.worktree));
   const wrongPath = { ...calls.push(verified.data.checked), path: "other/push" };
@@ -148,4 +148,29 @@ test("a forged worktree or checked id from a different build cannot publish", ()
   context.db.edits[edited.data.worktree].work.parent = "wrong-commit";
   assert.throws(() => work(context, calls.push(verified.data.checked)), /completed edit turn/);
   assert.equal(context.db.change, null);
+});
+
+test("a caller can check a brief without requesting preparation or paying the planner", async () => {
+  const { compile } = await import("./compile.mjs");
+  const { declarations } = await import("./catalog.mjs");
+  const { run } = await import("./flow.mjs");
+  const { sources } = await import("./sources.mjs");
+  const script = compile("/packs/fabrika/work/plan", sources, declarations);
+  const ctx = fixture();
+  const args = { ticket: 7, by: "@scribe" };
+  const ask = (input) => ({ input, data: { brief: structuredClone(ctx.db.ticket) } });
+  const check = (messages) =>
+    run(script, args, (call) => work(ctx, call), { declarations, messages });
+
+  const missing = check([ask("check")]);
+  assert.deepEqual(missing.events, [{ event: "needs_plan", data: { brief: ctx.db.ticket } }]);
+  assert.equal(missing.ending, null);
+  assert.equal(Object.keys(ctx.db.turns).length, 0);
+
+  const created = check([ask("check"), ask("prepare")]);
+  assert.equal(created.ending.event, "ready");
+  assert.equal(Object.keys(ctx.db.turns).length, 1);
+  const found = check([ask("check")]);
+  assert.deepEqual(found.ending.data.plan, created.ending.data.plan);
+  assert.equal(Object.keys(ctx.db.turns).length, 1);
 });

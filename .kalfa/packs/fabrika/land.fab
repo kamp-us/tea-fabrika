@@ -1,62 +1,29 @@
-// One ticket, including work already in progress.
-from . use ci, review, deliver
-from ./tickets use assign_ticket
-from ./work use pickup, read_change_request, plan_work, build_work
+from ./work use prepare_change, build_change, finish_change
 use @config
 
-args    --ticket pickup.ticket
-        --planner plan_work.by
-        --builder build_work.by
-        --reviewer review.by
-        --reviewMaxAge build_work.reviewMaxAge = @config.reviewMaxAge
-inputs  answer planner.answer
+args    --ticket --planner --builder --reviewer
+        --reviewMaxAge = @config.reviewMaxAge
+inputs  answer start.answer
         fix builder.fix
 outputs done { commit }
         stopped {}
 
-pickup --ticket $ticket as job
-assign_ticket as owner
-read_change_request as change
-plan_work --ticket $ticket --by $planner as planner
-build_work --ticket $ticket --by $builder --reviewMaxAge $reviewMaxAge as builder
-ci as ci
-review --by $reviewer --reviewMaxAge $reviewMaxAge as reviewer
-deliver as merger
+prepare_change --ticket $ticket --by $planner as start
+build_change --ticket $ticket --by $builder --reviewMaxAge $reviewMaxAge as builder
+finish_change --by $reviewer --reviewMaxAge $reviewMaxAge as checks
 
-// Find the current work before buying any more.
-@job: held        -> @owner.if_empty
-@job: blocked     -> stopped!
-@owner: assigned  -> @change.read
-@owner: kept      -> @change.read
-@owner: failed    -> stopped!
-@change: absent   -> @planner.check
-@change: open     -> @ci.observe
-@change: queued   -> @merger.observe
-@change: merged   -> @merger.observe
-@change: closed   -> stopped!
+@start: ready      -> @builder.write
+@start: open       -> @checks.observe
+@start: delivering -> @checks.follow
+@start: stopped    -> stopped!
 
-// A plan on the ticket can be enough.
-@planner: needs_plan -> @planner.prepare max 1 then -> stopped!
-@planner: asks       -> ? -> @planner.answer
-@planner: ready      -> @builder.write
-@planner: blocked    -> stopped!
+@builder: pushed   -> @checks.check
+@builder: stuck    -> @builder.fix { notes: why } max 1 then -> stopped!
+@checks: failed    -> @builder.fix { notes: why } max 3 per @checks: changes
+                      then -> stopped!
+@checks: changes   -> @builder.fix max 2
+                      then -> ? -> @builder.fix
+@checks: merge_failed -> @builder.fix { notes: why } max 1 then -> stopped!
 
-// A fresh push pays for a check. An open change might already have one.
-@builder: pushed  -> @ci.check
-@builder: stuck   -> @builder.fix { notes: why } max 1 then -> stopped!
-@ci: unchecked    -> @ci.check max 1 per @merger: replaced
-                     then -> stopped!
-@ci: failed       -> @builder.fix { notes: why } max 3 per @reviewer: changes
-                     then -> stopped!
-@ci: canceled     -> stopped!
-@ci: passed       -> @reviewer.check
-@reviewer: changes  -> @builder.fix max 2
-                       then -> ? -> @builder.fix
-@reviewer: stuck    -> stopped!
-@reviewer: approved -> @merger.ready
-
-// Only delivery can tell us which commit actually landed.
-@merger: replaced  -> @ci.observe max 3 then -> stopped!
-@merger: failed    -> @builder.fix { notes: why } max 1 then -> stopped!
-@merger: withdrawn -> stopped!
-@merger: landed    -> done!
+@checks: landed    -> done!
+@checks: stopped   -> stopped!

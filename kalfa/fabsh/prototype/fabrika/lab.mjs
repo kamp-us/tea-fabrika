@@ -9,6 +9,7 @@ import { declarations } from "./catalog.mjs";
 import { compile } from "./compile.mjs";
 import { delivery } from "./delivery.mjs";
 import { run } from "./flow.mjs";
+import { checkBuilders } from "./routes.mjs";
 import { sources } from "./sources.mjs";
 import { work, scope, checkedPlan, verifyPush } from "./work.mjs";
 
@@ -78,6 +79,7 @@ for (const path of [
   "./compile.mjs",
   "./flow.mjs",
   "./lab.mjs",
+  "./routes.mjs",
   "./work.mjs",
   "./delivery.mjs",
   "./native/program.ts",
@@ -121,6 +123,7 @@ function accept(db, runId, flow, args, options) {
     claim: null,
     messages: [],
     question: null,
+    questionFacts: {},
     ending: null,
     stopped: false,
   };
@@ -244,6 +247,38 @@ export function execute(db, runId, request = {}) {
     onSave?.(label, id, db);
     if (crashAt === label) throw new Interrupted(label);
   }
+  // Each job in this trial has one sender. Follow the actual cause, so a later
+  // answer cannot block recovery of earlier unrelated work.
+  function questionBehind(call) {
+    if (!call.via?.receipt) return call.via?.question ?? null;
+    const source = db.receipts[call.via.receipt];
+    expect(source?.call.id === call.via.receipt, "Missing cause of a new request");
+    return source.question;
+  }
+
+  function checkAnswerSource(call) {
+    const id = questionBehind(call);
+    if (id === null) return;
+    expect(
+      job.messages.some((message) => message.id === id),
+      "Unknown answer",
+    );
+    expect(db.access.answer, "Answer sender no longer authorized");
+  }
+
+  function questionFacts() {
+    return {
+      plan: copy(db.ticket.plan),
+      commit: db.change?.commit ?? null,
+      status: db.change?.status ?? null,
+      reviewPolicy: db.reviewPolicy ?? 1,
+    };
+  }
+
+  function checkQuestion(id) {
+    expect(same(job.questionFacts[id], questionFacts()), "Work behind the question changed");
+  }
+
   function paid(call, role, work) {
     requireWork(db, job);
     const prior = db.turns[call.id];
@@ -264,6 +299,7 @@ export function execute(db, runId, request = {}) {
     if (prior) {
       expect(same(prior, turn), "Paid request changed");
     } else {
+      checkAnswerSource(call);
       expect(db.access.spend && db.access.write, "No permission to spend or publish");
       const spent = records(db.turns)
         .filter((t) => t.runId === runId)
@@ -290,6 +326,10 @@ export function execute(db, runId, request = {}) {
     if (saved) {
       expect(same(saved.call, call), "Replayed a different input");
       return copy(saved.result);
+    }
+    if (call.via?.question && !db.workResults?.[call.id]) {
+      checkQuestion(call.via.question);
+      if (!db.turns[call.id]) checkAnswerSource(call);
     }
     const ctx = { db, job, runId, options: job.options, save, paid };
     const program = call.name.slice(pack.length);
@@ -324,7 +364,11 @@ export function execute(db, runId, request = {}) {
         db.active[runId] = { scope: job.scope, plan: checkedPlan(db), commit: db.change.commit };
       }
     } else result = pickup(ctx, call);
-    db.receipts[call.id] = { call: copy(call), result: copy(result) };
+    db.receipts[call.id] = {
+      call: copy(call),
+      result: copy(result),
+      question: questionBehind(call),
+    };
     if (result?.event !== "edited") delete db.pending[call.id];
     if (program === "work/push" && result?.event === "pushed") delete db.pending[db.change.turnId];
     if (program === "work/verify" && result?.event === "failed")
@@ -340,6 +384,7 @@ export function execute(db, runId, request = {}) {
     );
     const flow = compile(name ?? job?.name ?? pack + "land", sources, declarations);
     if (!job) {
+      checkBuilders(flow, declarations);
       job = accept(db, runId, flow, args ?? landArgs, options);
       checkLive(db, job);
       db.jobs[runId] = job;
@@ -366,6 +411,7 @@ export function execute(db, runId, request = {}) {
         "No matching open question",
       );
       requireWork(db, job);
+      checkQuestion(answer.id);
       const fields = flow.inputs[answer.input];
       expect(
         same(Object.keys(answer.data).sort(), Object.keys(fields).sort()) &&
@@ -383,8 +429,11 @@ export function execute(db, runId, request = {}) {
       settings: job.settings,
       messages: job.messages,
     });
-    if (result.waiting)
-      job.question = { id: runId + "/" + (job.messages.length + 1), input: result.waiting };
+    if (result.waiting) {
+      const id = runId + "/" + (job.messages.length + 1);
+      job.questionFacts[id] ??= questionFacts();
+      job.question = { id, input: result.waiting };
+    }
     if (result.ending) {
       expect(!job.ending || same(job.ending, result.ending), "A saved ending changed");
       job.ending = copy(result.ending);

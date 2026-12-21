@@ -2,6 +2,7 @@ import { pathToFileURL } from "node:url";
 
 import { compile } from "./compile.mjs";
 import { readFab } from "./reader.mjs";
+import { possible } from "./routes.mjs";
 
 function argumentsOf(declaration) {
   return Object.entries(declaration.args).map(([name, type]) => ({
@@ -88,7 +89,13 @@ export function inspect(name, sources, declarations) {
       roles: Object.keys(root.roles ?? {}),
       requiredPowers: [...(root.powers ?? [])],
     },
-    deps: { steps, requirements },
+    deps: {
+      steps,
+      requirements,
+      routes: Object.fromEntries(
+        Object.keys(root.forwards ?? {}).map((key) => [key, possible(root, key, declarations)]),
+      ),
+    },
   });
 }
 
@@ -107,6 +114,10 @@ function show(result) {
     lines.push(`  Required roles: ${help.roles.map((role) => "@" + role).join(", ")}`);
   if (help.requiredPowers.length)
     lines.push(`  Required powers: ${help.requiredPowers.join(", ")}`);
+  for (const [input, path] of Object.entries(deps.routes)) {
+    lines.push(`  ${input} may reach ${path.events.join(", ") || "no public result"}`);
+    lines.push(`    Handler behavior unverified: ${path.unverified.join(", ")}`);
+  }
   for (const step of deps.steps.slice(1)) {
     lines.push(`${step.path.join(" → ")}  ${step.program}`);
     for (const [arg, value] of Object.entries(step.supplied)) {

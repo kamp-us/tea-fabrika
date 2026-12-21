@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { createProject, execute, landArgs, stop } from "./lab.mjs";
+import { scope } from "./work.mjs";
 
 const calls = (db, role) => Object.values(db.turns).filter((t) => t.role === role);
 const path = (result) => result.trace.map((step) => step.source);
@@ -20,7 +21,12 @@ test("a second land returns the same merged commit without a new plan, check, re
   assert.equal(db.ticket.assignee, "noor");
   const again = execute(db, "b");
   assert.deepEqual(again.ending, done);
-  assert.deepEqual(path(again).slice(-2), ["change.merged", "merger.landed"]);
+  assert.deepEqual(path(again).slice(-4), [
+    "change.merged",
+    "start.delivering",
+    "merger.landed",
+    "checks.landed",
+  ]);
   assert.equal(again.spent, 190);
   assert.equal(db.change.commit, "c1");
   assert.equal(db.change.mergedAs, "m1");
@@ -76,7 +82,7 @@ test("unavailable evidence never turns into absence or permission to plan", () =
   const db = createProject();
   const missing = execute(db, "missing", { args: { ...landArgs, ticket: 99 } });
   assert.equal(missing.ending.event, "stopped");
-  assert.deepEqual(path(missing), ["lookup.missing", "job.blocked"]);
+  assert.deepEqual(path(missing), ["lookup.missing", "job.blocked", "start.stopped"]);
   db.unavailable = true;
   const unavailable = execute(db, "held");
   assert.equal(unavailable.status, "held");
@@ -368,4 +374,133 @@ test("a different job cannot use a missing verification record", () => {
   assert.equal(execute(db, "second").status, "held");
   assert.equal(count(db.merges), 0);
   assert.equal(calls(db, "reviewer").length, 0);
+});
+
+test("losing the answer reply and then the sender's permission cannot buy a new turn", () => {
+  for (const request of [{ askPlan: true }, { reviews: ["changes", "changes", "changes"] }]) {
+    const db = createProject();
+    const before = execute(db, "job", request);
+    const data = request.askPlan ? { choice: "/support" } : { notes: "Fix the shortcut" };
+    const answer = { ...before.question, data };
+    assert.equal(execute(db, "job", { answer, crashAt: "answer" }).status, "interrupted");
+    const cold = restart(db);
+    cold.access.answer = false;
+    const refused = execute(cold, "job");
+    assert.match(refused.reason, /sender no longer authorized/);
+    assert.equal(refused.spent, before.spent);
+    assert.deepEqual(cold.jobs.job.messages, [answer]);
+    assert.equal(cold.jobs.job.question, null);
+    assert.equal(count(cold.merges), 0);
+    assert.equal(execute(cold, "job").spent, before.spent);
+  }
+});
+
+test("a saved plan answer remains the cause of its next paid turn after a restart", () => {
+  const db = createProject();
+  const before = execute(db, "job", { askPlan: true });
+  const answer = { ...before.question, data: { choice: "/support" } };
+  const saved = execute(db, "job", { answer, crashAt: "builder-admitted" });
+  assert.equal(saved.status, "interrupted");
+  assert.ok(db.ticket.plan);
+  const cold = restart(db);
+  cold.access.answer = false;
+  const held = execute(cold, "job");
+  assert.match(held.reason, /sender no longer authorized/);
+  assert.equal(held.spent, 40);
+  assert.equal(calls(cold, "builder").length, 0);
+  assert.deepEqual(cold.ticket.plan, db.ticket.plan);
+});
+
+function selectDifferentPlan(db) {
+  const plan = {
+    version: "corrected",
+    source: "ticket/7/corrected",
+    scope: scope(db.ticket),
+    parts: ["Test both destinations", "Build a Help link to the approved destination"],
+  };
+  db.plans[plan.version] = structuredClone(plan);
+  db.ticket.plan = structuredClone(plan);
+  return plan;
+}
+
+test("an earlier question cannot overwrite a newer plan before or after answer acceptance", () => {
+  for (const accepted of [false, true]) {
+    const db = createProject();
+    const before = execute(db, "job", { askPlan: true });
+    const answer = { ...before.question, data: { choice: "/support" } };
+    if (accepted)
+      assert.equal(execute(db, "job", { answer, crashAt: "answer" }).status, "interrupted");
+    const replacement = selectDifferentPlan(db);
+    const cold = restart(db);
+    const held = execute(cold, "job", accepted ? {} : { answer });
+    assert.match(held.reason, /question changed/);
+    assert.equal(held.spent, 40);
+    assert.deepEqual(cold.ticket.plan, replacement);
+    assert.equal(cold.jobs.job.messages.length, Number(accepted));
+    assert.equal(calls(cold, "builder").length, 0);
+  }
+});
+
+test("a new plan cannot settle an unknown planner turn or release its cost twice", () => {
+  const db = createProject();
+  assert.equal(execute(db, "job", { crashAt: "paid:planner" }).status, "interrupted");
+  const replacement = selectDifferentPlan(db);
+  const cold = restart(db);
+  cold.unknownTurn = true;
+  const held = execute(cold, "job");
+  assert.match(held.reason, /Selected plan changed/);
+  assert.equal(held.spent, 40);
+  assert.deepEqual(cold.ticket.plan, replacement);
+  assert.equal(count(cold.pending), 1);
+  assert.equal(count(cold.turnEnds), 0);
+  stop(cold, "job");
+  assert.match(execute(cold, "next").reason, /Recover the earlier work/);
+  assert.equal(calls(cold, "builder").length, 0);
+});
+
+test("the complete Help link story recovers an edit, changes owners, fixes c1 and finds m1", () => {
+  let db = createProject();
+  const question = execute(db, "first", { askPlan: true });
+  assert.equal(question.spent, 40);
+  assert.equal(count(db.pushes), 0);
+  const answer = { ...question.question, data: { choice: "/support" } };
+  const lost = execute(db, "first", { answer, crashAt: "writer" });
+  assert.equal(lost.status, "interrupted");
+  assert.equal(lost.spent, 160);
+  assert.equal(db.change.commit, "c1");
+
+  db = restart(db);
+  assert.equal(execute(db, "first", { crashAt: "ci" }).status, "interrupted");
+  assert.equal(count(db.pushes), 1);
+  assert.equal(calls(db, "reviewer").length, 0);
+  stop(db, "first");
+
+  db = restart(db);
+  const replacement = execute(db, "next", { reviews: ["changes", "approved"], crashAt: "merged" });
+  assert.equal(replacement.status, "interrupted");
+  assert.ok(path(replacement).includes("change.open"));
+  assert.equal(replacement.spent, 340);
+  assert.equal(db.change.commit, "c2");
+  assert.equal(db.change.mergedAs, "m1");
+
+  db = restart(db);
+  assert.deepEqual(execute(db, "next").ending, done);
+  const final = execute(db, "again");
+  assert.deepEqual(final.ending, done);
+  assert.equal(final.spent, 340);
+  assert.equal(count(db.plans), 1);
+  assert.equal(count(db.merges), 1);
+  assert.equal(count(db.pending), 0);
+  assert.deepEqual(Object.keys(db.pushes), ["c1", "c2"]);
+  assert.deepEqual(
+    Object.values(db.builds).map((item) => item.work.commit),
+    ["c1", "c2"],
+  );
+  assert.deepEqual(
+    calls(db, "reviewer").map((item) => item.work.patchSet.commit),
+    ["c1", "c2"],
+  );
+  const [writer, fixer] = calls(db, "builder");
+  assert.notEqual(writer.session, fixer.session);
+  assert.equal(fixer.work.parent, "c1");
 });

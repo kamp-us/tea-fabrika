@@ -70,7 +70,7 @@ function fixture(options = {}) {
     );
     return build(
       ctx,
-      call("work/build_work", "write", "build", prepared.data, {
+      call("work/build_change", "write", "build", prepared.data, {
         ticket: 7,
         by: "@forge",
         reviewMaxAge: "5 minutes",
@@ -221,7 +221,7 @@ test("queue recovery reports replacement only for a verified patch from another 
   ctx.runId = "second-job";
   db.active[ctx.runId] = { scope: db.change.scope, commit, plan: db.change.plan };
   const pushed = build(ctx, {
-    name: "/packs/fabrika/work/build_work",
+    name: "/packs/fabrika/work/build_change",
     path: "build",
     input: "fix",
     id: "fix-2",

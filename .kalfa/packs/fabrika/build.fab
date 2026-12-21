@@ -1,15 +1,15 @@
 // A direct build needs a fitting plan. It cannot pay a planner.
-from ./work use pickup, check_plan, build_work
+from ./work use pickup, check_plan, build_change
 use @config
 
 args   --ticket pickup.ticket
-       --by build_work.by
-       --reviewMaxAge build_work.reviewMaxAge = @config.reviewMaxAge
+       --by build_change.by
+       --reviewMaxAge build_change.reviewMaxAge = @config.reviewMaxAge
 inputs fix builder.fix
 
 pickup --ticket $ticket as job
 check_plan as checked
-build_work --ticket $ticket --by $by --reviewMaxAge $reviewMaxAge as builder
+build_change --ticket $ticket --by $by --reviewMaxAge $reviewMaxAge as builder
 
 @job: held        -> @checked.check
 @job: blocked     -> stuck

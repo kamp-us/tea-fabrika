@@ -277,3 +277,50 @@ test("a script borrows the selected actor and receives only its own forwarded re
   assert.deepEqual(result.ending, { event: "done", data: { head: "one" } });
   assert.equal(calls.find((call) => call.input === "apply").path, "board");
 });
+
+test("two waiting results can stop a requested review before a paid handler is called", () => {
+  // These two sources are already in saved order. This trial has no remote reader.
+  const checks = {
+    ci: declaration({}, { passed: fields }),
+    docs: declaration({}, { canceled: {} }),
+    reviewer: declaration({ check: fields }, { approved: fields }),
+  };
+  function evaluate(first, cancel) {
+    const names = first === "ci" ? ["ci", "docs"] : ["docs", "ci"];
+    const flow = script("checks", {
+      steps: Object.fromEntries([...names, "reviewer"].map((key) => [key, step(key)])),
+      outputs: { done: fields, stopped: {} },
+      events: { skipped: {} },
+      edges: {
+        "ci.passed": edge(target("send", "reviewer.check")),
+        "docs.canceled": edge(
+          cancel === "notice" ? target("event", "skipped") : target("ending", "stopped"),
+        ),
+        "reviewer.approved": edge(target("ending", "done")),
+      },
+    });
+    let reviews = 0;
+    const result = run(
+      flow,
+      {},
+      ({ name, input, data }) => {
+        if (name === "ci") return { event: "passed", data: { head: "c12" } };
+        if (name === "docs" && cancel !== "quiet") return { event: "canceled", data: {} };
+        if (name === "reviewer" && input === "check") {
+          reviews++;
+          return { event: "approved", data };
+        }
+      },
+      { declarations: checks },
+    );
+    return [result.trace.map((item) => item.source), result.ending.event, reviews];
+  }
+  assert.deepEqual(evaluate("docs", "stop"), [["docs.canceled"], "stopped", 0]);
+  assert.deepEqual(evaluate("ci", "stop"), [["ci.passed", "docs.canceled"], "stopped", 0]);
+  assert.deepEqual(evaluate("ci", "notice"), [
+    ["ci.passed", "docs.canceled", "reviewer.approved"],
+    "done",
+    1,
+  ]);
+  assert.deepEqual(evaluate("ci", "quiet"), [["ci.passed", "reviewer.approved"], "done", 1]);
+});

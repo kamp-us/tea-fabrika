@@ -103,7 +103,11 @@ const factory = {
     roles: { changes },
     powers: ["observe delivery", "queue approved work"],
   }),
-  listener: program({ ...changes, args: { repo: "text" }, powers: ["watch project changes"] }),
+  listener: program({
+    ...changes,
+    args: { repo: "text", "min-watch-interval": "duration", "catch-up-every": "duration" },
+    powers: ["watch project changes"],
+  }),
   "tickets/pending_updates": program({
     events: { pending: provider.inputs.apply },
     powers: ["read pending ticket updates"],

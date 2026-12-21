@@ -149,10 +149,15 @@ function finish(context, call, result, label) {
   return result;
 }
 
+function assertPlanSelection(db, brief) {
+  if (!same(brief.plan, db.ticket.plan)) throw new Error("Selected plan changed during planning");
+}
+
 function publishPlan(context, call, brief, turnId, choice) {
   const { db } = context;
   assertBrief(db, brief);
   db.plans ??= {};
+  assertPlanSelection(db, brief);
   const version = `plan:${turnId}`;
   const existing = db.plans[version];
   const plan = {
@@ -177,6 +182,7 @@ function planWork(context, call) {
     const pending = db.planQuestions[runId];
     if (!pending || pending.closed) throw new Error("No current planning question");
     assertBrief(db, pending.brief);
+    assertPlanSelection(db, pending.brief);
     if (typeof call.data.choice !== "string" || !call.data.choice.trim())
       throw new Error("Invalid answer");
     pending.closed = true;
@@ -187,12 +193,16 @@ function planWork(context, call) {
   assertBrief(db, brief);
   if (call.args.ticket !== brief.id) throw new Error("Planner has a different ticket");
   const plan = checkedPlan(db);
+  // A new selection cannot settle an earlier paid turn with an unknown result.
+  if (db.turns[call.id]) assertPlanSelection(db, brief);
   if (plan) return ready(brief, plan);
   if (call.input === "check") return event("needs_plan", { brief });
   if (call.input !== "prepare") throw new Error(`Unexpected planner input: ${call.input}`);
 
+  assertPlanSelection(db, brief);
   const turnId = context.paid(call, "planner", { scope: scope(brief), brief: copy(brief) });
   assertBrief(db, brief);
+  assertPlanSelection(db, brief);
   if (options.askPlan) {
     db.planQuestions[runId] = { brief: copy(brief), turnId, closed: false };
     return finish(

@@ -173,7 +173,7 @@ function review(ctx, call) {
   let record = db.reviews[call.id];
   if (!record) {
     const prior = latestReview(db, work, by);
-    if (prior && !prior.dismissed && prior.result !== "stuck") {
+    if (!db.turns[call.id] && prior && !prior.dismissed && prior.result !== "stuck") {
       const { dismissed: _dismissed, ...verdict } = prior;
       record = { ...verdict, id: call.id, runId, source: prior.id };
       db.reviewObservations ??= {};

@@ -95,11 +95,59 @@ function publicQuestions(flow) {
   return questions;
 }
 
+// A script may use a shared process through a role. Two scopes wiring the same
+// process can create an automatic route absent from either local graph. This
+// trial refuses that combined routing instead of proving a process-wide graph.
+function roleTraffic(flow, fail) {
+  const actors = new Map();
+  function key(actor) {
+    return (own(flow.steps, actor) ? "step:" : "role:") + actor;
+  }
+  function add(actor, scope, direction, implicitRole = false) {
+    const name = implicitRole ? "role:" + actor : key(actor);
+    if (!actors.has(name)) actors.set(name, new Map());
+    const scopes = actors.get(name);
+    if (!scopes.has(scope)) scopes.set(scope, { sends: false, receives: false });
+    scopes.get(scope)[direction] = true;
+  }
+  for (const [source, edge] of Object.entries(flow.edges)) {
+    add(source.split(".")[0], "self", "receives");
+    for (const target of [edge.to, edge.cap?.otherwise]) {
+      if (target?.kind === "send") add(target.name.split(".")[0], "self", "sends");
+    }
+  }
+  for (const [alias, step] of Object.entries(flow.steps)) {
+    if (!step.child) continue;
+    for (const [role, traffic] of roleTraffic(step.child)) {
+      const actor = step.bindings[role] ?? role;
+      const implicit = !own(step.bindings, role);
+      if (traffic.sends) add(actor, alias, "sends", implicit);
+      if (traffic.receives) add(actor, alias, "receives", implicit);
+    }
+  }
+  const borrowed = new Map();
+  for (const [actor, scopes] of actors) {
+    const routes = [...scopes.entries()];
+    for (const [scope, traffic] of routes) {
+      if (traffic.sends && routes.some(([other, route]) => other !== scope && route.receives))
+        fail?.(actor.slice(actor.indexOf(":") + 1));
+    }
+    if (actor.startsWith("role:"))
+      borrowed.set(actor.slice(5), {
+        sends: routes.some(([, route]) => route.sends),
+        receives: routes.some(([, route]) => route.receives),
+      });
+  }
+  return borrowed;
+}
+
 export function compile(name, sources, declarations) {
   const checked = new Map();
   const calling = new Set();
   function visit(name) {
     if (checked.has(name)) return checked.get(name);
+    if (own(sources, name) && own(declarations, name))
+      throw new Error(name + ":1: Multiple program entries in one room");
     if (!own(sources, name)) {
       if (own(declarations, name)) return declarations[name];
       throw new Error(name + ":1: Unknown program");
@@ -373,57 +421,98 @@ export function compile(name, sources, declarations) {
     for (const output of Object.keys(declaredOutputs))
       if (!own(flow.outputs, output)) fail(null, "No route supplies ending " + output);
 
-    // Every automatic uncapped cycle can repeat without a person. Treat a capped
-    // fallback as automatic too, since exhaustion does not disable that route.
-    const automatic = table();
-    for (const [source, edge] of Object.entries(flow.edges)) {
-      const from = source.split(".")[0];
-      const target = edge.cap ? edge.cap.otherwise : edge.to;
-      if (target.kind === "send") (automatic[from] ??= []).push(target.name.split(".")[0]);
-    }
-    const visiting = new Set(),
-      done = new Set();
-    function cycle(actor) {
-      if (done.has(actor)) return;
-      if (visiting.has(actor))
-        fail(starts[actor]?.alias, "Uncapped automatic loop through @" + actor);
-      visiting.add(actor);
-      for (const next of automatic[actor] ?? []) cycle(next);
-      visiting.delete(actor);
-      done.add(actor);
-    }
-    for (const actor of Object.keys(automatic)) cycle(actor);
+    roleTraffic(flow, (actor) =>
+      fail(
+        starts[actor]?.alias,
+        "Shared automatic routing through @" + actor + " needs a combined process check",
+      ),
+    );
 
-    // A refill can make a cap meaningless. With no per-input event promises,
-    // conservatively assume any emitted event of the target actor is possible.
-    // This checks an automatic path back to the refilling actor, including
-    // paths through other refilled caps.
-    const renewable = table();
-    for (const [source, edge] of Object.entries(flow.edges)) {
-      const from = source.split(".")[0];
-      const possible = edge.cap?.refill
-        ? [edge.to, edge.cap.otherwise]
-        : [edge.cap ? edge.cap.otherwise : edge.to];
-      for (const target of possible)
-        if (target.kind === "send") (renewable[from] ??= []).push(target.name.split(".")[0]);
+    // Each vertex is an emitted event, not an actor. A send may produce any
+    // declared event of the recipient. A question or final answer stops this
+    // automatic path. A permanent cap's primary route eventually runs out.
+    function targets(target) {
+      if (target.kind !== "send") return [];
+      const [actor] = target.name.split(".");
+      return Object.keys(flow.edges).filter((source) => source.startsWith(actor + "."));
     }
-    function reaches(actor, sought, seen = new Set()) {
-      if (actor === sought) return true;
-      if (seen.has(actor)) return false;
-      seen.add(actor);
-      return (renewable[actor] ?? []).some((next) => reaches(next, sought, seen));
+
+    const renewable = new Set(
+      Object.entries(flow.edges)
+        .filter(([, edge]) => edge.cap?.refill && edge.to.kind === "send")
+        .map(([source]) => source),
+    );
+
+    function graph() {
+      return new Map(
+        Object.entries(flow.edges).map(([source, edge]) => [
+          source,
+          [
+            ...targets(edge.cap ? edge.cap.otherwise : edge.to),
+            ...(renewable.has(source) ? targets(edge.to) : []),
+          ],
+        ]),
+      );
     }
-    for (const [source, edge] of Object.entries(flow.edges)) {
-      if (edge.to.kind !== "send" || !edge.cap?.refill) continue;
-      const destination = edge.to.name.split(".")[0];
-      if (
-        reaches(destination, edge.cap.refill.split(".")[0]) &&
-        reaches(edge.cap.refill.split(".")[0], source.split(".")[0])
-      )
-        fail(
-          starts[source.split(".")[0]]?.alias,
-          "Cap can refill its own automatic loop: " + source,
-        );
+
+    function reaches(graph, from, to, seen = new Set()) {
+      if (seen.has(from)) return false;
+      seen.add(from);
+      return (graph.get(from) ?? []).some((next) => next === to || reaches(graph, next, to, seen));
+    }
+
+    // In an infinite automatic cycle, a used cap must be replenished infinitely.
+    // Its exact refill event and source must therefore share a cyclic component.
+    // Remove a cap's primary when that is impossible and repeat: this may also
+    // break another refill cycle. No handler's input-specific behavior is assumed.
+    let changed;
+    do {
+      changed = false;
+      const possible = graph();
+      for (const source of renewable) {
+        const refill = flow.edges[source].cap.refill;
+        const refillEdge = flow.edges[refill];
+        const unblocked =
+          [refillEdge?.to, refillEdge?.cap?.otherwise].some((target) => target?.kind === "event") ||
+          !refillEdge;
+        // A native call may produce multiple events. An ordinary emit does
+        // not stop its script, so it may accompany a second continuing route.
+        const refillActor = refill.split(".")[0];
+        const coEmitted =
+          unblocked &&
+          reaches(possible, source, refill) &&
+          [...possible.keys()].some(
+            (other) =>
+              other.startsWith(refillActor + ".") &&
+              reaches(possible, source, other) &&
+              reaches(possible, other, source),
+          );
+        if (
+          !coEmitted &&
+          (!reaches(possible, source, refill) || !reaches(possible, refill, source))
+        ) {
+          renewable.delete(source);
+          changed = true;
+        }
+      }
+    } while (changed);
+
+    const automatic = graph();
+    for (const source of automatic.keys()) {
+      if (!reaches(automatic, source, source)) continue;
+      const location = edgeNodes.find(
+        (edge) => spelling(edge.actor, "@") + "." + spelling(edge.event) === source,
+      );
+      const refilledRoute = [...renewable].some(
+        (candidate) =>
+          reaches(automatic, source, candidate) && reaches(automatic, candidate, source),
+      );
+      fail(
+        location,
+        refilledRoute
+          ? "Cap can refill its own automatic loop: " + source
+          : "Uncapped automatic loop through @" + source,
+      );
     }
 
     for (const destination of publicQuestions(flow)) {
