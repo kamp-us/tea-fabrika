@@ -10,12 +10,12 @@ import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/l
 import { type Array, Context, Effect, Equal, Exit, Layer, Redacted, Schema, Scope } from "effect";
 import { SecureRandom } from "effect/crypto";
 
+import { command } from "./Bindings.ts";
 import { acquire, Computer, owner } from "./Computer.ts";
 import { controls } from "./Control.ts";
 import type { ControlAuthority } from "./ControlAdmission.ts";
 import type { Fabsh } from "./Fabsh.ts";
 import { projectHost } from "./Gateway.ts";
-import { installed } from "./Installed.ts";
 import { failed, OpenFailed } from "./OpenFailed.ts";
 import { attachPersonal, directory } from "./Personal.ts";
 import { sqliteContent } from "./PostContent.ts";
@@ -107,7 +107,7 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
   )(options.senders).pipe(Effect.mapError(failed("computer")));
   const programs: ReadonlyArray<P[number]> = options.programs.slice();
   const versions = new Map(options.versions);
-  const { runner: version } = yield* installed.pipe(Effect.mapError(failed("program")));
+  const binding = yield* command.pipe(Effect.mapError(failed("program")));
   const db = yield* acquire(options.file);
   const bound = yield* controls(computer, senders, options.authority);
   const admitted = rules([...programs, (options.flow ?? shared).program], bound.mayStop, (start) =>
@@ -119,8 +119,7 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
     ),
   ).pipe(Effect.mapError(failed("storage")));
   const build = {
-    registration: "/bin/runner",
-    version,
+    ...binding,
     ...(options.deployment ? { deployment: options.deployment } : {}),
   };
   const bootstrap = yield* stamped(raw, senders);

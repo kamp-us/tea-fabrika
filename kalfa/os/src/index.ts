@@ -7,9 +7,8 @@ import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/l
 import { Context, Effect, Layer, Redacted, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
+import { interpreter } from "./Bindings.ts";
 import * as Access from "./Door.ts";
-import { installed } from "./Installed.ts";
-import { implementation } from "./InterpreterBuild.ts";
 import { mismatch } from "./Pack.ts";
 import { remember, root } from "./programs/Root.ts";
 import { prepareWithInterpreter } from "./Script.ts";
@@ -160,8 +159,8 @@ export type { ControlRules } from "./Access.ts";
 export type { ControlAuthority } from "./ControlAdmission.ts";
 export const Script = {
   prepare: (...args: Parameters<ReturnType<typeof prepareWithInterpreter>>) =>
-    Effect.flatMap(Effect.mapError(installed, mismatch), ({ interpreter }) =>
-      prepareWithInterpreter({ version: interpreter, implementation })(...args),
+    Effect.flatMap(Effect.mapError(interpreter, mismatch), (binding) =>
+      prepareWithInterpreter(binding)(...args),
     ),
   childName,
 };

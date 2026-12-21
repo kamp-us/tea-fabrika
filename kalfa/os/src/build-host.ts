@@ -13,7 +13,7 @@ const root = dirname(import.meta.dirname);
 const dist = join(root, "dist/host");
 const before = snapshot();
 const { plugin, versions } = await binding("package");
-const hosts = ["index", "node", "startup", "bin", "version", "Installed"];
+const hosts = ["index", "node", "startup", "bin", "version", "Bindings"];
 // A single graph keeps one script registry across all the host entry points.
 // The private Installed entry lets the package check read back the injected binding.
 const { metafile, outputFiles } = await build({
@@ -55,8 +55,16 @@ for (const output of outputFiles) {
   deepStrictEqual(new Uint8Array(readFileSync(output.path)), output.contents);
 }
 chmodSync(join(dist, "bin.js"), 0o755);
-const packed: typeof import("./Installed.ts") = await import(
-  pathToFileURL(join(dist, "Installed.js")).href
+const packed: typeof import("./Bindings.ts") = await import(
+  pathToFileURL(join(dist, "Bindings.js")).href
 );
-deepStrictEqual(await Effect.runPromise(packed.installed), versions);
+equal((await Effect.runPromise(packed.interpreter)).version, versions.interpreter);
+deepStrictEqual(await Effect.runPromise(packed.command), {
+  registration: "/bin/runner",
+  version: versions.runner,
+});
+deepStrictEqual(await Effect.runPromise(packed.project), {
+  registration: "/bin/runner",
+  version: versions.startup,
+});
 equal(snapshot(), before);

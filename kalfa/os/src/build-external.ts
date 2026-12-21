@@ -46,7 +46,7 @@ export function externalInputs(root: string, files: readonly string[]): Proof {
   return proof;
 }
 
-export function matches(root: string, proof: Proof) {
+export function matches(root: string, proof: Proof, entry = join(root, "index.js")) {
   const packages = new Set([root]);
   const checked = new Map<string, string>();
   for (const dir of packages) {
@@ -57,7 +57,9 @@ export function matches(root: string, proof: Proof) {
       ...data.optionalDependencies,
     })) {
       if (!Object.hasOwn(proof, name)) continue;
-      const target = dirname(realpathSync(findPackageJSON(name, join(dir, "package.json"))!));
+      const target = dirname(
+        realpathSync(findPackageJSON(name, dir === root ? entry : join(dir, "package.json"))!),
+      );
       const previous = checked.get(name);
       if (previous === target) continue;
       if (previous) return false;
