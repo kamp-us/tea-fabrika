@@ -54,7 +54,7 @@ export const refused = Effect.fnUntraced(function* <A>(
   return failure;
 });
 
-export const fixture = Effect.fnUntraced(function* (
+const treeFixture = Effect.fnUntraced(function* (
   draw: {
     id: number;
     word: number;
@@ -67,10 +67,8 @@ export const fixture = Effect.fnUntraced(function* (
   const project = ProjectId.make("p" + draw.id);
   const computer = Process.Place.make("place:" + draw.word);
   const owner = HumanId.make("a" + draw.id);
-  const member = HumanId.make("b" + draw.word);
   const device = yield* key("device");
   const install = yield* key("install");
-  const other = yield* key("other");
   const admitted = treeAdmissions(project, install.key);
   const inputs = rules(programs, mayStop, resolve);
   const ledger = yield* Ledger.pipe(
@@ -106,35 +104,17 @@ export const fixture = Effect.fnUntraced(function* (
     }),
   );
   const host = yield* login(install);
-  const invite = yield* key("invite");
-  const recovery = yield* key("sheet");
-  yield* submit(
-    Change.Invited.make({
-      project,
-      human: member,
-      invite: invite.key,
-      brings: { _tag: "newHuman" },
-    }),
-  );
-  yield* members.submit(
-    yield* Signed.accept({ project, kind: "human", sheet: recovery.key }, other, invite),
-  );
-  yield* submit(
-    Change.Granted.make({ project, key: other.key, kind: "human", invite: invite.key }),
-  );
-  const guest = yield* login(yield* key("guest"), other);
   const bind = (senders: readonly Sender[], source = ledger, id = project, place = computer) =>
     Effect.all({ tree: Tree, door: Door, sendDoor: SendDoor }).pipe(
       Effect.provide(Tree.layer({ project: id, computer: place, senders })),
       Effect.provideService(Ledger, source),
     );
-  const browser = (senders: readonly Sender[] = [guest], source = ledger) =>
+  const browser = (senders: readonly Sender[] = [host], source = ledger) =>
     bind(senders, source).pipe(Effect.map((result) => result.tree));
   const room = "r" + draw.id;
   const name = "v(" + draw.word + ")";
   const path = "/public/" + name;
   const me = "human:" + owner;
-  const them = "human:" + member;
   let serial = 0;
   const send = Effect.fnUntraced(function* (
     stream: string,
@@ -170,7 +150,7 @@ export const fixture = Effect.fnUntraced(function* (
   const grant = (
     room: string,
     relation: string,
-    subject = them,
+    subject = me,
     type: Permissions.Change["type"] = "Write",
     caller: Sender = host,
   ) => fact("room:" + room, relation, subject, type, caller);
@@ -179,30 +159,20 @@ export const fixture = Effect.fnUntraced(function* (
     for (const relation of ["reader", "writer", "user"]) yield* grant(room, relation, me);
     yield* seal(room);
   });
-  const summon = Effect.gen(function* () {
-    const agent = { name: AgentName.make("helper"), id: AgentId.make("agent:" + draw.id) };
-    yield* submit(Change.Joined.make({ project, agent }), other);
-    return Sender.cases.agent.make({ ...agent, actsFor: member });
-  });
-  return {
+  const base = {
     device,
-    other,
     members,
     submit,
-    recovery,
     key,
     project,
     computer,
     owner,
-    member,
     ledger,
     host,
-    guest,
     room,
     name,
     path,
     me,
-    them,
     bind,
     browser,
     change,
@@ -212,9 +182,59 @@ export const fixture = Effect.fnUntraced(function* (
     fact,
     setup,
     seal,
-    summon,
-    leave: (agent: AgentId) => submit(Change.Left.make({ project, agent }), other),
-    neighbor: login(yield* key("neighbor"), other),
-    revoke: submit(Change.Revoked.make({ project, key: guest.key }), other),
   };
+  const enroll = Effect.gen(function* () {
+    const member = HumanId.make("b" + draw.word);
+    const them = "human:" + member;
+    const other = yield* key("other");
+    const invite = yield* key("invite");
+    const recovery = yield* key("sheet");
+    yield* submit(
+      Change.Invited.make({
+        project,
+        human: member,
+        invite: invite.key,
+        brings: { _tag: "newHuman" },
+      }),
+    );
+    yield* members.submit(
+      yield* Signed.accept({ project, kind: "human", sheet: recovery.key }, other, invite),
+    );
+    yield* submit(
+      Change.Granted.make({ project, key: other.key, kind: "human", invite: invite.key }),
+    );
+    const guest = yield* login(yield* key("guest"), other);
+    const summon = Effect.gen(function* () {
+      const agent = { name: AgentName.make("helper"), id: AgentId.make("agent:" + draw.id) };
+      yield* submit(Change.Joined.make({ project, agent }), other);
+      return Sender.cases.agent.make({ ...agent, actsFor: member });
+    });
+    return {
+      ...base,
+      other,
+      recovery,
+      member,
+      guest,
+      them,
+      browser: (senders: readonly Sender[] = [guest], source = ledger) => browser(senders, source),
+      grant: (
+        room: string,
+        relation: string,
+        subject = them,
+        type?: Permissions.Change["type"],
+        caller?: Sender,
+      ) => grant(room, relation, subject, type, caller),
+      summon,
+      leave: (agent: AgentId) => submit(Change.Left.make({ project, agent }), other),
+      neighbor: login(yield* key("neighbor"), other),
+      revoke: submit(Change.Revoked.make({ project, key: guest.key }), other),
+    };
+  });
+  return { base, enroll };
 });
+
+export const ownerFixture = (...args: Parameters<typeof treeFixture>) =>
+  treeFixture(...args).pipe(Effect.map(({ base }) => base));
+
+export const fixture = (...args: Parameters<typeof treeFixture>) =>
+  treeFixture(...args).pipe(Effect.flatMap(({ enroll }) => enroll));

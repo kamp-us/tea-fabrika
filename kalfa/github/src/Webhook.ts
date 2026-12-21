@@ -7,7 +7,8 @@ import { inOutcomeSpan } from "./internal/span.ts";
 type Payload = Schema.Codec<unknown, unknown, never, unknown>;
 type Event<Name extends string, S extends Payload> = { readonly name: Name; readonly payload: S };
 type Delivery = { readonly headers: Headers.Input; readonly body: Uint8Array };
-type Verified<E> =
+/** What `verify` gives for one of the declared events: its delivery id, its event name as `_tag`, and its decoded payload. */
+export type Verified<E> =
   E extends Event<infer Name, infer S>
     ? { readonly id: string; readonly _tag: Name; readonly payload: S["Type"] }
     : never;

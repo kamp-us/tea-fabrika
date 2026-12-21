@@ -67,10 +67,15 @@ with reason `grant` or `expired`, and nothing is sent.
 
 How a host gives a watch its answers. A plain value with two forms:
 
-| Form                          | Made by                    | Means                                                                   |
-| ----------------------------- | -------------------------- | ----------------------------------------------------------------------- |
-| `{ _tag: "Polled", every }`   | `Watching.Polled(every)`   | The host is read at once, then again `every` after each answer is read. |
-| `{ _tag: "Pushed", changes }` | `Watching.Pushed(changes)` | `changes(read)` gives one answer for each change of the host, in order. |
+| Form                                | Made by                          | Means                                                                                                       |
+| ----------------------------------- | -------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `{ _tag: "Polled", every, wakes? }` | `Watching.Polled(every, wakes?)` | The host is read at once, then again `every` after each answer is read. With `wakes`, a wake reads at once. |
+| `{ _tag: "Pushed", changes }`       | `Watching.Pushed(changes)`       | `changes(read)` gives one answer for each change of the host, in order.                                     |
+
+With `wakes`, a `Read.Wakes`, each watch subscribes to its read's wakes when it starts. A wake ends the wait at once,
+and the next wait starts after that read. Many wakes before a read are one read, a wake during a read makes one more
+read right after it, and nothing is read while the caller does not pull. When the wakes end, the wait is `every`
+alone.
 
 `make` drops an answer equal to the one before, for both forms.
 
