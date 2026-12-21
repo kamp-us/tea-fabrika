@@ -3,7 +3,7 @@ import { Process, Program } from "@kalfa/program";
 import { Schema } from "effect";
 
 import { checkPaths, inspectScript, type ScriptFile } from "./index.ts";
-import { checks, identifier, integer, refusal, success } from "./Line.test-support.ts";
+import { checks, from, identifier, integer, refusal, success } from "./Line.test-support.ts";
 
 const notes = Schema.Struct({ notes: Schema.String }).annotate({ actions: [] });
 const issue = Schema.Struct({ why: Schema.String });
@@ -727,6 +727,112 @@ ${
     success(checkPaths(paths, { bindings: bind(2) }));
     expect(refusal(checkPaths(paths, { bindings: bind(1) })).code).toBe("fix");
     success(checkPaths(check(true), { bindings: bind(1) }));
+  },
+  checks,
+);
+
+const noticeParent = `from . use job
+inputs repair child.start
+outputs done { commit }
+        stopped {}
+job as child
+@child: early -> waiting
+@child: notice -> seen
+@child: notice -> @child.finish { notes: commit }
+@child: finished -> stopped!
+@child: reported -> done!`;
+const cappedChild = (lines: string[]) => {
+  const child = success(
+    inspect(
+      `from . use editor
+inputs start left.edit
+       finish right.edit
+outputs finished {}
+editor as left
+editor as right
+editor as clock
+editor as tick
+${lines.map((body) => "@left: edited -> " + body).join("\n")}
+@right: edited -> reported
+@clock: edited -> early
+@tick: edited -> early`,
+      [selection(editor)],
+    ),
+  );
+  const choice = { ...selection(child.declaration), paths: child.paths };
+  return (source: string) => inspect(source, [choice], "parent");
+};
+
+it.prop(
+  "F1 an exhausted notice can lead to success only before its child ends",
+  { a: count, b: count },
+  ({ a, b }) => {
+    for (const end of new Set([a, b])) {
+      const lines = [`early max ${a} then -> notice`, `early max ${end} then -> finished!`];
+      for (const order of [lines, lines.toReversed()]) {
+        const run = cappedChild(order);
+        const fix = noticeParent.replace("inputs repair", "inputs fix");
+        const result = run(fix);
+        if (a < end) success(result);
+        else expect(refusal(result).code).toBe("fix");
+        const outcomes = success(run(noticeParent))
+          .outcomes.get("repair")!
+          .map((o) => o.event);
+        expect(outcomes.includes("seen")).toBe(a <= end);
+        expect(outcomes.includes("done")).toBe(a < end);
+        success(run(fix + "\n@child: early -> @child.finish { notes: commit }"));
+      }
+    }
+  },
+  checks,
+);
+
+it.prop(
+  "F1 saved counts and shared refills agree with each possible notice and reply",
+  {
+    a: count,
+    b: count,
+    primary: from("notice", "early"),
+    first: from("", "clock", "tick", "left"),
+    second: from("", "clock", "tick", "left"),
+  },
+  ({ a, b, primary, first, second }) => {
+    const refill = (key: string) => (key ? ` per @${key}: edited` : "");
+    const lines = [
+      `${primary} max ${a}${refill(first)} then -> ${primary === "notice" ? "early" : "notice"}`,
+      `early max ${b}${refill(second)} then -> finished!`,
+    ];
+    const { paths } = success(cappedChild(lines)(noticeParent));
+    for (let x = 0; x <= a; x++)
+      for (let y = 0; y <= b; y++) {
+        let seen = false;
+        let done = false;
+        // Try each next event until every live pair of counts has been visited.
+        const pending = [[x, y] as const];
+        const visited = new Set<string>();
+        for (const [left, right] of pending) {
+          const key = left + "/" + right;
+          if (visited.has(key)) continue;
+          visited.add(key);
+          for (const source of ["clock", "tick", "left"]) {
+            const n = first === source ? a : left;
+            const m = second === source ? b : right;
+            if (source !== "left") pending.push([n, m]);
+            else {
+              if (n > 0 === (primary === "notice")) {
+                seen = true;
+                if (m > 0) done = true;
+              }
+              if (m > 0) pending.push([Math.max(0, n - 1), m - 1]);
+            }
+          }
+        }
+        const counts = [x, y].map((remaining, line) => ({ path: [0], line, remaining }));
+        const outcomes = success(checkPaths(paths, { counts }))
+          .outcomes.get("repair")!
+          .map((o) => o.event);
+        expect([outcomes.includes("seen"), outcomes.includes("done")]).toEqual([seen, done]);
+      }
   },
   checks,
 );
