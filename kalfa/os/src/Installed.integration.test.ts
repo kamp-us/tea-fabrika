@@ -2,6 +2,7 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 
 import { expect, it } from "@effect/vitest";
+import { buildProgram } from "@kalfa/os/build";
 import { Effect, Result } from "effect";
 
 import { externalInputs, matches } from "./build-external.ts";
@@ -49,6 +50,21 @@ it.effect.prop(
       const nearer = read();
       yield* write("src/package.json", packageJson(name, "1.0.0"));
       expect(read()).not.toBe(nearer);
+      yield* fs.remove(file("src/node_modules/pkg"), { recursive: true });
+      yield* fs.makeDirectory(file("near"));
+      yield* fs.symlink(file("near"), file("src/node_modules/pkg"));
+      yield* write(
+        "src/main.ts",
+        'import { b } from "pkg"; export const declaration=b; export const implementation=()=>b;',
+      );
+      const build = buildProgram({ entry: file("src/main.ts"), target: "es2022" });
+      const before = (yield* build).version;
+      const warm = () => snapshot([file("src/main.ts"), file("two/index.js")]);
+      const proof = warm();
+      yield* write("near/package.json", packageJson("pkg", "1.0.0"));
+      yield* write("near/index.js", "export const b = 3;");
+      expect((yield* build).version).not.toBe(before);
+      expect(warm()).not.toBe(proof);
     }).pipe(Effect.provide(services), Effect.scoped),
   depth,
 );
