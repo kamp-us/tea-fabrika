@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import { Option, Result } from "effect";
+import { Option, Result, Schema } from "effect";
 
 import { kept, signText } from "./History.test-support.ts";
 import { Change, Presence, PresenceRefused } from "./index.ts";
@@ -54,6 +54,61 @@ it.prop(
       JSON.stringify(extra) + "\n",
     ]) {
       expect(Result.isFailure(Presence.read(policy, stream, id, Order, bad))).toBe(true);
+    }
+  },
+  settings,
+);
+
+it.prop(
+  "P5 a writer refuses values JSON would lose, even when the reader accepts null",
+  draw,
+  ({ text, count }) => {
+    const Amount = Schema.Struct({ amount: Schema.Number });
+    const Quantity = Schema.Struct({ name: Schema.String, quantity: Schema.NullOr(Schema.Number) });
+    const stream = "orders:" + text;
+    const id = "entry:" + count;
+    for (const quantity of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+      expect(
+        Result.isFailure(Presence.message(policy, stream, id, Amount, { amount: quantity })),
+      ).toBe(true);
+      expect(
+        Result.isFailure(Presence.message(policy, stream, id, Quantity, { name: text, quantity })),
+      ).toBe(true);
+    }
+    for (const quantity of [null, count]) {
+      const value = { name: text, quantity };
+      const message = Result.getOrThrow(Presence.message(policy, stream, id, Quantity, value));
+      expect(message.body).toBe(JSON.stringify(value) + "\n");
+      expect(Result.getOrThrow(Presence.read(policy, stream, id, Quantity, message.body))).toEqual(
+        message,
+      );
+    }
+    const Converted = Schema.Struct({ name: Schema.String, quantity: Schema.NumberFromString });
+    const converted = Result.getOrThrow(
+      Presence.message(policy, stream, id, Converted, { quantity: count, name: text }),
+    );
+    expect(converted.body).toBe(JSON.stringify({ name: text, quantity: String(count) }) + "\n");
+    expect(Result.getOrThrow(Presence.read(policy, stream, id, Converted, converted.body))).toEqual(
+      converted,
+    );
+  },
+  settings,
+);
+
+it.prop(
+  "P6 a direct RP or its configured parent works with or without a same-origin marker",
+  draw,
+  ({ scene, text, count }) => {
+    const { project, stream, id, value, device, data, present } = proof(scene, text, count);
+    for (const rpId of [new URL(policy.origin).hostname, policy.rpId]) {
+      const message = Result.getOrThrow(
+        Presence.message({ ...policy, rpId }, stream, id, Order, value),
+      );
+      for (const crossOrigin of [false, undefined]) {
+        const client = Buffer.from(JSON.stringify({ ...data, crossOrigin }));
+        const assertion = device.assertion(client, authenticator(13, count, rpId));
+        expect(Result.getOrThrow(Presence.check(project, assertion, message))).toEqual(present);
+      }
     }
   },
   settings,
