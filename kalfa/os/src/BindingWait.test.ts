@@ -5,7 +5,7 @@ import { Arbitrary, Duration, Effect, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
 import { inputs, room, slots, world } from "./Bindings.test-support.ts";
-import { Script } from "./Script.ts";
+import { Script } from "./index.ts";
 import { read } from "./Send.test-support.ts";
 import { draws } from "./Tree.test-support.ts";
 

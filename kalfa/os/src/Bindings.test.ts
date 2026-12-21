@@ -21,7 +21,7 @@ import { TestClock } from "effect/testing";
 
 import { inputs, slots, world } from "./Bindings.test-support.ts";
 import { BindingSettings, type Borrowed, childName, resolve, sliceFor } from "./Bindings.ts";
-import { Script } from "./Script.ts";
+import { Script } from "./index.ts";
 import { read } from "./Send.test-support.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 import { ProgramVersion } from "./version.ts";

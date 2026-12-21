@@ -7,9 +7,9 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { Arbitrary, Duration, Effect, FileSystem, Option, Path, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
+import { Script } from "./index.ts";
 import { waitFor } from "./node.test-support.ts";
 import { version } from "./Pack.test-support.ts";
-import { Script } from "./Script.ts";
 import { id, read } from "./Send.test-support.ts";
 import {
   both,

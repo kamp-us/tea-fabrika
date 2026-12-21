@@ -3,7 +3,7 @@ import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, Effect, Schema } from "effect";
 
 import { world } from "./Bindings.test-support.ts";
-import { Script } from "./Script.ts";
+import { Script } from "./index.ts";
 import { draws } from "./Tree.test-support.ts";
 
 /** Where the outermost open role ends: at a step of that script, or at the project process the job was started with. */

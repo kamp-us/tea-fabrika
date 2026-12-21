@@ -16,8 +16,7 @@ import { SecureRandom } from "effect/crypto";
 import type { Fabsh, Request } from "./Fabsh.ts";
 import { decide, FlowSteps, Input, Outcome } from "./programs/Flow.ts";
 import { StartRoom, installedRoot } from "./programs/Root.ts";
-import { Script } from "./Script.ts";
-import { Choice as ScriptChoice } from "./ScriptRunner.ts";
+import { childName, Choice as ScriptChoice } from "./ScriptRunner.ts";
 import { failure, keyOf, deliveryOf, type ScriptHost, type SendFailed } from "./Send.ts";
 import { rows, strict, unavailable as unavailableStep } from "./TreeLedger.ts";
 import { ProgramVersion } from "./version.ts";
@@ -210,7 +209,7 @@ export function roomHost<P extends readonly Program.Any[]>(
         const { holder } = Result.getOrThrow(ProcessLedger.registration(tx, to.name));
         if (holder?.id !== to.id) return false;
         const owner = holder.parent?.id;
-        return !owner || owner === root || to.name !== Script.childName(owner, slot);
+        return !owner || owner === root || to.name !== childName(owner, slot);
       })
       .pipe(
         Effect.mapError((cause) => failure("unavailable", cause)),
