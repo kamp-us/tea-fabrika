@@ -5,7 +5,7 @@
 import { expectTypeOf, it } from "@effect/vitest";
 import { Context, Effect, Layer, Result } from "effect";
 
-import type { Placed } from "./Entry.ts";
+import type { Placed, Revision } from "./Entry.ts";
 import type { BadEntry, IdReused, TooBig } from "./Errors.ts";
 import { defaults, type Settings } from "./index.ts";
 import { Ledger, type RemoteLedger, type Transaction } from "./Ledger.ts";
@@ -32,7 +32,11 @@ const quota = Layer.succeed(Quota, Quota.of({ admit: () => Result.void }));
 const shapes = (settings: Settings) => {
   // `admit` is exactly a plain function of an incoming entry and the handle to a Result with text for its reason.
   expectTypeOf<LedgerAdmission.Admit>().toEqualTypeOf<
-    (entry: LedgerAdmission.Incoming, tx: Transaction) => Result.Result<void, string>
+    (
+      entry: LedgerAdmission.Incoming,
+      tx: Transaction,
+      prefix?: (stream: string) => { readonly ledger: object; readonly committed: Revision },
+    ) => Result.Result<void, string>
   >();
 
   // An incoming entry has the five parts it will be kept with, and no place.
@@ -68,7 +72,7 @@ const shapes = (settings: Settings) => {
   return [effectful, promised];
 };
 
-it("R1 type: admit is exactly (entry: Incoming, tx: Transaction) => Result<void, string>, an incoming entry has exactly stream, id, type, body and metadata, a tag's service is exactly admit, an admit that answers an Effect or a Promise is no admission, layer(settings, [A, B]) is Layer<Ledger | RemoteLedger, never, A | B> while layer(), layer(settings) and layer(settings, []) are Layer<Ledger | RemoteLedger>, and tx.append's error is still BadEntry | TooBig | IdReused", () => {
+it("R1 type: admit is exactly (entry: Incoming, tx: Transaction, prefix?: Prefix) => Result<void, string>, an incoming entry has exactly stream, id, type, body and metadata, a tag's service is exactly admit, an admit that answers an Effect or a Promise is no admission, layer(settings, [A, B]) is Layer<Ledger | RemoteLedger, never, A | B> while layer(), layer(settings) and layer(settings, []) are Layer<Ledger | RemoteLedger>, and tx.append's error is still BadEntry | TooBig | IdReused", () => {
   // These compile-time laws need tsc, which the lead runs after build.
   expectTypeOf(shapes).toBeFunction();
 });
