@@ -13,12 +13,14 @@ import {
   Context,
   type DateTime,
   type Effect,
+  type Option,
   Schema,
   type Stream,
 } from "effect";
 
 import { BuildId, type JobName, Report } from "./Build.ts";
 import type { HostError } from "./Errors.ts";
+import type { Start } from "./Slots.ts";
 
 /**
  * The host holds a build at a gate. `at` is the host's last update while waiting.
@@ -105,6 +107,8 @@ export class BuildHost extends Context.Service<
       commit: CommitId,
       jobs: Arr.NonEmptyReadonlyArray<JobName>,
     ) => Effect.Effect<void, HostError>;
+    /** Read this exact seat regardless of clocks. Only a proven absence gives None. */
+    readonly lookup?: (work: Start) => Effect.Effect<Option.Option<HostBuild>, HostError>;
     /** Cancels a build. */
     readonly cancel: (build: HostBuild) => Effect.Effect<void, HostError>;
     /**

@@ -41,8 +41,11 @@ export interface Loaded {
 function matches<D extends Program.Declaration, S extends Program.Setup<D>>(
   loaded: Loaded,
   entry: { readonly declaration: D; readonly implementation: Program.Implementation<D, S> },
-): loaded is Loaded & {
-  readonly program: Result.Result.Success<ReturnType<typeof Program.bind<D, S, string>>>;
+): loaded is Omit<Loaded, "program"> & {
+  readonly program: Extract<
+    Result.Result.Success<ReturnType<typeof Program.bind<D, S, string>>>,
+    Program.Plain
+  >;
 } {
   return loaded.declaration === entry.declaration && loaded.implementation === entry.implementation;
 }
