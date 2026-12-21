@@ -5,7 +5,7 @@ import type { FencedJournal } from "@demlik/tea/persistence";
 // of it. J9: a typed error is reported at least once, even when the life stops right after the engine confirmed its step. U14: a step whose
 // answer was kept and whose confirmation was lost gets its tools' saved answers when it runs again.
 import { expect, it } from "@effect/vitest";
-import { Arbitrary, Deferred, Effect, Exit, Option, Schema } from "effect";
+import { Arbitrary, Deferred, Effect, Exit, Option, Schema, Stream } from "effect";
 
 import { Process, Program } from "../index.ts";
 import { Ask, Add, book, desk, stopped } from "../laws/deferred.test-support.ts";
@@ -39,6 +39,7 @@ import {
   toolDraws,
 } from "../laws/tools.test-support.ts";
 import { memoryText } from "./journal.ts";
+import { labelled } from "./Labelled.test-support.ts";
 import { logged } from "./machine.ts";
 
 /** The part of a line of the log this law reads: whether it confirms a delivery. */
@@ -286,4 +287,32 @@ it.prop(
     for (const finished of ["", "a".repeat(256), id.slice(0, 150) + "/", n, null])
       expect(model({ finished })).toBe(false);
   },
+);
+
+it.effect.prop(
+  "N8 property: a typed replay failure still shows the saved finishing answer",
+  { n: between(1, 999), extra: between(1, 999) },
+  ({ n, extra }) =>
+    Effect.gen(function* () {
+      const record = book();
+      const opened = yield* placeIn(losing(1), "journal/replay");
+      const id = Program.DeliveryId.make("final");
+      const first = desk(record, { after: Process.finish });
+      const cut = yield* live(first.run, opened, [Program.deliver(Ask.make({ n }), { id })]);
+      expect(Exit.isFailure(cut.exit)).toBe(true);
+      expect(cut.outputs).toEqual([]);
+      const retry = desk(record, { after: Effect.fail("retry failed") });
+      const two = yield* live(
+        (mail: Stream.Stream<typeof Add.Type>) =>
+          mail.pipe(labelled(retry.program), Stream.provideService(retry.Receiver, retry.service)),
+        opened,
+        [Add.make({ n: extra })],
+      );
+      expect(Exit.isSuccess(two.exit)).toBe(true);
+      expect(two.outputs).toEqual([{ _tag: "shown", answers: id, value: n }]);
+      expect(record.steps.map((step) => step.id)).toEqual([id, id]);
+      expect(record.attempts).toHaveLength(1);
+      expect((yield* live(retry.run, opened, [Add.make({ n: extra })])).outputs).toEqual([]);
+    }),
+  { arbitrary: { runs: 8, seed: SEED } },
 );

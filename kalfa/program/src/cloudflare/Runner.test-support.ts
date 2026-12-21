@@ -463,6 +463,7 @@ export type OutputTrouble = "Unreachable" | "StorageFailed" | "lose" | "hold";
  */
 export type Trouble =
   | ReturnType<typeof startTrouble>
+  | { readonly _tag: "LoseConfirmation" }
   | { readonly _tag: "Fails"; readonly at: number; readonly failure: FailureTag }
   | { readonly _tag: "Conflicts"; readonly at: number; readonly times: number }
   | { readonly _tag: "Outputs"; readonly at: number; readonly how: OutputTrouble };
@@ -661,6 +662,10 @@ export const world = (options: WorldOptions = {}) =>
 
             if (stream.startsWith("journal/")) {
               state.appends += 1;
+              if (trouble?._tag === "LoseConfirmation" && entry.type === "confirmed") {
+                state.trouble = undefined;
+                return yield* Effect.fail(failureOf("StorageFailed"));
+              }
 
               if (
                 trouble?._tag === "Conflicts" &&

@@ -5,9 +5,20 @@
 // these laws read what the runner wrote without the code that names it (O8 holds that).
 import { expect, it } from "@effect/vitest";
 import { child, type Entry, EntryId, EntryName } from "@kalfa/ledger";
-import { Arbitrary, Cause, Clock, DateTime, Effect, Option, Predicate, Result } from "effect";
+import {
+  Arbitrary,
+  Cause,
+  Clock,
+  DateTime,
+  Effect,
+  Option,
+  Predicate,
+  Result,
+  Schema,
+} from "effect";
 import { TestClock } from "effect/testing";
 
+import { Process, Program, State } from "../index.ts";
 import { DeliveryId } from "../Step.ts";
 import { decodeEntry, define, heard, page, type Page, sent } from "../view.ts";
 import {
@@ -954,6 +965,51 @@ it.effect.prop(
           expect((yield* w.at(PLACE)).alarm).toBeUndefined();
         }
       }
+    }).pipe(Effect.scoped),
+  check(5),
+);
+
+it.effect.prop(
+  "N10 property: a typed replay failure keeps the final shown entry and normal exit",
+  { n: between(1, 999), extra: between(1, 999) },
+  ({ n, extra }) =>
+    Effect.gen(function* () {
+      const steps: string[] = [];
+      const total = State.make("total", { schema: Schema.Int, defaultValue: () => 0 });
+      const program = Program.make("finishing").pipe(
+        Program.inputs(Add, function* (message) {
+          steps.push((yield* Program.Step).id);
+          yield* total.set(message.n);
+          if (steps.length > 1) return yield* Effect.fail("retry failed");
+          yield* Process.finish;
+        }),
+        Program.outputs(Schema.Int, function* () {
+          return yield* total;
+        }),
+      );
+      const w = yield* world({ settings: SETTINGS, programs: [program] });
+      const name = "p:0";
+      const started = yield* w.start(PLACE, { ...counterCall(name), program: "finishing" });
+      yield* w.arm(PLACE, { _tag: "LoseConfirmation" });
+      yield* w.append(name, Add.make({ n }), "final");
+      yield* w.append(name, Add.make({ n: extra }), "suffix");
+      yield* w.deliver();
+      expect(steps).toEqual(["final"]);
+      expect(yield* w.entries(streamOf(name))).toEqual([]);
+      yield* w.reset(PLACE);
+      yield* w.ring(PLACE);
+      expect(steps).toEqual(["final", "final"]);
+      const entries = yield* w.entries(streamOf(name));
+      expect(entries.map((e) => e.body)).toEqual([{ _tag: "shown", answers: ["final"], value: n }]);
+      expect(entries[0]?.id).toBe(idOf("final"));
+      expect((yield* w.facts(name)).filter((f) => f._tag === "exited")).toEqual([
+        {
+          _tag: "exited",
+          pid: started._tag === "started" ? started.pid : "",
+          reason: { _tag: "normal" },
+        },
+      ]);
+      expect(yield* w.rows(PLACE)).toEqual([]);
     }).pipe(Effect.scoped),
   check(5),
 );
