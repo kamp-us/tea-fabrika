@@ -14,7 +14,7 @@ it.effect.prop(
   cases,
   (draw) =>
     Effect.gen(function* () {
-      for (const stage of ["hold", "room", "before", "due", "publishing"] as const)
+      for (const stage of ["hold", "room", "before", "due", "publishing", "checking"] as const)
         for (const signal of [undefined, "kill"] as const) {
           const policy =
             stage === "hold" || stage === "room"
@@ -33,7 +33,8 @@ it.effect.prop(
           const child = starts[0]!;
           yield* w.act(w.child, child.id, "die", Effect.die(new Error("interrupted")));
           expect(yield* w.count(w.child, "exited")).toHaveLength(1);
-          if (stage === "due" || stage === "publishing") yield* TestClock.adjust(draw.n + 1);
+          if (stage === "due" || stage === "publishing" || stage === "checking")
+            yield* TestClock.adjust(draw.n + 1);
           if (stage === "publishing") {
             w.faults.before = "started";
             yield* w.wake(child.id);
@@ -43,7 +44,7 @@ it.effect.prop(
             ).toBe("starting");
           }
           const ends: string[] = [];
-          yield* w.run(
+          const stop = w.run(
             "end",
             Effect.gen(function* () {
               yield* (yield* Process)
@@ -60,6 +61,14 @@ it.effect.prop(
               ends.push("done");
             }),
           );
+          if (stage === "checking") {
+            w.fault.stream = "journal/" + w.child + "#" + child.id;
+            w.fault.beforeRead = async () => {
+              await Effect.runPromise(stop);
+            };
+            yield* w.wake(child.id);
+            expect(w.fault.beforeRead).toBeUndefined();
+          } else yield* stop;
           expect(yield* w.read("shutdown/" + child.id)).toHaveLength(1);
           expect(ends).toEqual([]);
           w.faults.after = "released";
