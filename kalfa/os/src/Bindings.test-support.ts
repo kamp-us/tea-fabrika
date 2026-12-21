@@ -118,6 +118,13 @@ interface Outage {
   readonly after: number;
 }
 
+type Plan = Effect.Success<ReturnType<typeof Script.prepare>>;
+/** A plan and every script it imports, however deep. */
+const scriptsIn = (plan: Plan): Plan[] => [
+  plan,
+  ...[...plan.imports.values()].flatMap((item) => ("spec" in item ? scriptsIn(item) : [])),
+];
+
 /** A world with the job's script, a serving program and a program that serves nothing, both startable by name. */
 export const world = Effect.fnUntraced(function* (
   draw: { id: number; word: number; order: boolean },
@@ -231,9 +238,7 @@ export const world = Effect.fnUntraced(function* (
     Context.make(Ledger, ledger),
   );
   const shapes = new Map<string, Shape>(
-    [plan, ...plan.imports.values()].flatMap((item) =>
-      "shape" in item ? [[item.registration, item.shape as Shape] as const] : [],
-    ),
+    scriptsIn(plan).map((item) => [item.registration, item.shape]),
   );
   const declarations = (program: string, at: string) => {
     const found = known.get(program);
