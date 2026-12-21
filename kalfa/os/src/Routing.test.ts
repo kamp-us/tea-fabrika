@@ -349,6 +349,13 @@ it.effect.prop(
       expect(original).toHaveLength(1);
       // A retired input can still replay its original decision.
       yield* make(b.ledger, right, []).sync(yield* open(b));
+      const lost = {
+        ...x,
+        exchange: (op: Parameters<typeof x.exchange>[0]) =>
+          x.exchange(op).pipe(Effect.andThen(Effect.fail(failed("temporary")()))),
+      };
+      yield* Effect.flip(A.sync(lost));
+      expect(yield* status(A)).toMatchObject({ _tag: "waiting" });
       yield* fact(b.ledger, {
         _tag: "exited",
         pid: two.pid,
@@ -359,15 +366,8 @@ it.effect.prop(
       const refused = delivery("gone");
       const gone = { ...two.to, id: id() };
       yield* send(A, last, gone, refused);
-      yield* A.sync(x);
+      yield* restartA().sync(yield* open(a));
       yield* make(b.ledger, right, [two.to, gone]).sync(yield* open(b));
-      const lost = {
-        ...x,
-        exchange: (op: Parameters<typeof x.exchange>[0]) =>
-          x.exchange(op).pipe(Effect.andThen(Effect.fail(failed("temporary")()))),
-      };
-      yield* Effect.flip(A.sync(lost));
-      expect(yield* status(A)).toMatchObject({ _tag: "waiting" });
       yield* restartA().sync(yield* open(a));
       const before = yield* accepted(A);
       expect(yield* status(A, local)).toMatchObject({ _tag: "waiting" });

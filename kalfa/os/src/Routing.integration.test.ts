@@ -161,6 +161,9 @@ it.live(
           const ledger = yield* disk(join(b, "history.db"));
           const entries = yield* read(ledger, "inbox/" + name);
           expect(entries).toHaveLength(2);
+          const build = (yield* read(ledger, "os/code"))[0]!.metadata.build;
+          expect(build).toMatchObject({ registration: "/bin/runner" });
+          expect(entries.map((row) => row.metadata.build)).toEqual([build, build]);
           expect(entries[1]!.body).toMatchObject({
             send: { issuer: left.issuer, local },
             to,
