@@ -2775,3 +2775,241 @@ sink as worker
   expect(cases).toBe(8);
   expect(disagreements.length, JSON.stringify({ first: disagreements[0], unknown })).toBe(0);
 });
+
+// An ordinary emission may travel through several callers after its producer has ended.
+function wrapNotice(depth: number, live: boolean) {
+  let choice = twoInputs(live ? "ordinary" : "beside");
+  for (let i = 0; i < depth; i++) {
+    const child = choice.declaration.name;
+    const wrapper = success(
+      inspect(
+        `from . use ${child}
+inputs start inner.start
+       finish inner.finish
+${child} as inner
+@inner: finished -> finished
+@inner: reported -> reported
+${live ? "" : "@inner: notice -> notice"}`,
+        [choice],
+        "level" + i,
+      ),
+    );
+    choice = { ...selection(wrapper.declaration), paths: wrapper.paths };
+  }
+  return choice;
+}
+
+it.prop(
+  "F1 a caller cannot reach a fallback after its child's only notice",
+  { count, depth: integer(1, 3) },
+  ({ count, depth }) => {
+    for (const steps of [0, depth])
+      for (const live of [true, false]) {
+        const choice = wrapNotice(steps, live);
+        const child = choice.declaration.name;
+        const source = `from . use ${child}
+inputs fix child.start
+outputs done { commit }
+        stopped {}
+${child} as child
+@child: ${live ? "finished" : "notice"} -> waiting max ${count} then -> done!
+@child: reported -> stopped!
+${live ? "" : "@child: finished -> stopped!"}`;
+        const script = file(source, [choice], "caller");
+        for (const result of [inspectScript(script), checkScript(script, {})]) {
+          if (live) success(result);
+          else expect(refusal(result).code).toBe("fix");
+        }
+        const repair = success(
+          inspect(source.replace("inputs fix", "inputs repair"), [choice], "caller"),
+        );
+        for (let remaining = 0; remaining <= count; remaining++) {
+          const result = success(
+            checkPaths(repair.paths, { counts: [{ path: [], line: 0, remaining }] }),
+          );
+          const events = result.outcomes.get("repair")!.map((o) => o.event);
+          expect(events.includes("waiting")).toBe(remaining > 0);
+          expect(events.includes("done")).toBe(live || remaining === 0);
+        }
+      }
+  },
+  checks,
+);
+
+it.prop(
+  "F6 caller sends spend only the notices a nested child can emit",
+  { count, depth: integer(1, 3) },
+  ({ count, depth }) => {
+    for (const steps of [0, depth])
+      for (const live of [true, false]) {
+        const choice = wrapNotice(steps, live);
+        const child = choice.declaration.name;
+        const name = live ? "finished" : "notice";
+        const source = `from . use ${child}, sink
+inputs invoke child.start
+${child} as child
+sink as worker
+@child: ${name} -> @worker.edit${passNotes} max ${count} then -> seen
+@child: reported -> seen
+${live ? "" : "@child: finished -> seen"}`;
+        const run = (text: string) => success(inspect(text, [choice, selection(sink)], "caller"));
+        const checked = run(source);
+        for (let remaining = 0; remaining <= count; remaining++) {
+          const result = success(
+            checkPaths(checked.paths, { counts: [{ path: [], line: 0, remaining }] }),
+          );
+          expect(result.worstCase).toEqual(known(live ? remaining : Math.min(1, remaining)));
+          if (remaining === count) expect(checked.worstCase).toEqual(result.worstCase);
+        }
+        const self = run(source.replace("then -> seen", `per @child: ${name} then -> seen`));
+        expect(self.worstCase).toEqual(live ? { _tag: "unknown" } : known(1));
+      }
+  },
+  checks,
+);
+
+it.prop(
+  "F1 a continuing push leaves the forwarded fix input live",
+  { name: identifier },
+  ({ name }) => {
+    const final = Program.make("worker", {
+      ...blank,
+      events: { edited: complete.annotate({ final: true }), stuck: issue },
+    });
+    const stop =
+      task.replace("worker as", "outputs stopped {}\nworker as") + "\n@author: edited -> stopped!";
+    for (const [text, declaration, live] of [
+      [task, worker, true],
+      [task, final, false],
+      [stop, worker, false],
+    ] as const) {
+      const choices = [selection(declaration), selection(sink)];
+      const inner = success(inspect(text.replace("inputs fix", "inputs repair"), choices, name));
+      const outer = `from . use ${name}
+inputs fix child.repair
+${name} as child
+@child: pushed -> pushed
+@child: stuck -> stuck
+${text === stop ? "@child: stopped -> stopped" : ""}`;
+      for (const script of [
+        file(text, choices),
+        file(outer, [{ ...selection(inner.declaration), paths: inner.paths }], "caller"),
+      ])
+        for (const result of [inspectScript(script), checkScript(script, {})]) {
+          if (live) success(result);
+          else expect(refusal(result).code).toBe("fix");
+        }
+    }
+  },
+  checks,
+);
+
+it.prop(
+  "F2 relaying a question cannot revive its answer destination",
+  { depth: integer(1, 3) },
+  ({ depth }) => {
+    for (const mode of ["ordinary", "final", "beside"] as const) {
+      const child = twoInputs(mode);
+      const name = mode === "beside" ? "notice" : "finished";
+      let relay = `@child: ${name} -> `;
+      for (let i = 0; i < depth; i++)
+        relay += `@relay${i}.edit${passNotes}\neditor as relay${i}\n@relay${i}: edited -> `;
+      for (const separate of [true, false]) {
+        const target = separate ? "other" : "child";
+        const reports = (step: string) => `@${step}: finished -> seen
+@${step}: reported -> seen
+${mode === "beside" ? "@" + step + ": notice -> seen" : ""}`;
+        const source = `from . use job, editor
+inputs invoke child.start
+       answer ${target}.finish
+job as child
+${relay}? -> @${target}.finish
+@child: reported -> seen
+${mode === "beside" ? "@child: finished -> seen" : ""}
+${separate ? "job as other\n" + reports("other") : ""}`;
+        const script = file(source, [child, selection(editor)], "caller");
+        for (const result of [inspectScript(script), checkScript(script, {})]) {
+          if (mode === "ordinary" || separate) success(result);
+          else {
+            const error = refusal(result);
+            expect(error.range.source?.path).toBe("/sample/caller");
+            expect(error.related.map((r) => r.source?.path)).toContain("/sample/job");
+          }
+        }
+      }
+    }
+  },
+  checks,
+);
+
+it.prop(
+  "F4 an owner ending bounds both exhausted and unconditional returns",
+  { count, reverse: Schema.Boolean },
+  ({ count, reverse }) => {
+    for (const prefix of ["early max 1 then -> ", "", `early max ${count} then -> `]) {
+      const send = `@left: edited -> ${prefix}@left.edit${passNotes}`;
+      const end = `@left: edited -> early max ${count + 1} then -> finished!`;
+      const source = `from . use editor
+inputs invoke left.edit
+outputs finished {}
+editor as left
+${(reverse ? [end, send] : [send, end]).join("\n")}`;
+      const run = (text: string) => inspect(text, [selection(editor)]);
+      const unbounded = source.replace("outputs finished {}", "").replace(end, "");
+      expect(refusal(run(unbounded)).code).toBe("cycle");
+      const checked = success(run(source));
+      for (let remaining = 0; remaining <= count + 1; remaining++)
+        success(
+          checkPaths(checked.paths, { counts: [{ path: [], line: reverse ? 0 : 1, remaining }] }),
+        );
+    }
+  },
+  checks,
+);
+
+it.prop(
+  "F5 F6 borrowed names and listeners share one script allowance per process",
+  { name: identifier, count },
+  ({ name, count }) => {
+    const child = success(
+      inspect(
+        `from . use editor, sink
+inputs edit left.edit
+editor as left
+sink as worker
+@left: edited -> @worker.edit${passNotes} max ${count} then -> done`,
+        [selection(editor), selection(sink)],
+      ),
+    );
+    const choice = { ...selection(child.declaration), paths: child.paths };
+    const listener = (...names: string[]) =>
+      success(
+        inspectScript({
+          ...file(names.map((n) => `use @${n}\n@${n}: done -> seen`).join("\n"), [], "listener"),
+          actors: new Map(names.map((n) => [n, choice])),
+        }),
+      ).paths;
+    const both = listener(name, "second");
+    const one = listener(name);
+    const other = listener("second");
+    for (const same of [false, true]) {
+      const bindings = new Map([
+        [name, actor(1)],
+        ["second", actor(same ? 1 : 2)],
+      ]);
+      for (let remaining = 0; remaining <= count; remaining++) {
+        const saved = (slot: number) => ({ path: [slot], line: 0, remaining });
+        const counts = [saved(0)];
+        for (const result of [
+          checkPaths(both, { bindings, counts: [...counts, saved(1)] }),
+          checkPaths(one, { bindings, counts, existing: [{ paths: other, bindings, counts }] }),
+        ]) {
+          const checked = success(result);
+          expect(checked.worstCase).toEqual(known(remaining * (same ? 1 : 2)));
+          expect(checked.caps).toHaveLength(remaining ? (same ? 1 : 2) : 0);
+        }
+      }
+    }
+  },
+  checks,
+);
