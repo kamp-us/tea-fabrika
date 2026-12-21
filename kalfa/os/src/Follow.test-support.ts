@@ -1,5 +1,5 @@
 import { expect } from "@effect/vitest";
-import type { Transaction } from "@kalfa/ledger";
+import { Ledger, type Transaction } from "@kalfa/ledger";
 import { Process, type Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Result } from "effect";
@@ -20,10 +20,23 @@ export const reader = (
   alter: (tx: Transaction) => Transaction = (tx) => tx,
   issuer = f.root,
   missing = false,
+  between: Effect.Effect<void, unknown> = Effect.void,
 ) => {
   const selected = installation(missing ? [] : f.plan.programs, f.plan.versions);
+  const base = wrap(f.runner, alter);
+  let first = true;
   const p = commands(
-    wrap(f.runner, alter),
+    Ledger.of({
+      ...base,
+      transaction: (step) =>
+        base.transaction(step).pipe(
+          Effect.tap(() => {
+            if (!first) return Effect.void;
+            first = false;
+            return Effect.orDie(between);
+          }),
+        ),
+    }),
     { project: f.project, place: f.computer },
     [f.guest],
     f.plan.programs,
@@ -37,7 +50,7 @@ export const reader = (
     observer: p.observer,
   });
 };
-export const requests = (to: Lab["to"], key = "view") => {
+export const requests = (to: Pick<Lab["to"], "id" | "name">, key = "view") => {
   const follow = { id: delivery(key), target: to.id };
   return {
     open: { _tag: "open", ...follow, name: to.name } as const,

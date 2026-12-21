@@ -48,8 +48,10 @@ const wake = { _tag: "@wake" };
 export const packOf = Effect.fnUntraced(function* (
   routes: readonly string[],
   cancel = "stopped!",
-  separate = false,
+  separate: boolean | number = false,
 ) {
+  const slots = ["source as left", "source as right", "target as sink"];
+  slots.splice(typeof separate === "number" ? separate : 3, 0, "alias as audit");
   const ordinary: string[] = [];
   const reviews: string[] = [];
   const delivered = yield* Queue.unbounded<void>();
@@ -90,13 +92,13 @@ export const packOf = Effect.fnUntraced(function* (
       version(2),
     ),
     script(
-      separate ? "private/alias" : "alias",
+      separate !== false ? "private/alias" : "alias",
       "from /packs/sample use target\ninputs examine worker.inspect\ntarget as worker",
     ),
     script(
       "task",
       [
-        ...(separate
+        ...(separate !== false
           ? ["from . use source, target", "from /packs/sample/private use alias"]
           : ["from . use source, target, alias"]),
         "inputs report left.report",
@@ -104,10 +106,7 @@ export const packOf = Effect.fnUntraced(function* (
         "       request audit.examine",
         "       timeout sink.check",
         "outputs stopped {}",
-        "source as left",
-        "source as right",
-        "target as sink",
-        "alias as audit",
+        ...slots,
         ...routes.map((target) => "@left: passed -> " + target),
         "@left: fresh -> fresh",
         "@left: canceled -> stopped!",
@@ -195,7 +194,7 @@ export const setup = Effect.fnUntraced(function* (
   draw: { id: number; word: number; order: boolean },
   routes: readonly string[],
   cancel?: string,
-  separate = false,
+  separate: boolean | number = false,
 ) {
   const sample = yield* packOf(routes, cancel, separate);
   const view = yield* lab(draw);
@@ -322,7 +321,7 @@ export const setup = Effect.fnUntraced(function* (
         return { ...to, name, id: (yield* child(name)).id! };
       }),
     );
-    yield* child(Script.childName(children[3]!.id, 0));
+    yield* child(Script.childName(children[typeof separate === "number" ? separate : 3]!.id, 0));
     const rows = read(ledger, stream(to));
     const ready = (key: string) => appliedAnswer(stream(to), key);
     yield* ready("start" + key);

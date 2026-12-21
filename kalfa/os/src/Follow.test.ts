@@ -462,3 +462,164 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   depth,
 );
+
+it.effect.prop(
+  "J5 a branch revoked during capture is absent at release",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const slot = draw.word % 4;
+      const f = yield* setup(draw, [review], undefined, slot);
+      const secret = (yield* (yield* f.browser()).open("/packs/sample/private")).read.room;
+      const q = requests(f.to);
+      const first = picture(yield* reader(f)(q.open));
+      expect(first.steps[slot + 1]?.name).toBe("audit");
+      yield* f.publish(slot === 0 ? 1 : 0, "new", "c" + draw.word);
+      const revoke = Effect.gen(function* () {
+        yield* f.change({ _tag: "restricted", room: secret });
+        yield* f.setup(secret);
+      });
+      const ask = reader(f, pages, f.root, false, revoke);
+      const batch = picture(yield* ask(q.next(first.through)));
+      expect(batch.steps.slice(1).map((s) => s.name)).toEqual(["left", "right", "sink"]);
+      expect(batch.changes.map((c) => c._tag)).toEqual(["work", "event"]);
+      expect(JSON.stringify(batch)).not.toContain(f.children[slot]!.id);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "J6 a collision takes the addressed entry under its actual id",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw, [send]);
+      const to = f.children[draw.order ? 0 : 1]!;
+      const key = "same" + draw.id;
+      yield* f.runner.append("inbox/" + to.name, EntryId.make(key), {
+        type: "message",
+        body: message("reset", "earlier"),
+      });
+      yield* f.appliedAnswer(stream(to), key);
+      const ask = reader(f),
+        q = requests(f.to);
+      const first = picture(yield* ask(q.open));
+      expect(first.steps.find((s) => s.id === to.id)?.worked).toBe(false);
+      const result = yield* f.run(f.p.submit(to, delivery(key), message("report", "work")));
+      if (result._tag !== "accepted") return yield* Effect.die(result);
+      expect(result.entry).not.toBe(key);
+      yield* f.appliedAnswer(stream(to), result.entry);
+      const batch = picture(yield* ask(q.next(first.through)));
+      expect(batch.changes.filter((c) => c._tag === "work").map((c) => c.source)).toEqual([to.id]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+const omit =
+  (row: Entry) =>
+  (tx: Transaction): Transaction => ({
+    ...tx,
+    get: (s, id) => (s === row.stream && id === row.id ? Option.none() : tx.get(s, id)),
+    read: (s, a) => {
+      const page = tx.read(s, a);
+      return { ...page, entries: page.entries.filter((e) => e.position !== row.position) };
+    },
+  });
+
+it.effect.prop(
+  "J8 unrelated send gaps leave an idle job at the same position",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw, [send]);
+      const ask = reader(f);
+      const q = requests(yield* delayed(f, "idle"));
+      const first = picture(yield* ask(q.open));
+      yield* f.publish(0, "second", "v");
+      yield* f.publish(1, "third", "w");
+      const other = reader(f, omit((yield* read(f.ledger)).at(-2)!));
+      expect(yield* other(q.next(first.through))).toMatchObject({
+        _tag: "updated",
+        through: first.through,
+        changes: [],
+      });
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+for (const missing of ["last journal row", "addressed decision"] as const)
+  it.effect.prop(
+    "J8 proven loss of the " + missing + " retires this follow",
+    draws,
+    (draw) =>
+      Effect.gen(function* () {
+        const f = yield* setup(draw, [send]);
+        const ask = reader(f),
+          q = requests(f.to);
+        yield* f.publish(0, "one", "value");
+        const first = picture(yield* ask(q.open));
+        const name = missing === "last journal row" ? stream(f.children[0]!) : "os/sends";
+        const lost = (yield* read(f.ledger, name)).at(-1)!;
+        const pull = q.next(first.through);
+        const ended = { _tag: "ended", reason: "history" };
+        expect(yield* reader(f, omit(lost))(draw.order ? pull : q.open)).toMatchObject(ended);
+        yield* f.publish(1, "two", "still here");
+        expect(yield* ask(pull)).toMatchObject(ended);
+        expect(yield* ask(q.open)).toMatchObject(ended);
+      }).pipe(Effect.scoped),
+    depth,
+  );
+
+it.effect.prop(
+  "J8 quiet polls keep their token until even a quiet record advances it",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw, [send]);
+      let writes = 0;
+      const ask = reader(f, (tx) => ({
+        ...tx,
+        append: (s, id, e) => {
+          if (s.startsWith("os/follows/")) writes++;
+          return tx.append(s, id, e);
+        },
+      }));
+      const q = requests(f.to);
+      const first = picture(yield* ask(q.open));
+      for (let i = 0; i < 2 + (draw.word % 3); i++) {
+        expect(yield* ask(q.next(first.through))).toMatchObject({
+          _tag: "updated",
+          through: first.through,
+          changes: [],
+        });
+      }
+      expect(writes).toBe(1);
+      yield* f.submit("quiet");
+      yield* f.ready("quiet");
+      const batch = picture(yield* ask(q.next(first.through)));
+      expect(batch.changes).toEqual([]);
+      expect(batch.through).not.toBe(first.through);
+      expect(writes).toBe(2);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "J9 leaving while a reply is being prepared wins before release",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw, [send]);
+      const ask = reader(f),
+        q = requests(f.to);
+      const first = picture(yield* ask(q.open));
+      yield* f.publish(0, "later", "head");
+      const race = reader(f, pages, f.root, false, Effect.asVoid(ask(q.leave)));
+      expect(yield* race(draw.order ? q.open : q.next(first.through))).toMatchObject({
+        _tag: "ended",
+        reason: "left",
+      });
+      expect(yield* ask(q.open)).toMatchObject({ _tag: "ended", reason: "left" });
+    }).pipe(Effect.scoped),
+  depth,
+);
