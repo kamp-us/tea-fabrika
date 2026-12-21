@@ -1,0 +1,286 @@
+import { expect, it } from "@effect/vitest";
+import { ProjectId } from "@kalfa/identity";
+import { Ledger, Position, Revision } from "@kalfa/ledger";
+import * as Permissions from "@kalfa/permissions/ledger";
+import { Process } from "@kalfa/program";
+import { Arbitrary, Effect, Option, Schema } from "effect";
+
+import { delivery } from "./node.test-support.ts";
+import { memoryContent } from "./PostContent.ts";
+import { history, inputs, interrupt } from "./Posts.test-support.ts";
+import { projectPosts } from "./Posts.ts";
+import { network } from "./Routing.test-support.ts";
+import { type Outcome } from "./RoutingLedger.ts";
+import { lab, wrap } from "./Send.test-support.ts";
+import { depth } from "./Tree.test-support.ts";
+
+const formats = ["jsonl", "text"] as const;
+const choice = { format: "jsonl", includeMine: false } as const;
+const parse = (body: string) =>
+  body === ""
+    ? []
+    : body
+        .split("\n")
+        .slice(0, -1)
+        .map((line) => Schema.decodeUnknownSync(Schema.fromJsonString(Schema.JsonObject))(line));
+
+const setup = Effect.fnUntraced(function* (draw: Parameters<typeof lab>[0]) {
+  const f = yield* lab(draw);
+  const content = memoryContent();
+  const origin = { _tag: "project", project: f.project, root: f.root } as const;
+  const build = (ledger = f.runner, store = content) =>
+    projectPosts(ledger, f.computer, origin, [f.guest], store).client;
+  const posts = build();
+  const pin = yield* f.run(posts.open("/public"));
+  return { ...f, build, content, posts, pin };
+});
+
+it.effect.prop(
+  "E2 both files follow the permitted ledger prefix across pages and preserve repeats",
+  { ...inputs, words: Arbitrary.array(inputs.text, { maxLength: 7 }) },
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw);
+      const { posts, run, pin } = f;
+      const paged = f.build(
+        wrap(f.runner, (tx) => ({
+          ...tx,
+          read: (name, after) => tx.read(name, after, { limit: draw.order ? 1 : 2 }),
+        })),
+      );
+      const expected: string[] = [];
+      for (const words of [[], [...draw.words, draw.text, draw.text]]) {
+        for (const text of words) {
+          yield* run(posts.submit(pin, delivery("p" + expected.length), text));
+          expected.push(text);
+        }
+        const before = yield* history(f.ledger);
+        const json = yield* run(paged.exportRoom(pin, choice));
+        const text = yield* run(posts.exportRoom(pin, { ...choice, format: "text" }));
+        expect(json.through).toEqual(text.through);
+        expect(text.body).toContain(json.through);
+        const rows = parse(json.body);
+        expect(rows.map((r) => r.text)).toEqual(expected);
+        expect(new Set(rows.map((r) => r.occurrence)).size).toBe(expected.length);
+        expect(json.through).toContain(String(rows.at(-1)?.occurrence ?? "empty"));
+        const lines = text.body.split("\n").slice(1, -1);
+        expect(lines).toHaveLength(rows.length);
+        for (const [i, row] of rows.entries()) {
+          expect(lines[i]).toContain(String(row.occurrence));
+          expect(lines[i]).toContain(JSON.stringify(expected[i]).slice(1, -1));
+        }
+        expect(yield* history(f.ledger)).toEqual(before);
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "E3 broken pages, stamps, receipts or live content release nothing, deleted words stay gone",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const { posts, run, pin, runner, build, content, local, root } = yield* setup(draw);
+      yield* run(posts.submit(pin, local, draw.text));
+      yield* run(posts.submit(pin, delivery("second"), "other"));
+      expect((yield* run(posts.exportRoom(pin, choice))).body).toContain("unique-sentinel-");
+      const rooms = "os/rooms/public";
+      for (const format of formats) {
+        const read = (client: typeof posts) =>
+          run(client.exportRoom(pin, { format, includeMine: false }));
+        for (const stream of [rooms, "os/post-decisions", "os/post-prepared"]) {
+          for (const fault of ["gap", "end", "stuck", "wrong", "stamp", "link"]) {
+            const ledger = wrap(runner, (tx) => ({
+              ...tx,
+              read: (name, after, options) => {
+                if (name !== stream) return tx.read(name, after, options);
+                const page = tx.read(name, after, { limit: 1 });
+                if (fault === "end") return { ...page, next: Option.none() };
+                if (fault === "stuck") return { ...page, next: Option.some(after) };
+                return {
+                  ...page,
+                  entries: page.entries.map((row) => ({
+                    ...row,
+                    ...(fault === "gap" ? { revision: Revision.make(row.revision + 1) } : {}),
+                    ...(fault === "wrong" ? { stream: "another" } : {}),
+                    ...(fault === "stamp" ? { metadata: {} } : {}),
+                    ...(fault === "link" ? { position: Position.make(row.position + 1) } : {}),
+                  })),
+                };
+              },
+            }));
+            if (fault === "link" && stream !== rooms) continue;
+            yield* Effect.flip(read(build(ledger)));
+          }
+        }
+        for (const words of [undefined, "altered", "other"]) {
+          const error = yield* Effect.flip(read(build(runner, { ...content, get: () => words })));
+          expect(JSON.stringify(error)).not.toContain("unique-sentinel");
+        }
+      }
+      yield* run(posts.remove(pin.room, { issuer: root, local }));
+      for (const format of formats)
+        expect(
+          JSON.stringify(yield* run(posts.exportRoom(pin, { ...choice, format }))),
+        ).not.toContain("unique-sentinel");
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "E4 only this reader's chosen replies affect the point and text is safe and complete",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, A, a, B, b, open } = yield* network(draw);
+      const pa = yield* open(a);
+      const pb = yield* open(b);
+      const posts = A.remote(pa).posts;
+      const pin = yield* posts.open("/public");
+      const text = draw.text + "\u001b[2J\n\r\u0000" + "界".repeat(180);
+      yield* posts.submit(pin, delivery("start"), text);
+      const read = (includeMine: boolean) =>
+        Effect.forEach(formats, (format) => posts.exportRoom(pin, { format, includeMine }));
+      const before = yield* read(true);
+      const other = B.remote(interrupt(pb, "post", false).link).posts;
+      const otherPin = yield* other.open("/public");
+      yield* other.submit(otherPin, delivery("other"), "private-other");
+      yield* B.sync(pb);
+      expect(yield* read(true)).toEqual(before);
+      const lost = A.remote(interrupt(pa, "post", false).link).posts;
+      yield* lost.submit(pin, f.local, "private-mine");
+      yield* A.sync(pa);
+      expect(yield* read(false)).toEqual(before);
+      const mine = yield* read(true);
+      expect(mine[0]!.through).not.toBe(before[0]!.through);
+      expect(mine[0]!.through).toBe(mine[1]!.through);
+      yield* posts.submit(pin, delivery("last"), "done");
+      const [json, plain] = yield* read(true);
+      expect(parse(json!.body)).toMatchObject([
+        { _tag: "post", text },
+        { _tag: "reply" },
+        { _tag: "post", text: "done" },
+      ]);
+      expect(plain!.body).toContain(JSON.stringify(text).slice(1, -1));
+      expect(plain!.body).not.toContain("\u001b");
+      for (const file of [json, plain]) {
+        expect(JSON.stringify(file)).not.toMatch(
+          /private-|fingerprint|senders|identity|grant|metadata|position/u,
+        );
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "E5 release checks the same access period and contributing words while independent appends wait",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw);
+      const { run, posts, grant, room, them, path } = f;
+      yield* f.add("public", room, path.slice(8), "own");
+      yield* f.setup(room);
+      for (const relation of ["reader", "writer"]) yield* grant(room, relation);
+      const role = "role:" + room + "/team";
+      const roleGrant = (relation: string, subject: string, type = "Write") =>
+        f.send(Permissions.STREAM, { type, body: { object: role, relation, subject } });
+      yield* roleGrant("owner", f.me, "First");
+      yield* grant(room, "readRole", role);
+      let n = 0;
+      for (const format of formats) {
+        for (const change of ["append", "alternate", "delete", "restore", "revoke"]) {
+          const pin = yield* run(posts.open(path));
+          const local = delivery("item" + n++);
+          yield* run(posts.submit(pin, local, draw.text));
+          const value = { format, includeMine: draw.order };
+          const expected = yield* run(posts.exportRoom(pin, value));
+          const between = Effect.gen(function* () {
+            if (change === "append")
+              return yield* run(posts.submit(pin, delivery("later" + n), "later"));
+            if (change === "delete")
+              return yield* run(posts.remove(room, { issuer: f.root, local }));
+            if (change === "alternate") yield* roleGrant("member", them);
+            yield* grant(room, "reader", them, "Delete");
+            if (change !== "revoke") yield* grant(room, "reader");
+            if (change === "alternate") yield* roleGrant("member", them, "Delete");
+          });
+          let checks = 0;
+          const reader = f.build(
+            Ledger.of({
+              ...f.runner,
+              transaction: (step) =>
+                Effect.suspend(() => (checks++ === 1 ? Effect.orDie(between) : Effect.void)).pipe(
+                  Effect.andThen(f.runner.transaction(step)),
+                ),
+            }),
+          );
+          const output = run(reader.exportRoom(pin, value));
+          if (change === "append" || change === "alternate")
+            expect(yield* output).toEqual(expected);
+          else yield* Effect.flip(output);
+          if (change === "revoke") yield* grant(room, "reader");
+        }
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "E6 verified prompts bind one attempt, keep the pin and forget private consent",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, A, a, B, b, left, right, host, open } = yield* network(draw);
+      const link = yield* open(a);
+      const posts = A.remote(link).posts;
+      const pin = yield* posts.open("/public");
+      const pending = A.remote(interrupt(link, "post", false).link).posts;
+      yield* pending.submit(pin, f.local, draw.text);
+      yield* A.sync(link);
+      const op = { _tag: "exportRoom", read: pin, choice, attempt: crypto.randomUUID() } as const;
+      for (const patch of [
+        { project: ProjectId.make("other") },
+        { computer: Process.Place.make("other") },
+        { room: "bin" },
+        { route: ["root"] as const },
+        { since: Position.make(pin.since + 1) },
+        { readers: [...pin.readers, ...pin.readers] as const },
+      ])
+        expect(yield* host.exchange(left, { ...op, read: { ...pin, ...patch } })).toMatchObject({
+          _tag: "failed",
+        });
+      for (const patch of [{ rows: [] }, { recipient: f.owner }, { path: "elsewhere" }]) {
+        const forged = { ...op, ...patch };
+        expect(yield* host.exchange(left, forged)).toMatchObject({ _tag: "failed" });
+      }
+      expect(yield* host.exchange(right, op)).toMatchObject({ _tag: "failed" });
+      yield* Effect.flip(B.remote(link).posts.exportRoom(pin, choice));
+      yield* Effect.flip(A.remote(yield* open(b)).posts.exportRoom(pin, choice));
+      let previous: Outcome | undefined;
+      let replay = false;
+      const remote = A.remote({
+        ...link,
+        exchange: (request) =>
+          Effect.gen(function* () {
+            if (request._tag !== "exportRoom") return yield* link.exchange(request);
+            if (replay && previous) return previous;
+            previous = yield* link.exchange(request);
+            return previous;
+          }),
+      });
+      const p = yield* f.run(f.p.fabsh({ remote }).prompt("/public"));
+      const before = yield* history(f.ledger);
+      expect(parse((yield* p.exportHistory("jsonl", true)).body)).toMatchObject([
+        { _tag: "reply" },
+      ]);
+      replay = true;
+      yield* Effect.flip(p.exportHistory("jsonl"));
+      replay = false;
+      expect((yield* p.exportHistory("jsonl")).body).toBe("");
+      expect(yield* history(f.ledger)).toEqual(before);
+      yield* f.revoke;
+      yield* Effect.flip(p.exportHistory("text"));
+    }).pipe(Effect.scoped),
+  depth,
+);
