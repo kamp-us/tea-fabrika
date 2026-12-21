@@ -12,18 +12,18 @@ import type { Calls, RunnerClass } from "../RunnerObject.ts";
  * object's life. A `build` that throws throws from the constructor, so the object refuses to start. The three calls are prototype methods,
  * since Workers RPC calls a class's methods and never its instance fields, and the class has no other public member.
  */
-export const objectClass = <Env>(
-  build: (ctx: cf.DurableObjectState, env: Env) => Calls,
-): RunnerClass<Env> =>
+export const objectClass = <Env, Call>(
+  build: (ctx: cf.DurableObjectState, env: Env) => Calls<Call>,
+): RunnerClass<Env, Call> =>
   class extends DurableObject<Env> {
-    readonly #calls: Calls;
+    readonly #calls: Calls<Call>;
 
     constructor(ctx: cf.DurableObjectState, env: Env) {
       super(ctx, env);
       this.#calls = build(ctx, env);
     }
 
-    start(call: Parameters<Calls["start"]>[0]) {
+    start(call: Call) {
       return this.#calls.start(call);
     }
 

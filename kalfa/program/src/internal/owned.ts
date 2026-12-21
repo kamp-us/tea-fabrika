@@ -87,7 +87,7 @@ interface View {
  * Reads a whole log. An open that does not fit its schema, or whose count is not one more than the open before it, is a defect that names the
  * stream: the opens of a log are counted 1, 2, ... by the journal alone.
  */
-const viewOf = (stream: string, read: JournalRead): View => {
+export const viewOf = (stream: string, read: JournalRead): View => {
   const entries: Array<{ readonly seq: number; readonly record: string }> = [];
   const opens: Array<Open> = [];
 

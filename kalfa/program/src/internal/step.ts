@@ -1,7 +1,9 @@
 import { Cause, Context, Effect, type Exit, Option, Schema, Tracer } from "effect";
 
 import type * as State from "../State.ts";
-import { Step } from "../Step.ts";
+import { Metadata, Step } from "../Step.ts";
+import { type Declaration, isFinal } from "./declaration.ts";
+import { Ended as Reason } from "./schemas.ts";
 import type { Ref } from "./schemas.ts";
 import { InTool, type Self, SelfKey } from "./self.ts";
 import type { Changes, Link, Timer } from "./timers.ts";
@@ -33,7 +35,11 @@ export class Names {
   readonly program: string;
   readonly owners = new Map<string, State.Any>();
 
-  constructor(program: string) {
+  readonly declaration: Declaration | undefined;
+  readonly flow: boolean;
+  constructor(program: string, declaration?: Declaration, flow = false) {
+    this.declaration = declaration;
+    this.flow = flow;
     this.program = program;
   }
 
@@ -65,6 +71,7 @@ export class StepBuffer {
   readonly model: Readonly<Record<string, unknown>>;
   readonly body: "init" | "step" | "outputs";
   finish = false;
+  readonly events: Publication[] = [];
   // biome-ignore lint/suspicious/noExplicitAny: each entry holds the value type of its own state, and a map cannot say so
   readonly writes = new Map<string, { readonly state: State.Any; readonly value: any }>();
   /** The timers this body started and did not cancel, in start order. */
@@ -291,6 +298,7 @@ interface Ended {
   readonly writes: Record<string, Schema.Json>;
   readonly timers?: Changes;
   readonly finish?: true;
+  readonly events?: readonly Publication[];
 }
 
 /** What a step ended with, or the `Cause` it failed with, untouched. */
@@ -351,6 +359,7 @@ export const runStep = (
       return {
         writes,
         ...(timers === undefined ? {} : { timers }),
+        ...(buffer.events.length ? { events: [...buffer.events] } : {}),
         ...(buffer.finish ? { finish: true } : {}),
       };
     }),
@@ -365,3 +374,77 @@ export const runStep = (
  */
 export const isTyped = (cause: Cause.Cause<unknown>): boolean =>
   Cause.hasFails(cause) && !Cause.hasDies(cause);
+
+const named = { name: Schema.NonEmptyString, data: Schema.Json };
+export const Event = Schema.TaggedUnion({
+  event: named,
+  ending: named,
+  ended: { reason: Reason },
+});
+type Event = typeof Event.Type;
+// Native answers use their own command metadata. One flow wake can carry several authors.
+export const Publication = Schema.Union([
+  Event,
+  Schema.Struct({ event: Event, metadata: Metadata }),
+]);
+type Publication = typeof Publication.Type;
+
+/** Buffer one checked copy. The successful answer owns the entire batch, including finish. */
+export const emit = <D extends Declaration, K extends keyof D["events"] & string>(
+  declaration: D,
+  name: K,
+  data: NoInfer<D["events"][K]["Type"]>,
+): Effect.Effect<void, never, Step> => publish(declaration, name, data);
+
+export const republish = (
+  declaration: Declaration,
+  name: string,
+  data: unknown,
+  metadata: Metadata,
+) => publish(declaration, name, data, metadata);
+
+const publish = (
+  declaration: Declaration,
+  name: string,
+  data: unknown,
+  metadata?: Metadata,
+): Effect.Effect<void, never, Step> =>
+  Effect.contextWith((context: Context.Context<Step>) =>
+    Effect.gen(function* () {
+      const buffer = bufferIn(context);
+      if (
+        buffer.body !== "step" ||
+        buffer.finish ||
+        (metadata !== undefined && !buffer.names.flow) ||
+        buffer.names.declaration !== declaration ||
+        !Object.hasOwn(declaration.events, name)
+      )
+        return yield* Effect.die(new Error("invalid publication"));
+      const field = declaration.events[name]!;
+      const codec = Schema.toCodecJson(field);
+      const strict = { onExcessProperty: "error" } as const;
+      const value = structuredClone(
+        yield* Schema.encodeUnknownEffect(codec, strict)(data).pipe(Effect.orDie),
+      );
+      yield* Schema.decodeUnknownEffect(Schema.Json)(value).pipe(Effect.orDie);
+      yield* Schema.decodeUnknownEffect(codec, strict)(value).pipe(Effect.orDie);
+      if (buffer.finish) return yield* Effect.die(new Error("step already finished"));
+      const final = isFinal(field);
+      const event: Event = { _tag: final ? "ending" : "event", name, data: value };
+      buffer.events.push(
+        metadata === undefined ? event : { event, metadata: structuredClone(metadata) },
+      );
+      if (final) buffer.finish = true;
+    }),
+  );
+
+/** A runtime outcome is available only to the installed flow handler. */
+export const propagate = (reason: typeof Reason.Type): Effect.Effect<void, never, Step> =>
+  Effect.contextWith((context: Context.Context<Step>) => {
+    const buffer = bufferIn(context);
+    if (buffer.body !== "step" || buffer.finish || !buffer.names.flow)
+      return Effect.die(new Error("invalid flow outcome"));
+    buffer.events.push({ _tag: "ended", reason });
+    buffer.finish = true;
+    return Effect.void;
+  });

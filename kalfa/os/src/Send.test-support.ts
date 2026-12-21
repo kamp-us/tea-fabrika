@@ -1,6 +1,7 @@
 import { type Sender } from "@kalfa/identity";
 import { EntryId, Ledger, Revision, type Transaction } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
+import type { ProcessLedger } from "@kalfa/program/ledger";
 import { type Array, Context, Effect, Result, Schema, Stream } from "effect";
 
 import { SendDoor } from "./index.ts";
@@ -22,8 +23,9 @@ export const wrap = (ledger: Ledger["Service"], change: (tx: Transaction) => Tra
 export const lab = Effect.fnUntraced(function* (
   draw: { id: number; word: number; order: boolean },
   programs: readonly Program.Any[] = [text],
+  mayStop?: ProcessLedger.MayStop,
 ) {
-  const f = yield* fixture(draw, programs);
+  const f = yield* fixture(draw, programs, mayStop);
   const { project, computer: place, ledger, guest, bind } = f;
   const root = id();
   const name = Process.Name.make("t" + draw.id);

@@ -198,6 +198,7 @@ function decide(
   programs: readonly Program.Any[],
   gate: RoomDoor["Service"],
   replay: boolean,
+  owned: boolean,
   check?: (tx: Transaction, program: string, version?: string) => boolean,
 ) {
   const { send, senders } = claim;
@@ -220,6 +221,18 @@ function decide(
   const recipient = current(tx, claim.to);
   if (!recipient) return refuse("NoProcess");
   const { holder, life, to } = recipient;
+  if (owned) {
+    const parent = holder.parent;
+    if (!parent || parent.id !== send.issuer) return refuse("denied");
+    const flow = resolve(tx, Process.Name.make(parent.process)).holder;
+    if (
+      flow?.id !== send.issuer ||
+      flow.role !== "flow" ||
+      flow.room !== to.room ||
+      flow.place !== to.computer
+    )
+      return refuse("denied");
+  }
   if (life.fate._tag === "down") {
     if (!original) append(tx, waiting, key, "pending", claim);
     return Result.succeed({ ...pending, after: tx.head(ProcessLedger.streamOf(to.name)).revision });
@@ -249,6 +262,24 @@ const readRequest = Schema.decodeUnknownSync(
   strict,
 );
 
+export const ScriptAction = Schema.Struct({
+  to: To,
+  local: Program.DeliveryId,
+  message: Schema.Json,
+  metadata: Program.Metadata,
+});
+export class ScriptHost extends Context.Service<
+  ScriptHost,
+  {
+    readonly ledger: Ledger["Service"];
+    readonly place: typeof Process.Place.Type;
+    readonly verify: (input: Program.Metadata, room: string) => Effect.Effect<boolean>;
+    readonly dispatch: (
+      issuer: typeof Process.Id.Type,
+      action: typeof ScriptAction.Type,
+    ) => Effect.Effect<void>;
+  }
+>()("@kalfa/os/ScriptHost") {}
 /** Both the command and a registered step enter here. The caller receives only the command methods. */
 export function commands(
   ledger: Ledger["Service"],
@@ -269,6 +300,7 @@ export function commands(
       source: Chain,
       replay = false,
       checked?: Request,
+      owned = false,
     ): Effect.fn.Return<Outcome, SendFailed> {
       const {
         to: requested,
@@ -368,7 +400,7 @@ export function commands(
         : undefined;
       const attempt = Effect.gen(function* (): Effect.fn.Return<Attempt, SendFailed> {
         const answer = yield* transact<Attempt | Evidence>((tx, gate) =>
-          decide(tx, claim, message, programs, gate, replay, guard),
+          decide(tx, claim, message, programs, gate, replay, owned, guard),
         );
         if (!("saved" in answer)) return answer;
         const { decision, ...first } = yield* verify(answer);
@@ -518,6 +550,41 @@ export function commands(
     )(send).pipe(Effect.mapError(invalid));
     return (yield* read(undefined, key))[0]?.decision ?? pending;
   });
+  const chainOf = (metadata: Program.Metadata) =>
+    Option.getOrUndefined(stamp(metadata.identity))?.senders;
+  const scripts = ScriptHost.of({
+    ledger,
+    place: home,
+    verify: (metadata, room) => {
+      const chain = chainOf(metadata);
+      if (!chain) return Effect.succeed(false);
+      return ledger
+        .transaction((tx) =>
+          Result.match(access(tx, project, chain), {
+            onSuccess: ({ gate }) => Result.isSuccess(gate.check(room, "use")),
+            onFailure: () => false,
+          }),
+        )
+        .pipe(Effect.orDie);
+    },
+    dispatch: Effect.fnUntraced(function* (issuer, { to, local, message, metadata }) {
+      const chain = chainOf(metadata);
+      if (!chain || (!raw && !Equal.equals(chain, senders)))
+        return yield* Effect.die(failure("unauthenticated"));
+      const reply = yield* execute(
+        issuer,
+        to,
+        local,
+        message,
+        SendDoor.bound(project, home, chain),
+        chain,
+        false,
+        undefined,
+        true,
+      ).pipe(Effect.orDie);
+      if (reply._tag === "pending") return yield* Effect.die(failure("unavailable"));
+    }),
+  });
   const shell = (options: Fabsh) =>
     fabsh(options, reader(ledger, project, home, senders), {
       open: Effect.gen(function* () {
@@ -550,5 +617,5 @@ export function commands(
         return outcome;
       }),
     });
-  return { submit, send, sendFrom, find, lookup, fabsh: shell };
+  return { submit, send, sendFrom, find, lookup, scripts, fabsh: shell };
 }
