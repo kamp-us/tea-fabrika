@@ -178,7 +178,11 @@ it.effect.prop(
       if (first === undefined) return yield* Effect.die("the world holds a draft");
       const row = new ChangeRequest.Draft({ ...first, id: world.id });
       const r = world.repository;
-      const cases = [
+      const cases: ReadonlyArray<{
+        readonly label: string;
+        readonly read: Read<unknown>;
+        readonly delivery: CodeHostGitHub.Delivery;
+      }> = [
         {
           label: "changeRequest",
           read: Read.changeRequest(world.id),

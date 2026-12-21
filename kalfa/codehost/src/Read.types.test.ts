@@ -200,6 +200,8 @@ const wakeTypes = (
   repository: RepositoryPath.RepositoryPath,
   commit: CommitId,
   id: ChangeRequest.ChangeRequestId,
+  byRepository: (repository: RepositoryPath.RepositoryPath) => Read.Wake,
+  byChange: (id: ChangeRequest.ChangeRequestId) => Read.Wake,
 ) => {
   expectTypeOf(Read.Read.checks(repository, commit).wake(wakes)).toEqualTypeOf<Read.Wake>();
   expectTypeOf(wake).toEqualTypeOf<Effect.Effect<Stream.Stream<void>, never, Scope.Scope>>();
@@ -212,9 +214,9 @@ const wakeTypes = (
     // @ts-expect-error a watch is woken by a whole Wakes, never part of one
     CodeHost.Watching.Polled(every, partial),
     // @ts-expect-error a review read is woken by its change request, not its repository
-    { ...wakes, reviews: (_: RepositoryPath.RepositoryPath) => wake } satisfies Read.Wakes,
+    { ...wakes, reviews: byRepository } satisfies Read.Wakes,
     // @ts-expect-error a check read is woken by its repository and commit, not a change request
-    { ...wakes, checks: (_: ChangeRequest.ChangeRequestId) => wake } satisfies Read.Wakes,
+    { ...wakes, checks: byChange } satisfies Read.Wakes,
     // @ts-expect-error a sign is a Stream of nothing, not an answer
     { ...wakes, changeRequest: () => Effect.succeed(Stream.make(id)) } satisfies Read.Wakes,
   ];

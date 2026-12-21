@@ -64,7 +64,7 @@ export const caseTwin = (path: string): string =>
     .join("");
 
 /** What the watched reads ask: one repository, one change request number in it, and one commit. */
-export interface Asked {
+interface Asked {
   readonly repository: string;
   readonly number: number;
   readonly sha: string;
@@ -75,7 +75,7 @@ export interface Asked {
 }
 
 /** One class of delivery and the reads it wakes. */
-export interface DeliveryClass {
+interface DeliveryClass {
   readonly label: string;
   readonly delivery: Delivery;
   readonly wakes: ReadonlySet<Read.Name>;
@@ -157,7 +157,7 @@ export const signed = Effect.fnUntraced(function* (event: string, id: string, bo
 });
 
 /** One event's body as GitHub sends it, extra keys kept, and the delivery it decodes to. */
-export interface Body {
+interface Body {
   readonly event: string;
   readonly body: Record<string, unknown>;
   readonly decoded: Delivery["payload"];
