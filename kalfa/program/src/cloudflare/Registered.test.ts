@@ -2,7 +2,8 @@ import { expect, it } from "@effect/vitest";
 import { EntryId, RemoteLedger } from "@kalfa/ledger";
 import { Effect, Schema } from "effect";
 
-import { Process } from "../index.ts";
+import { Journal, Process } from "../index.ts";
+import { JournalLedger } from "../ledger.ts";
 import { startHosted } from "./index.ts";
 import { depth, draws, project, started } from "./Registered.test-support.ts";
 
@@ -172,6 +173,7 @@ it.effect.prop(
         { _tag: "started", pid: "p" },
         { _tag: "started", pid: "p", id: other },
         { _tag: "started", pid: "p", id, extra: true },
+        { _tag: "not_started", reason: { _tag: "error", class: "Unrecorded" } },
       ]) {
         const attempt = startHosted(
           { place: f.place, runners: { getByName: () => ({ start: async () => reply }) } },
@@ -181,6 +183,25 @@ it.effect.prop(
           (yield* Effect.flip(Effect.provideService(attempt, RemoteLedger, f.writer)))._tag,
         ).toBe("BadRow");
       }
+      // Let the real object commit the answer, then replace only its pid on the wire.
+      const forged = startHosted(
+        {
+          place: f.place,
+          runners: {
+            getByName: () => ({
+              start: async () => {
+                const answer = Schema.decodeUnknownSync(Process.StartAnswer)(await good.start(ref));
+                const actual = started(answer);
+                return { ...answer, pid: "other:" + actual.pid };
+              },
+            }),
+          },
+        },
+        f.spec,
+      );
+      expect((yield* Effect.flip(Effect.provideService(forged, RemoteLedger, f.writer)))._tag).toBe(
+        "BadRow",
+      );
       yield* Effect.promise(async () => good.start(ref));
       yield* f.mail(id, "one");
       const saved = f.row(id);
@@ -393,6 +414,127 @@ it.effect.prop(
       yield* f.alarm(next.id);
       expect(f.steps).toHaveLength(6);
       expect((yield* f.facts).filter((e) => e.type === "started")).toHaveLength(4);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+for (const stage of ["initial", "replacement"] as const) {
+  it.effect.prop(
+    "H5 a restart owed after a lost " +
+      stage +
+      " ready reply keeps the first floor and delivers pending mail once",
+    draws,
+    (draw) =>
+      Effect.gen(function* () {
+        const f = yield* project(draw);
+        yield* f.writer.append(f.inbox, EntryId.make("old"), { type: "message", body: draw.n });
+        const down = (pid: string) =>
+          f.fact({ _tag: "exited", pid, down: true, reason: { _tag: "defect", class: "Stop" } });
+        if (stage === "initial") {
+          f.faults.after = "started";
+          yield* Effect.flip(f.launch());
+        } else {
+          const first = started(yield* f.launch());
+          yield* f.mail(first.id, "confirmed", 1);
+          yield* f.alarm(first.id);
+          yield* down(first.pid);
+          yield* f.fact({ _tag: "owed", pid: first.pid });
+          f.faults.after = "started";
+          yield* f.alarm(first.id);
+        }
+        f.sleep();
+        f.faults.after = "";
+        f.faults.offline = false;
+        const answer = yield* f.launch();
+        const { id } = started(answer);
+        const cut = f.row(id);
+        const pid = Schema.decodeUnknownSync(Process.Pid)(cut["pid"]);
+        expect(cut).toMatchObject({ _tag: "starting", journal: f.name + "#" + id });
+        expect((yield* f.facts).at(-1)?.body).toMatchObject({ _tag: "started", id, pid });
+        const journal = "journal/" + f.name + "#" + id;
+        const prefix = yield* f.read(journal);
+        yield* down(pid);
+        if (draw.order) yield* f.alarm(id);
+        yield* f.fact({ _tag: "owed", pid });
+        yield* f.mail(id, "owed", draw.n);
+        yield* f.alarm(id);
+        yield* f.alarm(id);
+        const ready = (yield* f.facts).filter((e) => e.type === "started");
+        expect(ready).toHaveLength(stage === "initial" ? 2 : 3);
+        const live = f.row(id);
+        expect(live).toMatchObject({
+          _tag: "live",
+          floor: 1,
+          cursor: stage === "initial" ? 2 : 3,
+          journal: cut["journal"],
+          open: cut["open"],
+        });
+        expect(live["pid"]).not.toBe(pid);
+        expect(ready.at(-1)?.body).toMatchObject({ pid: live["pid"], id });
+        expect((yield* f.read(journal)).slice(0, prefix.length)).toEqual(prefix);
+        expect(f.calls).toEqual(["init"]);
+        const confirmed = stage === "initial" ? 0 : 1;
+        expect(f.steps).toHaveLength(confirmed + 1);
+        expect(f.steps.at(-1)).toMatchObject({ id: "owed", recipient: id });
+        const outputs = yield* f.outputs;
+        expect(outputs).toHaveLength(confirmed + 1);
+        expect(outputs.at(-1)).toMatchObject({
+          answers: ["owed"],
+          value: draw.seed + confirmed + draw.n,
+        });
+        expect(yield* f.launch()).toEqual(answer);
+      }).pipe(Effect.scoped),
+    depth,
+  );
+}
+
+it.effect.prop(
+  "H5 a takeover retries only the old registration's release across either cut",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      for (const cut of ["after", "before"] as const) {
+        const f = yield* project(draw);
+        const { id, pid } = started(yield* f.launch());
+        const journal = yield* Journal.pipe(
+          Effect.provide(JournalLedger.layer()),
+          Effect.provideService(RemoteLedger, f.writer),
+        );
+        yield* journal.open(f.name + "#" + id);
+        yield* f.mail(id, "old");
+        f.faults[cut] = "released";
+        yield* f.alarm(id);
+        expect(f.row(id)).toMatchObject({ _tag: "finished", end: { _tag: "taken_over", pid } });
+        expect((yield* f.facts).filter((e) => e.type === "released")).toHaveLength(
+          cut === "after" ? 1 : 0,
+        );
+        f.faults[cut] = "";
+        f.faults.offline = false;
+        f.sleep();
+        const next = { ...f.spec, request: "new" };
+        if (draw.order) yield* f.alarm(id);
+        const replacement = started(yield* f.launch(next));
+        expect(replacement.id).not.toBe(id);
+        yield* f.alarm(id);
+        yield* f.alarm(id);
+        expect(f.storage(id).rows.size).toBe(0);
+        expect(f.storage(id).alarm()).toBeNull();
+        const facts = yield* f.facts;
+        expect(facts.filter((e) => e.type === "taken_over")).toHaveLength(1);
+        expect(facts.filter((e) => e.type === "released").map((e) => e.body)).toEqual([
+          { _tag: "released", process: f.name, id },
+        ]);
+        expect(yield* f.launch({ ...next, request: "third" })).toEqual({
+          _tag: "already_started",
+          ...replacement,
+        });
+        yield* f.mail(replacement.id, "new");
+        yield* f.alarm(replacement.id);
+        expect((yield* f.outputs).at(-1)).toMatchObject({
+          answers: ["new"],
+          value: draw.seed + draw.n,
+        });
+      }
     }).pipe(Effect.scoped),
   depth,
 );
