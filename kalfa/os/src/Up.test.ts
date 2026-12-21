@@ -274,12 +274,15 @@ it.effect.prop(
                 lines.push(line);
               }),
             { initial: Duration.millis(10), maximum: Duration.millis(cap) },
-            () => tick,
+            () =>
+              Effect.suspend(() => {
+                expect(lines).toHaveLength(attempts === 6 ? 3 : 6);
+                return tick;
+              }),
           ),
         );
         for (let i = 0; i < 11; i++) {
           yield* Effect.raceFirst(Queue.take(next), Fiber.join(running));
-          if (i === 5) expect(lines).toHaveLength(3);
           yield* TestClock.adjust("80 millis");
         }
         const outage = [
