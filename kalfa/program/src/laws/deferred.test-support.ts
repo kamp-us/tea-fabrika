@@ -116,8 +116,14 @@ export const desk = (record: Book, options: Options = {}) => {
   return { Check, Other, Input, program, run, service, Receiver };
 };
 
+interface Host<I, S> {
+  readonly Receiver: Context.Key<I, S>;
+  readonly service: S;
+  readonly program: Program.Plain;
+}
+
 /** Feed the same encoded deliveries as a host. The program's erased step needs only the receiver and the scope here. */
-const closed = <A, E>(effect: Effect.Effect<A, E, unknown>, made: ReturnType<typeof desk>) =>
+const closed = <A, E, I, S>(effect: Effect.Effect<A, E, unknown>, made: Host<I, S>) =>
   effect.pipe(
     Effect.updateContext((given: Context.Context<never>) =>
       Context.add(
@@ -128,8 +134,8 @@ const closed = <A, E>(effect: Effect.Effect<A, E, unknown>, made: ReturnType<typ
     ),
   );
 
-export const feed = (
-  made: ReturnType<typeof desk>,
+export const feed = <I, S>(
+  made: Host<I, S>,
   opened: Opened,
   values: ReadonlyArray<unknown>,
   program: Program.Plain = made.program,
