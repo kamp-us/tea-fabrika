@@ -16,7 +16,7 @@ export const trust = failed("trust");
 export const strict = { onExcessProperty: "error" } as const;
 
 // Check the supplied spelling. URL would silently erase some paths and credentials.
-export const Address = Schema.String.check(
+const Address = Schema.String.check(
   Schema.isPattern(/^wss:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.local:[1-9]\d{0,4}\/?$/iu),
   Schema.makeFilter((s) => {
     const port = s.split(":")[2]?.replace("/", "");

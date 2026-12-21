@@ -55,9 +55,7 @@ export const handoff = Effect.fnUntraced(function* (
   return Evidence.make({ previous, ca, binding });
 });
 
-export type Dial = (
-  file: ProjectFile,
-) => Effect.Effect<Socket.Socket, ConnectionFailed, Scope.Scope>;
+type Dial = (file: ProjectFile) => Effect.Effect<Socket.Socket, ConnectionFailed, Scope.Scope>;
 export const once = Effect.fnUntraced(function* (
   home: Personal,
   input: string | undefined,
@@ -127,8 +125,10 @@ export const run = Effect.fnUntraced(function* (
   retry: { initial: Duration.Duration; maximum: Duration.Duration },
   connected: (link: Link) => Effect.Effect<void> = () => Effect.void,
 ) {
-  const saved = yield* history(home.ledger);
-  const file = yield* parseFile(input ?? JSON.stringify(saved.saved?.file) ?? "");
+  const file = yield* history(home.ledger).pipe(
+    Effect.flatMap(({ saved }) => parseFile(input ?? JSON.stringify(saved?.file) ?? "")),
+    Effect.tapError((error) => output(diagnostic(error, "the project"))),
+  );
   let supplied = input;
   let waits = 0;
   for (;;) {

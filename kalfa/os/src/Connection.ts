@@ -26,7 +26,7 @@ const transient = new Set([
   "ENOTFOUND",
   "EPIPE",
 ]);
-export function classify(error: unknown): ConnectionFailed {
+function classify(error: unknown): ConnectionFailed {
   if (Schema.is(ConnectionFailed)(error)) return error;
   if (Predicate.isTagged(error, "Stalled")) return temporary(error);
   if (!Socket.isSocketError(error)) return failed("unknown")(error);

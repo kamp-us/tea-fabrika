@@ -9,7 +9,8 @@ import { Context, Effect, Equal, Option, Result, Schema, Stream } from "effect";
 
 import { grantOf, Prepared } from "./Preparation.ts";
 import { access, storage, strict } from "./ProjectFile.ts";
-import { commands, SendDoor, Decision } from "./Send.ts";
+import { commands, Decision } from "./Send.ts";
+import { SendDoor } from "./Tree.ts";
 import { stamped } from "./Writers.ts";
 
 export const Binding = Schema.Struct({

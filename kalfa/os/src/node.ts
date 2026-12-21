@@ -1,7 +1,7 @@
 /** A single project or personal computer, for the lifetime of the caller's scope. */
 import { Sender } from "@kalfa/identity";
 import { Door, StartRefused, Target } from "@kalfa/kernel";
-import { defaults, RemoteLedger } from "@kalfa/ledger";
+import { defaults, Ledger, RemoteLedger } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
 import { type Journal, Process, type Program, type Supervisor } from "@kalfa/program";
 import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
@@ -11,10 +11,14 @@ import { SecureRandom } from "effect/crypto";
 import { acquire, Computer, failed, OpenFailed, owner } from "./Computer.ts";
 import { controls } from "./Control.ts";
 import type { ControlAuthority } from "./ControlAdmission.ts";
+import { projectHost } from "./Gateway.ts";
+import { projectService } from "./ProjectTLS.ts";
 import { commands } from "./Send.ts";
 import { stamped, rules } from "./Writers.ts";
 
 export { Computer, OpenFailed };
+export { prepare } from "./Personal.ts";
+export { connectProject, confirmTrust } from "./Start.ts";
 
 type Programs = readonly Program.Any[];
 type Needs<P extends Programs> = Exclude<
@@ -32,6 +36,7 @@ interface Installation<P extends Programs> {
 
 export interface Runner<P extends Programs> extends Omit<ReturnType<typeof commands>, "sendFrom"> {
   readonly control: ReturnType<Effect.Success<ReturnType<typeof controls>>["forRunner"]>;
+  readonly gateway: ReturnType<typeof projectService> | undefined;
   readonly whereis: Process["Service"]["whereis"];
   readonly start: <A extends P[number]>(
     target: typeof Target.Type,
@@ -129,6 +134,12 @@ const install = Effect.fnUntraced(function* <P extends Programs>(options: Instal
     find,
     lookup,
     fabsh,
+    gateway: Computer.guards.project(computer)
+      ? projectService(
+          yield* projectHost(Context.get(raw, Ledger), computer, root, programs),
+          runner,
+        )
+      : undefined,
     control: bound.forRunner(runner, root),
     whereis: processes.whereis,
   };

@@ -41,16 +41,16 @@ const key = SigningKey.make("os/computer", {
 // Only the owner recorded on the personal computer can use this slot.
 export const permission = (owner: HumanId) =>
   Permissions.layer(model, [{ object: key.object, relation: "owner", subject: `human:${owner}` }]);
-export const keys = <S extends Store.Any>(store: S) =>
-  Secrets.layer({
+export const keys = <S extends Store.Any>(store: S) => {
+  const routes = Schema.decodeSync(SecretsSettings.Routes)({
+    [key.name]: { store: store.id, item: key.name },
+  });
+  return Secrets.layer({
     stores: [store],
     declared: [key],
-    settings: {
-      routes: Schema.decodeSync(SecretsSettings.Routes)({
-        [key.name]: { store: store.id, item: key.name },
-      }),
-    },
+    settings: store.id === "file" ? { routes: [], privateRoutes: routes } : { routes },
   });
+};
 const Identity = Schema.Struct({
   project: ProjectId,
   human: HumanId,
