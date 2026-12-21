@@ -86,7 +86,7 @@ const install = Effect.fnUntraced(function* <P extends Programs>(options: Instal
   // buildProgram({ entry: "kalfa/os/src/RunnerBuild.ts", target: "es2022" }).
   const host = {
     registration: "/bin/runner",
-    version: "8fe2c7709d8bdbab25542b52722a8bb1cff435f5c5e6c64f21ddca24510d9c88",
+    version: "94a2a3db258f64e2e74a786aa09e19aa8ec903a1814762dead5ccb86c0a49660",
     ...(options.deployment ? { deployment: options.deployment } : {}),
   };
   const bootstrap = yield* stamped(raw, senders);
@@ -172,7 +172,7 @@ const install = Effect.fnUntraced(function* <P extends Programs>(options: Instal
     availability: rooms.availability,
     gateway: Computer.guards.project(computer)
       ? projectService(
-          yield* projectHost(Context.get(raw, Ledger), computer, root, programs),
+          yield* projectHost(Context.get(raw, Ledger), computer, root, programs, { rooms, host }),
           runner,
         )
       : undefined,

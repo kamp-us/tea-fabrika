@@ -2,7 +2,18 @@ import { expect, it } from "@effect/vitest";
 import { EntryId, Ledger, RemoteLedger } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
-import { Context, Deferred, Effect, Exit, Layer, Option, Result, Schedule, Schema } from "effect";
+import {
+  Context,
+  Deferred,
+  Effect,
+  Equal,
+  Exit,
+  Layer,
+  Option,
+  Result,
+  Schedule,
+  Schema,
+} from "effect";
 
 import { Script, SendDoor, Tree } from "./index.ts";
 import { delivery, started, waitFor } from "./node.test-support.ts";
@@ -24,10 +35,7 @@ const wake = { _tag: "@wake" };
 type Draw = Parameters<typeof fixture>[0];
 const environment = Effect.fnUntraced(function* (draw: Draw) {
   let current: ReturnType<typeof roomHost> | undefined;
-  const placeholders = [editor, root + "/outer", root + "/task", "job"].map((name) =>
-    Program.make(name).pipe(Program.inputs(Schema.Json, () => Effect.void)),
-  );
-  const f = yield* fixture(draw, placeholders, undefined, (start) => current?.executable(start));
+  const f = yield* fixture(draw, [], undefined, (start) => current?.executable(start));
   const calls: unknown[] = [];
   const init: unknown[] = [];
   const owner = id();
@@ -75,10 +83,16 @@ const environment = Effect.fnUntraced(function* (draw: Draw) {
         (item) => pack.changes.find((c) => c.entry.name === item.name)?.entry ?? item,
       ),
     });
+    // Each synthetic deployment has one immutable pack. Read it and check its
+    // original permission once per fixture. Other proofs still go through the tree.
+    const snapshot = listing(yield* tree.open(root));
+    const resume = yield* Effect.cached(Effect.map(tree.resume(snapshot.read), listing));
     const installed = Tree.of({
       ...tree,
-      open: (path) => Effect.map(tree.open(path), listing),
-      resume: (proof) => Effect.map(tree.resume(proof), listing),
+      open: (path) =>
+        path === root ? Effect.succeed(snapshot) : Effect.map(tree.open(path), listing),
+      resume: (proof) =>
+        Equal.equals(snapshot.read, proof) ? resume : Effect.map(tree.resume(proof), listing),
     });
     const plan = yield* Script.prepare(pack, root, "outer", new Map(), runtime).pipe(
       Effect.provideService(Tree, installed),
