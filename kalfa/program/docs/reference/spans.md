@@ -48,6 +48,11 @@ Each process call is one span. Inside a step, the tool's span is the call's and 
 
 `kalfa.program.caller` is there only when a process called.
 
+## MCP calls
+
+[`ProgramMcp.server`](./mcp.md) makes one `program.mcp.server` span for the build, including a failed build.
+Each routed send or read makes one `program.mcp.call` span, including a refusal. Neither span adds attributes.
+
 ## On the Ledger
 
 The journal's reads and appends are the Ledger's own `ledger.read` and `ledger.append` spans, to the tracer of the code
