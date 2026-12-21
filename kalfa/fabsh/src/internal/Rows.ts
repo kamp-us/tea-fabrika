@@ -1,0 +1,90 @@
+import { Schema } from "effect";
+import { CliOutput } from "effect/cli";
+
+const name = Schema.NonEmptyString;
+const Actor = Schema.Struct({ id: name, name, starter: Schema.optionalKey(name) });
+const scope = { project: name, room: name, id: name };
+const fields = { ...scope, at: Schema.Int, text: Schema.String };
+const spoken = { ...fields, senders: Schema.NonEmptyArray(Actor) };
+export const Row = Schema.TaggedUnion({
+  line: spoken,
+  talk: spoken,
+  notice: spoken,
+  question: spoken,
+  step: { ...spoken, result: Schema.Literals(["running", "passed", "failed", "canceled"]) },
+  refusal: { ...fields, reader: name },
+  pending: { ...scope, reader: name },
+  removed: scope,
+});
+export type Row = typeof Row.Type;
+export type Spoken = typeof Row.cases.line.Type;
+export type Printed = Exclude<Row, { _tag: "removed" | "pending" }>;
+
+const families = [
+  ["ff8dcc", "de51a8", "fdd1ea", "d19dff"],
+  ["75c7f0", "0090ff", "c2f3ff", "12a594"],
+  ["ffa057", "f76b15", "ffe0c2", "ad7f58"],
+  ["bde56c", "ffe629", "e3f7ba", "d4ff70"],
+];
+export const stuck = "ff9592";
+const done = "71d083";
+export const style = (text: string, color?: string) =>
+  color
+    ? "\x1b[38;2;" +
+      color
+        .match(/../gu)
+        ?.map((n) => Number.parseInt(n, 16))
+        .join(";") +
+      "m" +
+      text +
+      "\x1b[0m"
+    : text;
+export const safe = (text: string) =>
+  text.replaceAll(
+    /[\p{Cc}\p{Bidi_Control}\u2028\u2029]/gu,
+    (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"),
+  );
+const time = new Intl.DateTimeFormat("en-GB", {
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+
+export function format(color: boolean) {
+  const assigned = new Map<string, { colors: string[]; actors: Map<string, number> }>();
+  function actor({ id, name, starter }: typeof Actor.Type) {
+    if (!color || !starter) return safe(name);
+    const family = assigned.get(starter) ?? {
+      colors: families[assigned.size % families.length]!,
+      actors: new Map<string, number>(),
+    };
+    assigned.set(starter, family);
+    if (id === starter) return style(safe(name), family.colors[0]);
+    const shade = family.actors.get(id) ?? 1 + (family.actors.size % 3);
+    family.actors.set(id, shade);
+    return style(safe(name), family.colors[shade]);
+  }
+  return (row: Printed) => {
+    const names = "senders" in row ? row.senders.map(actor).join(" + ") : "to you";
+    const padding = " ".repeat(Math.max(2, 9 - CliOutput.displayWidth(names)));
+    const text = safe(row.text);
+    const sign = Row.matchOrElse(
+      row,
+      {
+        line: () => ">",
+        talk: () => "#",
+        question: () => "?",
+        step: ({ result }) => (result === "passed" ? "+" : result === "running" ? "·" : "!"),
+      },
+      () => "·",
+    );
+    const result =
+      "result" in row
+        ? style(
+            row.result,
+            !color || row.result === "running" ? undefined : row.result === "passed" ? done : stuck,
+          ) + " "
+        : "";
+    return time.format(row.at) + "  " + names + padding + sign + "  " + result + text;
+  };
+}

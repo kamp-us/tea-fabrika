@@ -27,7 +27,7 @@ export const eof = key("d", true);
 export const enter = key("return");
 export const back = key("pageup");
 export const escape = key("escape");
-export const strip = (s: string) => s.replaceAll(/\x1b\[[\d;?]*[a-z]/giu, "");
+export const strip = (s: string) => s.replaceAll(/\p{Cc}\[[\d;?]*[a-z]/giu, "");
 
 // Read the actual bytes as cells. The generated alphabet uses one cell except for
 // Han and emoji. Combining accents and joined emoji belong to their base.
@@ -35,7 +35,7 @@ export function cells(bytes: string, columns: number) {
   let cursor = 0;
   let line = "";
   const lines: string[] = [];
-  for (const token of bytes.match(/\x1b\[[\d;?]*[a-z]|\r|\n|[^\x1b\r\n]+/giu) ?? []) {
+  for (const token of bytes.match(/\p{Cc}\[[\d;?]*[a-z]|\p{Cc}|\P{Cc}+/giu) ?? []) {
     if (token === "\r") cursor = 0;
     else if (token === "\n") {
       lines.push(line);

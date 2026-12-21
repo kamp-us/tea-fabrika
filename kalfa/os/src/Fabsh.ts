@@ -11,7 +11,7 @@ import type { PostClient } from "./Posts.ts";
 import { Read } from "./Read.ts";
 import type { Rooms } from "./RoomFlow.ts";
 import { Evidence, selection } from "./Selection.ts";
-import type { SendFailed } from "./Send.ts";
+import { SendFailed } from "./Send.ts";
 import type { SendDoor, Tree } from "./Tree.ts";
 import { strict } from "./TreeLedger.ts";
 
@@ -160,6 +160,19 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
         admission.open.pipe(Effect.andThen(posts.open(path)), Effect.provideContext(proof)),
       );
     let pinned = pin ? yield* pin : undefined;
+    const replies = new Set<Program.DeliveryId>();
+    const display = Effect.gen(function* () {
+      if (!posts || !pinned) return yield* new SendFailed({ reason: "unavailable" });
+      if (pinned._tag === "Failure") return yield* pinned.failure;
+      const pin = pinned.success;
+      const read = admission.open.pipe(Effect.andThen(posts.read(pin.room)));
+      return {
+        pin,
+        read,
+        answered: (issuer: string, id: Program.DeliveryId) =>
+          issuer === posts.issuer && replies.has(id),
+      };
+    });
     const post: NonNullable<LineHost["Service"]["post"]> = (id, words) =>
       Effect.gen(function* (): Effect.fn.Return<Reply, SendFailed, SendDoor> {
         const range = { start: 0, end: 0 };
@@ -168,9 +181,13 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
         if (!posts || !pinned) return refuse("unsupported", range);
         if (pinned._tag === "Failure") return yield* pinned.failure;
         yield* admission.open;
+        replies.add(id);
         const answer = yield* posts.submit(pinned.success, id, words);
         if (answer._tag === "posted") return { ...answer, _tag: "accepted" };
-        if (answer._tag === "pending") return answer;
+        if (answer._tag === "pending") {
+          replies.delete(id);
+          return answer;
+        }
         return refuse(answer._tag === "refused" ? answer.reason : answer._tag, range);
       }).pipe(
         Effect.provideContext(proof),
@@ -342,7 +359,7 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
           ),
         ),
       );
-    return LineHost.of({
+    const service = LineHost.of({
       prepare,
       post,
       admit: (id, raw) =>
@@ -365,9 +382,12 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
               Effect.provideContext(proof),
             ),
     });
+    return { ...service, display };
   });
   const open = Effect.fnUntraced(function* (path: string, entry: "prompt" | "exec") {
-    return yield* openPrompt(entry).pipe(Effect.provideService(LineHost, yield* host(path)));
+    const service = yield* host(path);
+    const prompt = yield* openPrompt(entry).pipe(Effect.provideService(LineHost, service));
+    return { ...prompt, display: service.display };
   });
   const prompt = (room: string) => open(room, "prompt");
   const exec = (room: string, source: string) =>

@@ -235,7 +235,7 @@ it.effect.prop(
               const parts = cells(frame, size.columns);
               expect(frame).not.toContain("\x1b[2J");
               expect(frame).not.toContain("\u009b");
-              if (!canColor) expect(frame).not.toMatch(/\x1b\[[\d;]*m/u);
+              if (!canColor) expect(frame).not.toMatch(/\p{Cc}\[[\d;]*m/u);
               expect(parts.line).toMatch(/^land-7> 界+éx$/u);
               expect(parts.cursor).toBe(9 + (parts.line.match(/界/gu)?.length ?? 0) * 2);
               expect(parts.cursor + 1).toBeLessThan(size.columns);
@@ -315,7 +315,7 @@ it.effect.prop(
           if (canPrompt) {
             yield* s.send(back);
             expect(yield* s.until("barrier")).not.toContain("erasable");
-          } else expect(bytes).not.toMatch(/\x1b|\r|unfinished|land-7>/u);
+          } else expect(bytes.replaceAll("\n", "")).not.toMatch(/\p{Cc}|unfinished|land-7>/u);
           yield* Fiber.interrupt(s.fiber);
         }
     }).pipe(Effect.scoped),
@@ -349,11 +349,11 @@ it.effect.prop(
         yield* s.until("finish");
         const lines = s.output
           .flatMap((frame) => frame.split(/\r?\n/u).slice(0, -1))
-          .map((line) => line.replaceAll(/\x1b\[[?\d;]*[A-Khl]/gu, "").replaceAll("\r", ""));
+          .map((line) => line.replaceAll(/\p{Cc}\[[?\d;]*[A-Khl]/gu, "").replaceAll("\r", ""));
         outputs.push(lines.map(strip));
         expect(lines).toHaveLength(rows.length + 1);
         if (canColor) {
-          const hue = (i: number) => lines[i]?.match(/\x1b\[38;2;[0-9;]+m/u)?.[0];
+          const hue = (i: number) => lines[i]?.match(/\p{Cc}\[38;2;[0-9;]+m/u)?.[0];
           expect(hue(2)).toBeUndefined();
           expect(new Set([0, 1, 3, 4, 5].map(hue)).size).toBe(5);
           expect(hue(3)).toBe(hue(6));
