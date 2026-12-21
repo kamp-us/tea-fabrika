@@ -1,10 +1,10 @@
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import { ProjectId } from "@kalfa/identity";
-import { Ledger, RemoteLedger } from "@kalfa/ledger";
+import { Ledger, RemoteLedger, StorageFailed } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
 import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
-import { Deferred, Effect, Fiber, Layer } from "effect";
+import { Deferred, Effect, Fiber, Layer, Redacted } from "effect";
 import { Command } from "effect/cli";
 
 import { commands, release, room, setup, status } from "./Fabsh.test-support.ts";
@@ -152,11 +152,12 @@ it.effect.prop(
         "refused",
       );
       expect(yield* read(f.ledger)).toEqual([]);
+      status(yield* p.line("@after: ready -> @next.fix"), "refused");
       const post = " raw @after check -- " + draw.id;
       for (const source of [
         "#" + post,
         "summon " + name + " as nightly",
-        "@after: ready -> @next.fix",
+        "@after: ready -> @after.check",
         "@after pause",
       ])
         status(yield* p.line(source), "accepted");
@@ -318,6 +319,128 @@ it.effect.prop(
       yield* Deferred.succeed(gate, undefined);
       status(yield* Fiber.join(pending), "refused");
       expect(yield* mail(actor.to.name)).toHaveLength(3);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "L7 a proposed edge binds its source, destination, refill and fallback at submission",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw);
+      const bindings = new Map([["after", f.binding]]);
+      for (const alias of ["next", "refill", "fallback"]) {
+        const { to } = yield* f.register(alias + draw.word, f.binding.registration);
+        bindings.set(alias, { ...f.binding, to });
+      }
+      const p = yield* f.prompt("/public", { top: (alias) => bindings.get(alias) });
+      const source =
+        "@after: ready -> @next.check max " +
+        (draw.id + 1) +
+        " per @refill: changed then -> ? -> @fallback.check";
+      status(yield* p.line(source), "accepted");
+      const id = (name: string) => bindings.get(name)!.to.id;
+      expect((yield* f.mail())[0]?.body).toMatchObject({
+        message: {
+          from: { actor: "after", id: id("after") },
+          to: { actor: "next", id: id("next") },
+          cap: {
+            refill: { actor: "refill", id: id("refill") },
+            otherwise: { actor: "fallback", id: id("fallback") },
+          },
+        },
+      });
+      for (const name of bindings.keys())
+        status(yield* p.line(source.replace("@" + name, "@unknown")), "refused");
+      const stale = yield* f.prompt("/public", {
+        top: (alias) => bindings.get(alias),
+        confirm: () => f.actor.end.pipe(Effect.orDie, Effect.as("ready" as const)),
+      });
+      status(yield* stale.line(source), "refused");
+      expect(yield* f.mail()).toHaveLength(1);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "L8 a blank or comment-only exec still requires a readable room",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw);
+      for (const line of ["", "//" + draw.id]) {
+        status(yield* f.run(f.shell().exec("/missing", line)), "refused");
+        status(yield* f.run(f.shell().exec("/public", line)), "local");
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+const intermittent = Effect.fnUntraced(function* (draw: Parameters<typeof setup>[0]) {
+  const f = yield* setup(draw);
+  let down = false;
+  const source = Ledger.of({
+    ...f.ledger,
+    transaction: (step) =>
+      Effect.suspend(() =>
+        down
+          ? Effect.fail(new StorageFailed({ cause: Redacted.make("offline") }))
+          : f.ledger.transaction(step),
+      ),
+  });
+  const h = yield* f.install([f.guest], source);
+  const open = h.p
+    .fabsh(f.options)
+    .prompt("/public")
+    .pipe(Effect.provideService(SendDoor, h.check));
+  return {
+    f,
+    open,
+    offline: (value: boolean) => {
+      down = value;
+    },
+  };
+});
+
+it.effect.prop(
+  "L8 a transient open failure leaves the prompt usable after recovery",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, open, offline } = yield* intermittent(draw);
+      offline(true);
+      const p = yield* open;
+      status(yield* p.line("//" + draw.id), "pending");
+      offline(false);
+      status(yield* p.line(f.name), "accepted");
+      expect(yield* f.mail()).toHaveLength(1);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "L9 a pending selection retries the original choices and leaves newer imports intact",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, open, offline } = yield* intermittent(draw);
+      const p = yield* open;
+      status(yield* p.line("from " + room + " use " + f.name), "local");
+      offline(true);
+      const send = p.line(f.name, f.local);
+      status(yield* send, "pending");
+      offline(false);
+      status(yield* p.line("from /bin use " + f.name), "local");
+      const receipt = yield* send;
+      status(receipt, "accepted");
+      expect(yield* send).toEqual(receipt);
+      status(yield* p.line(f.name), "accepted");
+      expect((yield* f.mail()).map((e) => e.body)).toMatchObject(
+        [room, "/bin"].map((path) => ({
+          message: { selections: [{ registration: path + "/" + f.name }] },
+        })),
+      );
     }).pipe(Effect.scoped),
   depth,
 );

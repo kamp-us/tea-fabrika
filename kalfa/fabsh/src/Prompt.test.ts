@@ -1,4 +1,5 @@
 import { expect, it } from "@effect/vitest";
+import { Program } from "@kalfa/program";
 import { Effect } from "effect";
 import { expectTypeOf } from "vitest";
 
@@ -36,5 +37,35 @@ it.effect.prop(
       ),
       Effect.scoped,
     ),
+  checks,
+);
+
+it.effect.prop(
+  "L9 a pending preparation resumes under the same request id",
+  { name: identifier },
+  ({ name }) =>
+    Effect.gen(function* () {
+      const seen: string[] = [];
+      const p = yield* openPrompt("prompt").pipe(
+        Effect.provideService(LineHost, {
+          prepare: ({ id }) =>
+            Effect.sync(() => {
+              seen.push(id);
+              return seen.length === 1
+                ? { _tag: "pending" as const }
+                : { _tag: "dispatch" as const, request: name };
+            }),
+          admit: (id) =>
+            Effect.sync(() => {
+              seen.push(id);
+              return { _tag: "local" as const };
+            }),
+        }),
+      );
+      const submit = p.line(name, Program.DeliveryId.make(name));
+      expect(yield* submit).toEqual({ _tag: "pending" });
+      expect(yield* submit).toEqual({ _tag: "local" });
+      expect(seen).toEqual([seen[0], seen[0], seen[0]]);
+    }).pipe(Effect.scoped),
   checks,
 );

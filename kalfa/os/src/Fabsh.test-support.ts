@@ -23,6 +23,8 @@ export const commands = (name: string, work = Effect.void) => {
       })
         .check(Schema.makeFilter(({ start, end }) => start <= end))
         .annotate({ actions: [] }),
+      choose: Schema.Struct({ job: ProgramSelection }).annotate({ actions: [] }),
+      runstep: Schema.Struct({ step: Step }).annotate({ actions: [] }),
       pause: Schema.Struct({}).annotate({ actions: [] }),
     },
     outputs: {},
@@ -31,7 +33,13 @@ export const commands = (name: string, work = Effect.void) => {
     needs: [],
   });
   const implementation = Program.implement(declaration, {
-    inputs: { check: () => work, range: () => work, pause: () => work },
+    inputs: {
+      check: () => work,
+      range: () => work,
+      runstep: () => work,
+      choose: () => work,
+      pause: () => work,
+    },
   });
   const registration = room + "/" + name;
   const program = Result.getOrThrow(

@@ -1,5 +1,6 @@
 import { expect, it } from "@effect/vitest";
-import { Effect } from "effect";
+import { ProgramSelection } from "@kalfa/fabsh";
+import { Effect, Schema } from "effect";
 
 import { release, room, setup, status } from "./Fabsh.test-support.ts";
 import { read } from "./Send.test-support.ts";
@@ -212,6 +213,86 @@ it.effect.prop(
       expect((yield* mail(f.actor.to.name))[0]?.body).toMatchObject({
         message: { _tag: "range", data: { start: String(draw.id), end: draw.id + 1 } },
       });
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "L4 typed mail keeps the room of each equal-name equal-version program",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw);
+      const p = yield* f.prompt();
+      for (const path of ["/bin", room]) {
+        status(yield* p.line("from " + path + " use " + f.name), "local");
+        status(yield* p.line("@after choose --job " + f.name), "accepted");
+      }
+      expect((yield* f.mail(f.actor.to.name)).map((e) => e.body)).toMatchObject(
+        ["/bin", room].map((path) => ({
+          message: {
+            _tag: "choose",
+            data: {
+              job: {
+                name: f.name,
+                version: release,
+                source: {
+                  room: path === room ? f.selected : "bin",
+                  registration: path + "/" + f.name,
+                },
+              },
+            },
+          },
+        })),
+      );
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "L4 a typed step encodes its child fields with their declared codecs",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw);
+      yield* f.installEntry("/bin", "bin", "encoded", { ticket: Schema.NumberFromString });
+      const p = yield* f.prompt();
+      status(
+        yield* p.line("@after runstep --step (encoded --ticket " + draw.word + ")"),
+        "accepted",
+      );
+      expect((yield* f.mail(f.actor.to.name))[0]?.body).toMatchObject({
+        message: {
+          data: {
+            step: {
+              args: { ticket: String(draw.word) },
+              program: { source: { room: "bin", registration: "/bin/encoded" } },
+            },
+          },
+        },
+      });
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "L4 a selected program precedes plain text while quoted names stay text",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw);
+      yield* f.installEntry("/bin", "bin", "pick", {
+        item: Schema.Union([ProgramSelection, Schema.String]),
+      });
+      const p = yield* f.prompt();
+      status(yield* p.line("from " + room + " use " + f.name), "local");
+      for (const value of [f.name, JSON.stringify(f.name), "unknown"])
+        status(yield* p.line("pick --item " + value), "accepted");
+      expect((yield* f.mail()).map((e) => e.body)).toMatchObject(
+        [{ name: f.name, version: release }, f.name, "unknown"].map((item) => ({
+          message: { start: { args: { item } } },
+        })),
+      );
     }).pipe(Effect.scoped),
   depth,
 );
