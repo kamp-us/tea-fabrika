@@ -62,7 +62,7 @@ it.effect.prop(
         {
           label: "(d) a grant with no repository id",
           granted: { id: undefined },
-          expected: "other_repository",
+          expected: "no_repository_id",
         },
         {
           label: "(d) renamed: the same id under another path",
@@ -129,7 +129,7 @@ it.effect.prop(
   runs,
 );
 
-// L2. Plant: treat a kept `write_may_have_applied` as settled (i); key the stream by the path as typed, so the other letters and the renamed
+// L2. Plant: read only the first page of the target's stream ((h'') kept). Plant: treat a kept `write_may_have_applied` as settled (i); key the stream by the path as typed, so the other letters and the renamed
 // path are kept (l); hold by repository instead of target, so another number is refused (k).
 it.effect.prop(
   "L2 an unresolved earlier attempt on the same target holds the next start: one with no result, or with a lost reply; one applied or refused holds nothing; neither does a pending attempt on another number or another repository id; the same repository id under another path or letter case is the same target",
@@ -236,6 +236,29 @@ it.effect.prop(
           );
         }).pipe(Effect.provide(gated));
       }
+      // (h'') Settled attempts on the same target fill more than one page of the stream before the unresolved one: the gate reads every page.
+      yield* Effect.gen(function* () {
+        const settled = world.pool.slice(0, 3);
+        const [unresolved, next] = world.pool.slice(3);
+        if (unresolved === undefined || next === undefined)
+          throw new Error("a scene draws six asks");
+        const stream = Target.streamOf(world.targetOf(op));
+        for (const ask of settled) {
+          expect(yield* grant(world.granted(ask, op), world.build)).toBe("kept");
+          expect(yield* put(world.start(ask, op), stream, world.build)).toBe("kept");
+          expect(yield* put(world.result(ask, op, "applied"), stream, world.build)).toBe("kept");
+        }
+        expect(yield* grant(world.granted(unresolved, op), world.build)).toBe("kept");
+        expect(yield* put(world.start(unresolved, op), stream, world.build)).toBe("kept");
+        expect(yield* put(world.result(unresolved, op, "unknown"), stream, world.build)).toBe(
+          "kept",
+        );
+        expect(yield* grant(world.granted(next, op), world.build)).toBe("kept");
+        expect(
+          yield* put(world.start(next, op), stream, world.build),
+          "(h'') an unresolved attempt after more than a page of settled ones",
+        ).toBe(held ? "target_held" : "kept");
+      }).pipe(Effect.provide(gated));
     }),
   runs,
 );
@@ -279,10 +302,10 @@ it.effect.prop(
   runs,
 );
 
-// L4. Plant: run the authority steps on results, so the late result after expiry is refused; accept a result with no start, so the orphan is
+// L4. Plant: drop the result rule's same-asker check (the result from another asker kept). Plant: run the authority steps on results, so the late result after expiry is refused; accept a result with no start, so the orphan is
 // kept.
 it.effect.prop(
-  "L4 a result is kept only on its own start, on that start's stream, from the same asker, and no authority step runs on it: a late result after the grant expired and after a later start was held is kept on the original attempt; one with no start, naming another operation's start, or on another target's stream is refused",
+  "L4 a result is kept only on its own start, on that start's stream, from the same asker, and no authority step runs on it: a late result after the grant expired and after a later start was held is kept on the original attempt; one with no start, naming another operation's start, from another asker, or on another target's stream is refused",
   { drawn: scene },
   ({ drawn }) =>
     Effect.gen(function* () {
@@ -318,6 +341,11 @@ it.effect.prop(
             "(n) another operation's start",
           ).not.toBe("kept");
         }
+        // From another asker: the start of this ask and operation is this asker's.
+        expect(
+          yield* put(world.result(a, op, "applied", { asker: world.other }), stream, world.build),
+          "(n) a result from another asker",
+        ).not.toBe("kept");
         // On another target's stream: the start is on this one.
         const away = Target.streamOf(world.targetOf(op, { id: drawn.id + 1 }));
         expect(

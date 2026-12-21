@@ -100,7 +100,7 @@ const hex = (length: number) =>
 export const scene = Arbitrary.all({
   asker: Law.askerName,
   other: Law.askerName,
-  asks: Arbitrary.array(hex(32), { minLength: 4, maxLength: 4 }),
+  asks: Arbitrary.array(hex(32), { minLength: 6, maxLength: 6 }),
   repository: Law.pick(Law.REPOSITORIES),
   renamed: Law.pick(Law.REPOSITORIES),
   id: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 2 ** 40 }))),
@@ -148,7 +148,7 @@ export const worldOf = (drawn: Scene) => {
       id: AccessGrant.RepositoryId.make(id),
       path: path(operation === "commit" ? COMMIT_REPOSITORY : typed),
     });
-  /** The target of an operation on the repository numbered `id`, written as `typed`, at `number`. */
+  /** The target of an operation on the repository with GitHub id `id`, written as `typed`, at `number`. */
   const targetOf = (
     operation: Target.Operation,
     options: { readonly id?: number; readonly typed?: string; readonly number?: number } = {},
@@ -232,9 +232,13 @@ export const worldOf = (drawn: Scene) => {
     ask: AskId,
     operation: Target.Operation,
     known: "applied" | "refused" | "unknown",
-    change: { readonly at?: DateTime.Utc } = {},
+    change: { readonly at?: DateTime.Utc; readonly asker?: typeof asker } = {},
   ): Record => {
-    const fields = { asker, ask, at: change.at ?? DateTime.add(started, { seconds: 1 }) };
+    const fields = {
+      asker: change.asker ?? asker,
+      ask,
+      at: change.at ?? DateTime.add(started, { seconds: 1 }),
+    };
     const lost = { _tag: "Failed", why: { reason: "write_may_have_applied" } } as const;
     const refused = { _tag: "Failed", why: { reason: "host_refused", refused: "denied" } } as const;
     const id = new ChangeRequest.ChangeRequestId({
@@ -306,6 +310,8 @@ export const worldOf = (drawn: Scene) => {
     asker,
     other,
     asks: [a0, a1, a2, a3] as const,
+    /** Every drawn ask, six of them, for a law that fills a stream past one page. */
+    pool: asks,
     build,
     otherBuild,
     started,
