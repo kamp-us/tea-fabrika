@@ -30,10 +30,10 @@ const options = Schema.Array(
   ]),
 );
 
-export const Opened = Schema.Struct({
-  sessionId: Schema.NonEmptyString,
+export const Restored = Schema.Struct({
   configOptions: Schema.optionalKey(Schema.NullOr(options)),
 });
+export const Opened = Schema.Struct({ sessionId: Schema.NonEmptyString, ...Restored.fields });
 export const Changed = Schema.Struct({ configOptions: options });
 
 const selector = (list: typeof options.Type, category: string) =>
