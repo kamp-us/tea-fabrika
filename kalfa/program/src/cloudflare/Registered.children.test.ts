@@ -361,3 +361,77 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   depth,
 );
+
+it.effect.prop(
+  "C1 a retryable pending start checks the holder again under the same key",
+  cases,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* family(draw);
+      const other = yield* w.start(w.other);
+      w.faults.dispatch = true;
+      yield* w.run("spawn", w.spawn);
+      w.faults.dispatch = false;
+      const answers: string[] = [];
+      const compete = Effect.gen(function* () {
+        const process = yield* Process;
+        const answer = yield* process.startChild(w.spec, {
+          id: "compete",
+          caller: { name: w.other, pid: other.pid },
+          retryOnPending: true,
+        });
+        answers.push(answer._tag);
+      });
+      yield* w.act(w.other, other.id, "first", compete);
+      expect(answers).toEqual(["already_present"]);
+      yield* w.wake(w.p.id);
+      yield* w.act(w.child, w.starts[0]!.id, "finish", Process.finish);
+      yield* w.act(w.other, other.id, "retry", compete);
+      expect(answers).toEqual(["already_present", "started"]);
+      expect(yield* w.count(w.child, "starting")).toHaveLength(2);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "C3 a kill checks the original start and confirms its release after name reuse",
+  cases,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* family(draw);
+      const first = yield* w.ready;
+      const target = { name: w.child, id: first.id };
+      const answers: string[] = [];
+      const request = "tool-1:spawn";
+      const stop = (id: string, startRequest: string) =>
+        Effect.gen(function* () {
+          const process = yield* Process;
+          const result = yield* Effect.result(
+            process.terminateChild(target, {
+              id,
+              caller: { name: w.name, pid: w.p.pid },
+              startRequest,
+              signal: "kill",
+            }),
+          );
+          answers.push(Result.isFailure(result) ? "refused" : "ended");
+        });
+      yield* w.run("check", stop("wrong", request + "-wrong"));
+      expect(answers).toEqual(["refused"]);
+      yield* w.run("end", stop("kill", request));
+      expect(answers).toEqual(["refused"]);
+      yield* w.wake(first.id);
+      expect(yield* w.count(w.child, "exited")).toMatchObject([
+        { pid: first.pid, reason: { _tag: "killed" } },
+      ]);
+      expect(w.controls("exit")).toEqual([]);
+      const replacement = yield* w.start(w.child);
+      yield* w.wake(w.p.id);
+      yield* w.run("recover", stop("again", request));
+      yield* w.run("foreign", stop("other", request + "-wrong"));
+      expect(answers).toEqual(["refused", "ended", "ended", "refused"]);
+      yield* w.wake(replacement.id);
+      expect((yield* w.live).map((x) => x.id)).toContain(replacement.id);
+    }).pipe(Effect.scoped),
+  depth,
+);
