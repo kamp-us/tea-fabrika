@@ -6,19 +6,8 @@ import { Option, Schema } from "effect";
 import { Sender } from "./Sender.ts";
 import { Signed } from "./Signed.ts";
 
-// The saved name is computer. Sign-in and the membership log still call this client hands.
-const SavedSender = Schema.Union([
-  Sender.cases.window,
-  Schema.Struct({
-    ...Sender.cases.hands.fields,
-    _tag: Schema.Literal("computer").transform("hands"),
-  }),
-  Sender.cases.command,
-  Sender.cases.agent,
-]);
-
 const Sent = Schema.TaggedUnion({
-  stamped: { senders: Schema.NonEmptyArray(SavedSender) },
+  stamped: { senders: Schema.NonEmptyArray(Sender) },
   direct: { sender: Sender.cases.command, signature: Signed.fields.signature },
 });
 

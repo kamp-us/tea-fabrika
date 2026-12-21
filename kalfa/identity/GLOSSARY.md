@@ -24,7 +24,7 @@ _Avoid_: identity, credential
 
 **Kind**:
 What a key acts as: `human` (lets keys in and removes them), `window`, `agent`, `computer` or `command` (sign in as a client), `passkey` (approves one message and nothing else), `recovery` (the sheet), or `email` (the app's own key, which signs an `added` only after a right email code).
-_Avoid_: hands (today's name in the code for `computer`, until it is renamed), rank, role, as, type, person key, device key, root key; `Rank`, `as`, `Role` (fabrika/'s today's names)
+_Avoid_: hands, rank, role, as, type, person key, device key, root key; `Rank`, `as`, `Role` (fabrika/'s today's names)
 
 **Device**:
 One machine a human owns, holding a key of kind `human`; every device is an equal root, so dropping one never drops another.

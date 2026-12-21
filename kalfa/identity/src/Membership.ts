@@ -27,7 +27,7 @@ import {
 } from "effect";
 
 import * as Change from "./Change.ts";
-import { type ChangeRefused, IdentityUnavailable } from "./Errors.ts";
+import { ChangeRefused, IdentityUnavailable } from "./Errors.ts";
 import type { Revision } from "./Ids.ts";
 import { Held } from "./internal/held.ts";
 import { Kept } from "./Kept.ts";
@@ -164,6 +164,8 @@ export class Membership extends Context.Service<
             return first.value;
           }
 
+          if (Change.historical(signed.body))
+            return yield* new ChangeRefused({ reason: "NotAChange" });
           // The one clock read of this try: the change is decided at this time, and the log keeps it.
           const keptAt = yield* Clock.currentTimeMillis;
           const kept = new Kept(

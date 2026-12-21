@@ -17,7 +17,7 @@
  * sender against that project, including the old key on a rotation, and verifies a direct signature over the whole entry. An app puts it in its Ledger's list (decision 1881).
  *
  * `signIn` is the sign-in an app gives the Ledger object's class (`@kalfa/ledger/cloudflare`'s `LedgerObject`), so each connection to the Ledger signs in
- * against the membership log on that very Ledger, and a `hands` key opens no log (decisions 1878 and 1882).
+ * against the membership log on that very Ledger, including computer keys.
  */
 import {
   child,
@@ -164,14 +164,14 @@ export const signDirect = Effect.fn("identity.signDirect")(function* <E, R>(
 export const STREAM = "identity/membership";
 
 /** A change, read from a signed body that `Membership` or the admission has already taken: one that reads as none is a defect. */
-const changeOf = (signed: Signed): Change.Change =>
+const changeOf = (signed: Signed): Change.KeptChange =>
   Result.getOrThrowWith(
-    Change.read(signed.body),
+    Change.readKept(signed.body),
     () => new Error("a kept change's body reads as no change"),
   );
 
 /** The one-use part of a change, which its id names. */
-const parentOf = (signed: Signed, change: Change.Change): string => {
+const parentOf = (signed: Signed, change: Change.KeptChange): string => {
   switch (change._tag) {
     case "created":
       return change.project;
@@ -194,7 +194,7 @@ const parentOf = (signed: Signed, change: Change.Change): string => {
   }
 };
 
-const idOf = (signed: Signed, change: Change.Change): EntryId =>
+const idOf = (signed: Signed, change: Change.KeptChange): EntryId =>
   child(EntryName.make(change._tag), EntryId.make(parentOf(signed, change)));
 
 /**
@@ -445,6 +445,8 @@ export const admission: Layer.Layer<Admission> = Layer.sync(Admission, () => {
       return Result.fail<Refusal>("NotKept");
     }
 
+    if (kept.value.sentBy?._tag === "hands" || Change.historical(kept.value.signed.body))
+      return Result.fail("NotAChange");
     const next = held.take(kept.value);
 
     if (Result.isFailure(next)) {
@@ -502,8 +504,7 @@ const REFUSED: LedgerSigned = { _tag: "Refused", answer: { _tag: "Refused" } };
 
 /**
  * The Ledger object's sign-in for a project (decision 1878), the value an app passes as `LedgerObject(settings, { ..., signIn })`: a fresh challenge of 32
- * random bytes for each connection, and `SignIn.check` against the membership log on the Ledger the object runs beside. A `hands` sender is refused, so it
- * opens no log at all (decisions 1878 and 1882); so are an unknown key, a key that is out, a bad signature and a project not created yet, each with the same
+ * random bytes for each connection, and `SignIn.check` against the membership log on the Ledger the object runs beside. It refuses an unknown key, a key that is out, a bad signature and a project not created yet, each with the same
  * refusal that names no reason. A membership log that cannot be read dies, so the gateway ends the connection as a failed handler.
  *
  * @category sign-in
@@ -527,7 +528,7 @@ export const signIn = {
 
       const sender = SignIn.check(project.value, proof, challenge);
 
-      return Result.isFailure(sender) || sender.success._tag === "hands"
+      return Result.isFailure(sender)
         ? REFUSED
         : { _tag: "SignedIn", answer: { _tag: "SignedIn", sender: sender.success } };
     }).pipe(Effect.provide(layer)),
