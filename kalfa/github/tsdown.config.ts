@@ -14,6 +14,7 @@ export default defineConfig({
     index: "src/GitHub.ts",
     AccessToken: "src/AccessToken.ts",
     Settings: "src/Settings.ts",
+    Webhook: "src/Webhook.ts",
     live: "src/GitHubLive.ts",
     test: "src/TestGitHub.ts",
   },
