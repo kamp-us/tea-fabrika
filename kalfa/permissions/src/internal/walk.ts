@@ -5,11 +5,13 @@
  *
  * The index is a map from object to relation to a set of subjects, so no text join makes two facts look alike and a fact seeded twice is kept once. `make`
  * refuses every fact a real store's admission would refuse (decision 1881). `holds` is a pure function: a relation holds when the index has the subject
- * under it on the object and the relation lists the subject's type, a permission holds when one name of its union holds, and the names already met are kept,
- * so a loop alone holds nothing.
+ * under it on the object and the relation lists the subject's type, and a permission holds when its rule does. Each branch remembers the permissions it
+ * is checking on each object, so a cycle alone holds nothing.
  */
+import { Predicate } from "effect";
+
 import * as Reference from "../Reference.ts";
-import type { Declared } from "./declare.ts";
+import { type Declared, Rule } from "./declare.ts";
 
 /** One kept relationship, as text. */
 interface Fact {
@@ -82,28 +84,47 @@ export const holds = (
   permission: string,
   object: string,
 ): boolean => {
-  const data = declared.get(type);
-  const held = relationships.index.get(object);
   const subjectType = Reference.typeOf(subject);
+  const active = new Map<string, Set<string>>();
 
-  const walk = (name: string, seen: ReadonlySet<string>): boolean => {
+  const walk = (on: string, current: string, name: string): boolean => {
+    const data = declared.get(on);
+    const held = relationships.index.get(current);
     const relation = data?.relations.get(name);
-
     if (relation !== undefined) {
-      // A store read under another model may keep a subject whose type this model's relation does not list: it holds nothing here.
       return relation.subjects.includes(subjectType) && held?.get(name)?.has(subject) === true;
     }
 
     const rule = data?.permissions.get(name);
-
+    const seen = active.get(current) ?? new Set<string>();
     if (rule === undefined || seen.has(name)) {
       return false;
     }
 
-    const next = new Set(seen).add(name);
+    const part = (value: string | Rule): boolean =>
+      Predicate.isString(value)
+        ? walk(on, current, value)
+        : Rule.match(value, {
+            union: ({ parts }) => parts.some(part),
+            intersection: ({ parts }) => parts.every(part),
+            arrow: ({ relation, name }) => {
+              const allowed = data?.relations.get(relation)?.subjects;
+              // The store may have been seeded under a wider model. Check every hop against this one.
+              for (const holder of held?.get(relation) ?? []) {
+                const linked = Reference.typeOf(holder);
+                if (allowed?.includes(linked) && walk(linked, holder, name)) {
+                  return true;
+                }
+              }
+              return false;
+            },
+          });
 
-    return rule.names.some((each) => walk(each, next));
+    active.set(current, seen.add(name));
+    const result = part(rule);
+    seen.delete(name);
+    return result;
   };
 
-  return walk(permission, new Set());
+  return walk(type, object, permission);
 };

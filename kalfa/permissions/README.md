@@ -35,12 +35,33 @@ const model = Model.make("library")
   subject list names types only: `type#relation` is not a subject.
 - **`change`** is the permission a change to the relation must pass. It is optional: a relation with no `change` is one no write may
   touch, a fact another context owns that the app passes with each check.
-- **`union`** holds when any one of its names holds. A name is a relation or a permission of the same type, and a permission may
-  name itself or another that loops back: a loop alone holds nothing.
+- **`union`** holds when any part holds. **`intersection`** needs every part. Each takes at least one part, either a relation or
+  permission of this type, or another rule. A permission may name one declared later.
+- **`arrow(relation, name)`** follows the relation on the current object. The original subject needs `name` on at least one
+  holder. Every type that may hold the relation must declare `name` as a relation or permission. No holder means the arrow fails.
+- Checking the same permission on the same object again on one path ends that path without a proof. Other paths can still pass.
+  A check reads the store once, however many objects it visits. `exclusion` is reserved.
+
+The app can choose a rule when it builds its model. Each body runs once. Here a page's book decides who can edit
+the page. If review is required, the editor must also be a reviewer on that page.
+
+```ts
+const withPages = (review: boolean) =>
+  model.type("page", {
+    relations: { book: Relation.one(["book"]), reviewer: Relation.many(["reader"]) },
+    permissions: {
+      edit: (r) => {
+        const editor = r.arrow("book", "edit");
+        return review ? r.intersection("reviewer", editor) : editor;
+      },
+    },
+  });
+```
 
 ## What the compiler refuses
 
-A subject type, a union name or a `change` that is declared nowhere, a `change` that is no permission of its type,
+An undeclared subject type or rule name, an empty union or intersection, an arrow with a permission on the left or a name missing
+on any linked type, a `change` that is no permission of its type,
 a type declared twice, a permission that shares a relation's name, an empty subject list and a name that is a plain `string`, a
 union of words, empty, or holds `#`, `:` or a space do not compile.
 
@@ -53,7 +74,11 @@ A value that got past the types with a cast throws at the `.type` call, so a bad
 | a name that is empty or holds a character outside the rule | `model library: "<name>" is no name: a name starts with a lowercase letter and holds only letters, digits and _` |
 | a type declared twice                                      | `model library: type <type> is declared twice`                                                                   |
 | a permission named as a relation                           | `model library: <type>.<name> is both a relation and a permission`                                               |
-| an empty subject list or an empty union                    | `model library: <type>.<name> names nothing`                                                                     |
+| an empty subject list, union or intersection               | `model library: <type>.<name> names nothing`                                                                     |
+| a malformed rule                                           | `model library: <type>.<permission> has a malformed <kind> rule`                                                 |
+| an unknown rule                                            | `model library: <type>.<permission> has a rule of kind "<kind>", which is no kind of rule`                       |
+| an arrow starting from a missing relation                  | `model library: <type>.<permission> names <relation>, which is no relation of <type>`                            |
+| a name missing here or on a linked type                    | `model library: <type>.<permission> names <name>, which is no relation or permission of <type checked>`          |
 | a subject type that is not declared yet                    | `model library: <type>.<relation> names <subject>, which is no declared type`                                    |
 | a `change` that is no permission of the type               | `model library: <type>.<relation> changes by <change>, which is no permission of <type>`                         |
 
