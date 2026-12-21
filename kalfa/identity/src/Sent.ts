@@ -27,7 +27,7 @@ const strict = { onExcessProperty: "error" } as const;
 /** Encode just this slot and keep no reference to a caller's list. */
 export const encode = Schema.encodeOption(Sent, strict);
 
-const decode = Schema.decodeUnknownOption(Sent, strict);
+export const decode = Schema.decodeUnknownOption(Sent, strict);
 
 /**
  * Which path wrote a complete slot, or none for an absent, malformed or mixed slot. This does not verify a signature.
