@@ -991,3 +991,158 @@ it.prop(
   },
   checks,
 );
+
+const chain = (length: number, cap: number, live: boolean) => {
+  const clocks = ["clock", ...Array.from({ length }, (_, i) => "middle" + i), "tick"];
+  const lines = clocks
+    .slice(0, -1)
+    .map(
+      (name, i) =>
+        `@${name}: edited -> early max 1 per @${clocks[i + 1]}: edited then -> ${live && i === length ? "early" : "finished!"}`,
+    );
+  const child = success(
+    inspect(
+      `from . use editor
+inputs start left.edit
+       finish right.edit
+outputs finished {}
+editor as left
+editor as right
+${clocks.map((name) => "editor as " + name).join("\n")}
+@left: edited -> early max ${cap} per @tick: edited then -> notice
+@left: edited -> early max 1 per @clock: edited then -> finished!
+${lines.join("\n")}
+@tick: edited -> early
+@right: edited -> reported`,
+      [selection(editor)],
+    ),
+  );
+  return { ...selection(child.declaration), paths: child.paths };
+};
+
+it.prop(
+  "F1 a refill chain cannot extend the interval of the notice it resets",
+  { length: count },
+  ({ length }) => {
+    for (const live of [true, false])
+      for (const cap of [length + 2, length + 3]) {
+        const child = chain(length, cap, live);
+        const fix = file(noticeParent.replace("inputs repair", "inputs fix"), [child], "parent");
+        for (const result of [inspectScript(fix), checkScript(fix, {})]) {
+          if (live)
+            expect(
+              success(result)
+                .outcomes.get("fix")
+                ?.some((o) => o.event === "done" && o.final),
+            ).toBe(true);
+          else expect(refusal(result).code).toBe("fix");
+        }
+        const repair = success(inspect(noticeParent, [child], "parent"));
+        expect(repair.routes.find((r) => r.send?.input === "finish")?.mapping.get("notes")).toBe(
+          "commit",
+        );
+        const outcomes = repair.outcomes.get("repair")!.map((o) => o.event);
+        expect(outcomes.includes("seen")).toBe(live || cap === length + 2);
+        expect(outcomes.includes("done")).toBe(live);
+      }
+  },
+  checks,
+);
+
+it("pinned: F1 every saved state of the middle clock regression agrees with its live turns", () => {
+  type State = [number, number, number, number];
+  for (const live of [true, false])
+    for (let cap = 1; cap <= 4; cap++) {
+      const { paths } = success(inspect(noticeParent, [chain(1, cap, live)], "parent"));
+      const trace = (initial: State) => {
+        let seen = false;
+        let done = false;
+        const pending = [initial];
+        const visited = new Set<string>();
+        for (const tuple of pending) {
+          const key = tuple.join("/");
+          if (visited.has(key)) continue;
+          visited.add(key);
+          const [notice, left, clock, middle] = tuple;
+          if (!notice) {
+            seen = true;
+            if (left) done = true;
+          }
+          // A left edit, a clock, a middle turn and a tick, respectively.
+          // Record the notice above even when that left edit ends the child.
+          if (left) pending.push([Math.max(0, notice - 1), 0, clock, middle]);
+          if (clock) pending.push([notice, 1, 0, middle]);
+          if (middle || live) pending.push([notice, left, 1, 0]);
+          pending.push([cap, left, clock, 1]);
+        }
+        const counts = initial.map((remaining, line) => ({ path: [0], line, remaining }));
+        const outcomes = success(checkPaths(paths, { counts }))
+          .outcomes.get("repair")!
+          .map((o) => o.event);
+        expect(
+          [outcomes.includes("seen"), outcomes.includes("done")],
+          [live, cap, ...initial].join("/"),
+        ).toEqual([seen, done]);
+      };
+      for (let notice = 0; notice <= cap; notice++)
+        for (const left of [0, 1])
+          for (const clock of [0, 1])
+            for (const middle of [0, 1]) trace([notice, left, clock, middle]);
+    }
+});
+
+it.prop(
+  "F4 F6 only surviving refills extend automatic retries and their cycles",
+  { size: count, turns: count, reverse: Schema.Boolean },
+  ({ size, turns, reverse }) => {
+    for (const cap of new Set([1, size]))
+      for (const side of [false, true]) {
+        const retry = `@left: edited -> @left.edit { notes: commit } max ${cap} per @clock: edited then -> ordinary`;
+        const run = (limit?: number) => {
+          const clock =
+            limit === undefined
+              ? "ordinary"
+              : limit
+                ? `ordinary max ${limit} then -> finished!`
+                : "finished!";
+          const lines = [retry, "@clock: edited -> " + clock];
+          return inspect(
+            `from . use editor
+${limit === undefined ? "" : "outputs finished {}"}
+editor as left
+editor as clock
+${(reverse ? lines.toReversed() : lines).join("\n")}
+${side ? "@left: edited -> @clock.edit { notes: commit }" : ""}
+${limit ? "@clock: edited -> tick" : ""}`,
+            [selection(editor)],
+          );
+        };
+        const ordinary = run();
+        if (side) expect(refusal(ordinary).code).toBe("cycle");
+        else {
+          const checked = success(ordinary);
+          expect(checked.worstCase).toEqual({ _tag: "unknown" });
+          for (let saved = 0; saved <= cap; saved++) {
+            const counts = [{ path: [], line: reverse ? 1 : 0, remaining: saved }];
+            expect(success(checkPaths(checked.paths, { counts })).worstCase).toEqual({
+              _tag: "unknown",
+            });
+          }
+        }
+        for (const limit of [0, turns]) {
+          const checked = success(run(limit));
+          const known = (rounds: number) => ({ _tag: "known", rounds });
+          expect(checked.worstCase).toEqual(known(cap * (limit + 1)));
+          for (let saved = 0; saved <= cap; saved++)
+            for (let available = 0; available <= limit; available++) {
+              const counts = [{ path: [], line: reverse ? 1 : 0, remaining: saved }];
+              if (limit) counts.push({ path: [], line: reverse ? 0 : 1, remaining: available });
+              expect(success(checkPaths(checked.paths, { counts })).worstCase).toEqual(
+                known(saved + cap * available),
+              );
+            }
+        }
+      }
+  },
+  checks,
+);
