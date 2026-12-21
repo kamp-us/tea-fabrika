@@ -3465,3 +3465,48 @@ sink as worker
   },
   checks,
 );
+
+it("scenario: F6 separately named notices still compete for one child's winning answer", () => {
+  for (const layout of ["same", "separate", "rival"] as const) {
+    const child = finalChild();
+    const wrapper = success(
+      inspect(
+        `from . use child
+inputs start left.start
+       finish ${layout === "separate" ? "right" : "left"}.finish
+child as left
+${layout === "separate" ? "child as right\n@right: sent -> seen" : ""}
+@left: sent -> first
+@${layout === "same" ? "left: sent" : layout === "separate" ? "right: closed" : "left: closed"} -> second
+@left: closed -> seen`,
+        [child],
+        "bridge",
+      ),
+    );
+    const inner = { ...selection(wrapper.declaration), paths: wrapper.paths };
+    for (const choice of [inner, through(inner)]) {
+      const name = choice.declaration.name;
+      const caller = success(
+        inspect(
+          `from . use ${name}, sink
+inputs start work.start
+       finish work.finish
+${name} as work
+sink as worker
+@work: first -> @worker.edit${passNotes} max 1 then -> seen
+@work: second -> @worker.edit${passNotes} max 1 then -> seen
+@work: seen -> seen`,
+          [choice, selection(sink)],
+          "caller",
+        ),
+      );
+      for (const a of [0, 1])
+        for (const b of [0, 1]) {
+          const counts = [a, b].map((remaining, line) => ({ path: [], line, remaining }));
+          expect(success(checkPaths(caller.paths, { counts })).worstCase).toEqual(
+            known(layout === "rival" ? Math.max(a, b) : a + b),
+          );
+        }
+    }
+  }
+});
