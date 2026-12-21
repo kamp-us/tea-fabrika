@@ -4,6 +4,7 @@ import { Effect, Schema } from "effect";
 
 import { Process } from "../index.ts";
 import { cases, family } from "./Registered.family.test-support.ts";
+import { started } from "./Registered.test-support.ts";
 import { check } from "./Runner.test-support.ts";
 
 const depth = check(3);
@@ -47,15 +48,13 @@ it.effect.prop(
       expect(w.controls("down")).toEqual([
         { _tag: "down", ref: refs[3], process: w.other, reason: { _tag: "noproc" } },
         { _tag: "down", ref: refs[4], process: w.child, reason: { _tag: "noproc" } },
-        ...refs
-          .slice(0, 2)
-          .map((ref) => ({
-            _tag: "down",
-            ref,
-            process: w.child,
-            pid: c.pid,
-            reason: { _tag: "defect", class: "Stop" },
-          })),
+        ...refs.slice(0, 2).map((ref) => ({
+          _tag: "down",
+          ref,
+          process: w.child,
+          pid: c.pid,
+          reason: { _tag: "defect", class: "Stop" },
+        })),
       ]);
       const order = w.inputs.map((x) => x.message);
       expect(order.indexOf("prior")).toBeLessThan(
@@ -81,6 +80,35 @@ it.effect.prop(
       yield* w.run("new", Process.monitor(w.child));
       yield* w.wake(old.id);
       expect(w.controls("down")).toHaveLength(5);
+      const parent = yield* family(draw);
+      const children: ReturnType<typeof started>[] = [];
+      yield* parent.run(
+        "supervised",
+        Effect.gen(function* () {
+          const child = started(
+            yield* Process.startChild({ name: parent.child, program: parent.bounded }),
+          );
+          children.push(child);
+          yield* Process.monitor({ name: parent.child, pid: child.pid });
+        }),
+      );
+      expect(yield* parent.count(parent.child, "starting")).toMatchObject([
+        { restart: parent.restartPolicy },
+      ]);
+      const childLife = children[0]!;
+      yield* parent.act(parent.child, childLife.id, "die", Effect.die(new RangeError("transient")));
+      parent.actions.set("die", Effect.void);
+      yield* parent.wake(childLife.id);
+      yield* parent.wake(parent.p.id);
+      expect(parent.controls("down")).toMatchObject([
+        { pid: childLife.pid, owed: true, reason: { _tag: "defect", class: "RangeError" } },
+      ]);
+      const successor = (yield* parent.live).find((x) => x.id === childLife.id)!;
+      expect(successor.pid).not.toBe(childLife.pid);
+      yield* parent.run("kill", Process.exit(successor.pid, "kill"));
+      yield* parent.wake(childLife.id);
+      expect(yield* parent.count(parent.child, "started")).toHaveLength(2);
+      expect(yield* parent.count(parent.child, "released")).toHaveLength(1);
       const blind = yield* family(draw, { blind: true });
       yield* blind.run("unreadable", Process.monitor(blind.child));
       expect(yield* blind.read("signals/program")).toEqual([]);

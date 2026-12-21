@@ -163,13 +163,13 @@ it("C8 type: a child namespace accepts registered references and keeps the insta
   const refused = [
     // @ts-expect-error: adding a namespace cannot satisfy Desk
     () => RegisteredRunnerObject({ programs, place, ledger, runners }),
-    // @ts-expect-error: a namespace for legacy start payloads cannot run registered children
     () =>
       RegisteredRunnerObject({
         programs,
         place,
         ledger,
         services: () => desk,
+        // @ts-expect-error: a namespace for legacy start payloads cannot run registered children
         runners: () => ({ getByName: () => runner }),
       }),
     // @ts-expect-error: an installed child still requires its args

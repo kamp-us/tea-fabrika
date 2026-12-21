@@ -3,9 +3,9 @@ import { EntryId, RemoteLedger } from "@kalfa/ledger";
 import { type Arbitrary, Clock, Effect, Layer, Result, Schema } from "effect";
 
 import { admittingLedger } from "../InboxLedger.test-support.ts";
-import { type Journal, Process, Program, type State, Tool } from "../index.ts";
+import { type Journal, Process, Program, type State, type Supervisor, Tool } from "../index.ts";
 import { ProcessLedger } from "../ledger.ts";
-import { RegisteredRunnerObject, startHosted } from "./index.ts";
+import { RegisteredRunnerObject, startHosted, supervise } from "./index.ts";
 import { draws, project, started } from "./Registered.test-support.ts";
 import { between, pick } from "./Runner.test-support.ts";
 
@@ -17,7 +17,7 @@ type Name = typeof Process.Name.Type;
 type Action = Effect.Effect<
   unknown,
   never,
-  Process | Program.Step | Journal | State.Any | State.Write
+  Process | Program.Step | Journal | State.Any | State.Write | Supervisor
 >;
 export const object = Schema.decodeUnknownSync(Schema.JsonObject);
 
@@ -87,7 +87,13 @@ export const family = Effect.fnUntraced(function* (
   });
   const source = Result.getOrThrow(Program.bind({ declaration, implementation }));
   const alias = "installed/" + draw.seed;
+  const restartPolicy = { waits: [0], exhaustion: "end" } as const;
+  const bounded = supervise(
+    Program.make("bounded").pipe(Program.inputs(input, onMessage)),
+    restartPolicy,
+  );
   const programs = [
+    { program: bounded, version },
     { program: owner, version },
     { program: worker, version, selection: alias },
     { program: source, version, selection: alias + "/source" },
@@ -203,6 +209,8 @@ export const family = Effect.fnUntraced(function* (
       .map((i) => i.message);
   return {
     ...f,
+    restartPolicy,
+    bounded,
     owner,
     worker,
     source,
