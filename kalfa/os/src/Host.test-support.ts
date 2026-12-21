@@ -34,20 +34,44 @@ export const fixture = Effect.fnUntraced(function* (draw: {
   const client = yield* signWith("client");
   const project = ProjectId.make("project" + draw.room);
   const human = HumanId.make("member" + draw.name);
-  const submit = (change: Change.Change) =>
-    Signed.make(change, device).pipe(Effect.flatMap((signed) => membership.submit(signed)));
-  yield* submit(Change.Created.make({ project, human, device: device.key, sheet: recovery.key }));
-  yield* submit(Change.Granted.make({ project, key: client.key, kind: "command" }));
-  const challenge = SignIn.fromBytes(crypto.getRandomValues(new Uint8Array(32)));
-  const proof = yield* SignIn.prove(project, challenge, client);
-  const caller = Result.getOrThrow(
-    SignIn.check(Option.getOrThrow(yield* membership.view), proof, challenge),
-  );
+  const submit = (change: Change.Change, members = membership) =>
+    Signed.make(change, device).pipe(Effect.flatMap((signed) => members.submit(signed)));
+  const create = (id: ProjectId, members = membership) =>
+    submit(
+      Change.Created.make({ project: id, human, device: device.key, sheet: recovery.key }),
+      members,
+    );
+  const authorize = Effect.fnUntraced(function* (
+    signer: typeof client,
+    id: ProjectId,
+    members: typeof membership,
+  ) {
+    yield* submit(Change.Granted.make({ project: id, key: signer.key, kind: "command" }), members);
+    const challenge = SignIn.fromBytes(crypto.getRandomValues(new Uint8Array(32)));
+    const proof = yield* SignIn.prove(id, challenge, signer);
+    return Result.getOrThrow(
+      SignIn.check(Option.getOrThrow(yield* members.view), proof, challenge),
+    );
+  });
+  yield* create(project);
+  const caller = yield* authorize(client, project, membership);
   const room = "r" + draw.room;
   const grant = (who: string, where: string) =>
     Store.layer(model, [{ subject: `human:${who}`, relation: "user", object: `room:${where}` }]);
   return {
     membership,
+    anotherCaller: Effect.gen(function* () {
+      return yield* authorize(yield* signWith("second"), project, membership);
+    }),
+    anotherProject: Effect.gen(function* () {
+      const id = ProjectId.make(project + "other");
+      const members = yield* empty;
+      yield* create(id, members);
+      return {
+        installed: { project: id, room, caller: yield* authorize(client, id, members) },
+        membership: members,
+      };
+    }),
     window: Effect.gen(function* () {
       const other = yield* signWith("window");
       yield* submit(Change.Granted.make({ project, key: other.key, kind: "window" }));

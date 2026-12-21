@@ -4,9 +4,9 @@ import { RemoteLedger, Unreachable } from "@kalfa/ledger";
 import * as Ledger from "@kalfa/ledger/memory";
 import { PermissionsUnavailable, RelationshipStore } from "@kalfa/permissions";
 import * as Store from "@kalfa/permissions/memory";
-import { Process } from "@kalfa/program";
+import { Process, Program } from "@kalfa/program";
 import { Recorder } from "@kalfa/quality/vitest";
-import { Effect, Layer, Option, Redacted } from "effect";
+import { Array, Effect, Equal, Layer, Option, Redacted, Schema } from "effect";
 
 import { depth, draws, empty, fixture } from "./Host.test-support.ts";
 import { Host, model } from "./index.ts";
@@ -18,6 +18,17 @@ const watch = Layer.unwrap(
 const journal = Layer.unwrap(
   Effect.map(RemoteLedger, (real) => Recorder.layer(RemoteLedger, real)),
 ).pipe(Layer.provide(Ledger.layer()));
+const arrival = Schema.decodeUnknownResult(
+  Schema.Struct({
+    record: Schema.Struct({
+      msg: Schema.TaggedStruct("input", {
+        id: Program.DeliveryId,
+        message: Process.Name,
+        metadata: Program.Metadata,
+      }),
+    }),
+  }),
+);
 const untouched = Effect.gen(function* () {
   expect(yield* Recorder.calls(RemoteLedger)).toEqual([]);
 });
@@ -34,6 +45,7 @@ it.effect.prop(
       const denied = Effect.gen(function* () {
         const host = yield* Host;
         expect((yield* Effect.flip(host.start(request))).reason).toBe("unauthenticated");
+        expect((yield* Effect.flip(host.show(request))).reason).toBe("unauthenticated");
         expect(yield* Recorder.calls(RelationshipStore)).toEqual([]);
         yield* untouched;
       });
@@ -58,15 +70,33 @@ it.effect.prop(
         const host = yield* Host;
         const first = yield* host.start(request);
         expect(first._tag).toBe("started");
+        expect(yield* host.show(request)).toBe(request.name);
+        const appends = yield* Recorder.calls(RemoteLedger, "append");
+        const arrivals = Array.filterMap(appends, ([, , entry]) => arrival(entry.body));
+        expect(arrivals).toHaveLength(2);
+        for (const {
+          record: { msg },
+        } of arrivals) {
+          expect(msg.message).toBe(request.name);
+          expect(msg.id).toBe(request.id);
+          expect(Equal.equals(msg.metadata, { project: installed.project, sender: caller })).toBe(
+            true,
+          );
+        }
+        const before = yield* Recorder.calls(RemoteLedger);
         const live = yield* host.whereis(request.name);
         yield* revoke;
         for (const id of [request.id, request.id + "-again"]) {
           expect((yield* Effect.flip(host.start({ ...request, id }))).reason).toBe(
             "unauthenticated",
           );
+          expect((yield* Effect.flip(host.show({ ...request, id }))).reason).toBe(
+            "unauthenticated",
+          );
         }
+        expect(yield* Recorder.calls(RemoteLedger)).toHaveLength(before.length);
         expect(yield* host.whereis(request.name)).toEqual(live);
-        expect(yield* Recorder.calls(RelationshipStore, "read")).toHaveLength(1);
+        expect(yield* Recorder.calls(RelationshipStore, "read")).toHaveLength(2);
       }).pipe(
         Effect.provide(
           Host.layer(installed).pipe(
@@ -131,10 +161,12 @@ it.effect.prop(
       yield* Effect.gen(function* () {
         const host = yield* Host;
         expect((yield* host.start(request))._tag).toBe("started");
+        expect(yield* host.show(request)).toBe(request.name);
         const before = yield* Recorder.calls(RemoteLedger);
         expect(before.length).toBeGreaterThan(0);
         current = denied;
         expect((yield* Effect.flip(host.start(request))).reason).toBe("denied");
+        expect((yield* Effect.flip(host.show(request))).reason).toBe("denied");
         expect(yield* Recorder.calls(RemoteLedger)).toEqual(before);
       }).pipe(
         Effect.provide(
@@ -170,6 +202,7 @@ it.effect.prop(
         Effect.gen(function* () {
           const host = yield* Host;
           expect((yield* Effect.flip(host.start(input))).reason).toBe("invalid");
+          expect((yield* Effect.flip(host.show(input))).reason).toBe("invalid");
           expect(yield* host.whereis(request.name)).toEqual(Option.none());
           yield* untouched;
         }).pipe(
@@ -258,6 +291,42 @@ it.effect.prop(
         );
         expect(actual).toEqual(answer);
       }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "O4 only a retry by the same command in the same project and room replays started",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const { installed, request, membership, grant, anotherCaller, anotherProject } =
+        yield* fixture(draw);
+      const processes = Layer.succeedContext(yield* Layer.build(Process.layerMemory()));
+      const start = (where: typeof installed, members = membership) =>
+        Host.use((host) => host.start(request)).pipe(
+          Effect.provide(
+            Host.layer(where, processes).pipe(
+              Layer.provide(
+                Layer.mergeAll(
+                  Layer.succeed(Membership, members),
+                  grant(where.caller.actsFor, where.room),
+                  Ledger.layer(),
+                ),
+              ),
+            ),
+          ),
+        );
+      const first = yield* start(installed);
+      if (first._tag !== "started") return yield* Effect.die(new Error("no child started"));
+      expect(yield* start(installed)).toEqual(first);
+      const live = { _tag: "already_started", pid: first.pid };
+      const caller = yield* anotherCaller;
+      expect(caller.key === installed.caller.key).toBe(false);
+      expect(yield* start({ ...installed, caller })).toEqual(live);
+      expect(yield* start({ ...installed, room: installed.room + "other" })).toEqual(live);
+      const other = yield* anotherProject;
+      expect(yield* start(other.installed, other.membership)).toEqual(live);
     }).pipe(Effect.scoped),
   depth,
 );

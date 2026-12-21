@@ -13,6 +13,10 @@ it.effect(
       expect(kernel.kalfa.uses.toSorted()).toEqual(core.toSorted());
       expect(os.kalfa.uses.toSorted()).toEqual([...core, "ledger"].toSorted());
       expect(os.dependencies).toHaveProperty("@kalfa/kernel", "workspace:*");
+      for (const [name, group] of Object.entries(kernel)) {
+        if (name.toLowerCase().endsWith("dependencies"))
+          expect(group).not.toHaveProperty("@kalfa/os");
+      }
       expect(os.bin.kalfa).toBe("./src/bin.ts");
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;

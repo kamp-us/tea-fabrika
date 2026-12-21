@@ -1,14 +1,18 @@
 import type * as cf from "@cloudflare/workers-types";
 import { expect, it } from "@effect/vitest";
+import { start as dispatch } from "@kalfa/kernel";
 import { EntryId, RemoteLedger, Revision } from "@kalfa/ledger";
 import { ParkedWaits, serve } from "@kalfa/ledger/cloudflare";
 import { RunnerObject, start } from "@kalfa/program/cloudflare";
 import { Stub } from "@kalfa/quality/vitest";
 import { Effect, Layer, Option, Stream } from "effect";
+import { vi } from "vitest";
 
 import { depth, draws, fixture } from "./Host.test-support.ts";
 import { Host } from "./index.ts";
 import { remember } from "./programs/Root.ts";
+
+vi.mock("@kalfa/kernel", { spy: true });
 
 const unexpected = (method: string): never => {
   throw new Error("unexpected platform call " + method);
@@ -69,19 +73,26 @@ it.effect.prop(
               }),
           }),
         );
+        const { name, id } = request;
+        const child = { name, program: remember };
         const Runner = RunnerObject({
-          programs: [remember],
+          programs: [child.program],
           ledger: () => ({ namespace: { getByName: () => calls }, name: "workspace" }),
         });
         const runner = new Runner(state(), {});
-        const { name, id } = request;
-        expect((yield* start(runner, { name, program: remember }))._tag).toBe("started");
+        expect((yield* start(runner, child))._tag).toBe("started");
         const inputs = [
           { name: "left/" + draw.name, id },
           { name: "right/" + draw.room, id: id + "-second" },
         ];
         const host = yield* Host;
+        const local = vi.mocked(dispatch);
+        local.mockClear();
         const shown = yield* Effect.forEach(inputs, (input) => host.show(input));
+        expect(local.mock.calls.map(([, program]) => Object.is(program, child.program))).toEqual([
+          true,
+          true,
+        ]);
         expect(shown).toEqual(inputs.map((input) => input.name));
         for (const input of inputs) {
           yield* ledger.append("inbox/" + name, EntryId.make(input.id), {
