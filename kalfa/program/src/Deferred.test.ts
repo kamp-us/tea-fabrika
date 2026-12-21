@@ -1,4 +1,4 @@
-import { expect, it } from "@effect/vitest";
+import { expect, expectTypeOf, it } from "@effect/vitest";
 import { Context, Effect, Exit, Layer, Schema, Stream } from "effect";
 import { SecureRandom } from "effect/crypto";
 
@@ -164,6 +164,33 @@ for (const kind of ["delivered", "encoded", "typed"]) {
     check,
   );
 }
+
+it.effect.prop(
+  "D4 property: an annotated answer still needs its receiver to retry on a cold run",
+  draw,
+  ({ n }) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const opened = yield* open();
+        const record = book();
+        yield* live(desk(record).run, opened, [Ask.make({ n })]);
+        const made = desk(record);
+        const documented = made.Check.answer.annotate({ description: "Result for this check" });
+        const program = Program.make("desk").pipe(Program.inputs(documented, () => Effect.void));
+        const wake = Stream.empty.pipe(program(), Stream.runDrain);
+        expectTypeOf<Effect.Services<typeof wake>>().toEqualTypeOf<
+          Journal | typeof made.Receiver.Identifier
+        >();
+        yield* wake.pipe(
+          Effect.provide(on(opened)),
+          Effect.provideService(made.Receiver, made.service),
+        );
+        expect(record.attempts).toEqual(Array(2).fill(at(record.attempts, 0)));
+        expect(record.steps).toHaveLength(1);
+      }),
+    ),
+  check,
+);
 
 it.effect.prop(
   "D7 property: declarations are local and required, and bad parameters stop the use before outside work",

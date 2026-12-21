@@ -48,6 +48,33 @@ const types = (
       yield* Effect.void;
     }),
   );
+  const described = Check.answer.annotate({ description: "Result for this check" });
+  const twice = described.pipe(Schema.annotate({ title: "Result" }));
+  const union = Schema.Union([Ask, Schema.Union([twice, Other.answer])]).annotate({
+    title: "Inbox",
+  });
+  const annotated = Program.make("annotated").pipe(Program.inputs(twice, () => Effect.void));
+  const grouped = Program.make("grouped").pipe(Program.inputs(union, () => Effect.void));
+  const encoded = Program.make("encoded").pipe(
+    Program.inputs(Schema.toCodecJson(union), () => Effect.void),
+  );
+  const composed = Program.make("composed").pipe(
+    Program.inputs(Schema.Unknown.pipe(Schema.decodeTo(described)), () => Effect.void),
+  );
+  const discarded = Program.make("discarded").pipe(
+    Program.inputs(described.pipe(Schema.decodeTo(Schema.Unknown)), () => Effect.void),
+  );
+  const ordinary = Stream.empty.pipe(discarded());
+  expectTypeOf<Stream.Services<typeof ordinary>>().toEqualTypeOf<Journal>();
+  expectTypeOf(twice).toMatchTypeOf<Schema.Codec<Answer, unknown>>();
+  const afterTwo = Stream.empty.pipe(annotated());
+  const inUnion = Stream.empty.pipe(grouped());
+  const asJson = Stream.empty.pipe(encoded());
+  const decoded = Stream.empty.pipe(composed());
+  expectTypeOf<Stream.Services<typeof afterTwo>>().toEqualTypeOf<Journal | Checks>();
+  expectTypeOf<Stream.Services<typeof inUnion>>().toEqualTypeOf<Journal | Checks>();
+  expectTypeOf<Stream.Services<typeof asJson>>().toEqualTypeOf<Journal | Checks>();
+  expectTypeOf<Stream.Services<typeof decoded>>().toEqualTypeOf<Journal | Checks>();
   const alone = Stream.empty.pipe(only());
   const joined = Stream.empty.pipe(nested());
   expectTypeOf<Stream.Services<typeof alone>>().toEqualTypeOf<Journal | Checks>();
