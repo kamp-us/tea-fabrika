@@ -868,3 +868,24 @@ it.effect(
       });
     }).pipe(Effect.scoped),
 );
+
+it.effect.prop(
+  "D3 property: the host writes the confirmed request before the local answer dies",
+  { n: between(1, 999) },
+  ({ n }) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const w = yield* world({ settings: SETTINGS });
+        const name = "p:0";
+        const id = "press-" + n;
+        yield* w.start(PLACE, { ...counterCall(name), program: "delayed" });
+        yield* Effect.orDie(w.append(name, Add.make({ n }), id));
+        yield* w.deliver();
+        expect((yield* w.facts(name)).filter((fact) => fact._tag === "exited")).toHaveLength(1);
+        const entries = yield* w.entries(streamOf(name));
+        expect(entries.map((entry) => entry.id)).toEqual([idOf(id)]);
+        expect(entries[0]?.body).toEqual({ _tag: "shown", answers: [id], value: n });
+      }),
+    ),
+  check(10),
+);
