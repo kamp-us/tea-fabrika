@@ -129,8 +129,10 @@
         "kalfa-codehost",
         "kalfa-config",
         "kalfa-github",
+        "kalfa-identity",
         "kalfa-ledger",
         "kalfa-permissions",
+        "kalfa-program",
         "kalfa-quality",
         "kalfa-secrets",
         "kalfa-telemetry"

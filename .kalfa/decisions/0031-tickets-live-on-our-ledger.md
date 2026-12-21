@@ -1,3 +1,6 @@
 # Tickets live on our ledger
 
-A ticket is a stream of facts on fabrika's own ledger, and the tracker is a program that reads and writes them. Only members of the ledger can file or edit one, so agents only read text a member wrote: that is our guard against prompt injection.
+The project Ledger keeps each ticket's facts in order. Tracker owns the rules for changing a ticket.
+Small [programs in the Fabrika pack](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7864097813)
+use those rules to read and change tickets. Only permitted members may file or edit one, so agents read
+member text even while sync is down.
