@@ -114,7 +114,7 @@ const seeded = (
   });
 
 /** A commit a memory store holds, as a test reads it back. */
-export const heldIn = (store: MemoryRepository.Store, id: CommitId): Option.Option<Held> =>
+const heldIn = (store: MemoryRepository.Store, id: CommitId): Option.Option<Held> =>
   Option.flatMap(Option.fromNullishOr(store.commits.get(id)), (commit) =>
     Option.map(Option.fromNullishOr(store.trees.get(commit.tree)), (entries) => ({
       parents: commit.parents,
@@ -133,7 +133,7 @@ export const heldIn = (store: MemoryRepository.Store, id: CommitId): Option.Opti
 // ---------------------------------------------------------------------------------------------------------
 
 /** A pause armed for the next `readRefs`: it answers, says so on `paused`, and waits for `resume`. */
-export interface Pause {
+interface Pause {
   readonly paused: Deferred.Deferred<void>;
   readonly resume: Deferred.Deferred<void>;
 }
@@ -142,7 +142,7 @@ export interface Pause {
  * What the next calls meet: a trouble of the repositories, a pause after the next ref read, whether each repository call first lets other
  * fibers run, and whether every write of the database throws.
  */
-export interface Hooks {
+interface Hooks {
   readonly trouble: Option.Option<Trouble>;
   readonly pause: Option.Option<Pause>;
   readonly turns: boolean;
@@ -234,7 +234,7 @@ const watched = (
 // ---------------------------------------------------------------------------------------------------------
 
 /** One repository of a world: the service the host gets, and its store, which a test reads and changes as a person's Git would. */
-export interface WorldRepository {
+interface WorldRepository {
   readonly repository: Repository.Repository["Service"];
   readonly store: MemoryRepository.MemoryStore["Service"];
 }
@@ -295,7 +295,7 @@ export const world = (seed: Seed): Layer.Layer<World> =>
   ).pipe(Layer.provide(Digest.layerWebCrypto));
 
 /** The repository of a world at a path; a law asks only for the ones it seeded. */
-export const repositoryOf = (
+const repositoryOf = (
   held: World["Service"],
   repository: RepositoryPath,
 ): WorldRepository => {
@@ -427,7 +427,7 @@ export const setRefs = (id: ChangeRequest.ChangeRequestId) =>
   );
 
 /** The three tables, every row as stored, in a fixed order. */
-export const allRows = World.use((held) =>
+const allRows = World.use((held) =>
   Effect.sync(() => ({
     changes: held.db
       .prepare("SELECT repository, number, row FROM changes ORDER BY repository, number")

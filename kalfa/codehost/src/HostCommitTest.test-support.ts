@@ -53,7 +53,7 @@ export interface CommitSubject<R> {
 }
 
 /** A kind of trouble a subject can make its next commit writes meet. */
-export type TroubleKind = Trouble["_tag"];
+type TroubleKind = Trouble["_tag"];
 
 export interface CommitSuiteOptions {
   /** How many drawn scenes each law checks. */

@@ -70,7 +70,7 @@ export interface PostCheckSubject<R> {
 export const POST_CHECK_LAWS = ["PC1", "PC2", "PC3", "PC4", "PC5", "PC7"] as const;
 
 /** A kind of trouble a subject can make its next posts meet. */
-export type PostCheckTroubleKind = PostCheckTrouble["_tag"];
+type PostCheckTroubleKind = PostCheckTrouble["_tag"];
 
 export interface PostCheckSuiteOptions extends SuiteOptions {
   /**

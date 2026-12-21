@@ -3,7 +3,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import type { CommitId } from "@kalfa/git/CommitId";
 import * as Ref from "@kalfa/git/Ref";
-import { runsFor } from "@kalfa/quality/vitest";
 import { Deferred, Effect, Fiber, Option, Predicate, Result } from "effect";
 
 import * as ChangeRequest from "../ChangeRequest.ts";
@@ -51,7 +50,8 @@ import {
   world as worldOf,
 } from "./LocalHost.test-support.ts";
 
-const runs = runsFor({ fast: 10, full: 100 });
+// As many drawn scenes as every other suite of this package: its tests read no depth setting.
+const runs = 100;
 const run = { arbitrary: { runs, seed: SEED }, timeout: 120_000 };
 const settings = withMost(1000);
 
@@ -70,7 +70,7 @@ hostCommits(
     trouble: (trouble) => World.use((held) => held.hook({ trouble })),
   },
   {
-    runs: runsFor({ fast: 10, full: 100 }),
+    runs,
     timeout: 120_000,
     // The local host never refuses a commit for a reason of its own.
     troubles: ["HostUnavailable", "HostUnreadable", "Unclear"],
@@ -107,7 +107,7 @@ postChecks(
     ],
   },
   {
-    runs: runsFor({ fast: 10, full: 100 }),
+    runs,
     timeout: 120_000,
     // A post is one SQLite transaction, all or nothing, and the host never refuses one for a reason of its own.
     troubles: ["HostUnavailable"],

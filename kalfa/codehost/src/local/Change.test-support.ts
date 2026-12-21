@@ -35,11 +35,11 @@ const TRICKY = ['"', "\\", "\n", "\t", "\0", "'"];
 export const EDITS = ["new file", "replace", "settings"] as const;
 
 /** The moves of a schedule (d): a host commit, a person's move to a known commit, a delete, a read, and a read paused between its two reads. */
-export const MOVES = ["commit", "outside", "delete", "read", "stale"] as const;
+const MOVES = ["commit", "outside", "delete", "read", "stale"] as const;
 
-export type Move = (typeof MOVES)[number];
+type Move = (typeof MOVES)[number];
 
-export interface ChangeScene {
+interface ChangeScene {
   readonly parts: readonly [string, string];
   readonly branch: string;
   readonly nested: boolean;
