@@ -11,7 +11,7 @@ it.effect(
     Effect.gen(function* () {
       const core = ["program", "process", "message", "identity"];
       expect(kernel.kalfa.uses.toSorted()).toEqual(core.toSorted());
-      expect(os.kalfa.uses.toSorted()).toEqual([...core, "ledger"].toSorted());
+      expect(os.kalfa.uses.toSorted()).toEqual([...core, "ledger", "task"].toSorted());
       expect(os.dependencies).toHaveProperty("@kalfa/kernel", "workspace:*");
       for (const [name, group] of Object.entries(kernel)) {
         if (name.toLowerCase().endsWith("dependencies"))

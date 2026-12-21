@@ -213,9 +213,10 @@ export const deliveryOf = (entry: Entry, options?: { readonly inbox: true }) =>
  */
 export const readerOn =
   (ledger: RemoteLedger["Service"], settings: Settings): Inputs =>
-  (name, mailbox, since) => {
+  (name, mailbox, since, resume) => {
     const stream = inboxOf(name);
     let cursor = Revision.make(0);
+    let initialized = false;
     let found: Entry | undefined;
 
     /** A failed read or wait: `BadRow` fails the input; any other is reported, and the reader goes on after `recheck`. */
@@ -251,6 +252,10 @@ export const readerOn =
     /** The next entry to hand out: one found before, else one read now, else one read after a wake or a recheck. */
     const next: Effect.Effect<Entry, ProgramUnavailable> = Effect.gen(function* () {
       const first = Option.getOrUndefined(yield* since);
+      if (!initialized && resume !== undefined) {
+        cursor = Revision.make(resume());
+        initialized = true;
+      }
 
       for (;;) {
         if (found !== undefined) {
@@ -302,7 +307,7 @@ export const readerOn =
           found = undefined;
           cursor = entry.revision;
 
-          return [deliveryOf(entry)] as const;
+          return [deliveryOf(entry, resume === undefined ? undefined : { inbox: true })] as const;
         }
       }
     });

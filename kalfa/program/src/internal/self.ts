@@ -1,6 +1,11 @@
 import { Context, Effect, type Tracer } from "effect";
 
-import type { Defect, Pid } from "./schemas.ts";
+import type { Defect, Id, Pid } from "./schemas.ts";
+
+/** The registration behind the current life, shared by a deferred use and its retries. */
+export const Recipient = Context.Reference<Id | undefined>("@kalfa/program/Recipient", {
+  defaultValue: () => undefined,
+});
 
 /** The process a step belongs to: its process name, or its program's name in a raw run call, and this life's pid. */
 export interface Self {
@@ -35,6 +40,7 @@ export interface Hooks {
   /** A life begins with this pid, before it boots: a step it runs again at boot already calls as this pid. */
   readonly begin: (pid: Pid) => Effect.Effect<void>;
   /** A life booted, its init or its step run again included, and takes its first message next. */
+  readonly resume?: ((revision: number) => void) | undefined;
   readonly stopping?: () => boolean;
   readonly ready: (pid: Pid) => Effect.Effect<void>;
   /**
