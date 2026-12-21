@@ -1,13 +1,14 @@
 import { Cause, Effect, Exit, Option, Schema, SchemaAST, Tracer } from "effect";
 
 import type { Requested } from "./machine.ts";
+import type { Parts } from "./parts.ts";
 import type { Key } from "./tool.ts";
 
 export const TokenId = Schema.String.check(Schema.isUUID(4)).pipe(
   Schema.brand("@kalfa/program/TokenId"),
 );
 export const Ticket = Schema.Struct({ tool: Schema.String, id: TokenId });
-export const Reply = Schema.TaggedStruct("tool_answer", {
+const Reply = Schema.TaggedStruct("tool_answer", {
   token: Ticket,
   result: Schema.Struct({ _tag: Schema.Literals(["success", "failure"]) }),
 });
@@ -21,14 +22,17 @@ export interface AnswerSchema<A, R> extends Schema.Codec<A, unknown> {
 }
 
 /** Follow input union members and the decoded side of schema wrappers, as definitionsOf does at boot. */
-export type RetryServices<M> = M extends { readonly [services]: infer R }
-  ? R
+type Answers<M> = M extends { readonly [services]: infer R; readonly Type: infer A }
+  ? { readonly services: R; readonly message: A }
   : M extends
         | { readonly members: ReadonlyArray<infer A> }
         | { readonly schema: infer A }
         | { readonly to: infer A }
-    ? RetryServices<A>
+    ? Answers<A>
     : never;
+
+export type RetryServices<M> = Answers<M>["services"];
+export type ListedAnswers<M> = Answers<M>["message"];
 
 /** The declaration behind an answer schema. Its public types connect execute with the parameters and token. */
 export interface Definition {
@@ -59,31 +63,64 @@ export const bind = (
   return bound;
 };
 
-export type Definitions = ReadonlyMap<string, Definition>;
+interface Binding {
+  readonly tool: Definition;
+  /** The input name on a declaration. A callable takes the answer itself. */
+  readonly input: string | undefined;
+}
+
+export type Definitions = ReadonlyMap<string, Binding>;
 const known = new WeakMap<SchemaAST.AST, Definitions>();
 
-/** Resolve just the program's own answers, including members of nested input unions. */
-export const definitionsOf = (input: Schema.Top | undefined): Definitions => {
+/** Look up each original payload schema before a named case wraps it in data. */
+export const definitionsOf = ({ input, inputFields }: Parts): Definitions => {
   if (input === undefined) return new Map();
   const cached = known.get(input.ast);
   if (cached !== undefined) return cached;
-  const found = new Map<string, Definition>();
-  const visit = (ast: SchemaAST.AST): void => {
+  const found = new Map<string, Binding>();
+  const visit = (ast: SchemaAST.AST, name: string | undefined): void => {
     if (SchemaAST.isUnion(ast)) {
-      ast.types.forEach(visit);
+      for (const member of ast.types) visit(member, name);
       return;
     }
     const key = identity(ast);
     const tool = key === undefined ? undefined : bindings.get(key);
     if (tool === undefined) return;
     const other = found.get(tool.name);
-    if (other !== undefined && other !== tool)
+    if (other !== undefined && (other.tool !== tool || other.input !== name))
       throw new Error("two deferred tools are named " + tool.name);
-    found.set(tool.name, tool);
+    found.set(tool.name, { tool, input: name });
   };
-  visit(input.ast);
+  if (inputFields === undefined) visit(input.ast, undefined);
+  else for (const [name, schema] of Object.entries(inputFields)) visit(schema.ast, name);
   known.set(input.ast, found);
   return found;
+};
+
+const Named = Schema.Struct({ _tag: Schema.String, data: Reply });
+
+/** An ordinary input may carry the very same data as a deferred answer. */
+export const replyOf = (definitions: Definitions, json: Schema.Json) => {
+  if (definitions.size === 0) return undefined;
+  if (Schema.is(Reply)(json)) {
+    const binding = definitions.get(json.token.tool);
+    if (binding !== undefined && binding.input === undefined)
+      return { payload: json, tool: binding.tool };
+  }
+  if (!Schema.is(Named)(json)) return undefined;
+  const binding = definitions.get(json.data.token.tool);
+  return binding?.input === json._tag ? { payload: json.data, tool: binding.tool } : undefined;
+};
+
+/** A locally listed failure enters through the same input as an outside answer. */
+export const failureOf = (
+  definitions: Definitions,
+  token: typeof Ticket.Type,
+  error: Schema.Json,
+) => {
+  const data = { _tag: "tool_answer", token, result: { _tag: "failure", error } };
+  const name = definitions.get(token.tool)?.input;
+  return name === undefined ? data : { _tag: name, data };
 };
 
 /** Decode first so boot can validate every pending request before calling any outside service. */

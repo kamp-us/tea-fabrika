@@ -1,6 +1,6 @@
 import { type Effect, type Result, Schema } from "effect";
 
-import type { InvalidProgram } from "./declaration.ts";
+import type { Fields, InvalidProgram } from "./declaration.ts";
 import type { Start } from "./process.ts";
 import type { Body, Message } from "./step.ts";
 import type { Policy } from "./supervise.ts";
@@ -12,6 +12,8 @@ export interface Parts {
   readonly args: Schema.Top | undefined;
   /** The schema of the messages, kept so a message is saved in its JSON form. A program with no inputs has none. */
   readonly input: Schema.Top | undefined;
+  /** Original payload schemas for named inputs, before the host wraps each in a tagged message. */
+  readonly inputFields?: Fields;
   readonly init: ((given: object) => Effect.Effect<unknown, unknown, unknown>) | undefined;
   readonly step: Body | undefined;
   readonly output: ((given: object) => Effect.Effect<unknown, unknown, unknown>) | undefined;

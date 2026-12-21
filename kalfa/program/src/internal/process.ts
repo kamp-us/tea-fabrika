@@ -17,7 +17,7 @@ import { SecureRandom } from "effect/crypto";
 import { Journal, type Opened } from "../Journal.ts";
 import type { HasInit } from "../Program.ts";
 import { DeliveryId, type Metadata, Step } from "../Step.ts";
-import { prepare, definitionsOf, Reply } from "./deferred.ts";
+import { prepare, definitionsOf, failureOf, replyOf } from "./deferred.ts";
 import { type Encoded, isDelivery, isEncoded, mint } from "./delivery.ts";
 import { type Feed, feedOf } from "./feed.ts";
 import { lifeOn, storeFor } from "./journal.ts";
@@ -231,7 +231,7 @@ export const bootLife = (
     const names = new Names(parts.name);
     const life = lifeOn(opened);
     const extras = given(options.args, options.hasArgs);
-    const definitions = definitionsOf(parts.input);
+    const definitions = definitionsOf(parts);
     const messages = messagesOf(parts);
     type Command = ReturnType<typeof Handoff>;
     const waiting = new Map<string, { cmd: Command; answerTo: number }>();
@@ -521,11 +521,10 @@ export const bootLife = (
     /** Admission settles exactly the command this life saw. The message supplies neither the
      * internal delivery number nor the span of the step that requested the work. */
     const admit = Effect.fnUntraced(function* (message: Input) {
-      const json = message.message;
-      const reply = Schema.is(Reply)(json) && definitions.has(json.token.tool) ? json : undefined;
-      const matching = reply === undefined ? undefined : waiting.get(reply.token.id);
+      const reply = replyOf(definitions, message.message);
+      const matching = reply === undefined ? undefined : waiting.get(reply.payload.token.id);
       if (reply !== undefined) {
-        if (matching === undefined || matching.cmd.request.tool !== reply.token.tool) {
+        if (matching === undefined || matching.cmd.request.tool !== reply.payload.token.tool) {
           if (message.inbox !== undefined) {
             yield* live
               .dispatch(Ignored.make({ inbox: message.inbox }))
@@ -533,10 +532,9 @@ export const bootLife = (
           }
           return [];
         }
-        const tool = definitions.get(reply.token.tool);
-        if (tool === undefined)
-          return yield* Effect.die(new Error("missing deferred tool " + reply.token.tool));
-        yield* Schema.decodeUnknownEffect(Schema.toCodecJson(tool.answer))(json).pipe(Effect.orDie);
+        yield* Schema.decodeUnknownEffect(Schema.toCodecJson(reply.tool.answer))(
+          reply.payload,
+        ).pipe(Effect.orDie);
       }
       handed.set(message.id, message.metadata);
       const sent =
@@ -592,7 +590,7 @@ export const bootLife = (
     const prepareRetries = Effect.gen(function* () {
       for (const { cmd } of waiting.values()) {
         const { request } = cmd;
-        const tool = definitions.get(request.tool);
+        const tool = definitions.get(request.tool)?.tool;
         if (tool === undefined || request.token.tool !== tool.name) {
           return yield* Effect.die(new Error("missing deferred tool " + request.tool));
         }
@@ -616,11 +614,7 @@ export const bootLife = (
           const next = local.shift();
           if (next !== undefined) {
             const token = next.cmd.request.token;
-            const json = {
-              _tag: "tool_answer",
-              token,
-              result: { _tag: "failure", error: next.failure },
-            };
+            const json = failureOf(definitions, token, next.failure);
             const decoded = yield* messages.read(json).pipe(Effect.orDie);
             const message = yield* messages.save(decoded).pipe(Effect.orDie);
             const input = yield* arrival(parts.name, message, "answer:" + token.id, {});

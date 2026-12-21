@@ -36,7 +36,6 @@ import {
   hasDeclarationFields,
   type InvalidProgram,
   type MatchingNeeds,
-  type Needs,
   type Options,
 } from "./internal/declaration.ts";
 import type { RetryServices } from "./internal/deferred.ts";
@@ -47,6 +46,7 @@ import {
   type InputsOf,
   type OutputsOf,
   partsFrom,
+  type BoundServices,
   type Setup,
   type SetupServices,
   type StepErrors,
@@ -269,7 +269,7 @@ export const bind: <const D extends Declaration, const S extends Setup<D>>(entry
       InputsOf<D>,
       OutputsOf<D>,
       StepErrors<S>,
-      Needs<D>,
+      BoundServices<D>,
       HasInit<InitErrors<S> | InvalidProgram>
     >
   >,

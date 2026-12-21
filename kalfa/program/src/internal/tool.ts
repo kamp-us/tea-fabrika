@@ -233,7 +233,7 @@ export const handOff = (tool: Definition, params: unknown) =>
       const uses = usesIn(context);
       if (uses === undefined)
         return yield* Effect.die(new Error("tool " + tool.name + " was used outside a step"));
-      if (uses.definitions.get(tool.name) !== tool)
+      if (uses.definitions.get(tool.name)?.tool !== tool)
         return yield* Effect.die(new Error("unlisted deferred tool " + tool.name));
       const { n, part } = uses.take(2);
       const saved = uses.saved.find((one) => one.use === n && one._tag !== "returned");
