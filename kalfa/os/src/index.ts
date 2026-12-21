@@ -34,8 +34,10 @@ export class Host extends Context.Service<
   static readonly layer = (
     { project, room, caller }: Installation,
     processes: Layer.Layer<Process> = Process.layerMemory(),
-  ) =>
-    Layer.effect(
+  ) => {
+    // Capture the same command identity as the door before any request can wait on a check.
+    const principal = [project, room, caller?.key, caller?.actsFor];
+    return Layer.effect(
       Host,
       Effect.gen(function* () {
         const door = yield* Door;
@@ -59,7 +61,7 @@ export class Host extends Context.Service<
           whereis: registry.whereis,
           start: Effect.fn("os.start")(function* (input) {
             const checked = yield* target(input);
-            // A tool key identifies one use under root. Bind it to this child as well since two names can arrive under the same delivery id.
+            // The registry sees root as the caller. Only an exact retry may reuse its answer.
             const bound = Process.of({
               ...registry,
               startChild: (child, call) => {
@@ -67,7 +69,7 @@ export class Host extends Context.Service<
                   return Effect.die(new Error("root asked for a different child"));
                 return registry.startChild(child, {
                   ...call,
-                  id: JSON.stringify([checked.name, call.id]),
+                  id: JSON.stringify([...principal, checked.name, call.id]),
                 });
               },
             });
@@ -91,4 +93,5 @@ export class Host extends Context.Service<
         Layer.mergeAll(Access.layer(project, caller), JournalLedger.layer(), processes),
       ),
     );
+  };
 }
