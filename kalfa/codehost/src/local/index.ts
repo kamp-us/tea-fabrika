@@ -11,8 +11,9 @@
  * change's source branch, after an open, and on every read of a change request or its patch sets, so a branch moved with plain Git
  * becomes a patch set at the next read.
  */
+import { Setting, type SettingGroup } from "@kalfa/config";
 import type { Repository } from "@kalfa/git/Repository";
-import { type Array as Arr, Context, Effect, Layer, type Option } from "effect";
+import { type Array as Arr, Context, Effect, Layer, type Option, Schema } from "effect";
 
 import type * as ChangeRequest from "../ChangeRequest.ts";
 import * as CodeHost from "../CodeHost.ts";
@@ -35,6 +36,17 @@ import * as Store from "./Store.ts";
 import { writes } from "./Writes.ts";
 
 export { PatchSet, PatchSetNumber } from "./PatchSet.ts";
+
+/**
+ * How long a watch over the local host waits before it reads again: one second unless set, since a read of the SQLite file is cheap. A
+ * read of a change request catches up first, so a branch moved with plain Git reaches a watcher within one interval.
+ *
+ * @category settings
+ */
+export const pollInterval = Setting.make("codehost.local.poll-interval", Setting.DurationText).pipe(
+  Setting.withDefault(Setting.DurationText.make("1 second")),
+  Setting.withDescription("How long a watch over the local host waits before it reads again."),
+);
 
 /**
  * A synchronous SQLite the app owns: `@kalfa/ledger/sqlite`'s `fromNodeSqlite` fits it. `transaction` runs its body in one
@@ -62,7 +74,9 @@ export interface Options {
   readonly repositories: ReadonlyMap<RepositoryPath, Repository["Service"]>;
   /** The account every write of this layer is made as: the author of what it opens and of each commit it makes. */
   readonly writer: HostAccount;
-  readonly settings: Settings.Values;
+  /** The core's values and `pollInterval`, the value an app's group gives for this entry point's `pollInterval` setting. */
+  readonly settings: Settings.Values &
+    Pick<SettingGroup.Values<readonly [typeof pollInterval]>, "pollInterval">;
 }
 
 /**
@@ -126,7 +140,12 @@ export const layer = (
       const write = writes(held);
       const read = reads(held);
 
-      return Context.make(CodeHost.CodeHost, CodeHost.make(read.reads, options.settings)).pipe(
+      const every = Schema.decodeSync(Schema.DurationFromString)(options.settings.pollInterval);
+
+      return Context.make(
+        CodeHost.CodeHost,
+        CodeHost.make(read.reads, options.settings, CodeHost.Watching.Polled(every)),
+      ).pipe(
         Context.add(CodeHost.CommitWriter, writerOf("commit", write.commit)),
         Context.add(CodeHost.OpenWriter, writerOf("open", write.open)),
         Context.add(CodeHost.PostCheckWriter, writerOf("postCheck", write.postCheck)),

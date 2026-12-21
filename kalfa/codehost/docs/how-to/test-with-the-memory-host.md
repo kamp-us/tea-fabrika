@@ -138,8 +138,9 @@ yield * MemoryHost.update((host) => Result.succeed(MemoryHost.trouble(host, "com
 
 ## Watch a read change
 
-`MemoryHost.watch(read)` is a stream: the current answer first, then each different answer, until you stop reading or a
-read fails. Use it in a test that waits for a change. It runs only on the memory host.
+`CodeHost.watch(read)` is a stream: the current answer first, then each different answer, until you stop reading or a
+read fails. On the memory host each change through its controls reaches it at once. `MemoryHost.watch(read)` is the
+same watch, for a test that holds `MemoryHost` but not `CodeHost`. See [How to watch a read](watch-a-read.md).
 
 ## Keep it out of product code
 
