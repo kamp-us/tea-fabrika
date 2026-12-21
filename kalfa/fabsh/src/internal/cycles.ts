@@ -11,6 +11,7 @@ export interface Allowance {
   readonly refill?: string;
   readonly finalRefill: boolean;
   readonly survivingRefills?: number;
+  readonly occurrences?: number;
   readonly count: number;
   readonly remaining: number;
   readonly automatic: boolean;
@@ -43,8 +44,14 @@ function finiteAllowances(caps: readonly Allowance[], edges: readonly Hop[]) {
               cap.finalRefill ? 1 : Infinity,
               bounds.get(cap.refill) ?? Infinity,
             );
-      if (times === Infinity) continue;
-      const total = cap.remaining + times * cap.count;
+      // A self-refill restores the cap before each selection, even at
+      // saved zero. Each such turn spends one unit and discards the rest.
+      const occurrences = cap.occurrences ?? Infinity;
+      const total =
+        cap.source === cap.refill
+          ? occurrences
+          : Math.min(occurrences, cap.remaining + times * cap.count);
+      if (total === Infinity) continue;
       const prior = totals.get(cap);
       if (prior !== undefined && prior <= total) continue;
       changed = true;

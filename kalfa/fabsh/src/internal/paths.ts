@@ -291,14 +291,17 @@ function propagate(limits: Surviving, endings: Endings, restart?: Restart) {
   return surviving;
 }
 
+const singleUse = (route: Route) =>
+  route.event === "ended" || Schema.resolveAnnotations(route.schema)?.final === true;
+
 // Only counters with the same refill have to start over together.
 function lifetime(route: Route, endings: Endings, surviving: ReturnType<typeof survivingRefills>) {
   if (unreachable(route)) return;
-  const { event, limit, otherwise } = route;
+  const { limit, otherwise } = route;
   const own = refillKey(route);
   const trigger = keyOf(route);
   const shared = endings.get(trigger)?.get(own) ?? [];
-  const once = event === "ended" || Schema.resolveAnnotations(route.schema)?.final === true;
+  const once = singleUse(route);
   // The earliest possible match in either interval is enough. Later
   // matches cannot outlive an ending forced on or before the first one.
   let status: "last" | undefined;
@@ -315,6 +318,26 @@ function lifetime(route: Route, endings: Endings, surviving: ReturnType<typeof s
     status = "last";
   }
   return status;
+}
+
+// A matching line can fire once per occurrence, including the one
+// that ends this owner. A final source event itself can occur only once.
+function occurrencesOf(route: Route, endings: Endings, surviving: Surviving) {
+  if (singleUse(route)) return 1;
+  const trigger = keyOf(route);
+  const last = latestEnding(trigger, endings, surviving) + 1;
+  const key = refillKey(route);
+  const refills = surviving.get(key);
+  const shared = endings.get(trigger)?.get(key);
+  if (!route.limit || !refills || key === trigger || !shared) return last;
+
+  // An ending reset with the retry can only fire in the last interval.
+  // Each earlier interval contributes at most its surviving selections.
+  const saved = Math.min(route.limit.remaining, firstEnding(shared, false));
+  const fresh = firstEnding(shared, true);
+  const repeated = fresh ? Math.min(route.limit.count, fresh) * refills : 0;
+  const terminal = route.limit.count > fresh ? 1 : 0;
+  return Math.min(last, saved + repeated + terminal);
 }
 
 function activeRoutes(
@@ -336,8 +359,11 @@ function activeRoutes(
   const surviving = survivingRefills(bound, endings);
   return bound.flatMap((route) => {
     const status = lifetime(route, endings, surviving);
+    if (!status) return [];
     const refills = surviving.total.get(refillKey(route)) ?? 0;
-    return status ? [{ route, last: status === "last", refills }] : [];
+    const occurrences =
+      route.limit && !route.otherwise ? occurrencesOf(route, endings, surviving.total) : Infinity;
+    return [{ route, last: status === "last", refills, occurrences }];
   });
 }
 
@@ -397,7 +423,7 @@ function expand(connection: Connection, index: number, hops: Hop[], caps: Allowa
     const saved = counts?.filter((c) => c.path.join("/") === path.join("/"));
     const active = activeRoutes(paths.routes, ids, saved);
     const seen: Route[] = [];
-    for (const { route: r, last, refills } of active) {
+    for (const { route: r, last, refills, occurrences } of active) {
       const earlier = conflict(seen, r);
       if (earlier) clash ??= invalid(r.target.range, [earlier.target.range]);
       seen.push(r);
@@ -409,9 +435,6 @@ function expand(connection: Connection, index: number, hops: Hop[], caps: Allowa
         : event(key, "event" in target ? target.event.text : "");
       const refill = limit?.refill;
       const sourceOfRefill = refill && origin(refill.source, refill.event);
-      // The send is still saved and dispatched. Its reply cannot be
-      // heard by an owner that ended while dispatching it.
-      if (r.send && last) continue;
       let allowance: Allowance | undefined;
       if (limit && !otherwise) {
         const fallback = paths.routes.find((f) => f.line === line && f.otherwise)!;
@@ -422,6 +445,7 @@ function expand(connection: Connection, index: number, hops: Hop[], caps: Allowa
           range: r.range,
           ...(sourceOfRefill ? { refill: sourceOfRefill } : {}),
           finalRefill: refill?.final ?? false,
+          ...(Number.isFinite(occurrences) ? { occurrences } : {}),
           ...(Number.isFinite(refills) ? { survivingRefills: refills } : {}),
           count: limit.count,
           remaining: limit.remaining,
@@ -430,6 +454,8 @@ function expand(connection: Connection, index: number, hops: Hop[], caps: Allowa
         };
         caps.push(allowance);
       }
+      // Count a send on the last turn, but its owner cannot hear the reply.
+      if (r.send && last) continue;
       hops.push({
         owner: key,
         from,
