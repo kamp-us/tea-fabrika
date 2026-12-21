@@ -1,7 +1,7 @@
 // L2 (ticket 3660): oxlint's configs sit where its nearest-config lookup needs them. Every package under fabrika/ that
 // has a tracked .tsx, and only such a package, has an .oxlintrc.json that extends the root config and the shared React
 // file and repeats the root's skip list, which oxlint reads only from the nearest config; it holds nothing else.
-// X1 (ticket 2667) and O6 (ticket 3802) restrict imports that code-graph cannot see. Each rule lives in the package
+// X1 (ticket 2667), O6 (ticket 3802) and B1 (ticket 2168) restrict imports that code-graph cannot see. Each rule lives in the package
 // it guards (decision 2563). The root extends the shared baseline, skips no part of frozen/, and
 // names no package. No oxlint rule reads a config file, so this law reads them: every tracked .tsx under fabrika/ and
 // every tracked .oxlintrc.json.
@@ -31,8 +31,9 @@ const decode = Schema.decodeUnknownSync(Config);
 
 const root = resolve(import.meta.dirname, "../../../../..");
 
-/** The two package configs that guard imports. */
+/** The package configs that guard imports. */
 const X1 = "fabrikalfa/app/.oxlintrc.json";
+const B1 = "kalfa/ci/.oxlintrc.json";
 const O6 = "kalfa/os/.oxlintrc.json";
 
 const tracked = (pattern: string) =>
@@ -69,10 +70,10 @@ describe("L2: where oxlint's configs sit", () => {
   const packages = [...new Set(views.map(packageOf))].sort();
   const configs = tracked("*.oxlintrc.json").sort();
 
-  it("scenario: only the packages with a view, X1 or O6 have an oxlint config", () => {
+  it("scenario: only the packages with a view, X1, O6 or B1 have an oxlint config", () => {
     expect(views.length).toBeGreaterThan(0);
     expect(configs).toEqual(
-      [".oxlintrc.json", X1, O6, ...packages.map((p) => `${p}/.oxlintrc.json`)].sort(),
+      [".oxlintrc.json", X1, O6, B1, ...packages.map((p) => `${p}/.oxlintrc.json`)].sort(),
     );
   });
 
@@ -131,38 +132,48 @@ describe("L2: where oxlint's configs sit", () => {
     expect(Object.keys(overrides[0]?.rules ?? {})).toEqual(["no-restricted-imports"]);
   });
 
-  it("scenario: only OS programs have the O6 import restriction", () => {
-    const raw = read(O6);
-    const config = decode(raw);
-    expect(Object.keys(Object(raw)).sort()).toEqual([
-      "$schema",
-      "extends",
-      "ignorePatterns",
-      "overrides",
-    ]);
-    expect(extendsOf(O6, config)).toEqual([".oxlintrc.json"]);
-    expect(config.ignorePatterns).toEqual(decode(read(".oxlintrc.json")).ignorePatterns);
-    expect(join(dirname(O6), config.$schema ?? "")).toBe(
-      "node_modules/oxlint/configuration_schema.json",
-    );
-    expect(config.overrides).toEqual([
-      {
-        files: ["src/programs/**"],
-        rules: {
-          "no-restricted-imports": [
-            "error",
-            {
-              patterns: [
-                {
-                  group: ["**", "!@kalfa/program", "@kalfa/program/**"],
-                  caseSensitive: true,
-                  message: expect.any(String),
-                },
-              ],
-            },
-          ],
+  for (const [file, law, path, group] of [
+    [O6, "O6", "src/programs/**", ["**", "!@kalfa/program", "@kalfa/program/**"]],
+    [
+      B1,
+      "B1",
+      "src/Program.ts",
+      ["**", "!effect", "*/**", "!@kalfa/program", "@kalfa/program/**", "!./index.ts"],
+    ],
+  ] as const) {
+    it(`scenario: only ${path} has the ${law} import restriction in ${file}`, () => {
+      const raw = read(file);
+      const config = decode(raw);
+      expect(Object.keys(Object(raw)).sort()).toEqual([
+        "$schema",
+        "extends",
+        "ignorePatterns",
+        "overrides",
+      ]);
+      expect(extendsOf(file, config)).toEqual([".oxlintrc.json"]);
+      expect(config.ignorePatterns).toEqual(decode(read(".oxlintrc.json")).ignorePatterns);
+      expect(join(dirname(file), config.$schema ?? "")).toBe(
+        "node_modules/oxlint/configuration_schema.json",
+      );
+      expect(config.overrides).toEqual([
+        {
+          files: [path],
+          rules: {
+            "no-restricted-imports": [
+              "error",
+              {
+                patterns: [
+                  {
+                    group,
+                    caseSensitive: true,
+                    message: expect.any(String),
+                  },
+                ],
+              },
+            ],
+          },
         },
-      },
-    ]);
-  });
+      ]);
+    });
+  }
 });
