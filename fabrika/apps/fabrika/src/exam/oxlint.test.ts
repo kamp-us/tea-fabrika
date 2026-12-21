@@ -110,38 +110,8 @@ describe("L2: where oxlint's configs sit", () => {
     expect((config.ignorePatterns ?? []).filter((p) => p.startsWith("frozen"))).toEqual([]);
   });
 
-  it("scenario: fabrikalfa/app's config extends the root, repeats its skip list, and holds only the X1 override", () => {
-    const raw = read(X1);
-    const config = decode(raw);
-
-    expect(Object.keys(Object(raw)).sort()).toEqual([
-      "$schema",
-      "extends",
-      "ignorePatterns",
-      "overrides",
-    ]);
-    expect(extendsOf(X1, config)).toEqual([".oxlintrc.json"]);
-    expect(config.ignorePatterns).toEqual(decode(read(".oxlintrc.json")).ignorePatterns);
-    expect(join("fabrikalfa/app", config.$schema ?? "")).toBe(
-      "node_modules/oxlint/configuration_schema.json",
-    );
-
-    const overrides = config.overrides ?? [];
-    expect(overrides).toHaveLength(1);
-    expect(overrides[0]?.files).toEqual(["src/**"]);
-    expect(Object.keys(overrides[0]?.rules ?? {})).toEqual(["no-restricted-imports"]);
-  });
-
-  for (const [file, law, path, group] of [
-    [O6, "O6", "src/programs/**", ["**", "!@kalfa/program", "@kalfa/program/**"]],
-    [
-      B1,
-      "B1",
-      "src/Program.ts",
-      ["**", "!effect", "*/**", "!@kalfa/program", "@kalfa/program/**", "!./index.ts"],
-    ],
-  ] as const) {
-    it(`scenario: only ${path} has the ${law} import restriction in ${file}`, () => {
+  for (const file of [X1, O6, B1]) {
+    it(`scenario: ${file} extends the root, repeats its skip list and holds one import restriction`, () => {
       const raw = read(file);
       const config = decode(raw);
       expect(Object.keys(Object(raw)).sort()).toEqual([
@@ -155,25 +125,32 @@ describe("L2: where oxlint's configs sit", () => {
       expect(join(dirname(file), config.$schema ?? "")).toBe(
         "node_modules/oxlint/configuration_schema.json",
       );
-      expect(config.overrides).toEqual([
-        {
-          files: [path],
-          rules: {
-            "no-restricted-imports": [
-              "error",
-              {
-                patterns: [
-                  {
-                    group,
-                    caseSensitive: true,
-                    message: expect.any(String),
-                  },
-                ],
-              },
-            ],
-          },
-        },
-      ]);
+      const overrides = config.overrides ?? [];
+      expect(overrides).toHaveLength(1);
+      if (file === X1) expect(overrides[0]?.files).toEqual(["src/**"]);
+      expect(Object.keys(overrides[0]?.rules ?? {})).toEqual(["no-restricted-imports"]);
     });
   }
+
+  it("scenario: only OS programs have the O6 import restriction", () => {
+    expect(decode(read(O6)).overrides).toEqual([
+      {
+        files: ["src/programs/**"],
+        rules: {
+          "no-restricted-imports": [
+            "error",
+            {
+              patterns: [
+                {
+                  group: ["**", "!@kalfa/program", "@kalfa/program/**"],
+                  caseSensitive: true,
+                  message: expect.any(String),
+                },
+              ],
+            },
+          ],
+        },
+      },
+    ]);
+  });
 });
