@@ -1,6 +1,6 @@
 import { expect, it } from "@effect/vitest";
-import { Recorder } from "@kalfa/quality/vitest";
 import { Effect, Exit } from "effect";
+import { vi } from "vitest";
 
 import { defectMessage, denial, failures, unavailability } from "./Errors.test-support.ts";
 import { Model, Relation, RelationshipStore } from "./index.ts";
@@ -210,10 +210,13 @@ it.effect.prop(
 const withReads = <A>(
   store: RelationshipStore["Service"],
   program: Effect.Effect<A, never, RelationshipStore>,
-) =>
-  Effect.all([program, Recorder.calls(RelationshipStore, "read")]).pipe(
-    Effect.provide(Recorder.layer(RelationshipStore, store)),
+) => {
+  const read = vi.fn(() => store.read);
+  return program.pipe(
+    Effect.provideService(RelationshipStore, { ...store, read: Effect.suspend(read) }),
+    Effect.map((result) => [result, read.mock.calls] as const),
   );
+};
 
 it.effect.prop(
   "X5 every contextual fact must be valid before either call reads the store",
