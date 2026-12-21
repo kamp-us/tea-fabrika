@@ -54,7 +54,7 @@ export const wake = (ledger: Ledger["Service"], after: Revision) =>
     ledger.wait(pauses, after).pipe(Effect.timeoutOption(recheck), checked, Effect.asVoid),
   );
 
-type Wait = Revision | Effect.Effect<void>;
+type Wait = Revision | { wake: Effect.Effect<void> };
 
 /** Keep only the provider, never its decision. A later send can supply a missing
  * standalone door, also when that send itself is refused. */
@@ -63,13 +63,14 @@ export function standaloneDoors() {
   let changed = Deferred.makeUnsafe<void>();
   const bind = (senders: Parameters<typeof authenticate>[3], door: SendDoor["Service"]) => {
     doors.set(canonical(senders), door);
-    Deferred.doneUnsafe(changed, Effect.void);
+    const previous = changed;
     changed = Deferred.makeUnsafe<void>();
+    Deferred.doneUnsafe(previous, Effect.void);
   };
   return {
     bind,
     find: (senders: Parameters<typeof authenticate>[3]) => doors.get(canonical(senders)),
-    wait: () => Effect.andThen(ProcessLedger.parked, Deferred.await(changed)),
+    wait: () => ({ wake: Effect.andThen(ProcessLedger.parked, Deferred.await(changed)) }),
   };
 }
 
@@ -111,7 +112,7 @@ export function guardFor(
     return Result.isSuccess(permission);
   }
   const forJob: ProcessLedger.InstallationGuard["forJob"] = (job, parked) => {
-    const wait = (after: Wait) => (typeof after === "number" ? wake(ledger, after) : after);
+    const wait = (after: Wait) => (typeof after === "number" ? wake(ledger, after) : after.wake);
     // An init has no Step. Its authority comes from the exact saved start, even on a different opener.
     function initial(owner: Job, before = Infinity): Effect.Effect<Program.Metadata | undefined> {
       return ledger
@@ -325,7 +326,7 @@ export function guardFor(
           return Result.succeed({ _tag: "waiting", wake: wake(ledger, after) });
         const permit = metadata && allowed(tx, job, metadata);
         if (!permit) return Result.succeed("denied");
-        if (permit !== true) return Result.succeed({ _tag: "waiting", wake: permit });
+        if (permit !== true) return Result.succeed({ _tag: "waiting", wake: permit.wake });
         return tx.append(stream, key, {
           ...entry,
           metadata: { ...entry.metadata, initiator: metadata },

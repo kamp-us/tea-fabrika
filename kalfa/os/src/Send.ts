@@ -380,12 +380,20 @@ export function commands(
       ) =>
         writer
           .transaction((tx) =>
-            Result.flatMap(authenticate(tx, door, computer, source), (gate) => {
-              if (tx.head(STREAM).revision === 0) rooms?.bindDoor(source, door);
-              return step(tx, gate);
-            }),
+            Result.map(authenticate(tx, door, computer, source), (gate) => ({
+              standalone: tx.head(STREAM).revision === 0,
+              answer: step(tx, gate),
+            })),
           )
-          .pipe(Effect.mapError(unavailable), Effect.flatMap(Effect.fromResult));
+          .pipe(
+            Effect.mapError(unavailable),
+            Effect.flatMap(Effect.fromResult),
+            Effect.flatMap(({ standalone, answer }) => {
+              // A waiting handler may run immediately. Let the SQLite transaction finish first.
+              if (standalone) rooms?.bindDoor(source, door);
+              return Effect.fromResult(answer);
+            }),
+          );
       const to = Schema.is(To)(requested)
         ? requested
         : yield* transact<Destination>((tx) => {
