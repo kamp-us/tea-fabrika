@@ -11,6 +11,8 @@ import type { HttpServerResponse } from "effect/http";
 
 import type * as BotWrite from "./BotWrite.ts";
 import * as ChangeRequest from "./ChangeRequest.ts";
+import * as Comment from "./Comment.ts";
+import * as CommitWrite from "./CommitWrite.ts";
 // @ts-expect-error The key of the grant's proof is not exported: no other module can provide it.
 import type { Checked } from "./Grant.ts"; // oxlint-disable-line no-unused-vars -- the import is the law: it must not compile
 // @ts-expect-error The App's key is not exported: no other module can fetch it, even with a check of its own.
@@ -18,6 +20,7 @@ import type { AppKey } from "./Grant.ts"; // oxlint-disable-line no-unused-vars 
 // @ts-expect-error The permission to fetch the key lives inside Grant.ts, unexported.
 import type { MayFetch } from "./Grant.ts"; // oxlint-disable-line no-unused-vars -- the import is the law: it must not compile
 import * as Grant from "./Grant.ts";
+import type * as HostCommit from "./HostCommit.ts";
 // @ts-expect-error Model.ts holds no permission to fetch a secret: no module outside Grant.ts can check one.
 import type { MayFetch as ModelMayFetch } from "./Model.ts"; // oxlint-disable-line no-unused-vars -- the import is the law: it must not compile
 import type * as Routes from "./Routes.ts";
@@ -86,13 +89,26 @@ it("T1: the grant's proof key cannot be named or filled outside Grant.ts, a prog
 // `write`'s needs then hold a codehost writer and this line fails.
 const botWriteTypes = (
   wanted: ChangeRequest.Wanted,
+  comment: typeof Comment.Wanted.Type,
+  commit: typeof HostCommit.Wanted.Type,
   asking: BotWrite.Asking,
   host: Layer.Layer<
-    CodeHost.CodeHost | CodeHost.OpenWriter | CodeHost.CloseWriter | CodeHost.CloseNoteWriter,
+    | CodeHost.CodeHost
+    | CodeHost.OpenWriter
+    | CodeHost.CloseWriter
+    | CodeHost.CloseNoteWriter
+    | CodeHost.CommentWriter
+    | CodeHost.CommitWriter,
     never,
     GitHub.GitHub
   >,
 ) => {
+  expectTypeOf(Comment.post(comment, asking, [], host)).toEqualTypeOf<
+    Effect.Effect<Comment.Response, never, GitHub.GitHub | RemoteLedger>
+  >();
+  expectTypeOf(CommitWrite.run(commit, asking, [], host)).toEqualTypeOf<
+    Effect.Effect<CommitWrite.Response, never, GitHub.GitHub | RemoteLedger>
+  >();
   // The writer is handed GitHub's host as a layer and asks for no codehost writer of its own: the host is reached only inside `BotWrite.run`,
   // after the start is kept.
   expectTypeOf(ChangeRequest.write(wanted, asking, [], host)).toEqualTypeOf<
@@ -100,6 +116,6 @@ const botWriteTypes = (
   >();
 };
 
-it("L10 type: a change request write needs no codehost writer, so it reaches GitHub only through BotWrite.run", () => {
+it("L10 type: a change request write, an issue comment and a host commit need no codehost writer, so each reaches GitHub only through BotWrite.run", () => {
   expectTypeOf(botWriteTypes).toBeFunction();
 });

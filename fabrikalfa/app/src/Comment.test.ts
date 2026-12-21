@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import { BadRow, type RemoteLedger, StorageFailed, Unreachable } from "@kalfa/ledger";
+import { BadRow, type RemoteLedger, StorageFailed, TooBig, Unreachable } from "@kalfa/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, Cause, Deferred, Effect, Exit, Fiber, Redacted, Schema } from "effect";
 import { HttpClient } from "effect/http";
@@ -20,6 +20,7 @@ import * as World from "./grant-world.test-support.ts";
 import * as Law from "./laws.test-support.ts";
 import { STREAM } from "./Record.ts";
 import * as VariableLaw from "./RepositoryVariable.test-support.ts";
+import * as Target from "./Target.ts";
 
 const runs = { arbitrary: { runs: runsFor({ fast: 8, full: 40 }), seed: Law.SEED } };
 const drawn = {
@@ -173,10 +174,12 @@ const signed = (draw: Example, input: unknown = draw.input) => ({
   body: JSON.stringify(input),
 });
 const write = (draw: Example, setup = world(draw)) => World.send(setup, signed(draw));
-const records = (run: World.Run) => run.entries.filter((entry) => entry.stream === STREAM);
+/** fabrikalfa's own records, in the order kept: the grant's on the records stream and the comment's start and result on its target's. */
+const records = (run: World.Run) =>
+  run.entries.filter((entry) => entry.stream === STREAM || entry.stream.startsWith(Target.PREFIX));
 const tags = (run: World.Run) => records(run).map((entry) => entry.type);
 const routes = (run: World.Run) => run.seen.map((entry) => entry.route);
-const kept = ["Decided", "Decided", "Granted", "CommentWritten"];
+const kept = ["Decided", "Decided", "Granted", "WriteStarted", "CommentWritten"];
 const foot = (run: World.Run) => records(run).at(-1)?.body;
 const noMarks = (run: World.Run, draw: Example) => {
   const jwt = run.seen.flatMap(({ route, token }) =>
@@ -207,10 +210,10 @@ it.effect.prop(
           JSON.parse(run.body);
         expect(replies.map(({ status }) => status)).toEqual([200, 200]);
         const entries = records(run);
-        expect(new Set(entries.map(({ id }) => id)).size).toBe(8);
+        expect(new Set(entries.map(({ id }) => id)).size).toBe(10);
         const asks: Array<string> = [];
         for (const [index, reply] of replies.entries()) {
-          const rows = entries.slice(index * 4, index * 4 + 4);
+          const rows = entries.slice(index * 5, index * 5 + 5);
           expect(JSON.parse(reply.body)).toEqual({ records: rows.map(({ body }) => body) });
           const ask = String(Reflect.get(Object(rows[0]?.body), "ask"));
           asks.push(ask);
@@ -221,21 +224,27 @@ it.effect.prop(
             for: { repository: draw.repository, actions: ["comment"] },
             given: { repository: draw.repository, gives: ["comment"], actions: ["comment"] },
           });
-          expect(rows[3]?.id).toContain("comment-written");
-          expect(rows[3]?.body).toMatchObject({
+          expect(rows[3]?.id).toContain("started-comment");
+          expect(rows[4]?.id).toContain("comment-written");
+          expect(rows[4]?.body).toMatchObject({
             for: draw.input.on,
             result: { _tag: "Posted", link: draw.link },
           });
         }
         expect(new Set(asks).size).toBe(2);
+        // L5: the comment's lookup and post follow its kept start.
         expect(
-          events.filter((event) => ["Granted", "lookup", "post", "CommentWritten"].includes(event)),
+          events.filter((event) =>
+            ["Granted", "WriteStarted", "lookup", "post", "CommentWritten"].includes(event),
+          ),
         ).toEqual([
           "Granted",
+          "WriteStarted",
           "lookup",
           "post",
           "CommentWritten",
           "Granted",
+          "WriteStarted",
           "lookup",
           "post",
           "CommentWritten",
@@ -573,7 +582,7 @@ it.effect.prop(
       );
       expect(replies.map(({ status }) => status)).toEqual([503, 200]);
       expect(attempts).toEqual([attempts[0], attempts[0]]);
-      expect(new Set(records(both).map(({ id }) => id)).size).toBe(7);
+      expect(new Set(records(both).map(({ id }) => id)).size).toBe(9);
       expect(issueOf(records(both).find(({ type }) => type === "CommentWritten")?.body)).toBe(
         draw.number + 1,
       );
@@ -647,6 +656,52 @@ it.effect.prop(
       expect(tags(closed)).toEqual(kept);
       expect(foot(closed)).toMatchObject({ result: { _tag: "Posted", link: draw.link } });
       expect(routes(closed).slice(4)).toEqual([ISSUE_ROUTE, COMMENT_ROUTE, REVOKE_ROUTE]);
+    }),
+  runs,
+);
+
+// L6 of the plan for ticket 3803, for an issue comment. Plant: ignore the start's failure and post anyway (the unreachable class posts); draw
+// a fresh id when retrying the start (the lost reply class keeps two starts and posts twice).
+it.effect.prop(
+  "L6 comments: a comment start that is not kept posts nothing and the ask answers 503; one kept whose reply was lost is sent again under the same id and the comment posts once",
+  drawn,
+  (data) =>
+    Effect.gen(function* () {
+      const draw = example(data);
+      for (const how of ["Unreachable", "TooBig", "LostReply"] as const) {
+        let tries = 0;
+        const run = yield* write(draw, {
+          ...world(draw),
+          mapLedger: (inner) =>
+            Effect.succeed({
+              ...inner,
+              append: (stream, id, value, placement) =>
+                Effect.suspend(() => {
+                  const append = inner.append(stream, id, value, placement);
+                  if (value.type !== "WriteStarted" || (tries++ > 0 && how !== "Unreachable"))
+                    return append;
+                  if (how === "TooBig") return Effect.fail(new TooBig({ limit: 1, bytes: 2 }));
+                  const lost = Effect.fail(
+                    new Unreachable({ cause: Redacted.make(privateMessage) }),
+                  );
+                  return how === "LostReply" ? Effect.andThen(append, lost) : lost;
+                }),
+            } satisfies RemoteLedger["Service"]),
+        });
+        if (how === "LostReply") {
+          expect(run.status, how).toBe(200);
+          expect(
+            routes(run).filter((route) => route === COMMENT_ROUTE),
+            how,
+          ).toHaveLength(1);
+          expect(tags(run), how).toEqual(kept);
+        } else {
+          expect(run.status, how).toBe(503);
+          expect(routes(run).slice(4), how).toEqual([REVOKE_ROUTE]);
+          expect(tags(run), how).toEqual(["Decided", "Decided", "Granted"]);
+        }
+        noMarks(run, draw);
+      }
     }),
   runs,
 );

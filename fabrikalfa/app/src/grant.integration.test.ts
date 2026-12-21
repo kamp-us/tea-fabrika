@@ -239,7 +239,7 @@ const isRecord = (stream: string) =>
 
 const kinds = (entries: typeof Entries.Type) =>
   entries
-    .filter((entry) => entry.stream === "fabrikalfa/records")
+    .filter((entry) => isRecord(entry.stream))
     .map((entry) => [entry.type, (entry.body as { readonly result?: string }).result ?? ""]);
 
 layer(Layer.mergeAll(deployed, FetchHttpClient.layer), {
@@ -379,9 +379,7 @@ layer(Layer.mergeAll(deployed, FetchHttpClient.layer), {
     () =>
       Effect.gen(function* () {
         const before = (yield* seenDetails).length;
-        const kept = (yield* ledgerNow).filter(
-          (entry) => entry.stream === "fabrikalfa/records",
-        ).length;
+        const kept = (yield* ledgerNow).filter((entry) => isRecord(entry.stream)).length;
         const text = "  **こんにちは** ";
         const input = {
           _tag: "CommentOnIssue",
@@ -390,13 +388,12 @@ layer(Layer.mergeAll(deployed, FetchHttpClient.layer), {
         };
         const posted = yield* call("POST", "/grants", input);
         expect(posted.status, posted.body).toBe(200);
-        const entries = (yield* ledgerNow)
-          .filter((entry) => entry.stream === "fabrikalfa/records")
-          .slice(kept);
+        const entries = (yield* ledgerNow).filter((entry) => isRecord(entry.stream)).slice(kept);
         expect(entries.map((entry) => entry.type)).toEqual([
           "Decided",
           "Decided",
           "Granted",
+          "WriteStarted",
           "CommentWritten",
         ]);
         expect(JSON.parse(posted.body)).toEqual({ records: entries.map((entry) => entry.body) });
@@ -433,7 +430,7 @@ layer(Layer.mergeAll(deployed, FetchHttpClient.layer), {
         });
         expect(refused.status, refused.body).toBe(403);
         expect((yield* seenDetails).slice(before)).toEqual(seen);
-        expect(kinds(yield* ledgerNow).slice(kept + 4)).toEqual([["Decided", "refused"]]);
+        expect(kinds(yield* ledgerNow).slice(kept + 5)).toEqual([["Decided", "refused"]]);
       }),
   );
   it.effect("P5 scenario: workerd opens one draft, finds it again, and closes with a note", () =>
@@ -571,9 +568,7 @@ layer(Layer.mergeAll(deployed, FetchHttpClient.layer), {
     () =>
       Effect.gen(function* () {
         const before = (yield* seenDetails).length;
-        const kept = (yield* ledgerNow).filter(
-          (entry) => entry.stream === "fabrikalfa/records",
-        ).length;
+        const kept = (yield* ledgerNow).filter((entry) => isRecord(entry.stream)).length;
         const { branch, parent, next, changes, message } = workerdCommit;
         const written = yield* call("POST", "/grants", {
           _tag: "CommitOnBranch",
@@ -583,13 +578,12 @@ layer(Layer.mergeAll(deployed, FetchHttpClient.layer), {
           message,
         });
         expect(written.status, written.body).toBe(200);
-        const entries = (yield* ledgerNow)
-          .filter((entry) => entry.stream === "fabrikalfa/records")
-          .slice(kept);
+        const entries = (yield* ledgerNow).filter((entry) => isRecord(entry.stream)).slice(kept);
         expect(entries.map((entry) => entry.type)).toEqual([
           "Decided",
           "Decided",
           "Granted",
+          "WriteStarted",
           "CommitWritten",
         ]);
         expect(entries.at(-1)?.body).toMatchObject({
