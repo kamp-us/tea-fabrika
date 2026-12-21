@@ -550,31 +550,43 @@ it.effect.prop(
 );
 
 it.effect.prop(
-  "L6 a late started fact alone cannot authorize recovery after exhaustion",
+  "L6 a late started fact cannot revive exhaustion or a canceled restart",
   draw,
   ({ drawn, n }) =>
     Effect.gen(function* () {
-      const { ledger, name, history, calls, reaches, install } = yield* service(drawn, n);
-      const { open, start } = install(Array(n % 3).fill(0));
-      yield* on(
-        ledger,
-        Effect.gen(function* () {
-          const p = yield* open;
-          yield* start(p);
-          yield* p.send(name, 1, { id: "fault" });
-          yield* reaches("ended", 1);
-        }),
-      );
-      const prior = fields((yield* history).find((e) => e.type === "started")!.body);
-      const pid = Process.Pid.make("late" + n);
-      yield* ledger.append(ProcessLedger.streamOf(name), EntryId.make("started:" + pid), {
-        type: "started",
-        body: { ...prior, pid },
-      });
-      const attempts = calls.length;
-      const reopened = yield* Effect.exit(on(ledger, open));
-      expect(calls).toHaveLength(attempts);
-      expect(Exit.isFailure(reopened)).toBe(true);
+      for (const mode of ["held", "canceled", "legacy"]) {
+        const { ledger, name, history, calls, reaches, install } = yield* service(drawn, n);
+        const initial =
+          mode === "legacy" ? install() : install(mode === "canceled" ? [n] : Array(n % 3).fill(0));
+        const first = yield* on(
+          ledger,
+          Effect.gen(function* () {
+            const p = yield* initial.open;
+            const reply = yield* initial.start(p);
+            yield* p.send(name, 1, { id: "fault" });
+            yield* reaches(mode === "canceled" ? "owed" : "ended", 1);
+            return reply;
+          }),
+        );
+        const prior = fields((yield* history).find((e) => e.type === "started")!.body);
+        let pid = Process.Pid.make("late" + n);
+        if (mode === "canceled") {
+          const exit = fields((yield* history).find((e) => e.type === "exited")!.body);
+          pid = Schema.decodeUnknownSync(Process.Pid)(fields(exit.local!).next);
+          yield* ledger.append(ProcessLedger.streamOf(name), EntryId.make("ended:" + first.pid), {
+            type: "ended",
+            body: { _tag: "ended", pid: first.pid },
+          });
+        }
+        yield* ledger.append(ProcessLedger.streamOf(name), EntryId.make("started:" + pid), {
+          type: "started",
+          body: { ...prior, pid },
+        });
+        const attempts = calls.length;
+        const reopened = yield* Effect.exit(on(ledger, install([0]).open));
+        expect(calls, mode).toHaveLength(attempts);
+        expect(Exit.isFailure(reopened), mode).toBe(true);
+      }
     }).pipe(Effect.scoped),
   check(3),
 );
