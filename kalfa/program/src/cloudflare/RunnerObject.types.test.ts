@@ -114,3 +114,35 @@ it("H7 type: a registered start requires its selection and exactly the program's
   ];
   expectTypeOf(refused).toBeArray();
 });
+
+it("C8 type: a child namespace accepts registered references and keeps the installation's needs", () => {
+  const place = Process.Place.make("worker");
+  const programs = [
+    { program: needing, version: "v" },
+    { program: withArgs, version: "v" },
+  ];
+  const Leaf = RegisteredRunnerObject({ programs, place, ledger, services: () => desk });
+  const runners = () => ({
+    getByName: (_id: string) => ({
+      start: async (_ref: Parameters<InstanceType<typeof Leaf>["start"]>[0]) => ({}),
+    }),
+  });
+  const Parent = RegisteredRunnerObject({ programs, place, ledger, services: () => desk, runners });
+  expectTypeOf<InstanceType<typeof Parent>>().toEqualTypeOf<InstanceType<typeof Leaf>>();
+  const refused = [
+    // @ts-expect-error: adding a namespace cannot satisfy Desk
+    () => RegisteredRunnerObject({ programs, place, ledger, runners }),
+    // @ts-expect-error: a namespace for legacy start payloads cannot run registered children
+    () =>
+      RegisteredRunnerObject({
+        programs,
+        place,
+        ledger,
+        services: () => desk,
+        runners: () => ({ getByName: () => runner }),
+      }),
+    // @ts-expect-error: an installed child still requires its args
+    () => Process.startChild({ program: withArgs, name: Process.Name.make("child") }),
+  ];
+  expectTypeOf(refused).toBeArray();
+});
