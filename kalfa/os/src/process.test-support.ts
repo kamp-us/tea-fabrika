@@ -2,7 +2,8 @@ import { NodeRuntime } from "@effect/platform-node";
 import { Door } from "@kalfa/kernel";
 import { Console, Effect, Schema } from "effect";
 
-import { allowed, delivery, installation, started, target } from "./node.test-support.ts";
+import { SendDoor } from "./index.ts";
+import { isolated, allowed, delivery, installation, started, target } from "./node.test-support.ts";
 import { open } from "./node.ts";
 
 if (import.meta.main) {
@@ -17,5 +18,10 @@ if (import.meta.main) {
     );
     yield* host.send({ name: target.name, id }, delivery("run"), 1);
     return yield* Effect.never;
-  }).pipe(Effect.scoped, Effect.provideService(Door, allowed), NodeRuntime.runMain);
+  }).pipe(
+    Effect.scoped,
+    Effect.provideService(Door, allowed),
+    Effect.provideService(SendDoor, isolated),
+    NodeRuntime.runMain,
+  );
 }

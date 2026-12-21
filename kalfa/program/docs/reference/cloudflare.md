@@ -69,7 +69,7 @@ A start of a program the runner does not host, args for a program with none, or 
 | ----------- | -------------- | ------------------------------------------------------------------------------------------------- |
 | `recheck`   | `"5 minutes"`  | The longest a runner sleeps with no wake before it looks at every inbox again.                    |
 | `retry`     | `"10 seconds"` | How soon a wake that failed on the Ledger tries again; also the guard alarm each wake sets first. |
-| `batch`     | `100`          | The most inbox entries one process takes in one wake. With more waiting, the alarm is set to now. |
+| `batch`     | `100`          | The most inbox entries one process scans in one wake. With more waiting, the alarm is set to now. |
 | `answer`    | `"10 seconds"` | How long `Process.send` waits on a name awaiting restart.                                         |
 | `conflicts` | `5`            | The journal's bound of conflicts in a row before a save fails.                                    |
 
@@ -95,8 +95,9 @@ Every call is one wake, under one lock:
 1. Set the alarm to now plus `retry`, so a wake the platform cuts is run again.
 2. Read the hosted rows from the object's storage.
 3. Serve each row: ask the Ledger whether its inbox has new entries, and with entries, a due timer or a step a cut wake
-   left, open its journal with the row's own open id, run the left step and the due timers, then take up to `batch`
-   inbox entries past the Model's cursor, firing the due timers after each. Each step's end goes to the process's
+   left, open its journal with the row's own open id, run the left step and the due timers, then scan up to `batch`
+   inbox entries past the saved cursor. Skipped mail advances the cursor and counts toward the batch. Only handled
+   entries count toward the wake's `taken` total. Fire due timers after each step. Each step's end goes to the process's
    [output stream](./streams.md) before the next step, and then the row is put with the cursor it reached. A step the
    journal kept past the row's cursor, whose end a cut or failed wake did not write, is caught up first.
 4. Set the alarm to the earliest of every row's earliest timer, now plus `recheck`, now when a process had more than

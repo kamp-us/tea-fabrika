@@ -1,15 +1,34 @@
 import { AgentId, AgentName, HumanId, ProjectId, Sender } from "@kalfa/identity";
 import { Door, Target } from "@kalfa/kernel";
+import { Ledger, Revision } from "@kalfa/ledger";
+import * as Sqlite from "@kalfa/ledger/sqlite";
 import { Process, Program, Tool } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Effect, FileSystem, Path, Schema } from "effect";
+import { Effect, FileSystem, Path, Schema, Result, Stream } from "effect";
 
+import { acquire } from "./Computer.ts";
+import { SendDoor } from "./index.ts";
 import { Computer } from "./node.ts";
 
 export const fileOf = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   return (yield* Path.Path).join(yield* fs.makeTempDirectoryScoped(), "history.db");
 });
+export const disk = Effect.fnUntraced(function* (file: string) {
+  const db = yield* acquire(file);
+  return yield* Ledger.pipe(Effect.provide(Sqlite.layer(Sqlite.fromNodeSqlite(db))));
+});
+
+export const seed = Effect.fnUntraced(function* (file: string, source: Ledger["Service"]) {
+  const ledger = yield* disk(file);
+  for (const stream of yield* Stream.runCollect(source.streams("")))
+    for (const row of yield* Stream.runCollect(source.read(stream, Revision.make(0))))
+      yield* ledger.append(stream, row.id, {
+        type: row.type,
+        body: row.body,
+        metadata: row.metadata,
+      });
+}, Effect.scoped);
 export const delivery = Program.DeliveryId.make;
 export const started = Schema.decodeUnknownSync(
   Schema.TaggedStruct("started", { id: Process.Id, pid: Process.Pid }),
@@ -63,3 +82,13 @@ export const installation = (
   const computer = Computer.cases.project.make({ project, place: Process.Place.make("local") });
   return { file, computer, senders: [sender], programs: [program] } as const;
 };
+
+// An isolated runner with no project history needs an explicit test door.
+export const isolated = SendDoor.of(() =>
+  Result.succeed({
+    project,
+    computer: Process.Place.make("local"),
+    senders: [sender],
+    gate: { check: () => Result.void },
+  }),
+);

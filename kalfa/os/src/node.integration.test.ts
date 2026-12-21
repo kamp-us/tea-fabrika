@@ -6,13 +6,15 @@ import { HumanId, ProjectId } from "@kalfa/identity";
 import { Door, StartRefused } from "@kalfa/kernel";
 import { Process, Program, Tool } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { DateTime, Effect, Layer, Option, Path, Schema, Stream } from "effect";
+import { DateTime, Effect, Layer, Option, Path, Result, Schema, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { TestClock } from "effect/testing";
 
 import * as Access from "./Door.ts";
 import { depth, draws, fixture } from "./Host.test-support.ts";
+import { SendDoor } from "./index.ts";
 import {
+  isolated,
   allowed,
   Call,
   delivery,
@@ -123,6 +125,7 @@ it.effect.prop(
     }).pipe(
       Effect.scoped,
       Effect.provideService(Door, allowed),
+      Effect.provideService(SendDoor, isolated),
       Effect.provide(NodeServices.layer),
     ),
   depth,
@@ -156,6 +159,24 @@ it.effect.prop(
       const p = yield* open(options);
       const start = { ...request, room };
       const child = { name: start.name, program };
+      const send = (...args: Parameters<typeof p.send>) =>
+        p.send(...args).pipe(
+          Effect.provideServiceEffect(
+            SendDoor,
+            Effect.map(
+              Door.use((door) => door.check(start)),
+              () =>
+                SendDoor.of(() =>
+                  Result.succeed({
+                    project,
+                    computer: options.computer.place,
+                    senders: options.senders,
+                    gate: { check: () => Result.void },
+                  }),
+                ),
+            ),
+          ),
+        );
       const refuse = Effect.flip(p.start(start, child));
       for (const reason of ["unavailable", "unauthenticated", "denied"] as const) {
         const door = Door.of({ check: () => Effect.fail(new StartRefused({ reason })) });
@@ -169,31 +190,29 @@ it.effect.prop(
         const first = started(yield* p.start(start, child));
         const to = { name: start.name, id: first.id };
         yield* Effect.flip(
-          p.send({ ...to, id: Process.Id.make(crypto.randomUUID()) }, delivery("wrong"), 1),
+          send({ ...to, id: Process.Id.make(crypto.randomUUID()) }, delivery("wrong"), 1),
         );
-        yield* Effect.flip(p.send(to, delivery("timer:forged"), 1));
+        yield* Effect.flip(send(to, delivery("timer:forged"), 1));
         const timeout = Schema.encodeSync(Schema.toCodecJson(Process.Timeout))({
           _tag: "timeout",
           ref: Process.Ref.make("timer"),
           at: DateTime.makeUnsafe(0),
         });
-        yield* Effect.flip(p.send(to, delivery("forged"), timeout));
-        yield* p.send(to, delivery("real"), draw.name);
+        yield* Effect.flip(send(to, delivery("forged"), timeout));
+        yield* send(to, delivery("real"), draw.name);
         yield* waitFor(() => seen.length >= 1);
         expect(seen).toMatchObject([
           {
             id: "real",
             metadata: {
               identity: { _tag: "stamped", senders: [caller] },
-              writer: { _tag: "client" },
+              writer: { _tag: "runner" },
             },
           },
         ]);
         yield* revoke;
         expect((yield* refuse).reason).toBe("unauthenticated");
-        expect((yield* Effect.flip(p.send(to, delivery("again"), 2))).reason).toBe(
-          "unauthenticated",
-        );
+        expect((yield* Effect.flip(send(to, delivery("again"), 2))).reason).toBe("unauthenticated");
         expect(seen).toHaveLength(1);
       }).pipe(Effect.provide(check));
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
@@ -273,6 +292,7 @@ for (const order of ["task", "timer"] as const) {
       }).pipe(
         Effect.scoped,
         Effect.provideService(Door, allowed),
+        Effect.provideService(SendDoor, isolated),
         Effect.provide(NodeServices.layer),
       ),
     depth,

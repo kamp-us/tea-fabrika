@@ -15,7 +15,7 @@ import { Effect, Option, Result, Schema, Stream } from "effect";
 
 import { ProgramUnavailable } from "../JournalLedger.ts";
 import * as facts from "./facts.ts";
-import type { Name, StartAnswer } from "./schemas.ts";
+import type { Id, Name, StartAnswer } from "./schemas.ts";
 import { INBOX, PROCESSES } from "./streams.ts";
 
 /** A process's facts stream: the kind first, then the process name whole. */
@@ -35,7 +35,9 @@ export const factsIn = (
   entries: Iterable<Pick<Entry, "body" | "revision" | "type" | "position">>,
   process: Name,
   stream: string,
+  known?: Id,
 ) => {
+  let original: facts.Starting | undefined;
   const read: Array<facts.Fact> = [];
   const answers = new Map<string, StartAnswer>();
   let life = facts.empty;
@@ -55,6 +57,7 @@ export const factsIn = (
     life = facts.advance(life, fact);
     switch (fact._tag) {
       case "starting":
+        if (fact.id === known) original = fact;
         first = undefined;
         claimed = entry.position;
         exhausted = false;
@@ -87,6 +90,7 @@ export const factsIn = (
   return Result.succeed({
     facts: life.closing ? [] : read,
     holder: life.holder,
+    original,
     answers,
     life,
     first,

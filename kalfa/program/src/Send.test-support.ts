@@ -9,7 +9,7 @@ import { between, CUTS, Lab, nameOf, pick, Poke } from "./Process.test-support.t
 
 type Name = typeof Process.Name.Type;
 
-type NoProcess = typeof Process.NoProcess.Type;
+type Failure = typeof Process.NoProcess.Type | typeof Process.SendConflict.Type;
 
 /** The shared seed: a fixed seed makes a red run repeat. */
 export const SEED = 213701;
@@ -41,7 +41,7 @@ export const Relay = Schema.TaggedStruct("relay", {
 });
 
 /** How a send answered, as a step notes it. */
-const answered = (send: Effect.Effect<void, NoProcess, Process>) =>
+const answered = (send: Effect.Effect<void, Failure, Process>) =>
   send.pipe(
     Effect.as("sent"),
     Effect.catchTag("NoProcess", (error) => Effect.succeed(`NoProcess ${error.process}`)),

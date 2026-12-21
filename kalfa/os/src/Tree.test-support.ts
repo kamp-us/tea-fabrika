@@ -23,11 +23,13 @@ import {
 } from "@kalfa/ledger";
 import * as Memory from "@kalfa/ledger/memory";
 import * as Permissions from "@kalfa/permissions/ledger";
-import { Process } from "@kalfa/program";
+import { Process, type Program } from "@kalfa/program";
+import { admissions } from "@kalfa/program/view";
 import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, Effect, Layer, Option, Result, Schema } from "effect";
 
-import { Tree, treeAdmissions, type TreeRefused } from "./index.ts";
+import { Tree, SendDoor, treeAdmissions, type TreeRefused } from "./index.ts";
+import { writer } from "./Writers.ts";
 
 const number = Arbitrary.schema(
   Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 999999 })),
@@ -52,11 +54,14 @@ export const refused = Effect.fnUntraced(function* <A>(
   return failure;
 });
 
-export const fixture = Effect.fnUntraced(function* (draw: {
-  id: number;
-  word: number;
-  order: boolean;
-}) {
+export const fixture = Effect.fnUntraced(function* (
+  draw: {
+    id: number;
+    word: number;
+    order: boolean;
+  },
+  programs: readonly Program.Any[] = [],
+) {
   const project = ProjectId.make("p" + draw.id);
   const computer = Process.Place.make("place:" + draw.word);
   const owner = HumanId.make("a" + draw.id);
@@ -65,8 +70,13 @@ export const fixture = Effect.fnUntraced(function* (draw: {
   const install = yield* key("install");
   const other = yield* key("other");
   const admitted = treeAdmissions(project, install.key);
+  const inputs = admissions(programs, { writer });
   const ledger = yield* Ledger.pipe(
-    Effect.provide(Memory.layer(defaults, admitted.list).pipe(Layer.provide(admitted.layer))),
+    Effect.provide(
+      Memory.layer(defaults, [...admitted.list, ...inputs.list]).pipe(
+        Layer.provide(Layer.merge(admitted.layer, inputs.layer)),
+      ),
+    ),
   );
   const members = yield* Membership.make.pipe(
     Effect.provide(Identity.layer),
@@ -115,7 +125,7 @@ export const fixture = Effect.fnUntraced(function* (draw: {
   );
   const guest = yield* login(yield* key("guest"), other);
   const bind = (senders: readonly Sender[], source = ledger, id = project, place = computer) =>
-    Effect.all({ tree: Tree, door: Door }).pipe(
+    Effect.all({ tree: Tree, door: Door, sendDoor: SendDoor }).pipe(
       Effect.provide(Tree.layer({ project: id, computer: place, senders })),
       Effect.provideService(Ledger, source),
     );

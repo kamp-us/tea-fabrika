@@ -1,4 +1,9 @@
-import type { McpServer, SessionUpdate } from "@agentclientprotocol/sdk";
+import type {
+  McpServer,
+  PermissionOption,
+  RequestPermissionRequest,
+  SessionUpdate,
+} from "@agentclientprotocol/sdk";
 import { Match, Schema, type Effect, type Scope } from "effect";
 import type { ChildProcessSpawner } from "effect/process";
 
@@ -6,6 +11,9 @@ export const SessionId = Schema.NonEmptyString.pipe(Schema.brand("@kalfa/agents/
 export type SessionId = typeof SessionId.Type;
 export const TurnId = Schema.NonEmptyString.pipe(Schema.brand("@kalfa/agents/TurnId"));
 export type TurnId = typeof TurnId.Type;
+
+export const RequestId = Schema.NonEmptyString.pipe(Schema.brand("@kalfa/agents/RequestId"));
+export type RequestId = typeof RequestId.Type;
 
 export const Permissions = Schema.TaggedUnion({
   allow: {},
@@ -45,11 +53,30 @@ export const Ended = Schema.TaggedStruct("ended", {
 });
 export type Ended = typeof Ended.Type;
 
-export interface Update {
-  readonly _tag: "update";
-  readonly turn: TurnId;
-  readonly update: SessionUpdate;
-}
+export const PermissionAnswered = Schema.TaggedStruct("permission_answered", {
+  turn: TurnId,
+  request: RequestId,
+  toolCallId: Schema.String,
+  answerer: Schema.Literals(["session", "sender", "harness"]),
+  reason: Schema.Literals(["rule", "reply", "timeout", "cancel", "withdrawn", "ended", "close"]),
+  reply: Schema.Literals(["allow", "reject", "cancelled"]),
+  optionId: Schema.NullOr(Schema.String),
+});
+
+export type Update =
+  | typeof PermissionAnswered.Type
+  | {
+      readonly _tag: "permission_request";
+      readonly turn: TurnId;
+      readonly request: RequestId;
+      readonly toolCall: RequestPermissionRequest["toolCall"];
+      readonly options: ReadonlyArray<PermissionOption>;
+    }
+  | {
+      readonly _tag: "update";
+      readonly turn: TurnId;
+      readonly update: SessionUpdate;
+    };
 
 // ACP's wideInt accepts whole numbers beyond Schema.Natural's safe integer limit.
 const ContextCount = Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0), Schema.isMultipleOf(1));
@@ -79,6 +106,8 @@ export const startSession = ({
 /** ACP reports cumulative session cost. A new report replaces the whole snapshot. */
 export const applyUpdate = (session: Session, item: Update | Ended): Session =>
   Match.valueTags(item, {
+    permission_request: () => session,
+    permission_answered: () => session,
     ended: (last) => ({ ...session, last }),
     update: ({ update }) => {
       if (update.sessionUpdate !== "usage_update") return session;
@@ -91,6 +120,8 @@ export const applyUpdate = (session: Session, item: Update | Ended): Session =>
   });
 
 export class UnknownHarness extends Schema.TaggedError<UnknownHarness>()("UnknownHarness", {}) {}
+export class NoSuchRequest extends Schema.TaggedError<NoSuchRequest>()("NoSuchRequest", {}) {}
+export class TurnIdReused extends Schema.TaggedError<TurnIdReused>()("TurnIdReused", {}) {}
 export class NoSession extends Schema.TaggedError<NoSession>()("NoSession", {}) {}
 
 // SDK and schema errors can print the prompt or server data in a failed span.
@@ -101,6 +132,8 @@ export class HarnessFailed extends Schema.TaggedError<HarnessFailed>()("HarnessF
 
 /** One dedicated pair of streams per session, owned by the supplied scope. */
 export interface Harness {
+  /** Some harnesses also offer a once option that stops the whole turn. */
+  readonly cancels?: ReadonlyArray<string>;
   readonly start: (folder: string) => Effect.Effect<
     {
       readonly input: ReadableStream<Uint8Array>;

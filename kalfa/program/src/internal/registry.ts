@@ -1,6 +1,7 @@
 import {
   Cause,
   type Context,
+  Equal,
   Deferred,
   Duration,
   Effect,
@@ -36,6 +37,8 @@ import {
   type LinkAnswer,
   Name,
   NoProcess,
+  SendConflict,
+  type SendError,
   NotChild,
   type NotStarted,
   Pid,
@@ -157,6 +160,7 @@ export type Inputs = (
   mailbox: Queue.Dequeue<unknown, Cause.Done>,
   since: Effect.Effect<Option.Option<number>>,
   resume?: () => number,
+  id?: Id,
 ) => Stream.Stream<unknown, unknown>;
 
 /** The memory place's input: its mailbox alone, where a send puts each message. */
@@ -187,11 +191,12 @@ export interface Registry {
   readonly monitor: (name: Observed, options: MonitorOptions) => Effect.Effect<Ref>;
   readonly demonitor: (ref: Ref, options: { readonly caller: Caller }) => Effect.Effect<void>;
   /** Hands one message to `name`'s live process, or keeps it while a restart is owed; any other name fails `NoProcess`. */
+  readonly verify?: Registry["send"];
   readonly send: (
     name: Name,
     message: unknown,
     options: CallOptions,
-  ) => Effect.Effect<void, NoProcess>;
+  ) => Effect.Effect<void, SendError>;
   /** The mailbox of a name that has a run, for the package's own writers. */
   readonly mailbox: (name: Name) => Queue.Enqueue<unknown, Cause.Done> | undefined;
   /** The pids linked to `pid`, or none once it ended: for the laws. */
@@ -272,7 +277,7 @@ const move = (entry: Entry, life: Life): Effect.Effect<void> =>
 
 /** What one try of a send found: its answer, or a name still `down`, whose policy's answer the send waits for before it tries again. */
 type Tried =
-  | { readonly _tag: "answered"; readonly exit: Exit.Exit<void, NoProcess> }
+  | { readonly _tag: "answered"; readonly exit: Exit.Exit<void, SendError> }
   | { readonly _tag: "wait"; readonly entry: Entry; readonly until: Deferred.Deferred<void> };
 
 /** The made-up ref, name and pid of the sample down messages. */
@@ -374,7 +379,12 @@ export const makeRegistry = (
     >();
     const starts = new Map<string, Effect.Effect<StartAnswer>>();
     const ends = new Answers<NotChild | { name: Name; id: Id }>(requestOf);
-    const sends = new Answers<Exit.Exit<void, NoProcess>>(requestOf);
+    const sends = new Answers<{
+      name: Name;
+      message: unknown;
+      entry?: Entry;
+      exit?: Exit.Exit<void, SendError>;
+    }>(requestOf);
     const signals = new Answers<true>(requestOf);
     const watches = new Answers<Ref>(requestOf);
     const monitors = new Monitors<Entry>();
@@ -840,6 +850,7 @@ export const makeRegistry = (
           mailbox,
           Deferred.await(since),
           exclusive ? () => cursor : undefined,
+          id,
         );
         // Failure of the owned Ledger reader is a storage fault. A repaired inbox
         // must still belong to this registration, just like a repaired journal.
@@ -1214,14 +1225,20 @@ export const makeRegistry = (
         Effect.gen(function* () {
           const first = sends.get(options);
 
-          if (first !== undefined) {
-            return { _tag: "answered", exit: first } as const;
-          }
-
+          if (first && (first.name !== name || !Equal.equals(first.message, message)))
+            return {
+              _tag: "answered",
+              exit: Exit.fail(new SendConflict({ process: name })),
+            } as const;
+          if (first?.exit) return { _tag: "answered", exit: first.exit } as const;
           const entry = table.get(name);
-
-          const matches = expected === undefined || entry === expected;
+          const original = first ?? {
+            name,
+            message: Schema.is(Schema.Json)(message) ? structuredClone(message) : message,
+          };
+          const matches = entry === (first?.entry ?? expected ?? entry);
           if (matches && entry?.life._tag === "down") {
+            sends.set(options, { ...original, entry });
             return { _tag: "wait", entry, until: entry.life.answered } as const;
           }
 
@@ -1232,12 +1249,12 @@ export const makeRegistry = (
             matches &&
             !entry.closed &&
             owed &&
-            (yield* Queue.offer(entry.mailbox, wrapped(message, {})));
-          const exit: Exit.Exit<void, NoProcess> = offered
+            (yield* Queue.offer(entry.mailbox, wrapped(original.message, {})));
+          const exit: Exit.Exit<void, SendError> = offered
             ? Exit.void
             : Exit.fail(new NoProcess({ process: name }));
 
-          sends.set(options, exit);
+          sends.set(options, { name, message: original.message, exit });
 
           return { _tag: "answered", exit } as const;
         }),
@@ -1248,11 +1265,22 @@ export const makeRegistry = (
       message: unknown,
       options: CallOptions,
       expected?: Entry,
-    ): Effect.Effect<void, NoProcess> =>
+    ): Effect.Effect<void, SendError> =>
       Effect.flatMap(trySend(name, message, options, expected), (tried) =>
         tried._tag === "answered"
           ? tried.exit
           : Effect.andThen(Deferred.await(tried.until), send(name, message, options, tried.entry)),
+      );
+
+    const verify: Registry["send"] = (name, message, options) =>
+      locked(
+        Effect.suspend(() => {
+          const first = sends.get(options);
+          if (!first?.exit) return Effect.die(new Error("missing send answer"));
+          if (first.name !== name || !Equal.equals(first.message, message))
+            return Effect.fail(new SendConflict({ process: name }));
+          return first.exit;
+        }),
       );
 
     const lastExit = (name: Name): Exited | undefined => {
@@ -1274,6 +1302,7 @@ export const makeRegistry = (
       monitor,
       demonitor,
       send,
+      ...(adapter === undefined ? { verify } : {}),
       mailbox: (name) => table.get(name)?.mailbox,
       linksOf: (pid) => {
         const linked = pids.get(pid);
@@ -1310,10 +1339,15 @@ export const makeRegistry = (
       yield* Effect.all(waits, { concurrency: "unbounded", discard: true });
     });
 
-    if (adapter === undefined) return { ...registry, restore };
+    const registered = (caller: Caller) => {
+      const entry = lookup(caller);
+      return entry && !entry.closed && entry.current === caller.pid ? entry.start.id : undefined;
+    };
+    if (adapter === undefined) return { ...registry, restore, registered };
     return {
       ...registry,
       restore,
+      registered,
       ...adapter.controls({
         requestOf,
         lookup: (caller) => lookup(caller)?.start,

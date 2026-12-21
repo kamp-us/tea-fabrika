@@ -1,7 +1,7 @@
 // S1 to S5 and S11: the spans a run makes, named `program.<call>` with Effect's own calls, to the tracer the app provides. They run in memory on every pull request.
 // The tracer is in memory (`tracing` in the law support) and every drawn run applies every class the plan names.
 import { expect, it } from "@effect/vitest";
-import { Arbitrary, Effect, Exit, Predicate, Schema } from "effect";
+import { Arbitrary, Effect, Exit, Predicate, Result, Schema } from "effect";
 
 import { Process, Program } from "./index.ts";
 import { pick, tracing } from "./laws/support.test-support.ts";
@@ -463,11 +463,23 @@ it.effect.prop(
       }
 
       yield* Effect.gen(function* () {
+        const first = new Map<string, string>();
         for (const one of sends) {
-          yield* process.send(
-            nameOf(one.target),
-            Ping.make({ to: one.target, from: one.sender, id: one.id }),
-            optionsOf(one),
+          const key = one.sender + "/" + one.id;
+          const target = first.get(key) ?? one.target;
+          first.set(key, target);
+          const name = nameOf(one.target);
+          const answer = yield* Effect.result(
+            process.send(
+              name,
+              Ping.make({ to: one.target, from: one.sender, id: one.id }),
+              optionsOf(one),
+            ),
+          );
+          expect(answer).toEqual(
+            target === one.target
+              ? Result.void
+              : Result.fail(new Process.SendConflict({ process: name })),
           );
         }
       }).pipe(Effect.withTracer(plain.tracer));

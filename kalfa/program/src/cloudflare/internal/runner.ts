@@ -1,3 +1,22 @@
+import { Failure, type RemoteLedger, Revision } from "@kalfa/ledger";
+import type { ParkedWaits, Reader } from "@kalfa/ledger/cloudflare";
+import {
+  Cause,
+  Clock,
+  Context,
+  Duration,
+  Effect,
+  ErrorReporter,
+  Exit,
+  Match,
+  Option,
+  Result,
+  Schema,
+  Semaphore,
+  Stream,
+} from "effect";
+import { SecureRandom } from "effect/crypto";
+
 /**
  * The runner's core: one wake, under the object's one lock. It reads every hosted row, serves each process that has work (a new inbox entry, a
  * due timer, or a wake cut before), writes what the next wake needs, and sets the one alarm. Nothing a later wake reads is kept in memory.
@@ -18,25 +37,7 @@
  * among them, and an output append the Ledger refuses, writes one `exited` fact and leaves the row; any other Ledger failure is reported and
  * kept, and a later wake tries again.
  */
-import { Failure, type RemoteLedger, Revision } from "@kalfa/ledger";
-import type { ParkedWaits, Reader } from "@kalfa/ledger/cloudflare";
-import {
-  Cause,
-  Clock,
-  Context,
-  Duration,
-  Effect,
-  ErrorReporter,
-  Exit,
-  Match,
-  Option,
-  Result,
-  Schema,
-  Semaphore,
-  Stream,
-} from "effect";
-import { SecureRandom } from "effect/crypto";
-
+import { forReader } from "../../internal/addressed.ts";
 import { type InvalidProgram, invalid } from "../../internal/declaration.ts";
 import { isTakenOver } from "../../internal/exit.ts";
 import { type Exited, fateOf, type Started, type TakenOverFact } from "../../internal/facts.ts";
@@ -171,6 +172,7 @@ type Ran =
   | { readonly _tag: "finished"; readonly taken: number }
   | {
       readonly _tag: "live";
+      readonly scanned: number;
       readonly taken: number;
       readonly cursor: number;
       readonly earliest: number | undefined;
@@ -245,7 +247,7 @@ export const makeRunner = (
     Effect.flatMap(partsFor(row.program), (parts) =>
       Effect.scoped(
         Effect.gen(function* () {
-          const floor = row.floor;
+          let floor = Math.max(row.floor, row.cursor);
           const args = yield* argsOf(parts, row);
           const opened = yield* openLedgerJournal(
             ledger,
@@ -291,10 +293,12 @@ export const makeRunner = (
           });
           if (yield* drain) return { _tag: "finished", taken } satisfies Ran;
 
-          while (taken < budget) {
+          // A foreign entry spends one scan slot without starting a step.
+          let scanned = 0;
+          while (scanned < budget) {
             const after = Revision.make(Math.max(life.cursor(), floor));
             const entries = yield* Stream.runCollect(
-              ledger.read(inboxOf(row.process), after).pipe(Stream.take(budget - taken)),
+              ledger.read(inboxOf(row.process), after).pipe(Stream.take(budget - scanned)),
             );
 
             if (entries.length === 0) {
@@ -302,6 +306,11 @@ export const makeRunner = (
             }
 
             for (const entry of entries) {
+              scanned += 1;
+              if (!forReader(entry)) {
+                floor = entry.revision;
+                continue;
+              }
               yield* outputs.write(yield* life.handle(deliveryOf(entry, { inbox: true })));
               taken += 1;
               if (yield* drain) return { _tag: "finished", taken } satisfies Ran;
@@ -310,8 +319,9 @@ export const makeRunner = (
 
           return {
             _tag: "live",
+            scanned,
             taken,
-            cursor: life.cursor(),
+            cursor: Math.max(floor, life.cursor()),
             earliest: Option.getOrUndefined(life.earliest()),
           } satisfies Ran;
         }),
@@ -420,12 +430,12 @@ export const makeRunner = (
           yield* rows.put(finished);
           return yield* ended(finished, { _tag: "normal" });
         }
-        budget -= ran.taken;
+        budget -= ran.scanned;
         row = { ...row, cursor: Math.max(ran.cursor, row.floor), earliest: ran.earliest ?? null };
         yield* rows.put(row);
 
         // A `Ready` that brought nothing is no reason to ask again in this wake: the recheck asks.
-        if (ran.taken === 0 && waited._tag === "Ready") {
+        if (ran.scanned === 0 && waited._tag === "Ready") {
           return pointsOf(row);
         }
       }
