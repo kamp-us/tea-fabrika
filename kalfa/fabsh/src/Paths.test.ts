@@ -868,7 +868,7 @@ it.prop(
     first: from("", "clock", "tick", "left"),
     second: from("", "clock", "tick", "left"),
     ending: from("alone", "beside", "primary", "fallback", "none"),
-    third: from("", "clock"),
+    third: from("", "clock", "tick", "left"),
     final: Schema.Boolean,
     reverse: Schema.Boolean,
     swap: Schema.Boolean,
@@ -889,7 +889,7 @@ it.prop(
       reverse,
       swap,
       tick,
-    }: Omit<typeof draw, "third"> & { third: string }) => {
+    }: typeof draw) => {
       const lines = [
         `${notice} max ${a}${refill(first)} then -> ${notice === "notice" ? "early" : "notice"}`,
         `early max ${b}${refill(stop)} then -> finished!`,
@@ -981,6 +981,10 @@ it.prop(
     trace({ ...pair, third: "", tick: "ordinary" });
     trace({ ...pair, third: "tick" });
     trace({ ...pair, third: "left", tick: "ordinary" });
+    // A left edit can rearm the clock's primary ending. A tick can
+    // restore the clock and also restart progress toward the notice.
+    trace({ ...pair, third: "left", tick: "ordinary", ending: "primary" });
+    trace({ ...pair, third: "tick", tick: "ordinary", first: "tick" });
     trace({ ...pair, third: "", tick: "ordinary", final: true, ending: "none" });
     trace({ ...pair, third: "", tick: "ordinary", final: true, ending: "primary" });
     trace({ ...pair, third: "", ending: "beside", primary: "notice", first: "clock", second: "" });
