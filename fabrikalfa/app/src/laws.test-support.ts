@@ -417,7 +417,10 @@ let requests = 0;
 
 /** A bot write's body with a request id of its own, a new one for each call; any other body, or one that has an id, as it is. */
 export const identified = (input: unknown): unknown =>
-  Predicate.isObject(input) && Predicate.hasProperty(input, "_tag") && BOT_WRITES.includes(input._tag) && !("request" in input)
+  Predicate.isObject(input) &&
+  Predicate.hasProperty(input, "_tag") &&
+  BOT_WRITES.includes(input._tag) &&
+  !("request" in input)
     ? { ...input, request: `law-${requests++}` }
     : input;
 
