@@ -3,7 +3,7 @@ import { ProjectId } from "@kalfa/identity";
 import { Ledger, Position, Revision } from "@kalfa/ledger";
 import * as Permissions from "@kalfa/permissions/ledger";
 import { Process } from "@kalfa/program";
-import { Arbitrary, Effect, Option, Schema } from "effect";
+import { Arbitrary, Deferred, Effect, Fiber, Option, Schema } from "effect";
 
 import { delivery } from "./node.test-support.ts";
 import { memoryContent } from "./PostContent.ts";
@@ -259,14 +259,23 @@ it.effect.prop(
       yield* Effect.flip(A.remote(yield* open(b)).posts.exportRoom(pin, choice));
       let previous: Outcome | undefined;
       let replay = false;
+      let delay = false;
+      const arrived = yield* Deferred.make<void>();
+      const proceed = yield* Deferred.make<void>();
       const remote = A.remote({
         ...link,
         exchange: (request) =>
           Effect.gen(function* () {
             if (request._tag !== "exportRoom") return yield* link.exchange(request);
             if (replay && previous) return previous;
-            previous = yield* link.exchange(request);
-            return previous;
+            const result = yield* link.exchange(request);
+            previous = result;
+            if (delay) {
+              delay = false;
+              yield* Deferred.succeed(arrived, undefined);
+              yield* Deferred.await(proceed);
+            }
+            return result;
           }),
       });
       const p = yield* f.run(f.p.fabsh({ remote }).prompt("/public"));
@@ -278,6 +287,17 @@ it.effect.prop(
       yield* Effect.flip(p.exportHistory("jsonl"));
       replay = false;
       expect((yield* p.exportHistory("jsonl")).body).toBe("");
+      delay = true;
+      const late = yield* Effect.forkScoped(Effect.result(p.exportHistory("jsonl", true)));
+      yield* Deferred.await(arrived);
+      expect((yield* p.exportHistory("jsonl")).body).toBe("");
+      yield* Deferred.succeed(proceed, undefined);
+      expect((yield* Fiber.join(late))._tag).toBe("Failure");
+      const once = p.exportHistory("jsonl", true);
+      expect(parse((yield* once).body)).toHaveLength(1);
+      yield* Effect.flip(once);
+      const closed = yield* Effect.scoped(f.run(f.p.fabsh({ remote }).prompt("/public")));
+      yield* Effect.flip(closed.exportHistory("jsonl", true));
       expect(yield* history(f.ledger)).toEqual(before);
       yield* f.revoke;
       yield* Effect.flip(p.exportHistory("text"));
