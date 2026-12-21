@@ -4,6 +4,7 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { Deferred, Effect, Fiber, Option, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
+import { frozen } from "./FollowLedger.ts";
 import { waitFor } from "./node.test-support.ts";
 import { version } from "./Pack.test-support.ts";
 import { id as fresh, read } from "./Send.test-support.ts";
@@ -604,6 +605,73 @@ it.effect.prop(
       yield* f.send(3);
       yield* waitFor(() => f.events.length === 7);
       expect(f.calls.at(-1)).toEqual(["/etc/counter", binding, 3]);
+    }),
+  depth,
+);
+
+for (const mode of ["filter", "transform"] as const) {
+  it.effect.prop(
+    "U2 a changed " + mode + " cannot reinterpret a published event",
+    draws,
+    ({ id, order, word }) =>
+      Effect.gen(function* () {
+        const f = yield* service(id, order, ["different"], mode);
+        const p = yield* f.open();
+        const { change, facts, journal } = yield* f.start(p);
+        yield* f.send(word + 1);
+        yield* waitFor(() => f.events.length === 3);
+        const observe = Effect.fnUntraced(function* (build: typeof f.a, version: string) {
+          const view = yield* ProcessLedger.observation(
+            frozen(yield* read(f.ledger, facts), yield* read(f.ledger, journal)),
+            {
+              name: change.name,
+              id: change.id,
+              owner: f.root,
+              version,
+              program: build.entries.get(change.registration)!.program,
+            },
+          );
+          return Option.getOrThrow(view).events;
+        });
+        const before = yield* observe(f.a, change.from);
+        expect(before).toMatchObject([{ event: { name: "answered", data: { watch: word + 1 } } }]);
+        expect(
+          (yield* p.changeService({ ...change, to: version(id + 3), request: key("bad") }))._tag,
+        ).toBe("refused");
+        expect(yield* observe(f.a, change.from)).toEqual(before);
+        if (mode === "filter") {
+          expect((yield* p.changeService(change))._tag).toBe("selected");
+          expect(yield* observe(f.b, change.to)).toEqual(before);
+        }
+      }),
+    depth,
+  );
+}
+
+it.effect.prop(
+  "U6 the selected service decides whether to restart both live and after cold recovery",
+  draws,
+  ({ id, order, word }) =>
+    Effect.gen(function* () {
+      for (const cold of [false, true]) {
+        const f = yield* service(id, order, [], "noRestart");
+        const select = Effect.gen(function* () {
+          const p = yield* f.open();
+          const started = yield* f.start(p);
+          expect((yield* p.changeService(started.change))._tag).toBe("selected");
+          return started;
+        });
+        const { facts, change } = yield* cold ? Effect.scoped(select) : select;
+        if (cold) yield* f.open(f.b, []);
+        f.hooks.crash = true;
+        yield* f.send(word, "crash");
+        const history = yield* Effect.repeat(read(f.ledger, facts), {
+          until: (entries) => entries.some((e) => e.type === "owed" || e.type === "ended"),
+        });
+        expect(history.at(-1)?.type).toBe("ended");
+        expect(history.some((e) => e.type === "owed")).toBe(false);
+        expect(f.events.slice(1)).toEqual([["b", word, id, id, "crash", change.id]]);
+      }
     }),
   depth,
 );

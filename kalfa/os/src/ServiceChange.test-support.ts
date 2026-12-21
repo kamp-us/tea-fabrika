@@ -3,7 +3,7 @@ import { defaults, Ledger } from "@kalfa/ledger";
 import * as Memory from "@kalfa/ledger/memory";
 import { Process, Program, State, Tool } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Context, Effect, Layer, Schedule, Schema } from "effect";
+import { Context, DateTime, Effect, Layer, Schedule, Schema, SchemaGetter } from "effect";
 
 import { source, version } from "./Pack.test-support.ts";
 import { file, flow, key, lab, name } from "./Startup.test-support.ts";
@@ -15,7 +15,14 @@ export const service = Effect.fnUntraced(function* (
   n: number,
   order: boolean,
   variations: string[] = [],
-  mode: "service" | "system" | "events" | "provider" = "service",
+  mode:
+    | "service"
+    | "system"
+    | "events"
+    | "provider"
+    | "filter"
+    | "transform"
+    | "noRestart" = "service",
 ) {
   const base = yield* lab(n, 1);
   const room = mode === "system" ? "bin" : "etc";
@@ -47,6 +54,7 @@ export const service = Effect.fnUntraced(function* (
     crash: false,
     timer: false,
   };
+  const positive = Schema.Int.check(Schema.makeFilter((value) => value > 0));
   const install = Effect.fnUntraced(function* (kind: string, index: number) {
     const digest = version(n + index);
     const count = State.make("count", { schema: Schema.Int, defaultValue: () => 0 });
@@ -64,6 +72,22 @@ export const service = Effect.fnUntraced(function* (
     });
     const contract = index === 0 ? hostContract : { ...hostContract };
     class Watch extends Context.Service<Watch, Program.Provider<typeof contract>>()("test/Watch") {}
+    const watch =
+      mode === "filter"
+        ? kind === "different"
+          ? Schema.Int.check(Schema.makeFilter((value) => value < 0))
+          : positive
+        : mode === "transform"
+          ? Schema.Int.pipe(
+              Schema.decodeTo(Schema.Int, {
+                decode: SchemaGetter.transform((value) => (kind === "different" ? -value : value)),
+                encode: SchemaGetter.transform((value) => (kind === "different" ? -value : value)),
+              }),
+            )
+          : kind === "different"
+            ? Schema.Natural
+            : Schema.Int;
+    const publishes = mode === "events" || mode === "filter" || mode === "transform";
     const declaration = Program.make("counter", {
       args: { seed: kind === "args" ? Schema.Int.check(Schema.isGreaterThan(n)) : Schema.Int },
       inputs: {
@@ -71,16 +95,15 @@ export const service = Effect.fnUntraced(function* (
         add: (kind === "narrow" ? Schema.Natural : Schema.Int).annotate({ actions: [] }),
       },
       outputs: { value: Schema.Int },
-      events:
-        mode === "events"
-          ? {
-              answered: Schema.Struct({
-                checked: Schema.DateTimeUtc,
-                answer: Schema.Json,
-                watch: kind === "different" ? Schema.Natural : Schema.Int,
-              }).annotate({ final: kind === "final" }),
-            }
-          : {},
+      events: publishes
+        ? {
+            answered: Schema.Struct({
+              checked: Schema.DateTimeUtc,
+              answer: Schema.Json,
+              watch,
+            }).annotate({ final: kind === "final" }),
+          }
+        : {},
       startup: { actions: [] },
       needs: withProvider ? ([{ service: Watch, contract }] as const) : [],
     });
@@ -127,6 +150,12 @@ export const service = Effect.fnUntraced(function* (
                     yield* ProcessLedger.Recipient,
                   ]);
                   yield* hooks.before;
+                  if (publishes)
+                    yield* Program.emit(declaration, "answered", {
+                      checked: yield* DateTime.now,
+                      answer: n,
+                      watch: value,
+                    });
                   if (withProvider) yield* (yield* Watch).call(value);
                   if (hooks.crash) {
                     hooks.crash = false;
@@ -159,7 +188,7 @@ export const service = Effect.fnUntraced(function* (
           : []),
       ],
       packs: [],
-      restart: Schedule.recurs(1),
+      restart: Schedule.recurs(mode === "noRestart" && kind === "b" ? 0 : 1),
       direct: [
         {
           room,
