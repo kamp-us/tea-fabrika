@@ -98,6 +98,7 @@ interface LifeOf {
     readonly id: DeliveryId;
     readonly tag: (cause: Cause.Cause<unknown>) => string;
   };
+  readonly refusal?: (cause: Cause.Cause<unknown>) => string;
   readonly died?: (delivery: DeliveryId, cause: Cause.Cause<unknown>) => void;
   readonly resume?: ((revision: number) => void) | undefined;
   readonly link: Tracer.AnySpan | undefined;
@@ -378,11 +379,10 @@ export const bootLife = (
           if (isTyped(exit.cause)) {
             ended ??= { _tag: "refused", delivery, cause: exit.cause };
 
+            const tag = replay?.tag ?? lived.refusal;
             return ErrorReporter.report(exit.cause).pipe(
               Effect.provideService(Step, delivery),
-              Effect.andThen(
-                Effect.fail(replay ? { ...dropped, refusal: replay.tag(exit.cause) } : dropped),
-              ),
+              Effect.andThen(Effect.fail(tag ? { ...dropped, refusal: tag(exit.cause) } : dropped)),
             );
           }
 

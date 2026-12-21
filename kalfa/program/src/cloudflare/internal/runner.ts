@@ -70,7 +70,7 @@ import { Recipient, Writer } from "../../internal/self.ts";
 import { ProgramUnavailable } from "../../JournalLedger.ts";
 import { Process } from "../../Process.ts";
 import type { DeliveryId } from "../../Step.ts";
-import { awaitingRelease } from "./children.ts";
+import { awaitingRelease, shutdown, stopsOf } from "./children.ts";
 import {
   type Alarm,
   type Ending,
@@ -217,7 +217,21 @@ export const makeRunner = (
   const rows = rowsOn(ports.kv);
   const { ledger, parked, place } = ports;
   const registered =
-    ports.installed && registeredOn(ledger, rows, place, ports.installed, settings.conflicts);
+    ports.installed &&
+    registeredOn(
+      ledger,
+      rows,
+      place,
+      ports.installed,
+      settings.conflicts,
+      Effect.fnUntraced(function* (holder) {
+        if (yield* shutdown(ledger, holder)) return true;
+        const wait = yield* unavailableOf(
+          parked.wait(holder.id, stopsOf(holder.id), Revision.make(0)),
+        );
+        return wait._tag === "Ready" && !!(yield* shutdown(ledger, holder));
+      }),
+    );
   const process = processOn(ledger, settings);
   const retry = Duration.toMillis(settings.retry);
   const recheck = Duration.toMillis(settings.recheck);
@@ -286,6 +300,7 @@ export const makeRunner = (
             self: { name: row.process, pid: row.pid },
             ready: Effect.void,
             died,
+            ...(row.registration && parts.output ? { refusal: readTag } : {}),
             ...(row.recover && previous && parts.output
               ? { replay: { id: previous.delivery, tag: readTag } }
               : {}),
@@ -515,10 +530,24 @@ export const makeRunner = (
       let budget = settings.batch;
       const work = yield* scan(ledger, parked, row, (yield* partsFor(row.program)).input);
       const end = (reason: Exited["reason"]) => ended(row, { _tag: "signal", reason });
-      if (work.end) return yield* end(work.end);
+      if (work.end) {
+        const parts = yield* partsFor(row.program);
+        if (parts.output) {
+          const opened = yield* openLedgerJournal(
+            ledger,
+            row.journal,
+            row.open,
+            settings.conflicts,
+            unavailable,
+          );
+          const outputs = outputsOn(ledger, row.process, parts, row.registration?.id, row.pid);
+          yield* outputs.finish(opened, row.pending, yield* argsOf(parts, row));
+        }
+        return yield* end(work.end);
+      }
       if (work.stop !== undefined && row.cursor >= work.stop)
         return yield* end({ _tag: "shutdown" });
-      let idleRetry = row.waiting;
+      let idleRetry = row.waiting ?? row.registration !== undefined;
 
       for (;;) {
         const waited = yield* parked.wait(
@@ -596,6 +625,7 @@ export const makeRunner = (
             (yield* partsFor(row.program)).name,
             true,
           );
+          if (result && "held" in result) return [];
           if (result && "deadline" in result) return [result.deadline];
           counts.dormant = true;
           return [];
@@ -767,6 +797,7 @@ export const makeRunner = (
       counts.dormant = true;
       return [];
     }
+    if ("held" in checked) return [];
     if ("deadline" in checked) return [checked.deadline];
     const { row, ref } = checked;
     if (row._tag === "live")
@@ -785,6 +816,7 @@ export const makeRunner = (
       return [];
     }
     const first = yield* registered.publish(row, ref);
+    if (first === undefined) return [];
     const floor = yield* floorOf(row.process, first);
     const { previous, ...common } = row;
     const live: Live = {

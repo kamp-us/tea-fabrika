@@ -184,6 +184,7 @@ export const registeredOn = (
   place: Place,
   installed: Installation,
   conflicts: number,
+  stopRequested: (holder: Starting) => Effect.Effect<boolean, ProgramUnavailable>,
 ) => {
   const claims = registrations(ledger, conflicts);
   const check = Effect.fnUntraced(function* (ref: Reference, row?: Row, known?: History) {
@@ -274,6 +275,21 @@ export const registeredOn = (
     if ((yield* unfinished(journal)) !== decision.delivery) return yield* mismatch();
   });
 
+  const release = Effect.fnUntraced(function* (holder: Starting, failed?: StartAnswer) {
+    yield* claims.finish(holder, failed).pipe(Effect.mapError(failure));
+    yield* rows.delete(holder.process);
+  });
+
+  // A held child and a scheduled restart still belong to the same owner.
+  // Neither has a live pid to signal. Cancel any restart before releasing the name.
+  const stopped = Effect.fnUntraced(function* (holder: Starting, life: History["life"]) {
+    if (!holder.parent || !(yield* stopRequested(holder))) return false;
+    if (life.fate._tag === "owed")
+      yield* appendFact(ledger, holder.process, { _tag: "ended", pid: life.fate.last });
+    yield* release(holder);
+    return true;
+  });
+
   const publish = Effect.fnUntraced(function* (row: Pending, ref: Reference) {
     const { pid, process, program, journal } = row;
     const fact: RegisteredFact = {
@@ -309,6 +325,8 @@ export const registeredOn = (
           return yield* mismatch();
         yield* verifyStep(row, decision);
       }
+      // Verification can span many journal reads. Check for a stop again just before publication.
+      if (row.previous && (yield* stopped(history.holder, life))) return;
       const result = yield* Effect.result(
         ledger.append(
           processesOf(process),
@@ -333,10 +351,6 @@ export const registeredOn = (
     }
   });
 
-  const release = Effect.fnUntraced(function* (holder: Starting, failed?: StartAnswer) {
-    yield* claims.finish(holder, failed).pipe(Effect.mapError(failure));
-    yield* rows.delete(holder.process);
-  });
   const complete = Effect.fnUntraced(function* (row: Finished) {
     const holder = row.registration;
     if (!holder) return yield* mismatch();
@@ -446,13 +460,13 @@ export const registeredOn = (
       yield* release(holder);
       return;
     }
-    if (
+    const exhausted =
       life.decision?._tag === "stop" &&
       !life.final &&
       life.fate._tag === "gone" &&
-      holder.restart?.exhaustion !== "end"
-    )
-      return;
+      holder.restart?.exhaustion !== "end";
+    if ((exhausted || life.fate._tag === "owed") && (yield* stopped(holder, life))) return;
+    if (exhausted) return holder.parent ? { held: true as const } : undefined;
     if (life.fate._tag === "gone" && life.started) {
       yield* release(holder);
       return;
