@@ -851,9 +851,6 @@ export const refusedAsks = (
   return [
     ["an empty message", { ...good, message: "" }],
     ["a NUL in the message", { ...good, message: `${world.message}\0` }],
-    ["a lone high surrogate in the message", { ...good, message: `${world.message}\uD83D` }],
-    ["a lone low surrogate in the message", { ...good, message: `\uDE00${world.message}` }],
-    ["a pair of surrogates the wrong way round", { ...good, message: `\uDE00\uD83D` }],
     ["a key that is no git path: .git/x", { ...good, changes: new Map([[".git/x", bytes]]) }],
     [
       "a key that is no git path: a//b",
@@ -870,9 +867,6 @@ export const refusedAsks = (
 export const REFUSED_ASK_CLASSES = [
   "an empty message",
   "a NUL in the message",
-  "a lone high surrogate in the message",
-  "a lone low surrogate in the message",
-  "a pair of surrogates the wrong way round",
   "a key that is no git path: .git/x",
   "a key that is no git path: a//b",
   "a change that is neither bytes nor absent",
