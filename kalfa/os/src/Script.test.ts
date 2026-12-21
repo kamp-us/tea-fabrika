@@ -4,6 +4,9 @@ import { Process, Program, State } from "@kalfa/program";
 import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
 import { Context, Effect, Exit, Layer, Option, Queue, Result, Schema, Scope } from "effect";
 
+import { approvals, evidence } from "./Control.test-support.ts";
+import { controls } from "./Control.ts";
+import { message, signalId } from "./ControlAdmission.ts";
 import { Script, Tree } from "./index.ts";
 import { delivery, started } from "./node.test-support.ts";
 import { install, native, root, script, version } from "./Pack.test-support.ts";
@@ -179,9 +182,30 @@ task --ticket $ticket as job
     }),
   );
   const programs = [...plan.programs, peer, probe];
-  const f = yield* lab(draw, programs);
+  let mayStop: ProcessLedger.MayStop = () => Result.fail("closed");
+  const f = yield* lab(draw, programs, (...args) => mayStop(...args));
   for (const change of pack.changes) yield* f.change(change);
   const { runner, ledger, computer, project, guest } = f;
+  const book = approvals();
+  const senders = [guest] as const;
+  mayStop = (yield* controls({ project, place: computer }, senders, book.authority)).mayStop;
+  // A private child has no prompt alias. Submit its exact signed signal to the same exit admission.
+  const kill = Effect.fnUntraced(function* (
+    name: typeof Process.Name.Type,
+    target: { id?: typeof Process.Id.Type; pid: typeof Process.Pid.Type },
+    key: string,
+  ) {
+    const request = {
+      action: "kill",
+      local: delivery(key),
+      confirmation: "confirm-" + draw.word,
+      to: { name, room, computer, id: target.id!, pid: target.pid },
+    } as const;
+    book.approve(request, senders);
+    const claim = { project, computer, senders, issuer: f.root, request };
+    yield* runner.append(ProcessLedger.SIGNALS, signalId(claim), message(claim, evidence));
+    expect(book.checks).toBeGreaterThan(0);
+  });
   const p = commands(
     runner,
     { place: computer, project },
@@ -299,6 +323,7 @@ task --ticket $ticket as job
   return {
     ...f,
     resume,
+    kill,
     observe,
     dropped,
     p,
@@ -363,7 +388,7 @@ it.effect.prop(
         yield* Effect.result(send("stale", "revoked")).pipe(Effect.map(Result.isFailure)),
       ).toBe(true);
       expect(yield* read(f.ledger, "inbox/" + f.writer)).toHaveLength(1);
-      yield* f.registry.exit(writer.pid, "kill", { id: "retire" });
+      yield* f.kill(f.writer, writer, "retire");
       yield* f.released(f.writer);
       const replacement = yield* f.start(f.writer, f.probe);
       expect(replacement.id).not.toBe(writer.id);
@@ -466,7 +491,7 @@ for (const mode of ["finish", "handled", "unhandled"])
           yield* f.submit("drain", wake);
           yield* f.released(f.checks);
         } else {
-          yield* f.registry.exit(writer.pid, "kill", { id: "kill" });
+          yield* f.kill(f.writer, writer, "kill");
           yield* f.released(f.writer);
         }
         yield* f.submit("exit-first", wake);
@@ -503,7 +528,7 @@ it.effect.prop(
       const job = yield* f.child(f.writer);
       const editor = yield* f.child(Script.childName(job.id!, 0));
       yield* f.child(Script.childName(job.id!, 1));
-      yield* f.registry.exit(editor.pid, "kill", { id: "kill" });
+      yield* f.kill(Script.childName(job.id!, 0), editor, "kill");
       yield* f.released(Script.childName(job.id!, 0));
       yield* f.run(
         f.p.submit({ ...f.to, name: f.writer, id: job.id! }, delivery("check-job"), wake),
@@ -602,7 +627,7 @@ it.effect.prop(
         program: f.plan.children[1]!.program,
         version: f.plan.children[1]!.version,
       };
-      const snap = (offset: number, cut = false) =>
+      const snap = (offset: number, cut = false, live = false) =>
         f.ledger
           .transaction((tx) => ({
             read: ProcessLedger.publications(
@@ -613,6 +638,12 @@ it.effect.prop(
                   return {
                     ...page,
                     entries: page.entries
+                      .filter(
+                        (row) =>
+                          !live ||
+                          name !== ProcessLedger.streamOf(f.checks) ||
+                          row.position < message.position,
+                      )
                       .filter((row) => !cut || name !== stream || row.revision <= message.revision)
                       .map((row) => ({
                         ...row,
@@ -631,7 +662,13 @@ it.effect.prop(
           .pipe(Effect.flatMap((s) => s.read));
       expect(Option.getOrThrow(yield* snap(1)).events.map((e) => e.event._tag)).toEqual(["ending"]);
       expect(Option.getOrThrow(yield* snap(-1)).events.map((e) => e.event._tag)).toEqual(["ended"]);
-      expect(Option.isNone(yield* snap(1, true))).toBe(true);
+      expect(Option.isNone(yield* snap(1, true, true))).toBe(true);
+      const released = Option.getOrUndefined(yield* snap(1, true));
+      expect(released?.events.map((e) => e.event._tag)).toEqual(["ending"]);
+      expect(released?.events).toEqual(Option.getOrThrow(yield* snap(1)).events);
+      expect(Option.getOrThrow(yield* snap(-1, true)).events.map((e) => e.event._tag)).toEqual([
+        "ended",
+      ]);
       const saved = Option.getOrThrow(yield* snap(1)).events[0]!;
       expect(saved.position).toBe(message.position * 3);
       expect(saved.revision).toBe(message.revision);
@@ -671,6 +708,36 @@ it.effect.prop(
       const second = Option.getOrThrow(yield* between.read).events.at(-1)!;
       expect(second.position).toBeGreaterThan(saved.position);
       expect(second.position).toBeLessThan(applied.position * 3);
+      yield* f.registry.terminateChild(f.to.name, { id: "stop-after-answer" });
+      yield* f.released(f.writer);
+      const writerStream = "journal/" + f.writer + "#" + writer.id;
+      const stopped = yield* f.ledger.transaction((tx) => ({
+        read: ProcessLedger.publications(
+          {
+            ...tx,
+            read: (name, after) => {
+              const page = tx.read(name, after);
+              return {
+                ...page,
+                entries: page.entries.filter(
+                  (row) => name !== writerStream || row.revision <= earlier.revision,
+                ),
+              };
+            },
+          },
+          {
+            ...ref,
+            name: f.writer,
+            id: writer.id!,
+            program: f.plan.children[0]!.program,
+            version: f.plan.children[0]!.version,
+          },
+        ),
+      }));
+      const final = Option.getOrUndefined(yield* stopped.read);
+      expect(final?.events.slice(0, -1)).toEqual(first.events);
+      expect(final?.events.at(-1)?.event).toEqual({ _tag: "ended", reason: { _tag: "shutdown" } });
+      expect(final?.outputs).toEqual(first.outputs);
     }).pipe(Effect.scoped),
   depth,
 );
