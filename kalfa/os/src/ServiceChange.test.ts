@@ -65,10 +65,7 @@ it.effect.prop(
       });
       const make = () => State.make("same", { schema: Schema.Int, defaultValue: () => id });
       const one = make();
-      for (const states of [
-        [one, one],
-        [one, make()],
-      ]) {
+      for (const states of [[one, one], [one, make()], [Object.create(one) as typeof one]]) {
         const implementation = Program.implement(declaration, { states, inputs: {} });
         expect(Result.isFailure(Program.bind({ declaration, implementation }))).toBe(true);
       }
