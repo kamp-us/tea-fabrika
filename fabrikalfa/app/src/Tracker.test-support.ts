@@ -98,13 +98,17 @@ export const world = Effect.fnUntraced(function* (many = true) {
     const live = Layer.merge(Layer.succeed(Ledger, ledger), Layer.succeed(SendDoor, proof));
     const rows = Stream.runCollect(ledger.read("tracker/" + who.project, Revision.make(0)));
     const binding = (send: ReturnType<typeof request>) => ({ ...who, request: send });
-    const delivery = (send: ReturnType<typeof request>, operation: string) => {
+    const delivery = (
+      send: ReturnType<typeof request>,
+      operation: string,
+      recipient = who.recipient,
+    ) => {
       const { senders: chain, ...scope } = binding(send);
       return {
         id: Program.DeliveryId.make(key(send)),
         metadata: {
           identity: { _tag: "stamped", senders: chain },
-          tickets: { ...scope, operation },
+          tickets: { ...scope, recipient, operation },
         },
       };
     };
@@ -153,7 +157,7 @@ export const world = Effect.fnUntraced(function* (many = true) {
       value = plan(""),
     ) =>
       host.recordPlan(binding(send), { ticket, expected, plan: value }).pipe(Effect.provide(live));
-    return { rows, activate, fileTicket, runFile, runRead, record };
+    return { delivery, binding, live, rows, activate, fileTicket, runFile, runRead, record };
   };
   return { connect, deny, origin, door, clear: () => denied.clear() };
 });

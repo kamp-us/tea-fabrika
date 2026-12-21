@@ -8,29 +8,34 @@ import { Effect, FileSystem, Layer, Path } from "effect";
 
 import { story } from "./Tracker.test-support.ts";
 import { TicketAdmission, tracker } from "./Tracker.ts";
+import { trace } from "./Work.test-support.ts";
 
-it.effect("T8 scenario: ticket 7 survives a lost reply and reopening SQLite without sync", () =>
-  Effect.gen(function* () {
-    const file = (yield* Path.Path).join(
-      yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped(),
-      "tickets.db",
-    );
-    yield* story(
-      Effect.gen(function* () {
-        const host = tracker();
-        const db = yield* Effect.acquireRelease(
-          Effect.sync(() => new DatabaseSync(file)),
-          (db) => Effect.sync(() => db.close()),
-        );
-        const ledger = yield* Ledger.pipe(
-          Effect.provide(
-            Sqlite.layer(Sqlite.fromNodeSqlite(db), undefined, [TicketAdmission]).pipe(
-              Layer.provide(Layer.succeed(TicketAdmission, host.admission)),
+for (const [title, run] of [
+  ["T8 scenario: ticket 7 survives a lost reply and reopening SQLite without sync", story],
+  ["R8 scenario: ticket 7 keeps the assignee and historical receipts across SQLite reopen", trace],
+] as const)
+  it.effect(title, () =>
+    Effect.gen(function* () {
+      const file = (yield* Path.Path).join(
+        yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped(),
+        "tickets.db",
+      );
+      yield* run(
+        Effect.gen(function* () {
+          const host = tracker();
+          const db = yield* Effect.acquireRelease(
+            Effect.sync(() => new DatabaseSync(file)),
+            (db) => Effect.sync(() => db.close()),
+          );
+          const ledger = yield* Ledger.pipe(
+            Effect.provide(
+              Sqlite.layer(Sqlite.fromNodeSqlite(db), undefined, [TicketAdmission]).pipe(
+                Layer.provide(Layer.succeed(TicketAdmission, host.admission)),
+              ),
             ),
-          ),
-        );
-        return { ledger, host };
-      }),
-    );
-  }).pipe(Effect.provide(NodeServices.layer)),
-);
+          );
+          return { ledger, host };
+        }),
+      );
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
