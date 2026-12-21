@@ -188,7 +188,7 @@ that wires the command reads it from its own settings. It also exports `site` an
 | anything else: another OAuth code, a 4xx on `GET /user`, an answer or id that does not read | `AppRefused` `unexpected`           |
 
 The last three rows are GitHub saying no to our app itself, so nothing GitHub answers makes the adapter die. The App's settings page has
-an "Enable Device Flow" box: with it off, GitHub answers `device_flow_disabled`, and the command's hint says to switch on device flow.
+an "Enable Device Flow" box: with it off, GitHub answers `device_flow_disabled`, and the command's hint says to turn on device flow.
 Nothing here can read or change that box. On such a refusal the `identity.authorize` span holds `kalfa.github.refused`: GitHub's OAuth
 code when it is one plain word (`device_flow_disabled`), else the reason's tag (`ClientError`, `Undecodable`). GitHub's free text, its
 `error_description`, goes on no span of Identity's.
@@ -225,7 +225,7 @@ Linked github account 583231 to you.
 
 Each failure is one error report: `identity/unknown-site`, `identity/not-authorized`, `identity/site-unavailable`,
 `identity/app-refused`, `identity/link-refused`, `identity/device-unavailable` or `identity/unavailable`. An `identity/app-refused`
-hint names what whoever runs the app fixes: switch on device flow, check the client id, or update kalfa and report it. A Ctrl-C is no failure and reports nothing.
+hint names what whoever runs the app fixes: turn on device flow, check the client id, or update kalfa and report it. A Ctrl-C is no failure and reports nothing.
 
 **Not in the `kalfa` command yet.** The command needs live layers that do not exist: a `Device` over the device's human key in
 Secrets (tickets 2124 and 2838) and a `Membership` that reaches the running app (decision 1853). GitHub's adapter exists, at

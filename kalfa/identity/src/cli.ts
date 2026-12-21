@@ -122,12 +122,12 @@ const appRefusedWords = (
     case "switchedOff":
       return [
         `${site} has device flow switched off for our app.`,
-        `Whoever runs our app on ${site} switches on device flow in the app's settings there, then run ${again(site)} again.`,
+        `Ask whoever runs our app on ${site} to turn on device flow in its settings. Then run ${again(site)} again.`,
       ];
     case "unknownApp":
       return [
         `${site} does not know our app by the client id this kalfa runs with.`,
-        `Whoever set up this kalfa checks that its client id for ${site} is the one the app's settings on ${site} show, then run ${again(site)} again.`,
+        `Ask whoever set up this kalfa to check that its client id for ${site} matches the one in the app's settings. Then run ${again(site)} again.`,
       ];
     case "unexpected":
       return [
