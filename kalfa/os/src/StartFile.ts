@@ -25,8 +25,11 @@ export const prepareStartup = Effect.fn("os.startup.prepare")(function* (options
   readonly direct: readonly Direct[];
   readonly packs: readonly ReturnType<typeof mount>[];
   readonly script?: (script: Script) => Effect.Effect<Plan, PackRefused>;
-  readonly restart: Program.SuperviseOptions<never>["restart"];
+  readonly restart: ProcessLedger.Restart;
 }) {
+  const { restart } = options;
+  if (!ProcessLedger.isRestart(restart))
+    return yield* Effect.die(new Error("expected finite restart waits"));
   const tree = new Directory();
   const entries = new Map<string, Entry>();
   const versions = new Map<Program.Any, string>();
@@ -80,7 +83,7 @@ export const prepareStartup = Effect.fn("os.startup.prepare")(function* (options
     const loaded = Option.getOrUndefined(yield* Effect.option(load));
     if (!loaded || loaded.name !== path || loaded.version !== version) continue;
     natives.set(path, loaded.program);
-    const program = loaded.supervise({ restart: options.restart });
+    const program = loaded.supervise({ restart });
     versions.set(program, version);
     entries.set(path, {
       program,
