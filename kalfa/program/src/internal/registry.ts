@@ -7,6 +7,7 @@ import {
   ErrorReporter,
   Exit,
   Fiber,
+  Match,
   Option,
   Queue,
   Schema,
@@ -710,7 +711,16 @@ export const makeRegistry = (place: Place, facts: Facts = noFacts, inputs: Input
             } else if (isOver(entry.life)) {
               yield* Deferred.succeed(made, undefined);
             } else {
-              // The gentle stop: the input ends, so the step in flight finishes and the run ends after it.
+              // Queue.end keeps earlier messages and refuses another shutdown even from a call with a fresh id.
+              if (entry.traps) {
+                yield* Match.value(entry.life).pipe(
+                  Match.tag("live", () =>
+                    deliver(entry, { _tag: "exit", signal: "shutdown" }, options.caller?.pid),
+                  ),
+                  Match.orElse(() => Effect.void),
+                );
+              }
+
               entry.asked = true;
               yield* Queue.end(entry.mailbox);
               yield* Effect.forkIn(
