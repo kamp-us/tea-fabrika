@@ -352,6 +352,7 @@ it("L15 scenario: the ledger entry point names no Ledger layer: no product file 
   expect(files.toSorted(), "the rule's product files").toEqual([
     "kalfa/program/src/InboxLedger.ts",
     "kalfa/program/src/JournalLedger.ts",
+    "kalfa/program/src/ProcessLedger.exitAdmission.ts",
     "kalfa/program/src/ProcessLedger.ts",
     "kalfa/program/src/SupervisorLedger.ts",
     "kalfa/program/src/internal/ledger.ts",
@@ -359,6 +360,7 @@ it("L15 scenario: the ledger entry point names no Ledger layer: no product file 
     "kalfa/program/src/internal/ledgerInbox.ts",
     "kalfa/program/src/internal/ledgerRecovery.ts",
     "kalfa/program/src/internal/ledgerRegistration.ts",
+    "kalfa/program/src/internal/ledgerRegistrationFacts.ts",
     "kalfa/program/src/internal/ledgerSignalHistory.ts",
     "kalfa/program/src/internal/ledgerSignalReader.ts",
     "kalfa/program/src/internal/ledgerSignals.ts",
