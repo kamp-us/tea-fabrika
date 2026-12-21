@@ -1,6 +1,8 @@
 import { expect, it } from "@effect/vitest";
+import { Program, State } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Deferred, Effect, Fiber, Option, Result } from "effect";
+import { Deferred, Effect, Fiber, Option, Result, Schema } from "effect";
+import { TestClock } from "effect/testing";
 
 import { waitFor } from "./node.test-support.ts";
 import { version } from "./Pack.test-support.ts";
@@ -49,8 +51,26 @@ it.effect.prop(
   draws,
   ({ id, order }) =>
     Effect.gen(function* () {
-      const invalid = ["lazy", "missing", "wrong", "lossy"];
+      const invalid = ["lazy", "missing", "wrong", "lossy", "args", "noTimer"];
       const f = yield* service(id, order, invalid);
+      f.hooks.timer = true;
+      const declaration = Program.make("duplicate", {
+        args: {},
+        needs: [],
+        events: {},
+        inputs: {},
+        outputs: {},
+        startup: { actions: [] },
+      });
+      const make = () => State.make("same", { schema: Schema.Int, defaultValue: () => id });
+      const one = make();
+      for (const states of [
+        [one, one],
+        [one, make()],
+      ]) {
+        const implementation = Program.implement(declaration, { states, inputs: {} });
+        expect(Result.isFailure(Program.bind({ declaration, implementation }))).toBe(true);
+      }
       const p = yield* f.open();
       const { change, journal } = yield* f.start(p);
       const before = yield* read(f.ledger, journal);
@@ -61,6 +81,13 @@ it.effect.prop(
       expect(yield* read(f.ledger, journal)).toEqual(before);
       expect(f.events).toEqual([["init", "a", id]]);
       expect((yield* p.changeService(change))._tag).toBe("selected");
+      yield* TestClock.adjust(1000);
+      yield* waitFor(() => f.events.length === 3);
+      expect(f.events).toEqual([
+        ["init", "a", id],
+        ["timer", "b"],
+        ["out", "b", id],
+      ]);
     }),
   depth,
 );

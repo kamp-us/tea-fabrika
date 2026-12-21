@@ -40,56 +40,68 @@ export const service = Effect.fnUntraced(function* (
       },
     });
     const declaration = Program.make("counter", {
-      args: { seed: Schema.Int },
+      args: { seed: kind === "args" ? Schema.Int.check(Schema.isGreaterThan(n)) : Schema.Int },
       inputs: { add: (kind === "narrow" ? Schema.Natural : Schema.Int).annotate({ actions: [] }) },
       outputs: { value: Schema.Int },
       events: {},
       startup: { actions: [] },
       needs: [],
     });
-    const implementation = Program.implement(declaration, {
-      ...(kind === "lazy"
-        ? {}
-        : {
-            states:
-              kind === "missing"
-                ? [count]
-                : [count, kind === "wrong" || kind === "lossy" ? wrong : extra],
-          }),
-      init: ({ args }) =>
-        Effect.gen(function* () {
-          events.push(["init", kind, args.seed]);
-          yield* count.set(args.seed);
-          yield* extra.set({ nested: n, more: args.seed });
-        }),
-      inputs: {
-        add: (value, { args }) =>
-          Effect.gen(function* () {
-            events.push([
-              kind,
-              value,
-              yield* count,
-              args.seed,
-              (yield* Program.Step).id,
-              yield* ProcessLedger.Recipient,
-            ]);
-            yield* hooks.before;
-            if (hooks.crash) {
-              hooks.crash = false;
-              return yield* Effect.die("restart");
-            }
-            if (value === -2) return yield* Effect.fail("refused");
-            yield* count.update((v) => v + value);
-          }),
-      },
-      outputs: () =>
-        Effect.gen(function* () {
-          const value = yield* count;
-          yield* hooks.output;
-          events.push(["out", kind, value]);
-          return { value };
-        }),
-    });
+    const implementation =
+      kind === "noTimer"
+        ? Program.implement(declaration, {
+            states: [count, extra],
+            inputs: { add: () => Effect.void },
+            outputs: () => Effect.succeed({ value: n }),
+          })
+        : Program.implement(declaration, {
+            ...(kind === "lazy"
+              ? {}
+              : {
+                  states:
+                    kind === "missing"
+                      ? [count]
+                      : [count, kind === "wrong" || kind === "lossy" ? wrong : extra],
+                }),
+            init: ({ args }) =>
+              Effect.gen(function* () {
+                events.push(["init", kind, args.seed]);
+                if (hooks.timer) yield* Process.startTimer(1000);
+                yield* count.set(args.seed);
+                yield* extra.set({ nested: n, more: args.seed });
+              }),
+            timeout: () =>
+              Effect.sync(() => {
+                events.push(["timer", kind]);
+              }),
+            inputs: {
+              add: (value, { args }) =>
+                Effect.gen(function* () {
+                  events.push([
+                    kind,
+                    value,
+                    yield* count,
+                    args.seed,
+                    (yield* Program.Step).id,
+                    yield* ProcessLedger.Recipient,
+                  ]);
+                  yield* hooks.before;
+                  if (hooks.crash) {
+                    hooks.crash = false;
+                    return yield* Effect.die("restart");
+                  }
+                  if (value === -2) return yield* Effect.fail("refused");
+                  yield* count.update((v) => v + value);
+                }),
+            },
+            outputs: () =>
+              Effect.gen(function* () {
+                const value = yield* count;
+                yield* hooks.output;
+                events.push(["out", kind, value]);
+                return { value };
+              }),
+          });
     return yield* prepareStartup({
       changes: [
         { _tag: "added", parent: "etc", entry: { kind: "program", name: "counter", id: digest } },
