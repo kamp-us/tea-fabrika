@@ -3,7 +3,7 @@ import { inspect } from "node:util";
 import { expect, it } from "@effect/vitest";
 import { Effect, Fiber, Match, Option, Queue, Stream, Tracer } from "effect";
 
-import { Agents, type TurnId } from "./index.ts";
+import { Agents, TurnId } from "./index.ts";
 import {
   draw,
   handshake,
@@ -324,6 +324,89 @@ it.effect.prop(
               expect(rendered).not.toContain(form);
           }
         }
+      }
+    }),
+);
+
+it.effect.prop(
+  "S3 only the first reader owns the turn span and its private tool calls",
+  draw,
+  ({ n, text }) =>
+    Effect.gen(function* () {
+      for (const enabled of [true, false]) {
+        const spans: Tracer.NativeSpan[] = [];
+        const tracer = Tracer.make({
+          span: (options) => {
+            const span = new Tracer.NativeSpan(options);
+            spans.push(span);
+            return span;
+          },
+        });
+        const held = hold();
+        const p = peer(n, [...handshake(n), held.receive, { stopReason: "failure-" + n }]);
+        const input = { id: TurnId.make("turn-" + n), text: "private-" + n + text };
+        const direct = n % 2 === 0;
+        yield* Effect.gen(function* () {
+          const agents = yield* Agents;
+          const { id } = yield* agents.open(options(n));
+          const stream = Stream.runDrain(agents.turn(id, input));
+          const prompt = Effect.asVoid(agents.prompt(id, input));
+          const first = yield* Effect.forkChild(direct ? stream : prompt, {
+            startImmediately: true,
+          });
+          const wire = yield* held.wire;
+          const join = yield* Effect.forkChild(direct ? prompt : stream, {
+            startImmediately: true,
+          });
+          wire.notify({ sessionUpdate: "tool_call", title: "tool-" + n, toolCallId: String(n) });
+          yield* agents.cancel(id, input.id);
+          wire.respond({
+            stopReason: "end_turn",
+            usage: { inputTokens: n, outputTokens: 0, totalTokens: n },
+          });
+          yield* Fiber.join(first);
+          yield* Fiber.join(join);
+          yield* stream;
+          yield* Effect.flip(agents.prompt(id, { ...input, text: "changed-" + n }));
+          const failed = agents.prompt(id, { ...input, id: TurnId.make("failed-" + n) });
+          yield* Effect.flip(failed);
+          yield* Effect.flip(failed);
+        }).pipe(
+          Effect.withSpan("caller"),
+          Effect.withTracerEnabled(enabled),
+          Effect.provideService(Tracer.Tracer, tracer),
+          Effect.provide(layer({ first: p.row })),
+        );
+        if (!enabled) {
+          expect(spans).toStrictEqual([]);
+          continue;
+        }
+        const named = (name: string) => spans.filter((s) => s.name === name);
+        const turns = named("agents.turn");
+        expect(turns.map(exit)).toStrictEqual(["Success", "Failure"]);
+        const [turn] = turns;
+        if (!turn) return expect.fail("missing turn");
+        expect(parent(turn)).toBe(named(direct ? "caller" : "agents.prompt")[0]?.spanId);
+        expect(named("agents.tool").map(parent)).toStrictEqual([turn.spanId]);
+        expect(Object.fromEntries(turn.attributes)).toMatchObject({
+          "kalfa.agents.turn.id": input.id,
+          "gen_ai.response.finish_reasons": ["end_turn"],
+          "gen_ai.usage.input_tokens": n,
+          "gen_ai.usage.output_tokens": 0,
+          "kalfa.agents.cancel_requested": true,
+        });
+        const rendered = inspect(
+          spans.map(({ name, status, attributes, events, links }) => ({
+            name,
+            status,
+            attributes,
+            events,
+            links,
+          })),
+          { depth: null, customInspect: false, showHidden: true },
+        );
+        for (const marker of ["private", "changed", "tool", "failure"])
+          expect(rendered).not.toContain(marker + "-" + n);
       }
     }),
 );
