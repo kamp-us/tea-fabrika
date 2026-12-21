@@ -97,7 +97,7 @@
       "imports": ["kalfa-ledger", "kalfa-program"],
       "pure": false
     },
-    "fabrika-pack": { "imports": ["kalfa-program"], "pure": true },
+    "fabrika-pack": { "imports": ["kalfa-program", "kalfa-quality"], "pure": true },
     "kalfa-fabsh": {
       "imports": ["kalfa-program", "kalfa-quality"],
       "pure": true
