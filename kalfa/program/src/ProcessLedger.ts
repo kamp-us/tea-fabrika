@@ -35,11 +35,11 @@ import {
   unavailable,
 } from "./internal/ledgerFacts.ts";
 import { readerOn, sendOn } from "./internal/ledgerInbox.ts";
+import { localRestarts } from "./internal/ledgerLocalRestart.ts";
 import { recoverable } from "./internal/ledgerRecovery.ts";
 import { registrations, publishReady } from "./internal/ledgerRegistration.ts";
 import { registration } from "./internal/ledgerRegistrationFacts.ts";
 import { signalsOn } from "./internal/ledgerSignals.ts";
-import { localRestarts } from "./internal/localRestart.ts";
 import { runnableOf } from "./internal/parts.ts";
 import { type CallOptions, type Installation, makeRegistry } from "./internal/registry.ts";
 import { Id, Name, NoProcess, Pid, Place, type SendError } from "./internal/schemas.ts";

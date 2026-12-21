@@ -4,7 +4,7 @@ import { Effect, Equal, Exit, Option, Result, Schema, Stream } from "effect";
 import type { Any } from "../Program.ts";
 import { keepOnExhaustion, type Registrations, type Starting } from "./facts.ts";
 import { factsIn, unavailable } from "./ledgerFacts.ts";
-import { remaining } from "./localRestart.ts";
+import { remaining } from "./ledgerLocalRestart.ts";
 import { runnableOf } from "./parts.ts";
 import { buildOf, notStarted, type Saved, type Installation } from "./registry.ts";
 import { type Id, Name, type Place } from "./schemas.ts";
