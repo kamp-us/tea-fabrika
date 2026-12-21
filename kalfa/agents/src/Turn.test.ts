@@ -149,7 +149,7 @@ it.effect.prop(
       expect((yield* Effect.flip(Stream.runDrain(pending.turn)))._tag).toBe("NoSession");
       expect(released.calls).toHaveLength(2);
 
-      for (const mode of ["finish", "take", "interrupt", "close"]) {
+      for (const mode of ["finish", "take", "interrupt", "both", "close", "prompt", "stream"]) {
         const held = hold();
         const next = hold();
         const p = peer(n, [
@@ -186,37 +186,54 @@ it.effect.prop(
           const later = agents.turn(id, { text: "later" });
           expect(p.calls).toHaveLength(2);
           const seen = yield* Queue.unbounded<Update | Ended>();
-          const first = yield* (mode === "take" ? Stream.take(stream, 1) : stream).pipe(
-            Stream.tap((item) => Queue.offer(seen, item)),
-            Stream.runCollect,
-            Effect.forkChild,
+          const before = mode === "prompt" || mode === "stream";
+          const first = yield* Effect.forkChild(
+            mode === "prompt"
+              ? Effect.map(agents.prompt(id, { text }), (end) => [end])
+              : (mode === "take" ? Stream.take(stream, 1) : stream).pipe(
+                  Stream.tap((item) => Queue.offer(seen, item)),
+                  Stream.runCollect,
+                ),
           );
           const wire = yield* held.wire;
-          wire.notify(usage(n + 8), "foreign");
-          wire.notify(usage(n));
-          const item = yield* Queue.take(seen);
-          expect(item).toMatchObject({ _tag: "update", update: usage(n) });
-          if (mode === "take") expect(yield* Fiber.join(first)).toStrictEqual([item]);
-          if (mode === "interrupt") yield* Fiber.interrupt(first);
+          const middle = yield* Effect.forkChild(agents.prompt(id, { text: `middle-${text}` }), {
+            startImmediately: true,
+          });
+          if (!before) {
+            wire.notify(usage(n + 8), "foreign");
+            wire.notify(usage(n));
+            const item = yield* Queue.take(seen);
+            expect(item).toMatchObject({ _tag: "update", update: usage(n) });
+            if (mode === "take") expect(yield* Fiber.join(first)).toStrictEqual([item]);
+            if (mode === "both") yield* agents.cancel(id, item.turn);
+          }
+          if (before || mode === "interrupt" || mode === "both") yield* Fiber.interrupt(first);
           const second = yield* Effect.forkChild(Stream.runCollect(later), {
             startImmediately: true,
           });
           check(yield* Stream.runCollect(agents.turn(other.id, { text })), [usage(n + 2)]);
+          yield* Fiber.interrupt(middle);
+          const cancelled = mode !== "finish" && mode !== "close";
+          expect(p.notifications).toStrictEqual(
+            cancelled ? [{ method: "session/cancel", params: { sessionId: p.remote } }] : [],
+          );
           expect(p.calls).toHaveLength(3);
-          expect((yield* agents.session(id)).usage?.used).toBe(n);
+          expect((yield* agents.session(id)).usage?.used).toBe(before ? undefined : n);
           if (mode === "close") {
             yield* agents.close(id);
             expect((yield* Effect.flip(Fiber.join(first)))._tag).toBe("HarnessFailed");
             expect((yield* Effect.flip(Fiber.join(second)))._tag).toBe("NoSession");
             expect(p.calls).toHaveLength(3);
+            expect(p.released).toStrictEqual([options(n).folder]);
+            expect(p.notifications).toStrictEqual([]);
             return;
           }
           wire.notify(usage(n + 1));
-          wire.respond(reply);
+          wire.respond(cancelled ? { stopReason: "cancelled" } : reply);
           if (mode === "finish") check(yield* Fiber.join(first), [usage(n), usage(n + 1)]);
           const secondWire = yield* next.wire;
           const current = yield* agents.session(id);
-          expect(current.usage?.used).toBe(mode === "finish" ? n + 1 : n);
+          expect(current.usage?.used).toBe(before ? undefined : mode === "finish" ? n + 1 : n);
           if (mode !== "finish") expect(current.last).toBeNull();
           secondWire.notify(message(text));
           secondWire.respond(reply);
@@ -227,6 +244,7 @@ it.effect.prop(
           expect((yield* Effect.flip(Stream.runDrain(stale)))._tag).toBe("NoSession");
           yield* missing(agents, id);
           expect(p.calls).toHaveLength(4);
+          expect(p.notifications).toHaveLength(cancelled ? 1 : 0);
         }).pipe(Effect.provide(layer({ first: p.row, other: b.row })));
       }
     }),

@@ -82,7 +82,7 @@ export const reports = (n: number): ReadonlyArray<{ fields: object; tokens: Toke
 const Request = Schema.fromJsonString(
   Schema.Struct({
     jsonrpc: Schema.Literal("2.0"),
-    id: Schema.Union([Schema.Number, Schema.String]),
+    id: Schema.optionalKey(Schema.Union([Schema.Number, Schema.String])),
     method: Schema.String,
     params: Schema.Unknown,
   }),
@@ -105,8 +105,13 @@ export const hold = () => {
 };
 
 /** Observe the wire independently. Every open gets its own reader, even for identical remote ids. */
-export const peer = (n: number, replies: ReadonlyArray<Reply | "wait" | Exchange> = []) => {
+export const peer = (
+  n: number,
+  replies: ReadonlyArray<Reply | "wait" | Exchange> = [],
+  rejectNotification = false,
+) => {
   const calls: Array<{ method: string; params: unknown }> = [];
+  const notifications: Array<{ method: string; params: unknown }> = [];
   const started: string[] = [];
   const released: string[] = [];
   const cancelled: string[] = [];
@@ -135,6 +140,11 @@ export const peer = (n: number, replies: ReadonlyArray<Reply | "wait" | Exchange
           const { id, method, params } = Schema.decodeUnknownSync(Request)(
             new TextDecoder().decode(bytes),
           );
+          if (id === undefined) {
+            notifications.push({ method, params });
+            if (rejectNotification) throw new Error(`failure-${n}`);
+            return;
+          }
           calls.push({ method, params });
           const reply = replies[index++] ?? "reject";
           if (reply === "wait") {
@@ -162,7 +172,16 @@ export const peer = (n: number, replies: ReadonlyArray<Reply | "wait" | Exchange
       return { input, output };
     }),
   };
-  return { row, calls, started, released, cancelled, remote, waiting: Deferred.await(waiting) };
+  return {
+    row,
+    calls,
+    notifications,
+    started,
+    released,
+    cancelled,
+    remote,
+    waiting: Deferred.await(waiting),
+  };
 };
 
 export const handshake = (n: number) => [
