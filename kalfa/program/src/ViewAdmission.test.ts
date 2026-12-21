@@ -1,4 +1,4 @@
-// V7 to V9 and V17: the inbox admission. They run in memory on every pull request, on `@kalfa/ledger/memory` with the admission in its list, which runs
+// V7 to V9 and V17 to V18: the inbox admission. They run in memory on every pull request, on `@kalfa/ledger/memory` with the admission in its list, which runs
 // the same step 11 code as the Ledger object; V8 runs one real registry over the same ledger.
 import { expect, it } from "@effect/vitest";
 import { AdmissionRefused, defaults, EntryId, RemoteLedger } from "@kalfa/ledger";
@@ -7,6 +7,7 @@ import { Arbitrary, Cause, Context, Effect, Exit, Layer, Option, Schema } from "
 
 import { Process } from "./index.ts";
 import { JournalLedger, ProcessLedger } from "./ledger.ts";
+import { uuidFrom } from "./Step.test-support.ts";
 import * as ProgramView from "./view.ts";
 import {
   bodiesOf,
@@ -205,6 +206,62 @@ it.effect.prop(
           Exit.isSuccess(exit),
           `${drawn.lives} lives and ${drawn.quiet} quiet rows before ${drawn.newest}, ${body.kind} ${JSON.stringify(body.json)}`,
         ).toBe(readsBody(drawn.newest, body.json));
+      }
+    }).pipe(Effect.scoped),
+  check(50),
+);
+
+// V18. Every draw tries the same fitting body with reserved ids, nearby ids and the timer id on other streams.
+it.effect.prop(
+  "V18 property: only inbox entries with the exact timer: prefix are refused for an otherwise fitting message",
+  {
+    ref: Arbitrary.array(between(0, 255), { minLength: 16, maxLength: 16 }).pipe(
+      Arbitrary.map(uuidFrom),
+    ),
+  },
+  ({ ref }) =>
+    Effect.gen(function* () {
+      const ledger = yield* ledgerOf(admittedLedger([board]));
+      const name = "board-1";
+      const inbox = `inbox/${name}`;
+      const body = { _tag: "open", issue: 3 };
+      const timer = `timer:${ref}`;
+
+      yield* writeFacts(ledger, name, { kind: "started", first: "board", second: "board" });
+
+      for (const [id, type] of [
+        [timer, "message"],
+        ["timer:", "press"],
+        ["timer:x", "message"],
+      ] as const) {
+        const before = yield* countOf(ledger, inbox);
+        const exit = yield* Effect.exit(ledger.append(inbox, EntryId.make(id), { type, body }));
+
+        expect(Exit.isFailure(exit), `refused: ${id}`).toBe(true);
+
+        if (Exit.isFailure(exit)) {
+          const error = Cause.findErrorOption(exit.cause);
+
+          expect(Option.isSome(error) && isRefused(error.value) && error.value.admission, id).toBe(
+            KEY,
+          );
+        }
+
+        expect(yield* countOf(ledger, inbox), id).toBe(before);
+      }
+
+      for (const [stream, id] of [
+        [inbox, "timer"],
+        [inbox, `Timer:${ref}`],
+        [inbox, `mytimer:${ref}`],
+        [inbox, ref],
+        [`journal/${name}`, timer],
+        [`inboxes/${name}`, timer],
+      ] as const) {
+        const before = yield* countOf(ledger, stream);
+
+        yield* ledger.append(stream, EntryId.make(id), { type: "message", body });
+        expect(yield* countOf(ledger, stream), `${stream} ${id}`).toBe(before + 1);
       }
     }).pipe(Effect.scoped),
   check(50),
