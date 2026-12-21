@@ -12,6 +12,13 @@ import { Result, Schema } from "effect";
 import { Base64Url } from "effect/encoding";
 
 import { isKey } from "./internal/ed25519.ts";
+import { validPoint } from "./internal/webauthn.ts";
+
+/** The canonical uncompressed P-256 public point of a registered ES256 passkey. */
+export const PasskeyId = Schema.String.check(validPoint).pipe(
+  Schema.brand("@kalfa/identity/PasskeyId"),
+);
+export type PasskeyId = typeof PasskeyId.Type;
 
 const NAME = /^[A-Za-z0-9_-]{1,64}$/u;
 

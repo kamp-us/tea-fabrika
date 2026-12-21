@@ -5,6 +5,7 @@ import { Person, brief, read, ReadTicket } from "@kalfa/fabrika/tickets/read_tic
 import { record, RecordEvidence } from "@kalfa/fabrika/tickets/record_evidence";
 import { reopen, ReopenCriterion } from "@kalfa/fabrika/tickets/reopen_criterion";
 import { unassign, UnassignTicket } from "@kalfa/fabrika/tickets/unassign_ticket";
+import { check, CheckPlan } from "@kalfa/fabrika/work/check_plan";
 import { reserve, Reserve } from "@kalfa/fabrika/work/reserve";
 import { Sender } from "@kalfa/identity";
 import { Ledger, type LedgerAdmission, type Transaction } from "@kalfa/ledger";
@@ -12,6 +13,7 @@ import { roomStarter, SendDoor, type TreeRefused } from "@kalfa/os";
 import { Array, Context, Effect, Equal, Redacted, Result, Schema } from "effect";
 
 import { edits } from "./Criteria.ts";
+import { comparePlan, PlanSource } from "./Plans.ts";
 import { ownerOf, reservations } from "./Reservations.ts";
 import {
   type Checked,
@@ -50,6 +52,7 @@ export class EvidenceSource extends Context.Service<
 >()("@kampus/fabrikalfa/EvidenceSource") {}
 
 const Binding = Schema.Struct({ ...Scope.fields, senders: Schema.NonEmptyArray(Sender) });
+const Checking = Schema.TaggedStruct("check_plan", { ...Binding.fields, brief });
 const Edit = Schema.TaggedUnion(edits);
 const Recording = Schema.TaggedStruct("record_evidence", {
   ...Binding.fields,
@@ -282,6 +285,44 @@ export function tracker() {
     };
   }
 
+  const bindPlan = Effect.fn("Tracker.bindPlan")(function* (origin: typeof Checking.Type) {
+    const {
+      _tag,
+      brief: offered,
+      ...bound
+    } = yield* Schema.decodeUnknownEffect(Checking, strict)(origin).pipe(Effect.mapError(invalid));
+    const run = yield* session;
+    const source = yield* PlanSource;
+    const expected = { ...delivery(bound, _tag), brief: offered };
+    const refusal = { _tag: "wait", reason: "denied" } as const;
+    return CheckPlan.of({
+      contract: check,
+      call: (input) => {
+        if (!Equal.equals(expected, input)) return Effect.succeed(refusal);
+        return run(bound, (tx, { allow }) =>
+          Result.gen(function* () {
+            const state = yield* history(tx, bound);
+            const { ticket, revision } = offered;
+            const found = state.tickets.get(ticket);
+            yield* allow("read", found?.room);
+            const revisions = state.revisions.get(ticket);
+            if (!found || !revisions || !Equal.equals(revisions.get(revision), offered))
+              return yield* Result.fail(denied());
+            const subject = { project: bound.project, ticket, revision: found.brief.revision };
+            const observation = yield* source({ read: tx.read, head: tx.head }, subject);
+            return comparePlan(subject, found.brief, revisions, observation);
+          }),
+        ).pipe(
+          Effect.catchTag("TicketFailure", (error) =>
+            Effect.succeed(
+              error.reason === "unavailable" ? ({ _tag: "unavailable" } as const) : refusal,
+            ),
+          ),
+        );
+      },
+    });
+  });
+
   /** Bind the admitted record input to the original arguments of its recipient. */
   const bindEvidence = Effect.fn("Tracker.bindEvidence")(function* (origin: typeof Recording.Type) {
     const { _tag, args, evidence, ...bound } = yield* Schema.decodeUnknownEffect(
@@ -445,5 +486,5 @@ export function tracker() {
     });
     return { filing, reading, dropping, reopening, assigning, unassigning, reserving };
   });
-  return { admission, bind, bindEvidence, recordPlan, editCriterion, current, release };
+  return { admission, bind, bindEvidence, bindPlan, recordPlan, editCriterion, current, release };
 }

@@ -11,7 +11,7 @@
  * the same, and it holds the sender the gateway stamped, so a replay checks a `rotated` as the first try did. The signatures are checked with noble's strict
  * verify, which is synchronous.
  */
-import { Array as Arr, Equal, HashMap, Option, Result } from "effect";
+import { Array as Arr, Equal, HashMap, Option, Result, Schema } from "effect";
 
 import type { OutsideAccount } from "./Accounts.ts";
 import * as Change from "./Change.ts";
@@ -20,7 +20,8 @@ import {
   type AgentId,
   type AgentName,
   type HumanId,
-  type KeyId,
+  KeyId,
+  PasskeyId,
   type ProjectId,
   publicKey,
   Revision,
@@ -36,7 +37,6 @@ import {
   InviteState,
   Join,
   type Key,
-  type Kind,
   type Link,
   Origin,
   State,
@@ -59,6 +59,8 @@ const CLIENT_KINDS: ReadonlyArray<Key["kind"]> = [
   "computer",
   "command",
 ];
+
+type SigningKey = Exclude<Key, { kind: "passkey" }>;
 
 const signs = (signed: Signed): boolean =>
   verifies(signed.signature, encoder.encode(signed.body), publicKey(signed.key));
@@ -259,7 +261,7 @@ export class Project {
       return refuse("KeyOut");
     }
 
-    if (!signs(signed)) {
+    if (signer.kind === "passkey" || !signs(signed)) {
       return refuse("BadSignature");
     }
 
@@ -319,7 +321,7 @@ export class Project {
   }
 
   /** The key with this id, in or out. */
-  key(id: KeyId): Option.Option<Key> {
+  key(id: KeyId | PasskeyId): Option.Option<Key> {
     return Option.fromNullishOr(this.keys.find((key) => key.id === id));
   }
 
@@ -332,7 +334,7 @@ export class Project {
    * The sender a key signs in as: none unless the key is in and of a client kind. A window, computer or command key is that case with its human; an agent's key
    * is its agent.
    */
-  sender(id: KeyId): Option.Option<Sender> {
+  sender(id: KeyId | PasskeyId): Option.Option<Sender> {
     return this.key(id).pipe(
       Option.filter(isIn),
       Option.flatMap((key) => {
@@ -602,6 +604,7 @@ export class Project {
 
     if (
       old === undefined ||
+      old.kind === "passkey" ||
       !(old.kind === "hands"
         ? isIn(old) && stamp._tag === "hands" && old.id === stamp.key && old.human === stamp.actsFor
         : Option.exists(this.sender(old.id), (now) => Equal.equals(now, stamp)))
@@ -646,7 +649,11 @@ export class Project {
   }
 
   /** A key of a human makes an invite: open, by the signer, at the time it was kept. */
-  #invite(signer: Key, change: Invited, keptAt: number): Result.Result<Project, ChangeRefused> {
+  #invite(
+    signer: SigningKey,
+    change: Invited,
+    keptAt: number,
+  ): Result.Result<Project, ChangeRefused> {
     if (this.#used(change.invite)) {
       return refuse("KeyKnown");
     }
@@ -683,7 +690,44 @@ export class Project {
     return this.#with({ invites: [...this.invites, invite] });
   }
 
-  #grant(signer: Key, change: Granted): Result.Result<Project, ChangeRefused> {
+  // Only an invite as the same human adds a join. Revocation and sheet recovery
+  // leave the first grant in this join's history.
+  #joinNumber(human: HumanId): number {
+    return Option.getOrThrow(this.human(human)).joins.length;
+  }
+
+  #heldPasskey(human: HumanId): boolean {
+    const join = this.#joinNumber(human);
+    return this.keys.some(
+      (key) => key.kind === "passkey" && key.human === human && key.join === join,
+    );
+  }
+
+  #grant(signer: SigningKey, change: Granted): Result.Result<Project, ChangeRefused> {
+    if (change.kind === "passkey") {
+      const { key: id, passkey } = change;
+      if (!Schema.is(PasskeyId)(id) || passkey === undefined) return refuse("NotAChange");
+      if (
+        this.keys.some(
+          (key) =>
+            key.kind === "passkey" &&
+            (key.id === id || key.passkey.credential === passkey.credential),
+        )
+      )
+        return refuse("KeyKnown");
+      if (this.#heldPasskey(signer.human)) return refuse("PasskeyRequired");
+      const key: Key = {
+        id,
+        kind: "passkey",
+        human: signer.human,
+        origin: Origin.cases.granted.make({ grantedBy: signer.id }),
+        state: State.cases.in.make({}),
+        passkey: Object.freeze({ ...passkey }),
+        join: this.#joinNumber(signer.human),
+      };
+      return this.#with({ keys: [...this.keys, key] });
+    }
+    if (!Schema.is(KeyId)(change.key)) return refuse("NotAChange");
     if (this.#used(change.key)) {
       return refuse("KeyKnown");
     }
@@ -726,7 +770,11 @@ export class Project {
    * A grant of the key that accepted an invite. A new human joins with the key and its sheet; the same human starts over, every key of theirs that is in going
    * out; one's own key comes in alone.
    */
-  #grantInvited(signer: Key, change: Granted, id: KeyId): Result.Result<Project, ChangeRefused> {
+  #grantInvited(
+    signer: SigningKey,
+    change: Granted,
+    id: KeyId,
+  ): Result.Result<Project, ChangeRefused> {
     const invite = this.invites.find((each) => each.id === id);
 
     if (invite === undefined) {
@@ -811,7 +859,7 @@ export class Project {
    * Why an `added` is refused by its `seen`, if it is: a revision past the head, which no device read, or a change to the signer's human's keys after it. A
    * change at exactly `seen` was read.
    */
-  #stale(signer: Key, seen: Revision): Reason | undefined {
+  #stale(signer: SigningKey, seen: Revision): Reason | undefined {
     if (seen > this.revision) {
       return "SeenAhead";
     }
@@ -827,7 +875,7 @@ export class Project {
    * A recovery: the human's live sheet lets one new device in and brings the next sheet. Every other key of that human that is in goes out, recovered by the
    * sheet; the sheet is spent on the device. The human's joins do not change.
    */
-  #recover(signer: Key, change: Added): Result.Result<Project, ChangeRefused> {
+  #recover(signer: SigningKey, change: Added): Result.Result<Project, ChangeRefused> {
     const device = change.device;
 
     if (device === undefined) {
@@ -860,7 +908,7 @@ export class Project {
   }
 
   /** A key of kind `human` brings a new sheet: the human's live sheet is replaced by it. A device comes in by a grant or an invite, never here. */
-  #newSheet(signer: Key, change: Added): Result.Result<Project, ChangeRefused> {
+  #newSheet(signer: SigningKey, change: Added): Result.Result<Project, ChangeRefused> {
     if (change.device !== undefined) {
       return refuse("DeviceCarried");
     }
@@ -875,6 +923,8 @@ export class Project {
       return refuse("KeyKnown");
     }
 
+    if (this.#heldPasskey(signer.human)) return refuse("PasskeyRequired");
+
     const replaced = State.cases.replaced.make({ replacedBy: signer.id, sheet: change.sheet });
     const keys = this.keys.map((key) =>
       key.human === signer.human && key.kind === "recovery" && isIn(key)
@@ -886,7 +936,10 @@ export class Project {
   }
 
   /** The keys an `added` lets in, each of the signer's human, in, added by the signer. */
-  #brought(signer: Key, ...keys: ReadonlyArray<readonly [KeyId, Kind]>): ReadonlyArray<Key> {
+  #brought(
+    signer: SigningKey,
+    ...keys: ReadonlyArray<readonly [KeyId, "human" | "recovery"]>
+  ): ReadonlyArray<Key> {
     const origin = Origin.cases.added.make({ addedBy: signer.id });
     const state = State.cases.in.make({});
 
@@ -894,7 +947,7 @@ export class Project {
   }
 
   /** A key of kind `human` summons an agent for its human. No key moves, so no human's keys are stamped. */
-  #join(signer: Key, named: Named): Result.Result<Project, ChangeRefused> {
+  #join(signer: SigningKey, named: Named): Result.Result<Project, ChangeRefused> {
     const unfit = this.#unfit(signer.human, named);
 
     if (unfit !== undefined) {
@@ -918,7 +971,7 @@ export class Project {
    * A key of kind `human` of a summoned agent's own human makes it leave: any such key that is in, not only the one that summoned it. A keyed agent goes out
    * when its key is revoked, never here.
    */
-  #leave(signer: Key, id: AgentId): Result.Result<Project, ChangeRefused> {
+  #leave(signer: SigningKey, id: AgentId): Result.Result<Project, ChangeRefused> {
     const agent = this.agents.find((each) => each.id === id);
 
     if (agent === undefined) {
@@ -946,7 +999,7 @@ export class Project {
    * A key of kind `human` links an account to its own human: the account is in no link here, of any human, else `AccountKnown`; the human has no link here on
    * its site, else `SiteLinked`. No key moves, so no human's keys are stamped.
    */
-  #link(signer: Key, account: OutsideAccount): Result.Result<Project, ChangeRefused> {
+  #link(signer: SigningKey, account: OutsideAccount): Result.Result<Project, ChangeRefused> {
     const here = this.links.filter((link) => this.#linkHere(link));
 
     if (here.some((link) => sameAccount(link.account, account))) {
@@ -962,7 +1015,7 @@ export class Project {
     });
   }
 
-  #revoke(signer: Key, named: KeyId): Result.Result<Project, ChangeRefused> {
+  #revoke(signer: SigningKey, named: KeyId | PasskeyId): Result.Result<Project, ChangeRefused> {
     const target = this.keys.find((key) => key.id === named);
 
     if (target === undefined || !State.guards.in(target.state)) {
@@ -976,6 +1029,8 @@ export class Project {
     if (target.kind === "recovery") {
       return refuse("SheetNotRevoked");
     }
+
+    if (target.kind === "passkey" && target.human !== signer.human) return refuse("OtherHuman");
 
     const out = State.cases.out.make({ revokedBy: signer.id, revokedKey: named });
 
