@@ -2356,7 +2356,7 @@ sink as worker
   expect(result.worstCase).toEqual({ _tag: "unknown" });
 });
 
-it("scenario: F6 sibling refills can only be spent while their producers live", () => {
+function siblingRefills(depth: number) {
   const child = success(
     inspect(
       `from . use editor
@@ -2371,7 +2371,9 @@ editor as second
       "child",
     ),
   );
-  const choice = { ...selection(child.declaration), paths: child.paths };
+  let choice = { ...selection(child.declaration), paths: child.paths };
+  for (let i = 0; i < depth; i++) choice = through(choice, "relay" + i);
+  const name = choice.declaration.name;
   const disagreements: unknown[] = [];
   let unknown = 0;
   let cases = 0;
@@ -2387,14 +2389,14 @@ editor as second
                   sendLine(`right: ${rightEvent}`, cap, rightClock && `${rightClock}: closed`),
                 ];
                 const lines = reverse ? pair.toReversed() : pair;
-                const source = `from . use child, sink
+                const source = `from . use ${name}, sink
 inputs leftstart left.start
        leftfinish left.finish
        rightstart right.start
        rightfinish right.finish
 ${endings.length ? "outputs done {}" : ""}
-child as left
-child as right
+${name} as left
+${name} as right
 sink as worker
 ${sendsToWorker(lines, (event) => event)}
 @left: progress -> ordinary
@@ -2446,7 +2448,12 @@ ${sendsToWorker(lines, (event) => event)}
               }
   expect(cases).toBe(2304);
   expect(disagreements.length, JSON.stringify({ first: disagreements[0], unknown })).toBe(0);
-});
+}
+
+it.each([0, 1, 2])(
+  "scenario: F6 sibling refills can only be spent while their producers live (%i wrappers)",
+  siblingRefills,
+);
 
 it("scenario: F6 an ending may be required only to refill a different listener", () => {
   const native = Program.make("reply", { ...blank, events: finalChild().declaration.events });
@@ -3519,7 +3526,7 @@ sink as worker
 
 function bridge(
   layout: "same" | "separate" | "rival",
-  { reverse = false, merged = false, borrowed = false } = {},
+  { reverse = false, merged = false, borrowed = false, name = "bridge" } = {},
 ) {
   const child = finalChild();
   const second = layout === "separate" || borrowed ? "right" : "left";
@@ -3543,7 +3550,7 @@ ${(reverse ? notices.toReversed() : notices).join("\n")}
 ${merged ? "@left: closed -> first" : ""}
 @left: closed -> seen`,
         borrowed ? [] : [child],
-        "bridge",
+        name,
       ),
       actors: new Map(
         borrowed
@@ -3796,4 +3803,78 @@ ${sendsToWorker([sendLine(source, 1, clock)], (event) => event)}
   expect(success(checkPaths(endsOnSiblingNotice, { counts: savedCounts([0]) })).worstCase).toEqual(
     unknown,
   );
+});
+
+it("scenario: F6 a fixed, primary or fallback ending can prevent a sibling refill", () => {
+  const bridgeChoice = bridge("same");
+  for (const choice of [bridgeChoice, through(bridgeChoice)]) {
+    const name = choice.declaration.name;
+    for (const ending of [
+      "done!",
+      "done! max 1 then -> ordinary",
+      "ordinary max 1 then -> done!",
+    ]) {
+      const checked = success(
+        inspect(
+          `from . use ${name}, editor, sink
+outputs done {}
+${name} as a
+editor as one
+sink as worker
+${sendsToWorker([sendLine("one: edited", 1, "a: second")], (event) => event)}
+@a: first -> ${ending}
+@a: second -> ordinary
+@a: seen -> ordinary`,
+          [choice, selection(editor), selection(sink)],
+          "caller",
+        ),
+      );
+      for (const [remaining, endCount] of remainingPairs) {
+        const counts = savedCounts(ending === "done!" ? [remaining] : [remaining, endCount]);
+        const actual = success(checkPaths(checked.paths, { counts })).worstCase;
+        const ends = ending === "done!" || (ending.startsWith("done!") ? endCount : !endCount);
+        if (ends) expect.soft([unknown, known(remaining)]).toContainEqual(actual);
+        else expect.soft(actual).toEqual(known(remaining + 1));
+      }
+    }
+  }
+});
+
+it("scenario: F6 cross-refills must respect sibling notice order", () => {
+  for (const leftFirst of either)
+    for (const rightFirst of either) {
+      const left = bridge("same", { reverse: !leftFirst, name: "left" });
+      const right = bridge("same", { reverse: !rightFirst, name: "right" });
+      for (const depth of [1, 2]) {
+        const a = depth === 1 ? left : through(left, "outerleft");
+        const b = depth === 1 ? right : through(right, "outerright");
+        for (const reverse of either) {
+          const pair = [sendLine("a: first", 1, "b: second"), sendLine("b: first", 1, "a: second")];
+          const leftName = a.declaration.name;
+          const rightName = b.declaration.name;
+          const check = success(
+            inspect(
+              `from . use ${leftName}, ${rightName}, sink
+${leftName} as a
+${rightName} as b
+sink as worker
+${sendsToWorker(reverse ? pair.toReversed() : pair, (event) => event)}
+@a: second -> seen
+@b: second -> seen
+@a: seen -> seen
+@b: seen -> seen`,
+              [a, b, selection(sink)],
+              "caller",
+            ),
+          );
+          for (const [x, y] of remainingPairs) {
+            const counts = savedCounts(reverse ? [y, x] : [x, y]);
+            const actual = success(checkPaths(check.paths, { counts })).worstCase;
+            if (x || y) expect.soft(actual).toEqual(known(2));
+            else
+              expect.soft([unknown, known(leftFirst && rightFirst ? 1 : 2)]).toContainEqual(actual);
+          }
+        }
+      }
+    }
 });
