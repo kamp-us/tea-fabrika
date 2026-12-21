@@ -34,8 +34,9 @@ const waiting = Effect.fnUntraced(function* (
   leaf: "i1" | "i2",
   active: boolean,
   by: "guest" | "owner" = "guest",
+  at = room,
 ) {
-  const svc = yield* f.start("svc");
+  const svc = yield* f.start("svc", true, at);
   if (!active) yield* f.stop(svc.name);
   const job = yield* f.launch([{ _tag: "process", role: "changes", to: svc }]);
   if (active) {
@@ -46,8 +47,8 @@ const waiting = Effect.fnUntraced(function* (
     yield* f.stop(svc.name);
   }
   yield* job.submit({ _tag: inputs[leaf], data: { n: 1 } }, by);
-  const at = yield* f.blocked(job.to, 1);
-  return { job, at };
+  const ends = yield* f.blocked(job.to, 1);
+  return { job, ends };
 });
 /** Real time, for a job that should have moved and did not. A passing run never waits for it. */
 const pause = Effect.promise(() => new Promise<void>((done) => setTimeout(done, 10_000)));
@@ -84,11 +85,12 @@ const alive = Effect.fnUntraced(function* (
 });
 
 // O11. Plant: check the sender's access before the deadline for the wait's own timers, and the ending half is red; leave the
-// recheck unset when access is refused, and the returning half is red.
+// recheck unset when access is refused, and the returning half is red; end the job when the provider's room is refused, and a drawn
+// far provider is red.
 it.effect.prop(
   "O11 property: a job whose sender lost access while it waits still ends with BindingExpired at its deadline, and one whose sender got access back in time resumes once",
-  { ...draws, active: bit },
-  ({ active, ...draw }) =>
+  { ...draws, active: bit, far: bit },
+  ({ active, far, ...draw }) =>
     Effect.forEach(
       // `gone`: access never returns, though a serving replacement is there. `back`: it returns after a recheck.
       ["gone", "back"] as const,
@@ -97,19 +99,22 @@ it.effect.prop(
           Effect.gen(function* () {
             let refused = 0;
             let allowed = true;
+            // What is lost: the job's own room, or the provider's in another room.
+            const place = far ? "elsewhere" : room;
             const f = yield* world(draw, {
               wait,
               recheck,
-              verify: () => {
-                if (allowed) return undefined;
+              verify: (_, at) => {
+                if (at !== place) return undefined;
+                if (allowed) return true;
                 refused++;
                 return false;
               },
             });
             const leaf = draw.order ? ("i1" as const) : ("i2" as const);
-            const { job } = yield* waiting(f, leaf, active);
+            const { job } = yield* waiting(f, leaf, active, "guest", place);
             allowed = false;
-            yield* f.start("svc");
+            yield* f.start("svc", true, place);
             yield* TestClock.adjust(recheck);
             // The recheck was refused and its step is saved, so the next one is set.
             yield* f.handled(job.to, 1);
@@ -143,7 +148,7 @@ it.effect.prop(
           Effect.gen(function* () {
             const f = yield* world(draw, { wait, recheck });
             const leaf = draw.order ? ("i1" as const) : ("i2" as const);
-            const { job, at } = yield* waiting(f, leaf, active);
+            const { job, ends } = yield* waiting(f, leaf, active);
             yield* f.fail(job.to.id, after);
             yield* TestClock.adjust(recheck);
             yield* f.failed(job.to);
@@ -157,7 +162,7 @@ it.effect.prop(
               expect(f.calls).toEqual([]);
             }
             const rows = yield* read(f.ledger, "os/binding-deadlines");
-            expect(rows.map((r) => r.body)).toEqual([{ deadline: at }]);
+            expect(rows.map((r) => r.body)).toEqual([{ deadline: ends }]);
           }),
         ),
       { discard: true },
