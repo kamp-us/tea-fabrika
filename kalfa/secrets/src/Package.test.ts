@@ -5,7 +5,7 @@
 // look for are written in pieces, so this file does not hold them whole.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { builtinModules } from "node:module";
-import { join } from "node:path";
+import { dirname, join, sep } from "node:path";
 
 import { expect, it } from "@effect/vitest";
 import { Schema } from "effect";
@@ -61,7 +61,7 @@ const part = (...pieces: ReadonlyArray<string>): string => pieces.join("");
 // file; move `@kalfa/config` to the dev dependencies; make the package public; drop `@kalfa/diagnostics` from the dependencies; drop `./cloudflare`
 // from the exports; point `./cloudflare` at `MemoryStore.ts`; add an Alchemy dependency; move `@kalfa/permissions` to the dependencies; add it as a
 // peer too; drop it from the dev dependencies; point it at a registry version.
-it("P1 scenario: the manifest is a private package with three dependencies, the settings engine, the diagnostics package and the Ledger, Permissions and oxc-parser as dev dependencies and Permissions in no other list, three peers of which the test tools are optional, and the root, memory, cloudflare, ledger, test and manifest exports, each to a file that exists", () => {
+it("P1 scenario: the manifest is a private package with three dependencies, the settings engine, the diagnostics package and the Ledger, Permissions and oxc-parser as dev dependencies and Permissions in no other list, three peers of which the test tools are optional, and the root, memory, file, cloudflare, ledger, test and manifest exports, each to a file that exists", () => {
   // scenario: the package's own manifest at head; no generated input says what a manifest holds.
   const found = manifest();
 
@@ -132,6 +132,7 @@ it("P1 scenario: the manifest is a private package with three dependencies, the 
   expect(found.peerDependenciesMeta["effect"]?.optional, "effect is not").not.toBe(true);
   expect(found.exports, "the entry points, each to its source file").toEqual({
     ".": "./src/index.ts",
+    "./file": "./src/FileStore.ts",
     "./memory": "./src/MemoryStore.ts",
     "./cloudflare": "./src/CloudflareStore.ts",
     "./ledger": "./src/LedgerSlots.ts",
@@ -241,11 +242,11 @@ const isNode = (from: string): boolean => from.startsWith("node:") || builtinMod
 const SLOTS = "LedgerSlots.ts";
 
 /** The stores: they name no Ledger at all. */
-const STORES = ["MemoryStore.ts", "CloudflareStore.ts"];
+const STORES = ["FileStore.ts", "MemoryStore.ts", "CloudflareStore.ts"];
 
 // L13. Plant: import `RemoteLedger` in `internal/use.ts`; import `@kalfa/ledger/memory` in `LedgerSlots.ts`; write `import * as Ledger from
 // "@kalfa/ledger"` in `Errors.ts`; import `TooBig` in `MemoryStore.ts`; write `export const later = () => import("@kalfa/ledger")` in `Errors.ts`.
-it("L13 scenario: the core imports only the Ledger's six error classes, by name, the ledger entry point imports the Ledger's root and no other package of this repository, the stores import no Ledger, and no file imports a Node module or telemetry", () => {
+it("L13 scenario: the core imports only the Ledger's six error classes, by name, the ledger entry point imports the Ledger's root and no other package of this repository, the stores import no Ledger, and only the private file edge imports Node and none imports telemetry", () => {
   // scenario: the package's source files at head; no generated input says what a file imports.
   const LEDGER = part("@kal", "fa/ledger");
   const KALFA = part("@kal", "fa/");
@@ -261,7 +262,22 @@ it("L13 scenario: the core imports only the Ledger's six error classes, by name,
       const where = `${file} imports ${names.join(", ")} from ${from}`;
 
       expect(dynamic, `${where}: a dynamic import names its module as a quoted string`).toBe(false);
-      expect(isNode(from), `${where}: no Node module`).toBe(false);
+      const fileAdapter = (name: string) =>
+        name === "FileStore.ts" || name.startsWith(join("internal", "file") + sep);
+      if (file !== join("internal", "file", "node.ts")) {
+        expect(isNode(from), `${where}: only the private file edge imports Node`).toBe(false);
+      }
+      if (fileAdapter(file)) {
+        expect(
+          from.startsWith(KALFA),
+          `${where}: F9 the file store imports no other kalfa package`,
+        ).toBe(false);
+      } else if (from.startsWith(".")) {
+        expect(
+          fileAdapter(join(dirname(file), from)),
+          `${where}: F9 no import from the file adapter`,
+        ).toBe(false);
+      }
       expect(from.startsWith("@opentelemetry/"), `${where}: no telemetry`).toBe(false);
 
       if (!from.startsWith(KALFA)) {

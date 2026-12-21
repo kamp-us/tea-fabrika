@@ -134,7 +134,7 @@ export const group = SettingGroup.make(
   relationships,
   ...GitHubSettings.all,
   ...CodeHostSettings.all,
-  ...SecretsSettings.all,
+  SecretsSettings.routes,
 );
 
 /**

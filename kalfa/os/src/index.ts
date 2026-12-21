@@ -143,10 +143,13 @@ export class Host extends Context.Service<
 
 export { Access, TreeRefused } from "@kalfa/kernel";
 export { Listing, Read } from "./Read.ts";
-export { Tree } from "./Tree.ts";
+export { Tree, SendDoor } from "./Tree.ts";
 export { treeAdmissions } from "./TreeAdmission.ts";
 export { TreeChange } from "./TreeLedger.ts";
 export { Pack, PackRefused, type Inspection } from "./Pack.ts";
 
-export { SendDoor, SendFailed } from "./Send.ts";
+export { SendFailed } from "./Send.ts";
+export type { Fabsh } from "./Fabsh.ts";
+export type { ControlRules } from "./Access.ts";
+export type { ControlAuthority } from "./ControlAdmission.ts";
 export { Script } from "./Script.ts";

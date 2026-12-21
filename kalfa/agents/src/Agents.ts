@@ -1,10 +1,11 @@
-import { Context, Effect, Exit, Layer, Match, Option, Scope, Stream } from "effect";
+import { Context, Effect, Exit, Layer, Match, Option, Redacted, Scope, Stream } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { ChildProcessSpawner } from "effect/process";
 
 import * as Client from "./internal/client.ts";
 import {
-  applyUpdate,
+  type Selection,
+  type NotOffered,
   type Ended,
   type Harness,
   HarnessFailed,
@@ -13,7 +14,6 @@ import {
   type RequestId,
   NoSuchRequest,
   type Session,
-  startSession,
   type TurnId,
   type TurnIdReused,
   type Update,
@@ -29,13 +29,21 @@ interface Input {
 interface Live {
   readonly scope: Scope.Closeable;
   readonly answer: (request: RequestId, reply: "allow" | "reject") => boolean;
-  value: Session;
+  readonly session: () => Session;
+  readonly set: (to: Selection) => Effect.Effect<Session, NotOffered | HarnessFailed | NoSession>;
   readonly cancel: (turn: TurnId) => Effect.Effect<void>;
   readonly send: (
     input: Input,
-    publish: (item: Update | Ended) => void,
   ) => Stream.Stream<Update | Ended, NoSession | HarnessFailed | TurnIdReused>;
 }
+
+// A native span keeps its success value. Reveal the typed words only to the caller.
+const reveal =
+  <Args extends unknown[], E>(
+    call: (...args: Args) => Effect.Effect<Redacted.Redacted<Session>, E>,
+  ) =>
+  (...args: Args) =>
+    Effect.map(call(...args), Redacted.value);
 
 const make = Effect.fnUntraced(function* (rows: Readonly<Record<string, Harness>>) {
   const parent = yield* Scope.Scope;
@@ -43,7 +51,7 @@ const make = Effect.fnUntraced(function* (rows: Readonly<Record<string, Harness>
   const sessions = new Map<SessionId, Live>();
 
   const open = Effect.fn("agents.open")(function* (value: Open) {
-    const { harness, folder } = value;
+    const { harness } = value;
     const row = Object.hasOwn(rows, harness) ? rows[harness] : undefined;
     if (!row) return yield* new UnknownHarness();
     const id = SessionId.make(SecureRandom.uuidV4Unsafe());
@@ -56,13 +64,12 @@ const make = Effect.fnUntraced(function* (rows: Readonly<Record<string, Harness>
             Scope.provide(scope),
           ),
         ).pipe(Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause))));
-        const initial = startSession({ id, harness, folder });
-        sessions.set(id, { scope, ...connection, value: initial });
+        sessions.set(id, { scope, ...connection });
         yield* Scope.addFinalizer(
           scope,
           Effect.sync(() => sessions.delete(id)),
         );
-        return initial;
+        return Redacted.make(connection.session());
       }),
     );
   });
@@ -70,7 +77,13 @@ const make = Effect.fnUntraced(function* (rows: Readonly<Record<string, Harness>
   const session = Effect.fn("agents.session")(function* (id: SessionId) {
     const live = sessions.get(id);
     if (!live) return yield* new NoSession();
-    return live.value;
+    return Redacted.make(live.session());
+  });
+
+  const set = Effect.fn("agents.set")(function* (id: SessionId, to: Selection) {
+    const live = sessions.get(id);
+    if (!live) return yield* new NoSession();
+    return Redacted.make(yield* live.set(to));
   });
 
   const turn = (
@@ -80,9 +93,7 @@ const make = Effect.fnUntraced(function* (rows: Readonly<Record<string, Harness>
     Stream.suspend(() => {
       const live = sessions.get(id);
       if (!live) return Stream.fail(new NoSession());
-      return live.send(input, (item) => {
-        live.value = applyUpdate(live.value, item);
-      });
+      return live.send(input);
     });
 
   const prompt = Effect.fn("agents.prompt")(function* (id: SessionId, input: Input) {
@@ -111,13 +122,28 @@ const make = Effect.fnUntraced(function* (rows: Readonly<Record<string, Harness>
     yield* Scope.close(live.scope, Exit.void);
   }, Effect.uninterruptible);
 
-  return { open, session, turn, prompt, answer, cancel, close };
+  return {
+    open: reveal(open),
+    session: reveal(session),
+    set: reveal(set),
+    turn,
+    prompt,
+    answer,
+    cancel,
+    close,
+  };
 });
 
 export class Agents extends Context.Service<
   Agents,
   {
-    readonly open: (value: Open) => Effect.Effect<Session, UnknownHarness | HarnessFailed>;
+    readonly open: (
+      value: Open,
+    ) => Effect.Effect<Session, UnknownHarness | NotOffered | HarnessFailed>;
+    readonly set: (
+      id: SessionId,
+      to: Selection,
+    ) => Effect.Effect<Session, NoSession | NotOffered | HarnessFailed>;
     readonly session: (id: SessionId) => Effect.Effect<Session, NoSession>;
     readonly turn: (
       id: SessionId,
