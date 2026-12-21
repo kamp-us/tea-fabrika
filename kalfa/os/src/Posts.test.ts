@@ -10,11 +10,12 @@ import { SendDoor } from "./index.ts";
 import { delivery } from "./node.test-support.ts";
 import { memoryContent } from "./PostContent.ts";
 import { history, inputs, interrupt, reject } from "./Posts.test-support.ts";
+import { projectPosts } from "./Posts.ts";
 import { laptop } from "./Project.test-support.ts";
 import { network, place, wire } from "./Routing.test-support.ts";
 import { routing } from "./Routing.ts";
 import { fingerprint } from "./RoutingLedger.ts";
-import { id, read, wrap } from "./Send.test-support.ts";
+import { id, lab, read, wrap } from "./Send.test-support.ts";
 import { keyOf } from "./Send.ts";
 import { depth } from "./Tree.test-support.ts";
 
@@ -576,6 +577,44 @@ it.effect.prop(
       const four = yield* write(other, "four");
       yield* Effect.flip(owner.remove(other, four));
       expect((yield* owner.read(other))[0]?.words).toBe(draw.text);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "P13 every contributor must independently be able to remove that post",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* lab(draw);
+      const content = memoryContent();
+      const origin = { _tag: "project", project: f.project, root: f.root } as const;
+      const connect = Effect.fnUntraced(function* (chain: Parameters<typeof projectPosts>[3]) {
+        const { run, runner } = yield* f.install(chain);
+        return { run, posts: projectPosts(runner, f.computer, origin, chain, content).client };
+      });
+      const author = yield* connect([f.guest]);
+      const agent = yield* f.summon;
+      yield* f.add("public", f.room, f.room, "own");
+      yield* f.setup(f.room);
+      for (const relation of ["reader", "writer"]) yield* f.grant(f.room, relation);
+      for (const room of ["public", f.room]) {
+        const read = yield* author.run(
+          author.posts.open(room === "public" ? "/public" : "/public/" + room),
+        );
+        const local = delivery("request-" + room);
+        const send = { issuer: f.root, local };
+        expect(yield* author.run(author.posts.submit(read, local, draw.text))).toMatchObject({
+          _tag: "posted",
+        });
+        const chain = room === "public" ? ([f.guest, f.host] as const) : ([f.host, agent] as const);
+        const mixed = yield* connect(chain);
+        expect((yield* Effect.result(mixed.run(mixed.posts.remove(room, send))))._tag).toEqual(
+          "Failure",
+        );
+        expect((yield* author.run(author.posts.read(room)))[0]?.words).toBe(draw.text);
+        yield* author.run(author.posts.remove(room, send));
+      }
     }).pipe(Effect.scoped),
   depth,
 );
