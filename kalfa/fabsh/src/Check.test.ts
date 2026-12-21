@@ -120,6 +120,7 @@ it.prop(
       expect(checked).toMatchObject({ _tag: "start", start: { args: { ticket, note } } });
       if (checked._tag !== "start") throw new Error("Expected a checked start");
       expect(Object.hasOwn(checked.start.args, "extra")).toBe(false);
+      expect(Object.keys(checked.start.args)).toEqual(["ticket", "note"]);
     }
     expect(read(normal, "prompt").nodes).toMatchObject([
       { args: [{ name: { text: "ticket" } }, { name: { text: "note" } }] },
