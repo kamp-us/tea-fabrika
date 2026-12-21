@@ -72,8 +72,6 @@ const brief = Schema.Struct({
 });
 
 const delivery = { id: Program.DeliveryId, metadata: Program.Metadata };
-// Leave this delivery unconfirmed so the next life retries its original id.
-class Unavailable extends Schema.TaggedError<Unavailable>()("Unavailable", {}) {}
 export const field = {
   ticket: Positive,
   expected: Schema.Struct({ assignmentVersion: Positive, assignee: Schema.optionalKey(Person) }),
@@ -127,8 +125,12 @@ export const declaration = Program.make("assign_ticket", {
 const submit = (change: typeof assign.input.fields.change.Type) =>
   Program.gen(function* () {
     const { id, metadata } = yield* Program.Step;
-    const result = yield* (yield* AssignTicket).call({ change, id, metadata });
-    if (assign.answer.guards.unavailable(result)) throw new Unavailable();
+    const provider = yield* AssignTicket;
+    const request = { change, id, metadata };
+    const result = yield* Program.retryWhile(
+      () => provider.call(request),
+      assign.answer.guards.unavailable,
+    );
     if (!assign.answer.guards.landing(result)) return yield* latest.set(result);
     yield* latest.set(result.answer);
     yield* landing.match(result.answer, {
