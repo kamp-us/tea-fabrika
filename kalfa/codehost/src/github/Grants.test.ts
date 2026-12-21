@@ -1144,3 +1144,32 @@ it.effect.prop(
     }),
   RUNS,
 );
+
+// R2. Plant: check each listed id with `Schema.Int` in place of `AccessGrant.RepositoryId` in `repositoriesOf`.
+it.effect.prop(
+  "R2 a token answer that lists the asked repository with an id of 0 or below gives HostUnreadable, never a grant, and its token is ended",
+  {
+    drawn: legacyGrantScene,
+    low: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: -(2 ** 40), maximum: 0 }))),
+  },
+  ({ drawn, low }) =>
+    Effect.gen(function* () {
+      const world = grantWorld(drawn, legacyActions);
+
+      for (const id of [0, low]) {
+        const { answer, now } = yield* grantWith(world, readAsk(world), true, {
+          token: (written) => ({
+            ...written,
+            repositories: [{ id, name: "x", full_name: world.repository }],
+          }),
+        });
+
+        expect(seen(answer), `id ${id}`).toBe("HostUnreadable");
+        expect(
+          now.sent.map(({ route }) => route),
+          `id ${id}`,
+        ).toEqual([...STEPS.slice(0, 2), REVOKE_ROUTE]);
+      }
+    }),
+  RUNS,
+);
