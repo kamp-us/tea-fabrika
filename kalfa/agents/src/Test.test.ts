@@ -330,6 +330,52 @@ it.effect.prop(
           "H4",
         );
       }
+      // B has delivered its end. Let C report usage while B's reader is still draining.
+      const ended = yield* Deferred.make<Fiber.Fiber<unknown, unknown>>();
+      const reported = yield* Deferred.make<void>();
+      const release = Deferred.succeed(reported, undefined);
+      yield* run((a) => ({
+        ...a,
+        turn: (id, prompt) => {
+          const stream = a.turn(id, prompt);
+          if (prompt.text === b)
+            return stream.pipe(
+              Stream.onEnd(
+                Effect.andThen(Deferred.complete(ended, Effect.fiber), Deferred.await(reported)),
+              ),
+            );
+          if (prompt.text === c)
+            return stream.pipe(
+              Stream.tap((item) =>
+                "usage" in item
+                  ? Effect.asVoid(
+                      Effect.andThen(release, Effect.flatMap(Deferred.await(ended), Fiber.await)),
+                    )
+                  : Effect.asVoid(Deferred.await(ended)),
+              ),
+              Stream.ensuring(release),
+            );
+          return stream;
+        },
+      }));
+      // The ends still arrive in order, but now C closes before B.
+      const lastReader = yield* Deferred.make<Fiber.Fiber<unknown, unknown>>();
+      yield* fails(
+        (a) => ({
+          ...a,
+          turn: (id, prompt) => {
+            const stream = a.turn(id, prompt);
+            if (prompt.text === b)
+              return stream.pipe(
+                Stream.onEnd(Effect.flatMap(Deferred.await(lastReader), Fiber.await)),
+              );
+            if (prompt.text === c)
+              return stream.pipe(Stream.onEnd(Deferred.complete(lastReader, Effect.fiber)));
+            return stream;
+          },
+        }),
+        "H4",
+      );
       const later = yield* Deferred.make<void>();
       yield* fails(
         (a) => ({
