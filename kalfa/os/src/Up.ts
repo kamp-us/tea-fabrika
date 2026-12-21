@@ -123,6 +123,7 @@ export const diagnostic = (error: ConnectionFailed, name: string) => {
 // Only the installed worker gets that link, including on an explicit sync.
 export const Installed = Context.Reference<{
   readonly first?: Link;
+  readonly waiting?: () => void;
   readonly connected: (sync: Effect.Effect<void, ConnectionFailed> | undefined) => void;
 }>("@kalfa/os/Installed", { defaultValue: () => ({ connected: () => {} }) });
 export const run = Effect.fnUntraced(function* (
@@ -185,7 +186,10 @@ export const run = Effect.fnUntraced(function* (
       yield* output(diagnostic(error, file.name));
       return yield* error;
     }
-    if (!waits) yield* output(diagnostic(error, file.name));
+    if (!waits) {
+      session.waiting?.();
+      yield* output(diagnostic(error, file.name));
+    }
     const cap = Duration.toMillis(retry.maximum);
     const delay = Math.min(cap, Duration.toMillis(retry.initial) * 2 ** waits);
     if (!hinted && delay === cap && waits > 1) {

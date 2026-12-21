@@ -16,7 +16,7 @@ import { answer, finish, invite, pin, saved, Setup, transfer } from "./MiniMembe
 import { attachPersonal, directory } from "./Personal.ts";
 import { setupKey } from "./Preparation.ts";
 import { access, storage, strict } from "./ProjectFile.ts";
-import { validate } from "./ProjectTLS.ts";
+import { inspect, validate } from "./ProjectTLS.ts";
 
 const root = homedir();
 export const folder = join(root, ".kalfa-mini");
@@ -27,16 +27,15 @@ const exists = (path: string) =>
     if (Predicate.hasProperty(error, "code") && error.code === "ENOENT") return undefined;
     throw error;
   });
-const check = async (path: string) => {
+const check = async (path: string, publishing = false): Promise<boolean> => {
   const info = await exists(path);
-  if (
-    info &&
-    (!info.isFile() ||
-      info.nlink !== 1 ||
-      info.uid !== process.geteuid?.() ||
-      (info.mode & 0o077) !== 0)
-  )
+  if (info && (!info.isFile() || info.uid !== process.geteuid?.() || (info.mode & 0o077) !== 0))
     throw new Error("Private file required");
+  if (info && info.nlink !== 1) {
+    if (!publishing || (await inspect(path, ""))?.nlink !== 1n)
+      throw new Error("Private file required");
+    return check(path);
+  }
   return info !== undefined;
 };
 const read = (path: string) =>
@@ -44,13 +43,17 @@ const read = (path: string) =>
     if (!(await check(path))) throw new Error("Missing transfer");
     return readFile(path, "utf8");
   });
+export const publication = (value: Schema.Json, prior?: string) => {
+  const contents = JSON.stringify(value);
+  if (prior === undefined) return contents;
+  if (prior !== contents) throw new Error("Conflicting handoff");
+  return undefined;
+};
 const write = (path: string, value: Schema.Json) =>
   io(async () => {
-    const contents = JSON.stringify(value);
-    if (await check(path)) {
-      if ((await readFile(path, "utf8")) !== contents) throw new Error("Conflicting handoff");
-      return;
-    }
+    const prior = (await check(path, true)) ? await readFile(path, "utf8") : undefined;
+    const contents = publication(value, prior);
+    if (contents === undefined) return;
     const staging = path + "." + crypto.randomUUID();
     await writeFile(staging, contents, { mode: 0o600, flag: "wx", flush: true });
     try {

@@ -49,12 +49,12 @@ import {
 import { dispatch, inspect, receiver, recipient } from "./MiniReceiver.ts";
 import { openWith } from "./node.ts";
 import { attachPersonal } from "./Personal.ts";
-import { access, type ConnectionFailed, failed, storage } from "./ProjectFile.ts";
+import { access, type ConnectionFailed, failed, storage, strict } from "./ProjectFile.ts";
 import { dial } from "./ProjectTLS.ts";
 import { mail, Owner } from "./RoutingLedger.ts";
 import { type Decision, keyOf } from "./Send.ts";
 import { SendDoor } from "./Tree.ts";
-import { Installed, once } from "./Up.ts";
+import { history, Installed, once } from "./Up.ts";
 
 const invalid = failed("file");
 const say = (state: string, fields: Schema.Json = {}) =>
@@ -161,14 +161,41 @@ const laptop = Effect.fnUntraced(function* (initial: boolean, scope: Scope.Scope
     p.author !== device.key
   )
     return yield* access();
+  // A previous verified start can recover locally before the mini wakes.
+  // Match the whole saved binding before using it as a runner identity.
+  const previous = (yield* history(ledger)).saved?.binding;
+  const installed = yield* saved(ledger, "receiver");
+  if (Option.isSome(installed)) {
+    const own = yield* Schema.decodeUnknownEffect(
+      Setup.cases.recipient,
+      strict,
+    )(installed.value).pipe(Effect.mapError(storage));
+    if (
+      !previous ||
+      !Equal.equals(own.binding, previous) ||
+      previous.project !== project ||
+      previous.issuer !== p.issuer ||
+      previous.grant !== p.grant ||
+      previous.sender.key !== p.key ||
+      previous.sender.actsFor !== p.human
+    )
+      return yield* access();
+    yield* recipient(own, previous);
+  }
   const config = yield* settings;
   const text = initial ? yield* input("connection") : undefined;
-  const link = yield* once(local, text, dial(config.connectWait)).pipe(
-    Effect.provide(ConnectWait.layer(config.connectWait)),
-    Scope.provide(scope),
-  );
+  const link =
+    !initial && previous && Option.isSome(installed)
+      ? undefined
+      : yield* once(local, text, dial(config.connectWait)).pipe(
+          Effect.provide(ConnectWait.layer(config.connectWait)),
+          Scope.provide(scope),
+        );
+  const verified = link?.binding ?? previous;
+  if (!verified) return yield* access();
   return {
     p,
+    verified,
     link,
     other: human === "a" ? answer.computer.author : author,
     expected: human === "a" ? answer.computer : undefined,
@@ -176,8 +203,8 @@ const laptop = Effect.fnUntraced(function* (initial: boolean, scope: Scope.Scope
 }, Effect.scoped);
 const up = Effect.fnUntraced(function* (initial: boolean) {
   const scope = yield* Scope.fork(yield* Effect.scope);
-  const { p, link, other, expected } = yield* laptop(initial, scope);
-  const { ledger, calls, self, peer: prior, owner } = yield* receiver(file, p, link.binding);
+  const { p, verified, link, other, expected } = yield* laptop(initial, scope);
+  const { ledger, calls, self, peer: prior, owner } = yield* receiver(file, p, verified);
   const { binding, to } = self;
   const peerRole = p.human === "a" ? "b" : "a";
   const check = Effect.fnUntraced(function* (record: typeof Setup.cases.recipient.Type) {
@@ -207,14 +234,14 @@ const up = Effect.fnUntraced(function* (initial: boolean) {
   });
   let peer = prior ? yield* check(prior) : undefined;
   let sync: Effect.Effect<void, ConnectionFailed> | undefined;
-  const attached = yield* Deferred.make<void>();
+  const attached = yield* Deferred.make<"ready" | "offline">();
   let blocked = false;
   const work = (first: boolean) =>
     calls
       .run(undefined, () => Effect.void)
       .pipe(
         Effect.provideService(Installed, {
-          ...(first
+          ...(first && link
             ? {
                 first: {
                   ...link,
@@ -222,9 +249,12 @@ const up = Effect.fnUntraced(function* (initial: boolean) {
                 },
               }
             : {}),
+          waiting: () => {
+            Deferred.doneUnsafe(attached, Effect.succeed("offline"));
+          },
           connected: (value) => {
             sync = value;
-            if (value) Deferred.doneUnsafe(attached, Effect.void);
+            if (value) Deferred.doneUnsafe(attached, Effect.succeed("ready"));
           },
         }),
         Effect.tapError(() =>
@@ -235,8 +265,11 @@ const up = Effect.fnUntraced(function* (initial: boolean) {
         Effect.forkScoped,
       );
   let worker: Fiber.Fiber<void, ConnectionFailed> | undefined = yield* work(true);
-  yield* Effect.raceFirst(Deferred.await(attached), Fiber.join(worker));
-  yield* say("ready", { role: p.human, issuer: p.issuer, target: to.id });
+  const state = yield* Effect.raceFirst(
+    Deferred.await(attached),
+    Fiber.join(worker).pipe(Effect.andThen(Effect.fail(access()))),
+  );
+  yield* say(state, { role: p.human, issuer: p.issuer, target: to.id });
   const authorize = Effect.provideService(SendDoor, calls.door);
   yield* operator(
     Effect.fnUntraced(function* (line: string) {
@@ -277,6 +310,13 @@ const up = Effect.fnUntraced(function* (initial: boolean) {
       }
       const [op, id, name, ...extra] = line.split(" ");
       if (extra.length) return yield* invalid();
+      if (op === "inspect" && name !== undefined) {
+        const issuer =
+          id === p.human ? p.issuer : id === peerRole ? peer?.binding.issuer : undefined;
+        if (!issuer) return yield* invalid();
+        const result = yield* inspect(ledger, to, issuer, yield* local(name));
+        return yield* Console.log(JSON.stringify(result ?? { state: "absent" }));
+      }
       const request = yield* local(id);
       if (op === "inspect" && name === undefined) {
         const own = yield* inspect(ledger, to, p.issuer, request);
