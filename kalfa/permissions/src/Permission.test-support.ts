@@ -1,5 +1,5 @@
 // Permission keys for generated checks and a second, independent walk over the facts.
-import type { Effect } from "effect";
+import type { Effect, Result } from "effect";
 
 import {
   type Denied,
@@ -29,6 +29,12 @@ interface Klass extends Effect.Effect<Seal> {
     object: string,
     options?: { readonly contextual: ReadonlyArray<Fact> },
   ) => Effect.Effect<Seal, Denied | PermissionsUnavailable, RelationshipStore>;
+  readonly checkIn: (
+    kept: Effect.Success<RelationshipStore["Service"]["read"]>,
+    subject: string,
+    object: string,
+    options?: { readonly contextual: ReadonlyArray<Fact> },
+  ) => Result.Result<Seal, Denied>;
   readonly guard: (
     subject: string,
     object: string,

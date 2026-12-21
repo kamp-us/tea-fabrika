@@ -1,11 +1,11 @@
 import { expect, it } from "@effect/vitest";
-import { Effect, Exit } from "effect";
+import { Effect, Exit, Result } from "effect";
 import { vi } from "vitest";
 
-import { defectMessage, denial, failures, unavailability } from "./Errors.test-support.ts";
+import { defectMessage, denial, failures, refusal, unavailability } from "./Errors.test-support.ts";
 import { Model, Relation, RelationshipStore } from "./index.ts";
 import { classFor } from "./Permission.test-support.ts";
-import { check, fact, graphs } from "./Rules.test-support.ts";
+import { answersMatch, check, fact, graphs } from "./Rules.test-support.ts";
 import { endedAs, parentId, traced } from "./Spans.test-support.ts";
 import { type Fact, failingStore, memory } from "./Store.test-support.ts";
 
@@ -108,12 +108,13 @@ const library = Model.make("library")
       indirect: (r) => r.arrow("source", "edit"),
     },
   });
-const pageRules = ["either", "both", "direct", "indirect"].map((name) =>
-  classFor(library, "page", name),
-);
+const pageRules = ["either", "both", "direct", "indirect"].map((permission) => ({
+  permission,
+  klass: classFor(library, "page", permission),
+}));
 
 it.effect.prop(
-  "X3 every split between kept and contextual facts matches a complete seed and the rule's truth table",
+  "X3 I3 every split between kept and contextual facts matches a complete seed and the rule's truth table",
   { graph: graphs },
   ({ graph: { id, order, noise } }) =>
     Effect.gen(function* () {
@@ -142,10 +143,19 @@ it.effect.prop(
           for (const complete of [true, false]) {
             const layer = memory(library, complete ? [...kept, ...contextual] : kept);
             const store = yield* RelationshipStore.pipe(Effect.provide(layer));
-            for (const [index, klass] of pageRules.entries()) {
-              const call = klass.check(reader, page, complete ? undefined : { contextual });
-              const allowed = index === 0 ? a !== "none" || b !== "none" : all;
-              yield* decision(call, allowed).pipe(Effect.provideService(RelationshipStore, store));
+            const snapshot = yield* store.read;
+            const options = complete ? undefined : { contextual };
+            for (const { permission, klass } of pageRules) {
+              const live = yield* klass
+                .check(reader, page, options)
+                .pipe(Effect.provideService(RelationshipStore, store), Effect.result);
+              const allowed = permission === "either" ? a !== "none" || b !== "none" : all;
+              answersMatch(
+                klass.checkIn(snapshot, reader, page, options),
+                live,
+                { subject: reader, permission, object: page },
+                allowed,
+              );
             }
           }
         }
@@ -179,6 +189,9 @@ it.effect.prop(
         allowed: boolean,
       ) {
         const options = contextual && { contextual };
+        expect(Result.isSuccess(klass.checkIn(yield* store.read, subject, object, options))).toBe(
+          allowed,
+        );
         for (const call of [
           klass.check(subject, object, options),
           klass.pipe(klass.guard(subject, object, options)),
@@ -219,7 +232,7 @@ const withReads = <A>(
 };
 
 it.effect.prop(
-  "X5 every contextual fact must be valid before either call reads the store",
+  "X5 I4 every contextual fact must be valid before either call reads the store",
   { graph: graphs },
   ({ graph: { id, subject, order, noise } }) =>
     Effect.gen(function* () {
@@ -263,6 +276,10 @@ it.effect.prop(
       expect(fields).toEqual({ object: 1, subject: 1, relation: 1 });
       for (const [invalid, message] of bad) {
         const options = { contextual: [owner, ...order(noise("admin", "project")), invalid] };
+        const kept = yield* store.read;
+        expect(() => transfer.checkIn(kept, subject, object, options)).toThrow(
+          refusal(`contextual: ${message}`),
+        );
         const step = transfer.pipe(Effect.tap(() => Effect.sync(() => ++steps)));
         for (const call of [
           transfer.check(subject, object, options),
@@ -285,7 +302,7 @@ const wide = Model.make("wide")
   });
 
 it.effect.prop(
-  "X6 one holder per object and relation across both sources, with duplicates allowed",
+  "X6 I4 one holder per object and relation across both sources, with duplicates allowed",
   { graph: graphs },
   ({ graph: { id, subject, order } }) =>
     Effect.gen(function* () {
@@ -311,6 +328,11 @@ it.effect.prop(
         [[owner, conflict], 0, false],
         [[conflict], 1, false],
       ] as const) {
+        const current = yield* store.read;
+        const plain = () => transfer.checkIn(current, subject, object, { contextual });
+        if (allowed) expect(Result.isSuccess(plain())).toBe(true);
+        else expect(plain).toThrow(refusal(message));
+        expect(current.index).toEqual(snapshot);
         for (const call of [
           transfer.check(subject, object, { contextual }),
           transfer.pipe(transfer.guard(subject, object, { contextual })),
