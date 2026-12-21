@@ -19,8 +19,10 @@ packages:
   - fabrika/programs/*
   - fabrika/apps/*
   # fabrikalfa/: a folder of packages. app/ runs this repo's own work on Cloudflare, neither fabrika/ nor today's version
-  # (decision 2626), and the fabrikalfa pack joins it (decision 3549).
+  # (decision 2626).
   - fabrikalfa/*
+  # Project packages supply the reviewed rooms under /packs.
+  - .kalfa/packs/*
 
 catalog:
   "@agentclientprotocol/sdk": 2.15.0

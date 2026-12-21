@@ -23,6 +23,7 @@
     "@jridgewell/trace-mapping": "catalog:",
     "@kalfa/cli": "workspace:*",
     "@kalfa/diagnostics": "workspace:*",
+    "@kalfa/fabsh": "workspace:*",
     "@kalfa/identity": "workspace:*",
     "@kalfa/kernel": "workspace:*",
     "@kalfa/ledger": "workspace:*",

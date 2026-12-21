@@ -14,6 +14,8 @@ import {
   failure,
 } from "./build-compiler.ts";
 import { selectInputs } from "./build-inputs.ts";
+import { readPack } from "./build-pack.ts";
+import { mismatch } from "./Pack.ts";
 import { ProgramVersion } from "./version.ts";
 
 export { BuildError };
@@ -58,6 +60,9 @@ const optionsFor = (directory: string, settings: ReturnType<typeof settingsFor>)
 
 const reexportFrom = (specifier: string) =>
   `export { declaration, implementation } from ${JSON.stringify(specifier)};\n`;
+
+const versionExport = (version: ProgramVersion) =>
+  `export const version = ${JSON.stringify(version)};\n`;
 
 type Edge = readonly [kind: Esbuild.ImportKind, target: number];
 type ModuleFormat = Esbuild.Metafile["inputs"][string]["format"];
@@ -283,10 +288,21 @@ export const buildProgram = Effect.fnUntraced(function* (options: {
   const tuple = [format, ["esbuild", Esbuild.version], settings, rows] as const;
   const hex = yield* digest.digestHex(Digest.sha256, encoder.encode(JSON.stringify(tuple)));
   const version = yield* Schema.decodeUnknownEffect(ProgramVersion)(hex).pipe(Effect.orDie);
-  const versionExport = `export const version = ${JSON.stringify(version)};\n`;
   return {
     version,
-    source: nodeEntry + versionExport,
-    hostSource: hostEntry + versionExport,
+    source: nodeEntry + versionExport(version),
+    hostSource: hostEntry + versionExport(version),
   };
 });
+
+/** Use an absolute re-export because an in-memory ESM wrapper has no directory of its own. */
+export const buildPack = (source: URL, target: string) =>
+  readPack(
+    source,
+    Effect.fnUntraced(function* (entry) {
+      const { version } = yield* buildProgram({ entry, target });
+      const wrapper = reexportFrom(pathToFileURL(entry).href) + versionExport(version);
+      const url = "data:text/javascript;charset=utf-8," + encodeURIComponent(wrapper);
+      return { version, load: Effect.tryPromise({ try: () => import(url), catch: mismatch }) };
+    }),
+  );

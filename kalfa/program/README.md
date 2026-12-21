@@ -64,6 +64,15 @@ A host can read the names, types, actions and service contracts with `Program.in
 `{ initial: 7 }` and send `{ _tag: "add", data: { by: 3 } }` to read `{ total: 10 }`.
 Each service's Layer supplies the shared operation contract and a `call` function typed by `Program.Provider`.
 
+For two rooms that both offer `counter`, call
+`Program.bind({ declaration, implementation }, { name: "/packs/example/counter" })` with each
+program's full path. Registration uses that name. Inspection still shows the local name `counter`.
+Omitting the second argument registers the local name as before.
+
+A program that can import only this package can reach Effect's schema module as `Program.Schema`,
+`Context.Service` as `Program.Service` and `Effect.gen` as `Program.gen`.
+`Program.Setup<typeof declaration>` describes the callbacks for that declaration.
+
 ## Install
 
 ```sh

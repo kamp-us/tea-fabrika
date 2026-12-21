@@ -498,6 +498,7 @@
       "layer": 6,
       "paths": ["kalfa/os/src/*.ts"],
       "imports": [
+        "kalfa-fabsh",
         "kalfa-os-programs",
         "kalfa-program-view",
         "kalfa-program",
@@ -516,6 +517,12 @@
       "name": "kalfa-os-programs",
       "layer": 1,
       "paths": ["kalfa/os/src/programs"],
+      "imports": ["kalfa-program"]
+    },
+    {
+      "name": "fabrika-pack",
+      "layer": 1,
+      "paths": [".kalfa/packs/fabrika"],
       "imports": ["kalfa-program"]
     },
     {
@@ -758,6 +765,7 @@
     "kalfa/github/src",
     "kalfa/identity/src",
     "kalfa/kernel/src",
+    ".kalfa/packs/fabrika",
     "kalfa/fabsh/src",
     "kalfa/ledger/src",
     "kalfa/markdown/src",
