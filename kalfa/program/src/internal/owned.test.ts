@@ -135,6 +135,12 @@ it.effect.prop(
             new RegExp(`${STREAM}.*\\b${prior + 4}\\b`),
           );
           expect(() => journal.check()).not.toThrow();
+          // A wrong expected head reveals the engine count without writing.
+          expect(await journal.appendFenced(KEY, ["probe"], -1)).toEqual({
+            _tag: "journal_conflict",
+            expected: -1,
+            head: 1,
+          });
         }
       }
       expect(reads.at(-1)).toBe(prior + 1);
