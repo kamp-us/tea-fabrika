@@ -1,8 +1,9 @@
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import { type ControlRequest, Door } from "@kalfa/kernel";
+import { RemoteLedger } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
-import { Deferred, Effect, Option, Schema } from "effect";
+import { Deferred, Effect, Option, Queue, Schema } from "effect";
 
 import { approvals, decisions, denied, line, signals } from "./Control.test-support.ts";
 import { SendDoor } from "./index.ts";
@@ -20,6 +21,13 @@ it.effect.prop(
       const book = approvals();
       const busy = yield* Deferred.make<void>();
       const resume = yield* Deferred.make<void>();
+      const observed = yield* Queue.unbounded<boolean>();
+      const worker = Program.make("worker").pipe(
+        Program.inputs(Schema.Int, function* () {
+          yield* Queue.offer(observed, Option.isSome(yield* Effect.serviceOption(RemoteLedger)));
+        }),
+      );
+      const other = Process.Name.make("other");
       const job = Program.make("job").pipe(
         Program.inputs(Schema.Int, function* () {
           yield* Deferred.succeed(busy, undefined);
@@ -32,7 +40,7 @@ it.effect.prop(
       const computer = Computer.cases.project.make({ place: f.computer, project: f.project });
       const options = {
         file,
-        programs: [job],
+        programs: [job, worker],
         computer,
         senders: [f.guest],
         authority: book.authority,
@@ -40,7 +48,7 @@ it.effect.prop(
       yield* Effect.scoped(open(options));
       yield* seed(file, f.ledger);
       const { door, sendDoor } = yield* f.bind(options.senders);
-      const { ask, saved } = yield* Effect.scoped(
+      const { ask, saved, workerId } = yield* Effect.scoped(
         Effect.gen(function* () {
           const p = yield* open(options);
           const life = started(
@@ -48,6 +56,14 @@ it.effect.prop(
               .start({ name, room, id: delivery("start") }, { name, program: job })
               .pipe(Effect.provideService(Door, door)),
           );
+          const workerId = started(
+            yield* p
+              .start({ name: other, room, id: delivery("other") }, { name: other, program: worker })
+              .pipe(Effect.provideService(Door, door)),
+          ).id;
+          yield* p
+            .send({ name: other, id: workerId }, delivery("before"), draw.word)
+            .pipe(Effect.provideService(SendDoor, sendDoor));
           const ask: ControlRequest = {
             to: { name, room, id: life.id, pid: life.pid, computer: f.computer },
             local: delivery("answer"),
@@ -62,7 +78,8 @@ it.effect.prop(
           const saved = yield* p.control(line(ask), "exec", ask);
           expect(saved._tag).toBe("accepted");
           yield* Deferred.succeed(resume, undefined);
-          return { ask, saved };
+          expect(yield* Queue.take(observed)).toBe(false);
+          return { ask, saved, workerId };
         }),
       );
       expect(book.checks).toBe(2);
@@ -75,6 +92,10 @@ it.effect.prop(
       yield* Effect.scoped(
         Effect.gen(function* () {
           const p = yield* open(options);
+          yield* p
+            .send({ name: other, id: workerId }, delivery("after"), draw.id)
+            .pipe(Effect.provideService(SendDoor, sendDoor));
+          expect(yield* Queue.take(observed)).toBe(false);
           const before = yield* p.whereis(name);
           expect(yield* p.control(line(ask), "prompt", ask)).toEqual(saved);
           expect(yield* p.whereis(name)).toEqual(before);

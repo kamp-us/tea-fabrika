@@ -118,10 +118,10 @@ it.effect.prop(
   (draw) =>
     Effect.gen(function* () {
       const f = yield* lab(draw);
-      const { book, guest, host, room, me, them, add, request, grant } = f;
+      const { book, host, room, me, them, add, request, grant } = f;
       const agent = yield* f.summon;
       const subject = "agent:" + encodeURIComponent(agent.id);
-      const chain = [host, guest, agent] as const;
+      const chain = [host, agent] as const;
       const { act } = yield* f.install(chain);
       const child = room + "child";
       yield* add("public", room, room, "own");
