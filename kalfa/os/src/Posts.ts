@@ -41,6 +41,12 @@ type Arrival = Extract<RoomOperation, { _tag: "post" | "settle" }>;
 const conflict = () => Result.fail(failure("conflict"));
 const denied = () => Result.fail(failure("denied"));
 const namesOf = (request: PostAttempt) => request.mentions.map((m) => m.name);
+// The same attempt must survive reconnect and a change of room permissions.
+// Only the project keeps the original addresses. A read supplies the current reports.
+const handoff = (request: PostAttempt): PostAttempt => ({
+  ...request,
+  mentions: request.mentions.map(({ name, send }) => ({ name, send, target: { _tag: "private" } })),
+});
 const own = (r: PostAttempt, origin: Owner, senders: Chain) =>
   Equal.equals(r.origin, origin) && Equal.equals(r.senders, senders);
 const mine = (r: PostAttempt, senders: Chain) =>
@@ -178,9 +184,18 @@ export function projectPosts(
   const decide = (op: Arrival) =>
     check<PostDecision>((tx, gate) =>
       Result.gen(function* () {
-        const { request } = op;
-        const { room, send } = request;
-        if (!own(request, origin, senders) || send.issuer !== issuerOf(origin))
+        const { room, send } = op.request;
+        if (!own(op.request, origin, senders) || send.issuer !== issuerOf(origin))
+          return yield* conflict();
+        const items = records(tx, origin);
+        const key = keyOf(send);
+        const saved = items.get(key);
+        if (!saved) return yield* conflict();
+        const { request } = saved;
+        if (
+          !Equal.equals(op.request, handoff(request)) &&
+          (request.reserved || !Equal.equals(op.request, request))
+        )
           return yield* conflict();
         if (
           op._tag === "post" &&
@@ -188,10 +203,6 @@ export function projectPosts(
             !Equal.equals(namesOf(request), mentions(op.words)))
         )
           return yield* conflict();
-        const items = records(tx, origin);
-        const key = keyOf(send);
-        const saved = items.get(key);
-        if (!saved || !Equal.equals(request, saved.request)) return yield* conflict();
         const target = roomAt(room, gate);
         yield* Result.mapError(
           target.read((stream) => projectRoom(tx, stream, items, content)),
@@ -235,7 +246,8 @@ export function projectPosts(
       const { read } = yield* tree.open(op.path).pipe(Effect.mapError(treeError));
       return { _tag: "openedRoom", read };
     }
-    if (op._tag === "preparePost") return { _tag: "preparedPost", request: yield* prepare(op) };
+    if (op._tag === "preparePost")
+      return { _tag: "preparedPost", request: handoff(yield* prepare(op)) };
     if (op._tag === "post" || op._tag === "settle")
       return { _tag: "postResult", decision: yield* decide(op) };
     return yield* check<RoomOutcome>((tx, gate) =>
@@ -332,7 +344,7 @@ export function postClient<R>(
   const issuer = issuerOf(origin);
   const load = transaction(ledger, (tx) => Result.succeed(records(tx, origin, !!writer)));
   const arrive = Effect.fnUntraced(function* (op: Arrival) {
-    const result = yield* exchange(op);
+    const result = yield* exchange({ ...op, request: handoff(op.request) });
     if (result._tag !== "postResult") return yield* unavailable();
     const { request } = op;
     const { decision } = result;

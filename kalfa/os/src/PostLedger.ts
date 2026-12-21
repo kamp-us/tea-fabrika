@@ -78,6 +78,7 @@ export function records(tx: Transaction, scope: Owner, personal = false) {
         entry.id !== key ||
         fingerprint(item) !== hash ||
         !valid(request) ||
+        (!personal && request.mentions.some((m) => m.target._tag === "private")) ||
         request.project !== scope.project ||
         request.owner !== scope.root ||
         !!decision !== final ||

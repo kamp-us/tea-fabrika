@@ -53,6 +53,7 @@ export const Reply = Schema.Union([
 const Range = Schema.Struct({ start: Schema.Natural, end: Schema.Natural });
 const { send: Send, to: To } = ProcessLedger.Addressed.fields;
 const Target = Schema.TaggedUnion({
+  private: {},
   found: {
     to: To,
     addressee: Schema.optionalKey(HumanId),

@@ -67,12 +67,13 @@ export function registerTarget(
   scope: TargetScope,
 ) {
   return Result.gen(function* () {
-    const { holder, senders } = startOf(tx, to);
+    const { holder, senders, entry } = startOf(tx, to);
     const installed = rooms.executable(holder);
     const { project } = computer;
     const state = access(tx, project, senders);
     if (
       Result.getOrThrow(ProcessLedger.registration(tx, to.name)).holder?.id !== to.id ||
+      entry.metadata.mention !== fingerprint(scope) ||
       to.computer !== computer.place ||
       !holder.version ||
       !installed ||
@@ -117,7 +118,7 @@ function bound(tx: Transaction, project: ProjectId, to: To) {
     entry.type !== "registered" ||
     entry.id !== EntryId.make(to.id) ||
     entry.position <= start.position ||
-    (start.metadata.mention !== undefined && start.metadata.mention !== fingerprint(scope)) ||
+    start.metadata.mention !== fingerprint(scope) ||
     !Equal.equals(Result.getOrThrow(rows(tx, bindingStream))[entry.revision - 1], entry) ||
     !Equal.equals(entry.metadata.identity, { _tag: "stamped", senders }) ||
     !Equal.equals(entry.metadata.writer, { _tag: "runner" }) ||
@@ -186,6 +187,7 @@ export function membership(
   { senders, project }: PostAttempt,
   position: number,
   scope?: TargetScope,
+  before = Infinity,
 ) {
   const members = prefix(tx, Identity.STREAM);
   if (members.through < position) return "waiting";
@@ -197,6 +199,7 @@ export function membership(
     senders.every((s) => current(state, s)) &&
     (scope?._tag !== "agent" || current(state, scope.agent));
   for (const row of members.entries) {
+    if (row.position >= before) break;
     if (row.position > position && now && !valid(now)) return "denied";
     const next = take(now, row);
     if (Result.isFailure(next)) return "waiting";

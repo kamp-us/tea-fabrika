@@ -32,6 +32,8 @@ const recheck = Schema.decodeUnknownSync(ProcessLedger.Settings)(ProcessLedger.d
 function proof(tx: Transaction, stream: string, send: Send, request: PostAttempt, after: number) {
   const key = keyOf(send);
   const entry = Option.getOrUndefined(tx.get(stream, key));
+  const matches = Result.getOrThrow(rows(tx, stream)).filter((e) => e.id === key);
+  if (!Equal.equals(matches, entry ? [entry] : [])) throw new Error("detached mention proof");
   if (
     entry &&
     (entry.stream !== stream ||
@@ -40,8 +42,7 @@ function proof(tx: Transaction, stream: string, send: Send, request: PostAttempt
       !Equal.equals(entry.metadata.writer, { _tag: "runner" }) ||
       !(stream === links && entry.type === "refused"
         ? Option.isSome(stamp(entry.metadata.identity))
-        : Equal.equals(entry.metadata.identity, { _tag: "stamped", senders: request.senders })) ||
-      !Equal.equals(Result.getOrThrow(rows(tx, stream))[entry.revision - 1], entry))
+        : Equal.equals(entry.metadata.identity, { _tag: "stamped", senders: request.senders })))
   )
     throw new Error("invalid mention proof");
   return entry;
@@ -65,7 +66,14 @@ function delivery(
   };
   return { message, claim: { ...claim, fingerprint: fingerprint({ ...claim, message }) } };
 }
-function resultOf(tx: Transaction, request: PostAttempt, m: Mention, after: number): MentionResult {
+type Posted = Extract<PostRow, { _tag: "posted" }>;
+function resultOf(
+  tx: Transaction,
+  request: PostAttempt,
+  m: Mention,
+  after: number,
+  post: Posted,
+): MentionResult {
   const { target, send } = m;
   const link = proof(tx, links, send, request, after);
   const row = proof(tx, sends, send, request, after);
@@ -80,26 +88,40 @@ function resultOf(tx: Transaction, request: PostAttempt, m: Mention, after: numb
     )
       throw new Error("changed mention intent");
   }
+  const inbox =
+    target._tag === "found"
+      ? Result.getOrThrow(rows(tx, InboxLedger.streamOf(target.to.name))).filter(
+          (e) =>
+            e.type === "addressed" &&
+            Equal.equals(Schema.decodeUnknownSync(ProcessLedger.Addressed)(e.body).send, send),
+        )
+      : [];
+  if (inbox.length && (!link || !row)) throw new Error("orphan mail");
   if (!link) {
     if (row || Option.isSome(tx.get("os/pending", keyOf(send)))) throw new Error("detached send");
     return waiting;
   }
+  const removed = post.removed !== undefined && post.removed < link.position;
+  const reason = target._tag !== "found" ? "NoProcess" : removed ? "removed" : "denied";
   if (link.type === "refused") {
     const reporter = fingerprint(link.metadata.identity!);
-    for (const reason of ["removed", "denied", "NoProcess"] as const) {
-      if (!row && Equal.equals(link.body, { operation, reporter, reason }))
-        return { _tag: "refused", reason };
-    }
-    throw new Error("invalid project refusal");
+    if (
+      row ||
+      !Equal.equals(link.body, { operation, reporter, reason }) ||
+      membership(tx, request, post.position, undefined, link.position) !== "denied"
+    )
+      throw new Error("invalid project refusal");
+    return { _tag: "refused", reason };
   }
   if (link.type !== "mention") throw new Error("invalid mention");
   if (!row) {
-    const reason = target._tag === "found" ? "removed" : "NoProcess";
-    if (!Equal.equals(link.body, { operation, reason })) throw new Error("missing mention receipt");
+    if (reason === "denied" || !Equal.equals(link.body, { operation, reason }))
+      throw new Error("missing mention receipt");
     return { _tag: "refused", reason };
   }
   if (
     target._tag !== "found" ||
+    removed ||
     link.position <= row.position ||
     !Equal.equals(link.body, { operation, receipt: fingerprint(row) })
   )
@@ -108,9 +130,13 @@ function resultOf(tx: Transaction, request: PostAttempt, m: Mention, after: numb
   const { decision, ...claim } = saved;
   const expected = delivery(request, m, target.to);
   if (!Equal.equals(expected.claim, claim)) throw new Error("changed claim");
-  if (decision._tag === "refused") return decision;
+  if (decision._tag === "refused") {
+    if (inbox.length) throw new Error("mail for a refusal");
+    return decision;
+  }
   const mail = Option.getOrThrow(tx.get(decision.stream, decision.entry));
   if (
+    !Equal.equals(inbox, [mail]) ||
     mail.position <= after ||
     !Equal.equals(expected.message, message) ||
     !Equal.equals(mail.metadata, row.metadata) ||
@@ -125,12 +151,12 @@ function decide(
   request: PostAttempt,
   m: Mention,
   after: number,
-  posted: number,
-  removed: boolean,
+  post: Posted,
   rooms: Rooms,
   reporter?: PostAttempt["senders"],
 ): MentionResult {
-  const previous = resultOf(tx, request, m, after);
+  const { position: posted, removed } = post;
+  const previous = resultOf(tx, request, m, after, post);
   if (previous._tag !== "waiting") return previous;
   const { send, target } = m;
   const key = keyOf(send);
@@ -146,14 +172,14 @@ function decide(
       reporter: fingerprint({ _tag: "stamped", senders: reporter }),
     };
     Result.getOrThrow(tx.append(links, key, { type: "refused", body }));
-    return resultOf(tx, request, m, after);
+    return resultOf(tx, request, m, after, post);
   }
   const link = (body: Schema.Json) =>
     Result.getOrThrow(tx.append(links, key, { type: "mention", body }));
   if (target._tag !== "found" || removed) {
     const reason = target._tag === "found" ? "removed" : "NoProcess";
     link({ operation, reason });
-    return { _tag: "refused", reason };
+    return resultOf(tx, request, m, after, post);
   }
   const { to } = target;
   const scope = scopeOf(tx, request.project, target, posted);
@@ -168,7 +194,7 @@ function decide(
       }),
     );
     link({ operation, receipt: fingerprint(Option.getOrThrow(tx.get(sends, key))) });
-    return resultOf(tx, request, m, after);
+    return resultOf(tx, request, m, after, post);
   };
   if (!actor || to.computer !== request.read.computer)
     return save({ _tag: "refused", reason: "NoProcess" });
@@ -184,14 +210,6 @@ function decide(
   )
     return save({ _tag: "refused", reason: "invalid" });
   if (use === "waiting" || actor.life.fate._tag === "down") return waiting;
-  const inbox = InboxLedger.streamOf(to.name);
-  for (const entry of Result.getOrThrow(rows(tx, inbox))) {
-    if (
-      entry.type === "addressed" &&
-      Equal.equals(Schema.decodeUnknownSync(ProcessLedger.Addressed)(entry.body).send, send)
-    )
-      throw new Error("orphan mail");
-  }
   return save(placeMail(tx, claim, to, message, { post: operation }));
 }
 
@@ -199,7 +217,7 @@ export function projectMentions(
   tx: Transaction,
   gate: RoomDoor["Service"],
   senders: PostAttempt["senders"],
-  row: Extract<PostRow, { _tag: "posted" }>,
+  row: Posted,
   request: PostAttempt,
   after: number,
 ): PostRow {
@@ -224,7 +242,7 @@ export function projectMentions(
       hidden = resources(to, scope).some((room) => Result.isFailure(gate.check(room, "read")));
     }
     if (!contributor) continue;
-    const result = resultOf(tx, request, m, after);
+    const result = resultOf(tx, request, m, after, row);
     if (author || result._tag === "refused")
       mentions.push(hidden ? { send: m.send, state: result._tag } : { ...m, result });
   }
@@ -257,36 +275,27 @@ export function recovery(
       found.request.read.computer !== computer.place
     )
       throw new Error("missing mention");
-    return { ...found, decision: found.decision, m, items };
+    const row = projectRoom(tx, found.decision.stream, items, content, keyOf(post)).get(
+      keyOf(post),
+    );
+    if (row?._tag !== "posted") throw new Error("missing room post");
+    return { ...found, m, row };
   };
   const recover = Effect.fnUntraced(function* (post: Send, send: Send) {
     const { source, reporter } = yield* transaction(ledger, (tx) => {
-      const { request, decision, m, position } = load(tx, post, send);
+      const { request, row, m, position } = load(tx, post, send);
       const revoked =
-        resultOf(tx, request, m, position)._tag === "waiting" &&
-        membership(tx, request, decision.position) === "denied";
+        resultOf(tx, request, m, position, row)._tag === "waiting" &&
+        membership(tx, request, row.position) === "denied";
       return Result.succeed({ source: request, reporter: revoked ? host : undefined });
     });
     const { runner } = yield* Effect.scoped(
       stamped(Context.make(Ledger, ledger), reporter ?? source.senders, build),
     );
     return yield* transaction(runner, (tx) => {
-      const { request, decision, position, m, items } = load(tx, post, send);
+      const { request, position, m, row } = load(tx, post, send);
       if (!Equal.equals(source, request)) throw new Error("changed mention");
-      const row = projectRoom(tx, decision.stream, items, content, keyOf(post)).get(keyOf(post));
-      if (!row) throw new Error("missing room post");
-      return Result.succeed(
-        decide(
-          tx,
-          request,
-          m,
-          position,
-          decision.position,
-          row.removed !== undefined,
-          rooms,
-          reporter,
-        ),
-      );
+      return Result.succeed(decide(tx, request, m, position, row, rooms, reporter));
     });
   });
   const watch = Effect.gen(function* () {
