@@ -48,16 +48,6 @@ const incomplete = (failure: unknown) => {
   return Schema.is(SummonRefused)(failure) && failure.reason === "unconfirmed";
 };
 
-// A repeat can lose Identity before it reaches the receipt it still owes.
-// Only a successful read with no prior request rules out that earlier start.
-const failedJoin = (agent: AgentId, failure: IdentityUnavailable) =>
-  requested(agent).pipe(
-    Effect.matchEffect({
-      onFailure: (reason) => (incomplete(reason) ? Effect.die(failure) : Effect.fail(reason)),
-      onSuccess: (known) => (known ? Effect.die(failure) : Effect.fail(failure)),
-    }),
-  );
-
 /** Bind a human signer and the stable host program. Always use the same
  * owning registry and caller for retries and controls, including after a crash.
  * Let defects from summonInStep escape the step. An unfinished start must
@@ -104,6 +94,37 @@ export const make = <E, I, R>({
     });
     yield* members.submit(yield* Signed.make(change, signer));
     return { members, args, name };
+  });
+
+  // Identity may have kept the join before its reply or the request was lost.
+  // A temporary failure of either check leaves the original failure for replay.
+  const failedJoin = Effect.fnUntraced(function* (
+    request: typeof Request.Type,
+    agent: AgentId,
+    failure: IdentityUnavailable,
+  ) {
+    const known = yield* requested(agent).pipe(
+      Effect.catch((reason) => (incomplete(reason) ? Effect.die(failure) : Effect.fail(reason))),
+    );
+    if (known) return yield* Effect.die(failure);
+    const members = yield* Membership;
+    const project = yield* members.view.pipe(
+      Effect.catch((reason) => (incomplete(reason) ? Effect.die(failure) : Effect.fail(reason))),
+    );
+    const kept = Option.exists(
+      project,
+      (current) =>
+        current.id === request.project &&
+        current.agents.some(
+          (item) =>
+            item._tag === "summoned" &&
+            item.id === agent &&
+            item.name === request.name &&
+            item.summonedBy === signer.key,
+        ),
+    );
+    if (kept) return yield* Effect.die(failure);
+    return yield* failure;
   });
 
   const start = Effect.fnUntraced(function* ({
@@ -153,7 +174,7 @@ export const make = <E, I, R>({
       const agent = AgentId.make(key);
       const membership = yield* join(request, agent).pipe(
         Effect.catchIf(Schema.is(IdentityUnavailable), (failure) =>
-          incomplete(failure) ? failedJoin(agent, failure) : Effect.fail(failure),
+          incomplete(failure) ? failedJoin(request, agent, failure) : Effect.fail(failure),
         ),
       );
       return yield* start(membership).pipe(
