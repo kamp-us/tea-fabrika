@@ -1,7 +1,7 @@
 // P1, P2, L1, L2 and L3: what the package's own files say. P1 reads the manifest at head, P2 the root entry point, L1, L2 and L3 each file's imports and
 // the globals it reads. They run in memory on every pull request. The package stands nearly alone (decision 1712): it depends on the signature library, held
 // at an exact version, and on the Ledger, whose three error classes the core takes by name in one file (decision 0091). `/memory` and `/test` import no
-// package of this repository. The words these laws look for are written in pieces, so this file does not hold them whole.
+// package of this repository. The `/cli` entry point, the `identity` command, alone reports through Diagnostics (ticket 2962). The words these laws look for are written in pieces, so this file does not hold them whole.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { builtinModules } from "node:module";
 import { join } from "node:path";
@@ -13,6 +13,7 @@ import { parseSync } from "oxc-parser";
 import * as AccountsFile from "./Accounts.ts";
 import * as AccountsTest from "./AccountsTest.ts";
 import * as Change from "./Change.ts";
+import * as DeviceFile from "./Device.ts";
 import * as Errors from "./Errors.ts";
 import * as Ids from "./Ids.ts";
 import * as Root from "./index.ts";
@@ -22,6 +23,8 @@ import * as Held from "./internal/held.ts";
 import * as Words from "./internal/words.ts";
 import * as KeptFile from "./Kept.ts";
 import * as Key from "./Key.ts";
+import * as LinkingFile from "./Linking.ts";
+import * as LinkTest from "./LinkTest.ts";
 import * as Membership from "./Membership.ts";
 import * as MembershipLog from "./MembershipLog.ts";
 import * as MembershipTest from "./MembershipTest.ts";
@@ -50,6 +53,9 @@ const SCURE_BIP39 = part("@scure/", "bip39");
 
 const LEDGER = part("@kal", "fa/ledger");
 
+// The one more package of this repository the `/cli` entry point reports through, and only it (ticket 2962).
+const DIAGNOSTICS = part("@kal", "fa/diagnostics");
+
 const Manifest = Schema.Struct({
   name: Schema.String,
   private: Schema.Boolean,
@@ -75,14 +81,14 @@ const OURS = [
   part("@dem", "lik/"),
 ];
 
-// P1. Plant: add `@kalfa/diagnostics`; point `./test` at another file; make `vitest` a required peer; take `@scure/bip39` at `^2.4.0`; point `./memory` back
+// P1. Plant: add `@kalfa/config`; point `./test` at another file; drop `./cli`; make `vitest` a required peer; take `@scure/bip39` at `^2.4.0`; point `./memory` back
 // at `MemoryLog.ts`; drop `./ledger`; point `./ledger` at another file.
-it("P1 scenario: the manifest is a private package whose dependencies are @noble/curves, @noble/hashes and @scure/bip39, each at exactly 2.4.0, and the Ledger from this workspace, with effect a peer and @effect/vitest and vitest optional peers, the root, /memory (src/Memory.ts), /test (src/Test.ts), /ledger (src/MembershipLedger.ts) and manifest exports each to a file that exists, and no other package of this repository in any list but the shared test settings as a dev dependency", () => {
+it("P1 scenario: the manifest is a private package whose dependencies are @noble/curves, @noble/hashes and @scure/bip39, each at exactly 2.4.0, and the Ledger and Diagnostics from this workspace, with effect a peer and @effect/vitest and vitest optional peers, the root, /memory (src/Memory.ts), /test (src/Test.ts), /ledger (src/MembershipLedger.ts), /cli (src/cli.ts) and manifest exports each to a file that exists, and no other package of this repository in any list but the shared test settings as a dev dependency", () => {
   // scenario: the package's own manifest at head; no generated input says what a manifest holds.
   const found = manifest();
 
   const named = [
-    ...Object.keys(found.dependencies).filter((name) => name !== LEDGER),
+    ...Object.keys(found.dependencies).filter((name) => name !== LEDGER && name !== DIAGNOSTICS),
     ...Object.keys(found.devDependencies).filter((name) => name !== QUALITY),
     ...Object.keys(found.peerDependencies),
     ...Object.keys(found.optionalDependencies ?? {}),
@@ -96,8 +102,9 @@ it("P1 scenario: the manifest is a private package whose dependencies are @noble
   ).toEqual([]);
   expect(
     found.dependencies,
-    "the signature, hash and word-list libraries at exactly 2.4.0, and the Ledger",
+    "the signature, hash and word-list libraries at exactly 2.4.0, the Ledger and Diagnostics",
   ).toEqual({
+    [DIAGNOSTICS]: "workspace:*",
     [LEDGER]: "workspace:*",
     [NOBLE_CURVES]: "2.4.0",
     [NOBLE_HASHES]: "2.4.0",
@@ -124,6 +131,7 @@ it("P1 scenario: the manifest is a private package whose dependencies are @noble
     "./memory": "./src/Memory.ts",
     "./test": "./src/Test.ts",
     "./ledger": "./src/MembershipLedger.ts",
+    "./cli": "./src/cli.ts",
     "./package.json": "./package.json",
   });
 
@@ -132,13 +140,13 @@ it("P1 scenario: the manifest is a private package whose dependencies are @noble
   }
 });
 
-// P2. Plant: export `internal/ed25519.ts`'s `verifies` from the root; export `internal/held.ts`'s `Held`; export `SignIn`'s `text`; export `internal/accept.ts`'s
+// P2. Plant: leave `Device` out of the root; export `internal/ed25519.ts`'s `verifies` from the root; export `internal/held.ts`'s `Held`; export `SignIn`'s `text`; export `internal/accept.ts`'s
 // `text`; export `internal/words.ts`'s `seed` from `Sheet.ts`; leave `MemorySite` out of `/memory`.
-it("P2 scenario: the root entry point exports exactly AccountId, Accounts, AccountsUnavailable, AgentId, AgentName, Authorizing, Change, ChangeRefused, HumanId, IdentityUnavailable, KeyId, Kept, Kind, Membership, MembershipLog, NotAuthorized, OutsideAccount, Project, ProjectId, Revision, RevisionConflict, Sender, Sheet, Signed, SignIn, SignInRefused, Site, UnknownKey and WordsRefused, the very ones their files make, Kept with only Kept and Json, Signed with accept, SignIn with only Challenge, Proof, check, fromBytes and prove, Sheet with only Label, make and signer, the types Agent, Invite, Key, Human, Link and Signer, and nothing from internal/; /memory exports exactly accounts, layer, make and MemorySite, and /test exactly accounts and suite, each the very one its file makes", () => {
+it("P2 scenario: the root entry point exports exactly AccountId, Accounts, AccountsUnavailable, AgentId, AgentName, Authorizing, Change, ChangeRefused, Device, DeviceUnavailable, HumanId, IdentityUnavailable, KeyId, Kept, Kind, link, Linking, Membership, MembershipLog, NotAuthorized, OutsideAccount, Project, ProjectId, Revision, RevisionConflict, Sender, Sheet, Signed, SignIn, SignInRefused, Site, UnknownKey and WordsRefused, the very ones their files make, Kept with only Kept and Json, Signed with accept, SignIn with only Challenge, Proof, check, fromBytes and prove, Sheet with only Label, make and signer, the types Agent, Invite, Key, Human, Link and Signer, and nothing from internal/; /memory exports exactly accounts, layer, make and MemorySite, and /test exactly accounts, linkLaws and suite, each the very one its file makes", () => {
   // scenario: the root entry point at head; no generated input says what a module re-exports.
   expect(
     Object.keys(Root).toSorted(),
-    "the root exports its twenty-nine names and no other",
+    "the root exports its thirty-three names and no other",
   ).toEqual([
     "AccountId",
     "Accounts",
@@ -148,11 +156,14 @@ it("P2 scenario: the root entry point exports exactly AccountId, Accounts, Accou
     "Authorizing",
     "Change",
     "ChangeRefused",
+    "Device",
+    "DeviceUnavailable",
     "HumanId",
     "IdentityUnavailable",
     "Kept",
     "KeyId",
     "Kind",
+    "Linking",
     "Membership",
     "MembershipLog",
     "NotAuthorized",
@@ -169,6 +180,7 @@ it("P2 scenario: the root entry point exports exactly AccountId, Accounts, Accou
     "Site",
     "UnknownKey",
     "WordsRefused",
+    "link",
   ]);
   expect(Root.Accounts, "the port").toBe(AccountsFile.Accounts);
   expect(Root.Authorizing, "what the port gives").toBe(AccountsFile.Authorizing);
@@ -177,6 +189,10 @@ it("P2 scenario: the root entry point exports exactly AccountId, Accounts, Accou
   expect(Root.Site, "the site").toBe(Ids.Site);
   expect(Root.NotAuthorized, "not authorized").toBe(Errors.NotAuthorized);
   expect(Root.AccountsUnavailable, "the site could not answer").toBe(Errors.AccountsUnavailable);
+  expect(Root.Device, "the device port").toBe(DeviceFile.Device);
+  expect(Root.DeviceUnavailable, "the device could not sign").toBe(Errors.DeviceUnavailable);
+  expect(Root.link, "the link flow").toBe(LinkingFile.link);
+  expect(Root.Linking, "what the link flow gives").toBe(LinkingFile.Linking);
   expect(Object.keys(MemoryEntry).toSorted(), "/memory's four names").toEqual([
     "MemorySite",
     "accounts",
@@ -187,7 +203,12 @@ it("P2 scenario: the root entry point exports exactly AccountId, Accounts, Accou
   expect(MemoryEntry.layer, "/memory's layer").toBe(MemoryLog.layer);
   expect(MemoryEntry.accounts, "/memory's accounts").toBe(MemoryAccounts.accounts);
   expect(MemoryEntry.MemorySite, "/memory's MemorySite").toBe(MemoryAccounts.MemorySite);
-  expect(Object.keys(TestEntry).toSorted(), "/test's two names").toEqual(["accounts", "suite"]);
+  expect(Object.keys(TestEntry).toSorted(), "/test's three names").toEqual([
+    "accounts",
+    "linkLaws",
+    "suite",
+  ]);
+  expect(TestEntry.linkLaws, "/test's linkLaws").toBe(LinkTest.linkLaws);
   expect(TestEntry.suite, "/test's suite").toBe(MembershipTest.suite);
   expect(TestEntry.accounts, "/test's accounts").toBe(AccountsTest.accounts);
   expect(Object.keys(Root.Sheet).toSorted(), "Sheet's three names").toEqual([
@@ -451,9 +472,10 @@ const CORE = [
   "./SignIn.ts",
 ];
 
-// L1. Plant: import `Failure` in `Errors.ts`; write `import * as Ledger from "@kalfa/ledger"`; import `BadRow` in `Membership.ts`; import `@kalfa/ledger/memory`
+// L1. Plant: import `Diagnostics` in `Linking.ts`; import `effect/cli` in `Linking.ts`; import `Failure` in `Errors.ts`; write
+// `import * as Ledger from "@kalfa/ledger"`; import `BadRow` in `Membership.ts`; import `@kalfa/ledger/memory`
 // or `MemoryLog.ts` in `MembershipLedger.ts`.
-it("L1 scenario: the product files import no package of this repository but the Ledger's root, by name, only in Errors.ts (only Unreachable, StorageFailed and BadRow) and in MembershipLedger.ts (which imports no /memory, /test or test support), no telemetry, no Node module and no effect/crypto, every dynamic import names a quoted module, and no product file reads the global crypto, console, process or Buffer", () => {
+it("L1 scenario: the product files import no package of this repository but the Ledger's root, by name, only in Errors.ts (only Unreachable, StorageFailed and BadRow) and in MembershipLedger.ts (which imports no /memory, /test or test support), and Diagnostics' Diagnostic and Diagnostics entries and effect/cli only in cli.ts, which no other product file imports; no telemetry, no Node module and no effect/crypto, every dynamic import names a quoted module, and no product file reads the global crypto, console, process or Buffer", () => {
   // scenario: the package's product files at head; no generated input says what a file imports.
   const files = sources();
 
@@ -462,8 +484,12 @@ it("L1 scenario: the product files import no package of this repository but the 
       "index.ts",
       "Accounts.ts",
       "AccountsTest.ts",
+      "cli.ts",
+      "Device.ts",
       "Errors.ts",
       "Ids.ts",
+      "Linking.ts",
+      "LinkTest.ts",
       "Membership.ts",
       "MembershipLedger.ts",
       "MembershipLog.ts",
@@ -494,6 +520,23 @@ it("L1 scenario: the product files import no package of this repository but the 
         from === "effect/crypto" || from.startsWith("effect/crypto/"),
         `${where}: no effect/crypto`,
       ).toBe(false);
+      expect(
+        from !== "./cli.ts" || file === "cli.ts",
+        `${where}: no product file reaches the command`,
+      ).toBe(true);
+
+      if (from === "effect/cli" || from.startsWith("effect/cli/")) {
+        expect(file, `${where}: only the command imports effect/cli`).toBe("cli.ts");
+      }
+
+      if (from === DIAGNOSTICS || from.startsWith(`${DIAGNOSTICS}/`)) {
+        expect(file, `${where}: only the command reports through Diagnostics`).toBe("cli.ts");
+        expect(
+          [`${DIAGNOSTICS}/Diagnostic`, `${DIAGNOSTICS}/Diagnostics`],
+          `${where}: its Diagnostic and Diagnostics entries`,
+        ).toContain(from);
+        continue;
+      }
 
       if (!OURS.some((scope) => from.startsWith(scope))) {
         continue;
@@ -592,12 +635,19 @@ const supportImports = (file: string): ReadonlyArray<string> =>
     .imports.filter(({ from }) => from.startsWith("./") && from.endsWith(".test-support.ts"))
     .map(({ from }) => from.slice(2));
 
-// L3. Plant: import `BadRow` from `@kalfa/ledger` in `MembershipTest.ts`; import `Log.test-support.ts` from `MembershipTest.ts`; import `@kalfa/ledger` in
+// L3. Plant: import `@kalfa/diagnostics/TestDiagnostics` in `Link.test-support.ts`; import `BadRow` from `@kalfa/ledger` in `MembershipTest.ts`; import
+// `Log.test-support.ts` from `MembershipTest.ts`; import `@kalfa/ledger` in
 // `AccountsTest.ts`.
-it("L3 scenario: /memory and /test stand alone: Memory.ts, Test.ts, the files they re-export (MemoryLog.ts, MemoryAccounts.ts, MembershipTest.ts and AccountsTest.ts) and every test-support file they reach through local imports import no package of this repository", () => {
+it("L3 scenario: /memory and /test stand alone: Memory.ts, Test.ts, the files they re-export (MemoryLog.ts, MemoryAccounts.ts, MembershipTest.ts, AccountsTest.ts and LinkTest.ts) and every test-support file they reach through local imports import no package of this repository", () => {
   // scenario: as L1, followed through the test-support files the entry points import. The two entry files re-export these four files and no other.
   const ENTRIES = ["Memory.ts", "Test.ts"];
-  const REEXPORTED = ["AccountsTest.ts", "MembershipTest.ts", "MemoryAccounts.ts", "MemoryLog.ts"];
+  const REEXPORTED = [
+    "AccountsTest.ts",
+    "LinkTest.ts",
+    "MembershipTest.ts",
+    "MemoryAccounts.ts",
+    "MemoryLog.ts",
+  ];
   const local = (file: string) =>
     parse(file)
       .imports.filter(({ from }) => from.startsWith("./"))
@@ -605,7 +655,7 @@ it("L3 scenario: /memory and /test stand alone: Memory.ts, Test.ts, the files th
 
   expect(
     [...new Set(ENTRIES.flatMap(local))].toSorted(),
-    "the entry files re-export these four files and no other",
+    "the entry files re-export these five files and no other",
   ).toEqual(REEXPORTED);
 
   const reached = new Set<string>([...ENTRIES, ...REEXPORTED]);
@@ -626,10 +676,14 @@ it("L3 scenario: /memory and /test stand alone: Memory.ts, Test.ts, the files th
     "History.test-support.ts",
     "Invite.test-support.ts",
     "Keys.test-support.ts",
+    "Link.test-support.ts",
+    "LinkTest.ts",
+    "Links.test-support.ts",
     "MembershipTest.ts",
     "Memory.ts",
     "MemoryAccounts.ts",
     "MemoryLog.ts",
+    "Recovery.test-support.ts",
     "Test.ts",
   ]);
 
