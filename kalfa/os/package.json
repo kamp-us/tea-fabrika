@@ -9,7 +9,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./build": "./src/build.ts",
+    "./build": "./src/build-api.ts",
     "./startup": "./src/startup.ts",
     "./node": "./src/node.ts",
     "./version": "./src/version.ts",

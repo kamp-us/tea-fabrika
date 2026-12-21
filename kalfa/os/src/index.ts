@@ -8,7 +8,12 @@ import { Context, Effect, Layer, Redacted, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import * as Access from "./Door.ts";
+import { installed } from "./Installed.ts";
+import { implementation } from "./InterpreterBuild.ts";
+import { mismatch } from "./Pack.ts";
 import { remember, root } from "./programs/Root.ts";
+import { prepareWithInterpreter } from "./Script.ts";
+import { childName } from "./ScriptRunner.ts";
 import { provider } from "./Writers.ts";
 
 export { model } from "./Access.ts";
@@ -153,7 +158,13 @@ export { SendFailed } from "./Send.ts";
 export type { Fabsh } from "./Fabsh.ts";
 export type { ControlRules } from "./Access.ts";
 export type { ControlAuthority } from "./ControlAdmission.ts";
-export { Script } from "./Script.ts";
+export const Script = {
+  prepare: (...args: Parameters<ReturnType<typeof prepareWithInterpreter>>) =>
+    Effect.flatMap(Effect.mapError(installed, mismatch), ({ interpreter }) =>
+      prepareWithInterpreter({ version: interpreter, implementation })(...args),
+    ),
+  childName,
+};
 export { BranchSettings } from "./BranchSettings.ts";
 export { BranchHosts, CleanupHosts } from "./BranchHosts.ts";
 export { BranchWrites, BranchRefused } from "./BranchWrites.ts";

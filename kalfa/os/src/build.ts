@@ -259,7 +259,7 @@ interface Options {
   readonly target: string;
 }
 
-const versioned = Effect.fnUntraced(function* (options: Options, resolutions?: Resolutions) {
+export const versioned = Effect.fnUntraced(function* (options: Options, resolutions?: Resolutions) {
   const path = yield* Path.Path;
   const digest = yield* Digest.Digest;
   const entry = path.resolve(options.entry);
@@ -301,7 +301,10 @@ const versioned = Effect.fnUntraced(function* (options: Options, resolutions?: R
   for (const [index, [file]] of modules.entries()) {
     inputs.set(path.resolve(directory, file), rows[index]![3]);
   }
-  return { program, inputs };
+  const files = Object.keys(build.metafile.inputs)
+    .filter((name) => name !== wrapper && name !== "<runtime>")
+    .map((name) => path.resolve(directory, name));
+  return { program, inputs, files };
 });
 
 /**

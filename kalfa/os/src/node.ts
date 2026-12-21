@@ -15,6 +15,7 @@ import { controls } from "./Control.ts";
 import type { ControlAuthority } from "./ControlAdmission.ts";
 import type { Fabsh } from "./Fabsh.ts";
 import { projectHost } from "./Gateway.ts";
+import { installed } from "./Installed.ts";
 import { failed, OpenFailed } from "./OpenFailed.ts";
 import { attachPersonal, directory } from "./Personal.ts";
 import { connection } from "./ProjectConnection.ts";
@@ -103,6 +104,7 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
   )(options.senders).pipe(Effect.mapError(failed("computer")));
   const programs: ReadonlyArray<P[number]> = options.programs.slice();
   const versions = new Map(options.versions);
+  const { runner: version } = yield* installed.pipe(Effect.mapError(failed("program")));
   const db = yield* acquire(options.file);
   const bound = yield* controls(computer, senders, options.authority);
   const admitted = rules([...programs, (options.flow ?? shared).program], bound.mayStop, (start) =>
@@ -113,10 +115,9 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
       Layer.provide(admitted.layer),
     ),
   ).pipe(Effect.mapError(failed("storage")));
-  // buildProgram({ entry: "kalfa/os/src/RunnerBuild.ts", target: "es2022" }).
   const build = {
     registration: "/bin/runner",
-    version: "fa7db2bf6cb0297dd615e5f705df79e3141fdb849235519e2a9876e07afbf9b5",
+    version,
     ...(options.deployment ? { deployment: options.deployment } : {}),
   };
   const bootstrap = yield* stamped(raw, senders);
