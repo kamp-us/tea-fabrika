@@ -523,7 +523,7 @@ it.effect.prop(
       ])
         for (const encoding of [
           value,
-          encodeURIComponent(value.toWellFormed()),
+          encodeURIComponent(Buffer.from(value).toString("utf8")),
           ...(["base64", "base64url", "hex"] as const).map((format) =>
             Buffer.from(value).toString(format),
           ),

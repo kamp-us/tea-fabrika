@@ -5,7 +5,7 @@ import * as Digest from "effect/crypto/Digest";
 
 import { write } from "../ledger/history.ts";
 import { Work } from "../program/agent.ts";
-import { key, type Origin } from "../program/work.ts";
+import { key, type Origin, type PreparedIssue } from "../program/work.ts";
 import { NoSession, Session } from "../values.ts";
 import { Place } from "./worker.ts";
 
@@ -31,7 +31,8 @@ export const bind = Effect.fnUntraced(
     place: Place,
     permissions: typeof Session.Type.permissions,
     pool: readonly Place[],
-    fresh: boolean,
+    clean: boolean,
+    issue?: PreparedIssue,
   ) {
     const { start, caller, work } = origin;
     const binding = { start, caller, work, place, permissions };
@@ -64,20 +65,28 @@ export const bind = Effect.fnUntraced(
         }
         if (Option.isSome(saved)) {
           const row = saved.value;
-          return (
-            row.type === "allocated" &&
-            row.stream === stream &&
-            row.id === id &&
-            claimed.has(place.setup) &&
-            Option.exists(decode(row.body), (old) => same(binding, old))
-          );
-        }
-        return (
-          fresh &&
-          Result.isSuccess(
-            tx.append(stream, id, { type: "allocated", body: Schema.encodeSync(Binding)(binding) }),
+          if (
+            row.type !== "allocated" ||
+            row.stream !== stream ||
+            row.id !== id ||
+            !claimed.has(place.setup) ||
+            !Option.exists(decode(row.body), (old) => same(binding, old))
           )
-        );
+            return false;
+        } else {
+          if (!issue || !clean) return false;
+          const allocated = tx.append(stream, id, {
+            type: "allocated",
+            body: Schema.encodeSync(Binding)(binding),
+          });
+          if (Result.isFailure(allocated)) throw allocated.failure;
+        }
+        // The Ledger rolls back the whole step on a thrown refusal.
+        if (issue) {
+          const issued = tx.append(issue.stream, issue.id, issue.entry);
+          if (Result.isFailure(issued)) throw issued.failure;
+        }
+        return true;
       }),
     );
     if (!ok) return yield* new NoSession();

@@ -1,13 +1,15 @@
 import { type HumanId, Membership, Sender } from "@kalfa/identity";
 import { Ledger } from "@kalfa/ledger";
 import { Process, type Program } from "@kalfa/program";
-import { Cause, Effect, Equal, Option, Schema } from "effect";
+import { Effect, Equal, Option, Schema } from "effect";
 
+import { Agents } from "../Agents.ts";
+import { unavailable } from "../ledger/history.ts";
 import { Work } from "../program/agent.ts";
 import type { makeTurns } from "../program/host.ts";
 import { original } from "../program/receipts.ts";
-import { key, type Origin } from "../program/work.ts";
-import { type Harness, HarnessFailed, NoSession, SignedOut } from "../values.ts";
+import { key, type Origin, type PreparedIssue } from "../program/work.ts";
+import { type Harness, HarnessFailed, NoSession } from "../values.ts";
 import { bind } from "./binding.ts";
 import { distinct, type Folder, locations, Place, Storage } from "./worker.ts";
 
@@ -19,12 +21,15 @@ interface Worker {
   readonly inspect: (excluded: readonly Folder[]) => Read<{ place: Place; clean: boolean }>;
   readonly harness: Harness;
 }
+type Refuse = (reason: { readonly _tag: "access" | "separation" }) => Effect.Effect<void>;
 export interface Workers {
   /** Read the signed receiver's request and contributors independently of the proposal. */
   readonly current: (
     origin: Origin,
     action: Action,
   ) => Read<{
+    /** Bound by the receiver to this authenticated asker's private channel. */
+    refuse: Refuse;
     origin: Origin;
     senders: readonly Sender[];
     owner: HumanId;
@@ -35,9 +40,8 @@ export interface Workers {
   /** Recheck both service directories. Include every retained worker below. */
   readonly storage: Read<Storage>;
   readonly rows: readonly Worker[];
-  /** Only notify the authenticated requester on its private channel. */
-  readonly refuse: (reason: { readonly _tag: "access" | "separation" }) => Effect.Effect<void>;
 }
+type Authority = Effect.Success<ReturnType<Workers["current"]>>;
 const same = Schema.toEquivalence(Work);
 const matches = Schema.toEquivalence(Place);
 const deny = () => new NoSession();
@@ -57,10 +61,9 @@ export const guard = Effect.fnUntraced(function* <D extends Program.Declaration,
   }));
   const pool = inventory.map((w) => w.place);
   const ready = new Map<string, ReturnType<typeof host.open>>();
-  const launches = new Map<string, { origin: Origin; action: "open" | "reopen" }>();
-  const access = Effect.fnUntraced(function* (origin: Origin, action: Action) {
+  const launches = new Map<string, { origin: Origin; action: "open" | "reopen"; refuse: Refuse }>();
+  const access = Effect.fnUntraced(function* (origin: Origin, action: Action, auth: Authority) {
     const { work, start, caller } = origin;
-    const auth = yield* workers.current(origin, action);
     const { place, senders } = auth;
     if (
       !Schema.is(Work)(work) ||
@@ -109,9 +112,9 @@ export const guard = Effect.fnUntraced(function* <D extends Program.Declaration,
     }
     const allowed = yield* host.authorize(origin, action);
     if (!Schema.is(Work)(allowed) || !same(allowed, work)) return yield* deny();
-    return place;
+    return auth;
   });
-  const separate = Effect.fnUntraced(function* (origin: Origin, place: Place, issue: boolean) {
+  const separate = Effect.fnUntraced(function* (origin: Origin, place: Place) {
     const input = host.open(origin);
     const roots = yield* workers.storage;
     if (
@@ -140,40 +143,58 @@ export const guard = Effect.fnUntraced(function* <D extends Program.Declaration,
       }
     }
     if (!selected || !Equal.equals(roots, yield* workers.storage)) return yield* deny();
-    yield* bind(book, origin, place, input.permissions, pool, issue && clean === true);
-
     return { selected, input, clean };
   });
-  const current = (origin: Origin, action: Action) =>
-    access(origin, action).pipe(Effect.tapError(() => workers.refuse({ _tag: "access" })));
-  const verify = Effect.fnUntraced(function* (origin: Origin, action: Action, issue = false) {
-    const place = yield* current(origin, action);
-    const { input, selected, clean } = yield* separate(origin, place, issue).pipe(
-      Effect.tapError(() => workers.refuse({ _tag: "separation" })),
+  const current = Effect.fnUntraced(function* (origin: Origin, action: Action) {
+    const auth = yield* workers.current(origin, action);
+    return yield* access(origin, action, auth).pipe(
+      Effect.catchTags({
+        SummonRefused: deny,
+        IdentityUnavailable: (e) => unavailable(e.reason),
+      }),
+      Effect.tapErrorTag("NoSession", () => auth.refuse({ _tag: "access" })),
     );
-    // Inspection crosses account boundaries. A grant that expired while a
-    // worker answered must not buy a launch, prompt, tool call or result.
-    if (!matches(place, yield* current(origin, action))) {
-      yield* workers.refuse({ _tag: "access" });
+  });
+  const verify = Effect.fnUntraced(function* (
+    origin: Origin,
+    action: Action,
+    issue?: PreparedIssue,
+  ) {
+    const { place, refuse } = yield* current(origin, action);
+    const refusal = () => refuse({ _tag: "separation" });
+    const { input, selected, clean } = yield* separate(origin, place).pipe(
+      Effect.tapErrorTag("NoSession", refusal),
+    );
+    // Do not reserve a fresh worker until current access and the request
+    // have both been checked, even if inspection took a long time.
+    const latest = yield* current(origin, action);
+    if (!matches(place, latest.place)) {
+      yield* latest.refuse({ _tag: "access" });
       return yield* deny();
     }
+    yield* bind(book, origin, place, input.permissions, pool, clean === true, issue).pipe(
+      Effect.tapErrorTag("NoSession", refusal),
+    );
     if (action === "accept" || action === "reopen") ready.set(key(origin), input);
-    return { selected, clean };
+    return { selected, clean, refuse: latest.refuse };
   }, hidden);
   const authorize = Effect.fnUntraced(function* (origin: Origin, action: Action) {
-    const { selected } = yield* verify(origin, action).pipe(Effect.mapError(deny));
+    // Host authorization can only refuse. The provider leaves a defect
+    // unconfirmed, so a storage outage retries the original delivery.
+    const { selected, refuse } = yield* verify(origin, action).pipe(
+      Effect.catchTag("AgentsUnavailable", (error) =>
+        error.reason._tag === "BadRow" ? deny() : Effect.die(error),
+      ),
+      Effect.mapError(deny),
+    );
     if (action === "open" || action === "reopen") {
       const { start, work, caller } = origin;
-      launches.set(selected.place.folder.path, { origin: { start, work, caller }, action });
+      launches.set(selected.place.folder.path, { origin: { start, work, caller }, action, refuse });
     }
     return origin.work;
   }, hidden);
   const callbacks: Host<D, S> = {
     ...host,
-    lookup: (input) =>
-      host
-        .lookup(input)
-        .pipe(Effect.tapErrorTag("NoSession", () => workers.refuse({ _tag: "access" }))),
     authorize,
     open: (origin) => {
       const input = ready.get(key(origin))!;
@@ -189,11 +210,23 @@ export const guard = Effect.fnUntraced(function* <D extends Program.Declaration,
         },
       };
     },
-    failure: (cause) =>
-      Option.exists(Cause.findErrorOption(cause), Schema.is(SignedOut))
-        ? Effect.andThen(workers.refuse({ _tag: "access" }), host.failure(cause))
-        : host.failure(cause),
   };
+  // Capture the receiver before start consumes its authorization. A delayed
+  // sign-out can arrive after another asker has already opened a session.
+  const signedOut = (folder: string) => {
+    const entry = launches.get(folder);
+    return () => (entry ? entry.refuse({ _tag: "access" }) : Effect.void);
+  };
+  const protect = (agents: Agents["Service"]) =>
+    Agents.of({
+      ...agents,
+      open: (input) =>
+        agents.open(input).pipe(Effect.tapErrorTag("SignedOut", signedOut(input.folder))),
+      reopen: (session, input) =>
+        agents
+          .reopen(session, input)
+          .pipe(Effect.tapErrorTag("SignedOut", signedOut(session.folder))),
+    });
   const rows: Record<string, Harness> = Object.create(null);
   for (const { place, harness } of inventory) {
     const name = place.harness;
@@ -207,7 +240,7 @@ export const guard = Effect.fnUntraced(function* <D extends Program.Declaration,
           if (!entry) return yield* deny();
           const { selected: worker, clean } = yield* verify(entry.origin, entry.action);
           if (entry.action === "open" && !clean) {
-            yield* workers.refuse({ _tag: "separation" });
+            yield* entry.refuse({ _tag: "separation" });
             return yield* deny();
           }
           if (worker.place.harness !== name || worker.place.folder.path !== folder)
@@ -219,5 +252,5 @@ export const guard = Effect.fnUntraced(function* <D extends Program.Declaration,
       ),
     };
   }
-  return { callbacks, rows, verify };
+  return { callbacks, rows, verify, protect };
 });

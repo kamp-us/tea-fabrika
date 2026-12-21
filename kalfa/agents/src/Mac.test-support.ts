@@ -229,10 +229,6 @@ export const fixture = Effect.fnUntraced(function* (
     storage: Effect.succeed(roots),
     current: (o) => Effect.sync(() => change.current(o)),
     mayUse: (s) => Effect.sync(() => grants.room || s.actsFor === other),
-    refuse: (r) =>
-      Effect.sync(() => {
-        refusals.push(r._tag);
-      }),
   };
   const connect = (book: Ledger["Service"] = local, pool = workers) =>
     Mac.make(book, callbacks, pool).pipe(

@@ -5,8 +5,7 @@ import { Effect, Layer } from "effect";
 import { Agents } from "./Agents.ts";
 import { guard, type Workers } from "./mac/guard.ts";
 import { makeTurns } from "./program/host.ts";
-import type { Origin, PrivateRequest } from "./program/work.ts";
-import { NoSession } from "./values.ts";
+import { type Origin, type PrivateRequest, prepareIssue } from "./program/work.ts";
 
 export type { Workers } from "./mac/guard.ts";
 export { type Configuration, type Folder, inspect, Place, storage } from "./mac/worker.ts";
@@ -20,17 +19,14 @@ export const make = Effect.fnUntraced(function* <D extends Program.Declaration, 
   workers: Workers,
 ) {
   const checked = yield* guard(book, host, workers);
+  const agents = yield* Effect.provide(Agents, yield* Layer.build(Agents.layer(checked.rows)));
   const turns = yield* makeTurns<D, S>(book, checked.callbacks).pipe(
-    Effect.provide(yield* Layer.build(Agents.layer(checked.rows))),
+    Effect.provideService(Agents, checked.protect(agents)),
   );
   const issue = Effect.fnUntraced(function* (origin: Origin, request: PrivateRequest) {
-    yield* checked.verify(origin, "accept", true).pipe(
-      Effect.catchTags({
-        SummonRefused: () => new NoSession(),
-        IdentityUnavailable: () => new NoSession(),
-      }),
-    );
-    return yield* turns.issue(origin, request);
+    const prepared = yield* prepareIssue(origin, request);
+    yield* checked.verify(origin, "accept", prepared);
+    return { reference: prepared.reference };
   }, Effect.withTracerEnabled(false));
   return { ...turns, issue };
 });

@@ -1,9 +1,9 @@
 import { constants, type BigIntStats } from "node:fs";
-import { access, lstat, realpath } from "node:fs/promises";
-import { isAbsolute, resolve } from "node:path";
+import { access, lstat, realpath, open, readdir } from "node:fs/promises";
+import { isAbsolute, relative, resolve, dirname, basename } from "node:path";
 
 import { HumanId, ProjectId } from "@kalfa/identity";
-import { Effect, Predicate, Schema } from "effect";
+import { Effect, Equal, Predicate, Schema } from "effect";
 
 import { NoSession } from "../values.ts";
 
@@ -41,7 +41,9 @@ export interface Disk {
   euid: () => number | undefined;
   stat: (
     path: string,
-  ) => Promise<Pick<BigIntStats, "dev" | "ino" | "uid" | "mode" | "isDirectory">>;
+  ) => Promise<Pick<BigIntStats, "dev" | "ino" | "uid" | "mode" | "isDirectory" | "isFile">>;
+  read: (path: string) => Promise<string>;
+  list: (path: string) => Promise<string[]>;
   realpath: (path: string) => Promise<string>;
   access: (path: string, mode: number) => Promise<void>;
 }
@@ -51,12 +53,28 @@ const node: Disk = {
   stat: (p) => lstat(p, { bigint: true }),
   realpath,
   access,
+  list: (path) => readdir(path),
+  read: async (path) => {
+    const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    try {
+      const stats = await file.stat();
+      if (!stats.isFile() || stats.size > 65536) throw refused();
+      return await file.readFile("utf8");
+    } finally {
+      await file.close();
+    }
+  },
 };
 const refused = () => new NoSession();
-const directory = async (disk: Disk, path: string, uid: number) => {
+const directory = async (disk: Disk, path: string, uid: number, nested = false) => {
   if (!isAbsolute(path) || resolve(path) !== path || (await disk.realpath(path)) !== path) return;
   const s = await disk.stat(path);
-  if (!s.isDirectory() || s.uid !== BigInt(uid) || (s.mode & 0o777n) !== 0o700n) return;
+  if (
+    !s.isDirectory() ||
+    s.uid !== BigInt(uid) ||
+    (nested ? (s.mode & 0o022n) !== 0n : (s.mode & 0o777n) !== 0o700n)
+  )
+    return;
   return { path, device: String(s.dev), inode: String(s.ino) };
 };
 export const locations = (p: Place) => [p.folder, p.objects, p.home];
@@ -80,26 +98,95 @@ const fails = (probe: Promise<unknown>, code: string) =>
     () => false,
     (e: unknown) => Predicate.hasProperty(e, "code") && e.code === code,
   );
+const metadata = async (disk: Disk, path: string, uid: number) => {
+  const s = await disk.stat(path);
+  if (
+    !s.isFile() ||
+    s.uid !== BigInt(uid) ||
+    (s.mode & 0o022n) !== 0n ||
+    (await disk.realpath(path)) !== path
+  )
+    throw refused();
+  const text = await disk.read(path);
+  const saved = await disk.stat(path);
+  if (saved.dev !== s.dev || saved.ino !== s.ino || saved.mode !== s.mode || saved.uid !== s.uid)
+    throw refused();
+  return text;
+};
+
+// Recognize the ordinary prepared bare config. Includes, overrides and
+// continuations would require Git to resolve another source of authority.
+const bareConfig = (text: string) => {
+  let core = false;
+  let found = false;
+  for (const raw of text.split("\n")) {
+    const line = raw.trim().toLowerCase();
+    if (!line || line.startsWith("#") || line.startsWith(";")) continue;
+    if (line.endsWith("\\")) return false;
+    if (line.startsWith("[")) {
+      if (!line.endsWith("]") || /^\[\s*include/u.test(line)) return false;
+      core = line === "[core]";
+    } else if (core && /^bare\b/u.test(line)) {
+      if (found || !/^bare\s*=\s*true$/u.test(line)) return false;
+      found = true;
+    } else if (/^worktree\b/u.test(line)) return false;
+  }
+  return found;
+};
+// Git writes absolute links or direct relative links. Reject a detour
+// through a symlink that lexical normalization would silently discard.
+const pointsTo = (base: string, text: string, target: string) => {
+  const path = text.replace(/\r?\n$/u, "");
+  return path === target || path === relative(base, target);
+};
+const repository = async (disk: Disk, p: Place) => {
+  const { uid } = p;
+  const checkout = p.folder.path + "/.git";
+  const common = dirname(p.objects.path);
+  if (p.objects.path !== common + "/objects") return;
+  const root = await directory(disk, common, uid);
+  if (!root || !(await fails(disk.stat(common + "/commondir"), "ENOENT"))) return;
+  for (const name of ["alternates", "http-alternates"])
+    if (!(await fails(disk.stat(p.objects.path + "/info/" + name), "ENOENT"))) return;
+  if (common === checkout) return [root];
+
+  // Use the registered object store to locate metadata. Never follow a
+  // checkout pointer into an arbitrary directory chosen by the draft.
+  const trees = await directory(disk, common + "/worktrees", uid, true);
+  if (!trees) return;
+  const names = await disk.list(trees.path);
+  if (names.length !== 1) return;
+  const admin = await directory(disk, trees.path + "/" + names[0], uid, true);
+  if (!admin) return;
+  const link = await metadata(disk, checkout, uid);
+  const back = await metadata(disk, admin.path + "/gitdir", uid);
+  const shared = await metadata(disk, admin.path + "/commondir", uid);
+  const config = await metadata(disk, common + "/config", uid);
+  if (
+    !link.startsWith("gitdir: ") ||
+    !pointsTo(p.folder.path, link.slice(8), admin.path) ||
+    !pointsTo(admin.path, back, checkout) ||
+    !pointsTo(admin.path, shared, common) ||
+    !bareConfig(config) ||
+    !(await fails(disk.stat(admin.path + "/config.worktree"), "ENOENT"))
+  )
+    return;
+  return [root, trees, admin];
+};
+
 const check = async (disk: Disk, p: Place, excluded: readonly Folder[]) => {
   const work = locations(p);
   if (!distinct([...work, ...excluded]) || !excluded.length || !(await verify(disk, work, p.uid)))
     return false;
-  // Only a standalone checkout with its own Git directory is supported.
-  const git = p.folder.path + "/.git";
-  const before = await directory(disk, git, p.uid);
-  if (!before || p.objects.path !== git + "/objects" || !distinct([before, ...work, ...excluded]))
-    return false;
-  for (const f of excluded)
+  const before = await repository(disk, p);
+  if (!before || !distinct([...before, ...work, ...excluded])) return false;
+  const paths = new Set(excluded.map((f) => f.path));
+  // A linked worktree's refs and administration are outside the checkout.
+  for (const { path } of excluded) if (basename(path) === "objects") paths.add(dirname(path));
+  for (const path of paths)
     for (const mode of [constants.R_OK, constants.X_OK, constants.W_OK])
-      if (!(await fails(disk.access(f.path, mode), "EACCES"))) return false;
-  for (const path of [
-    git + "/commondir",
-    git + "/objects/info/alternates",
-    git + "/objects/info/http-alternates",
-  ])
-    if (!(await fails(disk.stat(path), "ENOENT"))) return false;
-  const after = await directory(disk, git, p.uid);
-  return !!after && same(before, after) && verify(disk, work, p.uid);
+      if (!(await fails(disk.access(path, mode), "EACCES"))) return false;
+  return Equal.equals(before, await repository(disk, p)) && verify(disk, work, p.uid);
 };
 
 export const inspectWith = Effect.fnUntraced(function* (
