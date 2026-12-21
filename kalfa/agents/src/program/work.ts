@@ -35,6 +35,16 @@ export const Reply = Schema.Struct({
   outcome: Schema.Literals(["ended", "set", "refused"]),
 });
 export type Reply = typeof Reply.Type;
+// A denied setting before first open leaves the work eligible. Only the
+// private queue distinguishes this from a refusal after an open attempt.
+const SavedReply = Schema.Struct({
+  ...Reply.fields,
+  outcome: Schema.Literals(["ended", "set", "refused", "denied"]),
+});
+const reply = ({ outcome, ...rest }: typeof SavedReply.Type): Reply => ({
+  ...rest,
+  outcome: outcome === "denied" ? "refused" : outcome,
+});
 export const key = ({ start, work: { starter, room, agent, role, job } }: Origin) =>
   JSON.stringify([start, starter, room, agent, role, job]);
 const strict = { onExcessProperty: "error" } as const;
@@ -186,20 +196,22 @@ export const store = (book: Ledger["Service"]) => {
     if (row && !Schema.toEquivalence(Work)(row.work, b.work)) return yield* bad(row);
     return row?.session;
   });
+  const savedReply = (reference: string) =>
+    get("agents/replies", EntryId.make(reference), "reply", SavedReply);
   const receipt = (reference: string) =>
-    get("agents/replies", EntryId.make(reference), "reply", Reply);
+    Effect.map(savedReply(reference), (saved) => saved && reply(saved));
   const finish = Effect.fnUntraced(function* (
     { start, work, caller, reference, turn, token, delivery }: Binding,
-    outcome: Reply["outcome"],
+    outcome: typeof SavedReply.Type.outcome,
   ) {
     const body = { start, work, caller, reference, turn, token, delivery, outcome };
     yield* write(
       book.append("agents/replies", EntryId.make(reference), {
         type: "reply",
-        body: Schema.encodeSync(Reply)(body),
+        body: Schema.encodeSync(SavedReply)(body),
       }),
     );
-    return body;
+    return reply(body);
   });
   return {
     issue,
@@ -212,6 +224,7 @@ export const store = (book: Ledger["Service"]) => {
     dispatched,
     session,
     attach,
+    savedReply,
     receipt,
     finish,
   };

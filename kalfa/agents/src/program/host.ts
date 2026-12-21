@@ -169,11 +169,15 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
     if (!live) {
       // An admitted first request can still be waiting behind another job.
       // A lost worker with an earlier dispatch must never look like a new open.
-      const first = (yield* log.admissions(origin.start)).find(
-        ({ binding }) => key(binding) === key(origin),
-      );
-      if (first && !(yield* log.dispatched(first.binding.reference)))
-        return { _tag: "opening" } as const;
+      for (const { binding } of yield* log.admissions(origin.start)) {
+        if (key(binding) !== key(origin)) continue;
+        if (!(yield* log.dispatched(binding.reference))) return { _tag: "opening" } as const;
+        if (
+          binding.request._tag !== "config" ||
+          (yield* log.savedReply(binding.reference))?.outcome !== "denied"
+        )
+          break;
+      }
       return { _tag: "closed" } as const;
     }
     if (live.closed || (live.session && (yield* agents.closed(live.session))))
@@ -331,8 +335,9 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
     let selection: Pick<Open, "model" | "effort"> = {};
     for (const { binding: b, link } of yield* log.admissions(origin.start)) {
       const name = key(b);
-      const receipt = yield* log.receipt(b.reference);
+      const receipt = yield* log.savedReply(b.reference);
       if (receipt) {
+        if (receipt.outcome === "denied" && b.request._tag === "config") continue;
         if (receipt.outcome === "set" && b.request._tag === "config") {
           const { _tag, ...to } = b.request;
           selection = { ...selection, ...to };
@@ -362,7 +367,13 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
       prior.add(name);
       const attempt = Effect.fnUntraced(function* (worker: Live) {
         if (worker.closed) return "refused" as const;
-        if (b.request._tag === "config") yield* verify(b, "set");
+        if (b.request._tag === "config") {
+          const check = yield* Effect.result(verify(b, "set"));
+          if (Result.isFailure(check)) {
+            yield* host.failure(Cause.fail(check.failure));
+            return worker.session ? ("refused" as const) : ("denied" as const);
+          }
+        }
         const id =
           worker.session ??
           (yield* open(b, worker, selection).pipe(
