@@ -2,13 +2,12 @@ import type * as cf from "@cloudflare/workers-types";
 import { EntryId, RemoteLedger, Revision, Unreachable } from "@kalfa/ledger";
 import { ParkedWaits, serve, Waker, type Calls } from "@kalfa/ledger/cloudflare";
 import * as Memory from "@kalfa/ledger/memory";
-import { runsFor, Stub } from "@kalfa/quality/vitest";
 import { Effect, Option, Redacted, Schema, Stream } from "effect";
 
 import { Process, Program, State } from "../index.ts";
 import { ProcessLedger } from "../ledger.ts";
 import { RegisteredRunnerObject, startHosted } from "./index.ts";
-import { between, pick } from "./Runner.test-support.ts";
+import { between, check, pick } from "./Runner.test-support.ts";
 
 export const draws = {
   n: between(1, 9999),
@@ -17,10 +16,10 @@ export const draws = {
   prefix: pick(["", "runner/team/"]),
   order: pick([true, false]),
 };
-export const depth = { arbitrary: { runs: runsFor({ fast: 3, full: 8 }) } };
+export const depth = check(8);
 
-const unexpected = (method: string): never => {
-  throw new Error(method);
+const unexpected = (): never => {
+  throw new Error("unexpected platform call");
 };
 const storageOf = (name: string) => {
   const rows = new Map<string, string>();
@@ -42,9 +41,42 @@ const storageOf = (name: string) => {
       return rows.delete(key);
     },
   };
-  const state = Stub.make<cf.DurableObjectState>(unexpected, {
-    id: Stub.make<cf.DurableObjectId>(unexpected, { name }),
-    storage: Stub.make<cf.DurableObjectStorage>(unexpected, {
+  // Only the object name, synchronous KV and the alarm survive eviction.
+  const state: cf.DurableObjectState = {
+    id: { name, equals: unexpected },
+    waitUntil: unexpected,
+    get exports() {
+      return unexpected();
+    },
+    props: {},
+    get facets() {
+      return unexpected();
+    },
+    blockConcurrencyWhile: unexpected,
+    acceptWebSocket: unexpected,
+    getWebSockets: unexpected,
+    setWebSocketAutoResponse: unexpected,
+    getWebSocketAutoResponse: unexpected,
+    getWebSocketAutoResponseTimestamp: unexpected,
+    setHibernatableWebSocketEventTimeout: unexpected,
+    getHibernatableWebSocketEventTimeout: unexpected,
+    getTags: unexpected,
+    abort: unexpected,
+    storage: {
+      get: unexpected,
+      put: unexpected,
+      delete: unexpected,
+      list: unexpected,
+      deleteAll: unexpected,
+      transaction: unexpected,
+      transactionSync: unexpected,
+      sync: unexpected,
+      get sql() {
+        return unexpected();
+      },
+      getCurrentBookmark: unexpected,
+      getBookmarkForTime: unexpected,
+      onNextSessionRestoreBookmark: unexpected,
       kv,
       getAlarm: async () => alarm,
       setAlarm: async (at) => {
@@ -53,8 +85,8 @@ const storageOf = (name: string) => {
       deleteAlarm: async () => {
         alarm = null;
       },
-    }),
-  });
+    },
+  };
   return { rows, state, alarm: () => alarm };
 };
 
