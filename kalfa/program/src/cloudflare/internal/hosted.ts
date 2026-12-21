@@ -34,6 +34,8 @@ export const Row = Schema.Union([
   Schema.TaggedStruct("starting", Common),
   // BadRow stopped the start. Only its exit remains. Check for our started fact first if the append may not have landed.
   Schema.TaggedStruct("ending", { ...Common, check: Schema.Boolean }),
+  // Output kept. Retry only the normal exit, even if there is no more mail.
+  Schema.TaggedStruct("finished", Common),
   Schema.TaggedStruct("live", {
     ...Common,
     floor: Cursor,
@@ -47,6 +49,8 @@ export type Row = typeof Row.Type;
 export type Starting = Extract<Row, { readonly _tag: "starting" }>;
 
 export type Ending = Extract<Row, { readonly _tag: "ending" }>;
+
+export type Finished = Extract<Row, { readonly _tag: "finished" }>;
 
 export type Live = Extract<Row, { readonly _tag: "live" }>;
 

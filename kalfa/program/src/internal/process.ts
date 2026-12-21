@@ -201,6 +201,8 @@ export interface Life {
   readonly handle: (value: unknown) => Effect.Effect<ReadonlyArray<Labelled>, unknown, unknown>;
   /** Pull after recovery or an input. Each pull settles one local answer or due timer before starting another. */
   readonly pending: Stream.Stream<ReadonlyArray<Labelled>, unknown, unknown>;
+  /** The final delivery id from the committed answer, even after a replay. */
+  readonly finished: () => DeliveryId | undefined;
   /** The earliest timer's point, in epoch millis, if any. */
   readonly earliest: () => Option.Option<number>;
   /** The last inbox revision the Model took: 0 when it took none. */
@@ -455,7 +457,7 @@ export const bootLife = (
         return Effect.succeedNone;
       }
 
-      const buffer = new StepBuffer(names, live.getState().states, false);
+      const buffer = new StepBuffer(names, live.getState().states, "outputs");
 
       return output(extras).pipe(
         Effect.provideContext(bufferContext(buffer)),
@@ -607,10 +609,12 @@ export const bootLife = (
     // retry can die without swallowing any end the journal has already confirmed.
     // A recovering registry must reject a missing doer before publishing a new pid.
     // Only prepare its saved calls here. They still run in the ordinary pull order.
+    const finished = () => live.getState().finished;
     let firstPull = lived.resume === undefined;
-    if (!firstPull) yield* prepareRetries;
+    if (!firstPull && finished() === undefined) yield* prepareRetries;
     const pending = Stream.fromEffectRepeat(
       Effect.gen(function* () {
+        if (finished() !== undefined) return yield* Cause.done();
         if (firstPull) {
           yield* prepareRetries;
           firstPull = false;
@@ -655,7 +659,9 @@ export const bootLife = (
       }),
       handle,
       pending,
-      earliest: () => earliest(live.getState().timers ?? []),
+      finished,
+      earliest: () =>
+        finished() === undefined ? earliest(live.getState().timers ?? []) : Option.none(),
       cursor: () => cursorOf(live.getState()),
       present,
     } satisfies Life;
@@ -701,7 +707,9 @@ export const runLife = (
         );
 
       const first = then(life.recovered);
-      const taken = Stream.fromEffectRepeat(feed.take).pipe(
+      const taken = Stream.fromEffectRepeat(
+        Effect.suspend(() => (life.finished() === undefined ? feed.take : Cause.done())),
+      ).pipe(
         Stream.flatMap((event) =>
           then(event._tag === "message" ? life.handle(event.value) : Effect.succeed([])),
         ),

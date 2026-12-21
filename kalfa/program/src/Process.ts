@@ -26,6 +26,7 @@ import {
 } from "./internal/registry.ts";
 import * as schemas from "./internal/schemas.ts";
 import { InTool, selfIn } from "./internal/self.ts";
+import { finish } from "./internal/step.ts";
 import * as timers from "./internal/timers.ts";
 import type { Journal } from "./Journal.ts";
 import type * as Program from "./Program.ts";
@@ -346,6 +347,12 @@ export class Process extends Context.Service<
 
   /** Inside a step: stops the step's own monitor, as a tool. */
   static readonly demonitor = (ref: Ref): Effect.Effect<void, never, Process> => demonitorTool(ref);
+
+  /**
+   * Inside an input handler, marks this step as the last. The handler continues. On success, the process keeps its writes,
+   * shows its final output and ends without taking another message. A failed step drops the request.
+   */
+  static readonly finish: Effect.Effect<void, never, Program.Step> = finish;
 
   /** Schema for the message a timer sends its own process: its ref, and the point it was set for as `at`. */
   static readonly Timeout = timers.Timeout;

@@ -108,6 +108,7 @@ Nothing a later wake reads is kept in memory.
 
 | What happened                                                                                     | The runner                                                                                                                                                            |
 | ------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A step called `Process.finish` and ended well                                                     | Keeps its last output, if any, writes one `exited` fact with reason `normal`, then drops the row.                                                                     |
 | A step died, or the Ledger answered `BadRow` for a live process                                   | Writes one `exited` fact with the defect's class, then drops the row. A later send to the name fails `NoProcess`.                                                     |
 | The Ledger refused an output entry (`AdmissionRefused`, `TooBig`, `BadEntry`, `RevisionConflict`) | Writes one `exited` fact naming the refusal, then drops the row: it never heals, so the runner does not retry it. `IdReused` counts as written.                       |
 | The init died or failed                                                                           | Writes no fact and drops the row: the start answers `not_started` with why. When a later wake finished the start, it reports the failure to Effect's `ErrorReporter`. |
@@ -123,6 +124,7 @@ The runner gives the step a `Process` with these calls:
 | -------------------------------------------------------------- | ------------------------------------------------------------------------------- |
 | `send`                                                         | Appends one entry to the target's inbox; a step run again appends nothing more. |
 | `whereis`                                                      | Answers from the name's facts.                                                  |
+| `finish`                                                       | Ends after the successful step, even in the middle of a batch.                  |
 | `startTimer`, `cancelTimer`                                    | Kept in the journal; the alarm wakes the runner for the earliest.               |
 | `terminateChild`                                               | Dies naming [#3344](https://github.com/kamp-us/tea-fabrika/issues/3344).        |
 | `startChild`, `link`, `unlink`, `exit`, `monitor`, `demonitor` | Die naming [#3345](https://github.com/kamp-us/tea-fabrika/issues/3345).         |
@@ -132,6 +134,10 @@ The runner gives the step a `Process` with these calls:
 | Key                     | Holds                                                                                                                                                                                                                                                                                                                                       |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `hosted/<process name>` | One row per hosted process: its program, args, pid, journal key and open id, and, once live, the floor of its inbox, the inbox revision it reached, and its earliest timer. The revision and the timer are hints for asking the Ledger; the journal is the truth. The revision also marks how far the output stream holds every step's end. |
+
+A finishing step leaves its delivery id in the journal. After a cut the runner uses that id to retry
+the final output, even for a timer or a local answer. Once the output is safe, a `finished` row owes
+only the normal exit. A temporary failure retries that fact with the same pid, without opening the inbox.
 
 The object has one alarm. The journal and the inbox are on the Ledger: see [Streams](./streams.md).
 

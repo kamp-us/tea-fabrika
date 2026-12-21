@@ -73,6 +73,8 @@ const Model = Schema.Struct({
   answers: Schema.Record(Schema.String, Schema.Array(Part)),
   timers: Schema.optionalKey(Schema.Array(Timer)),
   inbox: Schema.optionalKey(Positive),
+  /** The last delivery, kept even for a timeout or local answer that moved no inbox cursor. */
+  finished: Schema.optionalKey(Id),
 });
 
 export type Model = typeof Model.Type;
@@ -132,7 +134,11 @@ const InitWork = Schema.TaggedStruct("init", {});
  * so the log confirms its step and it never runs again. Its `Cause` is not JSON, so it never goes on the log: the run keeps it.
  */
 /** What a step or an init ends with: its writes, and what it did to the timers, when it touched any. */
-const Ended = Schema.Struct({ writes: States, timers: Schema.optionalKey(Changes) });
+const Ended = Schema.Struct({
+  writes: States,
+  timers: Schema.optionalKey(Changes),
+  finish: Schema.optionalKey(Schema.Literal(true)),
+});
 
 const Step = Cmd.make("step", {
   input: Schema.Struct(StepFields),
@@ -259,7 +265,10 @@ export const machine = Machine.make({
         [Step({ message: m.message, id: m.id, metadata: {}, states: model.states, ...link })],
       ];
     },
-    step_ok: (model, m) => [folded(model, m.value, keepOnly(model.answers, m.cmd.id)), []],
+    step_ok: (model, m) => {
+      const next = folded(model, m.value, keepOnly(model.answers, m.cmd.id));
+      return [m.value.finish ? { ...next, finished: m.cmd.id } : next, []];
+    },
     // A typed error: nothing is folded, and the next message starts from the values before it.
     step_err: (model, m) => [{ ...model, answers: keepOnly(model.answers, m.cmd.id) }, []],
     init_ok: (model, m) => [folded(model, m.value, model.answers), []],
