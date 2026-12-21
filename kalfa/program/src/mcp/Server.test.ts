@@ -325,7 +325,9 @@ it.effect.prop(
         { definitions: { old: { $recursiveRef: false } } },
         { dependencies: { a: [draw.line] } },
         { $recursiveAnchor: false },
-        Object.fromEntries([["then", { deprecated: draw.line }]]),
+        ...["if", "then", "else", "not"].map((keyword) => ({
+          [keyword]: { deprecated: draw.line },
+        })),
       ]) {
         yield* rejected(declaration(malformed), caller, draw.tag, "no_json_schema");
       }
@@ -340,6 +342,7 @@ it.effect.prop(
         allOf: [
           { $dynamicRef: "#label" },
           { $ref: "#word" },
+          { $ref: "#wo%72d" },
           { $ref: "#/%24defs/name~1part" },
           { $ref: "types/item.json" },
           { type: ["string", "null"] },
