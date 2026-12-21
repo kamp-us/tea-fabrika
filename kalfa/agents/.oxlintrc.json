@@ -1,0 +1,29 @@
+{
+  "$schema": "../../node_modules/oxlint/configuration_schema.json",
+  "extends": ["../../.oxlintrc.json"],
+  "ignorePatterns": ["**/fixtures/**", "**/experiments/results/**", ".claude/**"],
+  "overrides": [
+    {
+      "files": [
+        "src/Agents.ts",
+        "src/index.ts",
+        "src/values.ts",
+        "src/memory.ts",
+        "src/internal/**/*.ts"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["@kalfa/ledger", "@kalfa/ledger/**", "**/ledger.ts", "**/ledger/**"],
+                "message": "Only the Agents ledger entry point may depend on Ledger."
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}
