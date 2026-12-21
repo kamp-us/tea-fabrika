@@ -14,17 +14,21 @@ export const Reply = Schema.TaggedStruct("tool_answer", {
 
 declare const services: unique symbol;
 
-/** The schema stays service-free. The host needs R to retry a use even if the current handler never calls it. */
-export interface Retry<R> {
+/** Keep the host's retry service through annotate and check. Encoding and decoding stay service-free. */
+export interface AnswerSchema<A, R> extends Schema.Codec<A, unknown> {
   readonly [services]: R;
+  readonly Rebuild: AnswerSchema<A, R>;
 }
 
-export type RetryServices<M> =
-  M extends Retry<infer R>
-    ? R
-    : M extends { readonly members: ReadonlyArray<infer A> }
-      ? RetryServices<A>
-      : never;
+/** Follow input union members and the decoded side of schema wrappers, as definitionsOf does at boot. */
+export type RetryServices<M> = M extends { readonly [services]: infer R }
+  ? R
+  : M extends
+        | { readonly members: ReadonlyArray<infer A> }
+        | { readonly schema: infer A }
+        | { readonly to: infer A }
+    ? RetryServices<A>
+    : never;
 
 /** The declaration behind an answer schema. Its public types connect execute with the parameters and token. */
 export interface Definition {
