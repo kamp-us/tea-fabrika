@@ -127,6 +127,7 @@ it("P2 scenario: the package names no app's words and no forbidden error name, e
       "Errors.ts",
       "Relationships.ts",
       "StoreTest.ts",
+      "Relationships.test-support.ts",
     ]),
   );
 
