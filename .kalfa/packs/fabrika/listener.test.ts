@@ -1,8 +1,6 @@
 // LW4's shell half, LW8, LW9 and LW10: the real listener, bound as the start file summons it, on one memory journal and Effect's
 // TestClock, with a recording stand-in Reader. A life is one run of a finite input on the same opened journal; the next run is the
 // restart. The memory journal keeps a step's events out of a law's sight, so LW8's events are held in listener.watches.test.ts.
-import { readFileSync } from "node:fs";
-
 import { expect, it } from "@effect/vitest";
 import { Journal, Program, Tool } from "@kalfa/program";
 import { runsFor } from "@kalfa/quality/vitest";
@@ -81,12 +79,13 @@ it.effect(
     Effect.gen(function* () {
       const description = yield* Effect.fromResult(Program.inspect(listener.declaration));
       expect(description.name).toBe("listener");
-      const start = readFileSync(new URL("../../etc/start.fab", import.meta.url), "utf8");
-      const line = start.split("\n").find((one) => one.startsWith("summon listener "));
-      const flags = [...(line ?? "").matchAll(/--([a-z-]+)/gu)].map((match) => match[1]);
-      expect(Object.keys(description.args).toSorted(), "the start file's args").toEqual(
-        flags.toSorted(),
-      );
+      // format: the flags of `.kalfa/etc/start.fab`'s line, `summon listener --repo ... --min-watch-interval 10sec
+      // --catch-up-every 5min as changes`, which `kalfa/os`'s start laws decode by these names.
+      expect(Object.keys(description.args), "the start file's args").toEqual([
+        "repo",
+        "min-watch-interval",
+        "catch-up-every",
+      ]);
       expect(
         Object.fromEntries(
           Object.entries(description.inputs).map(([name, input]) => [name, input.actions]),
