@@ -39,6 +39,7 @@ import {
   later,
   opened,
   pairedGives,
+  listed,
   plainAnswer,
   proven,
   reachedGrants,
@@ -265,9 +266,9 @@ it.effect.prop(
 );
 
 // G6. Plant: let `wider: true` pass another repository; check wider before narrower ((nw) red); keep only the answer's repositories, not its
-// account, actions or expiry, in the refusal.
+// account, actions or expiry, in the refusal; keep each listed path but not its id in the refusal.
 it.effect.prop(
-  "G6 the rule's order: an answer for another repository, the path in another case, the path and another, or all fails GrantRefused repositories under both settings, an answer wrong in two ways fails with the first in the rule's order, and each refusal keeps the whole answer but its secret",
+  "G6 the rule's order: an answer for another repository, the path in another case, the path and another, or all fails GrantRefused repositories under both settings, an answer wrong in two ways fails with the first in the rule's order, and each refusal keeps the whole answer but its secret, each listed path with the host's own number",
   { drawn: grantScene },
   ({ drawn }) =>
     Effect.gen(function* () {
@@ -283,9 +284,9 @@ it.effect.prop(
       }
 
       const repositories: ReadonlyArray<readonly [string, AccessGrant.Answer["repositories"]]> = [
-        ["(r1) another repository", [world.sibling]],
-        ["(r2) another letter case", [world.folded]],
-        ["(r3) the path and another", [world.repository, world.sibling]],
+        ["(r1) another repository", [listed(world).sibling]],
+        ["(r2) another letter case", [listed(world).folded]],
+        ["(r3) the path and another", [listed(world).repository, listed(world).sibling]],
         ["(r4) all", "all"],
       ];
 
@@ -297,7 +298,13 @@ it.effect.prop(
             answer: () => Effect.succeed(answer),
           });
 
+          const failure = failureOf(seen.exit);
+
           expect(reasonOf(seen.exit), `${label} wider ${wider}`).toBe("repositories");
+          expect(
+            failure?._tag === "GrantRefused" ? failure.answered.repositories : undefined,
+            `${label} wider ${wider}: each listed path with its number`,
+          ).toEqual(these);
           expect(
             answeredOf(seen.exit),
             `${label} wider ${wider}: the refusal keeps the whole answer but its secret`,
@@ -309,7 +316,7 @@ it.effect.prop(
         [
           "(r1) with (w), the actions as the host wrote them",
           answerOf(world, [...answers.w].toReversed().concat(answers.w), later(world), [
-            world.sibling,
+            listed(world).sibling,
           ]),
           "repositories",
         ],
@@ -542,9 +549,10 @@ it.prop(
     for (const each of [world.asks.a, world.asks.b, world.asks.c]) {
       const held = askOf(world, each).actions;
       const grant = new AccessGrant.AccessGrant({
-        given: new AccessGrant.Given({
+        given: new AccessGrant.Fresh({
           account: world.account,
           repository: world.repository,
+          repositoryId: world.id,
           gives: held,
           actions: held,
           expires,
@@ -596,11 +604,11 @@ it.prop(
   RUNS,
 );
 
-// V9. Plant: lowercase in `object`; sort `ordered` by name (red: postCheck before push); let `Actions` take a repeat; leave `answered` out of
+// V9. Plant: lowercase in `object`; make `Given`'s id required ((o) red); give `Fresh` its own encoded keys ((f) red); sort `ordered` by name (red: postCheck before push); let `Actions` take a repeat; leave `answered` out of
 // `GrantRefused`; drop the list check from `Actions`' guard (null dies); drop its `toCodecJson` link (its JSON Schema is `{}`); decode
 // that link through `ordered` (a JSON repeat is read as one).
 it.prop(
-  "V9 the words: ACTIONS is the glossary's nine in order, Actions refuses empty, repeats and another order, and anything that is no list of actions with a typed refusal, never a defect, and its JSON Schema is a non-empty array of the nine, ask orders and drops repeats, object is repository: and the path byte for byte, exactly gives the ask back, and Asked, Given and GrantRefused, each with what the host gives, round trip through JSON and are equal by fields",
+  "V9 the words: ACTIONS is the glossary's nine in order, Actions refuses empty, repeats and another order, and anything that is no list of actions with a typed refusal, never a defect, and its JSON Schema is a non-empty array of the nine, ask orders and drops repeats, object is repository: and the path byte for byte, exactly gives the ask back, and Asked, Given and GrantRefused, each with what the host gives, round trip through JSON and are equal by fields, a refusal's listed paths with their ids, a Given with no repository id too, and a Fresh writes through Given's codec with its id and reads back a Given with the same fields",
   { drawn: grantScene },
   ({ drawn }) => {
     const world = grantWorld(drawn);
@@ -770,7 +778,7 @@ it.prop(
           opened: actions,
           answered: new AccessGrant.Answered({
             account: world.account,
-            repositories: [world.repository, world.sibling],
+            repositories: [listed(world).repository, listed(world).sibling],
             actions,
             expires: world.start,
           }),
@@ -780,7 +788,10 @@ it.prop(
     expect(refused, "GrantRefused: the answer as JSON, every field but a secret").toMatchObject({
       answered: {
         account: { id: world.account.id, name: world.account.name },
-        repositories: [world.repository, world.sibling],
+        repositories: [
+          { path: world.repository, id: world.id },
+          { path: world.sibling, id: world.siblingId },
+        ],
         actions,
         expires: DateTime.formatIso(world.start),
       },
@@ -794,8 +805,9 @@ it.prop(
       "and no other field",
     ).toEqual(["account", "actions", "expires", "repositories"]);
 
+    // (o) a record made before the id was kept: a Given with none still round trips.
     const given = roundTrip(
-      "Given",
+      "Given with no repository id (o)",
       AccessGrant.Given,
       () =>
         new AccessGrant.Given({
@@ -811,6 +823,38 @@ it.prop(
       expires: DateTime.formatIso(world.start),
       gives: AccessGrant.ACTIONS,
     });
+    expect(Predicate.isObject(given) && "repositoryId" in given, "(o) and no id").toBe(false);
+
+    // (f) a fresh grant's given: written through Given's codec, as a record keeps it, with its id, and read back a Given with the same fields.
+    const givenJson = Schema.toCodecJson(AccessGrant.Given);
+    const fresh = new AccessGrant.Fresh({
+      account: world.account,
+      repository: world.repository,
+      repositoryId: world.id,
+      gives: AccessGrant.ACTIONS,
+      actions,
+      expires: world.start,
+    });
+    const written: unknown = JSON.parse(JSON.stringify(Schema.encodeUnknownSync(givenJson)(fresh)));
+    const read = Schema.decodeUnknownSync(givenJson)(written);
+
+    expect(written, "(f) a Fresh written as a Given: every field, its id too").toEqual({
+      account: { id: world.account.id, name: world.account.name },
+      repository: world.repository,
+      repositoryId: world.id,
+      gives: AccessGrant.ACTIONS,
+      actions,
+      expires: DateTime.formatIso(world.start),
+    });
+    expect(read instanceof AccessGrant.Given, "(f) read back a Given").toBe(true);
+    expect(
+      [read.repository, read.repositoryId, read.gives, read.actions, read.account.id],
+      "(f) with the same fields",
+    ).toEqual([world.repository, world.id, AccessGrant.ACTIONS, actions, world.account.id]);
+    expect(
+      Schema.encodeUnknownSync(Schema.toCodecJson(AccessGrant.Fresh))(fresh),
+      "(f) a Fresh's own codec writes what Given's does",
+    ).toEqual(Schema.encodeUnknownSync(givenJson)(fresh));
   },
   RUNS,
 );

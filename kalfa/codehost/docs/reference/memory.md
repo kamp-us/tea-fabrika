@@ -112,20 +112,20 @@ A read failure set with `fail` comes before every other answer of that read.
 
 ### Access grants
 
-`host.access` is plain data: the repositories the host is installed on (exact text), the account every grant acts as,
+`host.access` is plain data: the repositories the host is installed on (exact text), each with its number, the account every grant acts as,
 what each grant opens (none for exactly what was asked), how long a grant lasts, the trouble grants fail with now,
 every secret handed out (`handed`) and every secret revoked (`revoked`).
 
-| Function                                        | Does                                                                                            |
-| ----------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `install(host, repository)`                     | Installs the host on a repository.                                                              |
-| `grantAs(host, { account?, opens?, lasts? })`   | Sets how grants are given from now on.                                                          |
-| `failGrants(host, trouble)`                     | Every grant fails with a `GrantTrouble` (`HostUnavailable`, `HostRefused` or `HostUnreadable`). |
-| `answerGrants(host)`                            | Grants answer again.                                                                            |
-| `give(host, asked, at, secret, revoke)`         | The grant rule, pure.                                                                           |
-| `handOut(host, secret)`, `revoke(host, secret)` | Keep a secret as handed out, or as revoked.                                                     |
+| Function                                        | Does                                                                                                   |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `install(host, repository)`                     | Installs the host on a repository. A new path takes the next number, from 1; a held one keeps its own. |
+| `grantAs(host, { account?, opens?, lasts? })`   | Sets how grants are given from now on.                                                                 |
+| `failGrants(host, trouble)`                     | Every grant fails with a `GrantTrouble` (`HostUnavailable`, `HostRefused` or `HostUnreadable`).        |
+| `answerGrants(host)`                            | Grants answer again.                                                                                   |
+| `give(host, asked, at, secret, revoke)`         | The grant rule, pure.                                                                                  |
+| `handOut(host, secret)`, `revoke(host, secret)` | Keep a secret as handed out, or as revoked.                                                            |
 
 The rule: a trouble set fails first. A repository it is not installed on is `HostRefused`: `letter_case` when it is
-installed in another letter case, else `missing`. Else the grant opens the asked repository until its own time is up.
+installed in another letter case, else `missing`. Else the grant opens the asked repository, with its number, until its own time is up.
 Each secret is `memory-access-grant-` and 64 random bits. A second revoke of one secret is kept twice. Its revoke never
 fails, and no key signs anything.

@@ -1074,10 +1074,10 @@ it.effect.prop(
 // R1: the grant keeps GitHub's own number of the repository it opened
 // ---------------------------------------------------------------------------------------------------------
 
-// R1. Plant: drop the id in `repositoriesOf`, so `given` holds none; keep the installation's id in its place; keep an id when GitHub lists
-// more than one repository.
+// R1. Plant: drop the id in `repositoriesOf`, so `given` holds none; keep the installation's id in its place; give every listed repository the
+// first one's id.
 it.effect.prop(
-  "R1 a grant keeps GitHub's own number of the one repository its token answer lists, the very number GitHub wrote for that repository, under every exact mode; an answer that lists another repository, two, or all of them gives no grant and so no number",
+  "R1 a grant keeps GitHub's own number of the one repository its token answer lists, the very number GitHub wrote for that repository, under every exact mode; an answer that lists another repository, two, or all of them gives no grant, and its refusal keeps each listed path with the number GitHub wrote for it",
   {
     drawn: legacyGrantScene,
     id: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 2 ** 40 }))),
@@ -1127,6 +1127,12 @@ it.effect.prop(
           token: (written) => listed(written, repositories),
         });
         expect(Result.isSuccess(answer), "no grant, so no number").toBe(false);
+        expect(
+          Result.isFailure(answer) && answer.failure._tag === "GrantRefused"
+            ? answer.failure.answered.repositories
+            : undefined,
+          "the refusal keeps each listed path with its own number",
+        ).toEqual(repositories.map((each) => ({ path: each.full_name, id: each.id })));
       }
       const all = yield* grantWith(world, readAsk(world), true, {
         token: (written) => ({

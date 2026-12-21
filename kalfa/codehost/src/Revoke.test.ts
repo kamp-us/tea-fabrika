@@ -21,6 +21,7 @@ import {
   grantWorld,
   interruptGrant,
   later,
+  listed,
   opened,
   pairedGives,
   plainAnswer,
@@ -201,10 +202,10 @@ it.effect.prop(
             reason: Errors.GrantRefused["reason"],
           ]
         > = [
-          ["(r)", each.actions, later(world), [world.sibling], true, "repositories"],
-          ["(n)", answers.n, later(world), [world.repository], true, "narrower"],
-          ["(w)", answers.w, later(world), [world.repository], false, "wider"],
-          ["(t0)", each.actions, world.start, [world.repository], false, "expired"],
+          ["(r)", each.actions, later(world), [listed(world).sibling], true, "repositories"],
+          ["(n)", answers.n, later(world), [listed(world).repository], true, "narrower"],
+          ["(w)", answers.w, later(world), [listed(world).repository], false, "wider"],
+          ["(t0)", each.actions, world.start, [listed(world).repository], false, "expired"],
         ];
 
         for (const [kind, actions, expires, repositories, wider, reason] of refusals) {
@@ -267,7 +268,13 @@ it.effect.prop(
             wider,
             answer: (log) =>
               Effect.succeed(
-                answerOf(world, actions, later(world), [world.repository], countingRevoke(log)),
+                answerOf(
+                  world,
+                  actions,
+                  later(world),
+                  [listed(world).repository],
+                  countingRevoke(log),
+                ),
               ),
           });
 
@@ -308,7 +315,13 @@ it.effect.prop(
               gives: pairedGives,
               answer: (log) =>
                 Effect.succeed(
-                  answerOf(world, opens, later(world), [world.repository], countingRevoke(log)),
+                  answerOf(
+                    world,
+                    opens,
+                    later(world),
+                    [listed(world).repository],
+                    countingRevoke(log),
+                  ),
                 ),
             });
 
@@ -455,7 +468,7 @@ it.effect.prop(
                     world,
                     actions,
                     later(world),
-                    [world.repository],
+                    [listed(world).repository],
                     countingRevoke(log, ends),
                   ),
                 ),
