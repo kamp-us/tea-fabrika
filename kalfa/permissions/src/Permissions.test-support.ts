@@ -623,10 +623,12 @@ interface Klass extends Effect.Effect<Seal> {
   readonly check: (
     subject: string,
     object: string,
+    options?: { readonly contextual: ReadonlyArray<Fact> },
   ) => Effect.Effect<Seal, Denied | PermissionsUnavailable, RelationshipStore>;
   readonly guard: (
     subject: string,
     object: string,
+    options?: { readonly contextual: ReadonlyArray<Fact> },
   ) => <A, E, R>(
     self: Effect.Effect<A, E, R>,
   ) => Effect.Effect<A, E | Denied | PermissionsUnavailable, R | RelationshipStore>;
