@@ -74,6 +74,35 @@ _Avoid_: event, notification, trigger, nudge, invalidation, refresh
 GitHub's message that something changed on a repository, as the app received and checked it. On GitHub it is the wake.
 _Avoid_: delivery alone (Delivery is the context that lands changes), hook, event payload, push
 
+**Listener**:
+The long-running program that keeps one repository's watches. For each watch it reads the host, saves the last
+answer and the last successful check, and gives the first answer and then each change. A program asks it to watch; it
+never writes to the host.
+_Avoid_: poller, webhook receiver, codehost process, subscriber service
+
+**Subject**:
+What a listener's watch reads, saved as data: a change request, its reviews, or one commit's checks.
+_Avoid_: target, topic, query, resource
+
+**Last successful check**:
+When the newest read of a watch that answered was asked, whether the answer changed or not. A read that failed or is
+still in flight does not move it.
+_Avoid_: last seen, last update, heartbeat, last poll
+
+**Catch-up**:
+The listener's shared pass that reads every watch not already being read.
+_Avoid_: resync, sweep, poll cycle, refresh-all
+
+**Deadline**:
+When a watch that asked for an earlier check is read on its own: its last successful check plus its interval. It is
+saved, so it holds across a restart.
+_Avoid_: timeout, expiry, TTL
+
+**Fresh** (watch):
+A watch is fresh for an age when its last successful check is no older than that age. Work that needs the answer
+waits until it is.
+_Avoid_: live, current, up to date
+
 **Source branch**:
 The branch whose commits a change request wants to bring in. It may sit in another repository than the target
 branch does. Its repository may be gone; the host still names the branch.

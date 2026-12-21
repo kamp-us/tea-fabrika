@@ -47,7 +47,7 @@ export const Reference = Schema.TaggedStruct("registered", {
 });
 export type Reference = typeof Reference.Type;
 
-interface Project {
+export interface Project {
   readonly place: Place;
   readonly runners: {
     readonly getByName: (id: string) => {
@@ -112,22 +112,34 @@ export const startHosted = Effect.fnUntraced(function* <P extends Hosted>(
         ...(restart ? { restart } : {}),
         ...args.value.fields,
       };
-  const claim = yield* registrations(ledger, defaults.conflicts)
-    .claim(process, request, Effect.succeed(proposal))
+  return yield* dispatch(ledger, project.runners, proposal, defaults.conflicts, { app: true });
+});
+
+export const dispatch = Effect.fnUntraced(function* (
+  ledger: RemoteLedger["Service"],
+  runners: Project["runners"],
+  proposal: Starting | Answered,
+  conflicts: number,
+  { app, retryOnPending }: { app?: boolean; retryOnPending?: boolean | undefined },
+) {
+  const { process, request } = proposal;
+  const claim = yield* registrations(ledger, conflicts)
+    .claim(process, request, Effect.succeed(proposal), retryOnPending)
     .pipe(Effect.mapError(failure));
-  if (claim._tag !== "starting" && claim._tag !== "already_present") return claim;
+  if (claim._tag !== "starting" && (claim._tag !== "already_present" || retryOnPending))
+    return claim;
   const { answers, holder } = yield* readFacts(ledger, process);
   const answer = answers.get(request);
   if (answer) return answer;
   if (
     !holder ||
     proposal._tag !== "starting" ||
-    !Equal.equals(holder, { ...proposal, id: holder.id, journal: holder.journal })
+    !Equal.equals(holder, app ? { ...proposal, id: holder.id, journal: holder.journal } : proposal)
   )
     return yield* mismatch();
   const ref = Reference.make({ id: holder.id, request, process });
   const reply = yield* Effect.tryPromise({
-    try: () => project.runners.getByName(holder.id).start(ref),
+    try: () => runners.getByName(holder.id).start(ref),
     catch: (cause) => new Unreachable({ cause: Redacted.make(cause) }),
   });
   const decoded = yield* Schema.decodeUnknownEffect(StartAnswer, { onExcessProperty: "error" })(
@@ -142,6 +154,8 @@ export const startHosted = Effect.fnUntraced(function* <P extends Hosted>(
 
 export interface Installation {
   readonly id: Id;
+  readonly runners: Project["runners"] | undefined;
+  readonly selections: ReadonlyMap<object, string>;
   readonly policies: ReadonlyMap<string, Policy>;
   readonly versions: ReadonlyMap<string, string>;
 }
@@ -170,6 +184,10 @@ export const registeredOn = (
   place: Place,
   installed: Installation,
   conflicts: number,
+  stopRequested: (
+    holder: Starting,
+    operation?: string,
+  ) => Effect.Effect<boolean, ProgramUnavailable>,
 ) => {
   const claims = registrations(ledger, conflicts);
   const check = Effect.fnUntraced(function* (ref: Reference, row?: Row, known?: History) {
@@ -206,6 +224,7 @@ export const registeredOn = (
       if (
         Result.isFailure(then) ||
         then.success.holder?.id !== id ||
+        then.success.holder.place !== place ||
         then.success.life.fate._tag !== "live" ||
         then.success.life.fate.pid !== pid
       )
@@ -259,6 +278,21 @@ export const registeredOn = (
     if ((yield* unfinished(journal)) !== decision.delivery) return yield* mismatch();
   });
 
+  const release = Effect.fnUntraced(function* (holder: Starting, failed?: StartAnswer) {
+    yield* claims.finish(holder, failed).pipe(Effect.mapError(failure));
+    yield* rows.delete(holder.process);
+  });
+
+  // A held child and a scheduled restart still belong to the same owner.
+  // Neither has a live pid to signal. Cancel any restart before releasing the name.
+  const stopped = Effect.fnUntraced(function* (holder: Starting, life: History["life"]) {
+    if (!holder.parent || !(yield* stopRequested(holder, life.stopping))) return false;
+    if (life.fate._tag === "owed")
+      yield* appendFact(ledger, holder.process, { _tag: "ended", pid: life.fate.last });
+    yield* release(holder);
+    return true;
+  });
+
   const publish = Effect.fnUntraced(function* (row: Pending, ref: Reference) {
     const { pid, process, program, journal } = row;
     const fact: RegisteredFact = {
@@ -294,6 +328,8 @@ export const registeredOn = (
           return yield* mismatch();
         yield* verifyStep(row, decision);
       }
+      // Verification can span many journal reads. Check for a stop again just before publication.
+      if (row.previous && (yield* stopped(history.holder, life))) return;
       const result = yield* Effect.result(
         ledger.append(
           processesOf(process),
@@ -318,10 +354,6 @@ export const registeredOn = (
     }
   });
 
-  const release = Effect.fnUntraced(function* (holder: Starting, failed?: StartAnswer) {
-    yield* claims.finish(holder, failed).pipe(Effect.mapError(failure));
-    yield* rows.delete(holder.process);
-  });
   const complete = Effect.fnUntraced(function* (row: Finished) {
     const holder = row.registration;
     if (!holder) return yield* mismatch();
@@ -431,18 +463,19 @@ export const registeredOn = (
       yield* release(holder);
       return;
     }
-    if (
+    const exhausted =
       life.decision?._tag === "stop" &&
       !life.final &&
       life.fate._tag === "gone" &&
-      holder.restart?.exhaustion !== "end"
-    )
-      return;
+      holder.restart?.exhaustion !== "end";
+    if ((exhausted || life.fate._tag === "owed") && (yield* stopped(holder, life))) return;
+    if (exhausted) return holder.parent ? { held: true as const } : undefined;
     if (life.fate._tag === "gone" && life.started) {
       yield* release(holder);
       return;
     }
     if (life.fate._tag === "down") return;
+    if (life.stopping && life.fate._tag === "live") yield* stopRequested(holder, life.stopping);
     if (row._tag === "finished") {
       if (
         row.failed
