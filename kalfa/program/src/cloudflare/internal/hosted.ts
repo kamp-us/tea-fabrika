@@ -2,10 +2,18 @@
  * What a runner object keeps of its own: one row per hosted process in the object's sync KV storage, under `hosted/<process name>`, and the one
  * platform alarm. The journal on the Ledger stays the truth; a row holds what a wake needs to find the journal again, and two hints.
  */
-import { Effect, Option, Schema } from "effect";
+import { StorageFailed } from "@kalfa/ledger";
+import { Effect, Option, Redacted, Schema } from "effect";
 
-import { Starting as Registration, Exited, TakenOverFact } from "../../internal/facts.ts";
+import {
+  Starting as Registration,
+  Decision,
+  Exited,
+  RegisteredExit,
+  TakenOverFact,
+} from "../../internal/facts.ts";
 import { Name, Pid, NotStarted } from "../../internal/schemas.ts";
+import { OutputEntry } from "../../internal/view.ts";
 
 /** An inbox revision a row counts from: 0 before the first entry. */
 const Cursor = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
@@ -35,7 +43,9 @@ const Common = {
 export const Row = Schema.Union([
   Schema.TaggedStruct("starting", {
     ...Common,
-    previous: Schema.optionalKey(Schema.Struct({ pid: Pid, cursor: Cursor })),
+    previous: Schema.optionalKey(
+      Schema.Struct({ pid: Pid, cursor: Cursor, decision: Schema.optionalKey(Decision) }),
+    ),
   }),
   // BadRow stopped the start. Only its exit remains. Check for our started fact first if the append may not have landed.
   Schema.TaggedStruct("ending", { ...Common, check: Schema.Boolean }),
@@ -47,6 +57,10 @@ export const Row = Schema.Union([
   }),
   Schema.TaggedStruct("live", {
     ...Common,
+    crash: Schema.optionalKey(RegisteredExit),
+    recover: Schema.optionalKey(Schema.Literal(true)),
+    // A replay can confirm a timer or local answer that has no inbox entry to catch up.
+    pending: Schema.optionalKey(OutputEntry),
     floor: Cursor,
     cursor: Cursor,
     earliest: Schema.NullOr(Schema.Finite),
@@ -102,8 +116,12 @@ const read = (key: string, value: unknown): Effect.Effect<Row> =>
 /** The rows of the KV storage `kv`, by name. */
 export const rowsOn = (kv: Kv) => ({
   /** Every row, in name order. */
-  all: Effect.suspend(() =>
-    Effect.forEach([...kv.list({ prefix: PREFIX })], ([key, value]) => read(key, value)),
+  all: Effect.try({
+    try: () => [...kv.list({ prefix: PREFIX })],
+    catch: (cause) => new StorageFailed({ cause: Redacted.make(cause) }),
+  }).pipe(
+    Effect.orDie,
+    Effect.flatMap((entries) => Effect.forEach(entries, ([key, value]) => read(key, value))),
   ),
   /** The row of one name, or none. */
   of: (name: Name): Effect.Effect<Option.Option<Row>> =>
@@ -114,7 +132,13 @@ export const rowsOn = (kv: Kv) => ({
       return value === undefined ? Effect.succeedNone : Effect.asSome(read(key, value));
     }),
   put: (row: Row): Effect.Effect<void> =>
-    Effect.sync(() => kv.put(keyOf(row.process), encodeRow(row))),
+    Effect.suspend(() => {
+      const encoded = encodeRow(row);
+      return Effect.try({
+        try: () => kv.put(keyOf(row.process), encoded),
+        catch: (cause) => new StorageFailed({ cause: Redacted.make(cause) }),
+      }).pipe(Effect.orDie);
+    }),
   delete: (name: Name): Effect.Effect<void> =>
     Effect.asVoid(Effect.sync(() => kv.delete(keyOf(name)))),
 });

@@ -251,7 +251,10 @@ A process sets a timer on itself, from a step or its init, and gets one `Process
   writes when it fails typed. A cancel is the same. A process holds many timers. A new one never replaces an old one,
   and none repeats.
 - **Listing the Timeout.** Both calls need `Program.Listed<Process.Timeout>`, which `Program.inputs` removes when its
-  schema takes a `Process.Timeout`. A program built past the types that does not take one dies when its timer fires:
+  schema takes a `Process.Timeout`. A declared program meets it with a `timeout` handler in `Program.implement`: then its
+  init, its input handlers and the handler itself may set and cancel timers, and each fired timer runs the handler as
+  one step. The handler is no declared input, so `inspect` does not show it. `bind` refuses a `timeout` that is not a
+  function, or one beside a declared input named `timeout`: `InvalidProgram`, reason `handler`, at `["timeout"]`. A program built past the types that does not take one dies when its timer fires:
   `program <program>: a timer fired, and the program does not take Process.Timeout`.
 - **When it fires.** Each life sleeps on the app's `Clock` until its earliest timer, and runs every due timer as one
   step, earliest first, ties in start order, under the delivery id `timer:<ref>`. It never fires early.

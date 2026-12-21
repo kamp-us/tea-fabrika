@@ -40,7 +40,10 @@ import {
   failure,
   FilteredIssue,
   holdsUndefined,
+  endsInterrupted,
+  interruptDraws,
   interruptedCall,
+  interruptions,
   IssuePayload,
   json,
   ListCheckRuns,
@@ -49,6 +52,7 @@ import {
   MakeToken,
   NUMBERS,
   observed,
+  observedWith,
   printings,
   reasonHeld,
   readBody,
@@ -1106,7 +1110,9 @@ const attributesText = (span: { readonly attributes: ReadonlyMap<string, unknown
     .join("\n");
 
 // C9. Plant: name the span `GitHub.call`; add the filled path as `url.full`; give `GitHubError` a `message` from its
-// reason; give `GitHubError` a `cause` of its reason.
+// reason; give `GitHubError` a `cause` of its reason. The scenario and C9b: end every failed span with an empty cause (an
+// interruption ends failed, not interrupted); forward an interruption's own cause to the span (it keeps the fiber id and the
+// caller's annotation); take a cause with any interruption in it as an interruption ((u)'s defect ends interrupted).
 describe("C9, the span", () => {
   it.effect.prop(
     "each call ends one span named github.call with the method, the reply's status and the route text, and a marker put in a path, query or payload value, a read or unread answer field, a 4xx message or errors value, or a value that fails to decode is in no attribute and in nothing the failure renders",
@@ -1264,8 +1270,50 @@ describe("C9, the span", () => {
     { arbitrary: { seed: SEED, runs: 200 } },
   );
   it.effect(
-    "scenario: interrupting a blocked call ends its span without the caller's cause",
+    "scenario: interrupting a blocked call ends its span interrupted, with no fiber id",
     interruptedCall,
+  );
+  it.effect.prop(
+    "C9b: a send that reports an interruption, alone or with a defect, gives the caller that cause, and the span ends interrupted with no fiber id and no annotation when it was only interruptions, and with an empty cause otherwise; a marker is in no span",
+    { drawn: interruptDraws },
+    ({ drawn }) =>
+      Effect.gen(function* () {
+        const { marker, only, mixed } = interruptions(drawn);
+
+        for (const [name, cause] of [
+          ["t: only interruptions", only],
+          ["u: an interruption and a defect", mixed],
+        ] as const) {
+          const { exit, spans } = yield* observedWith(
+            GitHub.call(GetRepo, { params: { owner: "o", repo: "r" } }),
+            () => Effect.failCause(cause),
+          );
+
+          assert(Exit.isFailure(exit), `${name}: the caller's call failed`);
+          expect(Cause.hasInterruptsOnly(exit.cause), `${name}: the caller's cause`).toBe(
+            Cause.hasInterruptsOnly(cause),
+          );
+          expect(Cause.interruptors(exit.cause), `${name}: the caller's fiber ids`).toEqual(
+            Cause.interruptors(cause),
+          );
+          expect(
+            spans.map((span) => span.name),
+            name,
+          ).toEqual(["github.call"]);
+
+          const [span] = spans;
+
+          if (cause === only) {
+            endsInterrupted(`${name}: the span`, span, marker);
+          } else {
+            assert(span?.status._tag === "Ended", `${name}: the span ended`);
+            assert(Exit.isFailure(span.status.exit), `${name}: the span failed`);
+            expect(span.status.exit.cause.reasons, `${name}: an empty cause`).toEqual([]);
+            expect(spanText(span), `${name}: the span holds the marker`).not.toContain(marker);
+          }
+        }
+      }),
+    { arbitrary: { seed: SEED, runs: 200 } },
   );
 });
 

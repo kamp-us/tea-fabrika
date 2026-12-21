@@ -23,6 +23,7 @@ import {
 import { Journal, Process } from "./index.ts";
 import {
   type Ended,
+  decode,
   EndedFact,
   Exited,
   Fact,
@@ -499,3 +500,43 @@ it("F1 vector, amended: `exited` gains the optional `down`, only beside a defect
   expect(Schema.is(Fact)({ _tag: "owed", pid: "p-1" }), "owed").toBe(true);
   expect(Schema.is(Fact)({ _tag: "ended", pid: "p-1" }), "ended").toBe(true);
 });
+
+it.effect.prop(
+  "F16 only the registered wire format carries a restart decision or approval",
+  { wait: between(0, 500), at: between(0, 10000), name: goodNames },
+  ({ wait, at, name }) =>
+    Effect.sync(() => {
+      const death = {
+        _tag: "exited",
+        pid: "failed",
+        down: true,
+        reason: { _tag: "defect", class: "Error" },
+      };
+      const decision = {
+        _tag: "restart",
+        delivery: "input",
+        restarts: 1,
+        at,
+        due: at + wait,
+        next: "next",
+      };
+      const grant = {
+        _tag: "owed",
+        pid: "failed",
+        approval: { id: crypto.randomUUID(), request: name, next: "next" },
+      };
+      const ordinary = Schema.decodeUnknownOption(Fact, { onExcessProperty: "error" });
+      for (const saved of [{ ...death, decision }, grant]) {
+        expect(Option.isNone(ordinary(saved))).toBe(true);
+        expect(Option.getOrThrow(decode(saved))).toEqual(saved);
+      }
+      for (const invalid of [
+        { ...death, decision, down: undefined },
+        { ...death, decision, reason: { _tag: "normal" } },
+        { ...death, decision: { ...decision, extra: 1 } },
+        { ...grant, approval: { ...grant.approval, request: "" } },
+      ])
+        expect(Option.isNone(decode(invalid))).toBe(true);
+    }),
+  check(25),
+);

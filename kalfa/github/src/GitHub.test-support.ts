@@ -228,6 +228,81 @@ export const checkCallCompletion = (
   }
 };
 
+// ---- an interruption, and what a span keeps of it
+
+/** A marker a caller puts on a cause with `Cause.annotate`: a span must never keep it. */
+class Marker extends Context.Service<Marker, string>()("@kalfa/github/test/Marker") {}
+
+/**
+ * A span that ended interrupted, and kept nothing of it: no events, a failure whose reasons are all interruptions, at least one,
+ * with no fiber id and no reason annotation that holds `Marker`, and no `marker` in its text when one is given.
+ */
+export const endsInterrupted = (
+  label: string,
+  span: Tracer.NativeSpan | undefined,
+  marker: string,
+): void => {
+  expect(span?.status._tag, `${label}: ended`).toBe("Ended");
+  expect(span?.events, `${label}: no events`).toEqual([]);
+
+  if (span?.status._tag !== "Ended") return;
+
+  const ended = span.status.exit;
+
+  expect(Exit.isFailure(ended), `${label}: failed`).toBe(true);
+
+  if (Exit.isFailure(ended)) {
+    expect(Cause.hasInterruptsOnly(ended.cause), `${label}: interrupted, and only that`).toBe(true);
+    expect(Cause.interruptors(ended.cause), `${label}: no fiber id`).toEqual(new Set());
+
+    for (const reason of ended.cause.reasons) {
+      expect(
+        Context.getOrUndefined(Cause.reasonAnnotations(reason), Marker),
+        `${label}: a reason keeps the caller's annotation`,
+      ).toBeUndefined();
+    }
+  }
+
+  if (marker !== "")
+    expect(spanText(span), `${label}: the span holds the marker`).not.toContain(marker);
+};
+
+/**
+ * What the laws of an interruption draw: a marker, 1 to 3 fiber ids (a negative one stands for none), how a defect carries the
+ * marker, and whether the interruption comes first.
+ */
+export const interruptDraws = Arbitrary.all({
+  n: between(0, 2_000_000_000),
+  ids: Arbitrary.array(between(-1, 1000), { minLength: 1, maxLength: 3 }),
+  asError: between(0, 1),
+  first: between(0, 1),
+});
+
+/** What one interruption draw makes. */
+interface Interruptions {
+  readonly marker: string;
+  /** (t) Interruptions only, each with its drawn fiber id or none, every one annotated with the marker. */
+  readonly only: Cause.Cause<never>;
+  /** (u) An interruption together with a defect that holds the marker, as a text or as an `Error`'s message. */
+  readonly mixed: Cause.Cause<never>;
+}
+
+/** The causes an interruption draw makes. */
+export const interruptions = (
+  drawn: typeof interruptDraws extends Arbitrary.Arbitrary<infer A> ? A : never,
+): Interruptions => {
+  const marker = `zq${drawn.n.toString(36)}x`;
+  const reasons = drawn.ids.map((id) => Cause.makeInterruptReason(id < 0 ? undefined : id));
+  const interrupt = Arr.getUnsafe(reasons, 0);
+  const die = Cause.makeDieReason(drawn.asError === 1 ? new Error(marker) : marker);
+
+  return {
+    marker,
+    only: Cause.annotate(Cause.fromReasons<never>(reasons), Context.make(Marker, marker)),
+    mixed: Cause.fromReasons<never>(drawn.first === 1 ? [interrupt, die] : [die, interrupt]),
+  };
+};
+
 /** C9: interrupt a call in synthetic send, letting a non-interruptible plant finish on the test clock. */
 export const interruptedCall = () =>
   Effect.gen(function* () {
@@ -256,11 +331,7 @@ export const interruptedCall = () =>
     expect(Exit.isSuccess(exit) && Exit.hasInterrupts(exit.value)).toBe(true);
     expect(spans.map((span) => span.name)).toEqual(["github.call"]);
     const [span] = spans;
-    expect(span?.status._tag).toBe("Ended");
-    if (span?.status._tag === "Ended") {
-      expect(span.status.exit._tag).toBe("Failure");
-      if (Exit.isFailure(span.status.exit)) expect(span.status.exit.cause.reasons).toEqual([]);
-    }
+    endsInterrupted("the interrupted call's span", span, "");
     expect(Object.fromEntries(span?.attributes ?? [])).toEqual({
       "http.request.method": "GET",
       "kalfa.github.operation": "GET /repos/{owner}/{repo}",
@@ -832,6 +903,14 @@ export const reachable = (root: object): ReadonlyArray<string> => {
 
   return found;
 };
+
+/** The text a failure renders to: its name, its message and its stack, causes included. */
+export const rendered = (exit: Exit.Exit<unknown, unknown>): string =>
+  Exit.isFailure(exit)
+    ? Cause.prettyErrors(exit.cause, { includeCauseInStack: true })
+        .flatMap((error) => [error.name, error.message, error.stack ?? ""])
+        .join("\n")
+    : "";
 
 /** The text a span holds: its name, its attributes and its events. */
 export const spanText = (span: Tracer.Span): string =>

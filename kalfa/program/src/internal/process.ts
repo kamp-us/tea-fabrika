@@ -23,6 +23,7 @@ import { type Feed, feedOf } from "./feed.ts";
 import { lifeOn, storeFor } from "./journal.ts";
 import {
   type Part,
+  type Model,
   type Input,
   Handoff,
   Ignored,
@@ -92,6 +93,12 @@ export const mintPid: Effect.Effect<Pid> = Effect.sync(() => Pid.make(SecureRand
 interface LifeOf {
   readonly self: Self;
   readonly ready: Effect.Effect<void>;
+  /** Only a hosted replacement needs to reconstruct this step's output after confirmation. */
+  readonly replay?: {
+    readonly id: DeliveryId;
+    readonly tag: (cause: Cause.Cause<unknown>) => string;
+  };
+  readonly died?: (delivery: DeliveryId, cause: Cause.Cause<unknown>) => void;
   readonly resume?: ((revision: number) => void) | undefined;
   readonly link: Tracer.AnySpan | undefined;
 }
@@ -197,6 +204,7 @@ export const runProcess = (
 export interface Life {
   /** What a step run again at boot shows, the first time it is read: none when no step ran again. */
   readonly recovered: Effect.Effect<ReadonlyArray<Labelled>, unknown, unknown>;
+  readonly replayed: Model["replayed"];
   /** One message of the input, plain, a delivery or an encoded delivery, as one step, and what its end shows. */
   readonly handle: (value: unknown) => Effect.Effect<ReadonlyArray<Labelled>, unknown, unknown>;
   /** Pull after recovery or an input. Each pull settles one local answer or due timer before starting another. */
@@ -346,6 +354,7 @@ export const bootLife = (
       }
 
       const again = booting;
+      const replay = again && lived.replay?.id === delivery.id ? lived.replay : undefined;
 
       return usesFor(cmd.id, ctx).pipe(
         Effect.flatMap((uses) =>
@@ -362,7 +371,7 @@ export const bootLife = (
           if (Exit.isSuccess(exit)) {
             ended ??= { _tag: "ok", delivery };
 
-            return Effect.succeed(exit.value);
+            return Effect.succeed(replay ? { ...exit.value, replayed: true as const } : exit.value);
           }
 
           if (isTyped(exit.cause)) {
@@ -370,10 +379,13 @@ export const bootLife = (
 
             return ErrorReporter.report(exit.cause).pipe(
               Effect.provideService(Step, delivery),
-              Effect.andThen(Effect.fail(dropped)),
+              Effect.andThen(
+                Effect.fail(replay ? { ...dropped, refusal: replay.tag(exit.cause) } : dropped),
+              ),
             );
           }
 
+          lived.died?.(delivery.id, exit.cause);
           return Effect.die(new StepFailed({ cause: exit.cause }));
         }),
       );
@@ -662,6 +674,7 @@ export const bootLife = (
     let shownRecovered = recovered === 0;
 
     return {
+      replayed: live.getState().replayed,
       recovered: Effect.suspend(() => {
         if (shownRecovered) {
           return Effect.succeed([]);

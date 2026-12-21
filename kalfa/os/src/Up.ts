@@ -2,6 +2,7 @@ import { X509Certificate } from "node:crypto";
 
 import type { KeyId } from "@kalfa/identity";
 import { EntryId, type Ledger, Revision } from "@kalfa/ledger";
+import { Process } from "@kalfa/program";
 import { Effect, Equal, Schema, Stream, Duration, Result, type Scope } from "effect";
 import type { Socket } from "effect/socket";
 
@@ -17,6 +18,7 @@ import {
   strict,
   trust,
 } from "./ProjectFile.ts";
+import { routing } from "./Routing.ts";
 
 const Saved = Schema.Struct({ file: ProjectFile, binding: Schema.optionalKey(Binding) });
 const Evidence = Schema.Struct({
@@ -124,10 +126,14 @@ export const run = Effect.fnUntraced(function* (
   output: (line: string) => Effect.Effect<void>,
   retry: { initial: Duration.Duration; maximum: Duration.Duration },
   connected: (link: Link) => Effect.Effect<void> = () => Effect.void,
+  calls?: ReturnType<typeof routing>,
 ) {
   const file = yield* history(home.ledger).pipe(
     Effect.flatMap(({ saved }) => parseFile(input ?? JSON.stringify(saved?.file) ?? "")),
-    Effect.tapError((error) => output(diagnostic(error, "the project"))),
+    Effect.tapError((error) => {
+      calls?.stop(error);
+      return output(diagnostic(error, "the project"));
+    }),
   );
   let supplied = input;
   let waits = 0;
@@ -142,12 +148,27 @@ export const run = Effect.fnUntraced(function* (
           hinted = false;
           yield* output(`Connected to ${file.name} as ${link.binding.sender.actsFor}.`);
           yield* connected(link);
-          return yield* link.serve;
+          // A standalone sign-in has no installed personal programs. It can
+          // resume outbound mail, but only a runner may accept deliveries.
+          const { binding } = link;
+          const worker =
+            calls ??
+            routing({
+              ledger: home.ledger,
+              computer: { project: binding.project, place: Process.Place.make("personal") },
+              root: binding.issuer,
+              binding,
+              senders: [binding.sender],
+              programs: [],
+              outgoingOnly: true,
+            });
+          return yield* worker.serve(link, retry.initial, output);
         }),
       ),
     );
     const error = Result.isFailure(attempt) ? attempt.failure : failed("temporary")();
     if (error.reason !== "temporary") {
+      calls?.stop(error);
       yield* output(diagnostic(error, file.name));
       return yield* error;
     }

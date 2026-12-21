@@ -85,7 +85,7 @@ Rules:
   R1b), and a wrapper of refusals does the same (`ChatRefused` in `kalfa/ledger/src/Ledger.test-support.ts`). The line is
   typed as the reason, so `error.cause._tag` reads without a cast, and the wire is unchanged: `cause` is no schema field. One
   exception: `GitHubError` (`kalfa/github/src/GitHub.ts`) keeps no cause, because its reason holds GitHub's text and the caller's
-  input, and its approved law C9 (`kalfa/github/src/GitHub.test.ts:970`) holds that nothing under `reason` reaches a span.
+  input, and its approved law C9 (`kalfa/github/src/GitHub.test.ts:1116`) holds that nothing under `reason` reaches a span.
 - **Pick the cause's form from the call sites.** Read every place that makes the error. If each
   one has a cause, the field is required. If one has none, it is `Schema.optional`. Never
   `Schema.optionalKey`.

@@ -141,7 +141,7 @@ describe("L2: where oxlint's configs sit", () => {
     });
   }
 
-  it("scenario: H9 keeps Ledger out of the Agents core and harness suite", () => {
+  it("scenario: H9 keeps Ledger, Identity and Program out of the Agents core and harness suite", () => {
     expect(decode(read(H9)).overrides).toEqual([
       {
         files: [
@@ -159,6 +159,19 @@ describe("L2: where oxlint's configs sit", () => {
               patterns: [
                 {
                   group: ["@kalfa/ledger", "@kalfa/ledger/**", "**/ledger.ts", "**/ledger/**"],
+                  message: expect.any(String),
+                },
+                {
+                  group: [
+                    "@kalfa/identity",
+                    "@kalfa/identity/**",
+                    "@kalfa/program",
+                    "@kalfa/program/**",
+                    "@kalfa/agents/program",
+                    "**/program",
+                    "**/program.ts",
+                    "**/program/**",
+                  ],
                   message: expect.any(String),
                 },
               ],

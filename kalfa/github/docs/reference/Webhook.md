@@ -43,5 +43,5 @@ Headers are matched without regard to case. Blank, repeated, comma-joined or lin
 | `UnknownEvent` | The authenticated delivery's event name is unusable or matches anything other than exactly one declaration. |
 | `BadPayload`   | The matched delivery has no usable id, or its bytes fail UTF-8, JSON or Schema decoding.                    |
 
-The refusal's message is the reason tag. The `github.webhook.verify` span records success or failure without retaining
+The refusal's message is the reason tag. The `github.webhook.verify` span records success, failure or interruption without retaining
 the result, refusal or lower cause.

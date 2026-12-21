@@ -44,7 +44,7 @@ export class AgentsRefused extends Schema.TaggedError<AgentsRefused>()("AgentsRe
 export const bad = (cause: unknown) =>
   new AgentsUnavailable({ reason: new BadRow({ cause: Redacted.make(cause) }) });
 export const unavailable = (reason: Failure) => new AgentsUnavailable({ reason });
-const write = <A>(effect: Effect.Effect<A, Refusal | Failure>) =>
+export const write = <A>(effect: Effect.Effect<A, Refusal | Failure>) =>
   effect.pipe(
     Effect.catchTag(["BadEntry", "RevisionConflict"], Effect.die),
     Effect.mapError((reason) =>

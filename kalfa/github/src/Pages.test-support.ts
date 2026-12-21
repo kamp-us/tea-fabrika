@@ -1,11 +1,23 @@
 // What the laws of `GitHub.pages` share (ticket 1946): the routes, the stand-in's replies, and the generators. Each law applies,
 // to each value it draws, one made from it for every class of odd value, so every class the plan names is reached in every run
 // and no run can pass on less. The stand-in and the recording tracer are in GitHub.test-support.ts.
-import { Arbitrary, DateTime, Effect, Predicate, Schema, Stream } from "effect";
+import {
+  Arbitrary,
+  Cause,
+  DateTime,
+  Deferred,
+  Duration,
+  Effect,
+  Predicate,
+  Schema,
+  Stream,
+} from "effect";
+import { TestClock } from "effect/testing";
 
 import {
   answerBody,
   between,
+  interruptDraws,
   ListCheckRuns,
   readBody,
   runs,
@@ -764,3 +776,37 @@ export const oddDraws = Arbitrary.all({
 /** A marker made of letters and digits only, so it stays what it is inside a URL, a header and a query. */
 export const markerText = (which: number, base: string): string =>
   `zq${which.toString(36)}x${base.replace(/[^A-Za-z0-9]/gu, "")}`;
+
+// ---- time, and an interrupted read
+
+/** (w) A stand-in that moves the test clock by `step` seconds before each answer, so each span ends at its own, non-zero time. */
+export const ticking =
+  <E>(
+    step: number,
+    answer: (request: GitHub.Request, index: number) => Effect.Effect<GitHub.Reply, E>,
+  ) =>
+  (request: GitHub.Request, index: number): Effect.Effect<GitHub.Reply, E> =>
+    TestClock.adjust(Duration.seconds(step)).pipe(Effect.andThen(answer(request, index)));
+
+/**
+ * The stand-in's answer for a list read cut at page `k`: each page before it names the next one, after `step` seconds, and page
+ * `k` either reports `cause` or (s) says it was asked, on `asked`, and never answers.
+ */
+export const cutAt =
+  (k: number, step: number, asked: Deferred.Deferred<void>, cause?: Cause.Cause<never>) =>
+  (_request: GitHub.Request, index: number): Effect.Effect<GitHub.Reply> =>
+    index < k - 1
+      ? ticking(step, () => Effect.succeed(pageReply([], nextHeader(pagePairs(index + 2)))))(
+          _request,
+          index,
+        )
+      : cause === undefined
+        ? Deferred.succeed(asked, undefined).pipe(Effect.andThen(Effect.never))
+        : Effect.failCause(cause);
+
+/** What the law of an interrupted read draws: the page cut, from 1 to 6, the seconds each page takes, and the interruption. */
+export const cutDraws = Arbitrary.all({
+  k: between(1, 6),
+  step: between(1, 5),
+  interruption: interruptDraws,
+});
