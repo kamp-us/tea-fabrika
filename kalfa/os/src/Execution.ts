@@ -1,5 +1,6 @@
 import type { ProjectId } from "@kalfa/identity";
 import { STREAM } from "@kalfa/identity/ledger";
+import type { RoomDoor, TreeRefused } from "@kalfa/kernel";
 import {
   child,
   EntryId,
@@ -17,12 +18,20 @@ import { Effect, Equal, Option, Result, Schedule, Schema } from "effect";
 
 import { pauses, registration, waiting } from "./Pause.ts";
 import { access } from "./Read.ts";
-import { deliveryOf, evidence, failure, keyOf, stamp } from "./Send.ts";
+import {
+  authenticate,
+  deliveryOf,
+  evidence,
+  failure,
+  keyOf,
+  type SendFailed,
+  stamp,
+} from "./Send.ts";
+import type { SendDoor } from "./Tree.ts";
 import { rows, strict } from "./TreeLedger.ts";
 
 type Id = typeof Process.Id.Type;
 type Guard = ReturnType<ProcessLedger.InstallationGuard["forJob"]>;
-type Scope = { project: ProjectId; computer: typeof Process.Place.Type };
 type Job = Guard["owner"];
 const { recheck } = Schema.decodeUnknownSync(ProcessLedger.Settings)(ProcessLedger.defaults);
 const refusal = "os/refusals";
@@ -49,8 +58,38 @@ export function guardFor(
   ledger: Ledger["Service"],
   computer: { project: ProjectId; place: typeof Process.Place.Type },
   root: Id,
+  door?: SendDoor["Service"],
 ): ProcessLedger.InstallationGuard {
   const scope = { project: computer.project, computer: computer.place };
+  function allowed(tx: Transaction, job: Job, metadata: Program.Metadata) {
+    const { holder } = registration(tx, job);
+    if (!holder?.room || holder.id !== job.id) return false;
+    const senders = Option.getOrUndefined(stamp(metadata.identity))?.senders;
+    if (!senders) return false;
+    // Earlier standalone mail carries the runner stamp and sender chain but no
+    // delegation flag. Check that chain with the installed door on this draft.
+    const standalone = tx.head(STREAM).revision === 0;
+    if (standalone) {
+      if (!Equal.equals(metadata.writer, { _tag: "runner" })) return false;
+      if (metadata.delegated !== undefined && metadata.delegated !== true) return false;
+      if (!door) {
+        if (metadata.delegated === undefined) throw failure("unavailable");
+        return true;
+      }
+    }
+    const current: Result.Result<RoomDoor["Service"], TreeRefused | SendFailed> =
+      standalone && door
+        ? authenticate(tx, door, computer, senders)
+        : Result.map(access(tx, computer.project, senders), ({ gate }) => gate);
+    if (Result.isFailure(current)) {
+      if (current.failure.reason === "unavailable") throw current.failure;
+      return false;
+    }
+    const permission = current.success.check(holder.room, "use");
+    if (Result.isFailure(permission) && permission.failure.reason === "unavailable")
+      throw permission.failure;
+    return Result.isSuccess(permission);
+  }
   const forJob: ProcessLedger.InstallationGuard["forJob"] = (job, parked) => {
     const wait = (after: Revision) => wake(ledger, after);
     // An init has no Step. Its authority comes from the exact saved start, even on a different opener.
@@ -159,17 +198,16 @@ export function guardFor(
         });
       const check = (attempt: (tx: Transaction) => boolean | Revision) => loop(attempt, receive);
       if (inbox === undefined)
-        return yield* check(
-          (tx) => waiting(tx, job, scope, root) ?? allowed(tx, job, scope, metadata),
-        );
+        return yield* check((tx) => waiting(tx, job, scope, root) ?? allowed(tx, job, metadata));
       const key = EntryId.make(id);
       const mail = yield* ledger
         .transaction((tx) => Option.getOrThrow(tx.get(stream, key)))
         .pipe(checked);
       if (mail.type !== "addressed")
-        return yield* check(
-          (tx) => waiting(tx, job, scope, root) ?? allowed(tx, job, scope, metadata),
-        );
+        return yield* check((tx) => {
+          if (tx.head(STREAM).revision === 0 && metadata.delegated !== true) return false;
+          return waiting(tx, job, scope, root) ?? allowed(tx, job, metadata);
+        });
       const route = address(mail.body);
       yield* deliveryOf(ledger, route, message, message.message, computer).pipe(checked);
       return yield* check((tx) => {
@@ -201,7 +239,7 @@ export function guardFor(
         }
         const after = waiting(tx, job, scope, root);
         if (typeof after === "number") return after;
-        if (after !== false && allowed(tx, job, scope, metadata)) return true;
+        if (after !== false && allowed(tx, job, metadata)) return true;
         Result.getOrThrow(tx.append(refusal, receipt, { type: "refused", body }));
         return false;
       });
@@ -237,12 +275,12 @@ export function guardFor(
         const after = waiting(tx, job, scope, root);
         if (after !== undefined) return after;
 
-        if (!allowed(tx, job, scope, original)) return false;
+        if (!allowed(tx, job, original)) return false;
         Result.getOrThrow(tx.append(handoffs, key, { type: "admitted", body }));
         return true;
       });
     const retry: Guard["retry"] = (metadata) =>
-      loop((tx) => waiting(tx, job, scope, root) ?? allowed(tx, job, scope, metadata));
+      loop((tx) => waiting(tx, job, scope, root) ?? allowed(tx, job, metadata));
     return { owner: job, timer, input, handoff, retry, parked };
   };
   const claim: ProcessLedger.InstallationGuard["claim"] = (
@@ -263,7 +301,7 @@ export function guardFor(
         if (after === false) return Result.succeed("denied");
         if (after !== undefined)
           return Result.succeed({ _tag: "waiting", wake: wake(ledger, after) });
-        if (!metadata || !allowed(tx, job, scope, metadata)) return Result.succeed("denied");
+        if (!metadata || !allowed(tx, job, metadata)) return Result.succeed("denied");
         return tx.append(stream, key, {
           ...entry,
           metadata: { ...entry.metadata, initiator: metadata },
@@ -271,22 +309,4 @@ export function guardFor(
       })
       .pipe(Effect.flatMap(Effect.fromResult));
   return { forJob, claim };
-}
-
-function allowed(tx: Transaction, job: Job, scope: Scope, metadata: Program.Metadata) {
-  const { holder } = registration(tx, job);
-  if (!holder?.room || holder.id !== job.id) return false;
-  const senders = Option.getOrUndefined(stamp(metadata.identity))?.senders;
-  // A stand-alone installation can delegate its door to another membership provider.
-  if (tx.head(STREAM).revision === 0)
-    return (
-      metadata.delegated === true && Equal.equals(metadata.writer, { _tag: "runner" }) && !!senders
-    );
-  if (!senders) return false;
-  const current = access(tx, scope.project, senders);
-  if (Result.isFailure(current)) {
-    if (current.failure.reason === "unavailable") throw current.failure;
-    return false;
-  }
-  return Result.isSuccess(current.success.gate.check(holder.room, "use"));
 }

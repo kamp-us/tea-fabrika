@@ -20,6 +20,7 @@ import { decide, FlowSteps, Input, Outcome } from "./programs/Flow.ts";
 import { StartRoom, installedRoot } from "./programs/Root.ts";
 import { Choice as ScriptChoice } from "./ScriptRunner.ts";
 import { failure, keyOf, deliveryOf, type ScriptHost, type SendFailed } from "./Send.ts";
+import { SendDoor } from "./Tree.ts";
 import { rows, strict, unavailable as unavailableStep } from "./TreeLedger.ts";
 import { ProgramVersion } from "./version.ts";
 import { installation } from "./Versions.ts";
@@ -337,7 +338,12 @@ export function roomHost<P extends readonly Program.Any[]>(
       programs,
       versions,
       root,
-      guard: guardFor(ledger, options.computer, root),
+      guard: guardFor(
+        ledger,
+        options.computer,
+        root,
+        Option.getOrUndefined(yield* Effect.serviceOption(SendDoor)),
+      ),
       sendFrom,
       installation: installed,
       holdOnExhaustion: (name) => name.startsWith("rooms/"),
