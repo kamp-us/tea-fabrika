@@ -31,9 +31,9 @@ const values = {
   jobs: jobs.map((name) => ({ name, counts: true })),
   conflicts: Settings.ConflictLimit.make(3),
 };
-const project = ProjectId.make("trial");
-const place = Process.Place.make("local");
-const computer = Node.Computer.cases.project.make({ project, place });
+export const project = ProjectId.make("trial");
+export const place = Process.Place.make("local");
+export const computer = Node.Computer.cases.project.make({ project, place });
 const repository = Build.Repository.make("sample");
 const key = Effect.fnUntraced(function* (name: string) {
   const label = Sheet.Label.make(name);
@@ -48,7 +48,7 @@ export const database = (file: string) =>
 
 const read = (ledger: Ledger["Service"], stream: string) =>
   Stream.runCollect(ledger.read(stream, Revision.make(0)));
-const mounted = Effect.fnUntraced(function* (
+export const mounted = Effect.fnUntraced(function* (
   file: string,
   pack: Effect.Success<ReturnType<typeof buildPacks>>,
   initial: boolean,
@@ -110,6 +110,43 @@ const mounted = Effect.fnUntraced(function* (
   const alternate = Schema.decodeUnknownSync(Sender)((yield* read(ledger, "fixture"))[0]!.body);
   return { caller, alternate };
 }, Effect.scoped);
+
+/** What one process shows and the events it published, read from its own journal, and a wait for the first `count` events. */
+export const publicationsOf = (
+  ledger: Ledger["Service"],
+  program: Program.Any,
+  version: string,
+) => {
+  const view = (target: typeof Target.Type) =>
+    ledger
+      .transaction((tx) => ({
+        view: ProcessLedger.publications(tx, { ...target, program, version }),
+      }))
+      .pipe(
+        Effect.flatMap(({ view }) => view),
+        Effect.map(Option.getOrUndefined),
+      );
+  const events = (target: typeof Target.Type) =>
+    Effect.map(view(target), (seen) => seen?.events ?? []);
+  // Wait on the actual journal head. Reprojecting an unchanged journal
+  // repeatedly can use the time the recipient needs to publish its answer.
+  const published = Effect.fnUntraced(function* (target: typeof Target.Type, count: number) {
+    const process = yield* read(ledger, ProcessLedger.streamOf(target.name));
+    const started = process
+      .map((row) => row.body)
+      .filter(Schema.is(ProcessLedger.Started))
+      .find((row) => row.id === target.id);
+    if (!started) return yield* Effect.die("missing process journal");
+    const stream = "journal/" + started.journal;
+    for (;;) {
+      const revision = yield* ledger.transaction((tx) => tx.head(stream).revision);
+      const rows = yield* events(target);
+      if (rows.length >= count) return rows;
+      yield* ledger.wait(stream, revision);
+    }
+  });
+  return { view, events, published };
+};
 
 export const prepare = Effect.fnUntraced(function* (
   file: string,
@@ -179,32 +216,7 @@ export const prepare = Effect.fnUntraced(function* (
     if (!trusted) return yield* Effect.die("installer missing");
     const ledger = trusted.ledger;
     const prompt = runner.fabsh({ packs: new Map([["fabrika", pack]]) }).prompt("/public");
-    const events = (target: typeof Target.Type) =>
-      ledger
-        .transaction((tx) => ({
-          events: ProcessLedger.publications(tx, { ...target, program, version }),
-        }))
-        .pipe(
-          Effect.flatMap(({ events }) => events),
-          Effect.map((view) => Option.getOrUndefined(view)?.events ?? []),
-        );
-    // Wait on the actual journal head. Reprojecting an unchanged journal
-    // repeatedly can use the time the recipient needs to publish its answer.
-    const published = Effect.fnUntraced(function* (target: typeof Target.Type, count: number) {
-      const process = yield* read(ledger, ProcessLedger.streamOf(target.name));
-      const started = process
-        .map((row) => row.body)
-        .filter(Schema.is(ProcessLedger.Started))
-        .find((row) => row.id === target.id);
-      if (!started) return yield* Effect.die("missing process journal");
-      const stream = "journal/" + started.journal;
-      for (;;) {
-        const revision = yield* ledger.transaction((tx) => tx.head(stream).revision);
-        const rows = yield* events(target);
-        if (rows.length >= count) return rows;
-        yield* ledger.wait(stream, revision);
-      }
-    });
+    const { events, published } = publicationsOf(ledger, program, version);
     const at = (stream: string) => (count: number) =>
       ledger.wait(stream, Revision.make(count - 1)).pipe(Effect.andThen(read(ledger, stream)));
     return {

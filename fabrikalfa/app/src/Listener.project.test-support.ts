@@ -1,0 +1,263 @@
+// The listener on a real project file, for the provider's laws over the Ledger: the pack installed as the app installs it, the project host
+// opened and closed as a computer that stops and starts, and what the provider did at the host's own door, noted by a recorder around `bind`.
+// Nothing here starts a process of the operating system or reaches the network.
+import { CodeHost } from "@kalfa/codehost";
+import { Setting } from "@kalfa/config";
+import * as listener from "@kalfa/fabrika/listener";
+import * as Identity from "@kalfa/identity/ledger";
+import { EntryId, LedgerMiddleware } from "@kalfa/ledger";
+import * as Sqlite from "@kalfa/ledger/sqlite";
+import { SendDoor, SendFailed, Tree } from "@kalfa/os";
+import * as Node from "@kalfa/os/node";
+import { type Process, Program } from "@kalfa/program";
+import { ProcessLedger } from "@kalfa/program/ledger";
+import { Context, type Duration, Effect, Layer, Schema } from "effect";
+
+import {
+  computer,
+  database,
+  mounted,
+  place,
+  project,
+  publicationsOf,
+  Target,
+} from "./CI.test-support.ts";
+import { gated, localHost, REPO } from "./Listener.test-support.ts";
+import { installListener } from "./Listener.ts";
+import type { buildPacks } from "./Packs.ts";
+
+type Asked = typeof listener.read.input.Type;
+
+/** One answer the provider offered the project host: its key and message, and how the host took it. */
+interface Offer {
+  readonly watch: string;
+  readonly key: string;
+  readonly message: Schema.Json;
+  took?: boolean | "failed";
+}
+
+/** What an offer comes to: the real call, or one a law puts in its place. */
+type Answering = (call: Effect.Effect<boolean, SendFailed>) => Effect.Effect<boolean, SendFailed>;
+
+/** The project host's door saying it cannot answer now. */
+export const failed: Effect.Effect<never, SendFailed> = Effect.suspend(() =>
+  Effect.fail(new SendFailed({ reason: "unavailable" })),
+);
+
+/** Asks until there is a value, on the live clock. The law's own time limit ends a wait for what never comes. */
+export const until = <A, E, R>(
+  ask: Effect.Effect<A | undefined, E, R>,
+  every: Duration.Input = "10 millis",
+): Effect.Effect<A, E, R> =>
+  Effect.gen(function* () {
+    for (;;) {
+      const seen = yield* ask;
+      if (seen !== undefined) return seen;
+      yield* Effect.sleep(every);
+    }
+  });
+
+const Shown = Schema.Struct({
+  watches: Schema.Record(
+    Schema.String,
+    Schema.Struct({
+      checked: Schema.optionalKey(Schema.String),
+      due: Schema.optionalKey(Schema.String),
+    }),
+  ),
+});
+
+const Event = Schema.Struct({
+  name: Schema.String,
+  data: Schema.Struct({ watch: Schema.String, answer: Schema.optionalKey(Schema.Json) }),
+});
+
+/** A project file with the pack in it, and a local code host that outlives every opening of it. */
+export const scene = Effect.fnUntraced(function* (
+  file: string,
+  pack: Effect.Success<ReturnType<typeof buildPacks>>,
+) {
+  const { caller } = yield* mounted(file, pack, true);
+  const senders = [caller] as const;
+  const local = yield* localHost;
+  const host = gated(local.host);
+  /** Installs the listener as an app does. With `other`, the pack gives it the name or the version of another program of the pack. */
+  const install = (other?: "name" | "version") =>
+    Effect.gen(function* () {
+      const db = Sqlite.fromNodeSqlite(yield* database(file));
+      const tree = Tree.layer({ project, computer: place, senders });
+      const resolve: typeof pack.resolve = Effect.fnUntraced(function* (selection) {
+        const loaded = yield* pack.resolve(selection);
+        if (other === undefined) return loaded;
+        const { name, version } = yield* pack.inspect("/packs/fabrika", "ci");
+        return { ...loaded, ...(other === "name" ? { name } : { version }) };
+      });
+      return yield* installListener(
+        { ...pack, resolve },
+        {
+          readTimeout: Setting.DurationText.make("500 millis"),
+          answerRetry: Setting.DurationText.make("20 millis"),
+          answerBytes: 200_000,
+        },
+      ).pipe(Effect.provide(tree.pipe(Layer.provide(Sqlite.layer(db)))));
+    }).pipe(Effect.scoped);
+  const door = SendDoor.bound(project, place, senders);
+
+  /** One life of the project host, from here to the end of the scope. */
+  const open = Effect.fnUntraced(function* (
+    answering: Answering = (call) => call,
+    other?: "name" | "version",
+  ) {
+    const selected = yield* install(other);
+    const { program, version } = selected;
+    const offers: Offer[] = [];
+    const asked: Asked[] = [];
+    const binds: string[] = [];
+    let reader: listener.Reader["Service"] | undefined;
+    let trusted: Node.ProjectHost | undefined;
+    const runner = yield* Node.openWith(
+      {
+        file,
+        computer,
+        programs: [program],
+        versions: new Map([[program, version]]),
+        senders,
+      },
+      (opened) => {
+        trusted = opened;
+        const bind: Node.ProjectHost["bind"] = (name, at, watch, message) => {
+          binds.push(watch);
+          return Effect.map(opened.bind(name, at, watch, message), (original) => ({
+            ...original,
+            answer: (key, body) =>
+              Effect.suspend(() => {
+                const offer: Offer = { watch, key, message: body };
+                offers.push(offer);
+                return answering(original.answer(key, body)).pipe(
+                  Effect.tap((took) => Effect.sync(() => void (offer.took = took))),
+                  Effect.tapCause(() => Effect.sync(() => void (offer.took = "failed"))),
+                );
+              }),
+          }));
+        };
+        return selected.services({ ...opened, bind }).pipe(
+          Effect.provideService(CodeHost.CodeHost, host.service),
+          Effect.map((services) => {
+            const real = Context.get(services, listener.Reader);
+            reader = real;
+            return Context.make(listener.Reader, {
+              ...real,
+              call: (input) =>
+                Effect.suspend(() => {
+                  asked.push(input);
+                  return real.call(input);
+                }),
+            });
+          }),
+        );
+      },
+    );
+    if (!trusted || !reader) return yield* Effect.die("installer missing");
+    const { ledger } = trusted;
+    const provider = reader;
+    const seen = publicationsOf(ledger, program, version);
+
+    /** Starts the listener for the host's repository, by the line a person types. */
+    const start = Effect.fnUntraced(
+      function* (catchUp: "1sec" | "2sec" | "10min") {
+        const prompt = yield* runner
+          .fabsh({ packs: new Map([["fabrika", pack]]) })
+          .prompt("/public");
+        const imported = yield* prompt.line("from /packs/fabrika use listener");
+        if (imported._tag !== "local") return yield* Effect.die(imported);
+        const line = yield* prompt.line(
+          "listener --repo " +
+            REPO +
+            " --min-watch-interval 0sec --catch-up-every " +
+            catchUp +
+            " as changes",
+        );
+        if (line._tag !== "accepted") return yield* Effect.die(line);
+        const accepted = (yield* runner.find()).find(
+          (row) => row.decision._tag === "accepted" && row.decision.entry === line.entry,
+        )!;
+        const step = yield* Effect.repeat(runner.step(accepted.send), {
+          until: (value) => !!value,
+        });
+        if (step?.result._tag !== "started") return yield* Effect.die("no started decision");
+        const { to } = step.result;
+        return { to, target: Target.make({ name: to.name, id: to.id, owner: step.to.id }) };
+      },
+      Effect.provideService(SendDoor, door),
+    );
+
+    type Started = Effect.Success<ReturnType<typeof start>>;
+
+    /** Sends one message and gives the id of its inbox entry, which names a watch. */
+    const send = Effect.fnUntraced(
+      function* ({ to }: Started, id: string, message: Schema.Json) {
+        const receipt = yield* runner.submit(to, Program.DeliveryId.make(id), message);
+        if (receipt._tag !== "accepted") return yield* Effect.die(receipt);
+        return receipt.entry;
+      },
+      Effect.provideService(SendDoor, door),
+    );
+
+    /** What the listener shows, and the events it published, as plain values. */
+    const read = (view: Effect.Success<ReturnType<typeof seen.view>>) => ({
+      shown: view && Schema.decodeUnknownSync(Shown)(view.outputs).watches,
+      events: (view?.events ?? []).map(({ event }) => {
+        const { name, data } = Schema.decodeUnknownSync(Event)(event);
+        return { name, ...data };
+      }),
+    });
+    type Seen = ReturnType<typeof read>;
+    const look = ({ target }: Started) => Effect.map(seen.view(target), read);
+    /** Waits until the listener's own journal shows what `choose` looks for. Each look replays the journal, so it leaves the listener room. */
+    const waiting = <A>(app: Started, choose: (now: Seen) => A | undefined) =>
+      until(Effect.map(look(app), choose), "100 millis");
+    /** The answers one watch was told, in order. */
+    const answersIn = ({ events }: Seen, watch: string) =>
+      events.flatMap((event) =>
+        event.name === "answered" && event.watch === watch ? [event.answer] : [],
+      );
+    const events = (app: Started) => Effect.map(look(app), (now) => now.events);
+    const answered = (app: Started, watch: string) =>
+      Effect.map(look(app), (now) => answersIn(now, watch));
+    /** Waits until every one of these watches was told `count` answers, and gives each watch's, in order. */
+    const told = (app: Started, watches: ReadonlyArray<string>, count: number) =>
+      waiting(app, (now) => {
+        const all = watches.map((watch) => answersIn(now, watch));
+        return all.every((each) => each.length >= count) ? all : undefined;
+      });
+    /** Waits until a watch shows when it is next read, which it does once its read has ended. */
+    const due = (app: Started, watch: string) =>
+      waiting(app, ({ shown }) => (shown?.[watch]?.due === undefined ? undefined : shown[watch]));
+    /** Waits until an event of this name came. */
+    const event = (app: Started, name: string) =>
+      waiting(app, (now) => now.events.find((one) => one.name === name));
+    /** Hands the provider a read again, as the project host does on a wake. */
+    const hand = (id: typeof Process.Id.Type, input: Asked) =>
+      provider.call(input).pipe(Effect.provideService(ProcessLedger.Recipient, id));
+
+    /** Closes the listener for good, by the fact the project host's own runner writes when it stops a process. */
+    const close = Effect.fnUntraced(function* ({ target: { name, id } }: Started) {
+      const stamp = yield* LedgerMiddleware.stamp(Identity.Stamp).pipe(
+        Effect.provide(Identity.stamp),
+        Effect.provideService(Identity.Senders, Effect.succeed(senders)),
+      );
+      yield* ledger.append(
+        ProcessLedger.streamOf(name),
+        EntryId.make("closing:" + id),
+        stamp({
+          type: "closing",
+          body: { _tag: "closing", process: name, id },
+          metadata: { writer: { _tag: "runner" } },
+        }),
+      );
+    });
+
+    return { offers, asked, binds, start, send, events, answered, told, due, event, hand, close };
+  });
+  return { open, local, reads: host.reads, gate: host.gate };
+});
