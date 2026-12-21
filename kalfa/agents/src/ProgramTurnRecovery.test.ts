@@ -1,0 +1,217 @@
+import { expect, it } from "@effect/vitest";
+import { AgentId } from "@kalfa/identity";
+import { child, EntryId, EntryName, Ledger, StorageFailed } from "@kalfa/ledger";
+import { Process, Program } from "@kalfa/program";
+import { Cause, Effect, Option, Redacted, Stream } from "effect";
+import { SecureRandom } from "effect/crypto";
+
+import { TurnId } from "./index.ts";
+import { normal } from "./Ledger.test-support.ts";
+import { handshake, hold, peer } from "./Peer.test-support.ts";
+import { inputs, runs, services } from "./Program.test-support.ts";
+import { all, fixture, settle, until } from "./ProgramTurn.test-support.ts";
+
+it.effect.prop(
+  "T3 an uncertain claim blocks the queue and a durable end survives a lost receipt",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const held = hold();
+      const p = peer(draw.n, [...handshake(draw.n), held.receive, normal]);
+      const f = yield* fixture(draw, p);
+      f.grants.answers = false;
+      const one = yield* f.issue(f.prompt);
+      const two = yield* f.issue({ ...f.prompt, text: "other" + draw.text });
+      const id = Program.DeliveryId.make(draw.id.padEnd(255, "x"));
+      const send = Program.deliver({ _tag: "prompt" as const, data: one.data }, { id });
+      const outage = new StorageFailed({ cause: Redacted.make("private-failure-" + draw.n) });
+      const broken = yield* f.connect(
+        Ledger.of({
+          ...f.local,
+          transaction: () => Effect.fail(outage),
+          read: () => Stream.fail(outage),
+        }),
+      );
+      yield* f.wake(broken.provider, send);
+      yield* settle;
+      expect(f.errors.some((c) => Object(Cause.squash(c)).reason === outage)).toBe(true);
+      expect(p.started).toHaveLength(0);
+      const later = Program.deliver(
+        { _tag: "prompt" as const, data: two.data },
+        { id: Program.DeliveryId.make("next." + draw.n) },
+      );
+      yield* f.wake(undefined, later);
+      const wire = yield* held.wire;
+      const first = f.calls[0];
+      if (first?._tag !== "prompt") return expect.fail("no handoff");
+      expect(first.turn).toBe(child(EntryName.make("tool-1"), EntryId.make(id)));
+      const fresh = yield* f.connect();
+      yield* Effect.all(
+        [f.host.provider.call(first), f.host.provider.call(first), fresh.provider.call(first)],
+        { concurrency: "unbounded" },
+      );
+      yield* f.wake(fresh.provider);
+      yield* until(
+        () => f.errors.filter((c) => Object(Cause.squash(c))._tag === "UnknownTurn").length >= 3,
+      );
+      expect(f.replies).toHaveLength(0);
+      expect(f.prompts()).toHaveLength(1);
+      expect(p.started).toHaveLength(1);
+      wire.respond(normal);
+      yield* until(() => f.replies.length >= 2);
+      const original = f.replies.slice();
+      expect(original.map((r) => r.reference)).toEqual([one.data.reference, two.data.reference]);
+      const { id: session } = yield* f.session;
+      yield* f.close(session);
+      const cold = yield* f.connect();
+      yield* f.wake(cold.provider);
+      yield* until(() => f.replies.length >= 4);
+      expect(f.replies.slice(2)).toEqual(original);
+      expect(f.prompts()).toHaveLength(2);
+      expect(p.started).toHaveLength(1);
+      expect((yield* all(f.local)).filter((r) => r.type === "claimed")).toHaveLength(2);
+      expect(
+        f.calls
+          .filter((c) => c.reference === one.data.reference)
+          .every((c) => JSON.stringify(c) === JSON.stringify(first)),
+      ).toBe(true);
+    }).pipe(Effect.provide(services)),
+  runs,
+);
+
+it.effect.prop(
+  "T4 only the original binding can deliver an answer to the original process",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const p = peer(draw.n, [...handshake(draw.n), normal]);
+      const f = yield* fixture(draw, p);
+      f.grants.answers = false;
+      const ref = yield* f.send();
+      yield* until(() => f.replies.length === 1);
+      const original = f.replies[0]!;
+      const token = { ...original.token, id: original.token.id };
+      const other = yield* f.issue(f.prompt);
+      const wrongAgent = AgentId.make(draw.id === "other" ? "next" : "other");
+      const start = Process.Id.make(SecureRandom.uuidV4Unsafe());
+      const delivery = Program.DeliveryId.make("wrong-" + draw.n);
+      const turn = TurnId.make("wrong-" + draw.n);
+      f.grants.answers = true;
+      for (const changed of [
+        { work: { ...f.work, job: "other" } },
+        { work: { ...f.work, agent: wrongAgent } },
+        { caller: "other" },
+        { start },
+        { delivery },
+        { turn },
+        { reference: other.data.reference },
+        { outcome: "refused" as const },
+        { token: { ...token, id: SecureRandom.uuidV4Unsafe() } },
+        { extra: true },
+      ]) {
+        expect(yield* Effect.isSuccess(f.host.deliver({ ...original, ...changed }))).toBe(false);
+      }
+      f.access.caller = "other";
+      yield* Effect.flip(f.host.deliver(original));
+      delete f.access.caller;
+      const first = f.calls[0]!;
+      yield* f.host.provider.call({ ...first, delivery });
+      yield* settle;
+      expect(f.replies).toHaveLength(1);
+      expect(f.calls.filter((c) => c._tag === "consume")).toHaveLength(0);
+      yield* f.host.deliver(original);
+      yield* f.host.deliver(original);
+      yield* until(() => f.calls.some((c) => c._tag === "consume"));
+      yield* settle;
+      expect(f.calls.filter((c) => c._tag === "consume")).toMatchObject([{ reference: ref }]);
+      expect(JSON.stringify(yield* f.history)).toContain("ended");
+      yield* f.end("kill");
+      yield* f.summon(wrongAgent);
+      yield* Effect.flip(f.host.deliver(original));
+      expect(f.prompts()).toHaveLength(1);
+    }).pipe(Effect.provide(services)),
+  runs,
+);
+
+it.effect.prop(
+  "T3 missing, corrupt or altered private requests never dispatch",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const p = peer(draw.n, [...handshake(draw.n), normal]);
+      const f = yield* fixture(draw, p);
+      const ref = yield* f.send();
+      yield* until(() => f.replies.length === 1);
+      const first = f.calls[0]!;
+      const row = (yield* all(f.local)).find((r) => r.id === ref && r.type === "issued");
+      if (!row) return expect.fail("no saved request");
+      for (const body of [
+        null,
+        { ...Object(row.body), extra: true },
+        { ...Object(row.body), request: { ...f.prompt, text: "changed-" + draw.text } },
+      ]) {
+        const corrupt = yield* f.connect(
+          Ledger.of({
+            ...f.local,
+            transaction: (step) =>
+              f.local.transaction((tx) =>
+                step({
+                  ...tx,
+                  get: (stream, id) =>
+                    Option.map(tx.get(stream, id), (old) =>
+                      old.stream === row.stream && old.id === row.id ? { ...old, body } : old,
+                    ),
+                }),
+              ),
+          }),
+        );
+        yield* corrupt.provider.call(first);
+      }
+      yield* f.host.provider.call({ ...first, reference: SecureRandom.uuidV4Unsafe() });
+      yield* settle;
+      expect(f.errors.length).toBeGreaterThanOrEqual(4);
+      expect(f.replies).toHaveLength(1);
+      expect(f.prompts()).toHaveLength(1);
+    }).pipe(Effect.provide(services)),
+  runs,
+);
+
+it.effect.prop(
+  "T3 a saved end recovers a missing private receipt without a live session",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const p = peer(draw.n, [...handshake(draw.n), normal]);
+      const f = yield* fixture(draw, p);
+      f.grants.answers = false;
+      const message = yield* f.issue(f.prompt);
+      const outage = new StorageFailed({ cause: Redacted.make("private-receipt-" + draw.n) });
+      const lost = yield* f.connect(
+        Ledger.of({
+          ...f.local,
+          append: (name, id, row, options) =>
+            row.type === "reply" ? Effect.fail(outage) : f.local.append(name, id, row, options),
+        }),
+      );
+      const id = Program.DeliveryId.make("ordinary:" + draw.n);
+      yield* f.wake(
+        lost.provider,
+        Program.deliver({ _tag: "prompt" as const, data: message.data }, { id }),
+      );
+      yield* until(() => f.errors.length > 0);
+      expect(Object(Cause.squash(f.errors[0]!)).reason).toBe(outage);
+      expect(f.replies).toHaveLength(0);
+      const saved = yield* f.session;
+      expect(saved.rows.at(-1)?.type).toBe("ended");
+      yield* f.close(saved.id);
+      const cold = yield* f.connect();
+      yield* f.wake(cold.provider);
+      yield* until(() => f.replies.length > 0 || f.errors.length > 1);
+      expect(f.replies).toMatchObject([
+        { outcome: "ended", reference: message.data.reference, turn: "tool-1:" + id },
+      ]);
+      expect(f.prompts()).toHaveLength(1);
+      expect(p.started).toHaveLength(1);
+    }).pipe(Effect.provide(services)),
+  runs,
+);
