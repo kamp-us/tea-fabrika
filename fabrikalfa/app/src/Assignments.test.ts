@@ -158,16 +158,16 @@ it.effect.prop(
       const op = operations(env, db, current);
       yield* api.record(request("plan"), 1, 1);
       const planned = yield* env.read();
-      const assignee = order
+      const assignee: typeof before.assignee = order
         ? { _tag: "human", id: "author" }
         : { _tag: "agent", id: agent.id, owner: agent.actsFor };
-      const winner = {
+      const winner: typeof before = {
         ...planned,
         assignee,
         status: "in_progress",
         assignmentVersion: 2,
         revision: 3,
-      } as const;
+      };
       const silent = Ledger.of({
         ...db.ledger,
         transaction: (step) =>
