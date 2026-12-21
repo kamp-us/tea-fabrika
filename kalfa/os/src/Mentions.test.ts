@@ -301,7 +301,17 @@ for (const room of resources)
           const lost = yield* post();
           yield* f.grant(room, "useRole", role, "Delete");
           const denied = yield* post();
-          yield* f.grant(room, "user");
+          const restored = yield* f.grant(room, "user");
+          const cut = wrap(f.ledger, (tx) => ({
+            ...tx,
+            read: (s, r, o) => {
+              const page = tx.read(s, r, o);
+              return s === Permissions.STREAM
+                ? { ...page, entries: page.entries.filter((e) => e.revision !== restored.revision) }
+                : page;
+            },
+          }));
+          expect(yield* f.settle(lost, cut)).toEqual([refused("denied")]);
           for (const request of [denied, lost])
             expect(yield* f.settle(request)).toEqual([refused("denied")]);
           const limited = yield* post();
@@ -357,7 +367,11 @@ it.effect.prop(
       yield* remove;
       const deleted = yield* f.post("@receiver" + draw.text);
       yield* deleted.remove;
+      expect(yield* f.settle(deleted.request)).toEqual([refused("removed")]);
+      const revoked = yield* f.post("@receiver" + draw.text);
+      yield* revoked.remove;
       yield* f.revoke;
+      expect(yield* f.settle(revoked.request)).toEqual([refused("removed")]);
       expect(yield* f.settle(request)).toEqual(a);
       expect(yield* f.settle(deleted.request)).toEqual([refused("removed")]);
       expect(yield* read(f.ledger, actor.inbox)).toHaveLength(1);
