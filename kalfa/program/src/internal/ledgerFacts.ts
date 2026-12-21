@@ -2,7 +2,6 @@ import {
   BadRow,
   child,
   type EmptyTypes,
-  type Entry,
   EntryId,
   EntryName,
   Failure,
@@ -11,11 +10,13 @@ import {
   Revision,
   RevisionConflict,
 } from "@kalfa/ledger";
-import { Effect, Option, Result, Schema, Stream } from "effect";
+import { Effect, Result, Schema, Stream } from "effect";
 
 import { ProgramUnavailable } from "../JournalLedger.ts";
 import * as facts from "./facts.ts";
-import type { Id, Name, StartAnswer } from "./schemas.ts";
+import { factsIn } from "./ledgerRegistrationFacts.ts";
+export { factsIn } from "./ledgerRegistrationFacts.ts";
+import type { Name } from "./schemas.ts";
 import { INBOX, PROCESSES } from "./streams.ts";
 
 /** A process's facts stream: the kind first, then the process name whole. */
@@ -29,75 +30,6 @@ const idOf = (fact: facts.Fact): EntryId =>
   child(EntryName.make(fact._tag), EntryId.make(fact.pid));
 
 const encodeFact = Schema.encodeSync(Schema.toCodecJson(facts.Fact));
-
-/** Fold the process stream once for ownership and the first answer to each start. */
-export const factsIn = (
-  entries: Iterable<Pick<Entry, "body" | "revision" | "type" | "position">>,
-  process: Name,
-  stream: string,
-  known?: Id,
-) => {
-  let original: facts.Starting | undefined;
-  const read: Array<facts.Fact> = [];
-  const answers = new Map<string, StartAnswer>();
-  let life = facts.empty;
-  let first: number | undefined;
-  let claimed = 0;
-  let exhausted = false;
-  for (const entry of entries) {
-    const fact = Option.getOrUndefined(facts.decode(entry.body));
-    if (
-      fact === undefined ||
-      fact._tag !== entry.type ||
-      !facts.accepts(life, fact, process) ||
-      ("request" in fact && answers.has(fact.request))
-    )
-      return Result.fail(`the facts stream ${stream} holds an invalid entry at ${entry.revision}`);
-    const { holder } = life;
-    life = facts.advance(life, fact);
-    switch (fact._tag) {
-      case "starting":
-        if (fact.id === known) original = fact;
-        first = undefined;
-        claimed = entry.position;
-        exhausted = false;
-        break;
-      case "ended":
-        if (fact.pid === life.started?.pid) exhausted = true;
-        read.push(fact);
-        break;
-      case "answered":
-        answers.set(fact.request, fact.answer);
-        break;
-      case "closing":
-      case "released":
-        if (holder?.id === fact.id) {
-          read.length = 0;
-          if (fact._tag === "released") first = undefined;
-        }
-        break;
-      case "started":
-        first ??= entry.position;
-        exhausted = false;
-        if (holder !== undefined && !answers.has(holder.request))
-          answers.set(holder.request, { _tag: "started", id: holder.id, pid: fact.pid });
-        read.push(fact);
-        break;
-      default:
-        read.push(fact);
-    }
-  }
-  return Result.succeed({
-    facts: life.closing ? [] : read,
-    holder: life.holder,
-    original,
-    answers,
-    life,
-    first,
-    claimed,
-    exhausted,
-  });
-};
 
 const isFailure = Schema.is(Failure);
 

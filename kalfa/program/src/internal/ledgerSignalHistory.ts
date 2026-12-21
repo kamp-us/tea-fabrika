@@ -4,24 +4,10 @@ import { Cause, Effect, ErrorReporter, Option, Schema, Stream } from "effect";
 import * as facts from "./facts.ts";
 import { readFacts, unavailable } from "./ledgerFacts.ts";
 import type { SignalRecipient } from "./registry.ts";
-import { type Down, ExitSignal, Id, Name, Observed, Pid, Ref } from "./schemas.ts";
+import { type Down, type ExitSignal, Name, type Observed, type Pid, type Ref } from "./schemas.ts";
+import { Operation, Sender } from "./signalEntry.ts";
+export type { Operation, Sender } from "./signalEntry.ts";
 import { SIGNALS } from "./streams.ts";
-
-const Operation = Schema.TaggedUnion({
-  monitor: { target: Observed, ref: Ref },
-  demonitor: { ref: Ref },
-  link: { process: Name },
-  unlink: { pid: Pid },
-  noproc: { pid: Pid },
-  exit: { process: Name, id: Schema.optionalKey(Id), pid: Pid, signal: ExitSignal },
-});
-export type Operation = typeof Operation.Type;
-
-const Sender = Schema.TaggedUnion({
-  app: {},
-  process: { name: Schema.String, pid: Pid, id: Schema.optionalKey(Id) },
-});
-export type Sender = typeof Sender.Type;
 
 const operationOf = Schema.decodeUnknownOption(Operation);
 const senderOf = Schema.decodeUnknownOption(Sender, { onExcessProperty: "error" });

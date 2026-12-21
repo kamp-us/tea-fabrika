@@ -244,6 +244,11 @@ _Avoid_: Exit code, status, cause; `crashed` and `kill` (fabrika/'s today's name
 What one process sends to end another: `shutdown` asks it to stop, `kill` stops it at once.
 _Avoid_: Stop request, cancel
 
+**Exit admission**:
+The Ledger rule that checks an **exit signal** against the live target and the app's permission check inside the append.
+A control's admission receipt records where the signal landed. Only the runner records how the process ended.
+_Avoid_: Sending guard, inbox admission
+
 **Follow**:
 In the design, one **process** observes another by **id** without starting or owning it. The follower sees only
 the activity, public **output** and ordered **events** it may read, including those of a **flow**'s steps and
