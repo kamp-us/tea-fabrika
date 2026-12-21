@@ -1,7 +1,7 @@
 import { expect, it } from "@effect/vitest";
-import { EntryId, Ledger, RemoteLedger } from "@kalfa/ledger";
+import { BadRow, EntryId, Ledger, RemoteLedger } from "@kalfa/ledger";
 import * as Memory from "@kalfa/ledger/memory";
-import { Clock, DateTime, Effect, Exit, Match, Option, Schema } from "effect";
+import { Clock, DateTime, Effect, Exit, Match, Option, Redacted, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
 import { check } from "./InboxLedger.test-support.ts";
@@ -525,5 +525,160 @@ it.effect.prop(
         }),
       );
     }).pipe(Effect.provide(Memory.layer())),
+  depth,
+);
+
+it.effect.prop(
+  "R5 a repaired inbox resumes the same registration and delivers its unread mail once",
+  draw,
+  ({ drawn, n }) =>
+    Effect.gen(function* () {
+      const ledger = yield* memoryLedger();
+      const name = nameOf(drawn);
+      const seen: number[] = [];
+      const program = Program.make("mail").pipe(
+        Program.inputs(Schema.Int, function* (value) {
+          seen.push(value);
+          yield* number.set(value);
+        }),
+      );
+      const original = ready(
+        yield* on(
+          ledger,
+          Effect.flatMap(recover(program), (p) => p.startChild({ name, program }, { id: "same" })),
+        ),
+      );
+      yield* mail(ledger, name, "todo", n);
+      let attempted = false;
+      const unreadable = RemoteLedger.of({
+        ...ledger,
+        read: (stream, after, options) => {
+          if (stream !== InboxLedger.streamOf(name)) return ledger.read(stream, after, options);
+          attempted = true;
+          return Stream.fail(new BadRow({ cause: Redacted.make("unreadable") }));
+        },
+      });
+      yield* on(
+        unreadable,
+        Effect.gen(function* () {
+          yield* recover(program);
+          yield* until(() => attempted, "unreadable inbox");
+          yield* settle();
+        }),
+      );
+      expect(seen).toEqual([]);
+      for (const next of [n + 1, n + 2])
+        yield* on(
+          ledger,
+          Effect.gen(function* () {
+            const p = yield* recover(program);
+            expect(Option.getOrUndefined(yield* p.whereis(name))?.id).toBe(original.id);
+            yield* p.send(name, next, { id: "next" + next });
+            yield* until(() => seen.includes(next), "mail after repair");
+            yield* settle();
+          }),
+        );
+      expect(seen).toEqual([n, n + 1, n + 2]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "R5 a stop before first ready keeps a terminal start receipt across reopens",
+  draw,
+  ({ drawn, n }) =>
+    Effect.gen(function* () {
+      const source = yield* memoryLedger();
+      const name = nameOf(drawn);
+      const child = { name, program: plain };
+      const request = { id: "start" + n };
+      const first = ready(
+        yield* on(
+          source,
+          Effect.flatMap(recover(plain), (p) => p.startChild(child, request)),
+        ),
+      );
+      const cut = yield* memoryLedger();
+      const [claim] = yield* rows(source, name);
+      if (!claim) return yield* Effect.die("missing claim");
+      yield* cut.append(claim.stream, claim.id, { type: claim.type, body: claim.body });
+      yield* cut.append(claim.stream, EntryId.make("closing:" + first.id), {
+        type: "closing",
+        body: { _tag: "closing", process: name, id: first.id },
+      });
+      const retry = on(
+        cut,
+        Effect.flatMap(recover(plain), (p) => p.startChild(child, request)),
+      );
+      const answer = yield* retry;
+      expect(answer._tag).toBe("not_started");
+      expect(yield* retry).toEqual(answer);
+      expect((yield* rows(cut, name)).map((row) => row.type)).toEqual([
+        "starting",
+        "closing",
+        "answered",
+        "released",
+      ]);
+      const replacement = ready(
+        yield* on(
+          cut,
+          Effect.flatMap(recover(plain), (p) => p.startChild(child, { id: "new" })),
+        ),
+      );
+      expect(replacement.id).not.toBe(first.id);
+      expect(yield* retry).toEqual(answer);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "R4 every cut in a nested flow stop preserves the uninterrupted release order",
+  draw,
+  ({ drawn, n }) =>
+    Effect.gen(function* () {
+      const source = yield* memoryLedger();
+      const root = nameOf(drawn);
+      const a = nameOf(drawn + "/a" + n);
+      const b = nameOf(drawn + "/b" + n);
+      const c = nameOf(a + "/c");
+      const history = (ledger: RemoteLedger["Service"]) =>
+        Effect.map(
+          Effect.forEach([root, a, b, c], (name) => rows(ledger, name)),
+          (groups) => groups.flat().toSorted((l, r) => l.position - r.position),
+        );
+      yield* on(
+        source,
+        Effect.gen(function* () {
+          const p = yield* recover(plain);
+          const top = ready(
+            yield* p.startChild({ name: root, program: plain, role: "flow" }, { id: "root" }),
+          );
+          const caller = { name: root, pid: top.pid };
+          const parent = ready(
+            yield* p.startChild({ name: a, program: plain, role: "flow" }, { id: "a", caller }),
+          );
+          yield* p.startChild({ name: b, program: plain }, { id: "b", caller });
+          yield* p.startChild(
+            { name: c, program: plain },
+            { id: "c", caller: { name: a, pid: parent.pid } },
+          );
+          yield* p.terminateChild(root, { id: "stop" });
+        }),
+      );
+      const complete = yield* history(source);
+      const released = (events: typeof complete) =>
+        events.filter((row) => row.type === "released").map((row) => row.stream);
+      const order = released(complete);
+      expect(order).toEqual([b, c, a, root].map(ProcessLedger.streamOf));
+      for (const stop of complete.slice(complete.findIndex((row) => row.type === "closing"))) {
+        const cut = yield* memoryLedger();
+        for (const event of complete) {
+          yield* cut.append(event.stream, event.id, { type: event.type, body: event.body });
+          if (event === stop) break;
+        }
+        yield* on(cut, recover(plain));
+        expect(released(yield* history(cut)), stop.stream + " " + stop.type).toEqual(order);
+      }
+    }).pipe(Effect.scoped),
   depth,
 );
