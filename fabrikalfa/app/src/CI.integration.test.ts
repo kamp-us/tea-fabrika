@@ -13,7 +13,17 @@ import { fromNodeSqlite } from "@kalfa/ledger/sqlite";
 import { SendDoor } from "@kalfa/os";
 import { Program } from "@kalfa/program";
 import { runsFor } from "@kalfa/quality/vitest";
-import { Context, Deferred, Duration, Effect, FileSystem, Layer, Option, Schema } from "effect";
+import {
+  Context,
+  Deferred,
+  Duration,
+  Effect,
+  FileSystem,
+  Layer,
+  Option,
+  Queue,
+  Schema,
+} from "effect";
 import { Digest } from "effect/crypto";
 import { ChildProcess } from "effect/process";
 import { TestClock } from "effect/testing";
@@ -145,6 +155,7 @@ const scene = Effect.fnUntraced(function* (commit: CommitId) {
   const db = fromNodeSqlite(yield* database(":memory:"));
   const host = Trial.client(db, new Set([commit]));
   const starts: Build.BuildId[] = [];
+  const accepted = yield* Queue.unbounded<Build.BuildId>();
   const open = Effect.fnUntraced(function* (different = false, optional = false, hold = false) {
     const install = optional ? yield* prepare(file, pack, false, Trial.poll, true) : installation;
     const ctx = yield* Layer.build(host);
@@ -157,7 +168,7 @@ const scene = Effect.fnUntraced(function* (commit: CommitId) {
             ...local,
             start: (id, head, jobs) => {
               starts.push(id);
-              return local.start(id, head, jobs);
+              return local.start(id, head, jobs).pipe(Effect.tap(() => Queue.offer(accepted, id)));
             },
           }),
         ),
@@ -167,20 +178,27 @@ const scene = Effect.fnUntraced(function* (commit: CommitId) {
       start(app, alias).pipe(Effect.provideService(SendDoor, installation.door));
     return { ...app, local, builds, begin };
   });
-  return { db, starts, ...installation, openProject: open };
+  return { db, starts, nextStart: Queue.take(accepted), ...installation, openProject: open };
 });
 const tick = TestClock.adjust("2 seconds");
 const until = Effect.fnUntraced(function* <A, E>(
   read: Effect.Effect<readonly A[], E>,
   count: number,
 ) {
-  for (let i = 0; i < 8; i++) {
-    const rows = yield* read;
-    if (rows.length >= count) return rows;
-    yield* TestClock.adjust("250 millis");
-  }
-  expect(yield* read).toHaveLength(count);
-  return yield* read;
+  // Drive the virtual host poll while the native receipt digest runs on
+  // the real event loop. Only the observed ledger row completes the wait.
+  return yield* TestClock.testClockWith((clock) =>
+    clock.withLive(
+      Effect.gen(function* () {
+        for (;;) {
+          const rows = yield* read;
+          if (rows.length >= count) return rows;
+          yield* Effect.promise(() => new Promise<void>((resolve) => setImmediate(resolve)));
+          yield* clock.adjust("250 millis");
+        }
+      }).pipe(Effect.timeout("2 seconds")),
+    ),
+  );
 });
 const depth = { arbitrary: { runs: runsFor({ fast: 3, full: 4 }) } };
 const inputs = {
@@ -246,6 +264,7 @@ it.effect.prop(
         expect((yield* submit(to, "copy" + index, answer))._tag).toBe("refused");
       }
       expect((yield* submit({ ...a.to, id: b.to.id }, "stale", message))._tag).toBe("refused");
+      for (let i = 0; i < 3; i++) yield* f.nextStart;
       yield* tick;
       expect(f.starts).toHaveLength(3);
       expect(yield* app.events(a.target)).toHaveLength(1);
@@ -282,10 +301,7 @@ it.effect.prop(
           const after = yield* app.begin();
           const receipt = yield* after.send("check", commit, "saved");
           if (receipt._tag !== "accepted") return yield* Effect.die(receipt);
-          yield* until(
-            Effect.sync(() => f.starts),
-            1,
-          );
+          yield* f.nextStart;
           yield* machine.serve(f.db, jobs);
           yield* tick;
           expect(yield* until(app.results, 1)).toHaveLength(1);
@@ -341,10 +357,7 @@ for (const damage of ["drop", "missing", "verified", "exit", "invalid", "id", "o
                 const app = yield* f.openProject();
                 const a = yield* app.begin();
                 expect((yield* a.send("check", commit, "first"))._tag).toBe("accepted");
-                yield* until(
-                  Effect.sync(() => f.starts),
-                  1,
-                );
+                yield* f.nextStart;
                 yield* tick;
                 const build = f.starts[0]!;
                 expect(Option.isSome(yield* app.builds.read(build))).toBe(true);
@@ -354,10 +367,7 @@ for (const damage of ["drop", "missing", "verified", "exit", "invalid", "id", "o
                 }
                 const queued = yield* app.begin("queued");
                 expect((yield* queued.send("check", commit, "queued"))._tag).toBe("accepted");
-                yield* until(
-                  Effect.sync(() => f.starts),
-                  2,
-                );
+                yield* f.nextStart;
                 yield* tick;
                 return { target: a.target, build, queued: queued.target };
               }),
@@ -387,10 +397,7 @@ for (const damage of ["drop", "missing", "verified", "exit", "invalid", "id", "o
             const next = yield* f.openProject(false, true);
             const b = yield* next.begin("other");
             expect((yield* b.send("check", commit, "healthy"))._tag).toBe("accepted");
-            yield* until(
-              Effect.sync(() => f.starts),
-              3,
-            );
+            yield* f.nextStart;
             yield* tick;
             const clean = Trial.platform({
               job: (name) => ({
@@ -403,10 +410,7 @@ for (const damage of ["drop", "missing", "verified", "exit", "invalid", "id", "o
               name: "passed",
             });
             expect((yield* b.send("check", commit, "later"))._tag).toBe("accepted");
-            yield* until(
-              Effect.sync(() => f.starts),
-              4,
-            );
+            yield* f.nextStart;
             yield* tick;
             expect(yield* until(next.events(b.target), 2)).toHaveLength(2);
             expect(yield* next.events(target)).toEqual([]);
@@ -450,10 +454,7 @@ for (const mode of ["before", "stop", "prefix", "pass", "fail", "signal"])
                     },
             });
             expect((yield* a.send("check", commit, "first"))._tag).toBe("accepted");
-            yield* until(
-              Effect.sync(() => f.starts),
-              1,
-            );
+            yield* f.nextStart;
             yield* tick;
             const saved = app.builds.read(f.starts[0]!).pipe(Effect.map(Option.getOrThrow));
             const cancel = app.local.cancel((yield* saved).state);
