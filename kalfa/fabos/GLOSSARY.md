@@ -35,7 +35,9 @@ For example, the flow can refuse a deploy that would leave a running process wit
 _Avoid_: start file, restart policy
 
 **Activation**:
-The point when a **program version** becomes the project's choice for new work.
+The point when the project makes an approved **program version** its choice for new work or puts approved settings
+into effect for new reads. Restoring the same settings by an approved rollback is a new activation, and saved
+answers stay as they were.
 _Avoid_: approval, installation
 
 **External installer**:
