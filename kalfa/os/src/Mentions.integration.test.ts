@@ -102,7 +102,7 @@ it.live(
                 yield* posts.submit(yield* posts.open("/public"), delivery("post"), "@personal"),
               ).toMatchObject({ _tag: "posted" });
               const row = (yield* posts.read(room))[0];
-              if (row?._tag !== "posted" || !row.mentions?.[0])
+              if (row?._tag !== "posted" || !row.mentions?.[0] || !("target" in row.mentions[0]))
                 return expect.fail("missing mention");
               expect(row.mentions[0].target).toMatchObject({ addressee: f.owner, to });
               return { post: row.send, send: row.mentions[0].send };
@@ -112,7 +112,10 @@ it.live(
             "CREATE TEMP TRIGGER reject_link BEFORE INSERT ON ledger_entries WHEN NEW.stream='os/post-mentions' BEGIN SELECT RAISE(ABORT,'failed'); END",
           );
           yield* Effect.flip(
-            recovery(ledger, computer, root, content, rooms).recover(request.post, request.send),
+            recovery(ledger, computer, root, content, rooms, [f.host]).recover(
+              request.post,
+              request.send,
+            ),
           );
           for (const s of [inbox, "os/sends", "os/post-mentions"])
             expect(yield* read(ledger, s)).toEqual([]);

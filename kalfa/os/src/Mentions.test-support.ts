@@ -12,6 +12,7 @@ import { recovery } from "./Mentions.ts";
 import { delivery } from "./node.test-support.ts";
 import { version } from "./Pack.test-support.ts";
 import { memoryContent } from "./PostContent.ts";
+import { transaction } from "./PostLedger.ts";
 import { projectPosts } from "./Posts.ts";
 import { roomHost } from "./RoomFlow.ts";
 import { PostAttempt } from "./RoutingLedger.ts";
@@ -83,12 +84,13 @@ export const setup = Effect.fnUntraced(function* (draw: Parameters<typeof lab>[0
         type: body._tag,
         body,
       });
+    const registrationId = id();
     const life = {
-      id: id(),
+      id: registrationId,
       process: name,
       place: f.computer,
       program: registration,
-      journal: name + "#" + crypto.randomUUID(),
+      journal: name + "#" + registrationId,
     };
     yield* emit({
       ...life,
@@ -112,7 +114,7 @@ export const setup = Effect.fnUntraced(function* (draw: Parameters<typeof lab>[0
       end: emit({ _tag: "ended", pid }),
       exit: emit({ _tag: "released", process: name, id: to.id }),
       register: (scope: Parameters<typeof registerTarget>[4]) =>
-        registerTarget(f.runner, computer, rooms, to, scope),
+        transaction(f.runner, (tx) => registerTarget(tx, computer, rooms, to, scope)),
     };
   });
   const session = Effect.fnUntraced(function* (
@@ -146,7 +148,7 @@ export const setup = Effect.fnUntraced(function* (draw: Parameters<typeof lab>[0
     return { post, view, run, client, exchange };
   });
   const worker = (ledger = f.ledger, installed = rooms) =>
-    recovery(ledger, computer, f.root, content, installed);
+    recovery(ledger, computer, f.root, content, installed, [f.host]);
   const settle = (request: PostAttempt, ledger = f.ledger, installed = rooms) =>
     Effect.forEach(request.mentions, (m) =>
       worker(ledger, installed).recover(request.send, m.send),

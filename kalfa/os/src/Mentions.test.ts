@@ -8,6 +8,7 @@ import { TestClock } from "effect/testing";
 
 import { connect } from "./Connection.ts";
 import { projectHost } from "./Gateway.ts";
+import { mentionRows } from "./MentionRows.ts";
 import { setup } from "./Mentions.test-support.ts";
 import { delivery } from "./node.test-support.ts";
 import { history, inputs, interrupt, reject } from "./Posts.test-support.ts";
@@ -104,7 +105,7 @@ it.effect.prop(
         yield* original.exit;
       }
       const old = yield* f.start("old");
-      const { request } = yield* f.post("@old");
+      const { request } = yield* (yield* f.session([f.host])).post("@old");
       yield* old.exit;
       yield* f.start("old");
       yield* Effect.forkScoped(f.worker().watch);
@@ -144,6 +145,9 @@ it.effect.prop(
         expect((yield* f.view()).at(-1)).toMatchObject({
           mentions: mentions.map((m, i) => ({ ...m, result: results[i] })),
         });
+        const printed = mentionRows((yield* f.view()).at(-1)!);
+        expect(new Set(printed.map((row) => row.id)).size).toBe(mentions.length);
+        if (mentions.length) expect(printed[0]!.text).toBe("@receiver received");
       }
       const opened = yield* f.run(f.client.open("/public"));
       for (const settle of [false, true]) {
@@ -255,76 +259,76 @@ it.effect.prop(
   depth,
 );
 
-it.effect.prop(
-  "M5 each sender needs continuous use of every resource through placement",
-  inputs,
-  (draw) =>
-    Effect.gen(function* () {
-      const f = yield* setup(draw);
-      const agent = yield* f.summon;
-      const scope = { _tag: "agent", agent, room: "agent", requires: ["program"] } as const;
-      const role = "role:team" + draw.id;
-      yield* f.send(Permissions.STREAM, {
-        type: "First",
-        body: { object: role, relation: "owner", subject: f.me },
-      });
-      yield* f.send(Permissions.STREAM, {
-        type: "Write",
-        body: { object: role, relation: "member", subject: f.them },
-      });
-      const subject = "agent:" + encodeURIComponent(agent.id);
-      const rooms = ["source", "target", "agent", "program"];
-      for (const room of rooms) {
-        yield* f.add("public", room, room, "own");
-        yield* f.setup(room);
-        for (const relation of ["reader", "writer", "agentReader", "agentWriter", "agentUser"])
-          yield* f.grant(room, relation, relation.startsWith("agent") ? subject : f.them);
-        for (const via of draw.order ? ["user", "useRole"] : ["useRole", "user"])
-          yield* f.grant(room, via, via === "user" ? f.them : role);
-      }
-      yield* f.add("source", "child", "child");
-      const receiver = yield* f.start("bot", "target");
-      yield* receiver.register(scope);
-      const author = yield* f.session([f.host, f.guest, agent]);
-      const post = Effect.map(
-        author.post("@bot" + draw.text, "/public/source/child"),
-        (p) => p.request,
-      );
-      for (const room of rooms) {
-        const intact = yield* post;
-        yield* f.grant(room, "user", f.them, "Delete");
-        expect(yield* f.settle(intact)).toMatchObject([received]);
-        const lost = yield* post;
-        yield* f.grant(room, "useRole", role, "Delete");
-        const denied = yield* post;
-        yield* f.grant(room, "user");
-        for (const request of [denied, lost])
-          expect(yield* f.settle(request)).toEqual([refused("denied")]);
-        const limited = yield* post;
-        yield* f.grant(room, "agentUser", subject, "Delete");
-        yield* f.grant(room, "agentUser", subject);
-        expect(yield* f.settle(limited)).toEqual([refused("denied")]);
-      }
-      const pending = yield* post;
-      const gap = wrap(f.ledger, (tx) => ({
-        ...tx,
-        read: (s, r, o) => {
-          const page = tx.read(s, r, o);
-          return s === Permissions.STREAM
-            ? { ...page, entries: page.entries.filter((e) => e.revision !== 2) }
-            : page;
-        },
-      }));
-      expect(yield* f.settle(pending, gap)).toEqual([waiting]);
-      yield* receiver.down;
-      yield* f.revoke;
-      expect(yield* f.settle(pending, gap)).toEqual([refused("denied")]);
-      const another = yield* (yield* f.session([f.host])).post("@bot");
-      yield* f.leave(agent.id);
-      expect(yield* f.settle(another.request)).toEqual([refused("denied")]);
-    }).pipe(Effect.scoped),
-  depth,
-);
+const resources = ["source", "target", "agent", "program"];
+for (const room of resources)
+  it.effect.prop(
+    "M5 each sender needs continuous use through placement in " + room,
+    inputs,
+    (draw) =>
+      Effect.gen(function* () {
+        const f = yield* setup(draw);
+        const agent = yield* f.summon;
+        const scope = { _tag: "agent", agent, room: "agent", requires: ["program"] } as const;
+        const role = "role:team" + draw.id;
+        yield* f.send(Permissions.STREAM, {
+          type: "First",
+          body: { object: role, relation: "owner", subject: f.me },
+        });
+        yield* f.send(Permissions.STREAM, {
+          type: "Write",
+          body: { object: role, relation: "member", subject: f.them },
+        });
+        const subject = "agent:" + encodeURIComponent(agent.id);
+        for (const id of resources)
+          yield* f.add("public", id, id, id === room ? "own" : "inherited");
+        {
+          yield* f.setup(room);
+          for (const relation of ["reader", "writer", "agentReader", "agentWriter", "agentUser"])
+            yield* f.grant(room, relation, relation.startsWith("agent") ? subject : f.them);
+          for (const via of draw.order ? ["user", "useRole"] : ["useRole", "user"])
+            yield* f.grant(room, via, via === "user" ? f.them : role);
+        }
+        yield* f.add("source", "child", "child");
+        const receiver = yield* f.start("bot", "target");
+        yield* receiver.register(scope);
+        const author = yield* f.session([f.host, f.guest, agent]);
+        const post = () =>
+          Effect.map(author.post("@bot" + draw.text, "/public/source/child"), (p) => p.request);
+        {
+          const intact = yield* post();
+          yield* f.grant(room, "user", f.them, "Delete");
+          expect(yield* f.settle(intact)).toMatchObject([received]);
+          const lost = yield* post();
+          yield* f.grant(room, "useRole", role, "Delete");
+          const denied = yield* post();
+          yield* f.grant(room, "user");
+          for (const request of [denied, lost])
+            expect(yield* f.settle(request)).toEqual([refused("denied")]);
+          const limited = yield* post();
+          yield* f.grant(room, "agentUser", subject, "Delete");
+          yield* f.grant(room, "agentUser", subject);
+          expect(yield* f.settle(limited)).toEqual([refused("denied")]);
+        }
+        const pending = yield* post();
+        const gap = wrap(f.ledger, (tx) => ({
+          ...tx,
+          read: (s, r, o) => {
+            const page = tx.read(s, r, o);
+            return s === Permissions.STREAM
+              ? { ...page, entries: page.entries.filter((e) => e.revision !== 2) }
+              : page;
+          },
+        }));
+        expect(yield* f.settle(pending, gap)).toEqual([waiting]);
+        yield* receiver.down;
+        yield* f.revoke;
+        expect(yield* f.settle(pending, gap)).toEqual([refused("denied")]);
+        const another = yield* (yield* f.session([f.host])).post("@bot");
+        yield* f.leave(agent.id);
+        expect(yield* f.settle(another.request)).toEqual([refused("denied")]);
+      }).pipe(Effect.scoped),
+    depth,
+  );
 
 it.effect.prop(
   "M6 one transaction keeps mail and its decision together through failure and erasure",
@@ -380,6 +384,7 @@ it.effect.prop(
       const key = keyOf(send);
       const other = { ...send, issuer: id() };
       const targets = [
+        "os/post-intents",
         "os/post-prepared",
         "os/post-decisions",
         "os/rooms/public",
@@ -493,14 +498,23 @@ it.effect.prop(
       expect(current).toMatchObject({
         mentions: [{ result: refused("denied") }, { result: refused("NoProcess") }],
       });
+      const first = mentionRows(old);
+      const next = mentionRows(current);
+      expect(first.map((m) => m.text)).toEqual(["@scoped waiting", "@unknown waiting"]);
+      expect(next.map((m) => m.id)).toEqual(first.map((m) => m.id));
+      expect(next[0]?.text).toContain("@scoped refused");
+      expect(next[1]?.text).toContain("@unknown refused");
       expect((yield* contributor.view())[0]).toEqual(current);
       expect((yield* stranger.view())[0]).not.toHaveProperty("mentions");
       yield* f.grant(f.room, "reader", f.them, "Delete");
       const changed = yield* f.session([yield* f.neighbor]);
       const filtered = (yield* changed.view())[0]!;
-      expect(filtered).toMatchObject({
-        mentions: [{ send: request.mentions[1]!.send, result: refused("NoProcess") }],
-      });
+      if (filtered._tag !== "posted") return expect.fail("missing post");
+      expect(filtered.mentions).toEqual([
+        { send: request.mentions[0]!.send, state: "refused" },
+        { ...request.mentions[1], result: refused("NoProcess") },
+      ]);
+      expect(mentionRows(filtered)[0]).toEqual({ id: first[0]!.id, text: "Mention 1 refused" });
       expect(yield* f.run(f.p.find())).toEqual([]);
       yield* Effect.flip(f.run(f.p.lookup(request.mentions[0]!.send)));
       expect(yield* read(f.ledger, "os/rooms/public")).toHaveLength(1);
