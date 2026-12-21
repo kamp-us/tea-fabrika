@@ -367,7 +367,11 @@ function activeRoutes(
     const refills = surviving.total.get(refillKey(route)) ?? 0;
     const occurrences =
       route.limit && !route.otherwise ? occurrencesOf(route, endings, surviving.total) : undefined;
-    return [{ route, last: status === "last", refills, occurrences }];
+    const savedOccurrences =
+      occurrences && refills && route.limit?.refill?.final && !singleUse(route)
+        ? occurrencesOf(route, endings, surviving.interval(refillKey(route), false).counts)
+        : undefined;
+    return [{ route, last: status === "last", refills, occurrences, savedOccurrences }];
   });
 }
 
@@ -427,7 +431,7 @@ function expand(connection: Connection, index: number, hops: Hop[], caps: Allowa
     const saved = counts?.filter((c) => c.path.join("/") === path.join("/"));
     const active = activeRoutes(paths.routes, ids, saved);
     const seen: Route[] = [];
-    for (const { route: r, last, refills, occurrences } of active) {
+    for (const { route: r, last, refills, occurrences, savedOccurrences } of active) {
       const earlier = conflict(seen, r);
       if (earlier) clash ??= invalid(r.target.range, [earlier.target.range]);
       seen.push(r);
@@ -448,11 +452,15 @@ function expand(connection: Connection, index: number, hops: Hop[], caps: Allowa
           line,
           range: r.range,
           ...(sourceOfRefill ? { refill: sourceOfRefill } : {}),
+          owner: key,
+          ...(singleUse(r) ? { finalSource: ids[source]! } : {}),
+          ...(refill?.final ? { finalClock: ids[refill.source]! } : {}),
           finalRefill: refill?.final ?? false,
           ...(occurrences && Number.isFinite(occurrences.total)
             ? { occurrences: occurrences.total }
             : {}),
           ...(occurrences && occurrences.total > occurrences.live ? { terminalOwner: key } : {}),
+          ...(savedOccurrences ? { savedOccurrences } : {}),
           ...(Number.isFinite(refills) ? { survivingRefills: refills } : {}),
           count: limit.count,
           remaining: limit.remaining,

@@ -3,16 +3,25 @@ import { Graph, Option, Result } from "effect";
 import type { Range } from "../Syntax.ts";
 import { fault } from "./location.ts";
 
+interface Occurrences {
+  readonly live: number;
+  readonly total: number;
+}
+
 export interface Allowance {
   readonly path: readonly number[];
   readonly line: number;
   readonly range: Range;
   readonly source: string;
   readonly refill?: string;
-  readonly finalRefill: boolean;
+  readonly owner: string;
+  readonly finalSource?: string;
+  readonly finalClock?: string;
   readonly survivingRefills?: number;
+  readonly finalRefill: boolean;
   readonly occurrences?: number;
   readonly terminalOwner?: string;
+  readonly savedOccurrences?: Occurrences;
   readonly count: number;
   readonly remaining: number;
   readonly automatic: boolean;
@@ -118,30 +127,167 @@ export function limits(hops: readonly Hop[], caps: readonly Allowance[]) {
     }
     edges = kept;
   }
-  // Each owner gets one last occurrence. All its matching lines can
-  // fire together, but a different source or event cannot also end it.
-  const last = new Map<string, Map<string, number>>();
-  let rounds = 0;
-  for (const cap of caps) {
-    if (!cap.automatic) continue;
-    const total = totals.get(cap) ?? Infinity;
-    if (!cap.terminalOwner || total !== cap.occurrences) {
-      rounds += total;
-      continue;
-    }
-    rounds += total - 1;
-    const sends = last.get(cap.terminalOwner) ?? new Map<string, number>();
-    sends.set(cap.source, (sends.get(cap.source) ?? 0) + 1);
-    last.set(cap.terminalOwner, sends);
-  }
-  for (const sends of last.values()) {
-    let most = 0;
-    for (const count of sends.values()) most = Math.max(most, count);
-    rounds += most;
-  }
+  const rounds = roundCount(caps, totals);
   return Result.succeed(
     Number.isSafeInteger(rounds)
       ? { _tag: "known" as const, rounds }
       : { _tag: "unknown" as const },
   );
+}
+
+function getOrAdd<K, V>(map: Map<K, V>, key: K, make: () => V) {
+  const value = map.get(key) ?? make();
+  map.set(key, value);
+  return value;
+}
+
+const sendCount = () => ({ live: 0, last: new Map<string, number>() });
+const finalCount = () => ({ ...sendCount(), endsOwner: false });
+const ownerCount = () => ({
+  ...sendCount(),
+  finals: new Map<string, Map<string, ReturnType<typeof finalCount>>>(),
+});
+
+function lastSend(total: number, occurrences: Occurrences) {
+  return total > occurrences.live && total === occurrences.total ? 1 : 0;
+}
+
+function addSends(sends: ReturnType<typeof sendCount>, event: string, live: number, last: number) {
+  sends.live += live;
+  if (last) sends.last.set(event, (sends.last.get(event) ?? 0) + last);
+}
+
+// Take one answer per final source. A last turn either adds an ordinary
+// occurrence or replaces the live contribution of the child that ends us.
+function ownerRounds(owner: ReturnType<typeof ownerCount>) {
+  const alternatives = (last?: string) => {
+    let live = 0;
+    let gain = 0;
+    for (const events of owner.finals.values()) {
+      let best = 0;
+      let end = 0;
+      for (const turn of events.values()) {
+        if (turn.endsOwner) end = Math.max(end, turn.live);
+        else best = Math.max(best, turn.live + (last ? (turn.last.get(last) ?? 0) : 0));
+      }
+      live += best;
+      gain = Math.max(gain, end - best);
+    }
+    return last ? live + (owner.last.get(last) ?? 0) : live + gain;
+  };
+  const last = new Set(owner.last.keys());
+  for (const events of owner.finals.values())
+    for (const turn of events.values()) for (const event of turn.last.keys()) last.add(event);
+  let most = alternatives();
+  for (const event of last) most = Math.max(most, alternatives(event));
+  return owner.live + most;
+}
+
+function roundCount(caps: readonly Allowance[], totals: ReadonlyMap<Allowance, number>) {
+  const owners = new Map<string, ReturnType<typeof ownerCount>>();
+  const depends: (Hop & { readonly clock: string })[] = [];
+  for (const cap of caps) {
+    if (!cap.automatic) continue;
+    const total = totals.get(cap) ?? Infinity;
+    if (!Number.isSafeInteger(total)) return Infinity;
+    const owner = getOrAdd(owners, cap.owner, ownerCount);
+    const final = (source: string, event: string) =>
+      getOrAdd(
+        getOrAdd(owner.finals, source, () => new Map()),
+        event,
+        finalCount,
+      );
+    const last = cap.terminalOwner && total > 0 && total === cap.occurrences ? 1 : 0;
+    if (cap.finalSource) {
+      if (!total) continue;
+      if (cap.finalClock && cap.refill && cap.refill !== cap.source && !cap.remaining) {
+        // A rival answer cannot restore this cap. For independent clocks,
+        // prove below that their chosen ticks can come before these sends.
+        if (cap.finalSource === cap.finalClock) continue;
+        final(cap.finalClock, cap.refill);
+        depends.push({
+          owner: cap.owner,
+          from: cap.refill,
+          to: cap.source,
+          range: cap.range,
+          clock: cap.finalClock,
+        });
+      }
+      const turn = final(cap.finalSource, cap.source);
+      turn.live += total;
+      turn.endsOwner ||= last === 1;
+    } else if (cap.finalClock && cap.refill && cap.savedOccurrences) {
+      const saved = Math.min(cap.remaining, cap.savedOccurrences.total);
+      const savedLast = lastSend(saved, cap.savedOccurrences);
+      addSends(owner, cap.source, saved - savedLast, savedLast);
+      const moreLive = total - last - saved + savedLast;
+      const moreLast = last - savedLast;
+      if (moreLive || moreLast)
+        addSends(final(cap.finalClock, cap.refill), cap.source, moreLive, moreLast);
+    } else {
+      addSends(owner, cap.source, total - last, last);
+    }
+  }
+  const missed = incompatibleRefills(owners, depends);
+  let rounds = 0;
+  for (const owner of owners.values()) rounds += ownerRounds(owner);
+  return rounds - missed;
+}
+
+function incompatibleRefills(
+  owners: ReadonlyMap<string, ReturnType<typeof ownerCount>>,
+  depends: readonly (Hop & { readonly clock: string })[],
+) {
+  // A bound actor can be shared by multiple listening owners. Per-owner
+  // maxima may choose different final events, or need incompatible endings.
+  const choices = new Map<string, { events: Set<string>; listeners: number; endsOwner: boolean }>();
+  for (const { finals } of owners.values()) {
+    for (const [source, turns] of finals) {
+      const choice = getOrAdd(choices, source, () => ({
+        events: new Set(),
+        listeners: 0,
+        endsOwner: false,
+      }));
+      choice.listeners++;
+      for (const [event, turn] of turns) {
+        if (turn.live || turn.last.size) choice.events.add(event);
+        choice.endsOwner ||= turn.endsOwner;
+      }
+      if (choice.listeners > 1 && (choice.events.size > 1 || choice.endsOwner)) return Infinity;
+    }
+  }
+  if (!depends.length) return 0;
+  // Each required clock must be able to fire first without giving up a
+  // competing contribution. A cycle cannot supply all its own refills.
+  for (const { clock, from } of depends) {
+    const events = choices.get(clock)!.events;
+    events.add(from);
+    if (events.size > 1) return Infinity;
+  }
+  return missedInCycles(depends);
+}
+
+function missedInCycles(depends: readonly Hop[]) {
+  const { graph, nodes } = graphOf(depends);
+  let missed = 0;
+  for (const component of Graph.stronglyConnectedComponents(graph)) {
+    if (component.length < 2) continue;
+    const members = new Set(component);
+    const arrows = new Map<string, { to: string; sends: number }>();
+    let owner: string | undefined;
+    for (const { from, to, owner: listener } of depends) {
+      if (!members.has(nodes.get(from)!) || !members.has(nodes.get(to)!)) continue;
+      owner ??= listener;
+      if (owner !== listener) return Infinity;
+      const arrow = getOrAdd(arrows, from, () => ({ to, sends: 0 }));
+      if (arrow.to !== to) return Infinity;
+      arrow.sends++;
+    }
+    // Each cycle with one distinct successor per occurrence is a ring.
+    // Break it at its cheapest prerequisite. The rest can run in order.
+    let least = Infinity;
+    for (const { sends } of arrows.values()) least = Math.min(least, sends);
+    missed += least;
+  }
+  return missed;
 }
