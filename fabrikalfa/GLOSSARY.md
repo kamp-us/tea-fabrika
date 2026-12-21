@@ -55,6 +55,12 @@ The keyed hash of a request's contents that the service keeps in place of them, 
 request.
 _Avoid_: fingerprint (Secrets' word for a public key's version), checksum, signature
 
+**Digest key**:
+The Worker secret that makes every **request digest**: 32 random bytes that never leave the Worker, so no one can guess
+a request's contents from its digest. Without a usable one the service sends no **bot write**; under a changed one a
+**retry** of an earlier request reads as a changed request.
+_Avoid_: App key (GitHub's), signing key, salt
+
 **Retry**:
 The same request sent again under its **request id**. It gets the first answer and sends nothing.
 _Avoid_: resend, replay, attempt (one bot write as the ledger keeps it)
