@@ -55,7 +55,9 @@ export interface Runner<P extends Programs> extends Omit<
 > {
   readonly control: ReturnType<Effect.Success<ReturnType<typeof controls>>["forRunner"]>;
   readonly gateway: ReturnType<typeof projectService> | undefined;
-  readonly calls: ReturnType<typeof routing> | undefined;
+  readonly calls:
+    | Pick<ReturnType<typeof routing>, "send" | "status" | "mount" | "door">
+    | undefined;
   readonly attach: (
     binding: Binding,
     inputs: readonly Call["to"][],
@@ -199,9 +201,12 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
     if (saved.key !== binding.sender.key || saved.grant !== binding.grant) return yield* access();
     return connection(home, routing({ ...route, binding, inputs, mounts }));
   });
+  const calls = host ? routing({ ...route, host }) : undefined;
   return {
     attach,
-    calls: host ? routing({ ...route, host }) : undefined,
+    calls: calls
+      ? { send: calls.send, status: calls.status, mount: calls.mount, door: calls.door }
+      : undefined,
     start,
     send,
     submit,

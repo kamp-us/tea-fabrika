@@ -59,9 +59,12 @@ export function up(args: readonly string[]) {
 export function connection(local: Personal, calls: ReturnType<typeof routing>) {
   const connect = Effect.fnUntraced(function* (input?: string) {
     const config = yield* settings;
-    return yield* once(local, input, dial(config.connectWait)).pipe(
+    const link = yield* once(local, input, dial(config.connectWait)).pipe(
       Effect.provide(ConnectWait.layer(config.connectWait)),
     );
+    // Only the worker can pull mail or acknowledge a saved call.
+    const { binding, submit, file, serve } = link;
+    return { binding, submit, file, serve, sync: calls.sync(link), remote: calls.remote(link) };
   });
   const serve = Effect.fnUntraced(function* (
     input: string | undefined,
@@ -78,5 +81,6 @@ export function connection(local: Personal, calls: ReturnType<typeof routing>) {
       calls,
     ).pipe(Effect.provide(ConnectWait.layer(config.connectWait)));
   });
-  return { ...calls, connect, run: serve };
+  const { send, status, mount, door } = calls;
+  return { send, status, mount, door, connect, run: serve };
 }
