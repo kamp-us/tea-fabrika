@@ -18,9 +18,18 @@ import { ProgramVersion } from "./version.ts";
 
 export { BuildError };
 
-const PackageIdentity = Schema.fromJsonString(
-  Schema.Struct({ name: Schema.NonEmptyString, version: Schema.NonEmptyString }),
+const PackageMetadata = Schema.fromJsonString(
+  Schema.Struct({
+    name: Schema.optional(Schema.Unknown),
+    version: Schema.optional(Schema.Unknown),
+    type: Schema.optional(Schema.Unknown),
+  }),
 );
+const PackageIdentity = Schema.Struct({
+  name: Schema.NonEmptyString,
+  version: Schema.NonEmptyString,
+});
+const usesPackageType = new Set([".js", ".jsx", ".ts", ".tsx"]);
 const encoder = new TextEncoder();
 const format = "kalfa/os/program-version/1";
 const wrapper = "<stdin>";
@@ -47,22 +56,8 @@ const optionsFor = (directory: string, settings: ReturnType<typeof settingsFor>)
   } satisfies CompilerOptions;
 };
 
-const entryOptions = (directory: string, filename: string, specifier: string, source: string) =>
-  ({
-    stdin: { contents: source, resolveDir: directory, loader: "js" },
-    outfile: "program-version.js",
-    plugins: [
-      {
-        name: "entry-url",
-        setup(plugin) {
-          plugin.onResolve({ filter: /^\.\// }, (args) => {
-            if (args.importer !== wrapper || args.path !== specifier) return;
-            return plugin.resolve(`./${filename}`, { resolveDir: directory, kind: args.kind });
-          });
-        },
-      },
-    ],
-  }) satisfies Pick<CompilerOptions, "stdin" | "outfile" | "plugins">;
+const reexportFrom = (specifier: string) =>
+  `export { declaration, implementation } from ${JSON.stringify(specifier)};\n`;
 
 type Edge = readonly [kind: Esbuild.ImportKind, target: number];
 type ModuleFormat = Esbuild.Metafile["inputs"][string]["format"];
@@ -183,7 +178,13 @@ const moduleRows = Effect.fnUntraced(function* (directory: string, modules: Read
   const path = yield* Path.Path;
   const digest = yield* Digest.Digest;
   const manifests = new Map<string, string | undefined>();
-  const packages = new Map<string, typeof PackageIdentity.Type>();
+  const packages = new Map<
+    string,
+    {
+      readonly identity: typeof PackageIdentity.Type | undefined;
+      readonly module: boolean;
+    }
+  >();
   const lookup = Effect.fnUntraced(function* (file: string) {
     const parent = path.dirname(file);
     if (manifests.has(parent)) return manifests.get(parent);
@@ -197,6 +198,23 @@ const moduleRows = Effect.fnUntraced(function* (directory: string, modules: Read
   const entry = modules[0];
   if (entry === undefined) return yield* failure("build", new Error("Missing entry input"));
   const own = yield* lookup(path.resolve(directory, entry[0]));
+  const packageAt = Effect.fnUntraced(function* (manifest: string) {
+    const saved = packages.get(manifest);
+    if (saved !== undefined) return saved;
+    const metadata = yield* fs.readFileString(manifest).pipe(
+      Effect.flatMap(Schema.decodeUnknownEffect(PackageMetadata)),
+      Effect.mapError((cause) => failure("input", cause)),
+    );
+    const identity =
+      manifest === own
+        ? undefined
+        : yield* Schema.decodeUnknownEffect(PackageIdentity)(metadata).pipe(
+            Effect.mapError((cause) => failure("input", cause)),
+          );
+    const result = { identity, module: metadata.type === "module" };
+    packages.set(manifest, result);
+    return result;
+  });
 
   return yield* Effect.forEach(modules, ([file, moduleFormat, edges]) =>
     Effect.gen(function* () {
@@ -208,38 +226,30 @@ const moduleRows = Effect.fnUntraced(function* (directory: string, modules: Read
         .readFile(filename)
         .pipe(Effect.mapError((cause) => failure("input", cause)));
       const hash = yield* digest.digestHex(Digest.sha256, bytes);
-      if (manifest === own) return [["own", name], moduleFormat ?? null, hash, edges] as const;
-      if (manifest === undefined)
+      const packageInfo = manifest === undefined ? undefined : yield* packageAt(manifest);
+      // esbuild uses the package type for Node's CommonJS interop even with explicit ESM syntax.
+      const packageModule =
+        packageInfo?.module === true && usesPackageType.has(path.extname(filename));
+      const module = [moduleFormat ?? null, packageModule, hash, edges] as const;
+      if (manifest === own) return [["own", name], ...module] as const;
+      const dependency = packageInfo?.identity;
+      if (dependency === undefined)
         return yield* failure("input", new Error("Dependency has no package identity"));
-
-      let dependency = packages.get(manifest);
-      if (dependency === undefined) {
-        dependency = yield* fs.readFileString(manifest).pipe(
-          Effect.flatMap(Schema.decodeUnknownEffect(PackageIdentity)),
-          Effect.mapError((cause) => failure("input", cause)),
-        );
-        packages.set(manifest, dependency);
-      }
-      return [
-        ["dependency", dependency.name, dependency.version, name],
-        moduleFormat ?? null,
-        hash,
-        edges,
-      ] as const;
+      return [["dependency", dependency.name, dependency.version, name], ...module] as const;
     }),
   );
 });
 
 /**
- * Calculate an entry's version in a read-only checkout. Supply the returned source in the entry's
- * directory in the same host build, with the same compiler settings. The original pair stays in the
- * host's module graph.
+ * Calculate an entry's version in a read-only checkout. Supply hostSource in the entry's directory
+ * in the same esbuild graph with the same compiler settings. Use source for native Node imports.
+ * Both forms re-export the original declaration and implementation.
  */
 export const buildProgram = Effect.fnUntraced(function* (options: {
   readonly entry: string;
   readonly target: string;
 }): Effect.fn.Return<
-  { readonly version: ProgramVersion; readonly source: string },
+  { readonly version: ProgramVersion; readonly source: string; readonly hostSource: string },
   BuildError,
   FileSystem.FileSystem | Path.Path | Digest.Digest
 > {
@@ -248,11 +258,15 @@ export const buildProgram = Effect.fnUntraced(function* (options: {
   const entry = path.resolve(options.entry);
   const directory = path.dirname(entry);
   const filename = path.basename(entry);
-  const specifier = `./${encodeURIComponent(filename)}`;
-  const reexport = `export { declaration, implementation } from ${JSON.stringify(specifier)};\n`;
+  const hostEntry = reexportFrom(`./${filename}`);
+  const nodeEntry = reexportFrom(`./${encodeURIComponent(filename)}`);
   const settings = settingsFor(options.target);
   const compiler = optionsFor(directory, settings);
-  const selected = { ...compiler, ...entryOptions(directory, filename, specifier, reexport) };
+  const selected = {
+    ...compiler,
+    stdin: { contents: hostEntry, resolveDir: directory, loader: "js" },
+    outfile: "program-version.js",
+  } satisfies CompilerOptions;
   const build = yield* compile({
     ...selected,
     // Check warnings against emitted code. The map and its filename stay out of the version.
@@ -269,5 +283,10 @@ export const buildProgram = Effect.fnUntraced(function* (options: {
   const tuple = [format, ["esbuild", Esbuild.version], settings, rows] as const;
   const hex = yield* digest.digestHex(Digest.sha256, encoder.encode(JSON.stringify(tuple)));
   const version = yield* Schema.decodeUnknownEffect(ProgramVersion)(hex).pipe(Effect.orDie);
-  return { version, source: `${reexport}export const version = ${JSON.stringify(version)};\n` };
+  const versionExport = `export const version = ${JSON.stringify(version)};\n`;
+  return {
+    version,
+    source: nodeEntry + versionExport,
+    hostSource: hostEntry + versionExport,
+  };
 });

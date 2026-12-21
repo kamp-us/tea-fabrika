@@ -125,10 +125,17 @@ const bindings = (
   sides: Set<string>,
   joins: Joins,
   representative: Representative,
+  entry: { readonly id: string; readonly specifier: string } | undefined,
 ): Plugin => ({
   name: binding,
   setup(plugin) {
     const resolving = {};
+    if (entry !== undefined) {
+      plugin.onResolve({ filter: /.*/ }, (args) => {
+        if (args.importer === "<stdin>" && args.path === entry.specifier)
+          return { path: entry.id, namespace: binding };
+      });
+    }
     plugin.onResolve({ filter: /.*/, namespace: "file" }, async (args) => {
       if (args.pluginData === resolving) return;
       const edge = inputsByPath
@@ -171,6 +178,20 @@ const bindings = (
   },
 });
 
+const includesOriginalConflict = (cause: unknown) => {
+  const decoded = Schema.decodeUnknownOption(BuildMessages)(cause);
+  if (Option.isNone(decoded)) return false;
+  const errors = decoded.value.errors;
+  return (
+    errors.every(({ text }) => text.startsWith("Ambiguous import ")) &&
+    errors.some(({ location, notes }) =>
+      [location, ...notes.map((note) => note.location)].some(
+        (position) => position !== null && keyOf(binding, position.file) === undefined,
+      ),
+    )
+  );
+};
+
 const bareImports = (candidates: ReadonlyMap<string, Candidate>, directory: string): Plugin => ({
   name: initialization,
   setup(plugin) {
@@ -200,61 +221,86 @@ export const selectInputs = Effect.fnUntraced(function* (
   const directory = options.absWorkingDir;
   const absolute = (key: string) => path.resolve(directory, key);
   const inputsByPath = new Map<string, Metafile["inputs"][string]>();
-  const byPath = new Map<string, Candidate>();
+  const candidates = new Map<string, Candidate>();
   for (const [key, input] of Object.entries(graph.inputs)) {
     if (key === "<stdin>" || key === "<runtime>") continue;
     const file = absolute(key);
     inputsByPath.set(file, input);
-    if (input.format === "esm" && !selected.has(key)) {
-      byPath.set(file, { id: String(byPath.size), key, path: file });
+    if (input.format === "esm") {
+      candidates.set(file, { id: String(candidates.size), key, path: file });
     }
   }
+  const byPath = new Map([...candidates].filter(([, candidate]) => !selected.has(candidate.key)));
   if (byPath.size === 0) return selected;
 
-  const table = yield* compile({
-    ...options,
-    entryPoints: Object.fromEntries([...byPath.values()].map(({ id, path }) => [id, path])),
-    outdir: "program-version-exports",
-    splitting: true,
-  });
-  const byId = new Map<string, Probe>();
-  const seen = new Set<string>();
-  for (const { entryPoint, exports: names } of Object.values(table.metafile.outputs)) {
-    if (entryPoint === undefined) continue;
-    const candidate = byPath.get(absolute(entryPoint));
-    if (candidate === undefined)
-      return yield* failure("build", new Error("Unexpected export probe"));
-    seen.add(candidate.id);
-    if (names.length > 0) byId.set(candidate.id, { ...candidate, names });
-  }
-  if (seen.size !== byPath.size) return yield* failure("build", new Error("Missing export probe"));
+  const analyze = Effect.fnUntraced(function* (sources: ReadonlyMap<string, Candidate>) {
+    const table = yield* compile({
+      ...options,
+      entryPoints: Object.fromEntries([...sources.values()].map(({ id, path }) => [id, path])),
+      outdir: "program-version-exports",
+      splitting: true,
+    });
+    const byId = new Map<string, Probe>();
+    const seen = new Set<string>();
+    for (const { entryPoint, exports: names } of Object.values(table.metafile.outputs)) {
+      if (entryPoint === undefined) continue;
+      const candidate = sources.get(absolute(entryPoint));
+      if (candidate === undefined)
+        return yield* failure("build", new Error("Unexpected export probe"));
+      seen.add(candidate.id);
+      if (names.length > 0) byId.set(candidate.id, { ...candidate, names });
+    }
+    if (seen.size !== sources.size)
+      return yield* failure("build", new Error("Missing export probe"));
 
-  const sides = new Set<string>();
-  const probeOptions = (joins: Joins, representative: Representative) => ({
-    ...entryOptions,
-    plugins: [
-      ...(entryOptions.plugins ?? []),
-      bindings(byId, byPath, inputsByPath, absolute, sides, joins, representative),
-    ],
-  });
-  const joins: Joins = new Map();
-  const separate: Joins = new Map();
-  let checked = yield* Effect.result(compile(probeOptions(separate, sameBinding)));
-  while (Result.isFailure(checked)) {
-    const cause = checked.failure.cause;
-    const discovered = cause === undefined ? undefined : joinConflicts(Redacted.value(cause), byId);
-    if (discovered === undefined || !addJoins(joins, discovered)) return yield* checked.failure;
+    const sides = new Set<string>();
+    const root = sources.get(absolute(entry));
+    const specifier = graph.inputs["<stdin>"]?.imports[0]?.original;
+    const wrapper =
+      root !== undefined && byId.has(root.id) && specifier !== undefined
+        ? { id: root.id, specifier }
+        : undefined;
+    const probeOptions = (joins: Joins, representative: Representative) => ({
+      ...entryOptions,
+      plugins: [
+        bindings(byId, sources, inputsByPath, absolute, sides, joins, representative, wrapper),
+        ...(entryOptions.plugins ?? []),
+      ],
+    });
+    const joins: Joins = new Map();
+    const separate: Joins = new Map();
+    let checked = yield* Effect.result(compile(probeOptions(separate, sameBinding)));
+    while (Result.isFailure(checked)) {
+      const cause = checked.failure.cause;
+      const discovered =
+        cause === undefined ? undefined : joinConflicts(Redacted.value(cause), byId);
+      if (discovered === undefined || !addJoins(joins, discovered)) return yield* checked.failure;
 
-    // Esbuild reports two conflicting locations. Give known routes one identity so the
-    // next batch can reveal any other route before the final probe keeps them all.
-    const shared = yield* Effect.result(
-      compile(probeOptions(separate, representativeBindings(joins, byId))),
-    );
-    checked = Result.isFailure(shared)
-      ? shared
-      : yield* Effect.result(compile(probeOptions(joins, sameBinding)));
+      // Esbuild reports two conflicting locations. Give known routes one identity so the
+      // next batch can reveal any other route before the final probe keeps them all.
+      const shared = yield* Effect.result(
+        compile(probeOptions(separate, representativeBindings(joins, byId))),
+      );
+      checked = Result.isFailure(shared)
+        ? shared
+        : yield* Effect.result(compile(probeOptions(joins, sameBinding)));
+    }
+    return { probe: checked.success, byId, sides, sources };
+  });
+
+  const initial = yield* Effect.result(analyze(byPath));
+  let analysis;
+  if (Result.isSuccess(initial)) {
+    analysis = initial.success;
+  } else {
+    const cause = initial.failure.cause;
+    if (cause === undefined || !includesOriginalConflict(Redacted.value(cause)))
+      return yield* initial.failure;
+    // An emitting barrel can resolve the same binding through several probes. Give the
+    // original files probes too so the compiler identifies the barrel and all its routes.
+    analysis = yield* analyze(candidates);
   }
-  const probe = checked.success;
+  const { probe, byId, sides, sources } = analysis;
   for (const output of Object.values(probe.metafile.outputs)) {
     for (const [key] of emitted(output)) {
       const id = keyOf(binding, key);
@@ -267,7 +313,7 @@ export const selectInputs = Effect.fnUntraced(function* (
   }
 
   const bare = new Map(
-    [...byPath.values()]
+    [...sources.values()]
       .filter(
         ({ key }) =>
           !selected.has(key) &&
