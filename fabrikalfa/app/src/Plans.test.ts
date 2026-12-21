@@ -361,33 +361,41 @@ it.effect.prop(
         brief: yield* api.brief(),
         plan: latestProof.plan,
       });
-      for (const [i, publication] of [
-        { ...two.publication, id: one.publication.id },
-        { ...two.publication, address: one.publication.address },
-        { ...two.publication, updatedAt: 3 },
-        { ...two.publication, id: " " },
-        undefined,
-      ].entries()) {
-        const prior = yield* api.brief();
-        const requestId = request("replace-" + i);
-        const value = {
-          ...fixture(text, supplied).value,
-          parts: [one, { text: two.text, ...(publication ? { publication } : {}) }] as const,
-        };
-        yield* api.record(requestId, ticket, prior.revision, value);
-        const latest = yield* api.brief();
-        expect(latest.revision).toBe(prior.revision + 1);
-        expect(
-          yield* check(
-            {
-              ...selected,
-              plan: { ...plan, ...value, request: requestId, accepted: prior.revision },
-              saved: { ...saved, accepted: prior.revision },
-              current: { ...current, revision: latest.revision },
-            },
-            latest,
-          ),
-        ).toMatchObject({ _tag: "wait" });
+      // The selected and recorded copies agree here. Completeness must stand on its own.
+      for (const field of ["parts", "corrections"] as const) {
+        const last = plan[field][1]!;
+        for (const [i, publication] of [
+          undefined,
+          { ...last.publication, id: one.publication.id },
+          { ...last.publication, address: one.publication.address },
+          { ...last.publication, updatedAt: 3 },
+          { ...last.publication, id: " " },
+          { ...last.publication, address: " \t" },
+        ].entries()) {
+          const prior = yield* api.brief();
+          const requestId = request(field + "-" + i);
+          const changed = { text: last.text, ...(publication ? { publication } : {}) };
+          const value = {
+            ...fixture(text, supplied).value,
+            parts: [one, field === "parts" ? changed : two] as const,
+            corrections:
+              field === "corrections" ? [plan.corrections[0]!, changed] : plan.corrections,
+          };
+          yield* api.record(requestId, ticket, prior.revision, value);
+          const latest = yield* api.brief();
+          expect(latest.revision).toBe(prior.revision + 1);
+          expect(
+            yield* check(
+              {
+                ...selected,
+                plan: { ...plan, ...value, request: requestId, accepted: prior.revision },
+                saved: { ...saved, accepted: prior.revision },
+                current: { ...current, revision: latest.revision },
+              },
+              latest,
+            ),
+          ).toMatchObject({ _tag: "wait" });
+        }
       }
     }),
   depth,
