@@ -1270,3 +1270,140 @@ timer as clock
   },
   checks,
 );
+
+it.prop(
+  "F6 one owner counts live turns on both sources and all sends on one last turn",
+  { left: count, right: count, cap: count, reverse: Schema.Boolean },
+  ({ left, right, cap, reverse }) => {
+    const run = (a: number, b: number, size: number, self: boolean, extra: boolean) => {
+      const retry = (step: string) =>
+        `@${step}: edited -> @${step}.edit { notes: commit } max ${size}${self ? ` per @${step}: edited` : ""} then -> ordinary`;
+      const ending = (step: string, turns: number) =>
+        `@${step}: edited -> ${turns ? `ordinary max ${turns} then -> ` : ""}finished!`;
+      const lines = [retry("left"), ending("left", a), retry("right"), ending("right", b)];
+      if (extra) lines.push(retry("left"));
+      const checked = success(
+        inspect(
+          `from . use editor
+inputs first left.edit
+       second right.edit
+outputs finished {}
+editor as left
+editor as right
+${(reverse ? lines.toReversed() : lines).join("\n")}`,
+          [selection(editor)],
+        ),
+      );
+      const counts = (x: number, y: number) => {
+        const live = (n: number) => (self ? n : Math.min(n, size));
+        const copies = extra ? 2 : 1;
+        const earlier = copies * live(x) + live(y);
+        return earlier + Math.max(self || size > x ? copies : 0, self || size > y ? 1 : 0);
+      };
+      expect(checked.worstCase).toEqual({ _tag: "known", rounds: counts(a, b) });
+      if (a && b)
+        for (let x = 0; x <= a; x++)
+          for (let y = 0; y <= b; y++) {
+            const saved = [x, y].map((remaining, i) => ({
+              path: [],
+              line: reverse ? lines.length - 2 - 2 * i : 1 + 2 * i,
+              remaining,
+            }));
+            expect(success(checkPaths(checked.paths, { counts: saved })).worstCase).toEqual({
+              _tag: "known",
+              rounds: counts(x, y),
+            });
+          }
+    };
+    for (const self of [true, false]) {
+      run(0, 0, self ? 3 : 1, self, false);
+      run(left, right, cap, self, true);
+    }
+  },
+  checks,
+);
+
+it.prop(
+  "F6 terminal sends share a turn by bound process and event within each owner",
+  { alias: identifier, size: count },
+  ({ alias, size }) => {
+    const source = Program.make("source", {
+      ...blank,
+      events: { edited: complete, changed: complete },
+    });
+    const role = selection(source);
+    const { paths } = success(
+      inspectScript({
+        name: "job",
+        handle: { path: "/sample/job" },
+        programs: new Map(),
+        actors: new Map([
+          ["left", role],
+          [alias, role],
+        ]),
+        source: `use @left
+use @${alias}
+outputs finished {}
+@left: edited -> @left.edit { notes: commit } max ${size} then -> ordinary
+@left: edited -> finished!
+@left: changed -> @left.edit { notes: commit } max ${size} then -> ordinary
+@left: changed -> finished!
+@${alias}: edited -> @left.edit { notes: commit } max ${size} then -> ordinary`,
+      }),
+    );
+    for (const id of [1, 2]) {
+      const bindings = new Map([
+        ["left", actor(1)],
+        [alias, actor(id)],
+      ]);
+      for (let remaining = 0; remaining <= size; remaining++) {
+        const counts = [{ path: [], line: 4, remaining }];
+        const other = new Map([
+          ["left", actor(3)],
+          [alias, actor(id + 2)],
+        ]);
+        const rounds = 1 + (id === 1 ? Math.min(1, remaining) : remaining);
+        expect(success(checkPaths(paths, { bindings, counts })).worstCase).toEqual({
+          _tag: "known",
+          rounds,
+        });
+        for (const actors of [bindings, other]) {
+          const existing = [{ paths, bindings: actors, counts }];
+          expect(success(checkPaths(paths, { bindings, counts, existing })).worstCase).toEqual({
+            _tag: "known",
+            rounds: rounds * 2,
+          });
+        }
+      }
+    }
+  },
+  checks,
+);
+
+it.prop(
+  "F6 a final source need not end its owner before another last turn",
+  { size: count },
+  ({ size }) => {
+    const once = Program.make("once", {
+      ...blank,
+      events: { edited: complete.annotate({ final: true }) },
+    });
+    const checked = success(
+      inspect(
+        `from . use editor, once
+outputs finished {}
+once as first
+editor as left
+editor as right
+@first: edited -> @left.edit { notes: commit } max ${size} then -> ordinary
+@left: edited -> @left.edit { notes: commit } max ${size} then -> ordinary
+@left: edited -> finished!
+@right: edited -> @right.edit { notes: commit } max ${size} then -> ordinary
+@right: edited -> finished!`,
+        [selection(editor), selection(once)],
+      ),
+    );
+    expect(checked.worstCase).toEqual({ _tag: "known", rounds: 2 });
+  },
+  checks,
+);
