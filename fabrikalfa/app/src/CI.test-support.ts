@@ -84,10 +84,14 @@ const mounted = Effect.fnUntraced(function* (
       ),
     );
     const alternate = Sender.cases.command.make({ key: opener.key, actsFor: human });
-    yield* ledger.append("fixture", EntryId.make("opener"), { type: "opener", body: alternate });
     const stamp = yield* LedgerMiddleware.stamp(Identity.Stamp).pipe(
       Effect.provide(Identity.stamp),
       Effect.provideService(Identity.Senders, Effect.succeed([checked])),
+    );
+    yield* ledger.append(
+      "fixture",
+      EntryId.make("opener"),
+      stamp({ type: "opener", body: alternate }),
     );
     for (const [index, body] of pack.changes.entries())
       yield* ledger.append(
