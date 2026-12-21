@@ -1,0 +1,19 @@
+// The startup write and every subsequent fix have the same path to a push.
+from . use edit, verify, push
+
+args   --ticket edit.ticket
+       --by edit.by
+       --reviewMaxAge push.reviewMaxAge
+inputs write editor.write
+       fix editor.fix
+
+edit --ticket $ticket --by $by as editor
+verify as verifier
+push --reviewMaxAge $reviewMaxAge as publisher
+
+@editor: edited     -> @verifier.check
+@editor: stuck      -> stuck
+@verifier: verified -> @publisher.submit
+@verifier: failed   -> stuck
+@publisher: pushed  -> pushed
+@publisher: stuck   -> stuck

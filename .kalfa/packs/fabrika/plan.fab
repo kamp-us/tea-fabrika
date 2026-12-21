@@ -1,0 +1,17 @@
+from ./work use pickup, plan_work
+
+args    --ticket pickup.ticket
+        --by plan_work.by
+inputs  answer planner.answer
+outputs ready { plan }
+        stopped {}
+
+pickup --ticket $ticket as job
+plan_work --ticket $ticket --by $by as planner
+
+@job: held           -> @planner.check
+@job: blocked        -> stopped!
+@planner: needs_plan -> @planner.prepare max 1 then -> stopped!
+@planner: asks       -> ? -> @planner.answer
+@planner: ready      -> ready!
+@planner: blocked    -> stopped!

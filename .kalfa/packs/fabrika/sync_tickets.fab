@@ -1,0 +1,11 @@
+from ./tickets use pending_updates, sync_log, check_answer
+use @provider
+
+pending_updates as updates
+sync_log as log
+check_answer as answers
+
+@updates: pending -> @provider.apply
+@provider: synced -> @log.confirm
+@provider: failed -> @log.record_failure
+@provider: answer -> @answers.check
