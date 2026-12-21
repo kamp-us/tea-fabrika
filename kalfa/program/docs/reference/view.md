@@ -128,6 +128,8 @@ to the program's own type.
 | `InboxAdmission`       | `Context.Service` keyed `@kalfa/program/view/InboxAdmission`               | A `LedgerAdmission` that checks every append to `inbox/<process name>`.          |
 
 - Every other stream passes.
+- **Entry ids starting with `timer:` are refused.** An inbox entry keeps its id on delivery. The process reserves
+  `timer:<ref>` for its own timers.
 - **The name's program** is the newest `started` fact on `processes/<process name>`. A name with none is refused, and so
   is a program the list does not hold. Liveness is not checked: a name that ended keeps its newest program.
 - **The body** must decode with that program's inputs codec, the JSON form the journal saves messages in. A program
