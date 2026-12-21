@@ -16,7 +16,7 @@ import { ProgramVersion } from "@kalfa/os/version";
 import { Process } from "@kalfa/program";
 import { Equal, Option, Redacted, Result, Schema } from "effect";
 
-import { applyCriterion, changes, open, outcomes } from "./Criteria.ts";
+import { applyCriterion, changes, open, outcomes, statusOf } from "./Criteria.ts";
 
 export const strict = { onExcessProperty: "error" } as const;
 export class TicketFailure extends Schema.TaggedError<TicketFailure>()("TicketFailure", {
@@ -70,7 +70,9 @@ const Landing = Schema.TaggedUnion({
 });
 const Saved = Schema.Struct({
   ...Checked.fields,
-  ...numbers,
+  ticket: Positive,
+  revision: Schema.Natural,
+  starter: Schema.optionalKey(Contributor),
   mutation: Mutation,
   result: Schema.TaggedUnion({
     ...outcomes,
@@ -79,6 +81,7 @@ const Saved = Schema.Struct({
     assigned: { ...numbers, assignee: Person },
     unassigned: numbers,
     changed: numbers,
+    rejected: { why: Schema.NonEmptyString },
     landing: { answer: Landing },
   }),
   pending: Schema.optionalKey(Schema.TaggedUnion({ create: effect, update: effect })),
@@ -118,7 +121,7 @@ export function ticketOf(history: History, mutation: Mutation) {
 
 function assignment(
   current: Brief,
-  checked: Checked,
+  starter: typeof Contributor.Type | undefined,
   mutation: Extract<Mutation, { _tag: "assign" | "unassign" | "if_empty" }>,
 ): { brief: Brief; result: Saved["result"] } {
   const { ticket, revision, assignee, assignmentVersion } = current;
@@ -132,7 +135,7 @@ function assignment(
       return { brief: current, result: landing({ _tag: "failed", why: "Assignment changed" }) };
   } else if (!same) return { brief: current, result: { _tag: "changed", ticket, revision } };
   const next = Mutation.guards.if_empty(mutation)
-    ? checked.senders[0]
+    ? starter!
     : Mutation.guards.assign(mutation)
       ? mutation.assignee
       : undefined;
@@ -143,7 +146,8 @@ function assignment(
         ...rest,
         revision: revision + 1,
         assignmentVersion: assignmentVersion + 1,
-        ...(next ? { assignee: next, status: "in_progress" } : { status: "triage" }),
+        status: statusOf(current.criteria, next),
+        ...(next ? { assignee: next } : {}),
       };
   const numbers = { ticket, revision: brief.revision };
   const result: Saved["result"] = Mutation.guards.if_empty(mutation)
@@ -155,7 +159,13 @@ function assignment(
 }
 
 /** Recompute both the saved reply and the work still owed, including decisions without an edit. */
-export function decide(history: History, checked: Checked, mutation: Mutation) {
+export function decide(
+  history: History,
+  checked: Checked,
+  mutation: Mutation,
+  starter?: typeof Contributor.Type,
+) {
+  if (Mutation.guards.if_empty(mutation) !== !!starter) return;
   const ticket = ticketOf(history, mutation);
   const current = history.tickets.get(ticket);
   const previous = current?.brief.revision ?? 0;
@@ -165,7 +175,21 @@ export function decide(history: History, checked: Checked, mutation: Mutation) {
   if (Mutation.guards.file(mutation)) {
     next = { brief: initial(ticket, mutation.contents), result: { _tag: "filed", ...numbers } };
   } else {
-    if (!current) return;
+    if (!current) {
+      if (!Mutation.isAnyOf(["assign", "unassign", "if_empty"])(mutation)) return;
+      const why = "No local ticket";
+      const saved: Saved = {
+        ...checked,
+        ...(starter ? { starter } : {}),
+        ticket,
+        mutation,
+        revision: 0,
+        result: Mutation.guards.if_empty(mutation)
+          ? { _tag: "landing", answer: { _tag: "failed", why } }
+          : { _tag: "rejected", why },
+      };
+      return { saved, ticket: undefined };
+    }
     if (Mutation.guards.recordPlan(mutation)) {
       if (previous !== mutation.expected) return;
       next = {
@@ -181,8 +205,11 @@ export function decide(history: History, checked: Checked, mutation: Mutation) {
         Mutation.guards.if_empty(mutation) &&
         !Equal.equals(history.revisions.get(ticket)?.get(mutation.brief.revision), mutation.brief)
       )
-        return;
-      next = assignment(current.brief, checked, mutation);
+        next = {
+          brief: current.brief,
+          result: { _tag: "landing", answer: { _tag: "failed", why: "Invalid ticket brief" } },
+        };
+      else next = assignment(current.brief, starter, mutation);
     } else {
       if (Mutation.guards.add(mutation) && previous !== mutation.expected) return;
       const edited = applyCriterion(current.brief, checked, mutation);
@@ -198,6 +225,7 @@ export function decide(history: History, checked: Checked, mutation: Mutation) {
   } as const;
   const saved: Saved = {
     ...checked,
+    ...(starter ? { starter } : {}),
     mutation,
     ticket,
     revision,
@@ -225,6 +253,7 @@ export function historyOf(
       revision: _revision,
       result: _result,
       pending: _pending,
+      starter,
       ...checked
     } = decoded.success;
     if (
@@ -235,15 +264,16 @@ export function historyOf(
       receipts.has(row.id)
     )
       return Result.fail(unavailable());
-    const decision = decide({ tickets, receipts, revisions }, checked, mutation);
+    const decision = decide({ tickets, receipts, revisions }, checked, mutation, starter);
     if (!decision || !Equal.equals(decision.saved, decoded.success))
       return Result.fail(unavailable());
+    receipts.set(row.id, decision.saved);
+    if (!decision.ticket) continue;
     if (decision.saved.pending) {
       const prior = revisions.get(ticket) ?? new Map<number, Brief>();
       revisions.set(ticket, prior.set(decision.saved.revision, decision.ticket.brief));
     }
     tickets.set(ticket, decision.ticket);
-    receipts.set(row.id, decision.saved);
   }
   return Result.succeed({ tickets, receipts, revisions });
 }

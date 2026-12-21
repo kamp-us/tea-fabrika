@@ -113,30 +113,32 @@ function includes(target: SchemaAST.AST, source: SchemaAST.AST): boolean {
 }
 // Schema.brand keeps its underlying AST. Comparing just that AST would erase
 // the distinction between two branded items or lists.
-function hasBrand(value: unknown): boolean {
+function needsIdentity(value: unknown): boolean {
   if (!Schema.isSchema(value)) return false;
-  if ("schema" in value && ("identifier" in value || hasBrand(value.schema))) return true;
-  if ("value" in value && hasBrand(value.value)) return true;
+  // TupleWithRest can have the same AST as Array while hiding its own item brand.
+  if ("rest" in value) return true;
+  if ("schema" in value && ("identifier" in value || needsIdentity(value.schema))) return true;
+  if ("value" in value && needsIdentity(value.value)) return true;
   if (
     "fields" in value &&
     Predicate.isObject(value.fields) &&
-    Object.values(value.fields).some(hasBrand)
+    Object.values(value.fields).some(needsIdentity)
   )
     return true;
   if (
     "cases" in value &&
     Predicate.isObject(value.cases) &&
-    Object.values(value.cases).some(hasBrand)
+    Object.values(value.cases).some(needsIdentity)
   )
     return true;
-  if ("members" in value && Array.isArray(value.members) && value.members.some(hasBrand))
+  if ("members" in value && Array.isArray(value.members) && value.members.some(needsIdentity))
     return true;
-  return "elements" in value && Array.isArray(value.elements) && value.elements.some(hasBrand);
+  return "elements" in value && Array.isArray(value.elements) && value.elements.some(needsIdentity);
 }
 export const fits = (source: Field, target: Field) =>
   source === target ||
-  (!hasBrand(source) &&
-    !hasBrand(target) &&
+  (!needsIdentity(source) &&
+    !needsIdentity(target) &&
     includes(SchemaAST.toType(target.ast), SchemaAST.toType(source.ast)));
 const ended = Schema.Struct({ reason: Process.ExitReason });
 function destination(slots: readonly Slot[], step: Text, input: Text) {

@@ -133,7 +133,7 @@ export const ownerOf = (
           parent.process !== "root"
         )
           return yield* refuse();
-        return owner;
+        return { name: owner, room: { name, id, computer: origin.computer, room: origin.room } };
       }
       if (id === origin.recipient) {
         if (
@@ -165,7 +165,7 @@ function fold(tx: Transaction, project: ProjectId) {
   const decide = (take: Take, at = Infinity) =>
     Result.gen(function* () {
       const { origin, job, brief, work } = take;
-      const name = yield* ownerOf(tx, origin, job, brief, work, at);
+      const { name } = yield* ownerOf(tx, origin, job, brief, work, at);
       const key = { project, ticket: brief.ticket, work };
       const index = keyOf(key);
       const prior = slots.get(index);

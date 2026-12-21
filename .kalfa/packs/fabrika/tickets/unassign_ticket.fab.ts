@@ -5,6 +5,7 @@ const Positive = Program.PositiveInt;
 const Id = Schema.NonEmptyString;
 const Person = Schema.TaggedUnion({ human: { id: Id }, agent: { id: Id, owner: Id } });
 const delivery = { id: Program.DeliveryId, metadata: Program.Metadata };
+// Leave this delivery unconfirmed so the next life retries its original id.
 class Unavailable extends Schema.TaggedError<Unavailable>()("Unavailable", {}) {}
 const numbers = { ticket: Positive, revision: Positive };
 const field = {
@@ -51,7 +52,7 @@ export const implementation = Program.implement(declaration, {
           id,
           metadata,
         });
-        if (unassign.answer.guards.unavailable(result)) return yield* new Unavailable();
+        if (unassign.answer.guards.unavailable(result)) throw new Unavailable();
         yield* latest.set(result);
         yield* Result.match(result, {
           unassigned: ({ ticket, revision }) =>

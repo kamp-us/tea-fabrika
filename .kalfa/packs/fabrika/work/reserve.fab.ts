@@ -2,6 +2,7 @@ import { Program, State } from "@kalfa/program";
 
 const { Schema } = Program;
 const delivery = { id: Program.DeliveryId, metadata: Program.Metadata };
+// Leave this delivery unconfirmed so the next life retries its original id.
 class Unavailable extends Schema.TaggedError<Unavailable>()("Unavailable", {}) {}
 const Positive = Program.PositiveInt;
 const Words = Program.NonBlankString;
@@ -113,7 +114,7 @@ export const implementation = Program.implement(declaration, {
       Program.gen(function* () {
         const { id, metadata } = yield* Program.Step;
         const result = yield* (yield* Reserve).call({ args, brief, id, metadata });
-        if (reserve.answer.guards.unavailable(result)) return yield* new Unavailable();
+        if (reserve.answer.guards.unavailable(result)) throw new Unavailable();
         yield* latest.set(result);
         yield* Result.match(result, {
           held: ({ brief }) => Program.emit(declaration, "held", { brief }),

@@ -8,7 +8,7 @@ import { unassign, UnassignTicket } from "@kalfa/fabrika/tickets/unassign_ticket
 import { reserve, Reserve } from "@kalfa/fabrika/work/reserve";
 import { Sender } from "@kalfa/identity";
 import { Ledger, type LedgerAdmission, type Transaction } from "@kalfa/ledger";
-import { SendDoor, type TreeRefused } from "@kalfa/os";
+import { roomStarter, SendDoor, type TreeRefused } from "@kalfa/os";
 import { Array, Context, Effect, Equal, Redacted, Result, Schema } from "effect";
 
 import { edits } from "./Criteria.ts";
@@ -87,6 +87,11 @@ const accessFailure = (cause: TreeRefused) =>
 const failed = ({ reason }: TicketFailure) => ({ _tag: "failed", reason }) as const;
 const reject = (why: string) => ({ _tag: "rejected", why }) as const;
 
+const contributor = (sender: Sender): Checked["senders"][number] =>
+  Sender.guards.agent(sender)
+    ? { _tag: "agent", id: sender.id, owner: sender.actsFor }
+    : { _tag: "human", id: sender.actsFor };
+
 const authenticate = (tx: Transaction, door: SendDoor["Service"], binding: typeof Binding.Type) =>
   Result.gen(function* () {
     const who = yield* Result.mapError(door({ read: tx.read, head: tx.head }), accessFailure);
@@ -97,11 +102,7 @@ const authenticate = (tx: Transaction, door: SendDoor["Service"], binding: typeo
     )
       return yield* Result.fail(denied());
     yield* Result.mapError(who.gate.check(binding.room, "use"), accessFailure);
-    const senders = Array.map(who.senders, (sender): Checked["senders"][number] =>
-      Sender.guards.agent(sender)
-        ? { _tag: "agent", id: sender.id, owner: sender.actsFor }
-        : { _tag: "human", id: sender.actsFor },
-    );
+    const senders = Array.map(who.senders, contributor);
     const checked: Checked = { ...binding, senders };
     const allow = (action: "read" | "write", room?: string) =>
       Result.gen(function* () {
@@ -199,12 +200,20 @@ export function tracker() {
         const room = current?.room;
         if (Mutation.isAnyOf(["assign", "unassign", "if_empty"])(mutation))
           yield* allow("read", room);
-        if (Mutation.guards.if_empty(mutation))
-          yield* ownerOf(tx, checked, mutation.job, mutation.brief);
         yield* allow("write", room);
+        let starter: Checked["senders"][number] | undefined;
+        if (Mutation.guards.if_empty(mutation)) {
+          const owner = yield* ownerOf(tx, checked, mutation.job, mutation.brief);
+          starter = contributor(
+            yield* Result.mapError(
+              roomStarter(tx, owner.room, { name: owner.name, id: mutation.job.id }),
+              unavailable,
+            ),
+          );
+        }
         if (Mutation.guards.drop(mutation) && Sender.guards.agent(bound.senders[0]))
           return yield* Result.fail(denied());
-        const next = decide(state, checked, mutation);
+        const next = decide(state, checked, mutation, starter);
         if (!next) return reject("Ticket or criterion changed");
         if (Mutation.guards.meet(mutation)) {
           const line = current?.brief.criteria.find(({ id }) => id === mutation.criterion);
