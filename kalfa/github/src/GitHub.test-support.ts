@@ -231,7 +231,7 @@ export const checkCallCompletion = (
 // ---- an interruption, and what a span keeps of it
 
 /** A marker a caller puts on a cause with `Cause.annotate`: a span must never keep it. */
-export class Marker extends Context.Service<Marker, string>()("@kalfa/github/test/Marker") {}
+class Marker extends Context.Service<Marker, string>()("@kalfa/github/test/Marker") {}
 
 /**
  * A span that ended interrupted, and kept nothing of it: no events, a failure whose reasons are all interruptions, at least one,
@@ -279,7 +279,7 @@ export const interruptDraws = Arbitrary.all({
 });
 
 /** What one interruption draw makes. */
-export interface Interruptions {
+interface Interruptions {
   readonly marker: string;
   /** (t) Interruptions only, each with its drawn fiber id or none, every one annotated with the marker. */
   readonly only: Cause.Cause<never>;
