@@ -1,4 +1,4 @@
-import { readOrigin, type Sender } from "@kalfa/identity";
+import { ProjectId, readOrigin, type Sender } from "@kalfa/identity";
 import * as MembershipLedger from "@kalfa/identity/ledger";
 import { defaults, Ledger, type LedgerAdmission, LedgerMiddleware } from "@kalfa/ledger";
 import * as Memory from "@kalfa/ledger/memory";
@@ -8,6 +8,12 @@ import { admissions } from "@kalfa/program/view";
 import { type Array, Context, Effect, Layer, Option, Result, Schema } from "effect";
 
 const Writer = Schema.TaggedUnion({ runner: {}, client: {} });
+export const startup = "os/startup";
+const ProjectStamp = Schema.TaggedStruct("project", {
+  project: ProjectId,
+  program: Schema.Literal("root"),
+});
+const isProject = Schema.decodeUnknownOption(ProjectStamp, { onExcessProperty: "error" });
 const isDown = Schema.is(Process.Down);
 const readWriter = Schema.decodeUnknownOption(Writer, { onExcessProperty: "error" });
 
@@ -15,6 +21,18 @@ export const writer = (
   { stream, body, metadata, type }: LedgerAdmission.Incoming,
   down: boolean,
 ): Result.Result<void, string> => {
+  const internal =
+    stream === startup || stream === startup + "/etc" || stream === startup + "/deploy";
+  if (
+    Option.isSome(isProject(metadata.identity)) &&
+    Option.exists(readWriter(metadata.writer), Writer.guards.runner) &&
+    (internal ||
+      stream.startsWith("processes/") ||
+      stream.startsWith("outputs/") ||
+      stream.startsWith("supervisor/"))
+  )
+    return Result.void;
+  if (internal) return Result.fail("only the project runner may record startup");
   const inbox = stream.startsWith("inbox/");
   if (
     !inbox &&
@@ -87,4 +105,25 @@ export const stamped = Effect.fnUntraced(function* (
     runner: yield* bind(Writer.cases.runner.make({})),
     client: yield* bind(Writer.cases.client.make({})),
   };
+});
+
+export const projectWriter = Effect.fnUntraced(function* (
+  raw: Ledger["Service"],
+  project: ProjectId,
+) {
+  const identity = ProjectStamp.make({ project, program: "root" });
+  const path = LedgerMiddleware.wrap(Stamp, MembershipLedger.Stamp).pipe(
+    Layer.provide(
+      Layer.merge(
+        LedgerMiddleware.layer(
+          Stamp,
+          Effect.succeed(() => Option.some(Writer.cases.runner.make({}))),
+        ),
+        Layer.succeed(MembershipLedger.Stamp, {
+          fill: Effect.succeed(() => Option.some(identity)),
+        }),
+      ),
+    ),
+  );
+  return Context.get(yield* Layer.build(path).pipe(Effect.provideService(Ledger, raw)), Ledger);
 });

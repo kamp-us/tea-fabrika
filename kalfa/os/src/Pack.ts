@@ -32,6 +32,7 @@ interface Loaded {
   readonly name: string;
   readonly version: ProgramVersion;
   readonly program: Program.Plain;
+  readonly supervise: (options: Program.SuperviseOptions<never>) => Program.Any;
   readonly declaration: Program.Declaration;
   readonly implementation: unknown;
 }
@@ -52,6 +53,10 @@ export type Checked = { readonly path: string; readonly version: ProgramVersion 
   | { readonly detail: Script; readonly load?: never }
   | { readonly detail: Native; readonly load: Effect.Effect<Loaded, PackRefused> }
 );
+
+// Keep the trusted installation separate from the human reader's public mount.
+const installations = new WeakMap<object, ReadonlyMap<string, ReadonlyMap<string, Checked>>>();
+export const installed = (pack: ReturnType<typeof mount>) => installations.get(pack);
 
 export function mount(
   changes: ReadonlyArray<typeof TreeChange.cases.added.Type>,
@@ -113,5 +118,7 @@ export function mount(
     yield* Effect.asVoid(check);
     return loaded;
   });
-  return { changes, inspect, imports, resolve };
+  const pack = { changes, inspect, imports, resolve };
+  installations.set(pack, rooms);
+  return pack;
 }
