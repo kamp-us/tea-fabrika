@@ -371,6 +371,18 @@ export const waitedLive = <A, E>(
     };
   });
 
+/** Runs `program` over a `GitHub` Layer of the law's own, driven, with every span it made. The Layer records its own sends. */
+export const waitedService = <A, E>(
+  program: Effect.Effect<A, E, GitHub.GitHub>,
+  service: Layer.Layer<GitHub.GitHub>,
+): Effect.Effect<Driven<A, E> & { readonly spans: ReadonlyArray<Tracer.Span> }> =>
+  Effect.gen(function* () {
+    const { tracer, spans } = yield* recording;
+    const run = yield* drive(program.pipe(Effect.provide(service), Effect.withTracer(tracer)));
+
+    return { ...run, spans };
+  });
+
 /** Runs `program` over the fake of these answers, driven, with when each request was asked and what it was. */
 export const waitedFake = <A, E>(
   program: Effect.Effect<A, E, GitHub.GitHub>,
