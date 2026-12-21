@@ -1,21 +1,20 @@
+import { field, assign, AssignTicket } from "@kalfa/fabrika/tickets/assign_ticket";
 import { contents, file, FileTicket } from "@kalfa/fabrika/tickets/file_ticket";
-import { read, ReadTicket } from "@kalfa/fabrika/tickets/read_ticket";
+import { Person, brief, read, ReadTicket } from "@kalfa/fabrika/tickets/read_ticket";
+import { unassign, UnassignTicket } from "@kalfa/fabrika/tickets/unassign_ticket";
+import { reserve, Reserve } from "@kalfa/fabrika/work/reserve";
 import { Sender } from "@kalfa/identity";
-import {
-  Entry,
-  Ledger,
-  type LedgerAdmission,
-  Position,
-  Revision,
-  type Transaction,
-} from "@kalfa/ledger";
+import { Ledger, type LedgerAdmission, type Transaction } from "@kalfa/ledger";
 import { SendDoor, type TreeRefused } from "@kalfa/os";
-import { Array, Context, Effect, Equal, Option, Redacted, Result, Schema } from "effect";
+import { Array, Context, Effect, Equal, Redacted, Result, Schema } from "effect";
 
+import { ownerOf, reservations } from "./Reservations.ts";
 import {
   type Checked,
   decide,
-  historyOf,
+  history,
+  Job,
+  ticketOf,
   idOf,
   Mutation,
   Scope,
@@ -31,7 +30,23 @@ export class TicketAdmission extends Context.Service<
 >()("@kampus/fabrikalfa/TicketAdmission") {}
 
 const Binding = Schema.Struct({ ...Scope.fields, senders: Schema.NonEmptyArray(Sender) });
+const Assignment = Schema.TaggedUnion({
+  assign: { ...field, assignee: Person },
+  if_empty: { brief },
+});
 const Activation = Schema.TaggedUnion({
+  assign_ticket: {
+    ...Binding.fields,
+    change: Assignment,
+    job: Schema.optionalKey(Job),
+  },
+  unassign_ticket: { ...Binding.fields, change: unassign.input.fields.change },
+  reserve: {
+    ...Binding.fields,
+    args: reserve.input.fields.args,
+    brief,
+    job: Job,
+  },
   file_ticket: { ...Binding.fields, args: file.input.fields.args },
   read_ticket: { ...Binding.fields, args: read.input.fields.args },
 });
@@ -43,34 +58,6 @@ const accessFailure = (cause: TreeRefused) =>
   cause.reason === "unavailable" ? unavailable(cause) : denied(cause);
 const failed = ({ reason }: TicketFailure) => ({ _tag: "failed", reason }) as const;
 const reject = (why: string) => ({ _tag: "rejected", why }) as const;
-
-function history(tx: Transaction, bound: typeof Binding.Type) {
-  const name = stream(bound.project);
-  const head = tx.head(name);
-  const entries: Entry[] = [];
-  let after = Revision.make(0);
-  let position = Position.make(0);
-  for (;;) {
-    const page = tx.read(name, after);
-    for (const row of page.entries) {
-      if (
-        !Schema.is(Entry)(row) ||
-        row.stream !== name ||
-        row.revision !== after + 1 ||
-        row.position <= position
-      )
-        return Result.fail(unavailable());
-      entries.push(row);
-      after = row.revision;
-      position = row.position;
-    }
-    if (Option.isNone(page.next)) break;
-    if (!page.entries.length || page.next.value !== after || after >= head.revision)
-      return Result.fail(unavailable());
-  }
-  if (head.revision !== after || head.position !== position) return Result.fail(unavailable());
-  return historyOf(bound.project, bound.computer, entries);
-}
 
 const authenticate = (tx: Transaction, door: SendDoor["Service"], binding: typeof Binding.Type) =>
   Result.gen(function* () {
@@ -91,8 +78,10 @@ const authenticate = (tx: Transaction, door: SendDoor["Service"], binding: typeo
     const allow = (action: "read" | "write", room?: string) =>
       Result.gen(function* () {
         yield* Result.mapError(who.gate.check(binding.room, action), accessFailure);
-        if (room && room !== binding.room)
+        if (room && room !== binding.room) {
+          yield* Result.mapError(who.gate.check(room, "use"), accessFailure);
           yield* Result.mapError(who.gate.check(room, action), accessFailure);
+        }
       });
     return { checked, allow };
   });
@@ -121,12 +110,34 @@ export function tracker() {
   let authorized: LedgerAdmission.Incoming | undefined;
   const admission = TicketAdmission.of({
     admit: (entry) => {
-      if (!entry.stream.startsWith("tracker/")) return Result.void;
+      if (!entry.stream.startsWith("tracker/") && !entry.stream.startsWith("reservations/"))
+        return Result.void;
       if (!Equal.equals(authorized, entry)) return Result.fail("No checked ticket change");
       authorized = undefined;
       return Result.void;
     },
   });
+
+  const append = (tx: Transaction, entry: LedgerAdmission.Incoming) => {
+    authorized = entry;
+    try {
+      const saved = Result.mapError(
+        tx.append(entry.stream, entry.id, {
+          body: entry.body,
+          type: entry.type,
+          metadata: entry.metadata,
+        }),
+        unavailable,
+      );
+      if (Result.isFailure(saved)) return Result.fail(saved.failure);
+      // Roll back if the Ledger was opened without this installation's admission.
+      if (authorized) throw unavailable();
+      return Result.void;
+    } finally {
+      authorized = undefined;
+    }
+  };
+  const { current, release, take } = reservations(append);
 
   const change = (
     run: Effect.Success<typeof session>,
@@ -143,6 +154,8 @@ export function tracker() {
           if (
             !Equal.equals(saved.senders, checked.senders) ||
             saved.room !== checked.room ||
+            saved.writer !== checked.writer ||
+            saved.sentAt !== checked.sentAt ||
             saved.recipient !== checked.recipient
           )
             return yield* Result.fail(denied());
@@ -153,22 +166,21 @@ export function tracker() {
             return reject("Request changed");
           return saved.result;
         }
-        const room = Mutation.guards.recordPlan(mutation)
-          ? state.tickets.get(mutation.ticket)?.room
-          : undefined;
+        const room = state.tickets.get(ticketOf(state, mutation))?.room;
+        if (Mutation.isAnyOf(["assign", "unassign", "if_empty"])(mutation))
+          yield* allow("read", room);
+        if (Mutation.guards.if_empty(mutation))
+          yield* ownerOf(tx, checked, mutation.job, mutation.brief);
         yield* allow("write", room);
         const next = decide(state, checked, mutation);
         if (!next) return reject("Ticket revision changed");
-        const name = stream(bound.project);
-        const entry = { type: mutation._tag, body: next.saved, metadata: {} };
-        authorized = { stream: name, id, ...entry };
-        try {
-          yield* Result.mapError(tx.append(name, id, entry), unavailable);
-          // Roll back if the Ledger was opened without this installation's admission.
-          if (authorized) throw unavailable();
-        } finally {
-          authorized = undefined;
-        }
+        yield* append(tx, {
+          stream: stream(bound.project),
+          id,
+          type: mutation._tag,
+          body: next.saved,
+          metadata: {},
+        });
         return next.saved.result;
       }),
     );
@@ -194,11 +206,17 @@ export function tracker() {
       Activation,
       strict,
     )(origin).pipe(Effect.mapError(invalid));
-    const { _tag: operation, args, ...bound } = activation;
+    const operation = activation._tag;
+    const bound = Schema.decodeUnknownSync(Binding)(activation);
+    const payload = Activation.guards.reserve(activation)
+      ? { args: activation.args, brief: activation.brief }
+      : "change" in activation
+        ? { change: activation.change }
+        : { args: activation.args };
     const run = yield* session;
     const { senders, ...scope } = bound;
     const expected = {
-      args,
+      ...payload,
       id: idOf(scope.request),
       metadata: { identity: { _tag: "stamped", senders }, tickets: { ...scope, operation } },
     };
@@ -238,7 +256,70 @@ export function tracker() {
         ).pipe(Effect.catchTag("TicketFailure", (error) => Effect.succeed(failed(error))));
       },
     });
-    return { filing, reading };
+    const unknown = { _tag: "unavailable" } as const;
+    const refused = { _tag: "failed", why: "Request refused" } as const;
+    const assigning = AssignTicket.of({
+      contract: assign,
+      call: (input) => {
+        const landing = assign.input.fields.change.guards.if_empty(input.change);
+        const refusal = landing
+          ? ({ _tag: "landing", answer: refused } as const)
+          : reject("Request refused");
+        if (!Activation.guards.assign_ticket(activation) || !Equal.equals(input, expected))
+          return Effect.succeed(refusal);
+        const { job, change: edit } = activation;
+        if (landing !== !!job) return Effect.succeed(refusal);
+        const mutation = Assignment.guards.if_empty(edit) ? { ...edit, job: job! } : edit;
+        return change(run, bound, mutation).pipe(
+          Effect.map((answer) =>
+            Schema.is(assign.answer)(answer) && assign.answer.guards.landing(answer) === landing
+              ? answer
+              : refusal,
+          ),
+          Effect.catchTag("TicketFailure", (error) =>
+            Effect.succeed(error.reason === "unavailable" ? unknown : refusal),
+          ),
+        );
+      },
+    });
+    const unassigning = UnassignTicket.of({
+      contract: unassign,
+      call: (input) => {
+        const refusal = reject("Request refused");
+        if (!Activation.guards.unassign_ticket(activation) || !Equal.equals(input, expected))
+          return Effect.succeed(refusal);
+        return change(run, bound, activation.change).pipe(
+          Effect.map((answer) => (Schema.is(unassign.answer)(answer) ? answer : refusal)),
+          Effect.catchTag("TicketFailure", (error) =>
+            Effect.succeed(error.reason === "unavailable" ? unknown : refusal),
+          ),
+        );
+      },
+    });
+    const reserving = Reserve.of({
+      contract: reserve,
+      call: (input) => {
+        if (!Activation.guards.reserve(activation) || !Equal.equals(input, expected))
+          return Effect.succeed(refused);
+        return run(bound, (tx, { checked, allow }) =>
+          take(
+            tx,
+            {
+              origin: checked,
+              job: activation.job,
+              brief: activation.brief,
+              work: activation.args.work,
+            },
+            allow,
+          ),
+        ).pipe(
+          Effect.catchTag("TicketFailure", (error) =>
+            Effect.succeed(error.reason === "unavailable" ? unknown : refused),
+          ),
+        );
+      },
+    });
+    return { filing, reading, assigning, unassigning, reserving };
   });
-  return { admission, bind, recordPlan };
+  return { admission, bind, recordPlan, current, release };
 }

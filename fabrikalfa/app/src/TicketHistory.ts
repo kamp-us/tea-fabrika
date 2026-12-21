@@ -1,11 +1,20 @@
+import { field, numbers } from "@kalfa/fabrika/tickets/assign_ticket";
 import { contents } from "@kalfa/fabrika/tickets/file_ticket";
-import { brief, plan } from "@kalfa/fabrika/tickets/read_ticket";
+import { brief, plan, Person, Positive } from "@kalfa/fabrika/tickets/read_ticket";
 import { AgentId, HumanId, ProjectId } from "@kalfa/identity";
-import { child, Entry, EntryId, EntryName } from "@kalfa/ledger";
+import {
+  child,
+  Entry,
+  EntryId,
+  EntryName,
+  Position,
+  Revision,
+  type Transaction,
+} from "@kalfa/ledger";
 import { TreeRefused } from "@kalfa/os";
 import { ProgramVersion } from "@kalfa/os/version";
 import { Process } from "@kalfa/program";
-import { Equal, Redacted, Result, Schema } from "effect";
+import { Equal, Option, Redacted, Result, Schema } from "effect";
 
 export const strict = { onExcessProperty: "error" } as const;
 export class TicketFailure extends Schema.TaggedError<TicketFailure>()("TicketFailure", {
@@ -27,24 +36,48 @@ const Contributor = Schema.TaggedUnion({
   human: { id: HumanId },
   agent: { id: AgentId, owner: HumanId },
 });
-const Checked = Schema.Struct({ ...Scope.fields, senders: Schema.NonEmptyArray(Contributor) });
+export const Checked = Schema.Struct({
+  ...Scope.fields,
+  senders: Schema.NonEmptyArray(Contributor),
+});
 export type Checked = typeof Checked.Type;
 export const stream = (project: ProjectId) => "tracker/" + project;
 export const idOf = ({ issuer, local }: Checked["request"]) => child(EntryName.make(issuer), local);
-const Positive = Schema.Int.check(Schema.isGreaterThan(0));
+export const Job = Schema.Struct({
+  id: Process.Id,
+  step: Process.Name,
+  project: ProjectId,
+  ticket: Positive,
+  revision: Positive,
+});
 export const Mutation = Schema.TaggedUnion({
+  assign: { ...field, assignee: Person },
+  unassign: field,
+  if_empty: { brief, job: Job },
   file: { expected: Schema.Literal(0), contents: Schema.toType(contents) },
   recordPlan: { ticket: Positive, expected: Positive, plan },
 });
 type Mutation = typeof Mutation.Type;
-const numbers = { ticket: Positive, revision: Positive };
+
 const effect = { ...numbers, request: EntryId };
+const Landing = Schema.TaggedUnion({
+  assigned: { brief },
+  kept: { brief },
+  failed: { why: Schema.NonEmptyString },
+});
 const Saved = Schema.Struct({
   ...Checked.fields,
   ...numbers,
   mutation: Mutation,
-  result: Schema.TaggedUnion({ filed: numbers, recorded: numbers }),
-  pending: Schema.TaggedUnion({ create: effect, update: effect }),
+  result: Schema.TaggedUnion({
+    filed: numbers,
+    recorded: numbers,
+    assigned: { ...numbers, assignee: Person },
+    unassigned: numbers,
+    changed: numbers,
+    landing: { answer: Landing },
+  }),
+  pending: Schema.optionalKey(Schema.TaggedUnion({ create: effect, update: effect })),
 });
 type Saved = typeof Saved.Type;
 const decode = Schema.decodeUnknownResult(Saved, strict);
@@ -54,6 +87,7 @@ interface Ticket {
   readonly brief: Brief;
 }
 interface History {
+  readonly revisions: ReadonlyMap<number, ReadonlyMap<number, Brief>>;
   readonly tickets: ReadonlyMap<number, Ticket>;
   readonly receipts: ReadonlyMap<EntryId, Saved>;
 }
@@ -80,40 +114,93 @@ function initial(ticket: number, value: typeof contents.Type): Brief {
   };
 }
 
-/** The obligation references these immutable contents by request, even after a later plan. */
+export function ticketOf(history: History, mutation: Mutation) {
+  if (Mutation.guards.file(mutation)) return history.tickets.size + 1;
+  return Mutation.guards.if_empty(mutation) ? mutation.brief.ticket : mutation.ticket;
+}
+
+function assignment(
+  current: Brief,
+  checked: Checked,
+  mutation: Exclude<Mutation, { _tag: "file" | "recordPlan" }>,
+): { brief: Brief; result: Saved["result"] } {
+  const { ticket, revision, assignee, assignmentVersion } = current;
+  const expected = Mutation.guards.if_empty(mutation) ? mutation.brief : mutation.expected;
+  const same =
+    expected.assignmentVersion === assignmentVersion && Equal.equals(expected.assignee, assignee);
+  const landing = (answer: typeof Landing.Type) => ({ _tag: "landing", answer }) as const;
+  if (Mutation.guards.if_empty(mutation)) {
+    if (assignee) return { brief: current, result: landing({ _tag: "kept", brief: current }) };
+    if (!same)
+      return { brief: current, result: landing({ _tag: "failed", why: "Assignment changed" }) };
+  } else if (!same) return { brief: current, result: { _tag: "changed", ticket, revision } };
+  const next = Mutation.guards.if_empty(mutation)
+    ? checked.senders[0]
+    : Mutation.guards.assign(mutation)
+      ? mutation.assignee
+      : undefined;
+  const { assignee: _previous, ...rest } = current;
+  const brief: Brief = Equal.equals(next, assignee)
+    ? current
+    : {
+        ...rest,
+        revision: revision + 1,
+        assignmentVersion: assignmentVersion + 1,
+        ...(next ? { assignee: next, status: "in_progress" } : { status: "triage" }),
+      };
+  const numbers = { ticket, revision: brief.revision };
+  const result: Saved["result"] = Mutation.guards.if_empty(mutation)
+    ? landing({ _tag: "assigned", brief })
+    : next
+      ? { _tag: "assigned", ...numbers, assignee: next }
+      : { _tag: "unassigned", ...numbers };
+  return { brief, result };
+}
+
+/** Recompute both the saved reply and the work still owed, including decisions without an edit. */
 export function decide(history: History, checked: Checked, mutation: Mutation) {
-  const ticket = Mutation.match(mutation, {
-    file: () => history.tickets.size + 1,
-    recordPlan: ({ ticket }) => ticket,
-  });
+  const ticket = ticketOf(history, mutation);
   const current = history.tickets.get(ticket);
-  if ((current?.brief.revision ?? 0) !== mutation.expected) return;
-  const revision = mutation.expected + 1;
-  const numbers = { ticket, revision };
-  const effect = { ...numbers, request: idOf(checked.request) };
+  const previous = current?.brief.revision ?? 0;
+  const numbers = { ticket, revision: previous + 1 };
   const { project, request } = checked;
-  const next = Mutation.match(mutation, {
-    file: ({ contents }) => ({
-      brief: initial(ticket, contents),
-      result: Saved.fields.result.cases.filed.make(numbers),
-      pending: Saved.fields.pending.cases.create.make(effect),
-    }),
-    recordPlan: ({ plan, expected }) => ({
-      brief: {
-        ...current!.brief,
-        revision,
-        plan: { ...plan, project, ticket, accepted: expected, request },
-      },
-      result: Saved.fields.result.cases.recorded.make(numbers),
-      pending: Saved.fields.pending.cases.update.make(effect),
-    }),
-  });
+  let next: { brief: Brief; result: Saved["result"] };
+  if (Mutation.guards.file(mutation)) {
+    next = { brief: initial(ticket, mutation.contents), result: { _tag: "filed", ...numbers } };
+  } else {
+    if (!current) return;
+    if (Mutation.guards.recordPlan(mutation)) {
+      if (previous !== mutation.expected) return;
+      next = {
+        brief: {
+          ...current.brief,
+          ...numbers,
+          plan: { ...mutation.plan, project, ticket, accepted: previous, request },
+        },
+        result: { _tag: "recorded", ...numbers },
+      };
+    } else {
+      if (
+        Mutation.guards.if_empty(mutation) &&
+        !Equal.equals(history.revisions.get(ticket)?.get(mutation.brief.revision), mutation.brief)
+      )
+        return;
+      next = assignment(current.brief, checked, mutation);
+    }
+  }
+  const revision = next.brief.revision;
+  const pending = {
+    _tag: current ? "update" : "create",
+    ...numbers,
+    request: idOf(request),
+  } as const;
   const saved: Saved = {
     ...checked,
     mutation,
-    ...numbers,
+    ticket,
+    revision,
     result: next.result,
-    pending: next.pending,
+    ...(revision === previous ? {} : { pending }),
   };
   return { saved, ticket: { room: current?.room ?? checked.room, brief: next.brief } };
 }
@@ -125,6 +212,7 @@ export function historyOf(
   entries: readonly Entry[],
 ): Result.Result<History, TicketFailure> {
   const tickets = new Map<number, Ticket>();
+  const revisions = new Map<number, Map<number, Brief>>();
   const receipts = new Map<EntryId, Saved>();
   for (const row of entries) {
     const decoded = decode(row.body);
@@ -145,11 +233,47 @@ export function historyOf(
       receipts.has(row.id)
     )
       return Result.fail(unavailable());
-    const decision = decide({ tickets, receipts }, checked, mutation);
+    const decision = decide({ tickets, receipts, revisions }, checked, mutation);
     if (!decision || !Equal.equals(decision.saved, decoded.success))
       return Result.fail(unavailable());
+    if (decision.saved.pending) {
+      const prior = revisions.get(ticket) ?? new Map<number, Brief>();
+      revisions.set(ticket, prior.set(decision.saved.revision, decision.ticket.brief));
+    }
     tickets.set(ticket, decision.ticket);
     receipts.set(row.id, decision.saved);
   }
-  return Result.succeed({ tickets, receipts });
+  return Result.succeed({ tickets, receipts, revisions });
+}
+
+export function entriesOf(tx: Transaction, name: string) {
+  const head = tx.head(name);
+  const entries: Entry[] = [];
+  let after = Revision.make(0);
+  let position = Position.make(0);
+  for (;;) {
+    const page = tx.read(name, after);
+    for (const row of page.entries) {
+      if (
+        !Schema.is(Entry)(row) ||
+        row.stream !== name ||
+        row.revision !== after + 1 ||
+        row.position <= position
+      )
+        return Result.fail(unavailable());
+      entries.push(row);
+      after = row.revision;
+      position = row.position;
+    }
+    if (Option.isNone(page.next)) break;
+    if (!page.entries.length || page.next.value !== after || after >= head.revision)
+      return Result.fail(unavailable());
+  }
+  if (head.revision !== after || head.position !== position) return Result.fail(unavailable());
+  return Result.succeed(entries);
+}
+export function history(tx: Transaction, bound: Pick<Checked, "project" | "computer">) {
+  return Result.flatMap(entriesOf(tx, stream(bound.project)), (entries) =>
+    historyOf(bound.project, bound.computer, entries),
+  );
 }

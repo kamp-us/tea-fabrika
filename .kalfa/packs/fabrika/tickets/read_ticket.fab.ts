@@ -1,9 +1,9 @@
 import { Program, State } from "@kalfa/program";
 
 const { Schema } = Program;
-const Positive = Schema.Int.check(Schema.isGreaterThan(0));
+export const Positive = Program.PositiveInt;
 const Id = Schema.NonEmptyString;
-const Person = Schema.TaggedUnion({ human: { id: Id }, agent: { id: Id, owner: Id } });
+export const Person = Schema.TaggedUnion({ human: { id: Id }, agent: { id: Id, owner: Id } });
 const Link = Schema.TaggedUnion({
   parent: { ticket: Positive },
   child: { ticket: Positive },
@@ -22,7 +22,7 @@ const Criterion = Schema.Struct({
   evidence: Schema.Array(Schema.Struct({ kind: Id, reference: Id })),
 });
 const Part = Schema.Struct({
-  text: Schema.String.check(Schema.isPattern(/\S/u)),
+  text: Program.NonBlankString,
   publication: Schema.optionalKey(
     Schema.Struct({ id: Id, address: Id, createdAt: Schema.Int, updatedAt: Schema.Int }),
   ),
@@ -50,7 +50,7 @@ export const brief = Schema.Struct({
   body: Schema.String,
   bodyVersion: Positive,
   criteria: Schema.Array(Criterion),
-  status: Schema.Literal("triage"),
+  status: Schema.Literals(["triage", "in_progress"]),
   assignmentVersion: Positive,
   assignee: Schema.optionalKey(Person),
   links: Schema.Array(Link),

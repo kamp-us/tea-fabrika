@@ -6,6 +6,9 @@
   "type": "module",
   "exports": {
     ".": "./index.ts",
+    "./tickets/assign_ticket": "./tickets/assign_ticket.fab.ts",
+    "./tickets/unassign_ticket": "./tickets/unassign_ticket.fab.ts",
+    "./work/reserve": "./work/reserve.fab.ts",
     "./tickets/file_ticket": "./tickets/file_ticket.fab.ts",
     "./tickets/read_ticket": "./tickets/read_ticket.fab.ts"
   },
