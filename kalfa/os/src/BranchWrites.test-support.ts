@@ -120,7 +120,8 @@ export const lab = Effect.fnUntraced(function* (
   yield* projects.add("public", room, projects.name, "own");
   yield* projects.setup(room);
   yield* projects.grant(room, "user");
-  const { runner, client } = yield* stamped(Context.make(Ledger, ledger), senders);
+  // The runner records the decision under its own current identity, even for a revoked sender.
+  const { runner, client } = yield* stamped(Context.make(Ledger, ledger), [host]);
   const start = Effect.fnUntraced(function* (
     name = Process.Name.make("worker" + draw.word),
     selected = entry,

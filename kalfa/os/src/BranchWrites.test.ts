@@ -101,8 +101,13 @@ it.effect.prop(
     Effect.gen(function* () {
       const f = yield* lab(draw);
       const block = Effect.gen(function* () {
-        expect(yield* Effect.flip(f.run())).toMatchObject(denied);
-        expect((yield* f.rows).at(-1)?.body).toMatchObject({ sender: "denied", push: "skipped" });
+        const b = f.binding();
+        expect(yield* Effect.flip(f.run(f.ask, b))).toMatchObject(denied);
+        expect((yield* f.rows).at(-1)?.body).toMatchObject({
+          attempt: b.attempt,
+          sender: "denied",
+          push: "skipped",
+        });
       });
       yield* f.grant(f.room, "user", f.them, "Delete");
       yield* block;
