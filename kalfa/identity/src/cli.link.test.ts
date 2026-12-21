@@ -17,10 +17,11 @@ import {
   unknownSite,
 } from "./cli.link.test-support.ts";
 import { codes } from "./cli.ts";
+import type { Reason } from "./Errors.ts";
 import { Site } from "./Ids.ts";
 import { SEED } from "./Keys.test-support.ts";
 import {
-  deviceFailed,
+  deviceFailures,
   linkRunTexture,
   linkWorld,
   type LinkWorld,
@@ -30,6 +31,16 @@ import {
   startTaken,
 } from "./Link.test-support.ts";
 import { SITES } from "./Links.test-support.ts";
+
+/** The groups of link refusals the plan gives one hint each, by the reason the project refuses with. */
+const GROUPS: Partial<Record<Reason, string>> = {
+  SiteLinked: "site linked",
+  AccountKnown: "account known",
+  NotCreated: "not in the project",
+  UnknownKey: "not in the project",
+  KeyOut: "not in the project",
+  NotHuman: "not human",
+};
 
 const runs = (count: number) => ({ arbitrary: { runs: count, seed: SEED }, timeout: 120_000 });
 
@@ -151,6 +162,7 @@ it.effect.prop(
         readonly label: string;
         readonly one: CliCase;
         readonly code: string;
+        readonly group?: string | undefined;
       }> = [
         {
           label: "deny",
@@ -173,26 +185,30 @@ it.effect.prop(
           code: "site-unavailable",
         },
         ...startsBefore(world, site).flatMap((begin) =>
-          Option.isSome(begin.refused)
-            ? [
-                {
-                  label: `${begin.cls} ${begin.note}`,
-                  one: { start: begin, site, answers: [] },
-                  code: "link-refused",
-                },
-              ]
-            : [],
+          Option.match(begin.refused, {
+            onNone: () => [],
+            onSome: (reason) => [
+              {
+                label: `${begin.cls} ${begin.note}`,
+                one: { start: begin, site, answers: [] },
+                code: "link-refused",
+                group: GROUPS[reason],
+              },
+            ],
+          }),
         ),
         {
           label: "(d1)",
           one: { start: startTaken(world, site), site, answers: [held] },
           code: "link-refused",
+          group: GROUPS.AccountKnown,
         },
-        {
-          label: "(d3)",
-          one: { start: clear, site, answers: [held], device: deviceFailed },
+        ...deviceFailures.map((failure) => ({
+          label: `(d3) ${failure.reason}`,
+          one: { start: clear, site, answers: [held], device: failure },
           code: "device-unavailable",
-        },
+          group: `device ${failure.reason}`,
+        })),
         {
           label: "(d4)",
           one: { start: clear, site, answers: [held], membership: "submit" },
@@ -207,7 +223,11 @@ it.effect.prop(
       const declared = codes.map((each) => each.code);
       const hints = new Map<string, string>();
 
-      for (const { label, one, code } of cases) {
+      // Each group of refusals, and each way the device cannot sign, says what to do in a hint of its own: no hint is shared across groups. Checked as
+      // each report comes, so a shared hint fails at once.
+      const groupOf = new Map<string, string>();
+
+      for (const { label, one, code, group } of cases) {
         const ran = yield* runCli(one, ["link", site]);
 
         expect(Exit.isSuccess(ran.exit), `${label}: the run ends`).toBe(true);
@@ -216,9 +236,25 @@ it.effect.prop(
         ]);
         expect(declared, `${label}: its code is declared`).toContain(`identity/${code}`);
         expect(ran.added, `${label}: nothing kept`).toEqual([]);
-        hints.set(label, ran.reported[0]?.hint ?? "");
+
+        const hint = ran.reported[0]?.hint ?? "";
+
+        hints.set(label, hint);
+
+        if (group !== undefined) {
+          expect(groupOf.get(hint) ?? group, `${label}: its hint is no other group's`).toBe(group);
+          groupOf.set(hint, group);
+        }
       }
 
+      expect([...new Set(groupOf.values())].toSorted(), "every group is reached").toEqual([
+        "account known",
+        "device failed",
+        "device missing",
+        "not human",
+        "not in the project",
+        "site linked",
+      ]);
       expect(hints.get("deny"), "denied and expired each have their own hint").not.toBe(
         hints.get("expire"),
       );

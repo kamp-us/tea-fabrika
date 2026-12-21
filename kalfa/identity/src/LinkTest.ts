@@ -27,7 +27,7 @@ import {
   type Broken,
   brokenMembership,
   countingDevice,
-  deviceFailed,
+  deviceFailures,
   keptTexts,
   type LinkRun,
   linkRunTexture,
@@ -244,12 +244,12 @@ export const linkLaws = <R, E>(
         end: { _tag: "ChangeRefused", reason: "KeyOut" },
         asked: true,
       },
-      {
-        cls: "(d3)",
-        one: { start: clear, answers: [authorize], device: deviceFailed },
-        end: { _tag: "DeviceUnavailable", reason: "failed" },
+      ...deviceFailures.map((failure) => ({
+        cls: `(d3) ${failure.reason}`,
+        one: { start: clear, answers: [authorize], device: failure },
+        end: { _tag: "DeviceUnavailable", reason: failure.reason },
         asked: true,
-      },
+      })),
       {
         cls: "(d4)",
         one: { start: clear, answers: [authorize], membership: "submit" },
@@ -410,7 +410,7 @@ export const linkLaws = <R, E>(
 
     // LK5. Plant: `Effect.orDie` on the sign: (d3) dies in place of failing.
     it.effect.prop(
-      "LK5 the device's and the membership's failures are typed and pass through: (d3) fails DeviceUnavailable, (d4), a submit that fails, and (d5), a view that fails, fail IdentityUnavailable; nothing is kept",
+      "LK5 the device's and the membership's failures are typed and pass through: (d3), the device missing its key and its key store failing, fails DeviceUnavailable with reason missing and failed, (d4), a submit that fails, and (d5), a view that fails, fail IdentityUnavailable; nothing is kept",
       { drawn: linkRunTexture },
       ({ drawn }) =>
         Effect.gen(function* () {

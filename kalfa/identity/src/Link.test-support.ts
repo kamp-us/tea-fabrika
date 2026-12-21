@@ -169,8 +169,9 @@ export const countingDevice = (
     }),
   }));
 
-/** (d3): the device's key store did not sign. */
-export const deviceFailed = new DeviceUnavailable({ reason: "failed" });
+/** (d3): every way the device cannot sign: it holds no key of kind human (`missing`), or its key store did not sign (`failed`). */
+export const deviceFailures: ReadonlyArray<DeviceUnavailable> =
+  DeviceUnavailable.fields.reason.literals.map((reason) => new DeviceUnavailable({ reason }));
 
 /** (d4) and (d5): a membership log that could not answer. */
 const unavailable = (): IdentityUnavailable => IdentityUnavailable.badRow("a stand-in log");
