@@ -623,3 +623,47 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   depth,
 );
+
+it.effect.prop(
+  "J8 a finished follow requires its own prefix and no rows from a replacement",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw, [send, review, "stopped!"]);
+      const ask = reader(f);
+      const early = requests(f.to, "early");
+      const first = yield* ask(early.open);
+      const journal = (yield* f.rows).length;
+      yield* f.publish(0, "first", "c" + draw.word);
+      yield* f.submit("finish");
+      yield* released(f, f.to);
+      const q = requests(f.to);
+      const done = picture(yield* ask(q.open));
+      expect(done._tag).toBe("finished");
+      const inbox = "inbox/" + f.to.name;
+      const facts = ProcessLedger.streamOf(f.to.name);
+      const original = yield* read(f.ledger, inbox);
+      const claimed = (yield* read(f.ledger, facts)).length;
+      const replacement = yield* delayed(f, "replacement", f.to.name);
+      expect(replacement.id).not.toBe(f.to.id);
+      for (const key of ["new", "again"]) {
+        yield* f.run(f.p.submit(replacement, delivery(key), { _tag: "@wake" }));
+        yield* f.appliedAnswer(stream(replacement), key);
+      }
+      const later = (yield* read(f.ledger, inbox))[original.length]!;
+      const replay = reader(f, omit(later));
+      expect(yield* replay(q.open)).toEqual(done);
+      expect(yield* replay(q.next(done.through))).toEqual(done);
+      expect(yield* reader(f, omit((yield* read(f.ledger, facts))[claimed]!))(q.open)).toEqual(
+        done,
+      );
+      expect(yield* reader(f, omit((yield* f.rows)[journal]!))(early.open)).toEqual(first);
+      const inside = draw.order ? original[0]! : original.at(-1)!;
+      expect(yield* reader(f, omit(inside))(q.open)).toMatchObject({
+        _tag: "ended",
+        reason: "history",
+      });
+      expect(yield* ask(q.open)).toMatchObject({ _tag: "ended", reason: "history" });
+    }).pipe(Effect.scoped),
+  depth,
+);
