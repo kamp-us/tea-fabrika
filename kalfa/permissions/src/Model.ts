@@ -12,17 +12,17 @@ import {
   declareType,
   type Literal,
   remember,
-  type Rule,
+  type Expression,
   type Rules as RuleHelper,
 } from "./internal/declare.ts";
 import type { Holds, Relation } from "./Relation.ts";
 
 /**
- * What a rule's body is handed to build its rule from: `union`, which takes one name or more of the type's own relations and permissions.
+ * A rule's builders. Names are local. Links maps each relation to the names shared by all its subject types.
  *
  * @category models
  */
-export type Rules<Names extends string> = RuleHelper<Names>;
+export type Rules<Names extends string, Links extends object = Nothing> = RuleHelper<Names, Links>;
 
 /**
  * What a model has declared so far: each type's relations, by name, and the names of its permissions.
@@ -35,6 +35,26 @@ export type Types = {
 
 /** A model with nothing declared, and a type with no relations. */
 type Nothing = Record<never, never>;
+
+// Indexing by a union of subject types gives a union of records. Only names on every type survive keyof.
+type Names<T extends Types> = {
+  [K in keyof T]: Record<keyof T[K]["relations"] | T[K]["permissions"], true>;
+};
+
+type Links<T extends Types, R> = {
+  [L in keyof R]: R[L] extends Relation<infer S, Holds, string>
+    ? keyof Names<T>[S & keyof T] & string
+    : never;
+};
+
+type Body<
+  T extends Types,
+  N extends string,
+  R extends object,
+  P extends string,
+  Local extends string = (keyof R & string) | P,
+  Linked extends object = Links<T & Record<N, { relations: R; permissions: P }>, R>,
+> = (r: Rules<Local, Linked>) => Expression<Local, Linked>;
 
 /** A type, relation or permission name: a literal that is not empty and holds no `#`, `:` or space. */
 type Name<N extends string> = [Literal<N>] extends [never]
@@ -52,8 +72,8 @@ export interface Model<T extends Types> {
   readonly name: string;
   /**
    * Declares one type, with its relations and the permissions built from them, and gives the model with it added. A relation's subjects are
-   * types declared before it or this one, its `change` is a permission of this type, and a permission's union names relations and
-   * permissions of this type.
+   * types declared before it or this one, its `change` is a permission of this type, and an arrow names a relation here and a relation
+   * or permission on every type that may hold it.
    */
   readonly type: <
     const N extends string,
@@ -64,7 +84,7 @@ export interface Model<T extends Types> {
     name: [N] extends [keyof T] ? never : [Extract<P, keyof R>] extends [never] ? Name<N> : never,
     shape: {
       readonly relations?: R;
-      readonly permissions?: { readonly [K in P]: (r: Rules<(keyof R & string) | P>) => Rule };
+      readonly permissions?: { readonly [K in P]: NoInfer<Body<T, N, R, P>> };
     },
   ) => Model<T & { readonly [K in N]: { readonly relations: R; readonly permissions: P } }>;
 }
@@ -73,7 +93,7 @@ const from = <T extends Types>(name: string, declared: Declared): Model<T> => {
   const model: Model<T> = {
     name,
     type: (type, shape) =>
-      from(name, declareType(name, declared, type, shape.relations ?? {}, shape.permissions ?? {})),
+      from(name, declareType(name, declared, type, shape.relations ?? {}, shape.permissions)),
   };
 
   remember(model, declared);
