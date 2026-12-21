@@ -8,7 +8,7 @@ import * as listener from "@kalfa/fabrika/listener";
 import { child, EntryId, EntryName } from "@kalfa/ledger";
 import { Pack, PackRefused } from "@kalfa/os";
 import type { ProjectHost } from "@kalfa/os/node";
-import { type Process, Program, Tool } from "@kalfa/program";
+import { type Process, Tool } from "@kalfa/program";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
 import {
   Cause,
