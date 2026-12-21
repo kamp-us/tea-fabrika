@@ -231,7 +231,9 @@ it.effect.prop(
       yield* until(() => f.errors.length > 0);
       yield* settle;
       yield* TestClock.adjust("1 second");
-      yield* settle;
+      // A replay runs before Program publishes the next pid. Redeliver only
+      // after that life can take mail again.
+      while (Option.isNone(yield* f.process.whereis(f.address))) yield* Effect.yieldNow;
       const attempts = f.calls.filter((c) => c._tag === "consume");
       expect(attempts).toHaveLength(2);
       expect(attempts[1]).toEqual(attempts[0]);
