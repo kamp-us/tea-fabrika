@@ -42,6 +42,7 @@ export class RoomDoor extends Context.Service<
   RoomDoor,
   {
     readonly check: (room: string, access: Access) => Result.Result<void, TreeRefused>;
+    readonly remove?: (room: string) => Result.Result<void, TreeRefused>;
   }
 >()("@kalfa/kernel/RoomDoor") {}
 

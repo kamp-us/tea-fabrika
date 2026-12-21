@@ -20,7 +20,7 @@ import { ProgramVersion } from "./version.ts";
 
 // buildProgram({ entry: "kalfa/os/src/InterpreterBuild.ts", target: "es2022" }).
 const interpreterVersion = ProgramVersion.make(
-  "6ab9234de78c5d8230c343433449887f6074d50442cbd27f667a3eabdd87aede",
+  "73c696b02fa43e143748a89e3c0f1e9db7e3ce3e1af655728246625f5544a672",
 );
 
 type Mount = ReturnType<typeof mount>;

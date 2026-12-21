@@ -161,9 +161,8 @@ it.effect.prop(
         "@after pause",
       ])
         status(yield* p.line(source), "accepted");
-      expect((yield* mail("room")).map((e) => e.body)).toMatchObject([
-        { message: { _tag: "post", text: post } },
-      ]);
+      expect(yield* mail("room")).toEqual([]);
+      expect(yield* read(f.ledger, "os/rooms/public")).toHaveLength(1);
       expect((yield* mail("root")).map((e) => e.body)).toMatchObject([
         { message: { _tag: "summon", alias: "nightly" } },
       ]);

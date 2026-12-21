@@ -2,7 +2,7 @@ export { check, checkStart, type Checked, type Choices, type Selected } from "./
 export type { Entry, Fault, Hint, Line, Range, Reading, SourceHandle } from "./Syntax.ts";
 export { ActorName, ProgramSelection, Step } from "./internal/fields.ts";
 export { hint, read } from "./internal/read.ts";
-export { isName } from "./internal/cursor.ts";
+export { isName, mentions } from "./internal/cursor.ts";
 export { LineHost, openPrompt, type Reply } from "./Prompt.ts";
 export { checkScript, inspectScript, importPath, type ScriptFile } from "./Script.ts";
 export {
