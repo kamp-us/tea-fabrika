@@ -49,14 +49,14 @@ const REFUSED = "kalfa.github.refused";
 /** How long a code lasts in a law's plan: long enough that a one-minute rate limit is no expiry. */
 const LONG = 900;
 
-/** What one run of the site did: every value, how it ended, every span and log line, each span's attributes by name, and what the scripted GitHub saw. */
+/** What one run of the site did: every value, how it ended, every span (its name, attributes and whole text), every log line, and what GitHub saw. */
 interface Ran {
   readonly values: ReadonlyArray<Authorizing>;
   readonly exit: Exit.Exit<void, unknown>;
-  readonly spans: ReadonlyArray<string>;
-  readonly attributes: ReadonlyArray<{
+  readonly spans: ReadonlyArray<{
     readonly name: string;
     readonly attributes: ReadonlyMap<string, unknown>;
+    readonly text: string;
   }>;
   readonly logs: ReadonlyArray<string>;
   readonly users: ReadonlyArray<string>;
@@ -82,8 +82,11 @@ const authorizeOnce = (drawn: Drawn, each: Plan) =>
     return {
       values,
       exit: watching.exit,
-      spans: watching.spans.map(spanText),
-      attributes: watching.spans.map((span) => ({ name: span.name, attributes: span.attributes })),
+      spans: watching.spans.map((span) => ({
+        name: span.name,
+        attributes: span.attributes,
+        text: spanText(span),
+      })),
       logs: watching.logs,
       users: seen.users.map((auth) =>
         auth._tag === "Token" ? `Token ${Redacted.value(auth.token)}` : auth._tag,
@@ -304,6 +307,11 @@ const appRefusing = (drawn: Drawn): ReadonlyArray<Refusal> => [
   // A code that holds the token is never a plain word, however the draw shrinks: a token of lowercase letters alone would be one.
   ...[
     { error: `Bearer ${drawn.access}`, note: "one that holds the access token", secret: true },
+    {
+      error: `bad_code for ${drawn.access}`,
+      note: "one that starts with a plain word and then holds the access token",
+      secret: true,
+    },
     { error: "Bad Code", note: "Bad Code", secret: false },
   ].map(({ error, note, secret }) => ({
     cls: `(o) an OAuth code that is no plain word on the code request: ${note}`,
@@ -347,9 +355,10 @@ describe("the GitHub site", () => {
 
   // G4. Plants: log the access token in `step`; put the token on the span before the call; for (b), log the refresh token; in the scripted GitHub's
   // no-answer branch, log the request's device code; annotate the span with the client id; log GitHub's description (`reason.message`, which (k) draws
-  // to hold the token and the client id); write `reason.errors` raw on the span ((o)'s token reaches it).
+  // to hold the token and the client id); write `reason.errors` raw on the span ((o)'s token reaches it); drop the `$` of
+  // `PLAIN` ((o)'s code that starts with a plain word reaches it); put GitHub's description on `@kalfa/github`'s `github.call` span.
   it.effect.prop(
-    "G4 no token, code or client id escapes: in every class (a) to (o), the access token, the refresh token, the device code and the client id, whole, encoded or any 12 characters, are in no span, log line, value or failure however it is shown, except that where GitHub's own error text holds one, only Identity's spans are read; the user code is in no span or log line",
+    "G4 no token, code or client id escapes: in every class (a) to (o), the access token, the refresh token, the device code and the client id, whole, encoded or any 12 characters, are in no span, log line, value or failure however it is shown, except that where GitHub's own error text holds one, the github.deviceFlow span, and no other, is not read; the user code is in no span or log line",
     { drawn: texture },
     ({ drawn }) =>
       Effect.gen(function* () {
@@ -368,21 +377,22 @@ describe("the GitHub site", () => {
             ? [...displays(Cause.squash(ran.exit.cause)), Cause.pretty(ran.exit.cause)]
             : [];
           // When GitHub's own text holds the secret, `@kalfa/github`'s `github.deviceFlow` span ends with GitHub's whole error, that text in it; that
-          // span is `@kalfa/github`'s to keep clean, so here only Identity's own spans are read.
+          // span is `@kalfa/github`'s to keep clean, so in these cases it alone is skipped, and every other span is read.
           const spans =
             secretInGitHubText === true
-              ? ran.spans.filter((text) => text.startsWith("identity."))
+              ? ran.spans.filter(({ name }) => name !== "github.deviceFlow")
               : ran.spans;
+          const texts = spans.map(({ text }) => text);
 
           expect(
             showsAny(
-              [...spans, ...ran.logs, ...ran.values.flatMap(displays), ...failures],
+              [...texts, ...ran.logs, ...ran.values.flatMap(displays), ...failures],
               secrets,
             ),
             `${cls}: no token, device code or client id`,
           ).toEqual([]);
           expect(
-            showsAny([...ran.spans, ...ran.logs], [drawn.userCode]),
+            showsAny([...ran.spans.map(({ text }) => text), ...ran.logs], [drawn.userCode]),
             `${cls}: no user code`,
           ).toEqual([]);
         }
@@ -455,14 +465,15 @@ describe("the GitHub site", () => {
     run,
   );
 
-  // G11. Plants: write `"refused"` for every case; skip the plain-word check ((o)'s token lands on the span, and G4 is red too); annotate on success.
+  // G11. Plants: write `"refused"` for every case; skip the plain-word check, or drop the `$` of `PLAIN` ((o)'s token lands on the span, and G4 is
+  // red too); annotate on success.
   it.effect.prop(
     "G11 the span says what GitHub refused with: each run GitHub refused our app in, (k), (k2), (l), (m) and (o), has kalfa.github.refused on its identity.authorize span: the OAuth code for (k) and (k2), ClientError for (l) and (o), Undecodable for (m); no run of (a) to (j) has it on any span",
     { drawn: texture },
     ({ drawn }) =>
       Effect.gen(function* () {
         const refusedOf = (ran: Ran) =>
-          ran.attributes
+          ran.spans
             .filter(({ attributes }) => attributes.has(REFUSED))
             .map(({ name, attributes }) => ({ name, word: attributes.get(REFUSED) }));
 

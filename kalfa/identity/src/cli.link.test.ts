@@ -45,6 +45,17 @@ const GROUPS: Partial<Record<Reason, string>> = {
 /** The reasons a site refuses our app with. */
 const APP_REFUSALS = ["switchedOff", "unknownApp", "unexpected"] as const;
 
+/** What ends each refusal of our app, as its hint must name it: a setting on the site, a setting of this kalfa, or a newer kalfa. */
+const FIXES: Record<(typeof APP_REFUSALS)[number], string> = {
+  switchedOff: "device flow",
+  unknownApp: "client id",
+  unexpected: "update",
+};
+
+/** The fixes a text names, whatever its case. */
+const fixesIn = (text: string): ReadonlyArray<string> =>
+  Object.values(FIXES).filter((fix) => text.toLowerCase().includes(fix));
+
 const runs = (count: number) => ({ arbitrary: { runs: count, seed: SEED }, timeout: 120_000 });
 
 /** A report without its words: its code, severity and place. */
@@ -152,9 +163,10 @@ it.effect.prop(
 );
 
 // CL3. Plants: report `expired` as `identity/site-unavailable`; report all three app refusals with the `unexpected` hint (the groups collide); report
-// `switchedOff` as `identity/site-unavailable`; leave `identity/app-refused` out of `codes`.
+// `switchedOff` as `identity/site-unavailable`; leave `identity/app-refused` out of `codes`; exchange the messages and hints of `switchedOff` and
+// `unknownApp`, or the messages alone.
 it.effect.prop(
-  "CL3 each failure is exactly one error report at the whole repo with its own code, each code one of `codes`: the site's denied and expired are not-authorized, each with its own hint; unreachable and rateLimited are site-unavailable; a refuse of our app is app-refused, each reason, switchedOff, unknownApp and unexpected, with a hint of its own; (c1) to (c5), (d1) and (d2) are link-refused; (d3) is device-unavailable; (d4) and (d5) are unavailable; the run itself ends, and nothing is kept",
+  "CL3 each failure is exactly one error report at the whole repo with its own code, each code one of `codes`: the site's denied and expired are not-authorized, each with its own hint; unreachable and rateLimited are site-unavailable; a refuse of our app is app-refused, each reason, switchedOff, unknownApp and unexpected, with a hint of its own that names its own fix (device flow, the client id, an update), and neither its hint nor its message names another's; (c1) to (c5), (d1) and (d2) are link-refused; (d3) is device-unavailable; (d4) and (d5) are unavailable; the run itself ends, and nothing is kept",
   { drawn: linkRunTexture },
   ({ drawn }) =>
     Effect.gen(function* () {
@@ -167,6 +179,7 @@ it.effect.prop(
         readonly one: CliCase;
         readonly code: string;
         readonly group?: string | undefined;
+        readonly fix?: string;
       }> = [
         {
           label: "deny",
@@ -193,6 +206,7 @@ it.effect.prop(
           one: { start: clear, site, answers: [{ _tag: "refuse", reason } as const] },
           code: "app-refused",
           group: `app refused ${reason}`,
+          fix: FIXES[reason],
         })),
         ...startsBefore(world, site).flatMap((begin) =>
           Option.match(begin.refused, {
@@ -237,7 +251,7 @@ it.effect.prop(
       // each report comes, so a shared hint fails at once.
       const groupOf = new Map<string, string>();
 
-      for (const { label, one, code, group } of cases) {
+      for (const { label, one, code, group, fix } of cases) {
         const ran = yield* runCli(one, ["link", site]);
 
         expect(Exit.isSuccess(ran.exit), `${label}: the run ends`).toBe(true);
@@ -254,6 +268,14 @@ it.effect.prop(
         if (group !== undefined) {
           expect(groupOf.get(hint) ?? group, `${label}: its hint is no other group's`).toBe(group);
           groupOf.set(hint, group);
+        }
+
+        if (fix !== undefined) {
+          expect(fixesIn(hint), `${label}: its hint names its own fix and no other`).toEqual([fix]);
+          expect(
+            fixesIn(ran.reported[0]?.message ?? "").filter((named) => named !== fix),
+            `${label}: its message names no other fix`,
+          ).toEqual([]);
         }
       }
 
