@@ -9,7 +9,7 @@ export interface Waiting {
   readonly wake: Effect.Effect<void>;
 }
 
-export interface Handoff {
+interface Handoff {
   readonly id: DeliveryId;
   readonly key: string;
   readonly tool: string;
