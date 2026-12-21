@@ -5,8 +5,9 @@
  *
  * A process's messages wait on its inbox, and a message its program cannot read would end the process as a defect. So the check sits at the
  * door, inside the Ledger's append: the name's program is the newest `started` fact on `processes/<process name>`, and the entry's body must
- * decode with that program's inputs codec. A timeout never comes through an inbox, so a `timeout` body is refused too. Every other stream
- * passes. Nothing here imports the Ledger at run time: an app hands `admissions(programs)` to its Ledger as it hands any other.
+ * decode with that program's inputs codec. Timers deliver their own messages, so the inbox refuses both `timeout` bodies and ids starting
+ * with `timer:`. Every other stream passes. Nothing here imports the Ledger at run time: an app hands `admissions(programs)` to its Ledger
+ * as it hands any other.
  */
 import type { LedgerAdmission, Revision, Transaction } from "@kalfa/ledger";
 import { Brand, Context, Effect, Layer, Option, Result, Schema } from "effect";
@@ -64,6 +65,10 @@ const admitOver =
   (entry, tx) => {
     if (!entry.stream.startsWith(INBOX)) {
       return Result.void;
+    }
+
+    if (entry.id.startsWith("timer:")) {
+      return Result.fail("only a timer can use an id starting with timer:");
     }
 
     const name = entry.stream.slice(INBOX.length);
