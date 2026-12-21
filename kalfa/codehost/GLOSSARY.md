@@ -72,6 +72,7 @@ _Avoid_: event, notification, trigger, nudge, invalidation, refresh
 
 **Webhook delivery**:
 GitHub's message that something changed on a repository, as the app received and checked it. On GitHub it is the wake.
+The GitHub adapter exports its type as `CodeHostGitHub.Delivery`, GitHub's own word.
 _Avoid_: delivery alone (Delivery is the context that lands changes), hook, event payload, push
 
 **Listener**:

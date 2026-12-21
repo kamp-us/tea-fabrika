@@ -57,7 +57,7 @@ the stream as `deliveries`:
 ```ts
 import * as CodeHostGitHub from "@kalfa/codehost/github";
 import * as Webhook from "@kalfa/github/Webhook";
-import { Effect, Option, Stream } from "effect";
+import { Effect, Option, PubSub, Stream } from "effect";
 
 const checked = received.pipe(
   Stream.mapEffect((delivery) =>
@@ -75,6 +75,23 @@ const hosting = CodeHostGitHub.granted(grant, settings, { deliveries: checked })
   catches what a delivery missed. With fewer misses, set the interval longer.
 - A delivery only wakes a read. The answer is always read from GitHub, through the grant's check.
 - Your app checks for replays and keeps its own record of deliveries; the layer keeps none.
+
+Each layer runs the `deliveries` stream itself, and every watch of that layer gets each delivery. If you build more than
+one layer, such as one for each grant, do not give them the same queue-backed stream: they would split the deliveries,
+and each layer would miss what the other took until its next poll. Publish the checked deliveries to one `PubSub` and
+give each layer its own subscription:
+
+```ts
+const program = Effect.gen(function* () {
+  const hub = yield* PubSub.unbounded<CodeHostGitHub.Delivery>();
+  const first = CodeHostGitHub.granted(grantA, settings, { deliveries: Stream.fromPubSub(hub) });
+  const second = CodeHostGitHub.granted(grantB, settings, { deliveries: Stream.fromPubSub(hub) });
+  // Build both layers and start their watches, then run this beside them.
+  yield* Stream.runForEach(checked, (delivery) => PubSub.publish(hub, delivery));
+});
+```
+
+A layer gets only the deliveries published after it is built. It misses nothing by that: each watch starts with a read.
 
 ## Watch in a test
 

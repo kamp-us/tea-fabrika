@@ -94,9 +94,16 @@ same requests and the same failures. Through `granted`, each read is checked aga
 runs out during a watch fails the next read `HostRefused` `expired` and sends nothing. A watch with a list of pages sends
 every page on each read.
 
-On the live client every repeat is a conditional request: `@kalfa/github`'s live layer sends each REST `GET` with the
-ETag it last got and turns GitHub's `304` into the answer it remembered. A repeat that finds nothing changed costs no
-primary rate limit. The closing read's GraphQL is a `POST` and is never remembered.
+On the live client a repeat of a remembered answer is a conditional request: `@kalfa/github`'s live layer sends the REST
+`GET` with the ETag it last got and turns GitHub's `304` into the answer it remembered. Such a repeat that finds nothing
+changed costs no primary rate limit. Not every repeat is conditional:
+
+- Under `Login.Injected`, a call that brings no token of its own is never remembered. That is every read of `layer` over
+  that login; a read through `granted` brings the grant's token.
+- An answer dropped past `github.remembered-answers` is asked for in full again.
+- The closing read's GraphQL is a `POST` and is never remembered.
+
+See [Remembered answers](../../../github/docs/reference/live.md#remembered-answers) for what is kept.
 
 With `options.deliveries`, a webhook delivery that touches what a watch reads makes it read at once, and the wait starts
 again after that read. The interval stays underneath, so a delivery GitHub never sent is caught by the next poll. A
