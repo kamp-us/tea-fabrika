@@ -1,0 +1,22 @@
+// Illustrative programs. Their declarations are in check.mjs.
+from /packs/example use change, check_commit, paid_review
+
+outputs done { head }
+        stopped {}
+
+change as change
+check_commit as ci
+check_commit as docs
+paid_review as reviewer
+
+@change: ready -> @ci.check
+@change: ready -> @docs.check
+@ci: passed -> @reviewer.check
+@ci: failed -> stopped!
+@ci: canceled -> stopped!
+@docs: passed -> checked { head: head }
+@docs: failed -> stopped!
+@docs: canceled -> stopped!
+@reviewer: approved -> done!
+@reviewer: changes -> stopped!
+@reviewer: stuck -> stopped!

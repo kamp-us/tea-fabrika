@@ -1,0 +1,1003 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Two results, one flow</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --ink: #202a2b;
+        --muted: #626a67;
+        --paper: #f7f7f3;
+        --line: #dcdfd6;
+        --accent: #185f52;
+        --soft: #e2eee7;
+        --white: #fff;
+        --mono: ui-monospace, SFMono-Regular, Consolas, monospace;
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--paper);
+        color: var(--ink);
+        font-size: 15px;
+        line-height: 1.5;
+      }
+      main {
+        max-width: 1100px;
+        margin: auto;
+        padding: 48px 24px 64px;
+      }
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0;
+      }
+      h1 {
+        font-size: clamp(30px, 6vw, 48px);
+        line-height: 1.1;
+        letter-spacing: -0.045em;
+        font-weight: 650;
+        margin: 10px 0 14px;
+      }
+      h2 {
+        font-size: 19px;
+        letter-spacing: -0.025em;
+      }
+      h3 {
+        font-size: 14px;
+        font-weight: 650;
+      }
+      p {
+        color: var(--muted);
+      }
+      code,
+      .mono {
+        font-family: var(--mono);
+        font-size: 0.9em;
+      }
+      .eyebrow {
+        font-size: 12px;
+        letter-spacing: 0.07em;
+        font-weight: 650;
+        color: var(--accent);
+        text-transform: uppercase;
+      }
+      .intro {
+        max-width: 64ch;
+      }
+      .quick {
+        margin-top: 24px;
+      }
+      .quick .controls-header {
+        align-items: center;
+      }
+      .script {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        font: 12px/1.6 var(--mono);
+        margin: 12px 0 0;
+        color: var(--ink);
+        background: #eef1eb;
+        border-radius: 7px;
+        padding: 10px 13px;
+      }
+      .summary {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+        margin-top: 13px;
+      }
+      .summary > div {
+        border: 1px solid var(--line);
+        background: var(--white);
+        border-radius: 7px;
+        padding: 9px 12px;
+      }
+      .summary small {
+        display: block;
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .summary b {
+        font-size: 17px;
+        font-weight: 620;
+      }
+      .summary span {
+        font-size: 12px;
+        color: var(--muted);
+        display: block;
+      }
+      .run-buttons {
+        display: flex;
+        gap: 7px;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+      }
+      .walkthrough {
+        margin-top: 14px;
+      }
+      .walkthrough summary {
+        font-size: 13px;
+        cursor: pointer;
+        color: var(--accent);
+        font-weight: 600;
+      }
+      .compare {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 16px;
+        margin: 28px 0 20px;
+      }
+      .column {
+        background: var(--white);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        min-width: 0;
+        overflow: hidden;
+      }
+      .column header {
+        padding: 19px 20px 13px;
+      }
+      .column header p {
+        font-size: 13px;
+        min-height: 3em;
+      }
+      .status {
+        padding: 12px 20px;
+        border-block: 1px solid var(--line);
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 10px;
+        background: #fafbf8;
+      }
+      .status strong {
+        font-size: 15px;
+      }
+      .status span {
+        font-size: 13px;
+        color: var(--muted);
+      }
+      .active {
+        color: var(--accent);
+      }
+      .body {
+        padding: 15px 20px;
+      }
+      .facts {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 12px;
+        margin-bottom: 20px;
+      }
+      .fact small {
+        display: block;
+        font-size: 12px;
+        color: var(--muted);
+        margin-bottom: 2px;
+      }
+      .fact b {
+        font-size: 18px;
+        font-weight: 600;
+      }
+      .list {
+        padding: 0;
+        margin: 6px 0 18px;
+        list-style: none;
+        font-size: 13px;
+      }
+      .list li {
+        border-top: 1px solid var(--line);
+        padding: 8px 0;
+        overflow-wrap: anywhere;
+      }
+      .list li:first-child {
+        border-top: 0;
+      }
+      .list .empty {
+        color: var(--muted);
+      }
+      .rowhead {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+      }
+      .rowhead small {
+        color: var(--muted);
+        white-space: nowrap;
+      }
+      .last {
+        background: var(--soft);
+        color: #224c43;
+        padding: 12px;
+        font-size: 13px;
+        border-radius: 6px;
+        min-height: 62px;
+      }
+      .section {
+        margin-top: 28px;
+        border-top: 1px solid var(--line);
+        padding-top: 22px;
+      }
+      .section h2 {
+        margin-bottom: 6px;
+      }
+      .section p {
+        font-size: 14px;
+      }
+      .ledger {
+        padding: 0;
+        list-style: none;
+        margin: 10px 0 0;
+        background: var(--white);
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        max-height: 210px;
+        overflow: auto;
+      }
+      .ledger li {
+        padding: 7px 12px;
+        border-bottom: 1px solid var(--line);
+        display: grid;
+        grid-template-columns: 48px 1fr;
+        gap: 8px;
+        font-size: 13px;
+      }
+      .ledger li:last-child {
+        border-bottom: 0;
+      }
+      .ledger .position {
+        color: var(--muted);
+        font-family: var(--mono);
+      }
+      .ledger .empty {
+        display: block;
+        color: var(--muted);
+      }
+      button {
+        font: inherit;
+        font-size: 13px;
+        line-height: 1.25;
+        border: 1px solid #cbd1c9;
+        border-radius: 7px;
+        background: var(--white);
+        color: var(--ink);
+        padding: 11px 13px;
+        cursor: pointer;
+        font-weight: 540;
+        text-align: left;
+        min-height: 42px;
+      }
+      button:hover {
+        border-color: var(--accent);
+        color: var(--accent);
+      }
+      button:focus-visible {
+        outline: 3px solid #8eaa9e;
+        outline-offset: 3px;
+      }
+      button[aria-pressed="true"],
+      button.primary {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: white;
+      }
+      button:disabled {
+        cursor: default;
+        opacity: 0.45;
+      }
+      .tabs {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 7px;
+        margin: 14px 0 12px;
+      }
+      .steps {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+        margin: 12px 0;
+      }
+      .steps button.current {
+        border-color: var(--accent);
+        box-shadow: inset 0 0 0 1px var(--accent);
+      }
+      .steps button.finished {
+        background: var(--soft);
+      }
+      .groups {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 18px;
+        margin-top: 14px;
+      }
+      .buttons {
+        display: flex;
+        gap: 7px;
+        flex-wrap: wrap;
+        margin-top: 7px;
+      }
+      .controls-header {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 12px;
+      }
+      .controls-header button {
+        flex-shrink: 0;
+      }
+      .hint {
+        font-size: 12px;
+        margin-top: 22px;
+        color: var(--muted);
+      }
+      .sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        clip: rect(0, 0, 0, 0);
+        overflow: hidden;
+        white-space: nowrap;
+        border: 0;
+      }
+      @media (max-width: 650px) {
+        main {
+          padding: 24px 14px 40px;
+        }
+        .compare {
+          grid-template-columns: 1fr;
+          gap: 10px;
+        }
+        .column header p {
+          min-height: 0;
+        }
+        .groups,
+        .steps {
+          grid-template-columns: 1fr;
+        }
+        .column header,
+        .body,
+        .status {
+          padding-inline: 14px;
+        }
+        .tabs button {
+          flex: 1 1 45%;
+        }
+        .facts {
+          margin-bottom: 15px;
+        }
+      }
+      .summary > div,
+      .list li,
+      .ledger li,
+      button {
+        overflow-wrap: anywhere;
+      }
+      .controls-header {
+        flex-wrap: wrap;
+      }
+      .run-buttons {
+        justify-content: flex-start;
+      }
+      .script {
+        font-size: 13px;
+      }
+      button {
+        min-height: 44px;
+      }
+      .summary > div:first-child {
+        background: var(--soft);
+      }
+      .summary b {
+        display: block;
+      }
+      .summary span {
+        color: var(--ink);
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <p class="eyebrow">Flow experiment · simulated</p>
+      <h1>Two results, one flow</h1>
+      <p class="intro">
+        Ada’s project saved two results for the same commit. CI passed, so Scout can start a paid
+        review. Docs was canceled, so the job should end. Does Scout start?
+      </p>
+      <section class="quick" aria-labelledby="guided-heading">
+        <div class="controls-header">
+          <div>
+            <h2 id="guided-heading">Try a case</h2>
+            <p>See both outcomes from the same actions.</p>
+          </div>
+          <div class="run-buttons">
+            <button id="run-case" class="primary" type="button">Run this case</button
+            ><button id="reset" type="button">Reset</button>
+          </div>
+        </div>
+        <div class="tabs" id="scenarios"></div>
+        <p id="scenario-description"></p>
+        <pre class="script" id="script"></pre>
+        <div class="summary" id="summary" aria-live="polite"></div>
+        <details class="walkthrough" open>
+          <summary>Walk through one action at a time</summary>
+          <div class="steps" id="steps"></div>
+        </details>
+      </section>
+      <div class="compare" id="comparison"></div>
+      <section class="section" aria-labelledby="ledger-heading">
+        <h2 id="ledger-heading">Project Ledger</h2>
+        <p>
+          The same saved results go to both models. The number on each row is its position in this
+          shared history.
+        </p>
+        <ol id="ledger" class="ledger"></ol>
+      </section>
+      <section class="section" aria-labelledby="free-heading">
+        <h2 id="free-heading">Try any order</h2>
+        <p>
+          Each button performs one action. Each wake tells the flow to check for one result.
+          Accepting, taking and starting paid work are separate actions.
+        </p>
+        <div class="groups" id="free-play"></div>
+      </section>
+      <p class="hint">
+        Throwaway in-memory model. Every amount is simulated. Restart buttons model loss of volatile
+        notifications while keeping saved state. Reloading the file resets everything. No agents or
+        real services run.
+      </p>
+    </main>
+    <script id="model">
+      const EventOrder = (() => {
+        const ids = ["saved", "wake"];
+        const freshFlow = () => ({
+          ended: null,
+          decisions: [],
+          reviews: [],
+          hints: [],
+          last: "Waiting for the first saved result.",
+        });
+        const initial = (variant = "race", mode = "order") => ({
+          variant,
+          mode,
+          entries: [],
+          flows: Object.fromEntries(ids.map((id) => [id, freshFlow()])),
+        });
+        const occurrence = (entry) => `${entry.source}:${entry.revision}`;
+        const pending = (state, flow) =>
+          state.entries.filter(
+            (entry) =>
+              entry.source && !flow.decisions.some((decision) => decision.id === occurrence(entry)),
+          );
+        const held = (state, flow, policy, review) =>
+          state.mode === "admission" &&
+          policy === "saved" &&
+          pending(state, flow).some((entry) => entry.position <= review.through);
+        const money = (cents) => `$${(cents / 100).toFixed(2)}`;
+        function finish(flow, end) {
+          flow.ended = end;
+          for (const review of flow.reviews) {
+            if (review.phase === "saved") review.phase = "ended before delivery";
+            if (review.phase === "accepted") review.phase = "accepted, never started";
+            if (review.phase === "taken") review.phase = "interrupted, outcome unknown";
+          }
+        }
+        function choose(state, flow, policy, source) {
+          if (flow.ended) return `Flow already ended (${flow.ended}). No further routing.`;
+          const entries = pending(state, flow);
+          const entry =
+            state.mode === "admission" || policy === "saved" || source === "recover"
+              ? entries[0]
+              : entries.find((item) => item.source === source);
+          if (!entry) return "No unprocessed result for this wake.";
+          const id = occurrence(entry);
+          flow.decisions.push({
+            id,
+            position: entry.position,
+            result: `${entry.source} ${entry.event}`,
+          });
+          if (entry.source === "@docs") {
+            if (state.variant === "advisory")
+              return `${id}: saved skipped notice; flow stays open.`;
+            finish(flow, "stopped!");
+            return `${id}: routed to stopped!`;
+          }
+          flow.reviews.push({
+            id: `${id}/review`,
+            through: state.entries.length,
+            phase: "saved",
+            receipt: null,
+            taken: false,
+            admitted: false,
+            cents: 0,
+            reported: false,
+          });
+          if (state.variant === "same") {
+            finish(flow, "done!");
+            return `${id}: saved the review send, then done! The review never starts.`;
+          }
+          return `${id}: saved one review send through Ledger ${state.entries.length}. No inbox receipt or paid turn yet.`;
+        }
+        function reduce(previous, action) {
+          const state = structuredClone(previous);
+          if (action === "save-docs" || action === "save-ci" || action === "new-ci") {
+            const source = action === "save-docs" ? "@docs" : "@ci";
+            const old = state.entries.filter((entry) => entry.source === source);
+            const add = action === "new-ci" || old.length === 0;
+            if (add)
+              state.entries.push({
+                source,
+                event: source === "@docs" ? "canceled" : "passed",
+                head: source === "@ci" ? "c12" : null,
+                revision: old.length + 1,
+                position: state.entries.length + 1,
+              });
+            for (const flow of Object.values(state.flows))
+              flow.last = add
+                ? `Saved ${source} result. ${flow.ended ? "The job stays ended." : "Waiting for a route."}`
+                : `That original ${source} result is already saved.`;
+            return state;
+          }
+          if (action === "noise") {
+            for (let n = 0; n < 10; n++)
+              state.entries.push({
+                position: state.entries.length + 1,
+                note: "Unrelated room post",
+              });
+            for (const flow of Object.values(state.flows))
+              flow.last = "Ten unrelated room entries saved. No route or paid work.";
+            return state;
+          }
+          for (const policy of ids) {
+            const flow = state.flows[policy];
+            let message;
+            switch (action) {
+              case "wake-ci":
+              case "wake-docs":
+              case "recover": {
+                const source =
+                  action === "wake-ci" ? "@ci" : action === "wake-docs" ? "@docs" : "recover";
+                if (source !== "recover") flow.hints.push(source);
+                message = choose(state, flow, policy, source);
+                break;
+              }
+              case "restart":
+                flow.hints = [];
+                message =
+                  "Parent restarted. Saved choices, receipts, turn state and costs kept. Notification hints cleared.";
+                break;
+              case "operator-stop":
+                if (!flow.ended) {
+                  finish(flow, "stopped by Ada");
+                  message =
+                    "Ada's operator stop recorded now. Earlier receipts and admitted turns remain recoverable.";
+                } else message = `Already ended (${flow.ended}).`;
+                break;
+              case "accept": {
+                const review = flow.reviews.find((item) => item.phase === "saved");
+                if (flow.ended) message = "Flow ended. No new inbox acceptance.";
+                else if (!review) message = "No pending review send. Any earlier receipt stands.";
+                else {
+                  review.phase = "accepted";
+                  review.receipt = `${review.id}/receipt`;
+                  message = `${review.id}: the reviewer received the request. No charge.`;
+                }
+                break;
+              }
+              case "take": {
+                const review = flow.reviews.find((item) => item.phase === "accepted");
+                if (flow.ended) message = "Flow ended. No new handler can take a request.";
+                else if (!review) message = "No accepted review request waiting to be taken.";
+                else if (held(state, flow, policy, review))
+                  message = `Waiting to route saved results through Ledger ${review.through}. Recover next, then take the request again.`;
+                else {
+                  review.phase = "taken";
+                  review.taken = true;
+                  message = `${review.id}: review handler took the original inbox request. No charge.`;
+                }
+                break;
+              }
+              case "pay": {
+                const review = flow.reviews.find((item) => item.phase === "taken");
+                if (flow.ended) message = "Flow ended. Paid admission refused.";
+                else if (!review) {
+                  const waiting = flow.reviews.find(
+                    (item) => item.phase === "accepted" && held(state, flow, policy, item),
+                  );
+                  message = waiting
+                    ? `Waiting to route saved results through Ledger ${waiting.through}. Recover next. The receipt still stands.`
+                    : "No taken review to admit. An accepted request alone cannot start a turn.";
+                } else {
+                  review.phase = "claimed";
+                  review.admitted = true;
+                  message = `${review.id}: live attempt admitted and claimed Scout's prompt. Cost pending.`;
+                }
+                break;
+              }
+              case "report": {
+                const review = flow.reviews.find((item) => item.admitted && !item.reported);
+                if (!review)
+                  message = "No outstanding admitted turn. Repeating a report adds no cost.";
+                else {
+                  review.reported = true;
+                  review.cents = 40;
+                  review.phase = "reported";
+                  message = `${review.id}: $0.40 recorded once.${flow.ended ? " Flow stays ended. Late reply triggers nothing." : " Review report kept."}`;
+                }
+                break;
+              }
+              default:
+                throw new Error(`Unknown action ${action}`);
+            }
+            flow.last = message;
+          }
+          return state;
+        }
+        return { initial, reduce, pending, occurrence, money, held };
+      })();
+    </script>
+    <script>
+      const actions = {
+        "save-docs": "Save @docs canceled",
+        "save-ci": "Save @ci passed (c12)",
+        "new-ci": "Save equal new @ci pass",
+        "wake-docs": "Wake @docs",
+        "wake-ci": "Wake @ci",
+        recover: "Recover next saved result",
+        restart: "Restart parent",
+        accept: "Accept review in inbox",
+        take: "Take accepted review",
+        pay: "Admit and claim Scout's turn",
+        report: "Report $0.40 / late reply",
+        "operator-stop": "Ada stops t7",
+        noise: "Save 10 unrelated room posts",
+      };
+      const scenarios = [
+        {
+          name: "Both results waiting",
+          mode: "admission",
+          variant: "race",
+          description:
+            "CI passed first. Docs canceled second. Both messages are already there when Ada’s flow reads the first one.",
+          steps: [
+            "save-ci",
+            "save-docs",
+            "wake-ci",
+            "accept",
+            "take",
+            "restart",
+            "pay",
+            "recover",
+            "report",
+            "report",
+          ],
+        },
+        {
+          name: "Docs arrives later",
+          mode: "admission",
+          variant: "race",
+          description:
+            "CI is routed while Docs has reported nothing. Save ten room posts and a later Docs cancellation. The send keeps its original saved position. Both can admit the earlier planned review.",
+          steps: [
+            "save-ci",
+            "wake-ci",
+            "noise",
+            "save-docs",
+            "accept",
+            "take",
+            "pay",
+            "recover",
+            "report",
+          ],
+        },
+        {
+          name: "Cancel as a notice",
+          mode: "admission",
+          variant: "advisory",
+          description:
+            "Docs has saved a cancellation that this script treats as a skipped notice. The hold clears after routing it, so the original accepted review can proceed in both models.",
+          steps: [
+            "save-ci",
+            "save-docs",
+            "wake-ci",
+            "accept",
+            "take",
+            "recover",
+            "take",
+            "pay",
+            "report",
+          ],
+        },
+        {
+          name: "Canceled first",
+          variant: "race",
+          description:
+            "Save the cancellation first but wake CI first. See whether a paid turn is admitted before Docs wakes. Then report the cost twice after the flow ends.",
+          steps: [
+            "save-docs",
+            "save-ci",
+            "wake-ci",
+            "accept",
+            "take",
+            "pay",
+            "wake-docs",
+            "report",
+            "report",
+          ],
+        },
+        {
+          name: "CI first · no wait",
+          variant: "race",
+          description:
+            "Reverse the saved order. Restart after the parent saves the route, then recover the original send and finish the cancellation.",
+          steps: [
+            "save-ci",
+            "save-docs",
+            "wake-ci",
+            "restart",
+            "accept",
+            "take",
+            "pay",
+            "wake-docs",
+            "report",
+          ],
+        },
+        {
+          name: "Missed notification",
+          variant: "race",
+          description:
+            "Both results are saved, but Docs never wakes the parent. Restart before either route, wake CI and use recovery after noisy room history.",
+          steps: [
+            "save-docs",
+            "save-ci",
+            "restart",
+            "wake-ci",
+            "noise",
+            "recover",
+            "accept",
+            "take",
+            "pay",
+          ],
+        },
+        {
+          name: "Docs is quiet",
+          variant: "race",
+          description:
+            "Docs has no saved result at all. CI can proceed without waiting for an idle source. Recover after restart, then save a later cancellation.",
+          steps: [
+            "save-ci",
+            "wake-ci",
+            "restart",
+            "accept",
+            "take",
+            "pay",
+            "recover",
+            "save-docs",
+            "recover",
+            "report",
+          ],
+        },
+        {
+          name: "Repeat or new?",
+          variant: "advisory",
+          description:
+            "For this variant Docs cancellation emits skipped instead of ending. A duplicate wake must not create another send. A deliberately new pass with identical commit is a separate occurrence.",
+          steps: [
+            "save-docs",
+            "save-ci",
+            "wake-ci",
+            "wake-ci",
+            "wake-docs",
+            "restart",
+            "recover",
+            "new-ci",
+            "wake-ci",
+            "accept",
+            "take",
+            "pay",
+            "report",
+          ],
+        },
+        {
+          name: "Two edges",
+          variant: "same",
+          description:
+            "This variant gives the same CI pass two edges: send a review, then done!. Inspect the saved send after ending, attempt to accept it and try a paid start. Adding @ci: passed -> stopped! alongside done! would give the same event two endings. The separate checker trial tests rejecting that conflict.",
+          steps: ["save-ci", "wake-ci", "restart", "accept", "take", "pay", "report"],
+        },
+        {
+          name: "Operator stop",
+          variant: "race",
+          description:
+            "A direct operator stop is separate from the Docs result. Stop as Ada while a review request has been accepted but its handler has not taken it.",
+          steps: [
+            "save-ci",
+            "wake-ci",
+            "accept",
+            "save-docs",
+            "noise",
+            "operator-stop",
+            "take",
+            "pay",
+            "recover",
+          ],
+        },
+      ];
+      const scriptLines = {
+        race: "@ci: passed -> @reviewer.check\n@docs: canceled -> stopped!",
+        advisory: "@ci: passed -> @reviewer.check\n@docs: canceled -> skipped",
+        same: "@ci: passed -> @reviewer.check\n@ci: passed -> done!\n@docs: canceled -> stopped!",
+      };
+      const groups = [
+        ["Save results", ["save-docs", "save-ci", "new-ci", "noise"]],
+        ["Parent", ["wake-ci", "wake-docs", "recover", "restart", "operator-stop"]],
+        ["Reviewer", ["accept", "take", "pay", "report"]],
+      ];
+      let activeScenario = 0;
+      let step = 0;
+      let state = EventOrder.initial(scenarios[0].variant, scenarios[0].mode);
+      function button(label, attrs, handler) {
+        const element = document.createElement("button");
+        element.type = "button";
+        element.textContent = label;
+        for (const [name, value] of Object.entries(attrs)) element.setAttribute(name, value);
+        element.addEventListener("click", handler);
+        return element;
+      }
+      function escapeText(value) {
+        return String(value)
+          .replaceAll("&", "&amp;")
+          .replaceAll("<", "&lt;")
+          .replaceAll(">", "&gt;")
+          .replaceAll('"', "&quot;");
+      }
+      function panel(policy) {
+        const flow = state.flows[policy];
+        const remaining = EventOrder.pending(state, flow);
+        const spent = flow.reviews.reduce((total, item) => total + item.cents, 0);
+        const awaiting = flow.reviews.filter((item) => item.admitted && !item.reported).length;
+        const title =
+          state.mode === "admission"
+            ? policy === "saved"
+              ? "Read what’s waiting first"
+              : "Start after CI passes"
+            : policy === "saved"
+              ? "Saved order"
+              : "Wake order";
+        const explanation =
+          state.mode === "admission"
+            ? policy === "saved"
+              ? "The review waits for the other results already there when the flow asked for it. Later arrivals don’t extend the wait."
+              : "Scout can start before the flow reads the next result, even when it’s already waiting."
+            : policy === "saved"
+              ? "Take the earliest unprocessed event saved on the project Ledger, regardless of which source wakes t7."
+              : "Take the earliest unprocessed event from the source that wakes t7. On recovery, use the saved backlog.";
+        const lists = (items, empty) =>
+          items.length ? items.join("") : `<li class="empty">${empty}</li>`;
+        const decisions = lists(
+          flow.decisions.map(
+            (item) =>
+              `<li><div class="rowhead"><span>${escapeText(item.result)}</span><small>Ledger ${item.position}</small></div><code>${escapeText(item.id)}</code></li>`,
+          ),
+          "No choices recorded",
+        );
+        const reviews = lists(
+          flow.reviews.map(
+            (item) =>
+              `<li><div class="rowhead"><strong>${escapeText(item.phase)}</strong><small>${item.reported ? EventOrder.money(item.cents) : item.admitted ? "Cost pending" : "$0.00"}</small></div><code>${escapeText(item.id)}</code>${state.mode === "admission" ? `<br>Waiting only through result ${item.through}` : ""}${item.receipt ? "<br>Receipt kept" : ""}${!flow.ended && EventOrder.held(state, flow, policy, item) && !item.admitted ? "<br>Waiting to route already saved results" : ""}${item.taken ? "<br>Handler took request" : ""}${item.admitted ? "<br>Turn admitted and claimed" : ""}</li>`,
+          ),
+          "No review sends",
+        );
+        const pending = lists(
+          remaining.map(
+            (item) =>
+              `<li><div class="rowhead"><span>${escapeText(item.source)} ${escapeText(item.event)}</span><small>Ledger ${item.position}</small></div><code>${escapeText(EventOrder.occurrence(item))}</code></li>`,
+          ),
+          "No unprocessed results",
+        );
+        return `<article class="column" data-policy="${policy}"><header><h2>${title}</h2><p>${explanation}</p></header><div class="status"><strong class="${flow.ended ? "" : "active"}">t7 · ${flow.ended || "open"}</strong><span>${flow.ended ? "No new work" : "Can route"}</span></div><div class="body"><div class="facts"><div class="fact"><small>Reported cost</small><b data-cost>${EventOrder.money(spent)}</b></div><div class="fact"><small>Admitted, awaiting cost</small><b>${awaiting}</b></div></div><h3>Saved routing choices</h3><ul class="list">${decisions}</ul><h3>Review requests</h3><ul class="list">${reviews}</ul><h3>${flow.ended ? "Left unhandled" : "Waiting to route"}</h3><ul class="list">${pending}</ul><p class="last" data-last>${escapeText(flow.last)}</p></div></article>`;
+      }
+      function summary(policy) {
+        const flow = state.flows[policy];
+        const spent = flow.reviews.reduce((sum, review) => sum + review.cents, 0);
+        const waiting = flow.reviews.filter((review) => review.admitted && !review.reported).length;
+        const label =
+          state.mode === "admission"
+            ? policy === "saved"
+              ? "Read what’s waiting first"
+              : "Start after CI passes"
+            : policy === "saved"
+              ? "Saved order"
+              : "Wake order";
+        const charge = waiting
+          ? `${EventOrder.money(spent)} reported · cost pending`
+          : spent
+            ? `${EventOrder.money(spent)} reported`
+            : "$0.00 · no charge";
+        const review = flow.reviews.at(-1);
+        const work = review ? `Review · ${review.phase}` : "No review planned";
+        return `<div data-summary-policy="${policy}"><small>${label}</small><b>${flow.ended || "Waiting"}</b><span>${charge}</span><span>${work}</span></div>`;
+      }
+      function render() {
+        document.getElementById("summary").innerHTML = summary("saved") + summary("wake");
+        document.getElementById("script").textContent = scriptLines[state.variant];
+        document.getElementById("run-case").disabled =
+          step === scenarios[activeScenario].steps.length;
+        document.getElementById("comparison").innerHTML = panel("saved") + panel("wake");
+        document.getElementById("ledger").innerHTML = state.entries.length
+          ? state.entries
+              .map(
+                (entry) =>
+                  `<li><span class="position">${entry.position}</span><span>${entry.source ? `${escapeText(entry.source)} ${escapeText(entry.event)}${entry.head ? ` · ${entry.head}` : ""} · <code>${escapeText(EventOrder.occurrence(entry))}</code>` : escapeText(entry.note)}</span></li>`,
+              )
+              .join("")
+          : '<li class="empty">Nothing saved yet.</li>';
+        document.getElementById("scenario-description").textContent =
+          scenarios[activeScenario].description;
+        document
+          .getElementById("scenarios")
+          .replaceChildren(
+            ...scenarios.map((scenario, index) =>
+              button(scenario.name, { "aria-pressed": index === activeScenario }, () =>
+                start(index),
+              ),
+            ),
+          );
+        const steps = scenarios[activeScenario].steps.map((action, index) => {
+          const attrs = { "data-action": action, "data-step": index };
+          if (index !== step) attrs.disabled = "";
+          if (index === step) attrs.class = "current";
+          else if (index < step) attrs.class = "finished";
+          return button(`${index < step ? "✓" : index + 1 + "."} ${actions[action]}`, attrs, () => {
+            state = EventOrder.reduce(state, action);
+            step++;
+            render();
+            document.querySelector("#steps button.current")?.focus();
+          });
+        });
+        document.getElementById("steps").replaceChildren(...steps);
+      }
+      function start(index) {
+        activeScenario = index;
+        step = 0;
+        state = EventOrder.initial(scenarios[index].variant, scenarios[index].mode);
+        render();
+      }
+      function play(action) {
+        state = EventOrder.reduce(state, action);
+        render();
+      }
+      for (const [label, options] of groups) {
+        const group = document.createElement("div");
+        const heading = document.createElement("h3");
+        heading.textContent = label;
+        group.append(heading);
+        const buttons = document.createElement("div");
+        buttons.className = "buttons";
+        buttons.append(
+          ...options.map((action) =>
+            button(actions[action], { "data-action": action }, () => play(action)),
+          ),
+        );
+        group.append(buttons);
+        document.getElementById("free-play").append(group);
+      }
+      document.getElementById("run-case").addEventListener("click", () => {
+        for (const action of scenarios[activeScenario].steps.slice(step))
+          state = EventOrder.reduce(state, action);
+        step = scenarios[activeScenario].steps.length;
+        render();
+      });
+      document.getElementById("reset").addEventListener("click", () => start(activeScenario));
+      render();
+    </script>
+  </body>
+</html>
