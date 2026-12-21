@@ -59,7 +59,7 @@ const DEPLOYER = part("alch", "emy");
 // a required peer; drop `test:integration`; drop `./cloudflare` from the published exports; leave the cloudflare entry out of the build;
 // bundle the platform's module.
 it.effect(
-  "P1 scenario: the cloudflare entry point is `./src/cloudflare/index.ts` at home and `./dist/cloudflare.js` published, built from that file with the platform's module left an import; the platform's types are a dev dependency and an optional peer, and the deployer is a dev dependency only; the manifest has `test:integration`; and the entry's values are exactly RunnerObject, start, Settings and defaults",
+  "P1 scenario: the cloudflare entry point is `./src/cloudflare/index.ts` at home and `./dist/cloudflare.js` published, built from that file with the platform's module left an import; the platform's types are a dev dependency and an optional peer, and the deployer is a dev dependency only; the manifest has `test:integration`; and the entry's values are exactly RunnerObject, RegisteredRunnerObject, start, startHosted, Settings and defaults",
   () =>
     // scenario: the manifest, the build's config and the entry at head; no generated input says what a file exports.
     Effect.gen(function* () {
@@ -102,10 +102,12 @@ it.effect(
       }
 
       expect(Object.keys(entry).toSorted(), "its values").toEqual([
+        "RegisteredRunnerObject",
         "RunnerObject",
         "Settings",
         "defaults",
         "start",
+        "startHosted",
       ]);
     }),
 );
