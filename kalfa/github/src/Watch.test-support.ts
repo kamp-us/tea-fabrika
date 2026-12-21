@@ -61,7 +61,7 @@ export const watchFixture = (n: number) => {
 };
 
 /** A 2xx whose nested `id` is not a whole number: an `Undecodable` answer. */
-export const badAnswer = (n: number) =>
+const badAnswer = (n: number) =>
   json({ check_runs: [{ id: false, status: "queued", name: `wire-name-${n}` }] });
 
 /**
