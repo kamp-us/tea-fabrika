@@ -20,6 +20,7 @@ export const writer = (
     !inbox &&
     stream !== "os/sends" &&
     stream !== "os/controls" &&
+    stream !== "os/branch-writes" &&
     stream !== "os/pending" &&
     !stream.startsWith("processes/") &&
     !stream.startsWith("outputs/") &&

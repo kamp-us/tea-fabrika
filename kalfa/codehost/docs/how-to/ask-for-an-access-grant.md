@@ -44,6 +44,26 @@ const granted = AccessGrant.AccessGrants.use((grants) =>
   `gives`. Any other proof is a bug in your code: the grant dies, and the host is never asked.
 - **One ask is one repository.** For two repositories, make two asks.
 
+## Limit a program to particular branches
+
+In kalfa OS, the reviewed project settings supply the branch limit. For example, this relationship lets the
+change request program write branches under `fabrikalfa/` in `example/project`:
+
+```toml
+[[relationships]]
+subject = "program:fabrika/changerequest"
+relation = "pusher"
+object = "branches:example/project/fabrikalfa/**"
+```
+
+The host compares the repository exactly. In the branch pattern, `*` matches within one part, `**` spans
+whole parts and a final `/**` requires a child. The example permits `fabrikalfa/7/help` and excludes
+`fabrikalfa`. No row grants access to `main`. Without a matching row the host refuses the push.
+
+The OS checks every sender's room access and the running program's branch permission before opening the
+writer. An access grant covers repository actions. A hosted writer still needs the check on every action
+the provider opens, even after the branch check passes.
+
 ## Use the grant
 
 ```ts

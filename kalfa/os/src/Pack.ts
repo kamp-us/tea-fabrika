@@ -28,7 +28,7 @@ type Script = { readonly _tag: "script"; readonly reading: Reading };
 type Native = { readonly _tag: "native"; readonly description: Program.Description };
 export type Inspection = typeof Selection.Type & (Script | Native);
 
-interface Loaded {
+export interface Loaded {
   readonly name: string;
   readonly version: ProgramVersion;
   readonly program: Program.Plain;
