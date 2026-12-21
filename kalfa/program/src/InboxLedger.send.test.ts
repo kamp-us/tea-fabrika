@@ -311,6 +311,8 @@ it.effect.prop(
               );
               yield* append(`owed:${pid}`, { _tag: "owed", pid }, "owed");
 
+              if (answer._tag !== "started")
+                return yield* Effect.die("a restart needs a ready child");
               return yield* append(
                 "started:p-new",
                 {
@@ -318,8 +320,9 @@ it.effect.prop(
                   pid: "p-new",
                   process: name,
                   program: "kid",
-                  place: "tab-2",
-                  journal: "k",
+                  place: "tab-1",
+                  id: answer.id,
+                  journal: name + "#" + answer.id,
                 },
                 "started",
               );

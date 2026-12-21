@@ -126,10 +126,9 @@ const isRefused = Schema.is(AdmissionRefused);
 
 const OLD_ENDS = ["terminate", "kill", "defect", "failedExited"] as const;
 
-// I8. Plant: start the reader at revision 0 with no position filter, and the old entries are read: red; filter by the inbox head read at
-// launch, and the failed-`exited` case is red, the press after the head is read.
+// I8. Plant: start the reader at revision 0 with no position filter, and the old entries are read. Ignore release and the press is admitted.
 it.effect.prop(
-  "I8 property: a new start reads none of the old one's messages: for every old start with 0 to 3 entries read and 0 to 3 unread, ended each way, the failed-`exited` case included with a press admitted to the dead pid, a new start under the name reads exactly the 1 to 3 entries sent after its start",
+  "I8 property: a new start reads none of the old one's messages: for every old start with 0 to 3 entries read and 0 to 3 unread, ended each way, including a press refused on release even after a failed `exited`, a new start under the name reads exactly the 1 to 3 entries sent after its start",
   { end: pick(OLD_ENDS), read: between(0, 3), unread: between(0, 3), fresh: between(1, 3) },
   ({ end, read, unread, fresh }) =>
     Effect.gen(function* () {
@@ -168,7 +167,7 @@ it.effect.prop(
         case "kill":
         case "failedExited":
           if (end === "failedExited") {
-            // The old pid's `exited` never lands: the facts still say it is live.
+            // The old pid's `exited` never lands: release alone must close admission.
             w.stood.failNext("append", "processes");
           }
 
@@ -186,7 +185,13 @@ it.effect.prop(
       yield* settle();
 
       if (end === "failedExited") {
-        yield* Effect.orDie(press(w.raw, name, "to-the-dead"));
+        const refused = yield* Effect.flip(press(w.raw, name, "to-the-dead"));
+        expect(refused).toEqual(
+          new AdmissionRefused({
+            admission: InboxLedger.LiveNameAdmission.key,
+            reason: "no process",
+          }),
+        );
       }
 
       yield* w.run(
@@ -666,7 +671,9 @@ it.effect.prop(
         yield* untilEffect(w.run(peek(nameOf("h:0"))), Option.isNone, "the process ended", 5_000);
 
         const facts = yield* entriesOf(w.raw, ProcessLedger.streamOf(nameOf("h:0")));
-        const last = facts.at(-1)?.body as { reason?: unknown } | undefined;
+        const last = facts.findLast((fact) => fact.type === "exited")?.body as
+          | { reason?: unknown }
+          | undefined;
 
         expect(last?.reason, "it ended on ProgramUnavailable").toEqual({
           _tag: "defect",

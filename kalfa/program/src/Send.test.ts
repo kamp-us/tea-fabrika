@@ -808,7 +808,7 @@ const slowStop = (stopped: Deferred.Deferred<void>) =>
 // D13. Plant: tell the hooks nothing when the policy says no, and the record line is red; end the name as `shutdown` when the policy says no,
 // and the record line is red too.
 it.effect.prop(
-  "D13 property: a policy's no ends the name before the Stop record: while a supervised target's Stop record is still being written after its policy ran out, the name records the pid that died and its defect, a send to its name fails `NoProcess` at once, and a start of the name starts a new process",
+  "D13 property: a policy's no closes the mailbox before release: while a supervised target's Stop record is still being written after its policy ran out, the name records the pid that died and its defect, a send to its name fails `NoProcess` at once, and a new start waits for release",
   { drawn: goodNames },
   ({ drawn }) => {
     const lab = makeLab();
@@ -852,10 +852,12 @@ it.effect.prop(
         starting.pollUnsafe(),
         "the start answers while the Stop record is written",
       ).toBeDefined();
-      expect((yield* Fiber.join(starting))._tag, "a new process starts").toBe("started");
+      expect((yield* Fiber.join(starting))._tag, "the name stays held").toBe("already_present");
 
       yield* Deferred.succeed(stopped, undefined);
       yield* settle();
+      const fresh = yield* process.startChild({ name, program: tracker }, { id: "fresh" });
+      expect(fresh._tag, "the name is free after cleanup").toBe("started");
 
       expect(notesOf(lab.bench, "lost"), "nothing reads it").toEqual([]);
     }).pipe(

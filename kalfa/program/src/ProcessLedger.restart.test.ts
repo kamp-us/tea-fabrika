@@ -1,9 +1,9 @@
 import { expect, it } from "@effect/vitest";
 import { EntryId } from "@kalfa/ledger";
-import { runsFor } from "@kalfa/quality/vitest";
 import { Cause, Deferred, Effect, Exit, Fiber, Layer, Option, Schedule, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
+import { check } from "./InboxLedger.test-support.ts";
 import { Journal, Process, Program, State } from "./index.ts";
 import { memoryLedger, standIn } from "./JournalLedger.test-support.ts";
 import { JournalLedger, ProcessLedger } from "./ledger.ts";
@@ -29,7 +29,7 @@ import {
 import { entriesOf, placeOn, serviceOf } from "./ProcessLedger.test-support.ts";
 import { SupervisorMemory } from "./SupervisorMemory.ts";
 
-const depth = { arbitrary: { runs: runsFor({ fast: 4, full: 24 }) } };
+const depth = check(24);
 const ready = (answer: typeof Process.StartAnswer.Type) => {
   if (answer._tag !== "started") throw new Error("expected a ready process");
   return answer;
@@ -228,6 +228,31 @@ it.effect.prop(
         }
       }
       expect(runsOf(lab.bench, "child/init")).toBe(3);
+      for (const kept of [true, false]) {
+        const memory = yield* memoryLedger();
+        const broken = standIn(memory, {
+          _tag: "Fails",
+          kind: "append",
+          at: 3,
+          failure: "Unreachable",
+          kept,
+        });
+        const process = yield* serviceOf(placeOn(broken.service, "a"));
+        const launched = ready(yield* process.startChild({ name, program: tracker }, { id: "s" }));
+        const stopped = yield* Effect.exit(
+          process.terminateChild({ name, id: launched.id }, { id: "t" }),
+        );
+        expect(Exit.isSuccess(stopped), "only a confirmed release completes the stop").toBe(kept);
+        if (!kept) {
+          const error =
+            Exit.isFailure(stopped) && stopped.cause.reasons.find(Cause.isDieReason)?.defect;
+          expect(Schema.is(JournalLedger.ProgramUnavailable)(error)).toBe(true);
+          expect(yield* process.startChild({ name, program: tracker }, { id: "late" })).toEqual({
+            _tag: "already_present",
+            id: launched.id,
+          });
+        }
+      }
       const refused = yield* c.startChild(
         { ...child, args: calm("bad", { initTyped: true }) },
         { id: "fail" },
