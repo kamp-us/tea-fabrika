@@ -477,13 +477,36 @@ describe("G8, a page is asked for only when it is pulled", () => {
   );
 });
 
+/**
+ * A span ends the way `call`'s does: no events, a success with no value, a failure with an empty cause, so neither the decoded
+ * page nor the failure, which can quote GitHub's answer, reaches tracing.
+ */
+const endsLikeACall = (label: string, span: Tracer.NativeSpan | undefined, failed: boolean) => {
+  expect(span?.status._tag, `${label}: ended`).toBe("Ended");
+  expect(span?.events, `${label}: no events`).toEqual([]);
+
+  if (span?.status._tag === "Ended") {
+    const ended = span.status.exit;
+
+    expect(Exit.isFailure(ended), `${label}: ${failed ? "failed" : "succeeded"}`).toBe(failed);
+
+    if (Exit.isSuccess(ended)) {
+      expect(ended.value, `${label}: no value`).toBeUndefined();
+    } else {
+      expect(ended.cause.reasons, `${label}: no failure cause`).toEqual([]);
+    }
+  }
+};
+
 /** The spans a stream made, read as the law of the spans needs them. */
 const checkSpans = (
   label: string,
-  spans: ReadonlyArray<Tracer.Span>,
+  spans: ReadonlyArray<Tracer.NativeSpan>,
   expected: {
     readonly calls: number;
     readonly failed: boolean;
+    /** The page whose span failed, from 1; every other page's span succeeded. */
+    readonly failedAt?: number;
     /** The status of each page's reply, where the page got one. */
     readonly statuses?: ReadonlyArray<number | undefined>;
   },
@@ -504,6 +527,8 @@ const checkSpans = (
     `${label}: the stream's span ${expected.failed ? "failed" : "succeeded"}`,
   ).toBe(expected.failed);
 
+  endsLikeACall(`${label}: the stream's span`, root, expected.failed);
+
   for (const [index, child] of children.entries()) {
     expect(child.status._tag, `${label}: page ${index + 1} ended`).toBe("Ended");
     expect(
@@ -517,6 +542,8 @@ const checkSpans = (
       `${label}: page ${index + 1} knows its place`,
     ).toBe(index + 1);
 
+    endsLikeACall(`${label}: page ${index + 1}`, child, expected.failedAt === index + 1);
+
     if (expected.statuses !== undefined && expected.statuses[index] !== undefined) {
       expect(child.attributes.get("http.response.status_code"), `${label}: page ${index + 1}`).toBe(
         expected.statuses[index],
@@ -527,12 +554,15 @@ const checkSpans = (
 
 // G9. Plant: name each page's span `github.page`; run each page outside `Stream.withSpan`, so it has no parent; run `prepare` inside
 // a page span ((n) has one child); annotate a page's span with the next link as `url.full` ((m)'s marker shows); put the page number
-// in `kalfa.github.page` from 0.
+// in `kalfa.github.page` from 0; end a page's span with the page's own exit ((j)'s refused page keeps its GitHubError, (a)'s pages
+// keep their value); end the stream's span with the stream's own exit ((j)'s and (n)'s root keeps the cause); end the stream's span
+// with success when the stream fails (the stream's span succeeds); end the stream's span with the exit its scope closes with ((o)'s
+// early stop keeps the pages taken, its downstream failure keeps the caller's error).
 describe("G9, the spans", () => {
   it.effect.prop(
-    "a stream ends one github.pages span and each page sent ends one github.call child with its place in the list; a failure at page k leaves k children and a failed stream span; refused input leaves no child; a marker is in no span",
-    { lists: pageLists, fails: failureDraws, odd: oddDraws },
-    ({ lists, fails, odd }) =>
+    "a stream ends one github.pages span and each page sent ends one github.call child with its place in the list; a failure at page k leaves k children, the k-th failed, and a failed stream span; refused input leaves no child; every span ends the way call's does, with no value and no failure cause; an early stop or a failure downstream ends the stream's span as a success with no value; a marker is in no span",
+    { lists: pageLists, fails: failureDraws, odd: oddDraws, stop: takeDraws },
+    ({ lists, fails, odd, stop }) =>
       Effect.gen(function* () {
         // The pages of a list over the fake.
         const listed = yield* observedWith(
@@ -560,6 +590,7 @@ describe("G9, the spans", () => {
           checkSpans(each.name, spans, {
             calls: fails.k,
             failed: true,
+            failedAt: fails.k,
             statuses: [...Array.from({ length: fails.k - 1 }, () => 200), each.reply?.status],
           });
         }
@@ -621,6 +652,44 @@ describe("G9, the spans", () => {
           }
 
           expect(rendered(exit), `${each.name}: the failure renders the marker`).not.toContain(tag);
+        }
+
+        // A caller that stops early, or fails after a page arrived: the stream's span reports only the pages' own outcome, a success
+        // with no value, and keeps neither a page the caller took nor the caller's own failure.
+        const taken = 1 + (stop.take % (stop.list.length - 1));
+
+        const stops = [
+          {
+            name: "o: taking n pages",
+            program: Effect.asVoid(Stream.runCollect(Stream.take(scriptedPages(), taken))),
+            fails: false,
+          },
+          {
+            name: "o: reading the head",
+            program: Effect.asVoid(Stream.runHead(scriptedPages())),
+            fails: false,
+          },
+          {
+            name: "o: a failure downstream of the pages",
+            program: Stream.runDrain(
+              scriptedPages().pipe(Stream.mapEffect(() => Effect.fail(tag))),
+            ),
+            fails: true,
+          },
+        ];
+
+        for (const each of stops) {
+          const { exit, spans } = yield* observedWith(each.program, viaFake(fakeList(stop.list)));
+
+          expect(Exit.isFailure(exit), `${each.name}: the caller's own outcome`).toBe(each.fails);
+
+          const root = spans.find((span) => span.name === "github.pages");
+
+          endsLikeACall(`${each.name}: the stream's span`, root, false);
+
+          for (const span of spans) {
+            expect(spanText(span), `${each.name}: a span holds the marker`).not.toContain(tag);
+          }
         }
       }),
     { arbitrary: { seed: SEED, runs: 100 } },

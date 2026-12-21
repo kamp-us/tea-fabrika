@@ -26,7 +26,7 @@ import { GraphQL } from "effect/graphql";
 
 import type * as Check from "./internal/Check.ts";
 import * as graphql from "./internal/graphql.ts";
-import { inCallSpan, inOutcomeStream } from "./internal/span.ts";
+import { inCallSpan, inOutcomeStreamSpan } from "./internal/span.ts";
 import * as wire from "./internal/wire.ts";
 
 /**
@@ -853,15 +853,18 @@ export type Pageable<Op extends AnyRoute> = (
   : never;
 
 // One page: its own `github.call` span, with its place in the list.
-const page = Effect.fn("github.call")(function* (op: AnyRoute, request: Request, number: number) {
-  yield* Effect.annotateCurrentSpan({
-    "http.request.method": op.method,
-    "kalfa.github.operation": op.route,
-    "kalfa.github.page": number,
-  });
+const page = (op: AnyRoute, request: Request, number: number) =>
+  inCallSpan(
+    Effect.gen(function* () {
+      yield* Effect.annotateCurrentSpan({
+        "http.request.method": op.method,
+        "kalfa.github.operation": op.route,
+        "kalfa.github.page": number,
+      });
 
-  return yield* read(op, request);
-});
+      return yield* read(op, request);
+    }),
+  );
 
 interface Step {
   readonly request: Request;
@@ -928,7 +931,7 @@ const paged = (op: AnyRoute, given: CallInput) =>
         ),
       )
   ).pipe(
-    Stream.withSpan("github.pages", {
+    inOutcomeStreamSpan("github.pages", {
       attributes: { "http.request.method": op.method, "kalfa.github.operation": op.route },
     }),
   );
@@ -950,7 +953,7 @@ const paged = (op: AnyRoute, given: CallInput) =>
  * header, or none with a next link, ends the stream. A page that fails fails the stream with the error `call` gives, and so does a
  * header that cannot be read, two next links, and a next link back to a query already sent. The page size is the caller's own
  * `per_page`. The stream runs in the span `github.pages`, and each page sent is a child span `github.call` with
- * `kalfa.github.page`, its place in the list from 1.
+ * `kalfa.github.page`, its place in the list from 1. Neither span keeps a value or the failure cause; a failed one ends failed.
  *
  * **Example** (Reading the branches of a repository, one per page)
  *
@@ -1031,43 +1034,41 @@ const readOnce = (op: AnyRoute, request: Request, place: number) =>
 // The checks run once, when the stream starts and before anything is sent: the method, the interval, then the input. Each read
 // after the first waits the interval from when the consumer pulls, so reads never overlap and never catch up.
 const watched = (op: AnyRoute, given: CallInput, options?: WatchOptions) =>
-  inOutcomeStream(
-    "github.watch",
-    { "http.request.method": op.method, "kalfa.github.operation": op.route },
-    Stream.unwrap(
-      Effect.gen(function* () {
-        if (op.method !== "GET") {
-          return yield* Effect.die(
-            `${op.route} is not a GET, and watch would send it again and again`,
-          );
-        }
+  Stream.unwrap(
+    Effect.gen(function* () {
+      if (op.method !== "GET") {
+        return yield* Effect.die(
+          `${op.route} is not a GET, and watch would send it again and again`,
+        );
+      }
 
-        const github = yield* GitHub;
-        const interval = Duration.fromInput(options?.every ?? github.poll);
+      const github = yield* GitHub;
+      const interval = Duration.fromInput(options?.every ?? github.poll);
 
-        if (
-          Option.isNone(interval) ||
-          !Duration.isPositive(interval.value) ||
-          !Duration.isFinite(interval.value)
-        ) {
-          return yield* Effect.die(
-            `a watch of ${op.route} needs an interval above zero and finite`,
-          );
-        }
+      if (
+        Option.isNone(interval) ||
+        !Duration.isPositive(interval.value) ||
+        !Duration.isFinite(interval.value)
+      ) {
+        return yield* Effect.die(`a watch of ${op.route} needs an interval above zero and finite`);
+      }
 
-        yield* Effect.annotateCurrentSpan({
-          "kalfa.github.every": Duration.toMillis(interval.value),
-        });
+      yield* Effect.annotateCurrentSpan({
+        "kalfa.github.every": Duration.toMillis(interval.value),
+      });
 
-        const request = yield* prepare(op, given);
-        let place = 0;
+      const request = yield* prepare(op, given);
+      let place = 0;
 
-        return Stream.fromEffectSchedule(
-          Effect.suspend(() => readOnce(op, request, ++place)),
-          Schedule.spaced(interval.value),
-        ).pipe(Stream.changes);
-      }),
-    ),
+      return Stream.fromEffectSchedule(
+        Effect.suspend(() => readOnce(op, request, ++place)),
+        Schedule.spaced(interval.value),
+      ).pipe(Stream.changes);
+    }),
+  ).pipe(
+    inOutcomeStreamSpan("github.watch", {
+      attributes: { "http.request.method": op.method, "kalfa.github.operation": op.route },
+    }),
   );
 
 /**

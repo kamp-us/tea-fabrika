@@ -82,6 +82,9 @@ it("P2 scenario: the package shows none of the engine under it: the root exports
     "Program has its declaration, callable and delivery names",
   ).toEqual([
     "DeliveryId",
+    "Follow",
+    "FollowReply",
+    "FollowRequest",
     "InvalidProgram",
     "Metadata",
     "Schema",

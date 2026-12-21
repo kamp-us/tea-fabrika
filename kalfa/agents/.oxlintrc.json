@@ -20,6 +20,19 @@
               {
                 "group": ["@kalfa/ledger", "@kalfa/ledger/**", "**/ledger.ts", "**/ledger/**"],
                 "message": "Only the Agents ledger entry point may depend on Ledger."
+              },
+              {
+                "group": [
+                  "@kalfa/identity",
+                  "@kalfa/identity/**",
+                  "@kalfa/program",
+                  "@kalfa/program/**",
+                  "@kalfa/agents/program",
+                  "**/program",
+                  "**/program.ts",
+                  "**/program/**"
+                ],
+                "message": "Only the Agents program entry point may depend on Identity and Program."
               }
             ]
           }
