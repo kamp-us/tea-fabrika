@@ -57,3 +57,43 @@ If the program has no tools, the tag is the empty string.
 | `no_description` | An input lacks a nonblank description.                                                                                                                                                     |
 | `no_json_schema` | Conversion failed or produced a malformed schema or an unresolved reference.                                                                                                               |
 | `open_schema`    | A value in the arguments can be arbitrary JSON, including inside an array, record or alternative.                                                                                          |
+
+## Serving over stdio on Node
+
+Install the optional peer `@effect/platform-node`. Keep the scope that calls `open` alive for the whole session.
+The host supplies Effect's `FileSystem` and `Path` services, for example with `NodeServices.layer`.
+
+```ts
+import * as ProgramMcp from "@kalfa/program/mcp";
+import * as Stdio from "@kalfa/program/stdio";
+import { Redacted } from "effect";
+
+const send = Stdio.inbox(review, { to, issuer, ledger, stamp });
+const server = yield * ProgramMcp.server(review, { sender, check, send, read });
+const launch = yield * Stdio.open(server, { version: "1" });
+yield * runSession(Redacted.value(launch));
+```
+
+Give the harness the unwrapped `Launch` only at session setup. It holds the server name, the absolute Node command,
+one argument naming the pipe module and a list of environment name and value pairs. Keep those pairs private.
+The pipe uses them to connect to a local socket and present a one-use token. A failed attempt leaves the token
+available. A successful connection spends it, even if the pipe disconnects. Call `open` again for a new session.
+
+The pipe copies bytes. The opening host runs the server and its callbacks. Ending stdin lets outstanding replies
+drain. Closing the host scope stops the listener and any connections and removes the socket directory.
+A missing token or a refused connection ends the command unsuccessfully with empty stdout.
+
+### Saving a call
+
+Bind `to` to the process name, id, computer and room. Set `issuer` to the sending process id.
+Supply `stamp(sender)` as an Effect of a `LedgerMiddleware.Stamp` using Identity's stamped sender list.
+The host configures the Ledger's live-name, input and permission admissions so they run inside the append.
+A replacement under the same name gets no mail from this session.
+
+Each successful send saves one addressed entry. Its body holds all the stamped senders and the input encoded
+by the declaration. The call answers once the Ledger accepts it. A pending restart decision can delay the answer.
+An owed restart accepts mail. Reads and refusals add no entries.
+
+Each repeat gets a new random delivery id. To recognize the same operation twice, put a business id in the input.
+The optional `metadata.mcp` slot keeps only the harness's string `callId` and `claudecode/toolUseId`, with those
+exact names. Either can be missing. Neither determines delivery, routing or permission.
