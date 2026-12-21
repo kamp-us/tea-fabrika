@@ -36,7 +36,7 @@ const changesRef = (number: number, set?: number) =>
 const SET = /^[1-9][0-9]*$/;
 
 /** The recorded patch sets of a change request, oldest first: numbered from 1 with no gap, each at a commit the repository holds. */
-export const recorded = Effect.fnUntraced(function* (git: Git, number: ChangeRequest.ChangeNumber) {
+const recorded = Effect.fnUntraced(function* (git: Git, number: ChangeRequest.ChangeNumber) {
   const under = changesRef(number);
   const refs = yield* git.readRefs(under).pipe(
     Effect.catchTags({
