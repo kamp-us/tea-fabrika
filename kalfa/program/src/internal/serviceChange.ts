@@ -4,7 +4,7 @@ import { type Context, Effect, Equal, Exit, Schema } from "effect";
 import type { Opened } from "../Journal.ts";
 import { addressed, forReader } from "./addressed.ts";
 import { argumentsOf } from "./arguments.ts";
-import { type Fields, isFinal } from "./declaration.ts";
+import type { Fields } from "./declaration.ts";
 import { definitionsOf, replyOf } from "./deferred.ts";
 import type { Starting } from "./facts.ts";
 import { logOf, storeFor } from "./journal.ts";
@@ -12,9 +12,11 @@ import { cursorOf, type Model } from "./machine.ts";
 import { messagesOf, type Parts, runnableOf } from "./parts.ts";
 import type { Id, Name, Pid } from "./schemas.ts";
 import { Writer } from "./self.ts";
+import type { Policy } from "./supervise.ts";
 import { timeoutOf } from "./timers.ts";
 
 export interface Replacement {
+  readonly policy: Policy;
   readonly providers: Context.Context<never>;
   readonly parts: Parts;
   readonly args: unknown;
@@ -28,6 +30,7 @@ export interface Turn {
     parts: Parts,
     opened: Opened,
     model: Model,
+    requiredPolicy: Policy | undefined,
   ) => Effect.Effect<Replacement | undefined, never, unknown>;
 }
 interface InboxEntry {
@@ -51,19 +54,10 @@ export interface Change {
   readonly decide: (check: Check) => Effect.Effect<"selected" | "refused" | "park">;
 }
 
-// Field instances differ between builds. Compare both views of each event,
-// including constraints on its JSON representation and its final marker.
+// Rebuilt schema wrappers differ. Their trees retain the final marker, executable
+// filters and transformations that a wire or value description alone can lose.
 const eventsOf = (fields: Fields) =>
-  Object.fromEntries(
-    Object.entries(fields).map(([key, field]) => [
-      key,
-      {
-        wire: Schema.toRepresentation(Schema.toCodecJson(field)),
-        value: Schema.toRepresentation(Schema.toType(field)),
-        final: isFinal(field),
-      },
-    ]),
-  );
+  Object.fromEntries(Object.entries(fields).map(([key, field]) => [key, field.ast]));
 
 const fits = Effect.fnUntraced(function* (
   a: Parts,
@@ -118,6 +112,7 @@ const fits = Effect.fnUntraced(function* (
 export const turn = Effect.fnUntraced(function* (
   change: Change,
   start: Starting,
+  requiredPolicy: Policy | undefined,
   build: Schema.Json,
   providers: Context.Context<never>,
   current: () => boolean,
@@ -126,16 +121,17 @@ export const turn = Effect.fnUntraced(function* (
   opened: Opened,
   model: Model,
 ) {
-  const next = runnableOf(change.program).parts;
+  const { parts: next, policy } = runnableOf(change.program);
   const restore = argumentsOf(start, change.program).pipe(Effect.provideContext(providers));
   const runtime = yield* Effect.context<unknown>();
   let replacement: Replacement | undefined;
   const check = Effect.fnUntraced(function* (entries: readonly InboxEntry[], first: number) {
     const checked = yield* Effect.exit(
       Effect.gen(function* () {
+        if (!policy || (requiredPolicy && requiredPolicy !== policy)) return;
         const args = yield* restore;
         if (!(yield* fits(parts, next, opened, model, entries, first, start.id))) return;
-        return { args, parts: { ...next, init: undefined }, build, restore, providers };
+        return { args, parts: { ...next, init: undefined }, policy, build, restore, providers };
       }).pipe(Effect.provideContext(runtime)),
     );
     if (Exit.isFailure(checked)) return false;

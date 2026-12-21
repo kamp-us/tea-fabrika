@@ -87,9 +87,9 @@ export const runSupervised = (
   parts: Parts,
   options: Start,
   input: Stream.Stream<Message, unknown, unknown>,
-  policy: Policy,
+  initialPolicy: Policy,
   hooks: Hooks = rawHooks(parts.name),
-  restore?: Effect.Effect<unknown, never, unknown>,
+  initialRestore?: Effect.Effect<unknown, never, unknown>,
 ): Stream.Stream<Labelled, unknown, unknown> =>
   Stream.unwrap(
     Effect.gen(function* () {
@@ -102,6 +102,8 @@ export const runSupervised = (
       const feed = yield* feedOf(input);
       hooks.feed?.(feed);
       let watch = new Watch(parts);
+      let restore = initialRestore;
+      let policy = initialPolicy;
       let step = yield* Schedule.toStep(policy);
       let restarts = 0;
 
@@ -125,6 +127,9 @@ export const runSupervised = (
                 ready,
                 resume: hooks.resume,
                 link: hooks.link,
+                // An opaque schedule cannot transfer a spent retry to another policy.
+                // Once a body has settled, the next body gets a fresh budget as usual.
+                requiredPolicy: () => (restarts > 0 && watch.started === 0 ? policy : undefined),
                 replace: (next) => {
                   replacement = next;
                 },
@@ -144,6 +149,10 @@ export const runSupervised = (
                     writer = next.build;
                     providers = next.providers;
                     restore = next.restore;
+                    if (next.policy !== policy) {
+                      policy = next.policy;
+                      step = yield* Schedule.toStep(policy);
+                    }
                     current = { args: next.args, hasArgs: next.parts.args !== undefined };
                     watch = Object.assign(new Watch(next.parts), {
                       started: watch.started,

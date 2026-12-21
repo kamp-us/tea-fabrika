@@ -1491,7 +1491,7 @@ export const makeRegistry = (
       // Never hold the table lock over a queued offer, a handler or a Ledger call.
       const offered = feed.offer({
         _tag: "change",
-        run: Effect.fnUntraced(function* (life, parts, opened, model) {
+        run: Effect.fnUntraced(function* (life, parts, opened, model, requiredPolicy) {
           if (life !== pid || !current()) {
             yield* Deferred.succeed(done, false);
             return;
@@ -1499,6 +1499,7 @@ export const makeRegistry = (
           const next = yield* turn(
             request,
             entry.start,
+            requiredPolicy,
             build,
             installation?.providers?.get(request.program) ?? Context.empty(),
             current,
