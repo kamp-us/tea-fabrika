@@ -17,7 +17,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 
 import { expect, it } from "@effect/vitest";
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Redacted } from "effect";
 
 import { name, ports, read } from "./FileStore.test-support.ts";
 import * as FileStore from "./FileStore.ts";
@@ -75,6 +75,50 @@ it.effect.prop(
       yield* Effect.promise(() => link(path, other));
       expect((yield* denied).hint).toBeDefined();
       yield* Effect.promise(() => unlink(other));
+      const install = Effect.fnUntraced(function* (value: string) {
+        if (process.platform === "win32") {
+          // Install a private replacement from the start with the same protected DACL as a staged key.
+          const { disk } = yield* Files.pipe(Effect.provide(layer()));
+          yield* Effect.acquireUseRelease(
+            disk.open(other, true),
+            (file) => {
+              if (!file) return expect.unreachable("expected a new private file");
+              return file.write(Redacted.make(value));
+            },
+            (file) => (file ? file.close : Effect.void),
+          );
+        } else {
+          yield* Effect.promise(() => writeFile(other, value, { flag: "wx", mode: 0o600 }));
+        }
+        yield* Effect.promise(() => rename(other, path));
+      });
+      yield* install("");
+      const competing = yield* Effect.all([make, make], { concurrency: 2 }).pipe(
+        Effect.provide(layer()),
+      );
+      expect(competing.map((answer) => answer._tag).sort()).toEqual(["Found", "Taken"]);
+      if (process.platform !== "win32") {
+        for (const [target, mode] of [
+          [path, 0o600],
+          [directory, 0o700],
+        ] as const) {
+          expect((yield* Effect.promise(() => lstat(target))).mode & 0o777).toBe(mode);
+          for (const extra of [0o040, 0o004]) {
+            yield* Effect.promise(() => chmod(target, mode | extra));
+            expect((yield* denied).hint).toBeDefined();
+            yield* Effect.promise(() => chmod(target, mode));
+          }
+        }
+      }
+      const versions = new Set<string>();
+      const runs = process.platform === "linux" ? 30 : 3;
+      for (let i = 0; i < runs; i++) {
+        yield* install(text);
+        const held = reading(yield* read().pipe(Effect.provide(layer())), text);
+        expect(held?.exact).toBe(true);
+        if (held) versions.add(held.version);
+      }
+      expect(versions.size).toBe(runs);
       if (process.platform === "win32") {
         // A plain sibling inherits its DACL. It has no protected owner-only descriptor.
         yield* Effect.promise(() => writeFile(other, text, { flag: "wx" }));
@@ -82,27 +126,7 @@ it.effect.prop(
         expect((yield* denied).hint).toBeDefined();
         return;
       }
-      for (const [target, mode] of [
-        [path, 0o600],
-        [directory, 0o700],
-      ] as const) {
-        expect((yield* Effect.promise(() => lstat(target))).mode & 0o777).toBe(mode);
-        for (const extra of [0o040, 0o004]) {
-          yield* Effect.promise(() => chmod(target, mode | extra));
-          expect((yield* denied).hint).toBeDefined();
-          yield* Effect.promise(() => chmod(target, mode));
-        }
-      }
-      const versions = new Set<string>();
-      const runs = process.platform === "darwin" ? 3 : 30;
-      for (let i = 0; i < runs; i++) {
-        yield* Effect.promise(() => writeFile(other, text, { flag: "wx", mode: 0o600 }));
-        yield* Effect.promise(() => rename(other, path));
-        const held = reading(yield* read().pipe(Effect.provide(layer())), text);
-        expect(held?.exact).toBe(true);
-        if (held) versions.add(held.version);
-      }
-      expect(versions.size).toBe(runs);
+
       yield* Effect.promise(() => rename(path, other));
       yield* Effect.promise(() => symlink(other, path));
       expect((yield* denied).hint).toBeDefined();
@@ -124,7 +148,34 @@ it.effect.prop(
             promisify(execFile)("/bin/chmod", ["+a", "everyone allow read", target], { env: {} }),
           );
           expect((yield* denied).hint).toBeDefined();
+          yield* Effect.promise(() =>
+            promisify(execFile)("/bin/chmod", ["-a", "everyone allow read", target], { env: {} }),
+          );
+          expect(reading(yield* read().pipe(Effect.provide(layer())), text)?.exact).toBe(true);
         }
+        const parent = yield* scratch;
+        const fresh = FileStore.layer({ home: parent, settings: { routes: [] } });
+        yield* Effect.promise(() =>
+          promisify(execFile)(
+            "/bin/chmod",
+            ["+a", "everyone allow read,file_inherit,directory_inherit", parent],
+            { env: {} },
+          ),
+        );
+        expect(
+          (yield* make.pipe(Effect.provide(Layer.merge(fresh, Signer.layer)), Effect.flip)).hint,
+        ).toBeDefined();
+        expect(
+          yield* Effect.promise(() =>
+            lstat(join(parent, "keys")).then(
+              () => true,
+              (error: NodeJS.ErrnoException) => {
+                if (error.code === "ENOENT") return false;
+                throw error;
+              },
+            ),
+          ),
+        ).toBe(false);
       }
     }),
   { arbitrary: { runs: 2, seed: SEED }, timeout: 180_000 },

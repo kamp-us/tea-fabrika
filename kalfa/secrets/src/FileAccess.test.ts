@@ -200,3 +200,79 @@ it.effect.prop(
     }),
   run,
 );
+
+it.effect.prop(
+  "F6 a competing generate waits for private publication from an empty or absent file",
+  { text: marker },
+  ({ text }) =>
+    Effect.gen(function* () {
+      const path = yield* pathOf(name);
+      for (const empty of [true, false]) {
+        const fs = model();
+        if (empty) fs.put(path);
+        const entered = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        const waiting = yield* Deferred.make<void>();
+        const gate = Deferred.succeed(entered, undefined).pipe(
+          Effect.andThen(Deferred.await(release)),
+        );
+        if (empty) fs.hooks.beforeRename = gate;
+        else fs.hooks.afterLink = gate;
+        fs.hooks.waiting = Deferred.succeed(waiting, undefined).pipe(
+          Effect.andThen(Effect.yieldNow),
+          Effect.as(true),
+        );
+        const make = ports().generate(name, name, ed25519).pipe(Effect.provide(fs.layer()));
+        const winner = yield* Effect.forkChild(make);
+        yield* Deferred.await(entered);
+        const loser = yield* Effect.forkChild(make);
+        const blocked = yield* Effect.race(
+          Deferred.await(waiting).pipe(Effect.as(true)),
+          Fiber.await(loser).pipe(Effect.as(false)),
+        );
+        // Keep publication paused over many scheduling turns, then let the owner finish.
+        for (const _ of text) yield* Effect.yieldNow;
+        yield* Deferred.succeed(release, undefined);
+        const answers = yield* Effect.all([Fiber.join(winner), Fiber.join(loser)]);
+        expect(answers.map((answer) => answer._tag)).toEqual(["Found", "Taken"]);
+        expect(blocked).toBe(true);
+        expect([...fs.entries.keys()]).toEqual([home, directory, path]);
+      }
+    }),
+  run,
+);
+
+it.effect.prop(
+  "F6 a failed first metadata check cleans up only its reservation and a retry succeeds",
+  { text: marker },
+  ({ text }) =>
+    Effect.gen(function* () {
+      const path = yield* pathOf(name);
+      for (const lock of [false, true]) {
+        for (const changed of [false, true]) {
+          const fs = model();
+          if (lock) fs.put(path);
+          const initial = fs.entries.get(path);
+          let reserved = "";
+          fs.hooks.metadata = (at) => {
+            if (reserved || at === path || at.endsWith(".lock") !== lock) return false;
+            reserved = at;
+            if (changed) fs.put(at, text);
+            return true;
+          };
+          const make = ports().generate(name, name, ed25519).pipe(Effect.provide(fs.layer()));
+          expect((yield* Effect.flip(make))._tag).toBe("StoreFailed");
+          expect(reserved.length > 0).toBe(true);
+          expect(fs.entries.get(path) === initial).toBe(true);
+          expect(fs.entries.has(reserved)).toBe(changed);
+          if (changed) {
+            expect(fs.entries.get(reserved)?.text === text).toBe(true);
+            fs.entries.delete(reserved);
+          }
+          expect((yield* make)._tag).toBe("Found");
+          expect([...fs.entries.keys()]).toEqual([home, directory, path]);
+        }
+      }
+    }),
+  run,
+);

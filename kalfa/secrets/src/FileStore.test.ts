@@ -92,6 +92,12 @@ it.effect.prop(
           { home: texture.word, dir: "keys" },
           { home, dir: "../" + texture.word },
         ]) {
+          const resolved = yield* Files.pipe(
+            Effect.provide(
+              FileStore.layer({ home: bad.home, settings: { routes: [], dir: bad.dir } }),
+            ),
+          );
+          expect(resolved.directory, "invalid before any disk call").toBe("");
           const error = yield* Effect.flip(
             read().pipe(
               Effect.provide(

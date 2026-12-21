@@ -63,6 +63,10 @@ export const model = (stand = standIn(), system: NodeJS.Platform = "linux") => {
     created: (_path: string) => {},
     staged: (_path: string) => {},
     duringWrite: Effect.void,
+    beforeRename: Effect.void,
+    afterLink: Effect.void,
+    waiting: Effect.succeed(false),
+    metadata: (_path: string) => false,
     observe: Effect.void,
     failure: "",
     quote: "",
@@ -75,6 +79,7 @@ export const model = (stand = standIn(), system: NodeJS.Platform = "linux") => {
         : Effect.void;
     }).pipe(Effect.tap(() => hooks.observe));
   const disk: Disk = {
+    ...{ wait: () => hooks.waiting },
     uid: 7n,
     system,
     stat: (path) => step("stat").pipe(Effect.map(() => entries.get(path)?.info)),
@@ -91,7 +96,12 @@ export const model = (stand = standIn(), system: NodeJS.Platform = "linux") => {
         if (!entry) return undefined;
         if (create) hooks.created(path);
         return {
-          stat: Effect.sync(() => entry.info),
+          identity: Effect.sync(() => entry.info),
+          stat: Effect.suspend(() =>
+            hooks.metadata(path)
+              ? Effect.fail(new StoreFailed({ cause: Redacted.make(hooks.quote) }))
+              : Effect.succeed(entry.info),
+          ),
           read: step("read").pipe(Effect.map(() => Redacted.make(entry.text))),
           write: (text: Redacted.Redacted<string>) =>
             Effect.gen(function* () {
@@ -105,16 +115,21 @@ export const model = (stand = standIn(), system: NodeJS.Platform = "linux") => {
       }),
     publish: (source, target, replace) =>
       step(replace ? "rename" : "link").pipe(
+        Effect.tap(() => (replace ? hooks.beforeRename : Effect.void)),
         Effect.map(() => {
           const entry = entries.get(source);
           if (!entry || (!replace && entries.has(target))) return false;
           entries.set(target, entry);
           if (replace) entries.delete(source);
+          else change(target, { nlink: 2n });
           return true;
         }),
+        Effect.tap((done) => (done && !replace ? hooks.afterLink : Effect.void)),
       ),
     unlink: (path) =>
       Effect.sync(() => {
+        const entry = entries.get(path);
+        if (entry?.info.nlink === 2n) change(path, { nlink: 1n });
         entries.delete(path);
       }),
     temporary: (path) => path + ".stage-" + String(++serial),
