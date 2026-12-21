@@ -764,12 +764,15 @@ export const makeRegistry = (
                   Effect.orDie,
                 ),
               );
-        const input = inputs(
+        const source = inputs(
           child.name,
           mailbox,
           Deferred.await(since),
           exclusive ? () => cursor : undefined,
         );
+        // Failure of the owned Ledger reader is a storage fault. A repaired inbox
+        // must still belong to this registration, just like a repaired journal.
+        const input = exclusive ? Stream.orDie(source) : source;
         const run =
           policy === undefined
             ? runProcess(parts, given, input, hooks)

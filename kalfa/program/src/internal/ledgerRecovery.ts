@@ -1,11 +1,11 @@
 import { type RemoteLedger, Revision } from "@kalfa/ledger";
-import { Effect, Equal, Option, Result, Schema, Stream } from "effect";
+import { Effect, Equal, Exit, Option, Result, Schema, Stream } from "effect";
 
 import type { Any } from "../Program.ts";
 import type { Registrations, Starting } from "./facts.ts";
 import { factsIn, unavailable } from "./ledgerFacts.ts";
 import { runnableOf } from "./parts.ts";
-import type { Saved } from "./registry.ts";
+import { notStarted, type Saved } from "./registry.ts";
 import { type Id, Name, type Place } from "./schemas.ts";
 import { withoutStep } from "./step.ts";
 import { PROCESSES } from "./streams.ts";
@@ -41,6 +41,12 @@ const requestOf = Schema.decodeUnknownSync(
   Schema.fromJsonString(Schema.Tuple([Schema.String, Schema.String])),
 );
 
+interface Closing {
+  readonly start: Starting;
+  readonly pending: boolean;
+  readonly children: Closing[];
+}
+
 /** Only the sole owner can finish interrupted releases or resume these exact registrations. */
 export const recoverable = Effect.fnUntraced(function* (
   ledger: RemoteLedger["Service"],
@@ -72,8 +78,8 @@ export const recoverable = Effect.fnUntraced(function* (
   );
   const saved: Saved[] = [];
   const owners = new Map<Id, Starting>();
-  const release: Starting[] = [];
-  const closing = new Set<string>();
+  const release: Closing[] = [];
+  const closing = new Map<string, Closing>();
   for (const { holder: start, life, answers, first, exhausted } of histories.sort(
     (a, b) => a.claimed - b.claimed,
   )) {
@@ -98,9 +104,11 @@ export const recoverable = Effect.fnUntraced(function* (
     owners.set(start.id, start);
     const pending = first === undefined && !answers.has(start.request);
     const held = life.fate._tag === "down" || (start.role === "root" && exhausted);
-    if (life.closing || closing.has(owner) || (!pending && !held && life.fate._tag === "gone")) {
-      release.push(start);
-      if (start.role === "flow") closing.add(start.id);
+    const flow = closing.get(owner);
+    if (life.closing || flow || (!pending && !held && life.fate._tag === "gone")) {
+      const stop: Closing = { start, pending, children: [] };
+      (flow?.children ?? release).push(stop);
+      if (start.role === "flow") closing.set(start.id, stop);
       continue;
     }
     const program = catalog.get(start.program);
@@ -116,9 +124,19 @@ export const recoverable = Effect.fnUntraced(function* (
     }
     saved.push({ start, program, owner, args, first, held });
   }
-  for (const start of release.toReversed()) {
-    yield* Effect.orDie(registrations.close(start));
-    yield* Effect.orDie(registrations.finish(start, undefined));
-  }
+  // Mirror a live stop. A flow closes before its children and waits for each subtree
+  // in reverse sibling order. A durable close before readiness ends that request too.
+  const finish = ({ start, pending, children }: Closing): Effect.Effect<void> =>
+    Effect.gen(function* () {
+      yield* Effect.orDie(registrations.close(start));
+      for (const child of children.toReversed()) yield* finish(child);
+      yield* Effect.orDie(
+        registrations.finish(
+          start,
+          pending ? { _tag: "not_started", reason: notStarted(Exit.interrupt()) } : undefined,
+        ),
+      );
+    });
+  for (const stop of release.toReversed()) yield* finish(stop);
   return { saved, installed };
 });
