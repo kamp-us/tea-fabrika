@@ -3,6 +3,7 @@ import * as GitHub from "@kalfa/github";
 import { Array, Effect, Option, Redacted, Result, Schema } from "effect";
 
 import type * as ChangeRequest from "../ChangeRequest.ts";
+import * as Comment from "../Comment.ts";
 import { HostRefused, type WriteError, WriteMayHaveApplied } from "../Errors.ts";
 import type { RepositoryPath } from "../RepositoryPath.ts";
 import { type ClientFailure, isNotFound, preflightError, split, writeError } from "./Client.ts";
@@ -175,6 +176,28 @@ const closePull = Effect.fnUntraced(function* (id: ChangeRequest.ChangeRequestId
 
   return closed;
 });
+
+/**
+ * Posts a close note on its own: one `POST` on the pull's issue comments, never a read of the pull and never a close. A 404 is
+ * `MissingPull`; any other failure maps as a write's, and a reply that is not GitHub's documented 201 with a comment may have applied.
+ */
+export const note = (
+  id: ChangeRequest.ChangeRequestId,
+  text: string,
+): Effect.Effect<Comment.Posted, WriteError | Refusal<"MissingPull">, GitHub.GitHub> =>
+  GitHub.call(PostCloseNote, {
+    params: { ...split(id.repository), issue_number: id.number },
+    payload: { body: text },
+  }).pipe(
+    Effect.mapError((error): WriteError | Refusal<"MissingPull"> =>
+      isNotFound(error) ? { _tag: "MissingPull", cause: Redacted.make(error) } : writeError(error),
+    ),
+    Effect.flatMap((posted) =>
+      Schema.decodeUnknownEffect(Comment.Posted)({ id: posted.id, link: posted.html_url }).pipe(
+        Effect.mapError(unclear),
+      ),
+    ),
+  );
 
 /** Closes a pull if needed, then adds the note. A note failure after a close always means the call changed the host. */
 export const close = Effect.fnUntraced(function* (

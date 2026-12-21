@@ -67,13 +67,15 @@ and an answer the interrupt keeps from the caller is revoked the same way. `Acce
 
 `AccessGrant.AccessGrant` is a class, not a Schema, so no codec can write its secret.
 
-| Member                            | Is                                                                                                 |
-| --------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `given`                           | A `Given`: `{ account, repository, gives, actions, expires }`. Plain, a Schema, safe to record.    |
-| `secret`                          | A `Redacted<string>`.                                                                              |
-| `revoke`                          | Ends the secret at the host.                                                                       |
-| `opens(repository, action, at)`   | True only on that repository (exact text), for an opened action, before `expires` and never at it. |
-| `refusal(repository, action, at)` | Why it does not open that: `expired` from `expires` on, else `grant`; none when it does.           |
+| Member                            | Is                                                                                                             |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `given`                           | A `Given`: `{ account, repository, repositoryId?, gives, actions, expires }`. Plain, a Schema, safe to record. |
+| `secret`                          | A `Redacted<string>`.                                                                                          |
+| `revoke`                          | Ends the secret at the host.                                                                                   |
+| `opens(repository, action, at)`   | True only on that repository (exact text), for an opened action, before `expires` and never at it.             |
+| `refusal(repository, action, at)` | Why it does not open that: `expired` from `expires` on, else `grant`; none when it does.                       |
+
+`repositoryId` is the host's own number for the repository (an `AccessGrant.RepositoryId`), kept when the host's answer names it; it stays the same when the repository is renamed. GitHub names it.
 
 `expires` is the sooner of the host's own expiry and `codehost.grant.lasts` counted from before the host was asked.
 
@@ -81,7 +83,7 @@ and an answer the interrupt keeps from the caller is revoked the same way. `Acce
 
 | Export                                                  | Is                                                                                                                                             |
 | ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Answer`                                                | `{ account, repositories: "all" \| RepositoryPath[], actions, expires, secret, revoke }`: what the host really gave.                           |
+| `Answer`                                                | `{ account, repositories: "all" \| RepositoryPath[], repositoryId?, actions, expires, secret, revoke }`: what the host really gave.            |
 | `Give`                                                  | `(asked, restore) => Effect<Answer, HostUnavailable \| HostRefused \| HostUnreadable>`. Run with interrupts held; `restore` lets them back in. |
 | `Gives`                                                 | `(asked: Actions) => Actions`.                                                                                                                 |
 | `exactly`                                               | The `Gives` of a host that gives any set exactly: the ask itself.                                                                              |

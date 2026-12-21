@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import { type RemoteLedger, Unreachable } from "@kalfa/ledger";
+import { type RemoteLedger, TooBig, Unreachable } from "@kalfa/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, Cause, Deferred, Effect, Exit, Fiber, Redacted, Schema } from "effect";
 import { Base64 } from "effect/encoding";
@@ -7,10 +7,17 @@ import { HttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
 
 import { gitData, routes } from "./commit-answers.test-support.ts";
-import { APP_ID, APP_ROUTES, REVOKE_ROUTE, TOKEN_ROUTE } from "./github-answers.test-support.ts";
+import {
+  APP_ID,
+  APP_ROUTES,
+  REVOKE_ROUTE,
+  TOKEN_ROUTE,
+  USER_ROUTE,
+} from "./github-answers.test-support.ts";
 import * as World from "./grant-world.test-support.ts";
 import * as Law from "./laws.test-support.ts";
 import { STREAM } from "./Record.ts";
+import * as Target from "./Target.ts";
 
 const runs = { arbitrary: { runs: runsFor({ fast: 8, full: 40 }), seed: 2670 } };
 const cases = {
@@ -169,10 +176,12 @@ const request = (draw: Example, input: unknown = draw.input) => ({
   body: JSON.stringify(input),
 });
 
-const saved = (run: World.Run) => run.entries.filter((entry) => entry.stream === STREAM);
+/** fabrikalfa's own records, in the order kept: the grant's on the records stream and the commit's start and result on its branch's stream. */
+const saved = (run: World.Run) =>
+  run.entries.filter((entry) => entry.stream === STREAM || entry.stream.startsWith(Target.PREFIX));
 const recordTags = (run: World.Run) => saved(run).map((entry) => entry.type);
 const seenRoutes = (run: World.Run) => run.seen.map((entry) => entry.route);
-const wrote = ["Decided", "Decided", "Granted", "CommitWritten"];
+const wrote = ["Decided", "Decided", "Granted", "WriteStarted", "CommitWritten"];
 const readAsk = Schema.decodeUnknownSync(Schema.Struct({ ask: Schema.String }));
 const noPrivateValues = (run: World.Run, draw: Example, more: ReadonlyArray<string> = []) => {
   const jwts = run.seen.flatMap(({ route, token }) =>
@@ -216,7 +225,14 @@ it.effect.prop(
         expect(recordTags(run)).toEqual(wrote);
         expect(JSON.parse(run.body)).toEqual({ records: saved(run).map((entry) => entry.body) });
         expect(new Set(saved(run).map(({ body }) => readAsk(body).ask)).size).toBe(1);
-        expect(events.slice(-4)).toEqual(["Granted", "read commit", "CommitWritten", REVOKE_ROUTE]);
+        // L5: the commit's reads and writes follow its kept start.
+        expect(events.slice(-5)).toEqual([
+          "Granted",
+          "WriteStarted",
+          "read commit",
+          "CommitWritten",
+          REVOKE_ROUTE,
+        ]);
         expect(saved(run).find(({ type }) => type === "Granted")?.body).toEqual({
           _tag: "Granted",
           asker: draw.asker.name,
@@ -226,6 +242,7 @@ it.effect.prop(
           given: {
             account: { id: Law.BOT.id, name: Law.BOT.login },
             repository: draw.repository,
+            repositoryId: 1,
             gives: ["push"],
             actions: ["push"],
             expires: expect.any(String),
@@ -735,6 +752,61 @@ it.effect.prop(
       expectStale(draw, repeated);
       expect(host.at(draw.branch)).toBe(draw.made);
       expect(saved(repeated).at(-1)?.id).not.toBe(saved(first).at(-1)?.id);
+    }),
+  runs,
+);
+
+// L6 of the plan for ticket 3803, for a host commit. Plant: ignore the start's failure and commit anyway (the unreachable class moves the
+// branch); draw a fresh id when retrying the start (the lost reply class keeps two starts).
+it.effect.prop(
+  "L6 commits: a commit start that is not kept sends nothing and leaves the branch where it was, and the ask answers 503; one kept whose reply was lost is sent again under the same id and the branch moves once",
+  cases,
+  (data) =>
+    Effect.gen(function* () {
+      const draw = example(data);
+      for (const how of ["Unreachable", "TooBig", "LostReply"] as const) {
+        let tries = 0;
+        const { host, world } = setupFor(draw);
+        const run = yield* World.send(
+          {
+            ...world,
+            mapLedger: (inner) =>
+              Effect.succeed({
+                ...inner,
+                append: (stream, id, value, placement) =>
+                  Effect.suspend(() => {
+                    const append = inner.append(stream, id, value, placement);
+                    if (value.type !== "WriteStarted" || (tries++ > 0 && how !== "Unreachable"))
+                      return append;
+                    if (how === "TooBig") return Effect.fail(new TooBig({ limit: 1, bytes: 2 }));
+                    const lost = Effect.fail(
+                      new Unreachable({ cause: Redacted.make(draw.message) }),
+                    );
+                    return how === "LostReply" ? Effect.andThen(append, lost) : lost;
+                  }),
+              } satisfies RemoteLedger["Service"]),
+          },
+          request(draw),
+        );
+        if (how === "LostReply") {
+          expect(run.status, how).toBe(200);
+          expect(
+            seenRoutes(run).filter((route) => route === routes.move),
+            how,
+          ).toHaveLength(1);
+          expect(recordTags(run), how).toEqual(wrote);
+          expect(host.at(draw.branch), how).toBe(draw.made);
+        } else {
+          expect(run.status, how).toBe(503);
+          expect(
+            seenRoutes(run).filter((route) => !APP_ROUTES.includes(route) && route !== USER_ROUTE),
+            how,
+          ).toEqual([REVOKE_ROUTE]);
+          expect(recordTags(run), how).toEqual(wrote.slice(0, -2));
+          expect(host.at(draw.branch), how).toBe(draw.parent);
+        }
+        noPrivateValues(run, draw);
+      }
     }),
   runs,
 );

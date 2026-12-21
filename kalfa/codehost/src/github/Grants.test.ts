@@ -8,7 +8,17 @@ import { inspect } from "node:util";
 import { expect, it } from "@effect/vitest";
 import * as GitHub from "@kalfa/github";
 import * as GitHubTest from "@kalfa/github/test";
-import { DateTime, Duration, Effect, Layer, Option, Redacted, Result, Schema } from "effect";
+import {
+  Arbitrary,
+  DateTime,
+  Duration,
+  Effect,
+  Layer,
+  Option,
+  Redacted,
+  Result,
+  Schema,
+} from "effect";
 import { TestClock } from "effect/testing";
 
 import {
@@ -1056,6 +1066,75 @@ it.effect.prop(
           expect(requests, `${each.label}: nothing sent`).toEqual([]);
         }
       }
+    }),
+  RUNS,
+);
+
+// ---------------------------------------------------------------------------------------------------------
+// R1: the grant keeps GitHub's own number of the repository it opened
+// ---------------------------------------------------------------------------------------------------------
+
+// R1. Plant: drop the id in `repositoriesOf`, so `given` holds none; keep the installation's id in its place; keep an id when GitHub lists
+// more than one repository.
+it.effect.prop(
+  "R1 a grant keeps GitHub's own number of the one repository its token answer lists, the very number GitHub wrote for that repository, under every exact mode; an answer that lists another repository, two, or all of them gives no grant and so no number",
+  {
+    drawn: legacyGrantScene,
+    id: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 2 ** 40 }))),
+  },
+  ({ drawn, id }) =>
+    Effect.gen(function* () {
+      const world = grantWorld(drawn, legacyActions);
+      const listed = (written: TokenJson, repositories: TokenJson["repositories"]) => ({
+        ...written,
+        repositories,
+      });
+      const named = (full_name: string, number: number) => ({
+        id: number,
+        name: full_name.slice(full_name.indexOf("/") + 1),
+        full_name,
+      });
+      const modes = [
+        { ask: readAsk(world), options: undefined },
+        {
+          ask: AccessGrant.ask(world.repository, ["open", "close"], { proof: StandInProof }),
+          options: { exactPullRequests: true },
+        },
+      ] as const;
+
+      for (const { ask, options } of modes) {
+        const { answer } = yield* grantWith(world, ask, true, {
+          token: (written) => listed(written, [named(world.repository, id)]),
+          ...(options === undefined
+            ? {}
+            : {
+                options,
+                token: (written: TokenJson) => ({
+                  ...listed(written, [named(world.repository, id)]),
+                  permissions: { pull_requests: "write", metadata: "read" },
+                }),
+              }),
+        });
+        expect(Result.isSuccess(answer), `a grant: ${seen(answer)}`).toBe(true);
+        expect(Result.getOrUndefined(answer)?.given.repositoryId, "GitHub's own number").toBe(id);
+      }
+
+      for (const repositories of [
+        [named(world.sibling, id)],
+        [named(world.repository, id), named(world.sibling, id + 1)],
+      ]) {
+        const { answer } = yield* grantWith(world, readAsk(world), true, {
+          token: (written) => listed(written, repositories),
+        });
+        expect(Result.isSuccess(answer), "no grant, so no number").toBe(false);
+      }
+      const all = yield* grantWith(world, readAsk(world), true, {
+        token: (written) => ({
+          ...without(written, ["repositories"]),
+          repository_selection: "all",
+        }),
+      });
+      expect(Result.isSuccess(all.answer), "all: no grant, so no number").toBe(false);
     }),
   RUNS,
 );

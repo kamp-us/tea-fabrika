@@ -7,14 +7,16 @@ import {
   RepositoryPath,
 } from "@kalfa/codehost";
 import type { RemoteLedger } from "@kalfa/ledger";
-import { DateTime, Effect, Match, Schema } from "effect";
+import { Effect, type Layer, Match, Schema } from "effect";
 
+import * as BotWrite from "./BotWrite.ts";
 import {
   ChangeRequestCloseAttempt,
+  ChangeRequestNoteAttempt,
   ChangeRequestOpenAttempt,
-  keep,
   type Record,
 } from "./Record.ts";
+import * as Target from "./Target.ts";
 
 const Wanted = Schema.TaggedUnion({
   OpenChangeRequest: {
@@ -39,7 +41,7 @@ export const actions = ["open", "close"] as const;
 
 type OpenResult = ChangeRequestOpenAttempt["result"];
 type CloseResult = ChangeRequestCloseAttempt["result"];
-type Attempt = ChangeRequestOpenAttempt | ChangeRequestCloseAttempt;
+type NoteResult = ChangeRequestNoteAttempt["result"];
 
 const uncertain = { _tag: "Failed", why: { reason: "write_may_have_applied" } } as const;
 const writeReasons = {
@@ -49,60 +51,62 @@ const writeReasons = {
   WriteMayHaveApplied: () => uncertain.why,
 };
 
-export interface Response {
-  readonly code: 200 | 502 | 503;
-  readonly records: ReadonlyArray<Record>;
-}
+/**
+ * The answer of a change request write: its code and every record the ask kept, in order. 409 says why the gate refused a start.
+ *
+ * @category models
+ */
+export type Response =
+  | { readonly code: 200 | 502 | 503; readonly records: ReadonlyArray<Record> }
+  | {
+      readonly code: 409;
+      readonly records: ReadonlyArray<Record>;
+      readonly refused: BotWrite.Refusal;
+    };
 
-const recordAttempt = <A extends Attempt["result"], R>(
-  write: Effect.Effect<A, never, R>,
-  make: (at: DateTime.Utc, result: A | typeof uncertain) => Attempt,
-  records: ReadonlyArray<Record>,
-): Effect.Effect<Response, never, R | RemoteLedger> => {
-  const finish = Effect.fnUntraced(function* (result: A | typeof uncertain) {
-    const attempt = make(yield* DateTime.now, result);
-    const append = keep(attempt, 0);
-    return yield* append.pipe(
-      Effect.catchTags({
-        Unreachable: () => append,
-        BadRow: () => append,
-        StorageFailed: () => append,
-      }),
-      Effect.as(attempt),
-    );
+/** The host a change request write is sent through, provided only inside `BotWrite.run` once its start is kept. */
+export type Host =
+  | CodeHost.CodeHost
+  | CodeHost.OpenWriter
+  | CodeHost.CloseWriter
+  | CodeHost.CloseNoteWriter;
+
+/** The answer of one run, when it ends the ask: a refusal, a start or result not kept, or a write that did not apply. */
+const ended = <A extends { readonly _tag: string }>(ran: BotWrite.Ran<A>): Response | undefined =>
+  BotWrite.Ran.$match(ran, {
+    Refused: ({ reason, records }): Response => ({ code: 409, records, refused: reason }),
+    Unsaved: ({ records }): Response => ({ code: 503, records }),
+    Unrecorded: ({ records }): Response => ({ code: 503, records }),
+    Done: ({ result, records }): Response | undefined =>
+      result._tag === "Failed" ? { code: 502, records } : undefined,
   });
 
-  return Effect.uninterruptibleMask((restore) =>
-    Effect.gen(function* () {
-      const result = yield* restore(write).pipe(
-        Effect.onInterrupt(() => Effect.ignore(finish(uncertain))),
-      );
-      return yield* finish(result).pipe(
-        Effect.match({
-          onSuccess: (attempt): Response => ({
-            code: result._tag === "Failed" ? 502 : 200,
-            records: [...records, attempt],
-          }),
-          onFailure: (): Response => ({ code: 503, records }),
-        }),
-      );
-    }),
-  );
-};
-
-export const write = (
+/**
+ * Opens or finds a change request, or closes one and then posts its note, each through `BotWrite.run`: its start kept on its target's
+ * stream, then the call over `host`, then its result. A close and its note are two writes with two results, and the note starts only after
+ * the close applied.
+ *
+ * @category writes
+ */
+export const write = <R>(
   wanted: Wanted,
-  fields: Pick<Attempt, "asker" | "ask">,
+  asking: BotWrite.Asking,
   records: ReadonlyArray<Record>,
-): Effect.Effect<
-  Response,
-  never,
-  CodeHost.CodeHost | CodeHost.OpenWriter | CodeHost.CloseWriter | RemoteLedger
-> =>
-  Wanted.match(wanted, {
+  host: Layer.Layer<Host, never, R>,
+): Effect.Effect<Response, never, R | RemoteLedger> => {
+  const fields = { asker: asking.asker, ask: asking.ask };
+  return Wanted.match(wanted, {
     OpenChangeRequest: ({ repository, source, target, title, description }) =>
-      recordAttempt(
-        ChangeRequests.openOrFind(
+      BotWrite.run({
+        asking,
+        operation: "open",
+        target: Target.Target.cases.Branches.make({
+          repository: asking.repository,
+          source,
+          target,
+        }),
+        host,
+        call: ChangeRequests.openOrFind(
           repository,
           new ChangeRequests.OpenAsk({
             source: { repository, name: source },
@@ -125,7 +129,8 @@ export const write = (
             }),
           }),
         ),
-        (at, result) =>
+        lost: uncertain,
+        settle: (at, result) =>
           new ChangeRequestOpenAttempt({
             ...fields,
             at,
@@ -133,23 +138,63 @@ export const write = (
             result,
           }),
         records,
-      ),
+      }).pipe(Effect.map((ran): Response => ended(ran) ?? { code: 200, records: ran.records })),
     CloseChangeRequest: ({ on, note }) =>
-      recordAttempt(
-        ChangeRequests.close(on, note).pipe(
-          Effect.match({
-            onSuccess: (): CloseResult => ({ _tag: "Closed" }),
-            onFailure: (error): CloseResult => ({
-              _tag: "Failed",
-              why: Match.valueTags(error, {
-                ...writeReasons,
-                NoSuchChangeRequest: () => ({ reason: "no_such_change_request" }) as const,
-                ChangeRequestEnded: () => ({ reason: "change_request_ended" }) as const,
+      Effect.gen(function* (): Effect.fn.Return<Response, never, R | RemoteLedger> {
+        const target = Target.Target.cases.Numbered.make({
+          repository: asking.repository,
+          number: on.number,
+        });
+        const closed = yield* BotWrite.run({
+          asking,
+          operation: "close",
+          target,
+          host,
+          call: ChangeRequests.close(on).pipe(
+            Effect.match({
+              onSuccess: (): CloseResult => ({ _tag: "Closed" }),
+              onFailure: (error): CloseResult => ({
+                _tag: "Failed",
+                why: Match.valueTags(error, {
+                  ...writeReasons,
+                  NoSuchChangeRequest: () => ({ reason: "no_such_change_request" }) as const,
+                  ChangeRequestEnded: () => ({ reason: "change_request_ended" }) as const,
+                }),
               }),
             }),
-          }),
-        ),
-        (at, result) => new ChangeRequestCloseAttempt({ ...fields, at, for: on, result }),
-        records,
-      ),
+          ),
+          lost: uncertain,
+          settle: (at, result) => new ChangeRequestCloseAttempt({ ...fields, at, for: on, result }),
+          records,
+        });
+        const stop = ended(closed);
+        if (stop !== undefined) return stop;
+
+        // Only after the close applied: the note is its own write, and never closes the pull again.
+        const noted = yield* BotWrite.run({
+          asking,
+          operation: "closeNote",
+          target,
+          host,
+          call: ChangeRequests.noteClose(on, note).pipe(
+            Effect.match({
+              onSuccess: (): NoteResult => ({ _tag: "Posted" }),
+              onFailure: (error): NoteResult => ({
+                _tag: "Failed",
+                why: Match.valueTags(error, {
+                  ...writeReasons,
+                  HostUnreadable: () => ({ reason: "host_unreadable" }) as const,
+                  NoSuchChangeRequest: () => ({ reason: "no_such_change_request" }) as const,
+                }),
+              }),
+            }),
+          ),
+          lost: uncertain,
+          settle: (at, result) => new ChangeRequestNoteAttempt({ ...fields, at, for: on, result }),
+          records: closed.records,
+        });
+        const answer: Response = ended(noted) ?? { code: 200, records: noted.records };
+        return answer;
+      }),
   });
+};

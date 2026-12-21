@@ -9,7 +9,9 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./build": "./src/build.ts",
     "./node": "./src/node.ts",
+    "./version": "./src/version.ts",
     "./package.json": "./package.json"
   },
   "scripts": {
@@ -18,12 +20,15 @@
     "test:integration": "vitest run --config vitest.integration.config.ts"
   },
   "dependencies": {
+    "@jridgewell/trace-mapping": "catalog:",
     "@kalfa/cli": "workspace:*",
+    "@kalfa/diagnostics": "workspace:*",
     "@kalfa/identity": "workspace:*",
     "@kalfa/kernel": "workspace:*",
     "@kalfa/ledger": "workspace:*",
     "@kalfa/permissions": "workspace:*",
-    "@kalfa/program": "workspace:*"
+    "@kalfa/program": "workspace:*",
+    "esbuild": "catalog:"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "catalog:",

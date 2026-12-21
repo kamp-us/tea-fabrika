@@ -594,6 +594,7 @@ const grantTypes = (
     | "Ask"
     | "Asked"
     | "Given"
+    | "RepositoryId"
     | "ask"
     | "exactly"
     | "make"

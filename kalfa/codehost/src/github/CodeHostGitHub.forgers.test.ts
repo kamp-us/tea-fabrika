@@ -149,6 +149,7 @@ for (const host of HOSTS) {
               CodeHost.CommitWriter.key,
               CodeHost.OpenWriter.key,
               CodeHost.CloseWriter.key,
+              CodeHost.CloseNoteWriter.key,
               CodeHost.PostCheckWriter.key,
             ].toSorted(),
           );

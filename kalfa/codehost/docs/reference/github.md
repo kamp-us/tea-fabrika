@@ -11,12 +11,12 @@ It needs `@kalfa/github`, an optional peer. No route, Schema or error of the cli
 
 ## Exports
 
-| Export                            | Is                                                                                                                                                             |
-| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `layer(settings)`                 | `Layer<CodeHost \| CommitWriter \| CommentWriter \| OpenWriter \| CloseWriter \| PostCheckWriter, never, GitHub>`, sent with the `GitHub` service's own login. |
-| `grants(grantSettings, options?)` | `Layer<AccessGrants, never, GitHub>`, over a `GitHub` service logged in as the App.                                                                            |
-| `granted(grant, settings)`        | The same services as `layer`, sent with one grant's secret.                                                                                                    |
-| `repositoryVariables(grant)`      | `Layer<RepositoryVariables, never, GitHub>`, sent with one grant's secret.                                                                                     |
+| Export                            | Is                                                                                                                                                                                |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `layer(settings)`                 | `Layer<CodeHost \| CommitWriter \| CommentWriter \| OpenWriter \| CloseWriter \| CloseNoteWriter \| PostCheckWriter, never, GitHub>`, sent with the `GitHub` service's own login. |
+| `grants(grantSettings, options?)` | `Layer<AccessGrants, never, GitHub>`, over a `GitHub` service logged in as the App.                                                                                               |
+| `granted(grant, settings)`        | The same services as `layer`, sent with one grant's secret.                                                                                                                       |
+| `repositoryVariables(grant)`      | `Layer<RepositoryVariables, never, GitHub>`, sent with one grant's secret.                                                                                                        |
 
 `layer` works with any login: a person's token, an App's installation, or `@kalfa/github/test`'s fake.
 

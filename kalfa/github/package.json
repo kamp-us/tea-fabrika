@@ -22,6 +22,7 @@
     "./live": "./src/GitHubLive.ts",
     "./Settings": "./src/Settings.ts",
     "./test": "./src/TestGitHub.ts",
+    "./Webhook": "./src/Webhook.ts",
     "./package.json": "./package.json"
   },
   "publishConfig": {
@@ -31,6 +32,7 @@
       "./live": "./dist/live.js",
       "./Settings": "./dist/Settings.js",
       "./test": "./dist/test.js",
+      "./Webhook": "./dist/Webhook.js",
       "./package.json": "./package.json"
     },
     "access": "public"

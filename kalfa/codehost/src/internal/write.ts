@@ -64,6 +64,11 @@ interface Kinds {
     readonly answer: ChangeRequest.Closed;
     readonly failure: NoSuchChangeRequest | ChangeRequestEnded;
   };
+  readonly closeNote: {
+    readonly ask: { readonly id: ChangeRequest.ChangeRequestId; readonly note: Comment.Text };
+    readonly answer: Comment.Posted;
+    readonly failure: NoSuchChangeRequest | HostUnreadable;
+  };
   readonly postCheck: {
     readonly ask: {
       readonly repository: RepositoryPath;
@@ -145,6 +150,7 @@ let commitAskOf: (write: CommitWrite) => HostCommit.HostCommit;
 let commentAskOf: (write: CommentWrite) => CommentAsk;
 let openAskOf: (write: OpenWrite) => Ask<"open">;
 let closeAskOf: (write: CloseWrite) => Ask<"close">;
+let closeNoteAskOf: (write: CloseNoteWrite) => Ask<"closeNote">;
 let postCheckAskOf: (write: PostCheckWrite) => Ask<"postCheck">;
 
 /**
@@ -300,6 +306,40 @@ export class CloseWrite {
   }
 }
 
+/**
+ * A frozen write that posts a note on a change request, on its own: it never closes the request and never reads it. Its attributes name the
+ * repository and the number only, never the note.
+ */
+export class CloseNoteWrite {
+  readonly #ask: Ask<"closeNote">;
+  readonly name = "closeNote" as const;
+  readonly attributes: Attributes;
+  /** What a record and the span keep of an answer: the comment's id and link. */
+  readonly answered = (comment: Comment.Posted): Attributes => ({
+    "kalfa.codehost.comment.id": comment.id,
+    "kalfa.codehost.comment.link": comment.link,
+  });
+
+  constructor(id: ChangeRequest.ChangeRequestId, note: Comment.Text) {
+    const owned = Schema.decodeUnknownSync(ChangeRequest.ChangeRequestId)(
+      Schema.encodeUnknownSync(ChangeRequest.ChangeRequestId)(id),
+    );
+    Object.freeze(owned);
+    this.#ask = Object.freeze({ id: owned, note: Schema.decodeUnknownSync(Comment.Text)(note) });
+    this.attributes = Object.freeze({
+      "kalfa.codehost.repository": owned.repository,
+      "vcs.change.id": String(owned.number),
+    });
+    Object.freeze(this);
+  }
+
+  static {
+    closeNoteAskOf = (write) => write.#ask;
+    Object.freeze(this.prototype);
+    Object.freeze(this);
+  }
+}
+
 /** A frozen write that sets one named check on a commit. */
 export class PostCheckWrite {
   readonly #ask: Ask<"postCheck">;
@@ -338,6 +378,7 @@ interface Classes {
   readonly comment: CommentWrite;
   readonly open: OpenWrite;
   readonly close: CloseWrite;
+  readonly closeNote: CloseNoteWrite;
   readonly postCheck: PostCheckWrite;
 }
 
@@ -354,6 +395,7 @@ const askOf: { readonly [K in Name]: (write: Write<K>) => Ask<K> } = {
   comment: (write) => commentAskOf(write),
   open: (write) => openAskOf(write),
   close: (write) => closeAskOf(write),
+  closeNote: (write) => closeNoteAskOf(write),
   postCheck: (write) => postCheckAskOf(write),
 };
 
@@ -362,11 +404,12 @@ const answeredOf: { readonly [K in Name]: (write: Write<K>, answer: Answer<K>) =
   comment: (write, answer) => write.answered(answer),
   open: (write, answer) => write.answered(answer),
   close: (write, answer) => write.answered(answer),
+  closeNote: (write, answer) => write.answered(answer),
   postCheck: (write, answer) => write.answered(answer),
 };
 
 /**
- * The constructors of a write: a host commit, a comment, opening or closing a change request, or posting a check. Frozen, so no program can re-point them for the
+ * The constructors of a write: a host commit, a comment, opening or closing a change request, a close note, or posting a check. Frozen, so no program can re-point them for the
  * code that runs after it.
  *
  * @category constructors
@@ -383,6 +426,9 @@ export const Write = Object.freeze({
   /** Closes a change request, optionally with a note, and answers the Closed request. */
   close: (id: ChangeRequest.ChangeRequestId, note?: Comment.Text): Write<"close"> =>
     new CloseWrite(id, note),
+  /** Posts a note on a change request, and only that: it neither closes nor reads the request. Answers the comment's id and link. */
+  closeNote: (id: ChangeRequest.ChangeRequestId, note: Comment.Text): Write<"closeNote"> =>
+    new CloseNoteWrite(id, note),
   /** Posts a check on a commit and answers the check just put there. */
   postCheck: (
     repository: RepositoryPath,
