@@ -37,9 +37,9 @@ import {
 import { readerOn, sendOn } from "./internal/ledgerInbox.ts";
 import { recoverable } from "./internal/ledgerRecovery.ts";
 import { registrations, publishReady } from "./internal/ledgerRegistration.ts";
+import { registration } from "./internal/ledgerRegistrationFacts.ts";
 import { signalsOn } from "./internal/ledgerSignals.ts";
 import { runnableOf } from "./internal/parts.ts";
-import { registration } from "./internal/registration.ts";
 import { type CallOptions, makeRegistry } from "./internal/registry.ts";
 import { Id, Name, NoProcess, Pid, Place, type SendError } from "./internal/schemas.ts";
 import { selfIn } from "./internal/self.ts";
@@ -348,7 +348,7 @@ export const recoverOn = <const P extends readonly Any[]>(
   });
 
 export { registration };
-export { ExitAdmission, exitAdmission, type MayStop } from "./ExitAdmission.ts";
+export { ExitAdmission, exitAdmission, type MayStop } from "./ProcessLedger.exitAdmission.ts";
 export { SIGNALS } from "./internal/streams.ts";
 export { Exit } from "./internal/signalEntry.ts";
 

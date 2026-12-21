@@ -5,8 +5,8 @@
   "overrides": [
     {
       "files": [
-        "src/ExitAdmission.ts",
-        "src/internal/registration.ts",
+        "src/ProcessLedger.exitAdmission.ts",
+        "src/internal/ledgerRegistrationFacts.ts",
         "src/internal/signalEntry.ts"
       ],
       "rules": {

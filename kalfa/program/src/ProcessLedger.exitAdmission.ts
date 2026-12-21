@@ -1,7 +1,7 @@
 import type { LedgerAdmission } from "@kalfa/ledger";
 import { Context, Layer, Option, Result, Schema } from "effect";
 
-import { registration } from "./internal/registration.ts";
+import { registration } from "./internal/ledgerRegistrationFacts.ts";
 import { Name, type Place } from "./internal/schemas.ts";
 import { Exit, Sender } from "./internal/signalEntry.ts";
 import { SIGNALS } from "./internal/streams.ts";

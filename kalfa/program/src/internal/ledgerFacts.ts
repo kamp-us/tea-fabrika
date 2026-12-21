@@ -2,7 +2,6 @@ import {
   BadRow,
   child,
   type EmptyTypes,
-  type Entry,
   EntryId,
   EntryName,
   Failure,
@@ -11,12 +10,12 @@ import {
   Revision,
   RevisionConflict,
 } from "@kalfa/ledger";
-import { Effect, Option, Result, Schema, Stream } from "effect";
+import { Effect, Result, Schema, Stream } from "effect";
 
 import { ProgramUnavailable } from "../JournalLedger.ts";
 import * as facts from "./facts.ts";
-import { factsIn } from "./registration.ts";
-export { factsIn } from "./registration.ts";
+import { factsIn } from "./ledgerRegistrationFacts.ts";
+export { factsIn } from "./ledgerRegistrationFacts.ts";
 import type { Name } from "./schemas.ts";
 import { INBOX, PROCESSES } from "./streams.ts";
 
