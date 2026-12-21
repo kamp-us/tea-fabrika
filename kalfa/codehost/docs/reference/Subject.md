@@ -1,7 +1,7 @@
 # `Subject`
 
 `Subject` is a module of `@kalfa/codehost`'s root: `import { Subject } from "@kalfa/codehost"`. It holds what a
-listener's watch reads, saved as data, and `observe`, which reads it once and gives its answer as JSON.
+listener's watch reads, saved as data, and `Subject.read`, which reads it once and gives its answer as JSON.
 
 ## `Subject.Subject`
 
@@ -16,7 +16,7 @@ listener can save it and send it to another process.
 
 A key the schema does not know is refused when decoded with `{ onExcessProperty: "error" }`.
 
-## `Subject.observe(subject)`
+## `Subject.read(subject)`
 
 `Effect<Schema.Json, ReadError, CodeHost>`. Asks the subject's read once with [`CodeHost`](CodeHost.md)'s `get` and
 encodes the answer with that read's own answer schema, as JSON:

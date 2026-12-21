@@ -1,13 +1,13 @@
 /**
- * What a listener's watch reads, saved as data, and `observe`, which reads it once and gives its answer as JSON.
+ * What a listener's watch reads, saved as data, and `Subject.read`, which reads it once and gives its answer as JSON.
  *
  * **Details**
  *
  * A subject names one of three reads: a change request, its reviews, or one commit's checks. It is plain data, so a listener can save it
  * and send it across a process: its JSON form is the listener's own subject, `{ _tag, repository, number }` or
- * `{ _tag, repository, commit }`. `observe` turns it into its `Read`, asks `CodeHost.get` once, and encodes the answer with that read's
+ * `{ _tag, repository, commit }`. `Subject.read` turns it into its `Read`, asks `CodeHost.get` once, and encodes the answer with that read's
  * own answer schema. Two equal answers give equivalent JSON, so a listener can compare answers without knowing their kind. A read's
- * failure is `observe`'s failure, as it came.
+ * failure is `Subject.read`'s failure, as it came.
  */
 import { CommitId } from "@kalfa/git/CommitId";
 import { Effect, Schema } from "effect";
@@ -46,7 +46,7 @@ const answer = <A>(read: Read<A>, schema: Schema.Codec<A, unknown>) =>
  *
  * @category reads
  */
-export const observe = (subject: Subject): Effect.Effect<Schema.Json, ReadError, CodeHost> =>
+export const read = (subject: Subject): Effect.Effect<Schema.Json, ReadError, CodeHost> =>
   Subject.match(subject, {
     changeRequest: ({ repository, number }) =>
       answer(

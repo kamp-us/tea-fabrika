@@ -37,22 +37,22 @@ const direct = (subject: Subject.Subject): Effect.Effect<unknown, ReadError, Cod
   });
 
 /**
- * Reads a subject through `observe` and the same read directly: both fail with one failure, or `observe`'s JSON decodes to the direct
+ * Reads a subject through `Subject.read` and the same read directly: both fail with one failure, or `Subject.read`'s JSON decodes to the direct
  * answer. It gives the JSON, or none on a failure.
  */
 const agree = (subject: Subject.Subject, label: string) =>
   Effect.gen(function* () {
-    const seen = yield* Effect.result(Subject.observe(subject));
+    const seen = yield* Effect.result(Subject.read(subject));
     const want = yield* Effect.result(direct(subject));
     if (Result.isFailure(want)) {
-      expect(Result.isFailure(seen), `${label}: observe fails as the read does`).toBe(true);
+      expect(Result.isFailure(seen), `${label}: Subject.read fails as the read does`).toBe(true);
       if (Result.isFailure(seen))
         expect(failureWord(seen.failure), `${label}: the same failure`).toBe(
           failureWord(want.failure),
         );
       return Option.none<Schema.Json>();
     }
-    expect(Result.isSuccess(seen), `${label}: observe answers as the read does`).toBe(true);
+    expect(Result.isSuccess(seen), `${label}: Subject.read answers as the read does`).toBe(true);
     if (Result.isFailure(seen)) return Option.none<Schema.Json>();
     expect(
       Schema.decodeUnknownOption(answers[subject._tag])(seen.success),
@@ -104,7 +104,7 @@ const memoryCase = Arbitrary.all({
 
 // SJ1. Plant: read a `changeRequest` subject through `Read.changeRequests` and pick it by number.
 it.effect.prop(
-  "SJ1 on the memory host, observe of each subject kind decodes back to what CodeHost.get of its read gives, a read's failure is observe's failure, a change of the host changes the JSON, and an unchanged answer read again gives equivalent JSON",
+  "SJ1 on the memory host, Subject.read of each subject kind decodes back to what CodeHost.get of its read gives, a read's failure is its failure too, a change of the host changes the JSON, and an unchanged answer read again gives equivalent JSON",
   { drawn: memoryCase },
   ({ drawn }) => {
     const { scene, name, states } = drawn;
@@ -172,7 +172,7 @@ it.effect.prop(
       for (const [label, subject] of subjects) yield* agree(subject, `${label}, ${kind} failing`);
       const failed = subjects.filter(([, subject]) => subject._tag === kind);
       for (const [label, subject] of failed) {
-        const seen = yield* Effect.result(Subject.observe(subject));
+        const seen = yield* Effect.result(Subject.read(subject));
         expect(
           Result.isFailure(seen) ? failureWord(seen.failure) : "answered",
           `${label}: the host's failure`,
@@ -219,9 +219,9 @@ const commitOf = (ask: HostCommit.HostCommit) =>
     Result.getOrThrow,
   );
 
-// SJ2. Plant: keep the last answer of each subject in `observe` and skip the read.
+// SJ2. Plant: keep the last answer of each subject in `Subject.read` and skip the read.
 it.effect.prop(
-  "SJ2 on the local host, a source branch moved with plain Git changes the change request subject's answer at the next observe, and a check posted through the post check writer changes the checks answer",
+  "SJ2 on the local host, a source branch moved with plain Git changes the change request subject's answer at the next Subject.read, and a check posted through the post check writer changes the checks answer",
   {
     drawn: changeScene,
     name: Arbitrary.schema(Schema.Literals(["build", "lint", "test"])),
