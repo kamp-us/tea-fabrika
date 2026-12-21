@@ -323,7 +323,25 @@ function occurrencesOf(route: Route, endings: Endings, surviving: Surviving, sou
 // A caller may receive the last notice even though its producer cannot
 // reply. Keep the prefix that leaves each nested recipient available.
 type Prefix = { readonly count: number; readonly range: Range };
+// The same last turn can reach several ordinary events before a caller
+// combines them again. Keep the producer and winning occurrence together.
+type Answers = Map<string, Map<string, number>>;
+
+function addAnswer(answers: Answers, producer: string, turn: string, count: number) {
+  if (!count) return;
+  const turns = answers.get(producer) ?? new Map<string, number>();
+  turns.set(turn, (turns.get(turn) ?? 0) + count);
+  answers.set(producer, turns);
+}
+
+function answerCount(answers: Answers) {
+  let count = 0;
+  for (const turns of answers.values()) count += Math.max(...turns.values());
+  return count;
+}
+
 interface Emission {
+  readonly answers: Answers;
   readonly total: number;
   readonly before: ReadonlyMap<string, Prefix>;
 }
@@ -336,25 +354,27 @@ interface Contribution extends Emission {
 
 function summarize(owner: string, lines: readonly Contribution[]): Emission {
   const before = new Map<string, Prefix>();
-  const last = new Map<string, number>();
-  let live = 0;
+  const answers: Answers = new Map();
+  let ordinary = 0;
   for (const line of lines) {
-    live += line.live;
-    if (line.total > line.live)
-      last.set(line.from, (last.get(line.from) ?? 0) + (line.total - line.live));
+    ordinary += line.live - answerCount(line.answers);
+    for (const [producer, turns] of line.answers)
+      for (const [turn, count] of turns) addAnswer(answers, producer, turn, count);
+    if (line.total > line.live) addAnswer(answers, owner, line.from, line.total - line.live);
     for (const [key, prefix] of line.before) before.set(key, prefix);
   }
-  // Every line on the winning occurrence can emit. Different occurrences
-  // compete for this owner's single last turn.
-  const total = live + Math.max(0, ...last.values());
+  const total = ordinary + answerCount(answers);
   for (const [key, prefix] of before) {
     let count = 0;
     for (const line of lines) count += line.before.get(key)?.count ?? line.total;
     before.set(key, { count: Math.min(total, count), range: prefix.range });
   }
   const terminal = lines.find((line) => line.total > line.live);
-  if (terminal) before.set(owner, { count: live, range: terminal.range });
-  return { total, before };
+  if (terminal) {
+    const live = total - Math.max(...answers.get(owner)!.values());
+    before.set(owner, { count: live, range: terminal.range });
+  }
+  return { total, before, answers };
 }
 
 const borrowed = (connection: Connection, index: number, role: string) => {
@@ -437,6 +457,23 @@ function activeRoutes(
       const count = selected(Math.min(prefix.count, occurrences.total));
       if (count < maximum) before.set(owner, { ...prefix, count });
     }
+    const answers: Answers = new Map();
+    if (sourceEvent) {
+      const ordinary = sourceEvent.total - answerCount(sourceEvent.answers);
+      for (const [producer, turns] of sourceEvent.answers) {
+        for (const [turn, count] of turns) {
+          const keep =
+            Math.min(live, selected(ordinary + count)) - Math.min(live, selected(ordinary));
+          if (keep > 0) addAnswer(answers, producer, turn, keep);
+        }
+      }
+      // A local cap can cover less than the combined answers of independent
+      // producers. That shared allowance is not owed to any one of them.
+      if (answerCount(answers) > live) answers.clear();
+    } else if (singleUse(route)) {
+      const producer = ids[route.source]!;
+      addAnswer(answers, producer, event(producer, route.event), live);
+    }
     const savedOccurrences =
       !otherwise && refills && route.limit?.refill?.final && !singleUse(route)
         ? occurrencesOf(route, endings, surviving.interval(refillKey(route), false).counts, source)
@@ -446,6 +483,7 @@ function activeRoutes(
         route,
         last: status === "last",
         maximum,
+        answers,
         live,
         before,
         refills,
@@ -529,6 +567,7 @@ function expand(
       route: r,
       last,
       maximum,
+      answers,
       live,
       before,
       refills,
@@ -551,7 +590,7 @@ function expand(
             overlap(route, r),
         );
         const range = ending?.route.target.range ?? target.range;
-        lines.push({ from, live, total: maximum, range, before });
+        lines.push({ from, live, total: maximum, range, before, answers });
         contributions.set(name, lines);
       }
       const to = r.send ?? answer;
@@ -563,6 +602,16 @@ function expand(
       let allowance: Allowance | undefined;
       if (limit && !otherwise) {
         const fallback = paths.routes.find((f) => f.line === line && f.otherwise)!;
+        // Different public names can still spend the same child's answer.
+        // Attach its winning turns only when they account for this whole event.
+        const emission = emissions.get(ids[source]!)?.get(r.event);
+        const forwarded =
+          !singleUse(r) &&
+          emission &&
+          emission.answers.size === 1 &&
+          emission.total === answerCount(emission.answers)
+            ? [...emission.answers][0]
+            : undefined;
         allowance = {
           source: from,
           path,
@@ -573,6 +622,7 @@ function expand(
           ...(parent ? { parent } : {}),
           producer: ids[source]!,
           ...(singleUse(r) ? { finalSource: ids[source]! } : {}),
+          ...(forwarded ? { finalSource: forwarded[0], forwarded: forwarded[1] } : {}),
           ...(refill?.final ? { finalClock: ids[refill.source]! } : {}),
           finalRefill: refill?.final ?? false,
           ...(Number.isFinite(occurrences.total) ? { occurrences: occurrences.total } : {}),
@@ -597,9 +647,15 @@ function expand(
         answer: !!answer,
         finite: Number.isFinite(maximum),
         terminal: last,
-        closed: [...before].flatMap(([owner, prefix]) =>
-          prefix.count === 0 ? [{ owner, range: prefix.range }] : [],
-        ),
+        // Forwarded events keep the live prefix until the caller selects
+        // its branch. At an input, even one stranded question is invalid.
+        closed: to
+          ? [...before].map(([owner, prefix]) => ({
+              owner,
+              range: prefix.range,
+              always: prefix.count === 0,
+            }))
+          : [],
         ...(Target.guards.ending(target)
           ? { ending: { producer: ids[source]!, final: singleUse(r), fixed: !limit } }
           : {}),
@@ -652,15 +708,23 @@ function recipients(at: string, hops: readonly Hop[]) {
   return owners;
 }
 
-function tracesFrom(first: Trace, hops: readonly Hop[]) {
+function tracesFrom(first: Trace, hops: readonly Hop[], followAnswers = false) {
   const reached = new Map<string, Trace[]>([[first.at, [first]]]);
   const pending = [first];
   const related: Range[] = [];
   for (const prior of pending) {
     for (const hop of hops) {
-      if (hop.from !== prior.at || hop.question || prior.ended.includes(hop.owner)) continue;
+      if (
+        hop.from !== prior.at ||
+        (hop.question && !followAnswers) ||
+        prior.ended.includes(hop.owner)
+      )
+        continue;
       related.push(hop.range);
-      const ended = [...prior.ended, ...(hop.closed ?? []).map((c) => c.owner)];
+      const ended = [
+        ...prior.ended,
+        ...(hop.closed ?? []).filter((c) => c.always).map((c) => c.owner),
+      ];
       if (hop.terminal) ended.push(hop.owner);
       const seen = reached.get(hop.to) ?? [];
       // Two routes can meet here with different children still alive.
@@ -693,7 +757,7 @@ function liveAnswers(hops: readonly Hop[]) {
     for (const { owner, range } of closed ?? []) {
       if (!answers.some((a) => a.needed.has(owner))) continue;
       const first = { at: end.to, ended: [owner], via: [range], unverified: [] };
-      const { reached } = tracesFrom(first, hops);
+      const { reached } = tracesFrom(first, hops, true);
       for (const { hop, needed } of answers) {
         if (!needed.has(owner)) continue;
         if (hop === end) return invalid(hop.range, [range]);

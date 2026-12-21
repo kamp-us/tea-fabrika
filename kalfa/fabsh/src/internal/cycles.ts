@@ -18,6 +18,7 @@ export interface Allowance {
   readonly parent?: string;
   readonly producer: string;
   readonly finalSource?: string;
+  readonly forwarded?: ReadonlyMap<string, number>;
   readonly finalClock?: string;
   readonly survivingRefills?: number;
   readonly finalRefill: boolean;
@@ -40,7 +41,11 @@ export interface Hop {
   readonly answer?: boolean;
   readonly finite?: boolean;
   readonly terminal?: boolean;
-  readonly closed?: readonly { readonly owner: string; readonly range: Range }[];
+  readonly closed?: readonly {
+    readonly owner: string;
+    readonly range: Range;
+    readonly always: boolean;
+  }[];
   readonly ending?: { readonly producer: string; readonly final: boolean; readonly fixed: boolean };
 }
 
@@ -286,9 +291,11 @@ function roundCount(
           clock: cap.finalClock,
         });
       }
-      const turn = final(cap.finalSource, cap.source);
-      turn.live += BigInt(total);
-      turn.endsOwner ||= last === 1;
+      for (const [event, available] of cap.forwarded ?? [[cap.source, total] as const]) {
+        const turn = final(cap.finalSource, event);
+        turn.live += BigInt(Math.min(total, available));
+        turn.endsOwner ||= last === 1 && available >= total;
+      }
     } else if (cap.finalClock && cap.refill && cap.savedOccurrences) {
       const saved = Math.min(cap.remaining, cap.savedOccurrences.total);
       const savedLast = lastSend(saved, cap.savedOccurrences);
