@@ -285,6 +285,8 @@ write as b
       Schema.Tuple([Schema.Int]),
       Schema.TupleWithRest(Schema.Tuple([Schema.String]), [Schema.Int]),
       Schema.TupleWithRest(Schema.Tuple([]), [Schema.Int, Schema.Int]),
+      Schema.TupleWithRest(Schema.Tuple([]), [Schema.Int.pipe(Schema.brand("Distance"))]),
+      Schema.TupleWithRest(Schema.Tuple([]), [Schema.Int]),
       Schema.mutable(list),
       list.annotate({ description: field }),
       list.pipe(Schema.brand("Count")),
@@ -292,6 +294,8 @@ write as b
     ]) {
       refusal(route(list, wrong));
       refusal(route(wrong, list));
+      refusal(route(Schema.Struct({ list: wrong }), Schema.Struct({ list })));
+      refusal(route(Schema.Struct({ list }), Schema.Struct({ list: wrong })));
     }
     const branded = list.pipe(Schema.brand("Same"));
     success(route(branded, branded));

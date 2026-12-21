@@ -7,7 +7,7 @@ import { Journal, Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Option, Result, Schema, Stream } from "effect";
 
-import { memory, request, world } from "./Tracker.test-support.ts";
+import { key, memory, request, world } from "./Tracker.test-support.ts";
 
 type Brief = typeof brief.Type;
 type Origin = Effect.Success<ReturnType<typeof world>>["origin"];
@@ -77,6 +77,19 @@ export const startJob = Effect.fnUntraced(function* (
   )
     yield* launch(room, root, "/bin/flow");
   const restart = yield* launch(owner, room, "/packs/fabrika/" + program);
+  const send = request("room-start-" + n);
+  const to = { name: room.name, id: room.id, computer: origin.computer, room: origin.room };
+  yield* store.ledger.append("os/steps", key(send), {
+    type: "decision",
+    body: {
+      to,
+      send,
+      entry: key(send),
+      senders: origin.senders,
+      result: { _tag: "started", to: { ...to, name: owner.name, id: owner.id } },
+    },
+    metadata: { identity: { _tag: "stamped", senders: origin.senders } },
+  });
   yield* launch(helper, owner, "/packs/fabrika/work/pickup");
   yield* launch(step, helper, "/packs/fabrika/work/reserve", { work });
   yield* launch(other, owner, "/packs/fabrika/work/reserve", { work });
@@ -161,16 +174,22 @@ export const operations = (
       .pipe(Effect.provide(live));
     return yield* unassigning.call({ ...delivery(send, "unassign_ticket"), change });
   });
-  const land = Effect.fnUntraced(function* (local: string, job: Job, brief: Brief) {
+  const deliver = Effect.fnUntraced(function* (
+    local: string,
+    job: Job,
+    brief: Brief,
+    recover = false,
+  ) {
     const { assigning, input } = yield* prepare(local, { _tag: "if_empty", brief }, job);
     const message = Program.deliver({ _tag: "if_empty", data: { brief } } as const, input);
-    return yield* Stream.make(message).pipe(
+    return yield* (recover ? Stream.empty : Stream.make(message)).pipe(
       give(),
       Stream.runCollect,
       Effect.provideService(assign.AssignTicket, assigning),
-      Effect.provide(Journal.layerMemory),
     );
   });
+  const land = (local: string, job: Job, brief: Brief) =>
+    deliver(local, job, brief).pipe(Effect.provide(Journal.layerMemory));
   const slot = (ticket = 1, work = "land") => ({ project: origin.project, ticket, work });
   const current = (ticket = 1, work = "land") =>
     db.ledger
@@ -179,7 +198,7 @@ export const operations = (
   const rows = Stream.runCollect(
     db.ledger.read("reservations/" + origin.project, Revision.make(0)),
   );
-  return { take, prepare, edit, land, current, slot, rows };
+  return { take, prepare, edit, deliver, land, current, slot, rows };
 };
 export const member = { _tag: "human", id: "member" } as const;
 export const empty = { assignmentVersion: 1 };

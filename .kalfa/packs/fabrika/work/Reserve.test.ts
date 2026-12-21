@@ -1,7 +1,7 @@
 import { expect, expectTypeOf, it } from "@effect/vitest";
 import { Journal, Program } from "@kalfa/program";
 import { runsFor } from "@kalfa/quality/vitest";
-import { Context, Effect, Result, Schema, Stream } from "effect";
+import { Cause, Context, Effect, Exit, Result, Schema, Stream } from "effect";
 
 import * as assign from "../tickets/assign_ticket.fab.ts";
 import { brief } from "../tickets/read_ticket.fab.ts";
@@ -74,7 +74,6 @@ it.effect.prop(
         { _tag: "held", brief: value },
         { _tag: "busy", why: "busy" },
         { _tag: "failed", why: "denied" },
-        { _tag: "unavailable" },
       ] as const) {
         const supply = Effect.provideService(reserve.Reserve, {
           contract: reserve.reserve,
@@ -86,11 +85,7 @@ it.effect.prop(
         });
         expect(yield* supply(invoke(args, Stream.empty))).toEqual([]);
         expect((yield* Effect.flip(supply(invoke({ work: "" })))).reason).toBe("args");
-        expect(
-          yield* supply(
-            invoke(args, "why" in answer || "brief" in answer ? stream : Stream.make(step)),
-          ),
-        ).toEqual("why" in answer || "brief" in answer ? [{ answer }] : []);
+        expect(yield* supply(invoke())).toEqual([{ answer }]);
         expect(calls.splice(0)).toEqual([{ ...delivery, args, brief: value }]);
       }
       for (const answer of [
@@ -173,7 +168,79 @@ it.effect.prop(
           }),
         ),
       ).toEqual([{ answer }]);
-      expect(calls).toEqual([{ ...delivery, change: { _tag: "unassign", ...fields } }]);
+      expect(calls.splice(0)).toEqual([{ ...delivery, change: { _tag: "unassign", ...fields } }]);
+      const recover = <A>(
+        first: Effect.Effect<A, Program.InvalidProgram, Journal>,
+        retry: Effect.Effect<A, Program.InvalidProgram, Journal>,
+        expected: unknown,
+        result: unknown,
+      ) =>
+        Effect.gen(function* () {
+          const stopped = yield* Effect.exit(first);
+          const resumed = yield* retry;
+          expect(calls.splice(0)).toEqual([expected, expected]);
+          expect(Exit.isFailure(stopped) && Cause.hasDies(stopped.cause)).toBe(true);
+          expect(resumed).toEqual([{ answer: result }]);
+        }).pipe(Effect.provide(Journal.layerMemory));
+      const pending = { _tag: "unavailable" } as const;
+      const held = { _tag: "held", brief: value } as const;
+      const reserveOnce = (retry: boolean) =>
+        (retry ? Stream.empty : Stream.make(step)).pipe(
+          take(args),
+          Stream.runCollect,
+          Effect.provideService(reserve.Reserve, {
+            contract: reserve.reserve,
+            call: (input) =>
+              Effect.sync(() => {
+                calls.push(input);
+                return retry ? held : pending;
+              }),
+          }),
+        );
+      yield* recover(
+        reserveOnce(false),
+        reserveOnce(true),
+        { ...delivery, args, brief: value },
+        held,
+      );
+      const assignOnce = (retry: boolean) =>
+        (retry ? Stream.empty : Stream.make(direct)).pipe(
+          give(),
+          Stream.runCollect,
+          Effect.provideService(assign.AssignTicket, {
+            contract: assign.assign,
+            call: (input) =>
+              Effect.sync(() => {
+                calls.push(input);
+                return retry ? assigned : pending;
+              }),
+          }),
+        );
+      yield* recover(
+        assignOnce(false),
+        assignOnce(true),
+        { ...delivery, change: { _tag: "assign", ...fields, assignee } },
+        assigned,
+      );
+      const clearOnce = (retry: boolean) =>
+        (retry ? Stream.empty : Stream.make(input)).pipe(
+          clear(),
+          Stream.runCollect,
+          Effect.provideService(unassign.UnassignTicket, {
+            contract: unassign.unassign,
+            call: (input) =>
+              Effect.sync(() => {
+                calls.push(input);
+                return retry ? answer : pending;
+              }),
+          }),
+        );
+      yield* recover(
+        clearOnce(false),
+        clearOnce(true),
+        { ...delivery, change: { _tag: "unassign", ...fields } },
+        answer,
+      );
       for (const bad of [0, -1, 0.2, 2 ** 53]) {
         expect(Schema.is(unassign.declaration.inputs.unassign)({ ...fields, ticket: bad })).toBe(
           false,

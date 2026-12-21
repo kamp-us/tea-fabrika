@@ -11,13 +11,13 @@ import { story } from "./Tracker.test-support.ts";
 import { TicketAdmission, tracker } from "./Tracker.ts";
 import { trace } from "./Work.test-support.ts";
 
-const sqlite = (trace: typeof story) =>
+const sqlite = (run: typeof story | typeof trace) =>
   Effect.gen(function* () {
     const file = (yield* Path.Path).join(
       yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped(),
       "tickets.db",
     );
-    yield* trace(
+    yield* run(
       Effect.gen(function* () {
         const host = tracker();
         const db = yield* Effect.acquireRelease(

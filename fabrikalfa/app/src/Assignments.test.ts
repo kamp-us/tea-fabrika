@@ -1,11 +1,13 @@
 import { expect, it } from "@effect/vitest";
 import { AgentId, HumanId, ProjectId } from "@kalfa/identity";
 import { Ledger } from "@kalfa/ledger";
-import { Process, Program } from "@kalfa/program";
+import { Journal, Process, Program } from "@kalfa/program";
 import { runsFor } from "@kalfa/quality/vitest";
-import { Effect, Schema } from "effect";
+import { Cause, Effect, Exit, Schema } from "effect";
 
+import { connectCriteria, first, proof, verified } from "./Criteria.test-support.ts";
 import { agent, request, wrap } from "./Tracker.test-support.ts";
+import { tracker } from "./Tracker.ts";
 import { empty, member, operations, setup, startJob } from "./Work.test-support.ts";
 
 const draws = { id: HumanId, worker: AgentId, order: Schema.Boolean, text: Schema.String };
@@ -63,6 +65,9 @@ it.effect.prop(
       ).toMatchObject({ _tag: "rejected" });
       expect(yield* edit("retry", assign)).toEqual({ _tag: "changed", ticket, revision: 5 });
       expect(yield* env.read()).toEqual({ ...planned, revision: 5, assignmentVersion: 4 });
+      const missing = { ...assign, ticket: 2 };
+      const absent = yield* edit("missing", missing);
+      expect(absent).toMatchObject({ _tag: "rejected" });
       const rows = yield* env.api.rows;
       expect(
         rows.flatMap((row) => {
@@ -70,6 +75,72 @@ it.effect.prop(
           return body.pending ? [body.pending] : [];
         }),
       ).toMatchObject([1, 2, 3, 4, 5].map((revision) => ({ ticket, revision })));
+      expect(yield* env.api.fileTicket(request("later"))).toMatchObject({
+        _tag: "filed",
+        ticket: 2,
+      });
+      const fresh = operations(env, { ...env.db, host: tracker() });
+      expect(yield* fresh.edit("missing", missing)).toEqual(absent);
+      expect(yield* edit("missing", missing)).toEqual(absent);
+      expect(yield* edit("missing", { ...missing, assignee: last })).toMatchObject({
+        _tag: "rejected",
+      });
+      expect(yield* env.read(2)).toEqual({ ...env.before, ticket: 2 });
+    }),
+  depth,
+);
+
+it.effect.prop(
+  "R2 closing takes precedence over assignment and reopening restores the active status",
+  { id: HumanId, byEvidence: Schema.Boolean },
+  ({ id, byEvidence }) =>
+    Effect.gen(function* () {
+      const env = yield* setup(false);
+      const { edit, take } = operations(env, env.db);
+      const { drop, reopen, meet } = connectCriteria(env, env.db);
+      const assignee = { _tag: "human", id } as const;
+      const close = Effect.fnUntraced(function* (opening: number) {
+        const target = { ...first, opening };
+        const evidence = proof(target);
+        const result = byEvidence
+          ? yield* meet(
+              "met" + opening,
+              target,
+              evidence,
+              verified(evidence, env.before.criteria[0]!.words),
+            )
+          : yield* drop("drop" + opening, target);
+        expect(result._tag).toBe("closed");
+      });
+      yield* close(1);
+      const done = yield* env.read();
+      const assign = { _tag: "assign", ticket: 1, expected: empty, assignee } as const;
+      yield* edit("start", assign);
+      const assigned = yield* env.read();
+      expect(assigned).toEqual({
+        ...done,
+        status: "done",
+        revision: 3,
+        assignmentVersion: 2,
+        assignee,
+      });
+      const job = yield* startJob(env.db, env.origin, 20);
+      expect(yield* take("hold", job, assigned)).toEqual({ _tag: "held", brief: assigned });
+      yield* reopen("again", first);
+      expect(yield* env.read()).toMatchObject({ status: "in_progress", assignee, revision: 4 });
+      yield* close(2);
+      yield* edit("clear", {
+        _tag: "unassign",
+        ticket: 1,
+        expected: { assignmentVersion: 2, assignee },
+      });
+      expect(yield* env.read()).toMatchObject({
+        status: "done",
+        assignmentVersion: 3,
+        revision: 6,
+      });
+      yield* reopen("last", { ...first, opening: 2 });
+      expect(yield* env.read()).toMatchObject({ status: "triage", revision: 7 });
     }),
   depth,
 );
@@ -83,7 +154,8 @@ it.effect.prop(
       const { api, db, before, origin } = env;
       const who = order ? origin : { ...origin, senders: [agent, origin.senders[0]] as const };
       const job = yield* startJob(db, who, 20);
-      const op = operations(env, db, who);
+      const current = order ? { ...origin, senders: [agent] as const } : origin;
+      const op = operations(env, db, current);
       yield* api.record(request("plan"), 1, 1);
       const planned = yield* env.read();
       const assignee = order
@@ -95,17 +167,29 @@ it.effect.prop(
         status: "in_progress",
         assignmentVersion: 2,
         revision: 3,
-      };
+      } as const;
       const silent = Ledger.of({
         ...db.ledger,
         transaction: (step) =>
           db.ledger.transaction(step).pipe(Effect.andThen(Effect.die("lost reply"))),
       });
-      expect(
-        yield* operations(env, { ...db, ledger: silent }, who).land("start", job, before),
-      ).toEqual([]);
-      expect(yield* env.read()).toEqual(winner);
-      expect(yield* op.land("start", job, before)).toEqual([
+      const resume = (
+        ledger: Ledger["Service"],
+        local: string,
+        value: typeof before,
+        after: typeof before,
+      ) =>
+        Effect.gen(function* () {
+          const failed = yield* Effect.exit(
+            operations(env, { ...db, ledger }, current).deliver(local, job, value),
+          );
+          expect(yield* env.read()).toEqual(after);
+          const recovered = yield* op.deliver(local, job, value, true);
+          expect(recovered).toMatchObject([{ answer: { _tag: "assigned" } }]);
+          expect(Exit.isFailure(failed) && Cause.hasDies(failed.cause)).toBe(true);
+          return recovered;
+        }).pipe(Effect.provide(Journal.layerMemory));
+      expect(yield* resume(silent, "start", before, winner)).toEqual([
         { answer: { _tag: "assigned", brief: winner } },
       ]);
       const occupied = yield* env.read();
@@ -142,9 +226,7 @@ it.effect.prop(
         },
       }));
       const now = yield* env.read();
-      expect(yield* operations(env, { ...db, ledger: cut }, who).land("cut", job, now)).toEqual([]);
-      expect(yield* env.read()).toEqual(now);
-      expect(yield* op.land("cut", job, now)).toMatchObject([{ answer: { _tag: "assigned" } }]);
+      expect(yield* resume(cut, "cut", now, now)).toMatchObject([{ answer: { _tag: "assigned" } }]);
       expect(yield* op.land("stale1", job, before)).toMatchObject([{ answer: { _tag: "failed" } }]);
     }),
   depth,
@@ -208,6 +290,40 @@ it.effect.prop(
           expect(yield* op.take("take", job, before)).toMatchObject({ _tag: "failed" });
           clear();
         }
+      }
+      for (const fault of ["stamp", "missing", "room", "owner"]) {
+        const ledger = wrap(db.ledger, (tx) => ({
+          ...tx,
+          read: (name, ...args) => {
+            const page = tx.read(name, ...args);
+            if (name !== "os/steps") return page;
+            if (fault === "missing") return { ...page, entries: [] };
+            return {
+              ...page,
+              entries: page.entries.map((entry) => {
+                if (fault === "stamp") return { ...entry, metadata: {} };
+                const body = Schema.decodeUnknownSync(Schema.JsonObject)(entry.body);
+                const to = Schema.decodeUnknownSync(Schema.JsonObject)(body.to);
+                const patch =
+                  fault === "room"
+                    ? { to: { ...to, id: job.helper.id } }
+                    : {
+                        result: {
+                          _tag: "started",
+                          to: { ...to, name: job.owner.name, id: job.helper.id },
+                        },
+                      };
+                return { ...entry, body: { ...body, ...patch } };
+              }),
+            };
+          },
+        }));
+        const bad = yield* operations(env, { ...db, ledger }, origin).prepare(
+          "go",
+          { _tag: "if_empty", brief: before },
+          job,
+        );
+        expect(yield* bad.assigning.call(bad.input)).toEqual({ _tag: "unavailable" });
       }
       expect(yield* op.rows).toEqual([]);
       expect(yield* env.read()).toEqual(before);
