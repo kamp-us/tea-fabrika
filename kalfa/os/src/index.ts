@@ -157,3 +157,5 @@ export { Script } from "./Script.ts";
 export { BranchSettings } from "./BranchSettings.ts";
 export { BranchHosts, CleanupHosts } from "./BranchHosts.ts";
 export { BranchWrites, BranchRefused } from "./BranchWrites.ts";
+export { ChangeHosts } from "./ChangeHosts.ts";
+export { Publications } from "./Publications.ts";
