@@ -12,7 +12,8 @@ _Avoid_: agent (Identity's word for who acts), provider, adapter, backend, clien
 
 **Session**:
 One conversation with one **harness** in one folder, with a history the harness keeps between **turns** and can
-reopen after a restart. In fabsh each session has one **sender**, one **agent**, one asker and one **room**.
+reopen after a restart. A summoned agent's private session belongs to one starter, room, agent, role and job.
+A name alone never selects a session.
 _Avoid_: run, thread, conversation, chat
 
 **Prompt**:
@@ -96,9 +97,13 @@ Starting an agent for a human under a name: the agent joins the project (Identit
 in one line. Only a human summons, unless a permission opens it to agents.
 _Avoid_: spawn, launch, create, start
 
-**Dismiss**:
-Ending a summoned agent: its process is shut down and it leaves the project (Identity). Its name is free again.
-_Avoid_: kill, stop, remove, delete
+**Stop**:
+Asking the exact process to shut down. Once it ends for good, the agent leaves the project and frees the name.
+_Avoid_: dismiss, cancel
+
+**Kill**:
+Ending the exact process immediately. Once it ends for good, the agent leaves the project and frees the name.
+_Avoid_: dismiss, cancel
 
 **Agent state**:
 What a summoned agent is doing: `opening`, `idle`, `turn`, `asking` (a permission request waits for an answer) or
@@ -107,7 +112,7 @@ _Avoid_: status, phase, mode
 
 **Closed**:
 A summoned agent whose harness would not open, or ended. It keeps its name and its session and can be opened again;
-only a dismiss ends it.
+only **stop** or **kill** ends the summoned agent.
 _Avoid_: down (today's name; "down" is only Program's monitor message), dead, crashed, offline, stopped
 
 **Subagent**:

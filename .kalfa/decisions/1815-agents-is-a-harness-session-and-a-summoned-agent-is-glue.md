@@ -3,7 +3,7 @@
 `@kalfa/agents` covers one thing: starting a coding harness and talking to it through the Agent Client Protocol, as a
 session of prompts, turns and updates, in that protocol's own words. No package owns "the agent". A summoned agent is
 three settled pieces joined in the entry point `@kalfa/agents/program`: Identity's join, a process Program starts
-under the name `<human>/<agent>`, and a session that process opens. We chose this because a harness session is useful
+under the name `<human>/<agent>`, and private sessions that process opens for work. We chose this because a harness session is useful
 to any repo as it is, while a summoned agent needs Program and Identity, which a core may not import (1715), and
 because a second list of agents beside Program's registry would drift from it.
 
@@ -19,10 +19,12 @@ because a second list of agents beside Program's registry would drift from it.
 
 ## Consequences
 
-- There is no summon call. A summon is a join and a `startChild`; a dismiss is an exit signal and a leave. The two
-  writes are not one transaction, so each is safe to repeat.
-- A harness that crashes does not free the agent's name: the agent is down and can be opened again. Only a dismiss
-  ends it.
+- Only the program entry point offers summon. It joins and calls `startChild`. The request and receipt keep the
+  join tied to that one start across retries, even when another agent has since taken the name.
+- Stop asks for shutdown. Kill interrupts immediately. Each waits for that exact process to end for good before
+  recording its leave. A crash restart keeps the start id and journal and gets a fresh pid.
+- Summoning opens no harness. A private session belongs to one starter, room, agent, role and job. The owning host
+  checks those five parts on every access and keeps private history off the shared ledger.
 - A turn is a deferred tool of the agent's program: the step hands the prompt off and ends, and the turn's end comes
   back as a message. Updates go to the session's own ledger stream and are never steps of the process.
 - The harness reaches the program only through opened inputs: inputs the program names when the session opens, lent

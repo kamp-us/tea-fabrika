@@ -206,7 +206,8 @@ it.effect.prop(
 // R2. Plants: give back the earlier decoded value (the counted decode runs once, and the refusing Schema succeeds); decode the
 // 304's empty body (every JSON read fails); report the stored status as 200 when it was 204 (the 204 route refuses it); drop the
 // stored `link` (the second traversal stops at page 1); give a remembered 204 as a 200 (the body-less route decodes ""); ignore a `link` the 304 sent (the fourth traversal never reaches the new
-// tail); take the 304's `content-length` (the reply's header is 0).
+// tail); take the 304's `content-length` (the reply's header is 0); freshen a late 304 from the headers its send took, not the
+// current entry's (the race row's late read and the read after it get the old `link`).
 it.effect.prop(
   "R2 a paired 304 reads exactly as a fresh 2xx with the remembered body would: same value or refusal, same status checks, same link paging",
   { draw: draws },
@@ -370,6 +371,46 @@ it.effect.prop(
       expect(second.headers["content-length"]).toBe(first.headers["content-length"]);
       expect(third.headers).toMatchObject({ "x-ratelimit-remaining": "8", link: newLink });
 
+      // (k) Two sends of the same stored answer out at once: the one answered first freshens the entry, so the late one starts
+      // from the entry's newer headers, not the ones it took, and the table keeps them.
+      const waiting = yield* Deferred.make<void>();
+      const complete = yield* Deferred.make<Response>();
+      const racing = yield* remembering(
+        Effect.gen(function* () {
+          yield* send(request);
+
+          const held = yield* Effect.forkChild(send(request));
+
+          yield* Deferred.await(waiting);
+
+          const answered = yield* send(request);
+
+          yield* Deferred.succeed(complete, unchanged());
+
+          const late = yield* Fiber.join(held);
+          const after = yield* send(request);
+
+          return [answered, late, after] as const;
+        }),
+        (_seen, index) =>
+          index === 1
+            ? Effect.runPromise(
+                Deferred.succeed(waiting, undefined).pipe(Effect.andThen(Deferred.await(complete))),
+              )
+            : index === 0
+              ? saved(body, tag, { link })
+              : index === 2
+                ? unchanged({ link: newLink })
+                : unchanged(),
+      );
+
+      expect(validators(racing.seen)).toEqual([undefined, tag, tag, tag]);
+      expect(readValues(racing).map((each) => [each.remembered, each.headers.link])).toEqual([
+        [true, newLink],
+        [true, newLink],
+        [true, newLink],
+      ]);
+
       // (f) Pages: each page has its own tag; a 304 with no link keeps the stored one; a 304 with a changed link is followed.
       const { pages, size } = draw;
       const newTail = pages + 1;
@@ -478,14 +519,19 @@ it.effect.prop(
   rememberedRuns,
 );
 
-// R4. Plants: pair by tag text alone (the same-tag replacement row gives the old body); use any entry of the selection (the
-// in-flight replacement row pairs); send again without the tag (each row sees two exchanges for its last read).
+// R4. Plants: pair only with the entry stored now (the evicted, replaced and forgotten rows fail as Undecodable); pair with
+// whatever is stored now when the tags match (the same-tag replacement row gives the new body); compare the 304's tag with the
+// stored entry's tag in place of the sent one (the new-tag row fails); write the taken answer back on a late 304 (the evicted
+// and forgotten rows' next read sends the tag, the same-tag row's next read gives the old body); skip the tag check when the
+// entry is gone (the other-tag row pairs); send again without the tag (each unpaired row sees two exchanges for its read); mark
+// only a pairing with the current entry (the late rows' spans lack the marker).
 it.effect.prop(
-  "R4 a 304 that cannot be paired fails as GitHubError Undecodable on the answer side, after one exchange, with no marker",
+  "R4 a 304 pairs with the answer its own send took, even when the table replaced, forgot or let go of it while the request was out, and changes nothing stored; a 304 to no tag or to another tag fails as GitHubError Undecodable on the answer side, after one exchange, with no marker",
   { draw: draws },
   ({ draw }) =>
     Effect.gen(function* () {
       const etag = `"${opaqueOf(draw.marker)}"`;
+      const newer = `"${opaqueOf(draw.marker)}n"`;
       const read = readZen();
 
       for (const [name, prefix, next, sent, answer] of [
@@ -507,12 +553,36 @@ it.effect.prop(
         expect(callSpans(run).at(-1)?.attributes.has(MARKER), name).toBe(false);
       }
 
-      // (e) The table changes while the request is out: the stand-in holds its reply on a Deferred.
-      for (const changed of ["sent no tag", "evicted", "replaced"] as const) {
+      // (e) The table changes while the request is out: the stand-in holds the held read's reply on a Deferred. Each row warms
+      // `old` under the tag (but the first), sends the held read, makes one read meanwhile, lets the held read's 304 arrive, then
+      // reads the selection once more; that last read is answered with a 304 with no tag of its own.
+      for (const [changed, warm, meanwhile, meanwhileReply, late, held, after] of [
+        ["sent no tag", false, read, saved("old", etag), etag, "unpaired", [etag, "old"]],
+        [
+          "evicted",
+          true,
+          readZen("ghp_other"),
+          saved("other", etag),
+          etag,
+          "old",
+          [undefined, undefined],
+        ],
+        ["replaced, same tag", true, read, saved("new", etag), etag, "old", [etag, "new"]],
+        ["replaced, new tag", true, read, saved("new", newer), etag, "old", [newer, "new"]],
+        ["forgotten", true, read, saved("new"), etag, "old", [undefined, undefined]],
+        [
+          "replaced, the 304 names another tag",
+          true,
+          read,
+          saved("new", etag),
+          '"other"',
+          "unpaired",
+          [etag, "new"],
+        ],
+      ] as const) {
         const waiting = yield* Deferred.make<void>();
         const complete = yield* Deferred.make<Response>();
-        const warm = changed !== "sent no tag";
-        const meanwhile = changed === "evicted" ? readZen("ghp_other") : read;
+        const heldAt = warm ? 1 : 0;
         const program = Effect.gen(function* () {
           if (warm) {
             yield* read;
@@ -522,30 +592,58 @@ it.effect.prop(
 
           yield* Deferred.await(waiting);
           yield* meanwhile;
-          yield* Deferred.succeed(complete, unchanged({ etag }));
+          yield* Deferred.succeed(complete, unchanged({ etag: late }));
 
-          return yield* Fiber.join(pending);
+          const heldExit = yield* Fiber.join(pending);
+          const nextExit = yield* Effect.exit(read);
+
+          return [heldExit, nextExit] as const;
         });
+        const replies = [
+          ...(warm ? [saved("old", etag)] : []),
+          undefined,
+          meanwhileReply,
+          unchanged(),
+        ];
         const run = yield* remembering(
           program,
           (_seen, index) =>
-            index === (warm ? 1 : 0)
+            index === heldAt
               ? Effect.runPromise(
                   Deferred.succeed(waiting, undefined).pipe(
                     Effect.andThen(Deferred.await(complete)),
                   ),
                 )
-              : saved(index === 0 ? "old" : "new", etag),
+              : (replies[index] ?? unchanged()),
           { env: { DEMO_GITHUB_REMEMBERED_ANSWERS: "1" } },
         );
+        const [heldExit, nextExit] = readValues(run);
+        const [nextTag, nextValue] = after;
 
-        expect(validators(run.seen), changed).toEqual(
-          warm
-            ? [undefined, etag, changed === "evicted" ? undefined : etag]
-            : [undefined, undefined],
-        );
-        expect(run.seen, changed).toHaveLength(warm ? 3 : 2);
-        unpaired(readValues(run));
+        expect(validators(run.seen), changed).toEqual([
+          ...(warm ? [undefined, etag] : [undefined]),
+          warm && meanwhile === read ? etag : undefined,
+          nextTag,
+        ]);
+        expect(run.seen, changed).toHaveLength(replies.length);
+
+        const heldSpan = callSpans(run)[heldAt];
+
+        expect(heldSpan?.attributes.get(STATUS), changed).toBe(304);
+
+        if (held === "unpaired") {
+          unpaired(heldExit);
+          expect(heldSpan?.attributes.has(MARKER), changed).toBe(false);
+        } else {
+          expect(heldExit, changed).toEqual(Exit.succeed(held));
+          expect(heldSpan?.attributes.get(MARKER), changed).toBe(true);
+        }
+
+        if (nextValue === undefined) {
+          unpaired(nextExit);
+        } else {
+          expect(nextExit, changed).toEqual(Exit.succeed(nextValue));
+        }
       }
     }),
   rememberedRuns,

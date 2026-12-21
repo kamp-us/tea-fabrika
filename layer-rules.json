@@ -597,6 +597,18 @@
       ]
     },
     {
+      "name": "kalfa-program-stdio",
+      "layer": 5,
+      "paths": ["kalfa/program/src/stdio"],
+      "imports": [
+        "kalfa-program",
+        "kalfa-program-mcp",
+        "kalfa-program-view",
+        "kalfa-program-ledger",
+        "kalfa-ledger"
+      ]
+    },
+    {
       "name": "kalfa-program-mcp",
       "layer": 1,
       "paths": ["kalfa/program/src/mcp"],
@@ -673,6 +685,12 @@
       "layer": 2,
       "paths": ["kalfa/permissions/src"],
       "imports": ["kalfa-ledger"]
+    },
+    {
+      "name": "kalfa-identity-cli",
+      "layer": 3,
+      "paths": ["kalfa/identity/src/cli*.ts"],
+      "imports": ["kalfa-identity", "kalfa-diagnostics"]
     },
     {
       "name": "kalfa-identity",

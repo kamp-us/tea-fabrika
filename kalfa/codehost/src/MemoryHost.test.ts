@@ -443,7 +443,7 @@ const granting = (seed: CodeHostTest.GrantSeed): MemoryHost.Host =>
 
 /** What a host holds of access, as plain data. */
 const shownAccess = (host: MemoryHost.Host) => ({
-  installed: [...host.access.installed].toSorted(),
+  installed: [...HashMap.keys(host.access.installed)].toSorted(),
   account: [host.access.account.id, host.access.account.name],
   opens: Option.getOrUndefined(host.access.opens),
   lasts: Duration.toMillis(host.access.lasts),
@@ -454,9 +454,10 @@ const shownAccess = (host: MemoryHost.Host) => ({
 
 // M5. Plant: change `access` in place, so a value read before a control shows the step; give every grant one secret; count secrets from 1 in each
 // build; forget to keep a handed-out secret; look `installed` up case-insensitively; drop earlier revoked secrets; `give` answers `Effect.void` in
-// place of the revoke it is handed.
+// place of the revoke it is handed; number a path again when it is installed again (size + 1 with no "already held" check); fold letter case
+// when numbering.
 it.effect.prop(
-  "M5 the memory host's access: install, grantAs, failGrants, answerGrants, handOut, revoke and give leave the host they were given as it was, revoke keeps each secret after the ones before it, a second revoke of one secret too, give answers the revoke it is handed, give refuses a path not installed by exact text, missing, or letter_case when it is installed in another case, each grant has its own secret, in one build and across builds, the host keeps each secret it handed out, and the layer needs no key",
+  "M5 the memory host's access: install, grantAs, failGrants, answerGrants, handOut, revoke and give leave the host they were given as it was, revoke keeps each secret after the ones before it, a second revoke of one secret too, give answers the revoke it is handed, give refuses a path not installed by exact text, missing, or letter_case when it is installed in another case, install numbers new paths from 1 in install order, keeps a held path's number when it is installed again, and gives the path in another letter case its own number, give answers the path with its number, each grant has its own secret, in one build and across builds, the host keeps each secret it handed out, and the layer needs no key",
   { drawn: grantScene },
   ({ drawn }) =>
     Effect.gen(function* () {
@@ -573,8 +574,8 @@ it.effect.prop(
       ).toEqual(each.actions);
       expect(
         Result.isSuccess(answered) ? answered.success.repositories : undefined,
-        "and the asked repository",
-      ).toEqual([world.repository]);
+        "and the asked repository, with its number",
+      ).toEqual([{ path: world.repository, id: 1 }]);
       expect(
         Result.isSuccess(widened) ? widened.success.actions : undefined,
         "opens set: those actions",
@@ -591,6 +592,38 @@ it.effect.prop(
         Result.isFailure(failed) ? failureWord(failed.failure) : undefined,
         "a trouble set: that trouble",
       ).toBe("HostRefused denied");
+
+      // (m) numbering: the asked path, another, the asked path again, then the asked path in another letter case.
+      const installedBefore = shownAccess(installed);
+      const numbered = MemoryHost.install(
+        MemoryHost.install(MemoryHost.install(installed, world.repository), world.folded),
+        world.sibling,
+      );
+      const numberOf = (repository: RepositoryPath) => {
+        const answer = MemoryHost.give(
+          numbered,
+          asked(repository),
+          world.start,
+          Redacted.make("s8"),
+          Effect.void,
+        );
+
+        return Result.isSuccess(answer) ? answer.success.repositories : undefined;
+      };
+
+      expect(numberOf(world.repository), "(m) the first path installed: number 1").toEqual([
+        { path: world.repository, id: 1 },
+      ]);
+      expect(
+        numberOf(world.sibling),
+        "(m) the second: number 2, kept when installed again",
+      ).toEqual([{ path: world.sibling, id: 2 }]);
+      expect(numberOf(world.folded), "(m) the path in another letter case: its own number").toEqual(
+        [{ path: world.folded, id: 3 }],
+      );
+      expect(shownAccess(installed), "(m) install leaves the host it was given as it was").toEqual(
+        installedBefore,
+      );
 
       const layer = Layer.provideMerge(
         MemoryHost.grants(grantSettings(world, false)),

@@ -2,12 +2,13 @@
  * How the memory host gives access grants, as plain data, and the pure controls over it. `MemoryHost.ts` re-exports each by name, so
  * `/memory` gives the same names it did; this file imports nothing from it, and each control takes any host that holds an `access`.
  */
-import { DateTime, type Duration, HashSet, Option, type Redacted, Result } from "effect";
+import { DateTime, type Duration, HashMap, Option, type Redacted, Result } from "effect";
 
 import type * as AccessGrant from "../AccessGrant.ts";
 import { HostRefused, type HostUnavailable, type HostUnreadable } from "../Errors.ts";
 import type * as HostAccount from "../HostAccount.ts";
 import type { RepositoryPath } from "../RepositoryPath.ts";
+import { RepositoryId } from "./repositoryId.ts";
 
 /**
  * How a grant is made to fail: the host is down, it says no, or it answers what cannot be read.
@@ -21,7 +22,8 @@ export type GrantTrouble = HostUnavailable | HostRefused | HostUnreadable;
  *
  * **Details**
  *
- * `installed` holds the repositories it gives grants for, as exact text. `account` is the account every grant acts as. `opens` is the actions every
+ * `installed` holds the repositories it gives grants for, as exact text, each with its number: the first installed is 1, the next 2, and so on, as a
+ * host numbers repositories as they are made. `account` is the account every grant acts as. `opens` is the actions every
  * grant opens, or none for exactly the asked ones. `lasts` is the host's own time for a grant. `failing` is the failure every grant gives now, or none.
  * `handed` is every secret it has handed out, in order, a grant the core refused included, so a test can look for each one. `revoked` is every
  * secret it was asked to revoke, in order, a second revoke of one secret kept twice.
@@ -29,7 +31,7 @@ export type GrantTrouble = HostUnavailable | HostRefused | HostUnreadable;
  * @category models
  */
 export interface Access {
-  readonly installed: HashSet.HashSet<RepositoryPath>;
+  readonly installed: HashMap.HashMap<RepositoryPath, RepositoryId>;
   readonly account: HostAccount.HostAccount;
   readonly opens: Option.Option<ReadonlyArray<AccessGrant.Action>>;
   readonly lasts: Duration.Duration;
@@ -49,12 +51,21 @@ const withAccess = <H extends Granting>(host: H, access: Partial<Access>): H => 
 });
 
 /**
- * Installs the host on a repository, so it gives access grants for it. The path is kept as exact text.
+ * Installs the host on a repository, so it gives access grants for it. The path is kept as exact text. A new path takes the next number; a path it
+ * already holds keeps its own.
  *
  * @category constructors
  */
 export const install = <H extends Granting>(host: H, repository: RepositoryPath): H =>
-  withAccess(host, { installed: HashSet.add(host.access.installed, repository) });
+  HashMap.has(host.access.installed, repository)
+    ? host
+    : withAccess(host, {
+        installed: HashMap.set(
+          host.access.installed,
+          repository,
+          RepositoryId.make(HashMap.size(host.access.installed) + 1),
+        ),
+      });
 
 /**
  * Sets how the host gives access grants from now on: as which account, what each one opens (none for exactly what was asked), and for how long.
@@ -85,7 +96,7 @@ export const answerGrants = <H extends Granting>(host: H): H =>
 /**
  * The memory host's rule for an access grant, pure. A trouble set fails first. A repository it is not installed on, by exact text, is `HostRefused`:
  * `letter_case` when it is installed in another letter case, as GitHub answers, and `missing` when it is not installed at all.
- * Else it opens the asked repository and `opens`, or the asked actions when `opens` is none, until `at` plus its own time, with the secret and the
+ * Else it opens the asked repository, with its number, and `opens`, or the asked actions when `opens` is none, until `at` plus its own time, with the secret and the
  * revoke it is handed. No key signs anything.
  *
  * @category constructors
@@ -103,16 +114,20 @@ export const give = (
     return Result.fail(access.failing.value);
   }
 
-  if (!HashSet.has(access.installed, asked.repository)) {
+  const id = HashMap.get(access.installed, asked.repository);
+
+  if (Option.isNone(id)) {
     const folded = asked.repository.toLowerCase();
-    const another = [...access.installed].some((each) => each.toLowerCase() === folded);
+    const another = [...HashMap.keys(access.installed)].some(
+      (each) => each.toLowerCase() === folded,
+    );
 
     return Result.fail(new HostRefused({ reason: another ? "letter_case" : "missing" }));
   }
 
   return Result.succeed({
     account: access.account,
-    repositories: [asked.repository],
+    repositories: [{ path: asked.repository, id: id.value }],
     actions: Option.getOrElse(access.opens, () => asked.actions),
     expires: DateTime.addDuration(at, access.lasts),
     secret,

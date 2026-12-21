@@ -16,7 +16,7 @@ import { ProgramUnavailable } from "../JournalLedger.ts";
 import * as facts from "./facts.ts";
 import { factsIn } from "./ledgerRegistrationFacts.ts";
 export { factsIn } from "./ledgerRegistrationFacts.ts";
-import type { Name } from "./schemas.ts";
+import type { Id, Name } from "./schemas.ts";
 import { INBOX, PROCESSES } from "./streams.ts";
 
 /** A process's facts stream: the kind first, then the process name whole. */
@@ -53,12 +53,13 @@ export const readFacts = (
   ledger: RemoteLedger["Service"],
   process: Name,
   stream: string = processesOf(process),
+  known?: Id,
 ) =>
   unavailable(
     Stream.runCollect(ledger.read(stream, Revision.make(0), { types: facts.TYPES })),
   ).pipe(
     Effect.flatMap((entries) =>
-      Result.match(factsIn(entries, process, stream), {
+      Result.match(factsIn(entries, process, stream, known), {
         onFailure: (reason) => Effect.die(new Error(reason)),
         onSuccess: (read) =>
           Effect.succeed({ ...read, entries, head: entries.at(-1)?.revision ?? Revision.make(0) }),
