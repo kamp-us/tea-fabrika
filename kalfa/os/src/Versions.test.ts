@@ -16,9 +16,11 @@ import {
   Stream,
 } from "effect";
 
+import { controls } from "./Control.ts";
 import { Script, SendDoor, Tree } from "./index.ts";
 import { delivery, started } from "./node.test-support.ts";
 import { build, native, root, script, source, version } from "./Pack.test-support.ts";
+import { command, request } from "./Pause.test-support.ts";
 import { decide, Input } from "./programs/Flow.ts";
 import { setup } from "./RoomFlow.test-support.ts";
 import { roomHost } from "./RoomFlow.ts";
@@ -346,6 +348,46 @@ for (const reverse of [false, true])
         }).pipe(Effect.scoped),
       depth,
     );
+
+it.effect.prop(
+  "P6 cold script dispatch waits for resume and retains the selected child",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* environment(draw);
+      const cut = yield* Deferred.make<void>();
+      const bound = yield* controls({ project: f.project, place: f.computer }, [f.guest]);
+      const { to, job, writer, before } = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const host = yield* f.open([f.a], { pause: cut });
+          const to = yield* host.start(f.a);
+          yield* host.submit(to, "wake", wake);
+          const job = yield* host.child(to.id);
+          const writer = yield* host.child(job.id);
+          yield* host.submit(to, "repair", { _tag: "repair", data: { notes: String(draw.word) } });
+          yield* Deferred.await(cut);
+          const hold = request(to, "pause", "hold");
+          expect(
+            (yield* bound.forRunner(host.runner, host.owner)(command(hold), "exec", hold))._tag,
+          ).toBe("accepted");
+          return { to, job, writer, before: yield* read(f.ledger, "inbox/" + job.name) };
+        }),
+      );
+      const host = yield* f.open([f.b, f.a], { tree: f.b.tree });
+      const other = yield* host.start(f.b, Process.Name.make("other"), "peer");
+      yield* host.submit(other, "peer", wake);
+      yield* host.child(other.id);
+      expect(yield* read(f.ledger, "inbox/" + job.name)).toEqual(before);
+      expect(f.calls).toEqual([]);
+      const resume = request(to, "resume", "release");
+      expect(
+        (yield* bound.forRunner(host.runner, host.owner)(command(resume), "exec", resume))._tag,
+      ).toBe("accepted");
+      yield* Deferred.await(f.delivered);
+      expect(f.calls).toEqual([[1, String(draw.word), writer.id]]);
+    }).pipe(Effect.scoped),
+  depth,
+);
 
 const stepSucceeded = Schema.is(
   Schema.Struct({ record: Schema.Struct({ msg: Schema.TaggedStruct("step_ok", {}) }) }),

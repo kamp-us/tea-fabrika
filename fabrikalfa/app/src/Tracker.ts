@@ -10,11 +10,12 @@ import { reserve, Reserve } from "@kalfa/fabrika/work/reserve";
 import { Sender } from "@kalfa/identity";
 import { Ledger, type LedgerAdmission, type Transaction } from "@kalfa/ledger";
 import { roomStarter, SendDoor, type TreeRefused } from "@kalfa/os";
+import { ProcessLedger } from "@kalfa/program/ledger";
 import { Array, Context, Effect, Equal, Redacted, Result, Schema } from "effect";
 
 import { edits } from "./Criteria.ts";
 import { comparePlan, PlanSource } from "./Plans.ts";
-import { ownerOf, reservations } from "./Reservations.ts";
+import { ownerOf, reservations, writable } from "./Reservations.ts";
 import {
   type Checked,
   decide,
@@ -171,13 +172,17 @@ export function tracker() {
   };
   const { current, release, take } = reservations(append);
 
-  const change = (
+  const change = Effect.fnUntraced(function* (
     run: Effect.Success<typeof session>,
     bound: typeof Binding.Type,
     mutation: typeof Mutation.Type,
     source?: EvidenceSource["Service"],
-  ) =>
-    run(bound, (tx, { checked, allow }) =>
+  ) {
+    const recipient = Mutation.isAnyOf(["assign", "unassign"])(mutation)
+      ? yield* ProcessLedger.Recipient
+      : undefined;
+    const delivery = recipient ? yield* ProcessLedger.currentDelivery : undefined;
+    return yield* run(bound, (tx, { checked, allow }) =>
       Result.gen(function* () {
         const state = yield* history(tx, bound);
         const id = idOf(bound.request);
@@ -213,6 +218,10 @@ export function tracker() {
               unavailable,
             ),
           );
+          yield* writable(tx, checked, mutation.job.step);
+        } else if (recipient && Mutation.isAnyOf(["assign", "unassign"])(mutation)) {
+          if (!delivery || recipient !== checked.recipient) return yield* Result.fail(denied());
+          yield* writable(tx, checked, delivery.name);
         }
         if (Mutation.guards.drop(mutation) && Sender.guards.agent(bound.senders[0]))
           return yield* Result.fail(denied());
@@ -246,6 +255,7 @@ export function tracker() {
         return next.saved.result;
       }),
     );
+  });
 
   const recordPlan = Effect.fn("Tracker.recordPlan")(function* (
     origin: typeof Binding.Type,

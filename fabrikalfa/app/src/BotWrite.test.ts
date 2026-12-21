@@ -3,13 +3,27 @@
 // Every class the plan's Generators section names is drawn in each run. No GitHub: the gate alone.
 import { expect, it } from "@effect/vitest";
 import { runsFor } from "@kalfa/quality/vitest";
-import { DateTime, Effect, Result } from "effect";
+import { DateTime, Effect, Option, Result, type Schema } from "effect";
 
-import { entriesOf, gated, grant, put, scene, worldOf } from "./bot-write.test-support.ts";
+import {
+  type Asked,
+  entriesOf,
+  gated,
+  gatedAfterOld,
+  grant,
+  put,
+  putAlone,
+  putOld,
+  putRequested,
+  requestOf,
+  scene,
+  worldOf,
+} from "./bot-write.test-support.ts";
 import * as BotWrite from "./BotWrite.ts";
 import * as BotWriteGate from "./BotWriteGate.ts";
 import * as World from "./grant-world.test-support.ts";
 import * as Law from "./laws.test-support.ts";
+import { startedId } from "./Record.ts";
 import * as Target from "./Target.ts";
 
 const runs = { arbitrary: { runs: runsFor({ fast: 30, full: 200 }), seed: Law.SEED } };
@@ -393,6 +407,136 @@ it.effect.prop(
       expect(run.body).toBe("no_grant");
       expect(run.entries.filter((entry) => entry.stream.startsWith(Target.PREFIX))).toEqual([]);
       expect(BotWriteGate.admissions).toHaveLength(1);
+    }),
+  runs,
+);
+
+// D10 of the plan for ticket 3912. Plant: drop the gate's lookup of the start's `Requested` (every miss kept); drop the ask's comparison, the
+// asker's or the digest's, one plant each (that miss kept).
+it.effect.prop(
+  "D10 a start is kept only with its own Requested: one that names no request, one whose request was never kept, and one whose Requested is of another ask, another asker or another digest are refused no_request and keep nothing",
+  { drawn: scene },
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      const world = worldOf(drawn);
+      const op = drawn.operation;
+      const [ask, another] = world.asks;
+      const own = { asker: world.asker, ask, ...requestOf(ask) };
+      const cases: ReadonlyArray<{
+        readonly label: string;
+        readonly requested?: Asked;
+        readonly start?: "none";
+        readonly expected: string;
+      }> = [
+        { label: "control: its own", requested: own, expected: "kept" },
+        { label: "no request", requested: own, start: "none", expected: "no_request" },
+        { label: "no Requested", expected: "no_request" },
+        { label: "another ask", requested: { ...own, ask: another }, expected: "no_request" },
+        {
+          label: "another asker",
+          requested: { ...own, asker: world.other },
+          expected: "no_request",
+        },
+        {
+          label: "another digest",
+          requested: { ...own, digest: requestOf(another).digest },
+          expected: "no_request",
+        },
+      ];
+      for (const each of cases) {
+        yield* Effect.gen(function* () {
+          expect(yield* grant(world.granted(ask, op), world.build)).toBe("kept");
+          // Every entry is on the start's own request stream, so a miss is what the entry says and never where it is.
+          if (each.requested !== undefined)
+            expect(yield* putRequested(each.requested, own)).toBe("kept");
+          const start = world.start(
+            ask,
+            op,
+            undefined,
+            each.start === undefined ? {} : { request: each.start },
+          );
+          const stream = Target.streamOf(start.target);
+          expect(yield* putAlone(start, stream, world.build), each.label).toBe(each.expected);
+          expect(yield* entriesOf(stream), each.label).toHaveLength(
+            each.expected === "kept" ? 1 : 0,
+          );
+        }).pipe(Effect.provide(gated));
+      }
+    }),
+  runs,
+);
+
+/** A start as ticket 3803 kept it, before requests: its JSON written out, never made by today's class. */
+const oldStart = (
+  world: ReturnType<typeof worldOf>,
+  ask: string,
+  operation: Target.Operation,
+): Schema.JsonObject => {
+  const target = world.targetOf(operation);
+  const { host, id, path } = target.repository;
+  return {
+    _tag: "WriteStarted",
+    asker: world.asker,
+    ask,
+    at: DateTime.formatIso(world.started),
+    operation,
+    target: { ...target, repository: { host, id, path } },
+  };
+};
+
+// D11 of the plan for ticket 3912. Plant: make `WriteStarted.request` required (no old start reads); make its id and digest two optional
+// fields (a start with half a request reads).
+it.effect.prop(
+  "D11 a start kept before requests reads and holds as it did, for all five operations: pending with no result, unknown or applied by its result, and its late result still lands; a start with half a request does not read",
+  { drawn: scene },
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      const world = worldOf(drawn);
+      for (const op of Target.OPERATIONS) {
+        const holds = Target.heldBy[op].includes(op);
+        for (const [known, status] of [
+          [undefined, "Pending"],
+          ["unknown", "Unknown"],
+          ["applied", "Applied"],
+        ] as const) {
+          const label = `${op} ${status}`;
+          yield* Effect.gen(function* () {
+            const [old, next] = world.asks;
+            const stream = Target.streamOf(world.targetOf(op));
+            const statuses = Effect.map(entriesOf(stream), (all) =>
+              Result.map(BotWrite.attempts(all), (each) => each.map((one) => one._tag)),
+            );
+            yield* putOld(oldStart(world, old, op), startedId(op, old), stream);
+            expect(yield* statuses, label).toEqual(Result.succeed(["Pending"]));
+            if (known !== undefined) {
+              expect(
+                yield* put(world.result(old, op, known), stream, world.build),
+                `${label}: its late result`,
+              ).toBe("kept");
+            }
+            expect(yield* statuses, label).toEqual(Result.succeed([status]));
+            expect(yield* grant(world.granted(next, op), world.build)).toBe("kept");
+            expect(yield* put(world.start(next, op), stream, world.build), label).toBe(
+              holds && status !== "Applied" ? "target_held" : "kept",
+            );
+          }).pipe(Effect.provide(gatedAfterOld));
+        }
+        const [ask] = world.asks;
+        const whole = oldStart(world, ask, op);
+        const { id, digest } = requestOf(ask);
+        expect(Option.isSome(BotWrite.recordOf({ body: whole })), `${op} old`).toBe(true);
+        for (const [request, reads] of [
+          [{ id, digest }, true],
+          [{ id }, false],
+          [{ digest }, false],
+          [{ id, digest: "not a digest" }, false],
+        ] as const) {
+          expect(
+            Option.isSome(BotWrite.recordOf({ body: { ...whole, request } })),
+            `${op} ${JSON.stringify(Object.keys(request))}`,
+          ).toBe(reads);
+        }
+      }
     }),
   runs,
 );
