@@ -10,7 +10,7 @@ import { Clock, Effect, Equal, Exit, Option, Redacted, Result, Schema, Stream } 
 import { SecureRandom } from "effect/crypto";
 
 import {
-  Fact,
+  RegisteredFact,
   Started,
   successor,
   validDecision,
@@ -261,7 +261,7 @@ export const registeredOn = (
 
   const publish = Effect.fnUntraced(function* (row: Pending, ref: Reference) {
     const { pid, process, program, journal } = row;
-    const fact: Fact = {
+    const fact: RegisteredFact = {
       _tag: "started",
       pid,
       process,
@@ -298,7 +298,7 @@ export const registeredOn = (
         ledger.append(
           processesOf(process),
           EntryId.make("started:" + pid),
-          { type: "started", body: Schema.encodeSync(Fact)(fact) },
+          { type: "started", body: Schema.encodeSync(RegisteredFact)(fact) },
           { expectedRevision: head },
         ),
       );
@@ -338,7 +338,10 @@ export const registeredOn = (
     if (!exit?.decision || exit.pid !== row.pid || !row.registration?.restart)
       return yield* mismatch();
     const decision = exit.decision;
-    const marker: Fact = { _tag: decision._tag === "restart" ? "owed" : "ended", pid: row.pid };
+    const marker: RegisteredFact = {
+      _tag: decision._tag === "restart" ? "owed" : "ended",
+      pid: row.pid,
+    };
     let recorded = false;
     for (const fact of [exit, marker]) {
       const id = EntryId.make(fact._tag + ":" + row.pid);
@@ -361,7 +364,7 @@ export const registeredOn = (
           ledger.append(
             processesOf(row.process),
             id,
-            { type: fact._tag, body: Schema.encodeSync(Fact)(fact) },
+            { type: fact._tag, body: Schema.encodeSync(RegisteredFact)(fact) },
             { expectedRevision: head },
           ),
         );

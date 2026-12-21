@@ -2,6 +2,7 @@ import { expect, it } from "@effect/vitest";
 import { EntryId, RemoteLedger } from "@kalfa/ledger";
 import { Arbitrary, Clock, Effect, Layer, Schedule, Schema } from "effect";
 
+import { admittingLedger } from "../InboxLedger.test-support.ts";
 import { Journal, Process, Program, State, Tool } from "../index.ts";
 import { JournalLedger } from "../ledger.ts";
 import { settle } from "../Process.test-support.ts";
@@ -31,8 +32,9 @@ const world = Effect.fnUntraced(function* (
   waits: number[] = [draw.wait],
   exhaustion: "end" | "hold" | "room" = "hold",
   outputs = true,
+  supplied?: RemoteLedger["Service"],
 ) {
-  const f = yield* project(draw);
+  const f = yield* project(draw, false, supplied);
   const calls: string[] = [];
   const control = { now: draw.now, die: true, refuse: false };
   const base = yield* Clock.Clock;
@@ -693,7 +695,7 @@ it.effect.prop(
   cases,
   (draw) =>
     Effect.gen(function* () {
-      const w = yield* world(draw, []);
+      const w = yield* world(draw, [], "hold", true, yield* admittingLedger);
       const { id, pid } = yield* w.crash();
       yield* w.fact({
         _tag: "owed",

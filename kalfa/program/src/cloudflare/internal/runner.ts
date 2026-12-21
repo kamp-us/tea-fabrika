@@ -266,6 +266,7 @@ export const makeRunner = (
     budget: number,
     died: (id: DeliveryId, cause: Cause.Cause<unknown>) => void,
     progress: (live: Live) => void,
+    previous?: Decision,
   ) =>
     Effect.flatMap(partsFor(row.program), (parts) =>
       Effect.scoped(
@@ -288,7 +289,7 @@ export const makeRunner = (
           const recovered = yield* life.recovered;
           /** The row, put with what the life reached once every end so far is on the stream. */
           const written = Effect.suspend(() => {
-            const { recover: _, ...rest } = row;
+            const { recover: _, pending: _pending, ...rest } = row;
             const next = {
               ...rest,
               cursor: Math.max(life.cursor(), floor),
@@ -299,7 +300,26 @@ export const makeRunner = (
           });
 
           const answered = new Set(recovered.map((end) => end.answers));
-          yield* outputs.write(recovered);
+          if (row.pending) {
+            const delivery = previous?.delivery;
+            const entry = row.pending;
+            if (
+              !row.recover ||
+              !delivery ||
+              (entry._tag === "shown"
+                ? entry.answers.length !== 1 || entry.answers[0] !== delivery
+                : entry.answers !== delivery)
+            )
+              return yield* Effect.die(
+                new Error("saved output does not answer the interrupted step"),
+              );
+            yield* outputs.resume(entry, delivery);
+            answered.add(delivery);
+          }
+          yield* outputs.write(
+            recovered,
+            row.recover && previous ? (pending) => rows.put({ ...row, pending }) : undefined,
+          );
           // A cut after confirmation leaves no recovered step. A timer or local answer also
           // leaves no inbox entry for catchUp. Retry its end under the original delivery id.
           const final = life.finished();
@@ -482,6 +502,7 @@ export const makeRunner = (
           (next) => {
             row = next;
           },
+          previous,
         );
 
         counts.taken += ran.taken;
@@ -776,7 +797,9 @@ export const makeRunner = (
           if (Exit.isFailure(left)) {
             if (Cause.hasInterruptsOnly(left.cause)) return yield* Effect.interrupt;
             yield* ErrorReporter.report(left.cause);
-            yield* ports.alarm.clear;
+            if (!counts.dormant && faultOf(left.cause)._tag === "unavailable")
+              yield* ports.alarm.set(Math.min(now + retry, after + recheck, ...points));
+            else yield* ports.alarm.clear;
           } else if (!left.value.length || counts.dormant) {
             yield* ports.alarm.clear;
           } else {

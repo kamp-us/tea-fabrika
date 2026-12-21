@@ -92,6 +92,10 @@ export const Exited = Schema.TaggedStruct("exited", {
   pid: Pid,
   reason: Ended,
   down: Schema.optionalKey(Schema.Literal(true)),
+}).check(Schema.makeFilter((fact) => fact.down === undefined || fact.reason._tag === "defect"));
+
+export const RegisteredExit = Schema.Struct({
+  ...Exited.fields,
   decision: Schema.optionalKey(Decision),
 }).check(
   Schema.makeFilter((fact) =>
@@ -102,8 +106,10 @@ export const Exited = Schema.TaggedStruct("exited", {
 export type Exited = typeof Exited.Type;
 
 /** The restart policy answered yes after `pid`: a restart is owed, and the name keeps its messages. */
-export const Owed = Schema.TaggedStruct("owed", {
-  pid: Pid,
+export const Owed = Schema.TaggedStruct("owed", { pid: Pid });
+
+const RegisteredOwed = Schema.Struct({
+  ...Owed.fields,
   approval: Schema.optionalKey(
     Schema.Struct({
       id: Id,
@@ -132,6 +138,16 @@ export type TakenOverFact = typeof TakenOverFact.Type;
 export const Fact = Schema.Union([Started, Exited, Owed, EndedFact, TakenOverFact]);
 
 export type Fact = typeof Fact.Type;
+
+/** Only a registered process can carry a scheduled restart or an approved successor. */
+export const RegisteredFact = Schema.Union([
+  Started,
+  RegisteredExit,
+  RegisteredOwed,
+  EndedFact,
+  TakenOverFact,
+]);
+export type RegisteredFact = typeof RegisteredFact.Type;
 
 /** What the registry tells about each life. The memory layer's keeps nothing. */
 export interface Facts {
@@ -203,7 +219,7 @@ const fromIssuer = (start: Starting) => {
 };
 
 export const decode = Schema.decodeUnknownOption(
-  Schema.toCodecJson(Schema.Union([Fact, Registration])),
+  Schema.toCodecJson(Schema.Union([RegisteredFact, Registration])),
   { onExcessProperty: "error" },
 );
 
@@ -212,9 +228,10 @@ export interface Life {
   readonly closing?: boolean;
   readonly previous?: Decision;
   readonly decision?: Decision;
-  readonly approval?: NonNullable<Owed["approval"]>;
+  readonly approval?: NonNullable<(typeof RegisteredOwed.Type)["approval"]>;
   readonly final?: boolean;
-  readonly used?: ReadonlySet<string>;
+  readonly pids?: ReadonlySet<Pid>;
+  readonly requests?: ReadonlySet<string>;
   readonly started: Started | undefined;
   readonly fate: Fate;
 }
@@ -222,7 +239,7 @@ export interface Life {
 export const empty: Life = { started: undefined, fate: GONE };
 
 /** Only the newest start owns the name. Keep its pid even after an exit, for later restart decisions. */
-export const advance = (life: Life, fact: Fact | Registration): Life => {
+export const advance = (life: Life, fact: RegisteredFact | Registration): Life => {
   if (fact._tag === "starting") return { ...life, holder: fact };
   if (fact._tag === "answered") return life;
   if (fact._tag === "released") return life.holder?.id === fact.id ? empty : life;
@@ -234,9 +251,9 @@ export const advance = (life: Life, fact: Fact | Registration): Life => {
       ...(life.holder ? { holder: life.holder } : {}),
       ...(life.holder?.restart
         ? {
-            used: new Set([
-              ...(life.used ?? []),
-              fact.pid,
+            pids: new Set([...(life.pids ?? []), fact.pid]),
+            requests: new Set([
+              ...(life.requests ?? []),
               ...(life.approval ? [life.approval.request] : []),
             ]),
             ...(life.decision ? { previous: life.decision } : {}),
@@ -261,13 +278,17 @@ export const advance = (life: Life, fact: Fact | Registration): Life => {
         life.decision?._tag !== "stop" ||
         life.fate._tag !== "gone" ||
         life.final ||
-        life.used?.has(next) ||
-        life.used?.has(request)
+        life.pids?.has(next) ||
+        life.requests?.has(request)
       )
         return life;
       return { ...life, approval: fact.approval, fate: { _tag: "owed", last: fact.pid } };
     }
-    if (life.fate._tag !== "down" || life.decision?._tag === "stop") return life;
+    if (
+      life.started.id !== undefined &&
+      (life.fate._tag !== "down" || life.decision?._tag === "stop")
+    )
+      return life;
   }
   if (fact._tag === "ended") {
     const held = life.decision?._tag === "stop" && life.fate._tag === "down";
@@ -304,7 +325,7 @@ export const validDecision = (life: Life, decision: Decision) => {
     : wait !== undefined &&
         decision.restarts === count + 1 &&
         decision.due === decision.at + wait &&
-        !life.used?.has(decision.next);
+        !life.pids?.has(decision.next);
 };
 
 export const successor = (life: Life) =>
@@ -315,7 +336,7 @@ export const successor = (life: Life) =>
       : life.approval?.next;
 
 /** The live admission and the registry check the same binding, including after a cached prefix. */
-export const accepts = (life: Life, fact: Fact | Registration, name: string): boolean => {
+export const accepts = (life: Life, fact: RegisteredFact | Registration, name: string): boolean => {
   const { holder } = life;
   if ("process" in fact && fact.process !== name) return false;
   switch (fact._tag) {

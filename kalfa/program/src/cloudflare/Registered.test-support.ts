@@ -111,8 +111,9 @@ export const project = Effect.fnUntraced(function* (
     order: boolean;
   },
   refuse = false,
+  supplied?: RemoteLedger["Service"],
 ) {
-  const ledger = yield* RemoteLedger.pipe(Effect.provide(Memory.layer()));
+  const ledger = supplied ?? (yield* RemoteLedger.pipe(Effect.provide(Memory.layer())));
   const name = Process.Name.make(draw.prefix + "t" + draw.n);
   const place = Process.Place.make("machine:" + draw.seed);
   const room = "room" + draw.n;
