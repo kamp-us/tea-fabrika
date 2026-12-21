@@ -92,7 +92,10 @@ it("P2 scenario: the package shows none of the engine under it: the root exports
     "supervise",
   ]);
   expect(Object.keys(Program.State).toSorted(), "State has make").toEqual(["make"]);
-  expect(Object.keys(Program.Tool).toSorted(), "Tool has Key and make").toEqual(["Key", "make"]);
+  expect(
+    Object.keys(Program.Tool).toSorted(),
+    "Tool has only its public constructors and Key",
+  ).toEqual(["Key", "deferred", "fail", "make", "succeed"]);
   expect(
     Object.keys(Program.Journal),
     "Journal has its memory layer, its TakenOver error and the service's own members",
