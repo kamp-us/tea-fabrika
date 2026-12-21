@@ -53,6 +53,10 @@ const make = Effect.fnUntraced(function* (rows: Readonly<Record<string, Harness>
         ).pipe(Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause))));
         const initial = startSession({ id, harness, folder });
         sessions.set(id, { scope, permissions, send, value: initial });
+        yield* Scope.addFinalizer(
+          scope,
+          Effect.sync(() => sessions.delete(id)),
+        );
         return initial;
       }),
     );
@@ -86,7 +90,6 @@ const make = Effect.fnUntraced(function* (rows: Readonly<Record<string, Harness>
   const close = Effect.fn("agents.close")(function* (id: SessionId) {
     const live = sessions.get(id);
     if (!live) return;
-    sessions.delete(id);
     yield* Scope.close(live.scope, Exit.void);
   }, Effect.uninterruptible);
 

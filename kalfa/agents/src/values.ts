@@ -51,9 +51,12 @@ export interface Update {
   readonly update: SessionUpdate;
 }
 
+// ACP's wideInt accepts whole numbers beyond Schema.Natural's safe integer limit.
+const ContextCount = Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0), Schema.isMultipleOf(1));
+
 const Usage = Schema.Struct({
-  used: Schema.Natural,
-  size: Schema.Natural,
+  used: ContextCount,
+  size: ContextCount,
   cost: Schema.NullOr(Schema.Struct({ amount: Schema.Finite, currency: Schema.String })),
 });
 
