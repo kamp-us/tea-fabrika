@@ -377,7 +377,25 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
   const open = Effect.fnUntraced(function* (path: string, entry: "prompt" | "exec") {
     const service = yield* host(path);
     const prompt = yield* openPrompt(entry).pipe(Effect.provideService(LineHost, service));
-    return { ...prompt, exportHistory: service.exportHistory };
+    let active = true;
+    let current = 0;
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() => {
+        active = false;
+      }),
+    );
+    const exportHistory = (format: "text" | "jsonl", includeMine = false) => {
+      let used = false;
+      return Effect.gen(function* () {
+        if (!active || used) return yield* new SendFailed({ reason: "denied" });
+        used = true;
+        const attempt = ++current;
+        const file = yield* service.exportHistory(format, includeMine);
+        if (!active || attempt !== current) return yield* new SendFailed({ reason: "denied" });
+        return file;
+      });
+    };
+    return { ...prompt, exportHistory };
   });
   const prompt = (room: string) => open(room, "prompt");
   const exec = (room: string, source: string) =>

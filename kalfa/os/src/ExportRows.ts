@@ -156,7 +156,7 @@ const safe = (text: string) =>
   JSON.stringify(text)
     .slice(1, -1)
     .replace(
-      /[\u007f-\u009f\u2028-\u202e\u2066-\u2069]/gu,
+      /[\p{Cc}\p{Bidi_Control}\u2028\u2029]/gu,
       (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"),
     );
 function plain(row: Row) {
