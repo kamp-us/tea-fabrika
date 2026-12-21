@@ -233,6 +233,18 @@ export const selectInputs = Effect.fnUntraced(function* (
   const byPath = new Map([...candidates].filter(([, candidate]) => !selected.has(candidate.key)));
   if (byPath.size === 0) return selected;
 
+  // An emitting barrel can discard an ambiguous name from its namespace without a
+  // diagnostic. Probe possible merge points before accepting the compiler's selections.
+  for (const [file, candidate] of candidates) {
+    if (!selected.has(candidate.key)) continue;
+    const targets = new Set<string>();
+    for (const edge of graph.inputs[candidate.key]?.imports ?? []) {
+      if (!edge.external && edge.kind === "import-statement" && candidates.has(absolute(edge.path)))
+        targets.add(edge.path);
+    }
+    if (targets.size > 1) byPath.set(file, candidate);
+  }
+
   const analyze = Effect.fnUntraced(function* (sources: ReadonlyMap<string, Candidate>) {
     const table = yield* compile({
       ...options,
@@ -294,7 +306,11 @@ export const selectInputs = Effect.fnUntraced(function* (
     analysis = initial.success;
   } else {
     const cause = initial.failure.cause;
-    if (cause === undefined || !includesOriginalConflict(Redacted.value(cause)))
+    if (
+      cause === undefined ||
+      byPath.size === candidates.size ||
+      !includesOriginalConflict(Redacted.value(cause))
+    )
       return yield* initial.failure;
     // An emitting barrel can resolve the same binding through several probes. Give the
     // original files probes too so the compiler identifies the barrel and all its routes.
