@@ -11,7 +11,7 @@ import {
   Unreachable,
 } from "@kalfa/ledger";
 import * as MemoryLedger from "@kalfa/ledger/memory";
-import { RelationshipStore } from "@kalfa/permissions";
+import { PermissionsUnavailable, RelationshipStore } from "@kalfa/permissions";
 import { Secrets } from "@kalfa/secrets";
 import * as CloudflareStore from "@kalfa/secrets/cloudflare";
 import * as SecretsLedger from "@kalfa/secrets/ledger";
@@ -30,6 +30,7 @@ import {
   Tracer,
 } from "effect";
 import * as Digest from "effect/crypto/Digest";
+import * as Mac from "effect/crypto/Mac";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import {
   HttpClient,
@@ -61,10 +62,12 @@ export interface Breaks {
 /** One ask's world: the settings file's text, the Worker's env, GitHub's answers and the ledger's break, if any. */
 export interface World {
   readonly file: string;
-  readonly env: Readonly<Record<string, string>>;
+  readonly env: Readonly<Record<string, unknown>>;
   readonly answers: ReadonlyArray<GitHubTest.Answer>;
   readonly breaks?: Breaks;
   readonly mapLedger?: (inner: RemoteLedger["Service"]) => Effect.Effect<RemoteLedger["Service"]>;
+  /** The relationships cannot be read, so no permission check can run. */
+  readonly permissionsDown?: true;
   /** A ledger kept from an earlier run, so a law can reopen the project over what it kept. A fresh one when left out. */
   readonly ledger?: RemoteLedger["Service"];
   readonly mapClient?: (inner: HttpClient.HttpClient) => HttpClient.HttpClient;
@@ -140,6 +143,7 @@ type Needs =
   | CloudflareStore.WorkerVersion
   | HttpClient.HttpClient
   | Digest.Digest
+  | Mac.Mac
   | SecureRandom.SecureRandom;
 
 /** Runs `program` in `world`, under a recording tracer and logger, and gives what happened. */
@@ -190,7 +194,16 @@ export const within = <A>(
       Effect.map(Effect.service(RelationshipStore), (store) =>
         RelationshipStore.of({
           ...store,
-          read: Effect.suspend(() => ((reads.n += 1), store.read)),
+          read: Effect.suspend(() => {
+            reads.n += 1;
+            return world.permissionsDown === true
+              ? Effect.fail(
+                  new PermissionsUnavailable({
+                    reason: new Unreachable({ cause: Redacted.make("the law broke the store") }),
+                  }),
+                )
+              : store.read;
+          }),
         }),
       ),
     ).pipe(
@@ -217,6 +230,7 @@ export const within = <A>(
           client,
           Digest.layerWebCrypto,
           SecureRandom.layerWebCrypto,
+          Mac.layerWebCrypto.pipe(Layer.provide(SecureRandom.layerWebCrypto)),
         ),
       ),
       Effect.withTracer(tracer),

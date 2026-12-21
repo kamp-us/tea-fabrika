@@ -1,0 +1,337 @@
+import type { ProjectId } from "@kalfa/identity";
+import { STREAM } from "@kalfa/identity/ledger";
+import type { RoomDoor, TreeRefused } from "@kalfa/kernel";
+import {
+  child,
+  EntryId,
+  EntryName,
+  type Ledger,
+  type Placed,
+  type Refusal,
+  type Revision,
+  RevisionConflict,
+  type Transaction,
+} from "@kalfa/ledger";
+import { Process, Program } from "@kalfa/program";
+import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
+import { Deferred, Effect, Equal, Option, Result, Schedule, Schema } from "effect";
+
+import { pauses, registration, waiting } from "./Pause.ts";
+import { access } from "./Read.ts";
+import {
+  authenticate,
+  canonical,
+  deliveryOf,
+  evidence,
+  failure,
+  keyOf,
+  type SendFailed,
+  stamp,
+} from "./Send.ts";
+import type { SendDoor } from "./Tree.ts";
+import { rows, strict } from "./TreeLedger.ts";
+
+type Id = typeof Process.Id.Type;
+type Guard = ReturnType<ProcessLedger.InstallationGuard["forJob"]>;
+type Job = Guard["owner"];
+const { recheck } = Schema.decodeUnknownSync(ProcessLedger.Settings)(ProcessLedger.defaults);
+const refusal = "os/refusals";
+const handoffs = "os/handoffs";
+const address = Schema.decodeUnknownSync(ProcessLedger.Addressed, strict);
+
+// An unreadable entry must keep its place. Never advance the cursor on a failed proof.
+const checked = <A, E>(read: Effect.Effect<A, E>) =>
+  read.pipe(
+    Effect.catchDefect((cause) => Effect.fail(cause)),
+    Effect.tapError(() => ProcessLedger.parked),
+    Effect.retry(Schedule.spaced(recheck)),
+    Effect.orDie,
+  );
+
+export const wake = (ledger: Ledger["Service"], after: Revision) =>
+  Effect.andThen(
+    ProcessLedger.parked,
+    ledger.wait(pauses, after).pipe(Effect.timeoutOption(recheck), checked, Effect.asVoid),
+  );
+
+type Wait = Revision | { wake: Effect.Effect<void> };
+
+/** Keep only the provider, never its decision. A later send can supply a missing
+ * standalone door, also when that send itself is refused. */
+export function standaloneDoors() {
+  const doors = new Map<string, SendDoor["Service"]>();
+  let changed = Deferred.makeUnsafe<void>();
+  const bind = (senders: Parameters<typeof authenticate>[3], door: SendDoor["Service"]) => {
+    doors.set(canonical(senders), door);
+    const previous = changed;
+    changed = Deferred.makeUnsafe<void>();
+    Deferred.doneUnsafe(previous, Effect.void);
+  };
+  return {
+    bind,
+    find: (senders: Parameters<typeof authenticate>[3]) => doors.get(canonical(senders)),
+    wait: () => ({ wake: Effect.andThen(ProcessLedger.parked, Deferred.await(changed)) }),
+  };
+}
+
+/** The wait happens after the transaction. Only the retry decides whether the job can proceed. */
+export function guardFor(
+  ledger: Ledger["Service"],
+  computer: { project: ProjectId; place: typeof Process.Place.Type },
+  root: Id,
+  installed?: SendDoor["Service"],
+  doors = standaloneDoors(),
+): ProcessLedger.InstallationGuard {
+  const scope = { project: computer.project, computer: computer.place };
+  function allowed(tx: Transaction, job: Job, metadata: Program.Metadata) {
+    const { holder } = registration(tx, job);
+    if (!holder?.room || holder.id !== job.id) return false;
+    const senders = Option.getOrUndefined(stamp(metadata.identity))?.senders;
+    if (!senders) return false;
+    // Earlier standalone mail carries the runner stamp and sender chain but no
+    // delegation flag. Check that chain with the installed door on this draft.
+    const standalone = tx.head(STREAM).revision === 0;
+    const door = standalone ? (doors.find(senders) ?? installed) : undefined;
+    if (standalone) {
+      if (!Equal.equals(metadata.writer, { _tag: "runner" })) return false;
+      if (metadata.delegated !== undefined && metadata.delegated !== true) return false;
+      if (!door) return doors.wait();
+    }
+    const current: Result.Result<RoomDoor["Service"], TreeRefused | SendFailed> =
+      standalone && door
+        ? authenticate(tx, door, computer, senders)
+        : Result.map(access(tx, computer.project, senders), ({ gate }) => gate);
+    if (Result.isFailure(current)) {
+      if (current.failure.reason === "unavailable") throw current.failure;
+      if (standalone) return doors.wait();
+      return false;
+    }
+    const permission = current.success.check(holder.room, "use");
+    if (Result.isFailure(permission) && permission.failure.reason === "unavailable")
+      throw permission.failure;
+    return Result.isSuccess(permission);
+  }
+  const forJob: ProcessLedger.InstallationGuard["forJob"] = (job, parked) => {
+    const wait = (after: Wait) => (typeof after === "number" ? wake(ledger, after) : after.wake);
+    // An init has no Step. Its authority comes from the exact saved start, even on a different opener.
+    function initial(owner: Job, before = Infinity): Effect.Effect<Program.Metadata | undefined> {
+      return ledger
+        .transaction((tx) => {
+          const row = Option.getOrThrow(
+            tx.get(ProcessLedger.streamOf(owner.name), EntryId.make("starting:" + owner.id)),
+          );
+          const { original } = registration(tx, owner);
+          if (
+            !original ||
+            row.position >= before ||
+            row.type !== "starting" ||
+            !Equal.equals(row.body, original) ||
+            !Equal.equals(row.metadata.writer, { _tag: "runner" })
+          )
+            throw new Error("invalid initial authority");
+          const source = row.metadata.initiator;
+          if (source !== undefined)
+            return { resolve: Effect.succeed(Schema.decodeUnknownSync(Program.Metadata)(source)) };
+          const { parent, request } = original;
+          if (parent?.id && (parent.process !== "root" || parent.id !== root)) {
+            const name = Process.Name.make(parent.process);
+            const { id } = parent;
+            return {
+              resolve: ProcessLedger.childOrigin(tx, name, id, request).pipe(
+                Effect.flatMap((value) =>
+                  value === "init" ? initial({ name, id }, row.position) : Effect.succeed(value),
+                ),
+              ),
+            };
+          }
+          return {
+            resolve: Effect.succeed(
+              tx.head(STREAM).revision === 0 ? { ...row.metadata, delegated: true } : row.metadata,
+            ),
+          };
+        })
+        .pipe(
+          Effect.flatMap(({ resolve }) => resolve),
+          checked,
+        );
+    }
+    const timer: Guard["timer"] = (origin) =>
+      origin.pipe(
+        Effect.flatMap((source) => (source === "init" ? initial(job) : Effect.succeed(source))),
+        Effect.flatMap((source) =>
+          source && Option.isSome(stamp(source.identity))
+            ? Effect.succeed(source)
+            : Effect.fail(failure("unavailable", new Error("missing timer authority"))),
+        ),
+        checked,
+      );
+    const loop = Effect.fnUntraced(function* <A = never>(
+      attempt: (tx: Transaction) => boolean | Wait,
+      receive?: (after: Wait) => Effect.Effect<A | undefined>,
+    ) {
+      for (;;) {
+        const result = yield* ledger.transaction(attempt).pipe(checked);
+        if (typeof result === "boolean") return result;
+        if (!receive) yield* wait(result);
+        else {
+          const reply = yield* receive(result);
+          if (reply !== undefined) return reply;
+        }
+      }
+    });
+    const input: Guard["input"] = Effect.fnUntraced(function* (message, outstanding) {
+      const { id, inbox, metadata } = message;
+      const stream = InboxLedger.streamOf(job.name);
+      const receive =
+        outstanding &&
+        Effect.fnUntraced(function* (after: Wait) {
+          // Only a matching answer may overtake held work. The same draft pins the inbox wake.
+          const page = yield* ledger
+            .transaction((tx) => {
+              for (const mail of Result.getOrThrow(rows(tx, stream))) {
+                if (mail.revision <= outstanding.after || mail.type !== "addressed") continue;
+                const route = address(mail.body);
+                if (
+                  route.to.id !== job.id ||
+                  route.to.name !== job.name ||
+                  !outstanding.matches(route.message)
+                )
+                  continue;
+                return {
+                  route,
+                  reply: {
+                    id: Program.DeliveryId.make(mail.id),
+                    metadata: mail.metadata,
+                    message: route.message,
+                  },
+                };
+              }
+              return { revision: tx.head(stream).revision };
+            })
+            .pipe(checked);
+          if (page.reply) {
+            yield* deliveryOf(ledger, page.route, page.reply, page.reply.message, computer).pipe(
+              checked,
+            );
+            return page.reply;
+          }
+          yield* Effect.raceFirst(wait(after), ledger.wait(stream, page.revision).pipe(checked));
+        });
+      const check = (attempt: (tx: Transaction) => boolean | Wait) => loop(attempt, receive);
+      if (inbox === undefined)
+        return yield* check((tx) => waiting(tx, job, scope, root) ?? allowed(tx, job, metadata));
+      const key = EntryId.make(id);
+      const mail = yield* ledger
+        .transaction((tx) => Option.getOrThrow(tx.get(stream, key)))
+        .pipe(checked);
+      if (mail.type !== "addressed")
+        return yield* check((tx) => {
+          if (tx.head(STREAM).revision === 0 && metadata.delegated !== true) return false;
+          return waiting(tx, job, scope, root) ?? allowed(tx, job, metadata);
+        });
+      const route = address(mail.body);
+      yield* deliveryOf(ledger, route, message, message.message, computer).pipe(checked);
+      return yield* check((tx) => {
+        const { send, to } = route;
+        const receipt = keyOf(send);
+        const record = evidence(tx, Option.getOrThrow(tx.get("os/sends", receipt)));
+        const { decision } = record.saved;
+        const current = Option.getOrThrow(tx.get(stream, key));
+        if (
+          to.id !== job.id ||
+          to.name !== job.name ||
+          decision._tag !== "accepted" ||
+          decision.revision !== inbox ||
+          !Equal.equals(current, mail) ||
+          !Equal.equals(current.metadata, metadata) ||
+          !Equal.equals(current.metadata.writer, { _tag: "runner" })
+        )
+          throw new Error("invalid input receipt");
+        const refused = Option.getOrUndefined(tx.get(refusal, receipt));
+        const body = { send, to, entry: key, revision: inbox, reason: "denied" };
+        if (refused) {
+          if (
+            refused.type !== "refused" ||
+            !Equal.equals(refused.body, body) ||
+            !Equal.equals(refused.metadata.writer, { _tag: "runner" })
+          )
+            throw new Error("invalid refusal");
+          return false;
+        }
+        const after = waiting(tx, job, scope, root);
+        if (typeof after === "number") return after;
+        const permit = after !== false && allowed(tx, job, metadata);
+        if (permit !== false) return permit;
+        Result.getOrThrow(tx.append(refusal, receipt, { type: "refused", body }));
+        return false;
+      });
+    });
+    const handoff: Guard["handoff"] = (work, metadata) =>
+      loop((tx) => {
+        const key = child(EntryName.make(job.id), EntryId.make(work.key));
+        const prior = Option.getOrUndefined(tx.get(handoffs, key));
+        const { id, tool, params, use, token } = work;
+        const original =
+          metadata ??
+          Option.getOrThrow(tx.get(InboxLedger.streamOf(job.name), EntryId.make(id))).metadata;
+        const body = {
+          job: { ...job },
+          ...scope,
+          source: original,
+          id,
+          tool,
+          params,
+          use,
+          key: work.key,
+          ...(token ? { token } : {}),
+        };
+        if (prior) {
+          if (
+            prior.type !== "admitted" ||
+            !Equal.equals(prior.body, body) ||
+            !Equal.equals(prior.metadata.writer, { _tag: "runner" })
+          )
+            throw new Error("handoff changed during replay");
+          return true;
+        }
+        const after = waiting(tx, job, scope, root);
+        if (after !== undefined) return after;
+
+        const permit = allowed(tx, job, original);
+        if (permit !== true) return permit;
+        Result.getOrThrow(tx.append(handoffs, key, { type: "admitted", body }));
+        return true;
+      });
+    const retry: Guard["retry"] = (metadata) =>
+      loop((tx) => waiting(tx, job, scope, root) ?? allowed(tx, job, metadata));
+    return { owner: job, timer, input, handoff, retry, parked };
+  };
+  const claim: ProcessLedger.InstallationGuard["claim"] = (
+    job,
+    stream,
+    key,
+    entry,
+    expected,
+    metadata,
+  ) =>
+    ledger
+      .transaction<
+        Result.Result<Placed | "denied" | { _tag: "waiting"; wake: Effect.Effect<void> }, Refusal>
+      >((tx) => {
+        const actual = tx.head(stream).revision;
+        if (actual !== expected) return Result.fail(new RevisionConflict({ expected, actual }));
+        const after = waiting(tx, job, scope, root);
+        if (after === false) return Result.succeed("denied");
+        if (after !== undefined)
+          return Result.succeed({ _tag: "waiting", wake: wake(ledger, after) });
+        const permit = metadata && allowed(tx, job, metadata);
+        if (!permit) return Result.succeed("denied");
+        if (permit !== true) return Result.succeed({ _tag: "waiting", wake: permit.wake });
+        return tx.append(stream, key, {
+          ...entry,
+          metadata: { ...entry.metadata, initiator: metadata },
+        });
+      })
+      .pipe(Effect.flatMap(Effect.fromResult));
+  return { forJob, claim };
+}

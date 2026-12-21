@@ -240,5 +240,14 @@ export const openPrompt = Effect.fn("fabsh.openPrompt")(function* (
     );
     return (yield* wait(answer).pipe(Effect.ensuring(Effect.sync(() => live.delete(id))))).reply;
   });
-  return { submit, line: (source: string, key?: Program.DeliveryId) => submit({ source }, key) };
+  // The caller's retry key is prompt-local. The room knows the post's own id.
+  const postId = (key: Program.DeliveryId) => {
+    const attempt = attempts.get(key);
+    return attempt?.post ? attempt.id : undefined;
+  };
+  return {
+    submit,
+    line: (source: string, key?: Program.DeliveryId) => submit({ source }, key),
+    postId,
+  };
 });

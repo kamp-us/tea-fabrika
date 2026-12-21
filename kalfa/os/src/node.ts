@@ -15,6 +15,7 @@ import { controls } from "./Control.ts";
 import type { ControlAuthority } from "./ControlAdmission.ts";
 import type { Fabsh } from "./Fabsh.ts";
 import { projectHost } from "./Gateway.ts";
+import { command } from "./InstalledBindings.ts";
 import { failed, OpenFailed } from "./OpenFailed.ts";
 import { attachPersonal, directory } from "./Personal.ts";
 import { sqliteContent } from "./PostContent.ts";
@@ -25,15 +26,18 @@ import { projectService } from "./ProjectTLS.ts";
 import { shared } from "./RoomFlow.ts";
 import { routing } from "./Routing.ts";
 import type { Binding, Call } from "./RoutingLedger.ts";
-import { declaration as roomHost, implementation as commands } from "./RunnerBuild.ts";
 import { scriptStart } from "./Script.ts";
 import { ScriptHost } from "./Send.ts";
 import { stamped, rules } from "./Writers.ts";
 
 export { Computer, OpenFailed };
+export { terminal, type Update as TerminalUpdate } from "./Terminal.ts";
 export { Owner } from "./RoutingLedger.ts";
 export { prepare } from "./Personal.ts";
 export { connectProject, confirmTrust } from "./ProjectConnection.ts";
+
+const { roomHost, commands } = command;
+const installedCommand = command.install.pipe(Effect.mapError(failed("program")));
 
 type Programs = readonly Program.Any[];
 type Required<P extends Programs> = Exclude<
@@ -61,6 +65,9 @@ export interface Runner<P extends Programs> extends Omit<
 > {
   readonly posts: ReturnType<typeof projectPosts>["client"] | undefined;
   readonly availability: ReturnType<typeof roomHost>["availability"];
+  readonly inspect: (
+    target: typeof import("@kalfa/kernel").PauseTarget.Type,
+  ) => ReturnType<Effect.Success<ReturnType<typeof controls>>["inspect"]>;
   readonly control: ReturnType<Effect.Success<ReturnType<typeof controls>>["forRunner"]>;
   readonly gateway: ReturnType<typeof projectService> | undefined;
   readonly calls:
@@ -106,6 +113,7 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
   )(options.senders).pipe(Effect.mapError(failed("computer")));
   const programs: ReadonlyArray<P[number]> = options.programs.slice();
   const versions = new Map(options.versions);
+  const binding = yield* installedCommand;
   const db = yield* acquire(options.file);
   const bound = yield* controls(computer, senders, options.authority);
   const admitted = rules([...programs, (options.flow ?? shared).program], bound.mayStop, (start) =>
@@ -116,10 +124,8 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
       Layer.provide(admitted.layer),
     ),
   ).pipe(Effect.mapError(failed("storage")));
-  // buildProgram({ entry: "kalfa/os/src/RunnerBuild.ts", target: "es2022" }).
   const build = {
-    registration: "/bin/runner",
-    version: "d49f0eed3d165d22a311d46f0f8ed2e121f18240d2dcd9289c4647dad221a1a8",
+    ...binding,
     ...(options.deployment ? { deployment: options.deployment } : {}),
   };
   const bootstrap = yield* stamped(raw, senders);
@@ -153,7 +159,18 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
         ).client
     : undefined;
   const { sendFrom, submit, send, find, lookup, step, follow, observer, fabsh, scripts, bind } =
-    commands(runner, computer, senders, rooms.programs, root, raw, rooms, undefined, posts);
+    commands(
+      runner,
+      computer,
+      senders,
+      rooms.programs,
+      root,
+      raw,
+      rooms,
+      rooms.executable,
+      posts,
+      bound,
+    );
   const services = Context.merge(
     Context.merge(
       Context.make(Scope.Scope, yield* Effect.scope),
@@ -275,6 +292,8 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
     fabsh,
     gateway: host ? projectService(host, runner, options.authorityHome) : undefined,
     availability: rooms.availability,
+    inspect: (target: typeof import("@kalfa/kernel").PauseTarget.Type) =>
+      bound.inspect(runner, root, target),
     control: bound.forRunner(runner, root),
     whereis: processes.whereis,
   };

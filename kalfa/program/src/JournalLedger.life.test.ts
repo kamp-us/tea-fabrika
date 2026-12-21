@@ -12,7 +12,13 @@ import { deliverEncoded } from "./internal/delivery.ts";
 import { labelled } from "./internal/Labelled.test-support.ts";
 import { openLedgerJournal } from "./internal/ledger.ts";
 import { bootLife } from "./internal/process.ts";
-import { entriesOf, journalOn, memoryLedger } from "./JournalLedger.test-support.ts";
+import {
+  entriesOf,
+  journalOn,
+  memoryLedger,
+  standIn,
+  takenOverOf,
+} from "./JournalLedger.test-support.ts";
 import { ProgramUnavailable } from "./JournalLedger.ts";
 import { between, pick } from "./laws/support.test-support.ts";
 
@@ -353,4 +359,68 @@ it.effect.prop(
       }
     }).pipe(Effect.scoped),
   check(30),
+);
+
+// JO2. Measure through ready, before any more input. A quiet wake asks for a replay. An empty
+// engine log also needs a probe before tea can write birth.
+it.effect.prop(
+  "JO2 property: a boot reads the prefix once, recovers the inbox cursor and lets only the latest open save",
+  {
+    prior: between(0, 2),
+    inputs: Arbitrary.array(between(1, 9), { minLength: 1, maxLength: 4 }),
+    revision: between(1, 40),
+  },
+  ({ prior, inputs, revision }) =>
+    Effect.gen(function* () {
+      const ledger = yield* memoryLedger();
+      const stream = "journal/adder:1";
+      const adderParts = yield* partsOf;
+      for (let index = 0; index < prior; index += 1) {
+        yield* openLedgerJournal(ledger, "adder:1", `prior-${index}`, 5, unavailable);
+      }
+
+      const boot = (id: string, cursor: number, fresh: boolean) =>
+        Effect.gen(function* () {
+          const prefix = yield* entriesOf(ledger, stream);
+          const records = prefix.filter((entry) => entry.type !== "opened").length;
+          const head = prefix.length + Number(fresh);
+          const stand = standIn(ledger);
+          const place = yield* openLedgerJournal(stand.service, "adder:1", id, 5, unavailable);
+          const life = yield* closed(
+            bootLife(adderParts, parts, place, { self, ready: Effect.void }),
+          );
+          const reads = stand.calls.filter((call) => call.kind === "read");
+
+          expect(life.cursor()).toBe(cursor);
+          expect(reads.map(({ after, rows, records }) => [after, rows, records])).toEqual([
+            [0, prefix.length, records],
+            [head, 0, 0],
+            ...(records === 0 ? [[head, 0, 0]] : []),
+          ]);
+          expect(typesOf((yield* entriesOf(ledger, stream)).slice(prefix.length))).toEqual([
+            ...(fresh ? ["opened"] : []),
+            ...(records === 0 ? ["birth"] : []),
+          ]);
+          return life;
+        });
+
+      const script = inputs.map((n): Move => ({ _tag: "inbox", n, revision }));
+      yield* Effect.scoped(
+        Effect.flatMap(boot("a", 0, true), (life) => closed(play(life, script, "wake"))),
+      );
+      yield* Effect.scoped(boot("a", revision, false));
+      yield* Effect.scoped(boot("b", revision, true));
+
+      const before = yield* entriesOf(ledger, stream);
+      const exit = yield* Effect.exit(
+        Effect.scoped(
+          Effect.flatMap(boot("a", revision, false), (life) =>
+            closed(life.handle(Add.make({ n: 1 }))),
+          ),
+        ),
+      );
+      expect(takenOverOf(exit)).toEqual({ open: prior + 1, newest: prior + 2 });
+      expect(yield* entriesOf(ledger, stream)).toEqual(before);
+    }).pipe(Effect.scoped),
+  check(15),
 );

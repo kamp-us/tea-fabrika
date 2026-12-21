@@ -13,12 +13,14 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { Context, Effect, Equal, Exit, Option, Result, Schedule, Schema, Stream } from "effect";
 import { SecureRandom } from "effect/crypto";
 
+import { guardFor, standaloneDoors } from "./Execution.ts";
 import type { Fabsh, Request } from "./Fabsh.ts";
+import { publicName, roomName, stepName } from "./Pause.ts";
 import { decide, FlowSteps, Input, Outcome } from "./programs/Flow.ts";
 import { StartRoom, installedRoot } from "./programs/Root.ts";
-import { Script } from "./Script.ts";
 import { Choice as ScriptChoice } from "./ScriptRunner.ts";
 import { failure, keyOf, deliveryOf, type ScriptHost, type SendFailed } from "./Send.ts";
+import { SendDoor } from "./Tree.ts";
 import { rows, strict, unavailable as unavailableStep } from "./TreeLedger.ts";
 import { ProgramVersion } from "./version.ts";
 import { installation } from "./Versions.ts";
@@ -34,18 +36,6 @@ export const shared = {
 };
 
 const hex = Schema.encodeSync(Schema.StringFromHex);
-// Keep the original UTF-8 names. JSON escapes lone surrogates without replacing
-// them, and "j" cannot begin a hex encoding.
-const roomName = (room: string) =>
-  Process.Name.make(
-    "rooms/" +
-      Result.getOrElse(
-        Schema.encodeResult(Schema.StringFromHex)(room),
-        () => "j" + hex(JSON.stringify(room)),
-      ),
-  );
-const stepName = (owner: typeof Process.Id.Type, alias: string) =>
-  Process.Name.make("steps/" + owner + "/" + hex(alias));
 const stream = "os/steps";
 const Decision = Schema.Struct({
   ...Route.fields,
@@ -145,6 +135,7 @@ export function roomHost<P extends readonly Program.Any[]>(
     flow = shared,
   } = options;
   const programs = [...options.programs, flow.program];
+  const doors = standaloneDoors();
   const versions = new Map(options.versions).set(flow.program, flow.version);
   const installed = installation(programs, versions, options.deployment);
   const matches = (
@@ -210,7 +201,7 @@ export function roomHost<P extends readonly Program.Any[]>(
         const { holder } = Result.getOrThrow(ProcessLedger.registration(tx, to.name));
         if (holder?.id !== to.id) return false;
         const owner = holder.parent?.id;
-        return !owner || owner === root || to.name !== Script.childName(owner, slot);
+        return publicName(to.name, owner, root);
       })
       .pipe(
         Effect.mapError((cause) => failure("unavailable", cause)),
@@ -348,6 +339,13 @@ export function roomHost<P extends readonly Program.Any[]>(
       programs,
       versions,
       root,
+      guard: guardFor(
+        ledger,
+        options.computer,
+        root,
+        Option.getOrUndefined(yield* Effect.serviceOption(SendDoor)),
+        doors,
+      ),
       sendFrom,
       installation: installed,
       holdOnExhaustion: (name) => name.startsWith("rooms/"),
@@ -411,6 +409,7 @@ export function roomHost<P extends readonly Program.Any[]>(
   });
   return {
     programs,
+    bindDoor: doors.bind,
     matches,
     step,
     current,
@@ -427,6 +426,7 @@ export function roomHost<P extends readonly Program.Any[]>(
 export type Rooms = Pick<
   ReturnType<typeof roomHost>,
   | "programs"
+  | "bindDoor"
   | "resolveChild"
   | "executable"
   | "current"

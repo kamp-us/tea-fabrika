@@ -5,16 +5,17 @@
  * **Details**
  *
  * `accounts(site)` builds a new site each time its layer is built, with its control service, `MemorySite`. `script` queues what the site answers next: an
- * authorize of an account (its number and the token the site hands out for it), or a refusal (`deny`, `expire`, `unreachable`, `rateLimited`). Each run of
+ * authorize of an account (its number and the token the site hands out for it), or a refusal (`deny`, `expire`, `unreachable`, `rateLimited`, or `refuse`
+ * with the reason the site says no to our app with). Each run of
  * `authorize` takes the next answer; none left is a defect. An authorize shows a fixed code and address, then, as a real site does, looks the account's number
- * up by the token it handed out, drops the token, and answers the account. A denial and an expiry come after the code is shown; an unreachable site fails
- * before. It goes through `Accounts.make`, as every adapter does. It imports no kalfa package.
+ * up by the token it handed out, drops the token, and answers the account. A denial and an expiry come after the code is shown; an unreachable site and a
+ * refusal of our app fail before. It goes through `Accounts.make`, as every adapter does. It imports no kalfa package.
  */
 import { Context, Effect, Layer, Option, Redacted, Ref, Stream } from "effect";
 
 import { Accounts, type Authorizing } from "./Accounts.ts";
 import type { Scripted } from "./AccountsTest.ts";
-import { AccountsUnavailable, NotAuthorized } from "./Errors.ts";
+import { AccountsUnavailable, AppRefused, NotAuthorized } from "./Errors.ts";
 import type { AccountId, Site } from "./Ids.ts";
 
 /**
@@ -79,7 +80,7 @@ export const accounts = (site: Site): Layer.Layer<Accounts | MemorySite> =>
 
       const answered = (
         answer: Scripted,
-      ): Stream.Stream<Authorizing, NotAuthorized | AccountsUnavailable> => {
+      ): Stream.Stream<Authorizing, NotAuthorized | AccountsUnavailable | AppRefused> => {
         switch (answer._tag) {
           case "authorize":
             return Stream.concat(Stream.succeed(show), Stream.fromEffect(accountFor(answer.token)));
@@ -95,6 +96,8 @@ export const accounts = (site: Site): Layer.Layer<Accounts | MemorySite> =>
             );
           case "unreachable":
             return Stream.fail(new AccountsUnavailable({ site, reason: "unreachable" }));
+          case "refuse":
+            return Stream.fail(new AppRefused({ site, reason: answer.reason }));
           case "rateLimited":
             return Stream.concat(
               Stream.succeed(show),

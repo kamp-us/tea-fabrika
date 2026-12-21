@@ -2,11 +2,22 @@ import { DatabaseSync } from "node:sqlite";
 
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
-import { HumanId, ProjectId } from "@kalfa/identity";
-import { Door, StartRefused } from "@kalfa/kernel";
+import { AgentId, HumanId, ProjectId } from "@kalfa/identity";
+import { Door, StartRefused, TreeRefused } from "@kalfa/kernel";
 import { Process, Program, Tool } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { DateTime, Effect, Layer, Option, Path, Result, Schema, Stream } from "effect";
+import {
+  DateTime,
+  Deferred,
+  Effect,
+  Queue,
+  Layer,
+  Option,
+  Path,
+  Result,
+  Schema,
+  Stream,
+} from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { TestClock } from "effect/testing";
 
@@ -46,9 +57,11 @@ it.effect.prop(
     Effect.gen(function* () {
       const file = yield* fileOf;
       const calls: Array<typeof Call.Type> = [];
+      const progress = yield* Queue.unbounded<void>();
       const options = installation(file, (call) =>
-        Effect.sync(() => {
+        Effect.gen(function* () {
           calls.push(call);
+          yield* Queue.offer(progress, undefined);
         }),
       );
       const { place, project } = options.computer;
@@ -69,7 +82,8 @@ it.effect.prop(
             yield* p.start(target, { name: target.name, program: options.programs[0] }),
           );
           yield* p.send({ name: target.name, id: first.id }, delivery("work"), draw.id);
-          yield* waitFor(() => calls.length === 1);
+          yield* Queue.take(progress);
+          expect(calls).toHaveLength(1);
           expect((yield* Effect.flip(open(options))).reason).toBe("busy");
           const second = yield* open({ ...options, file: other, computer: personal });
           expect(yield* second.whereis(target.name)).toEqual(Option.none());
@@ -106,7 +120,7 @@ it.effect.prop(
           expect(
             yield* p.start(target, { name: target.name, program: options.programs[0] }),
           ).toEqual(original);
-          yield* waitFor(() => calls.length >= 2);
+          yield* Queue.take(progress);
           expect(calls).toEqual([calls[0], calls[0]]);
         }),
       );
@@ -145,9 +159,11 @@ it.effect.prop(
       } = yield* fixture(draw);
       const check = Access.layer(project, caller).pipe(Layer.provide(services));
       const seen: Program.Step["Service"][] = [];
+      const delivered = yield* Deferred.make<void>();
       const program = Program.make("receiver").pipe(
         Program.inputs(Schema.Union([Schema.Int, Process.Timeout]), function* () {
           seen.push(yield* Program.Step);
+          yield* Deferred.succeed(delivered, undefined);
         }),
       );
       const options = {
@@ -200,7 +216,7 @@ it.effect.prop(
         });
         yield* Effect.flip(send(to, delivery("forged"), timeout));
         yield* send(to, delivery("real"), draw.name);
-        yield* waitFor(() => seen.length >= 1);
+        yield* Deferred.await(delivered);
         expect(seen).toMatchObject([
           {
             id: "real",
@@ -219,6 +235,109 @@ it.effect.prop(
   depth,
 );
 
+for (const format of ["current", "earlier"] as const) {
+  for (const permission of ["use", "denied"] as const) {
+    it.effect(
+      "P8 scenario: queued mail in the " + format + " standalone format rechecks " + permission,
+      () =>
+        Effect.gen(function* () {
+          const file = yield* fileOf;
+          const entered = yield* Deferred.make<void>();
+          const complete = yield* Deferred.make<void>();
+          const seen: string[] = [];
+          let blocked = true;
+          const program = Program.make("checks").pipe(
+            Program.inputs(Schema.String, function* (value) {
+              if (blocked) {
+                yield* Deferred.succeed(entered, undefined);
+                return yield* Effect.never;
+              }
+              seen.push(value);
+              if (value === "third") yield* Deferred.succeed(complete, undefined);
+            }),
+          );
+          const options = { ...installation(file, () => Effect.void), programs: [program] };
+          const to = yield* Effect.scoped(
+            Effect.gen(function* () {
+              const p = yield* open(options);
+              const { id } = started(yield* p.start(target, { name: target.name, program }));
+              const recipient = { name: target.name, id };
+              yield* p.send(recipient, delivery("first"), "first");
+              yield* Deferred.await(entered);
+              yield* p.send(recipient, delivery("second"), "second");
+              return recipient;
+            }).pipe(Effect.provideService(SendDoor, isolated)),
+          );
+          if (format === "earlier")
+            yield* edit(
+              file,
+              "UPDATE ledger_entries SET metadata=json_remove(metadata, '$.delegated') WHERE stream='inbox/checks/a' AND revision=2",
+            );
+          blocked = false;
+          // A reopen without the original door cannot turn missing proof into a refusal.
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              yield* open(options);
+              yield* TestClock.adjust("10 seconds");
+              expect(seen).toEqual(["first"]);
+            }),
+          );
+          const other = { ...options.senders[0], id: AgentId.make("other") };
+          const alternate = { ...options, senders: [other] } as const;
+          const unrelated = SendDoor.of((tx) =>
+            Result.map(isolated(tx), (verified) => ({ ...verified, senders: alternate.senders })),
+          );
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              yield* open(alternate);
+              yield* TestClock.adjust("10 seconds");
+              expect(seen).toEqual(["first"]);
+            }).pipe(Effect.provideService(SendDoor, unrelated)),
+          );
+          let denied = permission === "denied";
+          const checked = yield* Deferred.make<readonly [string, string]>();
+          const door = SendDoor.of((tx) =>
+            Result.map(isolated(tx), (verified) => ({
+              ...verified,
+              gate: {
+                check: (room, action) => {
+                  queueMicrotask(() =>
+                    Deferred.doneUnsafe(checked, Effect.succeed([room, action] as const)),
+                  );
+                  return denied ? Result.fail(new TreeRefused({ reason: "denied" })) : Result.void;
+                },
+              },
+            })),
+          );
+          const p = yield* open(options);
+          yield* TestClock.adjust("10 seconds");
+          yield* Effect.gen(function* () {
+            yield* p.send(to, delivery("second"), "second");
+            expect(yield* Deferred.await(checked)).toEqual([target.room, "use"]);
+            if (denied) {
+              expect((yield* Effect.flip(p.send(to, delivery("fresh"), "fresh"))).reason).toBe(
+                "denied",
+              );
+              denied = false;
+              expect((yield* Effect.flip(p.send(to, delivery("fresh"), "fresh"))).reason).toBe(
+                "denied",
+              );
+            }
+            yield* p.send(to, delivery("third"), "third");
+            yield* Deferred.await(complete);
+            expect(seen).toEqual(
+              permission === "use" ? ["first", "second", "third"] : ["first", "third"],
+            );
+          }).pipe(Effect.provideService(SendDoor, door));
+        }).pipe(
+          Effect.scoped,
+          Effect.provideService(Door, allowed),
+          Effect.provide(NodeServices.layer),
+        ),
+    );
+  }
+}
+
 for (const order of ["task", "timer"] as const) {
   it.effect.prop(
     "R7 R8 SQLite resumes an interrupted request with " + order + " first",
@@ -228,6 +347,9 @@ for (const order of ["task", "timer"] as const) {
         const file = yield* fileOf;
         const calls: Array<typeof Call.Type> = [];
         const seen: string[] = [];
+        const called = yield* Deferred.make<void>();
+        const replied = yield* Deferred.make<void>();
+        const fired = yield* Deferred.make<void>();
         let blocked = true;
         const options = installation(file, () => Effect.void);
         const check = Tool.deferred("check", {
@@ -239,6 +361,7 @@ for (const order of ["task", "timer"] as const) {
               const recipient = yield* ProcessLedger.Recipient;
               if (!recipient) return yield* Effect.die("missing recipient");
               calls.push({ key, token, recipient });
+              yield* Deferred.succeed(called, undefined);
               if (blocked) return yield* Effect.never;
             }),
         });
@@ -251,6 +374,7 @@ for (const order of ["task", "timer"] as const) {
                 yield* check(message);
               } else {
                 seen.push((yield* Program.Step).id);
+                yield* Deferred.succeed(message._tag === "timeout" ? fired : replied, undefined);
               }
             },
           ),
@@ -261,7 +385,7 @@ for (const order of ["task", "timer"] as const) {
             const p = yield* launch;
             const original = started(yield* p.start(target, { name: target.name, program }));
             yield* p.send({ name: target.name, id: original.id }, delivery("run"), draw.id);
-            yield* waitFor(() => calls.length > 0);
+            yield* Deferred.await(called);
             expect((yield* Effect.flip(launch)).reason).toBe("busy");
             return original;
           }),
@@ -272,16 +396,20 @@ for (const order of ["task", "timer"] as const) {
           Effect.gen(function* () {
             const p = yield* launch;
             expect(calls).toEqual([calls[0], calls[0]]);
-            if (order === "timer") yield* waitFor(() => seen.length === 1);
+            if (order === "timer") {
+              yield* Deferred.await(fired);
+              expect(seen).toHaveLength(1);
+            }
             const token = Schema.decodeUnknownSync(check.token)(calls[0]?.token);
             const body = Schema.encodeSync(Schema.toCodecJson(check.answer))(
               Tool.succeed(token, draw.name),
             );
             for (const id of ["reply", "duplicate"])
               yield* p.send({ name: target.name, id: first.id }, delivery(id), body);
-            yield* waitFor(() => seen.includes("reply"));
+            yield* Deferred.await(replied);
+            expect(seen).toContain("reply");
             if (order === "task") yield* TestClock.adjust(20);
-            yield* waitFor(() => seen.length >= 2);
+            yield* Deferred.await(fired);
             yield* Effect.repeat(Effect.yieldNow, { times: 150 });
           }),
         );
@@ -341,15 +469,18 @@ it.effect.prop(
       const a = "a".repeat(64),
         b = a.slice(0, -1) + "b";
       const calls: unknown[] = [];
+      const progress = yield* Queue.unbounded<void>();
       let paused = true;
       const make = (version: string) =>
         Program.make("fix").pipe(
           Program.inputs(Schema.Int, function* (n) {
             if (paused) {
               calls.push("paused");
+              yield* Queue.offer(progress, undefined);
               yield* Effect.never;
             }
             calls.push([version, n, yield* ProcessLedger.Recipient]);
+            yield* Queue.offer(progress, undefined);
           }),
         );
       const cold = (...versions: string[]) => {
@@ -368,7 +499,8 @@ it.effect.prop(
             }),
           );
           yield* host.send({ name: target.name, id: start.id }, delivery("pending"), draw.id);
-          yield* waitFor(() => calls.length === 1);
+          yield* Queue.take(progress);
+          expect(calls).toHaveLength(1);
           return start;
         }),
       );
@@ -391,7 +523,7 @@ it.effect.prop(
         Effect.gen(function* () {
           const restored = yield* open(cold(b, a));
           expect(Option.getOrThrow(yield* restored.whereis(target.name)).id).toBe(first.id);
-          yield* waitFor(() => calls.length >= 2);
+          yield* Queue.take(progress);
           expect(calls).toEqual(["paused", [a, draw.id, first.id]]);
         }),
       );

@@ -1,6 +1,7 @@
 import { brief, Positive } from "@kalfa/fabrika/tickets/read_ticket";
 import { ProjectId } from "@kalfa/identity";
 import { EntryId, type LedgerAdmission, type Transaction } from "@kalfa/ledger";
+import { waitingOnPause } from "@kalfa/os";
 import { Process } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Equal, Option, Predicate, Redacted, Result, Schema } from "effect";
@@ -157,6 +158,13 @@ export const ownerOf = (
     }
   });
 
+/** Run only for a fresh write, after checking for the original receipt. */
+export const writable = (tx: Transaction, origin: Checked, name: typeof Process.Name.Type) => {
+  const after = waitingOnPause(tx, { id: origin.recipient, name }, origin);
+  if (after === false) return refuse();
+  return after === undefined ? Result.void : Result.fail(unavailable());
+};
+
 const free = (tx: Transaction, slot: Slot, at: number) =>
   Result.map(processAt(tx, slot.name, slot.holder, at), (state) => state.ended);
 const releaseId = (revision: number) => EntryId.make("release:" + revision);
@@ -267,6 +275,7 @@ export function reservations(append: Append) {
       } else {
         yield* allow("write", room);
         saved = yield* state.decide(request);
+        yield* writable(tx, origin, job.step);
         yield* append(tx, {
           stream: stream(origin.project),
           id,

@@ -12,6 +12,7 @@ import type { Any } from "../Program.ts";
 import { DeliveryId, type Metadata } from "../Step.ts";
 import { isFinal } from "./declaration.ts";
 import * as facts from "./facts.ts";
+import { priorTimer } from "./journal.ts";
 import { framed } from "./ledger.ts";
 import { factsIn, processesOf, unavailable } from "./ledgerFacts.ts";
 import { applySuccess, logged, type Input, type Model, Success } from "./machine.ts";
@@ -19,6 +20,7 @@ import { viewOf } from "./owned.ts";
 import { given, runnableOf, type Parts } from "./parts.ts";
 import { type Id, type Name } from "./schemas.ts";
 import { bufferContext, Event, Names, StepBuffer } from "./step.ts";
+import { keyFor } from "./tool.ts";
 import { showCodec } from "./view.ts";
 import { walk } from "./walk.ts";
 
@@ -90,7 +92,7 @@ function permanent(entries: readonly Entry[], id: Id): Occurrence | undefined {
 
 // Let tea validate its own sequence, answer ids and saved transitions. Keep the Ledger
 // positions alongside tea's sequence numbers, which do not count ownership records.
-function journal(stream: string, entries: readonly Entry[]) {
+export function journal(stream: string, entries: readonly Entry[]) {
   const read = entries.map((entry, i) => ({ seq: i + 1, record: JSON.stringify(entry.body) }));
   const { entries: lines } = viewOf(stream, { _tag: "read", head: read.length, entries: read });
   const key = JSON.stringify([stream, "log"]);
@@ -107,6 +109,44 @@ function journal(stream: string, entries: readonly Entry[]) {
     },
     { ...logged, key: stream },
   ).readLog();
+}
+
+const requestOf = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Tuple([Schema.String, Schema.String])),
+);
+
+/** A child can start before the parent saves its tool answer. Match its request to
+ * the durable command, including keys shortened for long delivery ids. */
+export function childOrigin(
+  tx: Transaction,
+  name: Name,
+  id: Id,
+  request: string,
+): Effect.Effect<Metadata | "init" | undefined> {
+  const [owner, key] = requestOf(request);
+  const use = /^tool-([1-9][0-9]*)(?:\.h)?:/u.exec(key);
+  if (owner !== id || !use) return Effect.succeed(undefined);
+  const stream = processesOf(name);
+  const start = Result.getOrThrow(factsIn(rows(tx, stream), name, stream, id)).original;
+  if (!start) return Effect.succeed(undefined);
+  const log = "journal/" + start.journal;
+  const all = rows(tx, log);
+  if (all[0]?.type !== "opened" || !all.every(framed)) return Effect.succeed(undefined);
+  return Effect.gen(function* () {
+    const { records } = yield* Effect.promise(() => journal(log, all));
+    for (const { record } of records) {
+      if (!("owed" in record)) continue;
+      for (const { effect } of record.owed) {
+        if (effect._tag !== "step" || (yield* keyFor(Number(use[1]), effect.id)) !== key) continue;
+        return (
+          effect.source ??
+          (effect.id.startsWith("timer:")
+            ? priorTimer(records, effect.id.slice(6))
+            : effect.metadata)
+        );
+      }
+    }
+  });
 }
 
 const projection = Effect.fnUntraced(function* (
