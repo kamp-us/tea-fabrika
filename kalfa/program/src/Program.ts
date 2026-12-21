@@ -24,7 +24,7 @@ import {
   Function,
   Pipeable,
   Result,
-  type Schedule,
+  Schedule,
   Schema,
   Stream,
   type Types,
@@ -78,6 +78,35 @@ export {
   type Provider,
 } from "./internal/declaration.ts";
 export { Schema };
+
+/** A safe integer greater than zero. */
+export const PositiveInt = Schema.Int.check(Schema.isGreaterThan(0));
+
+/** Text containing a non-whitespace character. Preserves the text as supplied. */
+export const NonBlankString = Schema.String.check(Schema.isPattern(/\S/u));
+
+const retryDelay = Schedule.min([
+  Schedule.exponential("100 millis", 1.5),
+  Schedule.spaced("5 seconds"),
+]).pipe(Schedule.jittered);
+
+/**
+ * Repeat an idempotent request while the answer is pending. Keep the original
+ * delivery id in the request. The interruptible schedule caps the delay only.
+ * A defect still reaches the supervisor.
+ *
+ * @category combinators
+ */
+export const retryWhile = <A, B extends A>(
+  request: () => Effect.Effect<A>,
+  pending: (answer: A) => answer is B,
+): Effect.Effect<Exclude<A, B>> =>
+  Effect.suspend(request).pipe(
+    Effect.filterOrFail((answer): answer is Exclude<A, B> => !pending(answer)),
+    Effect.retry(retryDelay),
+    Effect.orDie,
+  );
+
 export { Clock, DateTime, Duration } from "effect";
 export { emit } from "./internal/step.ts";
 export { Service } from "effect/Context";
@@ -431,6 +460,7 @@ export const init: {
  */
 export interface Supervised<Name extends string, Args, In, Out, E, R, I> extends Pipeable.Pipeable {
   readonly [SupervisedTypeId]: {
+    readonly requirements: Types.Covariant<R>;
     readonly name: Types.Invariant<Name>;
     readonly args: Types.Invariant<Args>;
     readonly in: Types.Invariant<In>;

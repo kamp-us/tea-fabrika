@@ -1,8 +1,8 @@
 import { Program, State } from "@kalfa/program";
 
 const { Schema } = Program;
-const Positive = Schema.Int.check(Schema.isGreaterThan(0));
-const Words = Schema.String.check(Schema.isPattern(/\S/u));
+export const Positive = Program.PositiveInt;
+const Words = Program.NonBlankString;
 const target = { ticket: Positive, criterion: Positive, opening: Positive };
 const subject = { ...target, project: Words, version: Positive };
 const Evidence = Schema.Struct({
@@ -25,7 +25,7 @@ const Criterion = Schema.Union([
   }),
 ]);
 const Id = Schema.NonEmptyString;
-const Person = Schema.TaggedUnion({ human: { id: Id }, agent: { id: Id, owner: Id } });
+export const Person = Schema.TaggedUnion({ human: { id: Id }, agent: { id: Id, owner: Id } });
 const Link = Schema.TaggedUnion({
   parent: { ticket: Positive },
   child: { ticket: Positive },
@@ -36,7 +36,7 @@ const Link = Schema.TaggedUnion({
   change: { repository: Id, id: Id, address: Id },
 });
 const Part = Schema.Struct({
-  text: Schema.String.check(Schema.isPattern(/\S/u)),
+  text: Program.NonBlankString,
   publication: Schema.optionalKey(
     Schema.Struct({ id: Id, address: Id, createdAt: Schema.Int, updatedAt: Schema.Int }),
   ),
@@ -64,7 +64,7 @@ export const brief = Schema.Struct({
   body: Schema.String,
   bodyVersion: Positive,
   criteria: Schema.Array(Criterion),
-  status: Schema.Literals(["triage", "done"]),
+  status: Schema.Literals(["triage", "in_progress", "done"]),
   assignmentVersion: Positive,
   assignee: Schema.optionalKey(Person),
   links: Schema.Array(Link),

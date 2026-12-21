@@ -327,7 +327,7 @@ type Out =
  */
 export interface Row {
   readonly n: number;
-  readonly kind: Kind;
+  readonly kind: Exclude<Kind, "passkey">;
   readonly human: number;
   readonly grantedBy: number | undefined;
   readonly addedBy?: number;
@@ -593,13 +593,7 @@ export const agentsHeld = (project: Project): ReadonlyArray<AgentHeld> =>
 
 /** The keys a project holds, as plain data: what a law compares with `keysFor`. */
 export const keysHeld = (project: Project): ReadonlyArray<Key> =>
-  project.keys.map((key) => ({
-    id: key.id,
-    kind: key.kind,
-    human: key.human,
-    origin: key.origin,
-    state: key.state,
-  }));
+  project.keys.map((key) => ({ ...key }));
 
 /** The first signed value of a scene: key 0 creates the project, with key 1 as its sheet. */
 export const createdSigned = (ctx: Ctx): Signed.Signed =>

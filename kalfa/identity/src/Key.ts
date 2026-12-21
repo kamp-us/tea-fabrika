@@ -5,7 +5,18 @@
 import { type Array as Arr, type Option, Schema } from "effect";
 
 import type { OutsideAccount } from "./Accounts.ts";
-import { type AgentId, type AgentName, type HumanId, KeyId } from "./Ids.ts";
+import { type AgentId, type AgentName, type HumanId, KeyId, PasskeyId } from "./Ids.ts";
+import { Base64UrlText } from "./internal/webauthn.ts";
+
+/** Facts attested at registration and kept by the signed grant. */
+export const Registration = Schema.Struct({
+  credential: Base64UrlText,
+  backupEligible: Schema.Boolean,
+  backedUp: Schema.Boolean,
+}).check(
+  Schema.makeFilter((registration) => !registration.backedUp || registration.backupEligible),
+);
+export type Registration = typeof Registration.Type;
 
 /**
  * What a key acts as.
@@ -47,7 +58,7 @@ export type Origin = typeof Origin.Type;
  */
 export const State = Schema.TaggedUnion({
   in: {},
-  out: { revokedBy: KeyId, revokedKey: KeyId },
+  out: { revokedBy: KeyId, revokedKey: Schema.Union([KeyId, PasskeyId]) },
   startedOver: { startedOverBy: KeyId, invite: KeyId },
   recovered: { sheet: KeyId },
   spent: { device: KeyId },
@@ -62,13 +73,19 @@ export type State = typeof State.Type;
  *
  * @category models
  */
-export interface Key {
-  readonly id: KeyId;
-  readonly kind: Kind | "hands";
+export type Key = {
   readonly human: HumanId;
   readonly origin: Origin;
   readonly state: State;
-}
+} & (
+  | { readonly id: KeyId; readonly kind: Exclude<Kind, "passkey"> | "hands" }
+  | {
+      readonly id: PasskeyId;
+      readonly kind: "passkey";
+      readonly passkey: Registration;
+      readonly join: number;
+    }
+);
 
 /**
  * How a human came in: with the project, or by an invite, with who invited and who granted the key it brought.

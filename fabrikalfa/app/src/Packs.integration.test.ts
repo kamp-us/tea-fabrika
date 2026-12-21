@@ -13,7 +13,7 @@ import { Digest } from "effect/crypto";
 const load = createRequire(import.meta.url);
 const { buildPacks }: typeof import("./Packs.ts") = load("./Packs.ts");
 
-it.effect("P8 scenario: the host builds the reviewed CI pair and the two direct plan scripts", () =>
+it.effect("P8 R1 scenario: mounted pickup uses read_ticket and reserve", () =>
   Effect.gen(function* () {
     const pack = yield* buildPacks("es2022");
     const fs = yield* FileSystem.FileSystem;
@@ -57,6 +57,25 @@ it.effect("P8 scenario: the host builds the reviewed CI pair and the two direct 
       );
       expect(selected).toMatchObject({ _tag: "script", reading: { source: text, faults: [] } });
     }
+    const { Script }: typeof import("@kalfa/os") = load("@kalfa/os");
+    const pickup = yield* Script.prepare(pack, root + "/work", "pickup").pipe(
+      Effect.provideService(Tree, tree),
+    );
+    expect(pickup.children.map((child) => child.registration)).toEqual([
+      root + "/tickets/read_ticket",
+      root + "/work/reserve",
+    ]);
+    expect(Object.keys(pickup.declaration.events).sort()).toEqual(["blocked", "held"]);
+    expect(pickup.source).toContain("reserve --work land");
+    const check = yield* inspect(root + "/work", "check_plan");
+    expect(check).toMatchObject({
+      _tag: "native",
+      description: {
+        name: "check_plan",
+        inputs: { check: {} },
+        events: { ready: {}, blocked: {} },
+      },
+    });
     const ci = yield* inspect(root, "ci");
     expect(ci).toMatchObject({
       _tag: "native",

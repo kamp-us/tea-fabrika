@@ -22,6 +22,7 @@ import {
   Match,
   Option,
   Predicate,
+  PubSub,
   Redacted,
   Result,
   Schema,
@@ -62,6 +63,7 @@ import {
 } from "./Client.ts";
 import * as Closing from "./Closing.ts";
 import * as Commit from "./Commit.ts";
+import { type Delivery, wakes } from "./Deliveries.ts";
 import * as IssueComments from "./IssueComments.ts";
 import * as Issues from "./Issues.ts";
 import {
@@ -384,6 +386,30 @@ const sendWith = (
   };
 };
 
+/**
+ * What the GitHub layers take besides the settings.
+ *
+ * @category models
+ */
+export interface Options {
+  /** Webhook deliveries the app already checked. Each one wakes the watches it touches; polling stays underneath. */
+  readonly deliveries?: Stream.Stream<Delivery>;
+}
+
+/** How the layer's watches are given answers: polled, and woken by the deliveries when there are any. */
+const watchingOf = Effect.fnUntraced(function* (
+  poll: GitHub.GitHub["Service"]["poll"],
+  options: Options | undefined,
+) {
+  const deliveries = options?.deliveries;
+  // With no deliveries, polling is all there is.
+  if (deliveries === undefined) return CodeHost.Watching.Polled(poll);
+  const hub = yield* PubSub.unbounded<Delivery>();
+  // In the layer's scope; the hub is never shut, so a source that ends leaves the watches polled.
+  yield* Effect.forkScoped(Stream.runIntoPubSub(deliveries, hub));
+  return CodeHost.Watching.Polled(poll, wakes(hub));
+});
+
 /** No check: the service's own login, whose own permissions GitHub checks. */
 const open: Guard = () => Effect.void;
 
@@ -395,6 +421,7 @@ const open: Guard = () => Effect.void;
 const hosting = (
   settings: Settings.Values,
   grant: Option.Option<AccessGrant.AccessGrant>,
+  options: Options | undefined,
 ): Layer.Layer<Services, never, GitHub.GitHub> =>
   Layer.effectContext(
     GitHub.GitHub.use(
@@ -405,11 +432,12 @@ const hosting = (
           onSome: (each) => ({ github: sendWith(each, service), guard: guarded(each) }),
         });
         const ask: Ask = (effect) => Effect.provideService(effect, GitHub.GitHub, github);
+        const watching = yield* watchingOf(github.poll, options);
 
         return Context.make(
           CodeHost.CodeHost,
-          // A watch asks again after each `GitHub.poll`; each read passes the grant's check.
-          CodeHost.make(reads(ask, guard), settings, CodeHost.Watching.Polled(github.poll)),
+          // A watch asks again after each `GitHub.poll`, or at once on a delivery that touches it; each read passes the grant's check.
+          CodeHost.make(reads(ask, guard), settings, watching),
         ).pipe(
           Context.add(
             CodeHost.CommitWriter,
@@ -531,6 +559,12 @@ const hosting = (
  * of the pull request's own repository carries the asked path; any other, GitHub's `nameWithOwner`. Any `null` in the answer, or a node
  * that is not the one asked, is `HostUnreadable`.
  *
+ * A watch reads at once, then again after each `GitHub.poll`. With `options.deliveries`, webhook deliveries the app already checked
+ * with `events`, a delivery that touches what a watch reads makes it read at once, through the same grant check; it never carries the
+ * answer. `pull_request` wakes that pull request and every list of its repository, `pull_request_review` that pull request's reviews,
+ * `check_run` and `status` the checks of that commit, `repository` every read of the repository, and `repository_ruleset` nothing yet.
+ * Paths compare as exact text.
+ *
  * Closing reads the pull before updating it and skips the update if it is already closed. It posts nothing.
  * A close note on its own is one `POST /repos/{owner}/{repo}/issues/{issue_number}/comments` under the `close` action: it never reads
  * or updates the pull. Its 404 is `NoSuchChangeRequest`; a 5xx, no answer to a post that left, and an answer that is not GitHub's 201
@@ -551,8 +585,12 @@ const hosting = (
  *
  * @category layers
  */
-export const layer = (settings: Settings.Values): Layer.Layer<Services, never, GitHub.GitHub> =>
-  hosting(settings, Option.none());
+export const layer = (
+  settings: Settings.Values,
+  options?: Options,
+): Layer.Layer<Services, never, GitHub.GitHub> => hosting(settings, Option.none(), options);
+
+export { type Delivery, events } from "./Deliveries.ts";
 
 // ---------------------------------------------------------------------------------------------------------
 // Access grants: an installation token narrowed to one repository and the asked actions, and the layers that use one
@@ -794,7 +832,8 @@ export const grants = (
 export const granted = (
   grant: AccessGrant.AccessGrant,
   settings: Settings.Values,
-): Layer.Layer<Services, never, GitHub.GitHub> => hosting(settings, Option.some(grant));
+  options?: Options,
+): Layer.Layer<Services, never, GitHub.GitHub> => hosting(settings, Option.some(grant), options);
 
 /** Provides repository-variable calls only through the supplied grant. */
 export const repositoryVariables = (
