@@ -303,6 +303,64 @@ it.effect("V2 scenario: an emitted star barrel keeps every route of one binding"
   }).pipe(Effect.provide(services), Effect.scoped),
 );
 
+for (const { access, implementation, routes, spare } of [
+  { access: "static property", implementation: "() => ns.v()", routes: true, spare: false },
+  { access: "computed property", implementation: "key => ns[key]()", routes: true, spare: true },
+  { access: "enumeration", implementation: "() => Object.keys(ns)", routes: true, spare: true },
+  { access: "other binding", implementation: "() => ns.spare()", routes: false, spare: true },
+]) {
+  for (const direct of [false, true]) {
+    const context = direct ? "with an independent path" : "without an independent path";
+    it.effect(`V2 scenario: emitting barrel namespace ${access} ${context}`, () =>
+      Effect.gen(function* () {
+        const tree = yield* checkout("emitted-namespace");
+        const forward = 'export { v } from "./common.ts";';
+        const other = 'export { spare } from "./spare-origin.ts";';
+        const quiet = 'export { v as quiet } from "./common.ts";';
+        for (const [file, source] of Object.entries({
+          "ci.ts":
+            'import * as ns from "./barrel.ts";' +
+            (direct
+              ? 'import { v as separate } from "./common.ts"; globalThis.separate = separate;'
+              : "") +
+            entry("1", implementation),
+          "review.ts": entry("2", "() => 0"),
+          "barrel.ts":
+            'globalThis.trace = 1; export * from "./left.ts"; export * from "./right.ts"; export * from "./third.ts"; export { spare } from "./spare.ts"; import "./quiet.ts";',
+          "left.ts": forward,
+          "right.ts": forward,
+          "third.ts": forward,
+          "spare.ts": other,
+          "quiet.ts": quiet,
+          "common.ts": "export const v = () => 1;",
+          "spare-origin.ts": "export const spare = () => 2;",
+        }))
+          yield* tree.write(file, source);
+        const names = ["ci", "review"];
+        const versions = Effect.forEach(names, (name) =>
+          Effect.map(build(tree.file(`${name}.ts`)), ({ version }) => version),
+        );
+        const before = yield* versions;
+        for (const [file, original, used] of [
+          ["left.ts", forward, routes],
+          ["right.ts", forward, routes],
+          ["third.ts", forward, routes],
+          ["spare.ts", other, spare],
+          ["quiet.ts", quiet, false],
+        ] as const) {
+          yield* tree.write(file, original + "// revised");
+          const after = yield* versions;
+          expect(
+            names.filter((_, index) => before[index] !== after[index]),
+            file,
+          ).toEqual(used ? ["ci"] : []);
+          yield* tree.write(file, original);
+        }
+      }).pipe(Effect.provide(services), Effect.scoped),
+    );
+  }
+}
+
 it.effect.prop(
   "V3 versions follow installed dependency bytes, identities and each importer's resolution",
   properties,
