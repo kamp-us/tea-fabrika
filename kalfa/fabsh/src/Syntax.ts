@@ -84,7 +84,7 @@ const From = Schema.Struct({ actor: Text, event: Text, range: Range });
 export type From = typeof From.Type;
 
 const Send = { actor: Text, input: Text, map: Schema.optionalKey(Schema.Array(Pair)) };
-const Target = Schema.TaggedUnion({
+export const Target = Schema.TaggedUnion({
   send: { ...Send, range: Range },
   question: { ...Send, range: Range },
   event: { event: Text, map: Schema.optionalKey(Schema.Array(Pair)), range: Range },
@@ -100,7 +100,7 @@ const Cap = Schema.Struct({
 });
 export type Cap = typeof Cap.Type;
 
-const ArgSource = Schema.TaggedUnion({
+export const ArgSource = Schema.TaggedUnion({
   type: { program: Text, field: Text, range: Range },
   default: { actor: Text, field: Text, range: Range },
 });

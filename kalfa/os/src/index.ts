@@ -149,3 +149,4 @@ export { TreeChange } from "./TreeLedger.ts";
 export { Pack, PackRefused, type Inspection } from "./Pack.ts";
 
 export { SendDoor, SendFailed } from "./Send.ts";
+export { Script } from "./Script.ts";

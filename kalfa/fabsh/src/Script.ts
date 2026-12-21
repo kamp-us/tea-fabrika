@@ -1,0 +1,207 @@
+import { Program } from "@kalfa/program";
+import { Equal, Result, Schema } from "effect";
+
+import { checkCall, type Selected } from "./Check.ts";
+import { type Field } from "./internal/fields.ts";
+import { locate } from "./internal/location.ts";
+import { read } from "./internal/read.ts";
+import {
+  connections,
+  fits,
+  get,
+  invalid,
+  type Slot,
+  unique,
+  unsupported,
+} from "./internal/routes.ts";
+import {
+  ArgSource,
+  Line,
+  ProgramWord,
+  Value,
+  type Range,
+  type SourceHandle,
+  type Text,
+  type UnnamedStart,
+} from "./Syntax.ts";
+
+interface Choice extends Selected {
+  readonly room: string;
+  readonly registration: string;
+}
+export interface ScriptFile {
+  readonly name: string;
+  readonly source: string;
+  readonly handle: SourceHandle;
+  readonly programs: ReadonlyMap<string, Choice>;
+  readonly actors: ReadonlyMap<string, Choice>;
+}
+
+/** Resolve relative imports against the file's own room, even when launched elsewhere. */
+export function importPath(handle: SourceHandle, path: string) {
+  const segments = path.startsWith("/") ? [] : handle.path.split("/").slice(1, -1);
+  for (const part of (path.startsWith("/") ? path.slice(1) : path).split("/")) {
+    if (part === ".") continue;
+    if (part === "..") {
+      if (!segments.pop()) return undefined;
+    } else if (!part || part === "~") return undefined;
+    else segments.push(part);
+  }
+  return "/" + segments.join("/");
+}
+const strict = { onExcessProperty: "error" } as const;
+function wire(field: Field, value: unknown, range: Range) {
+  const codec = Schema.toCodecJson(field);
+  const encoded = Schema.encodeUnknownResult(codec, strict)(value);
+  if (Result.isFailure(encoded) || !Schema.is(Schema.Json)(encoded.success)) return invalid(range);
+  const result = Schema.decodeUnknownResult(codec, strict)(structuredClone(encoded.success));
+  return Result.isSuccess(result) && Equal.equals(value, result.success)
+    ? Result.succeed(encoded.success)
+    : invalid(range);
+}
+function inputsOf(
+  starts: readonly UnnamedStart[],
+  programs: ScriptFile["programs"],
+  names: readonly Text[],
+) {
+  return Result.gen(function* () {
+    const uses = new Map(names.map((n) => [n.text, new Set<Field>()]));
+    const pending = [...starts];
+    while (pending.length) {
+      const start = pending.pop()!;
+      const declaration = programs.get(start.program.text)?.declaration;
+      if (!declaration || ProgramWord.guards.reference(start.program))
+        return yield* invalid(start.program.range);
+      yield* unique(start.args.map((a) => a.name));
+      for (const { name, value } of start.args) {
+        const type = get(declaration.args, name.text);
+        if (!type) return yield* invalid(name.range);
+        if (Value.guards.step(value)) pending.push(value.start);
+        if (Value.guards.reference(value)) {
+          const fields = uses.get(value.text);
+          if (!fields) return yield* invalid(value.range);
+          fields.add(type);
+        }
+      }
+    }
+    return uses;
+  });
+}
+
+/** Inspect the entire original file without starting any step or needing concrete argument values. */
+export function inspectScript(file: ScriptFile) {
+  return Result.gen(function* () {
+    const reading = read(file.source, "script", file.handle);
+    if (reading.faults[0]) return yield* Result.fail(reading.faults[0]);
+    const range = locate(file.handle)(0, file.source.length);
+    const { nodes } = reading;
+    const imports = nodes.filter(Line.guards.imports);
+    yield* unique(imports.flatMap((i) => i.names));
+    const programs = new Map<string, Choice>();
+    for (const { room, names } of imports) {
+      const path = importPath(file.handle, room.text);
+      for (const name of names) {
+        const choice = file.programs.get(name.text);
+        if (
+          !choice ||
+          !path ||
+          !choice.room ||
+          !choice.version ||
+          choice.registration !== path + "/" + name.text ||
+          choice.registration === file.handle.path ||
+          choice.declaration.name !== name.text ||
+          Result.isFailure(Program.inspect(choice.declaration))
+        )
+          return yield* invalid(name.range);
+        programs.set(name.text, { ...choice, origin: name.range });
+      }
+    }
+    const starts = nodes.filter(Line.guards.start);
+    const requirements = nodes.filter(Line.guards.requirement);
+    const actors = new Map<string, Choice>();
+    yield* unique(
+      nodes.flatMap((n) =>
+        Line.guards.requirement(n) ? [n.actor] : Line.guards.start(n) && n.alias ? [n.alias] : [],
+      ),
+    );
+    for (const { actor } of requirements) {
+      const selected = file.actors.get(actor.text);
+      if (!selected || !selected.version || Result.isFailure(Program.inspect(selected.declaration)))
+        return yield* invalid(actor.range);
+      actors.set(actor.text, selected);
+    }
+    const args = nodes.filter(Line.guards.args).flatMap((n) => n.items);
+    const names = args.map((a) => a.name);
+    yield* unique(names);
+    const uses = yield* inputsOf(starts, programs, names);
+    const fields = new Map<string, Field>();
+    for (const { name, source } of args) {
+      const all = [...uses.get(name.text)!];
+      const distinct = [...new Map(all.map((x) => [x.ast, x])).values()];
+      if (source && ArgSource.guards.default(source)) return yield* unsupported(source.range);
+      const candidates = source
+        ? [get(programs.get(source.program.text)?.declaration.args, source.field.text)]
+        : distinct;
+      const valid = candidates.filter((type) => type && all.every((target) => fits(type, target)));
+      if (valid.length !== 1 || !valid[0]) return yield* invalid(name.range);
+      fields.set(name.text, valid[0]);
+    }
+    const slots: Slot[] = starts.map((start) => ({
+      start,
+      declaration: programs.get(start.program.text)!.declaration,
+    }));
+    const routes = yield* connections(
+      reading,
+      slots,
+      nodes.filter(Line.guards.outputs).flatMap((n) => n.items),
+    );
+    const other = nodes.find(
+      (n) =>
+        !Line.isAnyOf(["start", "edge", "requirement", "imports", "args", "inputs", "outputs"])(n),
+    );
+    if (other) return yield* unsupported(other.range);
+    const bound = starts.find((s) => s.bindings);
+    if (bound) return yield* unsupported(bound.range);
+    const needs = new Map<string, Program.Declaration["needs"][number]>();
+    for (const { declaration } of slots)
+      for (const need of declaration.needs) {
+        const prior = needs.get(need.service.key);
+        if (prior && !Equal.equals(prior.contract, need.contract)) return yield* invalid(range);
+        needs.set(need.service.key, need);
+      }
+    const outputs = Object.fromEntries(
+      nodes
+        .filter(Line.guards.outputs)
+        .flatMap((n) => n.items.map((o) => [o.name.text, routes.events[o.name.text]!] as const)),
+    );
+    const derived = Program.derive(file.name, {
+      args: Object.fromEntries(fields),
+      inputs: Object.fromEntries([...routes.inputs].map(([name, d]) => [name, d.schema])),
+      events: routes.events,
+      outputs,
+      startup: { actions: [...new Set(slots.flatMap((s) => s.declaration.startup.actions))] },
+      needs: [...needs.values()],
+    });
+    if (Result.isFailure(derived)) return yield* invalid(range);
+    const declaration = derived.success;
+    return { declaration, reading, slots, ...routes, programs, actors, range };
+  });
+}
+
+/** Substitute typed values in the checked calls and freeze their wire representations before launch. */
+export function checkScript(file: ScriptFile, args: unknown) {
+  return Result.gen(function* () {
+    const inspected = yield* inspectScript(file);
+    const schema = Schema.Struct(inspected.declaration.args);
+    const supplied = Schema.decodeUnknownResult(Schema.toType(schema), strict)(args);
+    if (Result.isFailure(supplied)) return yield* invalid(inspected.range);
+    const encoded = yield* wire(schema, supplied.success, inspected.range);
+    const steps = [];
+    for (const { start, declaration } of inspected.slots) {
+      const step = yield* checkCall(start, inspected, supplied.success);
+      yield* wire(Schema.Struct(declaration.args), step.args, start.range);
+      steps.push(step);
+    }
+    return { ...inspected, steps, encoded };
+  });
+}

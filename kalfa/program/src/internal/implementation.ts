@@ -186,6 +186,7 @@ export const partsFrom = (entry: unknown): Result.Result<Parts, InvalidProgram> 
 
   return Result.succeed({
     name: spec.name,
+    declaration: spec,
     args,
     input: inputOf(spec.inputs),
     inputFields: spec.inputs,
