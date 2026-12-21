@@ -112,16 +112,16 @@ const authenticate = (
   });
 
 const encode = new TextEncoder();
-const digest = (value: Schema.Json) => {
-  const text = JSON.stringify(value, (_key, v: unknown) =>
+export const canonical = (value: Schema.Json) =>
+  JSON.stringify(value, (_key, v: unknown) =>
     v !== null && typeof v === "object" && !Array.isArray(v)
       ? Object.fromEntries(Object.entries(v).toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
       : v,
   );
-  return Digest.Digest.use((d) => d.digestHex(Digest.sha256, encode.encode(text))).pipe(
+const digest = (value: Schema.Json) =>
+  Digest.Digest.use((d) => d.digestHex(Digest.sha256, encode.encode(canonical(value)))).pipe(
     Effect.provide(Digest.layerWebCrypto),
   );
-};
 
 function evidence(tx: Transaction, row: Entry) {
   const saved = readSaved(row.body);
@@ -201,6 +201,8 @@ function current(tx: Transaction, to: Destination) {
   return { holder, life, to };
 }
 
+type Mode = "normal" | "answer" | "route" | "private";
+
 function decide(
   tx: Transaction,
   claim: Claim,
@@ -211,7 +213,7 @@ function decide(
   shared: boolean,
   owned: boolean,
   rooms: Rooms | undefined,
-  answer: boolean,
+  mode: Mode,
   check?: (tx: Transaction, program: string, version?: string) => boolean,
 ) {
   const { send, senders } = claim;
@@ -231,6 +233,7 @@ function decide(
   };
   const refuse = (reason: typeof Decision.cases.refused.Type.reason) =>
     save({ _tag: "refused", reason });
+  if (mode === "private") return refuse("denied");
   const recipient = current(tx, claim.to);
   if (!recipient) return refuse("NoProcess");
   const { holder, life, to } = recipient;
@@ -257,7 +260,12 @@ function decide(
   if (Result.isFailure(gate.check(to.room, "use"))) return refuse("denied");
   if (
     send.local.startsWith("timer:") ||
-    !ProcessLedger.acceptsInput(target ? [target] : programs, holder.program, message, answer)
+    !ProcessLedger.acceptsInput(
+      target ? [target] : programs,
+      holder.program,
+      message,
+      mode === "answer",
+    )
   )
     return refuse("invalid");
   const inbox = InboxLedger.streamOf(to.name);
@@ -357,7 +365,7 @@ export function commands(
       replay = false,
       checked?: Request,
       owned = false,
-      mode: "normal" | "answer" | "route" = "normal",
+      mode: Mode = "normal",
     ): Effect.fn.Return<Outcome, SendFailed> {
       const {
         to: requested,
@@ -434,7 +442,7 @@ export function commands(
             !!checked?.shared,
             owned,
             rooms,
-            mode === "answer",
+            mode,
             guard,
           ),
         );
@@ -482,6 +490,7 @@ export function commands(
     local: Program.DeliveryId,
     message: Schema.Json,
     checked?: Request,
+    exposed = true,
   ) {
     return yield* execute(
       root,
@@ -493,7 +502,7 @@ export function commands(
       false,
       checked,
       false,
-      "route",
+      exposed ? "route" : "private",
     );
   });
   const send = Effect.fn("os.send")(

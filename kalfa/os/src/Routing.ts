@@ -110,10 +110,14 @@ export function routing(settings: Settings) {
       return yield* failure("unauthenticated");
     return service;
   });
-  const admit = Effect.fnUntraced(function* (call: Call, check: SendDoor["Service"]) {
+  const admit = Effect.fnUntraced(function* (
+    call: Call,
+    check: SendDoor["Service"],
+    exposed = true,
+  ) {
     const { runner } = yield* Effect.scoped(stamped(raw, call.senders, settings.build));
     return yield* commands(runner, computer, call.senders, programs, call.send.issuer, raw, rooms)
-      .admit(call.to, call.send.local, call.message)
+      .admit(call.to, call.send.local, call.message, undefined, exposed)
       .pipe(Effect.provideService(SendDoor, check));
   });
   const state = (call: Call, decision?: typeof Decision.Type): State =>
@@ -224,13 +228,11 @@ export function routing(settings: Settings) {
             !Equal.equals(call.senders.at(-1), call.origin.sender))
         )
           return yield* trust();
-        if (
-          !inputs.some((to) => Equal.equals(to, call.to)) ||
-          /^(?:steps|unnamed|rooms)\//u.test(call.to.name) ||
-          (rooms && !(yield* rooms.publicActor(call.to)))
-        )
-          return yield* access();
-        const decision = yield* admit(call, local(call.senders));
+        const exposed =
+          inputs.some((to) => Equal.equals(to, call.to)) &&
+          !/^(?:steps|unnamed|rooms)\//u.test(call.to.name) &&
+          (!rooms || (yield* rooms.publicActor(call.to)));
+        const decision = yield* admit(call, local(call.senders), exposed);
         if (decision._tag === "pending") continue;
         const ack = yield* link.exchange({ _tag: "complete", call, decision });
         if (ack._tag === "failed") return yield* access();

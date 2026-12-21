@@ -110,37 +110,16 @@ it.effect.prop(
       const shadow = yield* setup(draw);
       const { rooms } = yield* f.memory();
       const local = yield* shadow.memory();
-      const both = yield* Deferred.make<void>();
-      let racing = false;
-      let readers = 0;
-      const ledger = Ledger.of({
-        ...f.ledger,
-        transaction: (step) =>
-          Effect.suspend(() => {
-            let readPrompt = false;
-            return wrap(f.ledger, (tx) => ({
-              ...tx,
-              read: (stream, revision, options) => {
-                if (racing && stream === "os/prepared") readPrompt = true;
-                return tx.read(stream, revision, options);
-              },
-            }))
-              .transaction(step)
-              .pipe(
-                Effect.tap(() => {
-                  if (!readPrompt) return Effect.void;
-                  // Hold the first snapshot until both connections have taken one.
-                  return ++readers === 1
-                    ? Deferred.await(both)
-                    : Deferred.succeed(both, undefined).pipe(Effect.asVoid);
-                }),
-              );
-          }),
-      });
-      const host = yield* projectHost(ledger, f.installed.computer, f.root, f.installed.programs, {
-        rooms,
-        options: f.options,
-      });
+      const host = yield* projectHost(
+        f.ledger,
+        f.installed.computer,
+        f.root,
+        f.installed.programs,
+        {
+          rooms,
+          options: f.options,
+        },
+      );
       const a = yield* laptop(f.owner);
       const prepared = yield* a.home.prepare(f.project, f.owner, f.device);
       const binding = yield* host.register(prepared);
@@ -202,35 +181,6 @@ it.effect.prop(
         return expect.fail("two checked preparations");
       expect(selected.call.send.local).toEqual(parallel.call.send.local);
       expect(selected.call.send.issuer).not.toEqual(parallel.call.send.issuer);
-      const other = yield* connect(yield* wire(host), prepared, yield* a.home.signer(prepared));
-      const repeated = { _tag: "prepare", prompt: id(), path: f.path, line } as const;
-      racing = true;
-      const twin = yield* Effect.all([link.exchange(repeated), other.exchange(repeated)], {
-        concurrency: 2,
-      });
-      racing = false;
-      expect(twin[0]).toEqual(twin[1]);
-      if (twin[0]._tag !== "prepared") return expect.fail("expected one prepared call");
-      const commit = {
-        _tag: "commit",
-        send: twin[0].call.send,
-        fingerprint: fingerprint(twin[0].call),
-      } as const;
-      const receipts = yield* Effect.all([link.exchange(commit), other.exchange(commit)], {
-        concurrency: 2,
-      });
-      expect(receipts[0]).toEqual(receipts[1]);
-      expect(receipts[0]._tag).toBe("accepted");
-      expect(yield* read(f.ledger)).toHaveLength(3);
-      const changedLine = {
-        ...repeated,
-        line: { ...line, source: f.line(draw.id + 1, "changed") },
-      };
-      const attempts = yield* Effect.all([link.exchange(repeated), other.exchange(changedLine)], {
-        concurrency: 2,
-      });
-      expect(attempts).toMatchObject([twin[0], { _tag: "failed", reason: "conflict" }]);
-      expect(yield* read(f.ledger)).toHaveLength(3);
       const changed = { ...selected.call, checked: { ...selected.call.checked!, selections: [] } };
       expect(
         yield* link.exchange({
@@ -273,6 +223,87 @@ it.effect.prop(
         expect(yield* broken.line(line)).toMatchObject({ _tag: "refused" });
       expect(yield* read(f.ledger)).toHaveLength(4);
       expect(f.starts).toHaveLength(2);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "R2 two verified connections prepare the same prompt under one issuer",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw);
+      const { rooms } = yield* f.memory();
+      const both = yield* Deferred.make<void>();
+      let racing = false;
+      let readers = 0;
+      const ledger = Ledger.of({
+        ...f.ledger,
+        transaction: (step) =>
+          Effect.suspend(() => {
+            let readPrompt = false;
+            return wrap(f.ledger, (tx) => ({
+              ...tx,
+              read: (stream, revision, options) => {
+                if (racing && stream === "os/prepared") readPrompt = true;
+                return tx.read(stream, revision, options);
+              },
+            }))
+              .transaction(step)
+              .pipe(
+                Effect.tap(() => {
+                  if (!readPrompt) return Effect.void;
+                  // Hold the first snapshot until both connections have taken one.
+                  return ++readers === 1
+                    ? Deferred.await(both)
+                    : Deferred.succeed(both, undefined).pipe(Effect.asVoid);
+                }),
+              );
+          }),
+      });
+      const host = yield* projectHost(ledger, f.installed.computer, f.root, f.installed.programs, {
+        rooms,
+        options: f.options,
+      });
+      const a = yield* laptop(f.owner);
+      const prepared = yield* a.home.prepare(f.project, f.owner, f.device);
+      yield* host.register(prepared);
+      const link = yield* connect(yield* wire(host), prepared, yield* a.home.signer(prepared));
+      const line = {
+        id: f.key,
+        entry: "prompt" as const,
+        source: f.first,
+        choices: [{ room: "/bin", name: "ci", origin: { start: 0, end: 2 } }],
+      };
+      const other = yield* connect(yield* wire(host), prepared, yield* a.home.signer(prepared));
+      const repeated = { _tag: "prepare", prompt: id(), path: f.path, line } as const;
+      racing = true;
+      const twin = yield* Effect.all([link.exchange(repeated), other.exchange(repeated)], {
+        concurrency: 2,
+      });
+      racing = false;
+      expect(twin[0]).toEqual(twin[1]);
+      if (twin[0]._tag !== "prepared") return expect.fail("expected one prepared call");
+      const commit = {
+        _tag: "commit",
+        send: twin[0].call.send,
+        fingerprint: fingerprint(twin[0].call),
+      } as const;
+      const receipts = yield* Effect.all([link.exchange(commit), other.exchange(commit)], {
+        concurrency: 2,
+      });
+      expect(receipts[0]).toEqual(receipts[1]);
+      expect(receipts[0]._tag).toBe("accepted");
+      expect(yield* read(f.ledger)).toHaveLength(1);
+      const changedLine = {
+        ...repeated,
+        line: { ...line, source: f.line(draw.id + 1, "changed") },
+      };
+      const attempts = yield* Effect.all([link.exchange(repeated), other.exchange(changedLine)], {
+        concurrency: 2,
+      });
+      expect(attempts).toMatchObject([twin[0], { _tag: "failed", reason: "conflict" }]);
+      expect(yield* read(f.ledger)).toHaveLength(1);
     }).pipe(Effect.scoped),
   depth,
 );

@@ -7,7 +7,7 @@ import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Equal, Result, Schema } from "effect";
 
 import { Request } from "./Fabsh.ts";
-import { Decision, failure, keyOf } from "./Send.ts";
+import { canonical, Decision, failure, keyOf } from "./Send.ts";
 import { rows, strict } from "./TreeLedger.ts";
 
 export const Binding = Schema.Struct({
@@ -83,19 +83,7 @@ export const Outcome = Schema.Union([
 ]);
 export type Outcome = typeof Outcome.Type;
 export const fingerprint = (data: Schema.Json) =>
-  createHash("sha256")
-    .update(
-      JSON.stringify(data, (_key, value: unknown) =>
-        value && typeof value === "object" && !Array.isArray(value)
-          ? Object.fromEntries(
-              Object.entries(value).toSorted(([left], [right]) =>
-                left < right ? -1 : left > right ? 1 : 0,
-              ),
-            )
-          : value,
-      ),
-    )
-    .digest("hex");
+  createHash("sha256").update(canonical(data)).digest("hex");
 
 const Row = Schema.Struct({
   call: Call,
@@ -154,12 +142,31 @@ export function mail(ledger: Ledger["Service"]) {
       Effect.catchDefect((cause) => Effect.fail(failure("unavailable", cause))),
     );
   const all = (stream: Stream) => transaction((tx) => history(tx, stream));
-  const put = (stream: Stream, item: Item) =>
+  const put = (stream: Stream, proposed: Item) =>
     transaction((tx) => {
+      const existing = history(tx, stream);
+      // Choose the prompt issuer in the transaction that first records it.
+      // Two connections can prepare different lines of the same prompt.
+      let item = proposed;
+      if (stream === "prepared") {
+        const prior = [...existing.values()].find(
+          (row) =>
+            row.prompt === proposed.prompt && Equal.equals(row.call.origin, proposed.call.origin),
+        );
+        if (prior) {
+          const { call } = proposed;
+          item = {
+            ...proposed,
+            call: { ...call, send: { ...call.send, issuer: prior.call.send.issuer } },
+          };
+        }
+      }
       const key = keyOf(item.call.send);
-      const previous = history(tx, stream).get(key);
+      const previous = existing.get(key);
       if (previous)
-        return Equal.equals(previous, item) ? Result.void : Result.fail(failure("conflict"));
+        return Equal.equals(previous, item)
+          ? Result.succeed(previous.call)
+          : Result.fail(failure("conflict"));
       const append = (name: Stream) =>
         Result.getOrThrow(
           tx.append("os/" + name, key, {
@@ -173,7 +180,7 @@ export function mail(ledger: Ledger["Service"]) {
       }
       append(stream);
       if (stream === "outgoing") append("dispatched");
-      return Result.void;
+      return Result.succeed(item.call);
     }).pipe(Effect.flatMap(Effect.fromResult));
   const pending = (where: "forward" | "outgoing") =>
     transaction((tx) => {

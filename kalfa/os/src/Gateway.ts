@@ -214,11 +214,27 @@ export const projectHost = Effect.fnUntraced(function* (
       yield* check(origin);
       if (op._tag === "receive") {
         const calls: Call[] = [];
-        for (const item of (yield* saved.pending("forward")).values()) {
+        const forwarded = yield* saved.pending("forward");
+        for (const item of forwarded.values()) {
           if (item.decision || !Equal.equals(item.call.owner, origin)) continue;
           const allowed = yield* Effect.result(authorized(item.call));
           if (Result.isSuccess(allowed)) calls.push(item.call);
           else if (allowed.failure.reason === "unavailable") return yield* allowed.failure;
+        }
+        // A project restart can leave a dispatch without a forward. Recover
+        // it on the owner's next pull even if nobody polls the project.
+        for (const [key, item] of yield* saved.pending("outgoing")) {
+          if (
+            item.decision ||
+            forwarded.has(key) ||
+            !Equal.equals(item.call.origin, here) ||
+            !Equal.equals(item.call.owner, origin)
+          )
+            continue;
+          const result = yield* Effect.result(forward(item.call));
+          if (Result.isSuccess(result) && result.success._tag === "pending") calls.push(item.call);
+          if (Result.isFailure(result) && result.failure.reason === "unavailable")
+            return yield* result.failure;
         }
         return { _tag: "deliver", calls };
       }
@@ -280,11 +296,8 @@ export const projectHost = Effect.fnUntraced(function* (
           strict,
         )(result.request).pipe(Effect.mapError(storageFailure));
         if (!checked.shared) return yield* failure("denied");
-        const prior = [...(yield* saved.all("prepared")).values()].find(
-          (row) => row.prompt === prompt && Equal.equals(row.call.origin, origin),
-        );
         const send = {
-          issuer: prior?.call.send.issuer ?? Process.Id.make(crypto.randomUUID()),
+          issuer: Process.Id.make(crypto.randomUUID()),
           local: line.id,
         };
         const call: Call = {
@@ -296,8 +309,8 @@ export const projectHost = Effect.fnUntraced(function* (
           message: checked.message,
           checked,
         };
-        yield* mail(runner).put("prepared", { call, prompt });
-        return { _tag: "prepared", call };
+        const prepared = yield* mail(runner).put("prepared", { call, prompt });
+        return { _tag: "prepared", call: prepared };
       }
       let call: Call;
       if (op._tag === "commit") {
@@ -317,10 +330,9 @@ export const projectHost = Effect.fnUntraced(function* (
         if (Owner.guards.personal(op.owner)) return yield* forward(call);
         yield* check(op.owner);
       }
-      if (!call.checked && installed && !(yield* installed.rooms.publicActor(call.to)))
-        return yield* failure("denied");
+      const exposed = !!call.checked || !installed || (yield* installed.rooms.publicActor(call.to));
       return yield* command(call.send.issuer)
-        .admit(call.to, call.send.local, call.message, call.checked)
+        .admit(call.to, call.send.local, call.message, call.checked, exposed)
         .pipe(Effect.provideService(SendDoor, door));
     },
     Effect.catchTag("SendFailed", (error) =>
