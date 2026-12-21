@@ -13,7 +13,7 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { Context, Effect, Equal, Exit, Option, Result, Schedule, Schema, Stream } from "effect";
 import { SecureRandom } from "effect/crypto";
 
-import { guardFor } from "./Execution.ts";
+import { guardFor, standaloneDoors } from "./Execution.ts";
 import type { Fabsh, Request } from "./Fabsh.ts";
 import { publicName, roomName, stepName } from "./Pause.ts";
 import { decide, FlowSteps, Input, Outcome } from "./programs/Flow.ts";
@@ -135,6 +135,7 @@ export function roomHost<P extends readonly Program.Any[]>(
     flow = shared,
   } = options;
   const programs = [...options.programs, flow.program];
+  const doors = standaloneDoors();
   const versions = new Map(options.versions).set(flow.program, flow.version);
   const installed = installation(programs, versions, options.deployment);
   const matches = (
@@ -343,6 +344,7 @@ export function roomHost<P extends readonly Program.Any[]>(
         options.computer,
         root,
         Option.getOrUndefined(yield* Effect.serviceOption(SendDoor)),
+        doors,
       ),
       sendFrom,
       installation: installed,
@@ -407,6 +409,7 @@ export function roomHost<P extends readonly Program.Any[]>(
   });
   return {
     programs,
+    bindDoor: doors.bind,
     matches,
     step,
     current,
@@ -423,6 +426,7 @@ export function roomHost<P extends readonly Program.Any[]>(
 export type Rooms = Pick<
   ReturnType<typeof roomHost>,
   | "programs"
+  | "bindDoor"
   | "resolveChild"
   | "executable"
   | "current"

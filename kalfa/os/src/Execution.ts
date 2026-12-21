@@ -14,12 +14,13 @@ import {
 } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
-import { Effect, Equal, Option, Result, Schedule, Schema } from "effect";
+import { Deferred, Effect, Equal, Option, Result, Schedule, Schema } from "effect";
 
 import { pauses, registration, waiting } from "./Pause.ts";
 import { access } from "./Read.ts";
 import {
   authenticate,
+  canonical,
   deliveryOf,
   evidence,
   failure,
@@ -53,12 +54,32 @@ export const wake = (ledger: Ledger["Service"], after: Revision) =>
     ledger.wait(pauses, after).pipe(Effect.timeoutOption(recheck), checked, Effect.asVoid),
   );
 
+type Wait = Revision | Effect.Effect<void>;
+
+/** Keep only the provider, never its decision. A later send can supply a missing
+ * standalone door, also when that send itself is refused. */
+export function standaloneDoors() {
+  const doors = new Map<string, SendDoor["Service"]>();
+  let changed = Deferred.makeUnsafe<void>();
+  const bind = (senders: Parameters<typeof authenticate>[3], door: SendDoor["Service"]) => {
+    doors.set(canonical(senders), door);
+    Deferred.doneUnsafe(changed, Effect.void);
+    changed = Deferred.makeUnsafe<void>();
+  };
+  return {
+    bind,
+    find: (senders: Parameters<typeof authenticate>[3]) => doors.get(canonical(senders)),
+    wait: () => Effect.andThen(ProcessLedger.parked, Deferred.await(changed)),
+  };
+}
+
 /** The wait happens after the transaction. Only the retry decides whether the job can proceed. */
 export function guardFor(
   ledger: Ledger["Service"],
   computer: { project: ProjectId; place: typeof Process.Place.Type },
   root: Id,
-  door?: SendDoor["Service"],
+  installed?: SendDoor["Service"],
+  doors = standaloneDoors(),
 ): ProcessLedger.InstallationGuard {
   const scope = { project: computer.project, computer: computer.place };
   function allowed(tx: Transaction, job: Job, metadata: Program.Metadata) {
@@ -69,13 +90,11 @@ export function guardFor(
     // Earlier standalone mail carries the runner stamp and sender chain but no
     // delegation flag. Check that chain with the installed door on this draft.
     const standalone = tx.head(STREAM).revision === 0;
+    const door = standalone ? (doors.find(senders) ?? installed) : undefined;
     if (standalone) {
       if (!Equal.equals(metadata.writer, { _tag: "runner" })) return false;
       if (metadata.delegated !== undefined && metadata.delegated !== true) return false;
-      if (!door) {
-        if (metadata.delegated === undefined) throw failure("unavailable");
-        return true;
-      }
+      if (!door) return doors.wait();
     }
     const current: Result.Result<RoomDoor["Service"], TreeRefused | SendFailed> =
       standalone && door
@@ -83,6 +102,7 @@ export function guardFor(
         : Result.map(access(tx, computer.project, senders), ({ gate }) => gate);
     if (Result.isFailure(current)) {
       if (current.failure.reason === "unavailable") throw current.failure;
+      if (standalone) return doors.wait();
       return false;
     }
     const permission = current.success.check(holder.room, "use");
@@ -91,7 +111,7 @@ export function guardFor(
     return Result.isSuccess(permission);
   }
   const forJob: ProcessLedger.InstallationGuard["forJob"] = (job, parked) => {
-    const wait = (after: Revision) => wake(ledger, after);
+    const wait = (after: Wait) => (typeof after === "number" ? wake(ledger, after) : after);
     // An init has no Step. Its authority comes from the exact saved start, even on a different opener.
     function initial(owner: Job, before = Infinity): Effect.Effect<Program.Metadata | undefined> {
       return ledger
@@ -145,8 +165,8 @@ export function guardFor(
         checked,
       );
     const loop = Effect.fnUntraced(function* <A = never>(
-      attempt: (tx: Transaction) => boolean | Revision,
-      receive?: (after: Revision) => Effect.Effect<A | undefined>,
+      attempt: (tx: Transaction) => boolean | Wait,
+      receive?: (after: Wait) => Effect.Effect<A | undefined>,
     ) {
       for (;;) {
         const result = yield* ledger.transaction(attempt).pipe(checked);
@@ -163,7 +183,7 @@ export function guardFor(
       const stream = InboxLedger.streamOf(job.name);
       const receive =
         outstanding &&
-        Effect.fnUntraced(function* (after: Revision) {
+        Effect.fnUntraced(function* (after: Wait) {
           // Only a matching answer may overtake held work. The same draft pins the inbox wake.
           const page = yield* ledger
             .transaction((tx) => {
@@ -196,7 +216,7 @@ export function guardFor(
           }
           yield* Effect.raceFirst(wait(after), ledger.wait(stream, page.revision).pipe(checked));
         });
-      const check = (attempt: (tx: Transaction) => boolean | Revision) => loop(attempt, receive);
+      const check = (attempt: (tx: Transaction) => boolean | Wait) => loop(attempt, receive);
       if (inbox === undefined)
         return yield* check((tx) => waiting(tx, job, scope, root) ?? allowed(tx, job, metadata));
       const key = EntryId.make(id);
@@ -239,7 +259,8 @@ export function guardFor(
         }
         const after = waiting(tx, job, scope, root);
         if (typeof after === "number") return after;
-        if (after !== false && allowed(tx, job, metadata)) return true;
+        const permit = after !== false && allowed(tx, job, metadata);
+        if (permit !== false) return permit;
         Result.getOrThrow(tx.append(refusal, receipt, { type: "refused", body }));
         return false;
       });
@@ -275,7 +296,8 @@ export function guardFor(
         const after = waiting(tx, job, scope, root);
         if (after !== undefined) return after;
 
-        if (!allowed(tx, job, original)) return false;
+        const permit = allowed(tx, job, original);
+        if (permit !== true) return permit;
         Result.getOrThrow(tx.append(handoffs, key, { type: "admitted", body }));
         return true;
       });
@@ -301,7 +323,9 @@ export function guardFor(
         if (after === false) return Result.succeed("denied");
         if (after !== undefined)
           return Result.succeed({ _tag: "waiting", wake: wake(ledger, after) });
-        if (!metadata || !allowed(tx, job, metadata)) return Result.succeed("denied");
+        const permit = metadata && allowed(tx, job, metadata);
+        if (!permit) return Result.succeed("denied");
+        if (permit !== true) return Result.succeed({ _tag: "waiting", wake: permit });
         return tx.append(stream, key, {
           ...entry,
           metadata: { ...entry.metadata, initiator: metadata },
