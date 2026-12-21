@@ -32,12 +32,18 @@ import {
   type HostSettingsSubject,
   lawsRun,
 } from "./CodeHostTest.test-support.ts";
+import type { ReadError } from "./Errors.ts";
 import { hostSettingsDraw, hostSettingsWorld } from "./HostSettings.test-support.ts";
 import { HostSettings } from "./HostSettings.ts";
 import { checkSettingsSpan } from "./HostSettingsTest.test-support.ts";
 import * as MemoryHost from "./MemoryHost.ts";
 import { Read } from "./Read.ts";
 import type { RepositoryPath } from "./RepositoryPath.ts";
+
+/** The two ways to watch the memory host: its own entry point's, and the root service's. */
+const watchers: ReadonlyArray<
+  <A>(read: Read<A>) => Stream.Stream<A, ReadError, MemoryHost.MemoryHost | CodeHost>
+> = [MemoryHost.watch, (read) => Stream.unwrap(CodeHost.useSync((host) => host.watch(read)))];
 
 const layer = (host: MemoryHost.Host) => MemoryHost.layer(host, withMost(10));
 const subject: HostSettingsSubject<MemoryHost.MemoryHost> = {
@@ -173,57 +179,59 @@ it.effect.prop(
 );
 
 it.effect.prop(
-  "HS5 a memory settings watch returns its values and original failure but keeps neither in its span",
+  "HS5 a memory settings watch, through the memory entry point and through the root service, returns its values and original failure but keeps neither in its span",
   { drawn: hostSettingsDraw },
   ({ drawn }) =>
     Effect.gen(function* () {
       const { repository, missing, current, changed, failures, branchMarker, causeMarker } =
         hostSettingsWorld(drawn);
-      const watch = MemoryHost.watch(Read.hostSettings(repository));
-      const value = new HostSettings(current);
-      const checkWatchSpan = (
-        path: RepositoryPath,
-        spans: ReadonlyArray<Tracer.NativeSpan>,
-        outcome: "Success" | "Failure",
-      ) => {
-        expect(spans.map((span) => span.name)).toEqual(["codehost.watch"]);
-        for (const span of spans) {
-          checkSettingsSpan(
-            span,
-            { "kalfa.codehost.read": "hostSettings", "kalfa.codehost.repository": path },
-            [branchMarker, causeMarker],
-            outcome,
+      for (const watching of watchers) {
+        const watch = watching(Read.hostSettings(repository));
+        const value = new HostSettings(current);
+        const checkWatchSpan = (
+          path: RepositoryPath,
+          spans: ReadonlyArray<Tracer.NativeSpan>,
+          outcome: "Success" | "Failure",
+        ) => {
+          expect(spans.map((span) => span.name)).toEqual(["codehost.watch"]);
+          for (const span of spans) {
+            checkSettingsSpan(
+              span,
+              { "kalfa.codehost.read": "hostSettings", "kalfa.codehost.repository": path },
+              [branchMarker, causeMarker],
+              outcome,
+            );
+          }
+        };
+        // The unreadable fixture carries a hidden diagnostic.
+        for (const error of [...failures].reverse()) {
+          yield* subject.set(repository, value);
+          const rejected = yield* traced(
+            Effect.scoped(
+              Effect.gen(function* () {
+                const pull = yield* Stream.toPull(watch);
+                expect(yield* pull).toEqual([value]);
+                const next = new HostSettings(changed);
+                yield* subject.set(repository, next);
+                expect(yield* pull).toEqual([next]);
+                yield* subject.fail(Option.some(error));
+                expect(yield* Effect.flip(pull)).toBe(error);
+                yield* subject.fail(Option.none());
+                expect(yield* Effect.flip(pull)).toBe(error);
+              }),
+            ),
           );
+          checkWatchSpan(repository, rejected.spans, "Failure");
         }
-      };
-      // The unreadable fixture carries a hidden diagnostic.
-      for (const error of [...failures].reverse()) {
-        yield* subject.set(repository, value);
-        const rejected = yield* traced(
-          Effect.scoped(
-            Effect.gen(function* () {
-              const pull = yield* Stream.toPull(watch);
-              expect(yield* pull).toEqual([value]);
-              const next = new HostSettings(changed);
-              yield* subject.set(repository, next);
-              expect(yield* pull).toEqual([next]);
-              yield* subject.fail(Option.some(error));
-              expect(yield* Effect.flip(pull)).toBe(error);
-              yield* subject.fail(Option.none());
-              expect(yield* Effect.flip(pull)).toBe(error);
-            }),
-          ),
+        const stopped = yield* traced(Stream.runHead(watch));
+        expect(stopped.answer).toEqual(Option.some(new HostSettings(changed)));
+        checkWatchSpan(repository, stopped.spans, "Success");
+        const absent = yield* traced(
+          Effect.flip(Stream.runHead(watching(Read.hostSettings(missing)))),
         );
-        checkWatchSpan(repository, rejected.spans, "Failure");
+        expect(failureWord(absent.answer)).toBe("HostRefused missing");
+        checkWatchSpan(missing, absent.spans, "Failure");
       }
-      const stopped = yield* traced(Stream.runHead(watch));
-      expect(stopped.answer).toEqual(Option.some(new HostSettings(changed)));
-      checkWatchSpan(repository, stopped.spans, "Success");
-      const absent = yield* traced(
-        Effect.flip(Stream.runHead(MemoryHost.watch(Read.hostSettings(missing)))),
-      );
-      expect(failureWord(absent.answer)).toBe("HostRefused missing");
-      checkWatchSpan(missing, absent.spans, "Failure");
     }).pipe(Effect.provide(layer(MemoryHost.empty))),
   run,
 );

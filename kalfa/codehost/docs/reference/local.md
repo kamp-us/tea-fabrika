@@ -17,15 +17,16 @@ const host = Local.layer({
 
 ## Exports
 
-| Export           | Is                                                                                                                                  |
-| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `layer(options)` | `Layer<CodeHost \| CommitWriter \| OpenWriter \| PostCheckWriter \| PatchSets \| Reviews, HostUnavailable \| HostUnreadable>`.      |
-| `Database`       | A synchronous SQLite the app owns: `run(query, params)` and `transaction(body)`. `@kalfa/ledger/sqlite`'s `fromNodeSqlite` fits it. |
-| `Options`        | `database`, `repositories` (each `Repository` by its path), `writer` (the account every write is made as) and `settings`.           |
-| `PatchSet`       | One patch set: its `number` and its `commit`.                                                                                       |
-| `PatchSetNumber` | Schema for a patch set's number: a whole number above 0.                                                                            |
-| `PatchSets`      | The service whose `read(id)` answers a change request's patch sets, oldest first, or none when the host has no such change request. |
-| `Reviews`        | The service whose `add(id, review)` adds a person's review at one of the change request's patch set commits. It trusts its caller.  |
+| Export           | Is                                                                                                                                                              |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `layer(options)` | `Layer<CodeHost \| CommitWriter \| OpenWriter \| PostCheckWriter \| PatchSets \| Reviews, HostUnavailable \| HostUnreadable>`.                                  |
+| `Database`       | A synchronous SQLite the app owns: `run(query, params)` and `transaction(body)`. `@kalfa/ledger/sqlite`'s `fromNodeSqlite` fits it.                             |
+| `Options`        | `database`, `repositories` (each `Repository` by its path), `writer` (the account every write is made as) and `settings`: the core's values and `pollInterval`. |
+| `pollInterval`   | The setting `codehost.local.poll-interval`: how long a watch waits before it reads again. Duration text, `1 second` unless set.                                 |
+| `PatchSet`       | One patch set: its `number` and its `commit`.                                                                                                                   |
+| `PatchSetNumber` | Schema for a patch set's number: a whole number above 0.                                                                                                        |
+| `PatchSets`      | The service whose `read(id)` answers a change request's patch sets, oldest first, or none when the host has no such change request.                             |
+| `Reviews`        | The service whose `add(id, review)` adds a person's review at one of the change request's patch set commits. It trusts its caller.                              |
 
 The layer gives no `CloseWriter` and no `CommentWriter`, so a program that closes or comments does not compile over it.
 It fails `HostUnavailable` when the database cannot be read, and `HostUnreadable` when a used file lacks the local
@@ -61,6 +62,12 @@ above 0, a gap in the set numbers, and a set whose commit the repository lacks.
   commit one of its patch sets' (`HostRefused` `missing`).
 - **Reads**: a repository the layer does not hold is `HostRefused` `missing`. Host settings are `HostRefused` `denied`:
   the local host keeps none and never guesses. It holds no issues, so those reads answer none and the empty list.
+
+## Watches
+
+`CodeHost.watch` reads the files at once, then again `codehost.local.poll-interval` after each answer, while the caller
+pulls. A read of a change request catches up first, so a branch moved with plain Git reaches a watcher within one
+interval. A read is cheap, so the default is one second.
 
 ## Failures
 

@@ -17,6 +17,7 @@ with the [tutorial](../tutorials/first-read.md).
   filter passes.
 - [How to check a repository's host settings](compare-host-settings.md): read the six settings and name the ones that
   differ from yours.
+- [How to watch a read](watch-a-read.md): keep a read open, act on each new answer, and what a polled host can miss.
 
 ## Testing
 

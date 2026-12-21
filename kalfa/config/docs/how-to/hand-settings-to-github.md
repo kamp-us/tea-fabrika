@@ -6,8 +6,8 @@ dependencies, since you import it directly.
 
 ## Join GitHub's settings into your group
 
-`@kalfa/github/Settings` exports `all`: `github.api-url`, `github.poll-interval`, `github.redirects` and
-`github.longest-wait`. Spread it into your group beside your own settings:
+`@kalfa/github/Settings` exports `all`: `github.api-url`, `github.web-url`, `github.poll-interval`, `github.redirects`,
+`github.longest-wait` and `github.remembered-answers`. Spread it into your group beside your own settings:
 
 ```ts
 import { Setting, SettingGroup } from "@kalfa/config";
@@ -23,11 +23,12 @@ export const Dashboard = SettingGroup.make("dashboard", refreshSeconds, ...GitHu
 ```
 
 Each of GitHub's settings has a default, so the group starts with no file at all. The keys go in a `[github]` table of
-the app's file, as `api-url = "https://<host>/api/v3"` for GitHub Enterprise Server.
+the app's file, as `api-url = "https://<host>/api/v3"` and `web-url = "https://<host>"` for GitHub Enterprise Server.
 
 ## Hand the values to the live layer
 
-Yielding the group gives an object with `apiUrl`, `pollInterval`, `redirects` and `longestWait` among its fields, which
+Yielding the group gives an object with `apiUrl`, `webUrl`, `pollInterval`, `redirects`, `longestWait` and
+`rememberedAnswers` among its fields, which
 is what `GitHubLive.layer` takes as `settings`:
 
 ```ts

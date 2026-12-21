@@ -21,6 +21,8 @@ import * as ChangeRequest from "./ChangeRequest.ts";
 import type * as Check from "./Check.ts";
 import {
   changeId,
+  failureWord,
+  finished,
   forms,
   hostErrors,
   path,
@@ -28,6 +30,7 @@ import {
   SEED,
   shown,
   traced,
+  turns,
   withMost,
 } from "./CodeHost.test-support.ts";
 import { CodeHost } from "./CodeHost.ts";
@@ -40,10 +43,19 @@ import { check, plainChecks, plainReviews, reviewCheckScene } from "./ReviewChec
 import type { ReviewCheckSeed } from "./ReviewCheckTest.test-support.ts";
 import type * as Settings from "./Settings.ts";
 
-/** The reads and host changes the watch laws use, without depending on a particular adapter. */
+/**
+ * The reads and host changes the watch laws use, without depending on a particular adapter. The laws watch through the host's own
+ * `CodeHost.watch`.
+ */
 export interface WatchSubject<R> {
   readonly host: (seed: ReviewCheckSeed, settings: Settings.Values) => Layer.Layer<CodeHost | R>;
-  readonly watch: <A>(read: Read<A>) => Stream.Stream<A, Errors.ReadError, R>;
+  /**
+   * Checks that a watch failed with the very failure `get` gives: the same object on a host that holds its errors, the same tag, reason
+   * and hidden cause on one that makes a new error for each read.
+   */
+  readonly sameFailure: (watched: Errors.ReadError, got: Errors.ReadError) => void;
+  /** Lets the host give what it has seen: nothing for a host that pushes, one interval of the test clock for a host that asks again. */
+  readonly settle: Effect.Effect<void, never, R>;
   readonly add: (row: ChangeRequest.ChangeRequest) => Effect.Effect<void, never, R>;
   readonly change: (row: ChangeRequest.ChangeRequest) => Effect.Effect<void, never, R>;
   readonly addReview: (
@@ -68,6 +80,8 @@ export interface WatchSubject<R> {
 export const WATCH_LAWS: ReadonlyArray<string> = ["CW2", "CW3", "CW4", "CW5", "CW6"];
 
 const get = <A>(read: Read<A>) => CodeHost.use((host) => host.get(read));
+const watch = <A>(read: Read<A>): Stream.Stream<A, Errors.ReadError, CodeHost> =>
+  Stream.unwrap(CodeHost.useSync((host) => host.watch(read)));
 const all = new ChangeRequest.Filter({});
 const drafts = new ChangeRequest.Filter({ states: ["Draft"] });
 const draw = reviewCheckScene.pipe(
@@ -93,23 +107,71 @@ export const watchSuite = <R>(
   done: (id: string) => Effect.Effect<void>,
 ): void => {
   const run = { arbitrary: { runs: options.runs, seed: SEED }, timeout: options.timeout };
-  const { watch, add, change, addReview, dismissReview, setCheck, fail } = subject;
+  const { add, change, addReview, dismissReview, setCheck, fail, settle, sameFailure } = subject;
+  /** The result of a pull: a failure, and the very failure `get` gave, never the end of the stream. */
+  const failedWith = <A>(
+    result: Result.Result<A, Errors.ReadError | Cause.Done<void>>,
+    got: Errors.ReadError,
+    label: string,
+  ) => {
+    const failure = Result.isFailure(result) ? result.failure : undefined;
+    expect(failure !== undefined && !Cause.isDone(failure), label).toBe(true);
+    if (failure !== undefined && !Cause.isDone(failure)) sameFailure(failure, got);
+  };
+
+  /** Starts the next pull, lets the host settle, and gives the pull's fiber, done or still waiting. */
+  const settled = <A, E, R2>(pull: Effect.Effect<A, E, R2>) =>
+    Effect.gen(function* () {
+      const fiber = yield* Effect.forkChild(pull, { startImmediately: true });
+      yield* settle;
+      return fiber;
+    });
+  /** An effect that must end with the clock unmoved: a watch's first answer, or its first failed read. */
+  const atOnce = <A, E, R2>(effect: Effect.Effect<A, E, R2>, label: string) =>
+    Effect.gen(function* () {
+      const fiber = yield* Effect.forkChild(effect, { startImmediately: true });
+      yield* turns;
+      return yield* finished(fiber, label);
+    });
+  const next = <A, E, R2>(pull: Effect.Effect<A, E, R2>) =>
+    Effect.flatMap(settled(pull), (fiber) => finished(fiber, "the next answer"));
+  /**
+   * One step for each write: write, pull, settle, then the pull gives the step's answer, or, for a step that gives none, is still
+   * waiting and is kept for the next step.
+   */
   const answers = <A, B>(
     read: Read<A>,
     show: (answer: A) => B,
-    writes: ReadonlyArray<Effect.Effect<void, Errors.ReadError, CodeHost | R>>,
-    expected: ReadonlyArray<B>,
+    first: B,
+    steps: ReadonlyArray<
+      readonly [write: Effect.Effect<void, Errors.ReadError, CodeHost | R>, gives: Option.Option<B>]
+    >,
   ) =>
     Effect.scoped(
       Effect.gen(function* () {
         const pull = yield* Stream.toPull(watch(read).pipe(Stream.rechunk(1)));
         const initial = yield* pull;
         expect(initial.map(show)).toEqual([show(yield* get(read))]);
-        expect(initial.map(show)).toEqual(expected.slice(0, 1));
-        for (const write of writes) yield* write;
-        for (const next of expected.slice(1)) expect((yield* pull).map(show)).toEqual([next]);
+        expect(initial.map(show)).toEqual([first]);
+        let waiting: Fiber.Fiber<ReadonlyArray<A>, unknown> | undefined;
+        for (const [write, gives] of steps) {
+          yield* write;
+          const fiber = waiting ?? (yield* Effect.forkChild(pull, { startImmediately: true }));
+          yield* settle;
+          if (Option.isNone(gives)) {
+            expect(fiber.pollUnsafe(), "a step that changes no answer gives nothing").toBe(
+              undefined,
+            );
+            waiting = fiber;
+          } else {
+            expect((yield* finished(fiber, "a step's answer")).map(show)).toEqual([gives.value]);
+            waiting = undefined;
+          }
+        }
       }),
     );
+  const gives = Option.some;
+  const nothing = Option.none();
 
   describe(`${name}: the watch laws of a code host adapter`, () => {
     it.effect.prop(
@@ -132,47 +194,52 @@ export const watchSuite = <R>(
         const revised = new ChangeRequest.Draft({ ...renamed, title: `${marker} revised` });
         const sentinel = new ChangeRequest.Draft({ ...original, title: `${marker} sentinel` });
         const requestRead = Read.changeRequest(id);
-        const one = [
-          add(original),
-          change(new ChangeRequest.Draft(original)),
-          change(renamed).pipe(
-            Effect.andThen(
-              Effect.gen(function* () {
-                expect(Option.map(yield* get(requestRead), plain)).toEqual(
-                  Option.some(plain(renamed)),
-                );
-              }),
-            ),
-          ),
-          change(revised),
-          change(original),
-          change(sentinel),
-        ];
         const pending = check(marker, "Pending");
         const passed = check(marker, "Passed");
         const failed = check(marker, "Failed");
+        const some = (row: ChangeRequest.ChangeRequest) => gives(Option.some(plain(row)));
         return Effect.gen(function* () {
-          yield* answers(requestRead, (row) => Option.map(row, plain), one, [
-            Option.none(),
-            ...[original, revised, original, sentinel].map((row) => Option.some(plain(row))),
+          yield* answers(requestRead, (row) => Option.map(row, plain), Option.none(), [
+            [add(original), some(original)],
+            [change(new ChangeRequest.Draft(original)), nothing],
+            [
+              change(renamed).pipe(
+                Effect.andThen(
+                  Effect.gen(function* () {
+                    expect(Option.map(yield* get(requestRead), plain)).toEqual(
+                      Option.some(plain(renamed)),
+                    );
+                  }),
+                ),
+              ),
+              nothing,
+            ],
+            [change(revised), some(revised)],
+            [change(original), some(original)],
+            [change(sentinel), some(sentinel)],
           ]);
           yield* answers(
             Read.reviews(id),
             (rows) => plainReviews(rows.reviews),
-            [addReview(id, request), addReview(id, approval), dismissReview(id, 0)],
+            [],
             [
-              [],
-              plainReviews([request]),
-              plainReviews([request, approval]),
-              plainReviews([approval]),
+              [addReview(id, request), gives(plainReviews([request]))],
+              [addReview(id, approval), gives(plainReviews([request, approval]))],
+              [dismissReview(id, 0), gives(plainReviews([approval]))],
             ],
           );
           const set = (row: Check.Check) => setCheck(repository, head, row);
           yield* answers(
             Read.checks(repository, head),
             (rows) => plainChecks(rows.checks),
-            [set(pending), set(check(marker, "Pending")), set(passed), set(pending), set(failed)],
-            [[], ...[pending, passed, pending, failed].map((row) => plainChecks([row]))],
+            [],
+            [
+              [set(pending), gives(plainChecks([pending]))],
+              [set(check(marker, "Pending")), nothing],
+              [set(passed), gives(plainChecks([passed]))],
+              [set(pending), gives(plainChecks([pending]))],
+              [set(failed), gives(plainChecks([failed]))],
+            ],
           );
           yield* done("CW2");
         }).pipe(Effect.provide(subject.host({ ...seed, changeRequests: [] }, withMost(10))));
@@ -215,38 +282,38 @@ export const watchSuite = <R>(
           yield* answers(
             Read.changeRequests(repository, drafts),
             label,
+            [],
             [
-              add(high),
-              change(new ChangeRequest.Draft(high)),
-              change(new ChangeRequest.Open({ ...high, _tag: "Open" })),
-              add(side),
-              add(differentlyCased),
-              add(low),
-              change(high),
-              change(open),
+              [add(high), gives(label([high]))],
+              [change(new ChangeRequest.Draft(high)), nothing],
+              [change(new ChangeRequest.Open({ ...high, _tag: "Open" })), gives([])],
+              [add(side), nothing],
+              [add(differentlyCased), nothing],
+              [add(low), gives(label([low]))],
+              [change(high), gives(label([low, high]))],
+              [change(open), gives(label([high]))],
             ],
-            [[], label([high]), [], label([low]), label([low, high]), label([high])],
           );
           yield* answers(
             Read.changeRequest(id),
             (row) => Option.map(row, plain),
+            Option.some(plain(open)),
             [
-              change(new ChangeRequest.Draft({ ...differentlyCased, title: marker })),
-              change(new ChangeRequest.Draft({ ...high, title: marker })),
-              change(low),
+              [change(new ChangeRequest.Draft({ ...differentlyCased, title: marker })), nothing],
+              [change(new ChangeRequest.Draft({ ...high, title: marker })), nothing],
+              [change(low), gives(Option.some(plain(low)))],
             ],
-            [Option.some(plain(open)), Option.some(plain(low))],
           );
           yield* answers(
             Read.checks(repository, head),
             (rows) => plainChecks(rows.checks),
+            [],
             [
-              setCheck(repository, earlier, passed),
-              setCheck(world.other, head, passed),
-              setCheck(alias, head, passed),
-              setCheck(repository, head, pending),
+              [setCheck(repository, earlier, passed), nothing],
+              [setCheck(world.other, head, passed), nothing],
+              [setCheck(alias, head, passed), nothing],
+              [setCheck(repository, head, pending), gives(plainChecks([pending]))],
             ],
-            [[], plainChecks([pending])],
           );
           for (const read of [Read.reviews(unheldId), Read.checks(repository, fork)]) {
             expect(yield* Effect.flip(Stream.runHead(watch<unknown>(read)))).toEqual(
@@ -272,13 +339,16 @@ export const watchSuite = <R>(
               expect(yield* pull).toEqual([yield* get(read)]);
               for (const write of writes.slice(0, most - 1)) {
                 yield* write;
-                yield* pull;
+                yield* next(pull);
               }
               for (const write of writes.slice(most - 1)) yield* write;
+              const crossed = yield* settled(pull);
               const limit = Option.some(new Errors.TooMany({ most }));
               const refused = yield* Effect.result(get(read));
               yield* fail(read.name, Option.some(new Errors.HostRefused({ reason: "denied" })));
-              expect(Result.getFailure(yield* Effect.result(pull))).toEqual(limit);
+              expect(
+                Result.getFailure(yield* Effect.result(finished(crossed, "past the limit"))),
+              ).toEqual(limit);
               expect(Result.getFailure(refused)).toEqual(limit);
               yield* fail(read.name, Option.none());
             }),
@@ -336,23 +406,34 @@ export const watchSuite = <R>(
                   const pull = yield* Stream.toPull(watch(read));
                   expect(yield* pull).toEqual([yield* get(read)]);
                   yield* fail(read.name, Option.some(error));
+                  const stopping = yield* settled(pull);
                   const failed = yield* Effect.flip(get(read));
-                  expect(failed).toBe(error);
-                  expect(yield* Effect.flip(Stream.runHead(watch(read)))).toBe(failed);
+                  expect(failureWord(failed), "the host gives the failure it was made to").toBe(
+                    failureWord(error),
+                  );
+                  sameFailure(
+                    yield* atOnce(Effect.flip(Stream.runHead(watch(read))), "a new watch fails"),
+                    failed,
+                  );
                   yield* fail(read.name, Option.none());
                   yield* change(
                     new ChangeRequest.Draft({ ...first, title: `${marker} recovered` }),
                   );
                   yield* addReview(id, approval);
                   yield* setCheck(repository, head, check(marker, "Passed"));
-                  expect(Option.getOrUndefined(Result.getFailure(yield* Effect.result(pull)))).toBe(
+                  failedWith(
+                    yield* Effect.result(finished(stopping, "the failed read")),
                     failed,
+                    "the watch fails",
+                  );
+                  failedWith(
+                    yield* Effect.result(next(pull)),
+                    failed,
+                    "the same pull still fails after recovery",
                   );
                   expect(
-                    Option.getOrUndefined(Result.getFailure(yield* Effect.result(pull))),
-                    "the same pull still fails after recovery",
-                  ).toBe(failed);
-                  expect(yield* Stream.runHead(watch(read))).toEqual(Option.some(yield* get(read)));
+                    yield* atOnce(Stream.runHead(watch(read)), "a new watch after recovery"),
+                  ).toEqual(Option.some(yield* get(read)));
                 }),
               ).pipe(Effect.provide(subject.host(seed, withMost(10))));
             }
@@ -376,7 +457,7 @@ export const watchSuite = <R>(
       });
 
     it.effect(
-      "CW5 scenario: consumers subscribe lazily and own their position across take, interruption, reopen and layers",
+      "CW5 scenario: each consumer starts its own watch and owns its place across take, interruption, reopen and layers",
       () =>
         Effect.gen(function* () {
           const [world] = yield* sample;
@@ -403,12 +484,15 @@ export const watchSuite = <R>(
                 Exit.isFailure(interrupted) && Cause.hasInterruptsOnly(interrupted.cause),
               ).toBe(true);
               yield* set(passed);
-              yield* set(failed);
+              const longPassed = yield* settled(long);
               expect((yield* Fiber.join(short.fiber)).map(summary)).toEqual(
                 [pending, passed].map((row) => plainChecks([row])),
               );
-              for (const row of [passed, failed])
-                expect((yield* long).map(summary)).toEqual([plainChecks([row])]);
+              expect((yield* finished(longPassed, "the long consumer")).map(summary)).toEqual([
+                plainChecks([passed]),
+              ]);
+              yield* set(failed);
+              expect((yield* next(long)).map(summary)).toEqual([plainChecks([failed])]);
               expect(Option.map(yield* Stream.runHead(stream), summary)).toEqual(
                 Option.some(plainChecks([failed])),
               );
@@ -453,6 +537,7 @@ export const watchSuite = <R>(
                 yield* change(
                   new ChangeRequest.Draft({ ...row, title: `${markers.title} changed` }),
                 );
+                yield* settle;
                 return yield* Fiber.join(live.fiber);
               }),
             );
@@ -461,10 +546,12 @@ export const watchSuite = <R>(
               Effect.gen(function* () {
                 const live = yield* start(ask);
                 yield* fail(read.name, Option.some(error));
+                yield* settle;
                 return yield* Effect.flip(Fiber.join(live.fiber));
               }),
             );
-            expect(stopped.answer).toBe(error);
+            expect(failureWord(stopped.answer)).toBe(failureWord(error));
+            sameFailure(stopped.answer, yield* Effect.flip(get(read)));
             yield* fail(read.name, Option.none());
             const canceled = yield* traced(
               Effect.gen(function* () {
@@ -531,14 +618,19 @@ export const watchSuite = <R>(
                 },
               ],
             ] as const) {
-              expect(spans.map((span) => [span.name, span.status._tag])).toEqual([
+              // The adapter's own spans, such as GitHub's calls, nest under the watch, one set for each read it makes.
+              const own = spans.filter((span) => span.name.startsWith("codehost."));
+              expect(own.map((span) => [span.name, span.status._tag])).toEqual([
                 ["codehost.watch", "Ended"],
               ]);
-              for (const span of spans) {
+              for (const span of own) {
                 expect(
                   Object.fromEntries(span.attributes),
                   String(attributes["kalfa.codehost.read"]),
                 ).toEqual(attributes);
+                expect(span.events).toEqual([]);
+              }
+              for (const span of spans) {
                 const visible = [
                   ...shown(span),
                   JSON.stringify([...span.attributes]),
@@ -548,8 +640,8 @@ export const watchSuite = <R>(
                   Object.values(markers)
                     .flatMap(forms)
                     .filter((needle) => visible.includes(needle)),
+                  span.name,
                 ).toEqual([]);
-                expect(span.events).toEqual([]);
               }
             }
           });

@@ -6,7 +6,9 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./ledger": "./src/ledger.ts",
     "./memory": "./src/memory.ts",
+    "./program": "./src/program.ts",
     "./test": "./src/Test.ts",
     "./package.json": "./package.json"
   },
@@ -15,7 +17,10 @@
     "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {
-    "@agentclientprotocol/sdk": "catalog:"
+    "@agentclientprotocol/sdk": "catalog:",
+    "@kalfa/identity": "workspace:^",
+    "@kalfa/ledger": "workspace:^",
+    "@kalfa/program": "workspace:^"
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",
