@@ -1,0 +1,686 @@
+import { expect, expectTypeOf, it } from "@effect/vitest";
+import { Change, ProjectId } from "@kalfa/identity";
+import { EntryId, Ledger, Revision } from "@kalfa/ledger";
+import { Process } from "@kalfa/program";
+import { Deferred, Duration, Effect, Fiber, Schema, type Scope, Stream } from "effect";
+import { TestClock } from "effect/testing";
+
+import { connect } from "./Connection.ts";
+import { projectHost } from "./Gateway.ts";
+import { type SendDoor } from "./index.ts";
+import { delivery, waitFor } from "./node.test-support.ts";
+import { version } from "./Pack.test-support.ts";
+import { authority, laptop } from "./Project.test-support.ts";
+import { failed } from "./ProjectFile.ts";
+import { decisions, facts, setup } from "./RoomFlow.test-support.ts";
+import { issue, network, place, wire } from "./Routing.test-support.ts";
+import { routing } from "./Routing.ts";
+import { fingerprint } from "./RoutingLedger.ts";
+import { id, read, wrap } from "./Send.test-support.ts";
+import { failure } from "./Send.ts";
+import { depth, draws } from "./Tree.test-support.ts";
+import { run } from "./Up.ts";
+
+const outcome = <A, E extends { reason: string }, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.match(effect, { onFailure: (error) => error.reason, onSuccess: () => "sent" });
+
+it.effect.prop(
+  "R1 only the owner orders the input while a disconnected laptop can edit",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const {
+        A,
+        B,
+        P,
+        a,
+        b,
+        f,
+        left,
+        right,
+        first,
+        last,
+        one,
+        two,
+        third,
+        project,
+        host,
+        open,
+        send,
+        accepted,
+        status,
+        mail,
+        links,
+        mounts,
+        local,
+      } = yield* network(draw);
+      expect(yield* A.mount(mounts[1]!.path)).toEqual(last);
+      expect(yield* B.mount(mounts[0]!.path)).toEqual(first);
+      const waiting = { _tag: "waiting", owner: last };
+      expect(yield* send(A, last, two.to)).toEqual(waiting);
+      const x = yield* open(a);
+      yield* A.sync(x);
+      expect(yield* status(A)).toEqual(waiting);
+      expect(yield* send(B, last, two.to, local)).toMatchObject({
+        _tag: "decided",
+        decision: { _tag: "accepted" },
+      });
+      expect(yield* mail(b.ledger)).toHaveLength(1);
+      expect(yield* mail(a.ledger)).toHaveLength(0);
+      expect(yield* mail(f.ledger)).toHaveLength(0);
+      yield* send(B, first, one.to);
+      yield* send(A, project, third.to, local);
+      // The project can stop after dispatch commits, before the first forward.
+      const interrupted = routing({
+        ledger: f.ledger,
+        computer: { project: f.project, place: f.computer },
+        root: f.root,
+        programs: f.programs,
+        host: { ...host, forward: () => Effect.fail(failure("unavailable")) },
+        senders: [f.host],
+      });
+      expect(yield* outcome(send(interrupted, last, two.to))).toBe("unavailable");
+      const y = yield* open(b);
+      for (const action of [A.sync(x), B.sync(y), A.sync(x), B.sync(y)]) yield* action;
+      expect(links).toEqual([left, right]);
+      yield* accepted(A);
+      yield* accepted(A, local);
+      yield* accepted(B);
+      yield* accepted(P);
+      for (const [ledger, owners] of [
+        [a.ledger, [right.issuer]],
+        [b.ledger, [right.issuer, left.issuer, f.root]],
+        [f.ledger, [left.issuer]],
+      ] as const) {
+        expect((yield* mail(ledger)).map((e) => e.body)).toMatchObject(
+          owners.map((issuer) => ({ send: { issuer } })),
+        );
+        expect(yield* read(ledger, "processes/" + f.name)).toHaveLength(2);
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "R2 explicit use selects and runs the installed project version through a local prompt",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw);
+      const shadow = yield* setup(draw);
+      const { rooms } = yield* f.memory();
+      const local = yield* shadow.memory();
+      const host = yield* projectHost(
+        f.ledger,
+        f.installed.computer,
+        f.root,
+        f.installed.programs,
+        {
+          rooms,
+          options: f.options,
+        },
+      );
+      const a = yield* laptop(f.owner);
+      const prepared = yield* a.home.prepare(f.project, f.owner, f.device);
+      const binding = yield* host.register(prepared);
+      const link = yield* connect(yield* wire(host), prepared, yield* a.home.signer(prepared));
+      const calls = routing({
+        ledger: a.ledger,
+        computer: { project: f.project, place },
+        root: prepared.issuer,
+        binding,
+        programs: [],
+        senders: [binding.sender],
+      });
+      const prompt = () => local.prompt(shadow.path, { remote: calls.remote(link) });
+      const p = yield* prompt();
+      const q = yield* prompt();
+      for (const line of [
+        "from /public use ci",
+        "ci --ticket 2",
+        "from /bin use missing",
+        "missing --ticket 1",
+      ])
+        expect(yield* p.line(line)).toMatchObject({ _tag: "refused" });
+      for (const shell of [p, q])
+        expect(yield* shell.line("from /bin use ci")).toEqual({ _tag: "local" });
+      expect(yield* facts(f.ledger)).toEqual([]);
+      expect(yield* p.line(f.first, f.key)).toMatchObject({ _tag: "accepted" });
+      expect(yield* q.line(f.line(draw.id + 1, "another"), f.key)).toMatchObject({
+        _tag: "accepted",
+      });
+      expect(yield* read(f.ledger)).toHaveLength(2);
+      const steps = yield* decisions(f.ledger, 2);
+      expect(steps).toMatchObject(
+        [0, 1].map(() => ({ result: { _tag: "started" }, senders: [binding.sender] })),
+      );
+      const issued = (yield* read(f.ledger)).map(
+        (e) =>
+          Schema.decodeUnknownSync(Schema.Struct({ send: Schema.Struct({ issuer: Process.Id }) }))(
+            e.body,
+          ).send,
+      );
+      expect(issued[0]!.issuer).not.toBe(issued[1]!.issuer);
+      expect(steps).toMatchObject(issued.map((send) => ({ send })));
+      yield* waitFor(() => f.starts.length === 2);
+      expect(f.starts).toEqual([draw.id, draw.id + 1]);
+      expect(
+        (yield* facts(f.ledger)).filter((e) => e.type === "starting").map((e) => e.body),
+      ).toMatchObject([{}, ...issued.map(() => ({ program: f.registration, version: f.release }))]);
+      expect(shadow.starts).toEqual([]);
+      expect(yield* read(shadow.ledger)).toEqual([]);
+      const line = {
+        id: f.key,
+        entry: "prompt" as const,
+        source: f.first,
+        choices: [{ room: "/bin", name: "ci", origin: { start: 0, end: 2 } }],
+      };
+      const selected = yield* link.exchange({ _tag: "prepare", prompt: id(), path: f.path, line });
+      const parallel = yield* link.exchange({ _tag: "prepare", prompt: id(), path: f.path, line });
+      if (selected._tag !== "prepared" || parallel._tag !== "prepared")
+        return expect.fail("two checked preparations");
+      expect(selected.call.send.local).toEqual(parallel.call.send.local);
+      expect(selected.call.send.issuer).not.toEqual(parallel.call.send.issuer);
+      const changed = { ...selected.call, checked: { ...selected.call.checked!, selections: [] } };
+      expect(
+        yield* link.exchange({
+          _tag: "commit",
+          send: selected.call.send,
+          fingerprint: fingerprint(changed),
+        }),
+      ).toMatchObject({ _tag: "failed" });
+      for (const relation of ["reader", "user"]) {
+        const path = "/public/" + relation;
+        yield* f.add("public", relation, relation, "own");
+        yield* f.setup(relation);
+        const result = yield* link.exchange({ _tag: "prepare", prompt: id(), path, line });
+        if (result._tag !== "prepared")
+          return expect.fail("expected preparation before revocation");
+        yield* f.grant(relation, relation, f.me, "Delete");
+        expect(
+          yield* link.exchange({
+            _tag: "commit",
+            send: result.call.send,
+            fingerprint: fingerprint(result.call),
+          }),
+        ).toEqual({ _tag: "refused", reason: "denied" });
+      }
+      const stale = yield* projectHost(
+        f.ledger,
+        f.installed.computer,
+        f.root,
+        f.installed.programs,
+        {
+          rooms,
+          options: {
+            direct: new Map([[f.registration, { ...f.selected, version: version(draw.word + 2) }]]),
+          },
+        },
+      );
+      const wrong = yield* connect(yield* wire(stale), prepared, yield* a.home.signer(prepared));
+      const broken = yield* local.prompt(shadow.path, { remote: calls.remote(wrong) });
+      for (const line of ["from /bin use ci", f.second])
+        expect(yield* broken.line(line)).toMatchObject({ _tag: "refused" });
+      expect(yield* read(f.ledger)).toHaveLength(4);
+      expect(f.starts).toHaveLength(2);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "R2 two verified connections prepare the same prompt under one issuer",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw);
+      const { rooms } = yield* f.memory();
+      const both = yield* Deferred.make<void>();
+      let racing = false;
+      let readers = 0;
+      const ledger = Ledger.of({
+        ...f.ledger,
+        transaction: (step) =>
+          Effect.suspend(() => {
+            let readPrompt = false;
+            return wrap(f.ledger, (tx) => ({
+              ...tx,
+              read: (stream, revision, options) => {
+                if (racing && stream === "os/prepared") readPrompt = true;
+                return tx.read(stream, revision, options);
+              },
+            }))
+              .transaction(step)
+              .pipe(
+                Effect.tap(() => {
+                  if (!readPrompt) return Effect.void;
+                  // Hold the first snapshot until both connections have taken one.
+                  return ++readers === 1
+                    ? Deferred.await(both)
+                    : Deferred.succeed(both, undefined).pipe(Effect.asVoid);
+                }),
+              );
+          }),
+      });
+      const host = yield* projectHost(ledger, f.installed.computer, f.root, f.installed.programs, {
+        rooms,
+        options: f.options,
+      });
+      const a = yield* laptop(f.owner);
+      const prepared = yield* a.home.prepare(f.project, f.owner, f.device);
+      yield* host.register(prepared);
+      const link = yield* connect(yield* wire(host), prepared, yield* a.home.signer(prepared));
+      const line = {
+        id: f.key,
+        entry: "prompt" as const,
+        source: f.first,
+        choices: [{ room: "/bin", name: "ci", origin: { start: 0, end: 2 } }],
+      };
+      const other = yield* connect(yield* wire(host), prepared, yield* a.home.signer(prepared));
+      const repeated = { _tag: "prepare", prompt: id(), path: f.path, line } as const;
+      racing = true;
+      const twin = yield* Effect.all([link.exchange(repeated), other.exchange(repeated)], {
+        concurrency: 2,
+      });
+      racing = false;
+      expect(twin[0]).toEqual(twin[1]);
+      if (twin[0]._tag !== "prepared") return expect.fail("expected one prepared call");
+      const commit = {
+        _tag: "commit",
+        send: twin[0].call.send,
+        fingerprint: fingerprint(twin[0].call),
+      } as const;
+      const receipts = yield* Effect.all([link.exchange(commit), other.exchange(commit)], {
+        concurrency: 2,
+      });
+      expect(receipts[0]).toEqual(receipts[1]);
+      expect(receipts[0]._tag).toBe("accepted");
+      expect(yield* read(f.ledger)).toHaveLength(1);
+      const changedLine = {
+        ...repeated,
+        line: { ...line, source: f.line(draw.id + 1, "changed") },
+      };
+      const attempts = yield* Effect.all([link.exchange(repeated), other.exchange(changedLine)], {
+        concurrency: 2,
+      });
+      expect(attempts).toMatchObject([twin[0], { _tag: "failed", reason: "conflict" }]);
+      expect(yield* read(f.ledger)).toHaveLength(1);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "R3 each lost reply reopens the same receipt and pending work yields",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const {
+        f,
+        A,
+        B,
+        a,
+        b,
+        left,
+        right,
+        last,
+        one,
+        two,
+        make,
+        open,
+        send,
+        accepted,
+        status,
+        mail,
+        local,
+        fact,
+        start,
+      } = yield* network(draw);
+      const restartA = () => make(a.ledger, left, [one.to]);
+      yield* send(A, last, two.to);
+      const x = yield* open(a);
+      yield* restartA().sync(x);
+      const y = yield* open(b);
+      const broken = {
+        ...y,
+        exchange: (op: Parameters<typeof y.exchange>[0]) =>
+          op._tag === "complete" ? Effect.fail(failed("temporary")()) : y.exchange(op),
+      };
+      expect(yield* outcome(B.sync(broken))).toBe("temporary");
+      const original = yield* mail(b.ledger);
+      expect(original).toHaveLength(1);
+      // A retired input can still replay its original decision.
+      yield* make(b.ledger, right, []).sync(yield* open(b));
+      const lost = {
+        ...x,
+        exchange: (op: Parameters<typeof x.exchange>[0]) =>
+          x.exchange(op).pipe(Effect.andThen(Effect.fail(failed("temporary")()))),
+      };
+      yield* Effect.flip(A.sync(lost));
+      expect(yield* status(A)).toMatchObject({ _tag: "waiting" });
+      yield* fact(b.ledger, {
+        _tag: "exited",
+        pid: two.pid,
+        down: true,
+        reason: { _tag: "defect", class: "Stop" },
+      });
+      yield* send(A, last, two.to, local);
+      const refused = delivery("gone");
+      const gone = { ...two.to, id: id() };
+      yield* send(A, last, gone, refused);
+      yield* restartA().sync(yield* open(a));
+      yield* make(b.ledger, right, [two.to, gone]).sync(yield* open(b));
+      yield* restartA().sync(yield* open(a));
+      const before = yield* accepted(A);
+      expect(yield* status(A, local)).toMatchObject({ _tag: "waiting" });
+      expect(yield* status(A, refused)).toMatchObject({ decision: { _tag: "refused" } });
+      yield* fact(b.ledger, { _tag: "ended", pid: two.pid });
+      yield* fact(b.ledger, { _tag: "released", process: f.name, id: two.to.id });
+      const next = yield* start(b.ledger);
+      const replacement = make(b.ledger, right, [next.to, two.to]);
+      yield* replacement.sync(y);
+      yield* restartA().sync(x);
+      expect(yield* status(A, local)).toMatchObject({
+        decision: { _tag: "refused", reason: "NoProcess" },
+      });
+      expect(yield* status(A)).toEqual(before);
+      expect(yield* mail(b.ledger)).toEqual(original);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "R4 concurrent attempts agree only for an identical owner, chain and request",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const {
+        A,
+        a,
+        b,
+        left,
+        last,
+        first,
+        one,
+        two,
+        f,
+        send,
+        make,
+        input,
+        open,
+        B,
+        accepted,
+        mail,
+      } = yield* network(draw);
+      const attempt = send(A, last, two.to);
+      const replies = yield* Effect.all([attempt, attempt], { concurrency: 2 });
+      expect(replies[0]).toEqual(replies[1]);
+      const changed = { ...input(two.to), message: draw.word };
+      const agent = yield* f.summon;
+      const other = make(a.ledger, left, [one.to], agent);
+      const conflicts = [
+        send(A, first, two.to),
+        send(A, { ...last, prefix: "new" }, two.to),
+        issue(A, A.send(last, changed)),
+        send(other, last, two.to),
+        ...[
+          { computer: f.computer },
+          { room: "room" },
+          { name: Process.Name.make("other") },
+          { id: id() },
+        ].map((patch) => send(A, last, { ...two.to, ...patch })),
+      ];
+      const x = yield* open(a);
+      const y = yield* open(b);
+      for (const conflict of conflicts) expect(yield* outcome(conflict)).toBe("conflict");
+      yield* Effect.all([A.sync(x), A.sync(x)], { concurrency: 2 });
+      yield* B.sync(y);
+      yield* A.sync(x);
+      expect(yield* attempt).toEqual(yield* accepted(A));
+      for (const conflict of conflicts) expect(yield* outcome(conflict)).toBe("conflict");
+      expect(yield* mail(b.ledger)).toHaveLength(1);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "R5 only the two registered computers and current contributors may finish the call",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const {
+        A,
+        B,
+        a,
+        b,
+        left,
+        last,
+        one,
+        two,
+        f,
+        make,
+        send,
+        open,
+        host,
+        mail,
+        right,
+        local,
+        accepted,
+      } = yield* network(draw);
+      const x = yield* open(a);
+      const y = yield* open(b);
+      const replacement = yield* laptop(f.owner);
+      const other = yield* host.register(
+        yield* replacement.home.prepare(f.project, f.owner, f.device),
+      );
+      const z = yield* open(replacement);
+      const substitute = make(replacement.ledger, other, [two.to]);
+      const agent = yield* f.summon;
+      const delegated = make(a.ledger, left, [one.to], agent);
+      const retired = delivery("retired");
+      yield* send(delegated, last, { ...two.to, id: id() }, retired);
+      yield* send(delegated, last, two.to);
+      for (const change of [
+        { project: ProjectId.make("other") },
+        { root: id() },
+        { issuer: id() },
+        { prefix: "other" },
+        { grant: right.grant },
+        { sender: { ...left.sender, key: right.sender.key } },
+        { sender: { ...left.sender, actsFor: right.sender.actsFor } },
+      ]) {
+        expect(yield* outcome(delegated.sync({ ...x, binding: { ...left, ...change } }))).toBe(
+          "trust",
+        );
+      }
+      yield* delegated.sync(x);
+      yield* substitute.sync(z);
+      expect(yield* mail(replacement.ledger)).toHaveLength(0);
+      expect((yield* Effect.flip(B.sync(z))).reason).toBe("trust");
+      const response = yield* y.exchange({ _tag: "receive" });
+      if (response._tag !== "deliver") return expect.fail("expected saved call");
+      const call = response.calls[1]!;
+      const completion = {
+        _tag: "complete",
+        call,
+        decision: { _tag: "refused", reason: "invalid" },
+      } as const;
+      for (const attempt of [
+        z.exchange(completion),
+        x.exchange(completion),
+        y.exchange({ ...completion, call: { ...call, message: "changed" } }),
+      ])
+        expect(yield* attempt).toMatchObject({ _tag: "failed" });
+
+      expect(yield* mail(b.ledger)).toHaveLength(0);
+      yield* B.sync(y);
+      yield* delegated.sync(x);
+      yield* accepted(delegated);
+      expect(yield* issue(delegated, delegated.status(retired))).toMatchObject({
+        decision: { _tag: "refused", reason: "denied" },
+      });
+      expect((yield* mail(b.ledger))[0]?.metadata.identity).toEqual({
+        _tag: "stamped",
+        senders: [agent, left.sender],
+      });
+      yield* send(delegated, last, two.to, local);
+      yield* delegated.sync(x);
+      yield* f.leave(agent.id);
+      yield* Effect.result(B.sync(y));
+      expect((yield* Effect.flip(delegated.sync(x))).reason).toBe("access");
+      yield* send(A, last, two.to, delivery("next"));
+      yield* A.sync(x);
+      const victim = draw.order ? left : right;
+      yield* f.submit(
+        Change.Revoked.make({ project: f.project, key: victim.sender.key }),
+        draw.order ? f.other : f.device,
+      );
+      yield* Effect.result(B.sync(y));
+      expect((yield* Effect.flip(A.sync(x))).reason).toBe("access");
+      expect(yield* mail(b.ledger)).toHaveLength(1);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "R6 unmatched answers, altered history and unauthorized writers cannot settle work",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, A, a, b, left, one, two, make, open, send, status, mail, last } =
+        yield* network(draw);
+      for (const stream of [
+        "os/outgoing",
+        "os/dispatched",
+        "os/forward",
+        "os/completed",
+        "os/prepared",
+        "os/answers",
+      ]) {
+        for (const source of [f.ledger, f.client])
+          yield* Effect.flip(source.append(stream, EntryId.make("bad"), { type: "bad", body: {} }));
+      }
+      yield* send(A, last, two.to);
+      let late = "";
+      for (const rewrite of [
+        (s: string) => {
+          late = s;
+          return s.replace(/"ref":"[^"]+"/u, '"ref":"wrong"');
+        },
+        () => late,
+        (s: string) => s.replace("answerCall", "call"),
+        (s: string) => s.replace(f.local, "other"),
+        (s: string) => s.replace(last.issuer, id()),
+        (s: string) => s.replace(two.to.id, id()),
+        (s: string) => s.replace('"value":' + draw.id, '"value":-1'),
+        (s: string) => s.replace('"ref":', '"extra":1,"ref":'),
+        () => "{",
+      ]) {
+        const link = yield* open(a, rewrite);
+        expect(yield* outcome(A.sync(link))).toBe("trust");
+        expect(yield* status(A)).toMatchObject({ _tag: "waiting" });
+      }
+      const breakRow = (ledger: Ledger["Service"], field: string) =>
+        wrap(ledger, (tx) => ({
+          ...tx,
+          read: (s, revision, options) => {
+            const page = tx.read(s, revision, options);
+            if (s !== "os/outgoing") return page;
+            return {
+              ...page,
+              entries:
+                field === "missing"
+                  ? []
+                  : page.entries.map((row) => ({
+                      ...row,
+                      [field]: field === "metadata" ? {} : "wrong",
+                    })),
+            };
+          },
+        }));
+      for (const field of ["missing", "stream", "id", "type", "metadata", "body"]) {
+        const broken = make(breakRow(a.ledger, field), left, [one.to]);
+        expect((yield* Effect.flip(status(broken))).reason).toBe("unavailable");
+      }
+      expect(yield* mail(b.ledger)).toHaveLength(0);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "R7 only temporary failure reconnects and a verified return resumes the held request",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const { A, a, b, f, B, host, left, last, two, open, send, status, accepted, mail } =
+        yield* network(draw);
+      const input = JSON.stringify({
+        version: 1,
+        name: "room",
+        project: f.project,
+        address: "wss://mini.local:4000/",
+        ca: yield* authority(),
+      });
+      yield* send(A, last, two.to);
+      const retry = { initial: Duration.millis(10), maximum: Duration.millis(20) };
+      const lines: string[] = [];
+      const output = (line: string) =>
+        Effect.sync(() => {
+          lines.push(line);
+        });
+      for (const reason of ["trust", "access", "unknown", "storage", "file"] as const) {
+        let seen = 0;
+        const failure = yield* Effect.flip(
+          run(
+            a.home,
+            input,
+            () =>
+              Effect.suspend(() => {
+                seen++;
+                return Effect.fail(failed(reason)());
+              }),
+            output,
+            retry,
+            undefined,
+            A,
+          ),
+        );
+        expect(failure.reason).toBe(reason);
+        expect(seen).toBe(1);
+        expect(lines.at(-1)).toContain("os." + reason);
+        expect(yield* status(A)).toEqual({ _tag: "stopped", reason });
+      }
+      expect(yield* mail(b.ledger)).toHaveLength(0);
+      let tries = 0;
+      const reconnect = () => (++tries === 1 ? Effect.fail(failed("temporary")()) : wire(host));
+      const worker = yield* Effect.forkScoped(
+        run(a.home, input, reconnect, output, retry, undefined, A),
+      );
+      yield* TestClock.adjust("9 millis");
+      expect(tries).toBe(1);
+      yield* TestClock.adjust("31 millis");
+      expect(tries).toBe(2);
+      // Signing can outlast a test clock advance. Wait for the
+      // actual project write before letting the other computer pull its mail.
+      const recorded = (ledger: Ledger["Service"], stream: string) =>
+        Stream.runHead(ledger.follow(stream, Revision.make(0))).pipe(
+          Effect.raceFirst(Fiber.join(worker)),
+        );
+      yield* recorded(f.ledger, "os/forward");
+      yield* B.sync(yield* open(b));
+      yield* recorded(f.ledger, "os/completed");
+      yield* TestClock.adjust("30 millis");
+      yield* recorded(a.ledger, "os/answers");
+      yield* accepted(A);
+      expect((yield* mail(b.ledger))[0]?.body).toMatchObject({
+        send: { issuer: left.issuer, local: f.local },
+      });
+      yield* Fiber.interrupt(worker);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it("type: sending requires a door and serving requires a scope", () => {
+  type Calls = ReturnType<typeof routing>;
+  expectTypeOf<Effect.Services<ReturnType<Calls["send"]>>>().toEqualTypeOf<SendDoor>();
+  expectTypeOf<Effect.Services<ReturnType<Calls["status"]>>>().toEqualTypeOf<SendDoor>();
+  expectTypeOf<Effect.Services<ReturnType<Calls["serve"]>>>().toEqualTypeOf<Scope.Scope>();
+});

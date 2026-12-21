@@ -7,6 +7,7 @@
   "exports": {
     ".": "./index.ts",
     "./ci": "./ci.fab.ts",
+    "./listener": "./listener.fab.ts",
     "./tickets/file_ticket": "./tickets/file_ticket.fab.ts",
     "./tickets/read_ticket": "./tickets/read_ticket.fab.ts",
     "./tickets/record_evidence": "./tickets/record_evidence.fab.ts",
@@ -35,7 +36,8 @@
   "kalfa": {
     "uses": [
       "program",
-      "message"
+      "message",
+      "process"
     ]
   }
 }
