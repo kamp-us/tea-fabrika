@@ -71,8 +71,14 @@ For a live bot rollout, use [the rollout handoff](#hand-off-a-live-bot-rollout) 
   Deploy from one session at a time: the store's source shows no lock, so two deploys at once are not known to be safe.
   Durable Object migrations are read from Cloudflare, not from state. Secrets set outside Alchemy, in the dashboard,
   survive a deploy. So do the ones set with `npx wrangler secret put <name> --name fabrikalfa`: the App's key,
-  `GITHUB_APP_KEY` (PKCS#8 PEM text), and each asker's token hash, such as `ASKER_OWNER_SHA256`, named in
-  `fabrikalfa/app/.fabrikalfa/fabrikalfa.toml`. No agent sets or sees them.
+  `GITHUB_APP_KEY` (PKCS#8 PEM text), each asker's token hash, such as `ASKER_OWNER_SHA256`, named in
+  `fabrikalfa/app/.fabrikalfa/fabrikalfa.toml`, and the digest key, `BOT_WRITE_DIGEST_KEY` (32 random bytes as base64
+  text). No agent sets or sees them.
+
+  The digest key tells an exact retry of a bot write from a changed one without keeping what was written. While it is
+  missing or malformed, every bot write answers 503 with `no_digest_key`, keeps nothing and sends nothing. After it
+  changes, a retry of an earlier request answers 409 with `request_changed` and sends nothing, so change it only when no
+  retry is expected.
 
 - [ ] **5. Never print** the account ID or the account subdomain in a public place, such as an issue, a commit or a
       pull request. Write `<account-id>` and `<account-subdomain>` instead.
@@ -181,11 +187,14 @@ The App needs Issues read and write on `kamp-us/tea-fabrika`. The settings give 
 that repository.
 
 The bearer holder sends one signed `POST /grants` with the existing bearer. Keep command tracing off and read the
-bearer from the holder's secret store. For the first live proof, use this body:
+bearer from the holder's secret store. Every bot write names its request by an id its sender makes before the first
+send: 1 to 255 letters, digits, `_`, `.`, `:` or `-`. Make a new id for each comment, and put nothing private in it, since
+it is kept in the open. For the first live proof, use this body:
 
 ```json
 {
   "_tag": "CommentOnIssue",
+  "request": "first-live-proof",
   "on": { "repository": "kamp-us/tea-fabrika", "number": 2411 },
   "text": "fabrikalfa can now post issue comments through a scoped GitHub App grant."
 }
@@ -193,5 +202,12 @@ bearer from the holder's secret store. For the first live proof, use this body:
 
 On 200, open the link in the `CommentWritten` record and confirm the comment is from `fabrikalfa[bot]`. Keep the link
 and the comment permission decision, grant, and write record with their shared ask ID in the pull request.
-If the reply goes missing or the result is uncertain, check the issue before sending another ask. Each new ask can post
-a second comment.
+If the reply goes missing, send the same body again with the same id. It never posts twice, and it answers one of these:
+
+- The first answer, if one was kept.
+- 409 with `request_unanswered`: the first send is still running, or it ended with no answer kept. Check the issue.
+- 409 with `request_changed`: the body is not the one first sent under this id, or the digest key has changed since.
+
+An id is spent by its first send, so a 502 or 503 comes back as it was. Trying again for real takes a new id, and can post a
+second comment: check the issue first. A 400 with `no_request_id`, a 503 with `no_digest_key` and a 503 that kept no
+request spend no id.

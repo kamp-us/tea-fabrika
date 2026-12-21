@@ -10,15 +10,16 @@
  *
  * GitHub's failures become Identity's: `access_denied` is `NotAuthorized` `denied`; `expired_token`, or a code that runs out, `NotAuthorized` `expired`; a
  * rate limit `AccountsUnavailable` `rateLimited`; a 5xx or no answer `AccountsUnavailable` `unreachable`. Anything else is GitHub saying no to our app
- * itself (device flow switched off in the App's settings, a wrong client id, a 401 on `GET /user`, an answer that does not read), which none of Identity's
- * reasons fits: the stream dies, and `Accounts.make` reports it as the adapter dying, with no cause kept. This file is the one place Identity imports
- * `@kalfa/github` (decision 1797).
+ * itself, `AppRefused`: `device_flow_disabled` is `switchedOff` (the App's "Enable Device Flow" box is off), `incorrect_client_credentials` is
+ * `unknownApp`, and every other answer (another OAuth code, a 4xx on `GET /user`, an answer that does not read) is `unexpected`. Nothing dies. The
+ * `identity.authorize` span then holds `kalfa.github.refused`: GitHub's OAuth code when it is one plain word, else the reason's tag, and never GitHub's
+ * free text. This file is the one place Identity imports `@kalfa/github` (decision 1797).
  */
 import * as GitHub from "@kalfa/github";
 import { Effect, Layer, Redacted, Schema, Stream } from "effect";
 
 import { Accounts, type Authorizing } from "./Accounts.ts";
-import { AccountsUnavailable, NotAuthorized } from "./Errors.ts";
+import { AccountsUnavailable, AppRefused, NotAuthorized } from "./Errors.ts";
 import { AccountId, Site } from "./Ids.ts";
 
 /**
@@ -38,8 +39,35 @@ export const GetUser = GitHub.route("GET /user", { success: Schema.Struct({ id: 
 /** What the device flow and the user read may fail with. */
 type Failed = GitHub.GitHubError | GitHub.RateLimited | GitHub.Login.DeviceFlowEnded;
 
-/** GitHub's failures as Identity's; a no to our app itself is a defect, named by its route and reason and never by a value. */
-const translate = (error: Failed): Effect.Effect<never, NotAuthorized | AccountsUnavailable> => {
+/** GitHub's OAuth code, when it is one plain word: anything else is GitHub's free text, which no span holds. */
+const PLAIN = /^[a-z][a-z_]{0,63}$/u;
+
+/** What the owner fixes, by what GitHub refused our app with. */
+const refusedBy = (reason: GitHub.GitHubError["reason"]): AppRefused["reason"] => {
+  if (reason._tag !== "ClientError") {
+    return "unexpected";
+  }
+
+  switch (reason.errors) {
+    case "device_flow_disabled":
+      return "switchedOff";
+    case "incorrect_client_credentials":
+      return "unknownApp";
+    default:
+      return "unexpected";
+  }
+};
+
+/** GitHub's word for the refusal, for the span: its OAuth code when that is a plain word, else the reason's tag. */
+const wordOf = (reason: GitHub.GitHubError["reason"]): string =>
+  reason._tag === "ClientError" && typeof reason.errors === "string" && PLAIN.test(reason.errors)
+    ? reason.errors
+    : reason._tag;
+
+/** GitHub's failures as Identity's: nothing GitHub answers is a defect. */
+const translate = (
+  error: Failed,
+): Effect.Effect<never, NotAuthorized | AccountsUnavailable | AppRefused> => {
   switch (error._tag) {
     case "DeviceFlowEnded":
       return Effect.fail(
@@ -50,7 +78,10 @@ const translate = (error: Failed): Effect.Effect<never, NotAuthorized | Accounts
     case "GitHubError":
       return error.reason._tag === "ServerError" || error.reason._tag === "Unavailable"
         ? Effect.fail(new AccountsUnavailable({ site, reason: "unreachable" }))
-        : Effect.die(new Error(`GitHub refused ${error.operation}: ${error.reason._tag}`));
+        : Effect.andThen(
+            Effect.annotateCurrentSpan({ "kalfa.github.refused": wordOf(error.reason) }),
+            Effect.fail(new AppRefused({ site, reason: refusedBy(error.reason) })),
+          );
   }
 };
 

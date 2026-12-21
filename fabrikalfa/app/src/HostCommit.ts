@@ -1,6 +1,8 @@
 import { CodeHost, Errors, HostCommit, Write } from "@kalfa/codehost";
 import { Effect, Match, Schema } from "effect";
 
+import { RequestId } from "./RequestId.ts";
+
 const Repository = HostCommit.HostCommit.fields.repository
   .check(
     Schema.makeFilter((repository) => repository === "kamp-us/tea-fabrika", {
@@ -19,6 +21,7 @@ const CommitId = HostCommit.OnBranch.fields.parent;
 
 export const Wanted = Schema.toCodecJson(
   Schema.TaggedStruct("CommitOnBranch", {
+    request: RequestId,
     repository: Repository,
     on: Schema.TaggedStruct("OnBranch", { branch: Branch, parent: CommitId }),
     changes: HostCommit.Changes,

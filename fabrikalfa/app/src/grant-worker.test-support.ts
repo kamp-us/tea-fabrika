@@ -16,6 +16,8 @@ import {
   answers,
   CLOSE_PULL_ROUTE,
   COMMENT_ROUTE,
+  DIGEST_BINDING,
+  DIGEST_VARIABLE,
   GET_PULL_ROUTE,
   HASH_VARIABLE,
   INSTALLATION_TOKEN,
@@ -107,6 +109,7 @@ export default Fabrikalfa.make(
     env: {
       GITHUB_APP_KEY: process.env[KEY_VARIABLE] ?? "",
       [ASKER_BINDING]: process.env[HASH_VARIABLE] ?? "",
+      [DIGEST_BINDING]: process.env[DIGEST_VARIABLE] ?? "",
     },
   },
   Effect.gen(function* () {

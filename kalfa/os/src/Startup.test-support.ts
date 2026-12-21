@@ -7,8 +7,8 @@ import { Context, Effect, Layer, Schema, Scope } from "effect";
 import { Digest } from "effect/crypto";
 
 import { assemble } from "./build-pack.ts";
+import { Script } from "./index.ts";
 import { native, script, source, version } from "./Pack.test-support.ts";
-import { Script } from "./Script.ts";
 import { id } from "./Send.test-support.ts";
 import { ScriptHost } from "./Send.ts";
 import { openStartup, prepareStartup, StartupHost } from "./startup.ts";

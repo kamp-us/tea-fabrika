@@ -18,6 +18,16 @@ export const ControlRequest = Schema.Struct({
 });
 export type ControlRequest = typeof ControlRequest.Type;
 
+export const PauseTarget = Schema.Struct({
+  name: Process.Name,
+  to: Schema.Struct({ name: Process.Name, id: Process.Id, room: RoomId, computer: Process.Place }),
+});
+const pauseFields = { ...PauseTarget.fields, local: Program.DeliveryId };
+export const PauseRequest = Schema.TaggedUnion({ pause: pauseFields, resume: pauseFields });
+export type PauseRequest = typeof PauseRequest.Type;
+export const ProcessControl = Schema.Union([ControlRequest, PauseRequest]);
+export type ProcessControl = typeof ProcessControl.Type;
+
 export const ControlOutcome = Schema.TaggedUnion({
   accepted: { entry: Schema.NonEmptyString, revision: Schema.Int, position: Schema.Int },
   refused: { reason: Schema.Literals(["NoProcess", "denied"]) },
@@ -33,12 +43,12 @@ export class ControlFailed extends Schema.TaggedError<ControlFailed>()("ControlF
 export class ControlDoor extends Context.Service<
   ControlDoor,
   {
-    readonly submit: (request: ControlRequest) => Effect.Effect<ControlOutcome, ControlFailed>;
+    readonly submit: (request: ProcessControl) => Effect.Effect<ControlOutcome, ControlFailed>;
   }
 >()("@kalfa/kernel/ControlDoor") {}
 
-const read = Schema.decodeUnknownEffect(ControlRequest, { onExcessProperty: "error" });
-export const control = Effect.fn("kernel.control")(function* (input: ControlRequest) {
+const read = Schema.decodeUnknownEffect(ProcessControl, { onExcessProperty: "error" });
+export const control = Effect.fn("kernel.control")(function* (input: ProcessControl) {
   const request = yield* read(input).pipe(
     Effect.mapError(
       (cause) => new ControlFailed({ reason: "invalid", cause: Redacted.make(cause) }),

@@ -16,6 +16,7 @@ import {
   EntryId,
   EntryName,
   type Failure,
+  type NewEntry,
   type Refusal,
   RemoteLedger,
   type Revision,
@@ -26,6 +27,7 @@ import * as Hex from "effect/encoding/Hex";
 
 import { target } from "./ConfigVariable.ts";
 import * as HostCommit from "./HostCommit.ts";
+import { Identified } from "./RequestId.ts";
 import { AskerName } from "./Settings.ts";
 import * as Target from "./Target.ts";
 
@@ -228,14 +230,20 @@ export class ChangeRequestNoteAttempt extends Schema.TaggedClass<
 
 /**
  * A bot write's start, kept on its target's stream before the write leaves: who asked, which ask (and so which `Granted`), when, the operation
- * and the target. The writer's build is the entry's `metadata.build`. Nothing is sent unless it is kept.
+ * and the target. The writer's build is the entry's `metadata.build`. Nothing is sent unless it is kept. `request` names the request it is for,
+ * by its id and digest: the gate keeps no start without one, and it is optional only so a start kept before requests still reads.
  *
  * @category records
  */
 export class WriteStarted extends Schema.TaggedClass<
   WriteStarted,
   { readonly brand: unique symbol }
->()("WriteStarted", { ...fields, operation: Target.Operation, target: Target.Target }) {}
+>()("WriteStarted", {
+  ...fields,
+  operation: Target.Operation,
+  target: Target.Target,
+  request: Schema.optionalKey(Identified),
+}) {}
 
 /** The result of one host commit, without the edit or message. */
 export class CommitWritten extends Schema.TaggedClass<
@@ -371,8 +379,52 @@ export const idOf = (record: Record, n = 0): EntryId =>
   child(nameOf(record, n), EntryId.make(record.ask));
 
 /**
- * Keeps one record on `stream` (the records stream when left out), under `idOf(record, n)`. A bad entry or a moved head is this file's own
- * fault, so it dies; any other refusal or failure of the ledger fails the keep.
+ * The ledger's failures and refusals a keep passes on.
+ *
+ * @category errors
+ */
+export type KeepError =
+  | Exclude<Refusal, { readonly _tag: "BadEntry" | "RevisionConflict" }>
+  | Failure;
+
+/**
+ * Appends one entry. A bad entry or a moved head is the app's own fault, so it dies; any other refusal or failure of the ledger fails it.
+ *
+ * @category records
+ */
+export const append = (
+  stream: string,
+  id: EntryId,
+  entry: NewEntry,
+): Effect.Effect<void, KeepError, RemoteLedger> =>
+  RemoteLedger.use((ledger) =>
+    ledger.append(stream, id, entry).pipe(
+      Effect.asVoid,
+      Effect.catchTags({
+        BadEntry: (error) => Effect.die(error),
+        RevisionConflict: (error) => Effect.die(error),
+      }),
+    ),
+  );
+
+/**
+ * Tries a failed append once more, with the same id and body: one that was kept and lost its reply gets its first answer.
+ *
+ * @category records
+ */
+export const onceMore = <R>(
+  appending: Effect.Effect<void, KeepError, R>,
+): Effect.Effect<void, KeepError, R> =>
+  appending.pipe(
+    Effect.catchTags({
+      Unreachable: () => appending,
+      BadRow: () => appending,
+      StorageFailed: () => appending,
+    }),
+  );
+
+/**
+ * Keeps one record on `stream` (the records stream when left out), under `idOf(record, n)`, as `append` does.
  *
  * @category records
  */
@@ -380,25 +432,8 @@ export const keep = (
   record: GrantRecord | WriteStarted | WriteResult,
   n: number,
   stream: string = STREAM,
-): Effect.Effect<
-  void,
-  Exclude<Refusal, { readonly _tag: "BadEntry" | "RevisionConflict" }> | Failure,
-  RemoteLedger
-> =>
-  RemoteLedger.use((ledger) =>
-    ledger
-      .append(stream, idOf(record, n), {
-        type: record._tag,
-        body: encode(record),
-      })
-      .pipe(
-        Effect.asVoid,
-        Effect.catchTags({
-          BadEntry: (error) => Effect.die(error),
-          RevisionConflict: (error) => Effect.die(error),
-        }),
-      ),
-  );
+): Effect.Effect<void, KeepError, RemoteLedger> =>
+  append(stream, idOf(record, n), { type: record._tag, body: encode(record) });
 
 export const variableStream = "fabrikalfa/repository-variables/CI_CONFIG";
 

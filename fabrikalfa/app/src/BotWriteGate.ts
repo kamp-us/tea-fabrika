@@ -9,15 +9,17 @@
  *
  * 1. The body reads and its target's stream is the entry's (`wrong_stream`).
  * 2. The entry carries a build stamp (`no_build`).
- * 3. The ask's `Granted` is kept on the records stream (`no_grant`).
- * 4. Same asker (`other_asker`).
- * 5. The grant kept GitHub's repository id (`no_repository_id`), and it is the target's: a renamed repository is the same one, a path held by
+ * 3. It names its request, and that request's `Requested` is kept with the same asker, ask and digest (`no_request`): so no start is kept
+ *    whose request was never compared.
+ * 4. The ask's `Granted` is kept on the records stream (`no_grant`).
+ * 5. Same asker (`other_asker`).
+ * 6. The grant kept GitHub's repository id (`no_repository_id`), and it is the target's: a renamed repository is the same one, a path held by
  *    another id is not (`other_repository`).
- * 6. The grant opens the operation's need (`not_granted`).
- * 7. The `Granted` was kept by the same build (`other_build`).
- * 8. The start's own time is before the grant expires (`grant_expired`). An admission sees no arrival time, so the start's `at` is what it
+ * 7. The grant opens the operation's need (`not_granted`).
+ * 8. The `Granted` was kept by the same build (`other_build`).
+ * 9. The start's own time is before the grant expires (`grant_expired`). An admission sees no arrival time, so the start's `at` is what it
  *    compares; GitHub ends the token at its real expiry.
- * 9. No attempt on the stream, of an operation that holds this one, is Pending or Unknown (`target_held`); a stream that does not read holds
+ * 10. No attempt on the stream, of an operation that holds this one, is Pending or Unknown (`target_held`); a stream that does not read holds
  *    everything (`unreadable`).
  *
  * A result is kept only on its own start: the start of its ask and operation on this stream, by the same asker. No authority step runs on a
@@ -35,6 +37,7 @@ import { Context, DateTime, Layer, Option, Result, Schema } from "effect";
 
 import * as BotWrite from "./BotWrite.ts";
 import { STREAM, startedId, type WriteStarted } from "./Record.ts";
+import * as Requests from "./Requests.ts";
 import * as Target from "./Target.ts";
 
 /** The build stamp `@kalfa/telemetry/ledger` writes under `metadata.build`. */
@@ -62,7 +65,21 @@ const readAll = (tx: Transaction, stream: string) => {
 
 const refuse = (reason: BotWrite.Refusal) => Result.fail(reason);
 
-/** Steps 2 to 9 for a start. */
+/** Whether the start names a request whose own `Requested` is kept for this very ask, with the same digest. */
+const isRequested = (start: WriteStarted, tx: Transaction): boolean => {
+  const { request } = start;
+  if (request === undefined) return false;
+  const kept = tx.get(Requests.streamOf(start.asker, request.id), Requests.REQUESTED);
+  return Option.exists(
+    Option.flatMap(kept, Requests.requestedOf),
+    (requested) =>
+      requested.asker === start.asker &&
+      requested.ask === start.ask &&
+      requested.digest === request.digest,
+  );
+};
+
+/** Steps 2 to 10 for a start. */
 const admitStart = (
   entry: LedgerAdmission.Incoming,
   start: WriteStarted,
@@ -70,6 +87,7 @@ const admitStart = (
 ): Result.Result<void, string> => {
   const build = buildOf(entry.metadata);
   if (Option.isNone(build)) return refuse("no_build");
+  if (!isRequested(start, tx)) return refuse("no_request");
 
   const kept = tx.get(STREAM, child(granted, EntryId.make(start.ask)));
   const grant = Option.flatMap(kept, BotWrite.recordOf);

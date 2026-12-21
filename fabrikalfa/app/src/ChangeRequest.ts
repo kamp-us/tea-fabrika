@@ -16,10 +16,12 @@ import {
   ChangeRequestOpenAttempt,
   type Record,
 } from "./Record.ts";
+import { RequestId } from "./RequestId.ts";
 import * as Target from "./Target.ts";
 
-const Wanted = Schema.TaggedUnion({
+export const Wanted = Schema.TaggedUnion({
   OpenChangeRequest: {
+    request: RequestId,
     repository: RepositoryPath.RepositoryPath,
     source: ChangeRequest.SourceBranch.fields.name,
     target: ChangeRequest.SourceBranch.fields.name,
@@ -27,6 +29,7 @@ const Wanted = Schema.TaggedUnion({
     description: Schema.optionalKey(Schema.String),
   },
   CloseChangeRequest: {
+    request: RequestId,
     on: ChangeRequest.ChangeRequestId,
     note: Comment.Text,
   },

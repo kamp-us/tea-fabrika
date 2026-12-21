@@ -7,13 +7,13 @@ import { Effect, Equal, Option, Result, Schema } from "effect";
 
 import { native } from "./build-pack.ts";
 import { installed, type mount, type PackRefused } from "./Pack.ts";
-import type { Script as Scripts } from "./Script.ts";
+import type { prepareWithInterpreter } from "./Script.ts";
 import { type TreeChange } from "./TreeLedger.ts";
 import { ProgramVersion } from "./version.ts";
 
 type Direct = Parameters<typeof native>[2] & { readonly room: string };
 type Script = Omit<Direct, "load"> & { readonly reading: Reading };
-type Plan = Effect.Success<ReturnType<typeof Scripts.prepare>>;
+type Plan = Effect.Success<ReturnType<ReturnType<typeof prepareWithInterpreter>>>;
 type Entry = Selected & {
   readonly plan?: Plan;
   readonly program: Program.Any;

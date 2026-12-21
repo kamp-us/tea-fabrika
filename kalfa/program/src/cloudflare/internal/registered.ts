@@ -126,6 +126,7 @@ export const dispatch = Effect.fnUntraced(function* (
   const claim = yield* registrations(ledger, conflicts)
     .claim(process, request, Effect.succeed(proposal), retryOnPending)
     .pipe(Effect.mapError(failure));
+  if (claim._tag === "waiting") return yield* mismatch();
   if (claim._tag !== "starting" && (claim._tag !== "already_present" || retryOnPending))
     return claim;
   const { answers, holder } = yield* readFacts(ledger, process);

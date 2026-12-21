@@ -4,23 +4,11 @@ import { Process, type Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Equal, Match, Result, Schema } from "effect";
 
-import { declaration as Launch, implementation as runner } from "./InterpreterBuild.ts";
+import type { declaration as Launch, implementation as runner } from "./InterpreterBuild.ts";
 import { type Inspection, type mount, mismatch, type PackRefused } from "./Pack.ts";
-import {
-  ScriptHost,
-  borrowedMatch,
-  childName,
-  type Child,
-  type Choice,
-  type Owned,
-} from "./ScriptRunner.ts";
+import { ScriptHost, borrowedMatch, type Child, type Choice, type Owned } from "./ScriptRunner.ts";
 import { Tree } from "./Tree.ts";
-import { ProgramVersion } from "./version.ts";
-
-// buildProgram({ entry: "kalfa/os/src/InterpreterBuild.ts", target: "es2022" }).
-const interpreterVersion = ProgramVersion.make(
-  "73c696b02fa43e143748a89e3c0f1e9db7e3ce3e1af655728246625f5544a672",
-);
+import type { ProgramVersion } from "./version.ts";
 
 type Mount = ReturnType<typeof mount>;
 type Failure = TreeRefused | PackRefused | Fault;
@@ -291,8 +279,3 @@ export const prepareWithInterpreter =
   ({ version, implementation }: Interpreter) =>
   (pack: Mount, path: string, name: string, actors: ScriptFile["actors"] = new Map()) =>
     prepare({ version, implementation }, pack, path, name, actors);
-
-export const Script = {
-  prepare: prepareWithInterpreter({ version: interpreterVersion, implementation: runner }),
-  childName,
-};
