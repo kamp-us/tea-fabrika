@@ -1146,3 +1146,127 @@ ${limit ? "@clock: edited -> tick" : ""}`,
   },
   checks,
 );
+
+it.prop(
+  "F6 a retry spends once per occurrence through the last turn of its owner",
+  { size: integer(1, 7), turns: count, reverse: Schema.Boolean },
+  ({ size, turns, reverse }) => {
+    const known = (rounds: number) => ({ _tag: "known", rounds });
+    const final = Program.make("editor", {
+      ...blank,
+      events: { edited: complete.annotate({ final: true }) },
+    });
+    for (const [cap, limit] of [
+      [3, 1],
+      [size, turns],
+    ] as const) {
+      const check = (per: string, ending: string, source = editor) => {
+        const lines = [
+          `@left: edited -> @left.edit { notes: commit } max ${cap}${per} then -> ordinary`,
+          "@left: edited -> " + ending,
+        ];
+        return success(
+          inspect(
+            `from . use editor
+inputs change left.edit
+outputs finished {}
+editor as left
+${(reverse ? lines.toReversed() : lines).join("\n")}`,
+            [selection(source)],
+          ),
+        );
+      };
+      const self = " per @left: edited";
+      const stop = `ordinary max ${limit} then -> finished!`;
+      const reset = check(self, stop);
+      expect(reset.worstCase).toEqual(known(limit + 1));
+      expect(check(self, "finished!").worstCase).toEqual(known(1));
+      expect(check(self, stop, final).worstCase).toEqual(known(1));
+      expect(check("", stop, final).worstCase).toEqual(known(1));
+      const plain = check("", stop);
+      for (let saved = 0; saved <= cap; saved++)
+        for (let remaining = 0; remaining <= limit; remaining++) {
+          const counts = [
+            { path: [], line: reverse ? 1 : 0, remaining: saved },
+            { path: [], line: reverse ? 0 : 1, remaining },
+          ];
+          expect(success(checkPaths(reset.paths, { counts })).worstCase).toEqual(
+            known(remaining + 1),
+          );
+          expect(success(checkPaths(plain.paths, { counts })).worstCase).toEqual(
+            known(Math.min(saved, remaining + 1)),
+          );
+        }
+    }
+  },
+  checks,
+);
+
+it.prop(
+  "F6 bound retry events respect the independent ending even when a refill alias is shared",
+  { size: count, turns: count, alias: identifier },
+  ({ size, turns, alias }) => {
+    const { paths } = success(
+      inspectScript({
+        name: "job",
+        handle: { path: "/sample/job" },
+        programs: new Map(),
+        actors: new Map([
+          ["left", selection(editor)],
+          [alias, selection(editor)],
+        ]),
+        source: `use @left
+use @${alias}
+outputs finished {}
+@left: edited -> @left.edit { notes: commit } max ${size} per @${alias}: edited then -> ordinary
+@left: edited -> ordinary max ${turns} then -> finished!`,
+      }),
+    );
+    for (const id of [1, 2]) {
+      const bindings = new Map([
+        ["left", actor(1)],
+        [alias, actor(id)],
+      ]);
+      for (let saved = 0; saved <= size; saved++) {
+        const counts = [{ path: [], line: 0, remaining: saved }];
+        expect(success(checkPaths(paths, { counts, bindings })).worstCase).toEqual({
+          _tag: "known",
+          rounds: turns + 1,
+        });
+      }
+    }
+  },
+  checks,
+);
+
+it.prop(
+  "F6 a separate final clock resets both the retry and its sibling ending together",
+  { size: count, turns: count },
+  ({ size, turns }) => {
+    const clock = Program.make("timer", {
+      ...blank,
+      events: { tick: complete.annotate({ final: true }) },
+    });
+    const { paths } = success(
+      inspect(
+        `from . use editor, timer
+outputs finished {}
+editor as left
+timer as clock
+@left: edited -> @left.edit { notes: commit } max ${size} per @clock: tick then -> ordinary
+@left: edited -> ordinary max ${turns} per @clock: tick then -> finished!
+@clock: tick -> ordinary`,
+        [selection(editor), selection(clock)],
+      ),
+    );
+    for (let saved = 0; saved <= size; saved++)
+      for (let remaining = 0; remaining <= turns; remaining++) {
+        const counts = [saved, remaining].map((n, line) => ({ path: [], line, remaining: n }));
+        // Use the clock after the last surviving edit. The terminal
+        // send counts only in the final interval.
+        const rounds = Math.min(saved, remaining) + Math.min(size, turns + 1);
+        expect(success(checkPaths(paths, { counts })).worstCase).toEqual({ _tag: "known", rounds });
+      }
+  },
+  checks,
+);
