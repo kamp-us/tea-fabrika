@@ -10,7 +10,8 @@
  * goes to GitHub. `fetch` follows no redirect itself: the client follows each by hand, and drops the token, `proxy-authorization`
  * and `cookie` for good once a hop leaves the address's origin, so a token never reaches another host. The token is in no URL, no
  * span, no log line and no error. The client waits out a rate limit using {@link GitHub.RateLimited}'s `wait` contract and
- * resends through the login only within `github.longest-wait`. A query list goes out as its
+ * resends through the login only within `github.longest-wait`. The device flow's two requests go to `github.web-url`, with no
+ * login's token, follow no redirect, and wait out a rate limit the same way. A query list goes out as its
  * key with `[]` after it, once per item (`exclude[]=a&exclude[]=b`), as GitHub's description writes it; an empty list sends nothing.
  *
  * The Layer remembers up to `github.remembered-answers` REST GET answers that carry an ETag, each under the path and query sent,
@@ -29,6 +30,7 @@ import {
 } from "effect/http";
 
 import * as GitHub from "./GitHub.ts";
+import * as device from "./internal/device.ts";
 import * as limit from "./internal/limit.ts";
 import { type Failure, logIn, type Sent } from "./internal/login.ts";
 import * as remembered from "./internal/remembered.ts";
@@ -210,6 +212,42 @@ export const layer = <L extends Login.Login>(options: {
         );
       });
 
+      // The device flow's two requests go to the web host, beside the login and never through it, so no login's token is
+      // added. They go on a transport that follows no redirect: a device code is never sent on to another host.
+      const web = http.pipe(
+        HttpClient.mapRequest(HttpClientRequest.prependUrl(options.settings.webUrl)),
+      );
+
+      const sendDevice = Effect.fnUntraced(function* (request: GitHub.DeviceFlowRequest) {
+        const operation = device.routeOf(request);
+        const built = HttpClientRequest.post(device.pathOf(request), {
+          headers: { accept: "application/json", "user-agent": USER_AGENT },
+        }).pipe(HttpClientRequest.bodyText(JSON.stringify(device.bodyOf(request)), JSON_UTF8));
+
+        // As for `send`: the error under the client's own, and a POST that left may have been carried out.
+        const unavailable = (error: HttpClientError.HttpClientError) =>
+          new GitHub.GitHubError({
+            operation,
+            reason: new GitHub.Unavailable({
+              mayHaveApplied: wire.mayHaveApplied(
+                "POST",
+                !Predicate.isTagged(error.reason, "EncodeError") &&
+                  !Predicate.isTagged(error.reason, "InvalidUrlError"),
+              ),
+              cause: error.reason.cause ?? error.reason._tag,
+            }),
+          });
+
+        const response = yield* exchange(web.execute(built)).pipe(Effect.mapError(unavailable));
+        const body = yield* response.text.pipe(Effect.mapError(unavailable));
+
+        return yield* limit.pass(operation, {
+          status: response.status,
+          headers: response.headers,
+          body,
+        });
+      });
+
       const service = yield* logIn(options.login, {
         send,
         sendGraphQL: send,
@@ -222,6 +260,8 @@ export const layer = <L extends Login.Login>(options: {
       const { sendGraphQL } = service;
       return {
         ...service,
+        sendDeviceFlow: (request) =>
+          limit.sending(sendDevice(request), longest, device.deadlineOf(request)),
         send: (request) =>
           limit.sending(service.send(request), request.singleAttempt ? Duration.zero : longest),
         ...(sendGraphQL === undefined
