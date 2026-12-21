@@ -142,13 +142,18 @@ const admit = (tx: Transaction, { b, claim }: Run) =>
     return Result.isSuccess(proof) ? Option.some(Option.isSome(claimed)) : Option.none();
   });
 
+/** Text that reads back as it was asked. Git stores another character for a lone surrogate, half of one. */
+const isKept = Schema.is(
+  HostCommit.Message.check(Schema.isPattern(/^\P{Cs}*$/u, { title: "no lone surrogate" })),
+);
+
 /** The asked commits as Git's own edits, or the reason Git cannot hold one of them. */
 const chainOf = (ask: Ask, head: CommitId | null) =>
   Effect.fromResult(
     Result.all(
       ask.commits.map(({ message, edits }) =>
         Result.gen(function* () {
-          if (!Schema.is(HostCommit.Message)(message))
+          if (!isKept(message))
             return yield* Result.fail(refuse("host", head, { _tag: "BadMessage" }));
           const changes = new Map<Path, Uint8Array | "absent">();
           for (const edit of edits) {
@@ -235,8 +240,7 @@ const accept = Effect.fnUntraced(function* (run: Run) {
     if (changes.length && !(goesOn && askedChange(changes, ask)?.newest === start))
       return yield* refuse("exists", head);
     // The title is compared after a read, so it must come back as it was asked.
-    if (!Schema.is(HostCommit.Message)(ask.title))
-      return yield* refuse("host", head, { _tag: "BadTitle" });
+    if (!isKept(ask.title)) return yield* refuse("host", head, { _tag: "BadTitle" });
   } else {
     const change = yield* asking(readChange(b, ask.change));
     if (!isLive(yield* ourChange(b, ask.change, change, start)))
