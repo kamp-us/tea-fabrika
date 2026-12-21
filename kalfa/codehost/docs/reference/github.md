@@ -11,13 +11,16 @@ It needs `@kalfa/github`, an optional peer. No route, Schema or error of the cli
 
 ## Exports
 
-| Export                            | Is                                                                                                                                                                                |
-| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `layer(settings)`                 | `Layer<CodeHost \| CommitWriter \| CommentWriter \| OpenWriter \| CloseWriter \| CloseNoteWriter \| PostCheckWriter, never, GitHub>`, sent with the `GitHub` service's own login. |
-| `grants(grantSettings, options?)` | `Layer<AccessGrants, never, GitHub>`, over a `GitHub` service logged in as the App.                                                                                               |
-| `granted(grant, settings)`        | The same services as `layer`, sent with one grant's secret.                                                                                                                       |
-| `branchDeletion(grant)`           | `Layer<DeleteBranchWriter, never, GitHub>` with a push grant for the repository.                                                                                                  |
-| `repositoryVariables(grant)`      | `Layer<RepositoryVariables, never, GitHub>`, sent with one grant's secret.                                                                                                        |
+| Export                               | Is                                                                                                                                                                                |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `layer(settings, options?)`          | `Layer<CodeHost \| CommitWriter \| CommentWriter \| OpenWriter \| CloseWriter \| CloseNoteWriter \| PostCheckWriter, never, GitHub>`, sent with the `GitHub` service's own login. |
+| `grants(grantSettings, options?)`    | `Layer<AccessGrants, never, GitHub>`, over a `GitHub` service logged in as the App.                                                                                               |
+| `granted(grant, settings, options?)` | The same services as `layer`, sent with one grant's secret.                                                                                                                       |
+| `Options`                            | `{ deliveries?: Stream<Delivery> }`: webhook deliveries the app already checked. See [Watches](#watches).                                                                         |
+| `events`                             | The six webhook events a watch wakes on, to hand `Webhook.verify`.                                                                                                                |
+| `Delivery`                           | What `Webhook.verify(secret, delivery, events)` gives: `{ id, _tag, payload }`.                                                                                                   |
+| `branchDeletion(grant)`              | `Layer<DeleteBranchWriter, never, GitHub>` with a push grant for the repository.                                                                                                  |
+| `repositoryVariables(grant)`         | `Layer<RepositoryVariables, never, GitHub>`, sent with one grant's secret.                                                                                                        |
 
 `layer` works with any login: a person's token, an App's installation, or `@kalfa/github/test`'s fake.
 
@@ -89,7 +92,36 @@ A lost reply after send, a server error that may have applied, another success s
 is `@kalfa/github`'s setting `github.poll-interval`, 30 seconds unless set. Each read is the same as `get`'s, with the
 same requests and the same failures. Through `granted`, each read is checked against the grant first, so a grant that
 runs out during a watch fails the next read `HostRefused` `expired` and sends nothing. A watch with a list of pages sends
-every page on each read. No webhook and no conditional request is used yet.
+every page on each read.
+
+On the live client a repeat of a remembered answer is a conditional request: `@kalfa/github`'s live layer sends the REST
+`GET` with the ETag it last got and turns GitHub's `304` into the answer it remembered. Such a repeat that finds nothing
+changed costs no primary rate limit. Not every repeat is conditional:
+
+- Under `Login.Injected`, a call that brings no token of its own is never remembered. That is every read of `layer` over
+  that login; a read through `granted` brings the grant's token.
+- An answer dropped past `github.remembered-answers` is asked for in full again.
+- The closing read's GraphQL is a `POST` and is never remembered.
+
+See [Remembered answers](../../../github/docs/reference/live.md#remembered-answers) for what is kept.
+
+With `options.deliveries`, a webhook delivery that touches what a watch reads makes it read at once, and the wait starts
+again after that read. The interval stays underneath, so a delivery GitHub never sent is caught by the next poll. A
+delivery only wakes a read: the answer is always the read's, through the same grant check. Many deliveries before a
+read are one read, and nothing is read while the caller does not pull.
+
+| Event                 | Wakes                                                                                        |
+| --------------------- | -------------------------------------------------------------------------------------------- |
+| `pull_request`        | `changeRequest` of that number; every `changeRequests` and `closingIssues` of the repository |
+| `pull_request_review` | `reviews` of that number                                                                     |
+| `check_run`           | `checks` of that repository and `check_run.head_sha`                                         |
+| `status`              | `checks` of that repository and `sha`                                                        |
+| `repository`          | every read of the repository                                                                 |
+| `repository_ruleset`  | nothing yet: no read of ref rules exists                                                     |
+
+The repository is matched by `repository.full_name` as exact text, as Code hosting's paths are. A delivery whose name
+differs only in letter case wakes nothing, and after a rename only reads of the new name are woken; the poll still
+brings both. No delivery's id or payload goes in a span.
 
 ## Host settings
 

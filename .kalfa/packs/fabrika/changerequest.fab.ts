@@ -1,0 +1,348 @@
+// The change request writer: one lasting process per change request, and the only one that may move its branch. It saves the change,
+// its patch sets, the commit the next write must build on, and at most one publish in flight. A request it can refuse by itself never
+// reaches the host.
+//
+// The first half is the rules: what the writer saves, and how one message changes it. `step` does its outside work only through the
+// ports it is given, so the shell below hands it the real publish and events, and a law hands it recording ones. The pack imports
+// only `@kalfa/program`, so both halves live in this one entry.
+import { Program, State, Tool } from "@kalfa/program";
+
+const { Schema } = Program;
+const Positive = Program.PositiveInt;
+const Words = Program.NonBlankString;
+const Commit = Schema.NonEmptyString.annotate({ identifier: "commit" });
+
+/** One file changed by a commit. */
+const Edit = Schema.TaggedUnion({
+  write: {
+    path: Words,
+    base64: Schema.String.check(Schema.isBase64()),
+    /** Present only when plain bytes cannot carry the edit. Such an edit is always refused. */
+    needs: Schema.optionalKey(Schema.Literals(["executable", "symlink"])),
+  },
+  remove: { path: Words },
+});
+const NewCommit = Schema.Struct({ message: Words, edits: Schema.NonEmptyArray(Edit) });
+type NewCommit = typeof NewCommit.Type;
+
+/** Who asked, as the asker names itself. The request's own id is never sent: it is the message's delivery id. */
+const from = { job: Words, turn: Words };
+
+/** Opens the change request. With no commits it only opens it, on the commit an earlier try left the branch at. */
+const Propose = Schema.Struct({
+  ...from,
+  base: Commit,
+  title: Words,
+  description: Schema.String,
+  commits: Schema.Array(NewCommit),
+});
+
+/** Adds commits to the open change request, on top of `parent`. */
+const Push = Schema.Struct({
+  ...from,
+  parent: Commit,
+  commits: Schema.NonEmptyArray(NewCommit),
+});
+
+/** The request a publish carries, in the shape it was sent in. */
+const Message = Schema.TaggedUnion({ propose: { data: Propose }, push: { data: Push } });
+export type Message = typeof Message.Type;
+
+/** Why a request was refused. */
+const Why = Schema.Literals([
+  /** An edit needs an executable bit or a symlink. */
+  "mode",
+  /** One commit names a path twice. */
+  "repeated",
+  /** A `propose` on a change request that is there already. */
+  "exists",
+  /** A `push` before there is a change request. */
+  "none",
+  /** Another publish is in flight. */
+  "busy",
+  /** The request builds on another commit than the branch's own. */
+  "stale",
+  /** The branch moved, and nobody has answered that yet. */
+  "moved",
+  /** Nothing to publish. */
+  "empty",
+  "path",
+  "denied",
+  "host",
+]);
+export type Why = typeof Why.Type;
+
+const asker = { ...from, request: Program.DeliveryId };
+
+/** What a push receipt proves: one patch set, for one job, request and turn. */
+const PushReceipt = Schema.Struct({
+  repository: Words,
+  change: Positive,
+  patchSet: Positive,
+  commit: Commit,
+  ...asker,
+});
+export type PushReceipt = typeof PushReceipt.Type;
+
+const Moved = Schema.Struct({
+  ...asker,
+  expected: Schema.NullOr(Commit),
+  found: Schema.NullOr(Commit),
+});
+const events = {
+  pushed: Schema.Struct({ ...PushReceipt.fields, account: Words }),
+  /** `head` is the last commit this writer knows it put on the branch. After a move the branch is at another one. */
+  refused: Schema.Struct({ ...asker, why: Why, head: Schema.NullOr(Commit) }),
+  moved: Moved,
+};
+const Event = Schema.TaggedUnion({
+  pushed: events.pushed.fields,
+  refused: events.refused.fields,
+  moved: events.moved.fields,
+});
+export type Event = typeof Event.Type;
+
+/** Whether a `pushed` event is the receipt for this one request: every field of the receipt must agree. */
+export const isReceiptFor: (event: typeof events.pushed.Type, want: PushReceipt) => boolean =
+  Schema.toEquivalence(PushReceipt);
+
+const Writer = Schema.Struct({
+  change: Schema.NullOr(Positive),
+  /** The commit the next write must build on: the last one this writer knows it put on the branch. */
+  head: Schema.NullOr(Commit),
+  patchSets: Schema.Array(
+    Schema.Struct({ patchSet: Positive, commit: Commit, parent: Commit, ...asker }),
+  ),
+  /** The publish in flight. It stays until its own answer comes. */
+  unsettled: Schema.NullOr(Schema.Struct({ ...asker, parent: Commit })),
+  /** The move that stopped this writer, with the exact commit found. */
+  moved: Schema.NullOr(Moved),
+});
+export type Writer = typeof Writer.Type;
+
+/** The writer before its first request. */
+export const empty: Writer = {
+  change: null,
+  head: null,
+  patchSets: [],
+  unsettled: null,
+  moved: null,
+};
+
+const args = { repository: Words, branch: Words, target: Words };
+const Args = Schema.Struct(args);
+export type Args = typeof Args.Type;
+
+/** One accepted request, handed to the host whole. */
+const Ask = Schema.Struct({
+  args: Args,
+  id: Program.DeliveryId,
+  change: Schema.NullOr(Positive),
+  message: Message,
+});
+export type Ask = typeof Ask.Type;
+
+/** How a publish ended. `head` is the last commit the host confirmed on the branch, or null when this publish confirmed none. */
+const Answer = Schema.TaggedUnion({
+  pushed: { change: Positive, patchSet: Positive, commit: Commit, account: Words },
+  refused: { why: Why, head: Schema.NullOr(Commit) },
+  moved: {
+    expected: Schema.NullOr(Commit),
+    found: Schema.NullOr(Commit),
+    head: Schema.NullOr(Commit),
+  },
+});
+export type Answer = typeof Answer.Type;
+
+type DeliveryId = typeof Program.DeliveryId.Type;
+
+/** One thing that happened to the writer: a request arrived, or the answer to a request did. */
+export type Msg =
+  | { readonly _tag: "Asked"; readonly request: DeliveryId; readonly message: Message }
+  | { readonly _tag: "Answered"; readonly request: DeliveryId; readonly answer: Answer };
+
+/** What `step` may do outside: the shell gives the real ones, a law gives recording ones. */
+export interface Ports<R> {
+  readonly publish: (ask: Ask) => Program.Effect<void, never, R>;
+  readonly emit: (event: Event) => Program.Effect<void, never, R>;
+}
+
+const needsMode = ({ edits }: NewCommit) =>
+  edits.some((edit) => Edit.guards.write(edit) && edit.needs !== undefined);
+
+const repeatsPath = ({ edits }: NewCommit) =>
+  new Set(edits.map((edit) => edit.path)).size < edits.length;
+
+/** The commit a request builds on. */
+const parentOf = (message: Message) =>
+  Message.match(message, { propose: ({ data }) => data.base, push: ({ data }) => data.parent });
+
+/** Why this writer refuses a request by itself, or nothing when the host may have it. */
+const refusal = (writer: Writer, message: Message): Why | undefined => {
+  const commits: ReadonlyArray<NewCommit> = message.data.commits;
+  if (commits.some(needsMode)) return "mode";
+  if (commits.some(repeatsPath)) return "repeated";
+  const proposing = Message.guards.propose(message);
+  if (proposing && writer.change !== null) return "exists";
+  if (!proposing && writer.change === null) return "none";
+  if (writer.unsettled !== null) return "busy";
+  if (writer.moved !== null) return "moved";
+  if (writer.head === null) return commits.length === 0 ? "empty" : undefined;
+  return parentOf(message) === writer.head ? undefined : "stale";
+};
+
+const asked = <R>(
+  ports: Ports<R>,
+  args: Args,
+  writer: Writer,
+  { request, message }: Extract<Msg, { _tag: "Asked" }>,
+) =>
+  Program.gen(function* () {
+    const { job, turn } = message.data;
+    const why = refusal(writer, message);
+    if (why !== undefined) {
+      yield* ports.emit({ _tag: "refused", job, turn, request, why, head: writer.head });
+      return writer;
+    }
+    yield* ports.publish({ args, id: request, change: writer.change, message });
+    return { ...writer, unsettled: { job, turn, request, parent: parentOf(message) } };
+  });
+
+const answered = <R>(
+  ports: Ports<R>,
+  { repository }: Args,
+  writer: Writer,
+  { request, answer }: Extract<Msg, { _tag: "Answered" }>,
+): Program.Effect<Writer, never, R> =>
+  Program.gen(function* () {
+    const { unsettled } = writer;
+    if (unsettled?.request !== request) return writer;
+    const { parent, ...asker } = unsettled;
+    const settled = { ...writer, unsettled: null };
+    return yield* Answer.match(answer, {
+      pushed: ({ change, patchSet, commit, account }) =>
+        Program.gen(function* () {
+          yield* ports.emit({
+            _tag: "pushed",
+            repository,
+            change,
+            patchSet,
+            commit,
+            ...asker,
+            account,
+          });
+          const patchSets = [...writer.patchSets, { patchSet, commit, parent, ...asker }];
+          return { ...settled, change, head: commit, patchSets };
+        }),
+      refused: ({ why, head: confirmed }) =>
+        Program.gen(function* () {
+          const head = confirmed ?? writer.head;
+          yield* ports.emit({ _tag: "refused", ...asker, why, head });
+          return { ...settled, head };
+        }),
+      moved: ({ expected, found, head: confirmed }) =>
+        Program.gen(function* () {
+          const moved = { ...asker, expected, found };
+          yield* ports.emit({ _tag: "moved", ...moved });
+          return { ...settled, head: confirmed ?? writer.head, moved };
+        }),
+    });
+  });
+
+/** One message, applied to the saved writer: the new writer, after the outside work the rules ask. */
+export const step = <R>(
+  ports: Ports<R>,
+  args: Args,
+  writer: Writer,
+  msg: Msg,
+): Program.Effect<Writer, never, R> => {
+  switch (msg._tag) {
+    case "Asked":
+      return asked(ports, args, writer, msg);
+    case "Answered":
+      return answered(ports, args, writer, msg);
+  }
+};
+
+// ---- the shell: the declared program, which runs `step` on its saved state with the real ports
+
+const Settled = Schema.Struct({ request: Program.DeliveryId, answer: Answer });
+
+/** One publish, handed to the host. Its answer comes back later as `@published`, naming the request it is for. */
+export const published: Tool.Deferred<
+  "changerequest.publish",
+  typeof Ask,
+  typeof Settled,
+  typeof Schema.Never,
+  Publish
+> = Tool.deferred("changerequest.publish", {
+  parameters: Ask,
+  success: Settled,
+  execute: (input, _key, token) =>
+    Program.gen(function* () {
+      yield* (yield* Publish).call({ ...input, token });
+    }),
+});
+
+export const publish = {
+  role: "codehost",
+  path: [],
+  operation: "publish",
+  version: "1",
+  input: Schema.Struct({ ...Ask.fields, token: published.token }),
+  answer: Schema.Void,
+  events: {},
+} as const;
+export class Publish extends Program.Service<Publish, Program.Provider<typeof publish>>()(
+  "@kalfa/fabrika/changerequest/Publish",
+) {}
+
+export const declaration = Program.make("changerequest", {
+  args,
+  inputs: {
+    propose: Propose.annotate({ actions: ["propose"] }),
+    push: Push.annotate({ actions: ["push"] }),
+    "@published": published.answer.annotate({ actions: [] }),
+  },
+  events,
+  outputs: Writer.fields,
+  startup: { actions: [] },
+  needs: [{ service: Publish, contract: publish }],
+});
+
+const Saved = State.make("writer", { schema: Writer, defaultValue: () => empty });
+
+const ports: Ports<Program.Step | Publish | Program.Listed<typeof published.answer.Type>> = {
+  publish: published,
+  emit: (event) =>
+    Event.match(event, {
+      pushed: ({ _tag, ...body }) => Program.emit(declaration, "pushed", body),
+      refused: ({ _tag, ...body }) => Program.emit(declaration, "refused", body),
+      moved: ({ _tag, ...body }) => Program.emit(declaration, "moved", body),
+    }),
+};
+
+const run = (args: Args, msg: Msg) =>
+  Program.gen(function* () {
+    yield* Saved.set(yield* step(ports, args, yield* Saved, msg));
+  });
+
+const ask = (args: Args, message: Message) =>
+  Program.gen(function* () {
+    yield* run(args, { _tag: "Asked", request: (yield* Program.Step).id, message });
+  });
+
+export const implementation = Program.implement(declaration, {
+  inputs: {
+    propose: (data, { args }) => ask(args, { _tag: "propose", data }),
+    push: (data, { args }) => ask(args, { _tag: "push", data }),
+    "@published": ({ result }, { args }) =>
+      Program.gen(function* () {
+        if (result._tag === "success") yield* run(args, { _tag: "Answered", ...result.value });
+      }),
+  },
+  outputs: () =>
+    Program.gen(function* () {
+      return yield* Saved;
+    }),
+});
