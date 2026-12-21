@@ -1,6 +1,9 @@
 import { expect, it } from "@effect/vitest";
+import * as drop from "@kalfa/fabrika/tickets/drop_criterion";
 import * as file from "@kalfa/fabrika/tickets/file_ticket";
 import * as read from "@kalfa/fabrika/tickets/read_ticket";
+import * as meet from "@kalfa/fabrika/tickets/record_evidence";
+import * as reopen from "@kalfa/fabrika/tickets/reopen_criterion";
 import { RemoteLedger, Revision } from "@kalfa/ledger";
 import * as Memory from "@kalfa/ledger/memory";
 import { Program } from "@kalfa/program";
@@ -104,4 +107,108 @@ it.effect.prop(
       }
     }),
   { arbitrary: { runs: runsFor({ fast: 3, full: 15 }) } },
+);
+
+it.effect.prop(
+  "C1 each delivered criterion decision emits its ending once and failures stay private",
+  { id: Program.DeliveryId, text: Schema.String },
+  ({ id, text }) =>
+    Effect.gen(function* () {
+      const target = { ticket: 1, criterion: 1, opening: 1 };
+      const args = { ...target, reason: "reason " + text };
+      const subject = { ...target, project: "sample", version: 1 };
+      const evidence = {
+        ...subject,
+        source: "provider",
+        kind: "merge",
+        reference: "change" + text,
+      };
+      const delivery = { id, metadata: { stamp: text } };
+      const record = Program.deliver({ _tag: "record", data: { evidence } } as const, delivery);
+      const wake = Program.deliver({ _tag: "@wake", data: {} } as const, delivery);
+      const runRecord = (answer: typeof meet.record.answer.Type) =>
+        runWithJournal(
+          "record_evidence",
+          Stream.make(record, record).pipe(
+            Result.getOrThrow(
+              Program.bind({ declaration: meet.declaration, implementation: meet.implementation }),
+            )(target),
+            Stream.runCollect,
+            Effect.provideService(meet.RecordEvidence, {
+              contract: meet.record,
+              call: () => Effect.succeed(answer),
+            }),
+          ),
+        );
+      const runDrop = (answer: typeof drop.drop.answer.Type) =>
+        runWithJournal(
+          "drop_criterion",
+          Stream.make(wake, wake).pipe(
+            Result.getOrThrow(
+              Program.bind({ declaration: drop.declaration, implementation: drop.implementation }),
+            )(args),
+            Stream.runCollect,
+            Effect.provideService(drop.DropCriterion, {
+              contract: drop.drop,
+              call: () => Effect.succeed(answer),
+            }),
+          ),
+        );
+      const runReopen = (answer: typeof reopen.reopen.answer.Type) =>
+        runWithJournal(
+          "reopen_criterion",
+          Stream.make(wake, wake).pipe(
+            Result.getOrThrow(
+              Program.bind({
+                declaration: reopen.declaration,
+                implementation: reopen.implementation,
+              }),
+            )(args),
+            Stream.runCollect,
+            Effect.provideService(reopen.ReopenCriterion, {
+              contract: reopen.reopen,
+              call: () => Effect.succeed(answer),
+            }),
+          ),
+        );
+      const rejected = { _tag: "rejected", why: "why" + text } as const;
+      for (const answer of [
+        {
+          _tag: "remaining",
+          remaining: {
+            ticket: 1,
+            revision: 2,
+            criteria: [
+              { id: 2, version: 1, opening: 1, words: "other", state: "open", evidence: [] },
+            ],
+          },
+        },
+        {
+          _tag: "closed",
+          close: { ...subject, revision: 2, criteria: [{ _tag: "met", ...subject, evidence }] },
+        },
+        rejected,
+      ] as const) {
+        const { _tag: name, ...data } = answer;
+        const expected = { outputs: [{ answer }], events: [{ _tag: "ending", name, data }] };
+        expect(yield* runRecord(answer)).toEqual(expected);
+        expect(yield* runDrop(answer)).toEqual(expected);
+      }
+      for (const answer of [
+        { _tag: "reopened", ticket: 1, revision: 2, opening: 2 },
+        rejected,
+      ] as const) {
+        const { _tag: name, ...data } = answer;
+        expect(yield* runReopen(answer)).toEqual({
+          outputs: [{ answer }],
+          events: [{ _tag: "ending", name, data }],
+        });
+      }
+      for (const reason of ["invalid", "denied", "unavailable"] as const) {
+        const failed = { _tag: "failed", reason } as const;
+        for (const run of [runRecord, runDrop, runReopen])
+          expect(yield* run(failed)).toEqual({ outputs: [], events: [] });
+      }
+    }),
+  { arbitrary: { runs: runsFor({ fast: 3, full: 10 }) } },
 );
