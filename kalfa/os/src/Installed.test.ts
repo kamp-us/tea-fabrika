@@ -1,6 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import { Effect, Result } from "effect";
 
+import os from "../package.json" with { type: "json" };
 import { reader } from "./build-cache.ts";
 import { depth, number } from "./build.test-support.ts";
 import { failure } from "./BuildError.ts";
@@ -10,6 +11,12 @@ const set = (n: number) => ({
   interpreter: version(n),
   runner: version(n + 1),
   startup: version(n + 2),
+});
+
+const entries = ({ interpreter, runner, startup }: ReturnType<typeof set>) => ({
+  "InterpreterBuild.ts": interpreter,
+  "RunnerBuild.ts": runner,
+  "StartupBuild.ts": startup,
 });
 
 const host = (sample: number) => {
@@ -29,7 +36,7 @@ const host = (sample: number) => {
     derive: Effect.gen(function* () {
       yield* Effect.yieldNow;
       state.builds++;
-      return { versions, files };
+      return { versions, files, entries: entries(versions) };
     }),
   };
   return { versions, files, state, source };
@@ -87,7 +94,11 @@ it.effect.prop(
       expect(
         yield* reader({
           ...source,
-          derive: Effect.as(source.derive, { versions: next, files: ["new.ts"] }),
+          derive: Effect.as(source.derive, {
+            versions: next,
+            files: ["new.ts"],
+            entries: entries(next),
+          }),
         }),
       ).toEqual(next);
     }),
@@ -124,3 +135,28 @@ it.effect.prop(
     }),
   depth,
 );
+
+it.effect.prop(
+  "The host refuses versions assigned to the wrong entries",
+  { sample: number },
+  ({ sample }) =>
+    Effect.gen(function* () {
+      const { source, versions, state, files } = host(sample);
+      for (const changed of [
+        { ...versions, runner: versions.startup, startup: versions.runner },
+        { ...versions, interpreter: versions.runner, runner: versions.interpreter },
+        { ...versions, interpreter: versions.startup, startup: versions.interpreter },
+      ]) {
+        const derive = Effect.succeed({ versions: changed, files, entries: entries(versions) });
+        expect(Result.isFailure(yield* Effect.result(reader({ ...source, derive })))).toBe(true);
+        expect(state.saved).toBeUndefined();
+      }
+    }),
+  depth,
+);
+
+it("type: every packed API keeps the workspace types", () => {
+  for (const name of [".", "./node", "./startup", "./version", "./build"] as const) {
+    expect(os.publishConfig.exports[name]).toMatchObject({ types: os.exports[name] });
+  }
+});

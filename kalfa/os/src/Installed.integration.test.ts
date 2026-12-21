@@ -1,6 +1,10 @@
-import { expect, it } from "@effect/vitest";
-import { Effect } from "effect";
+import { createRequire } from "node:module";
+import { join } from "node:path";
 
+import { expect, it } from "@effect/vitest";
+import { Effect, Result } from "effect";
+
+import { externalInputs, matches } from "./build-external.ts";
 import { snapshot } from "./build-snapshot.ts";
 import { checkout, depth, number, packageJson, services, word } from "./build.test-support.ts";
 
@@ -34,11 +38,64 @@ it.effect.prop(
       yield* fs.symlink(file("two"), link);
       expect(read()).not.toBe(beforeLink);
       const linked = read();
-      yield* write("src/node_modules/pkg/package.json", packageJson("pkg", "1.0.0"));
+      yield* fs.makeDirectory(file("src/node_modules/pkg"), { recursive: true });
       expect(read()).not.toBe(linked);
+      const empty = read();
+      yield* write("src/node_modules/pkg/index.js", "export const b = 3;");
+      expect(read()).not.toBe(empty);
+      const shadow = read();
+      yield* write("src/node_modules/pkg/package.json", packageJson("pkg", "1.0.0"));
+      expect(read()).not.toBe(shadow);
       const nearer = read();
       yield* write("src/package.json", packageJson(name, "1.0.0"));
       expect(read()).not.toBe(nearer);
+    }).pipe(Effect.provide(services), Effect.scoped),
+  depth,
+);
+
+it.effect("scenario: importing the interpreter before the OS still pins the loaded source", () =>
+  Effect.gen(function* () {
+    const { fs, file, write } = yield* checkout("preload");
+    const root = join(import.meta.dirname, "..");
+    const host = (name: string) => file("kalfa", "os", name);
+    yield* fs.copy(import.meta.dirname, host("src"));
+    yield* fs.copyFile(join(root, "package.json"), host("package.json"));
+    yield* fs.symlink(join(root, "node_modules"), host("node_modules"));
+    yield* write("pnpm-workspace.yaml", "");
+    yield* write("pnpm-lock.yaml", "");
+    // Only the order of native imports is real here. Keep the slow compiler out of this race.
+    yield* write(
+      "kalfa/os/src/build-installed.ts",
+      `
+      import { Effect } from "effect";
+      const versions = { interpreter:"1".repeat(64), runner:"2".repeat(64), startup:"3".repeat(64) };
+      const entries = {"InterpreterBuild.ts": versions.interpreter, "RunnerBuild.ts": versions.runner, "StartupBuild.ts": versions.startup};
+      export const derive = Effect.succeed({versions,entries,files:[import.meta.dirname+"/ScriptRunner.ts"]});
+    `,
+    );
+    const load = createRequire(host("package.json"));
+    load("./src/InterpreterBuild.ts");
+    const runner = host("src/ScriptRunner.ts");
+    yield* fs.writeFileString(runner, (yield* fs.readFileString(runner)) + "\n");
+    const { installed }: typeof import("./Installed.ts") = load("./src/Installed.ts");
+    expect(Result.isFailure(yield* Effect.result(installed))).toBe(true);
+  }).pipe(Effect.provide(services), Effect.scoped),
+);
+
+it.effect.prop(
+  "A packed host refuses changed external package bytes",
+  { sample: number, name: word },
+  ({ sample, name }) =>
+    Effect.gen(function* () {
+      const { file, write } = yield* checkout(name);
+      const main = "node_modules/dep/index.js";
+      yield* write("package.json", packageJson(name, "1.0.0", { dependencies: { dep: "1.0.0" } }));
+      yield* write("node_modules/dep/package.json", packageJson("dep", "1.0.0"));
+      yield* write(main, "export const x = " + sample);
+      const proof = externalInputs(file(), [file(main)]);
+      expect(matches(file(), proof)).toBe(true);
+      yield* write(main, "export const x = " + (sample + 1));
+      expect(matches(file(), proof)).toBe(false);
     }).pipe(Effect.provide(services), Effect.scoped),
   depth,
 );
