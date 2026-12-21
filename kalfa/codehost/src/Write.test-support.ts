@@ -150,6 +150,10 @@ class ForgedCommits extends Context.Service<ForgedCommits, unknown>()(
   "@kalfa/codehost/CommitWriter",
 ) {}
 
+class ForgedDeletions extends Context.Service<ForgedDeletions, unknown>()(
+  "@kalfa/codehost/DeleteBranchWriter",
+) {}
+
 /** The same, under the key of the comment writer. */
 class ForgedComments extends Context.Service<ForgedComments, unknown>()(
   "@kalfa/codehost/CommentWriter",
@@ -162,6 +166,8 @@ const OLD_KEYS = ["@kalfa/codehost/Writer", "@kalfa/codehost/Commits", "@kalfa/c
 interface Forged {
   readonly commits: Option.Option<unknown>;
   readonly comments: Option.Option<unknown>;
+  readonly deletions: Option.Option<unknown>;
+  readonly ownDeletions: Option.Option<unknown>;
   readonly ownCommits: Option.Option<unknown>;
   readonly ownComments: Option.Option<unknown>;
   /** Each old key that still holds a value. */
@@ -176,13 +182,15 @@ export const contextKeys: Effect.Effect<ReadonlySet<string>> = Effect.map(
   (context) => new Set(context.mapUnsafe.keys()),
 );
 
-/** What a forger finds: by the two writers' key strings, by the old keys, and with no key, every value the layer added. */
+/** What a forger finds: by the writers' key strings, by the old keys, and with no key, every value the layer added. */
 export const forge = (before: ReadonlySet<string>): Effect.Effect<Forged> =>
   Effect.gen(function* () {
     const context = yield* Effect.context<never>();
 
     return {
       commits: yield* Effect.serviceOption(ForgedCommits),
+      deletions: yield* Effect.serviceOption(ForgedDeletions),
+      ownDeletions: yield* Effect.serviceOption(CodeHost.DeleteBranchWriter),
       comments: yield* Effect.serviceOption(ForgedComments),
       ownCommits: yield* Effect.serviceOption(CodeHost.CommitWriter),
       ownComments: yield* Effect.serviceOption(CodeHost.CommentWriter),

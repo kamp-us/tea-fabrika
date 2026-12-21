@@ -1,0 +1,242 @@
+import { DatabaseSync } from "node:sqlite";
+
+import { Agents } from "@kalfa/agents";
+import { Build, Settings } from "@kalfa/ci";
+import {
+  Change,
+  HumanId,
+  Membership,
+  ProjectId,
+  Sender,
+  Sheet,
+  Signed,
+  SignIn,
+} from "@kalfa/identity";
+import * as Identity from "@kalfa/identity/ledger";
+import { EntryId, Ledger, LedgerMiddleware, RemoteLedger, Revision } from "@kalfa/ledger";
+import * as Sqlite from "@kalfa/ledger/sqlite";
+import { SendDoor, Tree, treeAdmissions } from "@kalfa/os";
+import * as Node from "@kalfa/os/node";
+import { Process, Program } from "@kalfa/program";
+import { ProcessLedger } from "@kalfa/program/ledger";
+import { Context, Duration, Effect, Layer, Option, Result, Schema, Stream } from "effect";
+
+import { installCI } from "./CI.ts";
+import type { buildPacks } from "./Packs.ts";
+
+export const jobs = [Build.JobName.make("lint"), Build.JobName.make("tests")] as const;
+const values = {
+  classes: [Build.PriorityClass.make("normal")],
+  slots: Settings.SlotCount.make(4),
+  jobs: jobs.map((name) => ({ name, counts: true })),
+  conflicts: Settings.ConflictLimit.make(3),
+};
+const project = ProjectId.make("trial");
+const place = Process.Place.make("local");
+const computer = Node.Computer.cases.project.make({ project, place });
+const repository = Build.Repository.make("sample");
+const key = Effect.fnUntraced(function* (name: string) {
+  const label = Sheet.Label.make(name);
+  const sheet = yield* Sheet.make(label);
+  return Result.getOrThrow(Sheet.signer(sheet.words, label));
+});
+export const database = (file: string) =>
+  Effect.acquireRelease(
+    Effect.sync(() => new DatabaseSync(file, { timeout: 5000 })),
+    (db) => Effect.sync(() => db.close()),
+  );
+
+const read = (ledger: Ledger["Service"], stream: string) =>
+  Stream.runCollect(ledger.read(stream, Revision.make(0)));
+const mounted = Effect.fnUntraced(function* (
+  file: string,
+  pack: Effect.Success<ReturnType<typeof buildPacks>>,
+  initial: boolean,
+) {
+  if (initial) {
+    const device = yield* key("device");
+    const command = yield* key("command");
+    const opener = yield* key("opener");
+    const human = HumanId.make("member");
+    const sender = Sender.cases.command.make({ key: command.key, actsFor: human });
+    yield* Effect.scoped(Node.open({ computer, file, programs: [], senders: [sender] }));
+    const rules = treeAdmissions(project, command.key);
+    const db = Sqlite.fromNodeSqlite(yield* database(file));
+    const ledger = yield* Ledger.pipe(
+      Effect.provide(Sqlite.layer(db, undefined, rules.list).pipe(Layer.provide(rules.layer))),
+    );
+    const members = yield* Membership.make.pipe(
+      Effect.provide(Identity.layer),
+      Effect.provideService(RemoteLedger, ledger),
+    );
+    for (const change of [
+      Change.Created.make({ project, human, device: device.key, sheet: (yield* key("sheet")).key }),
+      Change.Granted.make({ project, key: command.key, kind: "command" }),
+      Change.Granted.make({ project, key: opener.key, kind: "command" }),
+    ])
+      yield* members.submit(yield* Signed.make(change, device));
+    const challenge = SignIn.fromBytes(crypto.getRandomValues(new Uint8Array(32)));
+    const checked = Result.getOrThrow(
+      SignIn.check(
+        Option.getOrThrow(yield* members.view),
+        yield* SignIn.prove(project, challenge, command),
+        challenge,
+      ),
+    );
+    const alternate = Sender.cases.command.make({ key: opener.key, actsFor: human });
+    const stamp = yield* LedgerMiddleware.stamp(Identity.Stamp).pipe(
+      Effect.provide(Identity.stamp),
+      Effect.provideService(Identity.Senders, Effect.succeed([checked])),
+    );
+    yield* ledger.append(
+      "fixture",
+      EntryId.make("opener"),
+      stamp({ type: "opener", body: alternate }),
+    );
+    for (const [index, body] of pack.changes.entries())
+      yield* ledger.append(
+        Tree.stream,
+        EntryId.make("pack" + index),
+        stamp({ type: "changed", body, metadata: { tree: { project, sentAt: 1 } } }),
+      );
+    return { caller: checked, alternate };
+  }
+  const db = Sqlite.fromNodeSqlite(yield* database(file));
+  const ledger = yield* Ledger.pipe(Effect.provide(Sqlite.layer(db)));
+  const row = (yield* read(ledger, Tree.stream))[0]!;
+  const caller = Schema.decodeUnknownSync(Schema.Struct({ senders: Schema.NonEmptyArray(Sender) }))(
+    row.metadata.identity,
+  ).senders[0];
+  const alternate = Schema.decodeUnknownSync(Sender)((yield* read(ledger, "fixture"))[0]!.body);
+  return { caller, alternate };
+}, Effect.scoped);
+
+export const prepare = Effect.fnUntraced(function* (
+  file: string,
+  pack: Effect.Success<ReturnType<typeof buildPacks>>,
+  initial: boolean,
+  poll: Duration.Duration,
+  optional = false,
+) {
+  const { caller, alternate } = yield* mounted(file, pack, initial);
+  const senders = [caller] as const;
+  const tree = Tree.layer({ project, computer: place, senders });
+  const settings: Settings.Values = {
+    ...values,
+    classes: [Build.PriorityClass.make("normal")],
+    jobs: [
+      { name: jobs[0], counts: true },
+      { name: jobs[1], counts: !optional },
+    ],
+  };
+  const selected = yield* Effect.scoped(
+    Effect.gen(function* () {
+      const db = Sqlite.fromNodeSqlite(yield* database(file));
+      return yield* installCI(pack, repository, settings, poll).pipe(
+        Effect.provide(tree.pipe(Layer.provide(Sqlite.layer(db)))),
+      );
+    }),
+  );
+  const { program, version } = selected;
+  const open = Effect.fnUntraced(function* (different = false, hold = false) {
+    let trusted: Node.ProjectHost | undefined;
+    const runner = yield* Node.openWith(
+      {
+        file,
+        computer,
+        programs: [program],
+        versions: new Map([[program, version]]),
+        senders: different ? [alternate] : senders,
+      },
+      (host) => {
+        trusted = host;
+        return Effect.gen(function* () {
+          const services = yield* selected.services(
+            hold
+              ? {
+                  ...host,
+                  bind: (...args) =>
+                    host
+                      .bind(...args)
+                      .pipe(
+                        Effect.map((original) => ({ ...original, answer: () => Effect.never })),
+                      ),
+                }
+              : host,
+          );
+          const agents = yield* Effect.serviceOption(Agents);
+          return Option.isSome(agents) ? Context.add(services, Agents, agents.value) : services;
+        });
+      },
+    );
+    if (!trusted) return yield* Effect.die("installer missing");
+    const ledger = trusted.ledger;
+    const prompt = runner.fabsh({ packs: new Map([["fabrika", pack]]) }).prompt("/public");
+    const events = (target: typeof Target.Type) =>
+      ledger
+        .transaction((tx) => ({
+          events: ProcessLedger.publications(tx, { ...target, program, version }),
+        }))
+        .pipe(
+          Effect.flatMap(({ events }) => events),
+          Effect.map((view) => Option.getOrUndefined(view)?.events ?? []),
+        );
+    // Wait on the actual journal head. Reprojecting an unchanged journal
+    // repeatedly can use the time the recipient needs to publish its answer.
+    const published = Effect.fnUntraced(function* (target: typeof Target.Type, count: number) {
+      const process = yield* read(ledger, ProcessLedger.streamOf(target.name));
+      const started = process
+        .map((row) => row.body)
+        .filter(Schema.is(ProcessLedger.Started))
+        .find((row) => row.id === target.id);
+      if (!started) return yield* Effect.die("missing process journal");
+      const stream = "journal/" + started.journal;
+      for (;;) {
+        const revision = yield* ledger.transaction((tx) => tx.head(stream).revision);
+        const rows = yield* events(target);
+        if (rows.length >= count) return rows;
+        yield* ledger.wait(stream, revision);
+      }
+    });
+    const at = (stream: string) => (count: number) =>
+      ledger.wait(stream, Revision.make(count - 1)).pipe(Effect.andThen(read(ledger, stream)));
+    return {
+      runner,
+      prompt,
+      events,
+      published,
+      ledger,
+      version,
+      facts: read(ledger, "ci/" + repository),
+      results: read(ledger, "ci-results/" + repository),
+      inputsAt: at("ci-inputs/" + repository),
+      resultsAt: at("ci-results/" + repository),
+    };
+  });
+  return { open, caller, door: SendDoor.bound(project, place, senders), version };
+});
+
+export const Target = Schema.Struct({ name: Process.Name, id: Process.Id, owner: Process.Id });
+export const start = Effect.fnUntraced(function* (
+  app: Effect.Success<ReturnType<Effect.Success<ReturnType<typeof prepare>>["open"]>>,
+  alias = "after",
+) {
+  const prompt = yield* app.prompt;
+  const imported = yield* prompt.line("from /packs/fabrika use ci");
+  if (imported._tag !== "local") return yield* Effect.die(imported);
+  const line = yield* prompt.line("ci as " + alias);
+  if (line._tag !== "accepted") return yield* Effect.die(line);
+  const accepted = (yield* app.runner.find()).find(
+    (row) => row.decision._tag === "accepted" && row.decision.entry === line.entry,
+  )!;
+  const step = yield* Effect.repeat(app.runner.step(accepted.send), { until: (value) => !!value });
+  if (step?.result._tag !== "started") return yield* Effect.die("no started decision");
+  const target = Target.make({
+    name: step.result.to.name,
+    id: step.result.to.id,
+    owner: step.to.id,
+  });
+  const send = (operation: string, commit: string, id: string) =>
+    prompt.line("@" + alias + " " + operation + " --commit " + commit, Program.DeliveryId.make(id));
+  return { prompt, target, to: step.result.to, send };
+});

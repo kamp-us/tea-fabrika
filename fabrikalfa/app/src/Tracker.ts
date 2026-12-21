@@ -1,5 +1,8 @@
+import { drop, DropCriterion } from "@kalfa/fabrika/tickets/drop_criterion";
 import { contents, file, FileTicket } from "@kalfa/fabrika/tickets/file_ticket";
-import { read, ReadTicket } from "@kalfa/fabrika/tickets/read_ticket";
+import { type brief, read, ReadTicket } from "@kalfa/fabrika/tickets/read_ticket";
+import { record, RecordEvidence } from "@kalfa/fabrika/tickets/record_evidence";
+import { reopen, ReopenCriterion } from "@kalfa/fabrika/tickets/reopen_criterion";
 import { Sender } from "@kalfa/identity";
 import {
   Entry,
@@ -12,6 +15,7 @@ import {
 import { SendDoor, type TreeRefused } from "@kalfa/os";
 import { Array, Context, Effect, Equal, Option, Redacted, Result, Schema } from "effect";
 
+import { edits } from "./Criteria.ts";
 import {
   type Checked,
   decide,
@@ -30,8 +34,32 @@ export class TicketAdmission extends Context.Service<
   LedgerAdmission.LedgerAdmission
 >()("@kampus/fabrikalfa/TicketAdmission") {}
 
+const Evidence = record.input.fields.evidence;
+
+/** Reads a result independently verified for this line and its wording. */
+export class EvidenceSource extends Context.Service<
+  EvidenceSource,
+  (
+    view: Pick<Transaction, "head" | "read">,
+    project: Checked["project"],
+    line: (typeof brief.Type.criteria)[number],
+    ref: Pick<typeof Evidence.Type, "source" | "reference">,
+  ) => Result.Result<
+    { readonly evidence: typeof Evidence.Type; readonly words: string } | undefined,
+    TicketFailure
+  >
+>()("@kampus/fabrikalfa/EvidenceSource") {}
+
 const Binding = Schema.Struct({ ...Scope.fields, senders: Schema.NonEmptyArray(Sender) });
+const Edit = Schema.TaggedUnion(edits);
+const Recording = Schema.TaggedStruct("record_evidence", {
+  ...Binding.fields,
+  args: record.input.fields.args,
+  evidence: Evidence,
+});
 const Activation = Schema.TaggedUnion({
+  drop_criterion: { ...Binding.fields, args: drop.input.fields.args },
+  reopen_criterion: { ...Binding.fields, args: reopen.input.fields.args },
   file_ticket: { ...Binding.fields, args: file.input.fields.args },
   read_ticket: { ...Binding.fields, args: read.input.fields.args },
 });
@@ -132,6 +160,7 @@ export function tracker() {
     run: Effect.Success<typeof session>,
     bound: typeof Binding.Type,
     mutation: typeof Mutation.Type,
+    source?: EvidenceSource["Service"],
   ) =>
     run(bound, (tx, { checked, allow }) =>
       Result.gen(function* () {
@@ -153,12 +182,32 @@ export function tracker() {
             return reject("Request changed");
           return saved.result;
         }
-        const room = Mutation.guards.recordPlan(mutation)
-          ? state.tickets.get(mutation.ticket)?.room
-          : undefined;
-        yield* allow("write", room);
+        const current = Mutation.guards.file(mutation)
+          ? undefined
+          : state.tickets.get(mutation.ticket);
+        yield* allow("write", current?.room);
+        if (Mutation.guards.drop(mutation) && Sender.guards.agent(bound.senders[0]))
+          return yield* Result.fail(denied());
         const next = decide(state, checked, mutation);
-        if (!next) return reject("Ticket revision changed");
+        if (!next) return reject("Ticket or criterion changed");
+        if (Mutation.guards.meet(mutation)) {
+          const line = current?.brief.criteria.find(({ id }) => id === mutation.criterion);
+          if (!line || !source) return yield* Result.fail(unavailable());
+          const { evidence } = mutation;
+          const verified = yield* Result.mapError(
+            source({ read: tx.read, head: tx.head }, checked.project, line, {
+              source: evidence.source,
+              reference: evidence.reference,
+            }),
+            unavailable,
+          );
+          if (
+            !verified ||
+            verified.words !== line.words ||
+            !Equal.equals(verified.evidence, evidence)
+          )
+            return reject("Evidence does not fit this criterion");
+        }
         const name = stream(bound.project);
         const entry = { type: mutation._tag, body: next.saved, metadata: {} };
         authorized = { stream: name, id, ...entry };
@@ -188,6 +237,52 @@ export function tracker() {
     return yield* change(yield* session, bound, mutation);
   });
 
+  const editCriterion = Effect.fn("Tracker.editCriterion")(function* (
+    origin: typeof Binding.Type,
+    value: typeof Edit.Type,
+  ) {
+    const bound = yield* Schema.decodeUnknownEffect(
+      Binding,
+      strict,
+    )(origin).pipe(Effect.mapError(invalid));
+    const mutation = yield* Schema.decodeUnknownEffect(
+      Edit,
+      strict,
+    )(value).pipe(Effect.mapError(invalid));
+    return yield* change(yield* session, bound, mutation);
+  });
+
+  function delivery(bound: typeof Binding.Type, operation: string) {
+    const { senders, ...scope } = bound;
+    return {
+      id: idOf(scope.request),
+      metadata: { identity: { _tag: "stamped", senders }, tickets: { ...scope, operation } },
+    };
+  }
+
+  /** Bind the admitted record input to the original arguments of its recipient. */
+  const bindEvidence = Effect.fn("Tracker.bindEvidence")(function* (origin: typeof Recording.Type) {
+    const { _tag, args, evidence, ...bound } = yield* Schema.decodeUnknownEffect(
+      Recording,
+      strict,
+    )(origin).pipe(Effect.mapError(invalid));
+    const run = yield* session;
+    const source = yield* EvidenceSource;
+    const expected = { ...delivery(bound, _tag), args, evidence };
+    return RecordEvidence.of({
+      contract: record,
+      call: (input) => {
+        if (!Equal.equals(expected, input)) return Effect.succeed(failed(denied()));
+        return change(run, bound, { _tag: "meet", ...args, evidence }, source).pipe(
+          Effect.map((answer) =>
+            Schema.is(record.answer)(answer) ? answer : failed(unavailable()),
+          ),
+          Effect.catchTag("TicketFailure", (error) => Effect.succeed(failed(error))),
+        );
+      },
+    });
+  });
+
   /** Called only by the host with the admitted start, never with a command's own authority. */
   const bind = Effect.fn("Tracker.bind")(function* (origin: typeof Activation.Type) {
     const activation = yield* Schema.decodeUnknownEffect(
@@ -196,12 +291,31 @@ export function tracker() {
     )(origin).pipe(Effect.mapError(invalid));
     const { _tag: operation, args, ...bound } = activation;
     const run = yield* session;
-    const { senders, ...scope } = bound;
-    const expected = {
-      args,
-      id: idOf(scope.request),
-      metadata: { identity: { _tag: "stamped", senders }, tickets: { ...scope, operation } },
-    };
+    const expected = { ...delivery(bound, operation), args };
+    const dropping = DropCriterion.of({
+      contract: drop,
+      call: (input) => {
+        if (!Activation.guards.drop_criterion(activation) || !Equal.equals(expected, input))
+          return Effect.succeed(failed(denied()));
+        return change(run, bound, { _tag: "drop", ...activation.args }).pipe(
+          Effect.map((answer) => (Schema.is(drop.answer)(answer) ? answer : failed(unavailable()))),
+          Effect.catchTag("TicketFailure", (error) => Effect.succeed(failed(error))),
+        );
+      },
+    });
+    const reopening = ReopenCriterion.of({
+      contract: reopen,
+      call: (input) => {
+        if (!Activation.guards.reopen_criterion(activation) || !Equal.equals(expected, input))
+          return Effect.succeed(failed(denied()));
+        return change(run, bound, { _tag: "reopen", ...activation.args }).pipe(
+          Effect.map((answer) =>
+            Schema.is(reopen.answer)(answer) ? answer : failed(unavailable()),
+          ),
+          Effect.catchTag("TicketFailure", (error) => Effect.succeed(failed(error))),
+        );
+      },
+    });
     const filing = FileTicket.of({
       contract: file,
       call: (input) => {
@@ -238,7 +352,7 @@ export function tracker() {
         ).pipe(Effect.catchTag("TicketFailure", (error) => Effect.succeed(failed(error))));
       },
     });
-    return { filing, reading };
+    return { filing, reading, dropping, reopening };
   });
-  return { admission, bind, recordPlan };
+  return { admission, bind, bindEvidence, recordPlan, editCriterion };
 }

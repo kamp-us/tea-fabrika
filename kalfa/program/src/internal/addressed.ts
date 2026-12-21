@@ -2,6 +2,7 @@ import { Schema, Option, Result } from "effect";
 
 import type { Any } from "../Program.ts";
 import { DeliveryId } from "../Step.ts";
+import { definitionsOf, replyOf } from "./deferred.ts";
 import { type Parts, runnableOf } from "./parts.ts";
 import { Id, Name, Place, Down, Exit } from "./schemas.ts";
 import { Timeout } from "./timers.ts";
@@ -31,9 +32,18 @@ export const decode = (parts: Parts, body: Schema.Json) => {
 };
 
 /** Run the same input check before a checked send decides between admission and a durable refusal. */
-export const acceptsInput = (programs: readonly Any[], name: string, body: Schema.Json) => {
+export const acceptsInput = (
+  programs: readonly Any[],
+  name: string,
+  body: Schema.Json,
+  answer = false,
+) => {
   const parts = programs.map((p) => runnableOf(p).parts).find((p) => p.name === name);
   return (
-    !!parts && !control(body) && Option.exists(decode(parts, body), (message) => !control(message))
+    !!parts &&
+    (parts.inputFields !== undefined && replyOf(definitionsOf(parts), body) !== undefined) ===
+      answer &&
+    !control(body) &&
+    Option.exists(decode(parts, body), (message) => !control(message))
   );
 };

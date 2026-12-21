@@ -608,3 +608,4 @@ export const suite = <R>(name: string, subject: Subject<R>, options: SuiteOption
     );
   });
 };
+export * as Local from "./local/LocalBuildHost.test-support.ts";
