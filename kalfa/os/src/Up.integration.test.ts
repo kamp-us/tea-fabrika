@@ -1,5 +1,6 @@
 import dns from "node:dns";
-import { lstat, readdir, realpath } from "node:fs/promises";
+import fs, { link, lstat, readdir, realpath, unlink } from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { connect } from "node:tls";
@@ -163,7 +164,8 @@ it.live("N3 failed replacements leave one predecessor for confirmation and recon
   Effect.gen(function* () {
     const { f, host } = yield* room({ id: 28, word: 10, order: true });
     const home = yield* temporary;
-    const service = projectService(host, f.runner, yield* temporary);
+    const folder = yield* temporary;
+    const service = projectService(host, f.runner, folder);
     const prepared = yield* prepare(f.project, f.member, f.other, home);
     const binding = yield* service.register(prepared);
     const original = dns.lookup;
@@ -175,16 +177,76 @@ it.live("N3 failed replacements leave one predecessor for confirmation and recon
           Reflect.apply(original, dns, [options.bind, ...args]);
         }),
       ),
-      (spy) => Effect.sync(() => spy.mockRestore()),
+      (spy) =>
+        Effect.sync(() => {
+          spy.mockRestore();
+          syncBuiltinESMExports();
+        }),
     );
     const initial = yield* service.setup(options);
     yield* Effect.scoped(connectProject(JSON.stringify(initial), home));
     const occupied = Number(new URL(initial.address).port);
-    for (const port of [-1, occupied]) {
-      yield* Effect.scoped(Effect.flip(service.replace({ ...options, port }, initial.ca)));
+    const replace = (port: number) =>
+      Effect.scoped(service.replace({ ...options, port }, initial.ca));
+    const outcome = (port: number) =>
+      Effect.match(replace(port), {
+        onFailure: (error) => error.reason,
+        onSuccess: () => "published",
+      });
+    expect(yield* outcome(-1)).toBe("trust");
+    expect((yield* read(f.ledger, "os/authority")).length).toBe(1);
+
+    const revision = host.root + "-2.json";
+    const path = join(folder, revision);
+    const write = fs.writeFile;
+    const duringWrite = Effect.fnUntraced(function* (interrupt: typeof write) {
+      yield* Effect.acquireRelease(
+        Effect.sync(() => {
+          const spy = vi.spyOn(fs, "writeFile").mockImplementationOnce(interrupt);
+          syncBuiltinESMExports();
+          return spy;
+        }),
+        (spy) =>
+          Effect.sync(() => {
+            spy.mockRestore();
+            syncBuiltinESMExports();
+          }),
+      );
+      expect(yield* outcome(0)).toBe("storage");
       expect((yield* read(f.ledger, "os/authority")).length).toBe(1);
-    }
-    const issued = yield* Effect.scoped(service.replace(options, initial.ca));
+    }, Effect.scoped);
+
+    // Stop between opening the file and writing its contents.
+    let visible: boolean | undefined;
+    yield* duringWrite(async (file, _data, settings) => {
+      await write(file, "", settings);
+      visible = (await readdir(folder)).includes(revision);
+      throw new Error("interrupted write");
+    });
+    expect(visible).toBe(false);
+    expect((yield* Effect.scoped(service.listen(options))).ca === initial.ca).toBe(true);
+
+    // A competing replacement stages a complete file but cannot bind.
+    let staged: bigint | undefined;
+    let competing: string | undefined;
+    yield* duringWrite(async (file, data, settings) => {
+      await write(file, data, settings);
+      competing = await Effect.runPromise(outcome(occupied));
+      staged = (await lstat(path, { bigint: true })).ino;
+    });
+    expect(competing).toBe("storage");
+    expect((yield* Effect.promise(() => lstat(path, { bigint: true }))).ino).toBe(staged);
+
+    // Refuse unrelated links. A crash after publication may leave the staging link.
+    const other = join(folder, "other");
+    yield* Effect.promise(() => link(path, other));
+    expect(yield* outcome(0)).toBe("storage");
+    yield* Effect.promise(() => unlink(other));
+    yield* Effect.promise(() => link(path, path + "." + crypto.randomUUID() + ".tmp"));
+    const issued = yield* replace(0);
+    const saved = yield* Effect.promise(() => lstat(path, { bigint: true }));
+    expect(saved.ino).toBe(staged);
+    expect(saved.nlink).toBe(1n);
     const next = yield* service.replace(options, initial.ca);
     expect(next.ca === issued.ca).toBe(true);
     expect((yield* read(f.ledger, "os/authority")).length).toBe(2);
