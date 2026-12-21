@@ -6,15 +6,15 @@
  * `stamp` records the host's senders in `metadata.identity`. A command writing directly calls `signDirect` instead. Neither path reads a sender from the body.
  *
  * A project's changes are kept on `identity/membership`, one entry per change, its revision the change's. An entry's type is the change's tag and its body
- * the kept change (`Kept`: the signed change, the time and the stamp, if any), never metadata, so a sender claimed in a slot is never read as a stamp. Its
+ * the kept change (`Kept`: the signed change, the time and the stamp, if any). A metadata slot never supplies `Kept.sentBy`. Its
  * id is `child(<the change's tag>, <the one-use part its kind takes>)`, so a resend is one id and two kept changes never share one. The log reads, appends
  * with the revision `Membership` read, and waits, over the `RemoteLedger`, so it runs in the app, in a command and in an object alike. A Ledger failure
  * comes out as `IdentityUnavailable` holding it; an admission's no is `ChangeRefused` `NotAdmitted`; an entry the Ledger finds too big or bad, and an id
  * met while the head has not moved, are Identity's own bugs and die.
  *
  * The admission runs inside the Ledger's synchronous transaction, on the log as it is without the entry. It holds the project at the stream's head and
- * trusts it only while the stream still holds the entry it last let in, at that revision; otherwise it reads the stream again from the start. A membership
- * entry is let in exactly when `apply` takes it, on that project. An app puts it in its Ledger's list (decision 1881).
+ * trusts it only while the stream still holds the entry it last let in, at that revision; otherwise it reads the stream again from the start. It checks every
+ * sender against that project, including the old key on a rotation, and verifies a direct signature over the whole entry. An app puts it in its Ledger's list (decision 1881).
  *
  * `signIn` is the sign-in an app gives the Ledger object's class (`@kalfa/ledger/cloudflare`'s `LedgerObject`), so each connection to the Ledger signs in
  * against the membership log on that very Ledger, and a `hands` key opens no log (decisions 1878 and 1882).
@@ -35,13 +35,15 @@ import {
 import { type Array as Arr, Context, Effect, Layer, Option, Result, Schema, Stream } from "effect";
 
 import * as Change from "./Change.ts";
-import { ChangeRefused, IdentityUnavailable } from "./Errors.ts";
-import { ProjectId, Revision } from "./Ids.ts";
+import { ChangeRefused, IdentityUnavailable, type Reason } from "./Errors.ts";
+import { ProjectId, publicKey, Revision } from "./Ids.ts";
+import { verifies } from "./internal/ed25519.ts";
 import { Held } from "./internal/held.ts";
 import { draw } from "./internal/words.ts";
 import { Json as KeptJson, Kept } from "./Kept.ts";
 import { Membership } from "./Membership.ts";
 import { MembershipLog, RevisionConflict } from "./MembershipLog.ts";
+import type { Project } from "./Project.ts";
 import { Sender } from "./Sender.ts";
 import * as Sent from "./Sent.ts";
 import type { Signed, Signer } from "./Signed.ts";
@@ -375,8 +377,51 @@ const caughtUp = (base: Memo, tx: Transaction): Option.Option<Memo> => {
   return caught;
 };
 
+/** The same sender a key would get at sign-in, or a summoned agent still here under that name. */
+const current = (project: Project, sender: Sender): boolean => {
+  if (sender.key !== undefined) {
+    return Option.contains(project.sender(sender.key), sender);
+  }
+
+  return (
+    sender._tag === "agent" && Option.contains(project.agent(sender.actsFor, sender.name), sender)
+  );
+};
+
+/** A signed membership change stands alone. If it carries a slot, the slot must pass too. */
+const checkSenders = (entry: LedgerAdmission.Incoming, held: Held): Result.Result<void, Reason> => {
+  const slot = entry.metadata[Stamp.slot];
+  if (entry.stream === STREAM && slot === undefined) {
+    return Result.void;
+  }
+
+  const sent = Sent.decode(slot);
+  if (Option.isNone(sent)) {
+    return Result.fail("NoSender");
+  }
+
+  if (Option.isNone(held.project)) {
+    return Result.fail("NotCreated");
+  }
+
+  const project = held.project.value;
+  if (sent.value._tag === "stamped") {
+    return sent.value.senders.every((sender) => current(project, sender))
+      ? Result.void
+      : Result.fail("OtherSender");
+  }
+
+  const { sender, signature } = sent.value;
+  const message = directMessage(project.id, entry.stream, entry.id, entry, sender);
+  if (Option.isNone(message) || !verifies(signature, message.value.bytes, publicKey(sender.key))) {
+    return Result.fail("BadSignature");
+  }
+
+  return current(project, sender) ? Result.void : Result.fail("OtherSender");
+};
+
 /**
- * Identity's admission: one entry in the app's list (decision 1881). It checks every entry on `STREAM` and lets every other stream's in.
+ * Identity's admission: one entry in the app's list (decision 1881). It checks every sender and each membership change.
  *
  * @category services
  */
@@ -393,10 +438,6 @@ export const admission: Layer.Layer<Admission> = Layer.sync(Admission, () => {
   let memo = EMPTY;
 
   const admit: LedgerAdmission.Admit = (entry, tx) => {
-    if (entry.stream !== STREAM) {
-      return Result.void;
-    }
-
     const caught = caughtUp(trusted(memo, tx) ? memo : EMPTY, tx);
 
     if (Option.isNone(caught)) {
@@ -406,6 +447,10 @@ export const admission: Layer.Layer<Admission> = Layer.sync(Admission, () => {
     }
 
     memo = caught.value;
+    if (entry.stream !== STREAM) {
+      return checkSenders(entry, memo.held);
+    }
+
     const kept = Result.getSuccess(decodeBody(entry.body));
 
     if (Option.isNone(kept)) {
@@ -426,6 +471,11 @@ export const admission: Layer.Layer<Admission> = Layer.sync(Admission, () => {
 
     if (entry.id !== idOf(kept.value.signed, change)) {
       return Result.fail<Refusal>("WrongId");
+    }
+
+    const checked = checkSenders(entry, memo.held);
+    if (Result.isFailure(checked)) {
+      return checked;
     }
 
     memo = { held: next.success, last: Option.some({ id: entry.id, text: textOf(kept.value) }) };
