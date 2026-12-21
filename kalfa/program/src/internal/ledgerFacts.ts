@@ -34,9 +34,9 @@ const decodeFact = Schema.decodeUnknownOption(Schema.toCodecJson(facts.Fact));
 
 /**
  * The facts of `process` from the entries of its stream, in order, or why they do not read: a body no fact schema reads, or a `started` that
- * names another process. Pure, so the admission reads them inside an append as the sender reads them outside one.
+ * names another process. Used by the registry and the sender before an append.
  */
-export const factsIn = (
+const factsIn = (
   entries: Iterable<Pick<Entry, "body" | "revision">>,
   process: Name,
   stream: string,
