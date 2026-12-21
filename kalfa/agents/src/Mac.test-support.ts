@@ -48,14 +48,14 @@ const target = (role: string) =>
     startup: { actions: [] },
     needs: [],
   });
-export const folder = (path: string, inode: number) => ({
+const folder = (path: string, inode: number) => ({
   path,
   inode: String(inode),
   device: "1",
 });
 export const roots = { service: folder("/service", 1), book: folder("/book", 2) };
 export const modes = [constants.R_OK, constants.X_OK, constants.W_OK];
-export const diskFor = (place: Mac.Place) => {
+const diskFor = (place: Mac.Place) => {
   const { folder, objects, home, uid } = place;
   const stats = new Map(
     [folder, objects, home, { ...folder, path: folder.path + "/.git", inode: "777777" }].map(
