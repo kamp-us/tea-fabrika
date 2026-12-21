@@ -85,6 +85,21 @@ const checked = (
   });
 };
 
+/** Fold one saved row at a time when a caller needs the intermediate decisions. @category reads */
+export const replay = <T extends Types>(model: Model<T>) => {
+  const declared = declarations(model);
+  const types = [...declared.keys()];
+  return {
+    empty: Relationships.fold([]),
+    step: (previous: Relationships, entry: Pick<LedgerAdmission.Incoming, "type" | "body">) => {
+      const change = checked(model.name, declared, types, entry);
+      return Result.isFailure(change)
+        ? Result.fail(new PermissionsUnavailable({ reason: change.failure }))
+        : Result.succeed(Relationships.fold([change.success.kept], previous));
+    },
+  };
+};
+
 /**
  * Read from the start through this step's own appends. A bad change fails the entire read.
  * Provider storage faults may fail the enclosing Ledger operation itself.

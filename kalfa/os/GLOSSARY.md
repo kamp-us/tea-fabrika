@@ -138,6 +138,10 @@ What someone may do with a **room**: **read**, **write** and **use**. It lives w
 the room's id, never by a path or a name.
 _Avoid_: rights, mode, ACL
 
+**Access period**:
+The uninterrupted time a member could read a room, beginning at the project position where that became true.
+_Avoid_: session, join, lease
+
 **Read**:
 The **access** to see a **room** and read its talk and its files.
 _Avoid_: view, see
