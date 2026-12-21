@@ -15,7 +15,6 @@ import * as AccountsTest from "./AccountsTest.ts";
 import * as Change from "./Change.ts";
 import * as DeviceFile from "./Device.ts";
 import * as Errors from "./Errors.ts";
-import * as GitHubEntry from "./GitHubAccounts.ts";
 import * as Ids from "./Ids.ts";
 import * as Root from "./index.ts";
 import * as Accept from "./internal/accept.ts";
@@ -162,9 +161,8 @@ it("P1 scenario: the manifest is a private package whose dependencies are @noble
 });
 
 // P2. Plant: leave `Device` out of the root; export `internal/ed25519.ts`'s `verifies` from the root; export `internal/held.ts`'s `Held`; export `SignIn`'s `text`; export `internal/accept.ts`'s
-// `text`; export `internal/words.ts`'s `seed` from `Sheet.ts`; leave `MemorySite` out of `/memory`; re-export `layer` from the root; export a helper from
-// `/github`.
-it("P2 scenario: the root entry point exports exactly AccountId, Accounts, AccountsUnavailable, AgentId, AgentName, Authorizing, Change, ChangeRefused, Device, DeviceUnavailable, HumanId, IdentityUnavailable, KeyId, Kept, Kind, link, Linking, Membership, MembershipLog, NotAuthorized, OutsideAccount, Project, ProjectId, Revision, RevisionConflict, Sender, Sheet, Signed, SignIn, SignInRefused, Site, UnknownKey, WordsRefused and readOrigin, the very ones their files make, Kept with only Kept and Json, Signed with accept, SignIn with only Challenge, Proof, check, fromBytes and prove, Sheet with only Label, make and signer, the types Agent, Invite, Key, Human, Link and Signer, and nothing from internal/; /memory exports exactly accounts, layer, make and MemorySite, /program exactly NoSender and sender, /test exactly accounts, admissions, linkLaws and suite, and /github exactly GetUser, layer and site, each the very one its file makes", () => {
+// `text`; export `internal/words.ts`'s `seed` from `Sheet.ts`; leave `MemorySite` out of `/memory`.
+it("P2 scenario: the root entry point exports exactly AccountId, Accounts, AccountsUnavailable, AgentId, AgentName, Authorizing, Change, ChangeRefused, Device, DeviceUnavailable, HumanId, IdentityUnavailable, KeyId, Kept, Kind, link, Linking, Membership, MembershipLog, NotAuthorized, OutsideAccount, Project, ProjectId, Revision, RevisionConflict, Sender, Sheet, Signed, SignIn, SignInRefused, Site, UnknownKey, WordsRefused and readOrigin, the very ones their files make, Kept with only Kept and Json, Signed with accept, SignIn with only Challenge, Proof, check, fromBytes and prove, Sheet with only Label, make and signer, the types Agent, Invite, Key, Human, Link and Signer, and nothing from internal/; /memory exports exactly accounts, layer, make and MemorySite, /program exactly NoSender and sender, and /test exactly accounts, admissions, linkLaws and suite, each the very one its file makes", () => {
   // scenario: the root entry point at head; no generated input says what a module re-exports.
   expect(
     Object.keys(Root).toSorted(),
@@ -237,17 +235,6 @@ it("P2 scenario: the root entry point exports exactly AccountId, Accounts, Accou
   expect(TestEntry.linkLaws, "/test's linkLaws").toBe(LinkTest.linkLaws);
   expect(TestEntry.suite, "/test's suite").toBe(MembershipTest.suite);
   expect(TestEntry.accounts, "/test's accounts").toBe(AccountsTest.accounts);
-  expect(Object.keys(GitHubEntry).toSorted(), "/github's three names").toEqual([
-    "GetUser",
-    "layer",
-    "site",
-  ]);
-  const githubNames: ReadonlyArray<unknown> = Object.values(GitHubEntry);
-
-  expect(
-    Object.values(Root).filter((each) => githubNames.includes(each)),
-    "the root gives none of /github's names",
-  ).toEqual([]);
   expect(Object.keys(Root.Sheet).toSorted(), "Sheet's three names").toEqual([
     "Label",
     "make",

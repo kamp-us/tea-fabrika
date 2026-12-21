@@ -28,6 +28,7 @@ import {
   userAnswer,
 } from "./GitHubAccounts.test-support.ts";
 import * as GitHubAccounts from "./GitHubAccounts.ts";
+import * as Root from "./index.ts";
 import { SEED, watched } from "./Keys.test-support.ts";
 import * as Test from "./Test.ts";
 
@@ -358,5 +359,22 @@ describe("the GitHub site", () => {
       1,
       Number.MAX_SAFE_INTEGER,
     ]);
+  });
+
+  // G9, the /github half of P2: it lives here, in the entry point's own layer, since a core file may not import it. Plants: export a helper from
+  // GitHubAccounts.ts; re-export `layer` from index.ts.
+  it("G9 scenario: /github exports exactly GetUser, layer and site, and the root gives none of them", () => {
+    // scenario: the entry point at head; no generated input says what a module exports.
+    const github: ReadonlyArray<unknown> = Object.values(GitHubAccounts);
+
+    expect(Object.keys(GitHubAccounts).toSorted(), "/github's three names").toEqual([
+      "GetUser",
+      "layer",
+      "site",
+    ]);
+    expect(
+      Object.values(Root).filter((each) => github.includes(each)),
+      "the root gives none of /github's names",
+    ).toEqual([]);
   });
 });
