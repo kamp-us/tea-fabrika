@@ -15,6 +15,7 @@ import type {
   Session,
   SessionId,
   TurnId,
+  TurnIdReused,
   UnknownHarness,
 } from "./index.ts";
 
@@ -81,8 +82,8 @@ const contract = (service: Agents["Service"]) => {
   expectTypeOf(service.turn).toEqualTypeOf<
     (
       id: SessionId,
-      input: { readonly text: string },
-    ) => Stream.Stream<Update | Ended, NoSession | HarnessFailed>
+      input: { readonly text: string; readonly id?: TurnId },
+    ) => Stream.Stream<Update | Ended, NoSession | HarnessFailed | TurnIdReused, never>
   >();
   expectTypeOf(service.session).toEqualTypeOf<
     (id: SessionId) => Effect.Effect<Session, NoSession>
@@ -90,8 +91,8 @@ const contract = (service: Agents["Service"]) => {
   expectTypeOf(service.prompt).toEqualTypeOf<
     (
       id: SessionId,
-      turn: { readonly text: string },
-    ) => Effect.Effect<Ended, NoSession | HarnessFailed>
+      turn: { readonly text: string; readonly id?: TurnId },
+    ) => Effect.Effect<Ended, NoSession | HarnessFailed | TurnIdReused, never>
   >();
   expectTypeOf(service.cancel).toEqualTypeOf<
     (id: SessionId, turn: TurnId) => Effect.Effect<void, never, never>

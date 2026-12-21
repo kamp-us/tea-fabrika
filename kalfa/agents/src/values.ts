@@ -91,6 +91,7 @@ export const applyUpdate = (session: Session, item: Update | Ended): Session =>
   });
 
 export class UnknownHarness extends Schema.TaggedError<UnknownHarness>()("UnknownHarness", {}) {}
+export class TurnIdReused extends Schema.TaggedError<TurnIdReused>()("TurnIdReused", {}) {}
 export class NoSession extends Schema.TaggedError<NoSession>()("NoSession", {}) {}
 
 // SDK and schema errors can print the prompt or server data in a failed span.
