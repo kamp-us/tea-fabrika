@@ -217,6 +217,7 @@ it.effect(
           'export * from "./left.ts"; export * from "./right.ts"; export * from "./pure.ts";',
         "left.ts": value,
         "right.ts": value,
+        "third.ts": value,
         "pure.ts": 'export { value as unused } from "./common.ts";',
         "forward.ts": 'import "./init.ts";',
         "init.ts": init,
@@ -226,6 +227,12 @@ it.effect(
         Effect.map(build(tree.file(`${name}.ts`)), ({ version }) => version),
       );
       for (const initialization of [true, false]) {
+        const barrel =
+          'export * from "./left.ts"; export * from "./right.ts"; export * from "./pure.ts";';
+        yield* tree.write(
+          "barrel.ts",
+          initialization ? barrel : barrel + 'export * from "./third.ts";',
+        );
         yield* tree.write(
           "package.json",
           packageJson("programs", "1.0.0", initialization ? {} : { sideEffects: false }),
@@ -235,6 +242,7 @@ it.effect(
         for (const [file, original, used] of [
           ["left.ts", value, true],
           ["right.ts", value, true],
+          ["third.ts", value, !initialization],
           ["forward.ts", 'import "./init.ts";', initialization],
           ["init.ts", init, initialization],
           ["pure.ts", 'export { value as unused } from "./common.ts";', false],
