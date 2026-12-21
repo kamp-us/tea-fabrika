@@ -40,6 +40,25 @@ test("every builder entry comes from its sibling file and needs its exact implem
         }),
       /Missing matching implementation/,
     );
+    // The right declaration can still hide a missing handler. Try every input,
+    // including edit.fix when edit.write is present.
+    for (const input of Object.keys(inputs)) {
+      const dispatch = installWorkEntries({
+        ...implementations,
+        [name]: {
+          declaration: entry.declaration,
+          start(services) {
+            const handlers = entry.implementation.start(services);
+            delete handlers[input];
+            return handlers;
+          },
+        },
+      });
+      assert.throws(
+        () => dispatch({}, { name: `/packs/fabrika/work/${name}`, input }),
+        /different input handlers/,
+      );
+    }
   }
 });
 

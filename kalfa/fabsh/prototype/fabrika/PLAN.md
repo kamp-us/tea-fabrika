@@ -125,7 +125,7 @@ use @config
 args --reviewMaxAge = @config.reviewMaxAge
 ```
 
-The proposed project value in `.kalfa/kalfa.toml` is `review-max-age = "5 minutes"` under `[delivery]`.
+The project value in `.kalfa/kalfa.toml` is `review-max-age = "5 minutes"` under `[delivery]`.
 This is how recently the project must have **looked** for review changes. A passing verdict does not expire every five minutes.
 Save the first permitted value with its source when starting a job. An explicit argument skips the read.
 The declared role must still be compatible. Reviewed activation changes future reads. Keep running jobs on their saved value.
@@ -150,11 +150,11 @@ In landing, an eager build could spend before the existing change was found. Kee
 Use the idle `build_change` inside landing. Its first write requires the checked brief and plan.
 Its fix requires an accepted brief or verified existing work.
 
-This proposal uses `commit` where the old example uses `head`. It adds the planner, the answer path and
+The first run uses `commit` where the old example uses `head`. It adds the planner, the answer path and
 `ci.observe` with `unchecked`. It gives `deliver` an observation path for existing queues and merges.
 Update the guide, declarations, both callers, inspection and fixtures together.
 Run existing jobs with their accepted versions. The comparison in this branch checks the split against an earlier
-version of this proposal. It does not show compatibility with every older example.
+version of this design. It does not show compatibility with every older example.
 
 ## Build order and size
 

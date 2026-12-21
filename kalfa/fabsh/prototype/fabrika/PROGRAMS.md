@@ -47,7 +47,7 @@ before using `land` to pick up that change. See the [handoff and concurrent assi
 
 ## The work behind those scripts
 
-Each row below names a proposed TypeScript program. The owner of the record checks the claim before acting on it.
+Each row below names a first-run TypeScript program. The owner of the record checks the claim before acting on it.
 Refusal and unavailable evidence stay distinct from a normal negative answer. An unanswered request can wait.
 A typed message alone cannot prove the work behind it.
 
@@ -76,7 +76,7 @@ A grant names the program, for example `/packs/fabrika/deliver`. Calling the ste
 ## Ticket operations
 
 [Tracker](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7864097813) owns the rules and the local history.
-These are the proposed calls under `tickets/`. Only reading, assignment if empty and the sync connections have local stand-ins here.
+These are the first-run calls under `tickets/`. Only reading, assignment if empty and the sync connections have local stand-ins here.
 A mutation saves the checked sender, expected version, change, result and pending update together.
 A refused change leaves the revision alone. Retrying the exact authorized request recovers the same result.
 
@@ -126,14 +126,14 @@ same checked ticket operations. Ask once for a genuine conflict. The trial cover
 
 ## What stays outside
 
-- The project owns [start](../../../../.kalfa/etc/start.fab), the proposed `/etc/config`, [try_once](../../../../.kalfa/etc/try_once.fab)
+- The project owns [start](../../../../.kalfa/etc/start.fab), `/etc/config`, [try_once](../../../../.kalfa/etc/try_once.fab)
   and [check_after_land](../../../../.kalfa/etc/check_after_land.fab). The last two are examples.
 - The OS mounts rooms and supplies root, the runner, the Ledger and the shell. Inspection belongs to `/bin`.
 - [Tracker](../../../tracker/GLOSSARY.md), [Code hosting](../../../codehost/src/index.ts), [CI](../../../ci/src/index.ts),
   [Delivery](../../../delivery/GLOSSARY.md) and [Git](../../../git/README.md) supply the domain terms.
   Tracker and Delivery have glossaries here. Their real implementations still need building.
   Turning saved history into a brief is a pure function inside `read_ticket`. Expose it only if another script needs to transform
-  supplied history independently. There is no extra `tracker`, `read_plan`, `ticket_provider` or Git program in this proposal.
+  supplied history independently. There is no extra `tracker`, `read_plan`, `ticket_provider` or Git program in this pack.
 
 The [plan](PLAN.md) says how to test these boundaries with the actual runner. This list cannot prove that a handler
 delivers the result it promises, that a service is available or that a person has access.
