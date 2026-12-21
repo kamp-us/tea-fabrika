@@ -1,7 +1,6 @@
 import { expect, it } from "@effect/vitest";
 import { EntryId, Ledger } from "@kalfa/ledger";
 import * as Memory from "@kalfa/ledger/memory";
-import { runsFor } from "@kalfa/quality/vitest";
 import { Effect, Option, Schema } from "effect";
 
 import { Process, Program } from "./index.ts";
@@ -120,5 +119,5 @@ it.effect.prop(
         ]);
       }
     }).pipe(Effect.scoped),
-  { arbitrary: { runs: runsFor({ fast: 3, full: 12 }) } },
+  { arbitrary: { runs: 12 } },
 );

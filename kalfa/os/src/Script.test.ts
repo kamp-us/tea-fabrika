@@ -2,10 +2,10 @@ import { expect, it } from "@effect/vitest";
 import { Ledger, RemoteLedger } from "@kalfa/ledger";
 import { Process, Program, State } from "@kalfa/program";
 import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
-import { Context, Effect, Exit, Layer, Option, Result, Schema, Scope } from "effect";
+import { Context, Effect, Exit, Layer, Option, Queue, Result, Schema, Scope } from "effect";
 
 import { Script, Tree } from "./index.ts";
-import { delivery, started, waitFor } from "./node.test-support.ts";
+import { delivery, started } from "./node.test-support.ts";
 import { install, native, root, script, version } from "./Pack.test-support.ts";
 import { lab, read } from "./Send.test-support.ts";
 import { commands, ScriptHost } from "./Send.ts";
@@ -66,6 +66,14 @@ const setup = Effect.fnUntraced(function* (
   mode: string,
 ) {
   const seen: string[] = [];
+  const fixes = yield* Queue.unbounded<string>();
+  const commits = yield* Queue.unbounded<string>();
+  const probes = yield* Queue.unbounded<string>();
+  const delivered = (queue: typeof fixes, values: readonly string[], count: number) =>
+    Effect.gen(function* () {
+      while (values.length < count) yield* Queue.take(queue);
+      expect(values).toHaveLength(count);
+    });
   const log: string[] = [];
   const first = {
     declaration: edit,
@@ -79,6 +87,7 @@ const setup = Effect.fnUntraced(function* (
         fix: ({ notes }) =>
           Effect.gen(function* () {
             seen.push(notes);
+            yield* Queue.offer(fixes, notes);
             yield* Program.emit(edit, "pushed", { head: notes });
             yield* Program.emit(edit, "pushed", { head: notes });
             yield* Head.set(notes + "-latest");
@@ -100,6 +109,7 @@ const setup = Effect.fnUntraced(function* (
         check: ({ commit }) =>
           Effect.gen(function* () {
             verified.push(commit);
+            yield* Queue.offer(commits, commit);
             if (verified.length === 4 && mode === "finish")
               yield* Program.emit(verify, "passed", { commit, detail: draw.word });
           }),
@@ -133,19 +143,14 @@ task --ticket $ticket as job
   yield* Effect.flip(select("loop"));
   const plan = yield* select(mode === "nested" ? "outer" : "task");
   expect(log).toEqual([]);
-  const probes: string[] = [];
   const probe = Program.make("probe").pipe(
-    Program.inputs(Schema.String, (value) =>
-      Effect.sync(() => {
-        probes.push(value);
-      }),
-    ),
+    Program.inputs(Schema.String, (value) => Queue.offer(probes, value)),
   );
   const target = Process.Name.make("task" + draw.id);
   const peer = Program.make("peer").pipe(
     Program.inputs(Schema.String, function* (value) {
       if (value === "link") expect((yield* Process.link(target))._tag).toBe("linked");
-      probes.push(value);
+      yield* Queue.offer(probes, value);
     }),
   );
   const programs = [...plan.programs, peer, probe];
@@ -196,10 +201,24 @@ task --ticket $ticket as job
   const submit = (key: string, message: Schema.Json) => f.run(p.submit(to, delivery(key), message));
   const writer = Script.childName(id, 0);
   const checks = Script.childName(id, 1);
-  const released = (name: typeof target) =>
-    Effect.repeat(
-      read(ledger, ProcessLedger.streamOf(name)).pipe(Effect.tap(() => Effect.yieldNow)),
-      { times: 300, until: (rows) => rows.some((r) => r.type === "released") },
+  // Read the revision first so a concurrent append cannot get lost between the observation and wait.
+  const observe = <A, E>(
+    stream: string,
+    check: Effect.Effect<A, E>,
+    ready: (value: A) => boolean,
+  ) =>
+    Effect.gen(function* () {
+      for (;;) {
+        const after = yield* ledger.transaction((tx) => tx.head(stream).revision);
+        const value = yield* check;
+        if (ready(value)) return value;
+        yield* ledger.wait(stream, after);
+      }
+    });
+  const released = (name: typeof target) => {
+    const stream = ProcessLedger.streamOf(name);
+    return observe(stream, read(ledger, stream), (rows) =>
+      rows.some((row) => row.type === "released"),
     ).pipe(
       Effect.tap((rows) =>
         Effect.sync(() =>
@@ -210,11 +229,13 @@ task --ticket $ticket as job
         ),
       ),
     );
+  };
   const child = (name: typeof target) =>
-    Effect.repeat(registry.whereis(name).pipe(Effect.tap(() => Effect.yieldNow)), {
-      times: 2000,
-      until: Option.isSome,
-    }).pipe(Effect.map(Option.getOrThrow));
+    observe(ProcessLedger.streamOf(name), registry.whereis(name), Option.isSome).pipe(
+      Effect.map(Option.getOrThrow),
+    );
+  const receipts = (ready: (rows: Effect.Success<ReturnType<typeof read>>) => boolean) =>
+    observe("os/sends", read(ledger), ready);
   const result = (name: typeof target, id: typeof to.id, slot?: number) => {
     const program = slot === undefined ? plan.program : plan.children[slot]!.program;
     const version = plan.versions.get(program)!;
@@ -233,6 +254,15 @@ task --ticket $ticket as job
         Effect.map(Option.getOrThrow),
       );
   };
+  const pushed = (id: typeof to.id, count: number) =>
+    Effect.gen(function* () {
+      yield* delivered(fixes, seen, count);
+      return yield* observe(
+        "journal/" + writer + "#" + id,
+        result(writer, id, 0),
+        (snapshot) => snapshot.events.length >= 2 * count,
+      );
+    });
   expect((yield* submit("start", wake))._tag).toBe("accepted");
   return {
     ...f,
@@ -248,7 +278,9 @@ task --ticket $ticket as job
     registry,
     plan,
     log,
-    seen,
+    pushed,
+    receipts,
+    checked: (count: number) => delivered(commits, verified, count),
     verified,
     submit,
     writer,
@@ -276,15 +308,14 @@ it.effect.prop(
         sender.run(sender.p.submit(f.to, delivery(key), { _tag: "repair", data: { notes } }));
       expect((yield* send(7, "bad"))._tag).toBe("refused");
       for (let i = 0; i < 2; i++) expect((yield* send("fresh", "same"))._tag).toBe("accepted");
-      const receipt = yield* Effect.repeat(read(f.ledger).pipe(Effect.tap(() => Effect.yieldNow)), {
-        times: 2000,
-        until: (rows) => rows.some((row) => JSON.stringify(row.body).includes(f.writer)),
-      });
+      const receipt = yield* f.receipts((rows) =>
+        rows.some((row) => JSON.stringify(row.body).includes(f.writer)),
+      );
       expect(receipt.at(-1)?.body).toMatchObject({
         to: { id: writer.id },
         decision: { _tag: "accepted" },
       });
-      yield* waitFor(() => f.seen.length > 0);
+      yield* f.pushed(writer.id!, 1);
       const mail = yield* read(f.ledger, "inbox/" + f.writer);
       expect(mail).toHaveLength(1);
       expect(mail[0]?.body).toMatchObject({
@@ -304,10 +335,7 @@ it.effect.prop(
       expect(replacement.id).not.toBe(writer.id);
       const count = (yield* read(f.ledger)).length;
       yield* f.submit("again", { _tag: "repair", data: { notes: "new" } });
-      const saved = yield* Effect.repeat(read(f.ledger).pipe(Effect.tap(() => Effect.yieldNow)), {
-        times: 2000,
-        until: (rows) => rows.length >= count + 2,
-      });
+      const saved = yield* f.receipts((rows) => rows.length >= count + 2);
       expect(saved.at(-1)?.body).toMatchObject({
         to: { id: writer.id },
         decision: { _tag: "refused", reason: "NoProcess" },
@@ -327,17 +355,13 @@ it.effect.prop(
       const value = "c" + draw.word;
       for (const key of ["one", "two"])
         yield* f.submit(key, { _tag: "repair", data: { notes: value } });
-      yield* waitFor(() => f.seen.length === 2);
-      const snapshot = yield* Effect.repeat(
-        f.result(f.writer, writer.id!, 0).pipe(Effect.tap(() => Effect.yieldNow)),
-        { times: 100, until: (r) => r.events.length >= 4 },
-      );
+      const snapshot = yield* f.pushed(writer.id!, 2);
 
       expect(snapshot.outputs).toEqual({ head: value + "-latest" });
       expect(snapshot.events.map((e) => e.index)).toEqual([0, 1, 0, 1]);
       expect(snapshot.events[2]!.position).toBeGreaterThan(snapshot.events[0]!.position);
       for (const key of ["later", "duplicate", "later"]) yield* f.submit(key, wake);
-      yield* waitFor(() => f.verified.length >= 4);
+      yield* f.checked(4);
       expect(f.verified).toEqual([value, value, value, value]);
       const mail = yield* read(f.ledger, "inbox/" + f.checks);
       expect(mail).toHaveLength(4);
@@ -370,26 +394,18 @@ it.effect.prop(
       const input = { _tag: "repair", data: { notes: value } };
       if (draw.order) {
         yield* f.submit("one", input);
-        yield* waitFor(() => f.seen.length === 1);
-        yield* Effect.repeat(
-          f.result(f.writer, writer.id!, 0).pipe(Effect.tap(() => Effect.yieldNow)),
-          { times: 200, until: (r) => r.events.length === 2 },
-        );
+        yield* f.pushed(writer.id!, 1);
         yield* f.submit("route", wake);
-        yield* waitFor(() => f.verified.length === 2);
+        yield* f.checked(2);
       }
       const before = yield* read(f.ledger);
       const recovered = yield* f.resume;
       expect(Option.getOrThrow(yield* recovered.whereis(f.writer)).id).toBe(writer.id);
       expect(yield* read(f.ledger)).toEqual(before);
       yield* f.submit("one", input);
-      yield* waitFor(() => f.seen.length === 1);
-      yield* Effect.repeat(
-        f.result(f.writer, writer.id!, 0).pipe(Effect.tap(() => Effect.yieldNow)),
-        { times: 200, until: (r) => r.events.length === 2 },
-      );
+      yield* f.pushed(writer.id!, 1);
       yield* f.submit("route-again", wake);
-      yield* waitFor(() => f.verified.length === 2);
+      yield* f.checked(2);
       expect(yield* read(f.ledger, "inbox/" + f.writer)).toHaveLength(1);
       expect(yield* read(f.ledger, "inbox/" + f.checks)).toHaveLength(2);
       expect(f.verified).toEqual([value, value]);
@@ -408,15 +424,11 @@ for (const mode of ["finish", "handled", "unhandled"])
         const value = "c" + draw.word;
         yield* f.child(f.checks);
         yield* f.run(f.p.submit(f.link, delivery("link"), "link"));
-        yield* waitFor(() => f.probes.includes("link"));
+        expect(yield* Queue.take(f.probes)).toBe("link");
         if (mode === "finish") {
           for (const key of ["one", "two"])
             yield* f.submit(key, { _tag: "repair", data: { notes: value } });
-          yield* waitFor(() => f.seen.length === 2);
-          yield* Effect.repeat(
-            f.result(f.writer, writer.id!, 0).pipe(Effect.tap(() => Effect.yieldNow)),
-            { times: 200, until: (r) => r.events.length >= 4 },
-          );
+          yield* f.pushed(writer.id!, 2);
           yield* f.submit("drain", wake);
           yield* f.released(f.checks);
         } else {
@@ -442,7 +454,7 @@ for (const mode of ["finish", "handled", "unhandled"])
           expect((yield* f.run(f.p.submit(to, delivery("probe-" + to.name), to.name)))._tag).toBe(
             "accepted",
           );
-          yield* waitFor(() => f.probes.includes(to.name));
+          expect(yield* Queue.take(f.probes)).toBe(to.name);
         }
       }).pipe(Effect.scoped),
     depth,
@@ -472,7 +484,7 @@ it.effect.prop(
       expect((yield* f.run(f.p.submit(f.listener, delivery("reply"), "open")))._tag).toBe(
         "accepted",
       );
-      yield* waitFor(() => f.probes.includes("open"));
+      expect(yield* Queue.take(f.probes)).toBe("open");
     }).pipe(Effect.scoped),
   depth,
 );
@@ -503,7 +515,7 @@ for (const mode of ["first", "second", "active", "missing", "stale", "provider"]
           expect((yield* f.run(f.p.submit(to, delivery("probe-" + to.name), to.name)))._tag).toBe(
             "accepted",
           );
-          yield* waitFor(() => f.probes.includes(to.name));
+          expect(yield* Queue.take(f.probes)).toBe(to.name);
         }
       }).pipe(Effect.scoped),
     depth,

@@ -1,5 +1,4 @@
 import { expect, expectTypeOf, it } from "@effect/vitest";
-import { runsFor } from "@kalfa/quality/vitest";
 import { Effect, Exit, Result, Schema } from "effect";
 
 import { Program } from "./index.ts";
@@ -124,5 +123,5 @@ it.effect.prop(
         );
       }
     }),
-  { arbitrary: { runs: runsFor({ fast: 3, full: 12 }) } },
+  { arbitrary: { runs: 12 } },
 );
