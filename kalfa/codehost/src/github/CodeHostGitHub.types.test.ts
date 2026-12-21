@@ -64,7 +64,10 @@ const layerTypes = (
     >
   >();
   expectTypeOf<keyof typeof CodeHostGitHub>().toEqualTypeOf<
-    "layer" | "grants" | "granted" | "repositoryVariables"
+    "layer" | "grants" | "granted" | "repositoryVariables" | "branchDeletion"
+  >();
+  expectTypeOf(CodeHostGitHub.branchDeletion(grant)).toEqualTypeOf<
+    Layer.Layer<CodeHost.DeleteBranchWriter, never, GitHub.GitHub>
   >();
   expectTypeOf(CodeHostGitHub.grants(grantValues)).toEqualTypeOf<
     Layer.Layer<AccessGrant.AccessGrants, never, GitHub.GitHub>
