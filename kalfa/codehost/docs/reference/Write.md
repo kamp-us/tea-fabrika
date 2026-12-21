@@ -19,7 +19,8 @@ The constructors, frozen:
 | `postCheck(repository, commit, post: Check.CheckPost)` | `Write<"postCheck">`    | `CodeHost.PostCheckWriter`    |
 
 A write holds its own copy of its ask, read once through the kind's Schema, so an ask the Schema refuses throws. It is
-frozen when made. Its members:
+frozen when made. A commit write copies each byte array of its changes, and hands each adapter call a fresh
+copy, so neither the caller nor an adapter can change what a later call asks. Its members:
 
 | Member             | Is                                                    |
 | ------------------ | ----------------------------------------------------- |
