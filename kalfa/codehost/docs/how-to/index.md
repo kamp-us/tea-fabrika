@@ -30,7 +30,7 @@ with the [tutorial](../tutorials/first-read.md).
 - [How to post a comment](post-a-comment.md): on an issue or a change request, why a retry may post twice, and how to
   see whether an unclear one landed.
 - [How to open or close a change request](open-or-close-a-change-request.md): open one or find the one already open,
-  and close one with a note.
+  close one, and note it as its own write.
 - [How to post a check on a commit](post-a-check.md): put a state on one check name.
 - [How to record every write your program makes](record-every-write.md): wrap each writer over the host's own.
 

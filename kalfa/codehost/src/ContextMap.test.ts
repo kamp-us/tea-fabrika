@@ -322,17 +322,15 @@ it.effect.prop(
         {
           label: "(h7) a host with a draft to close",
           host: holding([requestWorld.draft]),
-          action: ChangeRequests.close(requestWorld.draft.id, requestWorld.note),
-          landed: (label, start, end, got) => {
+          action: ChangeRequests.close(requestWorld.draft.id),
+          landed: (label, _start, end, got) => {
             expect(Exit.isSuccess(got) ? "closed" : got, `${label}: the draft is closed`).toBe(
               "closed",
             );
-            expect(HashMap.get(end.changeRequests, requestWorld.draft.id)).toMatchObject({
-              value: { _tag: "Closed" },
-            });
-            expect(end.comments.length, `${label}: the real host kept the note`).toBe(
-              start.comments.length + 1,
-            );
+            expect(
+              HashMap.get(end.changeRequests, requestWorld.draft.id),
+              `${label}: the real host closed it`,
+            ).toMatchObject({ value: { _tag: "Closed" } });
           },
         },
         {

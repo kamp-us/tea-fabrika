@@ -4,7 +4,7 @@ import { Program } from "@kalfa/program";
 import { Effect, FileSystem, Path, Predicate, Redacted, Schema } from "effect";
 import { Digest } from "effect/crypto";
 
-import { type BuildError, failure } from "./build-compiler.ts";
+import { type BuildError, failure } from "./BuildError.ts";
 import { type Checked, mismatch, mount, PackRefused } from "./Pack.ts";
 import { TreeChange } from "./TreeLedger.ts";
 import { ProgramVersion } from "./version.ts";

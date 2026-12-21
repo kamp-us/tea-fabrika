@@ -28,8 +28,9 @@ _Avoid_: Grant, live binding
 **Program version**:
 The full hash of one **program**'s source, resolved dependencies and build settings. The host build supplies it
 beside the declaration and implementation. Deployment revisions and bundle hashes are separate.
-In the design, a ticket's own steps keep their versions until its **flow** ends, while a shared service can switch versions between
-**messages** if the new code can safely read its saved **state**.
+A job keeps the versions of its own steps until its **flow** ends. If a version is missing, the job
+waits. A borrowed service keeps its own version. In the design, a shared service can switch versions
+between **messages** if the new code can safely read its saved **state**.
 _Avoid_: Deploy commit, bundle hash
 
 **Process**:

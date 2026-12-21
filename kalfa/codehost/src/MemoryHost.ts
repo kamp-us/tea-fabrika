@@ -640,11 +640,10 @@ const openRequest = (
 
 const closeRequest = (
   host: Host,
-  { id, note }: WriteAsk<"close">,
-  at: DateTime.Utc,
+  { id }: WriteAsk<"close">,
 ): Result.Result<
   readonly [Host, ChangeRequest.Closed],
-  NoSuchChangeRequest | ChangeRequestEnded | HostRefused
+  NoSuchChangeRequest | ChangeRequestEnded
 > => {
   const held = HashMap.get(host.changeRequests, id);
 
@@ -657,19 +656,14 @@ const closeRequest = (
     return Result.fail(new ChangeRequestEnded({ id }));
   }
 
-  const closed =
-    each._tag === "Closed" ? each : new ChangeRequest.Closed({ ...each, _tag: "Closed" });
-  const next =
-    each === closed
-      ? host
-      : { ...host, changeRequests: HashMap.set(host.changeRequests, id, closed) };
+  if (each._tag === "Closed") return Result.succeed([host, each]);
 
-  return note === undefined
-    ? Result.succeed([next, closed])
-    : Result.map(comment(next, new Comment.OnChangeRequest({ id }), note, at), ([after]) => [
-        after,
-        closed,
-      ]);
+  const closed = new ChangeRequest.Closed({ ...each, _tag: "Closed" });
+
+  return Result.succeed([
+    { ...host, changeRequests: HashMap.set(host.changeRequests, id, closed) },
+    closed,
+  ]);
 };
 
 // A close note on its own: the request must be held, in any state, and it is never changed; the note is a comment on it.
@@ -920,11 +914,9 @@ export const layer = (
       );
 
       const closes = writerOf("close", (ask) =>
-        Effect.flatMap(DateTime.now, (at) =>
-          SubscriptionRef.modify(
-            cell,
-            step("close", (now) => closeRequest(now, ask, at), denied),
-          ),
+        SubscriptionRef.modify(
+          cell,
+          step("close", (now) => closeRequest(now, ask), denied),
         ).pipe(Effect.flatMap(Effect.fromResult)),
       );
 

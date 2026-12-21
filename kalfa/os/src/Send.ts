@@ -6,7 +6,9 @@ import {
   type Entry,
   EntryId,
   EntryName,
+  type Failure,
   type Ledger,
+  type Refusal,
   Position,
   Revision,
   type Transaction,
@@ -29,6 +31,7 @@ import { Reader, readersOf } from "./Access.ts";
 import { fabsh, type Fabsh, type Request, type Work } from "./Fabsh.ts";
 import { access, proof, reader } from "./Read.ts";
 import type { Rooms } from "./RoomFlow.ts";
+import type { Child } from "./ScriptRunner.ts";
 import { SendDoor } from "./Tree.ts";
 import { rows, strict } from "./TreeLedger.ts";
 import { stamped } from "./Writers.ts";
@@ -56,7 +59,7 @@ export const Decision = Schema.TaggedUnion({
 });
 type Decision = typeof Decision.Type;
 type Outcome = Decision | { readonly _tag: "pending" };
-type Attempt = Decision | { readonly _tag: "pending"; readonly after: Revision };
+type Attempt = Decision | { readonly _tag: "pending"; readonly after?: Revision };
 const pending = { _tag: "pending" } as const;
 const Claim = Schema.Struct({
   send: Send,
@@ -209,6 +212,7 @@ function decide(
   replay: boolean,
   shared: boolean,
   owned: boolean,
+  rooms: Rooms | undefined,
   answer: boolean,
   check?: (tx: Transaction, program: string, version?: string) => boolean,
 ) {
@@ -245,15 +249,17 @@ function decide(
     )
       return refuse("denied");
   }
-  if (life.fate._tag === "down") {
+  const target = rooms?.executable(holder);
+  if (life.fate._tag === "down" || (rooms && !target)) {
     if (!original) append(tx, waiting, key, "pending", claim);
+    if (rooms && !target) return Result.succeed(pending);
     return Result.succeed({ ...pending, after: tx.head(ProcessLedger.streamOf(to.name)).revision });
   }
   if (check && !check(tx, holder.program, holder.version)) return refuse("denied");
   if (Result.isFailure(gate.check(to.room, "use"))) return refuse("denied");
   if (
     send.local.startsWith("timer:") ||
-    !ProcessLedger.acceptsInput(programs, holder.program, message, answer)
+    !ProcessLedger.acceptsInput(target ? [target] : programs, holder.program, message, answer)
   )
     return refuse("invalid");
   const inbox = InboxLedger.streamOf(to.name);
@@ -287,7 +293,11 @@ export class ScriptHost extends Context.Service<
   {
     readonly ledger: Ledger["Service"];
     readonly place: typeof Process.Place.Type;
-    readonly verify: (input: Program.Metadata, room: string) => Effect.Effect<boolean>;
+    readonly resolveChild?: (child: Child) => Child;
+    readonly verify: (
+      input: Program.Metadata,
+      room: string,
+    ) => Effect.Effect<boolean, Failure | Refusal>;
     readonly dispatch: (
       issuer: typeof Process.Id.Type,
       action: typeof ScriptAction.Type,
@@ -428,6 +438,7 @@ export function commands(
             replay,
             !!checked?.shared,
             owned,
+            rooms,
             hostAnswer,
             guard,
           ),
@@ -443,14 +454,17 @@ export function commands(
       });
       const answer = yield* attempt;
       if (answer._tag !== "pending") return answer;
+      const first = answer.after;
+      if (first === undefined) return pending;
       const wait = Effect.gen(function* () {
-        let after = answer.after;
+        let after = first;
         for (;;) {
           yield* writer
             .wait(ProcessLedger.streamOf(to.name), after)
             .pipe(Effect.timeoutOption(settings.recheck), Effect.mapError(unavailable));
           const next = yield* attempt;
           if (next._tag !== "pending") return next;
+          if (next.after === undefined) return pending;
           after = next.after;
         }
       });
@@ -583,19 +597,18 @@ export function commands(
   const chainOf = (metadata: Program.Metadata) =>
     Option.getOrUndefined(stamp(metadata.identity))?.senders;
   const scripts = ScriptHost.of({
+    ...(rooms ? { resolveChild: rooms.resolveChild } : {}),
     ledger,
     place: home,
     verify: (metadata, room) => {
       const chain = chainOf(metadata);
       if (!chain) return Effect.succeed(false);
-      return ledger
-        .transaction((tx) =>
-          Result.match(access(tx, project, chain), {
-            onSuccess: ({ gate }) => Result.isSuccess(gate.check(room, "use")),
-            onFailure: () => false,
-          }),
-        )
-        .pipe(Effect.orDie);
+      return ledger.transaction((tx) =>
+        Result.match(access(tx, project, chain), {
+          onSuccess: ({ gate }) => Result.isSuccess(gate.check(room, "use")),
+          onFailure: () => false,
+        }),
+      );
     },
     dispatch: Effect.fnUntraced(function* (issuer, { to, local, message, metadata }) {
       const chain = chainOf(metadata);

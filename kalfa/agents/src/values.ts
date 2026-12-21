@@ -103,6 +103,9 @@ export const Session = Schema.Struct({
   model: Choice,
   effort: Choice,
   id: SessionId,
+  remote: Schema.NonEmptyString,
+  permissions: Schema.toCodecJson(Schema.toType(Permissions)),
+  serversHash: Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/)),
   harness: Schema.String,
   folder: Schema.String,
   usage: Schema.NullOr(Usage),
@@ -114,11 +117,20 @@ export const startSession = ({
   id,
   harness,
   folder,
-}: Pick<Session, "id" | "harness" | "folder">): Session =>
+  remote,
+  permissions,
+  serversHash,
+}: Pick<
+  Session,
+  "id" | "harness" | "folder" | "remote" | "permissions" | "serversHash"
+>): Session =>
   Session.make({
     id,
     harness,
     folder,
+    remote,
+    permissions,
+    serversHash,
     usage: null,
     last: null,
     model: { typed: null, resolved: null },
@@ -143,6 +155,9 @@ export const applyUpdate = (session: Session, item: Update | Ended): Session =>
     },
   });
 
+export class CannotReopen extends Schema.TaggedError<CannotReopen>()("CannotReopen", {}) {}
+export class ServersDiffer extends Schema.TaggedError<ServersDiffer>()("ServersDiffer", {}) {}
+export class SignedOut extends Schema.TaggedError<SignedOut>()("SignedOut", {}) {}
 export class UnknownHarness extends Schema.TaggedError<UnknownHarness>()("UnknownHarness", {}) {}
 export class NoSuchRequest extends Schema.TaggedError<NoSuchRequest>()("NoSuchRequest", {}) {}
 export class TurnIdReused extends Schema.TaggedError<TurnIdReused>()("TurnIdReused", {}) {}
@@ -154,7 +169,7 @@ export class NoSession extends Schema.TaggedError<NoSession>()("NoSession", {}) 
 // SDK and schema errors can print the prompt or server data in a failed span.
 // Agents cannot depend on Diagnostics, so retain only the failed operation.
 export class HarnessFailed extends Schema.TaggedError<HarnessFailed>()("HarnessFailed", {
-  operation: Schema.Literals(["start", "initialize", "open", "set", "prompt"]),
+  operation: Schema.Literals(["start", "initialize", "open", "reopen", "set", "prompt"]),
 }) {}
 
 /** One dedicated pair of streams per session, owned by the supplied scope. */

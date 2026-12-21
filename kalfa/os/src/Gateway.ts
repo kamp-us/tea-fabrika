@@ -9,6 +9,7 @@ import { Context, Effect, Equal, Option, Result, Schema, Stream } from "effect";
 
 import { grantOf, Prepared } from "./Preparation.ts";
 import { access, storage, strict } from "./ProjectFile.ts";
+import type { Rooms } from "./RoomFlow.ts";
 import { commands, Decision } from "./Send.ts";
 import { SendDoor } from "./Tree.ts";
 import { stamped } from "./Writers.ts";
@@ -42,6 +43,7 @@ export const projectHost = Effect.fnUntraced(function* (
   computer: { project: ProjectId; place: typeof Process.Place.Type },
   root: typeof Process.Id.Type,
   programs: readonly Program.Any[],
+  installation?: { readonly rooms: Rooms; readonly host: Schema.Json },
 ) {
   const members = yield* Membership.make.pipe(
     Effect.provide(Identity.layer),
@@ -112,9 +114,11 @@ export const projectHost = Effect.fnUntraced(function* (
     }
     yield* members.submit(grant).pipe(Effect.mapError(access));
     const ready = yield* binding(p);
-    const { runner } = yield* stamped(Context.make(Ledger, ledger), [ready.sender]).pipe(
-      Effect.scoped,
-    );
+    const { runner } = yield* stamped(
+      Context.make(Ledger, ledger),
+      [ready.sender],
+      installation?.host,
+    ).pipe(Effect.scoped);
     yield* runner
       .append(
         registry,
@@ -144,8 +148,16 @@ export const projectHost = Effect.fnUntraced(function* (
     if (agent && agent.actsFor !== sender.actsFor)
       return { _tag: "failed", reason: "unauthenticated" } as const;
     const chain = agent ? ([agent, sender] as const) : ([sender] as const);
-    const { runner } = yield* stamped(Context.make(Ledger, ledger), chain);
-    return yield* commands(runner, computer, chain, programs, issuer)
+    const { runner } = yield* stamped(Context.make(Ledger, ledger), chain, installation?.host);
+    return yield* commands(
+      runner,
+      computer,
+      chain,
+      programs,
+      issuer,
+      undefined,
+      installation?.rooms,
+    )
       .submit(to, local, message)
       .pipe(
         Effect.provideService(SendDoor, SendDoor.bound(project, computer.place, chain)),

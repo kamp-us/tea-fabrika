@@ -24,7 +24,6 @@ const RUNS = { arbitrary: { runs: 100, seed: SEED }, timeout: 60_000 };
 const CREATE = "POST /repos/{owner}/{repo}/pulls";
 const CLOSE = "PATCH /repos/{owner}/{repo}/pulls/{pull_number}";
 const GET = OnePull.route;
-const NOTE = PostAComment.route;
 const noteReply = GitHubTest.answer(
   PostAComment,
   () => ({ id: 8, html_url: "https://example.test/comment" }),
@@ -206,13 +205,12 @@ it.effect.prop(
 );
 
 it.effect.prop(
-  "G3 Close reads the pull and sends only the writes required by its state and note",
+  "G3 Close reads the pull, sends only the update its state needs, and never posts a note",
   { world: worlds },
   ({ world }) =>
     Effect.gen(function* () {
       const id = changeId(world.repository, world.scene.number);
       const params = { ...splitWorld(world), pull_number: String(id.number) };
-      const noteParams = { ...splitWorld(world), issue_number: String(id.number) };
       const fields = pullFields(world);
       const closed = new ChangeRequest.Closed(fields);
       const merged = new ChangeRequest.Merged({ ...fields, mergedAs: fields.newest });
@@ -245,23 +243,19 @@ it.effect.prop(
       ];
 
       for (const { reply, patch, expected } of cases) {
-        for (const note of [undefined, `Note \n${world.marker}\r\n`, ""]) {
-          const { result, requests } = yield* withReplies(
-            Writes.close(id, note),
-            reply,
-            closedReply,
-            noteReply,
-          );
-          expect(word(result)).toBe(expected);
-          if (expected === "answers") expect(Result.getOrThrow(result)).toEqual(closed);
-          expect(requests).toEqual([
-            { route: GET, params, payload: undefined },
-            ...(patch ? [{ route: CLOSE, params, payload: { state: "closed" } }] : []),
-            ...(expected === "answers" && note !== undefined
-              ? [{ route: NOTE, params: noteParams, payload: { body: note } }]
-              : []),
-          ]);
-        }
+        // The note reply stays among the replies, so a stray note post shows as an extra request.
+        const { result, requests } = yield* withReplies(
+          Writes.close(id),
+          reply,
+          closedReply,
+          noteReply,
+        );
+        expect(word(result)).toBe(expected);
+        if (expected === "answers") expect(Result.getOrThrow(result)).toEqual(closed);
+        expect(requests).toEqual([
+          { route: GET, params, payload: undefined },
+          ...(patch ? [{ route: CLOSE, params, payload: { state: "closed" } }] : []),
+        ]);
       }
 
       let read = 0;
@@ -271,7 +265,7 @@ it.effect.prop(
           onePull(toPull(++read === 1 ? open : merged)).reply(request),
       };
       const race = yield* withReplies(
-        Writes.close(id, world.marker),
+        Writes.close(id),
         afterMerge,
         raw(CLOSE, 422, "{}"),
         noteReply,
@@ -291,11 +285,9 @@ it.effect.prop(
       const open = authoredPull(world, "Open", world.repository);
       const closed = new ChangeRequest.Closed(pullFields(world));
       const id = open.id;
-      const note = `Note ${world.marker}`;
       const opened = toPull(open);
       const closedReply = replyWithPull(CLOSE, toPull(closed));
       const observed = [onePull(opened), closedReply, noteReply];
-      const denied = raw(NOTE, 403, "{}");
       const cases = [
         {
           call: Writes.open(world.repository, ask),
@@ -303,31 +295,20 @@ it.effect.prop(
           before: [],
           after: [],
           read: false,
-          partial: false,
         },
         {
-          call: Writes.close(id, note),
+          call: Writes.close(id),
           route: GET,
           before: [],
           after: [],
           read: true,
-          partial: false,
         },
         {
-          call: Writes.close(id, note),
+          call: Writes.close(id),
           route: CLOSE,
           before: [GET],
           after: [],
           read: false,
-          partial: false,
-        },
-        {
-          call: Writes.close(id, note),
-          route: NOTE,
-          before: [GET, CLOSE],
-          after: [],
-          read: false,
-          partial: true,
         },
       ] as const;
       const classes = [
@@ -353,14 +334,14 @@ it.effect.prop(
         },
       ] as const;
 
-      for (const { call, route, before, after, read, partial } of cases) {
+      for (const { call, route, before, after, read } of cases) {
         for (const { reason, beforeWrite, write } of classes) {
           const { result, requests } = yield* withGitHub<
             ChangeRequest.ChangeRequest,
             { readonly _tag: string }
           >(call, failingAt(route, reason, observed));
           expect(word(result), `${route}, ${reason._tag}, ${reason.mayHaveApplied}`).toBe(
-            partial ? "WriteMayHaveApplied" : read ? beforeWrite : write,
+            read ? beforeWrite : write,
           );
           expect(requests.map((item) => item.route)).toEqual([...before, route, ...after]);
         }
@@ -401,7 +382,7 @@ it.effect.prop(
       }
 
       const unconfirmed = yield* withReplies(
-        Writes.close(id, note),
+        Writes.close(id),
         raw(GET, 202, JSON.stringify(opened)),
       );
       expect(word(unconfirmed.result)).toBe("HostRefused denied");
@@ -414,7 +395,7 @@ it.effect.prop(
         replyWithPull(CLOSE, { ...toPull(closed), number: id.number + 1 }),
       ]) {
         const { result, requests } = yield* withReplies(
-          Writes.close(id, note),
+          Writes.close(id),
           onePull(opened),
           reply,
           noteReply,
@@ -422,27 +403,6 @@ it.effect.prop(
         expect(word(result)).toBe("WriteMayHaveApplied");
         expect(requests.map(({ route }) => route)).toEqual([GET, CLOSE]);
       }
-
-      const partial = yield* withReplies(
-        Writes.close(id, note),
-        onePull(opened),
-        closedReply,
-        denied,
-      );
-      expect(word(partial.result)).toBe("WriteMayHaveApplied");
-      expect(partial.requests.map(({ route }) => route)).toEqual([GET, CLOSE, NOTE]);
-
-      const unconfirmedNote = yield* withReplies(
-        Writes.close(id, note),
-        onePull(toPull(closed)),
-        raw(NOTE, 200, JSON.stringify({ id: 8, html_url: "https://example.test/comment" })),
-      );
-      expect(word(unconfirmedNote.result)).toBe("WriteMayHaveApplied");
-      expect(unconfirmedNote.requests.map(({ route }) => route)).toEqual([GET, NOTE]);
-
-      const definite = yield* withReplies(Writes.close(id, note), onePull(toPull(closed)), denied);
-      expect(word(definite.result)).toBe("HostRefused denied");
-      expect(definite.requests.map(({ route }) => route)).toEqual([GET, NOTE]);
     }),
   RUNS,
 );

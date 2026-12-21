@@ -16,6 +16,7 @@ import {
 import { type Definition, File, review } from "./StartFile.ts";
 import { book, evidence, history, registration, type Report, transaction } from "./StartLedger.ts";
 import { strict } from "./TreeLedger.ts";
+import { installation as installed } from "./Versions.ts";
 import { projectWriter } from "./Writers.ts";
 
 type Name = typeof Process.Name.Type;
@@ -247,7 +248,10 @@ const Computer = Schema.Struct({
   project: ProjectId,
   place: Process.Place,
 });
-export const openStartup = Effect.gen(function* () {
+export const openStartup = Effect.fnUntraced(function* (build: {
+  registration: string;
+  version: string;
+}) {
   const input = yield* StartupHost;
   const computer = yield* Schema.decodeUnknownEffect(
     Computer,
@@ -257,7 +261,16 @@ export const openStartup = Effect.gen(function* () {
   const root = yield* Schema.decodeUnknownEffect(Process.Id)(input.root).pipe(
     Effect.mapError(fail("invalid")),
   );
-  const ledger = yield* projectWriter(input.ledger, computer.project);
+  const ledger = yield* projectWriter(input.ledger, computer.project, build);
+  yield* ledger
+    .append("os/code", EntryId.make(SecureRandom.uuidV4Unsafe()), {
+      type: "code.loaded",
+      body: { _tag: "code.loaded", ...build },
+    })
+    .pipe(Effect.mapError(history));
+  yield* installed(installation.programs, installation.versions)
+    .announce(ledger)
+    .pipe(Effect.mapError(history));
   const host = { ...input, computer, ledger };
   const run = <A>(step: (tx: Transaction) => A) => transaction(ledger, step);
   yield* run((tx) => {

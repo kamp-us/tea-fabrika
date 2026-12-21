@@ -228,7 +228,7 @@ verify as checks
       );
     const fallback = source.replace(mapping, mapping + " max 1 then -> missing!");
     expect(refusal(run(fallback)).range.start).toBe(fallback.indexOf("missing!"));
-    expect(refusal(run(fallback.replace("missing!", "stopped!"))).code).toBe("unsupported");
+    success(run(fallback.replace("missing!", "stopped!")));
     const bare = success(inspectScript(file("from . use idle\nidle", [declare("idle")])));
     expect(bare.declaration.events).toEqual({});
     refusal(inspectScript(file("from . use idle\noutputs done {}\nidle", [declare("idle")])));
@@ -304,6 +304,80 @@ write as b
     refusal(route(Schema.Struct({ list }), Schema.Struct({ list: branded })));
     const other = () => Schema.Int.check(Schema.isGreaterThan(n)).annotate({ identifier: field });
     refusal(route(Schema.Array(other()), Schema.Array(other())));
+  },
+  checks,
+);
+
+it.prop(
+  "O5 checks both cap branches, refills and overlapping endings before launch",
+  { ticket },
+  ({ ticket }) => {
+    const job = Program.make("job", {
+      ...blank,
+      inputs: { fix: input },
+      events: { pass: Schema.Struct({ notes: Schema.String }), again: Schema.Struct({}) },
+    });
+    const count = (ticket % 4) + 1;
+    const check = (...lines: string[]) =>
+      inspectScript(
+        file(
+          [
+            "from . use job",
+            "outputs done {}",
+            "job as work",
+            "job as peer",
+            "@work: again -> fresh",
+            "@peer: pass -> fresh",
+            "@peer: again -> done!",
+            ...lines.map((line) => "@work: pass -> " + line),
+          ].join("\n"),
+          [job],
+        ),
+      );
+    const last = " max " + count + " per @work: again then -> ";
+    const primary = "done!" + last + "notice";
+    const fallback = "notice" + last + "done!";
+    const always = primary.replace("again", "pass");
+    const never = fallback.replace("again", "pass");
+    for (const pair of [
+      [primary, fallback],
+      [fallback, primary],
+      [never, never],
+      [never, "done!"],
+      ["done!", never],
+      [never, fallback],
+      [fallback, never],
+    ])
+      success(check(...pair));
+    success(check("done!" + last + "done!"));
+    for (const [a, b] of [
+      [fallback, fallback],
+      [always, fallback],
+      [fallback, never.replace("@work", "@peer")],
+      [always, always],
+      [primary, primary],
+      [primary, "done!"],
+      [fallback, "done!"],
+      [primary, fallback.replace(" per @work: again", "")],
+      [primary.replace("max " + count, "max " + (count + 1)), fallback],
+    ] as const)
+      for (const pair of [
+        [a, b],
+        [b, a],
+      ]) {
+        const fault = refusal(check(...pair));
+        expect(fault.related).toHaveLength(1);
+        expect(fault.related[0]!.start).toBeLessThan(fault.range.start);
+      }
+    for (const bad of [
+      primary.replace("@work", "@other"),
+      primary.replace("again", "absent"),
+      "done!" + last + "notice { notes: missing }",
+      "done!" + last + "@work.fix",
+      "@work.fix" + last + "done!",
+      "done!" + last + "? -> @work.fix",
+    ])
+      refusal(check(bad));
   },
   checks,
 );
