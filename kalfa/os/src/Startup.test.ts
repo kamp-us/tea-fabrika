@@ -9,8 +9,20 @@ import { TestClock } from "effect/testing";
 
 import { waitFor } from "./node.test-support.ts";
 import { version } from "./Pack.test-support.ts";
+import { Script } from "./Script.ts";
 import { id, read } from "./Send.test-support.ts";
-import { both, file, key, lab, line, listener, name, stamp, stop } from "./Startup.test-support.ts";
+import {
+  both,
+  file,
+  flow,
+  key,
+  lab,
+  line,
+  listener,
+  name,
+  stamp,
+  stop,
+} from "./Startup.test-support.ts";
 import { openStartup, StartupHost } from "./startup.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 import { stamped } from "./Writers.ts";
@@ -442,6 +454,7 @@ it.effect.prop(
         ["requested", { stream: "other" }],
         ["requested", (b) => ({ ...b, project: ProjectId.make("other") })],
         ["requested", (b) => ({ ...b, root: id() })],
+        ["requested", (b) => ({ ...b, place: Process.Place.make("elsewhere") })],
         ["starting", (b) => ({ ...b, request: JSON.stringify(["app", "other"]) })],
         ["starting", (b) => ({ ...b, program: "other" })],
         ["starting", (b) => ({ ...b, version: version(n + 1) })],
@@ -509,6 +522,151 @@ it.effect.prop(
       expect(result?.actual).toBeUndefined();
       expect(calls).toHaveLength(1);
       expect((yield* read(ledger, lives)).filter((e) => e.type === "starting")).toHaveLength(1);
+    }),
+  depth,
+);
+it.effect.prop(
+  "S2 each recipient uses its own binding for a shared operation",
+  draws,
+  ({ id }) =>
+    Effect.gen(function* () {
+      for (const reverse of [false, true]) {
+        const { open, calls } = yield* lab(id, 0, "shared", reverse);
+        const p = yield* open;
+        const reports = yield* p.deploy(
+          file(
+            "shared",
+            [
+              "from . use config",
+              "from /packs/fabrika use sync_tickets, mirror",
+              "summon config as first",
+              "summon config as second",
+              "summon sync_tickets with { provider: @first } as tracker",
+              "summon mirror with { provider: @second } as copy",
+            ].join("\n"),
+          ),
+        );
+        expect(reports.map((r) => r.status)).toEqual(["started", "started", "started", "started"]);
+        expect(calls.slice(2)).toEqual([
+          ["/packs/fabrika/sync_tickets", reports[0]!.actual!.id, id],
+          ["/packs/fabrika/mirror", reports[1]!.actual!.id, id],
+        ]);
+      }
+    }),
+  depth,
+);
+
+it.effect.prop(
+  "S5 a missing sibling blocks every provider in either order",
+  draws,
+  ({ id }) =>
+    Effect.gen(function* () {
+      for (const reverse of [false, true]) {
+        const { open, calls, state } = yield* lab(id, 0, "siblings", reverse);
+        const p = yield* open;
+        state.root = false;
+        yield* p.deploy(
+          file(
+            "siblings",
+            [
+              "from . use config",
+              "from /packs/fabrika use sync_tickets",
+              "summon config as board",
+              "summon sync_tickets with { provider: @board, other: @missing } as tracker",
+            ].join("\n"),
+          ),
+        );
+        state.root = true;
+        expect(yield* p.use(key("work"), [name("tracker")])).toMatchObject({
+          _tag: "refused",
+          name: "missing",
+        });
+        expect(calls).toEqual([]);
+      }
+    }),
+  depth,
+);
+
+it.effect.prop(
+  "S3 one project registry restores a room flow alongside a service",
+  draws,
+  ({ id }) =>
+    Effect.gen(function* () {
+      const { open, root, state } = yield* lab(id);
+      const shared = name("shared");
+      const targets = [shared, changes];
+      const before = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const p = yield* open;
+          expect(state.opens).toBe(1);
+          yield* p.registry.start(
+            { name: shared, room: "public", role: "flow", program: flow },
+            { id: "room", root, caller: { name: "root", pid: Process.Pid.make("caller") } },
+          );
+          yield* p.deploy(deployed("repo" + id));
+          return yield* Effect.forEach(targets, (t) =>
+            Effect.map(p.registry.whereis(t), (o) => Option.getOrThrow(o).id),
+          );
+        }),
+      );
+      const p = yield* open;
+      expect(state.opens).toBe(2);
+      for (const [index, t] of targets.entries())
+        expect(Option.getOrThrow(yield* p.registry.whereis(t)).id).toBe(before[index]);
+    }),
+  depth,
+);
+
+it.effect.prop(
+  "S2 a prepared script keeps its borrowed provider and child on reopen",
+  draws,
+  ({ id }) =>
+    Effect.gen(function* () {
+      const { open, ledger, raw, calls } = yield* lab(id, 0, "script");
+      const tracker = name("tracker");
+      const starts = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const p = yield* open;
+          const reports = yield* p.deploy(file("script", yield* rehearsal));
+          expect(reports.map((r) => r.status)).toEqual([
+            "started",
+            "started",
+            "started",
+            "started",
+          ]);
+          const provider = reports[2]!.actual!;
+          const actual = reports[3]!.actual!;
+          expect(actual.bindings).toEqual([{ role: "provider", name: board, id: provider.id }]);
+          const rows = yield* read(ledger, ProcessLedger.streamOf(tracker));
+          expect(rows.find((e) => e.type === "starting")?.body).toMatchObject({
+            role: "root",
+            args: {
+              name: tracker,
+              version: actual.version,
+              borrowed: [{ name: board, id: provider.id, room: provider.room }],
+            },
+          });
+          const client = Sender.cases.command.make({
+            actsFor: HumanId.make("member"),
+            key: (yield* Sheet.make(Sheet.Label.make("command"))).key,
+          });
+          const human = yield* stamped(raw, [client]);
+          yield* human.runner.append("inbox/" + tracker, key("wake"), {
+            type: "message",
+            body: { _tag: "@wake" },
+          });
+          yield* waitFor(() => calls.includes("tick"));
+          const child = Script.childName(actual.id, 0);
+          return [
+            provider,
+            actual,
+            { name: child, id: Option.getOrThrow(yield* p.registry.whereis(child)).id },
+          ];
+        }),
+      );
+      const p = yield* open;
+      for (const target of starts)
+        expect(Option.getOrThrow(yield* p.registry.whereis(target.name)).id).toBe(target.id);
     }),
   depth,
 );
