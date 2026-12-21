@@ -3,7 +3,7 @@ import { X509Certificate } from "node:crypto";
 import type { KeyId } from "@kalfa/identity";
 import { EntryId, type Ledger, Revision } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
-import { Effect, Equal, Schema, Stream, Duration, Result, type Scope } from "effect";
+import { Context, Effect, Equal, Schema, Stream, Duration, Result, type Scope } from "effect";
 import type { Socket } from "effect/socket";
 
 import { connect, type Link } from "./Connection.ts";
@@ -119,6 +119,12 @@ export const diagnostic = (error: ConnectionFailed, name: string) => {
       return "Connection stopped. Check the local network and restart. [os.unknown]";
   }
 };
+// The disposable installer verifies the first link before opening its runner.
+// Only the installed worker gets that link, including on an explicit sync.
+export const Installed = Context.Reference<{
+  readonly first?: Link;
+  readonly connected: (sync: Effect.Effect<void, ConnectionFailed> | undefined) => void;
+}>("@kalfa/os/Installed", { defaultValue: () => ({ connected: () => {} }) });
 export const run = Effect.fnUntraced(function* (
   home: Personal,
   input: string | undefined,
@@ -135,6 +141,8 @@ export const run = Effect.fnUntraced(function* (
       return output(diagnostic(error, "the project"));
     }),
   );
+  const session = yield* Installed;
+  let first = session.first;
   let supplied = input;
   let waits = 0;
   let hinted = false;
@@ -142,7 +150,8 @@ export const run = Effect.fnUntraced(function* (
     const attempt = yield* Effect.result(
       Effect.scoped(
         Effect.gen(function* () {
-          const link = yield* once(home, supplied, dial);
+          const link = first ?? (yield* once(home, supplied, dial));
+          first = undefined;
           supplied = undefined;
           waits = 0;
           hinted = false;
@@ -162,6 +171,10 @@ export const run = Effect.fnUntraced(function* (
               programs: [],
               outgoingOnly: true,
             });
+          if (calls) {
+            session.connected(worker.sync(link));
+            yield* Effect.addFinalizer(() => Effect.sync(() => session.connected(undefined)));
+          }
           return yield* worker.serve(link, retry.initial, output);
         }),
       ),

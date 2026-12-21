@@ -87,7 +87,7 @@ const endpoint = Schema.Struct({
   name: ProjectFile.fields.name,
   address: ProjectFile.fields.address,
 });
-const validate = Effect.fnUntraced(function* ({ hostname, bind, port, name }: Endpoint) {
+export const validate = Effect.fnUntraced(function* ({ hostname, bind, port, name }: Endpoint) {
   if (!privateNetworks.check(bind) || !Number.isInteger(port) || port < 0 || port > 65535)
     return yield* trust();
   yield* Schema.decodeUnknownEffect(endpoint)({

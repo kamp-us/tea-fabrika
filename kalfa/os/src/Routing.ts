@@ -49,6 +49,22 @@ interface Settings {
 const reason = (cause: SendFailed) =>
   cause.reason === "unavailable" ? storage(cause) : access(cause);
 const unavailable = (cause: unknown) => failure("unavailable", cause);
+// Project membership was checked on the project. The receiving computer
+// applies its own current tree and grants to the original contributors.
+export const localDoor = (project: Binding["project"], place: To["computer"], chain: Chain) =>
+  SendDoor.of((tx) =>
+    Result.gen(function* () {
+      const state = layout();
+      for (const row of yield* changes(tx)) yield* state.advance(row, project);
+      return {
+        project,
+        computer: place,
+        senders: chain,
+        gate: permissions(state.view, state.grants, readersOf(chain)),
+      };
+    }),
+  );
+
 export function routing(settings: Settings) {
   const { ledger, root, computer, programs, rooms, host } = settings;
   const senders = structuredClone(settings.senders);
@@ -80,21 +96,7 @@ export function routing(settings: Settings) {
       return yield* failure("invalid");
     return Owner.cases.personal.make(target);
   });
-  // Project membership was checked on the project. The receiving computer
-  // applies its own current tree and grants to the original contributors.
-  const local = (chain: Chain) =>
-    SendDoor.of((tx) =>
-      Result.gen(function* () {
-        const state = layout();
-        for (const row of yield* changes(tx)) yield* state.advance(row, project);
-        return {
-          project,
-          computer: place,
-          senders: chain,
-          gate: permissions(state.view, state.grants, readersOf(chain)),
-        };
-      }),
-    );
+  const local = (chain: Chain) => localDoor(project, place, chain);
   const door = host ? SendDoor.bound(project, place, senders) : local(senders);
   const authenticate = Effect.gen(function* () {
     const service = yield* SendDoor;

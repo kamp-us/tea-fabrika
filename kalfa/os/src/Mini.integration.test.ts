@@ -68,7 +68,14 @@ it("P6 scenario: installed mini and receivers reopen after a lost completion and
     const child = spawn(
       process.execPath,
       ["--import", mapper, join(install, "kalfa"), ...args.split(" ")],
-      { cwd, env: { HOME: cwd, ...(drop ? { DROP: "yes" } : {}) } },
+      {
+        cwd,
+        env: {
+          HOME: cwd,
+          NODE_COMPILE_CACHE: join(temp, "cache"),
+          ...(drop ? { DROP: "yes" } : {}),
+        },
+      },
     );
     children.add(child);
     const ended = once(child, "close").then(([code]) => {
@@ -127,11 +134,14 @@ it("P6 scenario: installed mini and receivers reopen after a lost completion and
     const project = await readFile(join(mini, "project.json"), "utf8");
     await step(mini, init(port));
     expect((await readFile(join(mini, "project.json"), "utf8")) === project).toBe(true);
-    await step(mini, init(port === 65535 ? 1 : port + 1), false);
+
     await transfer(mini, b, "project");
     await transfer(mini, a, "project");
     await chmod(b, 0o755);
-    await step(b, "mini candidate project.json", false);
+    await Promise.all([
+      step(mini, init(port === 65535 ? 1 : port + 1), false),
+      step(b, "mini candidate project.json", false),
+    ]);
     await chmod(b, 0o700);
     await step(b, "mini candidate project.json");
     await transfer(b, a, "candidate");
@@ -149,12 +159,16 @@ it("P6 scenario: installed mini and receivers reopen after a lost completion and
     await once(listener, "close");
     let projectHost = run(mini, serve);
     await projectHost.ask("", "ready");
-    await step(mini, "mini serve", false);
+
     for (const home of [a, b, copy]) await transfer(mini, home, "connection");
     const up = "up connection.json";
-    await step(copy, up, false);
+
     await symlink(join(a, "connection.json"), join(a, "bad.json"));
-    await step(a, "up bad.json", false);
+    await Promise.all([
+      step(mini, "mini serve", false),
+      step(copy, up, false),
+      step(a, "up bad.json", false),
+    ]);
     let left = run(a, up);
     let right = run(b, up, true);
     const first = await left.ask("", "ready");
