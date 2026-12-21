@@ -265,6 +265,32 @@ it.effect.prop(
           items.reduce<Session>(applyUpdate, opened),
         );
         expect(yield* Stream.runCollect(book.streams(""))).toHaveLength(3);
+
+        // Reopening with the same offers must still observe the same stream head.
+        const init = { protocolVersion: 1, agentCapabilities: { loadSession: true } };
+        const owner = yield* service(
+          book,
+          peer(n, [init, { sessionId: "remote-" + n, ...offer }, normal]).row,
+        );
+        const idle = yield* owner.open(options(n));
+        const pause = hold();
+        const loading = peer(n, [init, pause.receive]);
+        const stale = yield* service(book, loading.row);
+        const reopening = yield* Effect.forkChild(Effect.result(stale.reopen(idle.id, options(n))));
+        const load = yield* pause.wire;
+        const end = yield* owner.prompt(idle.id, { id, text });
+        const committed = yield* read(book, idle.id);
+        load.respond(offer);
+        expect(yield* Fiber.join(reopening)).toMatchObject({
+          _tag: "Failure",
+          failure: { _tag: "UnknownTurn" },
+        });
+        expect(loading.released).toStrictEqual([idle.folder]);
+        expect(yield* read(book, idle.id)).toStrictEqual(committed);
+
+        const fresh = yield* service(book, peer(n, [init, offer]).row);
+        expect(yield* fresh.reopen(idle.id, options(n))).toStrictEqual(applyUpdate(idle, end));
+        expect(yield* read(book, idle.id)).toStrictEqual(committed);
       }),
     ),
 );
