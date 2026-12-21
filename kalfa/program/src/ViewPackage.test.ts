@@ -83,7 +83,7 @@ const REACT = part("re", "act");
 // is red; import the drawing library in `ViewDefine.ts`, and the outside line is red; drop `admissions` or `outputStream` from the entry, and
 // the exports line is red.
 it.effect(
-  "V13 scenario: the view's product files, the kalfa-program-view rule's paths but tests, import only effect, the Ledger with `import type` alone, and this package's files outside the ledger rule, and none names the drawing library; no file the entry reaches through run-time imports imports the Ledger or the drawing library at run time or is a file of the ledger entry point; and the entry exports exactly its fourteen names",
+  "V13 scenario: the view's product files, the kalfa-program-view rule's paths but tests, import only effect, the Ledger with `import type` alone, and this package's files outside the ledger rule, and none names the drawing library; no file the entry reaches through run-time imports imports the Ledger or the drawing library at run time or is a file of the ledger entry point; and the entry exports exactly its sixteen names",
   () =>
     // scenario: the files at head, read as text; no generated input says what a file imports.
     Effect.gen(function* () {
@@ -165,6 +165,8 @@ it.effect(
           "Refused",
           "OutputEntry",
           "InboxAdmission",
+          "LiveNameAdmission",
+          "WriterAdmission",
           "admissions",
           "outputStream",
         ].toSorted(),

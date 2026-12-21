@@ -15,3 +15,6 @@ The journal key of a raw run call is its program's name. A started child's is it
 
 Each entry's Ledger `type` is its tag: `started`, `exited`, `owed`, `ended`, `restart`, `stop`, `message` on an inbox,
 and `shown` or `refused` on an output stream.
+
+The app can [check writers](./view.md#checking-writers) on all these streams. Match the kind with its trailing slash
+so a nested name such as `team/b` stays whole and `outputs-old/` remains a separate prefix.

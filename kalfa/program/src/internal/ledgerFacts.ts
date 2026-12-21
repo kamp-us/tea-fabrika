@@ -23,128 +23,51 @@ export const processesOf = (name: Name): string => `${PROCESSES}${name}`;
 /** A process's inbox stream: the kind first, then the process name whole. */
 export const inboxOf = (name: Name): string => `${INBOX}${name}`;
 
-/** The entry types of the facts, the ones a read of a facts stream keeps. */
-export const TYPES = [
-  "starting",
-  "answered",
-  "released",
-  "started",
-  "exited",
-  "owed",
-  "ended",
-  "taken_over",
-] as const satisfies ReadonlyArray<(facts.Fact | facts.Registration)["_tag"]>;
-
 /** A fact's entry id: its tag and its pid, so a fact sent again gets the first answer. */
 const idOf = (fact: facts.Fact): EntryId =>
   child(EntryName.make(fact._tag), EntryId.make(fact.pid));
 
 const encodeFact = Schema.encodeSync(Schema.toCodecJson(facts.Fact));
 
-const decodeRequest = Schema.decodeUnknownOption(
-  Schema.fromJsonString(Schema.Tuple([Schema.String, Schema.String])),
-);
-
-/** The saved operation must belong to the same issuer as the launch. */
-const fromIssuer = (start: facts.Starting) => {
-  const request = Option.getOrUndefined(decodeRequest(start.request));
-  if (request === undefined) return false;
-  const parent = start.parent;
-  if (parent === undefined) return request[0] === "app";
-  if (parent.id === undefined)
-    return request[0] === JSON.stringify(["raw", parent.process, parent.pid]);
-  return (
-    request[0] === parent.id ||
-    (parent.process === "root" && request[0] === JSON.stringify(["root", parent.id]))
-  );
-};
-
-const decodeFact = Schema.decodeUnknownOption(
-  Schema.toCodecJson(Schema.Union([facts.Fact, facts.Registration])),
-);
-
-/**
- * The facts of `process` from the entries of its stream, in order, or why they do not read: a body no fact schema reads, or a `started` that
- * names another process. Pure, so the admission reads them inside an append as the sender reads them outside one.
- */
-export const factsIn = (
+/** Fold the process stream once for ownership and the first answer to each start. */
+const factsIn = (
   entries: Iterable<Pick<Entry, "body" | "revision" | "type">>,
   process: Name,
   stream: string,
 ) => {
   const read: Array<facts.Fact> = [];
   const answers = new Map<string, StartAnswer>();
-  let holder: facts.Starting | undefined;
-  let newest: facts.Started | undefined;
+  let life = facts.empty;
   for (const entry of entries) {
-    const fact = Option.getOrUndefined(decodeFact(entry.body));
+    const fact = Option.getOrUndefined(facts.decode(entry.body));
     if (
       fact === undefined ||
       fact._tag !== entry.type ||
-      ("process" in fact && fact.process !== process)
-    ) {
+      !facts.accepts(life, fact, process) ||
+      ("request" in fact && answers.has(fact.request))
+    )
       return Result.fail(`the facts stream ${stream} holds an invalid entry at ${entry.revision}`);
-    }
+    const { holder } = life;
+    life = facts.advance(life, fact);
     switch (fact._tag) {
       case "starting":
-        if (
-          !fromIssuer(fact) ||
-          holder !== undefined ||
-          fact.journal !== process + "#" + fact.id ||
-          answers.has(fact.request)
-        ) {
-          return Result.fail(`invalid registration on ${stream} at ${entry.revision}`);
-        }
-        holder = fact;
         break;
       case "answered":
-        if (
-          Option.isNone(decodeRequest(fact.request)) ||
-          answers.has(fact.request) ||
-          fact.answer._tag === "started" ||
-          (fact.answer._tag === "not_started"
-            ? holder?.id !== fact.id || holder.request !== fact.request
-            : holder?.request === fact.request)
-        )
-          return Result.fail(`invalid answer on ${stream} at ${entry.revision}`);
         answers.set(fact.request, fact.answer);
         break;
       case "released":
-        if (holder?.id === fact.id) {
-          holder = undefined;
-          newest = undefined;
-          read.length = 0;
-        }
+        if (holder?.id === fact.id) read.length = 0;
         break;
       case "started":
-        if (holder !== undefined) {
-          if (
-            fact.id !== holder.id ||
-            fact.journal !== holder.journal ||
-            fact.program !== holder.program ||
-            fact.place !== holder.place ||
-            fact.parent?.id !== holder.parent?.id ||
-            fact.parent?.pid !== holder.parent?.pid ||
-            fact.parent?.process !== holder.parent?.process
-          ) {
-            return Result.fail(`mismatched start on ${stream} at ${entry.revision}`);
-          }
-          if (!answers.has(holder.request))
-            answers.set(holder.request, { _tag: "started", id: holder.id, pid: fact.pid });
-        }
-        newest = fact;
-        read.push(fact);
-        break;
-      case "taken_over":
-        if (newest?.pid === fact.pid) holder = undefined;
+        if (holder !== undefined && !answers.has(holder.request))
+          answers.set(holder.request, { _tag: "started", id: holder.id, pid: fact.pid });
         read.push(fact);
         break;
       default:
         read.push(fact);
     }
   }
-
-  return Result.succeed({ facts: read, holder, answers });
+  return Result.succeed({ facts: read, holder: life.holder, answers });
 };
 
 const isFailure = Schema.is(Failure);
@@ -170,7 +93,9 @@ export const readFacts = (
   process: Name,
   stream: string = processesOf(process),
 ) =>
-  unavailable(Stream.runCollect(ledger.read(stream, Revision.make(0), { types: TYPES }))).pipe(
+  unavailable(
+    Stream.runCollect(ledger.read(stream, Revision.make(0), { types: facts.TYPES })),
+  ).pipe(
     Effect.flatMap((entries) =>
       Result.match(factsIn(entries, process, stream), {
         onFailure: (reason) => Effect.die(new Error(reason)),

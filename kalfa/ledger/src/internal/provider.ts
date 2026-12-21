@@ -150,7 +150,11 @@ class Watch implements Draft {
   private count = 0;
   private readonly draft: Draft;
 
-  constructor(draft: Draft) {
+  private readonly before = new Map<string, Revision>();
+  private readonly ledger: object;
+
+  constructor(draft: Draft, ledger: object) {
+    this.ledger = ledger;
     this.draft = draft;
   }
 
@@ -190,8 +194,16 @@ class Watch implements Draft {
 
   last = () => this.through(() => this.draft.last());
 
+  prefix = (stream: string) => ({
+    ledger: this.ledger,
+    committed: this.before.get(stream) ?? headOf(this, stream).revision,
+  });
+
   keep = (kept: Kept) => {
     this.through(() => this.draft.keep(kept));
+    // The first keep, even a charge by an admission, marks the end of the committed prefix.
+    if (!this.before.has(kept.stream))
+      this.before.set(kept.stream, Revision.make(kept.revision - 1));
     this.count += 1;
   };
 
@@ -576,6 +588,7 @@ const enter = (
 
     return {
       ...handle(draft, settings, plain, "its admission's admit returned"),
+      prefix: draft.prefix,
       called: () => gate.calls() > before,
     };
   });
@@ -680,10 +693,10 @@ const annotated = <A>(effect: Effect.Effect<A, Failure>): Effect.Effect<A, Failu
  * Runs `body` on the book's draft as one atomic change, watched: a failure recorded by any Draft call fails the change with it, whatever the body did
  * with the throw and whatever it answered, so the change keeps nothing.
  */
-const atomically = <A, B>(book: Book, body: (draft: Watch) => Result.Result<A, B>) =>
+const atomically = <A, B>(book: Book, key: object, body: (draft: Watch) => Result.Result<A, B>) =>
   annotated(
     book.atomically((draft) => {
-      const watched = new Watch(draft);
+      const watched = new Watch(draft, key);
       const answer = body(watched);
       const failed = watched.recorded();
 
@@ -724,6 +737,7 @@ export const make = (
   rules: ReadonlyArray<Admissions.Rule>,
 ): Context.Context<Ledger | RemoteLedger> => {
   const gate = new Gate();
+  const key = Object.freeze({});
 
   const calledInside = Effect.annotateCurrentSpan(Spans.Attribute.errorType, Spans.otherError).pipe(
     Effect.andThen(Effect.die(new Error(CALLED_INSIDE))),
@@ -767,6 +781,7 @@ export const make = (
     // The admissions run under the gate, as a step does: one that calls this ledger breaks, named by its handle, and the append keeps nothing.
     const decided = yield* atomically(
       book,
+      key,
       (draft): Entered =>
         gate.during(() => enter(rules, gate, draft, checked.success, now, settings)).answer,
     );
@@ -879,7 +894,7 @@ export const make = (
     const now = yield* Clock.currentTimeMillis;
 
     // A step that called this ledger keeps nothing, whatever it then did: the call died, and the draft may hold what it read before it.
-    const ran = yield* atomically(book, (draft) => {
+    const ran = yield* atomically(book, key, (draft) => {
       const watched = gate.during(() => run(rules, gate, draft, step, now, settings));
       const ran = watched.answer;
 

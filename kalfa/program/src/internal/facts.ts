@@ -131,36 +131,109 @@ export type Fate =
 
 const GONE: Fate = { _tag: "gone" };
 
-/**
- * The fate of one name, from its facts in stream order: the newest `started` owns the name, since a newer start hides an older one with no
- * `exited`; then the last fact about its pid after it moves it on: `exited` with `down` is down, `owed` is owed, any other end, `taken_over`
- * among them, is gone.
- */
-export const fateOf = (facts: Iterable<Fact>): Fate => {
-  let fate: Fate = GONE;
-  let newest: Pid | undefined;
+/** The entry types of the facts, the ones a read of a facts stream keeps. */
+export const TYPES = [
+  "starting",
+  "answered",
+  "released",
+  "started",
+  "exited",
+  "owed",
+  "ended",
+  "taken_over",
+] as const satisfies ReadonlyArray<(Fact | Registration)["_tag"]>;
 
-  for (const fact of facts) {
-    if (fact._tag === "started") {
-      newest = fact.pid;
-      fate = {
+const decodeRequest = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Tuple([Schema.String, Schema.String])),
+);
+
+/** The saved operation must belong to the same issuer as the launch. */
+const fromIssuer = (start: Starting) => {
+  const request = Option.getOrUndefined(decodeRequest(start.request));
+  if (request === undefined) return false;
+  const parent = start.parent;
+  if (parent === undefined) return request[0] === "app";
+  if (parent.id === undefined)
+    return request[0] === JSON.stringify(["raw", parent.process, parent.pid]);
+  return (
+    request[0] === parent.id ||
+    (parent.process === "root" && request[0] === JSON.stringify(["root", parent.id]))
+  );
+};
+
+export const decode = Schema.decodeUnknownOption(
+  Schema.toCodecJson(Schema.Union([Fact, Registration])),
+);
+
+export interface Life {
+  readonly holder?: Starting;
+  readonly started: Started | undefined;
+  readonly fate: Fate;
+}
+
+export const empty: Life = { started: undefined, fate: GONE };
+
+/** Only the newest start owns the name. Keep its pid even after an exit, for later restart decisions. */
+export const advance = (life: Life, fact: Fact | Registration): Life => {
+  if (fact._tag === "starting") return { ...life, holder: fact };
+  if (fact._tag === "answered") return life;
+  if (fact._tag === "released") return life.holder?.id === fact.id ? empty : life;
+  if (fact._tag === "started")
+    return {
+      ...life,
+      started: fact,
+      fate: {
         _tag: "live",
         ...(fact.id === undefined ? {} : { id: fact.id }),
         pid: fact.pid,
         place: fact.place,
         program: fact.program,
-      };
-    } else if (fact.pid === newest) {
-      fate =
-        fact._tag === "owed"
-          ? { _tag: "owed", last: fact.pid }
-          : fact._tag === "exited" && fact.down === true
-            ? { _tag: "down", last: fact.pid }
-            : GONE;
-    }
-  }
+      },
+    };
+  if (fact.pid !== life.started?.pid) return life;
+  const fate: Fate =
+    fact._tag === "owed"
+      ? { _tag: "owed", last: fact.pid }
+      : fact._tag === "exited" && fact.down === true
+        ? { _tag: "down", last: fact.pid }
+        : GONE;
+  return fact._tag === "taken_over" ? empty : { ...life, fate };
+};
 
-  return fate;
+export const fateOf = (facts: Iterable<Fact>): Fate => {
+  let life = empty;
+  for (const fact of facts) life = advance(life, fact);
+  return life.fate;
+};
+
+/** The live admission and the registry check the same binding, including after a cached prefix. */
+export const accepts = ({ holder }: Life, fact: Fact | Registration, name: string): boolean => {
+  if ("process" in fact && fact.process !== name) return false;
+  switch (fact._tag) {
+    case "starting":
+      return fromIssuer(fact) && holder === undefined && fact.journal === name + "#" + fact.id;
+    case "answered":
+      return (
+        Option.isSome(decodeRequest(fact.request)) &&
+        fact.answer._tag !== "started" &&
+        (fact.answer._tag === "not_started"
+          ? holder?.id === fact.id && holder.request === fact.request
+          : holder?.request !== fact.request)
+      );
+    case "started":
+      return (
+        holder === undefined ||
+        (fact.id === holder.id &&
+          fact.journal === holder.journal &&
+          fact.program === holder.program &&
+          fact.place === holder.place &&
+          fact.parent?.id === holder.parent?.id &&
+          fact.parent?.pid === holder.parent?.pid &&
+          fact.parent?.process === holder.parent?.process)
+      );
+    default:
+      return true;
+  }
 };
 
 /** The live process of one name, from its facts in stream order: its fate's pid, place and program when it is live, else none. */
