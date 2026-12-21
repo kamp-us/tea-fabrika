@@ -36,12 +36,9 @@ export const open = (
   return OpenWriter.use((writer) => writer.write(write));
 };
 
-/** Closes a change request. Providing a note posts it even when the request is already Closed. */
-export const close = (
-  id: ChangeRequestId,
-  note?: Comment.Text,
-): Effect.Effect<Closed, CloseError, CloseWriter> => {
-  const write = Write.close(id, note);
+/** Closes a change request through the current close writer, and posts nothing: a note goes through `noteClose`. */
+export const close = (id: ChangeRequestId): Effect.Effect<Closed, CloseError, CloseWriter> => {
+  const write = Write.close(id);
 
   return CloseWriter.use((writer) => writer.write(write));
 };
