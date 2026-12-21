@@ -79,6 +79,12 @@ export class CommentWriter extends Context.Service<CommentWriter, Write.Writer<"
   "@kalfa/codehost/CommentWriter",
 ) {}
 
+/** Deletes a branch after checking its expected commit. */
+export class DeleteBranchWriter extends Context.Service<
+  DeleteBranchWriter,
+  Write.Writer<"deleteBranch">
+>()("@kalfa/codehost/DeleteBranchWriter") {}
+
 /** Opens change requests through this host. */
 export class OpenWriter extends Context.Service<OpenWriter, Write.Writer<"open">>()(
   "@kalfa/codehost/OpenWriter",

@@ -302,7 +302,13 @@ const reads = (ask: Ask, guard: Guard): Read.Reads => ({
         ),
         Effect.mapError(readError),
         Effect.flatMap((found) =>
-          Effect.transposeOption(Option.map(found, (pull) => changeRequest(id.repository, pull))),
+          Effect.transposeOption(
+            Option.map(found, (pull) =>
+              hasBase(id.repository, pull)
+                ? changeRequest(id.repository, pull)
+                : Effect.fail(new HostUnreadable({ cause: Redacted.make(pull) })),
+            ),
+          ),
         ),
       ),
     ),
@@ -798,4 +804,21 @@ export const repositoryVariables = (
   Layer.effect(
     CodeHost.RepositoryVariables,
     GitHub.GitHub.use((github) => Effect.succeed(RepositoryVariables.scoped(grant, github))),
+  );
+
+/** Opt in separately. The push grant must still be live at the read and again at DELETE. */
+export const branchDeletion = (
+  grant: AccessGrant.AccessGrant,
+): Layer.Layer<CodeHost.DeleteBranchWriter, never, GitHub.GitHub> =>
+  Layer.effect(
+    CodeHost.DeleteBranchWriter,
+    Effect.map(GitHub.GitHub, (service) => {
+      const github = sendWith(grant, service);
+      const guard = guarded(grant);
+      return writerOf("deleteBranch", ({ repository, branch, expected }) =>
+        Commit.deleteBranch(repository, branch, expected, guard(repository, ["push"])).pipe(
+          Effect.provideService(GitHub.GitHub, github),
+        ),
+      );
+    }),
   );

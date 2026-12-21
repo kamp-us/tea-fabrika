@@ -35,6 +35,7 @@ import type * as HostCommit from "../HostCommit.ts";
 import { type ClientFailure, objectError, readError, split, writeError } from "./Client.ts";
 import {
   CreateRef,
+  DeleteRef,
   GetCommitObject,
   GetRef,
   GetTree,
@@ -282,6 +283,23 @@ const branchAt = (where: Where, branch: Ref.BranchName) =>
         : Effect.transposeOption(Option.map(found, (each) => shaOf(each.object.sha))),
     ),
   );
+
+/** The final GET and DELETE are separate. A move after the GET can be deleted too. */
+export const deleteBranch = Effect.fnUntraced(function* (
+  repository: HostCommit.HostCommit["repository"],
+  branch: Ref.BranchName,
+  expected: CommitId,
+  check: Effect.Effect<void, HostRefused>,
+) {
+  const where = split(repository);
+  yield* check;
+  const at = yield* branchAt(where, branch);
+  if (!Option.contains(at, expected)) return yield* new RefMoved({ ref: Ref.toRef(branch), at });
+  yield* check;
+  yield* GitHub.call(DeleteRef, { params: { ...where, ref: `heads/${branch}` } }).pipe(
+    Effect.mapError(writeError),
+  );
+});
 
 /** A ref write's answer: it must point at the new commit, else the write may have done something else. */
 const pointsAt = (made: CommitId) => (answer: { readonly object: { readonly sha: string } }) =>
