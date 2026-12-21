@@ -1,7 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import { BadRow, Ledger, type NewEntry, type Transaction } from "@kalfa/ledger";
 import * as MemoryLedger from "@kalfa/ledger/memory";
-import { type Change, readIn, STREAM } from "@kalfa/permissions/ledger";
+import { type Change, readIn, replay, STREAM } from "@kalfa/permissions/ledger";
 import { Arbitrary, Effect, Redacted, Result, Schema } from "effect";
 
 import { causeTexts, failures } from "./Errors.test-support.ts";
@@ -201,6 +201,51 @@ it.effect.prop(
         return tx;
       });
       expect(() => readIn(model, closed)).toThrow();
+    }).pipe(Effect.provide(MemoryLedger.layer())),
+  options,
+);
+
+it.effect.prop(
+  "T9 each validated step agrees with bulk replay and preserves every prefix",
+  { books, extra },
+  ({ books: refs, extra }) =>
+    Effect.gen(function* () {
+      const ledger = yield* Ledger;
+      const { object, a, b, press } = refs;
+      const first = { object, relation: "author", subject: a };
+      const edit = { ...first, relation: "editor" };
+      const changes: Change[] = [
+        { type: "First", body: first },
+        { type: "Write", body: { ...first, subject: b } },
+        { type: "Write", body: edit },
+        { type: "Write", body: edit },
+        { type: "Delete", body: edit },
+        ...extra.map(({ type, who }) => ({ type, body: { ...edit, subject: refs[who] } })),
+      ];
+      yield* ledger.transaction((tx) => {
+        const { empty, step } = replay(model);
+        const saved = [[empty, Result.getOrThrow(readIn(model, tx))]];
+        let current = empty;
+        for (const change of changes) {
+          put(tx, change);
+          current = Result.getOrThrow(step(current, change));
+          saved.push([current, Result.getOrThrow(readIn(model, tx))]);
+          for (const bad of [
+            { type: "Unknown", body: first },
+            { type: "First", body: edit },
+            { type: "Delete", body: first },
+            { type: "Write", body: { ...edit, relation: "printer" } },
+            { type: "Write", body: { ...first, object: press } },
+            { type: "Write", body: { ...first, subject: press } },
+            { type: "Write", body: { ...first, extra: true } },
+          ]) {
+            const result = step(current, bad);
+            if (Result.isSuccess(result)) return expect.fail("invalid step advanced replay");
+            expect(Schema.is(BadRow)(result.failure.reason)).toBe(true);
+          }
+        }
+        for (const [prefix, bulk] of saved) expect(prefix).toEqual(bulk);
+      });
     }).pipe(Effect.provide(MemoryLedger.layer())),
   options,
 );
