@@ -295,22 +295,25 @@ for (const format of ["current", "earlier"] as const) {
             }).pipe(Effect.provideService(SendDoor, unrelated)),
           );
           let denied = permission === "denied";
-          const checks: string[][] = [];
+          const checked = yield* Deferred.make<readonly [string, string]>();
           const door = SendDoor.of((tx) =>
             Result.map(isolated(tx), (verified) => ({
               ...verified,
               gate: {
                 check: (room, action) => {
-                  checks.push([room, action]);
+                  queueMicrotask(() =>
+                    Deferred.doneUnsafe(checked, Effect.succeed([room, action] as const)),
+                  );
                   return denied ? Result.fail(new TreeRefused({ reason: "denied" })) : Result.void;
                 },
               },
             })),
           );
           const p = yield* open(options);
+          yield* TestClock.adjust("10 seconds");
           yield* Effect.gen(function* () {
             yield* p.send(to, delivery("second"), "second");
-            yield* waitFor(() => checks.length > 0);
+            expect(yield* Deferred.await(checked)).toEqual([target.room, "use"]);
             if (denied) {
               expect((yield* Effect.flip(p.send(to, delivery("fresh"), "fresh"))).reason).toBe(
                 "denied",
@@ -325,7 +328,6 @@ for (const format of ["current", "earlier"] as const) {
             expect(seen).toEqual(
               permission === "use" ? ["first", "second", "third"] : ["first", "third"],
             );
-            expect(checks[0]).toEqual([target.room, "use"]);
           }).pipe(Effect.provideService(SendDoor, door));
         }).pipe(
           Effect.scoped,
