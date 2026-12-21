@@ -231,6 +231,7 @@ it("S10 scenario: the Ledger module exposes the store, admission and replay", ()
     "admission",
     "layer",
     "readIn",
+    "replay",
   ]);
 });
 

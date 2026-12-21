@@ -40,3 +40,4 @@ export const start = Effect.fn("kernel.start")(function* <
   if (shown.length !== 1) return yield* new StartRefused({ reason: "unavailable" });
   return shown;
 });
+export * from "./Tree.ts";

@@ -11,7 +11,7 @@ import * as Access from "./Door.ts";
 import { remember, root } from "./programs/Root.ts";
 import { provider } from "./Writers.ts";
 
-export { model } from "./Door.ts";
+export { model } from "./Access.ts";
 
 const Room = Schema.String.check(Schema.isPattern(/^[^\s#:/\\]+$/u));
 const Request = Schema.Struct({ name: Target.fields.name, id: Target.fields.id });
@@ -140,3 +140,9 @@ export class Host extends Context.Service<
     );
   };
 }
+
+export { Access, TreeRefused } from "@kalfa/kernel";
+export { Listing, Read } from "./Read.ts";
+export { Tree } from "./Tree.ts";
+export { treeAdmissions } from "./TreeAdmission.ts";
+export { TreeChange } from "./TreeLedger.ts";
