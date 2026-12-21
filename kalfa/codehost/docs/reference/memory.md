@@ -18,14 +18,14 @@ A `Host` is a value, and pure functions over it each answer a new host. Most ans
 
 ## The live host
 
-| Export                     | Is                                                                                                                                                              |
-| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `MemoryHost`               | The service. Its value holds nothing a program can call: only this module's functions open it.                                                                  |
-| `get`                      | `Effect<Host, never, MemoryHost>`: the host as it is now.                                                                                                       |
-| `update(step)`             | Takes one step, `(host) => Result<Host, BadHost>`, on the live host. A step that fails changes nothing.                                                         |
-| `markMerged(id, commit)`   | Marks a held Draft or Open change request as `Merged` as `commit`. `BadHost` `not held` or `ended`.                                                             |
-| `hostSettings(repository)` | Reads the held settings directly, as `Read.hostSettings` does.                                                                                                  |
-| `watch(read)`              | `Stream<A, ReadError, MemoryHost>`: the current answer, then each different answer in order, until the consumer stops or a read fails. Only on the memory host. |
+| Export                     | Is                                                                                                                                                                                     |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `MemoryHost`               | The service. Its value holds nothing a program can call: only this module's functions open it.                                                                                         |
+| `get`                      | `Effect<Host, never, MemoryHost>`: the host as it is now.                                                                                                                              |
+| `update(step)`             | Takes one step, `(host) => Result<Host, BadHost>`, on the live host. A step that fails changes nothing.                                                                                |
+| `markMerged(id, commit)`   | Marks a held Draft or Open change request as `Merged` as `commit`. `BadHost` `not held` or `ended`.                                                                                    |
+| `hostSettings(repository)` | Reads the held settings directly, as `Read.hostSettings` does.                                                                                                                         |
+| `watch(read)`              | `Stream<A, ReadError, MemoryHost>`: the current answer, then each different answer in order, until the consumer stops or a read fails. The same watch as the layer's `CodeHost.watch`. |
 
 ## The value
 

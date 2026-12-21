@@ -1,4 +1,4 @@
-import { Cause, Channel, Deferred, Effect, Exit, HashMap, Scope, Stream, Tracer } from "effect";
+import { Deferred, Effect, HashMap, Stream } from "effect";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import { HostRefused, type ReadError } from "../Errors.ts";
@@ -39,40 +39,16 @@ export const traceSettings = Effect.fnUntraced(function* <R>(
   return yield* Deferred.await(answer);
 });
 
-export const watchRead = <A, Host, R>(
+/** The memory host's answers to one read: one for each value the host's cell takes from now on, before any comparison. */
+export const memoryChanges = <A, Host, R>(
   read: Read<A>,
   held: Effect.Effect<HeldHost<Host>, never, R>,
   readsFrom: (host: Effect.Effect<Host>) => Reads,
-): Stream.Stream<A, ReadError, R> => {
-  const source = Stream.unwrap(
+): Stream.Stream<A, ReadError, R> =>
+  Stream.unwrap(
     Effect.map(held, ({ cell, most }) =>
       SubscriptionRef.changes(cell).pipe(
         Stream.mapEffect((observed) => read.from(readsFrom(Effect.succeed(observed)), most)),
-        Stream.changes,
       ),
     ),
-  ).pipe(
-    // Close the failed source and make subsequent pulls return the same failure.
-    Stream.catchCause(Stream.failCause),
   );
-  const attributes = { ...read.attributes, "kalfa.codehost.read": read.name };
-  if (read.name !== "hostSettings")
-    return Stream.withSpan(source, "codehost.watch", { attributes });
-
-  // Close the span in its own scope so it never retains the consumer's result or the settings error.
-  return Stream.fromChannel(
-    Channel.acquireUseRelease(
-      Effect.gen(function* () {
-        const scope = yield* Scope.make();
-        const span = yield* Scope.provide(
-          Effect.makeSpanScoped("codehost.watch", { attributes }),
-          scope,
-        );
-        return { scope, span };
-      }),
-      ({ span }) => Channel.provideService(source.channel, Tracer.ParentSpan, span),
-      ({ scope }, exit) =>
-        Scope.close(scope, Exit.isSuccess(exit) ? Exit.void : Exit.failCause(Cause.empty)),
-    ),
-  );
-};
