@@ -12,6 +12,7 @@ export interface Allowance {
   readonly finalRefill: boolean;
   readonly survivingRefills?: number;
   readonly occurrences?: number;
+  readonly terminalOwner?: string;
   readonly count: number;
   readonly remaining: number;
   readonly automatic: boolean;
@@ -117,8 +118,27 @@ export function limits(hops: readonly Hop[], caps: readonly Allowance[]) {
     }
     edges = kept;
   }
+  // Each owner gets one last occurrence. All its matching lines can
+  // fire together, but a different source or event cannot also end it.
+  const last = new Map<string, Map<string, number>>();
   let rounds = 0;
-  for (const cap of caps) if (cap.automatic) rounds += totals.get(cap) ?? Infinity;
+  for (const cap of caps) {
+    if (!cap.automatic) continue;
+    const total = totals.get(cap) ?? Infinity;
+    if (!cap.terminalOwner || total !== cap.occurrences) {
+      rounds += total;
+      continue;
+    }
+    rounds += total - 1;
+    const sends = last.get(cap.terminalOwner) ?? new Map<string, number>();
+    sends.set(cap.source, (sends.get(cap.source) ?? 0) + 1);
+    last.set(cap.terminalOwner, sends);
+  }
+  for (const sends of last.values()) {
+    let most = 0;
+    for (const count of sends.values()) most = Math.max(most, count);
+    rounds += most;
+  }
   return Result.succeed(
     Number.isSafeInteger(rounds)
       ? { _tag: "known" as const, rounds }

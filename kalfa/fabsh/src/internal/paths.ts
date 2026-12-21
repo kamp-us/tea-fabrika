@@ -323,21 +323,25 @@ function lifetime(route: Route, endings: Endings, surviving: ReturnType<typeof s
 // A matching line can fire once per occurrence, including the one
 // that ends this owner. A final source event itself can occur only once.
 function occurrencesOf(route: Route, endings: Endings, surviving: Surviving) {
-  if (singleUse(route)) return 1;
   const trigger = keyOf(route);
-  const last = latestEnding(trigger, endings, surviving) + 1;
+  const end = latestEnding(trigger, endings, surviving);
+  const source = singleUse(route) ? 1 : Infinity;
+  let live = Math.min(source, end);
+  let total = Math.min(source, end + 1);
   const key = refillKey(route);
   const refills = surviving.get(key);
   const shared = endings.get(trigger)?.get(key);
-  if (!route.limit || !refills || key === trigger || !shared) return last;
-
-  // An ending reset with the retry can only fire in the last interval.
-  // Each earlier interval contributes at most its surviving selections.
-  const saved = Math.min(route.limit.remaining, firstEnding(shared, false));
-  const fresh = firstEnding(shared, true);
-  const repeated = fresh ? Math.min(route.limit.count, fresh) * refills : 0;
-  const terminal = route.limit.count > fresh ? 1 : 0;
-  return Math.min(last, saved + repeated + terminal);
+  if (route.limit && refills && key !== trigger && shared) {
+    // An ending reset with the retry can only fire in the last interval.
+    // Each earlier interval contributes at most its surviving selections.
+    const saved = Math.min(route.limit.remaining, firstEnding(shared, false));
+    const fresh = firstEnding(shared, true);
+    const repeated = fresh ? Math.min(route.limit.count, fresh) * refills : 0;
+    const terminal = route.limit.count > fresh ? 1 : 0;
+    live = Math.min(live, saved + repeated);
+    total = Math.min(total, saved + repeated + terminal);
+  }
+  return { live, total };
 }
 
 function activeRoutes(
@@ -362,7 +366,7 @@ function activeRoutes(
     if (!status) return [];
     const refills = surviving.total.get(refillKey(route)) ?? 0;
     const occurrences =
-      route.limit && !route.otherwise ? occurrencesOf(route, endings, surviving.total) : Infinity;
+      route.limit && !route.otherwise ? occurrencesOf(route, endings, surviving.total) : undefined;
     return [{ route, last: status === "last", refills, occurrences }];
   });
 }
@@ -445,7 +449,10 @@ function expand(connection: Connection, index: number, hops: Hop[], caps: Allowa
           range: r.range,
           ...(sourceOfRefill ? { refill: sourceOfRefill } : {}),
           finalRefill: refill?.final ?? false,
-          ...(Number.isFinite(occurrences) ? { occurrences } : {}),
+          ...(occurrences && Number.isFinite(occurrences.total)
+            ? { occurrences: occurrences.total }
+            : {}),
+          ...(occurrences && occurrences.total > occurrences.live ? { terminalOwner: key } : {}),
           ...(Number.isFinite(refills) ? { survivingRefills: refills } : {}),
           count: limit.count,
           remaining: limit.remaining,
