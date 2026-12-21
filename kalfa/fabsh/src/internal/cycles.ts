@@ -200,12 +200,12 @@ const turnFor = (owner: ReturnType<typeof ownerCount>, source: string, event: st
     finalCount,
   );
 
-type Refill = {
-  readonly owner: string;
-  readonly clock: string;
-  readonly from: string;
-  readonly range: Range;
-} & ({ readonly before: string } | { readonly whileAlive: string });
+type Refill = Hop & { readonly clock: string };
+type Spend = Pick<Allowance, "owner" | "source" | "producer" | "range"> & {
+  readonly last: boolean;
+  readonly after?: string;
+  readonly before?: string;
+};
 
 // A final-to-final refill can be lost at the cost of its send. Lifetime
 // and listener constraints can rule out a whole interval or several sends.
@@ -218,6 +218,7 @@ function roundCount(
 ) {
   const owners = new Map<string, ReturnType<typeof ownerCount>>();
   const refills: Refill[] = [];
+  const spends: Spend[] = [];
   const ending = hops.filter((hop) => hop.ending);
   const listeners = new Map<string, Set<string>>();
   for (const cap of caps) {
@@ -234,6 +235,12 @@ function roundCount(
     const owner = getOrAdd(owners, cap.owner, ownerCount);
     const final = (source: string, event: string) => turnFor(owner, source, event);
     const last = cap.terminalOwner && total > 0 && total === cap.occurrences ? 1 : 0;
+    const spend = (live: number, last: number, interval: Pick<Spend, "after" | "before"> = {}) => {
+      const { owner, source, producer, range } = cap;
+      const turn = { owner, source, producer, range, ...interval };
+      if (live > 0) spends.push({ ...turn, last: false });
+      if (last > 0) spends.push({ ...turn, last: true });
+    };
     if (last && listeners.has(cap.owner)) {
       // The send and the outward answer are selected together. Credit the
       // send to that answer when the observing owner owns this child.
@@ -258,6 +265,7 @@ function roundCount(
       );
       if (turn.endsOwner && listeners.has(cap.parent)) return Infinity;
       addSends(owner, cap.source, total - 1, 0);
+      spend(total - 1, 0);
       continue;
     }
     if (cap.finalSource) {
@@ -270,7 +278,7 @@ function roundCount(
         refills.push({
           owner: cap.owner,
           from: cap.refill,
-          before: cap.source,
+          to: cap.source,
           range: cap.range,
           clock: cap.finalClock,
         });
@@ -282,38 +290,44 @@ function roundCount(
       const saved = Math.min(cap.remaining, cap.savedOccurrences.total);
       const savedLast = lastSend(saved, cap.savedOccurrences);
       addSends(owner, cap.source, saved - savedLast, savedLast);
-      // The final event retires its producer before that producer can
-      // spend the restored count on a later ordinary event.
-      if (cap.finalClock === cap.producer) continue;
       const moreLive = total - last - saved + savedLast;
       const moreLast = last - savedLast;
-      if (moreLive || moreLast) {
+      // The saved prefix can be combined with a second interval only if
+      // it is spent before the reset and its own producer survives it.
+      if (cap.finalClock !== cap.producer && (moreLive || moreLast)) {
+        spend(saved - savedLast, 0, { before: cap.refill });
+        spend(0, savedLast);
         addSends(final(cap.finalClock, cap.refill), cap.source, moreLive, moreLast);
-        refills.push({
-          owner: cap.owner,
-          clock: cap.finalClock,
-          from: cap.refill,
-          whileAlive: cap.producer,
-          range: cap.range,
-        });
-      }
+        spend(moreLive, moreLast, { after: cap.refill });
+      } else spend(saved - savedLast, savedLast);
     } else {
       addSends(owner, cap.source, total - last, last);
+      spend(total - last, last);
     }
   }
-  const missed = incompatibleTurns(owners, ending, refills);
+  const missed = incompatibleTurns(owners, ending, refills, spends);
   if (!Number.isSafeInteger(missed)) return Infinity;
   let rounds = 0n;
   for (const owner of owners.values()) rounds += ownerRounds(owner);
   return Number(rounds - BigInt(missed));
 }
 
+interface Use {
+  readonly event: string;
+  readonly node: string;
+  readonly owner: string;
+  readonly last: boolean;
+  readonly producer?: string;
+  readonly after?: string;
+}
+
 function incompatibleTurns(
   owners: ReadonlyMap<string, ReturnType<typeof ownerCount>>,
   endings: readonly Hop[],
   refills: readonly Refill[],
+  spends: readonly Spend[],
 ) {
-  const uses = new Map<string, Set<string>>();
+  const uses: Use[] = [];
   const choices = new Map<string, { events: Set<string>; listeners: number; endsOwner: boolean }>();
   for (const [owner, { finals }] of owners) {
     for (const [source, turns] of finals) {
@@ -326,38 +340,54 @@ function incompatibleTurns(
       for (const [event, turn] of turns) {
         if (turn.live || turn.last.size) {
           choice.events.add(event);
-          getOrAdd(uses, owner, () => new Set()).add(event);
+          uses.push({ event, node: event, owner, last: turn.endsOwner });
         }
         choice.endsOwner ||= turn.endsOwner;
       }
       if (choice.listeners > 1 && (choice.events.size > 1 || choice.endsOwner)) return Infinity;
     }
   }
+  if (!choices.size) return 0;
+  // Put every clock in the order even when it only refills a line.
   for (const { owner, clock, from } of refills) {
     choices.get(clock)!.events.add(from);
-    getOrAdd(uses, owner, () => new Set()).add(from);
+    uses.push({ event: from, node: from, owner, last: false });
   }
-  const order: Order[] = [];
-  for (const refill of refills) {
-    const { owner, clock, from, range } = refill;
-    if ("before" in refill) {
-      // This score needs this particular clock answer to have happened first.
-      if (choices.get(clock)!.events.size > 1) return Infinity;
-      order.push({ owner, from, to: refill.before, range });
-    } else {
-      // The ordinary interval can spend its restored count after the clock,
-      // but it must do so before any chosen ending retires its source.
-      for (const to of choices.get(refill.whileAlive)?.events ?? [])
-        order.push({ owner, from, to, range, required: true });
-    }
+  const order: Order[] = [...refills];
+  for (const { clock } of refills) if (choices.get(clock)!.events.size > 1) return Infinity;
+  for (const [index, spend] of spends.entries()) {
+    const { owner, source, producer, range, last, after, before } = spend;
+    // One milestone represents a spend from a saved or restored interval.
+    // The same ordinary event can occur again in a different interval.
+    const node = "spend/" + index;
+    uses.push({ event: source, node, owner, producer, last, ...(after ? { after } : {}) });
+    if (before) order.push({ owner, from: node, to: before, range, required: true });
+    if (after) order.push({ owner, from: after, to: node, range, required: true });
+    for (const to of choices.get(producer)?.events ?? [])
+      order.push({ owner, from: node, to, range, required: true });
   }
-  for (const hop of endings) {
-    if (!hop.ending?.final) continue;
-    if (![...uses].some(([owner, events]) => owner !== hop.owner && events.has(hop.from))) continue;
-    // The occurrence can earn a send elsewhere or supply a silent refill.
-    // This listener must take its other useful turns before it hears it.
-    for (const earlier of uses.get(hop.owner) ?? []) {
-      if (earlier !== hop.from) order.push({ ...hop, from: earlier, to: hop.from, required: true });
+  const occurrences = new Map<string, Use[]>();
+  const liveUnder = new Map<string, Use[]>();
+  for (const use of uses) {
+    getOrAdd(occurrences, use.event, () => []).push(use);
+    getOrAdd(liveUnder, use.owner, () => []).push(use);
+    if (use.producer && use.producer !== use.owner)
+      getOrAdd(liveUnder, use.producer, () => []).push(use);
+  }
+  for (const ending of endings) {
+    for (const trigger of occurrences.get(ending.from) ?? []) {
+      const own = trigger.owner === ending.owner;
+      if (own && !ending.ending?.fixed && !trigger.last) continue;
+      for (const earlier of liveUnder.get(ending.owner) ?? []) {
+        if (earlier.node === trigger.node) continue;
+        const listening = earlier.owner === ending.owner;
+        const producing = earlier.producer === ending.owner;
+        // This listener takes only one of its own last turns.
+        if (own && listening && !producing && earlier.last) continue;
+        // Different listeners can select their lines on a shared turn.
+        const from = !own && earlier.event === trigger.event ? earlier.after : earlier.node;
+        if (from) order.push({ ...ending, from, to: trigger.node, required: true });
+      }
     }
   }
   return missedInCycles(order);
