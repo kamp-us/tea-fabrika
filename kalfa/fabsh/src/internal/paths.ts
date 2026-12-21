@@ -70,29 +70,6 @@ function sameChoice({ declaration, registration, version, paths }: Selection) {
   );
 }
 
-// The runner saves all emissions of one occurrence together. A caller
-// reading an ordinary notice may already have lost the answer destination.
-function endedAlongside(paths: Paths, name: string, notice: string): Range | undefined {
-  const input = paths.inputs.get(name)!;
-  for (const emission of paths.routes) {
-    if (!Target.guards.event(emission.target) || emission.target.event.text !== notice) continue;
-    const ending = paths.routes.find(
-      (r) =>
-        r.source === emission.source &&
-        r.event === emission.event &&
-        Target.guards.ending(r.target) &&
-        overlap(r, emission),
-    );
-    if (ending) return ending.target.range;
-    if (emission.source !== input.slot) continue;
-    if (emission.event === "ended" || Schema.resolveAnnotations(emission.schema)?.final === true)
-      return emission.range;
-    const nested = paths.slots[input.slot]?.paths;
-    const closed = nested && endedAlongside(nested, input.input, emission.event);
-    if (closed) return closed;
-  }
-}
-
 function questionsOf(script: Script) {
   return Result.gen(function* () {
     const questions: Question[] = [];
@@ -122,10 +99,6 @@ function questionsOf(script: Script) {
     for (const route of script.routes) {
       const { answer, line, otherwise, target } = route;
       if (!answer || unreachable(route)) continue;
-      const child = script.slots[answer.slot]?.paths;
-      const closed =
-        child && answer.slot === route.source && endedAlongside(child, answer.input, route.event);
-      if (closed) return yield* invalid(target.range, [closed]);
       yield* expose(
         answer.slot,
         [answer.input],
@@ -347,15 +320,80 @@ function occurrencesOf(route: Route, endings: Endings, surviving: Surviving, sou
   return { live, total };
 }
 
-// A selected script may emit an ordinary event only a finite number of times.
-// Keep that bound separate from finality. The same producer can still report
-// other events, including an ending recorded alongside this notice.
-type Emissions = Map<string, Map<string, number>>;
+// A caller may receive the last notice even though its producer cannot
+// reply. Keep the prefix that leaves each nested recipient available.
+type Prefix = { readonly count: number; readonly range: Range };
+interface Emission {
+  readonly total: number;
+  readonly before: ReadonlyMap<string, Prefix>;
+}
+type Emissions = Map<string, Map<string, Emission>>;
+interface Contribution extends Emission {
+  readonly live: number;
+  readonly from: string;
+  readonly range: Range;
+}
+
+function summarize(owner: string, lines: readonly Contribution[]): Emission {
+  const before = new Map<string, Prefix>();
+  const last = new Map<string, number>();
+  let live = 0;
+  for (const line of lines) {
+    live += line.live;
+    if (line.total > line.live)
+      last.set(line.from, (last.get(line.from) ?? 0) + (line.total - line.live));
+    for (const [key, prefix] of line.before) before.set(key, prefix);
+  }
+  // Every line on the winning occurrence can emit. Different occurrences
+  // compete for this owner's single last turn.
+  const total = live + Math.max(0, ...last.values());
+  for (const [key, prefix] of before) {
+    let count = 0;
+    for (const line of lines) count += line.before.get(key)?.count ?? line.total;
+    before.set(key, { count: Math.min(total, count), range: prefix.range });
+  }
+  const terminal = lines.find((line) => line.total > line.live);
+  if (terminal) before.set(owner, { count: live, range: terminal.range });
+  return { total, before };
+}
+
+const borrowed = (connection: Connection, index: number, role: string) => {
+  const id = connection.bindings?.get(role);
+  return id ? "process/" + id : root(index) + "/role/" + role;
+};
+
+type Saved = Map<string, Map<number, number>>;
+
+// Resolve every supplied path before expanding any listener. A missing fact
+// is not a fresh allowance if another listener knows the saved counter.
+function savedCounts(connections: readonly Connection[]) {
+  const saved: Saved = new Map();
+  for (const [index, connection] of connections.entries()) {
+    for (const { path, line, remaining } of connection.counts ?? []) {
+      let paths: Paths | undefined = connection.paths;
+      let owner = root(index);
+      for (const slot of path) {
+        if (!paths) break;
+        const role: Paths["roles"][number] | undefined = paths.roles[slot - paths.slots.length];
+        owner = role ? borrowed(connection, index, role.alias.text) : owner + "/" + slot;
+        paths = (role ?? paths.slots[slot])?.paths;
+      }
+      const route = paths?.routes.find((r) => r.limit && r.line === line);
+      if (!route) continue;
+      const lines = saved.get(owner) ?? new Map<number, number>();
+      const prior = lines.get(line);
+      if (prior !== undefined && prior !== remaining) return invalid(route.range);
+      lines.set(line, remaining);
+      saved.set(owner, lines);
+    }
+  }
+  return Result.succeed(saved);
+}
 
 function activeRoutes(
   routes: readonly Route[],
   ids: readonly string[],
-  saved: Connection["counts"],
+  saved: ReadonlyMap<number, number> | undefined,
   emissions: Emissions,
 ) {
   const slot = (i: number) => ids.indexOf(ids[i]!);
@@ -363,7 +401,7 @@ function activeRoutes(
     const refill = r.limit?.refill;
     const limit = r.limit && {
       ...r.limit,
-      remaining: saved?.find((c) => c.line === r.line)?.remaining ?? r.limit.count,
+      remaining: saved?.get(r.line) ?? r.limit.count,
       ...(refill ? { refill: { ...refill, source: slot(refill.source) } } : {}),
     };
     return { ...r, source: slot(r.source), ...(limit ? { limit } : {}) };
@@ -371,7 +409,7 @@ function activeRoutes(
   const endings = endingsOf(bound);
   const available = new Map<string, number>();
   const supply = (trigger: Pick<Route, "source" | "event">, final: boolean) => {
-    const n = emissions.get(ids[trigger.source]!)?.get(trigger.event) ?? Infinity;
+    const n = emissions.get(ids[trigger.source]!)?.get(trigger.event)?.total ?? Infinity;
     available.set(keyOf(trigger), final ? Math.min(1, n) : n);
   };
   for (const r of bound) {
@@ -386,15 +424,35 @@ function activeRoutes(
     const refills = surviving.total.get(refillKey(route)) ?? 0;
     const occurrences = occurrencesOf(route, endings, surviving.total, source);
     const { limit, otherwise } = route;
-    let maximum = occurrences.total;
-    if (limit && otherwise) maximum -= limit.remaining;
-    else if (limit && refillKey(route) !== keyOf(route))
-      maximum = Math.min(maximum, limit.remaining + refills * limit.count);
+    const selected = (n: number) => {
+      if (!limit || refillKey(route) === keyOf(route)) return n;
+      if (otherwise) return Math.max(0, n - limit.remaining);
+      return Math.min(n, limit.remaining + refills * limit.count);
+    };
+    const maximum = status === "last" ? 1 : selected(occurrences.total);
+    const live = status === "last" ? 0 : selected(occurrences.live);
+    const before = new Map<string, Prefix>();
+    const sourceEvent = emissions.get(ids[route.source]!)?.get(route.event);
+    for (const [owner, prefix] of sourceEvent?.before ?? []) {
+      const count = selected(Math.min(prefix.count, occurrences.total));
+      if (count < maximum) before.set(owner, { ...prefix, count });
+    }
     const savedOccurrences =
       !otherwise && refills && route.limit?.refill?.final && !singleUse(route)
         ? occurrencesOf(route, endings, surviving.interval(refillKey(route), false).counts, source)
         : undefined;
-    return [{ route, last: status === "last", maximum, refills, occurrences, savedOccurrences }];
+    return [
+      {
+        route,
+        last: status === "last",
+        maximum,
+        live,
+        before,
+        refills,
+        occurrences,
+        savedOccurrences,
+      },
+    ];
   });
 }
 
@@ -404,15 +462,17 @@ function expand(
   hops: Hop[],
   caps: Allowance[],
   emissions: Emissions,
+  counts: Saved,
 ) {
-  const { bindings, counts, canAnswer } = connection;
+  const { canAnswer } = connection;
   let clash: ReturnType<typeof invalid> | undefined;
   const delegated = connection.paths.questions.filter((q) => canAnswer?.(q));
   const visit = (paths: Paths, path: Path, key: string, parent?: string) => {
     // A borrowed script owns one set of counters across all listeners.
     // Each owned start already has a distinct key under its parent.
     if (emissions.has(key)) return;
-    const emitted = new Map(Object.keys(paths.declaration.events).map((name) => [name, 0]));
+    const emitted = new Map<string, Emission>();
+    const contributions = new Map<string, Contribution[]>();
     emissions.set(key, emitted);
     const ids: string[] = [];
     const question = (route: Route) =>
@@ -444,8 +504,7 @@ function expand(
       add(child, key + "/" + i, child.start.range, key);
     for (const child of paths.roles) {
       const role = child.alias.text;
-      const id = bindings?.get(role);
-      const key = id ? "process/" + id : root(index) + "/role/" + role;
+      const key = borrowed(connection, index, role);
       const slot = ids.length;
       if (
         paths.routes.some(
@@ -463,19 +522,38 @@ function expand(
         range: send.range,
       });
     const origin = (source: number, name: string) => event(ids[source]!, name);
-    const saved = counts?.filter((c) => c.path.join("/") === path.join("/"));
+    const saved = counts.get(key);
     const active = activeRoutes(paths.routes, ids, saved, emissions);
     const seen: Route[] = [];
-    for (const { route: r, last, maximum, refills, occurrences, savedOccurrences } of active) {
+    for (const {
+      route: r,
+      last,
+      maximum,
+      live,
+      before,
+      refills,
+      occurrences,
+      savedOccurrences,
+    } of active) {
       const earlier = conflict(seen, r);
       if (earlier) clash ??= invalid(r.target.range, [earlier.target.range]);
       seen.push(r);
       const { line, limit, source, target, otherwise, answer } = r;
+      const from = origin(source, r.event);
       if ("event" in target) {
         const name = target.event.text;
-        emitted.set(name, (emitted.get(name) ?? 0) + maximum);
+        const lines = contributions.get(name) ?? [];
+        const ending = active.find(
+          ({ route }) =>
+            route.source === source &&
+            route.event === r.event &&
+            Target.guards.ending(route.target) &&
+            overlap(route, r),
+        );
+        const range = ending?.route.target.range ?? target.range;
+        lines.push({ from, live, total: maximum, range, before });
+        contributions.set(name, lines);
       }
-      const from = origin(source, r.event);
       const to = r.send ?? answer;
       const destination = to
         ? input(ids[to.slot]!, to.input)
@@ -519,12 +597,17 @@ function expand(
         answer: !!answer,
         finite: Number.isFinite(maximum),
         terminal: last,
+        closed: [...before].flatMap(([owner, prefix]) =>
+          prefix.count === 0 ? [{ owner, range: prefix.range }] : [],
+        ),
         ...(Target.guards.ending(target)
           ? { ending: { producer: ids[source]!, final: singleUse(r), fixed: !limit } }
           : {}),
         ...(allowance ? { allowance } : {}),
       });
     }
+    for (const name of Object.keys(paths.declaration.events))
+      emitted.set(name, summarize(key, contributions.get(name) ?? []));
   };
   visit(connection.paths, [], root(index));
   return clash ?? Result.void;
@@ -577,7 +660,8 @@ function tracesFrom(first: Trace, hops: readonly Hop[]) {
     for (const hop of hops) {
       if (hop.from !== prior.at || hop.question || prior.ended.includes(hop.owner)) continue;
       related.push(hop.range);
-      const ended = hop.terminal ? [...prior.ended, hop.owner] : prior.ended;
+      const ended = [...prior.ended, ...(hop.closed ?? []).map((c) => c.owner)];
+      if (hop.terminal) ended.push(hop.owner);
       const seen = reached.get(hop.to) ?? [];
       // Two routes can meet here with different children still alive.
       // A prior visit covers this one only if it could take every remaining step.
@@ -603,18 +687,19 @@ function liveAnswers(hops: readonly Hop[]) {
     .filter((h) => h.answer)
     .map((hop) => ({ hop, needed: recipients(hop.to, hops) }));
   for (const end of hops) {
-    if (!end.terminal || !answers.some((a) => a.needed.has(end.owner))) continue;
-    const first = { at: end.to, ended: [end.owner], via: [end.range], unverified: [] };
-    const { reached } = tracesFrom(first, hops);
-    for (const { hop, needed } of answers) {
-      if (!needed.has(end.owner)) continue;
-      const path = reached.get(hop.from)?.find((t) => !t.ended.includes(hop.owner));
-      if (!path) continue;
-      const sibling = hops.find((h) => h.ending && h.owner === end.owner && h.from === end.from);
-      return invalid(
-        hop.range,
-        sibling && sibling !== end ? [sibling.range, ...path.via] : path.via,
-      );
+    const closed = end.terminal
+      ? [{ owner: end.owner, range: end.range }, ...(end.closed ?? [])]
+      : end.closed;
+    for (const { owner, range } of closed ?? []) {
+      if (!answers.some((a) => a.needed.has(owner))) continue;
+      const first = { at: end.to, ended: [owner], via: [range], unverified: [] };
+      const { reached } = tracesFrom(first, hops);
+      for (const { hop, needed } of answers) {
+        if (!needed.has(owner)) continue;
+        if (hop === end) return invalid(hop.range, [range]);
+        const path = reached.get(hop.from)?.find((t) => !t.ended.includes(hop.owner));
+        if (path) return invalid(hop.range, path.via);
+      }
     }
   }
   return Result.void;
@@ -664,11 +749,10 @@ export function checkPaths(paths: Paths, options: Options = {}) {
     const hops: Hop[] = [];
     const caps: Allowance[] = [];
     const emissions: Emissions = new Map();
-    for (const [index, connection] of [
-      { paths, ...options },
-      ...(options.existing ?? []),
-    ].entries())
-      yield* expand(connection, index, hops, caps, emissions);
+    const connections = [{ paths, ...options }, ...(options.existing ?? [])];
+    const counts = yield* savedCounts(connections);
+    for (const [index, connection] of connections.entries())
+      yield* expand(connection, index, hops, caps, emissions, counts);
     yield* liveAnswers(hops);
     const worstCase = yield* limits(hops, caps);
     const outcomes = yield* outcomesOf(paths, hops);

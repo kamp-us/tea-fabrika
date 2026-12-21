@@ -40,6 +40,7 @@ export interface Hop {
   readonly answer?: boolean;
   readonly finite?: boolean;
   readonly terminal?: boolean;
+  readonly closed?: readonly { readonly owner: string; readonly range: Range }[];
   readonly ending?: { readonly producer: string; readonly final: boolean; readonly fixed: boolean };
 }
 
