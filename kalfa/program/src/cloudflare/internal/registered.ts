@@ -112,7 +112,7 @@ export const startHosted = Effect.fnUntraced(function* <P extends Hosted>(
         ...(restart ? { restart } : {}),
         ...args.value.fields,
       };
-  return yield* dispatch(ledger, project.runners, proposal, defaults.conflicts, true);
+  return yield* dispatch(ledger, project.runners, proposal, defaults.conflicts, { app: true });
 });
 
 export const dispatch = Effect.fnUntraced(function* (
@@ -120,13 +120,14 @@ export const dispatch = Effect.fnUntraced(function* (
   runners: Project["runners"],
   proposal: Starting | Answered,
   conflicts: number,
-  app = false,
+  { app, retryOnPending }: { app?: boolean; retryOnPending?: boolean | undefined },
 ) {
   const { process, request } = proposal;
   const claim = yield* registrations(ledger, conflicts)
-    .claim(process, request, Effect.succeed(proposal))
+    .claim(process, request, Effect.succeed(proposal), retryOnPending)
     .pipe(Effect.mapError(failure));
-  if (claim._tag !== "starting" && claim._tag !== "already_present") return claim;
+  if (claim._tag !== "starting" && (claim._tag !== "already_present" || retryOnPending))
+    return claim;
   const { answers, holder } = yield* readFacts(ledger, process);
   const answer = answers.get(request);
   if (answer) return answer;

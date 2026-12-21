@@ -21,10 +21,15 @@ interface Parent {
   readonly pid: Pid;
 }
 
+const control = {
+  target: Target,
+  signal: Schema.optionalKey(Schema.Literal("kill")),
+  startRequest: Schema.optionalKey(Schema.String),
+};
 const Stop = Schema.TaggedUnion({
-  refused: { target: Target },
+  refused: control,
   owned: {
-    target: Target,
+    ...control,
     name: Name,
     id: Id,
     parent: Id,
@@ -37,22 +42,25 @@ const Receipt = Schema.Union([Starting, Answered, Stop]);
 type Receipt = typeof Receipt.Type;
 const decode = Schema.decodeUnknownSync(Receipt, { onExcessProperty: "error" });
 const key = EntryId.make("operation");
+const kill = EntryId.make("kill");
 const streamOf = (request: string) => "children/" + scopedId("child", request, key);
 export const stopsOf = (id: Id) => "shutdown/" + id;
 const invalid = () => Effect.die(new Error("invalid child operation"));
 const read = Effect.fnUntraced(function* (ledger: Ledger, stream: string) {
-  const entry = yield* unavailable(Stream.runHead(ledger.read(stream, Revision.make(0))));
+  const entry = yield* unavailable(Stream.runLast(ledger.read(stream, Revision.make(0))));
   if (Option.isNone(entry)) return;
   const receipt = decode(entry.value.body);
-  if (entry.value.type !== "child" || entry.value.id !== key) return yield* invalid();
+  const expected =
+    receipt._tag === "owned" && receipt.signal && stream === stopsOf(receipt.id) ? kill : key;
+  if (entry.value.type !== "child" || entry.value.id !== expected) return yield* invalid();
   return receipt;
 });
-const save = (ledger: Ledger, stream: string, body: Receipt) =>
+const save = (ledger: Ledger, stream: string, body: Receipt, entry = key) =>
   unavailable(
-    ledger.append(stream, key, { type: "child", body: Schema.encodeSync(Receipt)(body) }),
+    ledger.append(stream, entry, { type: "child", body: Schema.encodeSync(Receipt)(body) }),
   );
 
-// The first request to reach the child owns shutdown. Later requests wait for the same release.
+// A kill can overtake a pending shutdown. Both wait for the same release.
 export const shutdown = Effect.fnUntraced(function* (ledger: Ledger, start: Starting) {
   const stop = yield* read(ledger, stopsOf(start.id));
   if (!stop) return;
@@ -62,6 +70,7 @@ export const shutdown = Effect.fnUntraced(function* (ledger: Ledger, start: Star
     stop.parent !== start.parent?.id ||
     stop.name !== start.process ||
     stop.shutdown !== start.shutdown ||
+    (stop.startRequest !== undefined && stop.startRequest !== start.request) ||
     !Equal.equals(stop, yield* read(ledger, streamOf(stop.request)))
   )
     return yield* invalid();
@@ -143,7 +152,9 @@ export const childrenOn = (
         holder?.request === request && proposal._tag === "starting" && holder.parent
           ? { ...proposal, parent: { ...parent, pid: holder.parent.pid } }
           : proposal;
-      return yield* dispatch(ledger, runners, claim, conflicts);
+      return yield* dispatch(ledger, runners, claim, conflicts, {
+        retryOnPending: options.retryOnPending,
+      });
     }).pipe(Effect.orDie);
   const terminateChild: Process["Service"]["terminateChild"] = (target, options) =>
     Effect.gen(function* () {
@@ -151,38 +162,69 @@ export const childrenOn = (
       if (!request) return yield* invalid();
       const stream = streamOf(request);
       const prior = yield* read(ledger, stream);
-      if (prior && (!("target" in prior) || !Equal.equals(prior.target, target)))
+      const startRequest =
+        options.startRequest === undefined
+          ? undefined
+          : JSON.stringify([parent.id, options.startRequest]);
+      const call = {
+        target,
+        ...(options.signal ? { signal: options.signal } : {}),
+        ...(startRequest === undefined ? {} : { startRequest }),
+      };
+      if (
+        prior &&
+        (!("target" in prior) ||
+          !Equal.equals(prior.target, target) ||
+          prior.signal !== options.signal ||
+          prior.startRequest !== startRequest)
+      )
         return yield* invalid();
       const name = typeof target === "string" ? target : target.name;
-      const saved = yield* readFacts(ledger, name);
+      const exact =
+        prior?._tag === "owned" ? prior.id : typeof target === "string" ? undefined : target.id;
+      const saved = yield* readFacts(ledger, name, processesOf(name), exact);
       const child = saved.holder;
+      const released = saved.released;
+      const answer = startRequest === undefined ? undefined : saved.answers.get(startRequest);
+      const bound =
+        released &&
+        released.request === startRequest &&
+        answer?._tag === "started" &&
+        answer.id === released.id
+          ? released
+          : saved.first !== undefined
+            ? child
+            : undefined;
       const stop =
         prior ??
-        (child?.parent?.id === parent.id &&
-        child.parent.process === parent.process &&
-        saved.first !== undefined &&
-        (typeof target === "string" || target.id === child.id)
+        (bound?.parent?.id === parent.id &&
+        bound.parent.process === parent.process &&
+        bound.place === start.place &&
+        (startRequest === undefined || bound.request === startRequest) &&
+        (typeof target === "string" || target.id === bound.id)
           ? Stop.cases.owned.make({
-              target,
+              ...call,
               name,
-              id: child.id,
+              id: bound.id,
               parent: parent.id,
               pid: parent.pid,
-              shutdown: child.shutdown,
+              shutdown: bound.shutdown,
               request,
             })
-          : Stop.cases.refused.make({ target }));
+          : Stop.cases.refused.make(call));
       if (!prior) yield* save(ledger, stream, stop);
       if (stop._tag === "refused") return yield* new NotChild({ process: name });
       if (stop.name !== name || stop.parent !== parent.id || stop.request !== request)
         return yield* invalid();
-      if (saved.entries.some((e) => e.id === "released:" + stop.id)) return;
+      if (released?.id === stop.id) return;
       if (!child || child.id !== stop.id || child.parent?.id !== parent.id) return yield* invalid();
-      if (!(yield* shutdown(ledger, child))) yield* save(ledger, stopsOf(stop.id), stop);
+      const pending = yield* shutdown(ledger, child);
+      if (!pending || (stop.signal && !pending.signal))
+        yield* save(ledger, stopsOf(stop.id), stop, stop.signal ? kill : key);
       const waited = yield* unavailable(parked.wait(parent.id, processesOf(name), saved.head));
       if (waited._tag === "Ready") {
-        const latest = yield* readFacts(ledger, name);
-        if (latest.entries.some((e) => e.id === "released:" + stop.id)) return;
+        const latest = yield* readFacts(ledger, name, processesOf(name), stop.id);
+        if (latest.released) return;
       }
       return yield* Effect.die(awaitingRelease);
     }).pipe(Effect.catchTag("ProgramUnavailable", Effect.die));

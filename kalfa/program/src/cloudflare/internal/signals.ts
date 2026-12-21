@@ -67,7 +67,8 @@ export const scan = Effect.fnUntraced(function* (
   work.ready = !streams.length;
   const stop = yield* shutdown(ledger, start);
   if (stop) {
-    if (!trapping) work.end = { _tag: "shutdown" };
+    if (stop.signal === "kill") work.end = { _tag: "killed" };
+    else if (!trapping) work.end = { _tag: "shutdown" };
     else {
       const revision = yield* writeSignal(
         ledger,

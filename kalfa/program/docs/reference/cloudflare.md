@@ -115,12 +115,15 @@ its supervisor. A child defaults to the parent's room and the installed version.
 
 Each start keeps its first proposal under the parent id and tool key. The claim sets the
 child's id and start order. After a lost reply the same operation returns the original result.
+A host that sets `retryOnPending` can retry an `already_present` answer under that key.
 A restarted parent still owns its healthy children. A fresh holder of the same name owns none
 of them. Only an explicit link carries a failure.
 
 `Process.terminateChild` binds a name or an exact name and id to one owned child. The child
 handles shutdown on its own wake. A trapping child reads one exit before input ends. The parent
 retries until the Ledger confirms release. Repeating a refusal still gives `NotChild`.
+A host can require a matching `startRequest` even after the name changes hands. A host that
+sets `signal` to `"kill"` ends that child on its next wake without delivering a trapped exit.
 Group shutdown, deadlines and escalation are tracked in
 [End hosted children in reverse order across wakes](https://github.com/kamp-us/tea-fabrika/issues/3344).
 
