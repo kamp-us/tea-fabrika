@@ -6,6 +6,8 @@ import { type Array, Context, Effect, Result, Schema, Stream } from "effect";
 
 import { SendDoor } from "./index.ts";
 import { delivery } from "./node.test-support.ts";
+import { memoryContent } from "./PostContent.ts";
+import { projectPosts } from "./Posts.ts";
 import { commands } from "./Send.ts";
 import { fixture } from "./Tree.test-support.ts";
 import { stamped } from "./Writers.ts";
@@ -28,6 +30,7 @@ export const lab = Effect.fnUntraced(function* (
   const f = yield* fixture(draw, programs, mayStop);
   const { project, computer: place, ledger, guest, bind } = f;
   const root = id();
+  const content = memoryContent();
   const name = Process.Name.make("t" + draw.id);
   const local = delivery("send" + draw.word);
   const install = Effect.fnUntraced(function* (
@@ -48,8 +51,26 @@ export const lab = Effect.fnUntraced(function* (
           });
         })
       : (yield* bind(senders, source, scope, home)).sendDoor;
-    const p = commands(runner, { project: scope, place: home }, senders, programs, root);
-    const run = <A, E>(effect: Effect.Effect<A, E, SendDoor>) =>
+    const p = commands(
+      runner,
+      { project: scope, place: home },
+      senders,
+      programs,
+      root,
+      undefined,
+      undefined,
+      undefined,
+      (options) =>
+        projectPosts(
+          runner,
+          home,
+          { _tag: "project", project: scope, root },
+          senders,
+          content,
+          options,
+        ).client,
+    );
+    const run = <A, E, R>(effect: Effect.Effect<A, E, SendDoor | R>) =>
       Effect.provideService(effect, SendDoor, check);
     return { p, run, runner, client, check };
   });
