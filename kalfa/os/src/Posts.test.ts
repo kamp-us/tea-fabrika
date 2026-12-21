@@ -1,4 +1,5 @@
 import { expect, it } from "@effect/vitest";
+import { mentions } from "@kalfa/fabsh";
 import { AgentId, Change, ProjectId } from "@kalfa/identity";
 import { EntryId, Revision } from "@kalfa/ledger";
 import { Effect } from "effect";
@@ -144,7 +145,17 @@ it.effect.prop(
       let actor = yield* f.register("alias" + draw.word, f.binding.registration, f.room);
       const original = actor.to;
       const name = "Scout_" + draw.word + "-q";
+      const prose = [
+        'Ask "@' + name + '" to read.',
+        'Say "hi", then ask "@' + name + '" to read.',
+        "Ask '@" + name + "' to read!",
+        "Ask (@" + name + "), please.",
+        "Ask [@" + name + "]?",
+        "Ask *@" + name + "*.",
+      ];
+      for (const phrase of prose) expect(mentions(phrase)).toEqual([name]);
       const addresses = [
+        '"room @' + draw.word + '"@example.net',
         '"Ada ' + draw.id + ' Lovelace"@example.org',
         ...Array.from(
           "!#$%&'*+/=?^_`{|}~-",
@@ -155,6 +166,8 @@ it.effect.prop(
         "# @" +
         name +
         ", (@missing) somebody@host.org " +
+        prose.join(" ") +
+        " " +
         addresses.join(", ") +
         " @" +
         name +
@@ -179,7 +192,12 @@ it.effect.prop(
       expect(entry?.body).toMatchObject({
         request: {
           room: f.room,
-          mentions: [found, { name: "missing", target: { _tag: "missing" } }, found],
+          mentions: [
+            found,
+            { name: "missing", target: { _tag: "missing" } },
+            ...prose.map(() => found),
+            found,
+          ],
         },
       });
       expect(JSON.stringify(entry?.body)).not.toContain("addressee");
