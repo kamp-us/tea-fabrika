@@ -604,3 +604,99 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   depth,
 );
+
+it.effect.prop(
+  "P6 an installed init timer keeps its original authority through pause and reopen",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const events: string[] = [];
+      const observed = yield* Queue.unbounded<string>();
+      const delay = 1 + (draw.word % 10);
+      const worker = Program.make("worker").pipe(
+        Program.init(() => Effect.asVoid(Process.startTimer(delay))),
+        Program.inputs(Schema.Union([Schema.Int, Process.Timeout]), function* (value) {
+          if (typeof value !== "number") {
+            expect((yield* Program.Step).metadata).toEqual({});
+            events.push("timer");
+          } else {
+            events.push("probe");
+            yield* Queue.offer(observed, "probe");
+          }
+        }),
+      );
+      const f = yield* lab(draw, [worker]);
+      const to = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const target = yield* f.start(yield* f.open, nameOf("timer"), worker);
+          if (draw.order) yield* f.control(target, "pause");
+          return target;
+        }),
+      );
+      const host = yield* f.connect([f.host]);
+      const revoked = draw.id % 2 === 1;
+      if (revoked) yield* f.revoke;
+      yield* host.open;
+      yield* TestClock.adjust(delay + 1);
+      if (draw.order) {
+        expect(events).toEqual([]);
+        yield* host.control(to, "resume");
+      }
+      yield* host.send(to, "proof", draw.id);
+      yield* Queue.take(observed);
+      expect(events).toEqual(revoked ? ["probe"] : ["timer", "probe"]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "P6 a committed answer passes a held input without advancing its cursor",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const tokens = yield* Queue.unbounded<Tool.Token<"later", number, string>>();
+      const observed = yield* Queue.unbounded<string>();
+      const later = Tool.deferred("later", {
+        parameters: Schema.Int,
+        success: Schema.Int,
+        error: Schema.String,
+        execute: (_n, _key, token) => Queue.offer(tokens, token).pipe(Effect.asVoid),
+      });
+      const worker = Program.make("worker").pipe(
+        Program.inputs(Schema.Union([Schema.Int, later.answer, Process.Timeout]), function* (m) {
+          if (m === -1) {
+            if (draw.order) yield* Process.startTimer(5);
+            yield* later(draw.word);
+          } else
+            yield* Queue.offer(
+              observed,
+              typeof m === "number" ? "ordinary" : m._tag === "timeout" ? "timer" : "answer",
+            );
+        }),
+      );
+      const peer = Program.make("peer").pipe(
+        Program.inputs(Schema.Int, () => Queue.offer(observed, "peer").pipe(Effect.asVoid)),
+      );
+      const f = yield* lab(draw, [worker, peer]);
+      const registry = yield* f.open;
+      const to = yield* f.start(registry, nameOf("worker"), worker);
+      const sibling = yield* f.start(registry, nameOf("peer"), peer);
+      yield* f.send(to, "start", -1);
+      const token = yield* Queue.take(tokens);
+      expect((yield* f.control(to, "pause"))._tag).toBe("accepted");
+      if (draw.order) yield* TestClock.adjust(6);
+      else yield* f.send(to, "ordinary", draw.id);
+      const reply = Schema.encodeSync(Schema.toCodecJson(later.answer))(
+        Tool.succeed(token, draw.word),
+      );
+      yield* f.send(to, "reply", reply);
+      yield* f.send(to, "duplicate", reply);
+      yield* TestClock.adjust(1);
+      yield* f.send(sibling, "probe", 1);
+      const before = yield* Queue.take(observed);
+      yield* f.control(to, "resume");
+      const after = [yield* Queue.take(observed), yield* Queue.take(observed)];
+      expect([before, ...after]).toEqual(["answer", "peer", draw.order ? "timer" : "ordinary"]);
+    }).pipe(Effect.scoped),
+  depth,
+);
