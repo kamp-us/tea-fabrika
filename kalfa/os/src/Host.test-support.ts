@@ -1,0 +1,70 @@
+import { Change, HumanId, Membership, ProjectId, Sheet, Signed, SignIn } from "@kalfa/identity";
+import * as Memory from "@kalfa/identity/memory";
+import * as Ledger from "@kalfa/ledger/memory";
+import * as Store from "@kalfa/permissions/memory";
+import { Process, Program } from "@kalfa/program";
+import { runsFor } from "@kalfa/quality/vitest";
+import { Arbitrary, Effect, Layer, Option, Result, Schema } from "effect";
+
+import { model } from "./index.ts";
+
+const number = Arbitrary.schema(
+  Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 999999 })),
+);
+export const draws = { room: number, name: number, id: number };
+export const depth = { arbitrary: { runs: runsFor({ fast: 3, full: 15 }) } };
+
+const signWith = Effect.fnUntraced(function* (name: string) {
+  const label = Sheet.Label.make(name);
+  const sheet = yield* Sheet.make(label);
+  return Result.getOrThrow(Sheet.signer(sheet.words, label));
+});
+
+const members = Membership.layer.pipe(Layer.provide(Memory.layer));
+export const empty = Membership.pipe(Effect.provide(members));
+
+export const fixture = Effect.fnUntraced(function* (draw: {
+  room: number;
+  name: number;
+  id: number;
+}) {
+  const membership = yield* empty;
+  const device = yield* signWith("device");
+  const recovery = yield* signWith("sheet");
+  const client = yield* signWith("client");
+  const project = ProjectId.make("project" + draw.room);
+  const human = HumanId.make("member" + draw.name);
+  const submit = (change: Change.Change) =>
+    Signed.make(change, device).pipe(Effect.flatMap((signed) => membership.submit(signed)));
+  yield* submit(Change.Created.make({ project, human, device: device.key, sheet: recovery.key }));
+  yield* submit(Change.Granted.make({ project, key: client.key, kind: "command" }));
+  const challenge = SignIn.fromBytes(crypto.getRandomValues(new Uint8Array(32)));
+  const proof = yield* SignIn.prove(project, challenge, client);
+  const caller = Result.getOrThrow(
+    SignIn.check(Option.getOrThrow(yield* membership.view), proof, challenge),
+  );
+  const room = "r" + draw.room;
+  const grant = (who: string, where: string) =>
+    Store.layer(model, [{ subject: `human:${who}`, relation: "user", object: `room:${where}` }]);
+  return {
+    membership,
+    window: Effect.gen(function* () {
+      const other = yield* signWith("window");
+      yield* submit(Change.Granted.make({ project, key: other.key, kind: "window" }));
+      return other.key;
+    }),
+    installed: { project, room, caller },
+    revoke: submit(Change.Revoked.make({ project, key: client.key })),
+    grant,
+    access: grant(human, room),
+    services: Layer.mergeAll(
+      Layer.succeed(Membership, membership),
+      grant(human, room),
+      Ledger.layer(),
+    ),
+    request: {
+      name: Process.Name.make("test/" + draw.name),
+      id: Program.DeliveryId.make("req:" + draw.id),
+    },
+  };
+});
