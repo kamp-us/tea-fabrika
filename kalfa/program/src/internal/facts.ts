@@ -24,6 +24,9 @@ export const Starting = Schema.TaggedStruct("starting", {
 });
 export type Starting = typeof Starting.Type;
 
+export const keepOnExhaustion = (start: Starting, hold?: (name: Name) => boolean) =>
+  start.role === "root" || (start.role === "flow" && !!hold?.(start.process));
+
 /** The first ready fact answers a successful start. Other requests need their own answer. */
 export const Answered = Schema.TaggedStruct("answered", {
   process: Name,

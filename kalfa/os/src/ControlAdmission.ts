@@ -82,6 +82,7 @@ export function authorize(
   const { get, read, head } = tx;
   const draft = { get, read, head };
   if (
+    to.name.startsWith("rooms/") ||
     !authority ||
     to.computer !== host.computer ||
     Result.isFailure(state.gate.check(to.room, "read")) ||

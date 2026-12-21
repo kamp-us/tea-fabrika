@@ -14,6 +14,11 @@ const management = {
 const role = Relation.many(["role"], change);
 
 export const model = Model.make("os")
+  .type("program", {})
+  .type("branches", {
+    relations: { pusher: Relation.many(["program"]) },
+    permissions: { push: (r) => r.union("pusher") },
+  })
   .type("agent", {})
   .type("human", { relations: { agent: Relation.many(["agent"]) } })
   .type("role", {

@@ -498,6 +498,9 @@
       "layer": 6,
       "paths": ["kalfa/os/src/*.ts"],
       "imports": [
+        "kalfa-codehost",
+        "kalfa-config",
+        "kalfa-git",
         "kalfa-fabsh",
         "kalfa-os-programs",
         "kalfa-program-view",

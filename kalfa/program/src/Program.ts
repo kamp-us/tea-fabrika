@@ -58,6 +58,7 @@ import {
   partsOf,
   register,
   registerSupervised,
+  runnableOf,
 } from "./internal/parts.ts";
 import { type InitError, runProcess } from "./internal/process.ts";
 import type { Message } from "./internal/step.ts";
@@ -79,7 +80,7 @@ export {
 export { Schema };
 export { emit } from "./internal/step.ts";
 export { Service } from "effect/Context";
-export { gen } from "effect/Effect";
+export { type Effect, gen } from "effect/Effect";
 export { implement, type Implementation, type Setup } from "./internal/implementation.ts";
 export { DeliveryId, type Delivery, deliver, Metadata, Step } from "./Step.ts";
 
@@ -302,6 +303,12 @@ export const bind: {
   Result.map(partsFrom(entry), (parts) =>
     build(options === undefined ? parts : { ...parts, name: options.name }),
   );
+
+/** The qualified registration and original declaration of a bound executable. */
+export const binding = (program: Any) => {
+  const { name, declaration } = runnableOf(program).parts;
+  return { name, declaration };
+};
 
 /**
  * Declares what a program reads: one schema for its messages, and the step that handles each, as a generator or as a function that gives

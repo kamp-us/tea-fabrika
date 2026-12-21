@@ -1,12 +1,14 @@
 import { LineHost, openPrompt, type Range, type Reply, Step } from "@kalfa/fabsh";
 import { type TreeRefused } from "@kalfa/kernel";
-import { type Program } from "@kalfa/program";
+import { Process, type Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Effect, Schema } from "effect";
+import { Effect, Equal, Schema } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
+import { SecureRandom } from "effect/crypto";
 
 import type { Inspection, mount, PackRefused } from "./Pack.ts";
 import { Read } from "./Read.ts";
+import type { Rooms } from "./RoomFlow.ts";
 import { Evidence, selection } from "./Selection.ts";
 import type { SendFailed } from "./Send.ts";
 import type { SendDoor, Tree } from "./Tree.ts";
@@ -37,8 +39,7 @@ export interface Fabsh {
   readonly confirm?: (to: To) => Effect.Effect<"ready" | "required">;
 }
 
-const Request = Schema.Struct({
-  to: To,
+const Work = Schema.Struct({
   message: Schema.Json,
   range: Schema.Struct({ start: Schema.Int, end: Schema.Int }),
   room: Read,
@@ -49,6 +50,12 @@ const Request = Schema.Struct({
   actor: Schema.optionalKey(
     Schema.Struct({ registration: Schema.NonEmptyString, version: Schema.NonEmptyString }),
   ),
+});
+export type Work = typeof Work.Type;
+const Request = Schema.Struct({
+  ...Work.fields,
+  to: To,
+  shared: Schema.optionalKey(Schema.Literal(true)),
 });
 export type Request = typeof Request.Type;
 const refuse = (code: string, range: Range): Reply => ({
@@ -115,8 +122,13 @@ const edge = ({ to, from: source, cap }: Edge, actors: Endpoints): Schema.Json =
 });
 
 interface Admission {
+  readonly rooms?: Rooms | undefined;
+  readonly resolve?: (
+    work: Work,
+  ) => Effect.Effect<To | "required" | undefined, SendFailed, SendDoor>;
   readonly open: Effect.Effect<void, SendFailed, SendDoor>;
   readonly send: (
+    issuer: typeof Process.Id.Type,
     id: Program.DeliveryId,
     request: Request,
   ) => Effect.Effect<Reply, SendFailed, SendDoor>;
@@ -125,10 +137,12 @@ interface Admission {
 export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admission) {
   const open = Effect.fnUntraced(function* (path: string, entry: "prompt" | "exec") {
     const proof = yield* Effect.context<SendDoor>();
+    const issuer = Process.Id.make(SecureRandom.uuidV4Unsafe());
     const enter = Effect.result(
       admission.open.pipe(Effect.andThen(tree.open(path)), Effect.provideContext(proof)),
     );
     let opened = yield* enter;
+    const waiting = new Map<Program.DeliveryId, Work>();
     const prepare: LineHost["Service"]["prepare"] = (line, node) =>
       Effect.gen(function* () {
         if (opened._tag === "Failure" && opened.failure.reason === "unavailable")
@@ -149,12 +163,32 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
             return { _tag: "confirmationRequired" } as const;
           return refuse("unsupported", node.range);
         }
-        const lookup = (name: string) => options.local?.(read.room, name) ?? options.top?.(name);
+        const lookup = Effect.fnUntraced(function* (name: string) {
+          if (admission.rooms) {
+            const saved = yield* admission.rooms.local(read.room, name);
+            if (saved) return saved;
+          }
+          const local = options.local?.(read.room, name);
+          if (local && local.to.room !== read.room) return;
+          const binding = local ?? options.top?.(name);
+          if (admission.rooms && binding && !(yield* admission.rooms.publicActor(binding.to)))
+            return;
+          return binding;
+        });
         const endpoints = new Map<string, Binding>();
         const alias = node._tag === "input" ? node.actor.text : undefined;
-        const actor = alias === undefined ? undefined : lookup(alias);
+        const actor = alias === undefined ? undefined : yield* lookup(alias);
         const call = yield* checked(new Map(actor && alias ? [[alias, actor]] : []));
         const selections = Array.from(programs.values(), ({ source, read }) => ({ source, read }));
+        const shared = admission.rooms && (call._tag === "start" || node._tag === "edge");
+        if (shared) {
+          for (const { source, declaration, program } of programs.values()) {
+            if (
+              !admission.rooms!.matches(source.registration, source.version, declaration, program)
+            )
+              return refuse("unknown-program", node.range);
+          }
+        }
         let message: Schema.Json;
         let to: To | undefined;
         if (call._tag === "input" && actor) {
@@ -178,24 +212,22 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
           else if (node._tag === "edge") {
             for (const part of [node.from, node.to, node.cap?.refill, node.cap?.otherwise]) {
               if (!part || !("actor" in part) || endpoints.has(part.actor.text)) continue;
-              const binding = lookup(part.actor.text);
+              const binding = yield* lookup(part.actor.text);
               if (!binding) return refuse("unknown-actor", part.actor.range);
               endpoints.set(part.actor.text, binding);
             }
             message = edge(node, endpoints);
           } else return refuse("unsupported", node.range);
-          if (options.route)
+          if (!shared && options.route)
             to = yield* options.route(
               read.room,
               node._tag === "post" ? "room" : node._tag === "summon" ? "root" : "flow",
             );
         }
-        if (!to) return refuse("no-receiver", node.range);
-        const request = yield* Schema.decodeUnknownEffect(
-          Request,
+        const work = yield* Schema.decodeUnknownEffect(
+          Work,
           strict,
         )({
-          to,
           range: node.range,
           message,
           room: read,
@@ -207,7 +239,21 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
           })),
           ...(actor ? { actor: { registration: actor.registration, version: actor.version } } : {}),
         });
-        if (options.confirm && (yield* options.confirm({ ...to })) === "required")
+        if (shared && admission.resolve) {
+          const before = waiting.get(line.id);
+          if (before && !Equal.equals(before, work))
+            return { _tag: "confirmationRequired" } as const;
+
+          waiting.set(line.id, work);
+          const selected = yield* admission.resolve(work).pipe(Effect.provideContext(proof));
+          if (selected === "required") return { _tag: "confirmationRequired" } as const;
+          to = selected;
+          if (!to) return { _tag: "pending" } as const;
+          waiting.delete(line.id);
+        }
+        if (!to) return refuse("no-receiver", node.range);
+        const request = Request.make({ ...work, to, ...(shared ? { shared: true as const } : {}) });
+        if (!shared && options.confirm && (yield* options.confirm({ ...to })) === "required")
           return { _tag: "confirmationRequired" } as const;
         return { _tag: "dispatch", request } as const;
       }).pipe(
@@ -232,7 +278,7 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
             Effect.orDie,
             Effect.flatMap((request) =>
               admission
-                .send(id, request)
+                .send(issuer, id, request)
                 .pipe(
                   Effect.catchTag("SendFailed", (cause) =>
                     Effect.succeed(trouble(cause, request.range)),

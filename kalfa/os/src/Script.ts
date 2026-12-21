@@ -36,6 +36,10 @@ interface Plan extends Child {
   ) => Result.Result<Spec, Fault>;
 }
 
+// Only the exact installed runner can turn a public call into its checked launch.
+const launches = new WeakMap<Program.Any, Plan["spec"]>();
+export const scriptStart = (program: Program.Any) => launches.get(program);
+
 const prepare = Effect.fn("os.script.prepare")(function* (
   pack: Mount,
   path: string,
@@ -171,6 +175,7 @@ const prepare = Effect.fn("os.script.prepare")(function* (
       const check: NonNullable<Child["validate"]> = (...args) => validate(children, ...args);
       const program = runner(registration, contract, children, check);
       catalogVersions.set(program, version);
+      launches.set(program, spec);
       return {
         actors: contract.actors,
         source: file.source,

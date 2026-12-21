@@ -23,8 +23,11 @@
   "dependencies": {
     "@jridgewell/trace-mapping": "catalog:",
     "@kalfa/cli": "workspace:*",
+    "@kalfa/codehost": "workspace:*",
+    "@kalfa/config": "workspace:*",
     "@kalfa/diagnostics": "workspace:*",
     "@kalfa/fabsh": "workspace:*",
+    "@kalfa/git": "workspace:*",
     "@kalfa/identity": "workspace:*",
     "@kalfa/kernel": "workspace:*",
     "@kalfa/ledger": "workspace:*",

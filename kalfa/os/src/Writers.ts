@@ -37,7 +37,9 @@ export const writer = (
   if (
     !inbox &&
     stream !== "os/sends" &&
+    stream !== "os/steps" &&
     stream !== "os/controls" &&
+    stream !== "os/branch-writes" &&
     stream !== "os/pending" &&
     !stream.startsWith("processes/") &&
     !stream.startsWith("outputs/") &&
@@ -48,6 +50,8 @@ export const writer = (
     return Result.fail("a stamped sender is required");
   const role = Option.getOrUndefined(readWriter(metadata.writer));
   if (!role) return Result.fail("a writer is required");
+  if (stream.startsWith("inbox/rooms/") && type !== "addressed")
+    return Result.fail("only checked flow input");
   return (inbox && type !== "addressed" && !down && !isDown(body)) || role._tag === "runner"
     ? Result.void
     : Result.fail("only the runner may write here");

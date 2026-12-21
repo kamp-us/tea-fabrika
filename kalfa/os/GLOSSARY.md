@@ -24,6 +24,10 @@ The host path that appends a Ledger entry, either the runner or a client. Identi
 separately as the senders.
 _Avoid_: sender, author, caller
 
+**Branch pattern**:
+A rule in a project's relationships that selects the branches a program may write in one repository.
+_Avoid_: branch prefix, naming convention, host protection
+
 **Root**:
 The top of the tree, written `/`. It is the project: another project is another tree.
 _Avoid_: `/project/<name>`, workspace, server; the root program
