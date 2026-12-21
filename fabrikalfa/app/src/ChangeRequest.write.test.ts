@@ -135,7 +135,7 @@ const world = (
 const signed = (draw: Example, input: unknown) => ({
   method: "POST",
   authorization: `Bearer ${draw.asker.token}`,
-  body: JSON.stringify(input),
+  body: JSON.stringify(Law.identified(input)),
 });
 /** fabrikalfa's own records, in the order kept: the grant's on the records stream and each write's on its target's stream. */
 const isRecord = (stream: string) => stream === STREAM || stream.startsWith(Target.PREFIX);
@@ -672,15 +672,15 @@ it.effect.prop(
           noPrivateText(run, draw);
         }
       }
-      for (const at of [1, 5]) {
+      for (const at of [2, 6]) {
         const setup = world(draw, []);
         const run = yield* World.send(
           { ...setup, breaks: { at, as: "Unreachable" } },
           signed(draw, draw.open),
         );
         expect(run.status).toBe(503);
-        expect(hostRoutes(run)).toEqual(at === 1 ? [] : [REVOKE_ROUTE]);
-        expect(entries(run).map(({ type }) => type)).toEqual(at === 1 ? [] : kept.slice(0, -1));
+        expect(hostRoutes(run)).toEqual(at === 2 ? [] : [REVOKE_ROUTE]);
+        expect(entries(run).map(({ type }) => type)).toEqual(at === 2 ? [] : kept.slice(0, -1));
       }
 
       const stalled = yield* Deferred.make<void>();

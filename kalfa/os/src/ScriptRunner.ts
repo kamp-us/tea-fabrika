@@ -1,3 +1,4 @@
+import "#source-snapshot";
 import { type checkScript } from "@kalfa/fabsh";
 import { TreeRefused } from "@kalfa/kernel";
 import {

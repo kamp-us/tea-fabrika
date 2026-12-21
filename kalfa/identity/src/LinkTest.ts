@@ -214,13 +214,34 @@ export const linkLaws = <R, E>(
     token: drawn.token,
   });
 
-  /** The site's refusals, each with its failure. */
-  const REFUSALS = [
-    { kind: "deny", tag: "NotAuthorized", reason: "denied" },
-    { kind: "expire", tag: "NotAuthorized", reason: "expired" },
-    { kind: "unreachable", tag: "AccountsUnavailable", reason: "unreachable" },
-    { kind: "rateLimited", tag: "AccountsUnavailable", reason: "rateLimited" },
-  ] as const;
+  /** The site's refusals, each with a label, the scripted answer and its failure. */
+  const REFUSALS: ReadonlyArray<{
+    readonly kind: string;
+    readonly answer: Scripted;
+    readonly tag: string;
+    readonly reason: string;
+  }> = [
+    { kind: "deny", answer: { _tag: "deny" }, tag: "NotAuthorized", reason: "denied" },
+    { kind: "expire", answer: { _tag: "expire" }, tag: "NotAuthorized", reason: "expired" },
+    {
+      kind: "unreachable",
+      answer: { _tag: "unreachable" },
+      tag: "AccountsUnavailable",
+      reason: "unreachable",
+    },
+    {
+      kind: "rateLimited",
+      answer: { _tag: "rateLimited" },
+      tag: "AccountsUnavailable",
+      reason: "rateLimited",
+    },
+    ...(["switchedOff", "unknownApp", "unexpected"] as const).map((reason) => ({
+      kind: `refuse ${reason}`,
+      answer: { _tag: "refuse", reason } as const,
+      tag: "AppRefused",
+      reason,
+    })),
+  ];
 
   /** (d1) to (d5), each with the failure it must end with. */
   const laterCases = (world: LinkWorld, drawn: LinkRun) => {
@@ -354,16 +375,17 @@ export const linkLaws = <R, E>(
       run,
     );
 
-    // LK3. Plant: catch `NotAuthorized` and ask the site once more (the second ask has nothing scripted and dies).
+    // LK3. Plants: catch `NotAuthorized` and ask the site once more (the second ask has nothing scripted and dies); in `link`, `Effect.orDie` on
+    // `AppRefused`; in `answerOf`, give `_tag` for `AppRefused` (LK7 reads the reason).
     it.effect.prop(
-      "LK3 the site's refusals pass through: deny and expire fail NotAuthorized with reason denied and expired, unreachable and rateLimited fail AccountsUnavailable with reason unreachable and rateLimited, each with the subject's site; the site is asked once, nothing is signed, nothing is kept and no linked is given",
+      "LK3 the site's refusals pass through: deny and expire fail NotAuthorized with reason denied and expired, unreachable and rateLimited fail AccountsUnavailable with reason unreachable and rateLimited, and a refuse of our app fails AppRefused with its reason, switchedOff, unknownApp or unexpected; each with the subject's site; the site is asked once, nothing is signed, nothing is kept and no linked is given",
       { drawn: linkRunTexture },
       ({ drawn }) =>
         Effect.gen(function* () {
           const world = linkWorld(drawn.scene, drawn.draw);
 
-          for (const { kind, tag, reason } of REFUSALS) {
-            const ran = yield* linkOnce({ start: startClear(world), answers: [{ _tag: kind }] });
+          for (const { kind, answer, tag, reason } of REFUSALS) {
+            const ran = yield* linkOnce({ start: startClear(world), answers: [answer] });
 
             expect(endOf(ran.exit), `${kind}: the failure`).toEqual({ _tag: tag, reason });
             expect(
@@ -428,7 +450,7 @@ export const linkLaws = <R, E>(
 
     // LK6. Plant: annotate the span with the code's value; in the memory adapter, log the token at debug inside `accountFor`.
     it.effect.prop(
-      "LK6 no token, code or address escapes: for every kind of site answer on (c7), and for (d1) to (d4), the scripted token, whole, encoded or any 12 characters of it, is in no span, log line, value the run gives, failure however it is shown, or kept change; the code and the address are in no span or log line; and a show prints its code as redacted however it is shown",
+      "LK6 no token, code or address escapes: for every kind of site answer on (c7), each refuse of our app among them, and for (d1) to (d4), the scripted token, whole, encoded or any 12 characters of it, is in no span, log line, value the run gives, failure however it is shown, or kept change; the code and the address are in no span or log line; and a show prints its code as redacted however it is shown",
       { drawn: linkRunTexture },
       ({ drawn }) =>
         Effect.gen(function* () {
@@ -437,9 +459,9 @@ export const linkLaws = <R, E>(
           const cases: ReadonlyArray<{ readonly label: string; readonly one: Case }> = [
             { label: "(c7) authorize", one: { start: startClear(world), answers: [held] } },
             // A refusal is scripted ahead of an authorize of the drawn token, so the site holds the token while it refuses.
-            ...REFUSALS.map(({ kind }) => ({
+            ...REFUSALS.map(({ kind, answer }) => ({
               label: `(c7) ${kind}`,
-              one: { start: startClear(world), answers: [{ _tag: kind }, held] },
+              one: { start: startClear(world), answers: [answer, held] },
             })),
             ...laterCases(world, drawn)
               .filter(({ asked }) => asked)
@@ -454,11 +476,14 @@ export const linkLaws = <R, E>(
               : [];
             const kept = ran.after.flatMap(({ body }) => [body]);
 
-            // Every case but an unreachable site shows its code: a run that never got there tells nothing.
-            expect(
-              ran.values.some((value) => value._tag === "show"),
-              `${label}: the site showed its code`,
-            ).toBe(label !== "(c7) unreachable");
+            // Every case but an unreachable site shows its code: a run that never got there tells nothing. A site may refuse our app before its show or
+            // after, so a refuse is held to neither.
+            if (!label.startsWith("(c7) refuse ")) {
+              expect(
+                ran.values.some((value) => value._tag === "show"),
+                `${label}: the site showed its code`,
+              ).toBe(label !== "(c7) unreachable");
+            }
 
             expect(
               showsAny(
@@ -513,9 +538,9 @@ export const linkLaws = <R, E>(
               one: { start: begin, answers: Option.isNone(begin.refused) ? [authorize] : [] },
               answer: Option.getOrElse(begin.refused, () => "linked"),
             })),
-            ...REFUSALS.map(({ kind, reason }) => ({
+            ...REFUSALS.map(({ kind, answer, reason }) => ({
               label: kind,
-              one: { start: startClear(world), answers: [{ _tag: kind }] },
+              one: { start: startClear(world), answers: [answer] },
               answer: reason,
             })),
             ...laterCases(world, drawn).map(({ cls, one, end }) => ({

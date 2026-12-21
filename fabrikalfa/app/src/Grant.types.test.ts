@@ -23,6 +23,7 @@ import * as Grant from "./Grant.ts";
 import type * as HostCommit from "./HostCommit.ts";
 // @ts-expect-error Model.ts holds no permission to fetch a secret: no module outside Grant.ts can check one.
 import type { MayFetch as ModelMayFetch } from "./Model.ts"; // oxlint-disable-line no-unused-vars -- the import is the law: it must not compile
+import type { Identified, RequestId } from "./RequestId.ts";
 import type * as Routes from "./Routes.ts";
 import type * as Target from "./Target.ts";
 
@@ -136,4 +137,23 @@ const repositoryTypes = () => {
 it("T3 type: repositoryOf gives a Target.Repository from a grant's Fresh given, and a Given, whose id may be missing, is no input of it", () => {
   // type: checked by tsc; the helper holds the lines.
   expectTypeOf(repositoryTypes).toBeFunction();
+});
+
+// D13 of the plan for ticket 3912. Plant: make `Asking.request` optional (the `@ts-expect-error` line has nothing to expect).
+const requestTypes = (asking: Omit<BotWrite.Asking, "request">) => {
+  // @ts-expect-error A bot write cannot start without its request's id and digest.
+  const unasked: Parameters<typeof BotWrite.run>[0]["asking"] = asking;
+
+  expectTypeOf<BotWrite.Asking["request"]>().toEqualTypeOf<typeof Identified.Type>();
+  // Each of the four bot asks names its request: one that did not would leave this lookup without a type.
+  expectTypeOf<
+    (typeof Comment.Wanted.Type | ChangeRequest.Wanted | typeof HostCommit.Wanted.Type)["request"]
+  >().toEqualTypeOf<RequestId>();
+
+  return unasked;
+};
+
+it("D13 type: BotWrite.run takes no asking without a request's id and digest, and every bot ask has a request id", () => {
+  // type: checked by tsc; the helper holds the lines.
+  expectTypeOf(requestTypes).toBeFunction();
 });

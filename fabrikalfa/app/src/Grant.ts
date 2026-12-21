@@ -24,7 +24,7 @@ import * as GitHub from "@kalfa/github";
 // oxlint-disable-next-line no-restricted-imports -- edge: the one module that logs in as the App (X1)
 import * as GitHubLive from "@kalfa/github/live";
 import { LongestWait, Redirects } from "@kalfa/github/Settings";
-import type { Failure, Refusal, RemoteLedger } from "@kalfa/ledger";
+import type { RemoteLedger } from "@kalfa/ledger";
 import {
   type Denied,
   Permission,
@@ -65,7 +65,6 @@ import * as ChangeRequest from "./ChangeRequest.ts";
 import * as Comment from "./Comment.ts";
 import * as CommitWrite from "./CommitWrite.ts";
 import * as ConfigVariable from "./ConfigVariable.ts";
-import type * as HostCommit from "./HostCommit.ts";
 import {
   MayClose,
   MayComment,
@@ -85,10 +84,12 @@ import {
   Granted,
   GrantFailed,
   keep,
+  type KeepError,
   type Record,
   type Why,
 } from "./Record.ts";
 import * as RepositoryVariable from "./RepositoryVariable.ts";
+import * as Requests from "./Requests.ts";
 import * as Settings from "./Settings.ts";
 
 /**
@@ -169,9 +170,6 @@ interface Asking {
     readonly actions: AccessGrant.Actions;
   };
 }
-
-/** The ledger's failures and refusals a keep passes on. */
-type KeepError = Exclude<Refusal, { readonly _tag: "BadEntry" | "RevisionConflict" }> | Failure;
 
 /** A decision as kept, with the proof when the check passed. */
 interface Decision<P> {
@@ -282,9 +280,7 @@ export type Outcome = Data.TaggedEnum<{
   Refused: { readonly records: ReadonlyArray<Record> };
   Failed: { readonly records: ReadonlyArray<Record>; readonly why: Why };
   Variable: { readonly reply: RepositoryVariable.Response };
-  Comment: { readonly reply: Comment.Response };
-  ChangeRequest: { readonly reply: ChangeRequest.Response };
-  Commit: { readonly reply: CommitWrite.Response };
+  Write: { readonly reply: Requests.Reply };
 }>;
 
 /**
@@ -323,31 +319,24 @@ const whyOf = (error: Errors.GrantError | GitHub.GitHubError | GitHub.RateLimite
  */
 export type GrantStopped = KeepError | PermissionsUnavailable | SecretsUnavailable | SecretsRefused;
 
-/**
- * Asks for an access grant on `wanted.repository` for `wanted.actions`, as `asker`, with every check and record above. It answers the
- * outcome and its records; the grant itself, and its secret, go out of scope here.
- *
- * @category grants
- */
-const run = (
-  asker: Settings.AskerName,
-  wanted:
-    | Wanted
-    | typeof ConfigVariable.Set.Type
-    | typeof Comment.Wanted.Type
-    | ChangeRequest.Wanted
-    | typeof HostCommit.Wanted.Type,
-): Effect.Effect<
-  Outcome,
-  GrantStopped,
+/** Every ask the grant route takes once it is read: a bare grant, a variable write, or a bot write with its digest. */
+type Asked = Wanted | typeof ConfigVariable.Set.Type | Requests.Digested;
+
+/** What an ask needs. */
+type Needs =
   | RemoteLedger
   | RelationshipStore
   | Secrets.Secrets
   | HttpClient.HttpClient
   | SecureRandom.SecureRandom
   | Digest.Digest
-  | Effect.Services<typeof Settings.group>
-> =>
+  | Effect.Services<typeof Settings.group>;
+
+/**
+ * Step 1: every action the host gives for `wanted`, checked for `asker` now and each decision kept under the ask `id`, refused ones included.
+ * It asks no request.
+ */
+const checkAsker = (asker: Settings.AskerName, id: AskId, wanted: Asked) =>
   Effect.gen(function* () {
     const settings = yield* Settings.group;
     const operation = "_tag" in wanted ? Option.some(wanted) : Option.none();
@@ -384,9 +373,43 @@ const run = (
     );
     const asking: Asking = {
       asker,
-      id: yield* drawId,
+      id,
       wanted: { repository: ask.repository, actions: ask.actions },
     };
+    // `gives` asks no request.
+    const unsentGrants = yield* Effect.provide(
+      AccessGrant.AccessGrants,
+      grants.pipe(Layer.provide(Layer.succeed(GitHub.GitHub, unsent))),
+    );
+
+    return {
+      settings,
+      operation,
+      ask,
+      grants,
+      asking,
+      ...(yield* Passed.guard(asking, ask, unsentGrants)),
+    };
+  });
+
+/**
+ * Asks for an access grant on `wanted.repository` for `wanted.actions`, as `asker` and under the ask `id`, with every check and record above.
+ * It answers the outcome and its records; the grant itself, and its secret, go out of scope here.
+ *
+ * @category grants
+ */
+const run = (
+  asker: Settings.AskerName,
+  id: AskId,
+  wanted: Asked,
+): Effect.Effect<Outcome, GrantStopped, Needs> =>
+  Effect.gen(function* () {
+    // 1. Every action the host gives, checked and kept.
+    const { settings, operation, ask, grants, asking, decided, passed } = yield* checkAsker(
+      asker,
+      id,
+      wanted,
+    );
     const kept = (record: Granted | GrantFailed) => Effect.as(keep(record, 0), record);
     const failed = (records: ReadonlyArray<Record>, why: Why) =>
       Effect.gen(function* () {
@@ -402,13 +425,6 @@ const run = (
 
         return Outcome.Failed({ records: [...records, record], why });
       });
-
-    // 1. Every action the host gives, checked and kept, refused ones included. `gives` asks no request.
-    const unsentGrants = yield* Effect.provide(
-      AccessGrant.AccessGrants,
-      grants.pipe(Layer.provide(Layer.succeed(GitHub.GitHub, unsent))),
-    );
-    const { decided, passed } = yield* Passed.guard(asking, ask, unsentGrants);
 
     if (Option.isNone(passed)) {
       return Outcome.Refused({ records: decided });
@@ -479,13 +495,16 @@ const run = (
       const fields = { asker, ask: asking.id };
       // A bot write names its repository by GitHub's repository id, which a grant the core just made always keeps.
       const repository = BotWrite.repositoryOf(given.success.given);
-      const writeChangeRequest = (changeRequest: ChangeRequest.Wanted) =>
-        ChangeRequest.write(
-          changeRequest,
-          { ...fields, repository },
-          records,
-          CodeHostGitHub.granted(given.success, settings),
-        ).pipe(Effect.map((reply) => Outcome.ChangeRequest({ reply })));
+      const host = CodeHostGitHub.granted(given.success, settings);
+      const askingFor = ({ request, digest }: Requests.Digested): BotWrite.Asking => ({
+        ...fields,
+        repository,
+        request: { id: request, digest },
+      });
+      const written = Effect.map((reply: Requests.Reply) => Outcome.Write({ reply }));
+      const writeChangeRequest = (
+        changeRequest: Extract<Requests.Digested, ChangeRequest.Wanted>,
+      ) => written(ChangeRequest.write(changeRequest, askingFor(changeRequest), records, host));
       return yield* Match.valueTags(operation.value, {
         OpenChangeRequest: writeChangeRequest,
         CloseChangeRequest: writeChangeRequest,
@@ -495,19 +514,9 @@ const run = (
             Effect.map((reply) => Outcome.Variable({ reply })),
           ),
         CommentOnIssue: (comment) =>
-          Comment.post(
-            comment,
-            { ...fields, repository },
-            records,
-            CodeHostGitHub.granted(given.success, settings),
-          ).pipe(Effect.map((reply) => Outcome.Comment({ reply }))),
+          written(Comment.post(comment, askingFor(comment), records, host)),
         CommitOnBranch: (commit) =>
-          CommitWrite.run(
-            commit,
-            { ...fields, repository },
-            records,
-            CodeHostGitHub.granted(given.success, settings),
-          ).pipe(Effect.map((reply) => Outcome.Commit({ reply }))),
+          written(CommitWrite.run(commit, askingFor(commit), records, host)),
       });
     });
 
@@ -521,18 +530,77 @@ const run = (
     return yield* Effect.fail(result.failure);
   }).pipe(Effect.withSpan("fabrikalfa.grant"));
 
-export const grant = (asker: Settings.AskerName, wanted: Wanted) => run(asker, wanted);
+/**
+ * An outcome as a reply: its status, its records, and why when the gate refused a start.
+ *
+ * @category grants
+ */
+export const replyOf = (outcome: Outcome): Requests.Reply =>
+  Outcome.$match(outcome, {
+    Granted: ({ records }): Requests.Reply => ({ code: 200, records }),
+    Refused: ({ records }): Requests.Reply => ({ code: 403, records }),
+    Failed: ({ why, records }): Requests.Reply => ({
+      code: why.reason === "key_missing" ? 503 : 502,
+      records,
+    }),
+    Variable: ({ reply: { code, records } }): Requests.Reply => ({ code, records }),
+    Write: ({ reply }) => reply,
+  });
 
+/** Asks for a bare grant, as `asker`. */
+export const grant = (asker: Settings.AskerName, wanted: Wanted) =>
+  Effect.flatMap(drawId, (id) => run(asker, id, wanted));
+
+/** Writes a repository variable, as `asker`. */
 export const setRepositoryVariable = (
   asker: Settings.AskerName,
   wanted: typeof ConfigVariable.Set.Type,
-) => run(asker, wanted);
+) => Effect.flatMap(drawId, (id) => run(asker, id, wanted));
 
-export const commentOnIssue = (asker: Settings.AskerName, wanted: typeof Comment.Wanted.Type) =>
-  run(asker, wanted);
+/**
+ * Runs a bot write once for its request, as `asker`.
+ *
+ * **Details**
+ *
+ * The request is opened before the first check, so its id is spent by this run whatever becomes of it. A first run's reply is kept, a stop's
+ * `503` with no records too, and then answered. A retry sends nothing: a kept 403 comes back as it was, and any other reply only once the
+ * asker's permissions hold now, with that check kept under the retry's own ask.
+ *
+ * @category grants
+ */
+export const write = (
+  asker: Settings.AskerName,
+  wanted: Requests.Digested,
+): Effect.Effect<Requests.Response, GrantStopped, Needs> =>
+  Effect.gen(function* () {
+    const id = yield* drawId;
+    const request = { id: wanted.request, digest: wanted.digest };
+    const opened = yield* Requests.open(asker, id, request, wanted._tag);
 
-export const writeChangeRequest = (asker: Settings.AskerName, wanted: ChangeRequest.Wanted) =>
-  run(asker, wanted);
-
-export const commitOnBranch = (asker: Settings.AskerName, wanted: typeof HostCommit.Wanted.Type) =>
-  run(asker, wanted);
+    return yield* Requests.Opened.$match(opened, {
+      Changed: () =>
+        Effect.succeed<Requests.Response>({ code: 409, records: [], refused: "request_changed" }),
+      First: () =>
+        // An interrupt that comes once the run has ended waits until its reply is kept.
+        Effect.uninterruptibleMask((restore) =>
+          restore(run(asker, id, wanted)).pipe(
+            Effect.map(replyOf),
+            Effect.catch(() => Effect.succeed<Requests.Reply>({ code: 503, records: [] })),
+            Effect.tap((reply) => Requests.answer(asker, id, request.id, reply)),
+          ),
+        ),
+      Same: ({ ask, reply }) => {
+        if (Option.isSome(reply) && reply.value.code === 403) return Effect.succeed(reply.value);
+        return Effect.map(checkAsker(asker, id, wanted), ({ decided, passed }): Requests.Response =>
+          Option.isNone(passed)
+            ? { code: 403, records: decided }
+            : Option.getOrElse(reply, () => ({
+                code: 409,
+                records: [],
+                refused: "request_unanswered",
+                ask,
+              })),
+        );
+      },
+    });
+  });
