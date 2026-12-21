@@ -429,26 +429,30 @@ it.effect.prop(
       const text = "case" + draw.word;
       yield* s.send(type("# " + text + " @ready @ready @unknown"), enter);
       yield* s.see("#   " + text);
+      yield* s.see("@unknown waiting");
       yield* s.send(type("draft"));
       yield* s.see("> draft");
-      yield* TestClock.adjust("1 second");
       expect(s.log.filter((line) => line.includes("@ready waiting"))).toHaveLength(2);
       expect(s.log.filter((line) => line.includes("@unknown waiting"))).toHaveLength(1);
       const post = s.sent.find((o) => o._tag === "post")!.request;
       const recover = (i: number) => f.worker().recover(post.send, post.mentions[i]!.send);
       yield* recover(0);
       yield* recover(2);
+      const reads = () => s.sent.filter((op) => op._tag === "readPosts").length;
+      const before = reads();
       yield* TestClock.adjust("11 seconds");
+      expect(reads()).toBeGreaterThan(before);
+      expect(yield* s.see("@ready received")).toContain("> draft");
+      yield* s.see("@unknown refused.");
       expect(s.log.filter((line) => line.includes("@ready received"))).toHaveLength(1);
       expect(
         s.log.filter((line) => line.includes("@unknown refused. No recipient. Check the name.")),
       ).toHaveLength(1);
+      yield* s.wake();
+      yield* s.wake();
+      expect(yield* recover(1)).toMatchObject({ _tag: "received" });
+      yield* s.wake();
       expect(yield* s.see("@ready received")).toContain("> draft");
-      yield* s.wake();
-      yield* s.wake();
-      yield* recover(1);
-      yield* s.wake();
-      yield* TestClock.adjust("1 second");
       expect(s.log.filter((line) => line.includes("@ready received"))).toHaveLength(2);
       expect(s.log.filter((line) => line.includes("#   " + text))).toHaveLength(1);
       expect(s.log.filter((line) => line.includes("to you"))).toHaveLength(6);
