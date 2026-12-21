@@ -44,7 +44,7 @@ const part = (...pieces: ReadonlyArray<string>): string => pieces.join("");
 
 // P1. Plant: add `@kalfa/config` to the dependencies; point `./memory` at another file; drop `@kalfa/ledger` from the dependencies; make `vitest` a peer;
 // make the package public.
-it("P1 scenario: the manifest is a private package with the Ledger its one dependency, effect its one peer and no other package of this repository in any list, and the root, memory and manifest exports, each to a file that exists", () => {
+it("P1 scenario: the manifest is a private package with the Ledger its one dependency, effect its one peer and no other package of this repository in any list, and the root, memory, test and manifest exports, each to a file that exists", () => {
   // scenario: the package's own manifest at head; no generated input says what a manifest holds.
   const found = manifest();
   const LEDGER = part("@kal", "fa/ledger");
@@ -73,6 +73,7 @@ it("P1 scenario: the manifest is a private package with the Ledger its one depen
   expect(found.exports, "the entry points, each to its source file").toEqual({
     ".": "./src/index.ts",
     "./memory": "./src/MemoryStore.ts",
+    "./test": "./src/StoreTest.ts",
     "./package.json": "./package.json",
   });
 
@@ -111,7 +112,7 @@ const tagOf = (value: unknown): string | undefined => {
 
 // P2. Plant: write a `project` type in a doc example in `Model.ts`; write `RelationshipsUnreachable` in a comment of `index.ts`; export an `Unreachable` of
 // our own from the root; leave `RelationshipStore` out of the root.
-it("P2 scenario: the package names no app's words and no forbidden error name, exports no class tagged Unreachable, and its root exports exactly its six names", () => {
+it("P2 scenario: the package names no app's words and no forbidden error name, exports no class tagged Unreachable, and its root exports exactly its nine names", () => {
   // scenario: the package's source files at head; no generated input says what a file says.
   const files = sources();
   const words = new RegExp(`\\b(${APP_WORDS.join("|")})s?\\b`, "i");
@@ -124,6 +125,8 @@ it("P2 scenario: the package names no app's words and no forbidden error name, e
       "Permission.ts",
       "MemoryStore.ts",
       "Errors.ts",
+      "Relationships.ts",
+      "StoreTest.ts",
     ]),
   );
 
@@ -139,23 +142,34 @@ it("P2 scenario: the package names no app's words and no forbidden error name, e
   expect(
     exported.map(([, value]) => tagOf(value)).filter((tag) => tag !== undefined),
     "the tagged classes it exports, and none is Unreachable",
-  ).toEqual(["Denied", "PermissionsUnavailable"]);
+  ).toEqual(["Denied", "NotFirst", "PermissionsRefused", "PermissionsUnavailable"]);
 
   expect(
     Object.keys(Permissions).toSorted(),
-    "the root exports its six names and no other",
+    "the root exports its nine names and no other",
   ).toEqual([
     "Denied",
     "Model",
+    "NotFirst",
     "Permission",
+    "PermissionsRefused",
     "PermissionsUnavailable",
     "Relation",
     "RelationshipStore",
+    "Relationships",
   ]);
 });
 
 /** The names the core may import from the Ledger: its error classes and their union, and nothing else (decision 0091). */
-const LEDGER_NAMES = ["BadRow", "Failure", "StorageFailed", "Unreachable"];
+const LEDGER_NAMES = [
+  "AdmissionRefused",
+  "BadRow",
+  "Failure",
+  "IdReused",
+  "StorageFailed",
+  "TooBig",
+  "Unreachable",
+];
 
 /** One import or re-export of a source file: where from, and how. */
 interface Import {
@@ -207,13 +221,18 @@ const isNode = (from: string): boolean => from.startsWith("node:") || builtinMod
 
 // L1. Plant: import `Ledger` from `@kalfa/ledger` in `Errors.ts`: red; write `import * as Ledger from "@kalfa/ledger"`: red; import `Failure` in
 // `MemoryStore.ts`: red; write `export const later = () => import("@kalfa/ledger/memory")` in `Errors.ts`: red.
-it("L1 scenario: the core imports only BadRow, StorageFailed, Unreachable and Failure from the Ledger, by name, no other package of this repository, no telemetry and no Node module, and /memory imports no package of this repository", () => {
+it("L1 scenario: the core imports only named errors and Failure from the Ledger, by name, no other package of this repository, no telemetry and no Node module, and neither /memory nor /test imports a package of this repository", () => {
   // scenario: the package's source files at head; no generated input says what a file imports.
   const LEDGER = part("@kal", "fa/ledger");
-  const files = sources();
+  const files = [...sources(), "Relationships.test-support.ts"];
 
   expect(files, "the files the law reads").toEqual(
-    expect.arrayContaining(["Errors.ts", "MemoryStore.ts"]),
+    expect.arrayContaining([
+      "Errors.ts",
+      "MemoryStore.ts",
+      "StoreTest.ts",
+      "Relationships.test-support.ts",
+    ]),
   );
 
   for (const file of files) {
@@ -228,9 +247,10 @@ it("L1 scenario: the core imports only BadRow, StorageFailed, Unreachable and Fa
         continue;
       }
 
-      expect(file, `${where}: /memory imports no package of this repository`).not.toBe(
-        "MemoryStore.ts",
-      );
+      expect(
+        ["MemoryStore.ts", "StoreTest.ts", "Relationships.test-support.ts"],
+        `${where}: /memory and /test import no package of this repository`,
+      ).not.toContain(file);
       expect(
         from,
         `${where}: the Ledger's root is the one package of this repository the core imports`,
