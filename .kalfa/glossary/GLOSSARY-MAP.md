@@ -345,6 +345,10 @@ words are ours. The client names no operation: each entry point declares the Git
   connection after one ended, and it is Window's word, as OTP leaves reconnecting to a socket's owner.
 - **Answer** means two things: in Transport, the gateway's reply to a hello; in Program, what one tool use ended
   with, and what a call waits for. fabrika/'s route `Answer` is a call's answer.
+- **Subject** means two things: in Permissions, the side of a relationship that holds the relation; in Code hosting,
+  what a listener's watch reads, saved as data. Neither context says it for the other's thing.
+- **Catch-up** means two things: in CI, what CI does when it starts or after it lost the host's changes, to keep each
+  ending it missed; in Code hosting, the listener's shared pass that reads every watch not already being read.
 
 ## Open clashes
 
