@@ -83,10 +83,19 @@ async function install(generation, view) {
 const permit = (asker, allowed, view) =>
   append(randomUUID(), "permission", { asker, allowed }, view.revision);
 
+// Trusted program identity is separate from deployment generation and the
+// asker's broad permission grant. The real binding must come from the runner
+// or old route itself. These labels are fixture identities, not caller input.
+const jobs = new Map([
+  ["old-close", "close"],
+  ["delivery", "queue"],
+]);
+
 function admissible(view, request) {
   if (view.pendingSwitch) return "installation pending";
   if (view.generation !== request.generation) return "stale writer";
   if (!view.allowed.get(request.asker)) return "permission refused";
+  if (jobs.get(request.program) !== request.operation) return "job refused";
   if (view.claims.some((claim) => claim.attempt === request.attempt))
     return "attempt already admitted";
   if (
@@ -131,6 +140,7 @@ async function settle(evidence) {
     claim.target !== evidence.target ||
     claim.asker !== evidence.asker ||
     claim.operation !== evidence.operation ||
+    claim.program !== evidence.program ||
     evidence.kind !== "definitive host result"
   )
     return false;
@@ -141,6 +151,7 @@ async function settle(evidence) {
 
 const close = {
   generation: 1,
+  program: "old-close",
   operation: "close",
   target: "repo/pr/7",
   attempt: "old-ask",
@@ -148,6 +159,7 @@ const close = {
 };
 const queue = {
   generation: 2,
+  program: "delivery",
   operation: "queue",
   target: close.target,
   attempt: "delivery-ask",
@@ -266,6 +278,9 @@ try {
   assert.equal(await admit(stalePermission, queue9, send), "stale view");
   assert.equal(await admit(await snapshot(), queue9, send), "permission refused");
   await permit(queue.asker, true, await snapshot());
+  // Even though permission is allowed again, an authorization from before
+  // the revoke/regrant pair cannot commit its stale decision.
+  assert.equal(await admit(stalePermission, queue9, send), "stale view");
 
   // The late close now applies. Its observed effect could equally have been an
   // outside close, so it cannot be credited to the original asker on its own.
@@ -273,6 +288,7 @@ try {
   const evidence = { ...original, kind: "definitive host result", result: "closed" };
   assert.equal(await settle({ ...evidence, kind: "observed closed" }), false);
   assert.equal(await settle({ ...evidence, generation: 4 }), false);
+  assert.equal(await settle({ ...evidence, program: "delivery" }), false);
   assert.equal(await settle({ ...evidence, asker: "delivery" }), false);
   assert.equal(await settle({ ...evidence, attempt: "queue-8" }), false);
   assert.equal(await settle({ ...evidence, target: "repo/pr/8" }), false);
@@ -312,6 +328,32 @@ try {
   );
   assert.equal(sends.length, 3);
   console.log("lost admission reply: restart finds a pending claim and sends nothing");
+
+  // The selected build can contain the old close handler and new Delivery.
+  // They have the same generation, but each is bound to its own job. Here the
+  // earlier Delivery queue on PR 7 is still pending and wins over a new close.
+  const sameBuildClose = { ...close, generation: 4, attempt: "new-close-7" };
+  const sameBuild = await snapshot();
+  assert.equal(sameBuild.generation, sameBuildClose.generation);
+  assert.equal(sameBuild.generation, delivery.generation);
+  assert.equal(sameBuild.allowed.get(sameBuildClose.asker), true);
+  assert.equal(sameBuild.allowed.get(delivery.asker), true);
+  assert.equal(await admit(sameBuild, sameBuildClose, send), "target pending");
+
+  const free = { target: "repo/pr/10", attempt: "free-10" };
+  assert.equal(
+    await admit(sameBuild, { ...sameBuildClose, ...free, operation: "queue" }, send),
+    "job refused",
+  );
+  assert.equal(
+    await admit(sameBuild, { ...delivery, ...free, operation: "close" }, send),
+    "job refused",
+  );
+  assert.equal(await admit(sameBuild, { ...sameBuildClose, ...free }, send), "admitted");
+  assert.equal(sends.length, 4);
+  console.log(
+    "same build: distinct jobs cannot swap, pending queue holds a new close, unrelated close proceeds",
+  );
 } finally {
   db?.close();
   await rm(directory, { recursive: true, force: true });

@@ -67,7 +67,14 @@ in-memory SQLite. Its sample check compares the writer's build with an allowed b
 An old or wider grant that includes the affected open/close permissions is refused. Grants for
 other repositories, comments and pushes still work in the trial. An exact retry of an earlier
 append returns its first placement. The old result can still be recorded. The trial checks saved
-entries, and assumes the gate and stamps come from trusted code.
+entries and assumes the check and stamps come from trusted code.
+
+Start with no old grant that can touch a pull request here. The switch can proceed. Then start
+with three old grants and no targets. All three could affect PR 8. Late records identify two
+uncertain closes of PRs 7 and 9 and confirm another close of PR 7. PR 8 is free. The confirmed
+close cannot settle the other attempt on PR 7. Replacing its repository or removing the build
+stamp keeps PR 8 waiting. This test uses complete history, one known earlier build and fixed
+repository names. It does not resolve an unknown historical address or every older record format.
 
 [handover.mjs](./handover.mjs) uses the real Ledger and a temporary SQLite file, which it closes
 and reopens. Writer selection, unfinished admissions and permission changes compete on the same
@@ -75,6 +82,9 @@ saved revision. It checks installation winning a race, the old write winning, a 
 failed installation and matching repair, late evidence and a lost admission reply. The model
 keeps the old attempt visible, admits independent PR 8 after repair, and refuses evidence for
 the wrong attempt, target or asker. It counts host sends separately from saved entries.
+With both handlers on the same build, a pending queue request wins over a fresh close of the
+same pull request. Neither handler can do the other’s job. A permission check made before
+revocation remains stale after access is restored.
 
 The on-disk model accepts a simulated, exact host result as conclusive evidence. A deployed
 project has to establish where that evidence comes from. An observed open or closed state

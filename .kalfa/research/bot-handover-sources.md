@@ -29,6 +29,11 @@ Sources checked on 2026-12-20 for [Who finishes an old bot write when a program 
   [close events](https://docs.github.com/en/rest/using-the-rest-api/issue-event-types#closed) with an event ID, actor
   and time. These identify a change that occurred. They carry no documented original request identity linking one
   close to one saved bot attempt.
+- GitHub warns that [reusing the name of a renamed repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/renaming-a-repository)
+  breaks its redirects. A path and a display number alone cannot establish a lasting link across a move.
+  Resolve the host identity behind an old address before narrowing the possible targets.
+- [Revoking an installation token](https://docs.github.com/en/rest/apps/installations#revoke-an-installation-access-token)
+  makes the token unusable. This does not establish whether an earlier authenticated call can still take effect.
 - [Webhook deliveries](https://docs.github.com/en/webhooks/testing-and-troubleshooting-webhooks/troubleshooting-webhooks)
   can take minutes and arrive out of order. GitHub does not automatically retry failed deliveries, but they can be
   [redelivered](https://docs.github.com/en/webhooks/testing-and-troubleshooting-webhooks/redelivering-webhooks) for
@@ -49,6 +54,10 @@ Sources checked on 2026-12-20 for [Who finishes an old bot write when a program 
   default to deferring for up to five minutes while the old object is active. The wait can end in a reset without
   finishing an operation. Immediate mode resets the object instead. Neither mode documents canceling or rolling back
   a request already sent to GitHub.
+- Cloudflare checks [which object is current](https://developers.cloudflare.com/durable-objects/platform/known-issues/#global-uniqueness)
+  when it receives an event or accesses storage. An earlier event can run on without accessing storage and never
+  notice a replacement. A new Worker can even reach a previous version of its object. A durable decision before
+  each outside call leaves something the next version can check. Serving one response on new code proves less.
 
 ## What the evidence establishes
 
