@@ -2,13 +2,11 @@ import { expect, expectTypeOf, it } from "@effect/vitest";
 import { Context, Effect, Exit, Layer, Schema, Stream } from "effect";
 import { SecureRandom } from "effect/crypto";
 
-import { Journal, Process, Program, Tool } from "./index.ts";
+import { Journal, Program, Tool } from "./index.ts";
 import { deliverEncoded } from "./internal/delivery.ts";
 import { storeFor } from "./internal/journal.ts";
 import { cursorOf, logged } from "./internal/machine.ts";
-import { partsOf } from "./internal/parts.ts";
-import { bootLife } from "./internal/process.ts";
-import { Add, Ask, at, book, Busy, desk } from "./laws/deferred.test-support.ts";
+import { Add, Ask, at, book, Busy, desk, feed } from "./laws/deferred.test-support.ts";
 import { between, live, on, SEED, tracing } from "./laws/support.test-support.ts";
 import { step } from "./ProgramTest.test-support.ts";
 
@@ -19,39 +17,6 @@ const open = () =>
     const layer = Journal.layerMemory;
     return yield* Context.get(yield* Layer.build(layer), Journal).open("desk");
   });
-
-/** Feed the same encoded deliveries as a host. The program's erased step needs only the receiver and the scope here. */
-const closed = <A, E>(effect: Effect.Effect<A, E, unknown>, made: ReturnType<typeof desk>) =>
-  effect.pipe(
-    Effect.updateContext((given: Context.Context<never>) =>
-      Context.add(
-        Context.merge(Context.makeUnsafe<unknown>(new Map()), given),
-        made.Receiver,
-        made.service,
-      ),
-    ),
-  );
-
-const feed = (
-  made: ReturnType<typeof desk>,
-  opened: Effect.Success<ReturnType<typeof open>>,
-  values: ReadonlyArray<unknown>,
-  program: Program.Plain = made.program,
-) =>
-  closed(
-    Effect.gen(function* () {
-      const life = yield* bootLife(partsOf(program), { args: undefined, hasArgs: false }, opened, {
-        self: { name: "desk", pid: Process.Pid.make("pid") },
-        ready: Effect.void,
-      });
-      yield* life.recovered;
-      yield* Stream.runDrain(life.pending);
-      return yield* Effect.forEach(values, (value) =>
-        Effect.map(life.handle(value), (shown) => ({ shown, cursor: life.cursor() })),
-      );
-    }),
-    made,
-  );
 
 it.effect.prop(
   "D5 property: only the first matching answer runs and ignored inbox entries advance the cursor",

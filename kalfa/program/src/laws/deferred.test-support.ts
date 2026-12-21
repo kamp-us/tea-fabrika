@@ -3,6 +3,8 @@ import { Cause, Exit, type Scope, Context, Deferred, Effect, Schema, Stream } fr
 
 import { Process, Program, State, Tool } from "../index.ts";
 import { logOf } from "../internal/journal.ts";
+import { partsOf } from "../internal/parts.ts";
+import { bootLife } from "../internal/process.ts";
 import type { Opened } from "../Journal.ts";
 import { between, live, SEED } from "./support.test-support.ts";
 
@@ -113,6 +115,39 @@ export const desk = (record: Book, options: Options = {}) => {
     input.pipe(program(), Stream.provideService(Receiver, service));
   return { Check, Other, Input, program, run, service, Receiver };
 };
+
+/** Feed the same encoded deliveries as a host. The program's erased step needs only the receiver and the scope here. */
+const closed = <A, E>(effect: Effect.Effect<A, E, unknown>, made: ReturnType<typeof desk>) =>
+  effect.pipe(
+    Effect.updateContext((given: Context.Context<never>) =>
+      Context.add(
+        Context.merge(Context.makeUnsafe<unknown>(new Map()), given),
+        made.Receiver,
+        made.service,
+      ),
+    ),
+  );
+
+export const feed = (
+  made: ReturnType<typeof desk>,
+  opened: Opened,
+  values: ReadonlyArray<unknown>,
+  program: Program.Plain = made.program,
+) =>
+  closed(
+    Effect.gen(function* () {
+      const life = yield* bootLife(partsOf(program), { args: undefined, hasArgs: false }, opened, {
+        self: { name: "desk", pid: Process.Pid.make("pid") },
+        ready: Effect.void,
+      });
+      yield* life.recovered;
+      yield* Stream.runDrain(life.pending);
+      return yield* Effect.forEach(values, (value) =>
+        Effect.map(life.handle(value), (shown) => ({ shown, cursor: life.cursor() })),
+      );
+    }),
+    made,
+  );
 
 export const at = (calls: ReadonlyArray<Call>, index: number) => {
   const call = calls[index];
