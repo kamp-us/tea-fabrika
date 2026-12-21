@@ -1,8 +1,8 @@
 // L2 (ticket 3660): oxlint's configs sit where its nearest-config lookup needs them. Every package under fabrika/ that
 // has a tracked .tsx, and only such a package, has an .oxlintrc.json that extends the root config and the shared React
 // file and repeats the root's skip list, which oxlint reads only from the nearest config; it holds nothing else.
-// fabrikalfa/app's config holds the X1 lock (ticket 2667), a rule on files that code-graph cannot hold, so it stays in
-// oxlint, in the package it guards (decision 2563). The root extends the shared baseline, skips no part of frozen/, and
+// X1 (ticket 2667) and O6 (ticket 3802) restrict imports that code-graph cannot see. Each rule lives in the package
+// it guards (decision 2563). The root extends the shared baseline, skips no part of frozen/, and
 // names no package. No oxlint rule reads a config file, so this law reads them: every tracked .tsx under fabrika/ and
 // every tracked .oxlintrc.json.
 import { execFileSync } from "node:child_process";
@@ -31,8 +31,9 @@ const decode = Schema.decodeUnknownSync(Config);
 
 const root = resolve(import.meta.dirname, "../../../../..");
 
-/** The one package config that is not a React one: fabrikalfa/app's, which holds X1. */
+/** The two package configs that guard imports. */
 const X1 = "fabrikalfa/app/.oxlintrc.json";
+const O6 = "kalfa/os/.oxlintrc.json";
 
 const tracked = (pattern: string) =>
   execFileSync("git", ["ls-files", "--", pattern], { cwd: root, encoding: "utf8" })
@@ -68,10 +69,10 @@ describe("L2: where oxlint's configs sit", () => {
   const packages = [...new Set(views.map(packageOf))].sort();
   const configs = tracked("*.oxlintrc.json").sort();
 
-  it("scenario: a package config exists for each package with a view and for X1's, and for no other", () => {
+  it("scenario: only the packages with a view, X1 or O6 have an oxlint config", () => {
     expect(views.length).toBeGreaterThan(0);
     expect(configs).toEqual(
-      [".oxlintrc.json", X1, ...packages.map((p) => `${p}/.oxlintrc.json`)].sort(),
+      [".oxlintrc.json", X1, O6, ...packages.map((p) => `${p}/.oxlintrc.json`)].sort(),
     );
   });
 
@@ -128,5 +129,40 @@ describe("L2: where oxlint's configs sit", () => {
     expect(overrides).toHaveLength(1);
     expect(overrides[0]?.files).toEqual(["src/**"]);
     expect(Object.keys(overrides[0]?.rules ?? {})).toEqual(["no-restricted-imports"]);
+  });
+
+  it("scenario: only OS programs have the O6 import restriction", () => {
+    const raw = read(O6);
+    const config = decode(raw);
+    expect(Object.keys(Object(raw)).sort()).toEqual([
+      "$schema",
+      "extends",
+      "ignorePatterns",
+      "overrides",
+    ]);
+    expect(extendsOf(O6, config)).toEqual([".oxlintrc.json"]);
+    expect(config.ignorePatterns).toEqual(decode(read(".oxlintrc.json")).ignorePatterns);
+    expect(join(dirname(O6), config.$schema ?? "")).toBe(
+      "node_modules/oxlint/configuration_schema.json",
+    );
+    expect(config.overrides).toEqual([
+      {
+        files: ["src/programs/**"],
+        rules: {
+          "no-restricted-imports": [
+            "error",
+            {
+              patterns: [
+                {
+                  group: ["**", "!@kalfa/program", "@kalfa/program/**"],
+                  caseSensitive: true,
+                  message: expect.any(String),
+                },
+              ],
+            },
+          ],
+        },
+      },
+    ]);
   });
 });
