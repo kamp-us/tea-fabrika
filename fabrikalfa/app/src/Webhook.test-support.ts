@@ -1,6 +1,6 @@
 // What the webhook receiver's laws share: made-up webhook bodies as GitHub sends them, signed with a made-up secret, a listener that writes
 // down what it hears, and one request sent to a receiver, with everything it logged. No law reaches GitHub, and no secret here is a real one.
-import type * as CodeHostGitHub from "@kalfa/codehost/github";
+import type { Delivery } from "@kalfa/codehost/github/webhook";
 import {
   Arbitrary,
   Array as Arr,
@@ -88,9 +88,9 @@ export const sign = Effect.fnUntraced(function* (bytes: Uint8Array, secret = SEC
 
 /** One webhook body and what the receiver must hear of it. */
 interface Sent {
-  readonly event: CodeHostGitHub.Delivery["_tag"];
+  readonly event: Delivery["_tag"];
   readonly body: Readonly<Record<string, unknown>>;
-  readonly payload: CodeHostGitHub.Delivery["payload"];
+  readonly payload: Delivery["payload"];
 }
 
 /** One body of each of the six events, for a repository as GitHub spells it, with keys and a marker past what a delivery is matched by. */

@@ -1,4 +1,4 @@
-// DE1 to DE3 of ticket 3520: what a webhook delivery describes. Bodies are made up in GitHub's own shape, and DE2's answers come from
+// DE1 to DE4 of ticket 3520: what a webhook delivery describes, and what `/github/webhook` exports. Bodies are made up in GitHub's own shape, and DE2's answers come from
 // `Subject.read` over a fake GitHub that holds the same state the body tells of, so no law reaches real GitHub.
 import { expect, expectTypeOf, it } from "@effect/vitest";
 import { Arbitrary, Effect, Option, Predicate, Schema } from "effect";
@@ -23,6 +23,7 @@ import {
   statusAt,
   statusPage,
 } from "./ReviewChecks.test-support.ts";
+import * as Webhook from "./Webhook.ts";
 
 type World = typeof reviewCheckScene extends Arbitrary.Arbitrary<infer A> ? A : never;
 type Json = Readonly<Record<string, unknown>>;
@@ -33,10 +34,10 @@ const bytes = (body: unknown) => new TextEncoder().encode(JSON.stringify(body));
 /** What a delivery describes, once it touches something. */
 const described = Effect.fnUntraced(function* (
   asked: RepositoryPath,
-  delivery: CodeHostGitHub.Delivery,
+  delivery: Webhook.Delivery,
   body: unknown,
 ) {
-  const found = yield* CodeHostGitHub.describe(asked, delivery, bytes(body));
+  const found = yield* Webhook.describe(asked, delivery, bytes(body));
   return yield* Option.match(found, {
     onNone: () => Effect.die(`${delivery._tag} describes nothing`),
     onSome: Effect.succeed,
@@ -72,8 +73,8 @@ it.effect.prop(
         expect(new Set(drawn.map(({ event }) => event)).size, "every event").toBe(6);
         for (const { event, body, decoded } of drawn) {
           // `bodies` pairs each event with the payload it decodes to, a relation its row's type does not say.
-          const delivery = { id: "d", _tag: event, payload: decoded } as CodeHostGitHub.Delivery;
-          const found = yield* CodeHostGitHub.describe(repository, delivery, bytes(body));
+          const delivery = { id: "d", _tag: event, payload: decoded } as Webhook.Delivery;
+          const found = yield* Webhook.describe(repository, delivery, bytes(body));
           expect(Option.getOrUndefined(found)?.touches, `${event} of ${spelled}`).toEqual(
             expected[event],
           );
@@ -85,7 +86,7 @@ it.effect.prop(
         deliver.checkRun("d", repository, "no commit"),
         deliver.status("d", repository, "no commit"),
       ]) {
-        const found = yield* CodeHostGitHub.describe(repository, delivery, bytes(delivery.payload));
+        const found = yield* Webhook.describe(repository, delivery, bytes(delivery.payload));
         expect(Option.isNone(found), delivery._tag).toBe(true);
       }
     }),
@@ -94,9 +95,7 @@ it.effect.prop(
 
 it("DE1 type: describe takes every delivery Webhook.verify gives for the declared events", () => {
   // type: checked by tsc. A seventh event widens `Delivery`, and `describe` then does not compile until it places the event.
-  expectTypeOf<
-    Parameters<typeof CodeHostGitHub.describe>[1]
-  >().toEqualTypeOf<CodeHostGitHub.Delivery>();
+  expectTypeOf<Parameters<typeof Webhook.describe>[1]>().toEqualTypeOf<Webhook.Delivery>();
 });
 
 // ---- DE2
@@ -115,7 +114,7 @@ const holds = (answer: unknown, shows: Json): boolean =>
 /** One state of a host: the delivery that tells of it, what the host answers while it holds it, and the fields that must tell it apart. */
 interface State {
   readonly label: string;
-  readonly delivery: CodeHostGitHub.Delivery;
+  readonly delivery: Webhook.Delivery;
   readonly body: Json;
   readonly answers: Parameters<typeof host>[0];
   /** The fields `shows` must carry, as one value; none for a state whose delivery shows nothing. */
@@ -294,7 +293,7 @@ it.effect.prop(
       const status = checkStates(world).find(({ delivery }) => delivery._tag === "status");
       if (!pull || !review || !checkRun || !status) return yield* Effect.die("states are drawn");
       const deliveries: ReadonlyArray<
-        readonly [delivery: CodeHostGitHub.Delivery, body: Json, shown: boolean]
+        readonly [delivery: Webhook.Delivery, body: Json, shown: boolean]
       > = [
         ...[pull, review, checkRun, status].map(
           ({ delivery, body }) => [delivery, body, true] as const,
@@ -326,3 +325,19 @@ it.effect.prop(
     }),
   run,
 );
+
+// DE4. Plants: leave `describe` off the entry point; export `granted` from it.
+it("DE4 scenario: the /github/webhook entry point gives the watch's events and describe, with the types of both, and no layer and no grant", () => {
+  // scenario: a module's export list is one fixed value; no generated input says what a module exports.
+  expect(Object.keys(Webhook).toSorted(), "/github/webhook: exactly its own names").toEqual([
+    "describe",
+    "events",
+  ]);
+  expect(Webhook.events, "the very events a watch wakes on").toBe(CodeHostGitHub.events);
+  // type: checked by tsc, with the two types the entry point exports.
+  expectTypeOf<keyof typeof Webhook>().toEqualTypeOf<"describe" | "events">();
+  expectTypeOf<Webhook.Delivery>().toEqualTypeOf<CodeHostGitHub.Delivery>();
+  expectTypeOf<Effect.Success<ReturnType<typeof Webhook.describe>>>().toEqualTypeOf<
+    Option.Option<Webhook.Described>
+  >();
+});
