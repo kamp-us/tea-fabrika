@@ -5,11 +5,23 @@
  *
  * A route is written as GitHub writes it, such as `"GET /repos/{owner}/{repo}/commits/{ref}/check-runs"`. The checks read
  * `@octokit/openapi-types`, so a typo in a route, a parameter, a query key, a payload key or an answer field does not
- * compile. `call` sends a declared operation through the `GitHub` service and reads GitHub's answer, and `pages` reads a long
- * list as a Stream of pages. The package never logs and imports no Node module.
+ * compile. `call` sends a declared operation through the `GitHub` service and reads GitHub's answer, `pages` reads a long
+ * list as a Stream of pages, and `watch` reads one GET again and again as a Stream of its changes. The package never logs and
+ * imports no Node module.
  */
 import type { DateTime, Redacted } from "effect";
-import { Context, Data, Duration, Effect, Option, Predicate, Result, Schema, Stream } from "effect";
+import {
+  Context,
+  Data,
+  Duration,
+  Effect,
+  Option,
+  Predicate,
+  Result,
+  Schedule,
+  Schema,
+  Stream,
+} from "effect";
 import { GraphQL } from "effect/graphql";
 
 import type * as Check from "./internal/Check.ts";
@@ -468,9 +480,9 @@ export class RateLimited extends Schema.TaggedError<
  * **Details**
  *
  * `send` answers a request with GitHub's reply, or fails with what the service holds: `GitHubError` or `RateLimited`. The
- * live client and the fake wait out a rate limit inside `send`; a service made by hand need not. `poll` is how often a watch
- * asks again. `sendGraphQL` is optional so hand-built REST services still work, and so is `sendDeviceFlow`, which sends the
- * device flow's two requests to GitHub's web host with no login.
+ * live client and the fake wait out a rate limit inside `send`; a service made by hand need not. `poll` is how often `watch`
+ * asks again when the watch gives no `every`. `sendGraphQL` is optional so hand-built REST services still work, and so is
+ * `sendDeviceFlow`, which sends the device flow's two requests to GitHub's web host with no login.
  *
  * @category services
  */
@@ -607,7 +619,7 @@ export const refusedBy =
   (error: Schema.SchemaError): GitHubError =>
     refuse(op, side, error.message, error);
 
-// What `call` and `pages` do before they send: the checks of the input, and its encoding into the request.
+// What `call`, `pages` and `watch` do before they send: the checks of the input, and its encoding into the request.
 const prepare = Effect.fnUntraced(function* (
   op: AnyRoute,
   given: CallInput,
@@ -681,7 +693,7 @@ const prepare = Effect.fnUntraced(function* (
   } satisfies Request;
 });
 
-// What `call` and `pages` do after the input is encoded: send the request, and read the reply.
+// What `call`, `pages` and `watch` do after the input is encoded: send the request, and read the reply.
 const read = Effect.fnUntraced(function* (op: AnyRoute, request: Request) {
   const github = yield* GitHub;
   const reply = yield* github.send(request);
@@ -966,6 +978,141 @@ const paged = (op: AnyRoute, given: CallInput) =>
 export const pages = paged as <Op extends AnyRoute>(
   op: Op & Pageable<Op>,
   input: Input<Op>,
+) => Stream.Stream<Success<Op>, GitHubError | RateLimited, GitHub | Services<Op>>;
+
+/**
+ * What `watch` takes beside the route: nothing for one GET route with a declared answer, and a readable refusal for any other
+ * route, so the argument does not compile.
+ *
+ * **Details**
+ *
+ * As for `Pageable`, each member of a union of routes is checked on its own and the results are put together by intersection, and a
+ * route typed over several route names is refused as a whole. A route with a 2xx without a body may be watched: its answer is an
+ * `Option`, and none then some is a change.
+ *
+ * @category models
+ */
+export type Watchable<Op extends AnyRoute> = (
+  Op extends Route<
+    infer R,
+    infer S extends Schema.Constraint,
+    Schema.Constraint,
+    Schema.Constraint,
+    "json" | "text",
+    "login" | "none" | "app"
+  >
+    ? (each: Check.Watchable<R, S>) => void
+    : never
+) extends (all: infer I) => void
+  ? I
+  : never;
+
+/**
+ * What `watch` takes beside its input.
+ *
+ * @category models
+ */
+export interface WatchOptions {
+  /** How long to wait after each read before the next one. The service's `poll` (`github.poll-interval`) when left out. */
+  readonly every?: Duration.Input;
+}
+
+// One read of a watch: the same status-only span as `call`, with its place in the watch.
+const readOnce = (op: AnyRoute, request: Request, place: number) =>
+  inCallSpan(
+    Effect.gen(function* () {
+      yield* Effect.annotateCurrentSpan({
+        "http.request.method": op.method,
+        "kalfa.github.operation": op.route,
+        "kalfa.github.read": place,
+      });
+
+      return (yield* read(op, request)).value;
+    }),
+  );
+
+// The checks run once, when the stream starts and before anything is sent: the method, the interval, then the input. Each read
+// after the first waits the interval from when the consumer pulls, so reads never overlap and never catch up.
+const watched = (op: AnyRoute, given: CallInput, options?: WatchOptions) =>
+  Stream.unwrap(
+    Effect.gen(function* () {
+      if (op.method !== "GET") {
+        return yield* Effect.die(
+          `${op.route} is not a GET, and watch would send it again and again`,
+        );
+      }
+
+      const github = yield* GitHub;
+      const interval = Duration.fromInput(options?.every ?? github.poll);
+
+      if (
+        Option.isNone(interval) ||
+        !Duration.isPositive(interval.value) ||
+        !Duration.isFinite(interval.value)
+      ) {
+        return yield* Effect.die(`a watch of ${op.route} needs an interval above zero and finite`);
+      }
+
+      yield* Effect.annotateCurrentSpan({
+        "kalfa.github.every": Duration.toMillis(interval.value),
+      });
+
+      const request = yield* prepare(op, given);
+      let place = 0;
+
+      return Stream.fromEffectSchedule(
+        Effect.suspend(() => readOnce(op, request, ++place)),
+        Schedule.spaced(interval.value),
+      ).pipe(Stream.changes);
+    }),
+  ).pipe(
+    inOutcomeStreamSpan("github.watch", {
+      attributes: { "http.request.method": op.method, "kalfa.github.operation": op.route },
+    }),
+  );
+
+/**
+ * Watches one GET: a Stream that gives its first answer at once, then each answer that differs from the one before, read again
+ * every interval.
+ *
+ * **When to use**
+ *
+ * Use to follow a read while a program listens, such as a pull request's checks or a run's status. Stop it as any Stream stops:
+ * `Stream.take`, `Stream.takeUntil` or interrupting the fiber that runs it.
+ *
+ * **Details**
+ *
+ * Only one GET route with a declared success compiles; a route forced past the types dies when the stream runs, naming the
+ * route, before anything is sent. The interval is `every`, or the service's `poll` (`github.poll-interval`, 30 seconds) when left
+ * out; one that is not above zero and finite dies the same way. The input is encoded once, as `call` encodes it. The first read
+ * goes out when the stream starts; each later one waits the interval after the consumer pulls again, so a slow consumer slows the
+ * reads and two reads never overlap. Two answers are the same when Effect's `Equal.equals` says their decoded values are, so a
+ * field the Schema drops never makes a change. A read that fails ends the stream with the failure `call` gives. On the live Layer
+ * each read goes with the tag of the last answer, and GitHub's `304` gives that answer again at no cost to the primary rate limit.
+ * The stream runs in the span `github.watch`, with `kalfa.github.every` (ms), and each read is a child span `github.call` with
+ * `kalfa.github.read`, its place in the watch from 1. Each span keeps its status, not a value or a failure.
+ *
+ * **Example** (Following a repository's default branch)
+ *
+ * ```ts
+ * import * as GitHub from "@kalfa/github"
+ * import { Schema, Stream } from "effect"
+ *
+ * const GetRepo = GitHub.route("GET /repos/{owner}/{repo}", {
+ *   success: Schema.Struct({ default_branch: Schema.String })
+ * })
+ *
+ * export const branches = GitHub.watch(GetRepo, { params: { owner: "octocat", repo: "Hello-World" } }, { every: "1 minute" })
+ *   .pipe(Stream.map((repo) => repo.default_branch), Stream.take(2), Stream.runCollect)
+ * ```
+ *
+ * @category calls
+ */
+// SAFETY: as for `call` and `pages`: `watched` reads the loose types every route has, and `Watchable` held the route to a GET.
+export const watch = watched as <Op extends AnyRoute>(
+  op: Op & Watchable<Op>,
+  input: Input<Op>,
+  options?: WatchOptions,
 ) => Stream.Stream<Success<Op>, GitHubError | RateLimited, GitHub | Services<Op>>;
 
 /**

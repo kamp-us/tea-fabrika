@@ -15,6 +15,7 @@ import {
   observedWith,
   reasonHeld,
   refusedInput,
+  rendered,
   SEED,
   spanText,
   untyped,
@@ -105,14 +106,6 @@ const refusalSaysWhy = (label: string, found: GitHub.Undecodable | undefined) =>
   expect(found?.message.trim(), `${label}: the message says why`).not.toBe("");
   expect(Object.hasOwn(found ?? {}, "cause"), `${label}: no cause`).toBe(false);
 };
-
-/** The text a failure renders to: its name, its message and its stack, causes included. */
-const rendered = (exit: Exit.Exit<unknown, unknown>): string =>
-  Exit.isFailure(exit)
-    ? Cause.prettyErrors(exit.cause, { includeCauseInStack: true })
-        .flatMap((error) => [error.name, error.message, error.stack ?? ""])
-        .join("\n")
-    : "";
 
 // G1. Plant: stop after the first page ((a) gives one element); flatten the pages into items ((a)'s element count is the item
 // count); fail when no `link` header came ((b) fails).
