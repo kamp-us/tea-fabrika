@@ -3,7 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import { HumanId, ProjectId } from "@kalfa/identity";
-import { Door, StartRefused } from "@kalfa/kernel";
+import { Door, StartRefused, TreeRefused } from "@kalfa/kernel";
 import { Process, Program, Tool } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import {
@@ -234,6 +234,91 @@ it.effect.prop(
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   depth,
 );
+
+for (const permission of ["use", "denied"] as const) {
+  it.effect(
+    "P8 scenario: queued mail from an earlier standalone runner rechecks " + permission,
+    () =>
+      Effect.gen(function* () {
+        const file = yield* fileOf;
+        const entered = yield* Deferred.make<void>();
+        const complete = yield* Deferred.make<void>();
+        const seen: string[] = [];
+        let blocked = true;
+        const program = Program.make("checks").pipe(
+          Program.inputs(Schema.String, function* (value) {
+            if (blocked) {
+              yield* Deferred.succeed(entered, undefined);
+              return yield* Effect.never;
+            }
+            seen.push(value);
+            if (value === "third") yield* Deferred.succeed(complete, undefined);
+          }),
+        );
+        const options = { ...installation(file, () => Effect.void), programs: [program] };
+        const to = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const p = yield* open(options);
+            const { id } = started(yield* p.start(target, { name: target.name, program }));
+            const recipient = { name: target.name, id };
+            yield* p.send(recipient, delivery("first"), "first");
+            yield* Deferred.await(entered);
+            yield* p.send(recipient, delivery("second"), "second");
+            return recipient;
+          }).pipe(Effect.provideService(SendDoor, isolated)),
+        );
+        yield* edit(
+          file,
+          "UPDATE ledger_entries SET metadata=json_remove(metadata, '$.delegated') WHERE stream='inbox/checks/a' AND revision=2",
+        );
+        blocked = false;
+        // A reopen without the original door cannot turn missing proof into a refusal.
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            yield* open(options);
+            yield* waitFor(() => seen.length === 1);
+          }),
+        );
+        let denied = permission === "denied";
+        const checks: string[][] = [];
+        const door = SendDoor.of((tx) =>
+          Result.map(isolated(tx), (verified) => ({
+            ...verified,
+            gate: {
+              check: (room, action) => {
+                checks.push([room, action]);
+                return denied ? Result.fail(new TreeRefused({ reason: "denied" })) : Result.void;
+              },
+            },
+          })),
+        );
+        yield* Effect.gen(function* () {
+          const p = yield* open(options);
+          yield* waitFor(() => checks.length > 0);
+          yield* p.send(to, delivery("second"), "second");
+          if (denied) {
+            expect((yield* Effect.flip(p.send(to, delivery("fresh"), "fresh"))).reason).toBe(
+              "denied",
+            );
+            denied = false;
+            expect((yield* Effect.flip(p.send(to, delivery("fresh"), "fresh"))).reason).toBe(
+              "denied",
+            );
+          }
+          yield* p.send(to, delivery("third"), "third");
+          yield* Deferred.await(complete);
+          expect(seen).toEqual(
+            permission === "use" ? ["first", "second", "third"] : ["first", "third"],
+          );
+          expect(checks[0]).toEqual([target.room, "use"]);
+        }).pipe(Effect.provideService(SendDoor, door));
+      }).pipe(
+        Effect.scoped,
+        Effect.provideService(Door, allowed),
+        Effect.provide(NodeServices.layer),
+      ),
+  );
+}
 
 for (const order of ["task", "timer"] as const) {
   it.effect.prop(
