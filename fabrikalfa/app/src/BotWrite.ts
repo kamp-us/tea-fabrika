@@ -236,17 +236,9 @@ export const run = <A, W, R>(options: {
   );
 };
 
-/** A grant's repository, as a bot write names it: none when the grant kept no GitHub repository id for it. */
+/** A grant's repository, as a bot write names it: a grant the core just made always keeps GitHub's own number for it. */
 export const repositoryOf = (given: {
   readonly repository: Target.Repository["path"];
-  readonly repositoryId?: Target.Repository["id"];
-}): Option.Option<Target.Repository> =>
-  given.repositoryId === undefined
-    ? Option.none()
-    : Option.some(
-        new Target.Repository({
-          host: "github.com",
-          id: given.repositoryId,
-          path: given.repository,
-        }),
-      );
+  readonly repositoryId: Target.Repository["id"];
+}): Target.Repository =>
+  new Target.Repository({ host: "github.com", id: given.repositoryId, path: given.repository });

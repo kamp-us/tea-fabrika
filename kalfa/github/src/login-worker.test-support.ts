@@ -99,9 +99,11 @@ const loginOf = (ask: typeof Ask.Type) => {
 /** The settings the live Layer reads, through their own Schemas. */
 const settings: Settings.Values = {
   apiUrl: Schema.decodeUnknownSync(Settings.ApiUrl)("https://api.github.com"),
+  webUrl: Schema.decodeUnknownSync(Settings.WebUrl)("https://github.com"),
   pollInterval: Schema.decodeUnknownSync(Settings.PollInterval)("30 seconds"),
   redirects: Schema.decodeUnknownSync(Settings.Redirects)(20),
   longestWait: Schema.decodeUnknownSync(Settings.LongestWait)("0 seconds"),
+  rememberedAnswers: Option.getOrThrow(Settings.rememberedAnswers.default),
 };
 
 /** W8: logs in as asked with the live Layer over the stand-in HTTP client, which checks each JWT, and calls the login route. */

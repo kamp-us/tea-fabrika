@@ -206,13 +206,13 @@ export const toPull = (changeRequest: ChangeRequest.ChangeRequest): PullJson => 
 // The subject: a fake GitHub over a cell of held change requests
 // ---------------------------------------------------------------------------------------------------------
 
-interface Held {
+export interface Held {
   readonly held: ReadonlyArray<ChangeRequest.ChangeRequest>;
   readonly failing: ReadonlyMap<Read.Name, Errors.ReadError>;
 }
 
 /** The cell the subject's fake GitHub answers from, and its controls. */
-class Hosted extends Context.Service<Hosted, Ref.Ref<Held>>()(
+export class Hosted extends Context.Service<Hosted, Ref.Ref<Held>>()(
   "@kalfa/codehost/github/test/Hosted",
 ) {}
 
@@ -257,7 +257,10 @@ const failure = (route: GitHub.RouteName, error: Errors.ReadError): GitHubTest.A
   });
 
 /** The fake answers for one request, made from what the cell holds now. */
-const answersFor = (now: Held, request: GitHub.Request): ReadonlyArray<GitHubTest.Answer> => {
+export const answersFor = (
+  now: Held,
+  request: GitHub.Request,
+): ReadonlyArray<GitHubTest.Answer> => {
   const one = now.failing.get("changeRequest");
   const many = now.failing.get("changeRequests");
   const found = now.held.find(
@@ -340,12 +343,14 @@ export const subject: CodeHostTest.Subject<Hosted> = {
 // ---------------------------------------------------------------------------------------------------------
 
 /** The requests a recorded `GitHub` service was sent, in order. */
-class Sent extends Context.Service<Sent, Ref.Ref<ReadonlyArray<GitHub.Request>>>()(
+export class Sent extends Context.Service<Sent, Ref.Ref<ReadonlyArray<GitHub.Request>>>()(
   "@kalfa/codehost/github/test/Sent",
 ) {}
 
 /** The `GitHub` service of `inner`, with every request it is sent kept in `Sent`. Each build starts with none. */
-export const recorded = (inner: Layer.Layer<GitHub.GitHub>): Layer.Layer<GitHub.GitHub | Sent> =>
+export const recorded = <R = never>(
+  inner: Layer.Layer<GitHub.GitHub, never, R>,
+): Layer.Layer<GitHub.GitHub | Sent, never, R> =>
   Layer.effect(
     GitHub.GitHub,
     Effect.gen(function* () {

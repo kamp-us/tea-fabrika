@@ -1,7 +1,8 @@
 // L2 (ticket 3660): oxlint's configs sit where its nearest-config lookup needs them. Every package under fabrika/ that
 // has a tracked .tsx, and only such a package, has an .oxlintrc.json that extends the root config and the shared React
 // file and repeats the root's skip list, which oxlint reads only from the nearest config; it holds nothing else.
-// X1 (ticket 2667), O6 (ticket 3802), B1 (ticket 2168), W10 (ticket 1960) and P1 (ticket 3551) restrict imports that code-graph
+// X1 (ticket 2667), O6 (ticket 3802), B1 (ticket 2168), W10 (ticket 1960), P1 (ticket 3551), H9 (ticket 2211)
+// and the Program exit admission (ticket 3981) restrict imports that code-graph
 // cannot see. Each rule lives in the package it guards (decision 2563). The root extends the shared baseline, skips no part of frozen/, and
 // names no package. No oxlint rule reads a config file, so this law reads them: every tracked .tsx under fabrika/ and
 // every tracked .oxlintrc.json.
@@ -38,6 +39,9 @@ const X1 = "fabrikalfa/app/.oxlintrc.json";
 const B1 = "kalfa/ci/.oxlintrc.json";
 const O6 = "kalfa/os/.oxlintrc.json";
 const W10 = "kalfa/github/.oxlintrc.json";
+const H9 = "kalfa/agents/.oxlintrc.json";
+const exitAdmission = "kalfa/program/.oxlintrc.json";
+const importGuards = [X1, O6, B1, W10, P1, H9, exitAdmission];
 
 const tracked = (pattern: string) =>
   execFileSync("git", ["ls-files", "--", pattern], { cwd: root, encoding: "utf8" })
@@ -76,7 +80,7 @@ describe("L2: where oxlint's configs sit", () => {
   it("scenario: only the packages with a view or a named import guard have an oxlint config", () => {
     expect(views.length).toBeGreaterThan(0);
     expect(configs).toEqual(
-      [".oxlintrc.json", X1, O6, B1, W10, P1, ...packages.map((p) => `${p}/.oxlintrc.json`)].sort(),
+      [".oxlintrc.json", ...importGuards, ...packages.map((p) => `${p}/.oxlintrc.json`)].sort(),
     );
   });
 
@@ -113,7 +117,7 @@ describe("L2: where oxlint's configs sit", () => {
     expect((config.ignorePatterns ?? []).filter((p) => p.startsWith("frozen"))).toEqual([]);
   });
 
-  for (const file of [X1, O6, B1, W10, P1]) {
+  for (const file of importGuards) {
     it(`scenario: ${file} extends the root, repeats its skip list and guards imports`, () => {
       const raw = read(file);
       const config = decode(raw);
@@ -136,6 +140,84 @@ describe("L2: where oxlint's configs sit", () => {
       }
     });
   }
+
+  it("scenario: H9 keeps Ledger, Identity and Program out of the Agents core and harness suite", () => {
+    expect(decode(read(H9)).overrides).toEqual([
+      {
+        files: [
+          "src/Agents.ts",
+          "src/index.ts",
+          "src/values.ts",
+          "src/memory.ts",
+          "src/Test.ts",
+          "src/internal/**/*.ts",
+        ],
+        rules: {
+          "no-restricted-imports": [
+            "error",
+            {
+              patterns: [
+                {
+                  group: ["@kalfa/ledger", "@kalfa/ledger/**", "**/ledger.ts", "**/ledger/**"],
+                  message: expect.any(String),
+                },
+                {
+                  group: [
+                    "@kalfa/identity",
+                    "@kalfa/identity/**",
+                    "@kalfa/program",
+                    "@kalfa/program/**",
+                    "@kalfa/agents/program",
+                    "**/program",
+                    "**/program.ts",
+                    "**/program/**",
+                  ],
+                  message: expect.any(String),
+                },
+              ],
+            },
+          ],
+        },
+      },
+    ]);
+  });
+
+  it("scenario: the exit admission may import only Ledger types, Effect and its own definitions", () => {
+    expect(decode(read(exitAdmission)).overrides).toEqual([
+      {
+        files: [
+          "src/ProcessLedger.exitAdmission.ts",
+          "src/internal/ledgerRegistrationFacts.ts",
+          "src/internal/signalEntry.ts",
+        ],
+        rules: {
+          "no-restricted-imports": [
+            "error",
+            {
+              paths: [{ name: "@kalfa/ledger", allowTypeImports: true }],
+              patterns: [
+                {
+                  group: [
+                    "**",
+                    "!effect",
+                    "!@kalfa/ledger",
+                    "@kalfa/ledger/**",
+                    "!./internal/**",
+                    "!./facts.ts",
+                    "!./schemas.ts",
+                    "!./streams.ts",
+                    "!./walk.ts",
+                  ],
+                  caseSensitive: true,
+                  message: expect.any(String),
+                },
+              ],
+            },
+          ],
+        },
+      },
+    ]);
+  });
 
   it("scenario: P1 pack programs can import only the Program root", () => {
     expect(decode(read(P1)).overrides).toEqual([

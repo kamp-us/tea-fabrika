@@ -67,28 +67,28 @@ and an answer the interrupt keeps from the caller is revoked the same way. `Acce
 
 `AccessGrant.AccessGrant` is a class, not a Schema, so no codec can write its secret.
 
-| Member                            | Is                                                                                                             |
-| --------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `given`                           | A `Given`: `{ account, repository, repositoryId?, gives, actions, expires }`. Plain, a Schema, safe to record. |
-| `secret`                          | A `Redacted<string>`.                                                                                          |
-| `revoke`                          | Ends the secret at the host.                                                                                   |
-| `opens(repository, action, at)`   | True only on that repository (exact text), for an opened action, before `expires` and never at it.             |
-| `refusal(repository, action, at)` | Why it does not open that: `expired` from `expires` on, else `grant`; none when it does.                       |
+| Member                            | Is                                                                                                                   |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `given`                           | A `Fresh`: `{ account, repository, repositoryId, gives, actions, expires }`. A `Given`, so a record keeps it as one. |
+| `secret`                          | A `Redacted<string>`.                                                                                                |
+| `revoke`                          | Ends the secret at the host.                                                                                         |
+| `opens(repository, action, at)`   | True only on that repository (exact text), for an opened action, before `expires` and never at it.                   |
+| `refusal(repository, action, at)` | Why it does not open that: `expired` from `expires` on, else `grant`; none when it does.                             |
 
-`repositoryId` is the host's own number for the repository (an `AccessGrant.RepositoryId`), kept when the host's answer names it; it stays the same when the repository is renamed. GitHub names it.
+`repositoryId` is the host's own number for the repository (an `AccessGrant.RepositoryId`), taken from the answer's entry for it; it stays the same when the repository is renamed. A `Given` is what a record reads back: one made before the id was kept has none, so its `repositoryId` is optional. `Fresh` is a `Given` whose id is always there.
 
 `expires` is the sooner of the host's own expiry and `codehost.grant.lasts` counted from before the host was asked.
 
 ## For an adapter
 
-| Export                                                  | Is                                                                                                                                             |
-| ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Answer`                                                | `{ account, repositories: "all" \| RepositoryPath[], repositoryId?, actions, expires, secret, revoke }`: what the host really gave.            |
-| `Give`                                                  | `(asked, restore) => Effect<Answer, HostUnavailable \| HostRefused \| HostUnreadable>`. Run with interrupts held; `restore` lets them back in. |
-| `Gives`                                                 | `(asked: Actions) => Actions`.                                                                                                                 |
-| `exactly`                                               | The `Gives` of a host that gives any set exactly: the ask itself.                                                                              |
-| `make({ give, gives }, settings: Settings.GrantValues)` | The service, with the proof check, the rule and the span.                                                                                      |
-| `Answered`                                              | The answer without its secret, as `GrantRefused` holds it.                                                                                     |
+| Export                                                  | Is                                                                                                                                                              |
+| ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Answer`                                                | `{ account, repositories: "all" \| { path, id }[], actions, expires, secret, revoke }`: what the host really gave, each listed path with the host's own number. |
+| `Give`                                                  | `(asked, restore) => Effect<Answer, HostUnavailable \| HostRefused \| HostUnreadable>`. Run with interrupts held; `restore` lets them back in.                  |
+| `Gives`                                                 | `(asked: Actions) => Actions`.                                                                                                                                  |
+| `exactly`                                               | The `Gives` of a host that gives any set exactly: the ask itself.                                                                                               |
+| `make({ give, gives }, settings: Settings.GrantValues)` | The service, with the proof check, the rule and the span.                                                                                                       |
+| `Answered`                                              | The answer without its secret, as `GrantRefused` holds it.                                                                                                      |
 
 The core checks every answer, so an adapter never trusts the ask: it answers what the host said. A host that cannot end
 a secret early answers `revoke` as `Effect.void`. An adapter that gives no grants offers no `AccessGrants`.

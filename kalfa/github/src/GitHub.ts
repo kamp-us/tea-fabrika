@@ -8,13 +8,13 @@
  * compile. `call` sends a declared operation through the `GitHub` service and reads GitHub's answer, and `pages` reads a long
  * list as a Stream of pages. The package never logs and imports no Node module.
  */
-import type { Redacted } from "effect";
+import type { DateTime, Redacted } from "effect";
 import { Context, Data, Duration, Effect, Option, Predicate, Result, Schema, Stream } from "effect";
 import { GraphQL } from "effect/graphql";
 
 import type * as Check from "./internal/Check.ts";
 import * as graphql from "./internal/graphql.ts";
-import { inCallSpan } from "./internal/span.ts";
+import { inCallSpan, inOutcomeStreamSpan } from "./internal/span.ts";
 import * as wire from "./internal/wire.ts";
 
 /**
@@ -241,6 +241,34 @@ export interface GraphQLRequest {
 }
 
 /**
+ * One of the device flow's two requests to GitHub's web host: ask for a code, or ask whether the person has entered it.
+ *
+ * **Details**
+ *
+ * `AskCode` is `POST /login/device/code`, with the scope only when given. `AskToken` is `POST /login/oauth/access_token` with the
+ * device code GitHub gave, which stays `Redacted` until the wire: anyone holding it can ask for the token. Its `expiresAt` is when
+ * that code runs out: a sender sends nothing at or after it, so a rate limit whose wait would end there is not waited out. Neither
+ * goes to the REST API, and neither carries the service's login.
+ *
+ * @category models
+ */
+export type DeviceFlowRequest = Data.TaggedEnum<{
+  AskCode: { readonly clientId: string; readonly scope?: string };
+  AskToken: {
+    readonly clientId: string;
+    readonly deviceCode: Redacted.Redacted<string>;
+    readonly expiresAt: DateTime.Utc;
+  };
+}>;
+
+/**
+ * The constructors of `DeviceFlowRequest`.
+ *
+ * @category constructors
+ */
+export const DeviceFlowRequest = Data.taggedEnum<DeviceFlowRequest>();
+
+/**
  * What the `GitHub` service answers: the status, the headers with lowercase names, and the body as GitHub sent its text.
  *
  * @category models
@@ -249,6 +277,11 @@ export interface Reply {
   readonly status: number;
   readonly headers: Readonly<Record<string, string>>;
   readonly body: string;
+  /**
+   * There only when GitHub answered `304 Not Modified` and the live client gave the answer it remembered: the status and body
+   * are the remembered ones, and the headers the remembered ones freshened by the 304's.
+   */
+  readonly remembered?: true;
 }
 
 /**
@@ -436,7 +469,8 @@ export class RateLimited extends Schema.TaggedError<
  *
  * `send` answers a request with GitHub's reply, or fails with what the service holds: `GitHubError` or `RateLimited`. The
  * live client and the fake wait out a rate limit inside `send`; a service made by hand need not. `poll` is how often a watch
- * asks again. `sendGraphQL` is optional so hand-built REST services still work.
+ * asks again. `sendGraphQL` is optional so hand-built REST services still work, and so is `sendDeviceFlow`, which sends the
+ * device flow's two requests to GitHub's web host with no login.
  *
  * @category services
  */
@@ -446,6 +480,9 @@ export class GitHub extends Context.Service<
     readonly send: (request: Request) => Effect.Effect<Reply, GitHubError | RateLimited>;
     readonly sendGraphQL?: (
       request: GraphQLRequest,
+    ) => Effect.Effect<Reply, GitHubError | RateLimited>;
+    readonly sendDeviceFlow?: (
+      request: DeviceFlowRequest,
     ) => Effect.Effect<Reply, GitHubError | RateLimited>;
     readonly poll: Duration.Duration;
   }
@@ -649,7 +686,11 @@ const read = Effect.fnUntraced(function* (op: AnyRoute, request: Request) {
   const github = yield* GitHub;
   const reply = yield* github.send(request);
 
-  yield* Effect.annotateCurrentSpan({ "http.response.status_code": reply.status });
+  yield* Effect.annotateCurrentSpan(
+    reply.remembered === true
+      ? { "http.response.status_code": 304, "kalfa.github.remembered_answer": true }
+      : { "http.response.status_code": reply.status },
+  );
 
   if (reply.status >= 200 && reply.status < 300) {
     if (op.successStatus !== undefined && reply.status !== op.successStatus) {
@@ -800,15 +841,18 @@ export type Pageable<Op extends AnyRoute> = (
   : never;
 
 // One page: its own `github.call` span, with its place in the list.
-const page = Effect.fn("github.call")(function* (op: AnyRoute, request: Request, number: number) {
-  yield* Effect.annotateCurrentSpan({
-    "http.request.method": op.method,
-    "kalfa.github.operation": op.route,
-    "kalfa.github.page": number,
-  });
+const page = (op: AnyRoute, request: Request, number: number) =>
+  inCallSpan(
+    Effect.gen(function* () {
+      yield* Effect.annotateCurrentSpan({
+        "http.request.method": op.method,
+        "kalfa.github.operation": op.route,
+        "kalfa.github.page": number,
+      });
 
-  return yield* read(op, request);
-});
+      return yield* read(op, request);
+    }),
+  );
 
 interface Step {
   readonly request: Request;
@@ -875,7 +919,7 @@ const paged = (op: AnyRoute, given: CallInput) =>
         ),
       )
   ).pipe(
-    Stream.withSpan("github.pages", {
+    inOutcomeStreamSpan("github.pages", {
       attributes: { "http.request.method": op.method, "kalfa.github.operation": op.route },
     }),
   );
@@ -897,7 +941,7 @@ const paged = (op: AnyRoute, given: CallInput) =>
  * header, or none with a next link, ends the stream. A page that fails fails the stream with the error `call` gives, and so does a
  * header that cannot be read, two next links, and a next link back to a query already sent. The page size is the caller's own
  * `per_page`. The stream runs in the span `github.pages`, and each page sent is a child span `github.call` with
- * `kalfa.github.page`, its place in the list from 1.
+ * `kalfa.github.page`, its place in the list from 1. Neither span keeps a value or the failure cause; a failed one ends failed.
  *
  * **Example** (Reading the branches of a repository, one per page)
  *

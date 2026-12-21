@@ -1,7 +1,32 @@
 {
   "extends": "@kalfa/quality/tsconfig",
   "compilerOptions": {
-    "erasableSyntaxOnly": true
+    "erasableSyntaxOnly": true,
+    "plugins": [
+      {
+        // A local allow list replaces the base list. Limit it to the files that use MCP.
+        "name": "@effect/language-service",
+        "overrides": [
+          {
+            "include": ["src/mcp/index.ts", "src/mcp/schemas.ts", "src/mcp/Server.test-support.ts"],
+            "options": {
+              "allowedUnstableApis": [
+                "effect/Arbitrary",
+                "effect/ai/McpProtocol#v2025_11_25",
+                "effect/ai/McpSchema#CallToolResult",
+                "effect/ai/McpSchema#McpRequestContext",
+                "effect/ai/McpSchema#ToolJson",
+                "effect/ai/McpServer#McpServer",
+                "effect/ai/McpServer#toolkit",
+                "effect/ai/McpTest#makeClient",
+                "effect/ai/Tool#dynamic",
+                "effect/ai/Toolkit#make"
+              ]
+            }
+          }
+        ]
+      }
+    ]
   },
   "include": ["src", "tsdown.config.ts", "vitest.config.ts", "vitest.integration.config.ts"]
 }

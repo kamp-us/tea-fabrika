@@ -14,7 +14,7 @@ import { isFinal } from "./declaration.ts";
 import * as facts from "./facts.ts";
 import { framed } from "./ledger.ts";
 import { factsIn, processesOf, unavailable } from "./ledgerFacts.ts";
-import { applySuccess, logged, type Model, Success } from "./machine.ts";
+import { applySuccess, logged, type Input, type Model, Success } from "./machine.ts";
 import { viewOf } from "./owned.ts";
 import { given, runnableOf, type Parts } from "./parts.ts";
 import { type Id, type Name } from "./schemas.ts";
@@ -42,7 +42,7 @@ interface View {
   readonly outputs: Schema.Json;
   readonly events: readonly Occurrence[];
 }
-const rows = (tx: Transaction, stream: string) => [
+const rows = (tx: Pick<Transaction, "read">, stream: string) => [
   ...walk(Revision.make(0), (after) => tx.read(stream, after)),
 ];
 
@@ -181,11 +181,35 @@ function capture(copy: Copy, name: Name, id: Id) {
     const pending = new Map<string, Saved>();
     const owed = new Map<number, unknown>();
     const applied: Saved[] = [];
+    const inputs: Array<{ input: Input; position: Position; revision: Revision }> = [];
+    const busy = new Set<string>();
+    const handoffs = new Set<number>();
+    const returning = new Set<string>();
     let model: Model | undefined;
     for (const { seq, record } of log.records) {
       const row = records[seq - 1]!;
       if (row.type !== record._tag) return Option.none();
       if ("owed" in record) for (const command of record.owed) owed.set(command.id, command.effect);
+      if (!exit || row.position < exit.position) {
+        if ("owed" in record)
+          for (const { id, effect } of record.owed) {
+            if (effect._tag === "handoff") handoffs.add(id);
+            if (effect._tag === "step") busy.add(effect.id);
+          }
+        if ("msg" in record) {
+          const { msg } = record;
+          if (msg._tag === "input") {
+            inputs.push({ input: msg, position: row.position, revision: row.revision });
+            busy.add(msg.id);
+          } else if (msg._tag === "handoff_ok" || msg._tag === "handoff_err") {
+            if (record.answerTo !== undefined) handoffs.delete(record.answerTo);
+            if (msg._tag === "handoff_ok") returning.add(msg.value.id);
+          } else if ("cmd" in msg && msg.cmd._tag === "step") {
+            busy.delete(msg.cmd.id);
+            returning.delete(msg.cmd.id);
+          }
+        }
+      }
       if ("msg" in record && Schema.is(Success)(record.msg)) {
         const cmd = record.msg.cmd;
         if (
@@ -211,7 +235,14 @@ function capture(copy: Copy, name: Name, id: Id) {
         applied.push(saved);
       }
     }
-    return Option.some({ applied, pending, model });
+    return Option.some({
+      applied,
+      pending,
+      model,
+      inputs,
+      busy,
+      handoff: handoffs.size > 0 || returning.size > 0,
+    });
   });
   return { start, exit, read };
 }
@@ -242,7 +273,10 @@ export function publications(
   source: Source,
   before?: Position,
 ): Effect.Effect<Option.Option<View>> {
-  return project(source, (stream) => rows(tx, stream), undefined, before);
+  return Effect.map(
+    observation(tx, source, before),
+    Option.map(({ outputs, events }) => ({ outputs, events })),
+  );
 }
 
 type HostedSource = Source & { readonly owner: Id; readonly selection?: string };
@@ -291,12 +325,33 @@ export const hostedPublications = Effect.fnUntraced(function* (
   return Option.some(events.sort((a, b) => a.position - b.position || a.index - b.index));
 });
 
+/** Validate a captured prefix. The host checks delivery evidence and selects only public fields. */
+export function observation(
+  tx: Pick<Transaction, "read">,
+  source: Source,
+  before?: Position,
+  follow = false,
+) {
+  return project(source, (stream) => rows(tx, stream), undefined, before, follow);
+}
+
 function project(
   source: Source,
   copy: Copy,
   selection?: string,
   before?: Position,
-): Effect.Effect<Option.Option<View>> {
+  follow = false,
+): Effect.Effect<
+  Option.Option<
+    View & {
+      readonly turns: readonly Saved[];
+      readonly inputs: readonly { input: Input; position: Position; revision: Revision }[];
+      readonly busy: ReadonlySet<string>;
+      readonly handoff: boolean;
+      readonly exited: boolean;
+    }
+  >
+> {
   const { name, id, owner, program, version } = source;
   const { parts } = runnableOf(program);
   const snapshot = capture(copy, name, id);
@@ -356,15 +411,24 @@ function project(
       )
         continue;
       if (!exit) {
-        if (saved.answer.value.events?.length) return Option.none();
+        if (follow || saved.answer.value.events?.length) return Option.none();
         continue;
       }
       if (!model || !Equal.equals(model.states, saved.answer.cmd.states)) return Option.none();
       model = applySuccess(model, saved.answer);
       if (!matches(saved.answer, model) || !collect(saved)) return Option.none();
+      applied.push(saved);
     }
     if (exit && !terminal && (before === undefined || exit.position < before)) events.push(exit);
     const outputs = yield* projection(parts, start, model?.states ?? {});
-    return Option.some({ events, outputs });
+    return Option.some({
+      events,
+      outputs,
+      turns: applied,
+      inputs: result.value.inputs,
+      busy: result.value.busy,
+      handoff: result.value.handoff,
+      exited: !!exit,
+    });
   });
 }

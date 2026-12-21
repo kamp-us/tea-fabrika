@@ -143,11 +143,28 @@ export interface Writer<K extends Name> {
   readonly write: (write: Write<K>) => Effect.Effect<Answer<K>, Failure<K> | WriteError>;
 }
 
-/** A copy of `ask` this package owns: every field read once, through the kind's own Schema. An ask the Schema refuses throws. */
-const ownedCommit = (ask: HostCommit.HostCommit): HostCommit.HostCommit =>
-  Schema.decodeUnknownSync(HostCommit.HostCommit)(
-    Schema.encodeUnknownSync(HostCommit.HostCommit)(ask),
-  );
+/**
+ * A copy of `ask` this package owns: every field read once, through the kind's own Schema, each byte array copied into its own buffer, and
+ * the commit and its branch frozen. An ask the Schema refuses throws. No freeze holds a `Map` or a non-empty `Uint8Array`, so a writer
+ * calls this again for each adapter call: whatever an adapter changes is its own copy. When JavaScript ships an immutable `ArrayBuffer`
+ * (TC39's `transferToImmutable`), it is the read-only view that can take the place of the per-call copy.
+ */
+const ownedCommit = (ask: HostCommit.HostCommit): HostCommit.HostCommit => {
+  const encoded = Schema.encodeUnknownSync(HostCommit.HostCommit)(ask);
+  const owned = Schema.decodeUnknownSync(HostCommit.HostCommit)({
+    ...encoded,
+    // `new Uint8Array(bytes)`, never `bytes.slice()`: a Node `Buffer`'s slice shares its memory.
+    changes: new Map(
+      [...encoded.changes].map(([path, change]) => [
+        path,
+        change === "absent" ? change : new Uint8Array(change),
+      ]),
+    ),
+  });
+
+  Object.freeze(owned.on);
+  return Object.freeze(owned);
+};
 
 /** The same for a comment's target and text. */
 const ownedComment = (ask: CommentAsk): CommentAsk => ({
@@ -199,7 +216,8 @@ export class DeleteBranchWrite {
  * **Details**
  *
  * The constructor takes only the ask, and keeps a copy of it read once through `HostCommit`'s Schema: an ask that is not one throws, and
- * one changed after the write was made changes nothing. `answered` is the write's own field, not its prototype's, so no prototype a
+ * one changed after the write was made changes nothing. Each byte array is copied, and each adapter call is handed a fresh copy, so
+ * neither the caller nor an adapter can change what a later call asks. `answered` is the write's own field, not its prototype's, so no prototype a
  * program gives it can stand in for it. `HostUnreadable` means an answer of the host before the branch moved could not be read, or was
  * about something else, and nothing changed. On success the span gets the new commit as `vcs.ref.head.revision`.
  *
@@ -264,7 +282,9 @@ export class CommentWrite {
             "vcs.change.id": String(owned.on.id.number),
           };
 
-    this.#ask = owned;
+    Object.freeze(owned.on.id);
+    Object.freeze(owned.on);
+    this.#ask = Object.freeze(owned);
     this.attributes = Object.freeze({
       "kalfa.codehost.repository": owned.on.id.repository,
       ...kind,
@@ -428,7 +448,8 @@ export type Write<K extends Name> = Classes[K];
 /** The reader of each kind's ask, and of what a record keeps of its answer. */
 const askOf: { readonly [K in Name]: (write: Write<K>) => Ask<K> } = {
   deleteBranch: (write) => deletionAskOf(write),
-  commit: (write) => commitAskOf(write),
+  // A fresh copy for each call, made inside the writer's `Effect.suspend`, so each run of a write is handed the ask as made.
+  commit: (write) => ownedCommit(commitAskOf(write)),
   comment: (write) => commentAskOf(write),
   open: (write) => openAskOf(write),
   close: (write) => closeAskOf(write),

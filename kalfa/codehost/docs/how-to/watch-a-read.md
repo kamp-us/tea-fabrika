@@ -1,0 +1,54 @@
+# How to watch a read
+
+Keep a read open and act on each new answer: a check that turns green, a review that comes in, a change request that is
+merged. Use `CodeHost.watch` over any host.
+
+## Watch until a check passes
+
+```ts
+import { Check, CodeHost, Read } from "@kalfa/codehost";
+import { Effect, Stream } from "effect";
+
+const build = Check.CheckName.make("build");
+
+const passed = (repository: RepositoryPath, commit: CommitId) =>
+  Effect.gen(function* () {
+    const host = yield* CodeHost.CodeHost;
+    return yield* host.watch(Read.Read.checks(repository, commit)).pipe(
+      Stream.filter((checks) => checks.tally([build]).passed.length === 1),
+      Stream.runHead,
+    );
+  });
+```
+
+- The first answer comes at once: it is what `get` would answer now.
+- After that, an answer comes only when it differs from the last one given.
+- Stop when you have what you need: `Stream.runHead`, `Stream.take` or interrupting the fiber ends the watch.
+
+## Handle a failed read
+
+A read that fails ends the watch with the same error `get` gives. The watch does not retry. To keep watching past a
+failure, start a new watch, for example with `Stream.retry` and a schedule of your own:
+
+```ts
+host.watch(read).pipe(Stream.retry(Schedule.spaced("1 minute")));
+```
+
+A retried watch starts over, so its first answer comes again even if it did not change.
+
+## What a polled host can miss
+
+The memory host gives every change. GitHub and the local host read again after each interval: `github.poll-interval`
+for GitHub, `codehost.local.poll-interval` for the local host. So:
+
+- Two changes inside one interval give only the later one.
+- A change and its undo inside one interval give nothing.
+- A host is read only while you pull. If your code is slow to pull, the next answer is the one now, not the ones it
+  missed.
+
+If your code must see every step, read the host's own history instead, such as a change request's patch sets.
+
+## Watch in a test
+
+Over the memory host, a change through its controls reaches a watcher at once. Over GitHub's layer with a fake
+`GitHub` service, move the test clock one `GitHub.poll` with `TestClock.adjust` before you expect the next answer.
