@@ -84,6 +84,8 @@ it("P2 scenario: the package shows none of the engine under it: the root exports
     "DeliveryId",
     "InvalidProgram",
     "Metadata",
+    "NonBlankString",
+    "PositiveInt",
     "Schema",
     "Service",
     "Step",

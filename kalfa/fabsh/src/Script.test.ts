@@ -235,3 +235,49 @@ verify as checks
   },
   checks,
 );
+
+it.prop(
+  "S5 list routes preserve the minimum length and every item type",
+  { field: identifier, n: ticket },
+  ({ field, n }) => {
+    const source = `from . use read, write
+read as a
+write as b
+@a: ready -> @b.save`;
+    const route = (from: Schema.Codec<unknown, unknown>, to: Schema.Codec<unknown, unknown>) =>
+      inspectScript(
+        file(source, [
+          Program.make("read", { ...blank, events: { ready: Schema.Struct({ items: from }) } }),
+          Program.make("write", {
+            ...blank,
+            inputs: { save: Schema.Struct({ items: to }).annotate({ actions: [] }) },
+          }),
+        ]),
+      );
+    const item = () =>
+      Schema.Struct({ [field]: Schema.NonEmptyString, parts: Schema.Array(Schema.Int) });
+    success(route(Schema.Array(item()), Schema.Array(item())));
+    success(route(Schema.NonEmptyArray(item()), Schema.Array(item())));
+    success(route(Schema.NonEmptyArray(item()), Schema.NonEmptyArray(item())));
+    refusal(route(Schema.Array(item()), Schema.NonEmptyArray(item())));
+    const list = Schema.Array(Schema.Int);
+    const checked = list.check(Schema.isMinLength(n));
+    success(route(checked, checked));
+    for (const wrong of [
+      Schema.Array(Schema.String),
+      Schema.Tuple([Schema.Int]),
+      Schema.TupleWithRest(Schema.Tuple([Schema.String]), [Schema.Int]),
+      Schema.TupleWithRest(Schema.Tuple([]), [Schema.Int, Schema.Int]),
+      Schema.mutable(list),
+      list.annotate({ description: field }),
+      list.pipe(Schema.brand("Count")),
+      checked,
+    ]) {
+      refusal(route(list, wrong));
+      refusal(route(wrong, list));
+    }
+    const other = () => Schema.Int.check(Schema.isGreaterThan(n)).annotate({ identifier: field });
+    refusal(route(Schema.Array(other()), Schema.Array(other())));
+  },
+  checks,
+);
