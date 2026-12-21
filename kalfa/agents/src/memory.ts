@@ -4,6 +4,9 @@ import {
   ndJsonStream,
   PROTOCOL_VERSION,
   RequestError,
+  type RequestPermissionRequest,
+  type RequestPermissionResponse,
+  type SessionConfigOption,
   type SessionUpdate,
 } from "@agentclientprotocol/sdk";
 import { Effect, Equal } from "effect";
@@ -17,12 +20,19 @@ export const row = (
     readonly history?: ReadonlyArray<string>;
     readonly reason: StopReason;
     readonly tokens: Tokens | null;
+    readonly request?: Omit<RequestPermissionRequest, "sessionId">;
     readonly updates?: ReadonlyArray<SessionUpdate>;
   }>,
-): Harness & { readonly prompts: number } => {
+  options?: { readonly offers?: ReadonlyArray<SessionConfigOption> },
+): Harness & {
+  readonly prompts: number;
+  readonly outcomes: ReadonlyArray<RequestPermissionResponse["outcome"]>;
+} => {
+  const outcomes: RequestPermissionResponse["outcome"][] = [];
   const histories = new Map<string, { folder: string; texts: string[] }>();
   let prompts = 0;
   return {
+    outcomes,
     get prompts() {
       return prompts;
     },
@@ -31,6 +41,7 @@ export const row = (
         Effect.sync(() => {
           const requests = new TransformStream<Uint8Array>();
           const responses = new TransformStream<Uint8Array>();
+          let configOptions = [...(options?.offers ?? [])];
           let cancelled = false;
           const peer = agent()
             .onRequest(methods.agent.initialize, () => ({
@@ -40,12 +51,22 @@ export const row = (
             .onRequest(methods.agent.session.new, ({ params }) => {
               const sessionId = SecureRandom.uuidV4Unsafe();
               histories.set(sessionId, { folder: params.cwd, texts: [] });
-              return { sessionId };
+              return { sessionId, configOptions };
             })
             .onRequest(methods.agent.session.resume, ({ params }) => {
               if (histories.get(params.sessionId)?.folder !== params.cwd)
                 throw RequestError.sessionNotFound(params.sessionId);
-              return {};
+              return { configOptions };
+            })
+            .onRequest(methods.agent.session.setConfigOption, ({ params }) => {
+              const { configId, value } = params;
+              if (typeof value !== "string") throw new Error("Expected a selection");
+              configOptions = configOptions.map((option) =>
+                option.type === "select" && option.id === configId
+                  ? { ...option, currentValue: value }
+                  : option,
+              );
+              return { configOptions };
             })
             .onNotification(methods.agent.session.cancel, () => {
               cancelled = true;
@@ -62,7 +83,14 @@ export const row = (
               const [prompt] = params.prompt;
               if (prompt?.type !== "text") throw new Error("Expected text");
               history.texts.push(prompt.text);
-              const { reason, tokens, updates = [] } = next;
+              const { reason, tokens, updates = [], request } = next;
+              if (request) {
+                const { outcome } = await client.request(methods.client.session.requestPermission, {
+                  ...request,
+                  sessionId: params.sessionId,
+                });
+                outcomes.push(outcome);
+              }
               for (const [i, update] of updates.entries()) {
                 // Let a reader act before the next scripted update.
                 if (i > 0) await Effect.runPromise(Effect.yieldNow);

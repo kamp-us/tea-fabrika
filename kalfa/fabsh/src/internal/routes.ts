@@ -19,7 +19,15 @@ export interface Slot {
 }
 type Fields = ReadonlyMap<string, Field>;
 type Send = { readonly slot: number; readonly input: string; readonly schema: Field };
+interface Limit {
+  readonly count: number;
+  readonly refill?: { readonly source: number; readonly event: string };
+}
 interface Route {
+  readonly line: number;
+  readonly range: Range;
+  readonly limit?: Limit;
+  readonly otherwise: boolean;
   readonly source: number;
   readonly event: string;
   readonly schema: Field;
@@ -104,6 +112,23 @@ function cyclic(routes: readonly Route[]) {
   }
   return undefined;
 }
+type Branch = Pick<Route, "line" | "source" | "event" | "limit" | "otherwise">;
+// Refills run before the match. A positive cap refilled by its own match never runs out.
+function unreachable(branch: Branch) {
+  const refill = branch.limit?.refill;
+  return branch.otherwise && refill?.source === branch.source && refill.event === branch.event;
+}
+// Two counters with the same refill history see the same number of occurrences.
+// A primary owns [0, count), a fallback [count, infinity). Other histories can overlap.
+function overlap(a: Branch, b: Branch) {
+  if (a.line === b.line || unreachable(a) || unreachable(b)) return false;
+  if (!a.limit || !b.limit || a.otherwise === b.otherwise) return true;
+  const x = a.limit.refill;
+  const y = b.limit.refill;
+  if (x?.source !== y?.source || x?.event !== y?.event) return true;
+  return a.otherwise ? b.limit.count > a.limit.count : a.limit.count > b.limit.count;
+}
+
 export function connections(reading: Reading, slots: readonly Slot[], outputs: readonly Output[]) {
   return Result.gen(function* () {
     const inputLines = reading.nodes.filter(Line.guards.inputs).flatMap((n) => n.items);
@@ -116,7 +141,9 @@ export function connections(reading: Reading, slots: readonly Slot[], outputs: r
     const events = new Map<string, Fields[]>();
     const routes: Route[] = [];
     let pending: Range | undefined;
-    for (const { from, to, cap } of reading.nodes.filter(Line.guards.edge)) {
+    for (const [line, { from, to, cap, range }] of reading.nodes
+      .filter(Line.guards.edge)
+      .entries()) {
       const source = slots.findIndex((s) => s.start.alias?.text === from.actor.text);
       const origin = slots[source];
       if (!origin) return yield* invalid(from.actor.range);
@@ -124,7 +151,18 @@ export function connections(reading: Reading, slots: readonly Slot[], outputs: r
       const schema = event === "ended" ? ended : get(origin.declaration.events, event);
       const variants = schema && routesFor(schema);
       if (!schema || !variants) return yield* invalid(from.event.range);
-      if (cap) pending ??= cap.range;
+      let limit: Limit | undefined;
+      if (cap) {
+        const count = Number(cap.count.text);
+        const per = cap.refill;
+        if (per) {
+          const slot = slots.findIndex((s) => s.start.alias?.text === per.actor.text);
+          if (slot < 0) return yield* invalid(per.actor.range);
+          if (!get(slots[slot]!.declaration.events, per.event.text))
+            return yield* invalid(per.event.range);
+          limit = { count, refill: { source: slot, event: per.event.text } };
+        } else limit = { count };
+      }
       for (const target of cap ? [to, cap.otherwise] : [to]) {
         const send =
           "actor" in target ? yield* destination(slots, target.actor, target.input) : undefined;
@@ -133,11 +171,25 @@ export function connections(reading: Reading, slots: readonly Slot[], outputs: r
         const output = outputs.find((o) => o.name.text === name?.text);
         if (name && (name.text === "ended" || ending !== !!output))
           return yield* invalid(name.range);
+        const branch = {
+          source,
+          event,
+          line,
+          range,
+          schema,
+          target,
+          otherwise: target !== to,
+          ...(limit ? { limit } : {}),
+        };
         if (ending) {
           const earlier = routes.find(
-            (r) => r.source === source && r.event === event && Target.guards.ending(r.target),
+            (r) =>
+              r.source === source &&
+              r.event === event &&
+              Target.guards.ending(r.target) &&
+              overlap(r, branch),
           );
-          if (earlier && target === to) return yield* invalid(target.range, [earlier.target.range]);
+          if (earlier) return yield* invalid(target.range, [earlier.target.range]);
         }
         if (Target.guards.question(target)) {
           pending ??= target.range;
@@ -184,7 +236,7 @@ export function connections(reading: Reading, slots: readonly Slot[], outputs: r
             events.set(name.text, prior);
           }
         }
-        routes.push({ source, event, schema, target, mapping, ...(send ? { send } : {}) });
+        routes.push({ ...branch, mapping, ...(send ? { send } : {}) });
       }
     }
     for (const [source, s] of slots.entries())
