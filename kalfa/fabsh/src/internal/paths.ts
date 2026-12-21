@@ -4,7 +4,16 @@ import { Result, Schema, SchemaAST } from "effect";
 import { Target, type Range, type SourceHandle, type Start, type Text } from "../Syntax.ts";
 import { limits, type Allowance, type Hop } from "./cycles.ts";
 import { fault } from "./location.ts";
-import { fits, invalid, overlap, routesFor, unreachable, type Route, type Send } from "./routes.ts";
+import {
+  conflict,
+  fits,
+  invalid,
+  overlap,
+  routesFor,
+  unreachable,
+  type Route,
+  type Send,
+} from "./routes.ts";
 
 interface Selection {
   readonly version: string;
@@ -61,6 +70,29 @@ function sameChoice({ declaration, registration, version, paths }: Selection) {
   );
 }
 
+// The runner saves all emissions of one occurrence together. A caller
+// reading an ordinary notice may already have lost the answer destination.
+function endedAlongside(paths: Paths, name: string, notice: string): Range | undefined {
+  const input = paths.inputs.get(name)!;
+  for (const emission of paths.routes) {
+    if (!Target.guards.event(emission.target) || emission.target.event.text !== notice) continue;
+    const ending = paths.routes.find(
+      (r) =>
+        r.source === emission.source &&
+        r.event === emission.event &&
+        Target.guards.ending(r.target) &&
+        overlap(r, emission),
+    );
+    if (ending) return ending.target.range;
+    if (emission.source !== input.slot) continue;
+    if (emission.event === "ended" || Schema.resolveAnnotations(emission.schema)?.final === true)
+      return emission.range;
+    const nested = paths.slots[input.slot]?.paths;
+    const closed = nested && endedAlongside(nested, input.input, emission.event);
+    if (closed) return closed;
+  }
+}
+
 function questionsOf(script: Script) {
   return Result.gen(function* () {
     const questions: Question[] = [];
@@ -90,6 +122,10 @@ function questionsOf(script: Script) {
     for (const route of script.routes) {
       const { answer, line, otherwise, target } = route;
       if (!answer || unreachable(route)) continue;
+      const child = script.slots[answer.slot]?.paths;
+      const closed =
+        child && answer.slot === route.source && endedAlongside(child, answer.input, route.event);
+      if (closed) return yield* invalid(target.range, [closed]);
       yield* expose(
         answer.slot,
         [answer.input],
@@ -118,8 +154,44 @@ function questionsOf(script: Script) {
 const input = (key: string, name: string) => key + "/in/" + name;
 const event = (key: string, name: string) => key + "/out/" + name;
 const root = (index: number) => "script/" + index;
+// Bind both the trigger and its refill before comparing two branches.
+// An ending on the next occurrence makes all later occurrences impossible.
+function activeRoutes(
+  routes: readonly Route[],
+  ids: readonly string[],
+  saved: Connection["counts"],
+) {
+  const slot = (i: number) => ids.indexOf(ids[i]!);
+  const bound = routes.map((r) => {
+    const refill = r.limit?.refill;
+    const limit = r.limit && {
+      ...r.limit,
+      remaining: saved?.find((c) => c.line === r.line)?.remaining ?? r.limit.count,
+      ...(refill ? { refill: { ...refill, source: slot(refill.source) } } : {}),
+    };
+    return { ...r, source: slot(r.source), ...(limit ? { limit } : {}) };
+  });
+  const forced = (r: Route) => {
+    if (!Target.guards.ending(r.target)) return false;
+    if (!r.limit) return true;
+    return r.otherwise ? !r.limit.refill && r.limit.remaining === 0 : r.limit.remaining > 0;
+  };
+  const last = (r: Route) =>
+    bound.some((s) => s.source === r.source && s.event === r.event && forced(s));
+  const active = bound.filter((r) => {
+    if (unreachable(r)) return false;
+    if (!r.limit) return true;
+    if (!r.otherwise) return r.limit.remaining > 0 || !!r.limit.refill;
+    return (
+      r.limit.remaining === 0 || (!last(r) && Schema.resolveAnnotations(r.schema)?.final !== true)
+    );
+  });
+  return { active, last };
+}
+
 function expand(connection: Connection, index: number, hops: Hop[], caps: Allowance[]) {
   const { bindings, counts, canAnswer } = connection;
+  let clash: ReturnType<typeof invalid> | undefined;
   const delegated = connection.paths.questions.filter((q) => canAnswer?.(q));
   const visit = (paths: Paths, path: Path, key: string) => {
     const ids: string[] = [];
@@ -168,7 +240,13 @@ function expand(connection: Connection, index: number, hops: Hop[], caps: Allowa
         range: send.range,
       });
     const origin = (source: number, name: string) => event(ids[source]!, name);
-    for (const r of paths.routes) {
+    const saved = counts?.filter((c) => c.path.join("/") === path.join("/"));
+    const { active, last } = activeRoutes(paths.routes, ids, saved);
+    const seen: Route[] = [];
+    for (const r of active) {
+      const earlier = conflict(seen, r);
+      if (earlier) clash ??= invalid(r.target.range, [earlier.target.range]);
+      seen.push(r);
       const { line, limit, source, target, otherwise, answer } = r;
       const from = origin(source, r.event);
       const to = r.send ?? answer;
@@ -177,7 +255,9 @@ function expand(connection: Connection, index: number, hops: Hop[], caps: Allowa
         : event(key, "event" in target ? target.event.text : "");
       const refill = limit?.refill;
       const sourceOfRefill = refill && origin(refill.source, refill.event);
-      if (otherwise && sourceOfRefill === from) continue;
+      // The send is still saved and dispatched. Its reply cannot be
+      // heard by an owner that ended while dispatching it.
+      if (r.send && last(r)) continue;
       let allowance: Allowance | undefined;
       if (limit && !otherwise) {
         const fallback = paths.routes.find((f) => f.line === line && f.otherwise)!;
@@ -187,10 +267,9 @@ function expand(connection: Connection, index: number, hops: Hop[], caps: Allowa
           line,
           range: r.range,
           ...(sourceOfRefill ? { refill: sourceOfRefill } : {}),
+          finalRefill: refill?.final ?? false,
           count: limit.count,
-          remaining:
-            counts?.find((c) => c.line === line && c.path.join("/") === path.join("/"))
-              ?.remaining ?? limit.count,
+          remaining: limit.remaining,
           stops: Target.guards.ending(fallback.target) || question(fallback),
           automatic: !!to && !question(r),
         };
@@ -201,21 +280,13 @@ function expand(connection: Connection, index: number, hops: Hop[], caps: Allowa
         to: destination,
         range: target.range,
         question: question(r),
-        terminal:
-          Target.guards.ending(target) ||
-          (!!r.send &&
-            paths.routes.some(
-              (sibling) =>
-                sibling.source === r.source &&
-                sibling.event === r.event &&
-                !sibling.limit &&
-                Target.guards.ending(sibling.target),
-            )),
+        terminal: Target.guards.ending(target),
         ...(allowance ? { allowance } : {}),
       });
     }
   };
   visit(connection.paths, [], root(index));
+  return clash ?? Result.void;
 }
 
 interface Outcome {
@@ -247,12 +318,7 @@ function outcomesOf(paths: Paths, hops: readonly Hop[]) {
       const related: Range[] = [];
       for (const [from, prior] of reached) {
         for (const hop of hops) {
-          if (
-            hop.from !== from ||
-            hop.question ||
-            (hop.allowance?.remaining === 0 && !hop.allowance.refill)
-          )
-            continue;
+          if (hop.from !== from || hop.question) continue;
           related.push(hop.range);
           if (!reached.has(hop.to))
             reached.set(hop.to, {
@@ -276,7 +342,7 @@ function outcomesOf(paths: Paths, hops: readonly Hop[]) {
           possible.some((o) => o.event === "pushed" && !o.final) &&
           carriesCommit(events.pushed!) &&
           !Object.hasOwn(outputs, "stuck")
-        : possible.some((o) => o.final && (!results.length || results.includes(o.event)));
+        : possible.some((o) => o.final && results.includes(o.event));
       if (!success)
         return yield* Result.fail(
           fault("fix", "This fix cannot reach its promised result.", send.range, { related }),
@@ -295,7 +361,7 @@ export function checkPaths(paths: Paths, options: Options = {}) {
       { paths, ...options },
       ...(options.existing ?? []),
     ].entries())
-      expand(connection, index, hops, caps);
+      yield* expand(connection, index, hops, caps);
     const worstCase = yield* limits(hops, caps);
     const outcomes = yield* outcomesOf(paths, hops);
     return { worstCase, outcomes, caps };

@@ -9,6 +9,7 @@ export interface Allowance {
   readonly range: Range;
   readonly source: string;
   readonly refill?: string;
+  readonly finalRefill: boolean;
   readonly count: number;
   readonly remaining: number;
   readonly automatic: boolean;
@@ -33,7 +34,7 @@ function finiteAllowances(caps: readonly Allowance[], edges: readonly Hop[]) {
     const before = totals.size;
     for (const cap of caps) {
       if (totals.has(cap)) continue;
-      const times = cap.refill === undefined ? 0 : bounds.get(cap.refill);
+      const times = cap.refill === undefined ? 0 : cap.finalRefill ? 1 : bounds.get(cap.refill);
       if (times === undefined) continue;
       const total = cap.remaining + times * cap.count;
       totals.set(cap, total);

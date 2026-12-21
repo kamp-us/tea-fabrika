@@ -25,8 +25,9 @@ export type Send = {
   readonly schema: Field;
 };
 interface Limit {
+  readonly remaining: number;
   readonly count: number;
-  readonly refill?: { readonly source: number; readonly event: string };
+  readonly refill?: { readonly source: number; readonly event: string; readonly final: boolean };
 }
 export interface Route {
   readonly line: number;
@@ -119,7 +120,7 @@ export function unreachable(branch: Branch) {
   const refill = branch.limit?.refill;
   return branch.otherwise && refill?.source === branch.source && refill.event === branch.event;
 }
-// Two counters with the same refill history see the same number of occurrences.
+// For shared refills, compare both the current interval and the next full one.
 // A primary owns [0, count), a fallback [count, infinity). Other histories can overlap.
 export function overlap(a: Branch, b: Branch) {
   if (a.line === b.line || unreachable(a) || unreachable(b)) return false;
@@ -127,7 +128,20 @@ export function overlap(a: Branch, b: Branch) {
   const x = a.limit.refill;
   const y = b.limit.refill;
   if (x?.source !== y?.source || x?.event !== y?.event) return true;
-  return a.otherwise ? b.limit.count > a.limit.count : a.limit.count > b.limit.count;
+  const [primary, fallback] = a.otherwise ? [b.limit, a.limit] : [a.limit, b.limit];
+  return primary.remaining > fallback.remaining || (!!x && primary.count > fallback.count);
+}
+
+export function conflict(routes: readonly Route[], branch: Branch & { readonly target: Target }) {
+  const ending = Target.guards.ending(branch.target);
+  if (!ending && !Target.guards.question(branch.target)) return;
+  return routes.find(
+    (r) =>
+      r.source === branch.source &&
+      r.event === branch.event &&
+      (Target.guards.ending(r.target) || (ending && Target.guards.question(r.target))) &&
+      overlap(r, branch),
+  );
 }
 
 export function connections(
@@ -169,10 +183,18 @@ export function connections(
         if (per) {
           const slot = endpoints.findIndex((s) => s.alias?.text === per.actor.text);
           if (slot < 0) return yield* invalid(per.actor.range);
-          if (!get(endpoints[slot]!.declaration.events, per.event.text))
-            return yield* invalid(per.event.range);
-          limit = { count, refill: { source: slot, event: per.event.text } };
-        } else limit = { count };
+          const field = get(endpoints[slot]!.declaration.events, per.event.text);
+          if (!field) return yield* invalid(per.event.range);
+          limit = {
+            count,
+            remaining: count,
+            refill: {
+              source: slot,
+              event: per.event.text,
+              final: Schema.resolveAnnotations(field)?.final === true,
+            },
+          };
+        } else limit = { count, remaining: count };
       }
       for (const target of cap ? [to, cap.otherwise] : [to]) {
         const send =
@@ -192,16 +214,8 @@ export function connections(
           otherwise: target !== to,
           ...(limit ? { limit } : {}),
         };
-        if (ending || Target.guards.question(target)) {
-          const earlier = routes.find(
-            (r) =>
-              r.source === source &&
-              r.event === event &&
-              (Target.guards.ending(r.target) || (ending && Target.guards.question(r.target))) &&
-              overlap(r, branch),
-          );
-          if (earlier) return yield* invalid(target.range, [earlier.target.range]);
-        }
+        const earlier = conflict(routes, branch);
+        if (earlier) return yield* invalid(target.range, [earlier.target.range]);
         if (Target.guards.question(target)) {
           if (target.map || !send) return yield* invalid(target.range);
           if (
