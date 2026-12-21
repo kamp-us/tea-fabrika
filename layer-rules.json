@@ -597,6 +597,18 @@
       ]
     },
     {
+      "name": "kalfa-program-stdio",
+      "layer": 5,
+      "paths": ["kalfa/program/src/stdio"],
+      "imports": [
+        "kalfa-program",
+        "kalfa-program-mcp",
+        "kalfa-program-view",
+        "kalfa-program-ledger",
+        "kalfa-ledger"
+      ]
+    },
+    {
       "name": "kalfa-program-mcp",
       "layer": 1,
       "paths": ["kalfa/program/src/mcp"],
