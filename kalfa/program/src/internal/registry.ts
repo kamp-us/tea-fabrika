@@ -75,6 +75,8 @@ export interface CallOptions {
   readonly beforeClaim?: Effect.Effect<void>;
 }
 
+export type Termination = CallOptions & { readonly signal?: "kill" };
+
 /** What a start takes, with its types erased: the public `ChildSpec` carries them. */
 interface Child {
   readonly name: Name;
@@ -190,7 +192,7 @@ export interface Saved {
 export interface Registry {
   readonly place: Place;
   readonly start: (child: Child, options: CallOptions) => Effect.Effect<StartAnswer>;
-  readonly terminate: (name: Target, options: CallOptions) => Effect.Effect<void, NotChild>;
+  readonly terminate: (name: Target, options: Termination) => Effect.Effect<void, NotChild>;
   readonly whereis: (name: Name) => Effect.Effect<Option.Option<Where>>;
   /** Ties the caller's pid to the live pid of `name`, both ways, or answers `noproc` when it has none. */
   readonly link: (name: Name, caller: Caller) => Effect.Effect<LinkAnswer>;
@@ -1085,7 +1087,7 @@ export const makeRegistry = (
         ),
       );
 
-    const ask = (entry: Entry, from: Pid | undefined) =>
+    const ask = (entry: Entry, from: Pid | undefined, signal?: "kill") =>
       Effect.gen(function* () {
         if (entry.released) return;
         if (entry.resume !== undefined) {
@@ -1097,8 +1099,14 @@ export const makeRegistry = (
           return;
         }
         if (keepOnExhaustion(entry.start, holdOnExhaustion) && entry.exhausted) entry.asked = true;
-        if (entry.closed || isOver(entry.life)) return;
-        if (registrations !== undefined) yield* Effect.orDie(registrations.close(entry.start));
+        if (isOver(entry.life) || (entry.closed && !signal)) return;
+        if (!entry.closed && registrations !== undefined)
+          yield* Effect.orDie(registrations.close(entry.start));
+        // Kill may overtake a graceful stop already waiting on this life.
+        if (signal === "kill") {
+          entry.asked = true;
+          return yield* deliver(entry, { _tag: "exit", signal }, from);
+        }
         entry.closed = true;
         entry.asked = true;
         if (entry.life._tag === "live" && entry.traps) {
@@ -1112,7 +1120,7 @@ export const makeRegistry = (
         );
       }).pipe(Effect.provideService(Writer, entry.build));
 
-    const terminate = (target: Target, options: CallOptions): Effect.Effect<void, NotChild> =>
+    const terminate = (target: Target, options: Termination): Effect.Effect<void, NotChild> =>
       Effect.gen(function* () {
         // Bind the request to its first target, while allowing a transient write failure to be retried.
         const wait = yield* locked(
@@ -1132,7 +1140,7 @@ export const makeRegistry = (
             if (first instanceof NotChild) return yield* first;
             const bound = table.get(first.name);
             if (bound?.start.id !== first.id) return Effect.void;
-            yield* Effect.uninterruptible(ask(bound, options.caller?.pid));
+            yield* Effect.uninterruptible(ask(bound, options.caller?.pid, options.signal));
             return Deferred.await(bound.ended);
           }),
         );
