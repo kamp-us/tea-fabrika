@@ -158,10 +158,19 @@ export const lab = Effect.fnUntraced(function* (
             native("sync_tickets", tracker("sync_tickets")),
             ...(mode === "shared" ? [native("mirror", tracker("mirror"))] : []),
           ];
-  const config = source("config", "config", calls);
+  const config = source("config", "config", calls, mode === "relay" ? [contract] : []);
   const pack = yield* assemble("fabrika", [
     native("listener", { declaration, implementation }, version(n)),
-    native("tickets/providers/local", source("local", "local", calls)),
+    // In `relay` it serves nothing, or only another version of the operation.
+    native(
+      "tickets/providers/local",
+      source(
+        "local",
+        "local",
+        calls,
+        mode === "relay" && reverse ? [{ ...contract, version: "2" }] : [],
+      ),
+    ),
     native("other/listener", { declaration, implementation }, version(n + 1)),
     native(
       "broken",

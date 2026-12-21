@@ -549,3 +549,26 @@ it.prop(
   },
   checks,
 );
+
+// W9. Plant: accept a child's actor role without comparing the host's actor map, and this is red.
+it.prop(
+  "W9 a child's actor role refuses when the caller's host names no program, another program or another version for it",
+  { version: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 2, maximum: 99 }))) },
+  ({ version }) => {
+    const child = nested(
+      file("child", "use @changes\nfrom . use push\npush as p", new Map([["push", leaf("push")]])),
+    );
+    const caller = (actors: ScriptFile["actors"]) =>
+      inspectScript(
+        file("caller", "from . use child\nchild as c", new Map([["child", child]]), actors),
+      );
+    expect([...success(caller(host())).actors.keys()]).toEqual(["changes"]);
+    for (const actors of [
+      new Map(),
+      host("other"),
+      new Map([["changes", select("listener", leaves.listener, String(version))]]),
+    ])
+      expect(Result.isFailure(caller(actors))).toBe(true);
+  },
+  checks,
+);

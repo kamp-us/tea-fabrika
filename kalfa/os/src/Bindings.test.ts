@@ -165,6 +165,37 @@ it.effect.prop(
   depth,
 );
 
+// O16. Plants: answer `ready` for the saved id without checking its declaration, and the known half is red; drop the room or the
+// computer from the replacement check, and that half is red.
+it.effect.prop(
+  "O16 property: a saved process is ready unless its known declaration does not serve the use, and a replacement is ready only in the same room and on the same computer",
+  { ...draws, serves: Arbitrary.schema(Schema.Boolean) },
+  ({ serves, ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw);
+      const need = f.plan.shape.uses.find((u) => u.choice._tag === "outstanding")!;
+      const ask = (at: typeof first, declarations = f.declarations) =>
+        f.ledger.transaction((tx) =>
+          resolve(tx, { _tag: "process", role: "changes", to: at }, need, undefined, declarations),
+        );
+      const first = yield* f.start("svc", serves);
+      const known = yield* ask(first);
+      expect(known).toEqual(
+        serves ? { _tag: "ready", to: first } : { _tag: "waiting", role: "changes" },
+      );
+      expect(yield* ask(first, () => undefined)).toEqual({ _tag: "ready", to: first });
+      yield* f.stop(first.name);
+      const second = yield* f.start("svc");
+      expect(yield* ask(first)).toEqual({ _tag: "ready", to: second });
+      const away = { ...first, computer: Process.Place.make("place:other" + draw.id) };
+      expect(yield* ask(away)).toEqual({ _tag: "waiting", role: "changes" });
+      yield* f.stop(second.name);
+      yield* f.start("svc", true, "elsewhere");
+      expect(yield* ask(first)).toEqual({ _tag: "waiting", role: "changes" });
+    }).pipe(Effect.scoped),
+  depth,
+);
+
 // O3. Plants: in `capabilities`, pick the first use with the service key in the launch, ignoring the slot, and the first half is red;
 // skip `host.verify`, and the second half is red.
 it.effect.prop(

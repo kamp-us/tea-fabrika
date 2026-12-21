@@ -51,29 +51,35 @@ const lab = Effect.fnUntraced(function* (
       }),
     ledger: f.ledger,
   };
-  /** Run one of the installed programs and answer its output. */
+  /** Run one of the installed programs until it ends, and answer the final event it published. */
   const answer = Effect.fnUntraced(function* (program: typeof deps | typeof help, args: object) {
     const to = yield* f.run(program === deps ? "deps" : "help", program, args);
     const version = f.versions.get(program)!;
-    return yield* f.observe(
+    const view = f.ledger
+      .transaction((tx) => ({ read: ProcessLedger.publications(tx, { ...to, program, version }) }))
+      .pipe(
+        Effect.flatMap((s) => s.read),
+        Effect.map(Option.getOrUndefined),
+      );
+    const seen = yield* f.observe(
       "journal/" + to.name + "#" + to.id,
-      f.ledger
-        .transaction((tx) => ({
-          read: ProcessLedger.publications(tx, { ...to, program, version }),
-        }))
-        .pipe(
-          Effect.flatMap((s) => s.read),
-          Effect.map((view) => Option.getOrUndefined(view)?.outputs ?? null),
-        ),
-      (outputs) => outputs !== null,
+      view,
+      (v) => !!v && (v.events.length > 0 || Object.values(v.outputs ?? {}).some((o) => o !== null)),
     );
+    const final = seen!.events.flatMap(({ event }) =>
+      ProcessLedger.Event.guards.ending(event) ? [{ _tag: event.name, ...Object(event.data) }] : [],
+    );
+    expect(final).toHaveLength(1);
+    yield* f.released(to.name);
+    return final[0];
   });
   return { ...f, host: host!, asked, checked, answer };
 });
 
-// I1. Plant: answer a script's needs from its declaration alone (drop its uses), and this is red.
+// I1. Plants: answer a script's needs from its declaration alone (drop its uses), and this is red; publish no final event, and this
+// is red.
 it.effect.prop(
-  "I1 property: deps --program answers the selected version's uses, one row per path, and starts nothing and runs no handler",
+  "I1 property: deps --program ends with the selected version's uses in one typed final event, one row per path, and starts nothing and runs no handler",
   draws,
   (draw) =>
     Effect.gen(function* () {
@@ -99,7 +105,7 @@ it.effect.prop(
 
 // I2. Plant: skip the read check, and the denied half is red.
 it.effect.prop(
-  "I2 property: a caller without read gets refused denied and no uses; an unknown target and both or neither args refuse",
+  "I2 property: a caller without read ends refused denied and gets no uses; an unknown target and both or neither args end refused",
   {
     ...draws,
     form: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 3 }))),
@@ -119,8 +125,11 @@ it.effect.prop(
       ][form]! as [object, string];
       const refused = { _tag: "refused", reason };
       expect(yield* inspect.help(target, metadata)).toEqual(refused);
-      if (!("process" in target && !("program" in target)))
+      expect(yield* f.answer(help, target)).toEqual(refused);
+      if (!("process" in target && !("program" in target))) {
         expect(yield* inspect.deps(target, metadata)).toEqual(refused);
+        expect(yield* f.answer(deps, target)).toEqual(refused);
+      }
       expect(yield* inspect.deps({ process: job.to.name }, metadata)).toEqual({
         _tag: "refused",
         reason: "invalid",
@@ -131,7 +140,7 @@ it.effect.prop(
 
 // I3. Plant: answer each role with the current holder of its name, and this is red.
 it.effect.prop(
-  "I3 property: help --process answers the ids its launch saved, even after a role's name has a new holder",
+  "I3 property: help --process ends described with the ids its launch saved, even after a role's name has a new holder",
   draws,
   (draw) =>
     Effect.gen(function* () {

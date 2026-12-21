@@ -1,0 +1,287 @@
+import { expect, it } from "@effect/vitest";
+import { Process, type Program } from "@kalfa/program";
+import { runsFor } from "@kalfa/quality/vitest";
+import { Arbitrary, Duration, Effect, Schema } from "effect";
+import { TestClock } from "effect/testing";
+
+import { inputs, room, slots, world } from "./Bindings.test-support.ts";
+import { Script } from "./Script.ts";
+import { read } from "./Send.test-support.ts";
+import { draws } from "./Tree.test-support.ts";
+
+type World = Effect.Success<ReturnType<typeof world>>;
+const wait = Duration.seconds(30);
+const recheck = Duration.seconds(8);
+const deadline = Duration.toMillis(wait);
+const bit = Arbitrary.schema(Schema.Boolean);
+const times = { arbitrary: { runs: runsFor({ fast: 3, full: 6 }) }, timeout: 240_000 };
+
+/** Whether a runner's journal saved its end with this class. */
+const endedAs = (f: World, to: { readonly name: string; readonly id: string }, reason: string) =>
+  Effect.map(read(f.ledger, "journal/" + to.name + "#" + to.id), (rows) =>
+    JSON.stringify(rows).includes('"class":"' + reason + '"'),
+  );
+/** Whether this metadata was stamped for the project's owner, the second sender. */
+const byOwner = (metadata: Program.Metadata, f: Pick<World, "owner">) =>
+  JSON.stringify(metadata).includes(JSON.stringify(f.owner));
+
+/**
+ * A job that waits for `svc` with one input held. `active` says whether its steps started before the provider left; without it
+ * the job blocks on its first message, before it has any saved script state.
+ */
+const waiting = Effect.fnUntraced(function* (
+  f: World,
+  leaf: "i1" | "i2",
+  active: boolean,
+  by: "guest" | "owner" = "guest",
+) {
+  const svc = yield* f.start("svc");
+  if (!active) yield* f.stop(svc.name);
+  const job = yield* f.launch([{ _tag: "process", role: "changes", to: svc }]);
+  if (active) {
+    for (const slot of [slots.i1, slots.i2]) {
+      const inner = yield* f.child(job.step(slot));
+      yield* f.child(Script.childName(inner.id!, 0));
+    }
+    yield* f.stop(svc.name);
+  }
+  yield* job.submit({ _tag: inputs[leaf], data: { n: 1 } }, by);
+  const at = yield* f.blocked(job.to);
+  return { job, at };
+});
+/** Real time, for a job that should have moved and did not. A passing run never waits for it. */
+const pause = Effect.promise(() => new Promise<void>((done) => setTimeout(done, 10_000)));
+/** Wait until the job's calls reach `total`, or answer how it failed to: its end, or no movement at all. */
+const answered = (f: World, total: number) =>
+  Effect.raceFirst(
+    Effect.as(f.called(total), "answered"),
+    Effect.raceFirst(Effect.as(f.released(f.job), "ended"), Effect.as(pause, "stuck")),
+  );
+/** Move the clock far past the deadline. The job must end there, for this reason. */
+const expired = Effect.fnUntraced(function* (
+  f: World,
+  to: { readonly name: string; readonly id: string },
+) {
+  yield* TestClock.adjust(deadline * 3);
+  const answer = yield* Effect.raceFirst(
+    Effect.as(f.released(f.job), "ended"),
+    Effect.as(pause, "still running past its deadline"),
+  );
+  expect(answer).toBe("ended");
+  expect(yield* endedAs(f, to, "BindingExpired")).toBe(true);
+});
+/** Move the clock far past the deadline and send one more input. The job still runs and answered each input once. */
+const alive = Effect.fnUntraced(function* (
+  f: World,
+  submit: (message: Schema.Json) => Effect.Effect<unknown, unknown>,
+  leaf: "i1" | "i2",
+  before: readonly number[],
+) {
+  yield* TestClock.adjust(deadline * 3);
+  yield* submit({ _tag: inputs[leaf], data: { n: 9 } });
+  expect(yield* answered(f, before.length + 1)).toBe("answered");
+  expect(f.calls.map((c) => c.n)).toEqual([...before, 9]);
+});
+
+// O11. Plant: check the sender's access before the deadline for the wait's own timers, and the ending half is red; leave the
+// recheck unset when access is refused, and the returning half is red.
+it.effect.prop(
+  "O11 property: a job whose sender lost access while it waits still ends with BindingExpired at its deadline, and one whose sender got access back in time resumes once",
+  { ...draws, active: bit },
+  ({ active, ...draw }) =>
+    Effect.forEach(
+      // `gone`: access never returns, though a serving replacement is there. `back`: it returns after a recheck.
+      ["gone", "back"] as const,
+      (kind) =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            let refused = 0;
+            let allowed = true;
+            const f = yield* world(draw, {
+              wait,
+              recheck,
+              verify: () => {
+                if (allowed) return undefined;
+                refused++;
+                return false;
+              },
+            });
+            const leaf = draw.order ? ("i1" as const) : ("i2" as const);
+            const { job } = yield* waiting(f, leaf, active);
+            allowed = false;
+            yield* f.start("svc");
+            yield* TestClock.adjust(recheck);
+            while (refused === 0) yield* Effect.yieldNow;
+            if (kind === "back") {
+              allowed = true;
+              yield* TestClock.adjust(recheck);
+              expect(yield* answered(f, 1)).toBe("answered");
+              yield* alive(f, job.submit, leaf, [1]);
+            } else {
+              yield* expired(f, job.to);
+              expect(f.calls).toEqual([]);
+            }
+          }),
+        ),
+      { discard: true },
+    ),
+  times,
+);
+
+// O12. Plant: leave the recheck unset when a read fails, and the active half is red; let the failure be a defect before the first
+// activation, and the other half is red.
+it.effect.prop(
+  "O12 property: one failed read during a recheck, before or after the first activation, neither ends the wait nor moves its deadline: a serving replacement in time resumes it once, and none ends it with BindingExpired",
+  { ...draws, serves: bit, after: Arbitrary.schema(Schema.Literals([0, 1])) },
+  ({ serves, after, ...draw }) =>
+    Effect.forEach(
+      [true, false],
+      (active) =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const f = yield* world(draw, { wait, recheck });
+            const leaf = draw.order ? ("i1" as const) : ("i2" as const);
+            const { job, at } = yield* waiting(f, leaf, active);
+            yield* f.fail(job.to.id, after);
+            yield* TestClock.adjust(recheck);
+            yield* f.failed(job.to);
+            if (serves) {
+              yield* f.start("svc");
+              yield* TestClock.adjust(recheck);
+              expect(yield* answered(f, 1), active ? "active" : "not started").toBe("answered");
+              yield* alive(f, job.submit, leaf, [1]);
+            } else {
+              yield* expired(f, job.to);
+              expect(f.calls).toEqual([]);
+            }
+            const rows = yield* read(f.ledger, "os/binding-deadlines");
+            expect(rows.map((r) => r.body)).toEqual([{ deadline: at }]);
+          }),
+        ),
+      { discard: true },
+    ),
+  times,
+);
+
+// O13. Plant: keep the first wait's sender when the job resumes, and both halves are red.
+it.effect.prop(
+  "O13 property: each wait acts for the sender whose input started it, not for the sender of an earlier wait",
+  { ...draws, active: bit },
+  ({ active, ...draw }) =>
+    Effect.forEach(
+      ["first", "second"] as const,
+      (lost) =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const [one, two] = draw.order
+              ? (["guest", "owner"] as const)
+              : (["owner", "guest"] as const);
+            const loser = lost === "first" ? one : two;
+            let cut = false;
+            let refused = 0;
+            const f = yield* world(draw, {
+              wait,
+              recheck,
+              verify: (metadata) => {
+                if (!cut || byOwner(metadata, f) !== (loser === "owner")) return undefined;
+                refused++;
+                return false;
+              },
+            });
+            const leaf = draw.order ? ("i1" as const) : ("i2" as const);
+            // The launch itself is the guest's, so a job that has not started yet waits for the guest.
+            const { job } = yield* waiting(f, leaf, active || one === "owner", one);
+            const svc = yield* f.start("svc");
+            yield* TestClock.adjust(recheck);
+            expect(yield* answered(f, 1)).toBe("answered");
+            yield* f.stop(svc.name);
+            yield* job.submit({ _tag: inputs[leaf], data: { n: 2 } }, two);
+            yield* f.blocked(job.to);
+            cut = true;
+            yield* f.start("svc");
+            if (lost === "first") {
+              yield* TestClock.adjust(recheck);
+              expect(yield* answered(f, 2)).toBe("answered");
+              yield* alive(f, (m) => job.submit(m, two), leaf, [1, 2]);
+              return;
+            }
+            yield* expired(f, job.to);
+            expect(f.calls.map((c) => c.n)).toEqual([1]);
+            expect(refused).toBeGreaterThan(0);
+          }),
+        ),
+      { discard: true },
+    ),
+  times,
+);
+
+// O14. Plant: hold only the first input that arrives during a wait, and this is red.
+it.effect.prop(
+  "O14 property: every input that arrives while a job waits is kept, and the job answers them in order once it resumes",
+  {
+    ...draws,
+    more: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 3 }))),
+  },
+  ({ more, ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw, { wait, recheck });
+      const leaf = draw.order ? ("i1" as const) : ("i2" as const);
+      const { job } = yield* waiting(f, leaf, true);
+      const all = Array.from({ length: more + 1 }, (_, i) => i + 1);
+      for (const n of all.slice(1)) yield* job.submit({ _tag: inputs[leaf], data: { n } });
+      yield* f.start("svc");
+      yield* TestClock.adjust(recheck);
+      expect(yield* answered(f, all.length)).toBe("answered");
+      yield* alive(f, job.submit, leaf, all);
+    }).pipe(Effect.scoped),
+  times,
+);
+
+/** What refuses a launch's provider for good: a role whose saved process is another program, an id that never held its name, or a room its sender may not use. */
+const causes = ["program", "unknown", "access"] as const;
+
+// O15. Plants: end a refused job with `Process.finish`, and every cause is red; delete the runner's check of the sender's access
+// to the provider's room, and the access cause is red.
+it.effect.prop(
+  "O15 property: a job whose provider is another program, never held its name, or is in a room its sender may not use ends with BindingRefused and starts nothing, and with access it runs",
+  draws,
+  (draw) =>
+    Effect.forEach(
+      [...causes, "granted"] as const,
+      (cause) =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const elsewhere = "elsewhere";
+            const f = yield* world(draw, {
+              scripts: {
+                root: "top",
+                files: {
+                  top: "use @x\nfrom . use push\npush with { changes: @x } as p\ninputs one p.go",
+                },
+                actors: { x: "project" },
+              },
+              verify: (_, at) => at === room || cause === "granted",
+            });
+            const away = cause === "access" || cause === "granted";
+            const svc = yield* f.start("svc", cause !== "program", away ? elsewhere : room);
+            const to =
+              cause === "unknown" ? { ...svc, id: Process.Id.make(crypto.randomUUID()) } : svc;
+            const job = yield* f.launch([{ _tag: "process", role: "x", to }]);
+            if (cause === "granted") {
+              yield* job.submit({ _tag: "one", data: { n: draw.word } });
+              expect((yield* f.called(1))[0]).toMatchObject({ id: svc.id, n: draw.word });
+              return;
+            }
+            const answer = yield* Effect.raceFirst(
+              Effect.as(f.released(job.to.name), "ended"),
+              Effect.as(f.child(job.step(0)), "started a step"),
+            );
+            expect(answer, cause).toBe("ended");
+            expect(yield* endedAs(f, job.to, "BindingRefused"), cause).toBe(true);
+            expect(yield* f.rows(job.step(0))).toEqual([]);
+          }),
+        ),
+      { discard: true },
+    ),
+  times,
+);

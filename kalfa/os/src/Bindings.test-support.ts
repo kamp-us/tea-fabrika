@@ -1,4 +1,5 @@
-import { Ledger, RemoteLedger } from "@kalfa/ledger";
+import type { ScriptFile } from "@kalfa/fabsh";
+import { Ledger, RemoteLedger, Unreachable } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
 import {
@@ -10,6 +11,7 @@ import {
   Layer,
   Option,
   Queue,
+  Redacted,
   Result,
   Schedule,
   Schema,
@@ -86,6 +88,17 @@ interface Options {
   readonly beforeDispatch?: (name: string) => Effect.Effect<void>;
   /** When set, a leaf tries its call again this often while it fails with `BindingUnavailable`. */
   readonly retry?: Duration.Duration;
+  /**
+   * Scripts to install in place of `outer` and `inner`, and the one to launch. `actors` names the program behind each role a
+   * script uses itself: the pack's own listener, or the project's.
+   */
+  readonly scripts?: {
+    readonly root: string;
+    readonly files: Readonly<Record<string, string>>;
+    readonly actors?: Readonly<Record<string, "step" | "project">>;
+  };
+  /** The runners' access check. Absent, or when it answers undefined, the host's own check decides. */
+  readonly verify?: (metadata: Program.Metadata, room: string) => boolean | undefined;
   /** More programs to install, and the services they need. */
   readonly extra?: {
     readonly programs: ReadonlyArray<Program.Any>;
@@ -97,6 +110,12 @@ interface Call {
   readonly to: string;
   readonly id: string;
   readonly n: number;
+}
+
+/** A runner's one failed ledger read: whose, and how many of its reads pass first. */
+interface Outage {
+  readonly id: string;
+  readonly after: number;
 }
 
 /** A world with the job's script, a serving program and a program that serves nothing, both startable by name. */
@@ -116,9 +135,13 @@ export const world = Effect.fnUntraced(function* (
     inputs: go,
     needs: [{ service: Watch, contract: watch }] as const,
   });
+  const {
+    files,
+    root: top,
+    actors: named = {},
+  } = options.scripts ?? { root: "outer", files: { outer, inner } };
   const { pack, tree } = yield* install(draw, [
-    script("outer", outer),
-    script("inner", inner),
+    ...Object.entries(files).map(([name, text]) => script(name, text)),
     native("listener", {
       declaration: listener,
       implementation: Program.implement(listener, { inputs: { probe: () => Effect.void } }),
@@ -155,7 +178,6 @@ export const world = Effect.fnUntraced(function* (
       }),
     }),
   ]);
-  const plan = yield* Script.prepare(pack, root, "outer").pipe(Effect.provideService(Tree, tree));
   // Processes in the project the caller can borrow: one serves `changes`, the other serves nothing.
   const serving = Program.make("svc-listener", { ...blank, inputs: probe, provides: [watch] });
   const idle = Program.make("svc-other", { ...blank, inputs: probe });
@@ -170,6 +192,20 @@ export const world = Effect.fnUntraced(function* (
       declaration: idle,
       implementation: Program.implement(idle, { inputs: { probe: () => Effect.void } }),
     }),
+  );
+  const step = yield* pack.inspect(root, "listener").pipe(
+    Effect.flatMap((selected) => pack.resolve(selected)),
+    Effect.provideService(Tree, tree),
+  );
+  const providers = {
+    step: { registration: step.name, version: step.version, room, declaration: step.declaration },
+    project: { registration: "svc-listener", version: version(7), room, declaration: serving },
+  };
+  const actors: ScriptFile["actors"] = new Map(
+    Object.entries(named).map(([role, kind]) => [role, providers[kind]]),
+  );
+  const plan = yield* Script.prepare(pack, root, top, actors).pipe(
+    Effect.provideService(Tree, tree),
   );
   const known = new Map<string, readonly [Program.Declaration, string]>([
     ["svc-listener", [serving, version(7)]],
@@ -222,6 +258,25 @@ export const world = Effect.fnUntraced(function* (
     },
     shapes,
   );
+  let outage: Outage | undefined;
+  const struck = yield* Queue.unbounded<true>();
+  /** The runners' ledger. It fails once with `Unreachable` when an outage is set. */
+  const flaky = Ledger.of({
+    ...p.scripts.ledger,
+    transaction: (body) =>
+      Effect.flatMap(ProcessLedger.Recipient, (id) => {
+        if (!outage || outage.id !== id) return p.scripts.ledger.transaction(body);
+        if (outage.after > 0) {
+          outage = { id, after: outage.after - 1 };
+          return p.scripts.ledger.transaction(body);
+        }
+        outage = undefined;
+        return Effect.andThen(
+          Queue.offer(struck, true),
+          Effect.fail(new Unreachable({ cause: Redacted.make("away") })),
+        );
+      }),
+  });
   const open = ProcessLedger.recover({
     programs,
     place: computer,
@@ -230,6 +285,11 @@ export const world = Effect.fnUntraced(function* (
   }).pipe(
     Effect.provideService(ScriptHost, {
       ...p.scripts,
+      ledger: flaky,
+      verify: (metadata, at) => {
+        const answer = options.verify?.(metadata, at);
+        return answer === undefined ? p.scripts.verify(metadata, at) : Effect.succeed(answer);
+      },
       dispatch: (issuer, action) =>
         Effect.andThen(
           options.beforeDispatch?.(action.to.name) ?? Effect.void,
@@ -253,15 +313,15 @@ export const world = Effect.fnUntraced(function* (
   });
   let count = 0;
   /** Start a project process under a name, serving `changes` or not. */
-  const start = Effect.fnUntraced(function* (name: string, serves = true) {
+  const start = Effect.fnUntraced(function* (name: string, serves = true, at = room) {
     const child = {
       name: Process.Name.make(name),
-      room,
+      room: at,
       program: serves ? servingProgram : idleProgram,
       version: serves ? version(7) : version(8),
     };
     const answer = started(yield* registry.start(child, { id: name + "-" + count++ }));
-    return { name: child.name, room, id: answer.id!, computer };
+    return { name: child.name, room: at, id: answer.id!, computer };
   });
   /** Start an extra program under a name with its args. */
   const run = Effect.fnUntraced(function* (name: string, program: Program.Any, args: unknown) {
@@ -310,13 +370,19 @@ export const world = Effect.fnUntraced(function* (
     );
   });
   const job = Process.Name.make("job" + draw.id);
+  // The project's owner, a second sender beside the guest who starts the job.
+  const second = yield* f.install([f.host]);
   let sent = 0;
   const launch = Effect.fnUntraced(function* (borrowed: readonly Borrowed[]) {
     const spec = Result.getOrThrow(plan.spec(job, room, {}, borrowed));
     const { id } = started(yield* registry.start(spec, { id: "launch" }));
     const to = { name: job, id: id!, room, computer };
-    const submit = (message: Schema.Json) =>
-      f.run(p.submit(to, delivery("send-" + sent++), message));
+    const submit = (message: Schema.Json, by: "guest" | "owner" = "guest") => {
+      const local = delivery("send-" + sent++);
+      return by === "guest"
+        ? f.run(p.submit(to, local, message))
+        : second.run(second.p.submit(to, local, message));
+    };
     yield* submit(wake);
     return { to, submit, step: (slot: number) => Script.childName(id!, slot) };
   });
@@ -341,6 +407,33 @@ export const world = Effect.fnUntraced(function* (
       const tags = all.map((r) => (r["msg"] as { _tag?: string } | undefined)?._tag);
       const fired = tags.flatMap((tag, i) => (tag === "fired" ? [i] : []));
       return fired.length >= count && tags.slice(fired[count - 1]!).includes("step_ok");
+    });
+  /** Wait until some runner of the job has saved the job's deadline: its first block. */
+  const stalled = observe(
+    "os/binding-deadlines",
+    read(ledger, "os/binding-deadlines"),
+    (all) => all.length > 0,
+  );
+  /** Fail one ledger read of the runner with this id, after `after` of its reads pass. */
+  const fail = (id: string, after: number) =>
+    Effect.sync(() => {
+      outage = { id, after };
+    });
+  /** Wait until the failed read happened and the runner ended the step that met it, or its process. */
+  const failed = (to: { readonly name: string; readonly id: string }) =>
+    Effect.gen(function* () {
+      yield* Queue.take(struck);
+      yield* observe(
+        journal(to),
+        Effect.all([records(to), rows(Process.Name.make(to.name))]),
+        ([all, life]) => {
+          const tags = all.map((r) => (r["msg"] as { _tag?: string } | undefined)?._tag);
+          return (
+            tags.lastIndexOf("step_ok") > tags.lastIndexOf("fired") ||
+            life.some((row) => row.type === "exited" || row.type === "released")
+          );
+        },
+      );
     });
   /** Wait until `total` calls reached a provider. */
   const called = (total: number) =>
@@ -368,6 +461,9 @@ export const world = Effect.fnUntraced(function* (
     rows,
     observe,
     blocked,
+    stalled,
+    fail,
+    failed,
     handled,
     restart,
     launch,

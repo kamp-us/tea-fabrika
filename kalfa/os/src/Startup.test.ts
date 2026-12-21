@@ -749,10 +749,11 @@ it.effect.prop(
   depth,
 );
 
-// O7. Plant: in fabsh `inspectScript`, derive the script's needs from its own `use` lines only (drop the outstanding operation uses), and
-// both halves are red.
+// O7. Plants: in fabsh `inspectScript`, derive the script's needs from its own `use` lines only (drop the outstanding operation uses), and
+// every part is red; drop the `serves` check of a script's provider in `ProjectStart`, and the part with a program that does not
+// serve the role is red.
 it.effect.prop(
-  "O7 property: a start file's with reaches a role only a nested step needs, and a start line missing that role refuses before anything starts",
+  "O7 property: a start file's with reaches a role only a nested step needs, and a start line missing that role, or naming a program that does not serve it, refuses before anything starts",
   draws,
   ({ id, order }) =>
     Effect.gen(function* () {
@@ -763,6 +764,17 @@ it.effect.prop(
       const missing = yield* p.deploy(file("missing", prefix + "summon relay as relay"));
       expect(missing.at(-1)).toMatchObject({ status: "refused" });
       expect(missing.at(-1)).not.toMatchObject({ reason: "Startup denied." });
+      expect(yield* read(ledger, ProcessLedger.streamOf(relay))).toEqual([]);
+      const wrong = yield* p.deploy(
+        file(
+          "wrong",
+          "from /packs/fabrika use relay\nfrom /packs/fabrika/tickets/providers use local\n" +
+            "summon local as spare\nsummon relay with { provider: @spare } as relay",
+        ),
+      );
+      const answer = wrong.find((r) => r.name === relay);
+      expect(answer).toMatchObject({ status: "refused" });
+      expect(answer).not.toMatchObject({ reason: "Startup denied." });
       expect(yield* read(ledger, ProcessLedger.streamOf(relay))).toEqual([]);
       const reports = yield* p.deploy(
         file("bound", prefix + "summon relay with { provider: @board } as relay"),
