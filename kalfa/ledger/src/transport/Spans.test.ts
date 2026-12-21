@@ -377,7 +377,9 @@ it.effect.prop(
           const { call } = yield* nextCall(app);
 
           for (const line of entriesOf(texture, 2)) {
-            yield* app.send(answerValue({ _tag: "Line", ref: call.ref, entry: line }));
+            yield* app.send(
+              answerValue({ _tag: "Line", ref: call.ref, entry: { ...line, stream } }),
+            );
           }
 
           yield* app.send(answerValue({ _tag: "Ended", ref: call.ref, exit: Exit.void }));

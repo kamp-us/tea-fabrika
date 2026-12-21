@@ -1,5 +1,5 @@
-// F3 and F4, the command's half against a stand-in app end that answers by hand (ticket 2090): every answer a call can get reaches it as the call's own
-// value or error, and an answer that does not decode fails that call `BadRow`. They run in Node on every pull request.
+// The command's half against a stand-in app end that answers by hand: every answer a call can get reaches it as the call's own value or error, and an
+// invalid answer tied to a call fails that call `BadRow`. These laws run in Node on every pull request.
 import { expect, it } from "@effect/vitest";
 import * as MemorySocket from "@kalfa/transport/memory";
 import { Cause, Effect, Exit, Fiber, Option, Predicate, Redacted, Schema, Stream } from "effect";
@@ -384,5 +384,40 @@ it.effect.prop(
         );
       }
     }),
+  draw({ fast: 5, full: 100 }, 120_000),
+);
+
+it.effect.prop(
+  "F15 a read gives only the matching entries before the first line for another stream, then fails BadRow; a later append on the connection still answers",
+  { texture: answerTexture },
+  ({ texture }) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { app, ledger } = yield* standIn;
+        const entries = entriesOf(texture, 2);
+
+        for (const [index, entry] of entries.entries()) {
+          const prefix = entries.slice(0, index);
+          const read = yield* answering(
+            app,
+            collected(ledger.read("ci/requests", Revision.make(0))),
+            (ref) => [
+              ...prefix.map((matching): Answer => ({ _tag: "Line", ref, entry: matching })),
+              { _tag: "Line", ref, entry: { ...entry, stream: "ci/requestsx" } },
+              { _tag: "Ended", ref, exit: Exit.void },
+            ],
+          );
+
+          expect(read.seen, `a read with ${index} matching entries`).toEqual(prefix);
+          expect(answerKind(read.exit), `a read with ${index} matching entries`).toBe("BadRow");
+
+          const after = yield* answering(app, append(ledger), (ref) => [
+            { _tag: "Appended", ref, exit: Exit.succeed(placed) },
+          ]);
+
+          expect(answerKind(after), "a later append still answers").toBe("placed");
+        }
+      }),
+    ),
   draw({ fast: 5, full: 100 }, 120_000),
 );
