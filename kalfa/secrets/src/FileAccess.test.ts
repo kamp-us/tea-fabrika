@@ -4,7 +4,7 @@ import { Arbitrary, Unify, Cause, Deferred, Effect, Exit, Fiber, Result } from "
 import { directory, home, model, name, pathOf, ports, read } from "./FileStore.test-support.ts";
 import { macAccess } from "./internal/file/acl.ts";
 import { type Info } from "./internal/file/disk.ts";
-import { marker, outcome, pick, reading, SEED } from "./Secrets.test-support.ts";
+import { between, marker, outcome, pick, reading, SEED } from "./Secrets.test-support.ts";
 import { ed25519 } from "./Signature.ts";
 
 const run = { arbitrary: { runs: 8, seed: SEED } };
@@ -234,9 +234,19 @@ it.prop(
 
 it.prop(
   "F4 structure of Mac headers and numbered principals",
-  mac,
-  ({ text, uuid }) => {
+  { ...mac, count: between(2, 24) },
+  ({ text, uuid, count }) => {
     const deny = "group:everyone deny delete";
+    for (const mode of ["drwx------ ", "-rw------- ", "drwx------@"]) {
+      expect(macAccess(mode + "\n")).not.toBe("private");
+      expect(macAccess(mode + " ".repeat(count) + "\n")).not.toBe("private");
+    }
+    const rule = (index: number) => " " + index + ": " + uuid + " deny delete\n";
+    const prefix = folder + Array.from({ length: count }, (_, i) => rule(i)).join("");
+    expect(macAccess(prefix + rule(count))).toBe("private");
+    expect(macAccess(folder + rule(1))).not.toBe("private");
+    expect(macAccess(prefix + rule(count - 1))).not.toBe("private");
+    expect(macAccess(prefix + rule(count + 1))).not.toBe("private");
     expect(macAccess("?" + folder.slice(1) + " 0: " + deny)).not.toBe("private");
     expect(macAccess(folder)).not.toBe("private");
     expect(macAccess(folder + deny)).not.toBe("private");
