@@ -1,5 +1,7 @@
-import { Effect, JsonPointer, Predicate, Schema, SchemaAST } from "effect";
+import { Effect, Predicate, Schema, SchemaAST } from "effect";
 import { McpSchema } from "effect/ai";
+
+import { validDocument } from "./document.ts";
 
 /** A declaration that cannot be presented as a tool. Only its public name and reason leave the builder. */
 export class NotListable extends Schema.TaggedError<NotListable>()("NotListable", {
@@ -62,130 +64,47 @@ const exactObjects = (body: Schema.Codec<unknown, unknown>) => {
   return Schema.make<Schema.Codec<unknown, unknown>>(visit(body.ast));
 };
 
-// ToolJson checks the root. Effect permits author-supplied JSON Schema in filters, so check
-// the draft 2020-12 keyword values at every level, including constraints inside allOf.
-const count = Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)));
-const bound = Schema.optionalKey(Schema.Finite);
-const names = Schema.Array(Schema.String).check(Schema.isUnique());
-const nested: Schema.Schema<unknown> = Schema.suspend(() => node);
-const single = Schema.optionalKey(nested);
-const choices = Schema.optionalKey(Schema.NonEmptyArray(nested));
-const group = Schema.optionalKey(Schema.Record(Schema.String, nested));
-const node = Schema.Union([
-  Schema.Boolean,
-  Schema.Struct({
-    type: Schema.optionalKey(
-      Schema.Literals(["string", "number", "integer", "boolean", "object", "array", "null"]),
-    ),
-    $ref: Schema.optionalKey(Schema.String),
-    $defs: group,
-    properties: group,
-    patternProperties: group,
-    dependentSchemas: group,
-    additionalProperties: single,
-    propertyNames: single,
-    items: single,
-    contains: single,
-    unevaluatedItems: single,
-    unevaluatedProperties: single,
-    contentSchema: single,
-    allOf: choices,
-    oneOf: choices,
-    anyOf: choices,
-    prefixItems: choices,
-    not: single,
-    if: single,
-    then: single,
-    else: single,
-    minimum: bound,
-    maximum: bound,
-    exclusiveMinimum: bound,
-    exclusiveMaximum: bound,
-    multipleOf: Schema.optionalKey(Schema.Finite.check(Schema.isGreaterThan(0))),
-    minLength: count,
-    maxLength: count,
-    minItems: count,
-    maxItems: count,
-    minProperties: count,
-    maxProperties: count,
-    minContains: count,
-    maxContains: count,
-    pattern: Schema.optionalKey(Schema.String),
-    format: Schema.optionalKey(Schema.String),
-    uniqueItems: Schema.optionalKey(Schema.Boolean),
-    required: Schema.optionalKey(names),
-    dependentRequired: Schema.optionalKey(Schema.Record(Schema.String, names)),
-    enum: Schema.optionalKey(Schema.NonEmptyArray(Schema.Json)),
-  }),
-]);
-const validKeywords = Schema.is(node);
-
-/** Walk schema positions only. A reference points into the definitions we visit once, even for recursive types. */
-const check = (
-  schema: unknown,
-  definitions: object,
-): "open_schema" | "no_json_schema" | undefined => {
-  if (schema === false) return;
-  if (schema === true) return "open_schema";
-  if (!Predicate.isReadonlyObject(schema)) return "no_json_schema";
+/** Effect may omit unconstrained array items and record values. Check each definition
+ * once, including those reached through recursive references. */
+const open = (schema: unknown): boolean => {
+  if (!Predicate.isReadonlyObject(schema)) return schema === true;
   const children: Array<unknown> = [];
-  let closedRest = false;
-  // A check in allOf can narrow a typed value without repeating the enclosing type.
-  if (schema.allOf !== undefined) {
-    if (!Array.isArray(schema.allOf)) return "no_json_schema";
-    for (const part of schema.allOf) {
-      const reason = check(part, definitions);
-      if (reason === "no_json_schema") return reason;
-      // StructWithRest can put its index signature in a separate object constraint.
-      if (!reason && Predicate.isReadonlyObject(part) && part.type === "object") closedRest = true;
-    }
-  }
-  if (schema.$ref !== undefined) {
-    const path =
-      typeof schema.$ref === "string" ? JsonPointer.parseUriFragment(schema.$ref) : undefined;
-    if (
-      path?.length !== 2 ||
-      path[0] !== "$defs" ||
-      path[1] === undefined ||
-      !Object.hasOwn(definitions, path[1])
-    )
-      return "no_json_schema";
-  }
   for (const choices of [schema.anyOf, schema.oneOf, schema.prefixItems]) {
     if (choices === undefined) continue;
-    if (!Array.isArray(choices) || choices.length === 0) return "no_json_schema";
-    children.push(...choices);
+    if (Array.isArray(choices)) children.push(...choices);
   }
   if (schema.type === "object") {
     for (const map of [schema.properties, schema.patternProperties]) {
-      if (map === undefined) continue;
-      if (!Predicate.isReadonlyObject(map)) return "no_json_schema";
-      children.push(...Object.values(map));
+      if (Predicate.isReadonlyObject(map)) children.push(...Object.values(map));
     }
     if (schema.additionalProperties !== undefined) children.push(schema.additionalProperties);
-    else if (!closedRest) return "open_schema";
+    // StructWithRest can put the index signature in a separate object constraint.
+    else if (
+      !Array.isArray(schema.allOf) ||
+      !schema.allOf.some(
+        (part) => Predicate.isReadonlyObject(part) && part.type === "object" && !open(part),
+      )
+    )
+      return true;
   } else if (schema.type === "array") {
     if (schema.items !== undefined) children.push(schema.items);
     else if (
       typeof schema.maxItems !== "number" ||
       schema.maxItems > (Array.isArray(schema.prefixItems) ? schema.prefixItems.length : 0)
     )
-      return "open_schema";
+      return true;
   } else if (
     schema.type === undefined &&
     schema.$ref === undefined &&
+    schema.$dynamicRef === undefined &&
     schema.anyOf === undefined &&
     schema.oneOf === undefined &&
     schema.const === undefined &&
     schema.enum === undefined
   ) {
-    return "open_schema";
+    return true;
   }
-  for (const child of children) {
-    const failure = check(child, definitions);
-    if (failure) return failure;
-  }
-  return;
+  return children.some(open);
 };
 
 export const parameters = Effect.fnUntraced(function* (
@@ -193,22 +112,19 @@ export const parameters = Effect.fnUntraced(function* (
   body?: Schema.Codec<unknown, unknown>,
 ) {
   const failure = (reason: NotListable["reason"]) => new NotListable({ tag, reason });
-  const { document, decode } = yield* Effect.try({
+  const { raw, decode, valid } = yield* Effect.try({
     try: () => {
       const args = body === undefined ? empty : Schema.Struct({ data: exactObjects(body) });
       const document = Schema.toJsonSchemaDocument(args, strict);
       const parse = Schema.decodeUnknownEffect(Schema.toCodecJson(args), strict);
       const decode = (input: unknown) => Effect.map(parse(input), (value) => value.data);
-      return { document, decode };
+      const raw = { ...document.schema, $defs: document.definitions };
+      return { raw, decode, valid: validDocument(raw) };
     },
     catch: () => failure("no_json_schema"),
   });
-  const raw = { ...document.schema, $defs: document.definitions };
-  if (!validKeywords(raw)) return yield* failure("no_json_schema");
-  for (const schema of [document.schema, ...Object.values(document.definitions)]) {
-    const reason = check(schema, document.definitions);
-    if (reason) return yield* failure(reason);
-  }
+  if (!valid) return yield* failure("no_json_schema");
+  if (open(raw) || Object.values(raw.$defs).some(open)) return yield* failure("open_schema");
   const json = yield* Schema.decodeUnknownEffect(McpSchema.ToolJson)(raw).pipe(
     Effect.mapError(() => failure("no_json_schema")),
   );
