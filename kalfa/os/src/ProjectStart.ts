@@ -1,3 +1,4 @@
+import { serves } from "@kalfa/fabsh";
 import { ProjectId } from "@kalfa/identity";
 import { child, EntryId, EntryName, type Transaction } from "@kalfa/ledger";
 import { Process, type Program } from "@kalfa/program";
@@ -195,6 +196,14 @@ function choose(
           actor.room !== target.room ||
           actor.version !== target.version)
       )
+        return refused(name, "Incompatible borrowed service.");
+      // Every operation a nested step needs of this role, before anything starts.
+      const { program: registration, version } = target;
+      const declaration = host.installation.entries.get(registration)?.declaration;
+      const uses = plan?.uses.filter(
+        (u) => "need" in u && u.role === need.role && u.choice._tag === "outstanding",
+      );
+      if (uses?.some((u) => Result.isFailure(serves(u, { declaration, registration, version }))))
         return refused(name, "Incompatible borrowed service.");
       if ("dispatch" in provider) {
         first ??= provider.dispatch;

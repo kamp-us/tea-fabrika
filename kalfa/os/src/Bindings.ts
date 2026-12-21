@@ -80,22 +80,15 @@ export function resolve(
       : { _tag: "waiting", role };
   if (holder.room !== entry.to.room || holder.place !== entry.to.computer)
     return { _tag: "waiting", role };
-  const verdict =
-    holder.version === undefined
-      ? undefined
-      : serves(use, {
-          declaration: declarations(holder.program, holder.version),
-          registration: holder.program,
-          version: holder.version,
-        });
-  // The saved process was checked when it was chosen. Only an actor's program is known here for certain.
-  if (holder.id === entry.to.id)
-    return "need" in use || (verdict !== undefined && Result.isSuccess(verdict))
-      ? { _tag: "ready", to: entry.to }
-      : { _tag: "refused", role, cause: "program" };
-  return verdict !== undefined && Result.isSuccess(verdict)
-    ? { _tag: "ready", to }
-    : { _tag: "waiting", role };
+  const { version, program: registration } = holder;
+  const declaration = version === undefined ? undefined : declarations(registration, version);
+  const good =
+    version !== undefined && Result.isSuccess(serves(use, { declaration, registration, version }));
+  if (holder.id !== entry.to.id) return good ? { _tag: "ready", to } : { _tag: "waiting", role };
+  // The saved process itself. The start checked its program, so only a declaration known here can speak against it.
+  if (good || ("need" in use && declaration === undefined)) return { _tag: "ready", to: entry.to };
+  // It can switch to a version that serves the operation. A script's role names one program and version for good.
+  return "need" in use ? { _tag: "waiting", role } : { _tag: "refused", role, cause: "program" };
 }
 
 /** A nested script's view of its enclosing script: its uses, its steps' names and versions. */
