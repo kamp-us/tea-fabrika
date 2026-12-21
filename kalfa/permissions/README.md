@@ -135,6 +135,28 @@ PermissionsMemory.layer(model, [
   `Effect.provideService(step, MayEdit, value)` puts any value of the proof's type in the slot. A value no check made only gets there
   through a cast (`forged as never`, or an `any`), and the slot itself does no runtime check. The store checks the seal again on every write and delete.
 
+## Check a snapshot without waiting
+
+Use `checkIn` when a decision must finish synchronously. First obtain a trusted snapshot, for example
+with `store.read`. A later write leaves that snapshot unchanged. Choose a read current enough for the decision.
+
+```ts
+import { RelationshipStore } from "@kalfa/permissions";
+import { Result } from "effect";
+
+const checkedRename = Effect.gen(function* () {
+  const store = yield* RelationshipStore;
+  const kept = yield* store.read;
+  const answer = MayEdit.checkIn(kept, "reader:ann", "book:dune");
+  if (Result.isFailure(answer)) return yield* answer.failure;
+  return yield* rename.pipe(MayEdit.provide(answer.success));
+});
+```
+
+Only `checkIn` runs inside the synchronous decision. It needs no service and returns
+`Result<Proof<MayEdit>, Denied>` with the same sealed proof or denial as `check`.
+It accepts the same contextual relationships. Invalid references and conflicting facts throw immediately.
+
 ## Pass relationships for one check
 
 The app can vouch for facts that it knows at the time of a check. Here it confirms Ann can edit this book.
@@ -147,7 +169,7 @@ rename.pipe(MayEdit.guard("reader:ann", "book:dune", { contextual }));
 ```
 
 Verify each fact before passing it. A contextual relationship counts just like a kept one, even on a linked object.
-The check still reads the store once. It keeps none of the added facts, so supply current facts on every call.
+`check` and `guard` still read the store once. No call keeps the added facts, so supply current facts on every call.
 A write or delete checks the permission again against the kept relationships alone.
 
 The same rules as for a [store seed](#the-relationship-store) apply. A bad fact is a defect before the store is read,
@@ -246,7 +268,7 @@ and `actingAs(subject, change)` to give an admission the acting subject. Memory 
 
 ## Spans
 
-A check makes one span, `permissions.check`. A guard makes one, `permissions.guard`, around its check only: the step runs after it ends, as
+`checkIn` creates no span. `check` makes one span, `permissions.check`. A guard makes one, `permissions.guard`, around its check only: the step runs after it ends, as
 its sibling, and no `permissions.check` span is made under it. Each carries `kalfa.permissions.permission`, `kalfa.permissions.object`,
 `kalfa.permissions.subject` and `kalfa.permissions.id` (the class's id). A denial or a store that cannot answer ends the span failed. The spans
 are Effect's own: the package imports no telemetry.

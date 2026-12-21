@@ -6,9 +6,10 @@
  * `class MayEdit extends Permission<MayEdit>()("library/MayEdit", { model, on: "book", permission: "edit" }) {}` makes a class that is the key of a slot in an
  * Effect's needs, and the value in that slot is a proof. `check` gives a proof or fails `Denied`. `guard` checks, then provides the proof under the class, which
  * takes the class out of the step's needs; the step runs after the guard's span ends. `provide` takes a proof a check of this class made, and dies on any other
- * value, so an app can check, record the decision, then run the step. Both calls accept contextual relationships for that check alone.
+ * value, so an app can check, record the decision, then run the step. `checkIn` makes the same decision over a supplied read.
+ * All checks accept contextual relationships for that call alone.
  */
-import { Context, Effect } from "effect";
+import { Context, Effect, Result } from "effect";
 
 import { Denied, type PermissionsUnavailable } from "./Errors.ts";
 import { type Literal, recall } from "./internal/declare.ts";
@@ -45,6 +46,13 @@ export interface Permission<
     object: Reference.Reference<On>,
     options?: Options<T>,
   ) => Effect.Effect<Proof<Self>, Denied | PermissionsUnavailable, RelationshipStore>;
+  /** Checks a trusted snapshot synchronously. It reads no store and creates no span. */
+  readonly checkIn: (
+    kept: Relationships,
+    subject: Reference.Reference<S>,
+    object: Reference.Reference<On>,
+    options?: Options<T>,
+  ) => Result.Result<Proof<Self>, Denied>;
   /** Checks, then runs `step` with the proof: a denied or unavailable check never runs it. Its span is `permissions.guard`, and the step runs after it ends. */
   readonly guard: (
     subject: Reference.Reference<S>,
@@ -120,7 +128,38 @@ export const Permission =
     const types = [...declared.keys()];
     const Class = Context.Service<Self, Proof<Self>>()(id);
 
-    // The one body: check references and contextual relationships, read the store, walk, then mint or deny. It makes no span of its own.
+    const prepare = (subject: string, object: string, options?: Options<T>) => {
+      for (const [text, allowed] of [
+        [subject, types],
+        [object, [on]],
+      ] as const) {
+        if (!Reference.isReference(text, allowed)) {
+          throw new Error(Reference.refusal(model.name, text));
+        }
+      }
+
+      const facts = options?.contextual;
+      return facts?.length
+        ? Relationships.make(model.name, declared, facts, "contextual")
+        : undefined;
+    };
+
+    const decide = (
+      kept: Relationships,
+      subject: string,
+      object: string,
+      contextual?: Relationships,
+    ) => {
+      const fields = { subject, permission, object };
+      return holds(declared, kept, subject, on, permission, object, contextual)
+        ? Result.succeed(mint<Self>(Class, model, fields))
+        : Result.fail(new Denied(fields));
+    };
+
+    const checkIn = (kept: Relationships, subject: string, object: string, options?: Options<T>) =>
+      decide(kept, subject, object, prepare(subject, object, options));
+
+    // Validate before reading the store. Only check and guard create spans.
     const body = Effect.fnUntraced(function* (
       subject: string,
       object: string,
@@ -133,27 +172,10 @@ export const Permission =
         "kalfa.permissions.id": id,
       });
 
-      for (const [text, allowed] of [
-        [subject, types],
-        [object, [on]],
-      ] as const) {
-        if (!Reference.isReference(text, allowed)) {
-          return yield* Effect.die(new Error(Reference.refusal(model.name, text)));
-        }
-      }
-
-      const facts = options?.contextual;
-      const contextual = facts?.length
-        ? Relationships.make(model.name, declared, facts, "contextual")
-        : undefined;
+      const contextual = prepare(subject, object, options);
       const store = yield* RelationshipStore;
-      const relationships = yield* store.read;
-
-      if (!holds(declared, relationships, subject, on, permission, object, contextual)) {
-        return yield* new Denied({ subject, permission, object });
-      }
-
-      return mint<Self>(Class, model, { subject, permission, object });
+      const kept = yield* store.read;
+      return yield* Effect.fromResult(decide(kept, subject, object, contextual));
     });
 
     const check = Effect.fn("permissions.check")(body);
@@ -176,5 +198,5 @@ export const Permission =
             : Effect.die(new Error(`${id} was handed a proof no check of it made`)),
         );
 
-    return Object.assign(Class, { check, guard, provide });
+    return Object.assign(Class, { check, checkIn, guard, provide });
   };

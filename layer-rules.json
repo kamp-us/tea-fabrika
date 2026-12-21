@@ -499,6 +499,7 @@
       "paths": ["kalfa/os/src/*.ts"],
       "imports": [
         "kalfa-os-programs",
+        "kalfa-program-view",
         "kalfa-program",
         "kalfa-program-cloudflare",
         "kalfa-program-ledger",
@@ -533,6 +534,12 @@
       "layer": 3,
       "paths": ["kalfa/codehost/src/github"],
       "imports": ["kalfa-codehost", "kalfa-github", "kalfa-git"]
+    },
+    {
+      "name": "kalfa-ci-program",
+      "layer": 3,
+      "paths": ["kalfa/ci/src/Program*.ts"],
+      "imports": ["kalfa-ci", "kalfa-program", "kalfa-ledger"]
     },
     {
       "name": "kalfa-ci-github",
@@ -577,13 +584,18 @@
     },
     {
       "name": "kalfa-program-view",
-      "layer": 3,
+      "layer": 4,
       "paths": ["kalfa/program/src/view.ts", "kalfa/program/src/View*.ts"],
-      "imports": ["kalfa-program", "kalfa-program-ledger", "kalfa-ledger"]
+      "imports": [
+        "kalfa-program",
+        "kalfa-program-ledger",
+        "kalfa-program-admission",
+        "kalfa-ledger"
+      ]
     },
     {
       "name": "kalfa-program-ledger",
-      "layer": 2,
+      "layer": 3,
       "paths": [
         "kalfa/program/src/ledger.ts",
         "kalfa/program/src/InboxLedger*.ts",
@@ -592,6 +604,12 @@
         "kalfa/program/src/SupervisorLedger*.ts",
         "kalfa/program/src/internal/ledger*.ts"
       ],
+      "imports": ["kalfa-program", "kalfa-program-admission", "kalfa-ledger"]
+    },
+    {
+      "name": "kalfa-program-admission",
+      "layer": 2,
+      "paths": ["kalfa/program/src/internal/admission.ts"],
       "imports": ["kalfa-program", "kalfa-ledger"]
     },
     {
