@@ -2,7 +2,19 @@
 // laws run on the fake (`GitHubTest.layer`), the recording stand-in for `send` and services made by hand, on `TestClock`. The
 // types are in Watch.types.test.ts; the live Layer's conditional repeats in GitHubLive.watch.test.ts.
 import { beforeEach, expect, it } from "@effect/vitest";
-import { Cause, Clock, Duration, Effect, Exit, Fiber, Option, Schema, Stream } from "effect";
+import {
+  Cause,
+  Clock,
+  Duration,
+  Effect,
+  Exit,
+  Fiber,
+  Option,
+  Predicate,
+  Result,
+  Schema,
+  Stream,
+} from "effect";
 import { TestClock } from "effect/testing";
 
 import {
@@ -47,11 +59,23 @@ const immediate = { startImmediately: true };
 const runOne = <A, E, R>(watch: Stream.Stream<A, E, R>) =>
   watch.pipe(Stream.take(1), Stream.runCollect);
 
-/** Whether a run died, and only died. */
-const died = (exit: Exit.Exit<unknown, unknown>) =>
-  Exit.isFailure(exit) && Cause.hasDies(exit.cause);
+/**
+ * The text a run died with, when it died of one text and nothing else, as the watch's own guards die. A thrown error (a guard
+ * that is missing, so the code past it breaks), a failure or a success gives a text that names no route.
+ */
+const dieText = (exit: Exit.Exit<unknown, unknown>): string => {
+  const defect =
+    Exit.isFailure(exit) && exit.cause.reasons.length === 1
+      ? Cause.findDefect(exit.cause)
+      : undefined;
 
-// W2. Plants: drop the GET guard (the write sends); accept a zero or infinite interval, or fall back to `poll` when `every` is
+  return defect !== undefined && Result.isSuccess(defect) && Predicate.isString(defect.success)
+    ? defect.success
+    : "no die of the watch's own";
+};
+
+// W2. Plants: drop the GET guard (the write sends); drop the guard for an interval that does not parse (it dies of a TypeError,
+// not the watch's own text); drop the route from a die text; accept a zero or infinite interval, or fall back to `poll` when `every` is
 // bad (that interval's row sends); read `poll` only when it is positive and fall back to 30 s (the hand-built row sends); swallow
 // the input failure (no `Undecodable` input).
 it.effect.prop(
@@ -73,7 +97,7 @@ it.effect.prop(
       );
 
       expect(written.requests, "a forced write").toEqual([]);
-      expect(died(written.exit), "a forced write").toBe(true);
+      expect(dieText(written.exit), "a forced write").toContain(CancelRunUnread.route);
       expect(rendered(written.exit)).not.toContain(markers[0]);
 
       const unparsable = `not-a-duration-${n}`;
@@ -85,7 +109,7 @@ it.effect.prop(
         );
 
         expect(refused.requests, `interval ${each}`).toEqual([]);
-        expect(died(refused.exit), `interval ${each}`).toBe(true);
+        expect(dieText(refused.exit), `interval ${each}`).toContain(CheckRuns.route);
         expect(rendered(refused.exit), `interval ${each}`).not.toContain(unparsable);
         expect(rendered(refused.exit), `interval ${each}`).not.toContain(markers[0]);
       }
@@ -101,7 +125,7 @@ it.effect.prop(
       );
 
       expect(sent, "a service whose poll is zero").toEqual([]);
-      expect(died(fromPoll), "a service whose poll is zero").toBe(true);
+      expect(dieText(fromPoll), "a service whose poll is zero").toContain(CheckRuns.route);
 
       const badInput = yield* observedWith(
         runOne(GitHub.watch(CheckRuns, { ...input, query: { check_name: untyped(n) } }, { every })),
