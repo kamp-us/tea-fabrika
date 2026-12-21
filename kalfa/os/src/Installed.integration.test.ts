@@ -128,7 +128,7 @@ it.effect("scenario: the first binding captures startup before its public export
   Effect.gen(function* () {
     const { file, fs, write } = yield* checkout("late");
     yield* fs.symlink(join(import.meta.dirname, "../node_modules"), file("node_modules"));
-    for (const path of ["Bindings.ts", "startup.ts"])
+    for (const path of ["InstalledBindings.ts", "startup.ts"])
       yield* fs.copyFile(join(import.meta.dirname, path), file(path));
     yield* write(
       "Installed.ts",
@@ -145,7 +145,7 @@ it.effect("scenario: the first binding captures startup before its public export
       );
     yield* startup("first");
     const load = createRequire(file("package.json"));
-    load("./Bindings.ts");
+    load("./InstalledBindings.ts");
     yield* startup("later");
     const { openStartup }: { openStartup: Effect.Effect<string> } = load("./startup.ts");
     expect(yield* openStartup).toBe("first");

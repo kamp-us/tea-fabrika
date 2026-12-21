@@ -7,8 +7,8 @@ import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/l
 import { Context, Effect, Layer, Redacted, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
-import { interpreter } from "./Bindings.ts";
 import * as Access from "./Door.ts";
+import { interpreter } from "./InstalledBindings.ts";
 import { mismatch } from "./Pack.ts";
 import { remember, root } from "./programs/Root.ts";
 import { prepareWithInterpreter } from "./Script.ts";
