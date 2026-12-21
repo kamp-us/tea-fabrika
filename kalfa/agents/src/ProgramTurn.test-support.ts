@@ -35,6 +35,12 @@ const target = (valid: boolean) =>
     needs: [],
   });
 
+export const client = (server: Parameters<Parameters<typeof makeTurns>[1]["transport"]>[0]) =>
+  McpTest.makeClient(server.registrations, {
+    name: server.name,
+    protocols: [McpProtocol.v2025_11_25],
+  }).pipe(Effect.orDie);
+
 export const until = (ready: () => boolean) =>
   Effect.gen(function* () {
     while (!ready()) yield* Effect.yieldNow;
@@ -130,12 +136,7 @@ export const fixture = Effect.fnUntraced(function* (
       }),
       transport: (server) =>
         Effect.gen(function* () {
-          clients.push(
-            yield* McpTest.makeClient(server.registrations, {
-              name: server.name,
-              protocols: [McpProtocol.v2025_11_25],
-            }).pipe(Effect.orDie),
-          );
+          clients.push(yield* client(server));
           return servers;
         }),
       send: (receipt, message) =>
