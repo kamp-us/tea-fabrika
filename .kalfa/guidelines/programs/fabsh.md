@@ -298,7 +298,8 @@ watch_request --request 42 as normal
 - With no enclosing binding, `normal` needs `@changes` in the project's
   [start file](https://github.com/kamp-us/tea-fabrika/issues/3725#issuecomment-7833320642). A project with only
   `@alternate` would need an explicit `with { changes: @alternate }` on that call. If a required project line is missing,
-  the checker refuses the script before any step starts. The root reuses a running process or, after a deliberate
+  or its program does not offer an operation the script's steps need, the checker refuses the script before any step
+  starts. The root reuses a running process or, after a deliberate
   stop, starts a fresh one from the current line with nobody behind it.
 - Fabsh derives requirements from scripts. A TypeScript program declares the operations it needs, and Effect checks
   its handlers against that list. A missing declaration cannot count as an empty list.
@@ -309,6 +310,8 @@ watch_request --request 42 as normal
   If a required project service has run out of restarts, [the steps wait](#when-a-launch-waits). Once the static
   and project checks pass, the flow initializes `@sandbox` without paid work. It verifies the listener's actual
   saved start and all requirements before any paid turn.
+- If a running script finds a role that can never be served (its process never held the name, is another program or is in
+  a room the sender may not use), it ends with `BindingRefused`. The log names the role and the cause.
 - Two valid edges can [form an uncapped loop](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7863821371)
   when different names resolve to the same processes. Check the combined edges and caps across flows by process id
   before paid work and again in the same action that saves a connection or commits a first use after replacement.
@@ -350,6 +353,8 @@ including `help` and `deps`, as well as the scripts it inspects.
   request uses [the same branch writer](https://github.com/kamp-us/tea-fabrika/issues/3512#issuecomment-7729177149).
   Each run keeps its own maximum age for review observations. `deps --program try_once` shows the same need
   through the same builder. An edge can pass the typed result to another step.
+  `deps` ends with `listed` and `help` with `described`. Either ends with `refused` and the reason: `invalid`,
+  `unknown` or `denied`.
   Each row is one path: the slots and steps from the inspected program down to the step that needs the role, the
   role its caller sees, what that step requires and the step that serves it, or that the caller must supply it.
 
