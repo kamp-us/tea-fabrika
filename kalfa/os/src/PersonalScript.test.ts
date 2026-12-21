@@ -254,6 +254,7 @@ it.effect.prop(
 function record(sent: unknown[]): NonNullable<Fabsh["remote"]> {
   return {
     posts: {
+      issuer: id(),
       sync: Effect.void,
       lookup: () => Effect.die("post"),
       open: () => Effect.fail(new SendFailed({ reason: "unavailable" })),
