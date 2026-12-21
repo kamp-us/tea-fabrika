@@ -20,6 +20,8 @@ type Spec = {
   args: typeof Launch.Type;
 };
 interface Plan extends Child {
+  readonly actors: ScriptFile["actors"];
+  readonly source: string;
   readonly program: ReturnType<typeof runner>;
   readonly children: readonly Child[];
   readonly programs: readonly Program.Any[];
@@ -162,6 +164,8 @@ const prepare = Effect.fn("os.script.prepare")(function* (
     const program = runner(registration, contract, children, validate);
     versions.set(program, version);
     const plan = {
+      actors: contract.actors,
+      source: file.source,
       program,
       programs: [...versions.keys()],
       versions,

@@ -2,16 +2,20 @@ import { check, read, type Reading, type Selected } from "@kalfa/fabsh";
 import { Directory, RoomId } from "@kalfa/kernel";
 import { EntryId } from "@kalfa/ledger";
 import { Process, type Program } from "@kalfa/program";
+import { ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Option, Result, Schema } from "effect";
 
 import { native } from "./build-pack.ts";
 import { installed, type mount, type PackRefused } from "./Pack.ts";
+import type { Script as Scripts } from "./Script.ts";
 import { type TreeChange } from "./TreeLedger.ts";
 import { ProgramVersion } from "./version.ts";
 
 type Direct = Parameters<typeof native>[2] & { readonly room: string };
 type Script = Omit<Direct, "load"> & { readonly reading: Reading };
+type Plan = Effect.Success<ReturnType<typeof Scripts.prepare>>;
 type Entry = Selected & {
+  readonly plan?: Plan;
   readonly program: Program.Any;
   readonly version: ProgramVersion;
   readonly source: { room: string; registration: string };
@@ -20,12 +24,13 @@ export const prepareStartup = Effect.fn("os.startup.prepare")(function* (options
   readonly changes: ReadonlyArray<typeof TreeChange.cases.added.Type>;
   readonly direct: readonly Direct[];
   readonly packs: readonly ReturnType<typeof mount>[];
-  readonly script?: (script: Script) => Effect.Effect<unknown, PackRefused>;
+  readonly script?: (script: Script) => Effect.Effect<Plan, PackRefused>;
   readonly restart: Program.SuperviseOptions<never>["restart"];
 }) {
   const tree = new Directory();
   const entries = new Map<string, Entry>();
   const versions = new Map<Program.Any, string>();
+  const natives = new Map<Program.Any, () => Program.Any>();
   const packs = options.packs.map(installed);
   const changes = [...options.changes, ...options.packs.flatMap((p) => p.changes)];
   for (const change of changes) yield* Effect.fromResult(tree.apply(change));
@@ -50,12 +55,25 @@ export const prepareStartup = Effect.fn("os.startup.prepare")(function* (options
         if (checked.load) return yield* checked.load;
         if (!options.script) return;
         const file = { path, version, room, reading: checked.detail.reading };
-        const bound = yield* native(path, entry.name, {
-          path,
+        const plan = yield* options.script(file);
+        if (
+          plan.registration !== path ||
+          plan.version !== version ||
+          plan.source !== file.reading.source ||
+          plan.declaration.name !== entry.name ||
+          plan.versions.get(plan.program) !== version ||
+          !(yield* ProcessLedger.prepared(plan.program, path, plan.declaration, undefined))
+        )
+          return;
+        for (const [program, id] of plan.versions) versions.set(program, id);
+        entries.set(path, {
+          program: plan.program,
           version,
-          load: options.script(file),
+          plan,
+          declaration: plan.declaration,
+          source: { room, registration: path },
         });
-        if (bound.load) return yield* bound.load;
+        return;
       } else if (
         !path.startsWith("/packs/") &&
         direct.length === 1 &&
@@ -67,14 +85,22 @@ export const prepareStartup = Effect.fn("os.startup.prepare")(function* (options
     });
     const loaded = Option.getOrUndefined(yield* Effect.option(load));
     if (!loaded || loaded.name !== path || loaded.version !== version) continue;
-    const program = loaded.supervise({ restart: options.restart });
-    versions.set(program, version);
+    const program = loaded.program;
+    natives.set(program, () => loaded.supervise({ restart: options.restart }));
     entries.set(path, {
       program,
       version,
       declaration: loaded.declaration,
       source: { room, registration: path },
     });
+  }
+  // A script starts the exact child it prepared. Register each executable only once.
+  for (const [path, entry] of entries) {
+    const supervise = natives.get(entry.program);
+    if (!supervise || versions.has(entry.program)) continue;
+    const program = supervise();
+    versions.set(program, entry.version);
+    entries.set(path, { ...entry, program });
   }
   return { entries, versions, programs: Array.from(versions.keys()), tree };
 });
@@ -162,6 +188,7 @@ export function review(file: File, { tree, entries }: Installation) {
       const wire = Schema.encodeUnknownResult(Schema.toCodecJson(Schema.Struct(args)))(start.args);
       const roles = new Map(start.bindings.map((b) => [b.role, b.actor]));
       const required = new Set(found.declaration.needs.map((n) => n.contract.role));
+      if (found.plan) for (const role of found.plan.actors.keys()) required.add(role);
       const needs = [...required].map((role) => ({ role, name: roles.get(role) ?? role }));
       if (
         !Schema.is(Process.Name)(alias) ||

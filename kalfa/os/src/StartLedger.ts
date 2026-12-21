@@ -121,7 +121,7 @@ export function evidence(tx: Transaction, host: Host, c: Choice, position: numbe
     original.room !== c.room ||
     original.version !== c.version ||
     original.place !== host.computer.place ||
-    !Equal.equals(original.args, c.args)
+    !Equal.equals(original.args, c.launch ?? c.args)
   )
     throw history();
   if (!answer) return "starting";

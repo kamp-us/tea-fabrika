@@ -1,8 +1,8 @@
 import { ProjectId } from "@kalfa/identity";
-import { child, EntryId, EntryName, RemoteLedger, type Transaction } from "@kalfa/ledger";
+import { child, EntryId, EntryName, type Transaction } from "@kalfa/ledger";
 import { Process, type Program } from "@kalfa/program";
-import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
-import { Context, Effect, Equal, Layer, Result, Schema, Scope, Semaphore } from "effect";
+import { ProcessLedger } from "@kalfa/program/ledger";
+import { Context, Effect, Equal, Result, Schema, Semaphore } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import {
@@ -100,8 +100,13 @@ function recover(tx: Transaction, host: Host) {
 // A service key used by two invocations must not confer the other invocation's grants.
 function capabilities(host: Host) {
   let context = Context.empty();
+  const keys = new Set<string>();
   for (const { declaration } of host.installation.entries.values()) {
-    for (const { service, contract } of declaration.needs) {
+    for (const { service } of declaration.needs) {
+      if (keys.has(service.key)) continue;
+      keys.add(service.key);
+      const contract = host.contracts.get(service.key);
+      if (!contract) continue;
       const call = Effect.fnUntraced(function* (input: unknown) {
         const id = yield* ProcessLedger.Recipient;
         const provider = yield* transaction(host.ledger, (tx) => {
@@ -114,13 +119,17 @@ function capabilities(host: Host) {
             (c) =>
               id !== undefined &&
               registration(tx, c.name).holder?.id === id &&
-              host.installation.entries.get(c.program)?.declaration === declaration &&
               (!("id" in c) || c.id === id),
           );
           if (!current || !allowed(tx, host, current)) throw fail("invalid")();
-          return host.supply(current, contract);
+          const need = host.installation.entries
+            .get(current.program)
+            ?.declaration.needs.find((n) => n.service.key === service.key);
+          if (!need) throw fail("invalid")();
+          const supplied = host.supply(current, need.contract);
+          if (supplied?.contract !== need.contract) throw fail("invalid")();
+          return supplied;
         }).pipe(Effect.orDie);
-        if (provider?.contract !== contract) return yield* Effect.die(fail("invalid")());
         return yield* provider.call(input);
       });
       context = Context.add(context, service, { contract, call });
@@ -165,14 +174,57 @@ function choose(
     visiting.add(name);
     const { needs, ...fields } = def;
     const bindings = [];
+    let first: Choice | undefined;
+    let waiting: Missing | undefined;
+    const plan = host.installation.entries.get(def.program)?.plan;
+    const borrowed = [];
     for (const need of needs) {
       const provider = resolve(need.name);
-      if (!("id" in provider)) return provider;
-      if (status(tx, provider) !== "running") return { _tag: "pending", name: need.name };
+      if ("_tag" in provider) {
+        if (provider._tag === "refused") return provider;
+        waiting ??= provider;
+        continue;
+      }
+      // The first dispatch may be a grandchild of this provider.
+      const target = "dispatch" in provider ? definitions.get(need.name)! : provider;
+      const actor = plan?.actors.get(need.role);
+      if (
+        actor &&
+        (actor.registration !== target.program ||
+          actor.room !== target.room ||
+          actor.version !== target.version)
+      )
+        return refused(name, "Incompatible borrowed service.");
+      if ("dispatch" in provider) {
+        first ??= provider.dispatch;
+        continue;
+      }
+      if (status(tx, provider) !== "running") waiting ??= { _tag: "pending", name: need.name };
       bindings.push({ ...need, id: provider.id });
+      if (actor)
+        borrowed.push({
+          ...need,
+          id: provider.id,
+          room: provider.room,
+          computer: host.computer.place,
+        });
     }
     visiting.delete(name);
+    if (waiting) return waiting;
+    if (first) return { dispatch: first };
+    let launch;
+    if (plan) {
+      const args = Schema.decodeUnknownResult(
+        Schema.toCodecJson(Schema.Struct(plan.declaration.args)),
+        strict,
+      )(def.args ?? {});
+      if (Result.isFailure(args)) return refused(name, "Invalid script arguments.");
+      const spec = plan.spec(name, def.room, args.success, borrowed);
+      if (Result.isFailure(spec)) return refused(name, "Invalid script arguments.");
+      launch = spec.success.args;
+    }
     const choice = {
+      ...(launch ? { launch } : {}),
       ...fields,
       activation: file.request,
       deploy: file.deploy,
@@ -213,31 +265,24 @@ export const openStartup = Effect.gen(function* () {
     for (const { choice } of saved.pending.values())
       if (!allowed(tx, host, choice)) throw fail("invalid")();
   });
-  const provided = yield* Layer.build(
-    Layer.merge(JournalLedger.layer(), SupervisorLedger.layer).pipe(
-      Layer.provide(Layer.succeed(RemoteLedger, ledger)),
-    ),
-  );
-  const services = Context.merge(
-    Context.add(provided, Scope.Scope, yield* Effect.scope),
-    capabilities(host),
-  );
-  const registry = yield* ProcessLedger.recoverOn(ledger, {
-    programs: installation.programs,
-    versions: installation.versions,
-    place: computer.place,
-    root,
-  }).pipe(
-    Effect.provideContext(services),
-    Effect.mapError(history),
-    Effect.catchDefect((cause) => Effect.fail(history(cause))),
-  );
+  const registry = yield* host
+    .registry({
+      runner: ledger,
+      programs: installation.programs,
+      versions: installation.versions,
+      services: capabilities(host),
+    })
+    .pipe(
+      Effect.mapError(history),
+      Effect.catchDefect((cause) => Effect.fail(history(cause))),
+    );
   const caller = { name: "root", pid: Process.Pid.make(SecureRandom.uuidV4Unsafe()) };
   const launch = Effect.fnUntraced(function* (choice: Choice) {
     const { name, program, room, version, request } = choice;
     const entry = installation.entries.get(program)!;
-    const args =
-      choice.args === undefined
+    const args = choice.launch
+      ? { args: choice.launch }
+      : choice.args === undefined
         ? {}
         : {
             args: yield* Schema.decodeUnknownEffect(

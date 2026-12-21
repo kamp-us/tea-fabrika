@@ -31,7 +31,9 @@ export const Launch = Schema.Struct({
       read: Schema.Json,
     }),
   ),
-  borrowed: Schema.Array(To),
+  borrowed: Schema.Array(
+    Schema.Struct({ ...To.fields, role: Schema.optionalKey(Schema.NonEmptyString) }),
+  ),
 });
 const Saved = Schema.Struct({
   children: Schema.Array(To),
@@ -105,7 +107,9 @@ export const borrowedMatch = Effect.fnUntraced(function* (
   const host = yield* ScriptHost;
   const service = yield* Process;
   for (const [name, actor] of checked.actors) {
-    const target = launch.borrowed.find((to) => to.name === name && to.room === actor.room);
+    const target = launch.borrowed.find(
+      (to) => (to.role ?? to.name) === name && to.room === actor.room,
+    );
     if (!target) return false;
     const selected = yield* host.ledger
       .transaction((tx) => ProcessLedger.registration(tx, target.name, target.id))

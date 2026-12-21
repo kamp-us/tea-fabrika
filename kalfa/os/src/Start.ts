@@ -2,8 +2,10 @@ import * as Hidden from "@kalfa/diagnostics/Hidden";
 import { ProjectId } from "@kalfa/identity";
 import { EntryId, type Ledger, type Transaction } from "@kalfa/ledger";
 import { Process, type Program } from "@kalfa/program";
-import { Context, Redacted, Schema } from "effect";
+import type { ProcessLedger } from "@kalfa/program/ledger";
+import { Context, type Effect, Redacted, Schema, type Scope } from "effect";
 
+import { Launch } from "./ScriptRunner.ts";
 import { Definition, type Installation } from "./StartFile.ts";
 
 export class StartupFailed extends Schema.TaggedError<StartupFailed>()("StartupFailed", {
@@ -17,6 +19,7 @@ const { needs: _, ...fields } = Definition.fields;
 export const Choice = Schema.Struct({
   ...fields,
   activation: EntryId,
+  launch: Schema.optionalKey(Launch),
   deploy: Schema.NonEmptyString,
   request: EntryId,
   bindings: Schema.Array(
@@ -39,6 +42,7 @@ export const Decision = Schema.TaggedUnion({
   ended: { id: Process.Id },
 });
 export type Decision = typeof Decision.Type;
+type Registry = Effect.Success<ReturnType<typeof ProcessLedger.recoverOn<readonly Program.Any[]>>>;
 type Reads = Pick<Transaction, "read" | "head" | "get">;
 export class StartupHost extends Context.Service<
   StartupHost,
@@ -51,6 +55,15 @@ export class StartupHost extends Context.Service<
     readonly root: typeof Process.Id.Type;
     readonly ledger: Ledger["Service"];
     readonly installation: Installation;
+    /** Add startup to the project host's one recovery, with its other programs and services. */
+    readonly registry: (input: {
+      readonly runner: Ledger["Service"];
+      readonly programs: readonly Program.Any[];
+      readonly versions: ReadonlyMap<Program.Any, string>;
+      readonly services: Context.Context<never>;
+    }) => Effect.Effect<Registry, unknown, Scope.Scope>;
+    /** The original operation object is shared by declarations using the same service key. */
+    readonly contracts: ReadonlyMap<string, Program.Operation>;
     readonly available: (tx: Reads) => boolean;
     readonly authorize: (tx: Reads, request: EntryId) => boolean;
     readonly grants: (
