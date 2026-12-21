@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Why wait on Ada’s pull request?</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #faf9f6;
+        color: #202e2a;
+        font:
+          17px/1.5 system-ui,
+          sans-serif;
+      }
+      main {
+        max-width: 760px;
+        padding: clamp(24px, 7vh, 84px) 22px 32px;
+        margin: auto;
+      }
+      h1 {
+        max-width: 19em;
+        font-weight: 650;
+        font-size: clamp(1.7rem, 5.5vw, 2.5rem);
+        letter-spacing: -0.037em;
+        line-height: 1.16;
+        margin: 0 0 14px;
+      }
+      p {
+        margin: 0;
+        max-width: 62ch;
+      }
+      .scene {
+        margin: 32px 0 24px;
+        border-top: 1px solid #cccfc8;
+        border-bottom: 1px solid #cccfc8;
+        padding: 22px 0;
+      }
+      .path {
+        display: grid;
+        grid-template-columns: auto 1fr auto;
+        align-items: center;
+        gap: 14px;
+      }
+      .end {
+        display: grid;
+        gap: 4px;
+        justify-items: center;
+        font-weight: 600;
+        font-size: 15px;
+      }
+      .end svg {
+        width: 42px;
+        height: 42px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.65;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      .line {
+        position: relative;
+        height: 44px;
+      }
+      .line::before {
+        content: "";
+        position: absolute;
+        top: 50%;
+        width: 100%;
+        height: 1px;
+        background: #929d96;
+      }
+      .line::after {
+        content: "";
+        position: absolute;
+        right: 0;
+        top: calc(50% - 4px);
+        width: 8px;
+        height: 8px;
+        border-top: 1.5px solid #64726b;
+        border-right: 1.5px solid #64726b;
+        transform: rotate(45deg);
+      }
+      .message {
+        position: absolute;
+        top: 50%;
+        left: 41%;
+        transform: translate(-50%, -50%);
+        background: #ffedbf;
+        color: #644409;
+        border: 1px solid #d9b665;
+        padding: 7px 12px;
+        font-size: 15px;
+        font-weight: 600;
+        border-radius: 7px;
+        white-space: nowrap;
+        display: flex;
+        align-items: center;
+        gap: 7px;
+      }
+      .message svg {
+        width: 18px;
+        height: 15px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.5;
+      }
+      .arrived .message {
+        left: 100%;
+        transform: translate(-104%, -50%);
+        background: #e7e9e3;
+        border-color: #c1c8c0;
+        color: #404e47;
+      }
+      .caption {
+        color: #59645e;
+        font-size: 14px;
+        text-align: center;
+        margin: 8px auto 20px;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 16px;
+        text-align: left;
+      }
+      td,
+      th {
+        padding: 12px 5px;
+        vertical-align: middle;
+        line-height: 1.35;
+      }
+      thead th {
+        color: #586760;
+        font-weight: 500;
+        font-size: 14px;
+      }
+      tbody th {
+        font-weight: 600;
+      }
+      tbody tr {
+        border-top: 1px solid #e1e1db;
+      }
+      td:last-child {
+        font-weight: 600;
+      }
+      .wait {
+        color: #855315;
+      }
+      .go {
+        color: #14614e;
+      }
+      .arrived .wait,
+      .arrived #state {
+        color: #883237;
+      }
+      button {
+        font:
+          600 16px/1.3 system-ui,
+          sans-serif;
+        border: 0;
+        border-radius: 9px;
+        background: #194e40;
+        color: white;
+        padding: 14px 20px;
+        cursor: pointer;
+        margin-top: 20px;
+      }
+      button:focus-visible {
+        outline: 3px solid #9b691f;
+        outline-offset: 4px;
+      }
+      footer {
+        margin-top: 36px;
+        font-size: 13px;
+        color: #56645d;
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        .arrived .message {
+          transition:
+            left 0.45s ease-in-out,
+            transform 0.45s ease-in-out;
+        }
+      }
+      @media (max-width: 510px) {
+        main {
+          padding: 24px 16px;
+        }
+        body {
+          font-size: 16px;
+        }
+        .path {
+          gap: 7px;
+        }
+        .end {
+          font-size: 13px;
+        }
+        .end svg {
+          width: 32px;
+          height: 32px;
+        }
+        .message {
+          padding: 6px;
+          font-size: 13px;
+          gap: 4px;
+          left: 47%;
+        }
+        .message svg {
+          display: none;
+        }
+        td,
+        th {
+          padding: 11px 3px;
+        }
+        table {
+          font-size: 15px;
+        }
+        thead th {
+          font-size: 13px;
+        }
+        .scene {
+          margin: 22px 0 18px;
+          padding: 16px 0 8px;
+        }
+        .caption {
+          margin: 12px auto;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Why can Noor merge while Ada waits?</h1>
+      <p>
+        Ada asked the bot to close her pull request. While that message travels, our new merge
+        program takes over.
+      </p>
+      <div id="scene" class="scene">
+        <div class="path" aria-hidden="true">
+          <div class="end">
+            <svg viewBox="0 0 40 40">
+              <rect x="4" y="11" width="32" height="24" rx="7" />
+              <path d="M20 11V6 M13 27h14" />
+              <circle cx="20" cy="4" r="2" />
+              <circle cx="13" cy="20" r="2" />
+              <circle cx="27" cy="20" r="2" />
+            </svg>
+            GitHub bot
+          </div>
+          <div class="line">
+            <div class="message">
+              <svg viewBox="0 0 20 16">
+                <rect x="1" y="1" width="18" height="14" rx="2" />
+                <path d="m1 2 9 7 9-7" /></svg
+              >Close PR 7
+            </div>
+          </div>
+          <div class="end">
+            <svg viewBox="0 0 40 40">
+              <rect x="3" y="6" width="34" height="28" rx="4" />
+              <path d="M3 14h34 M8 10h1 M13 10h1 M10 21h8 M10 27h18" />
+            </svg>
+            GitHub
+          </div>
+        </div>
+        <div aria-live="polite" aria-atomic="true">
+          <p class="caption" id="travel">The close is still on its way.</p>
+          <table>
+            <thead>
+              <tr>
+                <th>Pull request</th>
+                <th>GitHub says</th>
+                <th>Our program</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Ada · 7</th>
+                <td id="state">Open</td>
+                <td class="wait" id="choice">Waits</td>
+              </tr>
+              <tr>
+                <th scope="row">Noor · 8</th>
+                <td>Open</td>
+                <td class="go">Can merge</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <p id="why" aria-live="polite">
+        GitHub shows both as open. Our program knows to wait on Ada’s because the bot saved
+        <strong>“Close PR 7”</strong> before it sent the message.
+      </p>
+      <button id="advance" type="button">Let the message reach GitHub →</button>
+      <footer>
+        Simulation only. Both pull requests passed their checks. The bot is the name GitHub shows
+        when our software acts, <strong>fabrikalfa[bot]</strong>.
+      </footer>
+    </main>
+    <script>
+      const byId = (id) => document.getElementById(id);
+      const before = byId("why").innerHTML;
+      const advance = byId("advance");
+      const firstLabel = advance.textContent;
+      advance.onclick = () => {
+        const arrived = byId("scene").classList.toggle("arrived");
+        byId("travel").textContent = arrived
+          ? "GitHub received the close."
+          : "The close is still on its way.";
+        byId("state").textContent = arrived ? "Closed" : "Open";
+        byId("choice").textContent = arrived ? "Stops" : "Waits";
+        byId("why").innerHTML = arrived
+          ? "Ada’s pull request just closed. If we’d trusted “open” alone, we could have tried to merge the very change she wanted to stop."
+          : before;
+        advance.textContent = arrived ? "See it again" : firstLabel;
+      };
+    </script>
+  </body>
+</html>
