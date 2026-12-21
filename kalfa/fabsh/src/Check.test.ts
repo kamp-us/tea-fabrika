@@ -349,3 +349,35 @@ it.prop(
   },
   checks,
 );
+
+it.prop(
+  "L9 checks file starts against the whole original submission",
+  { note, gap, break: from("\n", "\r\n"), damage: from("quote", "escape", "later row") },
+  ({ note, gap, break: lineBreak, damage }) => {
+    const selected = choices([declare("write", { notes: Schema.String })]);
+    const handle = { path: "/public/notes.fab", revision: "latest" };
+    const prefix = `// 🌿${lineBreak}write${gap}--notes${gap}`;
+    const good = prefix + quote(note);
+    const bad =
+      damage === "quote"
+        ? prefix + quote(note).slice(0, -1)
+        : damage === "escape"
+          ? prefix + '"\\q"'
+          : good + lineBreak + "from . use";
+    const failed = read(bad, "script", handle);
+    const content = failed.nodes[0];
+    if (content?._tag !== "start") throw new Error("Expected the file start in the reading");
+    const firstFault = failed.faults[0];
+    expect(firstFault?.range.source).toEqual(handle);
+    expect(refusal(checkStart(content, selected))).toEqual(firstFault);
+
+    const submitted = read(good, "script", handle).nodes[0];
+    if (submitted?._tag !== "start") throw new Error("Expected the submitted start");
+    const argument = submitted.args[0];
+    if (argument === undefined) throw new Error("Expected the submitted argument");
+    expect(refusal(checkStart({ ...submitted }, selected))).toBeDefined();
+    Reflect.set(argument.value, "text", "changed after reading");
+    expect(success(checkStart(submitted, selected)).args).toEqual({ notes: note });
+  },
+  checks,
+);

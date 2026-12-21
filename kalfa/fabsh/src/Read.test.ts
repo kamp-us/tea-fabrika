@@ -244,3 +244,64 @@ it.prop(
   },
   checks,
 );
+
+it.prop(
+  "L9 carries the expected form from a token through its following gap",
+  { gap, room: from(".", "../work", "/public/v.2", "~/bin"), entry: from(...entries) },
+  ({ gap, room, entry }) => {
+    const cases = [
+      { prefix: "land --ticket", expected: { expected: "value" }, value: "7" },
+      { prefix: `from ${room} use`, expected: { expected: "import", room }, value: "land" },
+    ];
+    for (const { prefix, expected, value } of cases) {
+      const draft = prefix + gap;
+      for (let position = prefix.length + 1; position <= draft.length; position++) {
+        expect(hint(draft, entry, position)).toMatchObject({
+          ...expected,
+          range: { start: position, end: position },
+        });
+        expect(hint(draft + value, entry, position)).toMatchObject({
+          ...expected,
+          range: {
+            start: position,
+            end: position === draft.length ? position + value.length : position,
+          },
+        });
+      }
+    }
+  },
+  checks,
+);
+
+it.prop(
+  "L3 reads control names as declared inputs and outputs in either order",
+  {
+    control: from("ps", "pause", "resume", "summon", "stop", "kill", "exit"),
+    ordinary: identifier,
+    path: from(".", "..", "./work", "/public/v.2", "~/bin"),
+    gap,
+    break: from("\n", "\r\n"),
+  },
+  ({ control, ordinary, path, gap, break: lineBreak }) => {
+    for (const names of [
+      [control, ordinary],
+      [ordinary, control],
+    ]) {
+      for (const kind of ["inputs", "outputs"] as const) {
+        const item = (name: string) => (kind === "inputs" ? `${name} step.${name}` : `${name} {}`);
+        const source = [
+          `${kind} ${names.map(item).join(lineBreak + gap)}`,
+          `from ${path} use join`,
+        ].join(lineBreak);
+        expect(read(source, "script")).toMatchObject({
+          faults: [],
+          nodes: [
+            { _tag: kind, items: names.map((name) => ({ name: { text: name } })) },
+            { _tag: "imports", room: { text: path } },
+          ],
+        });
+      }
+    }
+  },
+  checks,
+);
