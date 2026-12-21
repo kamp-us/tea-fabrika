@@ -1,13 +1,12 @@
 // C1 to C8: the change request writer. The rules run through `step` on recording ports, so every publish and event is seen. C1 and C2's
 // second law run the real program, bound as its host binds it, on one memory journal.
-import { readFileSync } from "node:fs";
-
 import { expect, it } from "@effect/vitest";
 import { Journal, Program, Tool } from "@kalfa/program";
 import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, Context, Effect, Layer, Result, Schema, Stream } from "effect";
 
 import * as writer from "./changerequest.fab.ts";
+import file from "./changerequest.fab.ts?raw";
 import {
   args,
   BASE,
@@ -89,7 +88,6 @@ it.effect(
   "C1 scenario: the pack file imports only `@kalfa/program`; the declaration has the args, inputs, events, outputs and one need the plan names, no caller may send `@published`, and the pack exports it; a missing or wrong host fails `service` before any publish",
   () =>
     Effect.gen(function* () {
-      const file = readFileSync(new URL("./changerequest.fab.ts", import.meta.url), "utf8");
       const imported = [...file.matchAll(/(?:\bfrom|\bimport)\s*\(?\s*"([^"]+)"/gu)];
       expect(imported.map(([, name]) => name)).toEqual(["@kalfa/program"]);
 
