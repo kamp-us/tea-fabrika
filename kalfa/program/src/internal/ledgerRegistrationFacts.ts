@@ -26,6 +26,7 @@ export const factsIn = (
   let first: number | undefined;
   let claimed = 0;
   let exhausted = false;
+  let retryAt: number | undefined;
   for (const entry of entries) {
     const fact = Option.getOrUndefined(facts.decode(entry.body));
     if (
@@ -46,8 +47,13 @@ export const factsIn = (
         starts.push({ start: fact, position: entry.position, revision: entry.revision });
         if (fact.id === known) original = fact;
         first = undefined;
+        retryAt = undefined;
         claimed = entry.position;
         exhausted = false;
+        break;
+      case "owed":
+        retryAt = entry.position;
+        read.push(fact);
         break;
       case "ended":
         if (fact.pid === life.started?.pid) exhausted = true;
@@ -95,6 +101,7 @@ export const factsIn = (
     first,
     claimed,
     exhausted,
+    retryAt,
   });
 };
 

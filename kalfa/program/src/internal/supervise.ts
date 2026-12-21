@@ -129,7 +129,8 @@ export const runSupervised = (
                 link: hooks.link,
                 // An opaque schedule cannot transfer a spent retry to another policy.
                 // Once a body has settled, the next body gets a fresh budget as usual.
-                requiredPolicy: () => (restarts > 0 && watch.started === 0 ? policy : undefined),
+                requiredPolicy: () =>
+                  (restarts > 0 || hooks.spentRetry) && watch.started === 0 ? policy : undefined,
                 replace: (next) => {
                   replacement = next;
                 },

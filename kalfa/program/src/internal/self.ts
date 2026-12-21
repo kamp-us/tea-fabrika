@@ -45,6 +45,7 @@ export interface Hooks {
   readonly begin: (pid: Pid) => Effect.Effect<void>;
   /** A life booted, its init or its step run again included, and takes its first message next. */
   readonly resume?: ((revision: number) => void) | undefined;
+  readonly spentRetry?: boolean;
   readonly feed?: (feed: Feed) => void;
   readonly stopping?: () => boolean;
   readonly ready: (pid: Pid) => Effect.Effect<void>;

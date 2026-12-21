@@ -1,5 +1,5 @@
 import { isLoggedStore, logLedger } from "@demlik/tea";
-import { type Context, Effect, Equal, Exit, Schema } from "effect";
+import { type Context, Effect, Equal, Exit, Schema, SchemaAST } from "effect";
 
 import type { Opened } from "../Journal.ts";
 import { addressed, forReader } from "./addressed.ts";
@@ -54,10 +54,49 @@ export interface Change {
   readonly decide: (check: Check) => Effect.Effect<"selected" | "refused" | "park">;
 }
 
-// Rebuilt schema wrappers differ. Their trees retain the final marker, executable
-// filters and transformations that a wire or value description alone can lose.
+// Effect gives built-in filters a stable id and parameters. Their closures are
+// fresh on every load. Keep executable identity for opaque filters and codecs.
+const checkOf = (check: SchemaAST.Check<unknown>): unknown => {
+  if ("checks" in check) return check.checks.map(checkOf);
+  const representation = check.annotations?.representation;
+  return representation?.id.startsWith("effect/schema/")
+    ? { representation, aborted: check.aborted }
+    : check;
+};
+
+const contractOf = (ast: SchemaAST.AST): unknown => {
+  const node = {
+    ...ast,
+    checks: ast.checks?.map(checkOf),
+    encodingChecks: "encodingChecks" in ast ? ast.encodingChecks?.map(checkOf) : undefined,
+    encoding: ast.encoding?.map(({ to, transformation }) => ({
+      to: contractOf(to),
+      transformation,
+    })),
+  };
+  if (SchemaAST.isObjects(ast))
+    return {
+      ...node,
+      propertySignatures: ast.propertySignatures.map(({ name, type }) => ({
+        name,
+        type: contractOf(type),
+      })),
+      indexSignatures: ast.indexSignatures.map(({ parameter, type }) => ({
+        parameter: contractOf(parameter),
+        type: contractOf(type),
+      })),
+    };
+  if (SchemaAST.isArrays(ast))
+    return { ...node, elements: ast.elements.map(contractOf), rest: ast.rest.map(contractOf) };
+  if (SchemaAST.isUnion(ast)) return { ...node, types: ast.types.map(contractOf) };
+  if (SchemaAST.isDeclaration(ast))
+    return { ...node, typeParameters: ast.typeParameters.map(contractOf) };
+  if (SchemaAST.isTemplateLiteral(ast)) return { ...node, parts: ast.parts.map(contractOf) };
+  return node;
+};
+
 const eventsOf = (fields: Fields) =>
-  Object.fromEntries(Object.entries(fields).map(([key, field]) => [key, field.ast]));
+  Object.fromEntries(Object.entries(fields).map(([key, field]) => [key, contractOf(field.ast)]));
 
 const fits = Effect.fnUntraced(function* (
   a: Parts,

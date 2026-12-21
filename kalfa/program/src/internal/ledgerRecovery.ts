@@ -17,6 +17,16 @@ const requestOf = Schema.decodeUnknownSync(
   Schema.fromJsonString(Schema.Tuple([Schema.String, Schema.String])),
 );
 
+// A new open and its started fact do not settle a handler. Look for a step
+// that succeeded or returned a typed error after the latest restart.
+const answered = Schema.is(
+  Schema.Struct({
+    record: Schema.TaggedStruct("message", {
+      msg: Schema.Struct({ _tag: Schema.Literals(["step_ok", "step_err"]) }),
+    }),
+  }),
+);
+
 interface Closing {
   readonly start: Starting;
   readonly pending: boolean;
@@ -66,7 +76,7 @@ export const recoverable = Effect.fnUntraced(function* (
   const owners = new Map<Id, Starting>();
   const release: Closing[] = [];
   const closing = new Map<string, Closing>();
-  for (const { holder: start, life, answers, first, exhausted, selections } of histories) {
+  for (const { holder: start, life, answers, first, exhausted, selections, retryAt } of histories) {
     if (start === undefined) {
       if (life.started !== undefined) return yield* invalid("missing registration");
       continue;
@@ -117,7 +127,20 @@ export const recoverable = Effect.fnUntraced(function* (
       Effect.provideContext(installation?.providers?.get(program) ?? Context.empty()),
     );
     const selected = [...selections.values()].some(({ fact }) => fact.id === start.id);
-    saved.push({ start, program, owner, args, first, held, selected });
+    const spentRetry =
+      start.role === "root" &&
+      retryAt !== undefined &&
+      !held &&
+      Option.isNone(
+        yield* ledger
+          .read("journal/" + start.journal, Revision.make(0), { types: ["message"] })
+          .pipe(
+            Stream.filter((entry) => entry.position > retryAt && answered(entry.body)),
+            Stream.runHead,
+            unavailable,
+          ),
+      );
+    saved.push({ start, program, owner, args, first, held, selected, spentRetry });
   }
   // Mirror a live stop. A flow closes before its children and waits for each subtree
   // in reverse sibling order. A durable close before readiness ends that request too.

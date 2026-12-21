@@ -199,6 +199,7 @@ export interface Saved {
   readonly first: number | undefined;
   readonly held: boolean;
   readonly selected?: boolean;
+  readonly spentRetry?: boolean;
 }
 
 /** The memory place: the table of names, and what each call answers. */
@@ -659,6 +660,7 @@ export const makeRegistry = (
 
         const hooks: Hooks = {
           name: child.name,
+          spentRetry: saved?.registration.spentRetry === true,
           feed: (feed) => {
             entry.feed = feed;
           },
