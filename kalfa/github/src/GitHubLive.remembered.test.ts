@@ -403,9 +403,10 @@ it.effect.prop(
 );
 
 // R3. Plants: compare the full spellings (the saved branch's rule: GitHub's strong 304 after a weak 200 is refused, and so is
-// the weak 304 after a strong 200); ignore the 304's tag (the other-tag rows pair).
+// the weak 304 after a strong 200); ignore the 304's tag (the other-tag rows pair); keep the stored spelling after a paired 304
+// that spells the tag another way (the third read sends the old spelling).
 it.effect.prop(
-  "R3 a 304 pairs under the weak comparison only: either side may be weak, the opaque text must be equal",
+  "R3 a 304 pairs under the weak comparison only: either side may be weak, the opaque text must be equal, and a paired 304's own spelling is the tag the next read sends",
   { draw: draws },
   ({ draw }) =>
     Effect.gen(function* () {
@@ -430,14 +431,19 @@ it.effect.prop(
       ] as const) {
         const name = `${stored} then ${String(answered)}`;
         const run = yield* remembering(
-          Effect.all([read, Effect.exit(read)]),
+          Effect.all([read, Effect.exit(read), Effect.exit(read)]),
           scriptedReplies(
             saved(`stored:${draw.marker}`, stored),
             unchanged(answered === undefined ? {} : { etag: answered }),
+            unchanged(),
           ),
         );
 
-        expect(validators(run.seen), name).toEqual([undefined, stored]);
+        expect(validators(run.seen), name).toEqual([
+          undefined,
+          stored,
+          pairs ? (answered ?? stored) : stored,
+        ]);
 
         const [, second] = readValues(run);
 
