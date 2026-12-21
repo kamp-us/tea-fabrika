@@ -209,6 +209,7 @@ function decide(
   replay: boolean,
   shared: boolean,
   owned: boolean,
+  answer: boolean,
   check?: (tx: Transaction, program: string, version?: string) => boolean,
 ) {
   const { send, senders } = claim;
@@ -252,7 +253,7 @@ function decide(
   if (Result.isFailure(gate.check(to.room, "use"))) return refuse("denied");
   if (
     send.local.startsWith("timer:") ||
-    !ProcessLedger.acceptsInput(programs, holder.program, message)
+    !ProcessLedger.acceptsInput(programs, holder.program, message, answer)
   )
     return refuse("invalid");
   const inbox = InboxLedger.streamOf(to.name);
@@ -351,6 +352,7 @@ export function commands(
       replay = false,
       checked?: Request,
       owned = false,
+      hostAnswer = false,
     ): Effect.fn.Return<Outcome, SendFailed> {
       const {
         to: requested,
@@ -417,7 +419,18 @@ export function commands(
         : undefined;
       const attempt = Effect.gen(function* (): Effect.fn.Return<Attempt, SendFailed> {
         const answer = yield* transact<Attempt | Evidence>((tx, gate) =>
-          decide(tx, claim, message, programs, gate, replay, !!checked?.shared, owned, guard),
+          decide(
+            tx,
+            claim,
+            message,
+            programs,
+            gate,
+            replay,
+            !!checked?.shared,
+            owned,
+            hostAnswer,
+            guard,
+          ),
         );
         if (!("saved" in answer)) return answer;
         const { decision, ...first } = yield* verify(answer);
@@ -665,7 +678,58 @@ export function commands(
       return yield* failure("denied");
     return result;
   });
-  return { submit, send, sendFrom, find, lookup, step, scripts, fabsh: shell };
+  // A deferred use can wake without a Step. Recover the original receipt by
+  // registration and inbox entry, never by the current command caller or name.
+  const bind = Effect.fnUntraced(
+    function* (program: string, version: string, id: Program.DeliveryId, input: Schema.Json) {
+      const recipient = yield* ProcessLedger.Recipient;
+      if (!recipient) return yield* failure("denied");
+      const source = yield* ledger
+        .transaction((tx) => {
+          for (const row of Result.getOrThrow(rows(tx, stream))) {
+            const { to, decision, send } = readSaved(row.body);
+            if (
+              to.id !== recipient ||
+              !Decision.guards.accepted(decision) ||
+              decision.entry !== EntryId.make(id)
+            )
+              continue;
+            const live = current(tx, to);
+            if (!live || live.holder.program !== program || live.holder.version !== version) return;
+            const metadata = Option.getOrThrow(tx.get(decision.stream, decision.entry)).metadata;
+            return { route: { to: live.to, send }, metadata };
+          }
+        })
+        .pipe(Effect.mapError(unavailable));
+      if (!source) return yield* failure("denied");
+      const chain = yield* deliveryOf(
+        ledger,
+        source.route,
+        { id, metadata: source.metadata },
+        input,
+        computer,
+      ).pipe(Effect.mapError(unavailable));
+      const door = SendDoor.bound(project, home, chain);
+      const { to } = source.route;
+      yield* ledger
+        .transaction((tx) =>
+          Result.flatMap(authenticate(tx, door, computer, chain), (gate) =>
+            Result.mapError(gate.check(to.room, "use"), (cause) => failure("denied", cause)),
+          ),
+        )
+        .pipe(Effect.mapError(unavailable), Effect.flatMap(Effect.fromResult));
+      return {
+        recipient,
+        senders: chain,
+        answer: (token: string, message: Schema.Json) =>
+          execute(recipient, to, token, message, door, chain, false, undefined, false, true).pipe(
+            Effect.map((outcome) => outcome._tag === "accepted"),
+          ),
+      };
+    },
+    Effect.catchDefect((cause) => Effect.fail(unavailable(cause))),
+  );
+  return { submit, send, sendFrom, find, lookup, step, scripts, bind, fabsh: shell };
 }
 
 /** Verify the exact delivery, including its original sender stamp, before a step can start. */

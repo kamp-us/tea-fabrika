@@ -8,7 +8,7 @@
  * old one did. A request is kept under its own id with no expected revision: it chooses nothing. A seat is a choice, so it is appended with the
  * expected revision of the head CI read, and a conflict reads again, at most `ci.conflicts` times in a row. The host starts a build only after its seat is
  * kept. The layer owns one fiber that reads the host's changes and keeps each ending and each cancel of a running build. Beside the reader it catches
- * up: it lists what changed since the oldest running build was seated, starts each running build the host does not have, and keeps each ending it
+ * up: it reads each seat by id when possible. Otherwise it lists what changed since the oldest running build was seated, starts each running build the host does not have, and keeps each ending it
  * missed. If the changes stream or catch-up fails, it runs the whole pass again on a capped, jittered wait.
  *
  * A watch and the endings ride one stream of folds made fresh for each reader: the fold now, then the Ledger's `wait` until the stream grows, a read of
@@ -31,6 +31,7 @@ import {
   DateTime,
   Deferred,
   Effect,
+  Equal,
   Layer,
   Match,
   Option,
@@ -63,7 +64,7 @@ import {
   BuildCanceled,
   CiRefused,
   CiUnavailable,
-  type HostError,
+  HostError,
   NoSuchCommit,
   NoSuchBuild,
   NothingCounts,
@@ -130,7 +131,7 @@ const standing: (build: Build) => Readonly<Record<string, string>> = Match.type<
 /** A seat on record: the work it asked of the host, and when the Ledger kept it. */
 interface Seat {
   readonly work: Start;
-  /** The Ledger's `arrivedAt` of the `Seated` entry: no ending of its build can carry an earlier time. */
+  /** The Ledger's seat time, a cutoff only for hosts that share its clock. */
   readonly at: number;
 }
 
@@ -333,13 +334,18 @@ export const layer = (
 
       const unavailableHost = (error: HostError) => new CiUnavailable({ reason: error });
 
-      const recoverStart = (work: Start) =>
+      const recoverStart = (
+        work: Start,
+        notification?: HostEnded | HostCanceled,
+      ): Effect.Effect<void, CiRefused | CiUnavailable | HostError> =>
         Effect.gen(function* () {
           const folded = yield* fold;
           const build = folded.slots.build(work.build);
 
           if (Option.exists(build, (each) => Predicate.isTagged(each, "Running"))) {
-            yield* start(work);
+            if (!host.lookup) return yield* start(work);
+            yield* reconcile(work, notification);
+            yield* rounds();
           }
         }).pipe(Effect.retry(retrySchedule), Effect.delay("1 second"));
 
@@ -564,6 +570,26 @@ export const layer = (
           return yield* write(fact);
         });
 
+      // Live notifications are hints. A contradictory or unreadable seat cannot authorize
+      // a new start. The retry reads the seat again independently of the stream.
+      function reconcile(
+        work: Start,
+        notification?: HostEnded | HostCanceled,
+      ): Effect.Effect<void, CiUnavailable | CiRefused> {
+        return Effect.gen(function* () {
+          const result = yield* host.lookup!(work).pipe(Effect.mapError(unavailableHost));
+          if (Option.isNone(result)) {
+            if (notification) return yield* unavailableHost(new HostError());
+            return yield* start(work).pipe(Effect.mapError(unavailableHost));
+          }
+          const change = result.value;
+          if (change.build !== work.build || (notification && !Equal.equals(change, notification)))
+            return yield* unavailableHost(new HostError());
+          if (isHostEnding(change)) yield* keep(change, keepEnding);
+        });
+      }
+      const retrySeat = (work: Start, notification?: HostEnded | HostCanceled) =>
+        recoverStart(work, notification).pipe(Effect.forkIn(scope), Effect.asVoid);
       const warnRound = (error: CiRefused | CiUnavailable) =>
         Effect.logWarning("ci: a seating round failed", error);
 
@@ -579,6 +605,12 @@ export const layer = (
             if (Option.isSome(from)) {
               yield* Effect.annotateCurrentSpan("kalfa.ci.since", DateTime.formatIso(from.value));
               yield* openRequestsAndReads;
+            }
+
+            if (host.lookup) {
+              for (const { work } of running)
+                yield* reconcile(work).pipe(Effect.catch(() => retrySeat(work)));
+              return yield* rounds(openReads).pipe(Effect.catch(warnRound));
             }
 
             const listed = Option.isSome(from)
@@ -613,13 +645,23 @@ export const layer = (
       });
 
       // Acknowledging an ending or cancel runs the seating rounds. A failed keep or round is a warning, and the reader goes on (C10).
-      const onChange = (change: HostBuild): Effect.Effect<void> =>
+      const onChange = (change: HostBuild) =>
         !isHostEnding(change)
           ? Effect.void
-          : keep(change, keepLiveEnding).pipe(
-              Effect.flatMap((kept) => (kept ? rounds() : Effect.void)),
-              Effect.catch(warnEnding),
-            );
+          : host.lookup
+            ? Effect.gen(function* () {
+                const folded = yield* fold;
+                const seat = runningSeats(folded).find(({ work }) => work.build === change.build);
+                if (seat)
+                  yield* reconcile(seat.work, change).pipe(
+                    Effect.andThen(rounds()),
+                    Effect.catch(() => retrySeat(seat.work, change)),
+                  );
+              })
+            : keep(change, keepLiveEnding).pipe(
+                Effect.flatMap((kept) => (kept ? rounds() : Effect.void)),
+                Effect.catch(warnEnding),
+              );
 
       // One pass: read the host's changes, and catch up beside the reader once it joined, so no change falls between the list and the reader. A
       // change the reader keeps while the catch-up runs is kept once: each keep checks the build is still running. Either failing fails the pass.
