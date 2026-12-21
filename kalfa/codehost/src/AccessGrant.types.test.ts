@@ -10,6 +10,7 @@ import {
   type Fiber,
   Layer,
   type ManagedRuntime,
+  Redacted,
   Schema,
   Stream,
 } from "effect";
@@ -571,7 +572,7 @@ const grantTypes = (
   expectTypeOf(given).toEqualTypeOf<Effect.Effect<AccessGrant.AccessGrant, Errors.GrantError>>();
 
   // The grant is its own service: neither the reading one nor a writing one can ask for it.
-  expectTypeOf<keyof CodeHost.CodeHost["Service"]>().toEqualTypeOf<"get">();
+  expectTypeOf<keyof CodeHost.CodeHost["Service"]>().toEqualTypeOf<"get" | "watch">();
   expectTypeOf<keyof CodeHost.CommitWriter["Service"]>().toEqualTypeOf<"write">();
   expectTypeOf<keyof CodeHost.CommentWriter["Service"]>().toEqualTypeOf<"write">();
   expectTypeOf<keyof AccessGrant.AccessGrants["Service"]>().toEqualTypeOf<"gives" | "grant">();
@@ -593,6 +594,7 @@ const grantTypes = (
     | "Answered"
     | "Ask"
     | "Asked"
+    | "Fresh"
     | "Given"
     | "RepositoryId"
     | "ask"
@@ -714,7 +716,7 @@ const grantTypes = (
   return [given, refused];
 };
 
-it("T14 type: a grant gives an AccessGrant, fails GrantError and needs the proof key, what the host gives is actions known from the service, a program with no guard does not run, the grant is on neither CodeHost nor a writer, no export, and no member, static, property or return of one down to four steps, holds the proof key or fills it, the module exports exactly its thirteen names, and a forged ask, no action, a key with no object or no actions, make with no gives, TooMany and ask.proof do not compile", () => {
+it("T14 type: a grant gives an AccessGrant, fails GrantError and needs the proof key, what the host gives is actions known from the service, a program with no guard does not run, the grant is on neither CodeHost nor a writer, no export, and no member, static, property or return of one down to four steps, holds the proof key or fills it, the module exports exactly its fifteen names, and a forged ask, no action, a key with no object or no actions, make with no gives, TooMany and ask.proof do not compile", () => {
   // type: checked by tsc; the helper holds the lines.
   expectTypeOf(grantTypes).toBeFunction();
 });
@@ -748,4 +750,50 @@ const answerTypes = (answer: AccessGrant.Answer, refusal: Errors.GrantRefused) =
 it("T13 type: an Answer needs a revoke, one that fails only with the three host failures and needs no service; an answer with no revoke, a revoke that needs a service, or one that may fail GrantRefused does not compile", () => {
   // type: checked by tsc; the helper holds the lines.
   expectTypeOf(answerTypes).toBeFunction();
+});
+
+// T1 of the plan for ticket 3958. Plant: `Fresh` extends with `Schema.optionalKey(RepositoryId)` (the grant's id line fails); `AccessGrant.given`
+// typed `Given` (the same line fails, and the Given line compiles); `Given`'s id made required (the `| undefined` line fails).
+const freshTypes = (
+  given: AccessGrant.Given,
+  fresh: AccessGrant.Fresh,
+  grant: AccessGrant.AccessGrant,
+) => {
+  // A grant the core just made always names its repository by the host's own number.
+  expectTypeOf(grant.given.repositoryId).toEqualTypeOf<AccessGrant.RepositoryId>();
+  expectTypeOf<AccessGrant.Fresh["repositoryId"]>().toEqualTypeOf<AccessGrant.RepositoryId>();
+  // A record reads back as a Given, and one made before the id was kept has none.
+  expectTypeOf<AccessGrant.Given["repositoryId"]>().toEqualTypeOf<
+    AccessGrant.RepositoryId | undefined
+  >();
+  // A Fresh is a Given, so a record keeps it as one.
+  expectTypeOf(fresh).toExtend<AccessGrant.Given>();
+
+  // @ts-expect-error a grant holds a Fresh: a Given, whose id may be missing, is no grant's
+  const built = new AccessGrant.AccessGrant({ given, secret: Redacted.make("a secret") });
+
+  return built;
+};
+
+it("T1 type: a grant's given is a Fresh, whose repository id is required; a Given's id may be missing, a Fresh is a Given, and a grant of a Given does not compile", () => {
+  // type: checked by tsc; the helper holds the lines.
+  expectTypeOf(freshTypes).toBeFunction();
+});
+
+// T2 of the plan for ticket 3958. Plant: make `id` optional in the listed entry (the no-id line compiles); leave `repositoryId?` on `Answer`
+// (its key line fails).
+const answerShape = (answer: AccessGrant.Answer, path: RepositoryPath) => {
+  const { repositories: _repositories, ...rest } = answer;
+  const takes = (each: AccessGrant.Answer) => each;
+
+  // The id rides with its path, not beside the list.
+  expectTypeOf<Extract<keyof AccessGrant.Answer, "repositoryId">>().toEqualTypeOf<never>();
+
+  // @ts-expect-error a listed repository with no id is no answer's: the host names each repository it lists
+  return takes({ ...rest, repositories: [{ path }] });
+};
+
+it("T2 type: an Answer lists each repository with its id and has no repositoryId beside the list; a listed repository with no id does not compile", () => {
+  // type: checked by tsc; the helper holds the lines.
+  expectTypeOf(answerShape).toBeFunction();
 });

@@ -4,9 +4,23 @@ import { Process, type Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Equal, Match, Result, Schema } from "effect";
 
+import { declaration as Launch, implementation as runner } from "./InterpreterBuild.ts";
 import { type Inspection, type mount, mismatch, type PackRefused } from "./Pack.ts";
-import { borrowedMatch, childName, type Child, Launch, runner } from "./ScriptRunner.ts";
+import {
+  ScriptHost,
+  borrowedMatch,
+  childName,
+  type Child,
+  type Choice,
+  type Owned,
+} from "./ScriptRunner.ts";
 import { Tree } from "./Tree.ts";
+import { ProgramVersion } from "./version.ts";
+
+// buildProgram({ entry: "kalfa/os/src/InterpreterBuild.ts", target: "es2022" }).
+const interpreterVersion = ProgramVersion.make(
+  "827a5c8df1e4424e9d160ba1aab97930dba185046958f433ada563426e89b0e9",
+);
 
 type Mount = ReturnType<typeof mount>;
 type Failure = TreeRefused | PackRefused | Fault;
@@ -20,12 +34,13 @@ type Spec = {
   args: typeof Launch.Type;
 };
 interface Plan extends Child {
+  readonly program: ReturnType<typeof runner>;
+  readonly choice: typeof Choice.Type;
   readonly actors: ScriptFile["actors"];
   readonly source: string;
-  readonly program: ReturnType<typeof runner>;
-  readonly children: readonly Child[];
   readonly imports: ReadonlyMap<string, Child | Plan>;
   readonly bind: (children: readonly Child[], versions: Map<Program.Any, string>) => Plan;
+  readonly children: readonly Child[];
   readonly programs: readonly Program.Any[];
   readonly versions: ReadonlyMap<Program.Any, string>;
   readonly spec: (
@@ -37,19 +52,48 @@ interface Plan extends Child {
 }
 
 // Only the exact installed runner can turn a public call into its checked launch.
-const launches = new WeakMap<Program.Any, Plan["spec"]>();
+const launches = new WeakMap<
+  Program.Any,
+  {
+    readonly spec: Plan["spec"];
+    readonly contract: Result.Result.Success<ReturnType<typeof inspectScript>>;
+    readonly choice: typeof Choice.Type;
+    readonly selections: (typeof Launch.Type)["selections"];
+    readonly matches: (saved: (typeof Launch.Type)["selections"]) => boolean;
+    readonly fresh: Effect.Effect<void, Failure>;
+    readonly children: readonly Child[];
+    readonly validate: NonNullable<Child["validate"]>;
+  }
+>();
 export const scriptStart = (program: Program.Any) => launches.get(program);
 
+const ownedOf = (children: readonly Child[]) =>
+  children.flatMap(({ registration, version, choice }, index): (typeof Owned.Type)[] => {
+    const own = { registration, version, path: [index] };
+    return choice
+      ? [
+          { ...own, source: choice.source, interpreter: choice.interpreter },
+          ...choice.owned.map((item) => ({ ...item, path: [index, ...item.path] })),
+        ]
+      : [own];
+  });
+
+interface Interpreter {
+  readonly version: ProgramVersion;
+  readonly implementation: typeof runner;
+}
 const prepare = Effect.fn("os.script.prepare")(function* (
+  { version: runtime, implementation }: Interpreter,
   pack: Mount,
   path: string,
   name: string,
   actors: ScriptFile["actors"] = new Map(),
 ): Effect.fn.Return<Plan, Failure, Tree> {
+  const preparedTree = yield* Tree;
   const versions = new Map<Program.Any, string>();
   const catalog = new Map<string, Plan>();
   const visiting = new Set<string>();
-  const verify = new Map<string, Inspection>();
+
   const load = Effect.fnUntraced(function* (
     path: string,
     name: string,
@@ -61,7 +105,7 @@ const prepare = Effect.fn("os.script.prepare")(function* (
     visiting.add(registration);
     const selected = yield* pack.inspect(path, name);
     if (!("reading" in selected)) return yield* mismatch();
-    verify.set(registration, selected);
+    const verify = new Map<string, Inspection>([[registration, selected]]);
     const { version, reading } = selected;
     const handle = { path: registration, revision: version };
     const imports = new Map<string, Child | Plan>();
@@ -84,9 +128,16 @@ const prepare = Effect.fn("os.script.prepare")(function* (
       versions.set(choice.program, choice.version);
       programs.set(local, { ...choice, registration: key, room: inspection.room });
     }
-    const file = { source: reading.source, handle, name, programs, actors };
+    const file = { source: reading.source, handle, name, programs, actors: new Map(actors) };
     const contract = yield* Effect.fromResult(inspectScript(file));
     const children = contract.slots.map((slot) => programs.get(slot.start.program.text)!);
+    const choice = {
+      registration,
+      version,
+      source: file.source,
+      interpreter: { registration: "/bin/fabsh", version: runtime },
+      owned: ownedOf(children),
+    };
     const selections = [...verify].map(([registration, { room, name, read, version }]) => ({
       registration,
       room,
@@ -94,39 +145,59 @@ const prepare = Effect.fn("os.script.prepare")(function* (
       read,
       version,
     }));
+    // Reads authorize every import. Only programs in actual slots contribute
+    // executable versions to the job, plus the script itself.
+    const used = new Set([registration, ...children.map((child) => child.registration)]);
+    const matches = (saved: (typeof Launch.Type)["selections"]) =>
+      saved.length === selections.length &&
+      saved.every((selection, index) => {
+        const current = selections[index]!;
+        return Equal.equals(
+          selection,
+          used.has(current.registration) ? current : { ...current, version: selection.version },
+        );
+      });
+    const fresh = Effect.gen(function* () {
+      for (const [key, inspection] of verify) {
+        if ("reading" in inspection) {
+          const tree = yield* Tree;
+          yield* tree.resume(inspection.read);
+          const now = yield* pack.inspect(
+            key.slice(0, -inspection.name.length - 1),
+            inspection.name,
+          );
+          if (!Equal.equals(inspection, now)) return yield* mismatch();
+        } else {
+          const actual = yield* pack.resolve(inspection);
+          if (
+            !versions.has(actual.program) ||
+            versions.get(actual.program) !== actual.version ||
+            actual.name !== key
+          )
+            return yield* mismatch();
+        }
+      }
+      for (const child of children) {
+        const nested = scriptStart(child.program);
+        if (nested) yield* nested.fresh;
+      }
+    }).pipe(Effect.provideService(Tree, preparedTree));
     const validate = Effect.fnUntraced(function* (
       children: readonly Child[],
       launch: typeof Launch.Type,
       metadata: Program.Metadata,
-      nested = false,
     ) {
       if (
+        launch.registration !== registration ||
+        !Equal.equals(launch.owned, choice.owned) ||
+        !Equal.equals(launch.interpreter, choice.interpreter) ||
         launch.source !== file.source ||
         launch.version !== version ||
-        !Equal.equals(launch.selections, selections)
+        !matches(launch.selections)
       )
         return yield* mismatch();
-      // The root has all descendant selections. Pack.resolve rechecks native reads before and after loading.
-      if (!nested)
-        for (const [key, inspection] of verify) {
-          if ("reading" in inspection) {
-            const tree = yield* Tree;
-            yield* tree.resume(inspection.read);
-            const now = yield* pack.inspect(
-              key.slice(0, -inspection.name.length - 1),
-              inspection.name,
-            );
-            if (!Equal.equals(inspection, now)) return yield* mismatch();
-          } else {
-            const actual = yield* pack.resolve(inspection);
-            if (
-              !versions.has(actual.program) ||
-              versions.get(actual.program) !== actual.version ||
-              actual.name !== key
-            )
-              return yield* mismatch();
-          }
-        }
+      const tree = yield* Tree;
+      for (const selection of launch.selections) yield* tree.resume(selection.read);
       const args = yield* Schema.decodeUnknownEffect(
         Schema.toCodecJson(Schema.Struct(contract.declaration.args)),
         { onExcessProperty: "error" },
@@ -140,7 +211,7 @@ const prepare = Effect.fn("os.script.prepare")(function* (
           const nested = yield* Effect.fromResult(
             child.nested(launch.name, launch.room, values, launch.borrowed),
           );
-          yield* child.validate(nested.args, metadata, true);
+          yield* child.validate(nested.args, metadata);
         } else if (
           !(yield* ProcessLedger.prepared(
             child.program,
@@ -153,8 +224,10 @@ const prepare = Effect.fn("os.script.prepare")(function* (
       }
       return checked;
     });
-    // Rebuild the runner against the project registry without changing the standalone plan.
+    // Startup links checked imports to the supervised programs in the project registry.
     const bind: Plan["bind"] = (children, catalogVersions) => {
+      if (!Equal.equals(ownedOf(children), choice.owned))
+        throw new Error("invalid supervised script binding");
       const spec: Plan["spec"] = (name, room, args, borrowed) =>
         Result.map(checkScript(file, args), (checked) => ({
           name,
@@ -165,20 +238,32 @@ const prepare = Effect.fn("os.script.prepare")(function* (
           args: {
             name,
             room,
-            source: file.source,
-            version,
+            ...structuredClone(choice),
             args: checked.encoded,
-            selections,
-            borrowed,
+            selections: structuredClone(selections),
+            borrowed: structuredClone(borrowed),
           },
         }));
-      const check: NonNullable<Child["validate"]> = (...args) => validate(children, ...args);
-      const program = runner(registration, contract, children, check);
+      const check: NonNullable<Child["validate"]> = (launch, metadata) =>
+        Effect.flatMap(ScriptHost, ({ resolveChild }) =>
+          validate(resolveChild ? children.map(resolveChild) : children, launch, metadata),
+        );
+      const program = implementation(registration, contract, children, check);
       catalogVersions.set(program, version);
-      launches.set(program, spec);
+      launches.set(program, {
+        contract,
+        spec,
+        choice,
+        selections,
+        matches,
+        fresh,
+        children,
+        validate: check,
+      });
       return {
         actors: contract.actors,
         source: file.source,
+        choice: structuredClone(choice),
         program,
         programs: [...catalogVersions.keys()],
         versions: catalogVersions,
@@ -190,7 +275,7 @@ const prepare = Effect.fn("os.script.prepare")(function* (
         validate: check,
         bind,
         imports,
-        children,
+        children: children.map((child) => ({ ...child })),
       };
     };
     const plan = bind(children, versions);
@@ -201,4 +286,13 @@ const prepare = Effect.fn("os.script.prepare")(function* (
   return yield* load(path, name);
 });
 
-export const Script = { prepare, childName };
+/** Capture the trusted interpreter and its version before a caller selects a pack. */
+export const prepareWithInterpreter =
+  ({ version, implementation }: Interpreter) =>
+  (pack: Mount, path: string, name: string, actors: ScriptFile["actors"] = new Map()) =>
+    prepare({ version, implementation }, pack, path, name, actors);
+
+export const Script = {
+  prepare: prepareWithInterpreter({ version: interpreterVersion, implementation: runner }),
+  childName,
+};

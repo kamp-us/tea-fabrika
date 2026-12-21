@@ -5,14 +5,15 @@ import type { Any } from "../Program.ts";
 import { keepOnExhaustion, type Registrations, type Starting } from "./facts.ts";
 import { factsIn, unavailable } from "./ledgerFacts.ts";
 import { runnableOf } from "./parts.ts";
-import { notStarted, type Saved } from "./registry.ts";
+import { buildOf, notStarted, type Saved, type Installation } from "./registry.ts";
 import { type Id, Name, type Place } from "./schemas.ts";
+import { Writer } from "./self.ts";
 import { withoutStep } from "./step.ts";
 import { PROCESSES } from "./streams.ts";
 
 const invalid = (reason: string) => Effect.die(new Error(reason));
 
-const argumentsOf = Effect.fnUntraced(function* (start: Starting, program: Any) {
+const argumentsOf = Effect.fnUntraced(function* (start: Starting, program: object) {
   const { parts } = runnableOf(program);
   const hasArgs = Object.hasOwn(start, "args");
   if (hasArgs !== (parts.args !== undefined)) return yield* invalid("missing or unexpected args");
@@ -47,24 +48,8 @@ interface Closing {
   readonly children: Closing[];
 }
 
-/** Only the sole owner can finish interrupted releases or resume these exact registrations. */
-export const recoverable = Effect.fnUntraced(function* (
-  ledger: RemoteLedger["Service"],
-  registrations: Registrations,
-  place: Place,
-  programs: ReadonlyArray<Any>,
-  versions: ReadonlyMap<Any, string> | undefined,
-  root: Id | undefined,
-  holdOnExhaustion?: (name: Name) => boolean,
-) {
-  const catalog = new Map<string, Any>();
-  const installed = new Map<object, string | undefined>();
-  for (const program of programs) {
-    const { parts } = runnableOf(program);
-    if (catalog.has(parts.name)) return yield* invalid("ambiguous program");
-    catalog.set(parts.name, program);
-    installed.set(program, versions?.get(program));
-  }
+/** Read every registration, including starts still waiting for their first ready fact. */
+export const registrationsOn = Effect.fnUntraced(function* (ledger: RemoteLedger["Service"]) {
   const streams = yield* unavailable(Stream.runCollect(ledger.streams(PROCESSES)));
   const histories = yield* Effect.forEach(streams, (stream) =>
     Effect.gen(function* () {
@@ -77,13 +62,36 @@ export const recoverable = Effect.fnUntraced(function* (
       return read.success;
     }),
   );
+  return histories.sort((a, b) => a.claimed - b.claimed);
+});
+
+/** Only the sole owner can finish interrupted releases or resume these exact registrations. */
+export const recoverable = Effect.fnUntraced(function* (
+  ledger: RemoteLedger["Service"],
+  registrations: Registrations,
+  place: Place,
+  programs: ReadonlyArray<Any>,
+  versions: ReadonlyMap<Any, string> | undefined,
+  root: Id | undefined,
+  holdOnExhaustion?: (name: Name) => boolean,
+  installation?: Installation,
+) {
+  const catalog = new Map<string, Any>();
+  const key = (name: string, version?: string) => JSON.stringify([name, version]);
+  const installed = new Map<object, string | undefined>();
+  for (const program of programs) {
+    const { parts } = runnableOf(program);
+    const identity = key(parts.name, versions?.get(program));
+    if (!installation && catalog.has(identity)) return yield* invalid("ambiguous program");
+    catalog.set(identity, program);
+    installed.set(program, versions?.get(program));
+  }
+  const histories = yield* registrationsOn(ledger);
   const saved: Saved[] = [];
   const owners = new Map<Id, Starting>();
   const release: Closing[] = [];
   const closing = new Map<string, Closing>();
-  for (const { holder: start, life, answers, first, exhausted } of histories.sort(
-    (a, b) => a.claimed - b.claimed,
-  )) {
+  for (const { holder: start, life, answers, first, exhausted } of histories) {
     if (start === undefined) {
       if (life.started !== undefined) return yield* invalid("missing registration");
       continue;
@@ -113,10 +121,6 @@ export const recoverable = Effect.fnUntraced(function* (
       if (start.role === "flow") closing.set(start.id, stop);
       continue;
     }
-    const program = catalog.get(start.program);
-    if (program === undefined || installed.get(program) !== start.version)
-      return yield* invalid("missing program or version");
-    const args = yield* argumentsOf(start, program);
     if (first !== undefined) {
       const journal = yield* unavailable(
         Stream.runHead(ledger.read("journal/" + start.journal, Revision.make(0))),
@@ -124,6 +128,17 @@ export const recoverable = Effect.fnUntraced(function* (
       if (Option.isNone(journal) || journal.value.type !== "opened")
         return yield* invalid("missing journal");
     }
+    if (installation?.waiting.has(start.id)) continue;
+    const program = installation
+      ? installation.resolve(start)
+      : catalog.get(key(start.program, start.version));
+    if (
+      program === undefined ||
+      !installed.has(program) ||
+      installed.get(program) !== start.version
+    )
+      return yield* invalid("missing program or version");
+    const args = yield* argumentsOf(start, program);
     saved.push({ start, program, owner, args, first, held });
   }
   // Mirror a live stop. A flow closes before its children and waits for each subtree
@@ -138,7 +153,18 @@ export const recoverable = Effect.fnUntraced(function* (
           pending ? { _tag: "not_started", reason: notStarted(Exit.interrupt()) } : undefined,
         ),
       );
-    });
+    }).pipe(
+      Effect.provideService(
+        Writer,
+        buildOf(
+          installation
+            ? installation.resolve(start)
+            : catalog.get(key(start.program, start.version)),
+          installed,
+          installation,
+        ),
+      ),
+    );
   for (const stop of release.toReversed()) yield* finish(stop);
   return { saved, installed };
 });

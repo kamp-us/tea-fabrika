@@ -3,11 +3,22 @@
  *
  * **Details**
  *
- * One call each: `get` takes a `Read` and `write` takes a `Write` of its writer's kind, and each gives its own type back. A caller yields the service it needs, so a program that only reads cannot write, and one that only comments cannot commit. An adapter is an entry point of this package: it hands `make` its `Reads`, and provides one writer for each kind of write it offers, made by `writerOf` over its own adapter function.
+ * One call each: `get` takes a `Read` and `write` takes a `Write` of its writer's kind, and each gives its own type back; `watch` keeps a `Read` open. A caller yields the service it needs, so a program that only reads cannot write, and one that only comments cannot commit. An adapter is an entry point of this package: it hands `make` its `Reads` and how it watches, and provides one writer for each kind of write it offers, made by `writerOf` over its own adapter function.
  */
-import { Context, Deferred, Effect, type Option, type Redacted } from "effect";
+import {
+  Context,
+  Deferred,
+  type Duration,
+  Effect,
+  Match,
+  type Option,
+  type Redacted,
+  Schedule,
+  Stream,
+} from "effect";
 
 import type { ReadError, WriteError } from "./Errors.ts";
+import { watched } from "./internal/watch.ts";
 import type * as Read from "./Read.ts";
 import type { RepositoryPath } from "./RepositoryPath.ts";
 import type * as Settings from "./Settings.ts";
@@ -16,23 +27,73 @@ import type * as Write from "./Write.ts";
 /**
  * The service that reads from a code host.
  *
+ * **Details**
+ *
+ * `get` answers a read once. `watch` keeps it open: the answer now, then each answer that differs from the last one given, until the caller
+ * stops or a read fails with the error `get` would give. Each consumption starts its own watch. A host that pushes gives every change; a
+ * host that is asked again after each interval never gives a change that came and went between two reads.
+ *
  * @category services
  */
 export class CodeHost extends Context.Service<
   CodeHost,
-  { readonly get: <A>(read: Read.Read<A>) => Effect.Effect<A, ReadError> }
+  {
+    readonly get: <A>(read: Read.Read<A>) => Effect.Effect<A, ReadError>;
+    readonly watch: <A>(read: Read.Read<A>) => Stream.Stream<A, ReadError>;
+  }
 >()("@kalfa/codehost/CodeHost") {}
 
 /**
- * Wraps an adapter's reads into the service: one `codehost.get` span for each call, and the list limit from the settings.
+ * How a host gives a watch its answers: it is asked again after each wait, or it pushes each change.
+ *
+ * @category models
+ */
+export type Watching =
+  | {
+      readonly _tag: "Polled";
+      /** How long a watch waits after each read before it reads again. */
+      readonly every: Duration.Duration;
+    }
+  | {
+      readonly _tag: "Pushed";
+      /** One answer for each change of the host, in order, before any comparison. */
+      readonly changes: <A>(read: Read.Read<A>) => Stream.Stream<A, ReadError>;
+    };
+
+/**
+ * The two ways a host watches, to hand `make`.
+ *
+ * @category constructors
+ */
+export const Watching = {
+  /** The host is read again after each wait of `every`, and only while the caller pulls. */
+  Polled: (every: Duration.Duration): Watching => ({ _tag: "Polled", every }),
+  /** The host pushes one answer for each change. */
+  Pushed: (changes: <A>(read: Read.Read<A>) => Stream.Stream<A, ReadError>): Watching => ({
+    _tag: "Pushed",
+    changes,
+  }),
+} as const;
+
+/**
+ * Wraps an adapter's reads into the service: one `codehost.get` span for each call, one `codehost.watch` span for each watch, and the list
+ * limit from the settings.
  *
  * **Details**
  *
  * The span's attributes follow OpenTelemetry's version control names where they exist (`vcs.change.id`, `vcs.change.state`) and `kalfa.codehost.*` where they do not. No title, description or account is ever an attribute. The settings span does not keep the returned value or failure.
  *
+ * A watch gives an answer only when it differs from the last one given, by `Equal.equals`. A polled watch reads at once, then again
+ * after each wait, so a slow answer never piles up reads; it reads through the adapter's reads, not `get`, so its only span of this
+ * package is the watch's. A failed read ends the watch, and a later pull of it fails the same way.
+ *
  * @category constructors
  */
-export const make = (reads: Read.Reads, settings: Settings.Values): CodeHost["Service"] => {
+export const make = (
+  reads: Read.Reads,
+  settings: Settings.Values,
+  watching: Watching,
+): CodeHost["Service"] => {
   const get = Effect.fn("codehost.get")(function* <A>(read: Read.Read<A>) {
     yield* Effect.annotateCurrentSpan({ "kalfa.codehost.read": read.name, ...read.attributes });
 
@@ -50,7 +111,23 @@ export const make = (reads: Read.Reads, settings: Settings.Values): CodeHost["Se
     return yield* Deferred.await(answer);
   });
 
-  return { get: (read) => (read.name === "hostSettings" ? getSettings(read) : get(read)) };
+  const watch = <A>(read: Read.Read<A>): Stream.Stream<A, ReadError> =>
+    watched(
+      read,
+      Match.valueTags(watching, {
+        Polled: ({ every }) =>
+          Stream.fromEffectSchedule(
+            Effect.suspend(() => read.from(reads, settings.most)),
+            Schedule.spaced(every),
+          ),
+        Pushed: ({ changes }) => changes(read),
+      }),
+    );
+
+  return {
+    get: (read) => (read.name === "hostSettings" ? getSettings(read) : get(read)),
+    watch,
+  };
 };
 
 /**
@@ -79,12 +156,18 @@ export class CommentWriter extends Context.Service<CommentWriter, Write.Writer<"
   "@kalfa/codehost/CommentWriter",
 ) {}
 
+/** Deletes a branch after checking its expected commit. */
+export class DeleteBranchWriter extends Context.Service<
+  DeleteBranchWriter,
+  Write.Writer<"deleteBranch">
+>()("@kalfa/codehost/DeleteBranchWriter") {}
+
 /** Opens change requests through this host. */
 export class OpenWriter extends Context.Service<OpenWriter, Write.Writer<"open">>()(
   "@kalfa/codehost/OpenWriter",
 ) {}
 
-/** Closes change requests and posts any note through this host. */
+/** Closes change requests through this host, and posts nothing: a note goes through `CloseNoteWriter`. */
 export class CloseWriter extends Context.Service<CloseWriter, Write.Writer<"close">>()(
   "@kalfa/codehost/CloseWriter",
 ) {}

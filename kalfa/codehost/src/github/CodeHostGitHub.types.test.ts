@@ -64,7 +64,10 @@ const layerTypes = (
     >
   >();
   expectTypeOf<keyof typeof CodeHostGitHub>().toEqualTypeOf<
-    "layer" | "grants" | "granted" | "repositoryVariables"
+    "layer" | "grants" | "granted" | "repositoryVariables" | "branchDeletion"
+  >();
+  expectTypeOf(CodeHostGitHub.branchDeletion(grant)).toEqualTypeOf<
+    Layer.Layer<CodeHost.DeleteBranchWriter, never, GitHub.GitHub>
   >();
   expectTypeOf(CodeHostGitHub.grants(grantValues)).toEqualTypeOf<
     Layer.Layer<AccessGrant.AccessGrants, never, GitHub.GitHub>
@@ -192,15 +195,11 @@ it("V4 type: creating a repository variable cannot declare 204", () => {
   expectTypeOf(wrongVariableStatus).toBeFunction();
 });
 
-const writerTypes = (
-  id: ChangeRequest.ChangeRequestId,
-  ask: ChangeRequests.OpenAsk,
-  note: Comment.Text,
-) => {
+const writerTypes = (id: ChangeRequest.ChangeRequestId, ask: ChangeRequests.OpenAsk) => {
   expectTypeOf(ChangeRequests.open(id.repository, ask)).toEqualTypeOf<
     Effect.Effect<ChangeRequest.Draft | ChangeRequest.Open, Errors.OpenError, CodeHost.OpenWriter>
   >();
-  expectTypeOf(ChangeRequests.close(id, note)).toEqualTypeOf<
+  expectTypeOf(ChangeRequests.close(id)).toEqualTypeOf<
     Effect.Effect<ChangeRequest.Closed, Errors.CloseError, CodeHost.CloseWriter>
   >();
 };

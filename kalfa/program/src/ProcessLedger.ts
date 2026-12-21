@@ -40,9 +40,9 @@ import { registrations, publishReady } from "./internal/ledgerRegistration.ts";
 import { registration } from "./internal/ledgerRegistrationFacts.ts";
 import { signalsOn } from "./internal/ledgerSignals.ts";
 import { runnableOf } from "./internal/parts.ts";
-import { type CallOptions, makeRegistry } from "./internal/registry.ts";
+import { type CallOptions, type Installation, makeRegistry } from "./internal/registry.ts";
 import { Id, Name, NoProcess, Pid, Place, type SendError } from "./internal/schemas.ts";
-import { selfIn } from "./internal/self.ts";
+import { selfIn, Writer } from "./internal/self.ts";
 import { PROCESSES } from "./internal/streams.ts";
 import type { Journal } from "./Journal.ts";
 import {
@@ -249,7 +249,23 @@ export const readRegistry: Effect.Effect<
 export type { ChildSpec, RequirementsOf } from "./Process.ts";
 export { Recipient } from "./internal/self.ts";
 
+/** Read a copy of the original delivery from the private step context. */
+export const currentDelivery = Effect.contextWith((context: Context.Context<never>) => {
+  const self = selfIn(context);
+  return Effect.succeed(
+    self?.source && self.delivery
+      ? { name: Name.make(self.name), id: self.delivery, metadata: structuredClone(self.source) }
+      : undefined,
+  );
+});
+
+export { registrationsOn } from "./internal/ledgerRecovery.ts";
+export type { Starting } from "./internal/facts.ts";
+/** Read the build of the process making a Ledger write. Only the host binds it. */
+export const writerBuild = Effect.map(Writer, (build) => build);
+
 interface Recovery<P extends readonly Any[]> {
+  readonly installation?: Installation;
   readonly programs: P;
   readonly place: Place;
   readonly versions?: ReadonlyMap<Any, string>;
@@ -301,6 +317,7 @@ export const recoverOn = <const P extends readonly Any[]>(
       options.versions,
       options.root,
       options.holdOnExhaustion,
+      options.installation,
     );
     const scope = yield* Scope.fork(yield* Effect.scope);
     const registry = yield* makeRegistry(
@@ -319,6 +336,7 @@ export const recoverOn = <const P extends readonly Any[]>(
       ),
       installed,
       options.holdOnExhaustion,
+      options.installation,
     ).pipe(Scope.provide(scope));
     const sendFrom = options.sendFrom;
     const checked =
@@ -380,7 +398,7 @@ export const deliver = (
     if (Result.isFailure(sent)) throw sent.failure;
     return true;
   });
-export { publications } from "./internal/ledgerPublications.ts";
+export { observation, publications, readStepPosition } from "./internal/ledgerPublications.ts";
 export { propagate, republish, Event } from "./internal/step.ts";
 
 /** Verify a dynamic child against the installed binding, including all its providers, before any child starts. */

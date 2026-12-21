@@ -28,8 +28,9 @@ _Avoid_: Grant, live binding
 **Program version**:
 The full hash of one **program**'s source, resolved dependencies and build settings. The host build supplies it
 beside the declaration and implementation. Deployment revisions and bundle hashes are separate.
-In the design, a ticket's own steps keep their versions until its **flow** ends, while a shared service can switch versions between
-**messages** if the new code can safely read its saved **state**.
+A job keeps the versions of its own steps until its **flow** ends. If a version is missing, the job
+waits. A borrowed service keeps its own version. In the design, a shared service can switch versions
+between **messages** if the new code can safely read its saved **state**.
 _Avoid_: Deploy commit, bundle hash
 
 **Process**:
@@ -56,6 +57,14 @@ _Avoid_: Model, store
 A kind of message a program accepts. A callable program can set its input with `Program.inputs`. A
 declaration names each input and its body schema. A message waits in the inbox stream until a step takes it.
 _Avoid_: Event stream, mailbox (the inbox stream's job)
+
+**MCP tool**:
+An ordinary input offered to a harness under its name, or the operation that reads the latest output.
+_Avoid_: Opened input, agent command, Tool (a program's own outside work)
+
+**Not listable** (`NotListable`):
+A tool cannot be described to a harness before a session opens.
+_Avoid_: Permission denial, refused call
 
 **Message**:
 One value that comes from the input stream.
@@ -252,10 +261,15 @@ A control's admission receipt records where the signal landed. Only the runner r
 _Avoid_: Sending guard, inbox admission
 
 **Follow**:
-In the design, one **process** observes another by **id** without starting or owning it. The follower sees only
+One **process** observes another by **id** without starting or owning it. The follower sees only
 the activity, public **output** and ordered **events** it may read, including those of a **flow**'s steps and
 nested **flows**.
 _Avoid_: Monitor (reports when one pid ends), feed (a process's own queue)
+
+**First work**:
+The first work input a **process** keeps in its journal, even when it refuses the input. A
+process can be idle after taking work.
+_Avoid_: Receipt, startup, current activity
 
 **Monitor**:
 One process's watch on another's pid. When that pid ends, the watcher gets one message with the

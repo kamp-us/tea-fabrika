@@ -1,6 +1,6 @@
-import { Context, Effect, type Tracer } from "effect";
+import { Context, Effect, type Schema, type Tracer } from "effect";
 
-import type { Metadata } from "../Step.ts";
+import type { DeliveryId, Metadata } from "../Step.ts";
 import type { Defect, Id, Pid } from "./schemas.ts";
 
 /** The registration behind the current life, shared by a deferred use and its retries. */
@@ -13,6 +13,7 @@ export interface Self {
   readonly name: string;
   readonly pid: Pid;
   readonly source?: Metadata;
+  readonly delivery?: DeliveryId;
 }
 
 /** Where a step's context holds its `Self`. Only a step provides it. */
@@ -63,4 +64,9 @@ export const rawHooks = (program: string): Hooks => ({
   ready: () => Effect.void,
   down: () => Effect.void,
   decided: () => Effect.void,
+});
+
+/** A host binds this before the first claim, including a refused start. */
+export const Writer = Context.Reference<Schema.Json | undefined>("@kalfa/program/Writer", {
+  defaultValue: () => undefined,
 });

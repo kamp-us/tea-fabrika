@@ -1056,6 +1056,9 @@ importers:
       '@alchemy.run/cloudflare':
         specifier: 'catalog:'
         version: 2.0.0-beta.85(patch_hash=08ccd126f5ec05c2174ccac6b12c65e63f428aea3f7fcc6f0cdde0b3ed839a11)(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.3.0))(@types/node@26.6.6)(alchemy@2.0.0-beta.85(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.3.0))(@types/react@19.3.0)(effect@4.2.1)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))(ws@8.23.1))(effect@4.2.1)(typescript@7.0.2)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
+      '@kalfa/ci':
+        specifier: workspace:*
+        version: link:../../kalfa/ci
       '@kalfa/codehost':
         specifier: workspace:*
         version: link:../../kalfa/codehost
@@ -1065,6 +1068,9 @@ importers:
       '@kalfa/fabrika':
         specifier: workspace:*
         version: link:../../.kalfa/packs/fabrika
+      '@kalfa/git':
+        specifier: workspace:*
+        version: link:../../kalfa/git
       '@kalfa/github':
         specifier: workspace:*
         version: link:../../kalfa/github
@@ -1102,6 +1108,9 @@ importers:
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
+      '@kalfa/agents':
+        specifier: workspace:*
+        version: link:../../kalfa/agents
       '@kalfa/cli':
         specifier: workspace:*
         version: link:../../kalfa/cli
@@ -1126,6 +1135,15 @@ importers:
       '@agentclientprotocol/sdk':
         specifier: 'catalog:'
         version: 2.15.0(zod@4.0.0)
+      '@kalfa/identity':
+        specifier: workspace:^
+        version: link:../identity
+      '@kalfa/ledger':
+        specifier: workspace:^
+        version: link:../ledger
+      '@kalfa/program':
+        specifier: workspace:^
+        version: link:../program
     devDependencies:
       '@effect/vitest':
         specifier: 'catalog:'
@@ -1496,6 +1514,9 @@ importers:
 
   kalfa/identity:
     dependencies:
+      '@kalfa/diagnostics':
+        specifier: workspace:*
+        version: link:../diagnostics
       '@kalfa/ledger':
         specifier: workspace:*
         version: link:../ledger

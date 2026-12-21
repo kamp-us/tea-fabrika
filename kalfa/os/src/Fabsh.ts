@@ -181,12 +181,20 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
         const call = yield* checked(new Map(actor && alias ? [[alias, actor]] : []));
         const selections = Array.from(programs.values(), ({ source, read }) => ({ source, read }));
         const shared = admission.rooms && (call._tag === "start" || node._tag === "edge");
+        const choices = new Map<string, Schema.JsonObject>();
         if (shared) {
           for (const { source, declaration, program } of programs.values()) {
-            if (
-              !admission.rooms!.matches(source.registration, source.version, declaration, program)
-            )
-              return refuse("unknown-program", node.range);
+            const found = admission.rooms!.matches(
+              source.registration,
+              source.version,
+              declaration,
+              program,
+            );
+            if (!found) return refuse("unknown-program", node.range);
+            if (found.script) {
+              yield* found.script.fresh;
+              choices.set(source.registration, found.script.choice);
+            }
           }
         }
         let message: Schema.Json;
@@ -206,7 +214,10 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
             message = {
               ...call,
               start: yield* start(call.start, programs),
-              selections: selections.map((s) => s.source),
+              selections: selections.map(({ source }) => {
+                const choice = choices.get(source.registration);
+                return choice ? { ...source, choice } : source;
+              }),
             };
           } else if (node._tag === "post") message = { _tag: "post", text: node.text };
           else if (node._tag === "edge") {

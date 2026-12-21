@@ -90,6 +90,9 @@ interface GrantScene {
   readonly name: string;
   /** How long a slow host takes to answer, in milliseconds. */
   readonly slow: number;
+  /** The host's own number of the asked repository, and of (r1) another repository: (i). */
+  readonly id: number;
+  readonly siblingId: number;
 }
 
 /** One drawn scene: everything a grant world is made of. */
@@ -108,6 +111,8 @@ const sceneWith = (
     account: between(1_000_000, 9_999_999),
     name: text(LOWER, 1, 6),
     slow: between(1, 3_600_000),
+    id: between(1, 2 ** 40),
+    siblingId: between(1, 2 ** 40),
   }).pipe(
     // (b) is two to seven actions, `comment` among them.
     Arbitrary.filter((drawn) => {
@@ -156,6 +161,10 @@ export interface GrantWorld {
   readonly sibling: RepositoryPath;
   /** (r2) and (x2) the asked path in another letter case. */
   readonly folded: RepositoryPath;
+  /** (i) the host's own number of the asked repository, the same in any letter case. */
+  readonly id: AccessGrant.RepositoryId;
+  /** (i) the host's own number of (r1), never the asked repository's. */
+  readonly siblingId: AccessGrant.RepositoryId;
   readonly asks: { readonly a: AskCase; readonly b: AskCase; readonly c: AskCase };
   readonly start: DateTime.Utc;
   readonly lasts: Duration.Duration;
@@ -177,7 +186,9 @@ export const grantWorld = (
   const repository = path(scene.parts.join("/"));
   const owner = scene.parts.slice(0, -1).join("/");
   const last = scene.parts.at(-1) ?? "";
-  const other = scene.other === last ? `${scene.other}x` : scene.other;
+  // Another repository in any letter case, as a host that folds case finds one.
+  const other = scene.other.toLowerCase() === last.toLowerCase() ? `${scene.other}x` : scene.other;
+  const id = Schema.decodeSync(AccessGrant.RepositoryId);
 
   return {
     scene,
@@ -185,6 +196,8 @@ export const grantWorld = (
     repository,
     sibling: path(`${owner}/${other}`),
     folded: path(swapCase(repository)),
+    id: id(scene.id),
+    siblingId: id(scene.siblingId === scene.id ? scene.id + 1 : scene.siblingId),
     asks: {
       a: askCase("(a)", [scene.one]),
       b: askCase("(b)", ["comment", ...scene.picks]),
@@ -293,7 +306,12 @@ export const reachedGrants = (world: GrantWorld): string => {
     ["c", c.actions.length === world.actions.length && c.drawn.length > world.actions.length],
     ["w", opened(world, b).w !== undefined && opened(world, a).w !== undefined],
     ["n", (opened(world, b).n?.length ?? 0) === b.actions.length - 1],
-    ["r", world.sibling !== world.repository && world.folded !== world.repository],
+    [
+      "r",
+      world.sibling.toLowerCase() !== world.repository.toLowerCase() &&
+        world.folded !== world.repository,
+    ],
+    ["i", world.id !== world.siblingId],
     ["t", hostTimes(world).length === 4],
   ];
 
@@ -303,7 +321,7 @@ export const reachedGrants = (world: GrantWorld): string => {
     .join("");
 };
 
-export const GRANT_REACHED = "abcwnrt";
+export const GRANT_REACHED = "abcwnrit";
 
 // ---------------------------------------------------------------------------------------------------------
 // The stand-in proof and guard
@@ -357,12 +375,19 @@ export interface GiveCalls {
 /** The secret of a stand-in's answer: marked, so a law finds it in any text. */
 const SECRET = `${MARKS[0]}stand-in-secret${MARKS[1]}`;
 
-/** An answer of a stand-in host: the asked repository, these actions, as this account, until this instant, ended by `revoke`. */
+/** The listed entries of (r1) to (r4) and the asked repository: each path with the host's own number, the asked path's in any letter case. */
+export const listed = (world: GrantWorld) => ({
+  repository: { path: world.repository, id: world.id },
+  sibling: { path: world.sibling, id: world.siblingId },
+  folded: { path: world.folded, id: world.id },
+});
+
+/** An answer of a stand-in host: the asked repository with its number, these actions, as this account, until this instant, ended by `revoke`. */
 export const answerOf = (
   world: GrantWorld,
   actions: ReadonlyArray<AccessGrant.Action>,
   expires: DateTime.Utc,
-  repositories: AccessGrant.Answer["repositories"] = [world.repository],
+  repositories: AccessGrant.Answer["repositories"] = [listed(world).repository],
   revoke: AccessGrant.Answer["revoke"] = Effect.void,
 ): AccessGrant.Answer => ({
   account: world.account,

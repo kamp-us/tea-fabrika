@@ -18,7 +18,6 @@ import {
   Duration,
   Effect,
   HashMap,
-  HashSet,
   Layer,
   Match,
   Option,
@@ -60,7 +59,13 @@ import {
   readComments,
 } from "./internal/memoryComments.ts";
 import { changed, filed, readIssue, readIssues } from "./internal/memoryIssues.ts";
-import { type HeldHost, readSettings, traceSettings, watchRead } from "./internal/memoryRead.ts";
+import {
+  type HeldHost,
+  memoryChanges,
+  readSettings,
+  traceSettings,
+} from "./internal/memoryRead.ts";
+import { watched } from "./internal/watch.ts";
 import { type Ask as WriteAsk, writerOf } from "./internal/write.ts";
 import type * as Issue from "./Issue.ts";
 import type * as Read from "./Read.ts";
@@ -146,7 +151,7 @@ export interface Host {
  */
 export const empty: Host = {
   access: {
-    installed: HashSet.empty(),
+    installed: HashMap.empty(),
     account: new HostAccount.HostAccount({ id: HostAccount.AccountId.make(1), name: "memory" }),
     opens: Option.none(),
     lasts: Duration.hours(1),
@@ -640,11 +645,10 @@ const openRequest = (
 
 const closeRequest = (
   host: Host,
-  { id, note }: WriteAsk<"close">,
-  at: DateTime.Utc,
+  { id }: WriteAsk<"close">,
 ): Result.Result<
   readonly [Host, ChangeRequest.Closed],
-  NoSuchChangeRequest | ChangeRequestEnded | HostRefused
+  NoSuchChangeRequest | ChangeRequestEnded
 > => {
   const held = HashMap.get(host.changeRequests, id);
 
@@ -657,19 +661,14 @@ const closeRequest = (
     return Result.fail(new ChangeRequestEnded({ id }));
   }
 
-  const closed =
-    each._tag === "Closed" ? each : new ChangeRequest.Closed({ ...each, _tag: "Closed" });
-  const next =
-    each === closed
-      ? host
-      : { ...host, changeRequests: HashMap.set(host.changeRequests, id, closed) };
+  if (each._tag === "Closed") return Result.succeed([host, each]);
 
-  return note === undefined
-    ? Result.succeed([next, closed])
-    : Result.map(comment(next, new Comment.OnChangeRequest({ id }), note, at), ([after]) => [
-        after,
-        closed,
-      ]);
+  const closed = new ChangeRequest.Closed({ ...each, _tag: "Closed" });
+
+  return Result.succeed([
+    { ...host, changeRequests: HashMap.set(host.changeRequests, id, closed) },
+    closed,
+  ]);
 };
 
 // A close note on its own: the request must be held, in any state, and it is never changed; the note is a comment on it.
@@ -839,7 +838,7 @@ const readsFrom = (host: Effect.Effect<Host>): Read.Reads => {
 
 /** Watches a read on the test host. Each consumption starts with the current answer, then gives distinct changes until it closes or the read fails. */
 export const watch = <A>(read: Read.Read<A>): Stream.Stream<A, ReadError, MemoryHost> =>
-  watchRead(read, Effect.map(MemoryHost, open), readsFrom);
+  watched(read, memoryChanges(read, Effect.map(MemoryHost, open), readsFrom));
 
 const denied = ({ cause }: HostUnreadable): HostRefused =>
   new HostRefused({ reason: "denied", cause });
@@ -855,6 +854,7 @@ export const layer = (
 ): Layer.Layer<
   | CodeHost.CodeHost
   | CodeHost.CommitWriter
+  | CodeHost.DeleteBranchWriter
   | CodeHost.CommentWriter
   | CodeHost.OpenWriter
   | CodeHost.CloseWriter
@@ -872,6 +872,27 @@ export const layer = (
           step(
             "commit",
             (now) => commit(now, ask),
+            (error) => error,
+          ),
+        ).pipe(Effect.flatMap(Effect.fromResult)),
+      );
+
+      const deletions = writerOf("deleteBranch", ({ repository, branch, expected }) =>
+        SubscriptionRef.modify(
+          cell,
+          step(
+            "deleteBranch",
+            (now) => {
+              const store = storeOf(now, repository);
+              const at = HashMap.get(store.branches, branch);
+              if (!Option.contains(at, expected))
+                return Result.fail(new RefMoved({ ref: toRef(branch), at }));
+              const branches = HashMap.remove(store.branches, branch);
+              return Result.succeed([
+                withStore(now, repository, { ...store, branches }),
+                undefined,
+              ] as const);
+            },
             (error) => error,
           ),
         ).pipe(Effect.flatMap(Effect.fromResult)),
@@ -898,11 +919,9 @@ export const layer = (
       );
 
       const closes = writerOf("close", (ask) =>
-        Effect.flatMap(DateTime.now, (at) =>
-          SubscriptionRef.modify(
-            cell,
-            step("close", (now) => closeRequest(now, ask, at), denied),
-          ),
+        SubscriptionRef.modify(
+          cell,
+          step("close", (now) => closeRequest(now, ask), denied),
         ).pipe(Effect.flatMap(Effect.fromResult)),
       );
 
@@ -937,11 +956,18 @@ export const layer = (
         ).pipe(Effect.flatMap(Effect.fromResult)),
       );
 
+      const held = Effect.succeed({ cell, most: settings.most });
       return Context.make(
         CodeHost.CodeHost,
-        CodeHost.make(readsFrom(SubscriptionRef.get(cell)), settings),
+        CodeHost.make(
+          readsFrom(SubscriptionRef.get(cell)),
+          settings,
+          // Each write and control reaches a watcher at once.
+          CodeHost.Watching.Pushed((read) => memoryChanges(read, held, readsFrom)),
+        ),
       ).pipe(
         Context.add(CodeHost.CommitWriter, commits),
+        Context.add(CodeHost.DeleteBranchWriter, deletions),
         Context.add(CodeHost.CommentWriter, comments),
         Context.add(CodeHost.OpenWriter, opens),
         Context.add(CodeHost.CloseWriter, closes),

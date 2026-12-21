@@ -6,13 +6,14 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { expect, it } from "@effect/vitest";
-import { Schema } from "effect";
+import { Effect, Layer, Schema } from "effect";
 
 import * as AccessGrant from "./AccessGrant.ts";
 import * as Author from "./Author.ts";
 import * as ChangeRequest from "./ChangeRequest.ts";
 import * as ChangeRequests from "./ChangeRequests.ts";
 import * as Check from "./Check.ts";
+import { withMost } from "./CodeHost.test-support.ts";
 import * as CodeHost from "./CodeHost.ts";
 import * as Comment from "./Comment.ts";
 import * as Errors from "./Errors.ts";
@@ -23,6 +24,7 @@ import * as Codehost from "./index.ts";
 import * as InternalWrite from "./internal/write.ts";
 import * as Issue from "./Issue.ts";
 import * as LocalEntry from "./local/index.ts";
+import { host, localSettings, world } from "./local/LocalHost.test-support.ts";
 import * as MemoryHostEntry from "./MemoryHost.ts";
 import * as Read from "./Read.ts";
 import * as RepositoryPath from "./RepositoryPath.ts";
@@ -132,7 +134,10 @@ it("K3 scenario: every entry point of the manifest gives exactly its own names, 
           "watch",
         ],
       ],
-      "./local": [LocalEntry, ["PatchSet", "PatchSetNumber", "PatchSets", "Reviews", "layer"]],
+      "./local": [
+        LocalEntry,
+        ["PatchSet", "PatchSetNumber", "PatchSets", "Reviews", "layer", "pollInterval"],
+      ],
     };
 
   // `/github` is checked by K4 in `github/CodeHostGitHub.test.ts`: the core's tests do not import the GitHub adapter.
@@ -160,9 +165,11 @@ it("K3 scenario: every entry point of the manifest gives exactly its own names, 
       "CodeHost",
       "CommentWriter",
       "CommitWriter",
+      "DeleteBranchWriter",
       "OpenWriter",
       "PostCheckWriter",
       "RepositoryVariables",
+      "Watching",
       "make",
     ].toSorted(),
   );
@@ -178,6 +185,7 @@ it("K3 scenario: every entry point of the manifest gives exactly its own names, 
       "CloseWrite",
       "CommentWrite",
       "CommitWrite",
+      "DeleteBranchWrite",
       "OpenWrite",
       "PostCheckWrite",
       "Write",
@@ -213,8 +221,30 @@ it("HS8 scenario: the root exposes the host settings value and patch, without se
   expect(Object.keys(Codehost.Read)).toEqual(["Read"]);
 });
 
-it("CW7 scenario: the mock watch is exposed only on the memory entry point", () => {
-  expect(MemoryHostEntry.watch).toBeTypeOf("function");
-  expect(Codehost).not.toHaveProperty("watch");
-  expect(Codehost.CodeHost).not.toHaveProperty("watch");
-});
+// CW7. Replaces the CW7 that kept `watch` off the root while only the memory host had one: every host now watches. GitHub's layer is
+// checked in `github/CodeHostGitHub.watch.test.ts`, since the core's tests do not import the GitHub adapter. Plant: give the local
+// layer a service built without `make` and without `watch`; leave `Watching` off `CodeHost.ts`; drop `watch` from `/memory`.
+it.effect(
+  "CW7 scenario: the root service watches: Watching is on the root's CodeHost module, the memory and local layers each give a watch, and the memory entry point keeps its own",
+  () =>
+    Effect.gen(function* () {
+      expect(MemoryHostEntry.watch, "the memory entry point keeps its own watch").toBeTypeOf(
+        "function",
+      );
+      expect(Codehost.CodeHost.Watching, "the root's CodeHost module gives Watching").toBe(
+        CodeHost.Watching,
+      );
+      expect(Codehost.CodeHost.Watching.Polled).toBeTypeOf("function");
+      expect(Codehost.CodeHost.Watching.Pushed).toBeTypeOf("function");
+      const memory = yield* CodeHost.CodeHost.pipe(
+        Effect.provide(MemoryHostEntry.layer(MemoryHostEntry.empty, withMost(10))),
+      );
+      expect(memory.watch, "the memory layer").toBeTypeOf("function");
+      const local = yield* CodeHost.CodeHost.pipe(
+        Effect.provide(
+          Layer.provide(host(localSettings(withMost(10))), world({ repositories: [] })),
+        ),
+      );
+      expect(local.watch, "the local layer").toBeTypeOf("function");
+    }),
+);

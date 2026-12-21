@@ -16,10 +16,12 @@ import { SecureRandom } from "effect/crypto";
 import type { Fabsh, Request } from "./Fabsh.ts";
 import { decide, FlowSteps, Input, Outcome } from "./programs/Flow.ts";
 import { StartRoom, installedRoot } from "./programs/Root.ts";
-import { Script, scriptStart } from "./Script.ts";
+import { Script } from "./Script.ts";
+import { Choice as ScriptChoice } from "./ScriptRunner.ts";
 import { failure, keyOf, deliveryOf, type ScriptHost, type SendFailed } from "./Send.ts";
 import { strict } from "./TreeLedger.ts";
 import { ProgramVersion } from "./version.ts";
+import { installation } from "./Versions.ts";
 import { stamped } from "./Writers.ts";
 
 const { to, send } = ProcessLedger.Addressed.fields;
@@ -95,6 +97,7 @@ function protectedLedger(ledger: Ledger["Service"]) {
 
 interface Installation<P extends readonly Program.Any[]> {
   readonly programs: P;
+  readonly deployment?: string;
   readonly versions?: ReadonlyMap<Program.Any, string>;
   readonly computer: { readonly place: typeof Process.Place.Type; readonly project: ProjectId };
   readonly flow?: typeof shared;
@@ -113,31 +116,28 @@ export function roomHost<P extends readonly Program.Any[]>(
   } = options;
   const programs = [...options.programs, flow.program];
   const versions = new Map(options.versions).set(flow.program, flow.version);
-  const installed = new Map(
-    options.programs.map((program) => {
-      const { name, declaration } = Program.binding(program);
-      return [name, { program, declaration, version: versions.get(program) }] as const;
-    }),
-  );
+  const installed = installation(programs, versions, options.deployment);
   const matches = (
     registration: string,
     version: string,
     declaration: Program.Declaration,
     program?: Program.Any,
-  ) => {
-    const found = installed.get(registration);
-    return (
-      found?.version === version &&
-      found.declaration === declaration &&
-      (!program || program === found.program)
-    );
-  };
+  ) =>
+    installed
+      .candidates(registration, version)
+      .find(
+        (found) =>
+          found.declaration === declaration &&
+          (!program || program === found.program) &&
+          installed.complete(found.program),
+      );
+  const availability = () => Effect.map(installed.inspect(ledger), ({ report }) => report);
   const { name: program } = Program.binding(flow.program);
   const operation = (room: string) => JSON.stringify(["room", room]);
-  const request = (room: string) =>
+  const request = (room: string, version: string) =>
     JSON.stringify([
       JSON.stringify(["root", root]),
-      JSON.stringify([program, flow.version, operation(room)]),
+      JSON.stringify([program, version, operation(room)]),
     ]);
   const choice = (tx: Transaction, room: string) => {
     const name = roomName(room);
@@ -150,11 +150,12 @@ export function roomHost<P extends readonly Program.Any[]>(
       holder.parent?.id !== root ||
       holder.parent.process !== "root" ||
       holder.program !== program ||
-      holder.version !== flow.version ||
+      !holder.version ||
+      !installed.executable(holder) ||
       holder.place !== place ||
       holder.room !== room ||
       holder.role !== "flow" ||
-      holder.request !== request(room) ||
+      holder.request !== request(room, holder.version) ||
       holder.args !== undefined ||
       life.closing
     )
@@ -194,7 +195,10 @@ export function roomHost<P extends readonly Program.Any[]>(
         const name = stepName(flow.id, alias);
         const { holder, life, first } = Result.getOrThrow(ProcessLedger.registration(tx, name));
         if (!holder) return;
-        const selected = installed.get(holder.program);
+        const executable = installed.executable(holder);
+        const selected = installed
+          .candidates(holder.program, holder.version)
+          .find((entry) => entry.program === executable);
         if (
           !first ||
           life.closing ||
@@ -233,7 +237,14 @@ export function roomHost<P extends readonly Program.Any[]>(
         start: { program, args },
         alias,
       } = input;
-      const found = installed.get(program.source.registration);
+      const selected = input.selections.find(
+        (source) => source.registration === program.source.registration,
+      );
+      const chosen =
+        selected?.choice === undefined
+          ? undefined
+          : Schema.decodeUnknownSync(ScriptChoice, strict)(selected.choice);
+      const found = installed.select(program.source.registration, program.version, chosen);
       if (
         !found?.declaration ||
         found.version !== program.version ||
@@ -249,7 +260,7 @@ export function roomHost<P extends readonly Program.Any[]>(
         strict,
       )(args).pipe(Effect.orDie);
       const child = { name, program: found.program, room: to.room, version: program.version };
-      const spec = scriptStart(found.program);
+      const spec = found.script?.spec;
       if (spec) {
         const prepared = yield* Effect.fromResult(spec(name, to.room, decoded, [])).pipe(
           Effect.orDie,
@@ -301,12 +312,14 @@ export function roomHost<P extends readonly Program.Any[]>(
     sendFrom: NonNullable<Parameters<typeof ProcessLedger.recoverOn>[1]["sendFrom"]>,
     scripts: ScriptHost["Service"],
   ) {
+    yield* installed.load(ledger);
     const registry = yield* ProcessLedger.recoverOn(protectedLedger(ledger), {
       place,
       programs,
       versions,
       root,
       sendFrom,
+      installation: installed,
       holdOnExhaustion: (name) => name.startsWith("rooms/"),
     }).pipe(Effect.provideService(FlowSteps, steps(scripts)));
     const caller = { name: "root", pid: Process.Pid.make(SecureRandom.uuidV4Unsafe()) };
@@ -366,10 +379,29 @@ export function roomHost<P extends readonly Program.Any[]>(
     if (!chosen?.ready || !chosen.to) return;
     return (yield* approve(chosen.to.id)) ? chosen.to : ("required" as const);
   });
-  return { programs, matches, step, current, local, publicActor, resolve, recover };
+  return {
+    programs,
+    matches,
+    step,
+    current,
+    local,
+    publicActor,
+    resolve,
+    recover,
+    availability,
+    executable: installed.executable,
+    resolveChild: installed.resolveChild,
+  };
 }
 
 export type Rooms = Pick<
   ReturnType<typeof roomHost>,
-  "current" | "resolve" | "local" | "publicActor" | "matches" | "step"
+  | "resolveChild"
+  | "executable"
+  | "current"
+  | "resolve"
+  | "local"
+  | "publicActor"
+  | "matches"
+  | "step"
 >;

@@ -93,10 +93,11 @@ export interface GrantSuiteOptions {
 
 type Outcome = Result.Result<AccessGrant.AccessGrant, Errors.GrantError>;
 
-/** What a host answered, as plain data: the account, the repositories, the actions and its own expiry. */
+/** What a host answered, as plain data: the account, the repositories' paths, the actions and its own expiry. Each host numbers its own repositories. */
 const plainAnswered = (answered: Errors.GrantRefused["answered"]) => ({
   account: [answered.account.id, answered.account.name],
-  repositories: answered.repositories,
+  repositories:
+    answered.repositories === "all" ? "all" : answered.repositories.map((each) => each.path),
   actions: answered.actions,
   expires: DateTime.toEpochMillis(answered.expires),
 });
@@ -262,9 +263,10 @@ export const grantSuite = <R>(
       run,
     );
 
-    // Plant: answer every action in `/memory`; `opens` ignores the repository; `ask` keeps repeats ((b) red); give `given.gives` as the ask.
+    // Plant: answer every action in `/memory`; `opens` ignores the repository; `ask` keeps repeats ((b) red); give `given.gives` as the ask;
+    // `/memory` gives every repository id 1 ((k) red); the core takes the id from a constant ((k) red).
     it.effect.prop(
-      "N1 a grant: each ask of (a) to (c) answered with exactly what the host gives for it gives the seed's account, the asked repository, those actions in ACTIONS order as both what it opens and what the host gives, and a secret, under both settings, and opens each of them on that repository before it expires and nothing else",
+      "N1 a grant: each ask of (a) to (c) answered with exactly what the host gives for it gives the seed's account, the asked repository, those actions in ACTIONS order as both what it opens and what the host gives, and a secret, under both settings, and opens each of them on that repository before it expires and nothing else; its given is a Fresh, whose repository id is the same for every ask of one repository and differs between two installed repositories",
       { drawn: scene },
       ({ drawn }) =>
         Effect.gen(function* () {
@@ -272,6 +274,9 @@ export const grantSuite = <R>(
           expect(reachedGrants(world), "the generator reaches every class").toBe(GRANT_REACHED);
 
           const g = yield* givesOn(world);
+          // (k) installed on the asked repository and another, so their numbers can be told apart.
+          const both = seedOf(world, { installed: [world.repository, world.sibling] });
+          const ids: Array<AccessGrant.RepositoryId> = [];
 
           for (const each of [world.asks.a, world.asks.b, world.asks.c]) {
             for (const wider of [false, true]) {
@@ -283,7 +288,7 @@ export const grantSuite = <R>(
                 `${label}: the ask keeps each action once, in ACTIONS order`,
               ).toEqual(each.actions);
 
-              const answer = yield* grantOn(world, seedOf(world), grantSettings(world, wider), ask);
+              const answer = yield* grantOn(world, both, grantSettings(world, wider), ask);
 
               expect(outcome(answer), `${label}: a grant`).toBe("a grant");
 
@@ -293,6 +298,9 @@ export const grantSuite = <R>(
 
               const grant = answer.success;
               const { given } = grant;
+
+              expect(Schema.is(AccessGrant.Fresh)(given), `${label}: a Fresh`).toBe(true);
+              ids.push(given.repositoryId);
 
               expect(
                 [given.account.id, given.account.name],
@@ -332,6 +340,27 @@ export const grantSuite = <R>(
               }
             }
           }
+
+          const [first] = ids;
+
+          expect(ids, "every ask of one repository: the same number").toEqual(ids.map(() => first));
+
+          const other = yield* grantOn(
+            world,
+            both,
+            grantSettings(world, false),
+            AccessGrant.ask(world.sibling, world.asks.a.drawn, { proof: StandInProof }),
+          );
+
+          expect(outcome(other), "(k) another installed repository: a grant").toBe("a grant");
+          expect(
+            Result.isSuccess(other) ? other.success.given.repositoryId : undefined,
+            "(k) another installed repository: another number",
+          ).not.toBe(first);
+          expect(
+            Result.isSuccess(other) ? other.success.given.repositoryId : undefined,
+            "(k) and a number",
+          ).toBeGreaterThan(0);
 
           yield* done("N1");
         }),

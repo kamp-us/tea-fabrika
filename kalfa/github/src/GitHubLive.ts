@@ -10,10 +10,17 @@
  * goes to GitHub. `fetch` follows no redirect itself: the client follows each by hand, and drops the token, `proxy-authorization`
  * and `cookie` for good once a hop leaves the address's origin, so a token never reaches another host. The token is in no URL, no
  * span, no log line and no error. The client waits out a rate limit using {@link GitHub.RateLimited}'s `wait` contract and
- * resends through the login only within `github.longest-wait`. A query list goes out as its
+ * resends through the login only within `github.longest-wait`. The device flow's two requests go to `github.web-url`, with no
+ * login's token, follow no redirect, and wait out a rate limit the same way. A query list goes out as its
  * key with `[]` after it, once per item (`exclude[]=a&exclude[]=b`), as GitHub's description writes it; an empty list sends nothing.
+ *
+ * The Layer remembers up to `github.remembered-answers` REST GET answers that carry an ETag, each under the path and query sent,
+ * the `Accept` sent and the token kalfa sent. A repeat sends the tag back as `If-None-Match` on its first hop only, and a
+ * `304 Not Modified` for it gives the remembered answer again, read as a fresh one is. A write, a `singleAttempt` send, a GraphQL
+ * request and a redirected answer are never remembered, and neither is a call under `Login.Injected` that brings no token of its
+ * own, since kalfa cannot see whose credential the app's HTTP client adds.
  */
-import { Effect, Layer, Predicate, Schema } from "effect";
+import { Duration, Effect, Layer, Predicate, Schema } from "effect";
 import {
   FetchHttpClient,
   type HttpClientError,
@@ -23,8 +30,10 @@ import {
 } from "effect/http";
 
 import * as GitHub from "./GitHub.ts";
+import * as device from "./internal/device.ts";
 import * as limit from "./internal/limit.ts";
 import { type Failure, logIn, type Sent } from "./internal/login.ts";
+import * as remembered from "./internal/remembered.ts";
 import * as wire from "./internal/wire.ts";
 import type * as Login from "./Login.ts";
 import type * as Settings from "./Settings.ts";
@@ -74,10 +83,32 @@ export const layer = <L extends Login.Login>(options: {
     GitHub.GitHub,
     Effect.gen(function* () {
       const http = yield* HttpClient.HttpClient;
-      const client = http.pipe(
+      const direct = http.pipe(
         HttpClient.mapRequest(HttpClientRequest.prependUrl(options.settings.apiUrl)),
-        HttpClient.followRedirects(options.settings.redirects),
       );
+      const client = direct.pipe(HttpClient.followRedirects(options.settings.redirects));
+      const answers = remembered.make(options.settings.rememberedAnswers);
+
+      // A client for one send whose first hop carries `etag`, when there is one; `hops` counts what it sent. The tag is set
+      // under `followRedirects`, which builds each next hop from the request before it, so no later hop carries it.
+      const conditional = (etag: string | undefined) => {
+        let hops = 0;
+        const client = HttpClient.makeWith(
+          (outgoing) =>
+            direct.postprocess(
+              Effect.map(outgoing, (each) => {
+                hops += 1;
+
+                return hops === 1 && etag !== undefined
+                  ? HttpClientRequest.setHeader(each, "if-none-match", etag)
+                  : each;
+              }),
+            ),
+          direct.preprocess,
+        ).pipe(HttpClient.followRedirects(options.settings.redirects));
+
+        return { client, hopped: () => hops > 1 };
+      };
 
       const address = URL.parse(options.settings.apiUrl);
       const graphqlUrl =
@@ -104,11 +135,15 @@ export const layer = <L extends Login.Login>(options: {
           );
         }
 
+        const urlParams = rest ? UrlParams.make(wire.queryPairs(request.query)) : UrlParams.empty;
+        const accept = rest
+          ? (request.accept ?? "application/vnd.github+json")
+          : "application/json";
         const base = rest
           ? HttpClientRequest.make(request.method)(request.path, {
-              urlParams: UrlParams.make(wire.queryPairs(request.query)),
+              urlParams,
               headers: {
-                accept: request.accept ?? "application/vnd.github+json",
+                accept,
                 "x-github-api-version": GitHub.apiVersion,
                 "user-agent": USER_AGENT,
               },
@@ -116,7 +151,7 @@ export const layer = <L extends Login.Login>(options: {
           : graphqlUrl === undefined
             ? undefined
             : HttpClientRequest.post(graphqlUrl, {
-                headers: { accept: "application/json", "user-agent": USER_AGENT },
+                headers: { accept, "user-agent": USER_AGENT },
               });
         if (base === undefined) return yield* undecodable("the GraphQL API address is not a URL");
         const built = base.pipe(
@@ -143,10 +178,67 @@ export const layer = <L extends Login.Login>(options: {
           });
         };
 
+        // A REST GET is remembered unless it is a single attempt, which carries a one-off token, or it goes under `Injected`
+        // with no token of kalfa's own: the app's client adds a credential kalfa cannot see, and GitHub's answers vary by it.
+        const query = UrlParams.toString(urlParams);
+        const selection: remembered.Selection | undefined =
+          rest &&
+          request.method === "GET" &&
+          request.singleAttempt !== true &&
+          (token !== undefined || options.login._tag !== "Injected")
+            ? [query === "" ? request.path : `${request.path}?${query}`, accept, token]
+            : undefined;
+        const sent = selection === undefined ? undefined : answers.validator(selection);
+        const tagged = selection === undefined ? undefined : conditional(sent?.etag);
+
         // Do not forward a GraphQL POST's body to a redirect, even with its auth stripped.
-        const response = yield* exchange((rest ? client : http).execute(built)).pipe(
+        const transport = !rest
+          ? http
+          : request.singleAttempt
+            ? direct
+            : (tagged?.client ?? client);
+        const response = yield* exchange(transport.execute(built)).pipe(
           Effect.mapError(unavailable),
         );
+        const body = yield* response.text.pipe(Effect.mapError(unavailable));
+        const reply = { status: response.status, headers: response.headers, body };
+
+        // A redirected answer is never paired, and never stored under the first address.
+        return yield* limit.pass(
+          operation,
+          selection === undefined || tagged === undefined || tagged.hopped()
+            ? reply
+            : answers.read(selection, sent, reply),
+        );
+      });
+
+      // The device flow's two requests go to the web host, beside the login and never through it, so no login's token is
+      // added. They go on a transport that follows no redirect: a device code is never sent on to another host.
+      const web = http.pipe(
+        HttpClient.mapRequest(HttpClientRequest.prependUrl(options.settings.webUrl)),
+      );
+
+      const sendDevice = Effect.fnUntraced(function* (request: GitHub.DeviceFlowRequest) {
+        const operation = device.routeOf(request);
+        const built = HttpClientRequest.post(device.pathOf(request), {
+          headers: { accept: "application/json", "user-agent": USER_AGENT },
+        }).pipe(HttpClientRequest.bodyText(JSON.stringify(device.bodyOf(request)), JSON_UTF8));
+
+        // As for `send`: the error under the client's own, and a POST that left may have been carried out.
+        const unavailable = (error: HttpClientError.HttpClientError) =>
+          new GitHub.GitHubError({
+            operation,
+            reason: new GitHub.Unavailable({
+              mayHaveApplied: wire.mayHaveApplied(
+                "POST",
+                !Predicate.isTagged(error.reason, "EncodeError") &&
+                  !Predicate.isTagged(error.reason, "InvalidUrlError"),
+              ),
+              cause: error.reason.cause ?? error.reason._tag,
+            }),
+          });
+
+        const response = yield* exchange(web.execute(built)).pipe(Effect.mapError(unavailable));
         const body = yield* response.text.pipe(Effect.mapError(unavailable));
 
         return yield* limit.pass(operation, {
@@ -168,7 +260,10 @@ export const layer = <L extends Login.Login>(options: {
       const { sendGraphQL } = service;
       return {
         ...service,
-        send: (request) => limit.sending(service.send(request), longest),
+        sendDeviceFlow: (request) =>
+          limit.sending(sendDevice(request), longest, device.deadlineOf(request)),
+        send: (request) =>
+          limit.sending(service.send(request), request.singleAttempt ? Duration.zero : longest),
         ...(sendGraphQL === undefined
           ? {}
           : {

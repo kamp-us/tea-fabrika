@@ -147,10 +147,17 @@ const retryDelay = (held: GitHub.RateLimited, now: number) =>
   );
 
 /**
- * The waits of one request. A failure that is not a limit, or a wait that would pass `longest`, ends it with no sleep.
- * Schedule's elapsed time is a wall-clock difference, so measure the budget separately.
+ * When a limited request may go again, in epoch milliseconds, read at `now`: after the wait the reply gave, or after its
+ * diagnostic time plus the margin.
  */
-const waits = (longest: Duration.Duration) => {
+export const retryAt = (held: GitHub.RateLimited, now: number): number =>
+  now + Duration.toMillis(retryDelay(held, now));
+
+/**
+ * The waits of one request. A failure that is not a limit, a wait that would pass `longest`, or one that would end at or after
+ * `until`, ends it with no sleep. Schedule's elapsed time is a wall-clock difference, so measure the budget separately.
+ */
+const waits = (longest: Duration.Duration, until: DateTime.Utc | undefined) => {
   let firstLimit: bigint | undefined;
 
   return Schedule.forever.pipe(
@@ -171,6 +178,13 @@ const waits = (longest: Duration.Duration) => {
         const waited = Duration.sum(Duration.nanos(tick - firstLimit), duration);
 
         if (!Duration.isLessThanOrEqualTo(waited, longest)) {
+          return false;
+        }
+
+        if (
+          until !== undefined &&
+          retryAt(input, yield* Clock.currentTimeMillis) >= DateTime.toEpochMillis(until)
+        ) {
           return false;
         }
 
@@ -215,16 +229,17 @@ const noted = (held: GitHub.RateLimited) =>
   });
 
 /**
- * Runs `send`, then waits out each rate limit while the wait fits within `longest`; past it, fails
- * with the last limit read. Each try runs `send` again, so it reads its own reply (and, above a login, asks for its token
+ * Runs `send`, then waits out each rate limit while the wait fits within `longest` and, given `until`, ends before it; past
+ * either, fails with the last limit read, with no sleep. Each try runs `send` again, so it reads its own reply (and, above a login, asks for its token
  * again). A zero budget sends once even if the wake time has already passed. Nothing but `RateLimited` is sent again.
  */
 export const sending = (
   send: Effect.Effect<GitHub.Reply, Failure>,
   longest: Duration.Duration,
+  until?: DateTime.Utc,
 ): Effect.Effect<GitHub.Reply, Failure> =>
   (Duration.isPositive(longest)
-    ? Effect.suspend(() => Effect.retry(send, waits(longest)))
+    ? Effect.suspend(() => Effect.retry(send, waits(longest, until)))
     : send
   ).pipe(
     Effect.tapError((failed) =>

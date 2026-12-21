@@ -20,6 +20,13 @@ Every read. It always holds `kalfa.codehost.read` (the read's name) and `kalfa.c
 | `issueComments`  | `kalfa.codehost.issue.id` only when the filter names an issue; `kalfa.codehost.count`; `kalfa.codehost.more`     |
 | `closingIssues`  | `kalfa.codehost.count` (change requests); `kalfa.codehost.issue.count` (issues, summed)                          |
 
+## `codehost.watch`
+
+Every watch, from its first pull until it ends: on take, a failed read or interruption. It holds what the read's
+`codehost.get` would, and on a polled host the counts and states are the last read's. A host settings watch keeps the
+answer and the failure out of it. A polled watch makes no `codehost.get` span for its reads: the adapter's own spans,
+such as GitHub's calls or `codehost.local.store`, nest under it, one set for each read.
+
 ## The write spans
 
 A writer makes one span `codehost.<kind>` for each write, with the write's `attributes`, and what `answered` gives only
@@ -49,10 +56,10 @@ No grant span holds the secret or the account.
 
 ## The memory host's own spans
 
-| Span                    | Made by                               | Holds                                                                                                                  |
-| ----------------------- | ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `codehost.hostSettings` | `MemoryHost.hostSettings(repository)` | `kalfa.codehost.repository`. It keeps no answer and no failure.                                                        |
-| `codehost.watch`        | `MemoryHost.watch(read)`              | `kalfa.codehost.read` and the read's own attributes. A host settings watch keeps the answer and the failure out of it. |
+| Span                    | Made by                               | Holds                                                           |
+| ----------------------- | ------------------------------------- | --------------------------------------------------------------- |
+| `codehost.hostSettings` | `MemoryHost.hostSettings(repository)` | `kalfa.codehost.repository`. It keeps no answer and no failure. |
+| `codehost.watch`        | `MemoryHost.watch(read)`              | As the root's `codehost.watch`, below.                          |
 
 ## Spans inside spans
 

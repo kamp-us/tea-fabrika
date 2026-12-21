@@ -15,7 +15,8 @@
  * and each writer `writerOf` makes are frozen too, so no program can re-point a constructor or a writer for the code after it.
  */
 import { CommitId } from "@kalfa/git/CommitId";
-import type { NoSuchCommit } from "@kalfa/git/Repository";
+import { BranchName } from "@kalfa/git/Ref";
+import type { NoSuchCommit, RefMoved } from "@kalfa/git/Repository";
 import { Effect, Schema } from "effect";
 
 import * as ChangeRequest from "../ChangeRequest.ts";
@@ -44,6 +45,15 @@ export interface CommentAsk {
 
 /** Each kind of write: what it asks, what it answers, and how it fails beside every write's `WriteError`. */
 interface Kinds {
+  readonly deleteBranch: {
+    readonly ask: {
+      readonly repository: RepositoryPath;
+      readonly branch: BranchName;
+      readonly expected: CommitId;
+    };
+    readonly answer: void;
+    readonly failure: RefMoved | HostUnreadable;
+  };
   readonly commit: {
     readonly ask: HostCommit.HostCommit;
     readonly answer: CommitId;
@@ -60,7 +70,7 @@ interface Kinds {
     readonly failure: AlreadyOpen | NoSuchBranch;
   };
   readonly close: {
-    readonly ask: { readonly id: ChangeRequest.ChangeRequestId; readonly note?: Comment.Text };
+    readonly ask: { readonly id: ChangeRequest.ChangeRequestId };
     readonly answer: ChangeRequest.Closed;
     readonly failure: NoSuchChangeRequest | ChangeRequestEnded;
   };
@@ -133,11 +143,28 @@ export interface Writer<K extends Name> {
   readonly write: (write: Write<K>) => Effect.Effect<Answer<K>, Failure<K> | WriteError>;
 }
 
-/** A copy of `ask` this package owns: every field read once, through the kind's own Schema. An ask the Schema refuses throws. */
-const ownedCommit = (ask: HostCommit.HostCommit): HostCommit.HostCommit =>
-  Schema.decodeUnknownSync(HostCommit.HostCommit)(
-    Schema.encodeUnknownSync(HostCommit.HostCommit)(ask),
-  );
+/**
+ * A copy of `ask` this package owns: every field read once, through the kind's own Schema, each byte array copied into its own buffer, and
+ * the commit and its branch frozen. An ask the Schema refuses throws. No freeze holds a `Map` or a non-empty `Uint8Array`, so a writer
+ * calls this again for each adapter call: whatever an adapter changes is its own copy. When JavaScript ships an immutable `ArrayBuffer`
+ * (TC39's `transferToImmutable`), it is the read-only view that can take the place of the per-call copy.
+ */
+const ownedCommit = (ask: HostCommit.HostCommit): HostCommit.HostCommit => {
+  const encoded = Schema.encodeUnknownSync(HostCommit.HostCommit)(ask);
+  const owned = Schema.decodeUnknownSync(HostCommit.HostCommit)({
+    ...encoded,
+    // `new Uint8Array(bytes)`, never `bytes.slice()`: a Node `Buffer`'s slice shares its memory.
+    changes: new Map(
+      [...encoded.changes].map(([path, change]) => [
+        path,
+        change === "absent" ? change : new Uint8Array(change),
+      ]),
+    ),
+  });
+
+  Object.freeze(owned.on);
+  return Object.freeze(owned);
+};
 
 /** The same for a comment's target and text. */
 const ownedComment = (ask: CommentAsk): CommentAsk => ({
@@ -146,12 +173,41 @@ const ownedComment = (ask: CommentAsk): CommentAsk => ({
 });
 
 // The readers of a write's ask. Each class's static block sets its own when the class is defined, before any write exists; none is exported.
+let deletionAskOf: (write: DeleteBranchWrite) => Ask<"deleteBranch">;
 let commitAskOf: (write: CommitWrite) => HostCommit.HostCommit;
 let commentAskOf: (write: CommentWrite) => CommentAsk;
 let openAskOf: (write: OpenWrite) => Ask<"open">;
 let closeAskOf: (write: CloseWrite) => Ask<"close">;
 let closeNoteAskOf: (write: CloseNoteWrite) => Ask<"closeNote">;
 let postCheckAskOf: (write: PostCheckWrite) => Ask<"postCheck">;
+
+/** Delete one exact branch after checking its expected commit. */
+export class DeleteBranchWrite {
+  readonly #ask: Ask<"deleteBranch">;
+  readonly name = "deleteBranch" as const;
+  readonly attributes: Attributes;
+  readonly answered = (): Attributes => ({});
+
+  constructor(repository: RepositoryPath, branch: BranchName, expected: CommitId) {
+    this.#ask = Object.freeze({
+      repository: Schema.decodeUnknownSync(RepositoryPath)(repository),
+      branch: Schema.decodeUnknownSync(BranchName)(branch),
+      expected: Schema.decodeUnknownSync(CommitId)(expected),
+    });
+    this.attributes = Object.freeze({
+      "kalfa.codehost.repository": this.#ask.repository,
+      "vcs.ref.head.name": this.#ask.branch,
+      "vcs.ref.head.revision": this.#ask.expected,
+    });
+    Object.freeze(this);
+  }
+
+  static {
+    deletionAskOf = (write) => write.#ask;
+    Object.freeze(this.prototype);
+    Object.freeze(this);
+  }
+}
 
 /**
  * A host commit, as a value. Its name, attributes and `answered` all come from the one ask it holds, and it is frozen when made, so a record
@@ -160,7 +216,8 @@ let postCheckAskOf: (write: PostCheckWrite) => Ask<"postCheck">;
  * **Details**
  *
  * The constructor takes only the ask, and keeps a copy of it read once through `HostCommit`'s Schema: an ask that is not one throws, and
- * one changed after the write was made changes nothing. `answered` is the write's own field, not its prototype's, so no prototype a
+ * one changed after the write was made changes nothing. Each byte array is copied, and each adapter call is handed a fresh copy, so
+ * neither the caller nor an adapter can change what a later call asks. `answered` is the write's own field, not its prototype's, so no prototype a
  * program gives it can stand in for it. `HostUnreadable` means an answer of the host before the branch moved could not be read, or was
  * about something else, and nothing changed. On success the span gets the new commit as `vcs.ref.head.revision`.
  *
@@ -225,7 +282,9 @@ export class CommentWrite {
             "vcs.change.id": String(owned.on.id.number),
           };
 
-    this.#ask = owned;
+    Object.freeze(owned.on.id);
+    Object.freeze(owned.on);
+    this.#ask = Object.freeze(owned);
     this.attributes = Object.freeze({
       "kalfa.codehost.repository": owned.on.id.repository,
       ...kind,
@@ -275,23 +334,19 @@ export class OpenWrite {
   }
 }
 
-/** A frozen write that closes a change request and can leave a note. */
+/** A frozen write that closes a change request and does nothing else: a note is its own `closeNote` write. */
 export class CloseWrite {
   readonly #ask: Ask<"close">;
   readonly name = "close" as const;
   readonly attributes: Attributes;
   readonly answered = (change: Answer<"close">): Attributes => changeAnswer(change);
 
-  constructor(id: ChangeRequest.ChangeRequestId, note?: Comment.Text) {
+  constructor(id: ChangeRequest.ChangeRequestId) {
     const owned = Schema.decodeUnknownSync(ChangeRequest.ChangeRequestId)(
       Schema.encodeUnknownSync(ChangeRequest.ChangeRequestId)(id),
     );
     Object.freeze(owned);
-    this.#ask = Object.freeze(
-      note === undefined
-        ? { id: owned }
-        : { id: owned, note: Schema.decodeUnknownSync(Comment.Text)(note) },
-    );
+    this.#ask = Object.freeze({ id: owned });
     this.attributes = Object.freeze({
       "kalfa.codehost.repository": owned.repository,
       "vcs.change.id": String(owned.number),
@@ -374,6 +429,7 @@ export class PostCheckWrite {
 
 /** Each kind's write class and the reader of its ask: the one place that ties a kind to its class. */
 interface Classes {
+  readonly deleteBranch: DeleteBranchWrite;
   readonly commit: CommitWrite;
   readonly comment: CommentWrite;
   readonly open: OpenWrite;
@@ -391,7 +447,9 @@ export type Write<K extends Name> = Classes[K];
 
 /** The reader of each kind's ask, and of what a record keeps of its answer. */
 const askOf: { readonly [K in Name]: (write: Write<K>) => Ask<K> } = {
-  commit: (write) => commitAskOf(write),
+  deleteBranch: (write) => deletionAskOf(write),
+  // A fresh copy for each call, made inside the writer's `Effect.suspend`, so each run of a write is handed the ask as made.
+  commit: (write) => ownedCommit(commitAskOf(write)),
   comment: (write) => commentAskOf(write),
   open: (write) => openAskOf(write),
   close: (write) => closeAskOf(write),
@@ -400,6 +458,7 @@ const askOf: { readonly [K in Name]: (write: Write<K>) => Ask<K> } = {
 };
 
 const answeredOf: { readonly [K in Name]: (write: Write<K>, answer: Answer<K>) => Attributes } = {
+  deleteBranch: (write) => write.answered(),
   commit: (write, answer) => write.answered(answer),
   comment: (write, answer) => write.answered(answer),
   open: (write, answer) => write.answered(answer),
@@ -409,12 +468,18 @@ const answeredOf: { readonly [K in Name]: (write: Write<K>, answer: Answer<K>) =
 };
 
 /**
- * The constructors of a write: a host commit, a comment, opening or closing a change request, a close note, or posting a check. Frozen, so no program can re-point them for the
+ * The constructors of a write: a host commit, a branch deletion, a comment, opening or closing a change request, a close note, or posting a check. Frozen, so no program can re-point them for the
  * code that runs after it.
  *
  * @category constructors
  */
 export const Write = Object.freeze({
+  /** Deletes one branch after checking its expected commit. */
+  deleteBranch: (
+    repository: RepositoryPath,
+    branch: BranchName,
+    expected: CommitId,
+  ): Write<"deleteBranch"> => new DeleteBranchWrite(repository, branch, expected),
   /** Makes a host commit and answers its id. */
   commit: (ask: HostCommit.HostCommit): Write<"commit"> => new CommitWrite(ask),
   /** Posts a comment on a change request or an issue and answers the comment's id and link. */
@@ -423,9 +488,8 @@ export const Write = Object.freeze({
   /** Opens a change request and answers the Draft or Open request. */
   open: (repository: RepositoryPath, ask: ChangeRequest.OpenAsk): Write<"open"> =>
     new OpenWrite(repository, ask),
-  /** Closes a change request, optionally with a note, and answers the Closed request. */
-  close: (id: ChangeRequest.ChangeRequestId, note?: Comment.Text): Write<"close"> =>
-    new CloseWrite(id, note),
+  /** Closes a change request and answers the Closed request. It posts nothing: a note is `closeNote`. */
+  close: (id: ChangeRequest.ChangeRequestId): Write<"close"> => new CloseWrite(id),
   /** Posts a note on a change request, and only that: it neither closes nor reads the request. Answers the comment's id and link. */
   closeNote: (id: ChangeRequest.ChangeRequestId, note: Comment.Text): Write<"closeNote"> =>
     new CloseNoteWrite(id, note),

@@ -16,14 +16,29 @@ It needs `@kalfa/github`, an optional peer. No route, Schema or error of the cli
 | `layer(settings)`                 | `Layer<CodeHost \| CommitWriter \| CommentWriter \| OpenWriter \| CloseWriter \| CloseNoteWriter \| PostCheckWriter, never, GitHub>`, sent with the `GitHub` service's own login. |
 | `grants(grantSettings, options?)` | `Layer<AccessGrants, never, GitHub>`, over a `GitHub` service logged in as the App.                                                                                               |
 | `granted(grant, settings)`        | The same services as `layer`, sent with one grant's secret.                                                                                                                       |
+| `branchDeletion(grant)`           | `Layer<DeleteBranchWriter, never, GitHub>` with a push grant for the repository.                                                                                                  |
 | `repositoryVariables(grant)`      | `Layer<RepositoryVariables, never, GitHub>`, sent with one grant's secret.                                                                                                        |
 
 `layer` works with any login: a person's token, an App's installation, or `@kalfa/github/test`'s fake.
 
+## Branch deletion
+
+Only `branchDeletion(grant)` provides the delete branch writer. Both requests check that the grant still opens
+`push` on the exact repository and use its login. Each request goes out once. A rate limit returns
+`HostUnavailable` even when the client has time to wait. Neither request follows redirects.
+
+1. `GET /repos/{owner}/{repo}/git/ref/heads/{branch}` checks the exact ref. A 404 or a different commit returns
+   `RefMoved` without sending a DELETE.
+2. `DELETE /repos/{owner}/{repo}/git/refs/heads/{branch}` takes no expected commit. **Another writer can move the
+   branch after the GET and lose that move.** An empty 204 confirms deletion but cannot prove which commit was removed.
+
+A lost reply after send, a server error that may have applied, another success status or a nonempty 204 gives
+`WriteMayHaveApplied`. The writer never retries. A later missing ref cannot tell who deleted it.
+
 ## Change requests
 
 - **One read** is `GET /repos/{owner}/{repo}/pulls/{pull_number}`. GitHub's 404 is none, so an issue's number reads as
-  none too.
+  none too. A base repository other than the one asked for, ignoring letter case, gives `HostUnreadable`.
 - **A list** pages through `GET /repos/{owner}/{repo}/pulls`, 100 a page. GitHub's `state` query is `open` when the
   filter names only `Draft` and `Open`, `closed` when it names only `Merged` and `Closed`, and `all` otherwise. The
   rest of the filter is checked on this side. Paging stops once one change request past `codehost.list.most` passes
@@ -67,6 +82,14 @@ It needs `@kalfa/github`, an optional peer. No route, Schema or error of the cli
   run's start time. If the newest could have different states, because times are missing or tied, the read fails
   `HostUnreadable`. Equal states among all the possible newest still give an answer.
 - GitHub can cap the suites it shows even with `filter=all`, and separate pages and routes are not one view in time.
+
+## Watches
+
+`CodeHost.watch` asks GitHub at once, then again `GitHub.poll` after each answer, while the caller pulls: the interval
+is `@kalfa/github`'s setting `github.poll-interval`, 30 seconds unless set. Each read is the same as `get`'s, with the
+same requests and the same failures. Through `granted`, each read is checked against the grant first, so a grant that
+runs out during a watch fails the next read `HostRefused` `expired` and sends nothing. A watch with a list of pages sends
+every page on each read. No webhook and no conditional request is used yet.
 
 ## Host settings
 
@@ -207,8 +230,8 @@ GitHub's REST API has no compare-and-swap on a ref, so a small window stays open
 
 ## Open, close and post checks
 
-`layer` and `granted` both give the change request and check writers. Closing a closed pull request can still post a
-note, and a failed note after the pull was updated is `WriteMayHaveApplied`. Posting a check finds the run of that
+`layer` and `granted` both give the change request and check writers. Closing a closed pull request sends no update
+and posts nothing; a close note is its own write. Posting a check finds the run of that
 exact name on that commit and updates it, or creates one. A writer runs one lookup and write at a time; separate writer
 layers do not share that order. A confirmed post answers with the run GitHub returned. A later check read can still
 fail `HostUnreadable` when an untimed run and a legacy status share a name and disagree.
@@ -305,16 +328,16 @@ a grant. An ask of `putRepositoryVariable` must be that action alone, and its to
 `layer` sent with one grant's secret, on every request, pages included. Each call is checked against the grant, as
 exact text, at the instant it is asked:
 
-| Call                                             | Needs                |
-| ------------------------------------------------ | -------------------- |
-| a read, issue comments included                  | `read`               |
-| a host commit                                    | `push`               |
-| a comment on an issue                            | `comment`            |
-| a comment on a change request                    | `read` and `comment` |
-| opening a change request                         | `open`               |
-| closing a change request, with or without a note | `close`              |
-| a Draft and Open list for one known source       | `open` is enough     |
-| posting a check                                  | `postCheck`          |
+| Call                                        | Needs                |
+| ------------------------------------------- | -------------------- |
+| a read, issue comments included             | `read`               |
+| a host commit                               | `push`               |
+| a comment on an issue                       | `comment`            |
+| a comment on a change request               | `read` and `comment` |
+| opening a change request                    | `open`               |
+| closing a change request, or its close note | `close`              |
+| a Draft and Open list for one known source  | `open` is enough     |
+| posting a check                             | `postCheck`          |
 
 A grant that does not open the call fails `HostRefused` `grant`, and one that has expired `HostRefused` `expired`;
 nothing is sent. A list read checks once, before its first page. A grant that ends while later pages are asked gets

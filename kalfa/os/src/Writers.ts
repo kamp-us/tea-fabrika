@@ -27,6 +27,7 @@ export const writer = (
     Option.isSome(isProject(metadata.identity)) &&
     Option.exists(readWriter(metadata.writer), Writer.guards.runner) &&
     (internal ||
+      stream === "os/code" ||
       stream.startsWith("processes/") ||
       stream.startsWith("outputs/") ||
       stream.startsWith("supervisor/"))
@@ -36,10 +37,14 @@ export const writer = (
   const inbox = stream.startsWith("inbox/");
   if (
     !inbox &&
+    stream !== "os/code" &&
     stream !== "os/sends" &&
+    !stream.startsWith("os/follows/") &&
     stream !== "os/steps" &&
     stream !== "os/controls" &&
     stream !== "os/branch-writes" &&
+    stream !== "os/branch-dispatches" &&
+    stream !== "os/branch-outcomes" &&
     stream !== "os/pending" &&
     !stream.startsWith("processes/") &&
     !stream.startsWith("outputs/") &&
@@ -57,13 +62,15 @@ export const writer = (
     : Result.fail("only the runner may write here");
 };
 
+class Build extends LedgerMiddleware.Service<Build>()("@kalfa/os/Build", { slot: "build" }) {}
 class Stamp extends LedgerMiddleware.Service<Stamp>()("@kalfa/os/Writer", { slot: "writer" }) {}
 
 export function rules(
   programs: readonly Program.Any[],
   mayStop: ProcessLedger.MayStop = () => Result.fail("denied"),
+  resolve?: (holder: ProcessLedger.Starting) => Program.Any | undefined,
 ) {
-  const base = admissions(programs, { writer });
+  const base = admissions(programs, { writer, ...(resolve ? { resolve } : {}) });
   return {
     list: [...base.list, ProcessLedger.ExitAdmission] as const,
     layer: Layer.merge(base.layer, ProcessLedger.exitAdmission(mayStop)),
@@ -91,6 +98,7 @@ export const identityOf = (senders: Array.NonEmptyReadonlyArray<Sender>) =>
 export const stamped = Effect.fnUntraced(function* (
   raw: Context.Context<Ledger>,
   senders: Array.NonEmptyReadonlyArray<Sender>,
+  host?: Schema.Json,
 ) {
   // Bind the chain before either path is available. A caller's Effect context cannot supply Senders.
   const fill = yield* identityOf(senders);
@@ -100,8 +108,16 @@ export const stamped = Effect.fnUntraced(function* (
       Stamp,
       Effect.succeed(() => Option.some(role)),
     );
-    const path = LedgerMiddleware.wrap(Stamp, MembershipLedger.Stamp).pipe(
-      Layer.provide(Layer.merge(stamp, identity)),
+    const build = LedgerMiddleware.layer(
+      Build,
+      Effect.map(
+        ProcessLedger.writerBuild,
+        (value) => () =>
+          Option.fromUndefinedOr(role._tag === "runner" ? (value ?? host) : undefined),
+      ),
+    );
+    const path = LedgerMiddleware.wrap(Stamp, MembershipLedger.Stamp, Build).pipe(
+      Layer.provide(Layer.mergeAll(stamp, identity, build)),
     );
     return Context.get(yield* Layer.build(path).pipe(Effect.provideContext(raw)), Ledger);
   });
@@ -114,11 +130,16 @@ export const stamped = Effect.fnUntraced(function* (
 export const projectWriter = Effect.fnUntraced(function* (
   raw: Ledger["Service"],
   project: ProjectId,
+  host: Schema.Json,
 ) {
   const identity = ProjectStamp.make({ project, program: "root" });
-  const path = LedgerMiddleware.wrap(Stamp, MembershipLedger.Stamp).pipe(
+  const path = LedgerMiddleware.wrap(Stamp, MembershipLedger.Stamp, Build).pipe(
     Layer.provide(
-      Layer.merge(
+      Layer.mergeAll(
+        LedgerMiddleware.layer(
+          Build,
+          Effect.map(ProcessLedger.writerBuild, (value) => () => Option.some(value ?? host)),
+        ),
         LedgerMiddleware.layer(
           Stamp,
           Effect.succeed(() => Option.some(Writer.cases.runner.make({}))),

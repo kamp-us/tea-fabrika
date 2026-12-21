@@ -1,20 +1,23 @@
 /** A single project or personal computer, for the lifetime of the caller's scope. */
 import { Sender } from "@kalfa/identity";
 import { Door, StartRefused, Target } from "@kalfa/kernel";
-import { defaults, Ledger, RemoteLedger } from "@kalfa/ledger";
+import { defaults, EntryId, Ledger, RemoteLedger } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
-import { type Journal, Process, type Program, type Supervisor } from "@kalfa/program";
+import { type Journal, Process, Program, type Supervisor } from "@kalfa/program";
 import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
 import { type Array, Context, Effect, Equal, Exit, Layer, Redacted, Schema, Scope } from "effect";
 import { SecureRandom } from "effect/crypto";
 
-import { acquire, Computer, failed, OpenFailed, owner } from "./Computer.ts";
+import { acquire, Computer, owner } from "./Computer.ts";
 import { controls } from "./Control.ts";
 import type { ControlAuthority } from "./ControlAdmission.ts";
 import { projectHost } from "./Gateway.ts";
+import { failed, OpenFailed } from "./OpenFailed.ts";
 import { projectService } from "./ProjectTLS.ts";
-import { shared, roomHost } from "./RoomFlow.ts";
-import { commands, ScriptHost } from "./Send.ts";
+import { shared } from "./RoomFlow.ts";
+import { declaration as roomHost, implementation as commands } from "./RunnerBuild.ts";
+import { scriptStart } from "./Script.ts";
+import { ScriptHost } from "./Send.ts";
 import { stamped, rules } from "./Writers.ts";
 
 export { Computer, OpenFailed };
@@ -26,11 +29,12 @@ type Required<P extends Programs> = Exclude<
   ProcessLedger.RequirementsOf<P[number]>,
   Process | Journal | Supervisor
 >;
-type Needs<P extends Programs> = Exclude<Required<P>, ScriptHost>;
+type Needs<P extends Programs> = Exclude<Exclude<Required<P>, ScriptHost>, Program.Follow>;
 interface Installation<P extends Programs> {
   readonly rootAvailable?: Effect.Effect<boolean>;
   readonly flow?: typeof shared;
   readonly file: string;
+  readonly deployment?: string;
   readonly computer: typeof Computer.Type;
   readonly programs: P;
   readonly senders: Array.NonEmptyReadonlyArray<Sender>;
@@ -40,8 +44,9 @@ interface Installation<P extends Programs> {
 
 export interface Runner<P extends Programs> extends Omit<
   ReturnType<typeof commands>,
-  "sendFrom" | "scripts"
+  "sendFrom" | "scripts" | "bind" | "observer"
 > {
+  readonly availability: ReturnType<typeof roomHost>["availability"];
   readonly control: ReturnType<Effect.Success<ReturnType<typeof controls>>["forRunner"]>;
   readonly gateway: ReturnType<typeof projectService> | undefined;
   readonly whereis: Process["Service"]["whereis"];
@@ -57,7 +62,18 @@ const unavailable = (cause: unknown) =>
   new StartRefused({ reason: "unavailable", cause: Redacted.make(cause) });
 const strict = { onExcessProperty: "error" } as const;
 
-const install = Effect.fnUntraced(function* <P extends Programs>(options: Installation<P>) {
+/** Private to the installer. Neither capability enters the runner or a program's context. */
+export interface ProjectHost {
+  readonly ledger: Ledger["Service"];
+  readonly bind: ReturnType<typeof commands>["bind"];
+}
+type Services<P extends Programs, R> = (
+  host: ProjectHost,
+) => Effect.Effect<Context.Context<Required<P>>, OpenFailed, Scope.Scope | R>;
+const install = Effect.fnUntraced(function* <P extends Programs, R>(
+  options: Installation<P>,
+  provide: Services<P, R>,
+) {
   const computer = yield* Schema.decodeUnknownEffect(
     Computer,
     strict,
@@ -70,38 +86,51 @@ const install = Effect.fnUntraced(function* <P extends Programs>(options: Instal
   const versions = new Map(options.versions);
   const db = yield* acquire(options.file);
   const bound = yield* controls(computer, senders, options.authority);
-  const admitted = rules([...programs, (options.flow ?? shared).program], bound.mayStop);
+  const admitted = rules([...programs, (options.flow ?? shared).program], bound.mayStop, (start) =>
+    rooms.executable(start),
+  );
   const raw = yield* Layer.build(
     Sqlite.layer(Sqlite.fromNodeSqlite(db), defaults, admitted.list).pipe(
       Layer.provide(admitted.layer),
     ),
   ).pipe(Effect.mapError(failed("storage")));
-  const { runner } = yield* stamped(raw, senders);
-  const root = yield* owner(runner, computer);
+  // buildProgram({ entry: "kalfa/os/src/RunnerBuild.ts", target: "es2022" }).
+  const host = {
+    registration: "/bin/runner",
+    version: "3201d1b217c013c9c624c29ee0e319438b8f0cfab9d72347b90943b9bcbe0dc1",
+    ...(options.deployment ? { deployment: options.deployment } : {}),
+  };
+  const bootstrap = yield* stamped(raw, senders);
+  const root = yield* owner(bootstrap.runner, computer);
+  const { runner } = yield* stamped(raw, senders, host);
+  yield* runner
+    .append("os/code", EntryId.make(SecureRandom.uuidV4Unsafe()), {
+      type: "code.loaded",
+      body: { _tag: "code.loaded", ...host },
+    })
+    .pipe(Effect.mapError(failed("storage")));
   const provided = yield* Layer.build(
     Layer.merge(JournalLedger.layer(), SupervisorLedger.layer).pipe(
       Layer.provide(Layer.succeed(RemoteLedger, runner)),
     ),
   );
   const rooms = roomHost({ ...options, computer, programs, versions }, runner, root, raw);
-  const { sendFrom, submit, send, find, lookup, step, fabsh, scripts } = commands(
-    runner,
-    computer,
-    senders,
-    rooms.programs,
-    root,
-    raw,
-    rooms,
-  );
+  const { sendFrom, submit, send, find, lookup, step, follow, observer, fabsh, scripts, bind } =
+    commands(runner, computer, senders, rooms.programs, root, raw, rooms);
   const services = Context.merge(
-    yield* Effect.context<Scope.Scope | Required<P>>().pipe(
-      Effect.provideService(ScriptHost, scripts),
-    ),
+    Context.merge(
+      Context.make(Scope.Scope, yield* Effect.scope),
+      yield* provide({ ledger: Context.get(raw, Ledger), bind }).pipe(
+        Effect.provideService(ScriptHost, scripts),
+        Effect.provideService(Program.Follow, observer),
+      ),
+    ).pipe(Context.add(ScriptHost, scripts), Context.add(Program.Follow, observer)),
     provided,
   );
-  const processes = yield* rooms
-    .recover(sendFrom, scripts)
-    .pipe(Effect.provideContext(services), Effect.mapError(failed("history")));
+  const processes = yield* rooms.recover(sendFrom, scripts).pipe(
+    Effect.provideContext(services),
+    Effect.catchTag("ProgramUnavailable", (cause) => Effect.fail(failed("history")(cause))),
+  );
   const caller = { name: "root", pid: Process.Pid.make(SecureRandom.uuidV4Unsafe()) };
   const check = Effect.fnUntraced(function* (target: typeof Target.Type) {
     const { project, sender, senders: checked } = yield* (yield* Door).check(Object.freeze(target));
@@ -127,6 +156,8 @@ const install = Effect.fnUntraced(function* <P extends Programs>(options: Instal
     )
       return yield* invalid();
     yield* check(request);
+    const selected = scriptStart(child.program);
+
     const id = JSON.stringify([
       computer.project,
       senders.length === 1 ? senders[0] : senders,
@@ -135,8 +166,19 @@ const install = Effect.fnUntraced(function* <P extends Programs>(options: Instal
       request.id,
     ]);
     return yield* processes
-      .start(spec, { id, root, caller })
-      .pipe(Effect.catchDefect((cause) => Effect.fail(unavailable(cause))));
+      .start(spec, {
+        id,
+        root,
+        caller,
+        ...(selected
+          ? { beforeClaim: selected.fresh.pipe(Effect.mapError(invalid), Effect.orDie) }
+          : {}),
+      })
+      .pipe(
+        Effect.catchDefect((cause) =>
+          Effect.fail(Schema.is(StartRefused)(cause) ? cause : unavailable(cause)),
+        ),
+      );
   });
   return {
     start,
@@ -145,10 +187,12 @@ const install = Effect.fnUntraced(function* <P extends Programs>(options: Instal
     find,
     lookup,
     step,
+    follow,
     fabsh,
+    availability: rooms.availability,
     gateway: Computer.guards.project(computer)
       ? projectService(
-          yield* projectHost(Context.get(raw, Ledger), computer, root, programs),
+          yield* projectHost(Context.get(raw, Ledger), computer, root, programs, { rooms, host }),
           runner,
         )
       : undefined,
@@ -158,14 +202,24 @@ const install = Effect.fnUntraced(function* <P extends Programs>(options: Instal
 });
 
 /** A failed open gives up all partial workers and the lock even if the caller keeps its scope. */
-export const open = <const P extends Programs>(
+export const openWith = <const P extends Programs, R>(
   options: Installation<P>,
-): Effect.Effect<Runner<P>, OpenFailed, Scope.Scope | Needs<P>> =>
+  provide: Services<P, R>,
+): Effect.Effect<
+  Runner<P>,
+  OpenFailed,
+  Scope.Scope | Exclude<Exclude<R, ScriptHost>, Program.Follow>
+> =>
   Effect.gen(function* () {
     const scope = yield* Scope.fork(yield* Effect.scope);
-    return yield* install(options).pipe(
+    return yield* install(options, provide).pipe(
       Scope.provide(scope),
       Effect.catchDefect((cause) => Effect.fail(failed("program")(cause))),
       Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause))),
     );
   });
+
+export const open = <const P extends Programs>(
+  options: Installation<P>,
+): Effect.Effect<Runner<P>, OpenFailed, Scope.Scope | Needs<P>> =>
+  openWith<P, Required<P>>(options, () => Effect.context<Required<P>>());

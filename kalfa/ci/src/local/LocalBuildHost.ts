@@ -6,6 +6,7 @@ import {
   Context,
   Duration,
   Effect,
+  Equal,
   type FileSystem,
   Layer,
   Option,
@@ -61,6 +62,13 @@ export const layer = (
         }),
         start: (build, commit, jobs) => store.start({ build, commit, jobs }),
         cancel: ({ build }) => store.cancel(build),
+        lookup: Effect.fn("ci.local.lookup")(function* ({ build, commit, jobs }) {
+          const found = yield* store.read(build);
+          if (Option.isNone(found)) return Option.none();
+          if (!Equal.equals(found.value.request, { build, commit, jobs }))
+            return yield* failure("DifferentRequest");
+          return Option.some(found.value.state);
+        }),
         list: store.list,
         changes: Stream.unwrap(
           Effect.map(store.latest, (initial) =>

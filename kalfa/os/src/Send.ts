@@ -27,8 +27,12 @@ import { Digest } from "effect/crypto";
 
 import { Reader, readersOf } from "./Access.ts";
 import { fabsh, type Fabsh, type Request, type Work } from "./Fabsh.ts";
+import { followOn } from "./Follow.ts";
+import { Boundary } from "./FollowLedger.ts";
 import { access, proof, reader } from "./Read.ts";
 import type { Rooms } from "./RoomFlow.ts";
+import { ScriptHost } from "./ScriptRunner.ts";
+export { ScriptHost };
 import { SendDoor } from "./Tree.ts";
 import { rows, strict } from "./TreeLedger.ts";
 import { stamped } from "./Writers.ts";
@@ -56,7 +60,7 @@ export const Decision = Schema.TaggedUnion({
 });
 type Decision = typeof Decision.Type;
 type Outcome = Decision | { readonly _tag: "pending" };
-type Attempt = Decision | { readonly _tag: "pending"; readonly after: Revision };
+type Attempt = Decision | { readonly _tag: "pending"; readonly after?: Revision };
 const pending = { _tag: "pending" } as const;
 const Claim = Schema.Struct({
   send: Send,
@@ -74,7 +78,7 @@ type Visible = Pick<Saved, "send" | "to" | "decision">;
 const readSaved = Schema.decodeUnknownSync(Saved, strict);
 const readClaim = Schema.decodeUnknownSync(Claim, strict);
 const readAddress = Schema.decodeUnknownSync(ProcessLedger.Addressed, strict);
-const stamp = Schema.decodeUnknownOption(
+export const stamp = Schema.decodeUnknownOption(
   Schema.TaggedStruct("stamped", { senders: Schema.NonEmptyArray(Sender) }),
   strict,
 );
@@ -91,7 +95,7 @@ export const failure = (reason: SendFailed["reason"], cause?: unknown) =>
   new SendFailed({ reason, cause: Redacted.make(cause) });
 const unavailable = (cause: unknown) => failure("unavailable", cause);
 const invalid = (cause: unknown) => failure("invalid", cause);
-const authenticate = (
+export const authenticate = (
   tx: Transaction,
   door: SendDoor["Service"],
   computer: Computer,
@@ -111,7 +115,7 @@ const authenticate = (
   });
 
 const encode = new TextEncoder();
-const digest = (value: Schema.Json) => {
+export const digest = (value: Schema.Json) => {
   const text = JSON.stringify(value, (_key, v: unknown) =>
     v !== null && typeof v === "object" && !Array.isArray(v)
       ? Object.fromEntries(Object.entries(v).toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
@@ -122,7 +126,7 @@ const digest = (value: Schema.Json) => {
   );
 };
 
-function evidence(tx: Transaction, row: Entry) {
+export function evidence(tx: Pick<Transaction, "get">, row: Entry) {
   const saved = readSaved(row.body);
   const { send, to, senders, decision } = saved;
   if (
@@ -155,7 +159,7 @@ function evidence(tx: Transaction, row: Entry) {
 type Evidence = ReturnType<typeof evidence>;
 
 // Read both entries together. WebCrypto can then check that snapshot outside the synchronous Ledger step.
-const verify = Effect.fnUntraced(function* ({ saved, message }: Evidence) {
+export const verify = Effect.fnUntraced(function* ({ saved, message }: Evidence) {
   if (message !== undefined) {
     const { decision: _decision, fingerprint, ...request } = saved;
     if ((yield* digest({ ...request, message })) !== fingerprint)
@@ -209,6 +213,8 @@ function decide(
   replay: boolean,
   shared: boolean,
   owned: boolean,
+  rooms: Rooms | undefined,
+  answer: boolean,
   check?: (tx: Transaction, program: string, version?: string) => boolean,
 ) {
   const { send, senders } = claim;
@@ -244,15 +250,17 @@ function decide(
     )
       return refuse("denied");
   }
-  if (life.fate._tag === "down") {
+  const target = rooms?.executable(holder);
+  if (life.fate._tag === "down" || (rooms && !target)) {
     if (!original) append(tx, waiting, key, "pending", claim);
+    if (rooms && !target) return Result.succeed(pending);
     return Result.succeed({ ...pending, after: tx.head(ProcessLedger.streamOf(to.name)).revision });
   }
   if (check && !check(tx, holder.program, holder.version)) return refuse("denied");
   if (Result.isFailure(gate.check(to.room, "use"))) return refuse("denied");
   if (
     send.local.startsWith("timer:") ||
-    !ProcessLedger.acceptsInput(programs, holder.program, message)
+    !ProcessLedger.acceptsInput(target ? [target] : programs, holder.program, message, answer)
   )
     return refuse("invalid");
   const inbox = InboxLedger.streamOf(to.name);
@@ -275,24 +283,6 @@ const readRequest = Schema.decodeUnknownSync(
   strict,
 );
 
-export const ScriptAction = Schema.Struct({
-  to: To,
-  local: Program.DeliveryId,
-  message: Schema.Json,
-  metadata: Program.Metadata,
-});
-export class ScriptHost extends Context.Service<
-  ScriptHost,
-  {
-    readonly ledger: Ledger["Service"];
-    readonly place: typeof Process.Place.Type;
-    readonly verify: (input: Program.Metadata, room: string) => Effect.Effect<boolean>;
-    readonly dispatch: (
-      issuer: typeof Process.Id.Type,
-      action: typeof ScriptAction.Type,
-    ) => Effect.Effect<void>;
-  }
->()("@kalfa/os/ScriptHost") {}
 /** Both the command and a registered step enter here. The caller receives only the command methods. */
 export function commands(
   ledger: Ledger["Service"],
@@ -302,6 +292,7 @@ export function commands(
   root: typeof Process.Id.Type,
   raw?: Context.Context<Ledger>,
   rooms?: Rooms,
+  executable = rooms?.executable,
 ) {
   const { place: home, project } = computer;
   const validWork = (tx: Transaction, source: Chain, checked: Work) => {
@@ -351,6 +342,7 @@ export function commands(
       replay = false,
       checked?: Request,
       owned = false,
+      hostAnswer = false,
     ): Effect.fn.Return<Outcome, SendFailed> {
       const {
         to: requested,
@@ -417,7 +409,19 @@ export function commands(
         : undefined;
       const attempt = Effect.gen(function* (): Effect.fn.Return<Attempt, SendFailed> {
         const answer = yield* transact<Attempt | Evidence>((tx, gate) =>
-          decide(tx, claim, message, programs, gate, replay, !!checked?.shared, owned, guard),
+          decide(
+            tx,
+            claim,
+            message,
+            programs,
+            gate,
+            replay,
+            !!checked?.shared,
+            owned,
+            rooms,
+            hostAnswer,
+            guard,
+          ),
         );
         if (!("saved" in answer)) return answer;
         const { decision, ...first } = yield* verify(answer);
@@ -430,14 +434,17 @@ export function commands(
       });
       const answer = yield* attempt;
       if (answer._tag !== "pending") return answer;
+      const first = answer.after;
+      if (first === undefined) return pending;
       const wait = Effect.gen(function* () {
-        let after = answer.after;
+        let after = first;
         for (;;) {
           yield* writer
             .wait(ProcessLedger.streamOf(to.name), after)
             .pipe(Effect.timeoutOption(settings.recheck), Effect.mapError(unavailable));
           const next = yield* attempt;
           if (next._tag !== "pending") return next;
+          if (next.after === undefined) return pending;
           after = next.after;
         }
       });
@@ -570,19 +577,18 @@ export function commands(
   const chainOf = (metadata: Program.Metadata) =>
     Option.getOrUndefined(stamp(metadata.identity))?.senders;
   const scripts = ScriptHost.of({
+    ...(rooms ? { resolveChild: rooms.resolveChild } : {}),
     ledger,
     place: home,
     verify: (metadata, room) => {
       const chain = chainOf(metadata);
       if (!chain) return Effect.succeed(false);
-      return ledger
-        .transaction((tx) =>
-          Result.match(access(tx, project, chain), {
-            onSuccess: ({ gate }) => Result.isSuccess(gate.check(room, "use")),
-            onFailure: () => false,
-          }),
-        )
-        .pipe(Effect.orDie);
+      return ledger.transaction((tx) =>
+        Result.match(access(tx, project, chain), {
+          onSuccess: ({ gate }) => Result.isSuccess(gate.check(room, "use")),
+          onFailure: () => false,
+        }),
+      );
     },
     dispatch: Effect.fnUntraced(function* (issuer, { to, local, message, metadata }) {
       const chain = chainOf(metadata);
@@ -665,7 +671,119 @@ export function commands(
       return yield* failure("denied");
     return result;
   });
-  return { submit, send, sendFrom, find, lookup, step, scripts, fabsh: shell };
+  // A deferred use can wake without a Step. Recover the original receipt by
+  // registration and inbox entry, never by the current command caller or name.
+  const bind = Effect.fnUntraced(
+    function* (program: string, version: string, id: Program.DeliveryId, input: Schema.Json) {
+      const recipient = yield* ProcessLedger.Recipient;
+      if (!recipient) return yield* failure("denied");
+      const source = yield* ledger
+        .transaction((tx) => {
+          for (const row of Result.getOrThrow(rows(tx, stream))) {
+            const { to, decision, send } = readSaved(row.body);
+            if (
+              to.id !== recipient ||
+              !Decision.guards.accepted(decision) ||
+              decision.entry !== EntryId.make(id)
+            )
+              continue;
+            const live = current(tx, to);
+            if (!live || live.holder.program !== program || live.holder.version !== version) return;
+            const metadata = Option.getOrThrow(tx.get(decision.stream, decision.entry)).metadata;
+            return { route: { to: live.to, send }, metadata };
+          }
+        })
+        .pipe(Effect.mapError(unavailable));
+      if (!source) return yield* failure("denied");
+      const chain = yield* deliveryOf(
+        ledger,
+        source.route,
+        { id, metadata: source.metadata },
+        input,
+        computer,
+      ).pipe(Effect.mapError(unavailable));
+      const door = SendDoor.bound(project, home, chain);
+      const { to } = source.route;
+      yield* ledger
+        .transaction((tx) =>
+          Result.flatMap(authenticate(tx, door, computer, chain), (gate) =>
+            Result.mapError(gate.check(to.room, "use"), (cause) => failure("denied", cause)),
+          ),
+        )
+        .pipe(Effect.mapError(unavailable), Effect.flatMap(Effect.fromResult));
+      return {
+        recipient,
+        senders: chain,
+        answer: (token: string, message: Schema.Json) =>
+          execute(recipient, to, token, message, door, chain, false, undefined, false, true).pipe(
+            Effect.map((outcome) => outcome._tag === "accepted"),
+          ),
+      };
+    },
+    Effect.catchDefect((cause) => Effect.fail(unavailable(cause))),
+  );
+  const follow = followOn(ledger, computer, senders, root, executable);
+  const observer = Program.Follow.of({
+    contract: Program.Follow.contract,
+    call: Effect.fnUntraced(function* (input) {
+      const request = Schema.decodeUnknownSync(Program.FollowRequest, strict)(input);
+      const recipient = yield* ProcessLedger.Recipient;
+      const delivery = yield* ProcessLedger.currentDelivery;
+      if (!recipient || !delivery) return yield* Effect.die(failure("unauthenticated"));
+      // A wake belongs to the registered watcher. The protected opening
+      // names the original inbox entry even when this step has no sender.
+      const stream = "os/follows/" + (yield* digest([project, home, recipient, request.id]));
+      const { address, step } = yield* ledger
+        .transaction((tx) => {
+          const initiating =
+            request._tag === "open"
+              ? delivery.id
+              : Schema.decodeUnknownSync(
+                  Boundary,
+                  strict,
+                )(Option.getOrThrow(tx.get(stream, EntryId.make("open"))).body).initiating;
+          if (!initiating) throw failure("unauthenticated");
+          const inbox = InboxLedger.streamOf(delivery.name);
+          const row = Option.getOrThrow(tx.get(inbox, EntryId.make(initiating)));
+          const address = readAddress(row.body);
+          if (
+            address.to.id !== recipient ||
+            address.to.name !== delivery.name ||
+            !current(tx, address.to)
+          )
+            throw failure("unauthenticated");
+          return {
+            address,
+            step: request._tag === "open" ? delivery : { id: initiating, metadata: row.metadata },
+          };
+        })
+        .pipe(Effect.orDie);
+      const chain = yield* deliveryOf(ledger, address, step, address.message, computer).pipe(
+        Effect.orDie,
+      );
+      const writer = raw ? (yield* Effect.scoped(stamped(raw, chain))).runner : ledger;
+      return yield* followOn(writer, computer, chain, recipient, executable, {
+        stream,
+        initiating: step.id,
+      })(request).pipe(
+        Effect.provideService(SendDoor, SendDoor.bound(project, home, chain)),
+        Effect.orDie,
+      );
+    }),
+  });
+  return {
+    submit,
+    send,
+    sendFrom,
+    find,
+    lookup,
+    step,
+    follow,
+    observer,
+    scripts,
+    bind,
+    fabsh: shell,
+  };
 }
 
 /** Verify the exact delivery, including its original sender stamp, before a step can start. */

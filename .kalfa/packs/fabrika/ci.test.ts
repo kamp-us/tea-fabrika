@@ -14,12 +14,19 @@ it("P1 scenario: the private pack depends only on Program", () => {
 });
 
 it.effect.prop(
-  "P7 only a checked delivery calls its declared operation with the commit and delivery id",
+  "L1 only a checked delivery calls its declared operation with the commit and delivery id",
   { id: Program.DeliveryId, commit: Schema.NonEmptyString, reverse: Schema.Boolean },
   ({ id, commit, reverse }) =>
     Effect.gen(function* () {
       const description = yield* Effect.fromResult(Program.inspect(ci.declaration));
       expect(description.name).toBe("ci");
+      expect(description.outputs).toEqual({});
+      expect(description.inputs["@checked"]?.actions).toEqual([]);
+      expect(description.inputs["@observed"]?.actions).toEqual([]);
+      expectTypeOf<(typeof ci.checked.success.Type)["_tag"]>().toEqualTypeOf<
+        "failed" | "passed" | "canceled"
+      >();
+      expect(Schema.is(ci.checked.success)({ _tag: "unchecked", commit })).toBe(false);
       expect(Object.keys(description.events).sort()).toEqual([
         "canceled",
         "failed",
@@ -44,7 +51,6 @@ it.effect.prop(
         call: (input) =>
           Effect.sync(() => {
             calls.push(["observe", input]);
-            return { _tag: "unchecked", commit } as const;
           }),
       });
       const check = ci.Check.of({
@@ -52,7 +58,6 @@ it.effect.prop(
         call: (input) =>
           Effect.sync(() => {
             calls.push(["check", input]);
-            return { _tag: "passed", commit } as const;
           }),
       });
       const program = yield* Effect.fromResult(
@@ -103,7 +108,12 @@ it.effect.prop(
           Effect.provideService(ci.Observe, observe),
           Effect.provideService(ci.Check, check),
         );
-        expect(calls.splice(0)).toEqual([[message._tag, { commit, id }]]);
+        expect(calls.splice(0)).toEqual([
+          [
+            message._tag,
+            { commit, id, token: { tool: "ci." + message._tag, id: expect.any(String) } },
+          ],
+        ]);
       }
     }),
   { arbitrary: { runs: runsFor({ fast: 5, full: 20 }) } },
