@@ -34,6 +34,8 @@ function classify(error: unknown): ConnectionFailed {
   if (reason._tag === "SocketCloseError")
     return [1000, 1001, 1006, 1012, 1013].includes(reason.code) ? temporary(error) : trust(error);
   if (reason._tag === "SocketOpenError" && reason.kind === "Timeout") return temporary(error);
+  if (reason._tag === "SocketReadError" && Predicate.isTagged(reason.cause, "Stalled"))
+    return temporary(error);
   const event = reason.cause;
   const source = Predicate.hasProperty(event, "error") ? event.error : event;
   if (Predicate.hasProperty(source, "code") && typeof source.code === "string") {
@@ -66,6 +68,9 @@ export const gateway = Effect.fnUntraced(
     yield* writer.write(yield* Transport.answer(Answer)({ version: hello.version, ping, answer }));
     if (answer._tag === "Refused") return yield* access();
     const frames = yield* Transport.pingFrames;
+    // One reader can answer pings while one worker waits for a target. The
+    // client waits for each reply, so a full queue means an invalid pipeline.
+    const requests = yield* Queue.dropping<Submission>(1);
     const receive = Effect.fnUntraced(function* (value: string | Uint8Array) {
       const frame = text(value);
       if (frame === frames.ping) return yield* writer.write(frames.pong);
@@ -73,11 +78,19 @@ export const gateway = Effect.fnUntraced(
         request,
         strict,
       )(frame).pipe(Effect.mapError(access));
-      const outcome = yield* host.submit(answer.binding, submit);
-      yield* writer.write(Schema.encodeSync(response)(outcome));
+      if (!(yield* Queue.offer(requests, submit))) return yield* access();
     });
-    for (const frame of rest) yield* receive(frame);
-    for (;;) for (const frame of yield* reader.pull) yield* receive(frame);
+    const read = Effect.gen(function* () {
+      for (const frame of rest) yield* receive(frame);
+      for (;;) for (const frame of yield* reader.pull) yield* receive(frame);
+    });
+    const respond = Effect.gen(function* () {
+      for (;;) {
+        const outcome = yield* host.submit(answer.binding, yield* Queue.take(requests));
+        yield* writer.write(Schema.encodeSync(response)(outcome));
+      }
+    });
+    return yield* Effect.raceFirst(read, respond);
   },
   Effect.mapError(classify),
   Effect.provide(Format.layerJsonRpc),

@@ -7,7 +7,7 @@ import { join } from "node:path";
 
 import type { KeyId } from "@kalfa/identity";
 import { EntryId, type Ledger, Revision } from "@kalfa/ledger";
-import { Duration, Effect, Predicate, Schema, Stream } from "effect";
+import { Duration, Effect, Exit, Predicate, Schema, Scope, Stream } from "effect";
 import { Socket } from "effect/socket";
 import { generate } from "selfsigned";
 import { WebSocket, WebSocketServer } from "ws";
@@ -83,22 +83,26 @@ const issue = (ca: { key: string; cert: string }, hostname: string, expires: num
     catch: trust,
   });
 
+const endpoint = Schema.Struct({
+  name: ProjectFile.fields.name,
+  address: ProjectFile.fields.address,
+});
+const validate = Effect.fnUntraced(function* ({ hostname, bind, port, name }: Endpoint) {
+  if (!privateNetworks.check(bind) || !Number.isInteger(port) || port < 0 || port > 65535)
+    return yield* trust();
+  yield* Schema.decodeUnknownEffect(endpoint)({
+    name,
+    address: `wss://${hostname}:${port || 1}/`,
+  }).pipe(Effect.mapError(trust));
+});
 const listen = Effect.fnUntraced(function* (
   host: ProjectHost,
   ca: typeof Private.Type,
   config: HostSettings,
   options: Endpoint,
+  publish: Effect.Effect<void, ConnectionFailed>,
 ) {
   const { hostname, bind, port, name } = options;
-  if (!privateNetworks.check(bind) || !Number.isInteger(port) || port < 0 || port > 65535)
-    return yield* trust();
-  yield* Schema.decodeUnknownEffect(ProjectFile)({
-    version: 1,
-    name,
-    project: host.project,
-    address: `wss://${hostname}:${port || 1}/`,
-    ca: ca.cert,
-  }).pipe(Effect.mapError(trust));
   const root = yield* certificate(ca.cert);
   const next = Effect.gen(function* () {
     const now = Date.now();
@@ -131,7 +135,9 @@ const listen = Effect.fnUntraced(function* (
     Effect.scoped,
     (effect) => Effect.ignore(effect),
   );
+  let published = false;
   sockets.on("connection", (ws) => {
+    if (!published) return ws.terminate();
     ws.on("error", () => ws.close());
     Effect.runFork(Effect.forkIn(accept(ws), scope));
   });
@@ -149,6 +155,10 @@ const listen = Effect.fnUntraced(function* (
     address: `wss://${hostname}:${address.port}/`,
     ca: ca.cert,
   });
+  // A failed bind leaves the previous authority current. Only serve the new
+  // identity after its certificate is durable in the project history.
+  yield* publish;
+  published = true;
   const renew = Effect.gen(function* () {
     let current = leaf;
     for (;;) {
@@ -188,14 +198,21 @@ export function projectService(
   const entries = Stream.runCollect(ledger.read(stream, Revision.make(0))).pipe(
     Effect.mapError(storage),
   );
-  const authority = Effect.fnUntraced(function* (
-    action: "setup" | "start" | "replace",
-    config: HostSettings,
-  ) {
+  type Action = "setup" | "start" | { readonly previous: string };
+  const authority = Effect.fnUntraced(function* (action: Action, config: HostSettings) {
     const all = yield* entries;
     const prior = all.at(-1);
-    const create = !prior || action === "replace";
+    const previous = all.at(-2)?.body;
     if (!prior && action !== "setup") return yield* trust();
+    // Retrying a replacement after a lost reply names the same predecessor.
+    // A request older than that cannot advance the chain.
+    const replacing = typeof action === "object";
+    if (
+      replacing &&
+      (!action.previous || (action.previous !== prior?.body && action.previous !== previous))
+    )
+      return yield* trust();
+    const create = !prior || (replacing && action.previous === prior.body);
     const revision = create ? all.length + 1 : all.length;
     const folder = yield* directory(home);
     const path = join(folder, host.root + "-" + revision + ".json");
@@ -250,35 +267,38 @@ export function projectService(
       }))
     )
       return yield* trust();
-    if (create)
-      yield* ledger
-        .append(
-          stream,
-          EntryId.make(String(revision)),
-          { type: "authority", body: ca.cert },
-          { expectedRevision: Revision.make(all.length) },
-        )
-        .pipe(Effect.mapError(storage));
-    return ca;
+    const publish = create
+      ? ledger
+          .append(
+            stream,
+            EntryId.make(String(revision)),
+            { type: "authority", body: ca.cert },
+            { expectedRevision: Revision.make(all.length) },
+          )
+          .pipe(Effect.asVoid, Effect.mapError(storage))
+      : Effect.void;
+    return { ca, publish, previous };
   });
-  const start = (action: "setup" | "start" | "replace") =>
-    Effect.fnUntraced(function* (options: Endpoint) {
-      const config = yield* settings;
-      const ca = yield* authority(action, config);
-      return yield* listen(host, ca, config, options);
-    });
+  const start = Effect.fnUntraced(function* (action: Action, options: Endpoint) {
+    yield* validate(options);
+    const config = yield* settings;
+    const { ca, publish } = yield* authority(action, config);
+    const scope = yield* Scope.fork(yield* Effect.scope);
+    return yield* listen(host, ca, config, options, publish).pipe(
+      Scope.provide(scope),
+      Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause))),
+    );
+  });
   const confirm = Effect.fnUntraced(function* (key: KeyId) {
-    const all = yield* entries;
-    const previous = all.at(-2)?.body;
+    const { ca, previous } = yield* authority("start", yield* settings);
     if (typeof previous !== "string") return yield* trust();
-    const ca = yield* authority("start", yield* settings);
     return yield* handoff(host, key, previous, ca.cert);
   });
   return {
     register: host.register,
-    setup: start("setup"),
-    listen: start("start"),
-    replace: start("replace"),
+    setup: (options: Endpoint) => start("setup", options),
+    listen: (options: Endpoint) => start("start", options),
+    replace: (options: Endpoint, previous: string) => start({ previous }, options),
     confirm,
   };
 }

@@ -131,6 +131,7 @@ export const run = Effect.fnUntraced(function* (
   );
   let supplied = input;
   let waits = 0;
+  let hinted = false;
   for (;;) {
     const attempt = yield* Effect.result(
       Effect.scoped(
@@ -138,6 +139,7 @@ export const run = Effect.fnUntraced(function* (
           const link = yield* once(home, supplied, dial);
           supplied = undefined;
           waits = 0;
+          hinted = false;
           yield* output(`Connected to ${file.name} as ${link.binding.sender.actsFor}.`);
           yield* connected(link);
           return yield* link.serve;
@@ -152,8 +154,10 @@ export const run = Effect.fnUntraced(function* (
     if (!waits) yield* output(diagnostic(error, file.name));
     const cap = Duration.toMillis(retry.maximum);
     const delay = Math.min(cap, Duration.toMillis(retry.initial) * 2 ** waits);
-    if (delay === cap && waits > 1 && Duration.toMillis(retry.initial) * 2 ** (waits - 1) < cap)
+    if (!hinted && delay === cap && waits > 1) {
+      hinted = true;
       yield* output("Check the local network and the mini’s local name.");
+    }
     waits++;
     yield* Effect.sleep(delay);
   }
