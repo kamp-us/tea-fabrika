@@ -179,8 +179,20 @@ it.effect.prop(
         yield* stop(p, host.root, reports[3]!.actual!);
         expect(Option.getOrThrow(yield* p.registry.whereis(board)).id).toBe(provider.id);
       }
-      for (const row of [...(yield* read(ledger, history)), ...(yield* read(ledger, lives))])
-        expect(row.metadata).toEqual(stamp(project));
+      const [loaded] = yield* read(ledger, "os/code");
+      const runner = Schema.decodeUnknownSync(
+        Schema.Struct({
+          registration: Schema.Literal("/bin/runner"),
+          version: Schema.NonEmptyString,
+        }),
+      )(loaded!.body);
+      for (const row of yield* read(ledger, history))
+        expect(row.metadata).toEqual({ ...stamp(project), build: runner });
+      for (const row of yield* read(ledger, lives))
+        expect(row.metadata).toEqual({
+          ...stamp(project),
+          build: { registration: listener, version: version(id) },
+        });
     }),
   depth,
 );
