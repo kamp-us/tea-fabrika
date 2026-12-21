@@ -25,10 +25,16 @@ export interface Operation {
   readonly age?: Age;
 }
 
+/** The host found no provider for the call's role now, or none it may reach. The same call may be tried again. */
+export interface Unavailable {
+  readonly _tag: "BindingUnavailable";
+  readonly role: string;
+}
+
 /** What the host supplies for the same operation contract the program declares. */
 export interface Provider<C extends Operation> {
   readonly contract: C;
-  readonly call: (input: C["input"]["Type"]) => Effect.Effect<C["answer"]["Type"]>;
+  readonly call: (input: C["input"]["Type"]) => Effect.Effect<C["answer"]["Type"], Unavailable>;
 }
 
 /** One operation a program can serve to a role's users. A need's own contract object fits here as it is. */

@@ -186,5 +186,6 @@ _Avoid_: subroom, thread, nested channel
 
 **Recovery deadline**:
 The one time, saved at a job's first blocked use, by which a serving replacement must be back. A later block anywhere in
-the job, a restart or another replacement never moves it. At the deadline the job ends with `BindingExpired`.
+the job, a restart or another replacement never moves it. At the deadline the job ends with `BindingExpired`. How
+far it is from the first block is the `scripts.binding-wait` setting, 15 minutes by default.
 _Avoid_: timeout, lease, retry limit, freshness

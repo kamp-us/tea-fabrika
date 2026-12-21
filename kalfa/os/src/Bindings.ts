@@ -1,8 +1,9 @@
+import { Setting, SettingGroup } from "@kalfa/config";
 import { serves, type Step, type Traced } from "@kalfa/fabsh";
 import type { Ledger, Transaction } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Context, Duration, Effect, Option, Result, Schema } from "effect";
+import { Context, Duration, Effect, Layer, Option, Result, Schema } from "effect";
 
 import { ProgramVersion } from "./version.ts";
 
@@ -127,10 +128,28 @@ export const KnownPrograms = Context.Reference<Declarations>("@kalfa/os/KnownPro
   defaultValue: () => () => undefined,
 });
 
-/** How long a blocked job waits for a serving replacement. A host may set it from the `scripts.binding-wait` setting. */
+const wait = Setting.make("scripts.binding-wait", Setting.DurationText).pipe(
+  Setting.withDefault("15 minutes"),
+  Setting.withDescription(
+    "How long a script job waits for a borrowed service to come back before it ends.",
+  ),
+);
+const duration = Schema.decodeSync(Schema.DurationFromString);
+const group = SettingGroup.make("kalfa", wait);
+
+/** How long a blocked job waits for a serving replacement: the `scripts.binding-wait` setting, whose default this is. */
 export const BindingWait = Context.Reference<Duration.Duration>("@kalfa/os/BindingWait", {
-  defaultValue: () => Duration.minutes(15),
+  defaultValue: () => duration(Option.getOrThrow(wait.default)),
 });
+
+/** The `scripts.binding-wait` setting: its group, and the layer that gives its value to `BindingWait`. */
+export const BindingSettings = {
+  group,
+  layer: Layer.effect(
+    BindingWait,
+    Effect.map(group, (values) => duration(values.bindingWait)),
+  ),
+};
 
 /** How often a waiting runner checks its providers again. */
 export const BindingRecheck = Context.Reference<Duration.Duration>("@kalfa/os/BindingRecheck", {
@@ -140,7 +159,7 @@ export const BindingRecheck = Context.Reference<Duration.Duration>("@kalfa/os/Bi
 /** How a job ends when its borrowed service was not back by its recovery deadline. */
 export const BindingExpired = { _tag: "defect", class: "BindingExpired" } as const;
 
-/** A role's provider is not there now. The call can be tried again. */
+/** A role's provider is not there now, or the caller may not reach it. It fails the call, which can be tried again. */
 export class BindingUnavailable extends Schema.TaggedError<BindingUnavailable>()(
   "BindingUnavailable",
   { role: Schema.String },
@@ -245,7 +264,7 @@ export function capabilities(host: CapabilityHost, plans: Plans) {
         if (provider?.contract !== found.contract)
           return yield* new BindingUnavailable({ role: contract.role });
         return yield* provider.call(input);
-      }, Effect.orDie);
+      });
       context = Context.add(context, service, { contract, call });
     }
   return context;
