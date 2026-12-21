@@ -409,3 +409,50 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   depth,
 );
+
+it.effect.prop(
+  "R7 a removal while a page is in flight erases its words before display",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* lab(draw);
+      const scope = { _tag: "project", project: f.project, root: f.root } as const;
+      const { client, exchange } = projectPosts(
+        f.runner,
+        f.computer,
+        scope,
+        [f.guest],
+        memoryContent(),
+      );
+      const pin = yield* f.run(client.open("/public"));
+      const { state } = yield* f.run(client.change(join(pin, draw.id)));
+      if (!("join" in state)) return expect.fail("joined");
+      for (const pull of [
+        { _tag: "history" as const },
+        { _tag: "personal" as const },
+        { _tag: "updates" as const, join: state.join },
+      ]) {
+        const local = delivery(pull._tag);
+        const after = (yield* f.run(client.membership(pin))).head;
+        const posted = yield* f.run(client.submit(pin, local, draw.text));
+        if (!("revision" in posted)) return expect.fail("posted");
+        const held = postClient(f.runner, scope, [f.guest], (op) =>
+          exchange(op).pipe(
+            Effect.tap((reply) =>
+              reply._tag === "roomPage"
+                ? client.remove(pin.room, { issuer: f.root, local })
+                : Effect.void,
+            ),
+          ),
+        );
+        const pages = yield* f.run(
+          Stream.runCollect(held.pages({ ...pull, read: pin, after, head: posted.revision })),
+        );
+        const rows = pages.flatMap((page) => page.rows);
+        expect(rows.map((row) => row.words)).toEqual([undefined]);
+        expect(rows[0]?.removed).toBeDefined();
+        expect(pages.at(-1)?.through).toBe(posted.revision);
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
