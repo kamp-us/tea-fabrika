@@ -84,14 +84,23 @@ kept at revision 1
 
 ## Know what it checks
 
-- The body must decode with the program's inputs codec, the JSON form the journal saves messages in. A program with no
+- Ids starting with `timer:` are reserved. The body must decode with the program's inputs codec, the JSON form the journal saves messages in. A program with no
   inputs refuses every body.
 - A `timeout` body is refused: timers fire from the process's own saved timers, never through an inbox.
 - A name with no `started` fact is refused, and so is a program the list does not hold. Liveness is not checked: a name
   that ended keeps its newest program.
 - Every stream but `inbox/` passes.
-- It does not check who wrote the entry or the `started` fact yet:
-  [#3334](https://github.com/kamp-us/tea-fabrika/issues/3334).
+- The one-argument form leaves writers open.
+
+## Check the writer too
+
+Pass `ProgramView.admissions([board], { writer })` in place of the call above to require a live name or an owed
+restart and apply [your writer rule](../reference/view.md#checking-writers). Keep the Ledger private. Bind each
+writer to a host path that replaces the writer and identity slots before every append, including transaction writes.
+Reading a slot alone cannot establish who supplied it.
+
+For example, kalfa OS reserves `processes/`, `supervisor/`, `outputs/` and inbox `down` messages for the runner.
+It requires a stamped sender chain and a known writer for all inbox messages. Other apps choose their own policy.
 
 `ProcessLedger.layer` reads the inbox and hands its entries to the process: see
 [How to feed a process from its inbox](./feed-a-process-from-its-inbox.md).

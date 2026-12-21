@@ -60,7 +60,7 @@ for (const driver of ["memory", "sqlite"]) {
         const combined = View.admissions([board, watch, quiet], { writer: () => Result.void });
         const old = View.admissions([board, watch, quiet]);
         for (const mode of ["both", "live", "view"]) {
-          const built = yield* mode === "both"
+          const built: Context.Context<never> = yield* mode === "both"
             ? Layer.build(combined.layer)
             : mode === "live"
               ? Layer.build(InboxLedger.admission)

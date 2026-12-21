@@ -14,6 +14,7 @@ import { Effect, Option, Result, Schema, Stream } from "effect";
 
 import { ProgramUnavailable } from "../JournalLedger.ts";
 import * as facts from "./facts.ts";
+import { TYPES } from "./facts.ts";
 import type { Name } from "./schemas.ts";
 import { INBOX, PROCESSES } from "./streams.ts";
 
@@ -22,15 +23,6 @@ export const processesOf = (name: Name): string => `${PROCESSES}${name}`;
 
 /** A process's inbox stream: the kind first, then the process name whole. */
 export const inboxOf = (name: Name): string => `${INBOX}${name}`;
-
-/** The entry types of the facts, the ones a read of a facts stream keeps. */
-export const TYPES = [
-  "started",
-  "exited",
-  "owed",
-  "ended",
-  "taken_over",
-] as const satisfies ReadonlyArray<facts.Fact["_tag"]>;
 
 /** A fact's entry id: its tag and its pid, so a fact sent again gets the first answer. */
 const idOf = (fact: facts.Fact): EntryId =>

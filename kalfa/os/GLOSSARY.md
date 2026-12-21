@@ -19,6 +19,11 @@ _Avoid_: runtime, supervisor
 The service the kernel asks whether this caller may do this work. Kalfa OS supplies it.
 _Avoid_: gateway, login, permission store
 
+**Writer**:
+The host path that appends a Ledger entry, either the runner or a client. Identity records everyone behind the work
+separately as the senders.
+_Avoid_: sender, author, caller
+
 **Root**:
 The top of the tree, written `/`. It is the project: another project is another tree.
 _Avoid_: `/project/<name>`, workspace, server; the root program

@@ -122,7 +122,7 @@ it.effect.prop(
         );
       }).pipe(
         Effect.scoped,
-        Effect.provide(Host.layer(installed).pipe(Layer.provideMerge(services))),
+        Effect.provide(Host.installed(installed).pipe(Layer.provide(services))),
       );
     }),
   depth,

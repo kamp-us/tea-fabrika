@@ -16,8 +16,15 @@ class whose `admit` is a method reading `this` works as written.
 
 ## `Admit`
 
-`(entry: Incoming, tx: Transaction) => Result<void, string>`. Synchronous. `Result.void` lets the entry in, and
+`(entry: Incoming, tx: Transaction, prefix?: Prefix) => Result<void, string>`. Synchronous. `Result.void` lets the entry in, and
 `Result.fail(reason)` refuses it.
+
+## `Prefix`
+
+`prefix(stream)` returns `{ ledger, committed }`. The opaque object `ledger` identifies one provider instance.
+`committed` is the stream revision before this atomic change, even after a step or another admission has appended.
+Use that revision to cache a fold per provider and stream. Read later entries through `tx` for this decision only.
+The prefix function expires when `admit` returns. Without it, read from the beginning.
 
 ## `Incoming`
 
