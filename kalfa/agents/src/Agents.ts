@@ -10,7 +10,8 @@ import {
   HarnessFailed,
   NoSession,
   type Open,
-  type Permissions,
+  type RequestId,
+  NoSuchRequest,
   type Session,
   startSession,
   type TurnId,
@@ -27,7 +28,7 @@ interface Input {
 
 interface Live {
   readonly scope: Scope.Closeable;
-  readonly permissions: Permissions;
+  readonly answer: (request: RequestId, reply: "allow" | "reject") => boolean;
   value: Session;
   readonly cancel: (turn: TurnId) => Effect.Effect<void>;
   readonly send: (
@@ -42,7 +43,7 @@ const make = Effect.fnUntraced(function* (rows: Readonly<Record<string, Harness>
   const sessions = new Map<SessionId, Live>();
 
   const open = Effect.fn("agents.open")(function* (value: Open) {
-    const { harness, folder, permissions } = value;
+    const { harness, folder } = value;
     const row = Object.hasOwn(rows, harness) ? rows[harness] : undefined;
     if (!row) return yield* new UnknownHarness();
     const id = SessionId.make(SecureRandom.uuidV4Unsafe());
@@ -56,7 +57,7 @@ const make = Effect.fnUntraced(function* (rows: Readonly<Record<string, Harness>
           ),
         ).pipe(Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause))));
         const initial = startSession({ id, harness, folder });
-        sessions.set(id, { scope, permissions, ...connection, value: initial });
+        sessions.set(id, { scope, ...connection, value: initial });
         yield* Scope.addFinalizer(
           scope,
           Effect.sync(() => sessions.delete(id)),
@@ -88,8 +89,18 @@ const make = Effect.fnUntraced(function* (rows: Readonly<Record<string, Harness>
     const last = yield* Stream.runLast(turn(id, input));
     const missing = () => new HarnessFailed({ operation: "prompt" });
     if (Option.isNone(last)) return yield* missing();
-    return yield* Match.valueTags(last.value, { ended: Effect.succeed, update: missing });
+    return yield* Match.valueTags(last.value, {
+      ended: Effect.succeed,
+      update: missing,
+      permission_request: missing,
+      permission_answered: missing,
+    });
   });
+
+  const answer = (id: SessionId, request: RequestId, reply: "allow" | "reject") =>
+    Effect.suspend(() =>
+      sessions.get(id)?.answer(request, reply) ? Effect.void : new NoSuchRequest(),
+    );
 
   const cancel = (id: SessionId, turn: TurnId) =>
     Effect.suspend(() => sessions.get(id)?.cancel(turn) ?? Effect.void);
@@ -100,7 +111,7 @@ const make = Effect.fnUntraced(function* (rows: Readonly<Record<string, Harness>
     yield* Scope.close(live.scope, Exit.void);
   }, Effect.uninterruptible);
 
-  return { open, session, turn, prompt, cancel, close };
+  return { open, session, turn, prompt, answer, cancel, close };
 });
 
 export class Agents extends Context.Service<
@@ -116,6 +127,11 @@ export class Agents extends Context.Service<
       id: SessionId,
       turn: Input,
     ) => Effect.Effect<Ended, NoSession | HarnessFailed | TurnIdReused>;
+    readonly answer: (
+      id: SessionId,
+      request: RequestId,
+      reply: "allow" | "reject",
+    ) => Effect.Effect<void, NoSuchRequest>;
     readonly cancel: (id: SessionId, turn: TurnId) => Effect.Effect<void>;
     readonly close: (id: SessionId) => Effect.Effect<void>;
   }
