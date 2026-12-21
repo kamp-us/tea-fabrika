@@ -43,9 +43,17 @@ const service = Effect.fnUntraced(function* (drawn: string, n: number, beforeOut
       programs: [code],
       versions: new Map([[code, "v"]]),
     });
-    const start = (p: Process["Service"], id = "first", child = name) =>
+    const start = (
+      p: Process["Service"],
+      id = "first",
+      child = name,
+      caller?: { name: string; pid: typeof Process.Pid.Type },
+    ) =>
       p
-        .startChild({ name: child, program: code, role: "root", version: "v", args: n }, { id })
+        .startChild(
+          { name: child, program: code, role: "root", version: "v", args: n },
+          { id, ...(caller ? { caller } : {}) },
+        )
         .pipe(Effect.map(ready));
     return { open, start };
   };
@@ -355,6 +363,7 @@ it.effect.prop(
         { local: { ...local, restarts: 2 } },
         { local: { ...local, due: n } },
         { local: { ...local, version: "wrong" } },
+        { local: { ...local, role: "flow" } },
         { local: { ...local, id: crypto.randomUUID() } },
         { decision: { ...local, delivery: "other" } },
         { local: { ...local, waits: [n] } },
@@ -387,6 +396,93 @@ it.effect.prop(
       }
       expect(changed).toBe(true);
       expect(Exit.isFailure(yield* Effect.exit(on(broken, open)))).toBe(true);
+    }).pipe(Effect.scoped),
+  check(2),
+);
+
+it.effect.prop(
+  "L4 a taken-over or stopped wait cannot run and no unsafe deadline is saved",
+  draw,
+  ({ drawn, n }) =>
+    Effect.gen(function* () {
+      yield* TestClock.adjust(n);
+      for (const mode of ["taken_over", "ended", "overflow"]) {
+        const { ledger, name, history, calls, reaches, install } = yield* service(drawn, n);
+        const { open, start } = install([mode === "overflow" ? Number.MAX_SAFE_INTEGER : n]);
+        yield* on(
+          ledger,
+          Effect.gen(function* () {
+            const p = yield* open;
+            const { pid } = yield* start(p);
+            yield* p.send(name, 1, { id: "fail" });
+            yield* until(() => calls.length === 1, "first body");
+            if (mode !== "overflow") {
+              yield* reaches("owed", 1);
+              const append = (type: string) =>
+                ledger.append(ProcessLedger.streamOf(name), EntryId.make(type + ":" + pid), {
+                  type,
+                  body: { _tag: type, pid },
+                });
+              yield* append(mode);
+              if (mode === "ended") yield* append("owed");
+            }
+            yield* settle();
+            yield* TestClock.adjust(n);
+            yield* settle();
+            expect(calls).toEqual([n + 1]);
+            expect(count(yield* history, "owed")).toBe(mode === "overflow" ? 0 : 1);
+          }),
+        );
+        if (mode !== "overflow")
+          yield* on(
+            ledger,
+            Effect.gen(function* () {
+              const p = yield* open;
+              expect(yield* p.whereis(name)).toEqual(Option.none());
+              expect(calls).toEqual([n + 1]);
+            }),
+          );
+      }
+    }).pipe(Effect.scoped),
+  check(2),
+);
+
+it.effect.prop(
+  "L5 a sleeping root leaves its child available and a reused name gets new waits",
+  draw,
+  ({ drawn, n }) =>
+    Effect.gen(function* () {
+      const { ledger, name, history, install, reaches } = yield* service(drawn, n);
+      const { open, start } = install([n]);
+      const child = nameOf(drawn + "/child");
+      const old = yield* on(
+        ledger,
+        Effect.gen(function* () {
+          const p = yield* open;
+          const original = yield* start(p);
+          const member = yield* start(p, "child", child, { name, pid: original.pid });
+          yield* p.send(name, 1, { id: "fail" });
+          yield* reaches("owed", 1);
+          return { member, original };
+        }),
+      );
+      const fresh = install([0, 0]);
+      yield* on(
+        ledger,
+        Effect.gen(function* () {
+          const p = yield* fresh.open;
+          expect((yield* current(p, child)).id).toBe(old.member.id);
+          expect(yield* p.whereis(name)).toEqual(Option.none());
+          yield* p.terminateChild(name, { id: "stop" });
+          const reply = yield* fresh.start(p, "new");
+          expect(reply.id).not.toBe(old.original.id);
+          yield* p.send(name, 1, { id: "again" });
+          yield* reaches("ended", 1);
+          const all = yield* history;
+          expect(count(all.slice(all.findLastIndex((e) => e.type === "starting")), "owed")).toBe(2);
+          expect((yield* current(p, child)).id).toBe(old.member.id);
+        }),
+      );
     }).pipe(Effect.scoped),
   check(2),
 );
