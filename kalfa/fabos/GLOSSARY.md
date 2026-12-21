@@ -50,6 +50,20 @@ A container in the tree, and the only **kind** that holds other names. Every con
 included.
 _Avoid_: folder, directory (Unix's words, fine in talk about Unix), category, channel
 
+**Pack**:
+A dependency the project chooses that supplies a **room** of programs. Its room holds the direct program names,
+and its child rooms hold their own names, under ordinary room **access**.
+_Avoid_: plugin, extension, pack settings group
+
+**Fabrika pack**:
+The **pack** that supplies the default Fabrika workflow and its supporting programs, in `/packs/fabrika`.
+_Avoid_: core pack, built-ins, standard pack
+
+**Program name**:
+The name of a program in its **room**, such as `land` in `/packs/fabrika`. It is distinct from the name a caller
+gives a started process.
+_Avoid_: process name, actor name, fixed pack/program pair
+
 **Entry**:
 One name in a **room**: a name, a **kind** and the id of the thing it points at, and nothing else.
 _Avoid_: link, inode, record; an entry in the Ledger's sense, which is one item kept in a stream
