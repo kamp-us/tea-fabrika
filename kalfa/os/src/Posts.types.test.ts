@@ -18,6 +18,12 @@ it("R1 type: project changes and pages require the door and take no member or dr
   type Client = ReturnType<typeof projectPosts>["client"];
   expectTypeOf<Effect.Services<ReturnType<Client["change"]>>>().toEqualTypeOf<SendDoor>();
   expectTypeOf<Effect.Services<ReturnType<Client["page"]>>>().toEqualTypeOf<SendDoor>();
+  type Page = Extract<Operation, { _tag: "page" }>["request"];
+  type Range = "_tag" | "read" | "after" | "head";
+  expectTypeOf<keyof Extract<Page, { _tag: "history" }>>().toEqualTypeOf<Range>();
+  expectTypeOf<keyof Extract<Page, { _tag: "personal" }>>().toEqualTypeOf<Range>();
+  expectTypeOf<keyof Extract<Page, { _tag: "updates" }>>().toEqualTypeOf<Range | "join">();
+  expectTypeOf<Parameters<Client["page"]>[0]>().toEqualTypeOf<Page>();
   type Change = Extract<Operation, { _tag: "changeMembership" }>["change"];
   expectTypeOf<keyof Change>().toEqualTypeOf<"_tag" | "read" | "expected" | "send" | "sentAt">();
   expectTypeOf<keyof Parameters<Client["change"]>[0]>().toEqualTypeOf<

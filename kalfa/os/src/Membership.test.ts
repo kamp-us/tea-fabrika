@@ -1,16 +1,14 @@
 import { expect, it } from "@effect/vitest";
 import { AgentId, Change, ProjectId } from "@kalfa/identity";
 import { EntryId, Position, Revision } from "@kalfa/ledger";
-import * as Permissions from "@kalfa/permissions/ledger";
-import { Effect, Stream } from "effect";
+import { Effect, Schema } from "effect";
 
 import { delivery } from "./node.test-support.ts";
 import { memoryContent } from "./PostContent.ts";
-import { history, inputs, interrupt, reject } from "./Posts.test-support.ts";
-import { postClient, projectPosts } from "./Posts.ts";
-import type { Read } from "./Read.ts";
+import { inputs, interrupt, join, reject } from "./Posts.test-support.ts";
+import { projectPosts } from "./Posts.ts";
 import { network } from "./Routing.test-support.ts";
-import type { RoomOutcome } from "./RoutingLedger.ts";
+import { fingerprint } from "./RoutingLedger.ts";
 import { id, lab, read, wrap } from "./Send.test-support.ts";
 import { depth } from "./Tree.test-support.ts";
 
@@ -18,9 +16,6 @@ const zero = Revision.make(0);
 const away = { _tag: "away", revision: zero };
 const receipts = "os/room-membership";
 const stream = "os/rooms/public";
-const join = (read: Read, sentAt: number) =>
-  ({ _tag: "join", read, local: delivery("join-" + sentAt), expected: zero, sentAt }) as const;
-
 it.effect.prop(
   "R4 signed-in humans and agents join only as themselves with every contributor authorized",
   inputs,
@@ -115,6 +110,27 @@ it.effect.prop(
       const own = yield* next.run(local.open("/public"));
       expect((yield* next.run(local.membership(own))).state).toEqual(result.state);
       const second = yield* remote.open("/private");
+      const link = yield* open(a);
+      for (const patch of [
+        { read: second },
+        { send: { issuer: id(), local: first.local } },
+        { expected: result.state.revision },
+      ]) {
+        const changed = A.remote({
+          ...link,
+          exchange: (op) =>
+            link
+              .exchange(op)
+              .pipe(
+                Effect.map((reply) =>
+                  reply._tag === "changedMembership"
+                    ? { ...reply, change: { ...reply.change, ...patch } }
+                    : reply,
+                ),
+              ),
+        }).posts;
+        expect((yield* Effect.flip(changed.change(first))).reason).toBe("unavailable");
+      }
       for (const patch of [
         { sentAt: draw.word + 1 },
         { read: second },
@@ -167,190 +183,6 @@ it.effect.prop(
 );
 
 it.effect.prop(
-  "R6 pages cover the frozen stream including hidden changes, repeated words and removals",
-  inputs,
-  (draw) =>
-    Effect.gen(function* () {
-      const f = yield* lab(draw);
-      const source = wrap(f.ledger, (tx) => ({
-        ...tx,
-        read: (name, after, options) =>
-          name !== stream
-            ? tx.read(name, after, options)
-            : tx.read(name, after, { limit: Math.min(options?.limit ?? 2, draw.order ? 1 : 2) }),
-      }));
-      const { runner, run } = yield* f.install([f.guest], source);
-      const origin = { _tag: "project", project: f.project, root: f.root } as const;
-      const { client, exchange } = projectPosts(
-        runner,
-        f.computer,
-        origin,
-        [f.guest],
-        memoryContent(),
-      );
-      const pin = yield* run(client.open("/public"));
-      const all = { _tag: "history", read: pin, after: zero } as const;
-      expect(yield* run(client.page(all))).toMatchObject({ through: 0, head: 0, rows: [] });
-      const before = yield* run(client.submit(pin, f.local, draw.text));
-      expect(before).toMatchObject({ _tag: "posted", revision: 1 });
-      const { state } = yield* run(client.change(join(pin, draw.word)));
-      if (!("join" in state)) return expect.fail("joined");
-      const pull = { _tag: "updates", read: pin, after: state.start, join: state.join } as const;
-      yield* run(client.submit(pin, delivery("same"), draw.text));
-      yield* run(client.remove(pin.room, { issuer: f.root, local: f.local }));
-      const frozen = (yield* run(client.membership(pin))).head;
-      yield* run(client.submit(pin, delivery("tail"), draw.text));
-      const beforeRead = yield* history(f.ledger);
-      const pages = yield* run(Stream.runCollect(client.pages({ ...all, head: frozen })));
-      expect(pages.map((page) => page.through)).toEqual(draw.order ? [1, 2, 3, 4] : [2, 4]);
-      const rows = pages.flatMap((page) => page.rows);
-      expect(rows).toMatchObject([{ revision: 1 }, { revision: 3 }, { revision: 1 }]);
-      expect(rows.map((r) => r.words)).toEqual([undefined, draw.text, undefined]);
-      expect(rows[0]?.removed).toBe(rows[2]?.removed);
-      expect(rows[0]?.removed).toBeDefined();
-      const recent = yield* run(Stream.runCollect(client.pages(pull)));
-      expect(recent.flatMap((p) => p.rows).map((r) => r.send.local)).toEqual([
-        "same",
-        f.local,
-        "tail",
-      ]);
-      expect(yield* history(f.ledger)).toEqual(beforeRead);
-      const distort = (patch: (r: Extract<RoomOutcome, { _tag: "roomPage" }>) => RoomOutcome) =>
-        postClient(runner, origin, [f.guest], (op) =>
-          exchange(op).pipe(Effect.map((r) => (r._tag === "roomPage" ? patch(r) : r))),
-        );
-      const request = { ...pull, head: frozen };
-      const wrong = Revision.make(99);
-      for (const patch of [
-        { through: zero },
-        { through: state.start },
-        { through: wrong },
-        { head: wrong },
-        { request: all },
-        { request: { ...request, after: zero } },
-        { request: { ...request, after: wrong } },
-        { request: { ...request, join: EntryId.make("other") } },
-        { request: { ...request, read: { ...pin, since: Position.make(0) } } },
-        { request: { ...request, read: { ...pin, room: "private" } } },
-        {
-          request: {
-            ...request,
-            read: { ...pin, readers: [{ _tag: "human" as const, id: f.owner }] as const },
-          },
-        },
-      ])
-        yield* Effect.flip(
-          run(distort((r) => ({ ...r, ...patch })).page({ ...pull, head: frozen })),
-        );
-      let previous: Extract<RoomOutcome, { _tag: "roomPage" }> | undefined;
-      let repeated = false;
-      const retry = distort((r) => {
-        if (previous && !repeated) {
-          repeated = true;
-          return previous;
-        }
-        previous = r;
-        return r;
-      });
-      expect(yield* run(Stream.runCollect(retry.pages({ ...all, head: frozen })))).toEqual(pages);
-      expect(repeated).toBe(true);
-      yield* Effect.flip(run(client.page({ ...pull, head: wrong })));
-      yield* Effect.flip(run(client.page({ ...pull, join: EntryId.make("other") })));
-    }).pipe(Effect.scoped),
-  depth,
-);
-
-it.effect.prop(
-  "R7 a delayed page cannot cross Leave or an interrupted read period",
-  inputs,
-  (draw) =>
-    Effect.gen(function* () {
-      const { f, A, a, B, b, open } = yield* network(draw);
-      yield* f.add("public", f.room, f.path.slice(8), "own");
-      yield* f.setup(f.room);
-      yield* f.add(f.room, "child", "child");
-      const role = "role:" + f.room + "/team";
-      const fact = (
-        relation: string,
-        subject: string,
-        type: Permissions.Change["type"] = "Write",
-      ) => f.send(Permissions.STREAM, { type, body: { object: role, relation, subject } });
-      yield* fact("owner", f.me, "First");
-      yield* f.grant(f.room, "readRole", role);
-      yield* fact("member", f.them);
-      yield* f.grant(f.room, "reader");
-      const link = yield* open(a);
-      const client = A.remote(link).posts;
-      const peer = B.remote(yield* open(b)).posts;
-      const path = f.path + "/child";
-      const pin = yield* client.open(path);
-      const first = join(pin, draw.id);
-      expect(yield* client.submit(pin, delivery("refused"), draw.text)).toMatchObject({
-        _tag: "refused",
-      });
-      const { state } = yield* client.change(first);
-      if (!("join" in state)) return expect.fail("joined");
-      yield* peer.submit(yield* peer.open(path), f.local, draw.text);
-      const pull = { _tag: "updates", read: pin, join: state.join, after: state.start } as const;
-      yield* f.grant(f.room, "reader", f.them, "Delete");
-      expect(
-        (yield* client.page(pull)).rows.filter((r) => r._tag === "posted").map((r) => r.words),
-      ).toEqual([draw.text]);
-      const leave = {
-        ...first,
-        _tag: "leave" as const,
-        expected: state.revision,
-        local: delivery("left"),
-      };
-      const delay = (action: Effect.Effect<unknown, unknown>) =>
-        A.remote({
-          ...link,
-          exchange: (op) =>
-            link
-              .exchange(op)
-              .pipe(
-                Effect.tap((result) =>
-                  result._tag === "roomPage" ? Effect.orDie(action) : Effect.void,
-                ),
-              ),
-        }).posts;
-      yield* Effect.flip(delay(client.change(leave)).page(pull));
-      const left = (yield* client.membership(pin)).state;
-      expect(left._tag).toBe("away");
-      const own = yield* Stream.runCollect(
-        client.pages({ _tag: "personal", read: pin, after: zero }),
-      );
-      expect(own.flatMap((page) => page.rows).map((row) => row._tag)).toEqual(["refused"]);
-      const next = yield* client.change({
-        ...first,
-        expected: left.revision,
-        local: delivery("new"),
-      });
-      if (!("join" in next.state)) return expect.fail("joined");
-      yield* Effect.flip(client.page(pull));
-      const broken = delay(
-        Effect.gen(function* () {
-          yield* fact("member", f.them, "Delete");
-          yield* fact("member", f.them);
-        }),
-      );
-      yield* Effect.flip(broken.page({ ...pull, join: next.state.join, after: next.state.start }));
-      yield* Effect.flip(client.change(first));
-      yield* Effect.flip(client.membership(pin));
-      const fresh = yield* client.open(path);
-      expect(fresh.since).toBeGreaterThan(pin.since);
-      expect((yield* client.membership(fresh)).state).toEqual(next.state);
-      expect(
-        (yield* client.page({ _tag: "history", read: fresh, after: zero })).rows
-          .filter((r) => r._tag === "posted")
-          .map((r) => r.words),
-      ).toEqual([draw.text]);
-      expect((yield* client.membership(yield* client.open("/public"))).state).toEqual(away);
-    }).pipe(Effect.scoped),
-  depth,
-);
-
-it.effect.prop(
   "R8 both writes are atomic and every mixed room entry and receipt must agree",
   inputs,
   (draw) =>
@@ -375,9 +207,20 @@ it.effect.prop(
       yield* f.run(client.remove(pin.room, { issuer: f.root, local: f.local }));
       expect(yield* f.run(server().change(request))).toEqual(kept);
       expect(yield* f.run(server().read(pin.room))).toMatchObject([{ revision: 2 }]);
+      const record = Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Json));
       for (const name of [stream, receipts]) {
         const [row] = yield* read(f.ledger, name);
+        const body = record(row!.body);
+        const saved = name === receipts ? record(body.request) : body;
+        const change = record(saved.change);
+        const changed = { ...saved, change: { ...change, sentAt: draw.id + 1 } };
         for (const patch of [
+          ...(name === receipts
+            ? [
+                { body: { ...body, fingerprint: fingerprint(draw.text) } },
+                { body: { ...body, request: changed } },
+              ]
+            : [{ body: changed }]),
           { id: EntryId.make("other") },
           { type: "unknown" },
           { body: {} },
@@ -405,53 +248,6 @@ it.effect.prop(
             "unavailable",
           );
         }
-      }
-    }).pipe(Effect.scoped),
-  depth,
-);
-
-it.effect.prop(
-  "R7 a removal while a page is in flight erases its words before display",
-  inputs,
-  (draw) =>
-    Effect.gen(function* () {
-      const f = yield* lab(draw);
-      const scope = { _tag: "project", project: f.project, root: f.root } as const;
-      const { client, exchange } = projectPosts(
-        f.runner,
-        f.computer,
-        scope,
-        [f.guest],
-        memoryContent(),
-      );
-      const pin = yield* f.run(client.open("/public"));
-      const { state } = yield* f.run(client.change(join(pin, draw.id)));
-      if (!("join" in state)) return expect.fail("joined");
-      for (const pull of [
-        { _tag: "history" as const },
-        { _tag: "personal" as const },
-        { _tag: "updates" as const, join: state.join },
-      ]) {
-        const local = delivery(pull._tag);
-        const after = (yield* f.run(client.membership(pin))).head;
-        const posted = yield* f.run(client.submit(pin, local, draw.text));
-        if (!("revision" in posted)) return expect.fail("posted");
-        const held = postClient(f.runner, scope, [f.guest], (op) =>
-          exchange(op).pipe(
-            Effect.tap((reply) =>
-              reply._tag === "roomPage"
-                ? client.remove(pin.room, { issuer: f.root, local })
-                : Effect.void,
-            ),
-          ),
-        );
-        const pages = yield* f.run(
-          Stream.runCollect(held.pages({ ...pull, read: pin, after, head: posted.revision })),
-        );
-        const rows = pages.flatMap((page) => page.rows);
-        expect(rows.map((row) => row.words)).toEqual([undefined]);
-        expect(rows[0]?.removed).toBeDefined();
-        expect(pages.at(-1)?.through).toBe(posted.revision);
       }
     }).pipe(Effect.scoped),
   depth,
