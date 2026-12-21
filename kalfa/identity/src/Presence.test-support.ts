@@ -22,13 +22,13 @@ export const Order = Schema.Struct({
   action: Schema.Literals(["buy", "return"]),
   goods: Schema.Struct({ name: Schema.String, count: Schema.Int }),
 });
-export const order = (text: string, count: number): typeof Order.Type => ({
+const order = (text: string, count: number): typeof Order.Type => ({
   goods: { count, name: `茶🍵\n"${text}` },
   action: "buy",
 });
 
 const digest = (data: string | Buffer) => createHash("sha256").update(data).digest();
-export const challenge = (stream: string, id: string, body: string) =>
+const challenge = (stream: string, id: string, body: string) =>
   digest(
     `kalfa-identity-passkey-v1\n${JSON.stringify([stream, id, digest(body).toString("base64url")])}\n`,
   );
