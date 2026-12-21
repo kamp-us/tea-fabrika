@@ -22,6 +22,14 @@ const witness = (
   const file = open(options);
   expectTypeOf<Effect.Services<typeof file>>().toEqualTypeOf<Scope.Scope | Doer>();
   return Effect.map(file, (p) => {
+    const shell = p.fabsh({});
+    expectTypeOf<Effect.Services<ReturnType<typeof shell.prompt>>>().toEqualTypeOf<
+      SendDoor | Scope.Scope
+    >();
+    expectTypeOf<Effect.Services<ReturnType<typeof shell.exec>>>().toEqualTypeOf<SendDoor>();
+    expectTypeOf<Effect.Services<ReturnType<typeof p.step>>>().toEqualTypeOf<SendDoor>();
+    // @ts-expect-error the installed host owns the shell's issuer
+    void p.fabsh({ issuer: id });
     const start = p.start(target, { name: target.name, program });
     const send = p.send({ name: target.name, id }, target.id, {});
     expectTypeOf<Effect.Services<typeof start>>().toEqualTypeOf<Door>();
