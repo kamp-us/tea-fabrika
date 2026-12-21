@@ -8,6 +8,7 @@
     ".": "./src/index.ts",
     "./ledger": "./src/ledger.ts",
     "./memory": "./src/memory.ts",
+    "./program": "./src/program.ts",
     "./test": "./src/Test.ts",
     "./package.json": "./package.json"
   },
@@ -17,7 +18,9 @@
   },
   "dependencies": {
     "@agentclientprotocol/sdk": "catalog:",
-    "@kalfa/ledger": "workspace:^"
+    "@kalfa/identity": "workspace:^",
+    "@kalfa/ledger": "workspace:^",
+    "@kalfa/program": "workspace:^"
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",

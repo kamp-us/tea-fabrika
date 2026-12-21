@@ -1001,3 +1001,34 @@ it.effect.prop(
     }),
   check(50),
 );
+
+it.effect.prop(
+  "R19 exact kill interrupts a booting child even after graceful shutdown began",
+  { drawn: goodNames },
+  ({ drawn }) => {
+    const lab = makeLab();
+    return Effect.gen(function* () {
+      const process = yield* Process;
+      const name = nameOf(drawn);
+      const child = { name, program: kid, args: calm(drawn, { initHold: true }) };
+      const boot = yield* Effect.forkChild(process.startChild(child, { id: "first" }));
+      yield* until(() => runsOf(lab.bench, drawn + "/init") === 1, "init waits");
+      const held = yield* process.startChild(child, { id: "other" });
+      if (held._tag !== "already_present" || !held.id)
+        return expect.fail("booting child has no stable id");
+      const exact = { name, id: held.id };
+      const gentle = yield* Effect.forkChild(process.terminateChild(exact, { id: "stop" }));
+      yield* settle();
+      expect(gentle.pollUnsafe()).toBeUndefined();
+      const kill = yield* Effect.forkChild(
+        process.terminateChild(exact, { id: "kill", signal: "kill" }),
+      );
+      yield* settle();
+      expect(kill.pollUnsafe()).toBeDefined();
+      yield* Fiber.join(kill);
+      yield* Fiber.join(gentle);
+      expect((yield* Fiber.join(boot))._tag).toBe("not_started");
+    }).pipe(Effect.provide(servicesOf(lab)));
+  },
+  check(10),
+);

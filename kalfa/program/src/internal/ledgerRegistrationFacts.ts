@@ -14,6 +14,7 @@ export const factsIn = (
   known?: Id,
 ) => {
   let original: facts.Starting | undefined;
+  let released: facts.Starting | undefined;
   const read: Array<facts.Fact> = [];
   const starts: Array<{ start: facts.Starting; position: number; revision: number }> = [];
   const answers = new Map<string, StartAnswer>();
@@ -51,7 +52,10 @@ export const factsIn = (
       case "released":
         if (holder?.id === fact.id) {
           read.length = 0;
-          if (fact._tag === "released") first = undefined;
+          if (fact._tag === "released") {
+            if (fact.id === known) released = holder;
+            first = undefined;
+          }
         }
         break;
       case "started":
@@ -69,6 +73,7 @@ export const factsIn = (
     facts: life.closing ? [] : read,
     holder: life.holder,
     original,
+    released,
     starts,
     answers,
     life,
