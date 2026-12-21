@@ -1,0 +1,541 @@
+import { execFileSync, spawn } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { setTimeout } from "node:timers/promises";
+
+import { NodeServices } from "@effect/platform-node";
+import { expect, it } from "@effect/vitest";
+import { Errors } from "@kalfa/codehost";
+import * as Commit from "@kalfa/git/Commit";
+import type { CommitId } from "@kalfa/git/CommitId";
+import * as Git from "@kalfa/git/memory";
+import * as Ref from "@kalfa/git/Ref";
+import { Repository } from "@kalfa/git/Repository";
+import { Path } from "@kalfa/git/Tree";
+import { fromNodeSqlite } from "@kalfa/ledger/sqlite";
+import { runsFor } from "@kalfa/quality/vitest";
+import {
+  Arbitrary,
+  Context,
+  Deferred,
+  Duration,
+  Effect,
+  FileSystem,
+  Layer,
+  Option,
+  Redacted,
+  Result,
+  Schema,
+} from "effect";
+import { Digest } from "effect/crypto";
+import { TestClock } from "effect/testing";
+
+import { branch, kills, Seen } from "./Changes.process.test-support.ts";
+import {
+  account,
+  asker,
+  changeHost,
+  commits,
+  commitsOf,
+  gitSettings,
+  type Handed,
+  pack,
+  prepare,
+  repository,
+  write,
+} from "./Changes.test-support.ts";
+import { database } from "./CI.test-support.ts";
+
+const seeder = new Commit.Signature({
+  name: "seed",
+  email: "seed@local.invalid",
+  at: { seconds: 1_700_000_000, offset: "+0000" },
+});
+const unavailable = new Errors.HostUnavailable({ cause: Redacted.make("private") });
+const poll = Duration.millis(20);
+type Down = "none" | "read" | "commit" | "open";
+
+/** One project file and one local host over memory Git. The host stays while runners come and go. */
+const scene = Effect.gen(function* () {
+  const dir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+  const seeded = yield* Git.tree(
+    Git.empty,
+    new Map([[Path.make("seed"), { mode: "100644", content: new Uint8Array([1]) }]]),
+  );
+  const root = yield* Git.commit({
+    tree: seeded.id,
+    parents: [],
+    author: seeder,
+    committer: seeder,
+    message: "seed",
+  });
+  const store = Result.getOrThrow(
+    Git.point(
+      Result.getOrThrow(Git.add(seeded.store, root)),
+      Ref.toRef(Ref.BranchName.make("main")),
+      root.id,
+    ),
+  );
+  const git = Context.get(yield* Layer.build(Git.layer(store, gitSettings)), Repository);
+  let down: Down = "none";
+  let refusals = 0;
+  let writes = 0;
+  let held = 0;
+  let gate: Deferred.Deferred<void> | undefined;
+  const meet = (what: Down) =>
+    Effect.suspend(() => {
+      if (down !== what) return Effect.void;
+      refusals++;
+      return Effect.fail(unavailable);
+    });
+  const host = yield* changeHost(git, fromNodeSqlite(yield* database(":memory:")), {
+    read: Effect.suspend(() => {
+      if (!gate) return meet("read");
+      held++;
+      return Deferred.await(gate);
+    }),
+    write: (what, effect) =>
+      Effect.andThen(
+        meet(what),
+        Effect.suspend(() => {
+          writes++;
+          return effect;
+        }),
+      ),
+  });
+  const installation = yield* prepare(dir + "/project.db", yield* pack, true, poll);
+  return {
+    ...installation,
+    ...host,
+    root: root.id,
+    writes: () => writes,
+    /** The host answers no call of this kind until told otherwise. */
+    fail: (what: Down) => {
+      down = what;
+      refusals = 0;
+    },
+    /** Every read of a branch waits from now on, and `held` counts them, until `release`. */
+    hold: Effect.gen(function* () {
+      gate = yield* Deferred.make<void>();
+    }),
+    held: () => held,
+    release: Effect.suspend(() => {
+      const open = gate ?? Deferred.makeUnsafe<void>();
+      gate = undefined;
+      return Deferred.succeed(open, undefined);
+    }),
+    /** Waits until a publish met the failing host. */
+    met: Effect.repeat(Effect.sleep("5 millis"), { until: () => refusals > 0 }),
+    open: (...args: Parameters<typeof installation.open>) =>
+      installation.open(...args).pipe(Effect.provideContext(host.context)),
+    /** Moves a branch with plain Git, as another person would. */
+    foreign: Effect.fnUntraced(function* (branch: string, from: CommitId, text: string) {
+      const tree = yield* git.editTree(
+        from,
+        new Map([[Path.make("foreign"), new TextEncoder().encode(text)]]),
+      );
+      const { id } = yield* git.writeCommit({
+        tree,
+        parents: [from],
+        author: seeder,
+        message: text,
+      });
+      yield* git.moveRef({
+        ref: Ref.toRef(Ref.BranchName.make(branch)),
+        from: Option.some(from),
+        to: id,
+      });
+      return id;
+    }),
+  };
+});
+
+const word = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9]{0,8}$/u));
+const chain = Arbitrary.array(
+  Arbitrary.array(Arbitrary.schema(word), { minLength: 1, maxLength: 3 }),
+  { minLength: 1, maxLength: 3 },
+);
+const depth = { arbitrary: { seed: 3828, runs: runsFor({ fast: 3, full: 6 }) } };
+
+const messages = (commits: ReturnType<typeof commitsOf>) => commits.map(({ message }) => message);
+
+it.effect.prop(
+  "A1 one change takes a propose and a later push, and each ending leaves once, with its body, under its own asker",
+  {
+    first: chain,
+    second: chain,
+    job: Arbitrary.schema(word),
+    cut: Arbitrary.schema(Schema.Literals(["read", "commit", "open"])),
+    wrong: Arbitrary.schema(Schema.Literals(["empty", "path"])),
+    swap: Arbitrary.schema(Schema.Boolean),
+  },
+  ({ first, second, job, cut, wrong, swap }) =>
+    Effect.gen(function* () {
+      const f = yield* scene;
+      const branch = "fabrikalfa/" + job;
+      const [a, b] = swap ? (["alternate", "caller"] as const) : (["caller", "alternate"] as const);
+      const askerOf = (n: number) => ({ job: job + n, turn: "turn" + n });
+      const proposed = commitsOf("first", first);
+      const pushed = commitsOf("second", second);
+      f.fail(cut);
+      const { to, target } = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const app = yield* f.open(a);
+          const process = yield* app.start("one", branch);
+          const answer = yield* app.submit(process.to, "d1", {
+            _tag: "propose",
+            data: {
+              ...askerOf(1),
+              base: f.root,
+              title: "title",
+              description: "",
+              commits: proposed,
+            },
+          });
+          expect(answer._tag).toBe("accepted");
+          yield* f.met;
+          expect(yield* app.events(process.target, 0)).toEqual([]);
+          return process;
+        }),
+      );
+      // The first asker's runner is gone. Another one's now carries the request it left.
+      f.fail("none");
+      const wanted: unknown[] = [];
+      const stamped = (who: typeof a | typeof b, name: string, data: unknown) => ({
+        event: { _tag: "event", name, data },
+        identity: { _tag: "stamped", senders: [f[who]] },
+      });
+      const next = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const app = yield* f.open(b);
+          const send = Effect.fnUntraced(function* (id: string, message: Schema.Json) {
+            expect((yield* app.submit(to, id, message))._tag).toBe("accepted");
+            yield* app.events(target, wanted.length + 1);
+          });
+          yield* app.events(target, 1);
+          const made = yield* f.historyOf(branch, f.root);
+          expect(made.map(({ message }) => message)).toEqual(messages(proposed));
+          const head = made.at(-1)!.id;
+          const [change] = yield* f.changesOf(branch);
+          const receipt = { repository, change: change!.number, account };
+          wanted.push(
+            stamped(a, "pushed", {
+              ...receipt,
+              patchSet: 1,
+              commit: head,
+              ...askerOf(1),
+              request: "d1",
+            }),
+          );
+          expect(yield* app.events(target, 1)).toEqual(wanted);
+
+          const bad =
+            wrong === "empty"
+              ? write(proposed.at(-1)!.edits[0]!.path, `first ${first.length - 1}`)
+              : write("seed/below", "text");
+          yield* send("d2", {
+            _tag: "push",
+            data: { ...askerOf(2), parent: head, commits: [{ message: "bad", edits: [bad] }] },
+          });
+          wanted.push(stamped(b, "refused", { ...askerOf(2), request: "d2", why: wrong, head }));
+          expect(yield* app.events(target, 2)).toEqual(wanted);
+
+          yield* send("d3", {
+            _tag: "push",
+            data: { ...askerOf(3), parent: head, commits: pushed },
+          });
+          const all = yield* f.historyOf(branch, f.root);
+          expect(all.map(({ message }) => message)).toEqual([
+            ...messages(proposed),
+            ...messages(pushed),
+          ]);
+          const last = all.at(-1)!.id;
+          const changes = yield* f.changesOf(branch);
+          expect(changes).toHaveLength(1);
+          const set = changes[0]!.sets.at(-1)!;
+          expect(set.commit).toBe(last);
+          wanted.push(
+            stamped(b, "pushed", {
+              ...receipt,
+              patchSet: set.number,
+              commit: last,
+              ...askerOf(3),
+              request: "d3",
+            }),
+          );
+          expect(yield* app.events(target, 3)).toEqual(wanted);
+
+          const found = yield* f.foreign(branch, last, "someone else");
+          yield* send("d4", {
+            _tag: "push",
+            data: {
+              ...askerOf(4),
+              parent: last,
+              commits: pushed
+                .map((commit) => ({ ...commit, edits: [write("late", "late")] }))
+                .slice(0, 1),
+            },
+          });
+          wanted.push(stamped(b, "moved", { ...askerOf(4), request: "d4", expected: last, found }));
+          expect(yield* app.events(target, 4)).toEqual(wanted);
+          return { last, found };
+        }),
+      );
+      // A last runner wakes the program once more. What is over stays over, so only the new request adds an event.
+      const app = yield* f.open(a);
+      const answer = yield* app.submit(to, "d5", {
+        _tag: "push",
+        data: { ...askerOf(5), parent: next.last, commits: pushed },
+      });
+      expect(answer._tag).toBe("accepted");
+      wanted.push(
+        stamped(a, "refused", { ...askerOf(5), request: "d5", why: "moved", head: next.last }),
+      );
+      expect(yield* app.events(target, 5)).toEqual(wanted);
+      expect((yield* f.historyOf(branch, f.root)).at(-1)?.id).toBe(next.found);
+      expect(yield* f.changesOf(branch)).toHaveLength(1);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(Layer.merge(NodeServices.layer, Digest.layerWebCrypto)),
+      TestClock.withLive,
+    ),
+  depth,
+);
+
+it.effect.prop(
+  "A2 only the answer to a process's own request settles it: a copy for another request or process changes nothing",
+  { first: chain, second: chain, job: Arbitrary.schema(word), patchSet: Schema.Natural },
+  ({ first, second, job, patchSet }) =>
+    Effect.gen(function* () {
+      const f = yield* scene;
+      const handed = new Map<string, Handed>();
+      const app = yield* f.open("caller", (input) => handed.set(input.recipient, input));
+      const sites = yield* Effect.forEach([first, second], (drawn, n) =>
+        Effect.gen(function* () {
+          const branch = `fabrikalfa/${job}/${n}`;
+          const process = yield* app.start("p" + n, branch);
+          return {
+            ...process,
+            branch,
+            commits: commitsOf("of " + n, drawn),
+            asker: { job: job + n, turn: "turn" + n },
+          };
+        }),
+      );
+      yield* f.hold;
+      for (const [n, { to, asker, commits }] of sites.entries()) {
+        const data = { ...asker, base: f.root, title: "title", description: "", commits };
+        expect((yield* app.submit(to, "ask" + n, { _tag: "propose", data }))._tag).toBe("accepted");
+      }
+      yield* Effect.repeat(Effect.sleep("5 millis"), { until: () => f.held() >= sites.length });
+      const inputs = sites.map(({ to }) => handed.get(to.id)!);
+      const copies = [...inputs.map(({ token }) => token.id), crypto.randomUUID()].flatMap((id) =>
+        ["ask0", "ask1"].map((request) => ({
+          id,
+          message: {
+            _tag: "@published",
+            data: {
+              _tag: "tool_answer",
+              token: { tool: "changerequest.publish", id },
+              result: {
+                _tag: "success",
+                value: {
+                  request,
+                  answer: {
+                    _tag: "pushed",
+                    change: 9,
+                    patchSet: patchSet + 1,
+                    commit: f.root,
+                    account,
+                  },
+                },
+              },
+            },
+          },
+        })),
+      );
+      let serial = 0;
+      const spread = Effect.gen(function* () {
+        // A project member sends each copy to each process.
+        for (const { to } of sites)
+          for (const { message } of copies)
+            expect((yield* app.submit(to, "copy" + ++serial, message))._tag).toBe("refused");
+        // The host's own binding for one process carries an answer meant for the other.
+        for (const [n, { bound }] of inputs.entries())
+          for (const { id, message } of copies)
+            if (id !== inputs[n]!.token.id) yield* Effect.exit(bound.answer(id, message));
+      });
+      yield* spread;
+      for (const { target } of sites) expect(yield* app.events(target, 0)).toEqual([]);
+      // Each use was handed over twice, and one publish runs for it.
+      expect(f.held()).toBe(sites.length);
+      yield* f.release;
+      const settled = Effect.forEach(sites, ({ target, branch, commits, asker }, n) =>
+        Effect.gen(function* () {
+          const events = yield* app.events(target, 1);
+          const made = yield* f.historyOf(branch, f.root);
+          expect(made.map(({ message }) => message)).toEqual(messages(commits));
+          const [change] = yield* f.changesOf(branch);
+          const commit = made.at(-1)!.id;
+          expect(events.map(({ event }) => event)).toEqual([
+            {
+              _tag: "event",
+              name: "pushed",
+              data: {
+                repository,
+                change: change!.number,
+                patchSet: 1,
+                commit,
+                ...asker,
+                request: "ask" + n,
+                account,
+              },
+            },
+          ]);
+          return commit;
+        }),
+      );
+      const heads = yield* settled;
+      yield* spread;
+      // One more request of each process closes the round: only its own refusal joins the first ending.
+      for (const [n, { to, target, asker, commits }] of sites.entries()) {
+        const data = { ...asker, parent: f.root, commits };
+        expect((yield* app.submit(to, "last" + n, { _tag: "push", data }))._tag).toBe("accepted");
+        const events = yield* app.events(target, 2);
+        expect(events.map(({ event }) => event).slice(1)).toEqual([
+          {
+            _tag: "event",
+            name: "refused",
+            data: { ...asker, request: "last" + n, why: "stale", head: heads[n] },
+          },
+        ]);
+      }
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(Layer.merge(NodeServices.layer, Digest.layerWebCrypto)),
+      TestClock.withLive,
+    ),
+  depth,
+);
+
+it.effect.prop(
+  "A1 a request the host cannot hold is refused once under its asker, not left waiting, and writes nothing",
+  {
+    first: chain,
+    job: Arbitrary.schema(word),
+    bad: Arbitrary.schema(Schema.Literals(["base", "branch", "target", "repository"])),
+  },
+  ({ first, job, bad }) =>
+    Effect.gen(function* () {
+      const f = yield* scene;
+      const app = yield* f.open("caller");
+      const { to, target } = yield* app.start(
+        "one",
+        bad === "branch" ? "a..b" : "fabrikalfa/" + job,
+        {
+          ...(bad === "target" ? { target: "a..b" } : {}),
+          ...(bad === "repository" ? { path: "local/other" } : {}),
+        },
+      );
+      const asker = { job, turn: "turn" };
+      const data = {
+        ...asker,
+        base: bad === "base" ? job : f.root,
+        title: "title",
+        description: "",
+        commits: commitsOf("first", first),
+      };
+      expect((yield* app.submit(to, "d1", { _tag: "propose", data }))._tag).toBe("accepted");
+      const why = bad === "repository" ? "denied" : "host";
+      expect(yield* app.events(target, 1)).toEqual([
+        {
+          event: {
+            _tag: "event",
+            name: "refused",
+            data: { ...asker, request: "d1", why, head: null },
+          },
+          identity: { _tag: "stamped", senders: [f.caller] },
+        },
+      ]);
+      expect(f.writes()).toBe(0);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(Layer.merge(NodeServices.layer, Digest.layerWebCrypto)),
+      TestClock.withLive,
+    ),
+  { arbitrary: { ...depth.arbitrary, runs: runsFor({ fast: 6, full: 12 }) } },
+);
+
+it.live(
+  "A3 scenario: killed after the branch, after a later commit and after the open, a publish still makes one change with one patch set",
+  () =>
+    Effect.gen(function* () {
+      const root = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+      const git = (...args: string[]) =>
+        execFileSync("git", ["--git-dir", root + "/repo.git", ...args], {
+          encoding: "utf8",
+          input: "",
+        }).trim();
+      git("init", "--quiet", "--bare");
+      const identity = ["-c", "user.name=test", "-c", "user.email=test@example.invalid"];
+      const tree = git("hash-object", "-w", "-t", "tree", "--stdin");
+      const base = git(...identity, "commit-tree", tree, "-m", "seed");
+      git("update-ref", "refs/heads/main", base);
+      // Node's own handle signals this one child and nothing else: no pid read back, and no process group.
+      const start = (mode: string) =>
+        Effect.acquireRelease(
+          Effect.sync(() => {
+            const child = spawn(
+              process.execPath,
+              [import.meta.dirname + "/Changes.process.test-support.ts", mode, root, base],
+              { stdio: ["ignore", "inherit", "inherit"] },
+            );
+            const ended = new Promise<string>((resolve) => {
+              child.once("exit", (code, signal) => resolve(signal ?? String(code)));
+            });
+            const running = () => child.exitCode === null && child.signalCode === null;
+            return { child, ended, running };
+          }),
+          ({ child, ended, running }) =>
+            Effect.promise(async () => {
+              if (running()) child.kill("SIGKILL");
+              await ended;
+            }),
+        );
+      for (const mode of Object.keys(kills)) {
+        const { child, ended, running } = yield* start(mode);
+        yield* Effect.promise(async () => {
+          while (![`landed-${mode}`, "target"].every((key) => existsSync(root + "/" + key))) {
+            if (!running()) throw new Error(mode + " ended by itself");
+            await setTimeout(10);
+          }
+        });
+        expect(child.kill("SIGKILL")).toBe(true);
+        expect(yield* Effect.promise(() => ended)).toBe("SIGKILL");
+      }
+      const last = yield* start("finish");
+      expect(yield* Effect.promise(() => last.ended)).toBe("0");
+
+      // Every host write was sent once, in order, though three of its replies were lost.
+      expect(
+        readFileSync(root + "/sends", "utf8")
+          .trim()
+          .split("\n"),
+      ).toEqual(["commit 1", "commit 2", "commit 3", "open 1"]);
+      const log = git("log", "--reverse", "--format=%s", `${base}..refs/heads/${branch}`);
+      expect(log.split("\n")).toEqual(messages(commits).map((message) => message.split("\n")[0]));
+      const commit = git("rev-parse", "refs/heads/" + branch);
+      expect(git("for-each-ref", "--format=%(refname) %(objectname)", "refs/changes")).toBe(
+        "refs/changes/1/1 " + commit,
+      );
+      expect(Schema.decodeUnknownSync(Seen)(readFileSync(root + "/seen", "utf8"))).toEqual({
+        changes: [{ number: 1, title: "Tea", sets: [{ number: 1, commit }] }],
+        events: [
+          {
+            _tag: "event",
+            name: "pushed",
+            data: { repository, change: 1, patchSet: 1, commit, ...asker, request: "d1", account },
+          },
+        ],
+      });
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);

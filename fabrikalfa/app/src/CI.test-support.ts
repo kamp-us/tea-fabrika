@@ -31,9 +31,9 @@ const values = {
   jobs: jobs.map((name) => ({ name, counts: true })),
   conflicts: Settings.ConflictLimit.make(3),
 };
-const project = ProjectId.make("trial");
-const place = Process.Place.make("local");
-const computer = Node.Computer.cases.project.make({ project, place });
+export const project = ProjectId.make("trial");
+export const place = Process.Place.make("local");
+export const computer = Node.Computer.cases.project.make({ project, place });
 const repository = Build.Repository.make("sample");
 const key = Effect.fnUntraced(function* (name: string) {
   const label = Sheet.Label.make(name);
@@ -46,9 +46,9 @@ export const database = (file: string) =>
     (db) => Effect.sync(() => db.close()),
   );
 
-const read = (ledger: Ledger["Service"], stream: string) =>
+export const read = (ledger: Ledger["Service"], stream: string) =>
   Stream.runCollect(ledger.read(stream, Revision.make(0)));
-const mounted = Effect.fnUntraced(function* (
+export const mounted = Effect.fnUntraced(function* (
   file: string,
   pack: Effect.Success<ReturnType<typeof buildPacks>>,
   initial: boolean,
