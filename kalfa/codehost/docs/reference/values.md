@@ -109,7 +109,7 @@ Who opened a change request. `Author.Author` is one of:
 | `NewBranch`  | `{ branch, parent }`: the branch does not exist yet, and is made at the new commit. |
 | `Branch`     | The Schema of the two.                                                              |
 | `Changes`    | Git's `Edit`: `ReadonlyMap<Path, Uint8Array \| "absent">`.                          |
-| `Message`    | A non-empty string with no NUL, kept byte for byte.                                 |
+| `Message`    | A non-empty string with no NUL and no lone surrogate, kept byte for byte.           |
 | `HostCommit` | `{ repository, on, changes, message }`.                                             |
 | `Failure`    | `NoSuchCommit \| NotAFile \| PathInTheWay \| NoChange \| RefMoved \| RefInTheWay`.  |
 

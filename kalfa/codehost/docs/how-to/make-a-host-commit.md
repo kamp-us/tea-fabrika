@@ -34,7 +34,8 @@ const update = (seen: CommitId) =>
 
 - `changes` is git's own `Edit`: each path to its new bytes, or to `"absent"` to remove it. A replaced file keeps its
   mode; a new file is `100644`.
-- The message is kept byte for byte. It must not be empty or hold a NUL.
+- The message is kept byte for byte. It must not be empty, or hold a NUL or a lone surrogate (half of a character, as
+  cutting a text by its length can leave).
 - There is no author, committer or time. The host makes the commit as the account that holds the access, at its own
   clock.
 
