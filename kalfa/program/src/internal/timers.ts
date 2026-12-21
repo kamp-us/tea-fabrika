@@ -121,8 +121,11 @@ export const startTimer = (
             )
           : yield* startTool(asked);
 
-      const metadata = Context.getOrUndefined(context, Guard)
-        ? Context.getOrUndefined(context, SelfKey)?.source
+      const guard = Context.getOrUndefined(context, Guard);
+      const metadata = guard
+        ? buffer.body === "init"
+          ? yield* guard.timer(Effect.succeed("init"))
+          : Context.getOrUndefined(context, SelfKey)?.source
         : undefined;
       buffer.start(metadata ? { ...started, metadata } : started);
 

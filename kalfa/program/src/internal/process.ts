@@ -21,7 +21,7 @@ import { prepare, definitionsOf, failureOf, replyOf } from "./deferred.ts";
 import { type Encoded, isDelivery, isEncoded, mint } from "./delivery.ts";
 import { type Feed, feedOf } from "./feed.ts";
 import { Guard } from "./guard.ts";
-import { lifeOn, storeFor } from "./journal.ts";
+import { lifeOn, storeFor, timerOrigin } from "./journal.ts";
 import {
   type Part,
   type Model,
@@ -556,9 +556,32 @@ export const bootLife = (
         arrival(parts.name, value.json, value.id, value.metadata, value.link, value.inbox),
       );
 
+    // Settle already owed answers without advancing past the held row. When the
+    // reader later reaches each answer in order, the token is gone and it is ignored.
+    const check = Effect.fnUntraced(function* (message: Parameters<Guard["input"]>[0]) {
+      const shown: Labelled[] = [];
+      if (!guard) return { allowed: true, shown };
+      const matches = (value: Schema.Json) => {
+        const token = replyOf(definitions, value)?.payload.token;
+        return !!token && waiting.get(token.id)?.cmd.request.tool === token.tool;
+      };
+      for (;;) {
+        const result = yield* guard.input(
+          message,
+          waiting.size ? { after: cursorOf(live.getState()), matches } : undefined,
+        );
+        if (typeof result === "boolean") return { allowed: result, shown };
+        const reply = yield* arrival(parts.name, result.message, result.id, result.metadata);
+        shown.push(...(yield* admit(reply)));
+        if (live.getState().finished !== undefined) return { allowed: false, shown };
+      }
+    });
+
     /** Admission settles exactly the command this life saw. The message supplies neither the
      * internal delivery number nor the span of the step that requested the work. */
-    const admit = Effect.fnUntraced(function* (message: Input) {
+    const admit = Effect.fnUntraced(function* (
+      message: Input,
+    ): Effect.fn.Return<ReadonlyArray<Labelled>, unknown, unknown> {
       const reply = replyOf(definitions, message.message);
       const matching = reply === undefined ? undefined : waiting.get(reply.payload.token.id);
       if (reply !== undefined) {
@@ -574,11 +597,14 @@ export const bootLife = (
           reply.payload,
         ).pipe(Effect.orDie);
       }
-      if (!matching && guard && message.inbox !== undefined && !(yield* guard.input(message))) {
+      const prior =
+        !matching && guard && message.inbox !== undefined ? yield* check(message) : undefined;
+      if (prior && !prior.allowed && message.inbox !== undefined) {
+        if (live.getState().finished !== undefined) return prior.shown;
         yield* live
           .dispatch(Ignored.make({ inbox: message.inbox }))
           .pipe(Effect.catchTag("StoreFailed", storeDefect), Effect.orDie);
-        return [];
+        return prior.shown;
       }
       handed.set(message.id, message.metadata);
       const sent =
@@ -593,7 +619,8 @@ export const bootLife = (
         Effect.ensuring(Effect.sync(() => handed.delete(message.id))),
       );
       if (matching !== undefined) waiting.delete(matching.cmd.request.token.id);
-      return yield* settle();
+      const result = yield* settle();
+      return prior ? [...prior.shown, ...result] : result;
     });
 
     const handle = (value: unknown) =>
@@ -616,20 +643,32 @@ export const bootLife = (
         );
 
         const id = DeliveryId.make("timer:" + timer.ref);
-        const skip =
-          guard && !(yield* guard.input({ id, message: json, metadata: timer.metadata ?? {} }));
+        const source =
+          guard && !timer.metadata ? yield* guard.timer(timerOrigin(opened, timer.ref)) : undefined;
+        const { allowed, shown } = yield* check({
+          id,
+          message: json,
+          metadata: timer.metadata ?? source ?? {},
+        });
+        if (
+          live.getState().finished !== undefined ||
+          !live.getState().timers?.some((t) => t.ref === timer.ref)
+        )
+          return shown;
+        const skip = !allowed;
         yield* live
           .dispatch(
             Fired.make({
               ref: timer.ref,
               message: json,
               id,
+              ...(source ? { source } : {}),
               ...(skip ? { skip: true as const } : {}),
             }),
           )
           .pipe(Effect.catchTag("StoreFailed", storeDefect), Effect.orDie);
 
-        return skip ? [] : yield* settle();
+        return skip ? shown : [...shown, ...(yield* settle())];
       });
 
     // A retry may send outside work. Resolve every surviving command against this program

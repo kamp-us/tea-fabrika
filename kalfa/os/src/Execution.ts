@@ -11,14 +11,14 @@ import {
   RevisionConflict,
   type Transaction,
 } from "@kalfa/ledger";
-import { Process, type Program } from "@kalfa/program";
+import { Process, Program } from "@kalfa/program";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Equal, Option, Result, Schedule, Schema } from "effect";
 
 import { pauses, registration, waiting } from "./Pause.ts";
 import { access } from "./Read.ts";
-import { deliveryOf, evidence, keyOf, stamp } from "./Send.ts";
-import { strict } from "./TreeLedger.ts";
+import { deliveryOf, evidence, failure, keyOf, stamp } from "./Send.ts";
+import { rows, strict } from "./TreeLedger.ts";
 
 type Id = typeof Process.Id.Type;
 type Guard = ReturnType<ProcessLedger.InstallationGuard["forJob"]>;
@@ -53,31 +53,103 @@ export function guardFor(
   const scope = { project: computer.project, computer: computer.place };
   const forJob: ProcessLedger.InstallationGuard["forJob"] = (job, parked) => {
     const wait = (after: Revision) => wake(ledger, after);
-    const loop = Effect.fnUntraced(function* (attempt: (tx: Transaction) => boolean | Revision) {
+    // An init has no Step. Its authority comes from the exact saved start, even on a different opener.
+    const initial = ledger
+      .transaction((tx) => {
+        const row = Option.getOrThrow(
+          tx.get(ProcessLedger.streamOf(job.name), EntryId.make("starting:" + job.id)),
+        );
+        const { original } = registration(tx, job);
+        if (
+          !original ||
+          row.type !== "starting" ||
+          !Equal.equals(row.body, original) ||
+          !Equal.equals(row.metadata.writer, { _tag: "runner" })
+        )
+          throw new Error("invalid initial authority");
+        const source = row.metadata.initiator;
+        if (source !== undefined) return Schema.decodeUnknownSync(Program.Metadata)(source);
+        return tx.head(STREAM).revision === 0 ? { ...row.metadata, delegated: true } : row.metadata;
+      })
+      .pipe(checked);
+    const timer: Guard["timer"] = (origin) =>
+      origin.pipe(
+        Effect.flatMap((source) => (source === "init" ? initial : Effect.succeed(source))),
+        Effect.flatMap((source) =>
+          source && Option.isSome(stamp(source.identity))
+            ? Effect.succeed(source)
+            : Effect.fail(failure("unavailable", new Error("missing timer authority"))),
+        ),
+        checked,
+      );
+    const loop = Effect.fnUntraced(function* <A = never>(
+      attempt: (tx: Transaction) => boolean | Revision,
+      receive?: (after: Revision) => Effect.Effect<A | undefined>,
+    ) {
       for (;;) {
         const result = yield* ledger.transaction(attempt).pipe(checked);
         if (typeof result === "boolean") return result;
-        yield* wait(result);
+        if (!receive) yield* wait(result);
+        else {
+          const reply = yield* receive(result);
+          if (reply !== undefined) return reply;
+        }
       }
     });
-    const input: Guard["input"] = Effect.fnUntraced(function* (message) {
+    const input: Guard["input"] = Effect.fnUntraced(function* (message, outstanding) {
       const { id, inbox, metadata } = message;
+      const stream = InboxLedger.streamOf(job.name);
+      const receive =
+        outstanding &&
+        Effect.fnUntraced(function* (after: Revision) {
+          // Only a matching answer may overtake held work. The same draft pins the inbox wake.
+          const page = yield* ledger
+            .transaction((tx) => {
+              for (const mail of Result.getOrThrow(rows(tx, stream))) {
+                if (mail.revision <= outstanding.after || mail.type !== "addressed") continue;
+                const route = address(mail.body);
+                if (
+                  route.to.id !== job.id ||
+                  route.to.name !== job.name ||
+                  !outstanding.matches(route.message)
+                )
+                  continue;
+                return {
+                  route,
+                  reply: {
+                    id: Program.DeliveryId.make(mail.id),
+                    metadata: mail.metadata,
+                    message: route.message,
+                  },
+                };
+              }
+              return { revision: tx.head(stream).revision };
+            })
+            .pipe(checked);
+          if (page.reply) {
+            yield* deliveryOf(ledger, page.route, page.reply, page.reply.message, computer).pipe(
+              checked,
+            );
+            return page.reply;
+          }
+          yield* Effect.raceFirst(wait(after), ledger.wait(stream, page.revision).pipe(checked));
+        });
+      const check = (attempt: (tx: Transaction) => boolean | Revision) => loop(attempt, receive);
       if (inbox === undefined)
-        return yield* loop(
+        return yield* check(
           (tx) => waiting(tx, job, scope, root) ?? allowed(tx, job, scope, metadata),
         );
-      const stream = InboxLedger.streamOf(job.name);
       const key = EntryId.make(id);
       const mail = yield* ledger
         .transaction((tx) => Option.getOrThrow(tx.get(stream, key)))
         .pipe(checked);
       if (mail.type !== "addressed")
-        return yield* loop(
+        return yield* check(
           (tx) => waiting(tx, job, scope, root) ?? allowed(tx, job, scope, metadata),
         );
       const route = address(mail.body);
       yield* deliveryOf(ledger, route, message, message.message, computer).pipe(checked);
-      return yield* loop((tx) => {
+      return yield* check((tx) => {
         const { send, to } = route;
         const receipt = keyOf(send);
         const record = evidence(tx, Option.getOrThrow(tx.get("os/sends", receipt)));
@@ -146,7 +218,7 @@ export function guardFor(
         Result.getOrThrow(tx.append(handoffs, key, { type: "admitted", body }));
         return true;
       });
-    return { owner: job, input, handoff, parked };
+    return { owner: job, timer, input, handoff, parked };
   };
   const claim: ProcessLedger.InstallationGuard["claim"] = (
     job,
@@ -167,7 +239,10 @@ export function guardFor(
         if (after !== undefined)
           return Result.succeed({ _tag: "waiting", wake: wake(ledger, after) });
         if (!metadata || !allowed(tx, job, scope, metadata)) return Result.succeed("denied");
-        return tx.append(stream, key, entry);
+        return tx.append(stream, key, {
+          ...entry,
+          metadata: { ...entry.metadata, initiator: metadata },
+        });
       })
       .pipe(Effect.flatMap(Effect.fromResult));
   return { forJob, claim };

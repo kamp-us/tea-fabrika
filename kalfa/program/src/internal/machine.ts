@@ -121,6 +121,7 @@ export const Fired = Schema.TaggedStruct("fired", {
   ref: KeptRef,
   message: Schema.Json,
   id: Id,
+  source: Schema.optionalKey(Slots),
   skip: Schema.optionalKey(Schema.Literal(true)),
 });
 
@@ -288,6 +289,7 @@ export const machine = Machine.make({
         return [model, []];
       }
 
+      const source = timer.metadata ?? m.source;
       const link = timer.link === undefined ? {} : { link: timer.link };
 
       return [
@@ -303,7 +305,7 @@ export const machine = Machine.make({
                 id: m.id,
                 // A timeout is a system delivery. Only the driver sees who started the timer.
                 metadata: {},
-                ...(timer.metadata ? { source: timer.metadata } : {}),
+                ...(source ? { source } : {}),
                 states: model.states,
                 ...link,
               }),

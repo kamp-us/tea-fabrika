@@ -20,13 +20,20 @@ interface Handoff {
 
 /** An installed host owns policy. An independent Program driver has no such requirement. */
 export interface Guard {
+  readonly timer: (origin: Effect.Effect<Metadata | "init" | undefined>) => Effect.Effect<Metadata>;
   readonly parked: Effect.Effect<void>;
-  readonly input: (message: {
-    id: DeliveryId;
-    metadata: Metadata;
-    message: Schema.Json;
-    inbox?: number;
-  }) => Effect.Effect<boolean>;
+  readonly input: (
+    message: {
+      id: DeliveryId;
+      metadata: Metadata;
+      message: Schema.Json;
+      inbox?: number;
+    },
+    outstanding?: {
+      readonly after: number;
+      readonly matches: (message: Schema.Json) => boolean;
+    },
+  ) => Effect.Effect<boolean | { id: DeliveryId; metadata: Metadata; message: Schema.Json }>;
   readonly handoff: (work: Handoff, metadata?: Metadata) => Effect.Effect<boolean>;
   readonly owner: { name: Name; id: Id };
 }
