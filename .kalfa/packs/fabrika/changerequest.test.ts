@@ -17,7 +17,9 @@ import {
   faultsOf,
   goodCommits,
   id,
+  malformed,
   moves,
+  notBase64,
   pick,
   type Played,
   propose,
@@ -220,6 +222,41 @@ it.effect.prop(
       });
       expect(taken.asks.length, "the same request without the bad edit").toBe(1);
     }),
+  check(80, 400),
+);
+
+// C3, the declared inputs. Plants: let `push` carry an empty list of commits; let a commit carry an empty list of edits; drop the
+// base64 check. Each turns it red.
+it.prop(
+  "C3 property: the declared inputs refuse a `push` with no commits, and, at any place in a `push` or a `propose`, a commit with no edits or bytes that are not base64; the same request without the fault is taken",
+  {
+    kind: pick(["propose", "push"] as const),
+    count: between(1, 4),
+    at: between(0, 3),
+    base64: notBase64,
+  },
+  ({ kind, count, at, base64 }) => {
+    const takes = (commits: ReadonlyArray<Schema.Json>) =>
+      kind === "push"
+        ? Schema.is(writer.declaration.inputs.push)({
+            ...J1,
+            parent: BASE,
+            commits,
+          })
+        : Schema.is(writer.declaration.inputs.propose)({
+            ...J1,
+            base: BASE,
+            title: "Brew tea",
+            description: "",
+            commits,
+          });
+    const good = goodCommits(count, "e");
+    expect(takes(malformed(good, -1, "none")), "no fault").toBe(true);
+    // A `propose` with no commits only opens the change request, so the schema takes it and C4 holds when it may.
+    expect(takes([]), "no commits").toBe(kind === "propose");
+    expect(takes(malformed(good, at % count, "none")), "no edits").toBe(false);
+    expect(takes(malformed(good, at % count, { base64 })), "not base64").toBe(false);
+  },
   check(80, 400),
 );
 

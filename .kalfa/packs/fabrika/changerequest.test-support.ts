@@ -423,6 +423,35 @@ export const spoiled = (
     };
   });
 
+/** The commits as JSON, with the commit at `at` broken so that no schema may take it: no edits, or bytes that are not base64. */
+export const malformed = (
+  commits: ReadonlyArray<NewCommit>,
+  at: number,
+  edits: "none" | { readonly base64: string },
+): ReadonlyArray<Schema.Json> =>
+  commits.map(({ message, edits: good }, n) => ({
+    message,
+    edits:
+      n !== at
+        ? good
+        : edits === "none"
+          ? []
+          : [...good, { _tag: "write", path: "odd", base64: edits.base64 }],
+  }));
+
+/** Text that is not base64: a letter outside its alphabet, the URL-safe one's included, a letter short, or padding inside. */
+export const notBase64: Arbitrary.Arbitrary<string> = Arbitrary.all({
+  bytes: Arbitrary.schema(Schema.String),
+  wrong: pick(["*tea", "te-a", "te_a", "t a=", "tea", "t", "te==tea=", "\u00e9tea"]),
+  before: Arbitrary.schema(Schema.Boolean),
+}).pipe(
+  Arbitrary.map(({ bytes, wrong, before }) => {
+    // Whole groups of four, so the added text is the only fault.
+    const good = Buffer.from(bytes).toString("base64").replaceAll("=", "A");
+    return before ? wrong + good : good + wrong;
+  }),
+);
+
 // ---- (r) receipts
 
 /** For each field of a receipt, that field with another value. */
