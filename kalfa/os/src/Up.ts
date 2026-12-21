@@ -1,0 +1,160 @@
+import { X509Certificate } from "node:crypto";
+
+import type { KeyId } from "@kalfa/identity";
+import { EntryId, type Ledger, Revision } from "@kalfa/ledger";
+import { Effect, Equal, Schema, Stream, Duration, Result, type Scope } from "effect";
+import type { Socket } from "effect/socket";
+
+import { connect, type Link } from "./Connection.ts";
+import { Binding, type ProjectHost } from "./Gateway.ts";
+import { type Personal } from "./Preparation.ts";
+import {
+  type ConnectionFailed,
+  failed,
+  ProjectFile,
+  parseFile,
+  storage,
+  strict,
+  trust,
+} from "./ProjectFile.ts";
+
+const Saved = Schema.Struct({ file: ProjectFile, binding: Schema.optionalKey(Binding) });
+const Evidence = Schema.Struct({
+  previous: Schema.NonEmptyString,
+  ca: Schema.NonEmptyString,
+  binding: Binding,
+});
+export type Evidence = typeof Evidence.Type;
+const stream = "os/trust";
+export const history = Effect.fnUntraced(function* (ledger: Ledger["Service"]) {
+  const entries = yield* Stream.runCollect(ledger.read(stream, Revision.make(0))).pipe(
+    Effect.mapError(storage),
+  );
+  const last = entries.at(-1);
+  const saved = last
+    ? yield* Schema.decodeUnknownEffect(Saved, strict)(last.body).pipe(Effect.mapError(storage))
+    : undefined;
+  return { saved, revision: Revision.make(entries.length) };
+});
+
+const sameAuthority = (left: string, right: string) =>
+  Effect.try({
+    try: () => new X509Certificate(left).raw.equals(new X509Certificate(right).raw),
+    catch: trust,
+  });
+
+// The project operator produces this on the trusted host, for separate handoff.
+// It never travels in a project file or over the proposed replacement socket.
+export const handoff = Effect.fnUntraced(function* (
+  host: ProjectHost,
+  key: KeyId,
+  previous: string,
+  ca: string,
+) {
+  const binding = yield* host.current(key);
+  return Evidence.make({ previous, ca, binding });
+});
+
+export type Dial = (
+  file: ProjectFile,
+) => Effect.Effect<Socket.Socket, ConnectionFailed, Scope.Scope>;
+export const once = Effect.fnUntraced(function* (
+  home: Personal,
+  input: string | undefined,
+  dial: Dial,
+  confirmation?: Evidence,
+) {
+  const p = yield* home.saved;
+  const { saved, revision } = yield* history(home.ledger);
+  const file = yield* parseFile(input ?? JSON.stringify(saved?.file) ?? "");
+  if (file.project !== p.project) return yield* trust();
+  if (saved && !(yield* sameAuthority(saved.file.ca, file.ca))) {
+    if (!confirmation || !saved.binding) return yield* trust();
+    const evidence = yield* Schema.decodeUnknownEffect(
+      Evidence,
+      strict,
+    )(confirmation).pipe(Effect.mapError(trust));
+    if (
+      !Equal.equals(evidence.binding, saved.binding) ||
+      !(yield* sameAuthority(evidence.previous, saved.file.ca)) ||
+      !(yield* sameAuthority(evidence.ca, file.ca))
+    )
+      return yield* trust();
+  }
+  const save = (next: typeof Saved.Type) =>
+    home.ledger
+      .transaction((tx) => {
+        if (tx.head(stream).revision !== revision) return Result.fail(storage());
+        if (Equal.equals(next, saved)) return Result.void;
+        const placed = tx.append(stream, EntryId.make(crypto.randomUUID()), {
+          type: "trust",
+          body: next,
+        });
+        return Result.isFailure(placed) ? Result.fail(storage(placed.failure)) : Result.void;
+      })
+      .pipe(Effect.mapError(storage), Effect.flatMap(Effect.fromResult));
+  const signer = yield* home.signer(p);
+  const link = yield* dial(file).pipe(
+    Effect.flatMap((socket) => connect(socket, p, signer)),
+    Effect.tapError((e) => (!saved && e.reason === "temporary" ? save({ file }) : Effect.void)),
+  );
+  if (saved?.binding && !Equal.equals(saved.binding, link.binding)) return yield* trust();
+  yield* save({ file, binding: link.binding });
+  return { ...link, file };
+});
+
+export const diagnostic = (error: ConnectionFailed, name: string) => {
+  switch (error.reason) {
+    case "trust":
+      return `Couldn’t verify ${name}. Get a fresh file from the mini. [os.trust]`;
+    case "file":
+      return "Get a valid project file from the mini. [os.file]";
+    case "access":
+      return "Check this laptop’s access on the mini. [os.access]";
+    case "temporary":
+      return `Waiting for ${name}.`;
+    case "storage":
+      return "Check the local computer’s saved state. [os.storage]";
+    case "unknown":
+      return "Connection stopped. Check the local network and restart. [os.unknown]";
+  }
+};
+export const run = Effect.fnUntraced(function* (
+  home: Personal,
+  input: string | undefined,
+  dial: Dial,
+  output: (line: string) => Effect.Effect<void>,
+  retry: { initial: Duration.Duration; maximum: Duration.Duration },
+  connected: (link: Link) => Effect.Effect<void> = () => Effect.void,
+) {
+  const saved = yield* history(home.ledger);
+  const file = yield* parseFile(input ?? JSON.stringify(saved.saved?.file) ?? "");
+  let supplied = input;
+  let waits = 0;
+  for (;;) {
+    const attempt = yield* Effect.result(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const link = yield* once(home, supplied, dial);
+          supplied = undefined;
+          waits = 0;
+          yield* output(`Connected to ${file.name} as ${link.binding.sender.actsFor}.`);
+          yield* connected(link);
+          return yield* link.serve;
+        }),
+      ),
+    );
+    const error = Result.isFailure(attempt) ? attempt.failure : failed("temporary")();
+    if (error.reason !== "temporary") {
+      yield* output(diagnostic(error, file.name));
+      return yield* error;
+    }
+    if (!waits) yield* output(diagnostic(error, file.name));
+    const cap = Duration.toMillis(retry.maximum);
+    const delay = Math.min(cap, Duration.toMillis(retry.initial) * 2 ** waits);
+    if (delay === cap && waits > 1 && Duration.toMillis(retry.initial) * 2 ** (waits - 1) < cap)
+      yield* output("Check the local network and the mini’s local name.");
+    waits++;
+    yield* Effect.sleep(delay);
+  }
+});
