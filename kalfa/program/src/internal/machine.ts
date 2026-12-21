@@ -77,6 +77,10 @@ const Model = Schema.Struct({
   inbox: Schema.optionalKey(Positive),
   /** The last delivery, kept even for a timeout or local answer that moved no inbox cursor. */
   finished: Schema.optionalKey(Id),
+  /** The latest replay's output can still be missing from the host after journal confirmation. */
+  replayed: Schema.optionalKey(
+    Schema.Struct({ id: Id, refusal: Schema.optionalKey(Schema.String) }),
+  ),
 });
 
 export type Model = typeof Model.Type;
@@ -147,6 +151,7 @@ const Ended = Schema.Struct({
   events: Schema.optionalKey(Schema.Array(Publication)),
   timers: Schema.optionalKey(Changes),
   finish: Schema.optionalKey(Schema.Literal(true)),
+  replayed: Schema.optionalKey(Schema.Literal(true)),
 });
 
 export const Success = Schema.TaggedStruct("step_ok", {
@@ -201,7 +206,12 @@ const folded = (model: Model, ended: typeof Ended.Type, answers: Model["answers"
 
 /** The same successful transition runs live and when reading an answer left by a released process. */
 export const applySuccess = (model: Model, answer: typeof Success.Type): Model => {
-  const next = folded(model, answer.value, keepOnly(model.answers, answer.cmd.id));
+  const { replayed: _, ...before } = model;
+  const next = folded(
+    answer.value.replayed ? { ...before, replayed: { id: answer.cmd.id } } : before,
+    answer.value,
+    keepOnly(model.answers, answer.cmd.id),
+  );
   return answer.value.finish ? { ...next, finished: answer.cmd.id } : next;
 };
 
@@ -233,6 +243,8 @@ const save = (model: Model, m: Part): Model => ({
     ],
   },
 });
+
+const isReplayRefusal = Schema.is(Schema.TaggedStruct("dropped", { refusal: Schema.String }));
 
 /**
  * The machine every process runs. At birth, a program with an init runs it once, as a Cmd of boot, and its writes come back as one result;
@@ -300,7 +312,19 @@ export const machine = Machine.make({
     },
     step_ok: (model, m) => [applySuccess(model, m), []],
     // A typed error: nothing is folded, and the next message starts from the values before it.
-    step_err: (model, m) => [{ ...model, answers: keepOnly(model.answers, m.cmd.id) }, []],
+    step_err: (model, m) => {
+      const { replayed: _, ...before } = model;
+      return [
+        {
+          ...before,
+          answers: keepOnly(model.answers, m.cmd.id),
+          ...(isReplayRefusal(m.error)
+            ? { replayed: { id: m.cmd.id, refusal: m.error.refusal } }
+            : {}),
+        },
+        [],
+      ];
+    },
     init_ok: (model, m) => [folded(model, m.value, model.answers), []],
     // Init declares no failure, so this never arrives: an init that fails stays unconfirmed, and the run keeps its Cause to stop the start.
     init_err: (model) => [model, []],

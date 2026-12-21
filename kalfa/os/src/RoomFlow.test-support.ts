@@ -124,7 +124,7 @@ export const setup = Effect.fnUntraced(function* (
         Effect.provide(Layer.merge(JournalLedger.layer(), SupervisorLedger.layer)),
         Effect.provideService(RemoteLedger, runner),
       );
-    return { ...caller, registry, runner, client, connect };
+    return { ...caller, registry, runner, client, connect, rooms };
   });
   return {
     ...f,

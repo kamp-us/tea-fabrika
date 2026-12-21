@@ -544,6 +544,12 @@
       "imports": ["kalfa-diagnostics", "kalfa-program"]
     },
     {
+      "name": "kalfa-identity-github",
+      "layer": 3,
+      "paths": ["kalfa/identity/src/GitHubAccounts*.ts"],
+      "imports": ["kalfa-identity", "kalfa-github"]
+    },
+    {
       "name": "kalfa-codehost-github",
       "layer": 3,
       "paths": ["kalfa/codehost/src/github"],
@@ -594,6 +600,18 @@
         "kalfa-program-ledger",
         "kalfa-ledger",
         "kalfa-ledger-cloudflare"
+      ]
+    },
+    {
+      "name": "kalfa-program-stdio",
+      "layer": 5,
+      "paths": ["kalfa/program/src/stdio"],
+      "imports": [
+        "kalfa-program",
+        "kalfa-program-mcp",
+        "kalfa-program-view",
+        "kalfa-program-ledger",
+        "kalfa-ledger"
       ]
     },
     {

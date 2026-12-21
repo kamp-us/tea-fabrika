@@ -1,20 +1,44 @@
-import { BadRow, EntryId, RemoteLedger, RevisionConflict, Unreachable } from "@kalfa/ledger";
-import { Effect, Equal, Exit, Redacted, Result, Schema } from "effect";
+import {
+  BadRow,
+  EntryId,
+  RemoteLedger,
+  Revision,
+  RevisionConflict,
+  Unreachable,
+} from "@kalfa/ledger";
+import { Clock, Effect, Equal, Exit, Option, Redacted, Result, Schema, Stream } from "effect";
 import { SecureRandom } from "effect/crypto";
 
-import { Fact, Started, type Starting, type Answered } from "../../internal/facts.ts";
-import { appendFact, processesOf, readFacts, unavailable } from "../../internal/ledgerFacts.ts";
+import {
+  RegisteredFact,
+  Started,
+  successor,
+  validDecision,
+  type Decision,
+  type Policy,
+  type Starting,
+  type Answered,
+} from "../../internal/facts.ts";
+import { unfinished } from "../../internal/journal.ts";
+import { openLedgerJournal } from "../../internal/ledger.ts";
+import {
+  appendFact,
+  factsIn,
+  processesOf,
+  readFacts,
+  unavailable,
+} from "../../internal/ledgerFacts.ts";
 import { registrations } from "../../internal/ledgerRegistration.ts";
-import { partsOf, snapshot } from "../../internal/parts.ts";
+import { snapshot } from "../../internal/parts.ts";
 import { mintPid } from "../../internal/process.ts";
 import { notStarted } from "../../internal/registry.ts";
 import { Id, Name, type Place, StartAnswer } from "../../internal/schemas.ts";
 import { withoutStep } from "../../internal/step.ts";
 import { ProgramUnavailable } from "../../JournalLedger.ts";
-import type * as Program from "../../Program.ts";
-import type { StartSpec } from "../RunnerObject.ts";
-import type { Row, rowsOn, Starting as Pending, Finished } from "./hosted.ts";
+import type { ChildSpec } from "../../Process.ts";
+import type { Live, Row, rowsOn, Starting as Pending, Finished } from "./hosted.ts";
 import { defaults } from "./settings.ts";
+import { report, installedProgram, type Hosted } from "./supervision.ts";
 
 export const Reference = Schema.TaggedStruct("registered", {
   process: Name,
@@ -31,7 +55,7 @@ interface Project {
     };
   };
 }
-type Selection<P extends Program.Plain> = StartSpec<P> & {
+type Selection<P extends Hosted> = Omit<ChildSpec<P>, "shutdown" | "role"> & {
   readonly request: string;
   readonly room: string;
   readonly version: string;
@@ -48,12 +72,14 @@ const failure = (cause: unknown) => (Schema.is(ProgramUnavailable)(cause) ? caus
  *
  * @category constructors
  */
-export const startHosted = Effect.fnUntraced(function* <P extends Program.Plain>(
+export const startHosted = Effect.fnUntraced(function* <P extends Hosted>(
   project: Project,
   spec: Selection<P>,
 ): Effect.fn.Return<StartAnswer, ProgramUnavailable | BadRow | Unreachable, RemoteLedger> {
   const ledger = yield* RemoteLedger;
-  const parts = partsOf(spec.program);
+  const selected = installedProgram(spec.program);
+  if (!selected) return yield* mismatch();
+  const { parts, restart } = selected;
   const process = spec.name;
   const request = JSON.stringify(["app", spec.request]);
   const program = spec.selection ?? parts.name;
@@ -83,6 +109,7 @@ export const startHosted = Effect.fnUntraced(function* <P extends Program.Plain>
         place: project.place,
         journal: process + "#" + id,
         shutdown: 5000, // Same five-second worker default as the registry.
+        ...(restart ? { restart } : {}),
         ...args.value.fields,
       };
   const claim = yield* registrations(ledger, defaults.conflicts)
@@ -116,6 +143,7 @@ export const startHosted = Effect.fnUntraced(function* <P extends Program.Plain>
 
 export interface Installation {
   readonly id: Id;
+  readonly policies: ReadonlyMap<string, Policy>;
   readonly versions: ReadonlyMap<string, string>;
 }
 type History = Effect.Success<ReturnType<typeof readFacts>>;
@@ -123,14 +151,17 @@ type Rows = ReturnType<typeof rowsOn>;
 
 // An owed fact can arrive late. A final decision for that pid always wins.
 const owed = (history: History, pid: string) =>
-  !history.exhausted &&
+  (!history.exhausted || history.life.approval !== undefined) &&
   history.life.fate._tag === "owed" &&
   history.life.fate.last === pid &&
   history.facts.some((f) => f._tag === "exited" && f.pid === pid && f.down);
 const pendingFor = (history: History, row: Pending) =>
   row.previous === undefined
     ? history.life.started === undefined && history.first === undefined
-    : owed(history, row.previous.pid);
+    : owed(history, row.previous.pid) &&
+      (!history.holder?.restart ||
+        (successor(history.life) === row.pid &&
+          Equal.equals(history.life.decision, row.previous.decision)));
 
 /** The hosted runner has one writer per id. A policy decision can still change while it boots.
  * Check that the same life is due at the exact head where we publish it. */
@@ -153,7 +184,7 @@ export const registeredOn = (
       holder.place !== place ||
       !holder.version ||
       !holder.room ||
-      holder.parent ||
+      !Equal.equals(holder.restart, installed.policies.get(holder.program)) ||
       installed.versions.get(holder.program) !== holder.version ||
       (row &&
         (!Equal.equals(row.registration, holder) ||
@@ -163,6 +194,24 @@ export const registeredOn = (
           !Equal.equals(row.args, holder.args)))
     )
       return yield* mismatch();
+    if (holder.parent) {
+      const { process, pid, id } = holder.parent;
+      if (!id || !Schema.is(Name)(process)) return yield* mismatch();
+      const parent = yield* readFacts(ledger, process);
+      // The parent need only have owned that life when it started this child.
+      const then = factsIn(
+        parent.entries.filter((e) => e.position < history.claimed),
+        process,
+        processesOf(process),
+      );
+      if (
+        Result.isFailure(then) ||
+        then.success.holder?.id !== id ||
+        then.success.life.fate._tag !== "live" ||
+        then.success.life.fate.pid !== pid
+      )
+        return yield* mismatch();
+    }
     return { ...history, holder };
   });
   const accept = Effect.fnUntraced(function* (ref: Reference) {
@@ -189,24 +238,68 @@ export const registeredOn = (
     return undefined;
   });
 
+  const opened = Schema.is(
+    Schema.Struct({ record: Schema.TaggedStruct("opened", { id: Schema.NonEmptyString }) }),
+  );
+  const verifyStep = Effect.fnUntraced(function* (row: Row, decision: Decision) {
+    // Opening a missing id would itself claim the journal. Require our last open first.
+    const last = yield* unavailable(
+      Stream.runLast(
+        ledger.read("journal/" + row.journal, Revision.make(0), { types: ["opened"] }),
+      ),
+    );
+    if (Option.isNone(last) || !opened(last.value.body) || last.value.body.record.id !== row.open)
+      return yield* mismatch();
+    const journal = yield* openLedgerJournal(
+      ledger,
+      row.journal,
+      row.open,
+      conflicts,
+      (reason) => new ProgramUnavailable({ reason }),
+    );
+    if ((yield* unfinished(journal)) !== decision.delivery) return yield* mismatch();
+  });
+
   const publish = Effect.fnUntraced(function* (row: Pending, ref: Reference) {
     const { pid, process, program, journal } = row;
-    const fact: Fact = { _tag: "started", pid, process, program, journal, place, id: ref.id };
+    const fact: RegisteredFact = {
+      _tag: "started",
+      pid,
+      process,
+      program,
+      journal,
+      place,
+      id: ref.id,
+      ...(row.registration?.parent ? { parent: row.registration.parent } : {}),
+    };
     for (let count = 1; ; count++) {
       const history = yield* check(ref, row);
       const { life, first, head } = history;
-      if (life.fate._tag === "live" && life.fate.pid === pid && first !== undefined) return first;
+      if (life.fate._tag === "live" && life.fate.pid === pid && first !== undefined) {
+        if (
+          !Equal.equals(life.started, fact) ||
+          !Equal.equals(life.previous, row.previous?.decision)
+        )
+          return yield* mismatch();
+        return first;
+      }
       if (
         life.closing ||
         !pendingFor(history, row) ||
         history.answers.get(ref.request)?._tag === "not_started"
       )
         return yield* mismatch();
+      if (row.previous?.decision) {
+        const decision = row.previous.decision;
+        if (decision._tag === "restart" && decision.due > (yield* Clock.currentTimeMillis))
+          return yield* mismatch();
+        yield* verifyStep(row, decision);
+      }
       const result = yield* Effect.result(
         ledger.append(
           processesOf(process),
           EntryId.make("started:" + pid),
-          { type: "started", body: Schema.encodeSync(Fact)(fact) },
+          { type: "started", body: Schema.encodeSync(RegisteredFact)(fact) },
           { expectedRevision: head },
         ),
       );
@@ -216,7 +309,11 @@ export const registeredOn = (
         continue;
       }
       const read = yield* check(ref, row);
-      if (read.life.fate._tag === "live" && read.life.fate.pid === pid && read.first !== undefined)
+      if (
+        read.life.fate._tag === "live" &&
+        Equal.equals(read.life.started, fact) &&
+        read.first !== undefined
+      )
         return read.first;
       return yield* unavailable(Effect.fail(result.failure));
     }
@@ -235,11 +332,73 @@ export const registeredOn = (
     yield* release(holder);
   });
 
-  const inspect = Effect.fnUntraced(function* (row: Row) {
+  // Never replace a proposal after a cut. Compare both the immutable entry and the
+  // current owner before each write. A lost response is settled by the next read.
+  const reconcile = Effect.fnUntraced(function* (row: Live, ref: Reference, program: string) {
+    const exit = row.crash;
+    if (!exit?.decision || exit.pid !== row.pid || !row.registration?.restart)
+      return yield* mismatch();
+    const decision = exit.decision;
+    const marker: RegisteredFact = {
+      _tag: decision._tag === "restart" ? "owed" : "ended",
+      pid: row.pid,
+    };
+    let recorded = false;
+    for (const fact of [exit, marker]) {
+      const id = EntryId.make(fact._tag + ":" + row.pid);
+      for (let attempt = 1; ; attempt++) {
+        const history = yield* check(ref, row);
+        const { life, head, entries } = history;
+        if (life.closing || life.started?.pid !== row.pid || life.final) return history;
+        const existing = entries.find((e) => e.id === id);
+        if (existing) {
+          if (existing.type !== fact._tag || !Equal.equals(existing.body, fact))
+            return yield* mismatch();
+          break;
+        }
+        if (fact._tag === "exited") {
+          if (life.fate._tag !== "live" || !validDecision(life, decision)) return yield* mismatch();
+          yield* verifyStep(row, decision);
+        } else if (life.fate._tag !== "down" || !Equal.equals(life.decision, decision))
+          return yield* mismatch();
+        const result = yield* Effect.result(
+          ledger.append(
+            processesOf(row.process),
+            id,
+            { type: fact._tag, body: Schema.encodeSync(RegisteredFact)(fact) },
+            { expectedRevision: head },
+          ),
+        );
+        if (Result.isSuccess(result)) {
+          recorded = true;
+          break;
+        }
+        if (Schema.is(RevisionConflict)(result.failure)) {
+          if (attempt >= conflicts)
+            return yield* new ProgramUnavailable({ reason: result.failure });
+          continue;
+        }
+        const read = yield* check(ref, row);
+        if (
+          read.entries.some(
+            (e) => e.id === id && e.type === fact._tag && Equal.equals(e.body, fact),
+          )
+        ) {
+          recorded = true;
+          break;
+        }
+        return yield* unavailable(Effect.fail(result.failure));
+      }
+    }
+    if (recorded) yield* report(row, program);
+    return yield* check(ref, row);
+  });
+
+  const inspect = Effect.fnUntraced(function* (row: Row, program: string, staged = false) {
     const start = row.registration;
     if (!start || start.id !== installed.id) return yield* mismatch();
     const ref = Reference.make({ process: start.process, id: start.id, request: start.request });
-    const history = yield* readFacts(ledger, start.process);
+    let history = yield* readFacts(ledger, start.process);
     if (history.holder?.id !== start.id) {
       if (history.entries.some((e) => e.id === "released:" + start.id)) {
         yield* rows.delete(row.process);
@@ -266,13 +425,21 @@ export const registeredOn = (
       }
       return;
     }
+    if (row._tag === "live" && row.crash) history = yield* reconcile(row, ref, program);
     const { life, holder, answers } = yield* check(ref, row, history);
     if (life.closing) return;
     if (answers.get(start.request)?._tag === "not_started") {
       yield* release(holder);
       return;
     }
-    if (history.exhausted || (life.fate._tag === "gone" && life.started)) {
+    if (
+      life.decision?._tag === "stop" &&
+      !life.final &&
+      life.fate._tag === "gone" &&
+      holder.restart?.exhaustion !== "end"
+    )
+      return;
+    if (life.fate._tag === "gone" && life.started) {
       yield* release(holder);
       return;
     }
@@ -290,12 +457,28 @@ export const registeredOn = (
     // The ready append can commit before the pending row changes to live. A
     // subsequent down and owed decision already belongs to that pending pid.
     if ((row._tag === "live" || row._tag === "starting") && owed(history, row.pid)) {
+      const { decision } = life;
+      if (
+        holder.restart &&
+        (row._tag !== "live" || !decision || !Equal.equals(row.crash?.decision, decision))
+      )
+        return yield* mismatch();
+      if (
+        decision?._tag === "restart" &&
+        (staged || decision.due > (yield* Clock.currentTimeMillis))
+      )
+        return { deadline: decision.due };
       const cursor = row._tag === "live" ? row.cursor : (row.previous?.cursor ?? 0);
       const replacement: Pending = {
-        ...row,
+        process: row.process,
+        program: row.program,
+        journal: row.journal,
+        open: row.open,
+        registration: start,
+        ...(row.args === undefined ? {} : { args: row.args }),
         _tag: "starting",
-        pid: yield* mintPid,
-        previous: { pid: row.pid, cursor },
+        pid: successor(life) ?? (yield* mintPid),
+        previous: { pid: row.pid, cursor, ...(decision ? { decision } : {}) },
       };
       yield* rows.put(replacement);
       return { ref, row: replacement };
@@ -305,7 +488,13 @@ export const registeredOn = (
       !(row._tag === "starting" && pendingFor(history, row))
     )
       return yield* mismatch();
-    return { ref, row };
+    if (
+      row._tag === "starting" &&
+      row.previous?.decision?._tag === "restart" &&
+      row.previous.decision.due > (yield* Clock.currentTimeMillis)
+    )
+      return { deadline: row.previous.decision.due };
+    return { ref, row, previous: life.previous };
   });
   return { accept, publish, inspect, complete };
 };

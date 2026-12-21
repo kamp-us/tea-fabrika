@@ -118,16 +118,16 @@ export const authenticate = (
   });
 
 const encode = new TextEncoder();
-export const digest = (value: Schema.Json) => {
-  const text = JSON.stringify(value, (_key, v: unknown) =>
+export const canonical = (value: Schema.Json) =>
+  JSON.stringify(value, (_key, v: unknown) =>
     v !== null && typeof v === "object" && !Array.isArray(v)
       ? Object.fromEntries(Object.entries(v).toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
       : v,
   );
-  return Digest.Digest.use((d) => d.digestHex(Digest.sha256, encode.encode(text))).pipe(
+export const digest = (value: Schema.Json) =>
+  Digest.Digest.use((d) => d.digestHex(Digest.sha256, encode.encode(canonical(value)))).pipe(
     Effect.provide(Digest.layerWebCrypto),
   );
-};
 
 export function evidence(tx: Pick<Transaction, "get">, row: Entry) {
   const saved = readSaved(row.body);
@@ -207,6 +207,8 @@ function current(tx: Transaction, to: Destination) {
   return { holder, life, to };
 }
 
+type Mode = "normal" | "answer" | "route" | "private";
+
 function decide(
   tx: Transaction,
   claim: Claim,
@@ -217,7 +219,7 @@ function decide(
   shared: boolean,
   owned: boolean,
   rooms: Rooms | undefined,
-  answer: boolean,
+  mode: Mode,
   check?: (tx: Transaction, program: string, version?: string) => boolean,
 ) {
   const { send, senders } = claim;
@@ -237,6 +239,7 @@ function decide(
   };
   const refuse = (reason: typeof Decision.cases.refused.Type.reason) =>
     save({ _tag: "refused", reason });
+  if (mode === "private") return refuse("denied");
   const recipient = current(tx, claim.to);
   if (!recipient) return refuse("NoProcess");
   const { holder, life, to } = recipient;
@@ -263,7 +266,12 @@ function decide(
   if (Result.isFailure(gate.check(to.room, "use"))) return refuse("denied");
   if (
     send.local.startsWith("timer:") ||
-    !ProcessLedger.acceptsInput(target ? [target] : programs, holder.program, message, answer)
+    !ProcessLedger.acceptsInput(
+      target ? [target] : programs,
+      holder.program,
+      message,
+      mode === "answer",
+    )
   )
     return refuse("invalid");
   const inbox = InboxLedger.streamOf(to.name);
@@ -346,7 +354,7 @@ export function commands(
       replay = false,
       checked?: Request,
       owned = false,
-      hostAnswer = false,
+      mode: Mode = "normal",
       origin?: typeof Process.Name.Type,
     ): Effect.fn.Return<Outcome, SendFailed> {
       const {
@@ -446,7 +454,7 @@ export function commands(
               !!checked?.shared,
               owned,
               rooms,
-              hostAnswer,
+              mode,
               guard,
             );
           });
@@ -469,6 +477,7 @@ export function commands(
       });
       const answer = yield* attempt;
       if (answer._tag !== "pending") return answer;
+      if (mode === "route") return pending;
       const first = answer.after;
       if (first === undefined) return pending;
       const wait = Effect.gen(function* () {
@@ -495,6 +504,26 @@ export function commands(
   ) {
     const target = yield* Schema.decodeUnknownEffect(To, strict)(to).pipe(Effect.mapError(invalid));
     return yield* execute(root, target, local, body, yield* SendDoor, senders);
+  });
+  const admit = Effect.fnUntraced(function* (
+    to: typeof To.Type,
+    local: Program.DeliveryId,
+    message: Schema.Json,
+    checked?: Request,
+    exposed = true,
+  ) {
+    return yield* execute(
+      root,
+      to,
+      local,
+      message,
+      yield* SendDoor,
+      senders,
+      false,
+      checked,
+      false,
+      exposed ? "route" : "private",
+    );
   });
   const send = Effect.fn("os.send")(
     function* (to: typeof Recipient.Type, local: Program.DeliveryId, body: Schema.Json) {
@@ -549,7 +578,7 @@ export function commands(
         replay,
         undefined,
         false,
-        false,
+        "normal",
         origin,
       ),
     );
@@ -762,13 +791,27 @@ export function commands(
         recipient,
         senders: chain,
         answer: (token: string, message: Schema.Json) =>
-          execute(recipient, to, token, message, door, chain, false, undefined, false, true).pipe(
-            Effect.map((outcome) => outcome._tag === "accepted"),
-          ),
+          execute(
+            recipient,
+            to,
+            token,
+            message,
+            door,
+            chain,
+            false,
+            undefined,
+            false,
+            "answer",
+          ).pipe(Effect.map((outcome) => outcome._tag === "accepted")),
       };
     },
     Effect.catchDefect((cause) => Effect.fail(unavailable(cause))),
   );
+  const prepare = (options: Fabsh, path: string) => shell(options).host(path);
+  const client = (options: Fabsh) => {
+    const { prompt, exec, command } = shell(options);
+    return { prompt, exec, command };
+  };
   const follow = followOn(ledger, computer, senders, root, executable);
   const observer = Program.Follow.of({
     contract: Program.Follow.contract,
@@ -820,6 +863,7 @@ export function commands(
   });
   return {
     submit,
+    admit,
     send,
     sendFrom,
     find,
@@ -829,7 +873,8 @@ export function commands(
     observer,
     scripts,
     bind,
-    fabsh: shell,
+    prepare,
+    fabsh: client,
   };
 }
 

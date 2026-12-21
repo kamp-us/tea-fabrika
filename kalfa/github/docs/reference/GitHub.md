@@ -1,7 +1,7 @@
 # `@kalfa/github`
 
-The root entry point: declaring an operation, calling it, reading a list in pages, and the `GitHub` service a call runs
-through. Import it whole, as a namespace:
+The root entry point: declaring an operation, calling it, reading a list in pages, watching a read, and the `GitHub`
+service a call runs through. Import it whole, as a namespace:
 
 ```ts
 import * as GitHub from "@kalfa/github";
@@ -136,6 +136,37 @@ input as `call`.
 Not read: how the compare endpoint pages (GitHub sends no link there, so `pages` reads one page), an empty repository's
 409 (it fails the stream as a `ClientError`, as `call` does), and endpoints paged by `since`.
 
+## `watch`
+
+```ts
+watch(operation, input, options?: { every?: Duration.Input }): Stream<Success<Op>, GitHubError | RateLimited, GitHub | Services<Op>>
+```
+
+Reads one GET again and again, as a Stream: its first answer at once, then each answer that differs from the one before.
+It takes the same input as `call`.
+
+- **Which routes.** Only one GET with a declared `success` compiles. A route with a 2xx without a body may be watched: its
+  answer is an `Option`, and none then some is a change. A write, a GET with no `success`, a GraphQL operation and a route
+  typed over several route names do not compile. A route forced past the types dies when the stream runs, naming the
+  route, and nothing is sent. There is no `token` option.
+- **The first answer.** The first read goes out when the stream starts, and its answer comes out at once.
+- **The interval.** `every`, or the service's [`poll`](#github) (`github.poll-interval`, 30 seconds) when left out. An
+  interval that is not above zero and finite dies before anything is sent. Each read after the first waits the
+  interval from when the consumer pulls again, so a slow consumer slows the reads, and two reads never overlap or catch
+  up.
+- **The input** is checked and encoded once, as `call` does it. Input that does not encode fails the stream with
+  `GitHubError` before anything is sent.
+- **What counts as a change.** Two answers are the same when Effect's `Equal.equals` says their decoded values are. A
+  field the Schema drops, the order of keys, a header, an ETag and the status never make a change. For another
+  comparison, read the stream with `Stream.changesWith` yourself.
+- **What fails the stream.** A read that fails, with the error `call` gives for that reply. The values given before
+  stay given, and nothing more is sent.
+- **What a repeat costs.** On the live Layer each read is an ordinary GET, so it goes with the tag of the last answer
+  (see [Remembered answers](./live.md#remembered-answers)). GitHub says a `304` to a correctly authenticated request
+  does not count against the primary rate limit.
+- **Stopping.** The watch reads while its consumer pulls: `Stream.take`, `Stream.takeUntil`, or interrupting the fiber
+  that runs it stops it.
+
 ## `GraphQL`
 
 Effect's own `GraphQL` namespace from `effect/graphql`, re-exported. Declare an operation with `GitHub.GraphQL.query` or
@@ -196,7 +227,7 @@ class GitHub extends Context.Service<GitHub, {
 - `sendDeviceFlow` sends the device flow's two requests to `github.web-url`, with no login. It sends nothing at or after
   an `AskToken`'s `expiresAt`, so it waits out no rate limit that would end there. It is optional too: `Login.deviceFlow`
   dies on a service without it, before anything is sent.
-- `poll` is how often a watch asks again: `github.poll-interval`.
+- `poll` is how often a [watch](#watch) asks again when it gives no `every`: `github.poll-interval`.
 
 ## `Login`
 
@@ -227,6 +258,8 @@ it.
 | `Services<Op>`      | The services an operation's Schemas need.                                                                                                                                                                                                |
 | `CallOptions<Op>`   | `{ token? }`, or `{ token?: never }` on a route that may be `auth: "none"` or `auth: "app"`.                                                                                                                                             |
 | `Pageable<Op>`      | What `pages` takes beside the route: nothing for a pageable route, and a readable refusal for any other.                                                                                                                                 |
+| `Watchable<Op>`     | What `watch` takes beside the route: nothing for one GET with a declared answer, and a readable refusal for any other.                                                                                                                   |
+| `WatchOptions`      | What `watch` takes beside its input: `every`, the interval.                                                                                                                                                                              |
 | `Request`           | What `call` hands the service: the route text, method, filled path, `params`, `query`, `body`, `auth` and `accept`.                                                                                                                      |
 | `GraphQLRequest`    | What `call` hands `sendGraphQL`: the operation's name and kind, the POST body, and `auth`.                                                                                                                                               |
 | `DeviceFlowRequest` | One of the device flow's two requests: `AskCode { clientId, scope? }` or `AskToken { clientId, deviceCode, expiresAt }`, the device code a `Redacted` and `expiresAt` when it runs out. Its constructors are `GitHub.DeviceFlowRequest`. |
@@ -255,6 +288,11 @@ Each call runs in one span, `github.call`. No path, query, header or value is pu
 
 `pages` runs in the span `github.pages`, with `http.request.method` and `kalfa.github.operation`. Each page sent is a
 child span `github.call` with the attributes of a call and `kalfa.github.page`, its place in the list from 1. Neither span
-keeps a value or the failure cause; a failed one ends failed.
+keeps a value or a cause; a failed one ends failed, and a read cut short ends interrupted.
+
+`watch` runs in the span `github.watch`, with `http.request.method`, `kalfa.github.operation` and `kalfa.github.every`
+(the interval in ms). Each read is a child span `github.call` with the attributes of a call and `kalfa.github.read`, its
+place in the watch from 1, whether its answer came out or not. A read GitHub answered `304` has
+`kalfa.github.remembered_answer`. Each of these spans keeps its success or failure, not a value or a failure cause.
 
 The package never logs and never prints.
