@@ -24,12 +24,14 @@ import {
   type Harness,
   HarnessFailed,
   NoSession,
+  type RequestId,
   type Update,
   type Open,
   type SessionId,
   StopReason,
   TurnId,
 } from "../values.ts";
+import * as Permission from "./permissions.ts";
 
 const Initialized = Schema.Struct({ protocolVersion: Schema.Literal(PROTOCOL_VERSION) });
 const Opened = Schema.Struct({ sessionId: Schema.NonEmptyString });
@@ -107,14 +109,27 @@ const tools = () => {
 };
 
 export const connect = Effect.fnUntraced(function* (row: Harness, value: Open, id: SessionId) {
+  const rule = value.permissions;
   const { input, output } = yield* row.start(value.folder);
   let receive: ((params: SessionNotification) => void) | undefined;
-  let active: { readonly turn: TurnId; readonly notify: () => Promise<void> } | undefined;
+  let active:
+    | {
+        readonly turn: TurnId;
+        readonly sessionId: string;
+        readonly permissions: Effect.Success<ReturnType<typeof Permission.make>>;
+        readonly notify: () => Promise<void>;
+      }
+    | undefined;
   let closed = false;
   const { agent } = yield* Effect.acquireRelease(
     Effect.try({
       try: () =>
         client()
+          .onRequest(methods.client.session.requestPermission, ({ params, signal }) =>
+            active && params.sessionId === active.sessionId
+              ? active.permissions.receive(params, signal)
+              : Permission.cancelled,
+          )
           .onNotification(methods.client.session.update, ({ params }) => receive?.(params))
           .connect(ndJsonStream(output, input)),
       catch: () => new HarnessFailed({ operation: "start" }),
@@ -122,6 +137,7 @@ export const connect = Effect.fnUntraced(function* (row: Harness, value: Open, i
     (connection) =>
       Effect.sync(() => {
         closed = true;
+        active?.permissions.finish("close");
         active = undefined;
         connection.close();
       }),
@@ -145,9 +161,12 @@ export const connect = Effect.fnUntraced(function* (row: Harness, value: Open, i
     if (closed || active?.turn !== turn) return;
     const current = active;
     active = undefined;
+    current.permissions.finish("cancel");
     // A failed write shuts down the SDK connection and rejects the pending prompt.
     return current.notify().catch(() => undefined);
   };
+  const answer = (request: RequestId, reply: "allow" | "reject") =>
+    active?.permissions.answer(request, reply) ?? false;
   const cancel = (turn: TurnId) => Effect.promise(() => takeCancel(turn) ?? Promise.resolve());
 
   const run = Effect.fn("agents.turn")(function* (
@@ -160,13 +179,18 @@ export const connect = Effect.fnUntraced(function* (row: Harness, value: Open, i
       "gen_ai.conversation.id": id,
       "kalfa.agents.turn.id": turn,
     });
-    const inbox = yield* Queue.unbounded<SessionUpdate, Cause.Done>();
+    const inbox = yield* Queue.unbounded<Update, Cause.Done>();
+    const offer = (item: Update) => {
+      Queue.offerUnsafe(inbox, item);
+    };
+    const permissions = yield* Permission.make(turn, rule, row.cancels, offer);
     const result = yield* Deferred.make<unknown, HarnessFailed>();
     const calls = tools();
     const span = yield* Effect.option(Effect.currentSpan);
     const settle = (reply: Effect.Effect<unknown, HarnessFailed>) => {
       active = undefined;
       receive = undefined;
+      permissions.finish("ended");
       Deferred.doneUnsafe(result, reply);
       Queue.endUnsafe(inbox);
     };
@@ -174,10 +198,12 @@ export const connect = Effect.fnUntraced(function* (row: Harness, value: Open, i
     yield* Effect.suspend(() => {
       if (closed) return new NoSession();
       receive = (params) => {
-        if (params.sessionId === sessionId) Queue.offerUnsafe(inbox, params.update);
+        if (params.sessionId === sessionId) offer({ _tag: "update", turn, update: params.update });
       };
       active = {
         turn,
+        sessionId,
+        permissions,
         notify: () => {
           if (Option.isSome(span)) span.value.attribute("kalfa.agents.cancel_requested", true);
           return agent.notify(methods.agent.session.cancel, { sessionId });
@@ -193,8 +219,10 @@ export const connect = Effect.fnUntraced(function* (row: Harness, value: Open, i
           () => settle(Effect.fail(new HarnessFailed({ operation: "prompt" }))),
         );
       return Stream.fromQueue(inbox).pipe(
-        Stream.runForEach((update) =>
-          Effect.map(calls.observe(update), () => publish({ _tag: "update", turn, update })),
+        Stream.runForEach((item) =>
+          Effect.map("update" in item ? calls.observe(item.update) : Effect.void, () =>
+            publish(item),
+          ),
         ),
       );
     }).pipe(
@@ -240,5 +268,5 @@ export const connect = Effect.fnUntraced(function* (row: Harness, value: Open, i
         yield* Queue.end(output);
       }).pipe(gate.withPermit),
     );
-  return { send, cancel };
+  return { send, answer, cancel };
 });
