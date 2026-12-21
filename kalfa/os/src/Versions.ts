@@ -92,7 +92,7 @@ export function installation(
         ({ script }) =>
           script &&
           Equal.equals(script.choice, choiceOf(launch)) &&
-          Equal.equals(script.selections, launch.selections),
+          script.matches(launch.selections),
       )?.program
     );
   };
@@ -121,7 +121,9 @@ export function installation(
   };
   const accepts = (start: Start, program: object) => {
     const exact = resolve(start);
-    return !!exact && exact === program && complete(exact);
+    if (!exact || exact !== program || !complete(exact)) return false;
+    const script = scriptStart(exact);
+    return !script || Equal.equals(script.selections, readChoice(start)?.selections);
   };
   const executable = (start: Start) => (waiting.has(start.id) ? undefined : resolve(start));
   const build = (program: object | undefined) => (program ? builds.get(program) : undefined);

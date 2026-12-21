@@ -52,6 +52,7 @@ const launches = new WeakMap<
     readonly spec: Plan["spec"];
     readonly choice: typeof Choice.Type;
     readonly selections: (typeof Launch.Type)["selections"];
+    readonly matches: (saved: (typeof Launch.Type)["selections"]) => boolean;
     readonly fresh: Effect.Effect<void, Failure>;
     readonly children: readonly Child[];
     readonly validate: NonNullable<Child["validate"]>;
@@ -137,6 +138,18 @@ const prepare = Effect.fn("os.script.prepare")(function* (
       read,
       version,
     }));
+    // Reads authorize every import. Only programs in actual slots contribute
+    // executable versions to the job, plus the script itself.
+    const used = new Set([registration, ...children.map((child) => child.registration)]);
+    const matches = (saved: (typeof Launch.Type)["selections"]) =>
+      saved.length === selections.length &&
+      saved.every((selection, index) => {
+        const current = selections[index]!;
+        return Equal.equals(
+          selection,
+          used.has(current.registration) ? current : { ...current, version: selection.version },
+        );
+      });
     const fresh = Effect.gen(function* () {
       for (const [key, inspection] of verify) {
         if ("reading" in inspection) {
@@ -173,7 +186,7 @@ const prepare = Effect.fn("os.script.prepare")(function* (
         !Equal.equals(launch.interpreter, choice.interpreter) ||
         launch.source !== file.source ||
         launch.version !== version ||
-        !Equal.equals(launch.selections, selections)
+        !matches(launch.selections)
       )
         return yield* mismatch();
       const tree = yield* Tree;
@@ -230,7 +243,15 @@ const prepare = Effect.fn("os.script.prepare")(function* (
         );
       const program = implementation(registration, contract, children, check);
       catalogVersions.set(program, version);
-      launches.set(program, { spec, choice, selections, fresh, children, validate: check });
+      launches.set(program, {
+        spec,
+        choice,
+        selections,
+        matches,
+        fresh,
+        children,
+        validate: check,
+      });
       return {
         actors: contract.actors,
         source: file.source,
