@@ -133,6 +133,27 @@ journal; an older open's next save is refused.
   [`InboxLedger`](#inboxledger) and [How to feed a process from its inbox](../how-to/feed-a-process-from-its-inbox.md).
 - Settings that do not decode die when the layer is built, naming the setting.
 
+### Signals between running places
+
+Install `InboxLedger.LiveNameAdmission` on the shared Ledger. Each ready life reads
+[`signals/program`](./streams.md) and the facts of its peers, even while its current step is blocked.
+`ProcessLedger.recover` starts the same reader for each life it restores on an exclusively owned Ledger.
+The reader stops when the life ends, loses its journal or leaves scope.
+
+A monitor or link sees the live pid just before its operation in Ledger order. A stale observation or
+a name without a live pid gives `noproc`. A monitor keeps its ref across retries and watcher restarts.
+A new registration inherits no watches. A link joins two pids until either unlinks or ends. Only
+`exited` announces a death. A takeover, missing wake or storage failure announces none.
+
+Each Down or trapped Exit goes through the ordinary inbox. The append checks `down:<registration id>`
+against the watcher that owns the name, including an owed restart. It checks `exit:<pid>` against the
+live pid. A retry uses the same delivery id, so losing an append reply adds no second message.
+A direct kill can still interrupt a step while an earlier inbox write waits.
+
+The reader reports temporary failures and retries after `recheck`. It reports a permanent `BadRow` and
+stops reading. A malformed operation is reported and skipped. A foreground Ledger failure that cannot
+be reconciled ends the call with a `ProgramUnavailable` defect. The app supplies its own guards.
+
 ## `InboxLedger`
 
 | Name                | Type                         | What it is                                                                                                  |

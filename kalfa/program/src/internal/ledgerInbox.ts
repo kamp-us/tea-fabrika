@@ -64,14 +64,19 @@ const entryIdOf = (options: CallOptions): Effect.Effect<EntryId> => {
     return Effect.succeed(key);
   }
 
-  const sender = Base64Url.encode(encoder.encode(options.caller.name));
+  return Effect.succeed(scopedId("send", options.caller.name, key));
+};
+
+/** Keep long, arbitrary scope text in unambiguous chunks, using the Ledger's own length bound. */
+export const scopedId = (kind: string, scope: string, key: EntryId) => {
+  const sender = Base64Url.encode(encoder.encode(scope));
   let id = key;
 
   for (let end = sender.length; end > 0; end -= NAME_LIMIT) {
     id = child(EntryName.make(sender.slice(Math.max(0, end - NAME_LIMIT), end)), id);
   }
 
-  return Effect.succeed(child(EntryName.make("send"), id));
+  return child(EntryName.make(kind), id);
 };
 
 /** Waits for the stream to grow past `after`, or for `recheck` to pass, whichever comes first. */

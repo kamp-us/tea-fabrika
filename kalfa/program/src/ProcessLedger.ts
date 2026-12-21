@@ -38,6 +38,7 @@ import {
 import { readerOn, sendOn } from "./internal/ledgerInbox.ts";
 import { recoverable } from "./internal/ledgerRecovery.ts";
 import { registrations, publishReady } from "./internal/ledgerRegistration.ts";
+import { signalsOn } from "./internal/ledgerSignals.ts";
 import { runnableOf } from "./internal/parts.ts";
 import { type CallOptions, makeRegistry } from "./internal/registry.ts";
 import { Id, Name, Pid, Place } from "./internal/schemas.ts";
@@ -197,6 +198,11 @@ export const layer = (
         },
         readerOn(ledger, settings),
         registrations(ledger, conflicts),
+        signalsOn(
+          ledger,
+          settings.recheck,
+          Effect.provideService(readRegistry, RemoteLedger, ledger),
+        ),
       );
 
       return serviceOver(
@@ -288,6 +294,11 @@ export const recover = <const P extends readonly Any[]>(options: {
       },
       readerOn(ledger, settings),
       claims,
+      signalsOn(
+        ledger,
+        settings.recheck,
+        Effect.provideService(readRegistry, RemoteLedger, ledger),
+      ),
       installed,
     ).pipe(Scope.provide(scope));
     const service = serviceOver(registry, registry.whereis, sendOn(ledger, settings));

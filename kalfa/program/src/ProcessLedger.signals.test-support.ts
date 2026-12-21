@@ -8,8 +8,8 @@ import { SupervisorMemory } from "./SupervisorMemory.ts";
 
 export const signals = "signals/program";
 export const services = Layer.merge(Journal.layerMemory, SupervisorMemory.layer);
-export type Ledger = RemoteLedger["Service"];
-export type Name = typeof Process.Name.Type;
+type Ledger = RemoteLedger["Service"];
+type Name = typeof Process.Name.Type;
 
 export const names = (base: string) => ({
   watch: nameOf(base + "/watch"),

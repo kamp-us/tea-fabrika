@@ -117,10 +117,14 @@ export const readFacts = (
   ledger: RemoteLedger["Service"],
   process: Name,
   stream: string = processesOf(process),
+  prefix: readonly Entry[] = [],
 ) =>
   unavailable(
-    Stream.runCollect(ledger.read(stream, Revision.make(0), { types: facts.TYPES })),
+    Stream.runCollect(
+      ledger.read(stream, prefix.at(-1)?.revision ?? Revision.make(0), { types: facts.TYPES }),
+    ),
   ).pipe(
+    Effect.map((entries) => (prefix.length === 0 ? entries : [...prefix, ...entries])),
     Effect.flatMap((entries) =>
       Result.match(factsIn(entries, process, stream), {
         onFailure: (reason) => Effect.die(new Error(reason)),

@@ -198,6 +198,27 @@ export interface Registry {
   readonly lastExit: (name: Name) => Exited | undefined;
 }
 
+export interface SignalRecipient {
+  readonly name: Name;
+  readonly id: Id;
+  readonly pid: Pid;
+  readonly arrive: (
+    arrival: Arrival<Ended>,
+    from: Pid | undefined,
+    trap: (message: typeof ExitMessage.Type) => Effect.Effect<void>,
+  ) => Effect.Effect<void>;
+}
+
+export interface Signals {
+  readonly receive: (recipient: SignalRecipient) => Effect.Effect<void>;
+  readonly controls: (local: {
+    readonly requestOf: (options: CallOptions) => string;
+    readonly lookup: (
+      caller: Caller,
+    ) => { readonly id: Id; readonly readsDown: boolean } | undefined;
+  }) => Pick<Registry, "monitor" | "demonitor" | "link" | "unlink" | "exit">;
+}
+
 /** The shutdown time when a child spec names none: five seconds, OTP's worker default. */
 const SHUTDOWN: Duration.Input = "5 seconds";
 
@@ -308,6 +329,7 @@ export const makeRegistry = (
   facts: Facts = noFacts,
   inputs: Inputs = fromMailbox,
   registrations?: Registrations,
+  adapter?: Signals,
   installed?: ReadonlyMap<object, string | undefined>,
 ) =>
   Effect.gen(function* () {
@@ -359,6 +381,8 @@ export const makeRegistry = (
       entry: Entry,
       arrival: Arrival<Ended>,
       from: Pid | undefined,
+      trap: (message: typeof ExitMessage.Type) => Effect.Effect<void> = (message) =>
+        Effect.asVoid(Queue.offer(entry.mailbox, message)),
     ): Effect.Effect<void> => {
       const landing = land(arrival, entry.traps);
 
@@ -366,14 +390,13 @@ export const makeRegistry = (
         case "ignore":
           return Effect.void;
         case "trap":
-          return Queue.offer(
-            entry.mailbox,
+          return trap(
             ExitMessage.make(
               from === undefined
                 ? { reason: landing.reason }
                 : { pid: from, reason: landing.reason },
             ),
-          ).pipe(Effect.asVoid);
+          );
         case "end": {
           const fiber = entry.fiber;
 
@@ -532,6 +555,33 @@ export const makeRegistry = (
               .pipe(Effect.catchCause(ErrorReporter.report));
           });
 
+        let receiver: Fiber.Fiber<void> | undefined;
+        const stopReceiver = Effect.suspend(() => {
+          const running = receiver;
+          receiver = undefined;
+          return running === undefined ? Effect.void : Fiber.interrupt(running);
+        });
+        const receive = (pid: Pid) =>
+          Effect.gen(function* () {
+            if (adapter === undefined) return;
+            receiver = yield* Effect.forkIn(
+              adapter.receive({
+                name: child.name,
+                id,
+                pid,
+                arrive: (arrival, from, trap) =>
+                  locked(
+                    Effect.suspend(() =>
+                      entry.current === pid && !entry.closed && table.get(child.name) === entry
+                        ? deliver(entry, arrival, from, trap)
+                        : Effect.void,
+                    ),
+                  ),
+              }),
+              scope,
+            );
+          });
+
         const hooks: Hooks = {
           name: child.name,
           journal,
@@ -585,7 +635,7 @@ export const makeRegistry = (
                   }),
                 ),
               ),
-              Effect.asVoid,
+              Effect.andThen(Effect.uninterruptible(receive(pid))),
             ),
           // The pid ended on a defect: its reason is written now, before the policy is asked, and its end is told. Before its first ready
           // life a name stays `starting`, whatever its init's deaths and its policy's answers.
@@ -603,7 +653,10 @@ export const makeRegistry = (
 
                 yield* exited(entry, pid, reason);
               }),
-            ).pipe(Effect.andThen(Effect.suspend(() => tellEnd(pid, reason, ready)))),
+            ).pipe(
+              Effect.andThen(stopReceiver),
+              Effect.andThen(Effect.suspend(() => tellEnd(pid, reason, ready))),
+            ),
           // The answer is written once the name has left `down`: a send that waited on the facts reads it next.
           decided: (pid, owed) =>
             locked(
@@ -676,6 +729,7 @@ export const makeRegistry = (
                   ((saved !== undefined && !ready) || Cause.hasDies(exit.cause))))
             ) {
               entry.closed = true;
+              yield* stopReceiver;
               if (entry.current !== undefined) pids.delete(entry.current);
               const failure = Exit.isFailure(exit) ? Cause.die(exit.cause) : Cause.interrupt();
               yield* Deferred.failCause(answer, failure);
@@ -688,6 +742,7 @@ export const makeRegistry = (
                 return reasonOf(exit);
               }),
             );
+            yield* stopReceiver;
             const pid = entry.current;
             if (reason._tag === "taken_over") yield* tellTakenOver(pid);
             else yield* tellEnd(pid, reason);
@@ -1232,7 +1287,20 @@ export const makeRegistry = (
       yield* Effect.all(waits, { concurrency: "unbounded", discard: true });
     });
 
-    return { ...registry, restore };
+    if (adapter === undefined) return { ...registry, restore };
+    return {
+      ...registry,
+      restore,
+      ...adapter.controls({
+        requestOf,
+        lookup: (caller) => {
+          const entry = lookup(caller);
+          return entry === undefined
+            ? undefined
+            : { id: entry.start.id, readsDown: entry.readsDown };
+        },
+      }),
+    };
   });
 
 /** The registry under each `Process` service made by `Process.layerMemory`. The laws read it to peek at the table with no call and no span. */
