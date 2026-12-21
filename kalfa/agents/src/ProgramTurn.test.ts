@@ -422,9 +422,11 @@ it.effect.prop(
       /** Give the waits time, and stop when they are over or never will be. */
       const passed = (ready: () => boolean) =>
         Effect.gen(function* () {
-          for (let i = 0; i < 40 && !ready(); i++) {
+          // The hand-off also signs and stores in real time, so each turn of the loop gives that time too.
+          for (let i = 0; i < 400 && !ready(); i++) {
             yield* TestClock.adjust("5 seconds");
             yield* settle;
+            yield* Effect.promise(() => new Promise<void>((done) => setTimeout(done, 5)));
           }
           return ready();
         });
