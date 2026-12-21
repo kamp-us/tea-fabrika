@@ -228,11 +228,14 @@ const configure = (
             Layer.succeed(FileSystem.FileSystem)(
               FileSystem.makeNoop({
                 exists: () => Effect.succeed(true),
-                readFileString: (path) => Effect.succeed(path === "/home/demo.toml" ? user : repo),
+                readFileString: (path) =>
+                  Effect.succeed(path === "/fixture/demo.toml" ? user : repo),
               }),
             ),
             Path.layer,
-            ConfigProvider.layer(ConfigProvider.fromEnv({ env: { DEMO_HOME: "/home", ...env } })),
+            ConfigProvider.layer(
+              ConfigProvider.fromEnv({ env: { DEMO_HOME: "/fixture", ...env } }),
+            ),
           ),
         ),
       ),

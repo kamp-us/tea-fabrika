@@ -18,7 +18,7 @@ export const ports = () => {
   return { ...signs, ...generates };
 };
 
-export const home = "/home/demo";
+export const home = "/fixture/demo";
 export const directory = home + "/keys";
 export const pathOf = (item: typeof name) =>
   FileStore.filename(item).pipe(Effect.map((leaf) => directory + "/" + leaf));
