@@ -93,6 +93,9 @@ catalog:
   # Follows the major of the Node we run (`volta` in package.json, 26), not npm's latest. Electron's main
   # process runs its own Node, older than that.
   "@types/node": 26.6.6
+  "@types/ws": 8.18.2
+  selfsigned: 5.5.0
+  ws: 8.23.1
   "@types/react": 19.3.0
   "@types/react-dom": 19.3.0
   # wterm, Apache-2.0, a Vercel Labs experiment: rows in the DOM, libghostty's core opt-in.

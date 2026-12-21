@@ -498,6 +498,10 @@
       "layer": 6,
       "paths": ["kalfa/os/src/*.ts"],
       "imports": [
+        "kalfa-config",
+        "kalfa-secrets",
+        "kalfa-secrets-ledger",
+        "kalfa-transport",
         "kalfa-fabsh",
         "kalfa-os-programs",
         "kalfa-program-view",

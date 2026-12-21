@@ -22,6 +22,7 @@
   "dependencies": {
     "@jridgewell/trace-mapping": "catalog:",
     "@kalfa/cli": "workspace:*",
+    "@kalfa/config": "workspace:*",
     "@kalfa/diagnostics": "workspace:*",
     "@kalfa/fabsh": "workspace:*",
     "@kalfa/identity": "workspace:*",
@@ -29,7 +30,11 @@
     "@kalfa/ledger": "workspace:*",
     "@kalfa/permissions": "workspace:*",
     "@kalfa/program": "workspace:*",
-    "esbuild": "catalog:"
+    "@kalfa/secrets": "workspace:*",
+    "@kalfa/transport": "workspace:*",
+    "esbuild": "catalog:",
+    "selfsigned": "catalog:",
+    "ws": "catalog:"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "catalog:",
@@ -37,6 +42,7 @@
     "@effect/vitest": "catalog:",
     "@kalfa/quality": "workspace:*",
     "@types/node": "catalog:",
+    "@types/ws": "catalog:",
     "effect": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
