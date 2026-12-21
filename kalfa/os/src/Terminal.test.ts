@@ -18,6 +18,7 @@ const screen = Effect.fnUntraced(function* (
   f: Effect.Success<ReturnType<typeof network>>["f"],
   shell: Parameters<typeof inTerminal>[0],
   path = "/public",
+  interactive = true,
 ) {
   const keys = yield* Queue.unbounded<Terminal.UserInput, Cause.Done>();
   const sizes = yield* Queue.unbounded<Terminal.Size, Cause.Done>();
@@ -33,7 +34,7 @@ const screen = Effect.fnUntraced(function* (
     readLine: Effect.die("line"),
     display: (frame) =>
       Effect.gen(function* () {
-        log.push(...frame.split("\r\n").slice(0, -1));
+        log.push(...frame.split(/\r?\n/u).slice(0, -1));
         yield* Queue.offer(frames, frame);
       }),
   });
@@ -56,9 +57,10 @@ const screen = Effect.fnUntraced(function* (
       }),
       Fiber.join(fiber).pipe(Effect.andThen(Effect.die("terminal ended early"))),
     );
-  yield* see("> ");
+  if (interactive) yield* see("> ");
   return {
     log,
+    end: Queue.end(keys),
     see,
     fiber,
     wake: (update?: Update) => Queue.offer(updates, update),
@@ -230,6 +232,24 @@ it.effect.prop(
       yield* f.grant(f.room, "reader", f.them, "Delete");
       yield* s.wake();
       expect(yield* Effect.flip(Fiber.join(s.fiber))).toMatchObject({ reason: "denied" });
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "T8 installed posts reach redirected output before EOF closes the prompt",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f } = yield* network(draw);
+      const s = yield* screen(f, f.p.fabsh({}), "/public", false);
+      const source = "# post" + draw.word;
+      yield* s.send(type(source), enter, type(source), enter, type("tail"));
+      yield* s.end;
+      yield* Fiber.join(s.fiber);
+      expect(yield* read(f.ledger, "os/rooms/public")).toHaveLength(2);
+      expect(s.log).toHaveLength(2);
+      for (const row of s.log) expect(row).toContain("#   post" + draw.word);
     }).pipe(Effect.scoped),
   depth,
 );

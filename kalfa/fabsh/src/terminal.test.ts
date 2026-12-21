@@ -193,6 +193,8 @@ it.effect.prop(
         expect(cells(resumed, 36).line).toBe("land-7> " + draft);
         if (!resumed.includes("new")) yield* s.until("new");
         const after = s.output.slice(offset).join("");
+        expect(after.split("\x1b[?1049l")).toHaveLength(2);
+        expect(after).not.toContain("\x1b[?1049h");
         expect(after.indexOf("new")).toBeGreaterThan(after.indexOf("\x1b[?1049l"));
         expect(after.match(/new/gu)).toHaveLength(1);
         if (draft) {
@@ -425,6 +427,39 @@ it.effect.prop(
             expect(s.output).toHaveLength(count);
             expect(s.ids).toEqual([]);
           }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "T2 redirected EOF drains completed lines in order and drops the tail",
+  { name: identifier },
+  ({ name }) =>
+    Effect.gen(function* () {
+      const sent: string[] = [];
+      const s = yield* open(
+        (source) =>
+          Effect.gen(function* () {
+            yield* Effect.yieldNow;
+            sent.push(source);
+            return {
+              _tag: "refused",
+              fault: {
+                code: "invalid",
+                explanation: "invalid",
+                range: { start: 0, end: 0 },
+                related: [],
+              },
+            } as const;
+          }),
+        { canPrompt: false },
+      );
+      yield* s.send(type(name), enter, type("again"), enter, type("tail"));
+      yield* s.end;
+      yield* Fiber.join(s.fiber);
+      expect(sent).toEqual([name, "again"]);
+      expect(s.output.join("").match(/to you/gu)).toHaveLength(2);
+      expect(s.output.join("")).not.toContain("tail");
     }).pipe(Effect.scoped),
   depth,
 );
