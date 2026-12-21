@@ -106,7 +106,13 @@ export function snapshot(files?: readonly string[], required: readonly string[] 
           item.isSymbolicLink() ? realpathSync.native(path) : null,
         ]),
       );
-      if (modules && item.name.startsWith("@") && item.isDirectory()) members(path);
+      if (modules && item.name.startsWith("@") && item.isDirectory()) members(path, true);
+      else if (modules && item.isDirectory()) {
+        // A nearer, empty package can gain an entry without changing node_modules.
+        members(path);
+        const candidate = join(path, "package.json");
+        if (existsSync(candidate)) hash.update(readFileSync(candidate));
+      }
     }
   };
   for (const dir of directories) members(dir);

@@ -26,8 +26,13 @@ interface Source {
   readonly load: () => string | undefined;
   readonly save: (text: string) => void;
   readonly snapshot: (files?: readonly string[], required?: readonly string[]) => string;
+  readonly observed?: (files: readonly string[]) => void;
   readonly derive: Effect.Effect<
-    { versions: typeof Versions.Type; files: readonly string[] },
+    {
+      entries: Readonly<Record<string, string>>;
+      versions: typeof Versions.Type;
+      files: readonly string[];
+    },
     BuildError
   >;
 }
@@ -48,7 +53,15 @@ export function reader(source: Source) {
   const before = Result.try({ try: () => hit?.tree ?? source.snapshot(), catch: invalid });
   const read = Effect.gen(function* () {
     const initial = yield* Effect.fromResult(before);
-    const built = hit ?? (yield* source.derive);
+    const fresh = hit ? undefined : yield* source.derive;
+    if (
+      fresh &&
+      (fresh.entries["InterpreterBuild.ts"] !== fresh.versions.interpreter ||
+        fresh.entries["RunnerBuild.ts"] !== fresh.versions.runner ||
+        fresh.entries["StartupBuild.ts"] !== fresh.versions.startup)
+    )
+      return yield* invalid(new Error("Version assigned to the wrong installed program"));
+    const built = hit ?? fresh!;
     const tree = yield* Effect.try({
       try: () => {
         const proof = source.snapshot(built.files);
@@ -63,6 +76,7 @@ export function reader(source: Source) {
       // A read-only checkout still has the checked result in memory.
       Result.try(() => source.save(JSON.stringify({ ...data, checksum: checksum(data) })));
     }
+    source.observed?.(built.files);
     return Object.freeze(built.versions);
   });
   return Effect.runSync(Effect.cached(read));

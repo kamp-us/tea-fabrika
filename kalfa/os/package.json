@@ -7,9 +7,18 @@
     "kalfa": "./src/bin.ts"
   },
   "files": [
-    "dist"
+    "dist/host",
+    "src",
+    "!src/**/*.test.ts",
+    "!src/**/*.test-support.ts"
   ],
   "type": "module",
+  "imports": {
+    "#source-snapshot": {
+      "node": "./src/Installed.ts",
+      "default": "./src/NoSource.ts"
+    }
+  },
   "exports": {
     ".": "./src/index.ts",
     "./build": "./src/build-api.ts",
@@ -20,14 +29,29 @@
   },
   "publishConfig": {
     "bin": {
-      "kalfa": "./dist/bin.js"
+      "kalfa": "./dist/host/bin.js"
     },
     "exports": {
-      ".": "./dist/index.js",
-      "./build": "./dist/build.js",
-      "./startup": "./dist/startup.js",
-      "./node": "./dist/node.js",
-      "./version": "./dist/version.js",
+      ".": {
+        "types": "./src/index.ts",
+        "default": "./dist/host/index.js"
+      },
+      "./build": {
+        "types": "./src/build-api.ts",
+        "default": "./dist/host/build.js"
+      },
+      "./startup": {
+        "types": "./src/startup.ts",
+        "default": "./dist/host/startup.js"
+      },
+      "./node": {
+        "types": "./src/node.ts",
+        "default": "./dist/host/node.js"
+      },
+      "./version": {
+        "types": "./src/version.ts",
+        "default": "./dist/host/version.js"
+      },
       "./package.json": "./package.json"
     }
   },

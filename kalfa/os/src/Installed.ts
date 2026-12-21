@@ -11,7 +11,9 @@ import { failure } from "./BuildError.ts";
 const directory = join(import.meta.dirname, "../.turbo");
 const file = join(directory, "installed.json");
 
+export const inventory: string[] = [];
 export const installed = reader({
+  observed: (files) => inventory.push(...files),
   load: () => readFileSync(file, "utf8"),
   save: (text) => {
     mkdirSync(directory, { recursive: true });

@@ -6,13 +6,13 @@ import { pathToFileURL } from "node:url";
 import { Effect } from "effect";
 import { build } from "esbuild";
 
+import { binding } from "./build-binding.ts";
 import { snapshot } from "./build-snapshot.ts";
-import { installed } from "./Installed.ts";
 
 const root = dirname(import.meta.dirname);
-const dist = join(root, "dist");
+const dist = join(root, "dist/host");
 const before = snapshot();
-const versions = await Effect.runPromise(installed);
+const { plugin, versions } = await binding("package");
 const hosts = ["index", "node", "startup", "bin", "version", "Installed"];
 // A single graph keeps one script registry across all the host entry points.
 // The private Installed entry lets the package check read back the injected binding.
@@ -31,22 +31,10 @@ const { metafile, outputFiles } = await build({
   metafile: true,
   outdir: dist,
   write: false,
-  plugins: [
-    {
-      name: "installed-versions",
-      setup(plugin) {
-        plugin.onLoad({ filter: /\/Installed\.ts$/ }, () => ({
-          contents:
-            'import {Effect} from "effect"; export const installed = Effect.succeed(Object.freeze(' +
-            JSON.stringify(versions) +
-            "));",
-        }));
-      },
-    },
-  ],
+  plugins: [plugin],
 });
 
-const runtime = new Set(hosts.map((name) => "dist/" + name + ".js"));
+const runtime = new Set(hosts.map((name) => "dist/host/" + name + ".js"));
 for (const file of runtime) {
   const output = metafile.outputs[file];
   ok(output);
