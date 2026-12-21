@@ -188,6 +188,12 @@ function endingsOf(routes: readonly Route[]) {
   return endings;
 }
 
+interface Restart {
+  readonly key: string;
+  readonly before: Surviving;
+  readonly total: Surviving;
+}
+
 // A self-refill happens before every match. Each other surviving refill
 // buys one full interval after the saved one.
 function latestEnding(
@@ -195,35 +201,32 @@ function latestEnding(
   endings: Endings,
   surviving: Surviving,
   except?: string,
-  reset = false,
+  restart?: Restart,
 ) {
   let latest = Infinity;
   for (const [key, group] of endings.get(trigger) ?? []) {
     if (key === except) continue;
     const fresh = firstEnding(group, true);
-    const now = firstEnding(group, false);
-    const times = surviving.get(key) ?? 0;
     if (key === trigger) {
       if (fresh === 0) return 0;
       continue;
     }
-    let end = now;
+    const times = surviving.get(key) ?? 0;
+    // The reset itself restores the counters it names. Other counters
+    // can carry a full cap across it if an earlier refill is available
+    // without spending one of the turns counted in this interval.
+    const prefilled =
+      restart && (restart.before.get(key) ?? 0) > 0 && (restart.total.get(key) ?? 0) > times;
+    const now = firstEnding(group, restart?.key === key);
+    let end = prefilled ? Math.max(now, fresh) : now;
     if (times && fresh) {
       const clock = endings.get(key);
-      const shared = except && clock?.get(except);
-      if (firstEnding(clock?.get(trigger) ?? [], true) === 0) {
-        // The first match rearms the clock's primary ending. Only
-        // a refill before that match is possible.
-        end = Math.max(now, fresh);
-      } else if (shared && except) {
-        // Restoring this clock also restarts the route's own interval.
-        // At most one earlier clock can leave a full cap at its start.
-        const turns = Math.min(times, firstEnding(shared, reset));
-        const earlier =
-          firstEnding(shared, false) > 0 || (turns > 0 && (surviving.get(except) ?? 0) > 1);
-        const prefilled = reset && turns < times && earlier;
-        end = (prefilled ? Math.max(now, fresh) : now) + (turns ? turns * fresh : 0);
-      } else end = now + fresh * times;
+      // The first match can rearm the clock's primary ending. Then
+      // only a refill before that match is possible.
+      end =
+        firstEnding(clock?.get(trigger) ?? [], true) === 0
+          ? Math.max(end, fresh)
+          : end + fresh * times;
     }
     latest = Math.min(latest, end);
   }
@@ -236,15 +239,39 @@ function survivingRefills(routes: readonly Route[], endings: Endings) {
     const refill = route.limit?.refill;
     if (refill) limits.set(keyOf(refill), refill.final ? 1 : Infinity);
   }
+  const total = propagate(limits, endings);
+  type Interval = { counts: Surviving; restart: Restart | undefined };
+  const saved = new Map<string, Interval>();
+  const restarted = new Map<string, Interval>();
+  const interval = (key: string, fresh: boolean) => {
+    if (!key || !total.has(key)) return { counts: total, restart: undefined };
+    const cache = fresh ? restarted : saved;
+    const prior = cache.get(key);
+    if (prior) return prior;
+    // Stop at the same boundary for every link in the chain, including
+    // clocks that are themselves refilled by other clocks.
+    const turns = total.get(key)!;
+    const before =
+      !fresh || turns === Infinity ? total : propagate(new Map(total).set(key, turns - 1), endings);
+    const restart = fresh ? { key, before, total } : undefined;
+    const counts = propagate(new Map(total).set(key, 0), endings, restart);
+    const result = { counts, restart };
+    cache.set(key, result);
+    return result;
+  };
+  return { total, interval };
+}
+
+function propagate(limits: Surviving, endings: Endings, restart?: Restart) {
   const surviving = new Map<string, number>();
-  const bound = (key: string) => latestEnding(key, endings, surviving);
+  const bound = (key: string) => latestEnding(key, endings, surviving, undefined, restart);
   // A cycle of spent clocks cannot start itself. Add each clock once,
   // when a first surviving turn becomes possible.
   let changed = true;
   while (changed) {
     changed = false;
     for (const [key, limit] of limits) {
-      if (surviving.has(key) || bound(key) === 0) continue;
+      if (!limit || surviving.has(key) || bound(key) === 0) continue;
       surviving.set(key, limit);
       changed = true;
     }
@@ -265,7 +292,7 @@ function survivingRefills(routes: readonly Route[], endings: Endings) {
 }
 
 // Only counters with the same refill have to start over together.
-function lifetime(route: Route, endings: Endings, surviving: Surviving) {
+function lifetime(route: Route, endings: Endings, surviving: ReturnType<typeof survivingRefills>) {
   if (unreachable(route)) return;
   const { event, limit, otherwise } = route;
   const own = refillKey(route);
@@ -275,12 +302,13 @@ function lifetime(route: Route, endings: Endings, surviving: Surviving) {
   // The earliest possible match in either interval is enough. Later
   // matches cannot outlive an ending forced on or before the first one.
   let status: "last" | undefined;
-  const intervals = own === trigger ? [true] : surviving.get(own) ? [false, true] : [false];
+  const intervals = own === trigger ? [true] : surviving.total.get(own) ? [false, true] : [false];
   for (const fresh of intervals) {
     const n = limit && (fresh ? limit.count : limit.remaining);
     if (!otherwise && n === 0) continue;
     const start = otherwise ? n! : 0;
-    const latest = latestEnding(trigger, endings, surviving, own, fresh);
+    const { counts, restart } = surviving.interval(own, fresh);
+    const latest = latestEnding(trigger, endings, counts, own, restart);
     const end = Math.min(latest, firstEnding(shared, fresh));
     if (start > end || (once && start > 0)) continue;
     if (start < end) return "live";
@@ -308,7 +336,8 @@ function activeRoutes(
   const surviving = survivingRefills(bound, endings);
   return bound.flatMap((route) => {
     const status = lifetime(route, endings, surviving);
-    return status ? [{ route, last: status === "last" }] : [];
+    const refills = surviving.total.get(refillKey(route)) ?? 0;
+    return status ? [{ route, last: status === "last", refills }] : [];
   });
 }
 
@@ -368,7 +397,7 @@ function expand(connection: Connection, index: number, hops: Hop[], caps: Allowa
     const saved = counts?.filter((c) => c.path.join("/") === path.join("/"));
     const active = activeRoutes(paths.routes, ids, saved);
     const seen: Route[] = [];
-    for (const { route: r, last } of active) {
+    for (const { route: r, last, refills } of active) {
       const earlier = conflict(seen, r);
       if (earlier) clash ??= invalid(r.target.range, [earlier.target.range]);
       seen.push(r);
@@ -393,6 +422,7 @@ function expand(connection: Connection, index: number, hops: Hop[], caps: Allowa
           range: r.range,
           ...(sourceOfRefill ? { refill: sourceOfRefill } : {}),
           finalRefill: refill?.final ?? false,
+          ...(Number.isFinite(refills) ? { survivingRefills: refills } : {}),
           count: limit.count,
           remaining: limit.remaining,
           stops: Target.guards.ending(fallback.target) || question(fallback),

@@ -10,6 +10,7 @@ export interface Allowance {
   readonly source: string;
   readonly refill?: string;
   readonly finalRefill: boolean;
+  readonly survivingRefills?: number;
   readonly count: number;
   readonly remaining: number;
   readonly automatic: boolean;
@@ -32,22 +33,31 @@ function finiteAllowances(caps: readonly Allowance[], edges: readonly Hop[]) {
   const totals = new Map<Allowance, number>();
   const bounds = new Map<string, number>();
   for (;;) {
-    const before = totals.size;
+    let changed = false;
     for (const cap of caps) {
-      if (totals.has(cap)) continue;
-      const times = cap.refill === undefined ? 0 : cap.finalRefill ? 1 : bounds.get(cap.refill);
-      if (times === undefined) continue;
+      const times =
+        cap.refill === undefined
+          ? 0
+          : Math.min(
+              cap.survivingRefills ?? Infinity,
+              cap.finalRefill ? 1 : Infinity,
+              bounds.get(cap.refill) ?? Infinity,
+            );
+      if (times === Infinity) continue;
       const total = cap.remaining + times * cap.count;
+      const prior = totals.get(cap);
+      if (prior !== undefined && prior <= total) continue;
+      changed = true;
       totals.set(cap, total);
       // A second route out of this occurrence could keep the refiller alive.
       if (
         cap.stops &&
         !edges.some((e) => e.from === cap.source && e.allowance !== cap && !e.terminal)
       ) {
-        bounds.set(cap.source, total);
+        bounds.set(cap.source, Math.min(total, bounds.get(cap.source) ?? Infinity));
       }
     }
-    if (before === totals.size) return totals;
+    if (!changed) return totals;
   }
 }
 
