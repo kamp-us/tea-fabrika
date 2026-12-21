@@ -5,13 +5,14 @@ import { defaults, RemoteLedger } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
 import { type Journal, Process, type Program, type Supervisor } from "@kalfa/program";
 import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
-import { admissions } from "@kalfa/program/view";
 import { type Array, Context, Effect, Equal, Exit, Layer, Redacted, Schema, Scope } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { acquire, Computer, failed, OpenFailed, owner } from "./Computer.ts";
+import { controls } from "./Control.ts";
+import type { ControlAuthority } from "./ControlAdmission.ts";
 import { commands } from "./Send.ts";
-import { stamped, writer } from "./Writers.ts";
+import { stamped, rules } from "./Writers.ts";
 
 export { Computer, OpenFailed };
 
@@ -25,10 +26,12 @@ interface Installation<P extends Programs> {
   readonly computer: typeof Computer.Type;
   readonly programs: P;
   readonly senders: Array.NonEmptyReadonlyArray<Sender>;
+  readonly authority?: ControlAuthority;
   readonly versions?: ReadonlyMap<Program.Any, string>;
 }
 
 export interface Runner<P extends Programs> extends Omit<ReturnType<typeof commands>, "sendFrom"> {
+  readonly control: ReturnType<Effect.Success<ReturnType<typeof controls>>["forRunner"]>;
   readonly whereis: Process["Service"]["whereis"];
   readonly start: <A extends P[number]>(
     target: typeof Target.Type,
@@ -54,7 +57,8 @@ const install = Effect.fnUntraced(function* <P extends Programs>(options: Instal
   const programs: ReadonlyArray<P[number]> = options.programs.slice();
   const versions = new Map(options.versions);
   const db = yield* acquire(options.file);
-  const admitted = admissions(programs, { writer });
+  const bound = yield* controls(computer, senders, options.authority);
+  const admitted = rules(programs, bound.mayStop);
   const raw = yield* Layer.build(
     Sqlite.layer(Sqlite.fromNodeSqlite(db), defaults, admitted.list).pipe(
       Layer.provide(admitted.layer),
@@ -76,16 +80,13 @@ const install = Effect.fnUntraced(function* <P extends Programs>(options: Instal
     root,
     raw,
   );
-  const processes = yield* ProcessLedger.recover({
+  const processes = yield* ProcessLedger.recoverOn(runner, {
     sendFrom,
     programs,
     place: computer.place,
     versions,
     root,
-  }).pipe(
-    Effect.provideContext(Context.add(services, RemoteLedger, runner)),
-    Effect.mapError(failed("history")),
-  );
+  }).pipe(Effect.provideContext(services), Effect.mapError(failed("history")));
   const caller = { name: "root", pid: Process.Pid.make(SecureRandom.uuidV4Unsafe()) };
   const check = Effect.fnUntraced(function* (target: typeof Target.Type) {
     const { project, sender, senders: checked } = yield* (yield* Door).check(Object.freeze(target));
@@ -121,7 +122,16 @@ const install = Effect.fnUntraced(function* <P extends Programs>(options: Instal
       .start(spec, { id, root, caller })
       .pipe(Effect.catchDefect((cause) => Effect.fail(unavailable(cause))));
   });
-  return { start, send, submit, find, lookup, fabsh, whereis: processes.whereis };
+  return {
+    start,
+    send,
+    submit,
+    find,
+    lookup,
+    fabsh,
+    control: bound.forRunner(runner, root),
+    whereis: processes.whereis,
+  };
 });
 
 /** A failed open gives up all partial workers and the lock even if the caller keeps its scope. */

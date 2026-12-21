@@ -17,6 +17,7 @@ import type {
   Harness,
   HarnessFailed,
   NoSession,
+  NotOffered,
   RequestId,
   NoSuchRequest,
   Session,
@@ -36,10 +37,15 @@ const contract = (service: Agents["Service"]) => {
     readonly folder: string;
     readonly servers: ReadonlyArray<McpServer>;
     readonly permissions: Rule;
+    readonly model?: string;
+    readonly effort?: string;
   };
+  type Choice = { readonly typed: string | null; readonly resolved: string | null };
   type Count = { readonly input: number; readonly output: number; readonly cached: number | null };
   expectTypeOf<SessionId>().not.toMatchTypeOf<TurnId>();
   expectTypeOf<Session>().toEqualTypeOf<{
+    readonly model: Choice;
+    readonly effort: Choice;
     readonly usage: {
       readonly used: number;
       readonly size: number;
@@ -73,7 +79,18 @@ const contract = (service: Agents["Service"]) => {
     ) => Layer.Layer<Agents, never, ChildProcessSpawner.ChildProcessSpawner>
   >();
   expectTypeOf(service.open).toEqualTypeOf<
-    (value: Input) => Effect.Effect<Session, UnknownHarness | HarnessFailed>
+    (value: Input) => Effect.Effect<Session, UnknownHarness | NotOffered | HarnessFailed>
+  >();
+  expectTypeOf(service.set).toEqualTypeOf<
+    (
+      id: SessionId,
+      to: Pick<Input, "model" | "effort">,
+    ) => Effect.Effect<Session, NoSession | NotOffered | HarnessFailed>
+  >();
+  expectTypeOf<NotOffered["option"]>().toEqualTypeOf<"model" | "effort">();
+  expectTypeOf<NotOffered["_tag"]>().toEqualTypeOf<"NotOffered">();
+  expectTypeOf<HarnessFailed["operation"]>().toEqualTypeOf<
+    "start" | "initialize" | "open" | "prompt" | "set"
   >();
   expectTypeOf<SessionId>().not.toMatchTypeOf<RequestId>();
   expectTypeOf<TurnId>().not.toMatchTypeOf<RequestId>();

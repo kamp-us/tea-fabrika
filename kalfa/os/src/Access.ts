@@ -36,11 +36,15 @@ export const model = Model.make("os")
       writeRole: role,
       useRole: role,
       parent: Relation.one(["room"]),
+      stopGrant: Relation.many(["human", "agent"]),
+      killGrant: Relation.many(["human", "agent"]),
       viewer: Relation.many(["human"]),
       participant: Relation.many(["human"]),
     },
     permissions: {
       manage: (r) => r.union("owner", "installer"),
+      stop: (r) => r.intersection("use", "stopGrant"),
+      kill: (r) => r.intersection("use", "killGrant"),
       // A project default includes each member's agents. An explicit grant needs both
       // the agent and the human, through any combination of direct and role grants.
       read: (r) =>
@@ -97,6 +101,17 @@ export class MayUse extends Permission<MayUse>()("@kalfa/os/MayUse", {
   on: "room",
   permission: "use",
 }) {}
+class MayStop extends Permission<MayStop>()("@kalfa/os/MayStop", {
+  model,
+  on: "room",
+  permission: "stop",
+}) {}
+class MayKill extends Permission<MayKill>()("@kalfa/os/MayKill", {
+  model,
+  on: "room",
+  permission: "kill",
+}) {}
+const controls = { stop: MayStop, kill: MayKill };
 const checks = { read: MayRead, write: MayWrite, use: MayUse };
 export const permissions = Permissions.replay(model);
 export type Grants = typeof permissions.empty;
@@ -123,20 +138,13 @@ type Contextual = NonNullable<Parameters<typeof MayRead.checkIn>[3]>["contextual
 type Human = `human:${string}`;
 
 /** Context belongs to this walk only. No stored relation can change the link or claim membership. */
-export function allows(
-  view: Directory,
-  grants: Grants,
-  human: Human,
-  room: string,
-  action: Access,
-  agent?: `agent:${string}`,
-) {
+function contextOf(view: Directory, human: Human, room: string, agent?: `agent:${string}`) {
   const contextual: Contextual[] = [];
   if (agent) contextual.push({ object: human, relation: "agent", subject: agent });
   let id = room;
   while (true) {
     const node = view.rooms.get(id);
-    if (!node) return false;
+    if (!node) return;
     const object = `room:${id}` as const;
     if (node.parent === undefined || node.parent === "root") {
       contextual.push({ object, subject: human, relation: "viewer" });
@@ -146,6 +154,20 @@ export function allows(
     contextual.push({ object, relation: "parent", subject: `room:${node.parent}` });
     id = node.parent;
   }
+  return { contextual, effective: id };
+}
+
+export function allows(
+  view: Directory,
+  grants: Grants,
+  human: Human,
+  room: string,
+  action: Access,
+  agent?: `agent:${string}`,
+) {
+  const context = contextOf(view, human, room, agent);
+  if (!context) return false;
+  const { contextual } = context;
   return (
     checks[action].checkIn(grants, agent ?? human, `room:${room}`, { contextual })._tag ===
     "Success"
@@ -178,4 +200,56 @@ export function door(
         ? Result.void
         : Result.fail(new TreeRefused({ reason: "denied" })),
   };
+}
+
+type Rule = "allow" | "deny" | "neutral";
+
+/** Role and individual keys are Permissions subjects, including the type prefix. */
+export interface ControlRules {
+  readonly project?: Rule;
+  readonly everyone?: Rule;
+  readonly roles?: ReadonlyMap<string, Rule>;
+  readonly individuals?: ReadonlyMap<string, Rule>;
+}
+
+function selected(grants: Grants, subject: string, rules: ControlRules) {
+  const override = (allowed: boolean, rule?: Rule) =>
+    rule === undefined || rule === "neutral" ? allowed : rule === "allow";
+  let allowed = override(override(true, rules.project), rules.everyone);
+  const relation = subject.startsWith("agent:") ? "agentMember" : "member";
+  for (const [role, rule] of rules.roles ?? []) {
+    if (!grants.index.get(role)?.get(relation)?.has(subject)) continue;
+    allowed = override(allowed, rule);
+    if (rule === "allow") break;
+  }
+  return override(allowed, rules.individuals?.get(subject));
+}
+
+/** Each subject needs both its own action grant and ordinary use on this draft. */
+export function permits(
+  view: Directory,
+  grants: Grants,
+  readers: readonly Reader[],
+  room: string,
+  action: keyof typeof controls,
+  policy: (effective: string) => ControlRules,
+) {
+  const object = `room:${room}` as const;
+  const relation = action === "stop" ? "stopGrant" : "killGrant";
+  const check = (human: Human, agent?: `agent:${string}`) => {
+    const context = contextOf(view, human, room, agent);
+    if (!context) return false;
+    const { contextual, effective } = context;
+    const subject = agent ?? human;
+    if (selected(grants, subject, policy(effective)))
+      contextual.push({ object, relation, subject });
+    return controls[action].checkIn(grants, subject, object, { contextual })._tag === "Success";
+  };
+  return readers.every((reader) =>
+    Reader.match(reader, {
+      human: ({ id }) => check(`human:${id}`),
+      agent: ({ id, owner }) =>
+        check(`human:${owner}`) && check(`human:${owner}`, `agent:${encodeURIComponent(id)}`),
+    }),
+  );
 }

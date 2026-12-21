@@ -47,7 +47,7 @@ const RANK: Readonly<Record<Store.Place, number>> = { store: 0, runtime: 1, memo
 export const start = Effect.fnUntraced(function* (options: {
   readonly stores: ReadonlyArray<Store.Any>;
   readonly declared: ReadonlyArray<Declaration>;
-  readonly routes: SecretsSettings.Values["routes"];
+  readonly settings: SecretsSettings.Values;
 }) {
   const stores = new Map<string, Store.Any>();
 
@@ -71,11 +71,26 @@ export const start = Effect.fnUntraced(function* (options: {
     declarations.set(declaration.name, declaration);
   }
 
+  const { routes, privateRoutes = [] } = options.settings;
+  const own = new Set(privateRoutes.map((route) => route.name));
+  const personal = (store: string) => store === "file" || store === "keychain";
+  // Even an unused project route must not shadow or select a person's own store.
+  for (const { name: secret, store } of routes) {
+    if (own.has(secret))
+      return yield* new Errors.RouteRefused({ secret, store, reason: "duplicate" });
+    if (personal(store)) return yield* new Errors.RouteRefused({ secret, store, reason: "scope" });
+  }
+  for (const { name: secret, store, item } of privateRoutes) {
+    if (!personal(store)) return yield* new Errors.RouteRefused({ secret, store, reason: "scope" });
+    if (store === "file" && item !== secret)
+      return yield* new Errors.RouteRefused({ secret, store, reason: "item" });
+  }
+
   const routed = new Map<Declaration, Routed>();
 
   for (const declaration of declarations.values()) {
     const name = Name.SecretName.make(declaration.name);
-    const route = options.routes.find((each) => each.name === name);
+    const route = (own.has(name) ? privateRoutes : routes).find((each) => each.name === name);
 
     if (route === undefined) {
       return yield* new Errors.RouteMissing({ secret: name });

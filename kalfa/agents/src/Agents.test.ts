@@ -35,6 +35,8 @@ it.effect.prop(
         id: session.id,
         harness: input.harness,
         folder: input.folder,
+        model: { typed: null, resolved: null },
+        effort: { typed: null, resolved: null },
         usage: null,
         last: null,
       });

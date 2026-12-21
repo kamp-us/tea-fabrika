@@ -23,6 +23,10 @@ import {
 import { SecureRandom } from "effect/crypto";
 
 import {
+  applyUpdate,
+  startSession,
+  NotOffered,
+  type Selection,
   Ended,
   type Harness,
   HarnessFailed,
@@ -35,10 +39,10 @@ import {
   TurnId,
   TurnIdReused,
 } from "../values.ts";
+import * as Options from "./options.ts";
 import * as Permission from "./permissions.ts";
 
 const Initialized = Schema.Struct({ protocolVersion: Schema.Literal(PROTOCOL_VERSION) });
-const Opened = Schema.Struct({ sessionId: Schema.NonEmptyString });
 // Only these per-turn counts come from outside the stable protocol.
 const Reply = Schema.Struct({
   stopReason: StopReason,
@@ -134,6 +138,7 @@ const deliver = (reader: Reader, outcome: Outcome) => {
 export const connect = Effect.fnUntraced(function* (row: Harness, value: Open, id: SessionId) {
   const rule = value.permissions;
   const { input, output } = yield* row.start(value.folder);
+  let configure: ((params: SessionNotification) => void) | undefined;
   let receive: ((params: SessionNotification) => void) | undefined;
   let active:
     | {
@@ -156,7 +161,10 @@ export const connect = Effect.fnUntraced(function* (row: Harness, value: Open, i
               ? active.permissions.receive(params, signal)
               : Permission.cancelled,
           )
-          .onNotification(methods.client.session.update, ({ params }) => receive?.(params))
+          .onNotification(methods.client.session.update, ({ params }) => {
+            configure?.(params);
+            receive?.(params);
+          })
           .connect(ndJsonStream(output, input)),
       catch: () => new HarnessFailed({ operation: "start" }),
     }),
@@ -166,6 +174,7 @@ export const connect = Effect.fnUntraced(function* (row: Harness, value: Open, i
         active?.permissions.finish("close");
         active = undefined;
         receive = undefined;
+        configure = undefined;
         connection.close();
         for (const entry of turns.values()) {
           if ("outcome" in entry) continue;
@@ -181,12 +190,70 @@ export const connect = Effect.fnUntraced(function* (row: Harness, value: Open, i
   yield* request("initialize", Initialized, () =>
     agent.request(methods.agent.initialize, { protocolVersion: PROTOCOL_VERSION }),
   );
-  const { sessionId } = yield* request("open", Opened, () =>
+  const { sessionId, configOptions } = yield* request("open", Options.Opened, () =>
     agent.request(methods.agent.session.new, {
       cwd: value.folder,
       mcpServers: [...value.servers],
     }),
   );
+
+  let offers = Options.offers(configOptions ?? []);
+  let current = Options.resolve(
+    startSession({ id, harness: value.harness, folder: value.folder }),
+    offers,
+  );
+  const session = () => current;
+  const replace = (next: ReturnType<typeof Options.offers>) => {
+    offers = next;
+    current = Options.resolve(current, next);
+  };
+  // Observe fallbacks even between prompts and after the last reader leaves.
+  configure = ({ sessionId: remote, update }) => {
+    if (sessionId === remote && update.sessionUpdate === "config_option_update")
+      replace(Options.offers(update.configOptions));
+  };
+
+  // A caller can leave before its write settles. Keep the answer in wire order
+  // and wait for it before looking up the next choice or sending a prompt.
+  const writes = yield* Semaphore.make(1);
+  let change: Promise<Exit.Exit<void, HarnessFailed>> | undefined;
+  const settled = Effect.suspend(() => {
+    const reply = change;
+    return reply ? Effect.promise(() => reply) : Effect.void;
+  });
+  const choose = Effect.fnUntraced(function* (to: Selection) {
+    for (const option of ["model", "effort"] as const) {
+      const word = to[option];
+      if (word === undefined) continue;
+      const offered = offers[option];
+      if (!offered || !Options.includes(offered, word)) return yield* new NotOffered({ option });
+      const failure = () => Exit.fail(new HarnessFailed({ operation: "set" }));
+      if (closed) return yield* failure();
+      const reply = agent
+        .request(methods.agent.session.setConfigOption, {
+          sessionId,
+          configId: offered.id,
+          value: word,
+        })
+        .then((answer) => {
+          const decoded = Schema.decodeUnknownResult(Options.Changed)(answer);
+          if (closed || Result.isFailure(decoded)) return failure();
+          replace(Options.offers(decoded.success.configOptions));
+          current = { ...current, [option]: { ...current[option], typed: word } };
+          return Exit.void;
+        }, failure);
+      change = reply;
+      const outcome = yield* Effect.promise(() => reply);
+      yield* outcome;
+    }
+    return current;
+  });
+  yield* choose(value);
+  const set = Effect.fnUntraced(function* (to: Selection) {
+    yield* settled;
+    if (closed) return yield* new NoSession();
+    return yield* choose(to);
+  }, writes.withPermit);
 
   // ACP routes by session alone. A reader can leave while its request is still on the wire.
   const gate = yield* Semaphore.make(1);
@@ -222,44 +289,57 @@ export const connect = Effect.fnUntraced(function* (row: Harness, value: Open, i
     const permissions = yield* Permission.make(turn, rule, row.cancels, offer);
     const calls = tools();
     const span = yield* Effect.option(Effect.currentSpan);
-    if (closed || !entry.readers.size) return yield* Effect.interrupt;
-    receive = (params) => {
-      if (params.sessionId === sessionId) offer({ _tag: "update", turn, update: params.update });
-    };
-    active = {
-      turn,
-      sessionId,
-      permissions,
-      notify: () => {
-        if (Option.isSome(span)) span.value.attribute("kalfa.agents.cancel_requested", true);
-        return agent.notify(methods.agent.session.cancel, { sessionId });
-      },
-    };
-    // Keep the validated outcome even if every reader leaves before the SDK settles.
-    const settle = (outcome: Outcome) => {
-      active = undefined;
-      receive = undefined;
-      permissions.finish("ended");
-      Queue.endUnsafe(inbox);
-      return outcome;
-    };
-    const reply = agent
-      .request(methods.agent.session.prompt, {
-        sessionId,
-        prompt: [{ type: "text", text: entry.text }],
-      })
-      .then(
-        (value) =>
-          settle(
-            Result.match(Schema.decodeUnknownResult(Reply)(value), {
-              onSuccess: (response) => Exit.succeed(ended(turn, response)),
-              onFailure: () => Exit.fail(failed()),
-            }),
-          ),
-        () => settle(Exit.fail(failed())),
-      );
-    entry.reply = reply;
-    pending = reply;
+    const waitForReply = yield* writes.withPermit(
+      Effect.gen(function* () {
+        yield* settled;
+        if (closed || !entry.readers.size) return yield* Effect.interrupt;
+        if (Option.isSome(span)) {
+          if (current.model.resolved !== null)
+            span.value.attribute("gen_ai.request.model", current.model.resolved);
+          if (current.effort.resolved !== null)
+            span.value.attribute("kalfa.agents.effort", current.effort.resolved);
+        }
+        receive = (params) => {
+          if (params.sessionId === sessionId)
+            offer({ _tag: "update", turn, update: params.update });
+        };
+        active = {
+          turn,
+          sessionId,
+          permissions,
+          notify: () => {
+            if (Option.isSome(span)) span.value.attribute("kalfa.agents.cancel_requested", true);
+            return agent.notify(methods.agent.session.cancel, { sessionId });
+          },
+        };
+        // Keep the validated outcome even if every reader leaves before the SDK settles.
+        const settle = (outcome: Outcome) => {
+          active = undefined;
+          receive = undefined;
+          permissions.finish("ended");
+          Queue.endUnsafe(inbox);
+          return outcome;
+        };
+        const reply = agent
+          .request(methods.agent.session.prompt, {
+            sessionId,
+            prompt: [{ type: "text", text: entry.text }],
+          })
+          .then(
+            (value) =>
+              settle(
+                Result.match(Schema.decodeUnknownResult(Reply)(value), {
+                  onSuccess: (response) => Exit.succeed(ended(turn, response)),
+                  onFailure: () => Exit.fail(failed()),
+                }),
+              ),
+            () => settle(Exit.fail(failed())),
+          );
+        entry.reply = reply;
+        pending = reply;
+        return Effect.promise(() => reply);
+      }),
+    );
     yield* Stream.fromQueue(inbox).pipe(
       Stream.runForEach((item) =>
         Effect.map("update" in item ? calls.observe(item.update) : Effect.void, () =>
@@ -268,7 +348,7 @@ export const connect = Effect.fnUntraced(function* (row: Harness, value: Open, i
       ),
       Effect.ensuring(calls.finish),
     );
-    const outcome = yield* Effect.promise(() => reply);
+    const outcome = yield* waitForReply;
     const end = yield* outcome;
     const { tokens } = end.usage;
     yield* Effect.annotateCurrentSpan("gen_ai.response.finish_reasons", [end.reason]);
@@ -313,29 +393,24 @@ export const connect = Effect.fnUntraced(function* (row: Harness, value: Open, i
       return entry.producer ? Fiber.interrupt(entry.producer) : Effect.void;
     });
 
-  const start = Effect.fnUntraced(function* (
-    turn: TurnId,
-    entry: LiveTurn,
-    fold: (item: Update | Ended) => void,
-  ) {
+  const start = Effect.fnUntraced(function* (turn: TurnId, entry: LiveTurn) {
     yield* Effect.promise(() => pending);
     if (closed || !entry.readers.size) return;
     const outcome = yield* Effect.exit(
       run(turn, entry, (item) => {
         if (entry.abandoned) return;
-        if (!closed) fold(item);
+        // Config was already applied on receipt. The queue may hold an older list.
+        if (!closed && !("update" in item && item.update.sessionUpdate === "config_option_update"))
+          current = applyUpdate(current, item);
         for (const output of entry.readers) Queue.offerUnsafe(output, item);
       }),
     );
     if (entry.abandoned || closed) return;
-    if (Exit.isSuccess(outcome)) fold(outcome.value);
+    if (Exit.isSuccess(outcome)) current = applyUpdate(current, outcome.value);
     finish(turn, entry, outcome);
   }, gate.withPermit);
 
-  const send = (
-    { id: supplied, text }: { readonly id?: TurnId; readonly text: string },
-    fold: (item: Update | Ended) => void,
-  ) =>
+  const send = ({ id: supplied, text }: { readonly id?: TurnId; readonly text: string }) =>
     Stream.callback<Update | Ended, Failure>((reader) =>
       Effect.acquireRelease(
         Effect.gen(function* () {
@@ -357,7 +432,7 @@ export const connect = Effect.fnUntraced(function* (row: Harness, value: Open, i
             abandoned: false,
           };
           turns.set(turn, entry);
-          entry.producer = yield* Effect.forkIn(start(turn, entry, fold), producers, {
+          entry.producer = yield* Effect.forkIn(start(turn, entry), producers, {
             startImmediately: true,
           });
           return detach(turn, entry, reader);
@@ -365,5 +440,5 @@ export const connect = Effect.fnUntraced(function* (row: Harness, value: Open, i
         (release) => release,
       ),
     );
-  return { send, answer, cancel };
+  return { session, set, send, answer, cancel };
 });

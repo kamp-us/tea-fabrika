@@ -52,6 +52,10 @@ _Avoid_: vault, backend, provider
 The setting that points a secret name at its secret store and its item there. A route to a store that cannot do what the name needs is refused when the process starts, never at a fetch or a signing.
 _Avoid_: mapping, binding
 
+**Private route**:
+A route to a person's own secret store, set only in their own settings file.
+_Avoid_: local override, fallback
+
 **Item**:
 A secret store's own label for the thing a secret name points to, such as an environment variable's name.
 _Avoid_: address, path, ref

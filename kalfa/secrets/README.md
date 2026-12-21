@@ -2,16 +2,14 @@
 
 Secrets by name: a value few may read, known to everyone else only by its name. The package so far holds the words a secret store is
 built from, the laws every store passes, declaring, routing and fetching a secret, signing with a given signing key, generating and
-rotating a generated signing key, two stores: memory (`@kalfa/secrets/memory`) and a Cloudflare Worker's secrets
+rotating a generated signing key, three stores, owner-only files (`@kalfa/secrets/file`), memory (`@kalfa/secrets/memory`) and a Cloudflare Worker's secrets
 (`@kalfa/secrets/cloudflare`), and the slots that record each use on the ledger (`@kalfa/secrets/ledger`). The words are in
 [`GLOSSARY.md`](./GLOSSARY.md).
 
-It imports `@kalfa/config`, `@kalfa/diagnostics` and `@kalfa/ledger`, and no other package of this repository, no Node module and no
-telemetry. The core takes from the Ledger only its six error classes, by name
+It imports `@kalfa/config`, `@kalfa/diagnostics` and `@kalfa/ledger`, no other package of this repository, and no telemetry. Only the private file adapter edge uses Node. The core takes from the Ledger only its six error classes, by name
 ([decision 2775](../../.kalfa/decisions/2775-secrets-core-may-import-the-ledgers-error-classes.md), a law reads every import);
 `@kalfa/secrets/ledger` takes the Ledger's root, and the stores take nothing of it. Its laws also import `@kalfa/permissions`, as a
-dev dependency only. It never logs and never prints:
-a console line is a place a value could land. Effect's `effect/crypto` is reached in one file only, `src/Signer.ts`.
+dev dependency only. A failed cleanup can warn without including the path or value.
 
 ## Names
 
@@ -58,8 +56,7 @@ item = "turn-key"
   the first problem: `RouteMissing` for a name with no route, and `RouteRefused` for a route to a store no one listed (`store`), an
   item the store does not read (`item`), or a store without the port the secret needs (`port`, naming `holds`, `signs` or
   `generates`). Two stores with one
-  id, or two declarations of one name, are faults in code and die. A declaration listed twice is one. A route for a name nobody
-  declared is left alone.
+  id, or two declarations of one name, are faults in code and die. A declaration listed twice is one. The private route checks below apply even to undeclared names.
 - **A fetch** reads the routed item, records `Fetched` with the name, the store and the store's version, and only then gives the
   value, hidden, labeled with the name. A store that cannot answer, or a recorder that cannot write, is `SecretsUnavailable` with that
   failure as its reason (a ledger's failure is that reason as it is), a ledger that will not keep the record is `SecretsRefused`, and
@@ -67,7 +64,7 @@ item = "turn-key"
   the placeholder of its hidden cause (`<redacted>`, or `<redacted:label>` for a labeled one). It gives no value. An item with nothing in it is `SecretMissing`, never an empty value. Nothing is kept
   between fetches. A store that throws instead of failing is a defect of the fetch, and it is re-raised as a `StoreFailed` that holds the thrown error as a hidden cause, so the text it quotes shows nowhere. A fetch is one span, `secrets.fetch`, with `kalfa.secrets.name`, `kalfa.secrets.store` and, on success,
   `kalfa.secrets.version`.
-- **`secrets.routes`** is the one setting: a table from each secret name to its store and item, so a name has at most one
+- **`secrets.routes`** is a table from each secret name to its store and item, so a name has at most one
   route. The app reads it as a list of routes, a name that is an array index (such as `7`, not `07`) first. Its JSON Schema is exact, so the editor
   takes what the start takes.
 
@@ -194,8 +191,7 @@ rendering of it, `JSON.stringify` and `util.inspect` included, shows only its al
 
 ### Effect's crypto
 
-`effect/crypto` is unstable. This package reaches it in `src/Signer.ts` only, so a change of Effect shows in one file. No lint rule holds
-that line now, so review does:
+`effect/crypto` is unstable. The signer and file adapter use it for key material and public fingerprints.
 `Signature.all` holds our algorithms as plain data, and a pinned law checks each name against Effect's value of that name. A bump of
 Effect that moves a name, a format or a signature fails that law and the vector laws, which sign a known payload with a known key and
 compare the signature byte for byte.
@@ -302,6 +298,63 @@ so only its public key ever becomes bytes. An RSA key is 3072 bits with exponent
 `Contents | Signer`. The mark goes with the key: a key put by hand over a made one has none. It never answers `Cannot`: it has no login,
 and it makes keys of both algorithms. `SecretsMemory.recorder` is a recorder that keeps every fact in order, and
 `Recorded` reads them.
+
+## The file store
+
+Choose `file` in your own configuration file. The item must match the secret name exactly. Use the same
+`SecretsSettings.all` values for the two layers, with the absolute user configuration home the app resolved
+from its home override or its dot folder under `HOME`.
+
+```toml
+[secrets.private-routes."identity/client"]
+store = "file"
+item = "identity/client"
+
+[secrets.file]
+dir = "keys"
+```
+
+```ts
+import { SecretName, Secrets } from "@kalfa/secrets";
+import * as SecretsFile from "@kalfa/secrets/file";
+import { Layer } from "effect";
+
+const live = Secrets.layer({
+  stores: [SecretsFile.store],
+  declared: [ClientKey],
+  settings: values,
+}).pipe(Layer.provide(SecretsFile.layer({ home, settings: values })));
+
+// A person can use this file name to install a given key or a secret.
+const leaf = yield * SecretsFile.filename(SecretName.make("identity/client"));
+```
+
+Supply the recorder, the public key slot and the signer as usual. A key must allow the `memory` place.
+The store works alone. There is no automatic switch to another store. The two settings above accept only the
+user file. Project files, flags and environment variables cannot set them. The start refuses a name in both
+route tables, a personal store (`file`, or the reserved `keychain`) in `secrets.routes`, or any other store in
+`secrets.private-routes`.
+
+The folder defaults to `keys` under the configuration home. An absolute path can point elsewhere. Relative
+paths must stay under that home. Provide the parent directories first. Generate creates the last folder if needed.
+The file name is the lowercase SHA-256 hex of the UTF-8 public name followed by `.key`. A file holds the exact
+UTF-8 value, including whitespace, or a supported PEM signing key. Empty means absent. Replace a value by renaming
+a fresh private file over it. Its version uses the opened file's device, inode and change and modification times.
+Use a local filesystem with stable file IDs, precise timestamps, exclusive creation, hard links and atomic rename.
+
+Use mode `700` on the folder and `600` on its files. Own both. Keep links out of the path and protect the
+parents against replacement by other users. On macOS remove extra access grants, including inherited grants.
+Windows requires a protected access list with your user as owner and only your user granted access.
+The store checks metadata through the system's ACL listing on macOS and Windows PowerShell on Windows.
+It refuses an object whose protection it cannot confirm. The repair hint is on the `StoreFailed` reason.
+
+Generate writes a marked key in a private sibling, syncs and closes it, then links it into place without
+replacing an existing file. The prefix `kalfa-key-` is reserved for these records. Only marked keys can rotate.
+Rotation and replacement of an empty file reserve a `.lock` sibling, recheck the original and rename the new file
+over it. The lock coordinates store writers. Avoid hand edits while they work. Someone running as you can change
+the files. After an abrupt stop, check which version is current before retrying. Once all writers are stopped,
+remove only leftover `.lock` and `.tmp` siblings. A leftover link to the new file prevents reads until removed.
+The file sync does not guarantee the directory change survives a power loss.
 
 ## The Cloudflare store
 
