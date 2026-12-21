@@ -48,7 +48,7 @@ const unavailable = (cause: unknown) =>
   new BranchRefused({ reason: "unavailable", cause: Redacted.make(cause) });
 const stream = "os/branch-writes";
 
-interface Binding {
+export interface Binding {
   readonly project: ProjectId;
   readonly computer: typeof Process.Place.Type;
   readonly room: string;
@@ -113,7 +113,7 @@ const refuse = (
   error: BranchRefused | Errors.HostUnreadable = denied(),
 ): Decision => ({ outcome, proof: Result.fail(error) });
 
-function permission(
+export function permission(
   tx: Transaction,
   b: Binding,
   repository: RepositoryPath.RepositoryPath,
