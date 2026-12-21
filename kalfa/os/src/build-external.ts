@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readFileSync, realpathSync } from "node:fs";
+import { readFileSync, realpathSync, statSync } from "node:fs";
 import { findPackageJSON } from "node:module";
 import { dirname, join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -46,10 +46,24 @@ export function externalInputs(root: string, files: readonly string[]): Proof {
   return proof;
 }
 
-export function matches(root: string, proof: Proof, entry = join(root, "index.js")) {
-  const packages = new Set([root]);
+// Node may have loaded an earlier revision before the OS was imported. Restoring
+// the bytes (and mtime) cannot evict it. A change within this process is grounds
+// for refusal only. Neither timestamps nor paths participate in a program version.
+export function unchanged(file: string) {
+  const changed = statSync(file, { bigint: true }).ctimeNs;
+  const precision = changed % 1_000_000_000n === 0n ? 1000 : 1;
+  return Number(changed) / 1_000_000 < Math.floor(performance.timeOrigin / precision) * precision;
+}
+
+export function matches(
+  root: string,
+  proof: Proof,
+  entry = join(root, "index.js"),
+  mode: "content" | "loaded" = "content",
+) {
+  const packages = new Map([[root, [entry]]]);
   const checked = new Map<string, string>();
-  for (const dir of packages) {
+  for (const [dir, origins] of packages) {
     const data = info(dir);
     for (const name of Object.keys({
       ...data.dependencies,
@@ -57,16 +71,21 @@ export function matches(root: string, proof: Proof, entry = join(root, "index.js
       ...data.optionalDependencies,
     })) {
       if (!Object.hasOwn(proof, name)) continue;
-      const target = dirname(
-        realpathSync(findPackageJSON(name, dir === root ? entry : join(dir, "package.json"))!),
-      );
-      const previous = checked.get(name);
-      if (previous === target) continue;
-      if (previous) return false;
-      const expected = proof[name]!;
-      if (hash(target, expected.files) !== expected.hash) return false;
-      checked.set(name, target);
-      packages.add(target);
+      for (const origin of origins) {
+        const target = dirname(realpathSync(findPackageJSON(name, origin)!));
+        const previous = checked.get(name);
+        if (previous === target) continue;
+        if (previous) return false;
+        const expected = proof[name]!;
+        if (hash(target, expected.files) !== expected.hash) return false;
+        const paths = expected.files.map((file) => join(target, file));
+        if (mode === "loaded" && ![join(target, "package.json"), ...paths].every(unchanged))
+          return false;
+        checked.set(name, target);
+        // A source subdirectory can have its own node_modules. Resolve beside each
+        // importer, including when the enclosing package is itself a symlink.
+        packages.set(target, [...new Map(paths.map((path) => [dirname(path), path])).values()]);
+      }
     }
   }
   return checked.size === Object.keys(proof).length;

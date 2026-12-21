@@ -26,7 +26,6 @@ import { projectService } from "./ProjectTLS.ts";
 import { shared } from "./RoomFlow.ts";
 import { routing } from "./Routing.ts";
 import type { Binding, Call } from "./RoutingLedger.ts";
-import { declaration as roomHost, implementation as commands } from "./RunnerBuild.ts";
 import { scriptStart } from "./Script.ts";
 import { ScriptHost } from "./Send.ts";
 import { stamped, rules } from "./Writers.ts";
@@ -35,6 +34,9 @@ export { Computer, OpenFailed };
 export { Owner } from "./RoutingLedger.ts";
 export { prepare } from "./Personal.ts";
 export { connectProject, confirmTrust } from "./ProjectConnection.ts";
+
+const { roomHost, commands } = command;
+const installedCommand = command.install.pipe(Effect.mapError(failed("program")));
 
 type Programs = readonly Program.Any[];
 type Required<P extends Programs> = Exclude<
@@ -107,7 +109,7 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
   )(options.senders).pipe(Effect.mapError(failed("computer")));
   const programs: ReadonlyArray<P[number]> = options.programs.slice();
   const versions = new Map(options.versions);
-  const binding = yield* command.pipe(Effect.mapError(failed("program")));
+  const binding = yield* installedCommand;
   const db = yield* acquire(options.file);
   const bound = yield* controls(computer, senders, options.authority);
   const admitted = rules([...programs, (options.flow ?? shared).program], bound.mayStop, (start) =>

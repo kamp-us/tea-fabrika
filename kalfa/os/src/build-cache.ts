@@ -67,6 +67,7 @@ export function reader(source: Source) {
         const proof = source.snapshot(built.files);
         if ((hit ? proof : source.snapshot(undefined, built.files)) !== initial)
           throw new Error("The loaded host changed");
+        source.observed?.(built.files);
         return proof;
       },
       catch: invalid,
@@ -76,7 +77,6 @@ export function reader(source: Source) {
       // A read-only checkout still has the checked result in memory.
       Result.try(() => source.save(JSON.stringify({ ...data, checksum: checksum(data) })));
     }
-    source.observed?.(built.files);
     return Object.freeze(built.versions);
   });
   return Effect.runSync(Effect.cached(read));

@@ -55,15 +55,18 @@ for (const output of outputFiles) {
   deepStrictEqual(new Uint8Array(readFileSync(output.path)), output.contents);
 }
 chmodSync(join(dist, "bin.js"), 0o755);
+// Load the actual consumers too. Their bindings have distinct operations.
+for (const name of ["index", "node", "startup"])
+  await import(pathToFileURL(join(dist, name + ".js")).href);
 const packed: typeof import("./Bindings.ts") = await import(
   pathToFileURL(join(dist, "Bindings.js")).href
 );
 equal((await Effect.runPromise(packed.interpreter)).version, versions.interpreter);
-deepStrictEqual(await Effect.runPromise(packed.command), {
+deepStrictEqual(await Effect.runPromise(packed.command.install), {
   registration: "/bin/runner",
   version: versions.runner,
 });
-deepStrictEqual(await Effect.runPromise(packed.project), {
+deepStrictEqual(await Effect.runPromise(packed.project.open), {
   registration: "/bin/runner",
   version: versions.startup,
 });

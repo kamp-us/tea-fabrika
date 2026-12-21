@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { Effect } from "effect";
 
 import { reader } from "./build-cache.ts";
+import { unchanged } from "./build-external.ts";
 import { snapshot } from "./build-snapshot.ts";
 import { failure } from "./BuildError.ts";
 
@@ -13,7 +14,10 @@ const file = join(directory, "installed.json");
 
 export const inventory: string[] = [];
 export const installed = reader({
-  observed: (files) => inventory.push(...files),
+  observed: (files) => {
+    if (!files.every(unchanged)) throw new Error("Source changed during the host process");
+    inventory.push(...files);
+  },
   load: () => readFileSync(file, "utf8"),
   save: (text) => {
     mkdirSync(directory, { recursive: true });

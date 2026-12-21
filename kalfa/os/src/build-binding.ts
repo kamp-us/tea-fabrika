@@ -19,7 +19,7 @@ export async function binding(mode: "mini" | "package") {
      import {matches} from "./build-external.ts";
      import {failure} from "./BuildError.ts";
      const checked=Effect.try({
-       try:()=>matches(join(import.meta.dirname,"../.."),${JSON.stringify(externalInputs(dirname(import.meta.dirname), inventory))},import.meta.filename),
+       try:()=>matches(join(import.meta.dirname,"../.."),${JSON.stringify(externalInputs(dirname(import.meta.dirname), inventory))},import.meta.filename,"loaded"),
        catch:cause=>failure("input",cause)
      });
      export const installed=Effect.runSync(Effect.cached(Effect.flatMap(checked,ok=>ok?${value}:Effect.fail(failure("input",new Error("Changed installed dependencies"))))));`;
