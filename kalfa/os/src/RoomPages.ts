@@ -68,19 +68,18 @@ export function roomPage(
   const privateRows: PostRow[] = [];
   if (through === head) {
     for (const { request: r, decision } of items.values()) {
-      if (
-        r.room === read.room &&
-        decision &&
-        !("entry" in decision) &&
-        Equal.equals(read.readers, readersOf(r.senders))
-      )
-        privateRows.push({
-          ...decision,
-          room: r.room,
-          author: r.senders[0],
-          send: r.send,
-          sentAt: r.sentAt,
-        });
+      if (r.room !== read.room || (decision && "entry" in decision)) continue;
+      if (!Equal.equals(read.readers, readersOf(r.senders))) continue;
+      // An undecided preparation belongs to the original sender on this computer.
+      if (!decision && (!Equal.equals(r.origin, origin) || !Equal.equals(r.senders, senders)))
+        continue;
+      privateRows.push({
+        ...(decision ?? { _tag: "pending" as const }),
+        room: r.room,
+        author: r.senders[0],
+        send: r.send,
+        sentAt: r.sentAt,
+      });
     }
   }
   return Result.succeed<Page>({
@@ -152,6 +151,9 @@ export function roomClient<R>(
         return yield* unavailable();
       rows.push(row);
     }
+    // A posted attempt may be on any earlier page, even before this pull.
+    // Show pending only while both the project and this computer are undecided.
+    const local = privateRows.some(PostRow.guards.pending) ? yield* load : undefined;
     for (const row of privateRows) {
       if (
         row.room !== read.room ||
@@ -160,25 +162,20 @@ export function roomClient<R>(
         row.words !== undefined
       )
         return yield* unavailable();
-      rows.push(row);
-    }
-    if (through === head) {
-      const known = new Set<string>(rows.map((row) => keyOf(row.send)));
-      for (const [id, { request: r, decision }] of yield* load)
+      if (PostRow.guards.pending(row)) {
+        const item = local?.get(keyOf(row.send));
+        if (!item || item.decision) continue;
+        const r = item.request;
         if (
-          !decision &&
-          r.room === read.room &&
-          r.send.issuer === issuer &&
-          Equal.equals(r.senders, senders) &&
-          !known.has(id)
+          r.room !== read.room ||
+          r.send.issuer !== issuer ||
+          !Equal.equals(r.senders, senders) ||
+          !Equal.equals(row.author, r.senders[0]) ||
+          row.sentAt !== r.sentAt
         )
-          rows.push({
-            _tag: "pending",
-            room: r.room,
-            author: r.senders[0],
-            send: r.send,
-            sentAt: r.sentAt,
-          });
+          return yield* unavailable();
+      }
+      rows.push(row);
     }
     const now = yield* membership(read);
     if (!follows(request, now.state) || now.head < head) return yield* failure("denied");
