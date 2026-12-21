@@ -1,31 +1,24 @@
 // R2, C2, C3, G3, F4 and D1: a permission class, its check and its guard, over generated models, relationships and checks. They run in memory on every pull
-// request: the only store is the memory store, and the stand-ins are plain values. A draw's model, seed and checks are plain data (`Permissions.test-support.ts`),
+// request: the only store is the memory store, and the stand-ins are plain values. A draw's model, seed and checks are plain data (`Check.test-support.ts`),
 // and every check is read against `oracle`, a second walk that shares no code with the package.
 import { expect, it } from "@effect/vitest";
 import { Array as Arr, Effect, Exit } from "effect";
 
-import { Model, Relation } from "./index.ts";
+import { CHECK_IDS, checkCase, checkTextures } from "./Check.test-support.ts";
 import {
-  badReferences,
-  CHECK_IDS,
-  checkCase,
-  checkTextures,
-  classFor,
-  classWith,
   defectMessage,
   denial,
-  failingStore,
   failureFrom,
   failures,
-  goodReference,
-  memory,
   MESSAGES,
-  oracle,
-  REFERENCE_IDS,
   refusal,
-  SEED,
   someFailure,
-} from "./Permissions.test-support.ts";
+} from "./Errors.test-support.ts";
+import { SEED } from "./Generators.test-support.ts";
+import { Model, Relation } from "./index.ts";
+import { classFor, classWith, oracle } from "./Permission.test-support.ts";
+import { badReferences, goodReference, REFERENCE_IDS } from "./Reference.test-support.ts";
+import { failingStore, memory } from "./Store.test-support.ts";
 
 const check = (runs: number) => ({ arbitrary: { runs, seed: SEED } });
 

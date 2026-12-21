@@ -355,7 +355,7 @@ it.effect.prop(
 // I13. Plant: make the input the inbox reader alone, and the Exit and Down lines are red; end the input only when the inbox ends, and the
 // child never stops.
 it.effect(
-  "I13 scenario: Exit, Down and the gentle stop still work on the ledger: a trapping child reads an Exit message, a watcher reads a Down message, and `terminateChild` ends the input after the step in flight with inbox entries unread",
+  "I13 scenario: Exit, Down and the gentle stop still work on the ledger: a trapping child reads one Exit for a signal and another for termination, a watcher reads a Down message, and `terminateChild` ends the input after the step in flight with inbox entries unread",
   () =>
     Effect.gen(function* () {
       // scenario: three fixed programs, one place.
@@ -376,6 +376,11 @@ it.effect(
         "the trapper read its Exit",
         5_000,
       );
+      yield* w.run(w.process.terminateChild(nameOf("trap:0"), { id: "end-trap" }));
+
+      const shutdown = Process.Exit.make({ reason: { _tag: "shutdown" } });
+
+      expect(notesOf(w.lab.bench, "trap/exits")).toStrictEqual([shutdown, shutdown]);
 
       yield* w.run(
         w.process.startChild(

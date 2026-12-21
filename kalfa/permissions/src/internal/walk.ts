@@ -14,7 +14,7 @@ import * as Reference from "../Reference.ts";
 import { type Declared, Rule } from "./declare.ts";
 
 /** One relationship, as text. */
-interface Fact {
+export interface Fact {
   readonly subject: string;
   readonly relation: string;
   readonly object: string;
@@ -33,6 +33,37 @@ const checkHolder = (
   }
 };
 
+/** Seeds, contextual relationships and changes accept the same references, relations and subject types. */
+export const validate = (
+  model: string,
+  declared: Declared,
+  fact: Fact,
+  types = [...declared.keys()],
+  source = "memory store",
+) => {
+  for (const text of [fact.subject, fact.object]) {
+    if (!Reference.isReference(text, types)) {
+      throw new Error(`${source}: ${Reference.refusal(model, text)}`);
+    }
+  }
+
+  const type = Reference.typeOf(fact.object);
+  const subjectType = Reference.typeOf(fact.subject);
+  const relation = declared.get(type)?.relations.get(fact.relation);
+
+  if (relation === undefined) {
+    throw new Error(`${source}: ${type} has no relation ${fact.relation}`);
+  }
+
+  if (!relation.subjects.includes(subjectType)) {
+    throw new Error(
+      `${source}: ${fact.relation} of ${type} takes no subject of type ${subjectType}`,
+    );
+  }
+
+  return relation;
+};
+
 type Index = ReadonlyMap<string, ReadonlyMap<string, ReadonlySet<string>>>;
 
 /** Relationships of a model, indexed for the walk. Only this package makes one. */
@@ -41,6 +72,27 @@ export class Relationships {
 
   private constructor(index: Index) {
     this.index = index;
+  }
+
+  /** Replace just the path to this fact. Earlier reads stay unchanged. */
+  static apply(
+    current: Relationships,
+    { object, relation, subject }: Fact,
+    operation: "replace" | "add" | "remove",
+  ): Relationships {
+    const held = new Map(current.index.get(object));
+    const subjects = new Set(operation === "replace" ? [] : held.get(relation));
+    if (operation === "remove") {
+      if (!subjects.delete(subject)) return current;
+    } else {
+      subjects.add(subject);
+    }
+    if (subjects.size === 0) held.delete(relation);
+    else held.set(relation, subjects);
+    const index = new Map(current.index);
+    if (held.size === 0) index.delete(object);
+    else index.set(object, held);
+    return new Relationships(index);
   }
 
   /** Checks each fact against the model and indexes them. Throws, naming the model or the fact, on the first fact that is refused. */
@@ -54,23 +106,13 @@ export class Relationships {
     const index = new Map<string, Map<string, Set<string>>>();
 
     for (const { subject, relation: name, object } of facts) {
-      for (const text of [subject, object]) {
-        if (!Reference.isReference(text, types)) {
-          throw new Error(`${source}: ${Reference.refusal(model, text)}`);
-        }
-      }
-
-      const type = Reference.typeOf(object);
-      const subjectType = Reference.typeOf(subject);
-      const relation = declared.get(type)?.relations.get(name);
-
-      if (relation === undefined) {
-        throw new Error(`${source}: ${type} has no relation ${name}`);
-      }
-
-      if (!relation.subjects.includes(subjectType)) {
-        throw new Error(`${source}: ${name} of ${type} takes no subject of type ${subjectType}`);
-      }
+      const relation = validate(
+        model,
+        declared,
+        { subject, relation: name, object },
+        types,
+        source,
+      );
 
       const held = index.get(object) ?? new Map<string, Set<string>>();
       const subjects = held.get(name) ?? new Set<string>();

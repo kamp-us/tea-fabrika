@@ -98,7 +98,12 @@ It answers once the child is ready, a `Process.StartAnswer`:
 
 ## `terminateChild`
 
-- Ends the caller's own child: its input ends, so the step in flight finishes, and after its shutdown time it is killed.
+- Ends the caller's own child. For a live child that traps exits, it queues one `Process.Exit` with reason
+  `{ _tag: "shutdown" }` behind earlier mailbox messages. The message carries the calling parent's current pid.
+  A call from the app leaves out the `pid` field.
+- It then closes input and starts the shutdown time. A repeated call adds no message, even with another id.
+  The step in flight, queued work and cleanup share that time. A supervised step that dies can run again from
+  its journal. When time runs out, the child is killed, even if cleanup has yet to start.
 - It answers once the child has ended.
 - A name the caller did not start, or one nothing runs under, fails `Process.NotChild { process }`.
 - A parent is known by its process name, so a parent that restarted still owns its children, and a child is not ended

@@ -1,21 +1,13 @@
 import { expect, it } from "@effect/vitest";
+import { Recorder } from "@kalfa/quality/vitest";
 import { Effect, Exit } from "effect";
 
+import { defectMessage, denial, failures, unavailability } from "./Errors.test-support.ts";
 import { Model, Relation, RelationshipStore } from "./index.ts";
-import {
-  classFor,
-  defectMessage,
-  denial,
-  endedAs,
-  type Fact,
-  failingStore,
-  failures,
-  memory,
-  parentId,
-  traced,
-  unavailability,
-} from "./Permissions.test-support.ts";
+import { classFor } from "./Permission.test-support.ts";
 import { check, fact, graphs } from "./Rules.test-support.ts";
+import { endedAs, parentId, traced } from "./Spans.test-support.ts";
+import { type Fact, failingStore, memory } from "./Store.test-support.ts";
 
 const projects = Model.make("projects")
   .type("agent", {})
@@ -215,19 +207,13 @@ it.effect.prop(
   check,
 );
 
-const counted = (store: RelationshipStore["Service"]) => {
-  let reads = 0;
-  return {
-    reads: () => reads,
-    supply: Effect.provideService(RelationshipStore, {
-      ...store,
-      read: Effect.suspend(() => {
-        reads++;
-        return store.read;
-      }),
-    }),
-  };
-};
+const withReads = <A>(
+  store: RelationshipStore["Service"],
+  program: Effect.Effect<A, never, RelationshipStore>,
+) =>
+  Effect.all([program, Recorder.calls(RelationshipStore, "read")]).pipe(
+    Effect.provide(Recorder.layer(RelationshipStore, store)),
+  );
 
 it.effect.prop(
   "X5 every contextual fact must be valid before either call reads the store",
@@ -252,7 +238,6 @@ it.effect.prop(
         "admin of project takes no subject of type agent",
       ]);
       const store = yield* RelationshipStore.pipe(Effect.provide(memory(projects, [owner])));
-      const { supply, reads } = counted(store);
       let steps = 0;
       const fields = { object: 0, subject: 0, relation: 0 };
       const snapshot = {
@@ -280,9 +265,9 @@ it.effect.prop(
           transfer.check(subject, object, options),
           step.pipe(transfer.guard(subject, object, options)),
         ]) {
-          const exit = yield* call.pipe(supply, Effect.exit);
+          const [exit, reads] = yield* withReads(store, Effect.exit(call));
           expect(defectMessage(exit)).toBe(`contextual: ${message}`);
-          expect(reads()).toBe(0);
+          expect(reads).toHaveLength(0);
           expect(steps).toBe(0);
         }
       }
@@ -327,9 +312,8 @@ it.effect.prop(
           transfer.check(subject, object, { contextual }),
           transfer.pipe(transfer.guard(subject, object, { contextual })),
         ]) {
-          const { supply, reads } = counted(store);
-          const exit = yield* call.pipe(supply, Effect.exit);
-          expect(reads()).toBe(count);
+          const [exit, reads] = yield* withReads(store, Effect.exit(call));
+          expect(reads).toHaveLength(count);
           if (allowed) expect(Exit.isSuccess(exit)).toBe(true);
           else expect(defectMessage(exit)).toBe(message);
           expect((yield* store.read).index).toEqual(snapshot);
@@ -363,14 +347,16 @@ it.effect.prop(
           typeof outcome === "string" ? memory(projects, []) : failingStore(outcome.failure);
         const store = yield* RelationshipStore.pipe(Effect.provide(layer));
         for (const call of ["check", "guard"]) {
-          const { supply, reads } = counted(store);
           const step = freeze.pipe(Effect.withSpan("step"));
           const program =
             call === "check"
               ? freeze.check(subject, object, options)
               : step.pipe(freeze.guard(subject, object, options));
-          const { exit, spans } = yield* traced(program.pipe(supply, Effect.withSpan("outer")));
-          expect(reads()).toBe(1);
+          const [{ exit, spans }, reads] = yield* withReads(
+            store,
+            traced(program.pipe(Effect.withSpan("outer"))),
+          );
+          expect(reads).toHaveLength(1);
           const runs = pass && call === "guard";
           expect(spans.map((span) => span.name)).toEqual([
             "outer",

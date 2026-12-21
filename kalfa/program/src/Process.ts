@@ -155,7 +155,10 @@ export class Process extends Context.Service<
       child: ChildSpec<P>,
       options: CallOptions,
     ) => Effect.Effect<StartAnswer, never, RequirementsOf<P> | Journal>;
-    /** Ends the caller's child: its input ends, then after its shutdown time it is killed. Answers once it has ended. */
+    /**
+     * Queues one shutdown Exit for a live child that traps exits, then closes the child's input in all cases.
+     * Kills the child if its shutdown time runs out. Answers once it has ended.
+     */
     readonly terminateChild: (name: Name, options: CallOptions) => Effect.Effect<void, NotChild>;
     /** The live pid, place and program of a name, or none. */
     readonly whereis: (name: Name) => Effect.Effect<Option.Option<Where>>;

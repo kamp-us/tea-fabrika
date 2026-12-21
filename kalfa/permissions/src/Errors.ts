@@ -1,5 +1,5 @@
 /**
- * What a check answers with when it does not give a proof: a denial, and a store that could not be read.
+ * The errors a check or change may return.
  *
  * **Details**
  *
@@ -7,7 +7,7 @@
  * is also its `cause`, so a caller catches it with `Effect.catchReason("PermissionsUnavailable", "BadRow", ...)` and tells the one a retry cannot help
  * from the two it can.
  */
-import { Failure } from "@kalfa/ledger";
+import { AdmissionRefused, Failure, IdReused, TooBig } from "@kalfa/ledger";
 import { Schema } from "effect";
 
 /**
@@ -42,4 +42,18 @@ export class PermissionsUnavailable extends Schema.TaggedError<
   override get message(): string {
     return `permissions could not be read: ${this.reason._tag}`;
   }
+}
+
+/** A first holder cannot be set on this occupied relation. @category errors */
+export class NotFirst extends Schema.TaggedError<NotFirst, { readonly brand: unique symbol }>()(
+  "NotFirst",
+  { object: Schema.String, relation: Schema.String },
+) {}
+
+/** The store refused the change for a reason outside the permission check. @category errors */
+export class PermissionsRefused extends Schema.TaggedError<
+  PermissionsRefused,
+  { readonly brand: unique symbol }
+>()("PermissionsRefused", { reason: Schema.Union([AdmissionRefused, TooBig, IdReused]) }) {
+  override readonly cause = this.reason;
 }
