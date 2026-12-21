@@ -367,3 +367,96 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   depth,
 );
+
+it.effect.prop(
+  "F3 a final refusal survives removal and login",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const { save, f, run, files, open } = yield* personalHost(draw);
+      const current = yield* save(create(bin(f.name), ""));
+      const req = create(bin(f.name), draw.text);
+      expect((yield* Effect.flip(save(req))).reason).toBe("conflict");
+      yield* run(files.remove(delivery("remove"), current));
+      const reopened = yield* open();
+      expect(yield* Effect.result(run(reopened.files.save(req)))).toMatchObject({
+        _tag: "Failure",
+        failure: { reason: "conflict" },
+      });
+      expect(yield* run(files.read(req.at))).toBeUndefined();
+      yield* save(create(req.at, req.text));
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "F5 a missing program installed during a check makes the error stale",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, save, run, open } = yield* personalHost(draw);
+      const current = yield* save(
+        create(bin(f.name), "from /bin use added" + draw.word + "\nadded" + draw.word),
+      );
+      const ready = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      let blocked = true;
+      const slow = yield* open({
+        tree: {
+          ...f.tree,
+          open: (path) =>
+            Effect.gen(function* () {
+              const listing = yield* f.tree.open(path);
+              if (path === "/bin" && blocked) {
+                blocked = false;
+                yield* Deferred.succeed(ready, undefined);
+                yield* Deferred.await(release);
+              }
+              return listing;
+            }),
+        },
+      });
+      const old = yield* Effect.forkChild(run(slow.files.diagnostics(current)));
+      yield* Deferred.await(ready);
+      yield* f.installEntry("/bin", "bin", "added" + draw.word);
+      yield* Deferred.succeed(release, undefined);
+      const result = yield* Fiber.join(old);
+      expect(yield* run(slow.files.diagnostics(current))).toEqual({ _tag: "clean" });
+      expect(result).toEqual({ _tag: "stale" });
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "F3 final access denials remain refused after access returns",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const { session, files, run, save } = yield* personalHost(draw);
+      for (const denied of ["read", "write"]) {
+        const req = create(bin(denied), draw.text);
+        const limited = SendDoor.of((tx) =>
+          Result.map(session.door(tx), (verified) => ({
+            ...verified,
+            gate: {
+              check: (room, action) =>
+                action === denied
+                  ? Result.fail(new TreeRefused({ reason: "denied" }))
+                  : verified.gate.check(room, action),
+            },
+          })),
+        );
+        expect((yield* Effect.flip(run(files.save(req), limited))).reason).toBe("denied");
+        expect(yield* Effect.result(save(req))).toMatchObject({
+          _tag: "Failure",
+          failure: { reason: "denied" },
+        });
+        expect((yield* Effect.flip(save({ ...req, text: "different" }))).reason).toBe("conflict");
+        const next = create(req.at, draw.text);
+        const wait = SendDoor.of(() => Result.fail(new TreeRefused({ reason: "unavailable" })));
+        expect((yield* Effect.flip(run(files.save(next), wait))).reason).toBe("unavailable");
+        yield* save(next);
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);

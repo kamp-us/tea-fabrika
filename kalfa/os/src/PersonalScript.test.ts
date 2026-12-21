@@ -1,12 +1,14 @@
 import { expect, it } from "@effect/vitest";
+import { TreeRefused } from "@kalfa/kernel";
 import { Program } from "@kalfa/program";
-import { Effect, Schema } from "effect";
+import { Deferred, Effect, Fiber, Schema } from "effect";
 
 import { room, status } from "./Fabsh.test-support.ts";
 import { type Fabsh } from "./Fabsh.ts";
 import { bin, create, edit, leaf, personalHost, profile } from "./Files.test-support.ts";
 import { delivery } from "./node.test-support.ts";
 import { history, inputs } from "./Posts.test-support.ts";
+import { id } from "./Send.test-support.ts";
 import { SendFailed } from "./Send.ts";
 import { depth } from "./Tree.test-support.ts";
 
@@ -259,11 +261,205 @@ function record(sent: unknown[]): NonNullable<Fabsh["remote"]> {
       submit: () => Effect.die("post"),
       remove: () => Effect.die("post"),
     },
-    prepare: (_issuer, _path, line) =>
+    prepare: (issuer, path, line) =>
       Effect.sync(() => {
-        sent.push(line);
+        sent.push({ issuer, path, line });
         return { _tag: "local" } as const;
       }),
     admit: () => Effect.die("unexpected dispatch"),
   };
 }
+
+it.effect.prop(
+  "F8 pending public work cannot switch to a private start",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const { save, f, prompt, starts, run, files, session } = yield* personalHost(draw);
+      const remote = { ...record([]), prepare: () => Effect.succeed({ _tag: "pending" } as const) };
+      const p = yield* prompt(session, { remote });
+      const key = delivery("attempt");
+      const prof = yield* save(create(profile, "from /bin use " + f.name));
+      yield* save(create(bin(f.name), ""));
+      expect(yield* p.line(f.name, key)).toEqual({ _tag: "pending" });
+      yield* save(edit(prof, "from ~/bin use " + f.name));
+      const [offer] = yield* run(files.offers);
+      yield* run(files.choose(offer!, true));
+      expect(yield* p.line(f.name, key)).toEqual({ _tag: "confirmationRequired" });
+      expect(starts).toHaveLength(0);
+
+      status(yield* p.line(f.name), "local");
+      expect(starts).toHaveLength(1);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "F8 pending starts pin the actor identity",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const { save, f, prompt, open } = yield* personalHost(draw);
+      let actor = f.binding;
+      let receives = 0;
+      const session = yield* open({
+        shell: { ...f.options, top: () => actor },
+        receive: () =>
+          Effect.sync(() => {
+            receives++;
+            return { _tag: "pending" } as const;
+          }),
+      });
+      const p = yield* prompt(session);
+      const key = delivery("attempt");
+      yield* save(create(profile, "from ~/bin use " + f.name));
+      yield* save(create(bin(f.name), "use @after"));
+      expect(yield* p.line(f.name, key)).toEqual({ _tag: "pending" });
+      actor = { ...f.binding, to: { ...f.binding.to, id: id() } };
+      expect(yield* p.line(f.name, key)).toEqual({ _tag: "confirmationRequired" });
+      expect(receives).toEqual(1);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "F8 steps inside arguments contribute to the script version",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const { save, f, exec, starts } = yield* personalHost(draw);
+      yield* save(create(profile, "from ~/bin use " + f.name));
+      const dep = yield* save(create(bin("nested"), leaf));
+      yield* save(
+        create(
+          bin(f.name),
+          "from /bin use schedule, child\nfrom . use nested\nschedule --step (nested --ticket " +
+            draw.word +
+            ") --job child --note ok",
+        ),
+      );
+      expect(yield* exec(f.name)).toEqual({ _tag: "local" });
+      yield* save(edit(dep, leaf + "\n// " + draw.word));
+      expect(yield* exec(f.name)).toEqual({ _tag: "local" });
+      expect(starts[0]!.children.get("nested")!.version).not.toEqual(
+        starts[1]!.children.get("nested")!.version,
+      );
+      expect(starts[0]!.version).not.toEqual(starts[1]!.version);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "F9 public preparation never carries a private import route",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, prompt, session } = yield* personalHost(draw);
+      const sent: unknown[] = [];
+      const p = yield* prompt(session, { remote: record(sent) });
+      const origin = "/users/" + f.member + "/bin";
+      status(yield* p.line("from " + origin + "/../../../bin use child"), "local");
+      status(yield* p.line("child --ticket " + draw.word), "local");
+      expect(sent.length).toBeGreaterThan(0);
+      expect(JSON.stringify(sent)).not.toContain(origin);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "F8 a handoff requires a readable calling room",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, save, run, shell, starts } = yield* personalHost(draw);
+      yield* save(create(profile, "from ~/bin use " + f.name));
+      yield* save(create(bin(f.name), ""));
+      expect(yield* run(shell().exec("/public/missing" + draw.word, f.name))).not.toEqual({
+        _tag: "local",
+      });
+
+      expect(starts).toHaveLength(0);
+      status(yield* run(shell().exec("/public", f.name)), "local");
+      expect(starts).toHaveLength(1);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "F8 a late fault cannot identify a repaired file",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, save, open, prompt } = yield* personalHost(draw);
+      yield* save(create(profile, "from ~/bin use " + f.name));
+      const current = yield* save(create(bin(f.name), "from /bin use child\nchild --ticket bad"));
+      const ready = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const slow = yield* open({
+        tree: {
+          ...f.tree,
+          open: (path) =>
+            Effect.gen(function* () {
+              if (path === "/bin") {
+                yield* Deferred.succeed(ready, undefined);
+                yield* Deferred.await(release);
+              }
+              return yield* f.tree.open(path);
+            }),
+        },
+      });
+      const p = yield* prompt(slow);
+      const old = yield* Effect.forkChild(p.line(f.name));
+      yield* Deferred.await(ready);
+      yield* save(edit(current, ""));
+      yield* Deferred.succeed(release, undefined);
+      const result = yield* Fiber.join(old);
+      expect(JSON.stringify(result)).not.toContain(current.revision);
+
+      status(yield* p.line(f.name), "local");
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "F8 identical recreation preserves a pending selection",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const { save, f, prompt, open, run, files } = yield* personalHost(draw);
+      const session = yield* open({ receive: undefined });
+      const p = yield* prompt(session);
+      const key = delivery("attempt");
+      yield* save(create(profile, "from ~/bin use " + f.name));
+      const file = yield* save(create(bin(f.name), ""));
+      expect(yield* p.line(f.name, key)).toEqual({ _tag: "pending" });
+      yield* run(files.remove(delivery("delete"), file));
+      yield* save(create(bin(f.name), ""));
+      expect(yield* p.line(f.name, key)).toEqual({ _tag: "pending" });
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "F8 the original room must still be readable after a wait",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, open, save, starts, run, prompt } = yield* personalHost(draw);
+      let readable = true;
+      const host = yield* open({
+        tree: {
+          ...f.tree,
+          resume: (read) =>
+            readable ? f.tree.resume(read) : Effect.fail(new TreeRefused({ reason: "ended" })),
+        },
+      });
+      yield* save(create(profile, "from ~/bin use " + f.name));
+      yield* save(create(bin(f.name), ""));
+      status(yield* (yield* prompt(host)).line(f.name), "local");
+      yield* run(starts[0]!.fresh);
+      readable = false;
+      expect(yield* Effect.result(run(starts[0]!.fresh))).toMatchObject({ _tag: "Failure" });
+    }).pipe(Effect.scoped),
+  depth,
+);
