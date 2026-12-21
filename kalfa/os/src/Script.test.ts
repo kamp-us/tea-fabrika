@@ -1,0 +1,510 @@
+import { expect, it } from "@effect/vitest";
+import { Ledger, RemoteLedger } from "@kalfa/ledger";
+import { Process, Program, State } from "@kalfa/program";
+import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
+import { Context, Effect, Exit, Layer, Option, Result, Schema, Scope } from "effect";
+
+import { Script, Tree } from "./index.ts";
+import { delivery, started, waitFor } from "./node.test-support.ts";
+import { install, native, root, script, version } from "./Pack.test-support.ts";
+import { lab, read } from "./Send.test-support.ts";
+import { commands, ScriptHost } from "./Send.ts";
+import { depth, draws } from "./Tree.test-support.ts";
+
+const source = `from . use edit, verify
+args --ticket
+inputs repair writer.fix
+outputs done { commit }
+        stopped {}
+edit --ticket $ticket as writer
+verify as checks
+@writer: pushed -> @checks.check { commit: head }
+@writer: stuck -> stopped!
+@checks: passed -> done!
+@checks: failed -> stopped!`;
+
+const blank = {
+  args: {},
+  inputs: {},
+  outputs: {},
+  events: {},
+  startup: { actions: [] },
+  needs: [],
+};
+const empty = Schema.Struct({});
+const edit = Program.make("edit", {
+  ...blank,
+  args: { ticket: Schema.Int },
+  inputs: { fix: Schema.Struct({ notes: Schema.String }).annotate({ actions: [] }) },
+  events: { pushed: Schema.Struct({ head: Schema.String }), stuck: empty },
+  outputs: { head: Schema.String },
+});
+const lookup = {
+  role: "service",
+  path: ["review"],
+  operation: "read",
+  version: "1",
+  input: Schema.String,
+  answer: Schema.String,
+  events: {},
+} as const;
+class Review extends Context.Service<Review, Program.Provider<typeof lookup>>()("script/review") {}
+const verify = Program.make("verify", {
+  ...blank,
+  needs: [{ service: Review, contract: lookup }] as const,
+  inputs: { check: Schema.Struct({ commit: Schema.String }).annotate({ actions: [] }) },
+  events: {
+    passed: Schema.Struct({ commit: Schema.String, detail: Schema.Int }).annotate({ final: true }),
+    failed: empty,
+  },
+});
+const Head = State.make("head", { schema: Schema.String, defaultValue: () => "" });
+const room = "public";
+const wake = { _tag: "@wake" };
+const setup = Effect.fnUntraced(function* (
+  draw: { id: number; word: number; order: boolean },
+  mode: string,
+) {
+  const seen: string[] = [];
+  const log: string[] = [];
+  const first = {
+    declaration: edit,
+    implementation: Program.implement(edit, {
+      init: ({ args }) =>
+        Effect.gen(function* () {
+          log.push("edit" + args.ticket);
+          if (mode === "first") return yield* Effect.fail("stop");
+        }),
+      inputs: {
+        fix: ({ notes }) =>
+          Effect.gen(function* () {
+            seen.push(notes);
+            yield* Program.emit(edit, "pushed", { head: notes });
+            yield* Program.emit(edit, "pushed", { head: notes });
+            yield* Head.set(notes + "-latest");
+          }),
+      },
+      outputs: () => Effect.map(Head, (head) => ({ head })),
+    }),
+  };
+  const verified: string[] = [];
+  const second = {
+    declaration: verify,
+    implementation: Program.implement(verify, {
+      init: () =>
+        Effect.gen(function* () {
+          log.push("verify");
+          if (mode === "second") return yield* Effect.fail("stop");
+        }),
+      inputs: {
+        check: ({ commit }) =>
+          Effect.gen(function* () {
+            verified.push(commit);
+            if (verified.length === 4 && mode === "finish")
+              yield* Program.emit(verify, "passed", { commit, detail: draw.word });
+          }),
+      },
+    }),
+  };
+  const text =
+    mode === "handled"
+      ? source.replace("stopped {}", "stopped {}\n        interrupted { reason }") +
+        "\n@writer: ended -> interrupted!"
+      : source;
+  const outer = `from . use task
+args --ticket
+inputs repair job.repair
+outputs complete { commit }
+        aborted {}
+task --ticket $ticket as job
+@job: done -> complete!
+@job: stopped -> aborted!`;
+  const { pack, tree } = yield* install(draw, [
+    script("task", text),
+    script("outer", outer),
+    native("edit", first),
+    native("verify", second, version(2)),
+    script("broken", text + "\n@writer: wrong -> stopped!"),
+    script("loop", "from . use loop\nloop"),
+  ]);
+  const select = (name: string) =>
+    Script.prepare(pack, root, name).pipe(Effect.provideService(Tree, tree));
+  yield* Effect.flip(select("broken"));
+  yield* Effect.flip(select("loop"));
+  const plan = yield* select(mode === "nested" ? "outer" : "task");
+  expect(log).toEqual([]);
+  const probes: string[] = [];
+  const probe = Program.make("probe").pipe(
+    Program.inputs(Schema.String, (value) =>
+      Effect.sync(() => {
+        probes.push(value);
+      }),
+    ),
+  );
+  const target = Process.Name.make("task" + draw.id);
+  const peer = Program.make("peer").pipe(
+    Program.inputs(Schema.String, function* (value) {
+      if (value === "link") expect((yield* Process.link(target))._tag).toBe("linked");
+      probes.push(value);
+    }),
+  );
+  const programs = [...plan.programs, peer, probe];
+  const f = yield* lab(draw, programs);
+  for (const change of pack.changes) yield* f.change(change);
+  const { runner, ledger, computer, project, guest } = f;
+  const p = commands(
+    runner,
+    { place: computer, project },
+    [guest],
+    programs,
+    f.root,
+    Context.make(Ledger, ledger),
+  );
+  const open = ProcessLedger.recover({
+    programs,
+    place: computer,
+    versions: plan.versions,
+    sendFrom: p.sendFrom,
+  }).pipe(
+    Effect.provideService(ScriptHost, p.scripts),
+    Effect.provideService(Review, {
+      contract: mode === "provider" ? { ...lookup } : lookup,
+      call: Effect.succeed,
+    }),
+    Effect.provideService(Tree, yield* f.browser()),
+    Effect.provide(Layer.merge(JournalLedger.layer(), SupervisorLedger.layer)),
+    Effect.provideService(RemoteLedger, runner),
+  );
+  const scope = yield* Scope.fork(yield* Effect.scope);
+  const registry = yield* open.pipe(Scope.provide(scope));
+  const resume = Effect.andThen(Scope.close(scope, Exit.void), open);
+  const start = Effect.fnUntraced(function* (name: string, program: typeof probe | typeof peer) {
+    const child = { name: Process.Name.make(name), room, program };
+    const answer = started(yield* registry.start(child, { id: name }));
+    return { name: child.name, room, id: answer.id, computer };
+  });
+  const service = yield* start("service", probe);
+  const sibling = yield* start("sibling", probe);
+  const listener = yield* start("room", probe);
+  const link = yield* start("peer", peer);
+  const chosen = mode === "missing" ? { ...service, id: sibling.id } : service;
+  const accepted = Result.getOrThrow(plan.spec(target, room, { ticket: draw.id }, [chosen]));
+  const spec =
+    mode === "stale" ? { ...accepted, args: { ...accepted.args, selections: [] } } : accepted;
+  const { id } = started(yield* registry.start(spec, { id: "launch" }));
+  const to = { name: target, id, room, computer };
+  const submit = (key: string, message: Schema.Json) => f.run(p.submit(to, delivery(key), message));
+  const writer = Script.childName(id, 0);
+  const checks = Script.childName(id, 1);
+  const released = (name: typeof target) =>
+    Effect.repeat(
+      read(ledger, ProcessLedger.streamOf(name)).pipe(Effect.tap(() => Effect.yieldNow)),
+      { times: 300, until: (rows) => rows.some((r) => r.type === "released") },
+    ).pipe(
+      Effect.tap((rows) =>
+        Effect.sync(() =>
+          expect(
+            rows.map((r) => r.type),
+            mode,
+          ).toContain("released"),
+        ),
+      ),
+    );
+  const child = (name: typeof target) =>
+    Effect.repeat(registry.whereis(name).pipe(Effect.tap(() => Effect.yieldNow)), {
+      times: 2000,
+      until: Option.isSome,
+    }).pipe(Effect.map(Option.getOrThrow));
+  const result = (name: typeof target, id: typeof to.id, slot?: number) => {
+    const program = slot === undefined ? plan.program : plan.children[slot]!.program;
+    const version = plan.versions.get(program)!;
+    return ledger
+      .transaction((tx) => ({
+        read: ProcessLedger.publications(tx, {
+          name,
+          id,
+          program,
+          version,
+          ...(slot === undefined ? {} : { owner: to.id }),
+        }),
+      }))
+      .pipe(
+        Effect.flatMap((snapshot) => snapshot.read),
+        Effect.map(Option.getOrThrow),
+      );
+  };
+  expect((yield* submit("start", wake))._tag).toBe("accepted");
+  return {
+    ...f,
+    resume,
+    p,
+    start,
+    probe,
+    probes,
+    service,
+    sibling,
+    listener,
+    link,
+    registry,
+    plan,
+    log,
+    seen,
+    verified,
+    submit,
+    writer,
+    checks,
+    child,
+    released,
+    result,
+    to,
+  };
+});
+
+it.effect.prop(
+  "S3 one public input preserves the full chain and exact child",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw, "active");
+      const writer = yield* f.child(f.writer);
+      yield* f.child(f.checks);
+      expect(f.log).toEqual(["edit" + draw.id, "verify"]);
+      const agent = yield* f.summon;
+      const chain = [f.guest, f.host, agent] as const;
+      const sender = yield* f.install(chain);
+      const send = (notes: Schema.Json, key: string) =>
+        sender.run(sender.p.submit(f.to, delivery(key), { _tag: "repair", data: { notes } }));
+      expect((yield* send(7, "bad"))._tag).toBe("refused");
+      for (let i = 0; i < 2; i++) expect((yield* send("fresh", "same"))._tag).toBe("accepted");
+      const receipt = yield* Effect.repeat(read(f.ledger).pipe(Effect.tap(() => Effect.yieldNow)), {
+        times: 2000,
+        until: (rows) => rows.some((row) => JSON.stringify(row.body).includes(f.writer)),
+      });
+      expect(receipt.at(-1)?.body).toMatchObject({
+        to: { id: writer.id },
+        decision: { _tag: "accepted" },
+      });
+      yield* waitFor(() => f.seen.length > 0);
+      const mail = yield* read(f.ledger, "inbox/" + f.writer);
+      expect(mail).toHaveLength(1);
+      expect(mail[0]?.body).toMatchObject({
+        to: { id: writer.id },
+        send: { issuer: f.to.id },
+        message: { _tag: "fix", data: { notes: "fresh" } },
+      });
+      expect(mail[0]?.metadata.identity).toEqual({ _tag: "stamped", senders: chain });
+      yield* f.leave(agent.id);
+      expect(
+        yield* Effect.result(send("stale", "revoked")).pipe(Effect.map(Result.isFailure)),
+      ).toBe(true);
+      expect(yield* read(f.ledger, "inbox/" + f.writer)).toHaveLength(1);
+      yield* f.registry.exit(writer.pid, "kill", { id: "retire" });
+      yield* f.released(f.writer);
+      const replacement = yield* f.start(f.writer, f.probe);
+      expect(replacement.id).not.toBe(writer.id);
+      const count = (yield* read(f.ledger)).length;
+      yield* f.submit("again", { _tag: "repair", data: { notes: "new" } });
+      const saved = yield* Effect.repeat(read(f.ledger).pipe(Effect.tap(() => Effect.yieldNow)), {
+        times: 2000,
+        until: (rows) => rows.length >= count + 2,
+      });
+      expect(saved.at(-1)?.body).toMatchObject({
+        to: { id: writer.id },
+        decision: { _tag: "refused", reason: "NoProcess" },
+      });
+      expect(yield* read(f.ledger, "inbox/" + f.writer)).toHaveLength(1);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "S6 saved occurrences route once with their own data and stable ids",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw, "active");
+      const writer = yield* f.child(f.writer);
+      const value = "c" + draw.word;
+      for (const key of ["one", "two"])
+        yield* f.submit(key, { _tag: "repair", data: { notes: value } });
+      yield* waitFor(() => f.seen.length === 2);
+      const snapshot = yield* Effect.repeat(
+        f.result(f.writer, writer.id!, 0).pipe(Effect.tap(() => Effect.yieldNow)),
+        { times: 100, until: (r) => r.events.length >= 4 },
+      );
+
+      expect(snapshot.outputs).toEqual({ head: value + "-latest" });
+      expect(snapshot.events.map((e) => e.index)).toEqual([0, 1, 0, 1]);
+      expect(snapshot.events[2]!.position).toBeGreaterThan(snapshot.events[0]!.position);
+      for (const key of ["later", "duplicate", "later"]) yield* f.submit(key, wake);
+      yield* waitFor(() => f.verified.length >= 4);
+      expect(f.verified).toEqual([value, value, value, value]);
+      const mail = yield* read(f.ledger, "inbox/" + f.checks);
+      expect(mail).toHaveLength(4);
+      const sent = mail.map((r) => Schema.decodeUnknownSync(ProcessLedger.Addressed)(r.body));
+      expect(new Set(sent.map((s) => s.send.local)).size).toBe(4);
+      const journal = yield* read(f.ledger, "journal/" + f.to.name + "#" + f.to.id);
+      for (const [i, { send, message }] of sent.entries()) {
+        expect(message).toEqual({ _tag: "check", data: { commit: value } });
+        expect(
+          journal.some(
+            (row) =>
+              row.position < mail[i]!.position && JSON.stringify(row.body).includes(send.local),
+          ),
+        ).toBe(true);
+        expect((yield* f.run(f.p.lookup(send)))._tag).toBe("accepted");
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "S10 a cut after activation or delivery keeps one saved decision and original ids",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw, "active");
+      const writer = yield* f.child(f.writer);
+      yield* f.child(f.checks);
+      const value = "c" + draw.word;
+      const input = { _tag: "repair", data: { notes: value } };
+      if (draw.order) {
+        yield* f.submit("one", input);
+        yield* waitFor(() => f.seen.length === 1);
+        yield* Effect.repeat(
+          f.result(f.writer, writer.id!, 0).pipe(Effect.tap(() => Effect.yieldNow)),
+          { times: 200, until: (r) => r.events.length === 2 },
+        );
+        yield* f.submit("route", wake);
+        yield* waitFor(() => f.verified.length === 2);
+      }
+      const before = yield* read(f.ledger);
+      const recovered = yield* f.resume;
+      expect(Option.getOrThrow(yield* recovered.whereis(f.writer)).id).toBe(writer.id);
+      expect(yield* read(f.ledger)).toEqual(before);
+      yield* f.submit("one", input);
+      yield* waitFor(() => f.seen.length === 1);
+      yield* Effect.repeat(
+        f.result(f.writer, writer.id!, 0).pipe(Effect.tap(() => Effect.yieldNow)),
+        { times: 200, until: (r) => r.events.length === 2 },
+      );
+      yield* f.submit("route-again", wake);
+      yield* waitFor(() => f.verified.length === 2);
+      expect(yield* read(f.ledger, "inbox/" + f.writer)).toHaveLength(1);
+      expect(yield* read(f.ledger, "inbox/" + f.checks)).toHaveLength(2);
+      expect(f.verified).toEqual([value, value]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+for (const mode of ["finish", "handled", "unhandled"])
+  it.effect.prop(
+    "S8 the declared answer wins over exit and an unanswered exit keeps its reason, " + mode,
+    draws,
+    (draw) =>
+      Effect.gen(function* () {
+        const f = yield* setup(draw, mode);
+        const writer = yield* f.child(f.writer);
+        const value = "c" + draw.word;
+        yield* f.child(f.checks);
+        yield* f.run(f.p.submit(f.link, delivery("link"), "link"));
+        yield* waitFor(() => f.probes.includes("link"));
+        if (mode === "finish") {
+          for (const key of ["one", "two"])
+            yield* f.submit(key, { _tag: "repair", data: { notes: value } });
+          yield* waitFor(() => f.seen.length === 2);
+          yield* Effect.repeat(
+            f.result(f.writer, writer.id!, 0).pipe(Effect.tap(() => Effect.yieldNow)),
+            { times: 200, until: (r) => r.events.length >= 4 },
+          );
+          yield* f.submit("drain", wake);
+          yield* f.released(f.checks);
+        } else {
+          yield* f.registry.exit(writer.pid, "kill", { id: "kill" });
+          yield* f.released(f.writer);
+        }
+        yield* f.submit("exit-first", wake);
+        const facts = yield* f.released(f.to.name);
+        const after = yield* f.result(f.to.name, f.to.id);
+        const reason = { _tag: "killed" };
+        const event =
+          mode === "finish"
+            ? { _tag: "ending", name: "done", data: { commit: value } }
+            : mode === "handled"
+              ? { _tag: "ending", name: "interrupted", data: { reason } }
+              : { _tag: "ended", reason };
+        expect(after.events.map((e) => e.event)).toEqual([event]);
+        const exit = facts.find((r) => r.type === "exited")!;
+        expect(exit.body).toMatchObject({ reason: { _tag: "normal" } });
+        expect(after.events[0]!.position).toBeLessThan(exit.position);
+        expect((yield* f.result(f.to.name, f.to.id)).events).toEqual(after.events);
+        for (const to of [f.service, f.sibling, f.listener, f.link]) {
+          expect((yield* f.run(f.p.submit(to, delivery("probe-" + to.name), to.name)))._tag).toBe(
+            "accepted",
+          );
+          yield* waitFor(() => f.probes.includes(to.name));
+        }
+      }).pipe(Effect.scoped),
+    depth,
+  );
+
+it.effect.prop(
+  "S8 an enclosing script passes the untouched reason to its room once",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw, "nested");
+      const job = yield* f.child(f.writer);
+      const editor = yield* f.child(Script.childName(job.id!, 0));
+      yield* f.child(Script.childName(job.id!, 1));
+      yield* f.registry.exit(editor.pid, "kill", { id: "kill" });
+      yield* f.released(Script.childName(job.id!, 0));
+      yield* f.run(
+        f.p.submit({ ...f.to, name: f.writer, id: job.id! }, delivery("check-job"), wake),
+      );
+      yield* f.released(f.writer);
+      yield* f.submit("check-outer", wake);
+      yield* f.released(f.to.name);
+      const notices = yield* f.result(f.to.name, f.to.id);
+      expect(notices.events.map((e) => e.event)).toEqual([
+        { _tag: "ended", reason: { _tag: "killed" } },
+      ]);
+      expect((yield* f.run(f.p.submit(f.listener, delivery("reply"), "open")))._tag).toBe(
+        "accepted",
+      );
+      yield* waitFor(() => f.probes.includes("open"));
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+for (const mode of ["first", "second", "active", "missing", "stale", "provider"])
+  it.effect.prop(
+    "S9 failed starts and stop release only owned steps in reverse order, " + mode,
+    draws,
+    (draw) =>
+      Effect.gen(function* () {
+        const f = yield* setup(draw, mode);
+        if (mode === "active") {
+          yield* f.child(f.checks);
+          yield* f.registry.terminateChild(f.to.name, { id: "stop" });
+        }
+        yield* f.released(f.to.name);
+        if (mode === "stale" || mode === "missing" || mode === "provider")
+          expect(f.log).toEqual([]);
+        for (const name of [f.writer, f.checks])
+          expect(Option.isNone(yield* f.registry.whereis(name))).toBe(true);
+        if (mode === "active") {
+          const [first, last] = yield* Effect.forEach([f.writer, f.checks], (name) =>
+            f.released(name),
+          );
+          expect(last!.at(-1)!.position).toBeLessThan(first!.at(-1)!.position);
+        }
+        for (const to of [f.service, f.sibling, f.listener, f.link]) {
+          expect((yield* f.run(f.p.submit(to, delivery("probe-" + to.name), to.name)))._tag).toBe(
+            "accepted",
+          );
+          yield* waitFor(() => f.probes.includes(to.name));
+        }
+      }).pipe(Effect.scoped),
+    depth,
+  );
