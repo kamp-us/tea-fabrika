@@ -463,7 +463,7 @@ const plainAsk = (ask: HostCommit.HostCommit) => ({
   message: ask.message,
 });
 
-// V7. Plant: drop the NUL check from `Message` (v); trim the message (g); key `Changes` by `Schema.String` (v).
+// V7. Plant: drop the NUL check from `Message` (v); drop its surrogate check (v); refuse every surrogate, so a whole pair is refused; trim the message (g); key `Changes` by `Schema.String` (v).
 it.prop(
   "V7 the ask: HostCommit decodes what it encodes, keeps the tag of OnBranch and NewBranch, keeps bytes and message exactly, and refuses each refused class",
   { drawn: commitScene },
@@ -489,6 +489,12 @@ it.prop(
         expect(decoded.success.message, "the message, byte for byte").toBe(world.message);
       }
     }
+
+    const pair = `${world.message}\u{1F600}`;
+    expect(
+      Result.getOrThrow(decodesAsk({ ...encodedAsk(world.asks.a), message: pair })).message,
+      "a whole pair of surrogates is one character, and is kept",
+    ).toBe(pair);
 
     const refused = refusedAsks(world);
 
