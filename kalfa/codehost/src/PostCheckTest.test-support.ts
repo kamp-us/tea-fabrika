@@ -69,6 +69,17 @@ export interface PostCheckSubject<R> {
 
 export const POST_CHECK_LAWS = ["PC1", "PC2", "PC3", "PC4", "PC5", "PC7"] as const;
 
+/** A kind of trouble a subject can make its next posts meet. */
+export type PostCheckTroubleKind = PostCheckTrouble["_tag"];
+
+export interface PostCheckSuiteOptions extends SuiteOptions {
+  /**
+   * The troubles the subject can make, all three when left out. A host that never answers one of them on its own (a local host never
+   * refuses a post for a reason of its own, and its store's commit is all or nothing) leaves it out, and PC3 to PC5 draw the others.
+   */
+  readonly troubles?: ReadonlyArray<PostCheckTroubleKind>;
+}
+
 const unclear = (applies: boolean): PostCheckTrouble => ({ _tag: "Unclear", applies });
 const unavailable = new Errors.HostUnavailable({});
 const refused = new Errors.HostRefused({ reason: "denied" });
@@ -81,10 +92,16 @@ const byName = (rows: ReadonlyArray<PlainCheck>) =>
 export const postCheckSuite = <R>(
   name: string,
   subject: PostCheckSubject<R>,
-  options: SuiteOptions,
+  options: PostCheckSuiteOptions,
   done: (id: string) => Effect.Effect<void>,
 ): void => {
   const run = { arbitrary: { runs: options.runs, seed: SEED }, timeout: options.timeout };
+  const makes = new Set<PostCheckTroubleKind>(
+    options.troubles ?? ["HostUnavailable", "HostRefused", "Unclear"],
+  );
+  /** The troubles of a law's list this subject can make. */
+  const canMake = <A extends { readonly trouble: PostCheckTrouble }>(cases: ReadonlyArray<A>) =>
+    cases.filter((each) => makes.has(each.trouble._tag));
   const draws = { world: postCheckScene };
   const held = (
     repository: RepositoryPath,
@@ -194,8 +211,9 @@ export const postCheckSuite = <R>(
           yield* held(other, elsewhere, [prior]);
           for (const trouble of [
             Option.none(),
-            Option.some(unclear(false)),
-            Option.some(unclear(true)),
+            ...canMake([{ trouble: unclear(false) }, { trouble: unclear(true) }]).map((each) =>
+              Option.some(each.trouble),
+            ),
           ]) {
             yield* subject.trouble(trouble);
             for (const commit of [elsewhere, absent]) {
@@ -224,12 +242,12 @@ export const postCheckSuite = <R>(
           const beside = row(Check.CheckName.make(`${name}/beside`), "Passed");
           yield* Check.postCheck(repository, head, beside);
           const settled = [beside];
-          for (const [index, { trouble, error, applies }] of [
+          for (const [index, { trouble, error, applies }] of canMake([
             { trouble: unavailable, error: unavailable, applies: false },
             { trouble: refused, error: refused, applies: false },
             { trouble: unclear(false), error: ambiguous, applies: false },
             { trouble: unclear(true), error: ambiguous, applies: true },
-          ].entries()) {
+          ]).entries()) {
             const key = Check.CheckName.make(`${name}/${index}`);
             const prior = row(key, "Pending");
             const next = row(key, "None");
@@ -244,7 +262,7 @@ export const postCheckSuite = <R>(
             yield* held(repository, head, [...before, next]);
             settled.push(next);
           }
-          for (const applies of [false, true]) {
+          for (const applies of makes.has("Unclear") ? [false, true] : []) {
             const key = Check.CheckName.make(`${name}/new-${applies}`);
             const next = row(key, "None");
             const before = [...settled];
@@ -313,12 +331,15 @@ export const postCheckSuite = <R>(
             yield* record(index === 0 ? "create" : "update", head, row(name, state));
           for (const commit of [elsewhere, absent])
             yield* record("missing", commit, row(name, "Passed"), new NoSuchCommit({ id: commit }));
-          for (const [trouble, error] of [
-            [unavailable, unavailable],
-            [refusalWithCause, refusalWithCause],
-            [unclear(false), ambiguous],
-            [unclear(true), ambiguous],
-          ] as const) {
+          for (const { trouble, error } of canMake<{
+            readonly trouble: PostCheckTrouble;
+            readonly error: Errors.PostCheckError;
+          }>([
+            { trouble: unavailable, error: unavailable },
+            { trouble: refusalWithCause, error: refusalWithCause },
+            { trouble: unclear(false), error: ambiguous },
+            { trouble: unclear(true), error: ambiguous },
+          ])) {
             yield* subject.trouble(Option.some(trouble));
             yield* record("update", head, row(name, "Passed"), error);
           }

@@ -3,8 +3,8 @@ import { CommitId } from "@kalfa/git/CommitId";
 import * as Ref from "@kalfa/git/Ref";
 import { Path } from "@kalfa/git/Tree";
 // T1, the owner's try: a host commit and access grants on the real GitHub, run once by a person who holds the GitHub App's private
-// key. No agent holds it, and nothing in CI runs this file: the package's default Vitest config leaves out `*.integration.test.*`,
-// and the package has no `test:integration` script. With the two key variables unset, the whole file skips.
+// key. No agent holds it. The package's default Vitest config leaves out `*.integration.test.*`; CI's integration leg runs the
+// package's `test:integration`, which collects this file too, and with the two key variables unset there the whole file skips.
 //
 // From the repo root, once, through the package's integration config (the key is the App's private key as PKCS#8 text;
 // kalfa/github/docs/how-to/log-in-as-an-app.md says how to convert it):

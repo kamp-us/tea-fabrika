@@ -52,11 +52,19 @@ export interface CommitSubject<R> {
   readonly trouble: (trouble: Option.Option<Trouble>) => Effect.Effect<void, never, R>;
 }
 
+/** A kind of trouble a subject can make its next commit writes meet. */
+export type TroubleKind = Trouble["_tag"];
+
 export interface CommitSuiteOptions {
   /** How many drawn scenes each law checks. */
   readonly runs: number;
   /** The most one law may take, in milliseconds. */
   readonly timeout: number;
+  /**
+   * The troubles the subject can make, all four when left out. A host that never answers one of them on its own (a local host never
+   * refuses a commit for a reason of its own) leaves it out, and H8 to H10 draw the others.
+   */
+  readonly troubles?: ReadonlyArray<TroubleKind>;
 }
 
 /** The ids of the host commit laws every suite holds. */
@@ -88,7 +96,7 @@ const commitOf = (ask: HostCommit.HostCommit) =>
 
 type Answer = Result.Result<CommitId, Write.Failure<"commit"> | Errors.WriteError>;
 
-const FIELDS = ["id", "path", "holds", "ref", "other"] as const;
+const FIELDS = ["id", "path", "holds", "ref", "other", "at"] as const;
 
 /** A failure as plain data, its tag and the fields a law reads, or the word for a commit. */
 const outcome = (answer: Answer): unknown =>
@@ -110,6 +118,13 @@ export const hostCommitSuite = <R>(
   done: (id: string) => Effect.Effect<void>,
 ): void => {
   const run = { arbitrary: { runs: options.runs, seed: SEED }, timeout: options.timeout };
+  const makes = new Set<TroubleKind>(
+    options.troubles ?? ["HostUnavailable", "HostRefused", "HostUnreadable", "Unclear"],
+  );
+  /** The world's definite troubles this subject can make. */
+  const troublesOf = (world: CommitWorld) => world.troubles.filter((each) => makes.has(each._tag));
+  /** The world's unclear troubles, when this subject can make them. */
+  const unclearOf = (world: CommitWorld) => (makes.has("Unclear") ? world.unclear : []);
 
   /** Each case runs on a new host of the world's seed. */
   const onHost = <A, E>(
@@ -131,7 +146,7 @@ export const hostCommitSuite = <R>(
         })),
     );
 
-  /** A write that must fail and move nothing: its outcome, and the branches before and after. */
+  /** A write that must fail and move nothing: its outcome, the branches before and after, and where the asked branch is after. */
   const refused = (world: CommitWorld, ask: HostCommit.HostCommit) =>
     onHost(
       world,
@@ -139,8 +154,9 @@ export const hostCommitSuite = <R>(
         const before = yield* branches(world);
         const answer = yield* commitOf(ask);
         const after = yield* branches(world);
+        const at = yield* subject.branch(ask.repository, ask.on.branch);
 
-        return { answer, before, after };
+        return { answer, before, after, at };
       }),
     );
 
@@ -163,7 +179,12 @@ export const hostCommitSuite = <R>(
   const made = (world: CommitWorld, ask: HostCommit.HostCommit) =>
     onHost(world, madeHere(world, ask));
 
-  const refMoved = (branch: Ref.BranchName) => ({ _tag: "RefMoved", ref: Ref.toRef(branch) });
+  /** A refused lease: the branch's ref, and where the test reads the branch, none when it is gone. */
+  const refMoved = (branch: Ref.BranchName, at: Option.Option<CommitId>) => ({
+    _tag: "RefMoved",
+    ref: Ref.toRef(branch),
+    at,
+  });
 
   /** The branches after a commit: each where it was, but the asked one in the asked repository, which is at the new commit. */
   const movedOnly = (
@@ -244,9 +265,10 @@ export const hostCommitSuite = <R>(
       run,
     );
 
-    // Plant: move the branch when the new commit is a fast-forward of where it is (j); let NewBranch move an existing branch at its parent (l).
+    // Plant: move the branch when the new commit is a fast-forward of where it is (j); let NewBranch move an existing branch at its parent (l);
+    // answer `at` from the ask's parent, or none always.
     it.effect.prop(
-      "H2 the lease: each stale OnBranch and each NewBranch on a branch that exists fails RefMoved naming the branch's ref and moves nothing, and a second write from the same old commit fails so while the branch keeps the first write's commit",
+      "H2 the lease: each stale OnBranch and each NewBranch on a branch that exists fails RefMoved naming the branch's ref and where the branch is, none when it is gone, and moves nothing, and a second write from the same old commit fails so, at the first write's commit, while the branch keeps it",
       { drawn: commitScene },
       ({ drawn }) =>
         Effect.gen(function* () {
@@ -260,7 +282,8 @@ export const hostCommitSuite = <R>(
           ];
 
           for (const { label, ask } of stale) {
-            checkRefused(label, yield* refused(world, ask), refMoved(ask.on.branch));
+            const seen = yield* refused(world, ask);
+            checkRefused(label, seen, refMoved(ask.on.branch, seen.at));
           }
 
           const twice = yield* onHost(
@@ -277,8 +300,10 @@ export const hostCommitSuite = <R>(
           expect(outcome(twice.first), "(j) the first write makes its commit").toBe("a commit");
           expect(
             outcome(twice.second),
-            "(j) the same ask again: the branch is at a newer commit",
-          ).toEqual(refMoved(world.branches.x));
+            "(j) the same ask again: the branch is at a newer commit, the first write's",
+          ).toEqual(
+            refMoved(world.branches.x, Option.fromNullishOr(Result.getOrUndefined(twice.first))),
+          );
           expect(
             Option.getOrUndefined(twice.at),
             "and the branch keeps the first write's commit",
@@ -415,14 +440,14 @@ export const hostCommitSuite = <R>(
 
     // Plant: apply the commit and then fail; keep failing after none; map `HostUnreadable` to `HostUnavailable`.
     it.effect.prop(
-      "H8 host failures: HostUnavailable, HostRefused and HostUnreadable set on commit writes fail the write with that error and move nothing, and after none the same ask makes its commit",
+      "H8 host failures: each of HostUnavailable, HostRefused and HostUnreadable the subject can make, set on commit writes, fails the write with that error and moves nothing, and after none the same ask makes its commit",
       { drawn: commitScene },
       ({ drawn }) =>
         Effect.gen(function* () {
           const world = commitWorld(drawn);
           expect(reachedCommits(world), "the generator reaches every class").toBe(COMMIT_REACHED);
 
-          for (const trouble of world.troubles) {
+          for (const trouble of troublesOf(world)) {
             const seen = yield* onHost(
               world,
               Effect.gen(function* () {
@@ -465,7 +490,7 @@ export const hostCommitSuite = <R>(
           const world = commitWorld(drawn);
           expect(reachedCommits(world), "the generator reaches every class").toBe(COMMIT_REACHED);
 
-          for (const applies of world.unclear) {
+          for (const applies of unclearOf(world)) {
             const label = `applies ${applies}`;
 
             const seen = yield* onHost(
@@ -475,6 +500,7 @@ export const hostCommitSuite = <R>(
                 const before = yield* branches(world);
                 const stale = yield* commitOf(world.asks.staleBack);
                 const afterStale = yield* branches(world);
+                const backAt = yield* subject.branch(world.repository, world.branches.back);
                 const unclear = yield* commitOf(world.asks.a);
                 const at = Option.getOrUndefined(
                   yield* subject.branch(world.repository, world.branches.x),
@@ -493,14 +519,25 @@ export const hostCommitSuite = <R>(
                     ? Option.none<Held>()
                     : yield* subject.commit(world.repository, last);
 
-                return { before, stale, afterStale, unclear, at, held, retry, last, lastHeld };
+                return {
+                  before,
+                  stale,
+                  afterStale,
+                  backAt,
+                  unclear,
+                  at,
+                  held,
+                  retry,
+                  last,
+                  lastHeld,
+                };
               }),
             );
 
             expect(
               outcome(seen.stale),
               `${label}: an ask that would fail RefMoved fails RefMoved`,
-            ).toEqual(refMoved(world.branches.back));
+            ).toEqual(refMoved(world.branches.back, seen.backAt));
             expect(seen.afterStale, `${label}: and moves nothing`).toEqual(seen.before);
             expect(
               outcome(seen.unclear),
@@ -516,7 +553,7 @@ export const hostCommitSuite = <R>(
                 `${label}: whose one parent is the old`,
               ).toEqual([world.c1]);
               expect(outcome(seen.retry), `${label}: a retry is refused by the lease`).toEqual(
-                refMoved(world.branches.x),
+                refMoved(world.branches.x, Option.fromNullishOr(seen.at)),
               );
               expect(seen.last, `${label}: and the branch keeps the one new commit`).toBe(seen.at);
             } else {
@@ -563,7 +600,7 @@ export const hostCommitSuite = <R>(
               trouble: Option.none<Trouble>(),
             },
             ...world.asks.notAFile.map((each) => ({ ...each, trouble: Option.none<Trouble>() })),
-            ...world.troubles.map((each) => ({
+            ...troublesOf(world).map((each) => ({
               label: `(t) ${each._tag}`,
               ask: world.asks.a,
               trouble: Option.some<Trouble>(each),

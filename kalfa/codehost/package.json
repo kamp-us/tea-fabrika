@@ -37,6 +37,7 @@
     "build": "tsdown",
     "prepack": "tsdown",
     "test": "vitest run --exclude '**/*.visual.test.*'",
+    "test:integration": "vitest run --config vitest.integration.config.ts",
     "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {
@@ -46,6 +47,7 @@
   },
   "devDependencies": {
     "@arethetypeswrong/core": "catalog:",
+    "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
     "@kalfa/github": "workspace:*",
     "@kalfa/quality": "workspace:*",
