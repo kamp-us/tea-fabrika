@@ -172,6 +172,7 @@ type Ran =
   | { readonly _tag: "finished"; readonly taken: number }
   | {
       readonly _tag: "live";
+      readonly scanned: number;
       readonly taken: number;
       readonly cursor: number;
       readonly earliest: number | undefined;
@@ -292,10 +293,12 @@ export const makeRunner = (
           });
           if (yield* drain) return { _tag: "finished", taken } satisfies Ran;
 
-          while (taken < budget) {
+          // A foreign entry spends one scan slot without starting a step.
+          let scanned = 0;
+          while (scanned < budget) {
             const after = Revision.make(Math.max(life.cursor(), floor));
             const entries = yield* Stream.runCollect(
-              ledger.read(inboxOf(row.process), after).pipe(Stream.take(budget - taken)),
+              ledger.read(inboxOf(row.process), after).pipe(Stream.take(budget - scanned)),
             );
 
             if (entries.length === 0) {
@@ -303,6 +306,7 @@ export const makeRunner = (
             }
 
             for (const entry of entries) {
+              scanned += 1;
               if (!forReader(entry)) {
                 floor = entry.revision;
                 continue;
@@ -315,6 +319,7 @@ export const makeRunner = (
 
           return {
             _tag: "live",
+            scanned,
             taken,
             cursor: Math.max(floor, life.cursor()),
             earliest: Option.getOrUndefined(life.earliest()),
@@ -425,12 +430,12 @@ export const makeRunner = (
           yield* rows.put(finished);
           return yield* ended(finished, { _tag: "normal" });
         }
-        budget -= ran.taken;
+        budget -= ran.scanned;
         row = { ...row, cursor: Math.max(ran.cursor, row.floor), earliest: ran.earliest ?? null };
         yield* rows.put(row);
 
         // A `Ready` that brought nothing is no reason to ask again in this wake: the recheck asks.
-        if (ran.taken === 0 && waited._tag === "Ready") {
+        if (ran.scanned === 0 && waited._tag === "Ready") {
           return pointsOf(row);
         }
       }

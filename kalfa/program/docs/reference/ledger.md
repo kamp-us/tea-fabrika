@@ -175,7 +175,9 @@ be reconciled ends the call with a `ProgramUnavailable` defect. The app supplies
   `ProcessLedger.recover` passes them to the host's `sendFrom` with the original delivery metadata.
   A retry must match the saved sender chain, destination and message. The host keeps an accepted placement
   and the `addressed` inbox entry in one transaction. An exact retry gets the same decision after the name
-  changes hands. A refusal writes no message. A receipt says only that the message entered the inbox.
+  changes hands. A refusal writes no message. A failed first lookup has no room. The original senders
+  can still find that refusal as verified project members. A receipt says only that the message entered
+  the inbox. The host checks the stored message against the receipt before reporting acceptance.
 - **A standalone send appends once.** `Process.send` folds the name's facts: a name with no live process and no restart owed fails
   `NoProcess` with nothing appended; a down one waits for its policy's answer, up to `answer`, counted from the first
   read that finds it down; any other gets one append. In a step the entry id is

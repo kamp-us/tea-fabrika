@@ -53,6 +53,7 @@ const Decision = Schema.TaggedUnion({
 });
 type Decision = typeof Decision.Type;
 type Outcome = Decision | { readonly _tag: "pending" };
+type Attempt = Decision | { readonly _tag: "pending"; readonly after: Revision };
 const pending = { _tag: "pending" } as const;
 const Claim = Schema.Struct({
   send: Send,
@@ -151,7 +152,8 @@ function evidence(tx: Transaction, row: Entry) {
     row.type !== "decision" ||
     row.stream !== stream ||
     row.id !== keyOf(send) ||
-    !Equal.equals(saved.requester, senders[0])
+    !Equal.equals(saved.requester, senders[0]) ||
+    (to.room === undefined && !(decision._tag === "refused" && decision.reason === "NoProcess"))
   )
     throw new Error("invalid receipt");
   if (decision._tag === "refused") return { saved };
@@ -172,6 +174,18 @@ function evidence(tx: Transaction, row: Entry) {
     throw new Error("receipt does not match its inbox entry");
   return { saved, message: body.message };
 }
+
+type Evidence = ReturnType<typeof evidence>;
+
+// Read both entries together. WebCrypto can then check that snapshot outside the synchronous Ledger step.
+const verify = Effect.fnUntraced(function* ({ saved, message }: Evidence) {
+  if (message !== undefined) {
+    const { decision: _decision, fingerprint, ...request } = saved;
+    if ((yield* digest({ ...request, message })) !== fingerprint)
+      return yield* unavailable(new Error("stored message does not match its receipt"));
+  }
+  return saved;
+});
 
 function append(tx: Transaction, stream: string, key: EntryId, type: string, body: Schema.Json) {
   const placed = tx.append(stream, key, { type, body });
@@ -196,18 +210,7 @@ function decide(
   const { send, to, senders } = claim;
   const key = keyOf(send);
   const previous = Option.getOrUndefined(tx.get(stream, key));
-  if (previous) {
-    const {
-      saved: { decision, ...first },
-      message: body,
-    } = evidence(tx, previous);
-    if (
-      !Equal.equals(claim, first) ||
-      (decision._tag === "accepted" && !Equal.equals(body, message))
-    )
-      return Result.fail(failure("conflict"));
-    return Result.succeed(decision);
-  }
+  if (previous) return Result.succeed(evidence(tx, previous));
   if (replay) return Result.fail(failure("unavailable"));
   const original = Option.getOrUndefined(tx.get(waiting, key));
   if (original) {
@@ -315,14 +318,12 @@ export function commands(
               : pending
                 ? readClaim(pending.body)
                 : undefined;
-            if (original) {
-              if (
-                requested.name !== original.to.name ||
-                (requested.id !== undefined && requested.id !== original.to.id)
-              )
-                return Result.fail(failure("conflict"));
-              return Result.succeed(original.to);
-            }
+            if (original)
+              return Result.succeed({
+                ...original.to,
+                ...requested,
+                computer: original.to.computer,
+              });
             const { holder, original: registered } = resolve(tx, requested.name, requested.id);
             const chosen = requested.id === undefined ? holder : registered;
             if (!chosen?.room) return Result.succeed(requested);
@@ -335,9 +336,20 @@ export function commands(
           });
       const request = { send, project, home, requester: readers[0], senders: readers, to };
       const fingerprint = yield* digest({ ...request, message });
-      const attempt = transact<Decision | { _tag: "pending"; after: Revision }>((tx, gate) =>
-        decide(tx, { ...request, fingerprint }, message, programs, gate, replay),
-      );
+      const claim = { ...request, fingerprint };
+      const attempt = Effect.gen(function* (): Effect.fn.Return<Attempt, SendFailed> {
+        const answer = yield* transact<Attempt | Evidence>((tx, gate) =>
+          decide(tx, claim, message, programs, gate, replay),
+        );
+        if (!("saved" in answer)) return answer;
+        const { decision, ...first } = yield* verify(answer);
+        if (
+          !Equal.equals(claim, first) ||
+          (decision._tag === "accepted" && !Equal.equals(answer.message, message))
+        )
+          return yield* failure("conflict");
+        return decision;
+      });
       const answer = yield* attempt;
       if (answer._tag !== "pending") return answer;
       const wait = Effect.gen(function* () {
@@ -429,37 +441,41 @@ export function commands(
     function* (room: string | undefined, send: Send | undefined) {
       const door = yield* SendDoor;
       const requester = readersOf(senders)[0];
-      return yield* ledger
+      const visible = yield* ledger
         .transaction((tx) =>
           Result.gen(function* () {
             const gate = yield* authenticate(tx, door, computer, senders);
             const all = send
               ? Option.toArray(tx.get(stream, keyOf(send)))
               : yield* Result.mapError(rows(tx, stream), unavailable);
-            const shown: Visible[] = [];
+            const shown: Evidence[] = [];
             for (const row of all) {
-              const { saved } = evidence(tx, row);
+              const record = evidence(tx, row);
+              const { saved } = record;
               const mine =
                 Equal.equals(saved.requester, requester) ||
                 (saved.decision._tag === "refused" &&
                   saved.senders.some((s) => Equal.equals(s, requester)));
+              // A failed first lookup has no room. Only the verified project senders may see it.
+              // Never borrow the read permission of a later registration.
               const original = saved.to.room;
               if (
                 saved.project !== project ||
                 !mine ||
-                !original ||
-                Result.isFailure(gate.check(original, "read"))
+                (original !== undefined && Result.isFailure(gate.check(original, "read")))
               ) {
                 if (send) return yield* Result.fail(failure("denied"));
                 continue;
               }
-              if (room === undefined || room === original)
-                shown.push({ send: saved.send, to: saved.to, decision: saved.decision });
+              if (room === undefined || room === original) shown.push(record);
             }
             return shown;
           }),
         )
         .pipe(Effect.mapError(unavailable), Effect.flatMap(Effect.fromResult));
+      return yield* Effect.forEach(visible, (record) =>
+        Effect.map(verify(record), ({ send, to, decision }): Visible => ({ send, to, decision })),
+      );
     },
     Effect.catchDefect((cause) => Effect.fail(unavailable(cause))),
   );
