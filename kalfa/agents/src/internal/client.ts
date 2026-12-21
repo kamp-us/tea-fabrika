@@ -269,7 +269,15 @@ export const connect = Effect.fnUntraced(function* (row: Harness, value: Open, i
       if (!entry.reply) turns.delete(turn);
       else {
         entry.abandoned = true;
-        receive = undefined;
+        // The original drain and its spans stop here. Until the reply, a returning
+        // stream can still read new updates without restarting the session fold.
+        if (receive) {
+          receive = ({ sessionId: remote, update }) => {
+            if (remote !== sessionId) return;
+            for (const output of entry.readers)
+              Queue.offerUnsafe(output, { _tag: "update", turn, update });
+          };
+        }
         void entry.reply.then((outcome) => finish(turn, entry, outcome));
       }
       return entry.stop;
