@@ -10,7 +10,7 @@ it("P1 scenario: the private pack depends only on Program", () => {
   expect(pack.name).toBe("@kalfa/fabrika");
   expect(pack.private).toBe(true);
   expect(pack.dependencies).toEqual({ "@kalfa/program": "workspace:*" });
-  expect(pack.kalfa.uses.toSorted()).toEqual(["message", "program"]);
+  expect(pack.kalfa.uses.toSorted()).toEqual(["message", "process", "program"]);
 });
 
 it.effect.prop(
