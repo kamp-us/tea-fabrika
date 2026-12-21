@@ -15,11 +15,10 @@ import { SecureRandom } from "effect/crypto";
 
 import { guardFor, standaloneDoors } from "./Execution.ts";
 import type { Fabsh, Request } from "./Fabsh.ts";
-import { registerTarget, type MentionTarget } from "./MentionAccess.ts";
+import type { mentionInstaller } from "./MentionAccess.ts";
 import { publicName, roomName, stepName } from "./Pause.ts";
 import { decide, FlowSteps, Input, Outcome } from "./programs/Flow.ts";
 import { StartRoom, installedRoot } from "./programs/Root.ts";
-import { fingerprint } from "./RoutingLedger.ts";
 import { Choice as ScriptChoice } from "./ScriptRunner.ts";
 import { failure, keyOf, deliveryOf, type ScriptHost, type SendFailed } from "./Send.ts";
 import { SendDoor } from "./Tree.ts";
@@ -90,7 +89,7 @@ class Permission extends Context.Service<Permission, Choice>()("@kalfa/os/RoomPe
 /** The registry supplies the expected revision. Compare it and recheck use on the same draft. */
 function protectedLedger(
   ledger: Ledger["Service"],
-  targets: readonly MentionTarget[],
+  mentions: Installation<readonly Program.Any[]>["mentions"],
   computer: Installation<readonly Program.Any[]>["computer"],
   installed: Pick<ReturnType<typeof installation>, "executable">,
   root: typeof Process.Id.Type,
@@ -102,8 +101,10 @@ function protectedLedger(
       // unbound process cannot run in the gap between two writes.
       if (
         entry.type === "starting" &&
-        targets.some((t) => ProcessLedger.streamOf(t.name) === stream)
+        mentions &&
+        mentions.targets.some((t) => ProcessLedger.streamOf(t.name) === stream)
       ) {
+        const { targets, fingerprint, registerTarget } = mentions;
         const start = Schema.decodeUnknownSync(
           Schema.Struct({
             process: Process.Name,
@@ -182,7 +183,7 @@ function protectedLedger(
 
 interface Installation<P extends readonly Program.Any[]> {
   readonly programs: P;
-  readonly mentionTargets?: readonly MentionTarget[];
+  readonly mentions?: ReturnType<typeof mentionInstaller>;
   readonly deployment?: string;
   readonly versions?: ReadonlyMap<Program.Any, string>;
   readonly computer: { readonly place: typeof Process.Place.Type; readonly project: ProjectId };
@@ -401,7 +402,7 @@ export function roomHost<P extends readonly Program.Any[]>(
   ) {
     yield* installed.load(ledger);
     const registry = yield* ProcessLedger.recoverOn(
-      protectedLedger(ledger, options.mentionTargets ?? [], options.computer, installed, root),
+      protectedLedger(ledger, options.mentions, options.computer, installed, root),
       {
         place,
         programs,

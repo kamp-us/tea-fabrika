@@ -2,13 +2,17 @@ import { NodeTerminal } from "@effect/platform-node";
 import { run, type Row } from "@kalfa/fabsh/terminal";
 import { Sender } from "@kalfa/identity";
 import type { Program } from "@kalfa/program";
-import { Effect, Equal, Queue, Stream, Terminal } from "effect";
+import { ProcessLedger } from "@kalfa/program/ledger";
+import { Effect, Equal, Queue, Schema, Stream, Terminal } from "effect";
 
 import { Reader, readersOf } from "./Access.ts";
 import type { fabsh } from "./Fabsh.ts";
+import { mentionRows } from "./MentionRows.ts";
 import type { Read } from "./Read.ts";
 import { PostRow } from "./RoutingLedger.ts";
 import { keyOf } from "./Send.ts";
+
+const { recheck } = Schema.decodeUnknownSync(ProcessLedger.Settings)(ProcessLedger.defaults);
 
 type Reply = typeof Program.FollowReply.Type;
 type Event = Extract<Extract<Reply, { changes: unknown }>["changes"][number], { _tag: "event" }>;
@@ -48,9 +52,14 @@ function posts(pin: Read, row: PostRow, answered: boolean): Row[] {
   };
   const reader = identity(pin);
   if (PostRow.guards.posted(row)) {
-    if (row.removed !== undefined || row.words === undefined)
-      return [{ ...fields, _tag: "removed" }];
-    return [{ ...fields, _tag: "talk", text: row.words, senders: authors(row.author) }];
+    const post: Row =
+      row.removed !== undefined || row.words === undefined
+        ? { ...fields, _tag: "removed" }
+        : { ...fields, _tag: "talk", text: row.words, senders: authors(row.author) };
+    return [
+      post,
+      ...mentionRows(row).map((result): Row => ({ ...fields, ...result, _tag: "mention", reader })),
+    ];
   }
   if (!Equal.equals(pin.readers[0], readersOf([row.author])[0])) return [];
   if (PostRow.guards.pending(row)) return [{ ...fields, _tag: "pending", reader }];
@@ -88,12 +97,25 @@ export const inTerminal = Effect.fnUntraced(function* (
   const prompt = yield* shell.prompt(path);
   const { pin, read, answered, issuer } = yield* prompt.display;
   const refresh = yield* Queue.unbounded<void>();
+  // Inbox decisions do not advance the room stream. Recheck only while
+  // this reader has a waiting occurrence, also across a temporary outage.
+  let waiting = false;
+  const retry = Stream.tick(recheck).pipe(
+    Stream.drop(1),
+    Stream.filter(() => waiting),
+  );
   const wakes = Stream.succeed<Update>(undefined).pipe(
-    Stream.concat(Stream.merge(updates, Stream.fromQueue(refresh))),
+    Stream.concat(Stream.merge(updates, Stream.merge(Stream.fromQueue(refresh), retry))),
   );
-  const permitted = Effect.map(read, (snapshot) =>
-    snapshot.flatMap((row) => posts(pin, row, answered(row.send.issuer, row.send.local))),
-  );
+  const permitted = Effect.map(read, (snapshot) => {
+    waiting = snapshot.some(
+      (row) =>
+        row._tag === "posted" &&
+        row.room === pin.room &&
+        row.mentions?.some((m) => ("state" in m ? m.state : m.result._tag) === "waiting"),
+    );
+    return snapshot.flatMap((row) => posts(pin, row, answered(row.send.issuer, row.send.local)));
+  });
   // Defer projection of this reader's updates until a read succeeds. A wake
   // with no new events can still release the earlier occurrences in order.
   const delayed: Update[] = [];

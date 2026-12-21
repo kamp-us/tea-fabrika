@@ -27,6 +27,13 @@ export interface MentionTarget {
   readonly program: Program.Any;
   readonly scope: TargetScope;
 }
+// Keep the Node digest on the installer side. Room recovery also runs in
+// neutral program builds and invokes these operations on its own draft.
+export const mentionInstaller = (targets: readonly MentionTarget[]) => ({
+  targets,
+  fingerprint,
+  registerTarget,
+});
 const To = ProcessLedger.Addressed.fields.to;
 type To = typeof To.Type;
 const bindingStream = "os/post-targets";
@@ -59,7 +66,7 @@ function startOf(tx: Transaction, to: To) {
 }
 
 /** Only the installer can designate a personal flow or attach additional use requirements. */
-export function registerTarget(
+function registerTarget(
   tx: Transaction,
   computer: { project: ProjectId; place: typeof Process.Place.Type },
   rooms: Pick<ReturnType<typeof installation>, "executable">,

@@ -16,7 +16,7 @@ import type { ControlAuthority } from "./ControlAdmission.ts";
 import type { Fabsh } from "./Fabsh.ts";
 import { projectHost } from "./Gateway.ts";
 import { command } from "./InstalledBindings.ts";
-import type { MentionTarget } from "./MentionAccess.ts";
+import { mentionInstaller, type MentionTarget } from "./MentionAccess.ts";
 import { recovery } from "./Mentions.ts";
 import { failed, OpenFailed } from "./OpenFailed.ts";
 import { attachPersonal, directory } from "./Personal.ts";
@@ -145,7 +145,18 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
       Layer.provide(Layer.succeed(RemoteLedger, runner)),
     ),
   );
-  const rooms = roomHost({ ...options, computer, programs, versions }, runner, root, raw);
+  const rooms = roomHost(
+    {
+      ...options,
+      computer,
+      programs,
+      versions,
+      mentions: mentionInstaller(options.mentionTargets ?? []),
+    },
+    runner,
+    root,
+    raw,
+  );
   const content = Computer.guards.project(computer)
     ? yield* Effect.try({ try: () => sqliteContent(db), catch: failed("storage") })
     : undefined;

@@ -7,7 +7,7 @@ import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/l
 import { Context, Effect, Layer, Result, Schema } from "effect";
 
 import { commands } from "./Fabsh.test-support.ts";
-import { registerTarget, type MentionTarget } from "./MentionAccess.ts";
+import { mentionInstaller, type MentionTarget } from "./MentionAccess.ts";
 import { recovery } from "./Mentions.ts";
 import { delivery, started } from "./node.test-support.ts";
 import { version } from "./Pack.test-support.ts";
@@ -58,9 +58,15 @@ export const setup = Effect.fnUntraced(function* (
   const release = version(draw.word);
   const content = memoryContent();
   const mentionTargets: MentionTarget[] = [];
+  const mentions = mentionInstaller(mentionTargets);
   const operator = installer === "owner" ? yield* f.install([f.host]) : f;
   const rooms = roomHost(
-    { computer, programs, mentionTargets, versions: new Map(programs.map((p) => [p, release])) },
+    {
+      computer,
+      programs,
+      mentions,
+      versions: new Map(programs.map((p) => [p, release])),
+    },
     operator.runner,
     f.root,
     Context.make(Ledger, f.ledger),
@@ -149,8 +155,8 @@ export const setup = Effect.fnUntraced(function* (
       resume: emit({ _tag: "owed", pid }),
       end: emit({ _tag: "ended", pid }),
       exit: emit({ _tag: "released", process: name, id: to.id }),
-      register: (scope: Parameters<typeof registerTarget>[4]) =>
-        transaction(f.runner, (tx) => registerTarget(tx, computer, rooms, to, scope)),
+      register: (scope: MentionTarget["scope"]) =>
+        transaction(f.runner, (tx) => mentions.registerTarget(tx, computer, rooms, to, scope)),
     };
   });
   const session = Effect.fnUntraced(function* (

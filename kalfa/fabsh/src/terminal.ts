@@ -60,6 +60,7 @@ export const run = Effect.fnUntraced(function* <E, R>(
     rows.pipe(Stream.map((row) => ({ row }))),
   );
   const seen = new Set<string>();
+  const mentions = new Map<string, string>();
   const pending = new Set<string>();
   // A final reply can precede its echo or overtake an old pending snapshot.
   // It settles that attempt without consuming its row.
@@ -70,6 +71,15 @@ export const run = Effect.fnUntraced(function* <E, R>(
   const show = (row: Row) => {
     if (row.room !== room || row.project !== project || ("reader" in row && row.reader !== reader))
       return false;
+    if (Row.guards.mention(row)) {
+      const previous = mentions.get(row.id);
+      if (previous === row.text) return false;
+      // A new state or narrower view supersedes the old text in look-back.
+      if (previous !== undefined) output.remove(row.id);
+      mentions.set(row.id, row.text);
+      output.append(row.id, render(row));
+      return true;
+    }
     if (Row.guards.removed(row)) {
       output.remove(row.id);
       pending.delete(row.id);

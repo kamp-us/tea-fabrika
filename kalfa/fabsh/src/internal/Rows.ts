@@ -13,6 +13,7 @@ export const Row = Schema.TaggedUnion({
   question: spoken,
   step: { ...spoken, result: Schema.Literals(["running", "passed", "failed", "canceled"]) },
   refusal: { ...fields, reader: name },
+  mention: { ...fields, reader: name },
   pending: { ...scope, reader: name },
   removed: scope,
 });
