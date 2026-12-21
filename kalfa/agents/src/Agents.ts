@@ -155,6 +155,7 @@ const make = Effect.fnUntraced(function* (rows: Readonly<Record<string, Harness>
   const cancel = (id: SessionId, turn: TurnId) =>
     Effect.suspend(() => sessions.get(id)?.cancel(turn) ?? Effect.void);
 
+  const closed = (id: SessionId) => Effect.sync(() => sessions.get(id)?.signal.aborted ?? true);
   const close = Effect.fn("agents.close")(function* (id: SessionId) {
     const live = sessions.get(id);
     if (!live) return;
@@ -171,6 +172,7 @@ const make = Effect.fnUntraced(function* (rows: Readonly<Record<string, Harness>
     answer,
     cancel,
     close,
+    closed,
   };
 });
 
@@ -206,6 +208,7 @@ export class Agents extends Context.Service<
       reply: "allow" | "reject",
     ) => Effect.Effect<void, NoSuchRequest>;
     readonly cancel: (id: SessionId, turn: TurnId) => Effect.Effect<void>;
+    readonly closed: (id: SessionId) => Effect.Effect<boolean>;
     readonly close: (id: SessionId) => Effect.Effect<void>;
   }
 >()("@kalfa/agents/Agents") {

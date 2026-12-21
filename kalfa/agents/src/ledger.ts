@@ -9,6 +9,7 @@ import {
   NoSession,
   type Open,
   type RequestId,
+  type Selection,
   type SessionId,
   type TurnId,
 } from "./values.ts";
@@ -19,6 +20,7 @@ export { readProject } from "./ledger/project.ts";
 type Request =
   | { readonly operation: "open"; readonly input: Open }
   | { readonly operation: "reopen"; readonly id: SessionId; readonly input: Pick<Open, "servers"> }
+  | { readonly operation: "set"; readonly id: SessionId; readonly input: Selection }
   | { readonly operation: "session" | "close"; readonly id: SessionId }
   | {
       readonly operation: "turn" | "start";
@@ -120,6 +122,23 @@ export const makeHistory = Effect.fnUntraced(function* (book: Ledger["Service"],
       return session;
     }).pipe(Effect.onError(() => agents.close(id)));
   });
+  const set = Effect.fnUntraced(function* (id: SessionId, to: Selection) {
+    const input = { ...to };
+    const { saved } = yield* authorized({ operation: "set", id, input });
+    if (saved.pending) return yield* new History.UnknownTurn();
+    // The harness may have applied the model before it refused the effort.
+    const changed = yield* Effect.result(agents.set(id, input));
+    const current = yield* agents.session(id);
+    if (
+      current.model.typed !== saved.session.model.typed ||
+      current.effort.typed !== saved.session.effort.typed ||
+      current.model.resolved !== saved.session.model.resolved ||
+      current.effort.resolved !== saved.session.effort.resolved
+    )
+      yield* History.configure(book, saved.revision, current);
+    yield* Effect.fromResult(changed);
+    return yield* session(id);
+  });
   const answer = Effect.fnUntraced(function* (
     id: SessionId,
     request: RequestId,
@@ -144,6 +163,7 @@ export const makeHistory = Effect.fnUntraced(function* (book: Ledger["Service"],
     reopen: protect("reopen", reopen),
     turn,
     prompt: protect("prompt", prompt),
+    set: protect("set", set),
     answer: protect("answer", answer),
     cancel: protect("cancel", cancel),
     close: protect("close", close),

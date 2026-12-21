@@ -61,6 +61,10 @@ const Reopened = Schema.TaggedStruct("reopened", {
   model: Schema.NullOr(Schema.String),
   effort: Schema.NullOr(Schema.String),
 });
+const Configured = Schema.TaggedStruct("configured", {
+  model: Session.fields.model,
+  effort: Session.fields.effort,
+});
 const Claim = Schema.TaggedStruct("claimed", {
   job: Schema.NonEmptyString,
   caller: Schema.NonEmptyString,
@@ -73,7 +77,7 @@ const Changed = Schema.TaggedStruct("updated", {
   index: Schema.Natural,
   item: Schema.Json,
 });
-const Record = Schema.Union([Opened, Reopened, Claim, Changed, Ended]);
+const Record = Schema.Union([Opened, Reopened, Configured, Claim, Changed, Ended]);
 
 // Only the envelope and the two ACP payloads read by applyUpdate have meaning to
 // recovery. Keep the original JSON, including opaque extension data, in the log.
@@ -180,6 +184,18 @@ export const reopen = (
   );
 };
 
+const configured = (revision: Revision) =>
+  child(EntryName.make("configured"), EntryId.make(String(revision)));
+export const configure = (
+  book: Ledger["Service"],
+  revision: Revision,
+  { id, model, effort }: Session,
+) =>
+  commit(book, id, revision, configured(revision), {
+    type: "configured",
+    body: Configured.make({ model, effort }),
+  });
+
 export const claim = Effect.fnUntraced(function* (
   book: Ledger["Service"],
   session: SessionId,
@@ -254,6 +270,11 @@ export const read = Effect.fnUntraced(function* (book: RemoteLedger["Service"], 
         model: { ...session.model, resolved: body.model },
         effort: { ...session.effort, resolved: body.effort },
       };
+      continue;
+    }
+    if (Schema.is(Configured)(body)) {
+      if (active || row.id !== configured(before)) return yield* bad(row);
+      session = { ...session, model: body.model, effort: body.effort };
       continue;
     }
     if (Schema.is(Claim)(body)) {
