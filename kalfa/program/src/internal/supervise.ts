@@ -112,8 +112,9 @@ export const runSupervised = (
       const supervisor = yield* Supervisor;
       const local = hooks.local;
       let pending = local?.remaining?.pending?.decision;
-      if (pending && local) yield* local.resume(pending);
       const opened = yield* Effect.flatMap(Journal, (journal) => journal.open(hooks.journal));
+      // Claim the journal before sleeping so a later opener fences this retry too.
+      if (pending && local) yield* local.resume(pending);
       const feed = yield* feedOf(input);
       const watch = new Watch(parts);
       let restarts = local?.remaining?.used ?? 0;
@@ -162,6 +163,7 @@ export const runSupervised = (
               self: { name: hooks.name, pid },
               ready: hooks.ready(pid),
               resume: hooks.resume,
+              checkOwner: local !== undefined,
               link: hooks.link,
             }).pipe(
               Stream.catchCause((cause) => {

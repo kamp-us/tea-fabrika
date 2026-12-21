@@ -54,6 +54,18 @@ export const factsIn = (
           retries.push({ position: entry.position });
         read.push(fact);
         break;
+      case "owed":
+        // An older writer could lose the exit and still save its decision.
+        if (
+          holder?.role === "root" &&
+          !holder.restart &&
+          !holder.waits &&
+          fact.pid === life.started?.pid &&
+          life.fate._tag === "live"
+        )
+          retries.push({ position: entry.position });
+        read.push(fact);
+        break;
       case "ended":
         if (fact.pid === life.started?.pid) exhausted = true;
         read.push(fact);

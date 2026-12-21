@@ -91,6 +91,7 @@ export const mintPid: Effect.Effect<Pid> = Effect.sync(() => Pid.make(SecureRand
 
 /** What one life is told: the process it is, what to do once it is ready for its first message, and the span its run span links to. */
 interface LifeOf {
+  readonly checkOwner?: boolean;
   readonly self: Self;
   readonly ready: Effect.Effect<void>;
   /** Only a hosted replacement needs to reconstruct this step's output after confirmation. */
@@ -243,7 +244,7 @@ export const bootLife = (
   Effect.gen(function* () {
     yield* parts.prepare?.(options) ?? Effect.void;
     const names = new Names(parts.name, parts.declaration, parts.committed !== undefined);
-    const life = lifeOn(opened);
+    const life = lifeOn(opened, lived.checkOwner);
     const extras = given(options.args, options.hasArgs);
     const definitions = definitionsOf(parts);
     const messages = messagesOf(parts);
