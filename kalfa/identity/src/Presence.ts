@@ -43,6 +43,7 @@ const Message = Schema.Struct({
   body: Schema.NonEmptyString,
 }).pipe(Schema.brand("@kalfa/identity/Presence/Message"));
 export type Message = typeof Message.Type;
+const write = Schema.encodeUnknownResult(Schema.fromJsonString(Schema.Json));
 const strict = { onExcessProperty: "error" } as const;
 
 /** Write the full message in schema order, followed by one line feed. */
@@ -53,7 +54,11 @@ export const message = <A, I>(
   schema: Schema.Codec<A, I>,
   value: A,
 ): Result.Result<Message, PresenceRefused> => {
-  const body = Schema.encodeResult(Schema.fromJsonString(schema))(value, strict);
+  // Validate the encoded tree before JSON can turn a nonfinite number into null
+  // or silently drop a field. A codec can still turn a number into a string.
+  const encoded = Schema.encodeResult(schema)(value, strict);
+  if (Result.isFailure(encoded)) return refused();
+  const body = write(encoded.success);
   if (Result.isFailure(body)) return refused();
   return Schema.decodeUnknownResult(Message)(
     { policy, stream, id, body: body.success + "\n" },
