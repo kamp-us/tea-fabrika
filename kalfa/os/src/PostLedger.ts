@@ -1,4 +1,4 @@
-import { EntryId, type Entry, type Ledger, type Transaction } from "@kalfa/ledger";
+import { EntryId, Revision, type Entry, type Ledger, type Transaction } from "@kalfa/ledger";
 import { Effect, Equal, Option, Result, Schema } from "effect";
 
 import { readersOf } from "./Access.ts";
@@ -131,6 +131,7 @@ export function projectRoom(
     if (decision?._tag === "posted" && decision.stream === stream) expected.set(key, request);
   }
   const removals = new Map<string, PostAttempt>();
+  let lastRemoval = Revision.make(0);
   for (const entry of entries) {
     if (entry.type === "joined" || entry.type === "left") continue;
     if (entry.type === "removed") {
@@ -145,6 +146,7 @@ export function projectRoom(
       const key = keyOf(request.send);
       const prior = visible.get(key);
       if (!prior || prior.removed !== undefined) throw new Error("orphan removal");
+      lastRemoval = entry.revision;
       occurrences.set(entry.revision, key);
       visible.set(key, { ...prior, removed: entry.position });
       continue;
@@ -183,5 +185,5 @@ export function projectRoom(
       visible.set(key, { ...row, words });
     }
   }
-  return { visible, members, entries, occurrences };
+  return { visible, members, entries, occurrences, lastRemoval };
 }

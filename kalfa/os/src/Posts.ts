@@ -240,7 +240,14 @@ export function projectPosts(
           const items = records(tx, origin);
           if ("request" in op)
             return yield* roomPage(tx, stream, items, content, origin, senders, op.request);
-          const { members } = projectRoom(tx, stream, items, content, origin, new Set());
+          const { members, lastRemoval } = projectRoom(
+            tx,
+            stream,
+            items,
+            content,
+            origin,
+            new Set(),
+          );
           if ("change" in op) {
             const { change } = op;
             if (items.has(keyOf(change.send))) return yield* conflict();
@@ -252,6 +259,7 @@ export function projectPosts(
             read,
             state: members.current(senders),
             head: tx.head(stream).revision,
+            lastRemoval,
           };
         }
         const { room } = op;

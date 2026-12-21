@@ -137,11 +137,12 @@ export const RoomOperation = Schema.TaggedUnion(roomOperations);
 export type RoomOperation = typeof RoomOperation.Type;
 export const RoomOutcome = Schema.TaggedUnion({
   changedMembership: { change: Change, result: ChangeResult },
-  membership: { read: Read, state: Membership, head: Revision },
+  membership: { read: Read, state: Membership, head: Revision, lastRemoval: Revision },
   roomPage: {
     request: Pull,
     state: Membership,
     head: Revision,
+    lastRemoval: Revision,
     through: Revision,
     // A null covers a scanned revision that has no row for this reader.
     entries: Schema.Array(Schema.NullOr(PostRow.cases.posted)),

@@ -85,6 +85,7 @@ export function roomPage(
   }
   return Result.succeed<Page>({
     _tag: "roomPage",
+    lastRemoval: room.lastRemoval,
     request,
     state,
     head,
@@ -181,6 +182,8 @@ export function roomClient<R>(
     }
     const now = yield* membership(read);
     if (!follows(request, now.state) || now.head < head) return yield* failure("denied");
+    // Even a removal past the frozen head can erase words in this page.
+    if (answer.lastRemoval !== now.lastRemoval) return yield* unavailable();
     return { read, after, state: now.state, head, through, rows };
   });
   const pages = (request: Pull) =>
