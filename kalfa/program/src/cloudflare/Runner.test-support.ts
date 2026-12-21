@@ -381,7 +381,7 @@ type StartPoint = "claim" | "check" | "floor" | "started" | "exited";
 /** A persistent failure on one name, even across resets. A lost reply follows a real append. */
 export const startTrouble = (
   process: string,
-  faults: Partial<Record<StartPoint, FailureTag | { readonly lost: FailureTag }>>,
+  faults: Partial<Record<StartPoint, "cut" | FailureTag | { readonly lost: FailureTag }>>,
 ) => {
   const calls: Array<StartPoint> = [];
   const failures: Array<ReturnType<typeof failureOf>> = [];
@@ -389,6 +389,7 @@ export const startTrouble = (
     calls.push(point);
     const fault = faults[point];
     if (fault === undefined) return undefined;
+    if (fault === "cut") return { lost: false, error: fault } as const;
     const lost = typeof fault !== "string";
     const error = failureOf(lost ? fault.lost : fault);
     failures.push(error);
@@ -600,6 +601,7 @@ export const world = (options: WorldOptions = {}) =>
                 trouble?._tag === "Start" && state.kv.has(`hosted/${trouble.process}`)
                   ? trouble.read(stream, readOptions?.types)
                   : failure;
+              if (error === "cut") return Stream.fromEffect(Effect.interrupt);
               return error === undefined
                 ? shared.read(stream, after, readOptions)
                 : Stream.fail(error);
@@ -617,6 +619,7 @@ export const world = (options: WorldOptions = {}) =>
             if (trouble?._tag === "Start") {
               const fault = trouble.append(stream, entry.type);
               if (fault !== undefined) {
+                if (fault.error === "cut") return yield* Effect.interrupt;
                 if (fault.lost) yield* shared.append(stream, id, entry, appendOptions);
                 return yield* Effect.fail(fault.error);
               }

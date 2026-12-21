@@ -770,6 +770,33 @@ it.effect.prop(
     Effect.gen(function* () {
       const name = `c:${index}`;
       for (const point of ["check", "exited"] as const) {
+        // A cut stops the whole wake. The next instance must resume only this pid's cleanup.
+        const cut = yield* world({ settings: SETTINGS });
+        const interrupted = startTrouble(
+          name,
+          point === "check"
+            ? { started: { lost: "BadRow" }, check: "cut" }
+            : { floor: "BadRow", exited: "cut" },
+        );
+        yield* cut.arm(PLACE, interrupted);
+        const exit = yield* Effect.exit(cut.start(PLACE, counterCall(name)));
+        const facts = yield* cut.facts(name);
+        expect(facts).toMatchObject([{ _tag: "started" }]);
+        expect(yield* cut.rows(PLACE)).toMatchObject([
+          { _tag: "ending", pid: facts[0]?.pid, check: point === "check" },
+        ]);
+        expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(true);
+        expect(interrupted.calls.at(-1)).toBe(point);
+        const before = interrupted.calls.length;
+        interrupted.restoreCleanup();
+        yield* wakeAgain(cut, name, alarmFirst);
+        expect(interrupted.calls.slice(before)).toEqual(
+          point === "check" ? ["check", "exited"] : ["exited"],
+        );
+        yield* expectClosed(cut, name);
+        expect(yield* cut.rows(PLACE)).toEqual([]);
+        expect((yield* cut.at(PLACE)).alarm).toBeUndefined();
+
         for (const failure of ["StorageFailed", "BadRow", "lose"] as const) {
           if (point === "check" && failure === "lose") continue;
           const w = yield* world({ settings: SETTINGS });
