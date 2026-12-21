@@ -22,11 +22,11 @@ const directoryPermissions = new Set([
 const directoryFlags = new Set(["file_inherit", "directory_inherit", "only_inherit"]);
 
 const denial =
-  /^\s*\d+: (?:(?:user|group):\S+|[0-9A-F]{8}(?:-[0-9A-F]{4}){3}-[0-9A-F]{12}) (?:inherited )?deny (\S+)$/u;
+  /^\s*(\d+): (?:(?:user|group):\S+|[0-9A-F]{8}(?:-[0-9A-F]{4}){3}-[0-9A-F]{12}) (?:inherited )?deny (\S+)$/u;
 
-const deniesOnly = (rule: string, directory: boolean) => {
-  const list = denial.exec(rule)?.[1];
-  if (!list) return false;
+const deniesOnly = (rule: string, index: number, directory: boolean) => {
+  const [, printedIndex, list] = denial.exec(rule) ?? [];
+  if (printedIndex !== String(index) || !list) return false;
   const permissions = directory ? directoryPermissions : filePermissions;
   const [first = "", ...rest] = list.split(",");
   if (!permissions.has(first)) return false;
@@ -41,9 +41,11 @@ const deniesOnly = (rule: string, directory: boolean) => {
 // ls -ldne prints one numbered line per ACE. A deny cannot add access. Unknown lines fail closed.
 export const macAccess = (listing: string) => {
   const [entry = "", ...rules] = listing.replace(/\n$/u, "").split("\n");
-  if (!/^[d-][rwxstST-]{9}[+@ ]/u.test(entry)) return "unknown";
+  if (!/^[d-][rwxstST-]{9}[+@ ]\s*\S/u.test(entry)) return "unknown";
   if (entry[10] === "+" && !rules.length) return "unknown";
-  return rules.every((rule) => deniesOnly(rule, entry[0] === "d")) ? "private" : "grant";
+  return rules.every((rule, index) => deniesOnly(rule, index, entry[0] === "d"))
+    ? "private"
+    : "grant";
 };
 
 // Windows PowerShell uses the .NET Framework overloads that install the security descriptor at creation.
