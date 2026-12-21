@@ -346,7 +346,7 @@ export const world = Effect.fnUntraced(function* (
       }),
     );
     const to = { name: child.name, room, id: answer.id!, computer };
-    yield* f.run(p.submit(to, delivery("ask-" + count++), wake));
+    yield* f.run(p.submit(to, delivery("ask-" + count++), { ...wake, data: {} }));
     return to;
   });
   const observe = <A, E>(stream: string, check: Effect.Effect<A, E>, ready: (a: A) => boolean) =>

@@ -5,8 +5,18 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { Arbitrary, Context, Effect, Option, Schema } from "effect";
 
 import { room, world } from "./Bindings.test-support.ts";
-import { answers, inspector, type InspectHost, type Selection } from "./Inspect.ts";
-import { deps, help, Inspector } from "./programs/Inspect.ts";
+import {
+  answers,
+  deps,
+  help,
+  InspectDeps,
+  inspectDeps,
+  InspectHelp,
+  inspectHelp,
+  inspector,
+  type InspectHost,
+  type Selection,
+} from "./Inspect.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 
 const metadata: Program.Metadata = {};
@@ -19,13 +29,19 @@ const lab = Effect.fnUntraced(function* (
   const asked: string[] = [];
   const checked: string[] = [];
   let host: InspectHost | undefined;
-  const bound = Inspector.of({
-    deps: (target, m) => Effect.suspend(() => inspector(host!).deps(target, m)),
-    help: (target, m) => Effect.suspend(() => inspector(host!).help(target, m)),
-  });
-  const f = yield* world(draw, {
-    extra: { programs: [deps, help], services: Context.make(Inspector, bound) },
-  });
+  // The programs are installed before the host's facts exist, so each call looks the inspector up.
+  const services = Context.make(InspectDeps, {
+    contract: inspectDeps,
+    call: (request) =>
+      Effect.suspend(() => Context.get(inspector(host!), InspectDeps).call(request)),
+  }).pipe(
+    Context.add(InspectHelp, {
+      contract: inspectHelp,
+      call: (request) =>
+        Effect.suspend(() => Context.get(inspector(host!), InspectHelp).call(request)),
+    }),
+  );
+  const f = yield* world(draw, { extra: { programs: [deps, help], services } });
   const selections = new Map<string, Selection>([
     [
       "outer",
