@@ -620,3 +620,113 @@ loop as one
   },
   checks,
 );
+
+const editor = Program.make("editor", { ...blank, events: { edited: complete } });
+const passNotes = " { notes: commit }";
+const twoInputs = (result: "ordinary" | "final" | "beside") => {
+  const child = success(
+    inspect(
+      `from . use editor
+inputs start left.edit
+       finish right.edit
+${result === "ordinary" ? "" : "outputs finished { commit }"}
+editor as left
+editor as right
+@left: edited -> finished${result === "ordinary" ? "" : "!"}
+@right: edited -> reported${result === "beside" ? "\n@left: edited -> notice" : ""}
+`,
+      [selection(editor)],
+    ),
+  );
+  return { ...selection(child.declaration), paths: child.paths };
+};
+
+it.prop(
+  "F1 only a live child can reply to a later send",
+  { name: identifier, depth: integer(0, 3) },
+  ({ name, depth }) => {
+    for (const mode of ["ordinary", "final", "beside"] as const) {
+      const child = twoInputs(mode);
+      const run = (source: string) => inspect(source, [child, selection(editor)], "parent");
+      for (const steps of new Set([0, depth])) {
+        const destination = `@${name}.finish${passNotes}`;
+        let route = `@${name}: ${mode === "beside" ? "notice" : "finished"} -> `;
+        for (let i = 0; i < steps; i++)
+          route += `@pass${i}.edit${passNotes}\neditor as pass${i}\n@pass${i}: edited -> `;
+        const text = `from . use job, editor
+inputs fix ${name}.start
+outputs done { commit }
+job as ${name}
+${route}${destination}
+@${name}: reported -> done!
+${mode === "beside" ? `@${name}: finished -> observed` : ""}`;
+        const live = text.replace(destination, "@other.finish" + passNotes).replace(
+          `@${name}: reported -> done!`,
+          `@${name}: reported -> observed
+job as other
+@other: reported -> done!
+@other: finished -> observed${mode === "beside" ? "\n@other: notice -> observed" : ""}`,
+        );
+        success(run(live));
+        if (mode === "ordinary") success(run(text));
+        else {
+          expect(refusal(run(text)).code).toBe("fix");
+          const repair = success(run(text.replace("inputs fix", "inputs repair")));
+          expect(repair.routes.some((r) => r.send?.input === "finish")).toBe(true);
+          expect(repair.outcomes.get("repair")?.some((o) => o.event === "done")).toBe(false);
+        }
+      }
+    }
+  },
+  checks,
+);
+
+it.prop(
+  "F1 a shared input keeps the live alternative and respects bound aliases",
+  { name: identifier },
+  ({ name }) => {
+    const choice = twoInputs("final");
+    const check = (alternative: boolean) =>
+      success(
+        inspectScript({
+          name: "parent",
+          handle: { path: "/sample/parent", revision: "v1" },
+          programs: new Map([["editor", selection(editor)]]),
+          actors: new Map([
+            [name, choice],
+            ["peer", choice],
+            ["spare", choice],
+          ]),
+          source: `from . use editor
+use @${name}
+use @peer
+use @spare
+inputs fix first.edit
+outputs done { commit }
+editor as first
+editor as relay
+@first: edited -> @${name}.start${passNotes}
+@${name}: finished -> @relay.edit${passNotes}
+@relay: edited -> @peer.finish${passNotes}
+@peer: reported -> done!
+${
+  alternative
+    ? `@first: edited -> @spare.start${passNotes}
+@spare: finished -> @relay.edit${passNotes}`
+    : ""
+}`,
+        }),
+      ).paths;
+    const bind = (id: number) =>
+      new Map([
+        [name, actor(1)],
+        ["peer", actor(id)],
+        ["spare", actor(3)],
+      ]);
+    const paths = check(false);
+    success(checkPaths(paths, { bindings: bind(2) }));
+    expect(refusal(checkPaths(paths, { bindings: bind(1) })).code).toBe("fix");
+    success(checkPaths(check(true), { bindings: bind(1) }));
+  },
+  checks,
+);
