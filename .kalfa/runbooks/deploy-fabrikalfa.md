@@ -106,13 +106,18 @@ and the current health result. Keep credentials and the account hostname out of 
    upgrade or bootstrap, or a Ledger migration. A live preview may use Alchemy's state store authentication Worker.
 3. **Hand off apply.** Give the operator the SHA and expected preview. The operator checks health again before apply,
    since another operator may have already deployed the commit. If health now confirms the reviewed commit, skip to
-   step 4. If health still shows the prior commit, the operator uses the same reviewed SHA and authorized Cloudflare
-   access to run
-   `pnpm exec alchemy deploy alchemy.run.ts --stage prod` from `fabrikalfa/app/`, with `FABRIKALFA_COMMIT` set. Use the
-   ordinary operator terminal with the interactive prompt and Alchemy's guards enabled. The routine deploy script
+   step 4. If health still shows the prior commit, the operator runs `git status --porcelain` and `git rev-parse HEAD`
+   from `fabrikalfa/app/` in the terminal that will run apply. Both commands must succeed. The first must print nothing
+   and the second must print the full SHA from the handoff. If either check fails, apply and proof wait for the
+   operator to get to a clean checkout of the reviewed commit and repeat the checks.
+
+   Use the SHA from that verified checkout as `FABRIKALFA_COMMIT` when running
+   `pnpm exec alchemy deploy alchemy.run.ts --stage prod` in the same terminal with authorized Cloudflare access. Keep
+   the interactive prompt and Alchemy's guards enabled. The routine deploy script
    passes `--yes`, so use the interactive command above for a rollout. Stop if health is unreadable or names an
    unexpected commit, if there is no apply prompt, or if the apply plan differs from the preview. Stop on an unclear
    apply result and check health before considering another apply.
+
 4. **Hand off the proof.** Verify `GET /health` returns 200, `status: up`, and the exact reviewed SHA, whether apply ran
    or health already matched. If health is missing, reports an error, or names a different commit after apply, stop
    before any signed request. Share the confirmed SHA and approved proof target with the bearer holder. Record the
@@ -135,6 +140,8 @@ the rollout stops. All health and plan responses in this table are fixtures.
 | Prior SHA at health and one in-place Worker update at preview, but the agent terminal cannot approve apply | Give the operator the reviewed SHA and preview. Apply waits for the ordinary interactive terminal. The approval link still holds. |
 | Prior SHA at health and a state store upgrade at preview, or a Ledger migration appears in the apply plan  | Stop before apply and return the change to the owner for a scope decision.                                                        |
 | Prior SHA at health and a no-op preview                                                                    | The operator investigates the disagreement. Apply and the signed proof wait.                                                      |
+| The previewer checked the reviewed SHA, but the operator's clean checkout is at a different SHA            | The operator checks out the reviewed commit and repeats both Git checks. Apply and the signed proof wait.                         |
+| The previewer checked the reviewed SHA and the operator's HEAD matches, but the operator has local edits   | The operator gets a clean checkout of the reviewed commit and repeats both Git checks. Apply and the signed proof wait.           |
 | HTTP 200, `up`, and the reviewed SHA at the pre-apply check                                                | Skip apply and hand off the proof to the bearer holder.                                                                           |
 | Operator applied the expected plan once, then HTTP 200 and `up` still name the prior SHA                   | The operator investigates. The bearer holder waits.                                                                               |
 | Operator applied the expected plan once, then HTTP 200 and `up` name the reviewed SHA                      | The bearer holder receives the health result and approved proof target. If unavailable, only the proof waits.                     |
