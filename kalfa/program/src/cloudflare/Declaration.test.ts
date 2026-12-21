@@ -62,8 +62,9 @@ it.effect.prop(
         call: () => Effect.succeed({ count: 0 }),
       });
       // The same shape with an older contract must reach the boot guard and stop before init.
+      const wrongContract: Program.Operation = { ...watch, version: "older" };
       const wrong = Layer.succeed(Watches, {
-        contract: { ...watch, version: "older" } as typeof watch,
+        contract: wrongContract as typeof watch,
         call: () => Effect.succeed({ count: 0 }),
       });
       expect(yield* w.start(place, call).pipe(Effect.provide(wrong))).toEqual(refused);

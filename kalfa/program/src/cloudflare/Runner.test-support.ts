@@ -451,7 +451,7 @@ const ledgerOf = (options: WorldOptions) =>
 
 const decodeSettings = Schema.decodeUnknownSync(Settings);
 
-const programsOf = (entries: ReadonlyArray<Program.Plain>): ReadonlyMap<string, Parts> =>
+const programsOf = (entries: ReadonlyArray<object>): ReadonlyMap<string, Parts> =>
   new Map(entries.map((program) => [partsOf(program).name, partsOf(program)]));
 
 const usualPrograms = programsOf(PROGRAMS);
