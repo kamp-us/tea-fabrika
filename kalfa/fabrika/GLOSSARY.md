@@ -16,3 +16,19 @@ _Avoid_: assignment, lease
 **Holder**:
 The job with that **Reservation**. A helper can request it for the job.
 _Avoid_: assignee, pid, helper
+
+**Change writer**:
+The one lasting process that may move one change request's branch. Every job asks it to publish.
+_Avoid_: branch owner, commit writer (codehost's service), pusher
+
+**Publish**:
+One accepted request carried to its last commit and, the first time, to an open change request.
+_Avoid_: push (one of the requests), deploy, release
+
+**Unsettled publish**:
+A **Publish** whose result the **Change writer** cannot prove yet. It takes no other request until it can.
+_Avoid_: failed push, pending review
+
+**Push receipt**:
+The `pushed` event read as proof for one job, request and turn.
+_Avoid_: receipt alone (Program's word for an accepted message)

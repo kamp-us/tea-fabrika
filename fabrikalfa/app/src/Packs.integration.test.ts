@@ -67,6 +67,15 @@ it.effect("P8 R1 scenario: mounted pickup uses read_ticket and reserve", () =>
     ]);
     expect(Object.keys(pickup.declaration.events).sort()).toEqual(["blocked", "held"]);
     expect(pickup.source).toContain("reserve --work land");
+    const check = yield* inspect(root + "/work", "check_plan");
+    expect(check).toMatchObject({
+      _tag: "native",
+      description: {
+        name: "check_plan",
+        inputs: { check: {} },
+        events: { ready: {}, blocked: {} },
+      },
+    });
     const ci = yield* inspect(root, "ci");
     expect(ci).toMatchObject({
       _tag: "native",

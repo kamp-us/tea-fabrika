@@ -18,7 +18,7 @@ import {
 } from "effect";
 
 import type { ReadError, WriteError } from "./Errors.ts";
-import { watched } from "./internal/watch.ts";
+import { watched, woken } from "./internal/watch.ts";
 import type * as Read from "./Read.ts";
 import type { RepositoryPath } from "./RepositoryPath.ts";
 import type * as Settings from "./Settings.ts";
@@ -53,6 +53,8 @@ export type Watching =
       readonly _tag: "Polled";
       /** How long a watch waits after each read before it reads again. */
       readonly every: Duration.Duration;
+      /** When given, a sign for the read cuts the wait short: the read comes at once, and the wait starts again after it. */
+      readonly wakes?: Read.Wakes;
     }
   | {
       readonly _tag: "Pushed";
@@ -66,8 +68,12 @@ export type Watching =
  * @category constructors
  */
 export const Watching = {
-  /** The host is read again after each wait of `every`, and only while the caller pulls. */
-  Polled: (every: Duration.Duration): Watching => ({ _tag: "Polled", every }),
+  /**
+   * The host is read again after each wait of `every`, and only while the caller pulls. With `wakes`, a sign for the read ends the wait
+   * at once: many signs before a read are one read.
+   */
+  Polled: (every: Duration.Duration, wakes?: Read.Wakes): Watching =>
+    wakes === undefined ? { _tag: "Polled", every } : { _tag: "Polled", every, wakes },
   /** The host pushes one answer for each change. */
   Pushed: (changes: <A>(read: Read.Read<A>) => Stream.Stream<A, ReadError>): Watching => ({
     _tag: "Pushed",
@@ -84,7 +90,8 @@ export const Watching = {
  * The span's attributes follow OpenTelemetry's version control names where they exist (`vcs.change.id`, `vcs.change.state`) and `kalfa.codehost.*` where they do not. No title, description or account is ever an attribute. The settings span does not keep the returned value or failure.
  *
  * A watch gives an answer only when it differs from the last one given, by `Equal.equals`. A polled watch reads at once, then again
- * after each wait, so a slow answer never piles up reads; it reads through the adapter's reads, not `get`, so its only span of this
+ * after each wait, so a slow answer never piles up reads; a host that can be woken also reads at once on a sign, and many signs before a
+ * read are one read; it reads through the adapter's reads, not `get`, so its only span of this
  * package is the watch's. A failed read ends the watch, and a later pull of it fails the same way.
  *
  * @category constructors
@@ -115,11 +122,12 @@ export const make = (
     watched(
       read,
       Match.valueTags(watching, {
-        Polled: ({ every }) =>
-          Stream.fromEffectSchedule(
-            Effect.suspend(() => read.from(reads, settings.most)),
-            Schedule.spaced(every),
-          ),
+        Polled: ({ every, wakes }) => {
+          const once = Effect.suspend(() => read.from(reads, settings.most));
+          return wakes === undefined
+            ? Stream.fromEffectSchedule(once, Schedule.spaced(every))
+            : woken(once, every, read.wake(wakes));
+        },
         Pushed: ({ changes }) => changes(read),
       }),
     );
