@@ -18,7 +18,7 @@ export const Row = Schema.TaggedUnion({
 });
 export type Row = typeof Row.Type;
 export type Spoken = typeof Row.cases.line.Type;
-export type Printed = Exclude<Row, { _tag: "removed" | "pending" }>;
+type Printed = Exclude<Row, { _tag: "removed" | "pending" }>;
 
 const families = [
   ["ff8dcc", "de51a8", "fdd1ea", "d19dff"],

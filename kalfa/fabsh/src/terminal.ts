@@ -2,19 +2,23 @@ import type { Program } from "@kalfa/program";
 import { Clock, Effect, Match, Queue, Stream, Terminal } from "effect";
 import { TerminalCapabilities } from "effect/cli";
 
-import { Action, Change, initial, keyboard, openEditor } from "./internal/Editor.ts";
+import { Action, type Change, initial, keyboard, openEditor } from "./internal/Editor.ts";
 import { format, Row, type Spoken } from "./internal/Rows.ts";
 import { screen } from "./internal/Screen.ts";
 import type { Reply } from "./Prompt.ts";
 
 export { Row };
 export type Action = typeof Action.Type;
-export type Submit = (source: string, id: Program.DeliveryId) => Effect.Effect<Reply>;
+/** A post reply carries the occurrence id of its authorized echo. */
+export type Submit = (
+  source: string,
+  id: Program.DeliveryId,
+) => Effect.Effect<Reply & { readonly occurrence?: string }>;
 interface Options<E, R> extends Pick<Spoken, "project" | "room" | "senders"> {
   readonly label: string;
   readonly reader: string;
   readonly submit: Submit;
-  /** After piped input ends, read once more behind the last reply. */
+  /** After input ends, read once more behind the last reply. */
   readonly finalRead?: Effect.Effect<readonly Row[], E, R>;
 }
 type Entry = typeof Action.cases.entered.Type & { revision: number; at: number };
@@ -57,6 +61,9 @@ export const run = Effect.fnUntraced(function* <E, R>(
   );
   const seen = new Set<string>();
   const pending = new Set<string>();
+  // A final reply can precede its echo or overtake an old pending snapshot.
+  // It settles that attempt without consuming its row.
+  const answered = new Set<string>();
   let edit = initial;
   let failed = false;
   let latest: Program.DeliveryId | undefined;
@@ -68,8 +75,10 @@ export const run = Effect.fnUntraced(function* <E, R>(
       pending.delete(row.id);
       seen.add(row.id);
     } else if (seen.has(row.id)) return false;
-    else if (Row.guards.pending(row)) pending.add(row.id);
-    else {
+    else if (Row.guards.pending(row)) {
+      if (answered.has(row.id)) return false;
+      pending.add(row.id);
+    } else {
       pending.delete(row.id);
       seen.add(row.id);
       output.append(row.id, render(row));
@@ -91,13 +100,21 @@ export const run = Effect.fnUntraced(function* <E, R>(
             entry: { source, revision, id, at },
             reply,
           } = event;
+          const occurrence = reply.occurrence ?? id;
           const why = Match.valueTags(reply, {
             local: () => undefined,
             accepted: () => undefined,
-            pending: () => undefined,
+            pending: () => {
+              if (!seen.has(occurrence)) pending.add(occurrence);
+              return undefined;
+            },
             confirmationRequired: () => "Please confirm this command.",
             refused: ({ fault }) => fault.explanation + (fault.hint ? " " + fault.hint : ""),
           });
+          if ("fault" in reply || "entry" in reply) {
+            pending.delete(occurrence);
+            answered.add(occurrence);
+          }
           if (why) {
             const fields = { room, project, id, at };
             output.append(id, render({ ...fields, _tag: "line", senders, text: source }));
@@ -110,10 +127,7 @@ export const run = Effect.fnUntraced(function* <E, R>(
           if (ended) return true;
           const frame = yield* change(event);
           edit = frame.edit;
-          if (Action.guards.closed(frame.action)) {
-            if (Change.guards.eof(event) && canPrompt) return false;
-            ended = true;
-          }
+          if (Action.guards.closed(frame.action)) ended = true;
           if (Action.guards.entered(frame.action)) {
             waiting++;
             failed = false;

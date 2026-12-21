@@ -169,6 +169,7 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
       return {
         pin,
         read,
+        issuer: posts.issuer,
         answered: (issuer: string, id: Program.DeliveryId) =>
           issuer === posts.issuer && replies.has(id),
       };

@@ -13,15 +13,19 @@ import { keyOf } from "./Send.ts";
 type Reply = typeof Program.FollowReply.Type;
 type Event = Extract<Extract<Reply, { changes: unknown }>["changes"][number], { _tag: "event" }>;
 type Step = typeof import("@kalfa/fabsh/terminal").Row.cases.step.Type;
+type Description = Pick<Step, "senders" | "at" | "text"> &
+  (
+    | { readonly kind: "line"; readonly result?: never }
+    | { readonly kind?: "notice"; readonly result?: never }
+    | { readonly kind?: "step"; readonly result: Step["result"] }
+  );
 type Shell = Pick<ReturnType<typeof fabsh>, "prompt">;
 
 /** The authorized observer supplies attribution and meaning for each occurrence it can show. */
 export type Update = void | {
   readonly read: Read;
   readonly reply: Reply;
-  readonly describe: (
-    event: Event,
-  ) => (Pick<Step, "senders" | "at" | "text"> & { readonly result?: Step["result"] }) | undefined;
+  readonly describe: (event: Event) => Description | undefined;
 };
 const human = (id: string) => ({ id, name: id, starter: id });
 const identity = (read: Read) => JSON.stringify(read.readers);
@@ -33,12 +37,13 @@ const authors = (author: PostRow["author"]) =>
       ] as const)
     : ([human(author.actsFor)] as const);
 
+const occurrence = (send: PostRow["send"]) => "post:" + keyOf(send);
 function posts(pin: Read, row: PostRow, answered: boolean): Row[] {
   if (row.room !== pin.room) return [];
   const fields = {
     project: pin.project,
     room: pin.room,
-    id: "post:" + keyOf(row.send),
+    id: occurrence(row.send),
     at: row.sentAt,
   };
   const reader = identity(pin);
@@ -68,12 +73,9 @@ function occurrences(pin: Read, update: Update): Row[] {
     const description = update.describe(change);
     if (!description) continue;
     const id = JSON.stringify([change.source, change.occurrence]);
-    const fields = { ...description, project: pin.project, room: pin.room, id };
-    rows.push(
-      description.result
-        ? { ...fields, _tag: "step", result: description.result }
-        : { ...fields, _tag: "notice" },
-    );
+    const { kind, result, ...content } = description;
+    const fields = { ...content, project: pin.project, room: pin.room, id };
+    rows.push(result ? { ...fields, _tag: "step", result } : { ...fields, _tag: kind ?? "notice" });
   }
   return rows;
 }
@@ -84,7 +86,7 @@ export const inTerminal = Effect.fnUntraced(function* (
   updates: Stream.Stream<Update>,
 ) {
   const prompt = yield* shell.prompt(path);
-  const { pin, read, answered } = yield* prompt.display;
+  const { pin, read, answered, issuer } = yield* prompt.display;
   const refresh = yield* Queue.unbounded<void>();
   const wakes = Stream.succeed<Update>(undefined).pipe(
     Stream.concat(Stream.merge(updates, Stream.fromQueue(refresh))),
@@ -92,10 +94,17 @@ export const inTerminal = Effect.fnUntraced(function* (
   const permitted = Effect.map(read, (snapshot) =>
     snapshot.flatMap((row) => posts(pin, row, answered(row.send.issuer, row.send.local))),
   );
+  // Defer projection of this reader's updates until a read succeeds. A wake
+  // with no new events can still release the earlier occurrences in order.
+  const delayed: Update[] = [];
+  const refreshRows = Effect.fnUntraced(function* (update: Update) {
+    if (update && Equal.equals(update.read, pin)) delayed.push(update);
+    const visible = yield* permitted;
+    return [...visible, ...delayed.splice(0).flatMap((item) => occurrences(pin, item))];
+  });
   const rows = wakes.pipe(
     Stream.mapEffect((update) =>
-      permitted.pipe(
-        Effect.map((visible) => [...visible, ...occurrences(pin, update)]),
+      refreshRows(update).pipe(
         // A temporary outage leaves the local line available for a fresh Enter.
         // Never show an event while the authority cannot check this reader.
         Effect.catchTag("SendFailed", (cause) =>
@@ -117,10 +126,16 @@ export const inTerminal = Effect.fnUntraced(function* (
       room: pin.room,
       label: path.split("/").at(-1) || "/",
       reader: identity(pin),
-      finalRead: permitted,
+      finalRead: refreshRows(undefined),
       senders: [senders[0]!, ...senders.slice(1)],
       submit: (source, id) =>
-        prompt.line(source, id).pipe(Effect.tap(() => Queue.offer(refresh, undefined))),
+        prompt.line(source, id).pipe(
+          Effect.map((reply) => {
+            const local = prompt.postId(id);
+            return local ? { ...reply, occurrence: occurrence({ issuer, local }) } : reply;
+          }),
+          Effect.tap(() => Queue.offer(refresh, undefined)),
+        ),
     },
     rows,
   );

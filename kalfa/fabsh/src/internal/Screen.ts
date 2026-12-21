@@ -14,11 +14,12 @@ function fit(parts: readonly string[], room: number, backwards = false) {
   }
   return result;
 }
-const blank = { text: "", caret: "", move: "" };
+const blank = { text: "", caret: "", under: 0, move: "" };
 function prompt(label: string, { text, cursor, columns }: Edit, failed: boolean, pending: boolean) {
   if (columns < 3) return blank;
-  const room = fit(graphemes(safe(label)), columns - 3);
-  const suffix = pending && columns > width(room) + 14 ? " pending" : "";
+  const suffix = pending && columns > 14 ? " pending" : "";
+  // A long label can take at most half the space left for the label and edit.
+  const room = fit(graphemes(safe(label)), Math.floor((columns - 3 - width(suffix)) / 2));
   const prefix = room + "> ";
   const available = columns - 1 - width(prefix + suffix);
   const parts = graphemes(text).map(safe);
@@ -27,13 +28,14 @@ function prompt(label: string, { text, cursor, columns }: Edit, failed: boolean,
   return {
     text: style(prefix, failed ? stuck : undefined) + left + right,
     caret: prefix + left,
+    under: width(graphemes(right)[0] ?? ""),
     move: width(right) ? "\x1b[" + width(right) + "D" : "",
   };
 }
 
 // Reflow may have moved the old caret below the first row of the edit.
 // Nothing below that row belongs to the log.
-function erase(caret: string, columns: number) {
+function erase({ caret, under }: typeof blank, columns: number) {
   let row = 0,
     x = 0;
   for (const ch of graphemes(caret)) {
@@ -44,6 +46,8 @@ function erase(caret: string, columns: number) {
     }
     x += n;
   }
+  // A letter under the caret can wrap even when the prefix fits exactly.
+  if (x + under > columns) row++;
   return "\r" + (row ? "\x1b[" + row + "A" : "") + "\x1b[J";
 }
 
@@ -80,7 +84,7 @@ export function screen(label: string, interactive: boolean, color: boolean) {
     }
     if (history) bytes += leave;
     history = false;
-    bytes += erase(last.caret, columns);
+    bytes += erase(last, columns);
     for (const row of log.slice(shown)) if (row.text) bytes += row.text + "\r\n";
     shown = log.length;
     if (closing) {
@@ -96,7 +100,6 @@ export function screen(label: string, interactive: boolean, color: boolean) {
     remove: (id: string) => {
       for (const row of log) if (row.id === id) row.text = "";
     },
-    close: () =>
-      started ? (history ? leave : "") + erase(last.caret, columns) + "\x1b[?2004l" : "",
+    close: () => (started ? (history ? leave : "") + erase(last, columns) + "\x1b[?2004l" : ""),
   };
 }
