@@ -12,9 +12,9 @@ type Acquire = Effect.Effect<
   CodeHost.CommitWriter["Service"],
   Errors.HostUnavailable | Errors.HostRefused
 >;
-const unreadable = (error: unknown) =>
+export const unreadable = (error: unknown) =>
   Effect.fail(new Errors.HostUnreadable({ cause: Redacted.make(error) }));
-const unavailable = (error: unknown) =>
+export const unavailable = (error: unknown) =>
   Effect.fail(new Errors.HostUnavailable({ cause: Redacted.make(error) }));
 
 /** Keep a read-only lookup separate from opening a writer for one commit. */

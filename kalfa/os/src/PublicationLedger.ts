@@ -43,6 +43,8 @@ const place = {
   id: Process.Id,
 };
 const publish = { ...place, request: EntryId };
+/** What stopped a request: the tag of the error, and the path it was about. For a person, not for the program. */
+export const Cause = Schema.Struct({ tag: words, path: Schema.NullOr(Schema.String) });
 const Row = Schema.TaggedUnion({
   /** This process alone may move the branch, for good. */
   claimed: place,
@@ -67,7 +69,7 @@ const Row = Schema.TaggedUnion({
   /** The step's commit is on the branch. `recovered` says a later look found it, not a reply. */
   settled: { ...publish, step: positive, commit: CommitId, recovered: Schema.Boolean },
   opened: { ...publish, change: ChangeRequest.ChangeNumber, recovered: Schema.Boolean },
-  answered: { ...publish, content: words, answer: Answer },
+  answered: { ...publish, content: words, answer: Answer, cause: Schema.NullOr(Cause) },
 });
 export type Row = typeof Row.Type;
 type Tag = Row["_tag"];
@@ -113,14 +115,8 @@ function standing(found: readonly Row[], at: Place) {
     moved = false;
   };
   for (const row of found) {
-    if (
-      row.project !== at.project ||
-      row.repository !== at.repository ||
-      row.branch !== at.branch ||
-      row.name !== at.name ||
-      row.id !== at.id
-    )
-      continue;
+    // Only the holder has commits here, but a refused process may have answered the same request id.
+    if (row.repository !== at.repository || row.branch !== at.branch || row.id !== at.id) continue;
     Row.match(row, {
       claimed: () => {},
       opening: () => {},

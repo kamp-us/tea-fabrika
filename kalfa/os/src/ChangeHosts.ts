@@ -19,6 +19,8 @@ import {
 import type { TreeId } from "@kalfa/git/Tree";
 import { Context, Effect, Option, Redacted } from "effect";
 
+import { unavailable, unreadable } from "./BranchHosts.ts";
+
 type Path = RepositoryPath.RepositoryPath;
 type AcquireError = Errors.HostUnavailable | Errors.HostRefused;
 type Opener = Effect.Effect<CodeHost.OpenWriter["Service"], AcquireError>;
@@ -29,10 +31,6 @@ interface Step {
   readonly message: typeof HostCommit.Message.Type;
 }
 
-const unreadable = (error: unknown) =>
-  Effect.fail(new Errors.HostUnreadable({ cause: Redacted.make(error) }));
-const unavailable = (error: unknown) =>
-  Effect.fail(new Errors.HostUnavailable({ cause: Redacted.make(error) }));
 const denied = (error: unknown) =>
   Effect.fail(new Errors.HostRefused({ reason: "denied", cause: Redacted.make(error) }));
 

@@ -22,6 +22,7 @@ import {
   Answer,
   append,
   type Asked,
+  Cause,
   confirmed,
   get,
   keyOf,
@@ -75,11 +76,22 @@ class Pending extends Schema.TaggedError<Pending>()("Pending", {
   cause: Schema.optional(Hidden.Cause),
 }) {}
 /** The publish ends here with this answer. It never leaves this file. */
-class Ended extends Schema.TaggedError<Ended>()("Ended", { answer: Answer }) {}
+class Ended extends Schema.TaggedError<Ended>()("Ended", {
+  answer: Answer,
+  why: Schema.NullOr(Cause),
+}) {}
 
 const wait = (cause: unknown) => new Pending({ cause: Redacted.make(cause) });
-const refuse = (why: Why, head: CommitId | null) =>
-  new Ended({ answer: Answer.cases.refused.make({ why, head }) });
+/** `error` is what stopped it, when something other than our own rows did. It is saved, and not answered. */
+const refuse = (
+  why: Why,
+  head: CommitId | null,
+  error?: { readonly _tag: string; readonly path?: string },
+) =>
+  new Ended({
+    answer: Answer.cases.refused.make({ why, head }),
+    why: error ? { tag: error._tag, path: error.path ?? null } : null,
+  });
 const movedTo = (
   expected: Option.Option<CommitId>,
   found: Option.Option<CommitId>,
@@ -91,6 +103,7 @@ const movedTo = (
       found: Option.getOrNull(found),
       head,
     }),
+    why: null,
   });
 
 /** Runs one step on the Ledger. A step that fails after an append keeps it, so each step checks first. */
@@ -136,10 +149,11 @@ const chainOf = (ask: Ask, head: CommitId | null) =>
       ask.commits.map(({ message, edits }) =>
         Result.gen(function* () {
           if (!Schema.is(HostCommit.Message)(message))
-            return yield* Result.fail(refuse("host", head));
+            return yield* Result.fail(refuse("host", head, { _tag: "BadMessage" }));
           const changes = new Map<Path, Uint8Array | "absent">();
           for (const edit of edits) {
-            if (!Schema.is(Path)(edit.path)) return yield* Result.fail(refuse("path", head));
+            if (!Schema.is(Path)(edit.path))
+              return yield* Result.fail(refuse("path", head, { _tag: "BadPath", path: edit.path }));
             const bytes = File.match(edit, {
               write: ({ base64 }) => Result.getOrThrow(Base64.decode(base64)),
               remove: () => "absent" as const,
@@ -164,6 +178,35 @@ const changesOf = (b: Binding) =>
 const headOf = ({ repository, branch }: Binding) =>
   BranchHosts.use((hosts) => hosts.head(repository, branch));
 
+type Change = ChangeRequest.ChangeRequest;
+type ChangeNumber = typeof ChangeRequest.ChangeNumber.Type;
+const idOf = ({ repository }: Binding, number: ChangeNumber) =>
+  new ChangeRequest.ChangeRequestId({ repository, number });
+const readChange = (b: Binding, number: ChangeNumber) =>
+  ChangeHosts.use(({ host }) => host.get(Read.Read.changeRequest(idOf(b, number))));
+/** The change of that number, once it is surely one of our branch. */
+const ourChange = (
+  b: Binding,
+  number: ChangeNumber,
+  found: Option.Option<Change>,
+  head: CommitId,
+) => {
+  // No answer, or one about another change, says nothing of ours: a later read may.
+  if (Option.isNone(found) || found.value.id.number !== number) return Effect.fail(new Pending({}));
+  return Equal.equals(found.value.source, sourceOf(b))
+    ? Effect.succeed(found.value)
+    : Effect.fail(refuse("host", head));
+};
+const isLive = Schema.is(Schema.Union([ChangeRequest.Open, ChangeRequest.Draft]));
+/** The change this propose asks for, when it is open and the only one the branch has. */
+const askedChange = ([only, ...more]: readonly Change[], ask: Propose) =>
+  more.length === 0 &&
+  Schema.is(ChangeRequest.Open)(only) &&
+  only.target === ask.target &&
+  only.title === ask.title
+    ? only
+    : undefined;
+
 /** Checks the whole request before the first write, then claims the branch and saves what each commit must hold. */
 const accept = Effect.fnUntraced(function* (run: Run) {
   const { b, ask } = run;
@@ -177,28 +220,37 @@ const accept = Effect.fnUntraced(function* (run: Run) {
   const asking = <A, E extends Errors.ReadError, R>(read: Effect.Effect<A, E, R>) =>
     read.pipe(
       Effect.mapError((error) =>
-        Schema.is(Errors.HostRefused)(error) ? refuse("host", head) : wait(error),
+        Schema.is(Errors.HostRefused)(error) ? refuse("host", head, error) : wait(error),
       ),
     );
   if (Ask.guards.propose(ask)) {
     const at = yield* asking(headOf(b));
     // Our own branch from a publish that stopped halfway is the place to go on, never a branch to make.
-    if (first.value && Option.isSome(at)) head = start;
-    if (!ask.commits.length) {
-      if (head === null) return yield* refuse("empty", head);
-      if (!Option.contains(at, start)) return yield* movedTo(Option.some(start), at, head);
-    }
-    if ((yield* asking(changesOf(b))).length) return yield* refuse("exists", head);
+    const goesOn = first.value && (Option.isSome(at) || last !== null);
+    if (goesOn && !Option.contains(at, start)) return yield* movedTo(Option.some(start), at, last);
+    if (goesOn) head = start;
+    if (!ask.commits.length && head === null) return yield* refuse("empty", head);
+    const changes = yield* asking(changesOf(b));
+    // That publish may have opened our change without an answer that named it. Then the open below finds it.
+    if (changes.length && !(goesOn && askedChange(changes, ask)?.newest === start))
+      return yield* refuse("exists", head);
+    // The title is compared after a read, so it must come back as it was asked.
+    if (!Schema.is(HostCommit.Message)(ask.title))
+      return yield* refuse("host", head, { _tag: "BadTitle" });
+  } else {
+    const change = yield* asking(readChange(b, ask.change));
+    if (!isLive(yield* ourChange(b, ask.change, change, start)))
+      return yield* refuse("host", start);
   }
   const chain = yield* chainOf(ask, head);
   const trees = yield* hosts.trees(b.repository, start, chain).pipe(
     Effect.mapError((error) =>
       Match.valueTags(error, {
-        NoChange: () => refuse("empty", head),
-        NotAFile: () => refuse("path", head),
-        PathInTheWay: () => refuse("path", head),
-        NoSuchCommit: () => refuse("host", head),
-        HostRefused: () => refuse("host", head),
+        NoChange: (no) => refuse("empty", head, no),
+        NotAFile: (no) => refuse("path", head, no),
+        PathInTheWay: (no) => refuse("path", head, no),
+        NoSuchCommit: (no) => refuse("host", head, no),
+        HostRefused: (no) => refuse("host", head, no),
         HostUnavailable: wait,
         HostUnreadable: wait,
         TooMany: wait,
@@ -309,37 +361,41 @@ const land = Effect.fnUntraced(function* (run: Run, want: Expected, changes: Edi
       ),
     BranchRefused: ({ reason }) =>
       Effect.fail(reason === "denied" ? refuse("denied", head) : wait(wrote.failure)),
-    NoChange: () => Effect.fail(refuse("empty", head)),
-    NotAFile: () => Effect.fail(refuse("path", head)),
-    PathInTheWay: () => Effect.fail(refuse("path", head)),
-    NoSuchCommit: () => Effect.fail(refuse("host", head)),
-    RefInTheWay: () => Effect.fail(refuse("host", head)),
-    HostRefused: () => Effect.fail(refuse("host", head)),
+    NoChange: (no) => Effect.fail(refuse("empty", head, no)),
+    NotAFile: (no) => Effect.fail(refuse("path", head, no)),
+    PathInTheWay: (no) => Effect.fail(refuse("path", head, no)),
+    NoSuchCommit: (no) => Effect.fail(refuse("host", head, no)),
+    RefInTheWay: (no) => Effect.fail(refuse("host", head, no)),
+    HostRefused: (no) => Effect.fail(refuse("host", head, no)),
     HostUnavailable: (error) => Effect.fail(wait(error)),
     HostUnreadable: (error) => Effect.fail(wait(error)),
     WriteMayHaveApplied: (error) => Effect.fail(wait(error)),
   });
 });
 
+/** Says how a change can be on another commit than ours: the branch moved, or the change is behind it. */
+const behind = Effect.fnUntraced(function* (b: Binding, change: Change, head: CommitId) {
+  const at = yield* headOf(b).pipe(Effect.mapError(wait));
+  if (!Option.contains(at, head)) return yield* movedTo(Option.some(head), at, head);
+  // A live change catches up, an ended one never will.
+  return yield* isLive(change) ? new Pending({}) : refuse("host", head);
+});
+
 /** The change request we asked for, or none while the branch has no change at all. Any other ends the request. */
 const findChange = Effect.fnUntraced(function* ({ b }: Run, ask: Propose, head: CommitId) {
   const found = yield* changesOf(b).pipe(Effect.mapError(wait));
-  const [only] = found;
-  if (!only) return Option.none();
-  return found.length === 1 &&
-    Schema.is(ChangeRequest.Open)(only) &&
-    only.target === ask.target &&
-    only.title === ask.title &&
-    only.newest === head
-    ? Option.some(only.id.number)
-    : yield* refuse("exists", head);
+  if (!found.length) return Option.none();
+  const ours = askedChange(found, ask);
+  if (!ours) return yield* refuse("exists", head);
+  if (ours.newest !== head) return yield* behind(b, ours, head);
+  return Option.some(ours.id.number);
 });
 
 const open = Effect.fnUntraced(function* (run: Run, ask: Propose, head: CommitId) {
   const { b, owner } = run;
   const saved = yield* commit((tx) => get(tx, "opened", keyOf("opened", owner)));
   if (Option.isSome(saved)) return saved.value.change;
-  const settle = (change: typeof ChangeRequest.ChangeNumber.Type, recovered: boolean) =>
+  const settle = (change: ChangeNumber, recovered: boolean) =>
     Effect.as(save(run, { _tag: "opened", ...rowOf(run), change, recovered }), change);
   const count = yield* commit((tx) =>
     Result.succeed(nextTry(tx, "os/branch-outcomes", (n) => keyOf("opening", owner, n))),
@@ -391,36 +447,23 @@ const open = Effect.fnUntraced(function* (run: Run, ask: Propose, head: CommitId
           }),
         ),
       ),
-    NoSuchBranch: () => Effect.fail(refuse("host", head)),
-    HostRefused: () => Effect.fail(refuse("host", head)),
+    NoSuchBranch: (no) => Effect.fail(refuse("host", head, no)),
+    HostRefused: (no) => Effect.fail(refuse("host", head, no)),
     HostUnavailable: (error) => Effect.fail(wait(error)),
     WriteMayHaveApplied: (error) => Effect.fail(wait(error)),
   });
 });
 
 /** Reads back the change and its patch set. Only a change of ours at our last commit counts as pushed. */
-const confirm = Effect.fnUntraced(function* (
-  { b }: Run,
-  change: typeof ChangeRequest.ChangeNumber.Type,
-  head: CommitId,
-) {
-  const hosts = yield* ChangeHosts;
-  const id = new ChangeRequest.ChangeRequestId({ repository: b.repository, number: change });
-  const found = yield* hosts.host.get(Read.Read.changeRequest(id)).pipe(Effect.mapError(wait));
-  // No answer, or one about another change, says nothing of ours: a later read may.
-  if (Option.isNone(found) || found.value.id.number !== change) return yield* new Pending({});
-  const { source, newest, author } = found.value;
-  if (!Equal.equals(source, sourceOf(b))) return yield* refuse("host", head);
-  if (newest !== head) {
-    const at = yield* headOf(b).pipe(Effect.mapError(wait));
-    if (!Option.contains(at, head)) return yield* movedTo(Option.some(head), at, head);
-    // The branch is right and the change is behind: a live one catches up, an ended one never will.
-    const live = Schema.is(Schema.Union([ChangeRequest.Open, ChangeRequest.Draft]))(found.value);
-    return yield* live ? new Pending({}) : refuse("host", head);
-  }
-  const patchSet = yield* hosts.patchSet(id, head).pipe(Effect.mapError(wait));
+const confirm = Effect.fnUntraced(function* ({ b }: Run, change: ChangeNumber, head: CommitId) {
+  const read = yield* readChange(b, change).pipe(Effect.mapError(wait));
+  const found = yield* ourChange(b, change, read, head);
+  if (found.newest !== head) return yield* behind(b, found, head);
+  const patchSet = yield* ChangeHosts.use((hosts) => hosts.patchSet(idOf(b, change), head)).pipe(
+    Effect.mapError(wait),
+  );
   if (Option.isNone(patchSet)) return yield* new Pending({});
-  const account = Match.valueTags(author, {
+  const account = Match.valueTags(found.author, {
     Account: (known) => known.account.name,
     Ghost: () => "ghost",
   });
@@ -466,10 +509,11 @@ const publish = Effect.fnUntraced(function* (b: Binding, ask: Ask) {
     onNone: () => accept(run),
     onSome: (row) => Effect.succeed(row),
   });
-  const answer = yield* Effect.flatMap(asked, (row) => carry(run, row)).pipe(
-    Effect.catchTag("Ended", (ended) => Effect.succeed(ended.answer)),
+  const { answer, why } = yield* Effect.flatMap(asked, (row) => carry(run, row)).pipe(
+    Effect.map((pushed) => ({ answer: pushed, why: null })),
+    Effect.catchTag("Ended", (ended) => Effect.succeed(ended)),
   );
-  yield* save(run, { _tag: "answered", ...rowOf(run), content: run.content, answer });
+  yield* save(run, { _tag: "answered", ...rowOf(run), content: run.content, answer, cause: why });
   return answer;
 });
 
