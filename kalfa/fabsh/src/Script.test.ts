@@ -104,6 +104,13 @@ it.prop(
       const source = `from . use one, two, later\nargs --${name}\n` + order.join("\n");
       const valid = file(source, programs);
       expect(success(inspectScript(valid)).declaration.args[name]).toBe(narrow);
+      for (const call of [
+        "one --n invalid",
+        "one",
+        "later --step (one)",
+        "later --step (one --n 0)",
+      ])
+        refusal(inspectScript({ ...valid, source: source + "\n" + call }));
       const checked = success(checkScript(valid, args));
       expect(checked.steps.find((s) => s.program.name === "later")?.args.step).toMatchObject({
         args: { n: ticket },

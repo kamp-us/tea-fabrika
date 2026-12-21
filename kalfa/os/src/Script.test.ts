@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import { Ledger, RemoteLedger } from "@kalfa/ledger";
+import { Ledger, Position, RemoteLedger } from "@kalfa/ledger";
 import { Process, Program, State } from "@kalfa/program";
 import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
 import { Context, Effect, Exit, Layer, Option, Queue, Result, Schema, Scope } from "effect";
@@ -65,6 +65,8 @@ const setup = Effect.fnUntraced(function* (
   draw: { id: number; word: number; order: boolean },
   mode: string,
 ) {
+  const dropped = yield* Queue.unbounded<Program.DeliveryId>();
+  let cut = mode === "cut";
   const seen: string[] = [];
   const fixes = yield* Queue.unbounded<string>();
   const commits = yield* Queue.unbounded<string>();
@@ -110,17 +112,21 @@ const setup = Effect.fnUntraced(function* (
           Effect.gen(function* () {
             verified.push(commit);
             yield* Queue.offer(commits, commit);
-            if (verified.length === 4 && mode === "finish")
+            if (verified.length === 4 && (mode === "finish" || mode === "author"))
               yield* Program.emit(verify, "passed", { commit, detail: draw.word });
           }),
       },
     }),
   };
   const text =
-    mode === "handled"
-      ? source.replace("stopped {}", "stopped {}\n        interrupted { reason }") +
-        "\n@writer: ended -> interrupted!"
-      : source;
+    mode === "nested-borrow"
+      ? "use @service\n" + source
+      : mode === "author"
+        ? source + "\n@writer: pushed -> noticed {}"
+        : mode === "handled"
+          ? source.replace("stopped {}", "stopped {}\n        interrupted { reason }") +
+            "\n@writer: ended -> interrupted!"
+          : source;
   const outer = `from . use task
 args --ticket
 inputs repair job.repair
@@ -131,17 +137,36 @@ task --ticket $ticket as job
 @job: stopped -> aborted!`;
   const { pack, tree } = yield* install(draw, [
     script("task", text),
-    script("outer", outer),
+    script(
+      "outer",
+      mode === "nested-borrow"
+        ? outer
+            .replace("use task", "use task, edit")
+            .replace("task --ticket", "edit --ticket $ticket as early\ntask --ticket") +
+            "\n@early: pushed -> note {}\n@early: stuck -> note {}"
+        : mode === "author"
+          ? outer + "\n@job: noticed -> echoed {}"
+          : outer,
+    ),
     native("edit", first),
     native("verify", second, version(2)),
     script("broken", text + "\n@writer: wrong -> stopped!"),
     script("loop", "from . use loop\nloop"),
   ]);
   const select = (name: string) =>
-    Script.prepare(pack, root, name).pipe(Effect.provideService(Tree, tree));
+    Script.prepare(
+      pack,
+      root,
+      name,
+      new Map([
+        ["service", { room, version: "unmatched", registration: "unmatched", declaration: edit }],
+      ]),
+    ).pipe(Effect.provideService(Tree, tree));
   yield* Effect.flip(select("broken"));
   yield* Effect.flip(select("loop"));
-  const plan = yield* select(mode === "nested" ? "outer" : "task");
+  const plan = yield* select(
+    ["nested", "nested-borrow", "author"].includes(mode) ? "outer" : "task",
+  );
   expect(log).toEqual([]);
   const probe = Program.make("probe").pipe(
     Program.inputs(Schema.String, (value) => Queue.offer(probes, value)),
@@ -171,7 +196,14 @@ task --ticket $ticket as job
     versions: plan.versions,
     sendFrom: p.sendFrom,
   }).pipe(
-    Effect.provideService(ScriptHost, p.scripts),
+    Effect.provideService(ScriptHost, {
+      ...p.scripts,
+      dispatch: (issuer, action) => {
+        if (!cut) return p.scripts.dispatch(issuer, action);
+        cut = false;
+        return Effect.asVoid(Queue.offer(dropped, action.local));
+      },
+    }),
     Effect.provideService(Review, {
       contract: mode === "provider" ? { ...lookup } : lookup,
       call: Effect.succeed,
@@ -267,6 +299,8 @@ task --ticket $ticket as job
   return {
     ...f,
     resume,
+    observe,
+    dropped,
     p,
     start,
     probe,
@@ -520,3 +554,228 @@ for (const mode of ["first", "second", "active", "missing", "stale", "provider"]
       }).pipe(Effect.scoped),
     depth,
   );
+
+const successFrame = Schema.Struct({
+  record: Schema.Struct({
+    id: Schema.String,
+    msg: Schema.Struct({
+      _tag: Schema.Literal("step_ok"),
+      value: Schema.Struct({
+        finish: Schema.optionalKey(Schema.Boolean),
+        events: Schema.optionalKey(Schema.Array(Schema.Json)),
+      }),
+    }),
+  }),
+});
+const appliedFrame = Schema.Struct({ record: Schema.Struct({ sourceId: Schema.String }) });
+
+it.effect.prop(
+  "S7 a saved ending keeps its place across an intervening exit and application",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw, "finish");
+      const writer = yield* f.child(f.writer);
+      const checks = yield* f.child(f.checks);
+      for (const key of ["one", "two"])
+        yield* f.submit(key, { _tag: "repair", data: { notes: "c" + draw.word } });
+      const first = yield* f.pushed(writer.id!, 2);
+      yield* f.submit("route", wake);
+      yield* f.released(f.checks);
+      const stream = "journal/" + f.checks + "#" + checks.id;
+      const history = yield* read(f.ledger, stream);
+      const message = history.find(
+        (row) => Schema.is(successFrame)(row.body) && row.body.record.msg.value.finish,
+      )!;
+      const { record } = Schema.decodeUnknownSync(successFrame)(message.body);
+      const applied = history.find(
+        (row) =>
+          row.type === "applied" &&
+          Schema.is(appliedFrame)(row.body) &&
+          row.body.record.sourceId === record.id,
+      )!;
+      expect(applied.position).toBeGreaterThan(message.position);
+      const ref = {
+        name: f.checks,
+        id: checks.id!,
+        owner: f.to.id,
+        program: f.plan.children[1]!.program,
+        version: f.plan.children[1]!.version,
+      };
+      const snap = (offset: number, cut = false) =>
+        f.ledger
+          .transaction((tx) => ({
+            read: ProcessLedger.publications(
+              {
+                ...tx,
+                read: (name, after) => {
+                  const page = tx.read(name, after);
+                  return {
+                    ...page,
+                    entries: page.entries
+                      .filter((row) => !cut || name !== stream || row.revision <= message.revision)
+                      .map((row) => ({
+                        ...row,
+                        position: Position.make(
+                          name === ProcessLedger.streamOf(f.checks) && row.type === "exited"
+                            ? message.position * 3 + offset
+                            : row.position * 3,
+                        ),
+                      })),
+                  };
+                },
+              },
+              ref,
+            ),
+          }))
+          .pipe(Effect.flatMap((s) => s.read));
+      expect(Option.getOrThrow(yield* snap(1)).events.map((e) => e.event._tag)).toEqual(["ending"]);
+      expect(Option.getOrThrow(yield* snap(-1)).events.map((e) => e.event._tag)).toEqual(["ended"]);
+      expect(Option.isNone(yield* snap(1, true))).toBe(true);
+      const saved = Option.getOrThrow(yield* snap(1)).events[0]!;
+      expect(saved.position).toBe(message.position * 3);
+      expect(saved.revision).toBe(message.revision);
+      const earlier = first.events.at(-1)!;
+      expect(earlier.position).toBeLessThan(message.position);
+      const writerRows = yield* read(f.ledger, "journal/" + f.writer + "#" + writer.id);
+      expect(writerRows.find((r) => r.revision === earlier.revision)?.type).toBe("message");
+      // Interleave a second source after the verifier answer but before its application.
+      const between = yield* f.ledger.transaction((tx) => ({
+        read: ProcessLedger.publications(
+          {
+            ...tx,
+            read: (name, after) => {
+              const page = tx.read(name, after);
+              return {
+                ...page,
+                entries: page.entries.map((row) => ({
+                  ...row,
+                  position: Position.make(
+                    row.position < earlier.position
+                      ? row.position * 3
+                      : message.position * 3 + 1 + row.position - earlier.position,
+                  ),
+                })),
+              };
+            },
+          },
+          {
+            ...ref,
+            name: f.writer,
+            id: writer.id!,
+            program: f.plan.children[0]!.program,
+            version: f.plan.children[0]!.version,
+          },
+        ),
+      }));
+      const second = Option.getOrThrow(yield* between.read).events.at(-1)!;
+      expect(second.position).toBeGreaterThan(saved.position);
+      expect(second.position).toBeLessThan(applied.position * 3);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "S8 an enclosing flow keeps each source chain across ordinary and final events",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw, "author");
+      const job = yield* f.child(f.writer);
+      const writer = Script.childName(job.id!, 0);
+      const editor = yield* f.child(writer);
+      const checks = Script.childName(job.id!, 1);
+      yield* f.child(checks);
+      const agent = yield* f.summon;
+      const chain = [f.guest, f.host, agent] as const;
+      const sender = yield* f.install(chain);
+      const inner = { ...f.to, name: f.writer, id: job.id! };
+      const input = { _tag: "repair", data: { notes: "c" + draw.word } };
+      yield* f.run(f.p.submit(inner, delivery("first-author"), input));
+      yield* sender.run(sender.p.submit(inner, delivery("second-author"), input));
+      const stream = "journal/" + writer + "#" + editor.id;
+      yield* f.observe(stream, read(f.ledger, stream), (rows) => {
+        const messages = rows.flatMap(({ body }) =>
+          Schema.is(successFrame)(body) && body.record.msg.value.events ? [body.record.id] : [],
+        );
+        return (
+          messages.length === 2 &&
+          messages.every((id) =>
+            rows.some(
+              (row) =>
+                row.type === "applied" &&
+                Schema.is(appliedFrame)(row.body) &&
+                row.body.record.sourceId === id,
+            ),
+          )
+        );
+      });
+      yield* f.run(f.p.submit(inner, delivery("different-waker"), wake));
+      yield* f.released(checks);
+      yield* f.run(f.p.submit(inner, delivery("final-wake"), wake));
+      yield* f.released(f.writer);
+      yield* f.submit("enclosing-wake", wake);
+      yield* f.released(f.to.name);
+      for (const snapshot of [
+        yield* f.result(f.writer, job.id!, 0),
+        yield* f.result(f.to.name, f.to.id),
+      ]) {
+        expect(snapshot.events.map((e) => e.event._tag)).toEqual([
+          "event",
+          "event",
+          "event",
+          "event",
+          "ending",
+        ]);
+        expect(snapshot.events.map((e) => e.metadata.identity)).toEqual(
+          [[f.guest], [f.guest], chain, chain, chain].map((senders) => ({
+            _tag: "stamped",
+            senders,
+          })),
+        );
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "S9 a mismatched nested actor prevents acquisition of every sibling",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw, "nested-borrow");
+      yield* Effect.race(f.released(f.to.name), f.child(f.writer));
+      expect(f.log).toEqual([]);
+      expect(yield* read(f.ledger, ProcessLedger.streamOf(f.writer))).toEqual([]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "S10 recovery dispatches an already saved choice exactly once",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw, "cut");
+      const writer = yield* f.child(f.writer);
+      yield* f.child(f.checks);
+      const input = { _tag: "repair", data: { notes: "c" + draw.word } };
+      yield* f.submit("after-save", input);
+      const local = yield* Queue.take(f.dropped);
+      expect(yield* read(f.ledger, "inbox/" + f.writer)).toHaveLength(0);
+      const before = yield* read(f.ledger, "journal/" + f.to.name + "#" + f.to.id);
+      expect(
+        before.some((r) => r.type === "applied" && JSON.stringify(r.body).includes(local)),
+      ).toBe(true);
+      yield* f.resume;
+      yield* f.pushed(writer.id!, 1);
+      yield* f.submit("after-save", input);
+      const mail = yield* read(f.ledger, "inbox/" + f.writer);
+      expect(mail).toHaveLength(1);
+      expect(mail[0]?.body).toMatchObject({
+        send: { issuer: f.to.id, local },
+        message: { _tag: "fix", data: input.data },
+      });
+    }).pipe(Effect.scoped),
+  depth,
+);
