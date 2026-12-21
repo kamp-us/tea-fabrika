@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
-import { pathToFileURL } from "node:url";
+import { createRequire } from "node:module";
 
 import { expect, it } from "@effect/vitest";
 import { BuildError, buildProgram } from "@kalfa/os/build";
 import { Effect, FileSystem, Redacted, Result, Schema } from "effect";
-import { version as compilerVersion } from "esbuild";
+import { build as bundle, version as compilerVersion } from "esbuild";
 
 import {
   bindingSource,
@@ -173,6 +173,58 @@ it.effect.prop(
 );
 
 it.effect.prop(
+  "V3 effective module format changes the version with top-level this",
+  { label: word },
+  ({ label }) =>
+    Effect.gen(function* () {
+      const tree = yield* checkout(label);
+      const name = `t3806-${label}-seen`;
+      const member = `globalThis[${JSON.stringify(name)}]`;
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          Reflect.deleteProperty(globalThis, name);
+        }),
+      );
+      yield* tree.write("ci.ts", 'import "pkg";' + entry("1", `() => ${member}`));
+      yield* tree.write("node_modules/pkg/index.js", `${member} = this;`);
+      const manifest = (type: "module" | "commonjs", description: string) =>
+        tree.write(
+          "node_modules/pkg/package.json",
+          packageJson("pkg", "1.0.0", {
+            type,
+            description,
+            exports: "./index.js",
+          }),
+        );
+      const version = Effect.map(build(tree.file("ci.ts")), (built) => built.version);
+      const observed = Effect.fnUntraced(function* () {
+        const output = yield* Effect.promise(() =>
+          bundle({
+            entryPoints: [tree.file("ci.ts")],
+            bundle: true,
+            write: false,
+            format: "esm",
+            platform: "neutral",
+          }),
+        );
+        const bundled = output.outputFiles[0]?.text ?? "";
+        const url = `data:text/javascript,${encodeURIComponent(bundled)}`;
+        const loaded = yield* Effect.promise(() => import(/* @vite-ignore */ url));
+        return loaded.implementation();
+      });
+      yield* manifest("module", "before");
+      const before = yield* version;
+      expect(yield* observed()).toBeUndefined();
+      yield* manifest("module", label);
+      expect(yield* version).toBe(before);
+      yield* manifest("commonjs", label);
+      expect(yield* observed()).toEqual({});
+      expect(yield* version).not.toBe(before);
+    }).pipe(Effect.provide(services), Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
   "V4 the full version hashes the fixed tuple and changes with the target",
   { target: Schema.Literals(["es2020", "es2021", "es2023", "es2024", "esnext"]), label: word },
   ({ target, label }) =>
@@ -185,7 +237,7 @@ it.effect.prop(
           "kalfa/os/program-version/1",
           ["esbuild", compilerVersion],
           ["neutral", "esm", true, true, "es2022", "{}", ["module", "main"], []],
-          [[["own", "ci.ts"], sha256(source), []]],
+          [[["own", "ci.ts"], "esm", sha256(source), []]],
         ]),
       );
       expect((yield* build(tree.file("ci.ts"))).version).toBe(expected);
@@ -210,10 +262,9 @@ it.effect("V5 scenario: the generated module exposes the same pair without start
     yield* tree.write(filename, bindingSource);
     const built = yield* build(tree.file(filename));
     yield* tree.write("generated.mjs", built.source);
-    const load = (file: string) =>
-      Effect.promise(() => import(/* @vite-ignore */ pathToFileURL(tree.file(file)).href));
-    const original = yield* load(filename);
-    const generated = yield* load("generated.mjs");
+    const load = createRequire(import.meta.url);
+    const original = load(tree.file(filename));
+    const generated = load(tree.file("generated.mjs"));
 
     expect(Object.keys(generated).sort()).toEqual(["declaration", "implementation", "version"]);
     expect(generated.version).toBe(built.version);
@@ -229,6 +280,65 @@ it.effect("V5 scenario: the generated module exposes the same pair without start
     });
     expect(original.calls).toBe(0);
   }).pipe(Effect.provide(services), Effect.scoped),
+);
+
+it.effect.prop(
+  "V5 the generated module imports entries with URL punctuation in their filenames",
+  { label: word, sample: number },
+  ({ label, sample }) =>
+    Effect.gen(function* () {
+      const tree = yield* checkout(label);
+      const load = createRequire(import.meta.url);
+      for (const [index, punctuation] of ["#", "?", "%"].entries()) {
+        const filename = `ci${punctuation}${sample}.ts`;
+        const generated = `generated-${index}.mjs`;
+        yield* tree.write(filename, entry(`{ name: "${label}" }`, "() => 1"));
+        const built = yield* build(tree.file(filename));
+        yield* tree.write(generated, built.source);
+        const selected = load(tree.file(filename));
+        const loaded = load(tree.file(generated));
+        expect(loaded.version).toBe(built.version);
+        expect(loaded.declaration).toBe(selected.declaration);
+        expect(loaded.implementation).toBe(selected.implementation);
+      }
+    }).pipe(Effect.provide(services), Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "V6 compiler helpers and discarded dynamic imports keep a build complete",
+  properties,
+  ({ label, sample }) =>
+    Effect.gen(function* () {
+      const tree = yield* checkout(label);
+      yield* tree.write("ci.ts", 'import { helper } from "./helper.ts";' + entry("1", "helper"));
+      const cases = [
+        [
+          "using",
+          `export const helper = () => { using value = { [Symbol.dispose]() {} }; return ${sample}; };`,
+        ],
+        [
+          "computed",
+          `export const helper = () => ${sample}; export const spare = (name: string) => import(name);`,
+        ],
+        [
+          "external",
+          `export const helper = () => ${sample}; export const spare = () => import("${label}").catch(() => 1);`,
+        ],
+        [
+          "indirect",
+          `export const helper = () => ${sample}; export const spare = () => { const load = require; return load("${label}"); };`,
+        ],
+      ] as const;
+      const accepted = [];
+      for (const [name, source] of cases) {
+        yield* tree.write("helper.ts", source);
+        const result = yield* Effect.result(build(tree.file("ci.ts")));
+        if (Result.isSuccess(result)) accepted.push(name);
+      }
+      expect(accepted).toEqual(cases.map(([name]) => name));
+    }).pipe(Effect.provide(services), Effect.scoped),
+  depth,
 );
 
 it.effect.prop(
@@ -279,6 +389,11 @@ it.effect.prop(
         `export const helper = (name: string) => import(name + ${JSON.stringify(label)});`,
       );
       yield* refused("computed import", "build");
+      yield* tree.write(
+        "helper.ts",
+        "export const helper = (name: string) => { const load = require; return load(name); };",
+      );
+      yield* refused("indirect require", "build");
       yield* tree.write(
         "helper.ts",
         'export const helper = () => import("outside").catch(() => 1);',
