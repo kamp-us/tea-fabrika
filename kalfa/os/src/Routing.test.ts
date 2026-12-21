@@ -12,7 +12,7 @@ import { delivery, waitFor } from "./node.test-support.ts";
 import { version } from "./Pack.test-support.ts";
 import { authority, laptop } from "./Project.test-support.ts";
 import { failed } from "./ProjectFile.ts";
-import { decisions, facts, setup } from "./RoomFlow.test-support.ts";
+import { decisions, facts, setup, setupOwner } from "./RoomFlow.test-support.ts";
 import { issue, network, place, wire } from "./Routing.test-support.ts";
 import { routing } from "./Routing.ts";
 import { fingerprint } from "./RoutingLedger.ts";
@@ -106,8 +106,8 @@ it.effect.prop(
   draws,
   (draw) =>
     Effect.gen(function* () {
-      const f = yield* setup(draw);
-      const shadow = yield* setup(draw);
+      const f = yield* setupOwner(draw);
+      const shadow = yield* setupOwner({ ...draw, id: draw.id + 1 });
       const { rooms } = yield* f.memory();
       const local = yield* shadow.memory();
       const host = yield* projectHost(
@@ -123,6 +123,7 @@ it.effect.prop(
       const a = yield* laptop(f.owner);
       const prepared = yield* a.home.prepare(f.project, f.owner, f.device);
       const binding = yield* host.register(prepared);
+      expect(shadow.chain[0].actsFor).not.toEqual(binding.sender.actsFor);
       const link = yield* connect(yield* wire(host), prepared, yield* a.home.signer(prepared));
       const calls = routing({
         ledger: a.ledger,

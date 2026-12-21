@@ -61,8 +61,19 @@ _Avoid_: query, request, fetch
 **Watch**:
 A read kept open: the answer now, then each answer that differs from the last one given, until the caller stops or a
 read fails. The memory host gives each change; another host reads again after each interval, so a change that comes
-and goes between two reads is never given.
+and goes between two reads is never given. A polled host that can be woken reads at once on a wake, so a change
+usually comes before the interval ends.
 _Avoid_: subscribe, subscription, listen, observe, poll (polling is how a host watches, not the word for it)
+
+**Wake**:
+A sign from the host that a read's answer may have changed. It makes a polled watch read at once and start its wait
+again; it never carries the answer, and many wakes before a read are one read.
+_Avoid_: event, notification, trigger, nudge, invalidation, refresh
+
+**Webhook delivery**:
+GitHub's message that something changed on a repository, as the app received and checked it. On GitHub it is the wake.
+The GitHub adapter exports its type as `CodeHostGitHub.Delivery`, GitHub's own word.
+_Avoid_: delivery alone (Delivery is the context that lands changes), hook, event payload, push
 
 **Listener**:
 The long-running program that keeps one repository's watches. For each watch it reads the host, saves the last

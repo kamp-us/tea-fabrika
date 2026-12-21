@@ -87,14 +87,16 @@ const ranOf = (world: Parameters<typeof runsOf>[0], messages: ReadonlyArray<Move
 
 /**
  * The Ledger reads one engine reload makes, from the reload's first read: one when the log holds none of the engine's records, else three.
- * The counts are tea 0.40.0's, not this package's: its reload probes the log, a read after the highest position and nothing more on an empty
+ * The counts are tea 0.40.1's, not this package's: its reload probes the log, a read after the highest position and nothing more on an empty
  * log, else that read, the newest record, and the whole log, since this package's logs carry no checkpoint pointer. The journal makes exactly
  * one Ledger read for each engine read, so a journal that reads the Ledger more than the engine asks breaks this count. A tea bump that
- * changes the probe moves this function, and only it.
+ * changes the probe moves this function. The first read can be an empty suffix on a nonempty log. A claim has its own single retry read.
  */
 const reloadReads = (
-  first: { readonly records: number | undefined } | undefined,
-): ReadonlyArray<string> => Array.from({ length: first?.records === 0 ? 1 : 3 }, () => "read");
+  first: { readonly hasRecords: boolean } | undefined,
+  claim = false,
+): ReadonlyArray<string> =>
+  Array.from({ length: !claim && first?.hasRecords ? 3 : 1 }, () => "read");
 
 /** The kinds of the Ledger calls from `from` up to the first that is not a read, that one included. */
 const readsThenNext = (
@@ -278,7 +280,7 @@ it.effect.prop(
           expect(
             readsThenNext(stand.calls, k + 1),
             "after the answer from elsewhere, one engine reload's reads, then the append again",
-          ).toEqual([...reloadReads(stand.calls[k + 1]), "append"]);
+          ).toEqual([...reloadReads(stand.calls[k + 1], at === 0), "append"]);
         }
       }),
     ),
@@ -366,7 +368,7 @@ it.effect.prop(
           ).toEqual(
             answers.flatMap((answer, index) =>
               answer === "RevisionConflict"
-                ? [[...reloadReads(stand.calls[index + 1]), "append"]]
+                ? [[...reloadReads(stand.calls[index + 1], at === 0), "append"]]
                 : [],
             ),
           );
@@ -705,6 +707,13 @@ it.effect.prop(
         // A moved head or a resend kept elsewhere is a conflict to the engine, which reloads the log whole before the save's check ends the life:
         // one reload's reads. An id held with another body is a refusal, not a conflict: the engine's next read finds the newer open, and
         // the life ends after that one read.
+        const revision = stand.calls[seen]?.expectedRevision;
+        expect(stand.calls[seen + 1]?.after, "the held copy reads after its last known head").toBe(
+          revision,
+        );
+        expect(stand.calls[seen + 1]?.rows, "it sees the winning suffix").toBe(
+          left.length - (revision ?? 0),
+        );
         expect(rest, "it reads once more, one reload or one read, and calls nothing after").toEqual(
           answer === "IdReused" ? ["read"] : reloadReads(stand.calls[seen + 1]),
         );
@@ -753,6 +762,9 @@ it.effect.prop(
         yield* Deferred.succeed(release, undefined);
 
         const newest = yield* Fiber.join(opening);
+        expect(late.calls.filter((call) => call.kind === "read").map((call) => call.after)).toEqual(
+          [0, prior],
+        );
         const world = yield* makeWorld;
         const first = yield* live(counting(world)(), winner, one(1));
         const second = yield* live(counting(world)(), newest, one(2));
@@ -792,6 +804,10 @@ it.effect.prop(
         const opened = yield* Layer.build(journalOn(won.service)).pipe(
           Effect.flatMap((built) => Context.get(built, Journal).open("counting")),
         );
+        expect(won.calls.filter((call) => call.kind === "read").map((call) => call.after)).toEqual([
+          0,
+          prior,
+        ]);
         const world = yield* makeWorld;
         const life = yield* live(counting(world)(), opened, one(1));
         const opens = [...(yield* entriesOf(ledger, "journal/counting"))].filter(
@@ -836,6 +852,7 @@ it.effect.prop(
             Schema.is(Schema.Struct({ _tag: Schema.Literal("IdReused") }))(defectOf(life.exit)),
             "IdReused",
           ).toBe(true);
+          expect(stand.calls[reused + 1]?.after).toBe(stand.calls[reused]?.expectedRevision);
           expect(
             stand.calls.slice(reused + 1).map((call) => call.kind),
             "one read for a newer open, and no append after it",

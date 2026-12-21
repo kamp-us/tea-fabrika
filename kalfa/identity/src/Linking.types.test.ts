@@ -8,6 +8,7 @@ import type { Accounts, OutsideAccount } from "./Accounts.ts";
 import type { Device } from "./Device.ts";
 import type {
   AccountsUnavailable,
+  AppRefused,
   ChangeRefused,
   DeviceUnavailable,
   IdentityUnavailable,
@@ -22,11 +23,19 @@ type Show = Extract<Linking, { readonly _tag: "show" }>;
 type Linked = Extract<Linking, { readonly _tag: "linked" }>;
 
 // TY1. Plant: add `token: Schema.Redacted(Schema.String)` to `linked` (its keys line fails); have `link` yield `FileSystem.FileSystem` (its needs line
-// fails).
+// fails); leave `AppRefused` out of `Accounts`' authorize (the authorize line fails, and `GitHubAccounts.ts` no longer compiles).
 const flowTypes = (flow: typeof link) => {
   expectTypeOf<Stream.Services<typeof flow>>().toEqualTypeOf<Accounts | Membership | Device>();
   expectTypeOf<Stream.Error<typeof flow>>().toEqualTypeOf<
-    NotAuthorized | AccountsUnavailable | ChangeRefused | IdentityUnavailable | DeviceUnavailable
+    | NotAuthorized
+    | AccountsUnavailable
+    | AppRefused
+    | ChangeRefused
+    | IdentityUnavailable
+    | DeviceUnavailable
+  >();
+  expectTypeOf<Stream.Error<Accounts["Service"]["authorize"]>>().toEqualTypeOf<
+    NotAuthorized | AccountsUnavailable | AppRefused
   >();
   expectTypeOf<Stream.Success<typeof flow>>().toEqualTypeOf<Linking>();
   expectTypeOf<Linking["_tag"]>().toEqualTypeOf<"show" | "linked">();
@@ -38,7 +47,7 @@ const flowTypes = (flow: typeof link) => {
   expectTypeOf<keyof Device["Service"]>().toEqualTypeOf<"key" | "sign">();
 };
 
-it("TY1 type: link needs exactly Accounts, Membership and Device, fails with exactly NotAuthorized, AccountsUnavailable, ChangeRefused, IdentityUnavailable and DeviceUnavailable, and gives Linking, whose show has exactly _tag, code (redacted) and address and whose linked has exactly _tag, account and revision", () => {
+it("TY1 type: link needs exactly Accounts, Membership and Device, fails with exactly NotAuthorized, AccountsUnavailable, AppRefused, ChangeRefused, IdentityUnavailable and DeviceUnavailable, its site's authorize with exactly NotAuthorized, AccountsUnavailable and AppRefused, and gives Linking, whose show has exactly _tag, code (redacted) and address and whose linked has exactly _tag, account and revision", () => {
   // type: the compiler is the generator; this only names the law under vitest.
   expectTypeOf(flowTypes).toBeFunction();
 });
