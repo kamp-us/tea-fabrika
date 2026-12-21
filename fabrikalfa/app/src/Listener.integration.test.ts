@@ -9,6 +9,9 @@ import { Arbitrary, Effect, FileSystem, Layer, type Schema, type Scope } from "e
 import { Digest } from "effect/crypto";
 import { TestClock } from "effect/testing";
 
+import type * as Project from "./Listener.project.test-support.ts";
+import type { Kind } from "./Listener.test-support.ts";
+
 const load = createRequire(import.meta.url);
 const {
   defects,
@@ -18,11 +21,8 @@ const {
   REPO,
   SEED,
 }: typeof import("./Listener.test-support.ts") = load("./Listener.test-support.ts");
-const { failed, scene, until }: typeof import("./Listener.project.test-support.ts") = load(
-  "./Listener.project.test-support.ts",
-);
+const { failed, scene, until }: typeof Project = load("./Listener.project.test-support.ts");
 const { buildPacks }: typeof import("./Packs.ts") = load("./Packs.ts");
-type Kind = (typeof KINDS)[number];
 
 let pack: Effect.Success<ReturnType<typeof buildPacks>>;
 beforeAll(async () => {
@@ -99,43 +99,46 @@ const shared = (message: Schema.JsonObject): Schema.Json => {
 };
 
 // LJ1. Plant: give `bind` the message rebuilt from the read's request, and the forms with a key of their own are never answered.
-it.effect.prop(
-  "LJ1 property: over the local host, a watch request in each form it can be stored in is told its first answer, and after the host changes the next read a timer starts is told too, for a shared and an early watch",
-  { offset: pick([0, 1, 2]), flip: pick([true, false]) },
-  ({ offset, flip }) =>
-    lab((f) =>
-      Effect.gen(function* () {
-        const app = yield* f.open();
-        const listener = yield* app.start("2sec");
-        const watches: Array<{ id: string; kind: Kind; label: string }> = [];
-        for (const [n, label] of Object.keys(forms(f.local.subjects.checks, 1)).entries()) {
-          const kind = KINDS[(n + offset) % KINDS.length]!;
-          const message = Object.entries(forms(f.local.subjects[kind], 1500))[n]![1];
-          const early =
-            label.includes("interval") || label.includes("zeros") || (n % 2 === 0) === flip;
-          const id = yield* app.send(listener, "w" + n, early ? message : shared(message));
-          watches.push({ id, kind, label: label + (early ? ", early" : ", shared") });
-        }
-        const ids = watches.map(({ id }) => id);
-        const before = yield* Effect.forEach(watches, ({ kind }) => f.local.answer(kind));
-        for (const [n, all] of (yield* app.told(listener, ids, 1)).entries())
-          expect(all, watches[n]!.label).toEqual([before[n]]);
-        for (const kind of KINDS) yield* f.local.change(kind);
-        const after = yield* Effect.forEach(watches, ({ kind }) => f.local.answer(kind));
-        for (const [n, all] of (yield* app.told(listener, ids, 2)).entries())
-          expect(all, watches[n]!.label + ", changed").toEqual([before[n], after[n]]);
-        expect(
-          app.asked.some(({ read }) => read.step.startsWith("timer:")),
-          "a timer read",
-        ).toBe(true);
-        expect(
-          app.offers.filter(({ took }) => took === "failed"),
-          "no offer failed",
-        ).toEqual([]);
-      }),
-    ),
-  depth,
-);
+// (four forms at a time: every watch the listener keeps makes each of its steps slower)
+for (const from of [0, 4])
+  it.effect.prop(
+    `LJ1 property (forms ${from + 1} to ${from + 4}): over the local host, a watch request in each form it can be stored in is told its first answer, and after the host changes the next read a timer starts is told too, for a shared and an early watch`,
+    { offset: pick([0, 1, 2]), flip: pick([true, false]) },
+    ({ offset, flip }) =>
+      lab((f) =>
+        Effect.gen(function* () {
+          const app = yield* f.open();
+          const listener = yield* app.start("2sec");
+          const watches: Array<{ id: string; kind: Kind; label: string }> = [];
+          for (const [n, label] of Object.keys(forms(f.local.subjects.checks, 1)).entries()) {
+            if (n < from || n >= from + 4) continue;
+            const kind = KINDS[(n + offset) % KINDS.length]!;
+            const message = Object.entries(forms(f.local.subjects[kind], 1500))[n]![1];
+            const early =
+              label.includes("interval") || label.includes("zeros") || (n % 2 === 0) === flip;
+            const id = yield* app.send(listener, "w" + n, early ? message : shared(message));
+            watches.push({ id, kind, label: label + (early ? ", early" : ", shared") });
+          }
+          const ids = watches.map(({ id }) => id);
+          const before = yield* Effect.forEach(watches, ({ kind }) => f.local.answer(kind));
+          for (const [n, all] of (yield* app.told(listener, ids, 1)).entries())
+            expect(all, watches[n]!.label).toEqual([before[n]]);
+          for (const kind of KINDS) yield* f.local.change(kind);
+          const after = yield* Effect.forEach(watches, ({ kind }) => f.local.answer(kind));
+          for (const [n, all] of (yield* app.told(listener, ids, 2)).entries())
+            expect(all, watches[n]!.label + ", changed").toEqual([before[n], after[n]]);
+          expect(
+            app.asked.some(({ read }) => read.step.startsWith("timer:")),
+            "a timer read",
+          ).toBe(true);
+          expect(
+            app.offers.filter(({ took }) => took === "failed"),
+            "no offer failed",
+          ).toEqual([]);
+        }),
+      ),
+    depth,
+  );
 
 // LJ2. Plant: have the listener's shell emit `canceled` where `step` says `answered`.
 it.effect.prop(

@@ -29,7 +29,7 @@ import type { buildPacks } from "./Packs.ts";
 type Asked = typeof listener.read.input.Type;
 
 /** One answer the provider offered the project host: its key and message, and how the host took it. */
-export interface Offer {
+interface Offer {
   readonly watch: string;
   readonly key: string;
   readonly message: Schema.Json;
@@ -37,9 +37,7 @@ export interface Offer {
 }
 
 /** What an offer comes to: the real call, or one a law puts in its place. */
-export type Answering = (
-  call: Effect.Effect<boolean, SendFailed>,
-) => Effect.Effect<boolean, SendFailed>;
+type Answering = (call: Effect.Effect<boolean, SendFailed>) => Effect.Effect<boolean, SendFailed>;
 
 /** The project host's door saying it cannot answer now. */
 export const failed: Effect.Effect<never, SendFailed> = Effect.suspend(() =>
