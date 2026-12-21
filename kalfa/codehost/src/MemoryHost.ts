@@ -18,7 +18,6 @@ import {
   Duration,
   Effect,
   HashMap,
-  HashSet,
   Layer,
   Match,
   Option,
@@ -146,7 +145,7 @@ export interface Host {
  */
 export const empty: Host = {
   access: {
-    installed: HashSet.empty(),
+    installed: HashMap.empty(),
     account: new HostAccount.HostAccount({ id: HostAccount.AccountId.make(1), name: "memory" }),
     opens: Option.none(),
     lasts: Duration.hours(1),

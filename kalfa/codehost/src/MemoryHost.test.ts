@@ -443,7 +443,7 @@ const granting = (seed: CodeHostTest.GrantSeed): MemoryHost.Host =>
 
 /** What a host holds of access, as plain data. */
 const shownAccess = (host: MemoryHost.Host) => ({
-  installed: [...host.access.installed].toSorted(),
+  installed: [...HashMap.keys(host.access.installed)].toSorted(),
   account: [host.access.account.id, host.access.account.name],
   opens: Option.getOrUndefined(host.access.opens),
   lasts: Duration.toMillis(host.access.lasts),

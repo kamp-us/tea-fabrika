@@ -549,9 +549,10 @@ it.prop(
     for (const each of [world.asks.a, world.asks.b, world.asks.c]) {
       const held = askOf(world, each).actions;
       const grant = new AccessGrant.AccessGrant({
-        given: new AccessGrant.Given({
+        given: new AccessGrant.Fresh({
           account: world.account,
           repository: world.repository,
+          repositoryId: world.id,
           gives: held,
           actions: held,
           expires,
