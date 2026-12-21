@@ -49,6 +49,8 @@ const environment = Effect.fnUntraced(function* (draw: Draw) {
     text = task,
     runtime = interpreter.version,
     enabled = true,
+    spare = 6,
+    sourceText = outer,
   ) {
     const declaration = Program.make("edit", {
       args: {},
@@ -78,10 +80,10 @@ const environment = Effect.fnUntraced(function* (draw: Draw) {
       },
     });
     const pack = yield* build([
-      script("outer", outer),
+      script("outer", sourceText),
       script("task", text),
       native("edit", { declaration, implementation }, version(n)),
-      native("spare", source("spare", "unused", []), version(6)),
+      native("spare", source("spare", "unused", []), version(spare)),
     ]);
     if (!mounted) {
       for (const change of pack.changes) yield* f.change(change);
@@ -682,7 +684,17 @@ it.effect.prop(
       yield* host.submit(to, "begin", wake);
       const nested = yield* host.child(to.id);
       const editor = yield* host.child(nested.id);
-      expect(f.init[0]).toMatchObject([1, editor.id]);
+      expect(f.init[0]).toMatchObject([
+        1,
+        editor.id,
+        {
+          _tag: "starting",
+          id: to.id,
+          process: to.name,
+          program: root + "/outer",
+          version: retained.version,
+        },
+      ]);
     }).pipe(Effect.scoped),
   depth,
 );
@@ -743,6 +755,43 @@ it.effect.prop(
         yield* host.child(step.id);
         expect(new Set(f.interpreted)).toEqual(new Set([digest]));
       }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "V3 a changed unused import preserves the accepted choice and its read checks",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* environment(draw);
+      const text = outer.replace("use task", "use task, spare");
+      const first = yield* f.make(1, task, interpreter.version, true, 6, text);
+      const to = yield* Effect.scoped(Effect.flatMap(f.open([first]), (host) => host.start(first)));
+      const next = yield* f.make(1, task, interpreter.version, true, 7, text);
+      expect(next.choice).toEqual(first.choice);
+      const reads: unknown[] = [];
+      const tree = Tree.of({
+        ...next.tree,
+        resume: (proof) =>
+          Effect.andThen(
+            Effect.sync(() => {
+              reads.push(proof);
+            }),
+            next.tree.resume(proof),
+          ),
+      });
+      const host = yield* f.open([next], { tree });
+      expect((yield* host.rooms.availability())._tag).toBe("ready");
+      expect(Option.getOrThrow(yield* host.registry.whereis(to.name)).id).toBe(to.id);
+      yield* host.submit(to, "wake", wake);
+      const job = yield* host.child(to.id);
+      const writer = yield* host.child(job.id);
+      const { args } = Result.getOrThrow(first.spec(to.name, room, {}, []));
+      expect(reads.slice(0, args.selections.length)).toEqual(
+        args.selections.map((item) => item.read),
+      );
+      expect(f.init[0]).toMatchObject([1, writer.id, { id: to.id, args: { source: text } }]);
     }).pipe(Effect.scoped),
   depth,
 );
