@@ -45,7 +45,7 @@ Its dependencies outside kalfa are `@octokit/auth-app`, for the App and installa
 | --------------------------- | -------------------------------------------------------------------------------------------------------- |
 | `@kalfa/github`             | `route` to declare an operation, `call` and `pages` to run it, the `GitHub` service, `Login`, the errors |
 | `@kalfa/github/live`        | `layer`, the live `GitHub` service over your app's HTTP client                                           |
-| `@kalfa/github/Settings`    | GitHub's four settings, to join into your app's settings group                                           |
+| `@kalfa/github/Settings`    | GitHub's five settings, to join into your app's settings group                                           |
 | `@kalfa/github/AccessToken` | The ask for a narrowed installation token, and the route that ends one                                   |
 | `@kalfa/github/Webhook`     | Verify a delivery signature and decode the payload for a declared event                                  |
 | `@kalfa/github/test`        | A fake GitHub for your tests, and a stand-in HTTP client to test below the login                         |

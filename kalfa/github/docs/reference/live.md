@@ -56,6 +56,22 @@ const live = GitHubLive.layer({
   client's error, which holds the request's headers.
 - **Rate limits** are waited out within `github.longest-wait`, as [`RateLimited`](./errors.md#ratelimited) says.
 
+## Remembered answers
+
+The Layer keeps up to `github.remembered-answers` REST GET answers that came with an ETag, each under the path and query
+as sent, the `Accept` sent and the token kalfa sent. A repeat of the same GET sends the tag back as `If-None-Match`, on
+its first hop only. When GitHub answers `304 Not Modified` and the stored answer is still the one the tag came from, the
+call reads the stored answer again, through the same Schema and status checks as a fresh one, with its headers freshened
+by the 304's. Its span has status `304` and `kalfa.github.remembered_answer`. Any other 304 fails as an `Undecodable`
+answer, as it did before.
+
+- **Kept:** a direct 2xx other than `206`, with one valid ETag, no `Cache-Control: no-store` and no `Vary: *`. A fresh
+  2xx replaces what was kept. A failure, a write, a `singleAttempt` send, GraphQL and a redirected answer change nothing.
+- **The bound:** past the setting, the answer stored longest ago leaves first. A 304 does not make an answer younger.
+  `0` keeps none. The table lives in memory and dies with the Layer.
+- **What it saves:** GitHub says a `304` for a correctly authorized request does not count against the primary rate
+  limit. It promises nothing for reads with no token or for the secondary limits.
+
 ## What never shows the token
 
 No URL, no span, no log line, no error and no property of one. No client span is made for GitHub's requests, so no span
