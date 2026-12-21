@@ -35,7 +35,7 @@ import { resetBounded, waitedLive, waitedService } from "./GitHubLive.wire.test-
 import * as Settings from "./Settings.ts";
 import * as GitHubTest from "./TestGitHub.ts";
 import {
-  badAnswer,
+  failedReads,
   cadence,
   CheckRuns,
   checkWatchSpans,
@@ -326,17 +326,7 @@ it.effect.prop(
     Effect.gen(function* () {
       const { n, before, refused } = draw;
       const { input, markers } = watchFixture(n);
-      const failures: ReadonlyArray<readonly [string, GitHub.Reply]> = [
-        [
-          "client",
-          GitHubTest.refuse(CheckRuns, { status: refused, message: markers[2] }).reply(untyped({})),
-        ],
-        ["undecodable", badAnswer(n)],
-        ["server", json({ message: markers[2] }, 502)],
-        ["limited", json({ message: markers[2] }, 429)],
-      ];
-
-      for (const [name, failed] of failures) {
+      for (const { name, failed } of failedReads(n, refused, markers[2])) {
         yield* TestClock.setTime(0);
         const clock = yield* Clock.Clock;
         const sent: Array<number> = [];
@@ -423,37 +413,41 @@ it.effect.prop(
         markers,
       });
 
-      // Ended by a failed read: `before` good reads, then a refusal whose message is a marker.
-      yield* TestClock.setTime(0);
+      // Ended by a failed read: `before` good reads, then each of (d)'s failures, its body holding a marker.
       const good = Array.from({ length: before }, (_, index) => json(snapshot(n + index)));
-      const refusal = GitHubTest.refuse(CheckRuns, { status: refused, message: markers[2] }).reply(
-        untyped({}),
-      );
-      const failing = yield* Effect.forkScoped(
-        recordedRun(
-          GitHub.watch(CheckRuns, input, { every }).pipe(
-            Stream.runDrain,
-            Effect.provide(GitHubTest.layer([inTurn(CheckRuns.route, [...good, refusal])])),
+
+      for (const { name, failed, status } of failedReads(n, refused, markers[2])) {
+        yield* TestClock.setTime(0);
+        const failing = yield* Effect.forkScoped(
+          recordedRun(
+            GitHub.watch(CheckRuns, input, { every }).pipe(
+              Stream.runDrain,
+              Effect.provide(
+                GitHubTest.layer([inTurn(CheckRuns.route, [...good, failed])], {
+                  longestWait: "0 seconds",
+                }),
+              ),
+            ),
           ),
-        ),
-        immediate,
-      );
+          immediate,
+        );
 
-      for (let read = 2; read <= before + 1; read++) {
-        yield* TestClock.adjust(every);
+        for (let read = 2; read <= before + 1; read++) {
+          yield* TestClock.adjust(every);
+        }
+
+        expect(failing.pollUnsafe(), `${name}: the watch ended at the failed read`).toBeDefined();
+        const ended = yield* Fiber.join(failing);
+
+        expect(Exit.isFailure(ended.exit), name).toBe(true);
+        checkWatchSpans(ended.spans, {
+          operation: CheckRuns,
+          every: millis(every),
+          exit: ended.exit,
+          reads: [...good.map(() => ({ status: 200 })), { status, failed: true }],
+          markers,
+        });
       }
-
-      expect(failing.pollUnsafe(), "the watch ended at the failed read").toBeDefined();
-      const failed = yield* Fiber.join(failing);
-
-      expect(Exit.isFailure(failed.exit)).toBe(true);
-      checkWatchSpans(failed.spans, {
-        operation: CheckRuns,
-        every: millis(every),
-        exit: failed.exit,
-        reads: [...good.map(() => ({ status: 200 })), { status: refused, failed: true }],
-        markers,
-      });
 
       // Refused before any send: the root ends failed, with no child.
       const { owner, repo } = input.params;

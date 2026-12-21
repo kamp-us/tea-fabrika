@@ -13,9 +13,16 @@ import {
   type Tracer,
 } from "effect";
 
-import { between, checkCallCompletion, json, rendered, spanText } from "./GitHub.test-support.ts";
+import {
+  between,
+  checkCallCompletion,
+  json,
+  rendered,
+  spanText,
+  untyped,
+} from "./GitHub.test-support.ts";
 import * as GitHub from "./GitHub.ts";
-import type * as GitHubTest from "./TestGitHub.ts";
+import * as GitHubTest from "./TestGitHub.ts";
 
 /** A list route with a query, whose answer holds a nested field the Schema reads and one it drops (`name`). */
 export const CheckRuns = GitHub.route("GET /repos/{owner}/{repo}/commits/{ref}/check-runs", {
@@ -56,6 +63,23 @@ export const watchFixture = (n: number) => {
 /** A 2xx whose nested `id` is not a whole number: an `Undecodable` answer. */
 export const badAnswer = (n: number) =>
   json({ check_runs: [{ id: false, status: "queued", name: `wire-name-${n}` }] });
+
+/**
+ * (d) The four ways a read of `CheckRuns` fails after good ones, each body holding `marker`: a 4xx refusal (`ClientError`), a
+ * 2xx that does not decode (`Undecodable`), a 502 (`ServerError`) and a 429 (`RateLimited`, with a longest wait of zero), and
+ * the status its `github.call` span keeps.
+ */
+export const failedReads = (n: number, refused: GitHubTest.Status4xx, marker: string) =>
+  [
+    {
+      name: "client",
+      failed: GitHubTest.refuse(CheckRuns, { status: refused, message: marker }).reply(untyped({})),
+      status: refused,
+    },
+    { name: "undecodable", failed: badAnswer(n), status: 200 },
+    { name: "server", failed: json({ message: marker }, 502), status: 502 },
+    { name: "limited", failed: json({ message: marker }, 429), status: 429 },
+  ] as const;
 
 /**
  * A fake answer for `route` that gives `replies[i]` to its i-th request; past the list, the last one again. `asked` runs on each
