@@ -11,7 +11,7 @@ import {
   Unreachable,
 } from "@kalfa/ledger";
 import * as MemoryLedger from "@kalfa/ledger/memory";
-import { RelationshipStore } from "@kalfa/permissions";
+import { PermissionsUnavailable, RelationshipStore } from "@kalfa/permissions";
 import { Secrets } from "@kalfa/secrets";
 import * as CloudflareStore from "@kalfa/secrets/cloudflare";
 import * as SecretsLedger from "@kalfa/secrets/ledger";
@@ -66,6 +66,8 @@ export interface World {
   readonly answers: ReadonlyArray<GitHubTest.Answer>;
   readonly breaks?: Breaks;
   readonly mapLedger?: (inner: RemoteLedger["Service"]) => Effect.Effect<RemoteLedger["Service"]>;
+  /** The relationships cannot be read, so no permission check can run. */
+  readonly permissionsDown?: true;
   /** A ledger kept from an earlier run, so a law can reopen the project over what it kept. A fresh one when left out. */
   readonly ledger?: RemoteLedger["Service"];
   readonly mapClient?: (inner: HttpClient.HttpClient) => HttpClient.HttpClient;
@@ -192,7 +194,16 @@ export const within = <A>(
       Effect.map(Effect.service(RelationshipStore), (store) =>
         RelationshipStore.of({
           ...store,
-          read: Effect.suspend(() => ((reads.n += 1), store.read)),
+          read: Effect.suspend(() => {
+            reads.n += 1;
+            return world.permissionsDown === true
+              ? Effect.fail(
+                  new PermissionsUnavailable({
+                    reason: new Unreachable({ cause: Redacted.make("the law broke the store") }),
+                  }),
+                )
+              : store.read;
+          }),
         }),
       ),
     ).pipe(

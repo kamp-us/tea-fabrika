@@ -6,7 +6,7 @@ import { createHmac } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { type RemoteLedger, TooBig, Unreachable } from "@kalfa/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
-import { Deferred, Effect, Fiber, Predicate, Redacted, type Schema } from "effect";
+import { Deferred, Effect, Fiber, Predicate, Redacted, type Schema, Stream } from "effect";
 
 import { TOKEN_ROUTE } from "./github-answers.test-support.ts";
 import * as World from "./grant-world.test-support.ts";
@@ -38,6 +38,12 @@ const runs = (fast: number, full: number) => ({
 /** Nothing left for GitHub: no token mint and no write, nor any read. */
 const expectNothingSent = (run: World.Run, label: string) => {
   expect(run.seen, `${label}: nothing sent`).toEqual([]);
+};
+
+/** A stop as the route answers it: 503 and a body that reads, with no record in it. */
+const expectStopped = (run: World.Run, label: string) => {
+  expect(run.status, `${label}: ${run.body}`).toBe(503);
+  expect(run.body, label).toBe(JSON.stringify({ records: [] }));
 };
 
 /** The types of the entries a later run added to a shared ledger. */
@@ -473,9 +479,37 @@ const failing =
     } satisfies RemoteLedger["Service"]);
   };
 
-// Plants: run the request again when no answer is kept (a second write leaves); answer 503 when `Answered` is not kept.
+/** Holds the append of `Answered` until `release`, telling `stalled` that the run has ended and its answer is on its way. */
+const answerHeld =
+  (stalled: Deferred.Deferred<void>, release: Deferred.Deferred<void>) =>
+  (inner: RemoteLedger["Service"]) =>
+    Effect.succeed({
+      ...inner,
+      append: (stream, id, value, placement) => {
+        const append = inner.append(stream, id, value, placement);
+        return value.type === "Answered"
+          ? Deferred.succeed(stalled, undefined).pipe(
+              Effect.andThen(Deferred.await(release)),
+              Effect.andThen(append),
+            )
+          : append;
+      },
+    } satisfies RemoteLedger["Service"]);
+
+/** Fails every read of a request's stream; every append still lands. */
+const requestsUnread = (inner: RemoteLedger["Service"]) =>
+  Effect.succeed({
+    ...inner,
+    read: (stream, ...rest) =>
+      stream.startsWith("fabrikalfa/requests/")
+        ? Stream.fail(new Unreachable({ cause: Redacted.make("synthetic fault") }))
+        : inner.read(stream, ...rest),
+  } satisfies RemoteLedger["Service"]);
+
+// Plants: run the request again when no answer is kept (a second write leaves); answer 503 when `Answered` is not kept; try `Answered` once
+// only (a retry finds no answer); take the mask off the first run (an interrupt loses its answer).
 it.effect.prop(
-  "D7 a retry whose first run kept no answer, stopped at the grant or at the write, or whose answer could not be kept, or that still runs, is 409 request_unanswered with the first ask's id and sends nothing; the first caller still gets the true answer",
+  "D7 a retry whose first run kept no answer, stopped at the grant or at the write, or whose answer could not be kept, or that still runs, is 409 request_unanswered with the first ask's id and sends nothing; the first caller still gets the true answer; an answer kept on the second try, or while its caller is interrupted, is the one a retry gets",
   { drawn: scene },
   ({ drawn }) =>
     Effect.gen(function* () {
@@ -516,6 +550,55 @@ it.effect.prop(
         expect(unkept.status, `${kind}, no answer kept: ${unkept.body}`).toBe(200);
         expect(JSON.parse(unkept.body).records.length).toBeGreaterThan(0);
         yield* expectUnanswered(unkept, ledger, "no answer kept");
+
+        for (const how of ["Unreachable", "LostReply"] as const) {
+          const label = `${kind}, the answer's first try: ${how}`;
+          const secondTry = yield* World.freshLedger;
+          const answered = yield* World.send(
+            {
+              ...world(drawn, kind),
+              ledger: secondTry,
+              mapLedger: failing("Answered", how, (n) => n === 1),
+            },
+            request,
+          );
+          expect(answered.status, `${label}: ${answered.body}`).toBe(200);
+          const again = yield* World.send({ ...world(drawn, kind), ledger: secondTry }, request);
+          expect([again.status, again.body], label).toEqual([200, answered.body]);
+          expectNothingSent(again, label);
+        }
+
+        // The run is over and its answer is being kept when its caller goes away.
+        const left = yield* World.freshLedger;
+        const answering = yield* Deferred.make<void>();
+        const go = yield* Deferred.make<void>();
+        const gone = yield* World.within(
+          { ...world(drawn, kind), ledger: left, mapLedger: answerHeld(answering, go) },
+          () =>
+            Effect.gen(function* () {
+              const asking = yield* Effect.forkChild(World.requestIn(request));
+              yield* Effect.raceFirst(
+                Deferred.await(answering),
+                Effect.asVoid(Fiber.await(asking)),
+              );
+              const stopping = yield* Effect.forkChild(Fiber.interrupt(asking), {
+                startImmediately: true,
+              });
+              yield* Deferred.succeed(go, undefined);
+              yield* Fiber.join(stopping);
+            }),
+          () => Effect.succeed({ status: 0, headers: [], body: "", failures: [] }),
+        );
+        expect(writes(gone).length, `${kind}, interrupted while kept`).toBeGreaterThan(0);
+        const { ask: goneAsk } = requestedOf(gone, drawn.name, drawn.request);
+        const back = yield* World.send({ ...world(drawn, kind), ledger: left }, request);
+        expect(back.status, `${kind}, interrupted while kept: ${back.body}`).toBe(200);
+        const kept = JSON.parse(back.body).records;
+        expect(kept.length, `${kind}, interrupted while kept`).toBeGreaterThan(0);
+        expect(kept, `${kind}, interrupted while kept`).toEqual(
+          kept.map(() => expect.objectContaining({ ask: goneAsk })),
+        );
+        expectNothingSent(back, `${kind}, interrupted while kept`);
 
         // Two sends at once: the first is held while GitHub has its write, and the second comes in.
         const shared = yield* World.freshLedger;
@@ -561,9 +644,9 @@ it.effect.prop(
 );
 
 // Plants: go on after a failed append (the unreachable class writes); draw a fresh ask id for the second try (the lost reply class is no longer
-// its own first).
+// its own first); take a failed read of a used id's stream as its first send (the run starts again); answer an empty 503 on a stop.
 it.effect.prop(
-  "D8 a request that cannot be kept answers 503, sends nothing and leaves its id unspent; one kept on the second try, or kept with its reply lost, goes ahead and writes once",
+  "D8 a request that cannot be kept answers 503, sends nothing and leaves its id unspent; one kept on the second try, or kept with its reply lost, goes ahead and writes once; a used id whose stream cannot be read answers 503, sends nothing and keeps nothing",
   { drawn: scene },
   ({ drawn }) =>
     Effect.gen(function* () {
@@ -581,10 +664,11 @@ it.effect.prop(
             { ...world(drawn, kind), ledger, mapLedger: failing("Requested", how, fails) },
             request,
           );
-          expect(run.status, `${kind}, ${label}: ${run.body}`).toBe(kept ? 200 : 503);
           if (kept) {
+            expect(run.status, `${kind}, ${label}: ${run.body}`).toBe(200);
             expect(writes(run), `${kind}, ${label}`).toEqual(writes(control));
           } else {
+            expectStopped(run, `${kind}, ${label}`);
             expect(run.entries, `${kind}, ${label}`).toEqual([]);
             expectNothingSent(run, `${kind}, ${label}`);
             const again = yield* World.send({ ...world(drawn, kind), ledger }, request);
@@ -592,14 +676,31 @@ it.effect.prop(
             expect(writes(again), `${kind}, ${label}, sent again`).toEqual(writes(control));
           }
         }
+
+        const used = yield* World.freshLedger;
+        const first = yield* World.send({ ...world(drawn, kind), ledger: used }, request);
+        const [, changed] = changesOf(drawn, kind)[0] ?? [];
+        for (const [label, body] of [
+          ["the same", inputOf(drawn, kind)],
+          ["a changed", changed],
+        ] as const) {
+          const unread = yield* World.send(
+            { ...world(drawn, kind), ledger: used, mapLedger: requestsUnread },
+            signed(drawn, body),
+          );
+          expectStopped(unread, `${kind}, ${label} request, unread`);
+          expectNothingSent(unread, `${kind}, ${label} request, unread`);
+          expect(added(first, unread), `${kind}, ${label} request, unread`).toEqual([]);
+        }
       }
     }),
   runs(3, 12),
 );
 
-// Plants: answer the kept reply before the check; run a kept 403 again once access is given.
+// Plants: answer the kept reply before the check; run a kept 403 again once access is given; take a check that failed as one that passed (the kept answer
+// shows); answer an empty 503 on a stop.
 it.effect.prop(
-  "D9 once the asker's access is gone, a retry is 403 with its own refused decisions and none of the kept answer, whatever that was; a kept 403 stays the same 403 once access is given, and sends nothing",
+  "D9 once the asker's access is gone, a retry is 403 with its own refused decisions and none of the kept answer, whatever that was; a kept 403 stays the same 403 once access is given, and sends nothing; a retry whose check cannot run, or whose decision cannot be kept, is 503 with no record",
   { drawn: scene },
   ({ drawn }) =>
     Effect.gen(function* () {
@@ -627,6 +728,22 @@ it.effect.prop(
           // The check is a fact of the retry's own ask, and the kept answer stays as it was.
           expect(added(first, again), label).toEqual(records.map(() => "Decided"));
           expectNothingSent(again, label);
+          // The asker holds every permission, but no check says so: nothing of the kept answer shows.
+          for (const [fault, broken] of [
+            ["the check cannot run", { permissionsDown: true }],
+            [
+              "the decision cannot be kept",
+              { mapLedger: failing("Decided", "Unreachable", () => true) },
+            ],
+          ] as const) {
+            const unchecked = yield* World.send(
+              { ...world(drawn, kind), ledger, ...broken },
+              request,
+            );
+            expectStopped(unchecked, `${label}, ${fault}`);
+            expect(added(again, unchecked), `${label}, ${fault}`).toEqual([]);
+            expectNothingSent(unchecked, `${label}, ${fault}`);
+          }
           if (how === "no answer kept") continue;
           const restored = yield* World.send({ ...world(drawn, kind), ledger }, request);
           expect([restored.status, restored.body], `${label}, access back`).toEqual([
