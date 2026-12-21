@@ -1,7 +1,8 @@
 import { expect, it } from "@effect/vitest";
+import { IdentityUnavailable, Membership } from "@kalfa/identity";
 import { Ledger, StorageFailed } from "@kalfa/ledger";
 import { Program, State, Tool } from "@kalfa/program";
-import { Effect, Exit, Redacted, Schema, Stream } from "effect";
+import { Cause, Effect, Exit, Option, Redacted, Schema, Stream } from "effect";
 
 import { inputs, rows, runs, services, setup } from "./Program.test-support.ts";
 
@@ -87,3 +88,70 @@ for (const [branch, title] of [
     runs,
   );
 }
+
+it.effect.prop(
+  "H4 replay survives an Identity outage even when the prior request cannot be read",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      for (const cut of ["view", "submit", "both"] as const) {
+        yield* Effect.gen(function* () {
+          const { book, request, summonInStep, members, address, process } = yield* setup(draw);
+          const answers: string[] = [];
+          const later = Tool.make("later", {
+            parameters: Schema.String,
+            execute: (value, key) =>
+              Effect.sync(() => {
+                answers.push(value + "/" + key);
+              }),
+          });
+          const host = Program.make("host").pipe(
+            Program.inputs(trigger, function* () {
+              const answer = yield* Effect.result(summonInStep(request));
+              yield* later(answer._tag === "Success" ? answer.success._tag : answer.failure._tag);
+            }),
+          );
+          const delivery = Program.DeliveryId.make("line" + draw.n);
+          const send = host()(
+            Stream.make(Program.deliver(trigger.make({}), { id: delivery })),
+          ).pipe(Stream.runDrain, Effect.provideService(Ledger, broken(book)));
+          expect(Exit.isFailure(yield* Effect.exit(send))).toBe(true);
+          const live = Option.getOrThrow(yield* process.whereis(address));
+          expect(yield* rows("agents/requests")).toHaveLength(1);
+          expect(yield* rows("agents/summons")).toHaveLength(0);
+          const unavailable = new IdentityUnavailable({ reason: outage });
+          const replay = host()(Stream.empty).pipe(Stream.runDrain);
+          const next = yield* Effect.exit(
+            replay.pipe(
+              Effect.provideService(
+                Ledger,
+                cut === "both"
+                  ? Ledger.of({ ...book, transaction: () => Effect.fail(outage) })
+                  : book,
+              ),
+              Effect.provideService(Membership, {
+                ...members,
+                view: cut === "submit" ? members.view : Effect.fail(unavailable),
+                submit: cut === "submit" ? () => Effect.fail(unavailable) : members.submit,
+              }),
+            ),
+          );
+          if (Exit.isSuccess(next)) return expect.fail("replay has an unfinished request");
+          expect(Cause.hasDies(next.cause)).toBe(true);
+          expect(Cause.squash(next.cause)).toBe(unavailable);
+          expect(unavailable.reason).toBe(outage);
+          expect(answers).toEqual([]);
+          expect(JSON.stringify(yield* rows("journal/host"))).not.toContain(
+            "agents.program.summon",
+          );
+          yield* replay;
+          expect(answers).toEqual(["started/tool-2:" + delivery]);
+          expect(yield* process.whereis(address)).toEqual(Option.some(live));
+          expect(yield* rows("agents/summons")).toMatchObject([
+            { body: { agent: "tool-1:" + delivery, id: live.id, pid: live.pid } },
+          ]);
+        }).pipe(Effect.provide(services));
+      }
+    }),
+  runs,
+);
