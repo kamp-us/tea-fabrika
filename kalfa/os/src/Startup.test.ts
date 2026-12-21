@@ -779,7 +779,12 @@ it.effect.prop(
       const reports = yield* p.deploy(
         file("bound", prefix + "summon relay with { provider: @board } as relay"),
       );
-      expect(reports.map((r) => r.status)).toEqual(["running", "started"]);
+      // `spare` left the file, and `removed` only reports that it still runs.
+      expect(reports.map((r) => [r.name, r.status])).toEqual([
+        [name("board"), "running"],
+        [relay, "started"],
+        [name("spare"), "removed"],
+      ]);
       const board = reports[0]!.actual!;
       const rows = yield* read(ledger, ProcessLedger.streamOf(relay));
       expect(rows.find((e) => e.type === "starting")?.body).toMatchObject({
