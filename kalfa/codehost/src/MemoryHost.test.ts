@@ -916,6 +916,7 @@ it.effect.prop(
             CodeHost.CommentWriter.key,
             CodeHost.OpenWriter.key,
             CodeHost.CloseWriter.key,
+            CodeHost.CloseNoteWriter.key,
             CodeHost.PostCheckWriter.key,
             MemoryHost.MemoryHost.key,
           ].toSorted(),
@@ -934,6 +935,7 @@ it.effect.prop(
           CodeHost.CommentWriter.key,
           CodeHost.OpenWriter.key,
           CodeHost.CloseWriter.key,
+          CodeHost.CloseNoteWriter.key,
           CodeHost.PostCheckWriter.key,
         ]);
         for (const [key, value] of seen.found.added.filter(([each]) => writerKeys.has(each))) {

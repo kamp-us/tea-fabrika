@@ -142,8 +142,21 @@ export class Asked extends Schema.Class<Asked, { readonly brand: unique symbol }
 }) {}
 
 /**
+ * The host's own number for a repository: a whole number above 0 that stays with the repository when it is renamed or moved, where its path
+ * does not.
+ *
+ * @category models
+ */
+export const RepositoryId = Schema.Int.check(Schema.isGreaterThan(0)).pipe(
+  Schema.brand("@kalfa/codehost/RepositoryId"),
+);
+
+export type RepositoryId = typeof RepositoryId.Type;
+
+/**
  * An access grant as given, everything but its secret: who it acts as, the one repository it opens, what the host gives for the ask (the set the
  * app checked), the actions it really opens, and the first instant it opens nothing. Plain, a Schema, and safe to record.
+ * `repositoryId` is the host's own number for that repository, when the host named one in its answer; a record made before it was kept has none.
  *
  * @category models
  */
@@ -152,6 +165,7 @@ export class Given extends Schema.Class<Given, { readonly brand: unique symbol }
 )({
   account: HostAccount.HostAccount,
   repository: RepositoryPath,
+  repositoryId: Schema.optionalKey(RepositoryId),
   gives: Actions,
   actions: Actions,
   expires: Schema.DateTimeUtc,
@@ -212,6 +226,8 @@ export class AccessGrant {
 export interface Answer {
   readonly account: HostAccount.HostAccount;
   readonly repositories: "all" | ReadonlyArray<RepositoryPath>;
+  /** The host's own number for the one repository `repositories` lists, when it lists exactly one and names its number. */
+  readonly repositoryId?: RepositoryId;
   readonly actions: ReadonlyArray<Action>;
   readonly expires: DateTime.Utc;
   readonly secret: Redacted.Redacted<string>;
@@ -325,6 +341,7 @@ const check = Effect.fnUntraced(function* <I>(ask: Ask<I>, answer: Answer, bound
   const given = new Given({
     account: answer.account,
     repository: ask.repository,
+    ...(answer.repositoryId === undefined ? {} : { repositoryId: answer.repositoryId }),
     gives: bounds.gives,
     actions: Schema.decodeSync(Actions)(opened),
     expires,

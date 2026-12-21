@@ -11,10 +11,10 @@ A `Host` is a value, and pure functions over it each answer a new host. Most ans
 
 ## Layers
 
-| Export                  | Is                                                                                                                                                                                   |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `layer(host, settings)` | `Layer<CodeHost \| CommitWriter \| CommentWriter \| OpenWriter \| CloseWriter \| PostCheckWriter \| MemoryHost>`: every service, starting from `host`. Each build starts on its own. |
-| `grants(grantSettings)` | `Layer<AccessGrants, never, MemoryHost>`: access grants over the same host.                                                                                                          |
+| Export                  | Is                                                                                                                                                                                                      |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `layer(host, settings)` | `Layer<CodeHost \| CommitWriter \| CommentWriter \| OpenWriter \| CloseWriter \| CloseNoteWriter \| PostCheckWriter \| MemoryHost>`: every service, starting from `host`. Each build starts on its own. |
+| `grants(grantSettings)` | `Layer<AccessGrants, never, MemoryHost>`: access grants over the same host.                                                                                                                             |
 
 ## The live host
 

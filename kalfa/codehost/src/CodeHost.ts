@@ -89,6 +89,16 @@ export class CloseWriter extends Context.Service<CloseWriter, Write.Writer<"clos
   "@kalfa/codehost/CloseWriter",
 ) {}
 
+/**
+ * Posts a note on a change request through this host, apart from closing it: a caller records the close and its note as two writes, and
+ * a lost note never stands for a lost close.
+ *
+ * @category services
+ */
+export class CloseNoteWriter extends Context.Service<CloseNoteWriter, Write.Writer<"closeNote">>()(
+  "@kalfa/codehost/CloseNoteWriter",
+) {}
+
 /** Posts checks through this host. */
 export class PostCheckWriter extends Context.Service<PostCheckWriter, Write.Writer<"postCheck">>()(
   "@kalfa/codehost/PostCheckWriter",

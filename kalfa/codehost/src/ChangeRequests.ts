@@ -9,12 +9,13 @@ import {
   OpenAsk,
   SourceBranch,
 } from "./ChangeRequest.ts";
-import { CloseWriter, CodeHost, OpenWriter } from "./CodeHost.ts";
+import { CloseNoteWriter, CloseWriter, CodeHost, OpenWriter } from "./CodeHost.ts";
 import type * as Comment from "./Comment.ts";
 import {
   type CloseError,
   HostUnreadable,
   type NoSuchBranch,
+  type NoSuchChangeRequest,
   type OpenError,
   type ReadError,
   type WriteError,
@@ -43,6 +44,23 @@ export const close = (
   const write = Write.close(id, note);
 
   return CloseWriter.use((writer) => writer.write(write));
+};
+
+/**
+ * Posts a note on a change request through the current close note writer, and only that: it neither closes nor reads the request, so a
+ * caller that closes first and notes after keeps the two outcomes apart.
+ */
+export const noteClose = (
+  id: ChangeRequestId,
+  note: Comment.Text,
+): Effect.Effect<
+  Comment.Posted,
+  WriteError | NoSuchChangeRequest | HostUnreadable,
+  CloseNoteWriter
+> => {
+  const write = Write.closeNote(id, note);
+
+  return CloseNoteWriter.use((writer) => writer.write(write));
 };
 
 /** Finds the lowest-numbered live request for the exact source, or tries to open one. */

@@ -8,7 +8,8 @@
  * from the env at each request. The token's hash is compared with each in constant time. A request with no token, an unknown one, or one
  * whose asker's secret is unset, empty or not 64 hex digits answers 401; a body that is no ask answers 400. Neither keeps a record or asks
  * anything: there is no one, or nothing, to record. Any other method answers 405 with `allow: POST`. The answer is `{ records }`: 200 for a
- * grant or a completed write, 403 for a refusal, 409 if the commit's branch tip does not match, 502 when the host or the login failed,
+ * grant or a completed write, 403 for a refusal, 409 if the commit's branch tip does not match or the bot write gate refused a write's start
+ * (then `{ records, refused }`, `refused` one of `BotWrite.Refusal`), 502 when the host or the login failed or a write did not apply,
  * and 503 when the key is missing or the ledger, the relationships or Secrets could not be used. The grant itself is never shown.
  */
 // oxlint-disable-next-line no-restricted-imports -- edge: the grant route reads the askers' token hashes from the Worker's env (X1)
@@ -19,6 +20,7 @@ import * as Mac from "effect/crypto/Mac";
 import * as Hex from "effect/encoding/Hex";
 import { HttpServerRequest, HttpServerResponse } from "effect/http";
 
+import * as BotWrite from "./BotWrite.ts";
 import * as ChangeRequest from "./ChangeRequest.ts";
 import * as Comment from "./Comment.ts";
 import * as ConfigVariable from "./ConfigVariable.ts";
@@ -43,6 +45,9 @@ const decodeSet = Schema.decodeUnknownOption(ConfigVariable.Set, { onExcessPrope
 
 const encodeAnswer = Schema.encodeSync(
   Schema.toCodecJson(Schema.Struct({ records: Schema.Array(Record) })),
+);
+const encodeRefused = Schema.encodeSync(
+  Schema.toCodecJson(Schema.Struct({ records: Schema.Array(Record), refused: BotWrite.Refusal })),
 );
 const encodeBlocked = Schema.encodeSync(
   Schema.toCodecJson(Schema.Struct({ records: Schema.Array(Record), ask: AskId })),
@@ -79,6 +84,20 @@ const variableAnswer = (reply: RepositoryVariable.Response) =>
 const grantAnswer = (code: number, records: ReadonlyArray<Record>) =>
   HttpServerResponse.jsonUnsafe(encodeAnswer({ records }), { status: code });
 
+/** The answer of a bot write: its records, and why when the gate refused its start. */
+const writeAnswer = (
+  reply:
+    | { readonly code: number; readonly records: ReadonlyArray<Record> }
+    | {
+        readonly code: 409;
+        readonly records: ReadonlyArray<Record>;
+        readonly refused: BotWrite.Refusal;
+      },
+) =>
+  "refused" in reply
+    ? HttpServerResponse.jsonUnsafe(encodeRefused(reply), { status: reply.code })
+    : grantAnswer(reply.code, reply.records);
+
 /** The answer of an outcome: its status, and its records as JSON. */
 const answer = (outcome: Grant.Outcome) =>
   Grant.Outcome.$match(outcome, {
@@ -86,9 +105,9 @@ const answer = (outcome: Grant.Outcome) =>
     Refused: ({ records }) => grantAnswer(403, records),
     Failed: ({ why, records }) => grantAnswer(why.reason === "key_missing" ? 503 : 502, records),
     Variable: ({ reply }) => variableAnswer(reply),
-    Comment: ({ reply }) => grantAnswer(reply.code, reply.records),
-    ChangeRequest: ({ reply }) => grantAnswer(reply.code, reply.records),
-    Commit: ({ reply }) => grantAnswer(reply.code, reply.records),
+    Comment: ({ reply }) => writeAnswer(reply),
+    ChangeRequest: ({ reply }) => writeAnswer(reply),
+    Commit: ({ reply }) => writeAnswer(reply),
   });
 
 /**

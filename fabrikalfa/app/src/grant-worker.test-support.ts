@@ -14,11 +14,15 @@ import {
   APP_ID,
   ASKER_BINDING,
   answers,
+  CLOSE_PULL_ROUTE,
   COMMENT_ROUTE,
+  GET_PULL_ROUTE,
   HASH_VARIABLE,
   INSTALLATION_TOKEN,
   issueAnswers,
   KEY_VARIABLE,
+  LOST_PULL,
+  pull,
   pullAnswers,
   REPOSITORY,
   seenBy,
@@ -34,7 +38,25 @@ const commits = gitData({
   made: workerdCommit.next,
 });
 
-const pulls = pullAnswers(WORKER_PULL);
+/** The worker's pull, and one more whose close GitHub applies and whose reply it loses: each answer picks by the pull's number. */
+const lost = (route: string): GitHubTest.Answer | undefined =>
+  route === GET_PULL_ROUTE
+    ? { route, reply: () => json(pull(LOST_PULL)) }
+    : route === CLOSE_PULL_ROUTE
+      ? { route, reply: () => json({ message: "synthetic lost reply" }, 502) }
+      : undefined;
+const pulls = pullAnswers(WORKER_PULL).map((answer): GitHubTest.Answer => {
+  const other = lost(answer.route);
+  return other === undefined
+    ? answer
+    : {
+        route: answer.route,
+        reply: (request) =>
+          (Number(request.params["pull_number"]) === LOST_PULL.number ? other : answer).reply(
+            request,
+          ),
+      };
+});
 const github = GitHubTest.httpClient([
   ...answers({
     appId: APP_ID,
@@ -68,7 +90,13 @@ const github = GitHubTest.httpClient([
   { route: UPDATE_VARIABLE_ROUTE, reply: () => ({ status: 204, headers: {}, body: "" }) },
 ]);
 
-const json = (value: unknown) =>
+const json = (value: unknown, status = 200) => ({
+  status,
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify(value),
+});
+
+const answerJson = (value: unknown) =>
   HttpServerResponse.text(JSON.stringify(value), { contentType: "application/json" });
 
 export default Fabrikalfa.make(
@@ -93,7 +121,7 @@ export default Fabrikalfa.make(
         const path = new URL(request.url, "http://laws").pathname;
 
         if (path === "/seen") {
-          return json(seenBy(github));
+          return answerJson(seenBy(github));
         }
 
         if (path === "/ledger") {
@@ -102,7 +130,7 @@ export default Fabrikalfa.make(
               Stream.flatMap((stream) => remote.read(stream, Revision.make(0))),
               Stream.runCollect,
             ),
-          ).pipe(Effect.provide(ledger), Effect.map(json), Effect.orDie);
+          ).pipe(Effect.provide(ledger), Effect.map(answerJson), Effect.orDie);
         }
 
         return yield* app.fetch;

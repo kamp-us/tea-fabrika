@@ -34,6 +34,7 @@ import {
   HASH_VARIABLE,
   INSTALLATION_TOKEN,
   KEY_VARIABLE,
+  LOST_PULL,
   REPOSITORY,
   UPDATE_VARIABLE_ROUTE,
   VARIABLE_ROUTE,
@@ -211,7 +212,13 @@ const Seen = Schema.Array(
 );
 
 const Entries = Schema.Array(
-  Schema.Struct({ stream: Schema.String, type: Schema.String, body: Schema.Unknown }),
+  Schema.Struct({
+    stream: Schema.String,
+    type: Schema.String,
+    position: Schema.Number,
+    body: Schema.Unknown,
+    metadata: Schema.Unknown,
+  }),
 );
 
 const seenDetails = Effect.flatMap(call("GET", "/seen"), ({ body }) =>
@@ -221,13 +228,18 @@ const seenNow = Effect.map(seenDetails, (entries) =>
   entries.map(({ route, token }) => (token === undefined ? { route } : { route, token })),
 );
 
+/** Every entry the Ledger object holds, in the order it kept them across its streams. */
 const ledgerNow = Effect.flatMap(call("GET", "/ledger"), ({ body }) =>
   Effect.orDie(Schema.decodeUnknownEffect(Schema.fromJsonString(Entries))(body)),
-);
+).pipe(Effect.map((rows) => rows.toSorted((a, b) => a.position - b.position)));
+
+/** fabrikalfa's own records: the grant's on the records stream, and each bot write's on its target's stream. */
+const isRecord = (stream: string) =>
+  stream === "fabrikalfa/records" || stream.startsWith("fabrikalfa/targets/");
 
 const kinds = (entries: typeof Entries.Type) =>
   entries
-    .filter((entry) => entry.stream === "fabrikalfa/records")
+    .filter((entry) => isRecord(entry.stream))
     .map((entry) => [entry.type, (entry.body as { readonly result?: string }).result ?? ""]);
 
 layer(Layer.mergeAll(deployed, FetchHttpClient.layer), {
@@ -367,9 +379,7 @@ layer(Layer.mergeAll(deployed, FetchHttpClient.layer), {
     () =>
       Effect.gen(function* () {
         const before = (yield* seenDetails).length;
-        const kept = (yield* ledgerNow).filter(
-          (entry) => entry.stream === "fabrikalfa/records",
-        ).length;
+        const kept = (yield* ledgerNow).filter((entry) => isRecord(entry.stream)).length;
         const text = "  **こんにちは** ";
         const input = {
           _tag: "CommentOnIssue",
@@ -378,13 +388,12 @@ layer(Layer.mergeAll(deployed, FetchHttpClient.layer), {
         };
         const posted = yield* call("POST", "/grants", input);
         expect(posted.status, posted.body).toBe(200);
-        const entries = (yield* ledgerNow)
-          .filter((entry) => entry.stream === "fabrikalfa/records")
-          .slice(kept);
+        const entries = (yield* ledgerNow).filter((entry) => isRecord(entry.stream)).slice(kept);
         expect(entries.map((entry) => entry.type)).toEqual([
           "Decided",
           "Decided",
           "Granted",
+          "WriteStarted",
           "CommentWritten",
         ]);
         expect(JSON.parse(posted.body)).toEqual({ records: entries.map((entry) => entry.body) });
@@ -421,14 +430,14 @@ layer(Layer.mergeAll(deployed, FetchHttpClient.layer), {
         });
         expect(refused.status, refused.body).toBe(403);
         expect((yield* seenDetails).slice(before)).toEqual(seen);
-        expect(kinds(yield* ledgerNow).slice(kept + 4)).toEqual([["Decided", "refused"]]);
+        expect(kinds(yield* ledgerNow).slice(kept + 5)).toEqual([["Decided", "refused"]]);
       }),
   );
   it.effect("P5 scenario: workerd opens one draft, finds it again, and closes with a note", () =>
     Effect.gen(function* () {
       const before = (yield* seenDetails).length;
       const entries = Effect.map(ledgerNow, (rows) =>
-        rows.filter(({ stream }) => stream === "fabrikalfa/records"),
+        rows.filter(({ stream }) => isRecord(stream)),
       );
       const start = (yield* entries).length;
       const { repository, source, target, number } = WORKER_PULL;
@@ -449,6 +458,24 @@ layer(Layer.mergeAll(deployed, FetchHttpClient.layer), {
       const attempts = rows.filter(
         ({ type }) => type === "ChangeRequestOpenAttempt" || type === "ChangeRequestCloseAttempt",
       );
+      expect(rows.map(({ type }) => type)).toEqual([
+        ...[0, 1].flatMap(() => [
+          "Decided",
+          "Decided",
+          "Decided",
+          "Granted",
+          "WriteStarted",
+          "ChangeRequestOpenAttempt",
+        ]),
+        "Decided",
+        "Decided",
+        "Decided",
+        "Granted",
+        "WriteStarted",
+        "ChangeRequestCloseAttempt",
+        "WriteStarted",
+        "ChangeRequestNoteAttempt",
+      ]);
       expect(attempts.map(({ body }) => body)).toEqual([
         ...[0, 1].map(() =>
           expect.objectContaining({
@@ -458,9 +485,10 @@ layer(Layer.mergeAll(deployed, FetchHttpClient.layer), {
         ),
         expect.objectContaining({ for: on, result: { _tag: "Closed" } }),
       ]);
+      const cuts = [0, 6, 12, 20];
       for (const [index, answer] of replies.entries()) {
         expect(JSON.parse(answer.body)).toEqual({
-          records: rows.slice(index * 5, (index + 1) * 5).map(({ body }) => body),
+          records: rows.slice(cuts[index], cuts[index + 1]).map(({ body }) => body),
         });
         for (const text of [open.title, close.note, INSTALLATION_TOKEN]) {
           expect(answer.body).not.toContain(JSON.stringify(text).slice(1, -1));
@@ -497,14 +525,50 @@ layer(Layer.mergeAll(deployed, FetchHttpClient.layer), {
     }),
   );
 
+  // L12 of the plan for ticket 3803. Plant: build the Ledger object in `worker.ts` without the admission list (the second close sends a PATCH).
+  it.effect(
+    "L12 scenario: in workerd, through the real Worker and its Ledger object, a close whose reply GitHub lost holds the next close of that pull: the second ask answers 409 target_held, GitHub saw one PATCH and no second read, and the start carries the Worker's build",
+    () =>
+      Effect.gen(function* () {
+        const before = (yield* seenDetails).length;
+        const kept = (yield* ledgerNow).length;
+        const { repository, number } = LOST_PULL;
+        const close = {
+          _tag: "CloseChangeRequest",
+          on: { repository, number },
+          note: "  **lost close** 漢字\n",
+        };
+        const first = yield* call("POST", "/grants", close);
+        expect(first.status, first.body).toBe(502);
+        const second = yield* call("POST", "/grants", close);
+        expect(second.status, second.body).toBe(409);
+        expect(JSON.parse(second.body)).toMatchObject({ refused: "target_held" });
+        const seen = (yield* seenDetails).slice(before);
+        const onLost = (route: string) =>
+          seen.filter((each) => each.route === route && each.path.endsWith(`/pulls/${number}`));
+        expect(onLost(CLOSE_PULL_ROUTE)).toHaveLength(1);
+        expect(onLost(GET_PULL_ROUTE)).toHaveLength(1);
+        const rows = (yield* ledgerNow).slice(kept).filter(({ stream }) => isRecord(stream));
+        const starts = rows.filter(({ type }) => type === "WriteStarted");
+        expect(starts).toHaveLength(1);
+        expect(starts[0]?.metadata).toMatchObject({ build: { "vcs.ref.head.revision": COMMIT } });
+        expect(
+          rows.filter(({ type }) => type === "ChangeRequestCloseAttempt").map(({ body }) => body),
+        ).toEqual([
+          expect.objectContaining({
+            result: { _tag: "Failed", why: { reason: "write_may_have_applied" } },
+          }),
+        ]);
+        for (const answer of [first, second]) expect(answer.body).not.toContain("lost close");
+      }),
+  );
+
   it.effect(
     "W scenario: a signed host commit moves its throwaway ref and keeps the result in Workerd",
     () =>
       Effect.gen(function* () {
         const before = (yield* seenDetails).length;
-        const kept = (yield* ledgerNow).filter(
-          (entry) => entry.stream === "fabrikalfa/records",
-        ).length;
+        const kept = (yield* ledgerNow).filter((entry) => isRecord(entry.stream)).length;
         const { branch, parent, next, changes, message } = workerdCommit;
         const written = yield* call("POST", "/grants", {
           _tag: "CommitOnBranch",
@@ -514,13 +578,12 @@ layer(Layer.mergeAll(deployed, FetchHttpClient.layer), {
           message,
         });
         expect(written.status, written.body).toBe(200);
-        const entries = (yield* ledgerNow)
-          .filter((entry) => entry.stream === "fabrikalfa/records")
-          .slice(kept);
+        const entries = (yield* ledgerNow).filter((entry) => isRecord(entry.stream)).slice(kept);
         expect(entries.map((entry) => entry.type)).toEqual([
           "Decided",
           "Decided",
           "Granted",
+          "WriteStarted",
           "CommitWritten",
         ]);
         expect(entries.at(-1)?.body).toMatchObject({

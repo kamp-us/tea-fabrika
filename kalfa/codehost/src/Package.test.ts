@@ -155,6 +155,7 @@ it("K3 scenario: every entry point of the manifest gives exactly its own names, 
     "the root's CodeHost: no writer a program could write past the app's with",
   ).toEqual(
     [
+      "CloseNoteWriter",
       "CloseWriter",
       "CodeHost",
       "CommentWriter",
@@ -173,6 +174,7 @@ it("K3 scenario: every entry point of the manifest gives exactly its own names, 
     "the internal write file: no reader of what a value holds",
   ).toEqual(
     [
+      "CloseNoteWrite",
       "CloseWrite",
       "CommentWrite",
       "CommitWrite",
@@ -184,10 +186,11 @@ it("K3 scenario: every entry point of the manifest gives exactly its own names, 
   );
 });
 
-it("CR8 scenario: the change request calls expose only their ask and three operations", () => {
+it("CR8 scenario: the change request calls expose only their ask and four operations", () => {
   expect(Object.keys(Codehost.ChangeRequests).toSorted()).toEqual([
     "OpenAsk",
     "close",
+    "noteClose",
     "open",
     "openOrFind",
   ]);
