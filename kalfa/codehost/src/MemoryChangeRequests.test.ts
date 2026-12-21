@@ -5,7 +5,7 @@ import { changeScene, changeWorld } from "./ChangeRequest.test-support.ts";
 import * as ChangeRequest from "./ChangeRequest.ts";
 import { readChange } from "./ChangeRequestTest.test-support.ts";
 import { SEED, withMost } from "./CodeHost.test-support.ts";
-import { HostUnreadable } from "./Errors.ts";
+import { HostRefused, HostUnavailable, HostUnreadable } from "./Errors.ts";
 import { ChangeRequests } from "./index.ts";
 import { changeHost } from "./MemoryChangeRequests.test-support.ts";
 import * as MemoryHost from "./MemoryHost.ts";
@@ -81,7 +81,7 @@ it.effect.prop(
       yield* Effect.gen(function* () {
         const results = [
           yield* Effect.result(ChangeRequests.open(world.repository, ask)),
-          yield* Effect.result(ChangeRequests.close(world.open.id, world.note)),
+          yield* Effect.result(ChangeRequests.close(world.open.id)),
         ];
         for (const result of results) {
           const refusal = result._tag === "Failure" ? result.failure : undefined;
@@ -90,6 +90,39 @@ it.effect.prop(
           expect(yield* MemoryHost.get).toBe(host);
         }
       }).pipe(Effect.provide(MemoryHost.layer(host, withMost(1000))));
+    }),
+  RUNS,
+);
+
+it.effect.prop(
+  "CR5-memory closing an already Closed request under each close trouble fails with that trouble and leaves the host as it was",
+  { drawn: changeScene },
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      const world = changeWorld(drawn);
+      const troubles: ReadonlyArray<readonly [MemoryHost.Trouble, string]> = [
+        [new MemoryHost.Unclear({ applies: false }), "WriteMayHaveApplied"],
+        [new MemoryHost.Unclear({ applies: true }), "WriteMayHaveApplied"],
+        [new HostUnavailable({}), "HostUnavailable"],
+        [new HostRefused({ reason: "denied" }), "HostRefused"],
+      ];
+      for (const [trouble, tag] of troubles) {
+        const host = MemoryHost.trouble(
+          changeHost({
+            branches: world.branches,
+            changeRequests: [world.closed],
+            issues: [],
+            author: world.author.account,
+          }),
+          "close",
+          trouble,
+        );
+        yield* Effect.gen(function* () {
+          const result = yield* Effect.result(ChangeRequests.close(world.closed.id));
+          expect(Result.getFailure(result)).toMatchObject({ value: { _tag: tag } });
+          expect(yield* MemoryHost.get).toBe(host);
+        }).pipe(Effect.provide(MemoryHost.layer(host, withMost(1000))));
+      }
     }),
   RUNS,
 );
@@ -108,7 +141,7 @@ it.effect.prop(
               new ChangeRequest.Merged({ ...each, _tag: "Merged", mergedAs: world.mergedAs }),
             ),
           );
-          const close = yield* Effect.result(ChangeRequests.close(each.id, world.note));
+          const close = yield* Effect.result(ChangeRequests.close(each.id));
           expect(Result.getFailure(close)).toMatchObject({ value: { _tag: "ChangeRequestEnded" } });
         }
         for (const [id, reason] of [

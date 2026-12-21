@@ -880,8 +880,7 @@ it.effect.prop(
   runs,
 );
 
-// L7. Plant: map `write_may_have_applied` to not applied in the result classifier (the second close sends a PATCH); call the old combined
-// `ChangeRequests.close(on, note)` for the note.
+// L7. Plant: map `write_may_have_applied` to not applied in the result classifier (the second close sends a PATCH).
 it.effect.prop(
   "L7 scenario: the host closes the pull and the reply is lost; reopening the project over the same ledger finds that close Unknown, a second close ask answers 409 target_held with no read and no PATCH, and a comment ask on the same number posts once; GitHub saw one PATCH",
   drawn,

@@ -14,7 +14,7 @@ The constructors, frozen:
 | `deleteBranch(repository, branch, expected)`           | `Write<"deleteBranch">` | `CodeHost.DeleteBranchWriter` |
 | `comment(on: Comment.Target, text: Comment.Text)`      | `Write<"comment">`      | `CodeHost.CommentWriter`      |
 | `open(repository, ask: ChangeRequest.OpenAsk)`         | `Write<"open">`         | `CodeHost.OpenWriter`         |
-| `close(id, note?: Comment.Text)`                       | `Write<"close">`        | `CodeHost.CloseWriter`        |
+| `close(id)`                                            | `Write<"close">`        | `CodeHost.CloseWriter`        |
 | `closeNote(id, note: Comment.Text)`                    | `Write<"closeNote">`    | `CodeHost.CloseNoteWriter`    |
 | `postCheck(repository, commit, post: Check.CheckPost)` | `Write<"postCheck">`    | `CodeHost.PostCheckWriter`    |
 
@@ -81,7 +81,7 @@ link only; [`Read.issueComments`](Read.md#the-reads) gives the whole comment.
 | Call                          | Answers         | Fails                                                                   | Needs                    |
 | ----------------------------- | --------------- | ----------------------------------------------------------------------- | ------------------------ |
 | `open(repository, ask)`       | `Draft \| Open` | `OpenError`: `WriteError`, `AlreadyOpen`, `NoSuchBranch`                | `OpenWriter`             |
-| `close(id, note?)`            | `Closed`        | `CloseError`: `WriteError`, `NoSuchChangeRequest`, `ChangeRequestEnded` | `CloseWriter`            |
+| `close(id)`                   | `Closed`        | `CloseError`: `WriteError`, `NoSuchChangeRequest`, `ChangeRequestEnded` | `CloseWriter`            |
 | `noteClose(id, note)`         | `Posted`        | `WriteError`, `NoSuchChangeRequest`, `HostUnreadable`                   | `CloseNoteWriter`        |
 | `openOrFind(repository, ask)` | `Draft \| Open` | `ReadError`, `WriteError`, `NoSuchBranch`                               | `CodeHost`, `OpenWriter` |
 
@@ -89,8 +89,8 @@ link only; [`Read.issueComments`](Read.md#the-reads) gives the whole comment.
   draft }`.
 - `open` fails `AlreadyOpen` when a Draft or Open change request has the same source and target, and `NoSuchBranch`
   when the source or target branch does not exist.
-- `close` closes a Draft or Open change request. With a note it also posts the note, even on one already closed. A
-  merged one fails `ChangeRequestEnded`, an absent one `NoSuchChangeRequest`.
+- `close` closes a Draft or Open change request and posts nothing; one already closed answers as it is. A merged one
+  fails `ChangeRequestEnded`, an absent one `NoSuchChangeRequest`.
 - `noteClose` posts the note on a change request and does nothing else: it neither closes nor reads the request, in any
   state. An absent one fails `NoSuchChangeRequest`. A caller that closes, then notes, keeps the two outcomes apart, so a
   lost note never reads as a lost close.

@@ -447,10 +447,10 @@ const hosting = (
           ),
           Context.add(
             CodeHost.CloseWriter,
-            writerOf("close", ({ id, note }) =>
+            writerOf("close", ({ id }) =>
               Effect.andThen(
                 guard(id.repository, ["close"]),
-                ask(ChangeRequestWrites.close(id, note)),
+                ask(ChangeRequestWrites.close(id)),
               ).pipe(
                 Effect.mapError((error) => {
                   if (error._tag === "MissingPull")
@@ -527,8 +527,7 @@ const hosting = (
  * of the pull request's own repository carries the asked path; any other, GitHub's `nameWithOwner`. Any `null` in the answer, or a node
  * that is not the one asked, is `HostUnreadable`.
  *
- * Closing reads the pull before updating it and skips the update if it is already closed. A note failure after a successful
- * update is `WriteMayHaveApplied`, because the pull has changed; the update and note are not atomic.
+ * Closing reads the pull before updating it and skips the update if it is already closed. It posts nothing.
  * A close note on its own is one `POST /repos/{owner}/{repo}/issues/{issue_number}/comments` under the `close` action: it never reads
  * or updates the pull. Its 404 is `NoSuchChangeRequest`; a 5xx, no answer to a post that left, and an answer that is not GitHub's 201
  * with a comment are `WriteMayHaveApplied`; any other failure maps as a comment's does.
