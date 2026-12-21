@@ -8,7 +8,14 @@ import { makeTurns } from "./program/host.ts";
 import { type Origin, type PrivateRequest, prepareIssue } from "./program/work.ts";
 
 export type { Workers } from "./mac/guard.ts";
-export { type Configuration, type Folder, inspect, Place, storage } from "./mac/worker.ts";
+export {
+  type Configuration,
+  type Excluded,
+  type Folder,
+  inspect,
+  Place,
+  storage,
+} from "./mac/worker.ts";
 
 /** Install once on the service account, with a private book and a complete
  * inventory of prepared workers. Each row must inspect and start in the same

@@ -39,8 +39,10 @@ it.effect("scenario: M7 disk observations agree with the host after a SQLite res
     const place = { ...f.place, uid: process.getuid!(), folder, objects, home };
     const config = { ...f.job.config, place };
     expect(yield* storage({ service, book })).toEqual({ service, book });
-    yield* Effect.flip(inspect(config, [service, book]));
-    yield* Effect.flip(inspect(config, [{ ...service, path: dir + "/missing" }]));
+    yield* Effect.flip(inspect(config, { service, book, workers: [] }));
+    yield* Effect.flip(
+      inspect(config, { service: { ...service, path: dir + "/missing" }, book, workers: [] }),
+    );
     yield* Effect.promise(() => symlink(dir, dir + "/alias"));
     yield* Effect.flip(storage({ service: { ...service, path: dir + "/alias/service" }, book }));
     yield* Effect.promise(() => rename(book.path, dir + "/old"));

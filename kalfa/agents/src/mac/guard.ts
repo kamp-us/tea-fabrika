@@ -11,14 +11,14 @@ import { original } from "../program/receipts.ts";
 import { key, type Origin, type PreparedIssue } from "../program/work.ts";
 import { type Harness, HarnessFailed, NoSession } from "../values.ts";
 import { bind } from "./binding.ts";
-import { distinct, type Folder, locations, Place, Storage } from "./worker.ts";
+import { distinct, type Excluded, locations, Place, Storage } from "./worker.ts";
 
 type Host<D extends Program.Declaration, S> = Parameters<typeof makeTurns<D, S>>[1];
 type Action = Parameters<Host<Program.Declaration, unknown>["authorize"]>[1];
 type Read<A> = Effect.Effect<A, NoSession>;
 interface Worker {
   readonly place: Place;
-  readonly inspect: (excluded: readonly Folder[]) => Read<{ place: Place; clean: boolean }>;
+  readonly inspect: (excluded: Excluded) => Read<{ place: Place; clean: boolean }>;
   readonly harness: Harness;
 }
 type Refuse = (reason: { readonly _tag: "access" | "separation" }) => Effect.Effect<void>;
@@ -129,12 +129,12 @@ export const guard = Effect.fnUntraced(function* <D extends Program.Declaration,
     let selected: Worker | undefined;
     let clean = false;
     for (const worker of inventory) {
-      const excluded = [
-        roots.service,
-        roots.book,
-        ...pool.filter((p) => p !== worker.place).flatMap(locations),
-      ];
-      const actual = yield* worker.inspect(excluded);
+      const actual = yield* worker.inspect({
+        ...roots,
+        workers: pool
+          .filter((p) => p !== worker.place)
+          .map(({ folder, objects, home }) => ({ folder, objects, home })),
+      });
       if (!Schema.is(Place)(actual.place) || !matches(worker.place, actual.place))
         return yield* deny();
       if (matches(place, actual.place)) {

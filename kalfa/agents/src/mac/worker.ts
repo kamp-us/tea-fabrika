@@ -1,6 +1,6 @@
 import { constants, type BigIntStats } from "node:fs";
 import { access, lstat, realpath, open, readdir } from "node:fs/promises";
-import { isAbsolute, relative, resolve, dirname, basename } from "node:path";
+import { isAbsolute, relative, resolve, dirname } from "node:path";
 
 import { HumanId, ProjectId } from "@kalfa/identity";
 import { Effect, Equal, Predicate, Schema } from "effect";
@@ -13,19 +13,20 @@ const Folder = Schema.Struct({
   inode: Schema.NonEmptyString,
 });
 export type Folder = typeof Folder.Type;
+const Directories = Schema.Struct({ folder: Folder, objects: Folder, home: Folder });
 export const Place = Schema.Struct({
   project: ProjectId,
   owner: HumanId,
   harness: Schema.NonEmptyString,
   uid: Schema.Natural.check(Schema.isGreaterThan(0)),
   setup: Schema.NonEmptyString,
-  folder: Folder,
-  objects: Folder,
-  home: Folder,
+  ...Directories.fields,
 });
 export type Place = typeof Place.Type;
 export const Storage = Schema.Struct({ service: Folder, book: Folder });
 export type Storage = typeof Storage.Type;
+const Excluded = Schema.Struct({ ...Storage.fields, workers: Schema.Array(Directories) });
+export type Excluded = typeof Excluded.Type;
 
 /** Read these from the worker's actual adapter configuration. setup identifies
  * that exact launch policy and login. home includes automatic memory. Report
@@ -77,7 +78,7 @@ const directory = async (disk: Disk, path: string, uid: number, nested = false) 
     return;
   return { path, device: String(s.dev), inode: String(s.ino) };
 };
-export const locations = (p: Place) => [p.folder, p.objects, p.home];
+export const locations = (p: typeof Directories.Type) => [p.folder, p.objects, p.home];
 export const distinct = (roots: readonly Folder[]) =>
   new Set(roots.map((f) => f.path)).size === roots.length &&
   new Set(roots.map((f) => JSON.stringify([f.device, f.inode]))).size === roots.length;
@@ -174,15 +175,15 @@ const repository = async (disk: Disk, p: Place) => {
   return [root, trees, admin];
 };
 
-const check = async (disk: Disk, p: Place, excluded: readonly Folder[]) => {
+const check = async (disk: Disk, p: Place, { service, book, workers }: Excluded) => {
+  const excluded = [service, book, ...workers.flatMap(locations)];
   const work = locations(p);
-  if (!distinct([...work, ...excluded]) || !excluded.length || !(await verify(disk, work, p.uid)))
-    return false;
+  if (!distinct([...work, ...excluded]) || !(await verify(disk, work, p.uid))) return false;
   const before = await repository(disk, p);
   if (!before || !distinct([...before, ...work, ...excluded])) return false;
   const paths = new Set(excluded.map((f) => f.path));
   // A linked worktree's refs and administration are outside the checkout.
-  for (const { path } of excluded) if (basename(path) === "objects") paths.add(dirname(path));
+  for (const { objects } of workers) paths.add(dirname(objects.path));
   for (const path of paths)
     for (const mode of [constants.R_OK, constants.X_OK, constants.W_OK])
       if (!(await fails(disk.access(path, mode), "EACCES"))) return false;
@@ -192,11 +193,12 @@ const check = async (disk: Disk, p: Place, excluded: readonly Folder[]) => {
 export const inspectWith = Effect.fnUntraced(function* (
   disk: Disk,
   config: Configuration,
-  excluded: readonly Folder[],
+  excluded: Excluded,
 ) {
   const { place, login, clean, inherited } = config;
   if (
     !Schema.is(Place)(place) ||
+    !Schema.is(Excluded)(excluded) ||
     login !== place.owner ||
     !Array.isArray(inherited) ||
     inherited.length ||
@@ -208,7 +210,7 @@ export const inspectWith = Effect.fnUntraced(function* (
 }, Effect.withTracerEnabled(false));
 
 /** Run inside the prepared worker account, alongside its harness. */
-export const inspect = (config: Configuration, excluded: readonly Folder[]) =>
+export const inspect = (config: Configuration, excluded: Excluded) =>
   inspectWith(node, config, excluded);
 
 /** Run on the service account. Both roots are private directories. */
