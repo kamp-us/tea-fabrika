@@ -87,7 +87,7 @@ export const sign = Effect.fnUntraced(function* (bytes: Uint8Array, secret = SEC
 });
 
 /** One webhook body and what the receiver must hear of it. */
-export interface Sent {
+interface Sent {
   readonly event: CodeHostGitHub.Delivery["_tag"];
   readonly body: Readonly<Record<string, unknown>>;
   readonly payload: CodeHostGitHub.Delivery["payload"];
