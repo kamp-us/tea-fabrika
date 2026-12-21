@@ -13,6 +13,7 @@ import { StoreConflictError } from "@demlik/tea";
 import type {
   FencedJournal,
   JournalConflict,
+  JournalEntry,
   JournalRead,
   JournalRefusal,
 } from "@demlik/tea/persistence";
@@ -41,7 +42,7 @@ export class TakenOver extends Schema.TaggedError<TakenOver, { readonly brand: u
 }
 
 /** One open: its count on its journal, from 1, and a random id, so two opens that read the same head never share a count. */
-export interface Open {
+interface Open {
   readonly count: number;
   readonly id: string;
 }
@@ -78,27 +79,40 @@ const logKey = (stream: string): string => JSON.stringify([stream, "log"]);
 
 /** A whole read of a log: the engine's records, numbered 1, 2, ... as the engine wrote them; every open, in order; and the log's real head. */
 interface View {
-  readonly entries: ReadonlyArray<{ readonly seq: number; readonly record: string }>;
+  readonly entries: ReadonlyArray<JournalEntry>;
   readonly opens: ReadonlyArray<Open>;
   readonly head: number;
 }
 
+/** An open and the validated prefix each of its lives starts from. */
+export interface Claim {
+  readonly mine: Open;
+  readonly view: View;
+}
+
+/** A claim owns its arrays through retries. Each life gets its own arrays once, then only appends. */
+const workingView = (view?: View) => ({
+  entries: view?.entries.slice() ?? [],
+  opens: view?.opens.slice() ?? [],
+  head: view?.head ?? 0,
+});
+
 /**
- * Reads a whole log. An open that does not fit its schema, or whose count is not one more than the open before it, is a defect that names the
- * stream: the opens of a log are counted 1, 2, ... by the journal alone.
+ * Validate the whole suffix before advancing the view. The journal counts opens from one.
+ * A malformed or out-of-order open is a defect naming the stream and the real revision.
  */
-export const viewOf = (stream: string, read: JournalRead): View => {
-  const entries: Array<{ readonly seq: number; readonly record: string }> = [];
+const extend = (stream: string, view: ReturnType<typeof workingView>, read: JournalRead) => {
+  const entries: Array<JournalEntry> = [];
   const opens: Array<Open> = [];
 
   for (const entry of read.entries) {
     if (!isOpenLine(entry.record)) {
-      entries.push({ seq: entries.length + 1, record: entry.record });
+      entries.push({ seq: view.entries.length + entries.length + 1, record: entry.record });
       continue;
     }
 
     const open = Option.getOrUndefined(decodeOpen(entry.record))?.record;
-    const before = opens.at(-1)?.count ?? 0;
+    const before = opens.at(-1)?.count ?? view.opens.at(-1)?.count ?? 0;
 
     if (open === undefined) {
       throw new Error(`the journal ${stream} holds an open that does not fit, at ${entry.seq}`);
@@ -113,7 +127,16 @@ export const viewOf = (stream: string, read: JournalRead): View => {
     opens.push({ count: open.count, id: open.id });
   }
 
-  return { entries, opens, head: read.head };
+  for (const entry of entries) view.entries.push(entry);
+  for (const open of opens) view.opens.push(open);
+  view.head = read.head;
+};
+
+/** Read a whole log, including every open. */
+export const viewOf = (stream: string, read: JournalRead): View => {
+  const view = workingView();
+  extend(stream, view, read);
+  return view;
 };
 
 /** A refused read or append, thrown as the engine throws it, so the guard that runs `claim` treats it as it treats a store call's. */
@@ -134,27 +157,33 @@ export const claim = (
   stream: string,
   id: string,
   guard: Guard,
-): Promise<Open> =>
-  guard(async () => {
-    const key = logKey(stream);
-    const read = await journal.read(key, 0);
+): Promise<Claim> => {
+  const key = logKey(stream);
+  const view = workingView();
+  return guard(async () => {
+    const read = await journal.read(key, view.head);
 
     if (read._tag !== "read") {
       return refuse(read);
     }
 
-    const view = viewOf(stream, read);
+    extend(stream, view, read);
+
     const mine = view.opens.find((open) => open.id === id);
 
     if (mine !== undefined) {
-      return mine;
+      return { mine, view };
     }
 
     const open = { count: (view.opens.at(-1)?.count ?? 0) + 1, id };
     const answer = await journal.appendFenced(key, [lineOf(open)], view.head);
 
-    return answer._tag === "appended" ? open : refuse(answer);
+    if (answer._tag !== "appended") return refuse(answer);
+    view.opens.push(open);
+    view.head = answer.head;
+    return { mine: open, view };
   });
+};
 
 /** The text journal one life sees, and the check its every save ends with. */
 interface Owned extends FencedJournal {
@@ -163,44 +192,48 @@ interface Owned extends FencedJournal {
 }
 
 /**
- * The text journal one life of the open `mine` sees, on the log of `stream`, opened under `name`. A read of the log reads it whole, keeps the
+ * The text journal one life of the open `mine` sees, on the log of `stream`, opened under `name`. A read extends the claim prefix, keeps the
  * newest open, and gives the engine its own records as it numbered them. A write first checks that the newest open read is `mine`: if not, it
  * throws `TakenOver` and writes nothing; if so, it appends at the log's real head and answers in the engine's numbering. A save the engine
  * finds kept already writes nothing, so the life calls `check` after each save too. A record that is neither the engine's nor an open passes
  * to the engine, which ends the life on it.
  */
-export const owned = (journal: FencedJournal, stream: string, name: string, mine: Open): Owned => {
+export const owned = (
+  journal: FencedJournal,
+  stream: string,
+  name: string,
+  { mine, view: prefix }: Claim,
+): Owned => {
   const key = logKey(stream);
-  let newest: Open | undefined = mine;
-  // The log's real head and the engine's count of its own records, as the last read or write left them; none before the first read.
-  let head = 0;
-  let count: number | undefined;
+  const view = workingView(prefix);
+  let hasRead = false;
 
   const read: FencedJournal["read"] = async (target, after) => {
     if (target !== key) {
       return journal.read(target, after);
     }
 
-    const answer = await journal.read(key, 0);
+    const answer = await journal.read(key, view.head);
 
     if (answer._tag !== "read") {
       return answer;
     }
 
-    const view = viewOf(stream, answer);
-
-    newest = view.opens.at(-1);
-    head = view.head;
-    count = view.entries.length;
+    extend(stream, view, answer);
+    hasRead = true;
 
     return {
       _tag: "read",
-      head: count,
-      entries: view.entries.filter((entry) => entry.seq > after),
+      head: view.entries.length,
+      entries:
+        Number.isInteger(after) && after >= 0
+          ? view.entries.slice(after)
+          : view.entries.filter((entry) => entry.seq > after),
     };
   };
 
   const check = () => {
+    const newest = view.opens.at(-1);
     if (newest?.count !== mine.count || newest.id !== mine.id) {
       throw new TakenOver({ key: name, open: mine.count, newest: newest?.count ?? 0 });
     }
@@ -213,42 +246,40 @@ export const owned = (journal: FencedJournal, stream: string, name: string, mine
       return journal.appendFenced(target, records, expected);
     }
 
-    if (count === undefined) {
+    if (!hasRead) {
       throw new Error(`the journal ${name} was written before it was read`);
     }
 
+    const count = view.entries.length;
     if (expected !== count) {
       return { _tag: "journal_conflict", expected, head: count };
     }
 
-    const answer = await journal.appendFenced(key, records, head).catch(async (error: unknown) => {
-      // An id held with another body may be a newer open's own record of the same save: read again, and a newer open is the answer, else
-      // the refusal. Any other refusal is the answer as it came.
-      if (Predicate.isTagged(error, "IdReused")) {
-        await read(key, 0);
-        check();
-      }
+    const answer = await journal
+      .appendFenced(key, records, view.head)
+      .catch(async (error: unknown) => {
+        // An id held with another body may be a newer open's own record of the same save: read again, and a newer open is the answer, else
+        // the refusal. Any other refusal is the answer as it came.
+        if (Predicate.isTagged(error, "IdReused")) {
+          await read(key, 0);
+          check();
+        }
 
-      throw error;
-    });
+        throw error;
+      });
 
     if (answer._tag !== "appended") {
       return answer;
     }
 
-    const from = count;
+    const entries = answer.entries.map((entry, index) => ({
+      seq: count + index + 1,
+      record: entry.record,
+    }));
+    for (const entry of entries) view.entries.push(entry);
+    view.head = answer.head;
 
-    head = answer.head;
-    count += answer.entries.length;
-
-    return {
-      _tag: "appended",
-      head: count,
-      entries: answer.entries.map((entry, index) => ({
-        seq: from + index + 1,
-        record: entry.record,
-      })),
-    };
+    return { _tag: "appended", head: view.entries.length, entries };
   };
 
   return {
