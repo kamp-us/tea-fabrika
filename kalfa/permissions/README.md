@@ -1,11 +1,12 @@
 # @kalfa/permissions
 
 What a subject may do on an object. Declare a model, check a permission against the kept relationships, guard a step with its proof
-and change a relationship with the proof its relation requires. The words are in [`GLOSSARY.md`](./GLOSSARY.md). The store here is in memory; a store over the
-Ledger is a later ticket (https://github.com/kamp-us/tea-fabrika/issues/2097).
+and change a relationship with the proof its relation requires. The words are in [`GLOSSARY.md`](./GLOSSARY.md). Use the memory store for checks in an Effect
+or read the Ledger directly inside a transaction. The [Ledger store and its admission](https://github.com/kamp-us/tea-fabrika/issues/2098) are separate work.
 
-It imports no other package of this repository but the Ledger's error classes (`Unreachable`, `StorageFailed`, `BadRow` and their union
-`Failure`, plus `AdmissionRefused`, `TooBig` and `IdReused`, by name, from the root of `@kalfa/ledger`, decision 0091). It imports no Node
+The core imports only the Ledger's error classes from this repository (`Unreachable`, `StorageFailed`, `BadRow` and their union
+`Failure`, plus `AdmissionRefused`, `TooBig` and `IdReused`, by name, from the root of `@kalfa/ledger`, decision 0091). Only `/ledger` also imports
+the Ledger's `Transaction` and `Revision`. The package imports no Node
 module and no telemetry. The `/memory` and `/test` entry points import no kalfa package directly. The model in the examples is made up: the package names no app's type, relation or permission.
 
 ## Declare a model
@@ -156,6 +157,28 @@ const checkedRename = Effect.gen(function* () {
 Only `checkIn` runs inside the synchronous decision. It needs no service and returns
 `Result<Proof<MayEdit>, Denied>` with the same sealed proof or denial as `check`.
 It accepts the same contextual relationships. Invalid references and conflicting facts throw immediately.
+
+## Check in a Ledger transaction
+
+A transaction step and an admission both get a `Transaction`. Read the relationships again at the point of the
+check so the decision includes earlier appends in that transaction.
+
+```ts
+import type { Transaction } from "@kalfa/ledger";
+import { readIn } from "@kalfa/permissions/ledger";
+
+const mayEdit = (tx: Transaction) =>
+  Result.flatMap(readIn(model, tx), (kept) => MayEdit.checkIn(kept, "reader:ann", "book:dune"));
+```
+
+`readIn` folds every page of `STREAM` (`permissions/relationships`) in revision order. Each `Change` has the
+Ledger entry type `First`, `Write` or `Delete` and a body with just `object`, `relation` and `subject`.
+The model supplies the relation's cardinality and change permission. The read trusts earlier admission decisions.
+It creates no span and keeps no contextual relationships.
+
+A change that fails to decode or breaks the model gives `PermissionsUnavailable` with reason `BadRow`. A Ledger
+failure thrown by a read stays the reason. Neither returns a partial snapshot. The Effect caller must also handle
+a storage failure of the enclosing Ledger operation, which rolls back the transaction.
 
 ## Pass relationships for one check
 
