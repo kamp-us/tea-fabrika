@@ -436,6 +436,13 @@ it.effect.prop(
         expect(yield* rejected(fresh.read(build))).toBe("HostError");
         expect(yield* rejected(host.start(build, commit, jobs))).toBe("HostError");
       }
+      db.run("UPDATE builds SET evidence=json_set(?, '$.state._tag', 'HostWaiting') WHERE id=?", [
+        json(pending),
+        build,
+      ]);
+      expect(yield* rejected(fresh.read(build)), "a local job cannot wait at a host gate").toBe(
+        "HostError",
+      );
       replace(json(pending));
       expect(yield* fresh.read(build)).toEqual(Option.some(pending));
       db.run("DROP TABLE builds", []);
