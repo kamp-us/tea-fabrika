@@ -24,7 +24,7 @@ import type { Supervisor } from "../Supervisor.ts";
 import * as SupervisorLedger from "../SupervisorLedger.ts";
 import type { Alarm } from "./internal/hosted.ts";
 import { objectClass } from "./internal/object.ts";
-import { Reference } from "./internal/registered.ts";
+import { Reference, type Project } from "./internal/registered.ts";
 import { makeRunner } from "./internal/runner.ts";
 import { defaults, Settings } from "./internal/settings.ts";
 import { installedProgram, type Hosted, type Original } from "./internal/supervision.ts";
@@ -167,7 +167,11 @@ const buildRunner = <Env>(
   options: Erased<Env>,
   ctx: cf.DurableObjectState,
   env: Env,
-  project?: { place: Place; installed: readonly Installed[] },
+  project?: {
+    place: Place;
+    installed: readonly Installed[];
+    runners?: Project["runners"] | undefined;
+  },
 ) => {
   const place =
     project?.place ??
@@ -180,6 +184,7 @@ const buildRunner = <Env>(
     );
   const byName = programsOf(project ? [] : options.programs);
   const policies = new Map<string, Policy>();
+  const selections = new Map<object, string>();
   const declarations = new Set<string>();
   const programs = new Map<string, Parts>();
   const versions = new Map<string, string>();
@@ -193,6 +198,7 @@ const buildRunner = <Env>(
     if (!name || !item.version || programs.has(name))
       throw new Error("ambiguous or missing program selection");
     programs.set(name, parts);
+    selections.set(item.program, name);
     if (restart) policies.set(name, restart);
     versions.set(name, item.version);
   }
@@ -215,7 +221,9 @@ const buildRunner = <Env>(
     ),
   );
   return makeRunner(project ? programs : byName, settings, {
-    ...(id === undefined ? {} : { installed: { id, versions, policies } }),
+    ...(id === undefined
+      ? {}
+      : { installed: { id, versions, policies, selections, runners: project?.runners } }),
     place,
     kv: ctx.storage.kv,
     alarm: alarmOf(ctx.storage),
@@ -338,6 +346,7 @@ export const RegisteredRunnerObject = <const Items extends readonly Installed[],
   > & {
     readonly settings?: Partial<typeof Settings.Encoded>;
     readonly programs: Items;
+    readonly runners?: (env: Env) => Project["runners"];
     readonly place: Place;
     readonly ledger: (env: Env) => LedgerOf;
   },
@@ -347,7 +356,7 @@ export const RegisteredRunnerObject = <const Items extends readonly Installed[],
       { ...options, programs: options.programs.map((item) => item.program) },
       ctx,
       env,
-      { place: options.place, installed: options.programs },
+      { place: options.place, installed: options.programs, runners: options.runners?.(env) },
     );
     return {
       start: (call) =>

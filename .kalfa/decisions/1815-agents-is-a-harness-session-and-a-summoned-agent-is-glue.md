@@ -27,8 +27,8 @@ because a second list of agents beside Program's registry would drift from it.
   checks those five parts on every access and keeps private history off the shared ledger.
 - A turn is a deferred tool of the agent's program: the step hands the prompt off and ends, and the turn's end comes
   back as a message. Updates go to the session's own ledger stream and are never steps of the process.
-- The harness reaches the program only through opened inputs: inputs the program names when the session opens, lent
-  as tools. Showing a program's inputs as tools is Program's (`@kalfa/program/mcp`), not this package's.
+- The harness calls the program’s ordinary inputs as tools. `@kalfa/program/mcp` lists them and checks current
+  permission on each call. The host checks permission again when it admits the input (3427).
 - The core holds no cap on spend, tool calls or time, and a session must say how permission requests are answered,
   with no default.
 - The protocol is still changing. The interface ends a turn with one item whatever the wire does, so a move to the

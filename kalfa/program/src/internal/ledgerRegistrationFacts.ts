@@ -48,6 +48,8 @@ export const factsIn = (
       case "answered":
         answers.set(fact.request, fact.answer);
         break;
+      case "stopping":
+        break;
       case "closing":
       case "released":
         if (holder?.id === fact.id) {

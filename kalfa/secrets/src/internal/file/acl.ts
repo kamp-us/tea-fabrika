@@ -1,9 +1,49 @@
-// ls -lde prints one numbered line per ACE. A deny cannot add access. Unknown lines fail closed.
+// Apple's ls/print.c prints permissions first, then inheritance flags. With -n a
+// principal is an uppercase UUID, including IDs outside the usual UUID versions.
+const common = [
+  "delete",
+  "readattr",
+  "writeattr",
+  "readextattr",
+  "writeextattr",
+  "readsecurity",
+  "writesecurity",
+  "chown",
+];
+const filePermissions = new Set([...common, "read", "write", "execute", "append"]);
+const directoryPermissions = new Set([
+  ...common,
+  "list",
+  "add_file",
+  "search",
+  "add_subdirectory",
+  "delete_child",
+]);
+const directoryFlags = new Set(["file_inherit", "directory_inherit", "only_inherit"]);
+
+const denial =
+  /^\s*(\d+): (?:(?:user|group):\S+|[0-9A-F]{8}(?:-[0-9A-F]{4}){3}-[0-9A-F]{12}) (?:inherited )?deny (\S+)$/u;
+
+const deniesOnly = (rule: string, index: number, directory: boolean) => {
+  const [, printedIndex, list] = denial.exec(rule) ?? [];
+  if (printedIndex !== String(index) || !list) return false;
+  const permissions = directory ? directoryPermissions : filePermissions;
+  const [first = "", ...rest] = list.split(",");
+  if (!permissions.has(first)) return false;
+  let flags = false;
+  for (const token of rest) {
+    if (token === "limit_inherit" || (directory && directoryFlags.has(token))) flags = true;
+    else if (flags || !permissions.has(token)) return false;
+  }
+  return true;
+};
+
+// ls -ldne prints one numbered line per ACE. A deny cannot add access. Unknown lines fail closed.
 export const macAccess = (listing: string) => {
-  const [entry = "", ...rules] = listing.trimEnd().split("\n");
-  if (!/^[d-][rwxstST-]{9}[+@ ]/u.test(entry)) return "unknown";
+  const [entry = "", ...rules] = listing.replace(/\n$/u, "").split("\n");
+  if (!/^[d-][rwxstST-]{9}[+@ ]\s*\S/u.test(entry)) return "unknown";
   if (entry[10] === "+" && !rules.length) return "unknown";
-  return rules.every((rule) => /^\s*\d+: (?:user|group):\S+ (?:inherited )?deny \S/u.test(rule))
+  return rules.every((rule, index) => deniesOnly(rule, index, entry[0] === "d"))
     ? "private"
     : "grant";
 };
