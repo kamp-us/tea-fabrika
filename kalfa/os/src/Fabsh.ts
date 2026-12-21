@@ -171,11 +171,7 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
           const local = options.local?.(read.room, name);
           if (local && local.to.room !== read.room) return;
           const binding = local ?? options.top?.(name);
-          if (
-            admission.rooms &&
-            binding &&
-            /^(?:steps|unnamed|rooms|flow)\//u.test(binding.to.name)
-          )
+          if (admission.rooms && binding && !(yield* admission.rooms.publicActor(binding.to)))
             return;
           return binding;
         });

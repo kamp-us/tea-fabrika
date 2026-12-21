@@ -16,7 +16,7 @@ import { SecureRandom } from "effect/crypto";
 import type { Fabsh, Request } from "./Fabsh.ts";
 import { decide, FlowSteps, Input, Outcome } from "./programs/Flow.ts";
 import { StartRoom, installedRoot } from "./programs/Root.ts";
-import { scriptStart } from "./Script.ts";
+import { Script, scriptStart } from "./Script.ts";
 import { failure, keyOf, deliveryOf, type ScriptHost, type SendFailed } from "./Send.ts";
 import { strict } from "./TreeLedger.ts";
 import { ProgramVersion } from "./version.ts";
@@ -167,6 +167,25 @@ export function roomHost<P extends readonly Program.Any[]>(
     return !!saved?.ready && Equal.equals(to, saved.to);
   };
   const unavailable = (cause: unknown) => Effect.fail(failure("unavailable", cause));
+  // Public registrations can have any flow/ name. A script slot belongs to
+  // the script only when the saved parent also matches the owner in its name.
+  const publicActor = (to: Request["to"]) => {
+    if (/^(?:steps|unnamed|rooms)\//u.test(to.name)) return Effect.succeed(false);
+    if (!to.name.startsWith("flow/")) return Effect.succeed(true);
+    const slot = Number(to.name.split("/").at(-1));
+    if (!Number.isSafeInteger(slot) || slot < 0) return Effect.succeed(true);
+    return ledger
+      .transaction((tx) => {
+        const { holder } = Result.getOrThrow(ProcessLedger.registration(tx, to.name));
+        if (holder?.id !== to.id) return false;
+        const owner = holder.parent?.id;
+        return !owner || owner === root || to.name !== Script.childName(owner, slot);
+      })
+      .pipe(
+        Effect.mapError((cause) => failure("unavailable", cause)),
+        Effect.catchDefect(unavailable),
+      );
+  };
   const local = (room: string, alias: string) =>
     ledger
       .transaction((tx) => {
@@ -347,10 +366,10 @@ export function roomHost<P extends readonly Program.Any[]>(
     if (!chosen?.ready || !chosen.to) return;
     return (yield* approve(chosen.to.id)) ? chosen.to : ("required" as const);
   });
-  return { programs, matches, step, current, local, resolve, recover };
+  return { programs, matches, step, current, local, publicActor, resolve, recover };
 }
 
 export type Rooms = Pick<
   ReturnType<typeof roomHost>,
-  "current" | "resolve" | "local" | "matches" | "step"
+  "current" | "resolve" | "local" | "publicActor" | "matches" | "step"
 >;
