@@ -43,7 +43,7 @@ const target = Program.make("target", {
 });
 export const send = "@sink.check { commit: head }";
 export const review = "@audit.examine { commit: head }";
-export const wake = { _tag: "@wake" };
+const wake = { _tag: "@wake" };
 export const packOf = Effect.fnUntraced(function* (routes: readonly string[], cancel = "stopped!") {
   const ordinary: string[] = [];
   const reviews: string[] = [];
