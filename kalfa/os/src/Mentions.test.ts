@@ -216,6 +216,26 @@ it.effect.prop(
       const { request, remove } = yield* reader.post("@mine" + draw.text);
       expect(request.mentions[0]?.target).toMatchObject({ to: own.to, addressee: f.member });
       expect((yield* f.view()).at(-1)).toMatchObject({ mentioned: true });
+      for (const marker of [undefined, fingerprint({ ...scope, human: f.owner })]) {
+        const bad = wrap(f.ledger, (tx) => ({
+          ...tx,
+          read: (s, r, o) => {
+            const page = tx.read(s, r, o);
+            if (s !== "processes/mine") return page;
+            return {
+              ...page,
+              entries: page.entries.map((e) => {
+                if (e.type !== "starting") return e;
+                const { mention: _, ...metadata } = e.metadata;
+                return { ...e, metadata: marker ? { ...metadata, mention: marker } : metadata };
+              }),
+            };
+          },
+        }));
+        const viewer = yield* f.session([f.guest], bad);
+        expect((yield* Effect.result(viewer.view()))._tag).toBe("Failure");
+        expect((yield* Effect.result(f.settle(request, bad)))._tag).toBe("Failure");
+      }
       yield* own.resume;
       yield* own.exit;
       yield* f.start("mine", "public", f.good.registration, true);
@@ -678,16 +698,17 @@ for (const path of ["local", "connected"])
     inputs,
     (draw) =>
       Effect.gen(function* () {
-        const f = yield* setup(draw);
+        const f = yield* setup(draw, "owner");
         yield* f.add("public", f.room, f.room, "own");
         yield* f.setup(f.room);
         const target = yield* f.start("mine", f.room, f.good.registration, true, {
           _tag: "personal",
-          human: f.member,
+          human: f.owner,
           requires: [],
         });
-        const local = yield* f.session([f.host]);
-        yield* f.grant(f.room, "reader", f.me, "Delete");
+        const local = yield* f.session([f.guest]);
+        yield* f.grant(f.room, "reader", f.them);
+        yield* f.grant(f.room, "reader", f.them, "Delete");
         const remote = Effect.gen(function* () {
           const host = yield* projectHost(
             f.ledger,
@@ -697,8 +718,8 @@ for (const path of ["local", "connected"])
             { rooms: f.rooms, options: f.options },
             f.content,
           );
-          const { home } = yield* laptop(f.owner);
-          const prepared = yield* home.prepare(f.project, f.owner, f.device);
+          const { home } = yield* laptop(f.member);
+          const prepared = yield* home.prepare(f.project, f.member, f.other);
           const binding = yield* host.register(prepared);
           const link = yield* connect(yield* wire(host), prepared, yield* home.signer(prepared));
           return { issuer: binding.issuer, exchange: link.exchange };
@@ -742,7 +763,7 @@ for (const path of ["local", "connected"])
           send: request.mentions[0]!.send,
           state: "waiting",
         });
-        yield* f.grant(f.room, "reader", f.me);
+        yield* f.grant(f.room, "reader", f.them);
         expect(yield* exchange(op)).toEqual(ready);
         expect(yield* exchange(post)).toEqual(answer);
         expect(yield* exchange({ _tag: "settle", request })).toEqual(answer);
@@ -750,7 +771,7 @@ for (const path of ["local", "connected"])
           rows: [
             {
               mentions: [
-                { target: { to: target.to, addressee: f.member } },
+                { target: { to: target.to, addressee: f.owner } },
                 { target: { _tag: "missing" } },
               ],
             },

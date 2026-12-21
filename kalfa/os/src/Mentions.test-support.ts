@@ -44,7 +44,10 @@ export const receiver = (wrong = false) => {
   );
   return { program, registration, declaration };
 };
-export const setup = Effect.fnUntraced(function* (draw: Parameters<typeof lab>[0]) {
+export const setup = Effect.fnUntraced(function* (
+  draw: Parameters<typeof lab>[0],
+  installer: "member" | "owner" = "member",
+) {
   const good = receiver();
   const other = receiver(true);
   const check = commands("check");
@@ -55,18 +58,19 @@ export const setup = Effect.fnUntraced(function* (draw: Parameters<typeof lab>[0
   const release = version(draw.word);
   const content = memoryContent();
   const mentionTargets: MentionTarget[] = [];
+  const operator = installer === "owner" ? yield* f.install([f.host]) : f;
   const rooms = roomHost(
     { computer, programs, mentionTargets, versions: new Map(programs.map((p) => [p, release])) },
-    f.runner,
+    operator.runner,
     f.root,
     Context.make(Ledger, f.ledger),
   );
   const registry = yield* Effect.cached(
     rooms
-      .recover(f.p.sendFrom, f.p.scripts)
+      .recover(operator.p.sendFrom, operator.p.scripts)
       .pipe(
         Effect.provide(Layer.merge(JournalLedger.layer(), SupervisorLedger.layer)),
-        Effect.provideService(RemoteLedger, f.runner),
+        Effect.provideService(RemoteLedger, operator.runner),
       ),
   );
   const owner = { _tag: "project", project: f.project, root: f.root } as const;
