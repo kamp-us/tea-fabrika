@@ -3,7 +3,8 @@ import { AgentId, HumanId, ProjectId } from "@kalfa/identity";
 import { Ledger } from "@kalfa/ledger";
 import { Journal, Process, Program } from "@kalfa/program";
 import { runsFor } from "@kalfa/quality/vitest";
-import { Cause, Effect, Exit, Schema } from "effect";
+import { Cause, Deferred, Effect, Exit, Fiber, Schema } from "effect";
+import { TestClock } from "effect/testing";
 
 import { connectCriteria, first, proof, verified } from "./Criteria.test-support.ts";
 import { agent, request, wrap } from "./Tracker.test-support.ts";
@@ -180,13 +181,24 @@ it.effect.prop(
         after: typeof before,
       ) =>
         Effect.gen(function* () {
-          const failed = yield* Effect.exit(
-            operations(env, { ...db, ledger }, current).deliver(local, job, value),
+          const tried = yield* Deferred.make<void>();
+          const observed = Ledger.of({
+            ...ledger,
+            transaction: (step) =>
+              ledger.transaction(step).pipe(Effect.ensuring(Deferred.succeed(tried, undefined))),
+          });
+          const child = yield* Effect.forkChild(
+            operations(env, { ...db, ledger: observed }, current).deliver(local, job, value),
           );
+          yield* Deferred.await(tried);
+          yield* TestClock.adjust("1 second");
+          expect(child.pollUnsafe()).toBeUndefined();
+          yield* Fiber.interrupt(child);
+          const failed = yield* Fiber.await(child);
           expect(yield* env.read()).toEqual(after);
           const recovered = yield* op.deliver(local, job, value, true);
           expect(recovered).toMatchObject([{ answer: { _tag: "assigned" } }]);
-          expect(Exit.isFailure(failed) && Cause.hasDies(failed.cause)).toBe(true);
+          expect(Exit.isFailure(failed) && Cause.hasInterruptsOnly(failed.cause)).toBe(true);
           return recovered;
         }).pipe(Effect.provide(Journal.layerMemory));
       expect(yield* resume(silent, "start", before, winner)).toEqual([

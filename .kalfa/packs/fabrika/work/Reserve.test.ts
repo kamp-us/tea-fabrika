@@ -1,7 +1,8 @@
 import { expect, expectTypeOf, it } from "@effect/vitest";
-import { Journal, Program } from "@kalfa/program";
+import { Journal, Program, Supervisor } from "@kalfa/program";
 import { runsFor } from "@kalfa/quality/vitest";
-import { Cause, Context, Effect, Exit, Result, Schema, Stream } from "effect";
+import { Cause, Context, Effect, Exit, Fiber, Result, Schedule, Schema, Stream } from "effect";
+import { TestClock } from "effect/testing";
 
 import * as assign from "../tickets/assign_ticket.fab.ts";
 import { brief } from "../tickets/read_ticket.fab.ts";
@@ -169,34 +170,60 @@ it.effect.prop(
         ),
       ).toEqual([{ answer }]);
       expect(calls.splice(0)).toEqual([{ ...delivery, change: { _tag: "unassign", ...fields } }]);
+      const policy = { restart: Schedule.recurs(1) };
+      const records: string[] = [];
       const recover = <A>(
-        first: Effect.Effect<A, Program.InvalidProgram, Journal>,
-        retry: Effect.Effect<A, Program.InvalidProgram, Journal>,
+        first: Effect.Effect<A, Program.InvalidProgram, Journal | Supervisor>,
+        retry: Effect.Effect<A, Program.InvalidProgram, Journal | Supervisor>,
         expected: unknown,
         result: unknown,
       ) =>
         Effect.gen(function* () {
-          const stopped = yield* Effect.exit(first);
-          const resumed = yield* retry;
-          expect(calls.splice(0)).toEqual([expected, expected]);
-          expect(Exit.isFailure(stopped) && Cause.hasDies(stopped.cause)).toBe(true);
+          const waiting = yield* Effect.forkChild(first);
+          for (let n = 0; n < 40 && calls.length < 4 && !waiting.pollUnsafe(); n++)
+            yield* TestClock.adjust("1 second");
+          expect(records).toEqual([]);
+          expect(waiting.pollUnsafe()).toBeUndefined();
+          expect(calls.length).toBeGreaterThanOrEqual(4);
+          yield* Fiber.interrupt(waiting);
+          const stopped = yield* Fiber.await(waiting);
+          expect(Exit.isFailure(stopped) && Cause.hasInterruptsOnly(stopped.cause)).toBe(true);
+          const count = calls.length;
+          const reopened = yield* Effect.forkChild(retry);
+          for (let n = 0; n < 40 && !reopened.pollUnsafe(); n++)
+            yield* TestClock.adjust("1 second");
+          expect(reopened.pollUnsafe()).toBeDefined();
+          const resumed = yield* Fiber.join(reopened);
+          expect(records).toEqual([]);
+          expect(calls.splice(0)).toEqual(Array.from({ length: count + 4 }, () => expected));
           expect(resumed).toEqual([{ answer: result }]);
-        }).pipe(Effect.provide(Journal.layerMemory));
+        }).pipe(
+          Effect.provideService(Supervisor, {
+            record: (record) =>
+              Effect.sync(() => {
+                records.push(record._tag);
+              }),
+          }),
+          Effect.provide(Journal.layerMemory),
+        );
+      let attempts = 0;
+      const ready = (retry: boolean) => retry && ++attempts === 4;
       const pending = { _tag: "unavailable" } as const;
       const held = { _tag: "held", brief: value } as const;
       const reserveOnce = (retry: boolean) =>
         (retry ? Stream.empty : Stream.make(step)).pipe(
-          take(args),
+          Program.supervise(take, policy)(args),
           Stream.runCollect,
           Effect.provideService(reserve.Reserve, {
             contract: reserve.reserve,
             call: (input) =>
               Effect.sync(() => {
                 calls.push(input);
-                return retry ? held : pending;
+                return ready(retry) ? held : pending;
               }),
           }),
         );
+      attempts = 0;
       yield* recover(
         reserveOnce(false),
         reserveOnce(true),
@@ -205,17 +232,18 @@ it.effect.prop(
       );
       const assignOnce = (retry: boolean) =>
         (retry ? Stream.empty : Stream.make(direct)).pipe(
-          give(),
+          Program.supervise(give, policy)(),
           Stream.runCollect,
           Effect.provideService(assign.AssignTicket, {
             contract: assign.assign,
             call: (input) =>
               Effect.sync(() => {
                 calls.push(input);
-                return retry ? assigned : pending;
+                return ready(retry) ? assigned : pending;
               }),
           }),
         );
+      attempts = 0;
       yield* recover(
         assignOnce(false),
         assignOnce(true),
@@ -224,23 +252,44 @@ it.effect.prop(
       );
       const clearOnce = (retry: boolean) =>
         (retry ? Stream.empty : Stream.make(input)).pipe(
-          clear(),
+          Program.supervise(clear, policy)(),
           Stream.runCollect,
           Effect.provideService(unassign.UnassignTicket, {
             contract: unassign.unassign,
             call: (input) =>
               Effect.sync(() => {
                 calls.push(input);
-                return retry ? answer : pending;
+                return ready(retry) ? answer : pending;
               }),
           }),
         );
+      attempts = 0;
       yield* recover(
         clearOnce(false),
         clearOnce(true),
         { ...delivery, change: { _tag: "unassign", ...fields } },
         answer,
       );
+      const landing = { _tag: "assigned", brief: value } as const;
+      const start = Program.deliver(
+        { _tag: "if_empty", data: { brief: value } } as const,
+        delivery,
+      );
+      const landOnce = (retry: boolean) =>
+        (retry ? Stream.empty : Stream.make(start)).pipe(
+          Program.supervise(give, policy)(),
+          Stream.runCollect,
+          Effect.provideService(assign.AssignTicket, {
+            contract: assign.assign,
+            call: (input) =>
+              Effect.sync(() => {
+                calls.push(input);
+                return ready(retry) ? { _tag: "landing" as const, answer: landing } : pending;
+              }),
+          }),
+        );
+      attempts = 0;
+      yield* recover(landOnce(false), landOnce(true), { ...delivery, change }, landing);
       for (const bad of [0, -1, 0.2, 2 ** 53]) {
         expect(Schema.is(unassign.declaration.inputs.unassign)({ ...fields, ticket: bad })).toBe(
           false,
