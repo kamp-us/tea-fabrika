@@ -54,7 +54,7 @@ export const family = Effect.fnUntraced(function* (
   const owner = Program.make("owner").pipe(
     Program.inputs(input, onMessage),
     Program.outputs(Schema.Int, function* () {
-      return draw.seed;
+      return yield* Effect.succeed(draw.seed);
     }),
   );
   const worker = Program.make("worker", { args: Schema.Int }).pipe(
