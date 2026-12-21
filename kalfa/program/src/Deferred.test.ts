@@ -36,18 +36,14 @@ const feed = (
   made: ReturnType<typeof desk>,
   opened: Effect.Success<ReturnType<typeof open>>,
   values: ReadonlyArray<unknown>,
+  program: Program.Plain = made.program,
 ) =>
   closed(
     Effect.gen(function* () {
-      const life = yield* bootLife(
-        partsOf(made.program),
-        { args: undefined, hasArgs: false },
-        opened,
-        {
-          self: { name: "desk", pid: Process.Pid.make("pid") },
-          ready: Effect.void,
-        },
-      );
+      const life = yield* bootLife(partsOf(program), { args: undefined, hasArgs: false }, opened, {
+        self: { name: "desk", pid: Process.Pid.make("pid") },
+        ready: Effect.void,
+      });
       yield* life.recovered;
       return yield* Effect.forEach(values, (value) =>
         Effect.map(life.handle(value), (shown) => ({ shown, cursor: life.cursor() })),
@@ -309,3 +305,116 @@ it.effect.prop(
     ),
   check,
 );
+
+for (const mismatch of ["missing", "unreadable"]) {
+  it.effect.prop(
+    `D7 property: ${mismatch} later tool prevents all earlier retries`,
+    draw,
+    ({ n }) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const opened = yield* open();
+          const record = book();
+          const made = desk(record);
+          const original = Program.make("desk").pipe(
+            Program.inputs(made.Input, function* () {
+              yield* made.Check(n);
+              yield* made.Other(n);
+            }),
+          );
+          yield* Stream.make(Ask.make({ n })).pipe(
+            original(),
+            Stream.runDrain,
+            Effect.provide(on(opened)),
+            Effect.provideService(made.Receiver, made.service),
+          );
+          expect(record.attempts.map((a) => a.token.tool)).toEqual(["check", "other"]);
+          const broken = Tool.deferred("other", {
+            parameters: Schema.Boolean,
+            execute: () => Effect.die("wrong parameters"),
+          });
+          const schema =
+            mismatch === "missing"
+              ? made.Check.answer
+              : Schema.Union([made.Check.answer, broken.answer]);
+          const next = Program.make("desk").pipe(Program.inputs(schema, () => Effect.void));
+          const exit = yield* Stream.empty.pipe(
+            next(),
+            Stream.runDrain,
+            Effect.provide(on(opened)),
+            Effect.provideService(made.Receiver, made.service),
+            Effect.exit,
+          );
+          expect(Exit.isFailure(exit)).toBe(true);
+          expect(record.attempts.length).toBe(2);
+        }),
+      ),
+    check,
+  );
+}
+
+for (const source of ["plain", "encoded", "malformed"]) {
+  it.effect.prop(
+    `D5 property: ${source} lookalike beside a listed answer keeps its own meaning`,
+    draw,
+    ({ n }) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const opened = yield* open();
+          const record = book();
+          const made = desk(record);
+          const Plain = Schema.TaggedStruct("tool_answer", {
+            token: Schema.Struct({ tool: Schema.String, id: Schema.String }),
+            n: Schema.Int,
+            result: Schema.optionalKey(Schema.Json),
+          });
+          const seen: Array<number> = [];
+          const program = Program.make("desk").pipe(
+            Program.inputs(Schema.Union([made.Check.answer, Plain]), (message) =>
+              Effect.sync(() => {
+                if ("n" in message) seen.push(message.n);
+              }),
+            ),
+          );
+          yield* live(made.run, opened, [Ask.make({ n })]);
+          const token = at(record.attempts, 0).token;
+          const ordinary = Plain.make({
+            token: { tool: "another", id: SecureRandom.uuidV4Unsafe() },
+            n,
+          });
+          if (source === "plain") {
+            yield* Stream.make(
+              ordinary,
+              Plain.make({
+                token: ordinary.token,
+                n: n + 1,
+                result: { _tag: "success", value: n },
+              }),
+            ).pipe(
+              program(),
+              Stream.runDrain,
+              Effect.provide(on(opened)),
+              Effect.provideService(made.Receiver, made.service),
+            );
+          } else {
+            const body =
+              source === "encoded"
+                ? Plain.make({ token, n })
+                : Plain.make({ token, n, result: { _tag: "success", value: "wrong" } });
+            const value = deliverEncoded(body, { id: "delivery", inbox: 1, metadata: {} });
+            const out = yield* Effect.exit(feed(made, opened, [value], program));
+            if (source === "malformed") {
+              expect(Exit.isFailure(out)).toBe(true);
+              expect(seen).toEqual([]);
+              return;
+            }
+            expect(Exit.isSuccess(out) && out.value[0]?.cursor).toBe(1);
+          }
+          expect(seen).toEqual(source === "plain" ? [n, n + 1] : [n]);
+          yield* live(made.run, opened, []);
+          expect(record.attempts.length).toBe(3);
+        }),
+      ),
+    check,
+  );
+}

@@ -42,6 +42,16 @@ const types = (
   );
   const cold = Stream.empty.pipe(listed());
   const short = Stream.empty.pipe(missing());
+  const only = Program.make("cold").pipe(Program.inputs(Check.answer, () => Effect.void));
+  const nested = Program.make("nested").pipe(
+    Program.inputs(Schema.Union([Ask, Schema.Union([Check.answer, Other.answer])]), function* () {
+      yield* Effect.void;
+    }),
+  );
+  const alone = Stream.empty.pipe(only());
+  const joined = Stream.empty.pipe(nested());
+  expectTypeOf<Stream.Services<typeof alone>>().toEqualTypeOf<Journal | Checks>();
+  expectTypeOf<Stream.Services<typeof joined>>().toEqualTypeOf<Journal | Checks>();
   expectTypeOf<Stream.Services<typeof cold>>().toEqualTypeOf<Journal | Checks>();
   expectTypeOf<Stream.Services<typeof short>>().toEqualTypeOf<
     Journal | Checks | Program.Listed<Answer>

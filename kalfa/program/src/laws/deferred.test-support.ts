@@ -359,6 +359,46 @@ export const deferredLaws = <E>(openPlace: () => Effect.Effect<Opened, E, Scope.
       check,
     );
   }
+  for (const source of ["input", "recovered", "timer", "second answer"]) {
+    it.effect.prop(
+      `D3 property: each confirmed output arrives before a local answer dies after ${source}`,
+      draw,
+      ({ n, delta }) =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const opened = yield* openPlace();
+            const record = book();
+            const start = () => Effect.fail(Busy.make({ at: delta }));
+            let answers = 0;
+            const second = source === "second answer";
+            const timer = source === "timer";
+            const replay = source === "recovered";
+            const answer = Effect.suspend(() =>
+              ++answers === (second ? 2 : 1) ? Effect.die("answer cut") : Effect.void,
+            );
+            const made = desk(record, { start, answer, parallel: second });
+            const ask = Ask.make({ n });
+            if (replay) {
+              const cut = yield* live(
+                desk(record, { start, after: Effect.die("request cut") }).run,
+                opened,
+                [ask],
+              );
+              expect(Exit.isFailure(cut.exit)).toBe(true);
+            }
+            const one = yield* live(made.run, opened, replay ? [] : [timer ? Arm.make({}) : ask]);
+            expect(Exit.isFailure(one.exit)).toBe(true);
+            expect(one.outputs).toEqual(timer ? [0, 1] : second ? [n, n - delta] : [n]);
+            const two = yield* live(desk(record).run, opened, []);
+            expect(two.outputs).toEqual(
+              second ? [n - 2 * delta, n - 3 * delta] : [(timer ? 1 : n) - delta],
+            );
+            expect(record.attempts.length).toBe(second ? 3 : 1);
+          }),
+        ),
+      check,
+    );
+  }
   it.effect.prop(
     `D3 property: a listed retry failure survives a later retry defect`,
     draw,
@@ -372,7 +412,9 @@ export const deferredLaws = <E>(openPlace: () => Effect.Effect<Opened, E, Scope.
             start: ({ n: value }) =>
               value === n ? Effect.fail(Busy.make({ at: delta })) : Effect.die("cut"),
           });
-          expect(Exit.isFailure((yield* live(retry.run, opened, [])).exit)).toBe(true);
+          const boot = yield* live(retry.run, opened, []);
+          expect(Exit.isFailure(boot.exit)).toBe(true);
+          expect(boot.outputs).toEqual([n + 1 - delta]);
           const recovered = yield* live(desk(record).run, opened, [Add.make({ n })]);
           expect(recovered.outputs).toEqual([2 * n + 1 - delta]);
           expect(record.attempts.map((call) => call.n)).toEqual([n, n + 1, n, n + 1, n + 1]);
