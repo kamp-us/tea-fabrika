@@ -226,6 +226,7 @@ it.effect.prop(
           given: {
             account: { id: Law.BOT.id, name: Law.BOT.login },
             repository: draw.repository,
+            repositoryId: 1,
             gives: ["push"],
             actions: ["push"],
             expires: expect.any(String),
