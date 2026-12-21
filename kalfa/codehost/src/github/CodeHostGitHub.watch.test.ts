@@ -5,7 +5,7 @@ import { Arbitrary, DateTime, Duration, Effect, Fiber, Option, Result, Stream } 
 import { TestClock } from "effect/testing";
 
 import type * as Check from "../Check.ts";
-import { between, failureWord, SEED, turns, withMost } from "../CodeHost.test-support.ts";
+import { between, failureWord, finished, SEED, turns, withMost } from "../CodeHost.test-support.ts";
 import * as CodeHost from "../CodeHost.ts";
 import { lawsRun, WATCH_LAWS, watches } from "../CodeHostTest.test-support.ts";
 import { Read } from "../Read.ts";
@@ -39,12 +39,6 @@ const intervals = Arbitrary.array(between(0, INTERVAL_CLASSES.length - 1), {
     return [...drawn, ...INTERVAL_CLASSES.filter((kind) => !drawn.includes(kind))];
   }),
 );
-/** The fiber's answer, once it has one: a law never waits on a pull the clock did not finish. */
-const finished = <A, E>(fiber: Fiber.Fiber<A, E>, label: string) =>
-  Effect.suspend(() => {
-    expect(fiber.pollUnsafe(), `${label}: it has its answer`).not.toBe(undefined);
-    return Fiber.join(fiber);
-  });
 const STATES: ReadonlyArray<Check.CheckState> = ["Pending", "Passed", "Failed", "None"];
 
 // CW9. Plant: wait one interval before the first read (`Stream.tick(every)` then read); tick eagerly with `Stream.buffer`, so a slow consumer

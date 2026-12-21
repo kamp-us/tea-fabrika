@@ -1,14 +1,17 @@
+import { expect } from "@effect/vitest";
 // The GitHub subject of the shared watch laws: one fake GitHub that answers pull routes from a cell of held change requests and review
 // and check routes from a held set of reviews and checks, as the change request and review fakes do, with a poll interval of its own.
 // A watch on GitHub asks again after each `GitHub.poll`, so the subject settles by moving the test clock one interval.
 import * as GitHub from "@kalfa/github";
 import * as GitHubTest from "@kalfa/github/test";
-import { Context, Duration, Effect, Hash, Layer, Ref } from "effect";
+import { Context, Duration, Effect, Hash, Layer, Redacted, Ref } from "effect";
 import { TestClock } from "effect/testing";
 
 import type * as AccessGrant from "../AccessGrant.ts";
 import type * as ChangeRequest from "../ChangeRequest.ts";
+import { failureWord } from "../CodeHost.test-support.ts";
 import type { ReviewCheckSeed, WatchSubject } from "../CodeHostTest.test-support.ts";
+import type * as Errors from "../Errors.ts";
 import type * as Settings from "../Settings.ts";
 import {
   answersFor,
@@ -104,12 +107,21 @@ const intervalOf = (seed: ReviewCheckSeed): Duration.Duration =>
     1 + (Math.abs(Hash.string(seed.commits.map(({ commit }) => commit).join(" "))) % 3600),
   );
 
+/** The client's failure an error holds as its hidden cause, unwrapped; none when it holds none. */
+const hidden = (error: Errors.ReadError): unknown =>
+  "cause" in error && Redacted.isRedacted(error.cause) ? Redacted.value(error.cause) : undefined;
+
 /** Lets the host answer: the test clock moves one interval. */
 const settle: Effect.Effect<void, never, Interval> = Interval.use(TestClock.adjust);
 
 export const subject: WatchSubject<Watched> = {
   host: (seed, settings) => hostEvery(intervalOf(seed))(seed, settings),
   settle,
+  // GitHub makes a new error for each read: the same tag and reason, and the same client failure as its hidden cause.
+  sameFailure: (watched, got) => {
+    expect(failureWord(watched)).toBe(failureWord(got));
+    expect(hidden(watched), "the client's failure, as the hidden cause").toEqual(hidden(got));
+  },
   add: (row: ChangeRequest.ChangeRequest) =>
     Effect.gen(function* () {
       const cell = yield* Pulls;

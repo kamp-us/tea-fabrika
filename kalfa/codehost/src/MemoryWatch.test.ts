@@ -22,6 +22,8 @@ const subject: WatchSubject<MemoryHost.MemoryHost> = {
   host: (seed, settings) => MemoryHost.layer(holdReviewCheckSeed(seed), settings),
   // The memory host pushes each change, so a watcher has it at once.
   settle: Effect.void,
+  // The memory host holds the error it was made to fail with, so a watch fails with that very object.
+  sameFailure: (watched, got) => expect(watched).toBe(got),
   add: (row) => update((host) => MemoryHost.add(host, row)),
   change: (row) => update((host) => MemoryHost.change(host, row)),
   addReview: (id, row) => update((host) => MemoryHost.addReview(host, id, row)),

@@ -4,10 +4,12 @@
 //
 // A generator's reach is part of its law: `reached` names the classes the plan's Generators section lists, each one read off the drawn value itself, so a
 // class dropped from a generator fails the law that names it, loudly.
+import { expect } from "@effect/vitest";
 import {
   Arbitrary,
   Duration,
   Effect,
+  Fiber,
   Option,
   Predicate,
   Schema,
@@ -95,6 +97,13 @@ export const turns: Effect.Effect<void> = Effect.forEach(
   () => Effect.yieldNow,
   { discard: true },
 );
+
+/** The fiber's answer, once it has one: a law never waits on a pull the clock or the host did not finish. */
+export const finished = <A, E>(fiber: Fiber.Fiber<A, E>, label: string): Effect.Effect<A, E> =>
+  Effect.suspend(() => {
+    expect(fiber.pollUnsafe(), `${label}: it has its answer`).not.toBe(undefined);
+    return Fiber.join(fiber);
+  });
 
 /** How a service a test makes by hand watches: it reads again after each 30 seconds of the clock. Plain data, as `Watching` is. */
 export const polled: CodeHost.Watching = { _tag: "Polled", every: Duration.seconds(30) };

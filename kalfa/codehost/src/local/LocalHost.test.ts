@@ -24,7 +24,7 @@ import { TestClock } from "effect/testing";
 import * as ChangeRequest from "../ChangeRequest.ts";
 import * as ChangeRequests from "../ChangeRequests.ts";
 import * as Check from "../Check.ts";
-import { between, failureWord, SEED, turns, withMost } from "../CodeHost.test-support.ts";
+import { between, failureWord, finished, SEED, turns, withMost } from "../CodeHost.test-support.ts";
 import * as CodeHost from "../CodeHost.ts";
 import {
   COMMIT_LAWS,
@@ -1080,13 +1080,6 @@ it.effect.prop(
     }),
   run,
 );
-
-/** The fiber's answer, once it has one: a law never waits on a pull the clock did not finish. */
-const finished = <A, E>(fiber: Fiber.Fiber<A, E>, label: string) =>
-  Effect.suspend(() => {
-    expect(fiber.pollUnsafe(), `${label}: it has its answer`).not.toBe(undefined);
-    return Fiber.join(fiber);
-  });
 
 // L11. Plant: ignore `options.settings.pollInterval` (decode a constant); hand `make` a `Pushed` watch that never gives.
 it.effect.prop(

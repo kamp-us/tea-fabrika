@@ -22,6 +22,7 @@ import type * as Check from "./Check.ts";
 import {
   changeId,
   failureWord,
+  finished,
   forms,
   hostErrors,
   path,
@@ -48,6 +49,11 @@ import type * as Settings from "./Settings.ts";
  */
 export interface WatchSubject<R> {
   readonly host: (seed: ReviewCheckSeed, settings: Settings.Values) => Layer.Layer<CodeHost | R>;
+  /**
+   * Checks that a watch failed with the very failure `get` gives: the same object on a host that holds its errors, the same tag, reason
+   * and hidden cause on one that makes a new error for each read.
+   */
+  readonly sameFailure: (watched: Errors.ReadError, got: Errors.ReadError) => void;
   /** Lets the host give what it has seen: nothing for a host that pushes, one interval of the test clock for a host that asks again. */
   readonly settle: Effect.Effect<void, never, R>;
   readonly add: (row: ChangeRequest.ChangeRequest) => Effect.Effect<void, never, R>;
@@ -101,22 +107,24 @@ export const watchSuite = <R>(
   done: (id: string) => Effect.Effect<void>,
 ): void => {
   const run = { arbitrary: { runs: options.runs, seed: SEED }, timeout: options.timeout };
-  const { add, change, addReview, dismissReview, setCheck, fail, settle } = subject;
+  const { add, change, addReview, dismissReview, setCheck, fail, settle, sameFailure } = subject;
+  /** The result of a pull: a failure, and the very failure `get` gave, never the end of the stream. */
+  const failedWith = <A>(
+    result: Result.Result<A, Errors.ReadError | Cause.Done<void>>,
+    got: Errors.ReadError,
+    label: string,
+  ) => {
+    const failure = Result.isFailure(result) ? result.failure : undefined;
+    expect(failure !== undefined && !Cause.isDone(failure), label).toBe(true);
+    if (failure !== undefined && !Cause.isDone(failure)) sameFailure(failure, got);
+  };
+
   /** Starts the next pull, lets the host settle, and gives the pull's fiber, done or still waiting. */
   const settled = <A, E, R2>(pull: Effect.Effect<A, E, R2>) =>
     Effect.gen(function* () {
       const fiber = yield* Effect.forkChild(pull, { startImmediately: true });
       yield* settle;
       return fiber;
-    });
-  /** The fiber's answer, once it has one: a law never waits on a pull the host did not finish. */
-  const finished = <A, E>(fiber: Fiber.Fiber<A, E>, label: string) =>
-    Effect.suspend(() => {
-      expect(
-        fiber.pollUnsafe(),
-        `${label}: the pull has its answer once the host settled`,
-      ).not.toBe(undefined);
-      return Fiber.join(fiber);
     });
   /** An effect that must end with the clock unmoved: a watch's first answer, or its first failed read. */
   const atOnce = <A, E, R2>(effect: Effect.Effect<A, E, R2>, label: string) =>
@@ -403,26 +411,26 @@ export const watchSuite = <R>(
                   expect(failureWord(failed), "the host gives the failure it was made to").toBe(
                     failureWord(error),
                   );
-                  expect(
+                  sameFailure(
                     yield* atOnce(Effect.flip(Stream.runHead(watch(read))), "a new watch fails"),
-                  ).toEqual(failed);
+                    failed,
+                  );
                   yield* fail(read.name, Option.none());
                   yield* change(
                     new ChangeRequest.Draft({ ...first, title: `${marker} recovered` }),
                   );
                   yield* addReview(id, approval);
                   yield* setCheck(repository, head, check(marker, "Passed"));
-                  expect(
-                    Option.getOrUndefined(
-                      Result.getFailure(
-                        yield* Effect.result(finished(stopping, "the failed read")),
-                      ),
-                    ),
-                  ).toEqual(failed);
-                  expect(
-                    Option.getOrUndefined(Result.getFailure(yield* Effect.result(next(pull)))),
+                  failedWith(
+                    yield* Effect.result(finished(stopping, "the failed read")),
+                    failed,
+                    "the watch fails",
+                  );
+                  failedWith(
+                    yield* Effect.result(next(pull)),
+                    failed,
                     "the same pull still fails after recovery",
-                  ).toEqual(failed);
+                  );
                   expect(
                     yield* atOnce(Stream.runHead(watch(read)), "a new watch after recovery"),
                   ).toEqual(Option.some(yield* get(read)));
@@ -543,6 +551,7 @@ export const watchSuite = <R>(
               }),
             );
             expect(failureWord(stopped.answer)).toBe(failureWord(error));
+            sameFailure(stopped.answer, yield* Effect.flip(get(read)));
             yield* fail(read.name, Option.none());
             const canceled = yield* traced(
               Effect.gen(function* () {
