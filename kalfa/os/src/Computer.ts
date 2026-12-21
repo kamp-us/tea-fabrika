@@ -1,24 +1,17 @@
 import { DatabaseSync } from "node:sqlite";
 
 import { HumanId, ProjectId } from "@kalfa/identity";
-import { StartRefused } from "@kalfa/kernel";
 import { EntryId, type Ledger, Revision } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
-import { Effect, Equal, Option, Predicate, Redacted, Schema, Stream } from "effect";
+import { Effect, Equal, Option, Predicate, Schema, Stream } from "effect";
 import { SecureRandom } from "effect/crypto";
+
+import { failed, OpenFailed } from "./OpenFailed.ts";
 
 export const Computer = Schema.TaggedUnion({
   project: { project: ProjectId, place: Process.Place },
   personal: { project: ProjectId, place: Process.Place, owner: HumanId },
 });
-
-export class OpenFailed extends Schema.TaggedError<OpenFailed>()("OpenFailed", {
-  reason: Schema.Literals(["busy", "computer", "history", "program", "storage"]),
-  cause: StartRefused.fields.cause,
-}) {}
-
-export const failed = (reason: OpenFailed["reason"]) => (cause: unknown) =>
-  new OpenFailed({ reason, cause: Redacted.make(cause) });
 
 const storage = (cause: unknown) =>
   failed(

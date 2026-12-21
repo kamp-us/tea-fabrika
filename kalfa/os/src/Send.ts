@@ -56,7 +56,7 @@ const Decision = Schema.TaggedUnion({
 });
 type Decision = typeof Decision.Type;
 type Outcome = Decision | { readonly _tag: "pending" };
-type Attempt = Decision | { readonly _tag: "pending"; readonly after: Revision };
+type Attempt = Decision | { readonly _tag: "pending"; readonly after?: Revision };
 const pending = { _tag: "pending" } as const;
 const Claim = Schema.Struct({
   send: Send,
@@ -209,6 +209,7 @@ function decide(
   replay: boolean,
   shared: boolean,
   owned: boolean,
+  rooms: Rooms | undefined,
   check?: (tx: Transaction, program: string, version?: string) => boolean,
 ) {
   const { send, senders } = claim;
@@ -244,15 +245,17 @@ function decide(
     )
       return refuse("denied");
   }
-  if (life.fate._tag === "down") {
+  const target = rooms?.executable(holder);
+  if (life.fate._tag === "down" || (rooms && !target)) {
     if (!original) append(tx, waiting, key, "pending", claim);
+    if (rooms && !target) return Result.succeed(pending);
     return Result.succeed({ ...pending, after: tx.head(ProcessLedger.streamOf(to.name)).revision });
   }
   if (check && !check(tx, holder.program, holder.version)) return refuse("denied");
   if (Result.isFailure(gate.check(to.room, "use"))) return refuse("denied");
   if (
     send.local.startsWith("timer:") ||
-    !ProcessLedger.acceptsInput(programs, holder.program, message)
+    !ProcessLedger.acceptsInput(target ? [target] : programs, holder.program, message)
   )
     return refuse("invalid");
   const inbox = InboxLedger.streamOf(to.name);
@@ -417,7 +420,18 @@ export function commands(
         : undefined;
       const attempt = Effect.gen(function* (): Effect.fn.Return<Attempt, SendFailed> {
         const answer = yield* transact<Attempt | Evidence>((tx, gate) =>
-          decide(tx, claim, message, programs, gate, replay, !!checked?.shared, owned, guard),
+          decide(
+            tx,
+            claim,
+            message,
+            programs,
+            gate,
+            replay,
+            !!checked?.shared,
+            owned,
+            rooms,
+            guard,
+          ),
         );
         if (!("saved" in answer)) return answer;
         const { decision, ...first } = yield* verify(answer);
@@ -430,14 +444,17 @@ export function commands(
       });
       const answer = yield* attempt;
       if (answer._tag !== "pending") return answer;
+      const first = answer.after;
+      if (first === undefined) return pending;
       const wait = Effect.gen(function* () {
-        let after = answer.after;
+        let after = first;
         for (;;) {
           yield* writer
             .wait(ProcessLedger.streamOf(to.name), after)
             .pipe(Effect.timeoutOption(settings.recheck), Effect.mapError(unavailable));
           const next = yield* attempt;
           if (next._tag !== "pending") return next;
+          if (next.after === undefined) return pending;
           after = next.after;
         }
       });
