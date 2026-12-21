@@ -51,8 +51,7 @@ failures; `Write.Writer<K>` is `{ write: (write: Write<K>) => Effect<Answer<K>, 
 
 `HostCommit.HostCommit` is `{ repository, on, changes, message }`. `on` is `HostCommit.OnBranch({ branch, parent })`, a
 branch at `parent` now, or `HostCommit.NewBranch({ branch, parent })`, a branch that does not exist yet. `changes` is
-git's `Edit`: each path to new bytes or `"absent"`. `message` is not empty and holds no NUL
-and no lone surrogate.
+git's `Edit`: each path to new bytes or `"absent"`. `message` is not empty and holds no NUL.
 
 Every host follows one rule, in this order:
 

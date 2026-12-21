@@ -75,13 +75,13 @@ export const Changes = Schema.ReadonlyMap(
 );
 
 /**
- * Schema for a commit message: not empty, no NUL, which git's commit format cannot hold, and no lone surrogate (half of a character), which UTF-8 cannot hold. It is kept byte for byte and never trimmed.
+ * Schema for a commit message: not empty, and no NUL, which git's commit format cannot hold. It is kept byte for byte and never trimmed.
  *
  * @category models
  */
 export const Message = Schema.String.check(
   Schema.isNonEmpty(),
-  Schema.isPattern(/^[^\0\p{Cs}]*$/u, { title: "a message with no NUL and no lone surrogate" }),
+  Schema.makeFilter((text: string) => !text.includes("\0"), { title: "a message with no NUL" }),
 );
 
 /**
