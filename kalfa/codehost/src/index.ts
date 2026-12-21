@@ -95,6 +95,13 @@ export * as RepositoryPath from "./RepositoryPath.ts";
 export * as Review from "./Review.ts";
 
 /**
+ * What a listener's watch reads, saved as data, and `Subject.read`, which reads it once and gives its answer as JSON.
+ *
+ * @category reads
+ */
+export * as Subject from "./Subject.ts";
+
+/**
  * The settings of the package: the most one list read gives.
  *
  * @category settings
