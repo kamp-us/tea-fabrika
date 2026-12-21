@@ -17,14 +17,13 @@ export type Selection = readonly [
   bearer: Redacted.Redacted<string> | undefined,
 ];
 
-/** The tag a send carries, and the identity of the stored answer it came from. */
+/**
+ * What a send took from the table: the tag it carries, the identity of the stored answer it came from, and that answer. The table
+ * holds the same value, so what a send carries and what is stored can never drift apart.
+ */
 export interface Validator {
   readonly etag: string;
   readonly entry: symbol;
-}
-
-interface Stored {
-  readonly validator: Validator;
   readonly reply: Reply;
 }
 
@@ -43,6 +42,19 @@ const BODY_HEADERS = new Set([
   "transfer-encoding",
   "content-range",
 ]);
+
+// The stored headers, with a 304's own laid over them, except the ones that describe the stored body.
+const merged = (stored: Reply["headers"], fresh: Reply["headers"]): Reply["headers"] => {
+  const headers = { ...stored };
+
+  for (const [name, value] of Object.entries(fresh)) {
+    if (!BODY_HEADERS.has(name)) {
+      headers[name] = value;
+    }
+  }
+
+  return headers;
+};
 
 // `Cache-Control` directives; a directive's quoted value may hold commas of its own.
 const directives = (headers: Reply["headers"]): ReadonlyArray<string> =>
@@ -63,48 +75,43 @@ const storable = (reply: Reply): reply is Reply & { readonly headers: { readonly
  * again, so it moves to the back, and past `capacity` the first one leaves. A 304 or a lookup moves nothing.
  */
 export const make = (capacity: typeof RememberedAnswers.Type) => {
-  const answers = MutableHashMap.empty<Selection, Stored>();
+  const answers = MutableHashMap.empty<Selection, Validator>();
 
   const at = (selection: Selection) =>
     Option.getOrUndefined(MutableHashMap.get(answers, selection));
 
-  /** The tag to send for `selection`, or none. */
-  const validator = (selection: Selection): Validator | undefined => at(selection)?.validator;
+  /** What a send of `selection` takes: the tag to send and the answer it stands for, or none. */
+  const validator = (selection: Selection): Validator | undefined => at(selection);
 
   /**
-   * What a direct answer to a send of `selection` that carried `sent` becomes. A 304 is paired when the entry the tag came from
-   * is still the one stored and the 304's own tag, if any, is the same under the weak comparison: then it is the stored answer,
-   * freshened and marked `remembered`. A fresh 2xx replaces what was stored. Anything else is given as it came, and changes
-   * nothing.
+   * What a direct answer to a send of `selection` that carried `sent` becomes. A 304 pairs when a tag was sent and the 304's own
+   * tag, if any, is the same under the weak comparison: then it is the answer the send took, freshened and marked `remembered`,
+   * even if a newer read replaced it or it left the table while the request was out. Only a 304 for the entry still stored
+   * writes back; a late one changes nothing (RFC 9111 §4.3.4). A fresh 2xx replaces what was stored. Anything else is given as
+   * it came, and changes nothing.
    */
   const read = (selection: Selection, sent: Validator | undefined, reply: Reply): Reply => {
     if (reply.status === 304) {
-      const stored = at(selection);
       const etag = reply.headers.etag;
 
-      if (
-        sent === undefined ||
-        stored?.validator.entry !== sent.entry ||
-        (etag !== undefined && opaque(etag) !== opaque(sent.etag))
-      ) {
+      if (sent === undefined || (etag !== undefined && opaque(etag) !== opaque(sent.etag))) {
         return reply;
       }
 
-      const headers = { ...stored.reply.headers };
-
-      for (const [name, value] of Object.entries(reply.headers)) {
-        if (!BODY_HEADERS.has(name)) {
-          headers[name] = value;
-        }
-      }
-
-      const freshened: Stored = {
-        validator: { etag: etag ?? sent.etag, entry: sent.entry },
-        reply: { ...stored.reply, headers },
+      const stored = at(selection);
+      // The same entry, maybe freshened by another 304 since this send left: its headers are the newer ones.
+      const current = stored?.entry === sent.entry ? stored : undefined;
+      const base = current ?? sent;
+      const freshened: Validator = {
+        etag: etag ?? sent.etag,
+        entry: sent.entry,
+        reply: { ...base.reply, headers: merged(base.reply.headers, reply.headers) },
       };
 
       // The same key: it keeps its identity and its place in the order.
-      MutableHashMap.set(answers, selection, freshened);
+      if (current !== undefined) {
+        MutableHashMap.set(answers, selection, freshened);
+      }
 
       return { ...freshened.reply, remembered: true };
     }
@@ -118,7 +125,8 @@ export const make = (capacity: typeof RememberedAnswers.Type) => {
 
     if (storable(reply)) {
       MutableHashMap.set(answers, selection, {
-        validator: { etag: reply.headers.etag, entry: Symbol("remembered answer") },
+        etag: reply.headers.etag,
+        entry: Symbol("remembered answer"),
         reply,
       });
 

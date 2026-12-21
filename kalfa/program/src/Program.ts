@@ -81,6 +81,7 @@ export { Schema };
 export { Clock, DateTime, Duration } from "effect";
 export { emit } from "./internal/step.ts";
 export { Service } from "effect/Context";
+export { Follow, FollowReply, FollowRequest } from "./internal/observation.ts";
 export { type Effect, gen } from "effect/Effect";
 export { implement, type Implementation, type Setup } from "./internal/implementation.ts";
 export { DeliveryId, type Delivery, deliver, Metadata, Step } from "./Step.ts";

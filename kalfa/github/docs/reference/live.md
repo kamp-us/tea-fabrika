@@ -55,15 +55,19 @@ const live = GitHubLive.layer({
 - **A request that got no answer** fails as `Unavailable`, whose cause is what `fetch` raised and never the HTTP
   client's error, which holds the request's headers.
 - **Rate limits** are waited out within `github.longest-wait`, as [`RateLimited`](./errors.md#ratelimited) says.
+- **The device flow's two requests** go to `github.web-url` plus `/login/device/code` or `/login/oauth/access_token`,
+  as a `POST` with `accept: application/json`, `User-Agent` and a JSON body. They never carry the login's token or the
+  API version, follow no redirect (a 3xx is an `Undecodable` answer), and wait out a rate limit as any call does.
 
 ## Remembered answers
 
 The Layer keeps up to `github.remembered-answers` REST GET answers that came with an ETag, each under the path and query
 as sent, the `Accept` sent and the token kalfa sent. A repeat of the same GET sends the tag back as `If-None-Match`, on
-its first hop only. When GitHub answers `304 Not Modified` and the stored answer is still the one the tag came from, the
-call reads the stored answer again, through the same Schema and status checks as a fresh one, with its headers freshened
-by the 304's. Its span has status `304` and `kalfa.github.remembered_answer`. Any other 304 fails as an `Undecodable`
-answer, as it did before.
+its first hop only. When GitHub answers `304 Not Modified` for that tag, the call reads the answer the tag came from
+again, through the same Schema and status checks as a fresh one, with its headers freshened by the 304's. It does so even
+if a newer read replaced that answer, or it left the table, while the request was out; such a late 304 changes nothing
+stored. Its span has status `304` and `kalfa.github.remembered_answer`. A 304 to a send with no tag, or one that names
+another tag, fails as an `Undecodable` answer, as it did before.
 
 - **Kept:** a direct 2xx other than `206`, with one valid ETag, no `Cache-Control: no-store` and no `Vary: *`. A fresh
   2xx replaces what was kept. A failure, a write, a `singleAttempt` send, GraphQL and a redirected answer change nothing.

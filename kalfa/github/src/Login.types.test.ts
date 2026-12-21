@@ -3,7 +3,7 @@
 // The helpers hold the laws' lines, and each `it` only names them.
 import { expectTypeOf, it } from "@effect/vitest";
 import type { components } from "@octokit/openapi-types";
-import { Redacted, Schema } from "effect";
+import { DateTime, Redacted, Schema } from "effect";
 
 import * as GitHub from "./GitHub.ts";
 
@@ -75,6 +75,42 @@ const permissionTypes = () => {
     Readonly<components["schemas"]["app-permissions"] & { variables?: "read" | "write" }>
   >().toEqualTypeOf<typeof GitHub.Login.Permissions.Type>();
 };
+
+// D10 (ticket 1958). Plant: make `refreshToken` optional on Expiring, and the no-refresh line compiles; hold `accessToken` as a
+// plain `Schema.String`, and the plain-text lines compile.
+const userTokenTypes = () => {
+  const token = Redacted.make("ghu_x");
+  const at = DateTime.makeUnsafe(0);
+
+  const lasting = new GitHub.Login.Lasting({ accessToken: token });
+  const expiring = new GitHub.Login.Expiring({
+    accessToken: token,
+    expiresAt: at,
+    refreshToken: Redacted.make("ghr_x"),
+    refreshTokenExpiresAt: at,
+  });
+  // @ts-expect-error an expiring token always comes with its refresh token
+  const noRefresh = new GitHub.Login.Expiring({
+    accessToken: token,
+    expiresAt: at,
+    refreshTokenExpiresAt: at,
+  });
+  // @ts-expect-error a token is held as a Redacted, never a plain text
+  const plainLasting = new GitHub.Login.Lasting({ accessToken: "ghu_x" });
+  // @ts-expect-error nor does LoggedIn take a plain text for its tokens
+  const plainLoggedIn = new GitHub.Login.LoggedIn({ tokens: "ghu_x" });
+
+  expectTypeOf(new GitHub.Login.LoggedIn({ tokens: expiring }).tokens).toEqualTypeOf<
+    GitHub.Login.Lasting | GitHub.Login.Expiring
+  >();
+  expectTypeOf(lasting.accessToken).toEqualTypeOf<Redacted.Redacted<string>>();
+  expectTypeOf([noRefresh, plainLasting, plainLoggedIn]).toBeArray();
+};
+
+it("D10 type: an Expiring token without its refresh token, and a plain-text token, do not compile", () => {
+  // These compile-time laws need tsc, which the lead runs after the build.
+  expectTypeOf(userTokenTypes).toBeFunction();
+});
 
 it("T29 type: a route may say auth: app and no other text, an app route takes no per-call token, and an installation takes only GitHub's permissions at GitHub's levels", () => {
   // These compile-time laws need tsc, which the lead runs after the build.
