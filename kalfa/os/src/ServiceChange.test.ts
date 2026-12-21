@@ -675,3 +675,28 @@ it.effect.prop(
     }),
   depth,
 );
+
+it.effect.prop(
+  "U6 a spent restart keeps its policy until a body settles",
+  draws,
+  ({ id, order, word }) =>
+    Effect.gen(function* () {
+      const f = yield* service(id, order, [], "noRestart");
+      const p = yield* f.open();
+      const { change, facts } = yield* f.start(p);
+      f.hooks.output = Effect.die("after confirmation");
+      yield* f.send(word, "first");
+      yield* Effect.repeat(read(f.ledger, facts), {
+        until: (entries) => entries.filter((e) => e.type === "started").length === 2,
+      });
+      f.hooks.output = Effect.void;
+      expect((yield* p.changeService(change))._tag).toBe("refused");
+      yield* f.send(1, "second");
+      yield* waitFor(() => f.events.length === 4);
+      expect(f.events.at(-1)).toEqual(["out", "a", id + word + 1]);
+      expect((yield* p.changeService({ ...change, request: key("settled") }))._tag).toBe(
+        "selected",
+      );
+    }),
+  depth,
+);
