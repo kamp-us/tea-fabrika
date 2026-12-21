@@ -210,6 +210,7 @@ function expand(connection: Connection, index: number, hops: Hop[], caps: Allowa
         for (const name of Object.keys(child.declaration.inputs)) {
           for (const [out, schema] of Object.entries(child.declaration.events)) {
             hops.push({
+              owner: id,
               from: input(id, name),
               to: event(id, out),
               range,
@@ -235,6 +236,7 @@ function expand(connection: Connection, index: number, hops: Hop[], caps: Allowa
     }
     for (const [name, send] of paths.inputs)
       hops.push({
+        owner: key,
         from: input(key, name),
         to: input(ids[send.slot]!, send.input),
         range: send.range,
@@ -276,11 +278,12 @@ function expand(connection: Connection, index: number, hops: Hop[], caps: Allowa
         caps.push(allowance);
       }
       hops.push({
+        owner: key,
         from,
         to: destination,
         range: target.range,
         question: question(r),
-        terminal: Target.guards.ending(target),
+        terminal: Target.guards.ending(target) || last(r),
         ...(allowance ? { allowance } : {}),
       });
     }
@@ -307,29 +310,47 @@ function carriesCommit(schema: Program.Declaration["events"][string]) {
   });
 }
 
+interface Trace {
+  readonly at: string;
+  readonly ended: readonly string[];
+  readonly via: readonly Range[];
+  readonly unverified: readonly Range[];
+}
+
 function outcomesOf(paths: Paths, hops: readonly Hop[]) {
   return Result.gen(function* () {
     const outcomes = new Map<string, readonly Outcome[]>();
     const { events, outputs } = paths.declaration;
     for (const [name, send] of paths.inputs) {
-      const reached = new Map<string, { via: Range[]; unverified: Range[] }>([
-        [input(root(0), name), { via: [], unverified: [] }],
-      ]);
+      const first: Trace = { at: input(root(0), name), via: [], unverified: [], ended: [] };
+      const reached = new Map<string, Trace[]>([[first.at, [first]]]);
+      const pending = [first];
       const related: Range[] = [];
-      for (const [from, prior] of reached) {
+      for (const prior of pending) {
         for (const hop of hops) {
-          if (hop.from !== from || hop.question) continue;
+          if (hop.from !== prior.at || hop.question || prior.ended.includes(hop.owner)) continue;
           related.push(hop.range);
-          if (!reached.has(hop.to))
-            reached.set(hop.to, {
-              via: [...prior.via, hop.range],
-              unverified: hop.opaque ? [...prior.unverified, hop.range] : prior.unverified,
-            });
+          const ended = hop.terminal ? [...prior.ended, hop.owner] : prior.ended;
+          const seen = reached.get(hop.to) ?? [];
+          // Two routes can meet here with different children still alive.
+          // A prior visit covers this one only if it could take every remaining step.
+          if (seen.some((t) => t.ended.every((id) => ended.includes(id)))) continue;
+          const next = {
+            at: hop.to,
+            ended,
+            via: [...prior.via, hop.range],
+            unverified: hop.opaque ? [...prior.unverified, hop.range] : prior.unverified,
+          };
+          seen.push(next);
+          reached.set(hop.to, seen);
+          pending.push(next);
         }
       }
       const possible = Object.keys(events).flatMap((out) => {
-        const trace = reached.get(event(root(0), out));
-        return trace ? [{ ...trace, event: out, final: Object.hasOwn(outputs, out) }] : [];
+        const trace = reached.get(event(root(0), out))?.[0];
+        if (!trace) return [];
+        const { via, unverified } = trace;
+        return [{ via, unverified, event: out, final: Object.hasOwn(outputs, out) }];
       });
       outcomes.set(name, possible);
       if (name !== "fix") continue;

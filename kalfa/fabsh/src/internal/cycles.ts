@@ -16,6 +16,7 @@ export interface Allowance {
   readonly stops: boolean;
 }
 export interface Hop {
+  readonly owner: string;
   readonly from: string;
   readonly to: string;
   readonly range: Range;
