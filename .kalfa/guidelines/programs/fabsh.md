@@ -360,12 +360,12 @@ land --ticket 7 --planner @scribe --builder @forge --reviewer @scout with { chan
 Ada gets her prompt back at once. [What she can do](https://github.com/kamp-us/tea-fabrika/issues/3751#issuecomment-7864058046)
 depends on what each computer has saved. Closing the prompt leaves the request or the run in place.
 
-| What happened                            | What Ada sees                                                                                               |
-| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| Her computer knows it cannot send yet.   | A private waiting request. She can cancel it with `stop --request r7` before dispatch. It reserves no name. |
-| The request left but no reply came back. | The outcome is unknown. Her computer checks the original send. She can no longer cancel it locally.         |
-| The room's inbox kept the request.       | A receipt. The room still has to decide whether to start the run. The receipt reserves no name.             |
-| The room recorded the start of `t7`.     | Everyone in the room can follow the same `t7`. It keeps its name and id even while it waits for `@alternate`.  |
+| What happened                            | What Ada sees                                                                                                 |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| Her computer knows it cannot send yet.   | A private waiting request. She can cancel it with `stop --request r7` before dispatch. It reserves no name.   |
+| The request left but no reply came back. | The outcome is unknown. Her computer checks the original send. She can no longer cancel it locally.           |
+| The room's inbox kept the request.       | A receipt. The room still has to decide whether to start the run. The receipt reserves no name.               |
+| The room recorded the start of `t7`.     | Everyone in the room can follow the same `t7`. It keeps its name and id even while it waits for `@alternate`. |
 
 - If Noor starts `t7` first, only Ada sees her launch refused. On reconnect, unchanged work continues as Ada
   under current permissions. If the work changed or was uncertain while offline, fabsh asks again.
