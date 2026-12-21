@@ -2,21 +2,21 @@ import { findPackageJSON } from "node:module";
 import { pathToFileURL } from "node:url";
 
 import { eachMapping, TraceMap } from "@jridgewell/trace-mapping";
-import * as Hidden from "@kalfa/diagnostics/Hidden";
-import { Effect, FileSystem, Path, Redacted, Schema } from "effect";
+import { Effect, FileSystem, Path, Schema } from "effect";
 import { Digest } from "effect/crypto";
 import * as Esbuild from "esbuild";
 
+import {
+  type Build,
+  BuildError,
+  compile,
+  type CompilerOptions,
+  failure,
+} from "./build-compiler.ts";
+import { selectInputs } from "./build-inputs.ts";
 import { ProgramVersion } from "./version.ts";
 
-/** A program version could not be determined from the selected entry. */
-export class BuildError extends Schema.TaggedError<BuildError>()("BuildError", {
-  reason: Schema.Literals(["build", "input"]),
-  cause: Schema.optional(Hidden.Cause),
-}) {}
-
-const failure = (reason: BuildError["reason"], cause: unknown) =>
-  new BuildError({ reason, cause: Redacted.make(cause) });
+export { BuildError };
 
 const PackageIdentity = Schema.fromJsonString(
   Schema.Struct({ name: Schema.NonEmptyString, version: Schema.NonEmptyString }),
@@ -27,58 +27,43 @@ const wrapper = "<stdin>";
 const settingsFor = (target: string) =>
   ["neutral", "esm", true, true, target, "{}", ["module", "main"], []] as const;
 
-const compile = (
-  directory: string,
-  filename: string,
-  specifier: string,
-  source: string,
-  settings: ReturnType<typeof settingsFor>,
-) => {
+const optionsFor = (directory: string, settings: ReturnType<typeof settingsFor>) => {
   const [platform, format, bundle, treeShaking, target, tsconfigRaw, mainFields, conditions] =
     settings;
-  return Effect.tryPromise({
-    try: () =>
-      Esbuild.build({
-        absWorkingDir: directory,
-        stdin: { contents: source, resolveDir: directory, loader: "js" },
-        platform,
-        format,
-        bundle,
-        treeShaking,
-        target,
-        tsconfigRaw,
-        mainFields: [...mainFields],
-        conditions: [...conditions],
-        write: false,
-        metafile: true,
-        logLevel: "silent",
-        // Map warnings to emitted code. The map and its output filename never enter the version.
-        sourcemap: "external",
-        outfile: "program-version.js",
-        allowOverwrite: true,
-        plugins: [
-          {
-            name: "entry-url",
-            setup(plugin) {
-              plugin.onResolve({ filter: /^\.\// }, (args) => {
-                if (args.importer !== wrapper || args.path !== specifier) return;
-                return plugin.resolve(`./${filename}`, { resolveDir: directory, kind: args.kind });
-              });
-            },
-          },
-        ],
-        logOverride: {
-          "unsupported-dynamic-import": "warning",
-          "unsupported-require-call": "warning",
-          "indirect-require": "warning",
-          "empty-glob": "warning",
-        },
-      }),
-    catch: (cause) => failure("build", cause),
-  });
+  return {
+    absWorkingDir: directory,
+    platform,
+    format,
+    bundle,
+    treeShaking,
+    target,
+    tsconfigRaw,
+    mainFields: [...mainFields],
+    conditions: [...conditions],
+    write: false,
+    metafile: true,
+    logLevel: "silent",
+    allowOverwrite: true,
+  } satisfies CompilerOptions;
 };
 
-type Build = Effect.Success<ReturnType<typeof compile>>;
+const entryOptions = (directory: string, filename: string, specifier: string, source: string) =>
+  ({
+    stdin: { contents: source, resolveDir: directory, loader: "js" },
+    outfile: "program-version.js",
+    plugins: [
+      {
+        name: "entry-url",
+        setup(plugin) {
+          plugin.onResolve({ filter: /^\.\// }, (args) => {
+            if (args.importer !== wrapper || args.path !== specifier) return;
+            return plugin.resolve(`./${filename}`, { resolveDir: directory, kind: args.kind });
+          });
+        },
+      },
+    ],
+  }) satisfies Pick<CompilerOptions, "stdin" | "outfile" | "plugins">;
+
 type Edge = readonly [kind: Esbuild.ImportKind, target: number];
 type ModuleFormat = Esbuild.Metafile["inputs"][string]["format"];
 type Module = readonly [file: string, format: ModuleFormat, edges: ReadonlyArray<Edge>];
@@ -142,7 +127,11 @@ const validateWarnings = Effect.fnUntraced(function* (build: Build) {
   if (incomplete.size > 0) return yield* failure("build", [...incomplete]);
 });
 
-const graph = Effect.fnUntraced(function* (build: Build) {
+const graph = Effect.fnUntraced(function* (
+  build: Build,
+  options: CompilerOptions & { absWorkingDir: string },
+  entryOptions: CompilerOptions,
+) {
   const { inputs, outputs } = build.metafile;
   const entry = inputs[wrapper]?.imports[0]?.path;
   if (entry === undefined || inputs[entry]?.format !== "esm") {
@@ -152,30 +141,15 @@ const graph = Effect.fnUntraced(function* (build: Build) {
     );
   }
 
-  // Walk backward from emitted code to retain forwarding modules with no emitted bytes.
-  const importers = new Map<string, Array<string>>();
-  for (const [file, { imports }] of Object.entries(inputs)) {
-    if (file === wrapper) continue;
-    for (const edge of imports) {
-      if (edge.external) continue;
-      const parents = importers.get(edge.path);
-      if (parents === undefined) importers.set(edge.path, [file]);
-      else parents.push(file);
-    }
-  }
-
-  const retained = new Set([entry]);
+  const emitted = new Set([entry]);
   for (const output of Object.values(outputs)) {
     if (output.imports.length > 0) return yield* failure("build", output.imports);
     for (const [file, { bytesInOutput }] of Object.entries(output.inputs)) {
-      if (file !== wrapper && bytesInOutput > 0) retained.add(file);
+      if (file !== wrapper && file !== "<runtime>" && bytesInOutput > 0) emitted.add(file);
     }
   }
-  for (const file of retained) {
-    for (const importer of importers.get(file) ?? []) retained.add(importer);
-  }
-
   yield* validateWarnings(build);
+  const retained = yield* selectInputs(build.metafile, entry, options, entryOptions, emitted);
 
   // File keys locate inputs for this build. Ordered module numbers cross the hash boundary.
   const files = [entry];
@@ -277,8 +251,20 @@ export const buildProgram = Effect.fnUntraced(function* (options: {
   const specifier = `./${encodeURIComponent(filename)}`;
   const reexport = `export { declaration, implementation } from ${JSON.stringify(specifier)};\n`;
   const settings = settingsFor(options.target);
-  const build = yield* compile(directory, filename, specifier, reexport, settings);
-  const modules = yield* graph(build);
+  const compiler = optionsFor(directory, settings);
+  const selected = { ...compiler, ...entryOptions(directory, filename, specifier, reexport) };
+  const build = yield* compile({
+    ...selected,
+    // Check warnings against emitted code. The map and its filename stay out of the version.
+    sourcemap: "external",
+    logOverride: {
+      "unsupported-dynamic-import": "warning",
+      "unsupported-require-call": "warning",
+      "indirect-require": "warning",
+      "empty-glob": "warning",
+    },
+  });
+  const modules = yield* graph(build, compiler, selected);
   const rows = yield* moduleRows(directory, modules);
   const tuple = [format, ["esbuild", Esbuild.version], settings, rows] as const;
   const hex = yield* digest.digestHex(Digest.sha256, encoder.encode(JSON.stringify(tuple)));
