@@ -1087,6 +1087,9 @@ importers:
       '@kalfa/github':
         specifier: workspace:*
         version: link:../github
+      '@kalfa/program':
+        specifier: workspace:*
+        version: link:../program
       '@kalfa/quality':
         specifier: workspace:*
         version: link:../quality
