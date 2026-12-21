@@ -16,6 +16,7 @@ export {
   defaults,
   type LedgerOf,
   type RunnerClass,
+  RegisteredRunnerObject,
   RunnerObject,
   type RunnerOptions,
   Settings,
@@ -23,3 +24,4 @@ export {
   type StartCall,
   type StartSpec,
 } from "./RunnerObject.ts";
+export { startHosted } from "./internal/registered.ts";
