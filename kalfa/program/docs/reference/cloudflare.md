@@ -1,7 +1,14 @@
 # The Cloudflare entry point
 
 ```ts
-import { defaults, RunnerObject, Settings, start } from "@kalfa/program/cloudflare";
+import {
+  defaults,
+  RegisteredRunnerObject,
+  RunnerObject,
+  Settings,
+  start,
+  startHosted,
+} from "@kalfa/program/cloudflare";
 ```
 
 The runner: a Durable Object that hosts processes, one place per object, and sleeps between wakes. For the steps, see
@@ -63,6 +70,39 @@ A `BadRow` during cleanup is reported and stops retries, even if the Ledger stil
 
 A start of a program the runner does not host, args for a program with none, or args that do not fit, dies naming it.
 
+## `RegisteredRunnerObject(options)`
+
+This class hosts one registered process per object. It takes a fixed `place` and `ledger(env)`,
+the same settings and services as `RunnerObject`, and a list of `{ program, version, selection? }`.
+The host supplies the full program version. The selection defaults to the declaration name.
+Declaration names and selections must each be unique.
+
+The object's name and parked reader are its saved process id. A wake loads the registration from
+the project Ledger and checks it against the saved row and installed selection. Missing code leaves
+the row intact. An empty object can only start from a matching claim. The inbox reader and output
+catch-up skip mail addressed to any other id.
+
+A restart needs a saved down exit and an owed restart for the current pid. The object saves a
+replacement pid before publishing it. It keeps the id, arguments, journal and original inbox floor.
+Eviction alone preserves the pid. The class makes no restart policy decisions.
+
+## `startHosted(project, spec)`
+
+```ts
+startHosted({ place, runners }, { name, program, args, request, room, version, selection? })
+```
+
+This Effect needs the project's `RemoteLedger`. The args follow the same rule as `start`.
+The host saves the request, process id and selection before asking `runners.getByName(id)` to
+start it. The call carries only the process name, id and saved request. A pending retry must
+match the selection, including the args and room. A completed request returns its first
+`Process.StartAnswer` even after the name changes hands. A successful start includes both id and pid.
+
+A Ledger failure gives `ProgramUnavailable`, a rejected object call gives `Unreachable` and an
+invalid reply gives `BadRow`. Retry an uncertain call with the same request. A definite init failure
+saves `not_started` before release. After a final exit the object retains its cleanup row until it
+can confirm release. A fresh use of the name gets a new id and an empty journal.
+
 ## Settings
 
 | Setting     | Default        | Meaning                                                                                           |
@@ -106,6 +146,9 @@ Every call is one wake, under one lock:
 Nothing a later wake reads is kept in memory.
 
 ## How a process ends
+
+This table describes `RunnerObject`. A registered process also saves the start answer and releases
+the name as described under [startHosted](#starthostedproject-spec).
 
 | What happened                                                                                     | The runner                                                                                                                                                            |
 | ------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

@@ -9,12 +9,19 @@ import { Context, Effect, Exit, Layer, Option, Redacted, Result, Schema, Scope }
 
 import { partsOf, runnableOf, type Parts } from "../internal/parts.ts";
 import { notStarted } from "../internal/registry.ts";
-import { Name, Place, HostedAnswer as StartAnswer } from "../internal/schemas.ts";
+import {
+  Id,
+  Name,
+  Place,
+  StartAnswer as RegisteredAnswer,
+  HostedAnswer as StartAnswer,
+} from "../internal/schemas.ts";
 import type { Journal } from "../Journal.ts";
 import type { Process, RequirementsOf } from "../Process.ts";
 import type * as Program from "../Program.ts";
 import type { Alarm } from "./internal/hosted.ts";
 import { objectClass } from "./internal/object.ts";
+import { Reference } from "./internal/registered.ts";
 import { makeRunner } from "./internal/runner.ts";
 import { defaults, Settings } from "./internal/settings.ts";
 
@@ -77,8 +84,8 @@ export type StartCall = typeof StartCallSchema.Encoded;
  *
  * @category models
  */
-export interface Calls {
-  start(call: StartCall): Promise<unknown>;
+export interface Calls<Call = StartCall> {
+  start(call: Call): Promise<unknown>;
   woken(call: unknown): Promise<void>;
   alarm(): Promise<void>;
 }
@@ -88,10 +95,10 @@ export interface Calls {
  *
  * @category models
  */
-export type RunnerClass<Env = unknown> = new (
+export type RunnerClass<Env = unknown, Call = StartCall> = new (
   ctx: cf.DurableObjectState,
   env: Env,
-) => cf.CloudflareWorkersModule.DurableObject<Env> & Calls;
+) => cf.CloudflareWorkersModule.DurableObject<Env> & Calls<Call>;
 
 /** The options as the build reads them, their types erased. */
 interface Erased<Env> {
@@ -152,22 +159,40 @@ const encodeAnswer = Schema.encodeEffect(StartAnswer);
  * Ledger, this object's reader and the app's services built for the object's life. A name that is no place, two programs of one name, a
  * supervised program and settings that do not read throw, naming it, so the object refuses to start and nothing is written.
  */
-const built = <Env>(options: Erased<Env>, ctx: cf.DurableObjectState, env: Env): Calls => {
-  const place = Option.getOrThrowWith(
-    decodePlace(ctx.id.name),
-    () =>
-      new Error(
-        `RunnerObject: the object's name ${JSON.stringify(ctx.id.name)} is no place: 1 to 255 letters, digits, _, ., : or -`,
-      ),
-  );
-  const programs = programsOf(options.programs);
+const buildRunner = <Env>(
+  options: Erased<Env>,
+  ctx: cf.DurableObjectState,
+  env: Env,
+  project?: { place: Place; installed: readonly Installed[] },
+) => {
+  const place =
+    project?.place ??
+    Option.getOrThrowWith(
+      decodePlace(ctx.id.name),
+      () =>
+        new Error(
+          `RunnerObject: the object's name ${JSON.stringify(ctx.id.name)} is no place: 1 to 255 letters, digits, _, ., : or -`,
+        ),
+    );
+  const byName = programsOf(options.programs);
+  const programs = new Map<string, Parts>();
+  const versions = new Map<string, string>();
+  for (const item of project?.installed ?? []) {
+    const parts = partsOf(item.program);
+    const name = item.selection ?? parts.name;
+    if (!name || !item.version || programs.has(name))
+      throw new Error("ambiguous or missing program selection");
+    programs.set(name, parts);
+    versions.set(name, item.version);
+  }
+  const id = project ? Schema.decodeUnknownSync(Id)(ctx.id.name) : undefined;
   const settings = Option.getOrThrowWith(
     decodeSettings({ ...defaults, ...options.settings }),
     () => new Error(`RunnerObject: the settings do not read: ${JSON.stringify(options.settings)}`),
   );
   const target = options.ledger(env, place);
   const ledgerLayer = stub(target.namespace, target.name).pipe(
-    Layer.provideMerge(Reader.layer(place)),
+    Layer.provideMerge(Reader.layer(id ?? place)),
   );
   const context = Effect.runSync(
     Layer.buildWithScope(
@@ -175,7 +200,8 @@ const built = <Env>(options: Erased<Env>, ctx: cf.DurableObjectState, env: Env):
       Scope.makeUnsafe(),
     ),
   );
-  const runner = makeRunner(programs, settings, {
+  return makeRunner(project ? programs : byName, settings, {
+    ...(id === undefined ? {} : { installed: { id, versions } }),
     place,
     kv: ctx.storage.kv,
     alarm: alarmOf(ctx.storage),
@@ -184,7 +210,9 @@ const built = <Env>(options: Erased<Env>, ctx: cf.DurableObjectState, env: Env):
     reader: Context.get(context, Reader.Reader),
     services: context,
   });
-
+};
+const built = <Env>(options: Erased<Env>, ctx: cf.DurableObjectState, env: Env): Calls => {
+  const runner = buildRunner(options, ctx, env);
   return {
     start: (call) =>
       Effect.runPromise(
@@ -211,7 +239,7 @@ const built = <Env>(options: Erased<Env>, ctx: cf.DurableObjectState, env: Env):
  */
 export const RunnerObject = <const Programs extends ReadonlyArray<AnyProgram>, Env = unknown>(
   options: RunnerOptions<Programs, Env>,
-): RunnerClass<Env> => objectClass<Env>((ctx, env) => built(options, ctx, env));
+): RunnerClass<Env> => objectClass<Env, StartCall>((ctx, env) => built(options, ctx, env));
 
 /** The args a program declares, or `never`. */
 type ArgsOf<P> =
@@ -271,4 +299,46 @@ export const start = <P extends AnyProgram>(
     return yield* Schema.decodeUnknownEffect(StartAnswer)(answer).pipe(
       Effect.mapError((error) => new BadRow({ cause: Redacted.make(error) })),
     );
+  });
+
+interface Installed {
+  readonly program: AnyProgram;
+  readonly version: string;
+  readonly selection?: string;
+}
+
+/**
+ * A project runner named by one saved process id. The installation and the project Ledger
+ * come from the trusted host. Only a reference to an existing claim crosses the start call.
+ *
+ * @category constructors
+ */
+export const RegisteredRunnerObject = <const Items extends readonly Installed[], Env = unknown>(
+  options: Omit<
+    RunnerOptions<ReadonlyArray<Items[number]["program"]>, Env>,
+    "programs" | "ledger"
+  > & {
+    readonly programs: Items;
+    readonly place: Place;
+    readonly ledger: (env: Env) => LedgerOf;
+  },
+): RunnerClass<Env, typeof Reference.Encoded> =>
+  objectClass<Env, typeof Reference.Encoded>((ctx, env) => {
+    const runner = buildRunner(
+      { ...options, programs: options.programs.map((item) => item.program) },
+      ctx,
+      env,
+      { place: options.place, installed: options.programs },
+    );
+    return {
+      start: (call) =>
+        Effect.runPromise(
+          Schema.decodeUnknownEffect(Reference, { onExcessProperty: "error" })(call).pipe(
+            Effect.flatMap(runner.register),
+            Effect.flatMap(Schema.encodeEffect(RegisteredAnswer)),
+          ),
+        ),
+      woken: (call) => Effect.runPromise(runner.woken(call)),
+      alarm: () => Effect.runPromise(runner.alarm),
+    };
   });
