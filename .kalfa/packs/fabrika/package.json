@@ -5,7 +5,9 @@
   "description": "The reviewed Fabrika programs for this project.",
   "type": "module",
   "exports": {
-    ".": "./index.ts"
+    ".": "./index.ts",
+    "./tickets/file_ticket": "./tickets/file_ticket.fab.ts",
+    "./tickets/read_ticket": "./tickets/read_ticket.fab.ts"
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",

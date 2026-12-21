@@ -4,8 +4,9 @@ Tickets as a person sees them: filing, triage, statuses, assignees, parent and b
 questions put to a person. Its words are Linear's, with "ticket" for Linear's "issue", the way other contexts take
 GitHub's. [Pipeline](../fabrika/GLOSSARY.md) owns the plan on a ticket. Carrying a question to chat belongs to Conversation.
 
-Every word here is designed, not built yet: `fabrika/` has no tracker code. Today's version has a tracker program, and
-its names are the "today's name" notes below.
+The [Fabrika pack](../../.kalfa/packs/fabrika/tickets/) can file and read a ticket locally.
+The [project host](../../fabrikalfa/app/src/Tracker.ts) records a plan and keeps pending updates.
+The remaining operations are planned. The "today's name" notes refer to the tracker in `frozen/`.
 
 ## Language
 
@@ -15,6 +16,14 @@ its names are the "today's name" notes below.
 One piece of work with a title, a body and its criteria. The project keeps the same **Ticket** and its history when
 the **Provider** changes.
 _Avoid_: issue (GitHub's), task (Dispatch's), card, item, story
+
+**Brief**:
+The current details a caller may read about a **Ticket**, including its [Plan](../fabrika/GLOSSARY.md) when recorded.
+_Avoid_: summary, prompt, issue body
+
+**Pending update**:
+The exact change the **Provider** still owes for one saved **Ticket** revision.
+_Avoid_: synced, receipt, retry
 
 **Provider**:
 A link between Tracker and a place where people see and change **Tickets**. The GitHub provider shows a **Ticket** as
@@ -139,6 +148,10 @@ _Avoid_: see also, linked, connected
 One line on a ticket that says what done needs. It is open, met or dropped. Rewording a criterion starts it open
 again.
 _Avoid_: acceptance criterion, checkbox, check, requirement, row; `Entry` in the criteria book (today's name)
+
+**Opening**:
+One attempt to satisfy one **Criterion**. Reopening the same words starts another attempt.
+_Avoid_: wording version, ticket revision
 
 **Open** (a criterion):
 Nobody has shown it is met.

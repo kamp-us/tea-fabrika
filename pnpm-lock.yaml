@@ -1059,6 +1059,9 @@ importers:
       '@kalfa/github':
         specifier: workspace:*
         version: link:../../kalfa/github
+      '@kalfa/identity':
+        specifier: workspace:*
+        version: link:../../kalfa/identity
       '@kalfa/ledger':
         specifier: workspace:*
         version: link:../../kalfa/ledger
@@ -1068,6 +1071,9 @@ importers:
       '@kalfa/permissions':
         specifier: workspace:*
         version: link:../../kalfa/permissions
+      '@kalfa/program':
+        specifier: workspace:*
+        version: link:../../kalfa/program
       '@kalfa/secrets':
         specifier: workspace:*
         version: link:../../kalfa/secrets
