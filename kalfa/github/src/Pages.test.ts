@@ -563,12 +563,13 @@ const checkSpans = (
 // a page span ((n) has one child); annotate a page's span with the next link as `url.full` ((m)'s marker shows); put the page number
 // in `kalfa.github.page` from 0; end a page's span with the page's own exit ((j)'s refused page keeps its GitHubError, (a)'s pages
 // keep their value); end the stream's span with the stream's own exit ((j)'s and (n)'s root keeps the cause); end the stream's span
-// with success when the stream fails (the stream's span succeeds).
+// with success when the stream fails (the stream's span succeeds); end the stream's span with the exit its scope closes with ((o)'s
+// early stop keeps the pages taken, its downstream failure keeps the caller's error).
 describe("G9, the spans", () => {
   it.effect.prop(
-    "a stream ends one github.pages span and each page sent ends one github.call child with its place in the list; a failure at page k leaves k children, the k-th failed, and a failed stream span; refused input leaves no child; every span ends the way call's does, with no value and no failure cause; a marker is in no span",
-    { lists: pageLists, fails: failureDraws, odd: oddDraws },
-    ({ lists, fails, odd }) =>
+    "a stream ends one github.pages span and each page sent ends one github.call child with its place in the list; a failure at page k leaves k children, the k-th failed, and a failed stream span; refused input leaves no child; every span ends the way call's does, with no value and no failure cause; an early stop or a failure downstream ends the stream's span as a success with no value; a marker is in no span",
+    { lists: pageLists, fails: failureDraws, odd: oddDraws, stop: takeDraws },
+    ({ lists, fails, odd, stop }) =>
       Effect.gen(function* () {
         // The pages of a list over the fake.
         const listed = yield* observedWith(
@@ -658,6 +659,44 @@ describe("G9, the spans", () => {
           }
 
           expect(rendered(exit), `${each.name}: the failure renders the marker`).not.toContain(tag);
+        }
+
+        // A caller that stops early, or fails after a page arrived: the stream's span reports only the pages' own outcome, a success
+        // with no value, and keeps neither a page the caller took nor the caller's own failure.
+        const taken = 1 + (stop.take % (stop.list.length - 1));
+
+        const stops = [
+          {
+            name: "o: taking n pages",
+            program: Effect.asVoid(Stream.runCollect(Stream.take(scriptedPages(), taken))),
+            fails: false,
+          },
+          {
+            name: "o: reading the head",
+            program: Effect.asVoid(Stream.runHead(scriptedPages())),
+            fails: false,
+          },
+          {
+            name: "o: a failure downstream of the pages",
+            program: Stream.runDrain(
+              scriptedPages().pipe(Stream.mapEffect(() => Effect.fail(tag))),
+            ),
+            fails: true,
+          },
+        ];
+
+        for (const each of stops) {
+          const { exit, spans } = yield* observedWith(each.program, viaFake(fakeList(stop.list)));
+
+          expect(Exit.isFailure(exit), `${each.name}: the caller's own outcome`).toBe(each.fails);
+
+          const root = spans.find((span) => span.name === "github.pages");
+
+          endsLikeACall(`${each.name}: the stream's span`, root, false);
+
+          for (const span of spans) {
+            expect(spanText(span), `${each.name}: a span holds the marker`).not.toContain(tag);
+          }
         }
       }),
     { arbitrary: { seed: SEED, runs: 100 } },
