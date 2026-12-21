@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import { ChangeRequest, Write } from "@kalfa/codehost";
+import { ChangeRequest } from "@kalfa/codehost";
 import type { CommitId } from "@kalfa/git/CommitId";
 import * as Ref from "@kalfa/git/Ref";
 import { ProjectId } from "@kalfa/identity";
@@ -64,6 +64,27 @@ it.effect.prop(
           expect(w.movesOf(owner.branch)).toEqual(moves);
           expect(yield* claims).toEqual(count);
         }
+      }
+      // The branch is free when the second process asks, and claimed while its trees are made.
+      for (const dies of [false, true]) {
+        const owner = yield* w.site();
+        const chain = w.chain();
+        const first = w.bindingOf(owner, w.request());
+        const asked = w.propose(chain.commits);
+        const claim = Effect.exit(w.publish(first, asked)).pipe(Effect.asVoid);
+        w.meet({
+          before: (name, nth) =>
+            name === "trees" && nth === 1
+              ? claim
+              : dies && name === "acquire"
+                ? Effect.die("killed")
+                : Effect.void,
+        });
+        const thief = w.bindingOf({ ...(yield* w.site()), branch: owner.branch }, w.request());
+        expect(yield* w.publish(thief, w.propose(w.chain().commits))).toEqual(refused("denied"));
+        expect(w.movesOf(owner.branch)).toHaveLength(dies ? 0 : chain.commits.length);
+        expect(yield* w.settle(first, asked)).toMatchObject({ _tag: "pushed" });
+        yield* w.holds(owner.branch, chain);
       }
       const sibling = yield* w.resolve("/other", "changerequest");
       const elsewhere = yield* configuration(w.repository, w.prefix + "x/**");
@@ -146,17 +167,18 @@ it.effect.prop(
       const head = (yield* w.headOf(held.branch))!;
       const { number } = (yield* w.changesOf(held.branch))[0]!.id;
       const bad = {
-        folder: ["path", write("keep", "x")],
-        "a removed folder": ["path", remove("keep")],
-        link: ["path", write("link", "x")],
-        "below a link": ["path", write("link/x", "x")],
-        "below a file": ["path", write("plain/x", "x")],
-        "below a file of this chain": ["path", write("made/x", "x")],
-        "no path of Git": ["path", write("up/../x", "x")],
-        "the same content": ["empty", write("plain", "plain")],
-        "nothing to remove": ["empty", remove("absent")],
+        folder: ["path", "NotAFile", write("keep", "x")],
+        "a removed folder": ["path", "NotAFile", remove("keep")],
+        link: ["path", "NotAFile", write("link", "x")],
+        "below a link": ["path", "NotAFile", write("link/x", "x"), "link"],
+        "below a file": ["path", "PathInTheWay", write("plain/x", "x")],
+        "below a file of this chain": ["path", "PathInTheWay", write("made/x", "x")],
+        "no path of Git": ["path", "BadPath", write("up/../x", "x")],
+        "a path with half an emoji": ["path", "BadPath", write("cut \ud83d", "x")],
+        "the same content": ["empty", "NoChange", write("plain", "plain")],
+        "nothing to remove": ["empty", "NoChange", remove("absent")],
       } as const;
-      for (const [name, [why, edit]] of Object.entries(bad))
+      for (const [name, [why, tag, edit, path = edit.path]] of Object.entries(bad))
         for (const start of ["propose", "push"] as const)
           for (let place = 0; place <= draw.steps.length; place++) {
             const { commits } = w.chain(start === "push" ? good.after.at(-1) : undefined);
@@ -170,47 +192,86 @@ it.effect.prop(
             const at = start === "push" ? held : yield* w.site();
             const moves = w.movesOf(at.branch);
             w.meet({});
+            const b = w.bindingOf(at, w.request());
             expect(
               yield* w.publish(
-                w.bindingOf(at, w.request()),
+                b,
                 start === "push" ? w.push(chain, number, head) : w.propose(chain),
               ),
               `${name} at ${place} of a ${start}`,
             ).toEqual(refused(why, start === "push" ? head : null));
+            // The program hears why in one word. The row keeps which rule it was, and the path.
+            expect(yield* w.causeOf(b), name).toEqual({
+              tag,
+              path: why === "path" ? path : null,
+            });
             expect(w.sends()).toBe(0);
             expect(w.movesOf(at.branch)).toEqual(moves);
           }
-      for (const message of ["", "a\0b"]) {
+      // Text no commit or change gives back as it was asked: a NUL, or half of a surrogate pair.
+      const lost = ["a\0b", draw.word + "\ud83d", "\ude00" + draw.word, "\ude00\ud83d"];
+      const edits = [write("made", "x")];
+      for (const [tag, chain, extra] of [
+        ...["", ...lost].map((message) => ["BadMessage", [{ message, edits }], {}] as const),
+        ...lost.map((title) => ["BadTitle", [], { title }] as const),
+      ]) {
         const at = yield* w.site();
+        const b = w.bindingOf(at, w.request());
         w.meet({});
-        const chain = [...good.commits, { message, edits: [write("made", "x")] }];
-        expect(yield* w.publish(w.bindingOf(at, w.request()), w.propose(chain))).toEqual(
-          refused("host"),
-        );
+        expect(
+          yield* w.publish(b, w.propose([...good.commits, ...chain], w.root, extra)),
+          JSON.stringify([chain, extra]),
+        ).toEqual(refused("host"));
+        expect(yield* w.causeOf(b)).toEqual({ tag, path: null });
         expect(w.sends()).toBe(0);
+      }
+      // A whole pair is one character, and Git keeps it.
+      const pair = { message: "whole \u{1f600}", edits };
+      expect(
+        yield* w.publish(
+          w.bindingOf(yield* w.site(), w.request()),
+          w.propose([pair], w.root, { title: pair.message }),
+        ),
+      ).toMatchObject({ _tag: "pushed" });
+      // A push looks at its change first: one that ended, or is not of this branch, gets no commit.
+      const moves = w.movesOf(held.branch);
+      const source = new ChangeRequest.SourceBranch({
+        repository: Option.some(w.repository),
+        name: w.main,
+      });
+      const shown: Record<
+        string,
+        (found: ChangeRequest.ChangeRequest) => ChangeRequest.ChangeRequest
+      > = {
+        closed: ({ _tag, ...found }) => new ChangeRequest.Closed(found),
+        merged: ({ _tag, ...found }) => new ChangeRequest.Merged({ ...found, mergedAs: w.root }),
+        source: ({ _tag, ...found }) => new ChangeRequest.Open({ ...found, source }),
+        number: ({ _tag, ...found }) =>
+          new ChangeRequest.Open({ ...found, id: w.idOf(found.id.number + 100) }),
+      };
+      for (const [kind, change] of Object.entries(shown)) {
+        w.meet({ change });
+        const { commits } = w.chain(good.after.at(-1));
+        const exit = yield* Effect.exit(
+          w.publish(w.bindingOf(held, w.request()), w.push(commits, number, head)),
+        );
+        if (kind === "number") expect(pending(exit)).toBe(true);
+        else expect(Exit.isSuccess(exit) && exit.value, kind).toEqual(refused("host", head));
+        expect(w.sends()).toBe(0);
+        expect(w.movesOf(held.branch)).toEqual(moves);
       }
       const none = yield* w.site();
       w.meet({});
       expect(yield* w.publish(w.bindingOf(none, w.request()), w.propose([]))).toEqual(
         refused("empty"),
       );
-      const fork = Ref.BranchName.make(none.branch);
-      yield* w.point(fork, head);
-      yield* w.opener.write(
-        Write.Write.open(
-          w.repository,
-          new ChangeRequest.OpenAsk({
-            source: { repository: w.repository, name: fork },
-            target: w.main,
-            title: "someone's",
-            description: "",
-            draft: true,
-          }),
-        ),
-      );
-      expect(yield* w.publish(w.bindingOf(none, w.request()), w.propose(good.commits))).toEqual(
-        refused("exists"),
-      );
+      // Even a change that shows all we ask is somebody else's while the branch is not ours.
+      yield* w.point(none.branch, head);
+      yield* w.openBy(none.branch, {});
+      for (const base of [w.root, head])
+        expect(
+          yield* w.publish(w.bindingOf(none, w.request()), w.propose(good.commits, base)),
+        ).toEqual(refused("exists"));
       expect(w.sends()).toBe(0);
       expect(yield* w.headOf(none.branch)).toBe(head);
     }),
@@ -314,6 +375,13 @@ it.effect.prop(
         const asked = w.push(chain.commits, number, head);
         w.meet({ lose: { at: sent, how: draw.order ? "landed" : "never" } });
         expect(pending(yield* Effect.exit(w.publish(b, asked)))).toBe(true);
+        yield* owns(undefined);
+        // Another process may use the same request id. Its refusal does not answer our request.
+        const thief = { ...(yield* w.site()), branch: at.branch };
+        w.meet({});
+        expect(yield* w.publish(w.bindingOf(thief, b.request), asked)).toMatchObject({
+          why: "denied",
+        });
         yield* owns(undefined);
         yield* w.settle(b, asked);
         head = (yield* w.headOf(at.branch))!;
@@ -458,7 +526,7 @@ it.effect.prop(
       const source = (name: Ref.BranchName) =>
         new ChangeRequest.SourceBranch({ repository: Option.some(w.repository), name });
       for (const start of ["propose", "push"] as const)
-        for (const kind of ["child", "source", "number", "behind", "ended"] as const) {
+        for (const kind of ["child", "source", "number", "behind", "draft", "ended"] as const) {
           const at = yield* w.site();
           let asked: unknown = w.propose(commits);
           if (start === "push") {
@@ -475,20 +543,25 @@ it.effect.prop(
             yield* w.point(at.branch, theirs);
           });
           let last: CommitId | undefined;
+          // A push also reads its change before it writes. This law is about the read after the last commit.
+          const final = start === "push" ? 2 : 1;
           w.meet({
-            before: (name) =>
-              name !== "change"
+            before: (name, nth) =>
+              name !== "change" || nth !== final
                 ? Effect.void
                 : w.headOf(at.branch).pipe(
                     Effect.tap((head) => Effect.sync(() => void (last ??= head))),
                     Effect.andThen(kind === "child" ? move : Effect.void),
                   ),
-            change: ({ _tag, ...found }) => {
+            change: (whole, nth) => {
+              const { _tag, ...found } = whole;
+              if (nth !== final) return whole;
               if (kind === "source")
                 return new ChangeRequest.Open({ ...found, source: source(another) });
               if (kind === "number")
                 return new ChangeRequest.Open({ ...found, id: w.idOf(found.id.number + 100) });
               if (kind === "behind") return new ChangeRequest.Open({ ...found, newest: w.root });
+              if (kind === "draft") return new ChangeRequest.Draft({ ...found, newest: w.root });
               if (kind === "ended") return new ChangeRequest.Closed({ ...found, newest: w.root });
               return new ChangeRequest.Open(found);
             },
@@ -498,7 +571,7 @@ it.effect.prop(
             ({ type, body }) =>
               type === "answered" && JSON.stringify(body).includes(JSON.stringify(b.request)),
           );
-          if (kind === "behind" || kind === "number") {
+          if (kind === "behind" || kind === "draft" || kind === "number") {
             // The host has not caught up, or told of another change: nothing is saved, and a later look answers.
             expect(pending(exit), `${start} ${kind}`).toBe(true);
             expect(answered).toEqual([]);

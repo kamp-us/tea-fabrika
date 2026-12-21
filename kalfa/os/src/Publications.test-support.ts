@@ -3,7 +3,15 @@
 import { DatabaseSync } from "node:sqlite";
 
 import { expect } from "@effect/vitest";
-import { ChangeRequest, CodeHost, Errors, HostAccount, Read, Settings } from "@kalfa/codehost";
+import {
+  ChangeRequest,
+  CodeHost,
+  Errors,
+  HostAccount,
+  Read,
+  Settings,
+  Write,
+} from "@kalfa/codehost";
 import * as Local from "@kalfa/codehost/local";
 import * as Commit from "@kalfa/git/Commit";
 import type { CommitId } from "@kalfa/git/CommitId";
@@ -33,7 +41,9 @@ import { Base64 } from "effect/encoding";
 import { TestClock } from "effect/testing";
 
 import { branch, cases, lab } from "./BranchWrites.test-support.ts";
+import { controls } from "./Control.ts";
 import { BranchHosts, ChangeHosts, Publications } from "./index.ts";
+import { command, request as control } from "./Pause.test-support.ts";
 import { read, wrap } from "./Send.test-support.ts";
 
 export const depth = { arbitrary: { seed: 3828, runs: runsFor({ fast: 3, full: 6 }) } };
@@ -117,7 +127,7 @@ type Name =
   | "open"
   | "ledger";
 const reads: readonly Name[] = ["head", "commit", "trees", "changes", "change", "patchSet"];
-export type Failing = "unavailable" | "unreadable" | "many";
+export type Failing = "unavailable" | "unreadable" | "many" | "refused";
 
 /** What the next publish meets. A point is one call of the host or the Ledger, counted from 0, and `kill` dies just after it. */
 interface Plan {
@@ -129,9 +139,17 @@ interface Plan {
   readonly refuse?: { readonly at: number };
   /** The type of a row the Ledger will not take. */
   readonly deny?: string;
+  /** Runs when a commit starts to wait for a pause to end. */
+  readonly parked?: Effect.Effect<unknown>;
   readonly before?: (name: Name, count: number) => Effect.Effect<void>;
   readonly after?: (name: Name, count: number) => Effect.Effect<void>;
-  readonly change?: (found: ChangeRequest.ChangeRequest) => ChangeRequest.ChangeRequest;
+  /** What a read of one change shows instead. `count` numbers those reads from 1. */
+  readonly change?: (
+    found: ChangeRequest.ChangeRequest,
+    count: number,
+  ) => ChangeRequest.ChangeRequest;
+  /** What each change shows in a list of the branch's changes. */
+  readonly listed?: (found: ChangeRequest.ChangeRequest) => ChangeRequest.ChangeRequest;
 }
 
 export const world = Effect.fnUntraced(function* (draw: Draw) {
@@ -216,7 +234,9 @@ export const world = Effect.fnUntraced(function* (draw: Draw) {
   const one = (how: Failing) =>
     how === "unavailable"
       ? new Errors.HostUnavailable({ cause })
-      : new Errors.HostUnreadable({ cause });
+      : how === "refused"
+        ? new Errors.HostRefused({ reason: "denied" })
+        : new Errors.HostUnreadable({ cause });
   const many = (how: Failing) => (how === "many" ? new Errors.TooMany({ most: 1 }) : one(how));
   /** `failed` gives the failures this read's own type has: a read of one thing has no `TooMany`. */
   const reading = <A, E, R, F>(
@@ -281,6 +301,11 @@ export const world = Effect.fnUntraced(function* (draw: Draw) {
   const log = Ledger.of({
     ...strict,
     transaction: (step) => around("ledger", strict.transaction(step)),
+    wait: (stream, after) =>
+      Effect.andThen(
+        Effect.suspend(() => plan.parked ?? Effect.void),
+        strict.wait(stream, after),
+      ),
   });
   const provided = <A, E>(effect: Effect.Effect<A, E, Ledger | BranchHosts | ChangeHosts>) =>
     effect.pipe(
@@ -302,17 +327,29 @@ export const world = Effect.fnUntraced(function* (draw: Draw) {
               asked.name === "changeRequest" ? "change" : "changes",
               host.get(asked),
               many,
-            ).pipe(Effect.map((found) => tampered(found, plan.change))),
+            ).pipe(Effect.map((found) => tampered(found, plan, counted("change")))),
         },
       }),
     );
 
+  const submit = (yield* controls({ project: f.project, place: f.computer }, [f.host])).forRunner(
+    f.runner,
+    f.issuer,
+  );
+  type Job = Effect.Success<ReturnType<typeof f.start>>;
   let serial = 0;
+  /** Pauses or resumes one job, as a person does. */
+  const hold = (action: "pause" | "resume", { name, id }: Pick<Job, "name" | "id">) =>
+    Effect.gen(function* () {
+      const to = { name, id, room: f.room, computer: f.computer };
+      const ask = control(to, action, "hold-" + ++serial);
+      expect((yield* submit(command(ask), "exec", ask))._tag).toBe("accepted");
+    }).pipe(Effect.orDie);
   const request = () => EntryId.make("d" + draw.id + "-" + ++serial);
-  /** One fresh branch and the process that will own it. */
-  const site = Effect.fnUntraced(function* () {
+  /** One fresh branch and the process that will own it, started by `parent` or by the root. */
+  const site = Effect.fnUntraced(function* (parent?: Pick<Job, "name" | "id">) {
     const n = ++serial;
-    const process = yield* f.start(Process.Name.make("change" + n));
+    const process = yield* f.start(Process.Name.make("change" + n), undefined, parent);
     return { branch: branch(f.prefix + "/s" + n), name: process.name, id: process.id, process };
   });
   type Site = Effect.Success<ReturnType<typeof site>>;
@@ -474,7 +511,36 @@ export const world = Effect.fnUntraced(function* (draw: Draw) {
         ),
       )
       .pipe(Effect.orDie);
+  /** Opens a change by hand, as the publish itself would unless `over` says otherwise. */
+  const openBy = (
+    name: Ref.BranchName,
+    over: { readonly target?: Ref.BranchName; readonly title?: string; readonly draft?: boolean },
+  ) =>
+    opener
+      .write(
+        Write.Write.open(
+          repository,
+          new ChangeRequest.OpenAsk({
+            source: { repository, name },
+            target: main,
+            title: "title " + draw.word,
+            description: "",
+            draft: false,
+            ...over,
+          }),
+        ),
+      )
+      .pipe(Effect.orDie);
   const rowsOf = (stream: string) => read(f.runner, stream).pipe(Effect.orDie);
+  /** What the answered row of this binding's request saved beside its answer, or undefined with no such row. */
+  const causeOf = (b: Binding) =>
+    Effect.map(rowsOf(outcomes), (rows) => {
+      const Saved = Schema.Struct({ id: Process.Id, request: EntryId, cause: Schema.Json });
+      return rows
+        .filter(({ type }) => type === "answered")
+        .map(({ body }) => Schema.decodeUnknownSync(Saved)(body))
+        .find((saved) => saved.id === b.id && saved.request === b.request)?.cause;
+    });
   const idOf = (change: number) =>
     new ChangeRequest.ChangeRequestId({
       repository,
@@ -494,7 +560,8 @@ export const world = Effect.fnUntraced(function* (draw: Draw) {
     /** Another commit the repository holds, for a second parent. */
     other: yield* foreign([root.id], [write("made", "other")], "other"),
     main,
-    opener,
+    openBy,
+    causeOf,
     meet,
     calls: () => calls,
     sends: () => sends,
@@ -507,6 +574,7 @@ export const world = Effect.fnUntraced(function* (draw: Draw) {
     /** The points of the last publish that were reads of the host. */
     readsAt: () => calls.flatMap((name, at) => (reads.includes(name) ? [at] : [])),
     request,
+    hold,
     site,
     bindingOf,
     publish,
@@ -529,13 +597,15 @@ export const world = Effect.fnUntraced(function* (draw: Draw) {
   };
 }, Effect.provide(Digest.layerWebCrypto));
 
-function tampered<A>(found: A, change: Plan["change"]): A {
+function tampered<A>(found: A, { change, listed }: Plan, count: number): A {
+  const one = Schema.is(ChangeRequest.ChangeRequest);
   if (change && Option.isOption(found) && Option.isSome(found)) {
     const value: unknown = found.value;
     // Only a single change request is an Option among the reads this publishes with.
-    if (Schema.is(ChangeRequest.ChangeRequest)(value))
-      Object.assign(found, { value: change(value) });
+    if (one(value)) Object.assign(found, { value: change(value, count) });
   }
+  if (listed && Array.isArray(found))
+    for (const [at, value] of found.entries()) if (one(value)) found[at] = listed(value);
   return found;
 }
 

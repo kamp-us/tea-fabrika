@@ -279,16 +279,32 @@ const planOf = (answer: Scripted, number: number): Plan => {
       return { code: SERVER_ERROR, polls: [], user: userAnswer(1) };
     case "rateLimited":
       return refused([PENDING, LIMITED]);
+    case "refuse":
+      switch (answer.reason) {
+        case "switchedOff":
+          return { code: said({ error: "device_flow_disabled" }), polls: [], user: userAnswer(1) };
+        case "unknownApp":
+          return {
+            code: said({ error: "incorrect_client_credentials" }),
+            polls: [],
+            user: userAnswer(1),
+          };
+        case "unexpected":
+          return refused([PENDING, said({ error: "unsupported_grant_type" })]);
+      }
   }
 };
 
 /**
- * The GitHub site over a scripted GitHub, with the clock that skips ahead: a new GitHub for each build.
+ * The GitHub site for the App with this client id, over a scripted GitHub, with the clock that skips ahead: a new GitHub for each build.
  */
-const accounts = GitHubAccounts.layer({ clientId: CLIENT_ID }).pipe(
-  Layer.provideMerge(scripted),
-  Layer.provideMerge(skipAhead),
-);
+export const accountsFor = (clientId: string) =>
+  GitHubAccounts.layer({ clientId }).pipe(
+    Layer.provideMerge(scripted),
+    Layer.provideMerge(skipAhead),
+  );
+
+const accounts = accountsFor(CLIENT_ID);
 
 /** Queues a plan on the scripted GitHub. */
 export const plan = (each: Plan) => ScriptedGitHub.use((github) => github.plan(each));
@@ -325,8 +341,20 @@ const userCodeText: Arbitrary.Arbitrary<string> = Arbitrary.array(
   }),
 );
 
-/** What one run of the adapter's laws draws: the tokens, the codes, an id, how many polls are pending, and how long a code lasts in (g). */
+const CLIENT_LETTERS = [..."abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"];
+
+/** (p) An App's client id as GitHub writes it: `Iv1.` and 16 letters and digits. */
+const clientIdText: Arbitrary.Arbitrary<string> = Arbitrary.array(
+  between(0, CLIENT_LETTERS.length - 1),
+  { minLength: 16, maxLength: 16 },
+).pipe(Arbitrary.map((drawn) => `Iv1.${drawn.map((index) => CLIENT_LETTERS[index]).join("")}`));
+
+/**
+ * What one run of the adapter's laws draws: the tokens, the codes, an id, how many polls are pending, how long a code lasts in (g), and the client id the
+ * site is built with (p).
+ */
 export const texture = Arbitrary.all({
+  clientId: clientIdText,
   access: tokenText,
   refresh: tokenText,
   deviceCode: tokenText,
