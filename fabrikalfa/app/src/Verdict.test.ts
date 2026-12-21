@@ -199,6 +199,16 @@ it.prop(
         ).entries())
           expect(see(state, answers[answer]), state + " with " + answer).toEqual(table[state][i]);
 
+      // Today only lint counts. A wider build passes by that rule, though CI's own said it failed.
+      expect(
+        judge({
+          build: states.finished,
+          evidence: answers.finished,
+          jobs: names.map((name) => ({ name, counts: name === lint })),
+          bytes: 1000,
+        }),
+      ).toEqual({ _tag: "Settled", outcome: { _tag: "passed", commit } });
+
       // Each of these decodes, so only the comparison with CI's record can refuse it.
       const swapped = { ...report, [optional]: "passed" } as const;
       for (const wrong of [

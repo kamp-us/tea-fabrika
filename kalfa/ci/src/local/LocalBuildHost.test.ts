@@ -655,6 +655,20 @@ it.effect.prop(
         },
       });
       yield* host.start(build, commit, jobs);
+      // A host that cannot bound a log takes no build.
+      for (const limits of [
+        { logBytes: 0 },
+        { logBytes: -1 },
+        { logBytes: 0.5 },
+        { logBytes: NaN },
+        { logWait: Duration.infinity },
+      ]) {
+        const refused = platform({ host: limits, job: () => undefined });
+        const server = yield* refused.serve(db, jobs);
+        yield* tick;
+        expect(refused.checkouts).toEqual([]);
+        expect(yield* rejected(Fiber.join(server))).toBe("HostError");
+      }
       yield* machine.serve(db, jobs);
       yield* TestClock.adjust(Duration.seconds(input.wait));
       const evidence = yield* saved();
@@ -705,6 +719,7 @@ it.effect.prop(
   (input) =>
     Effect.gen(function* () {
       const { build, commit, jobs, db, host, saved, read, code } = yield* scene(input);
+      const last = jobs.at(-1);
       const as = (name: string | undefined) =>
         Layer.build(client(db, new Set([commit]), undefined, name ? { account: name } : {})).pipe(
           Effect.map((context) => Context.get(context, BuildHost)),
@@ -714,10 +729,8 @@ it.effect.prop(
       const gate = yield* Deferred.make<void>();
       const machine = platform({
         job: (name) => ({
-          status: Effect.as(
-            name === jobs.at(-1) ? Deferred.await(gate) : Effect.void,
-            exited(code(name)),
-          ),
+          status: Effect.as(name === last ? Deferred.await(gate) : Effect.void, exited(code(name))),
+          stdout: Stream.make(Buffer.from("printed by " + name)),
         }),
       });
       yield* host.start(build, commit, jobs);
@@ -739,6 +752,12 @@ it.effect.prop(
         yield* cancel;
         expect(yield* saved()).toEqual(evidence);
       }
+      // A canceled job keeps what it printed, as a job that ended does.
+      expect(evidence.logs).toEqual(
+        input.mode === "before"
+          ? undefined
+          : Object.fromEntries(jobs.map((job) => [job, "printed by " + job])),
+      );
       if (input.mode === "final" || input.mode === "after") {
         expect(evidence.state._tag).toBe("HostEnded");
         expect(evidence.state).not.toHaveProperty("account");

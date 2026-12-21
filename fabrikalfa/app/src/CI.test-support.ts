@@ -117,6 +117,7 @@ export const prepare = Effect.fnUntraced(function* (
   initial: boolean,
   poll: Duration.Duration,
   optional = false,
+  why = 8192,
 ) {
   const { caller, alternate } = yield* mounted(file, pack, initial);
   const senders = [caller] as const;
@@ -132,7 +133,7 @@ export const prepare = Effect.fnUntraced(function* (
   const selected = yield* Effect.scoped(
     Effect.gen(function* () {
       const db = Sqlite.fromNodeSqlite(yield* database(file));
-      return yield* installCI(pack, repository, settings, poll, 8192).pipe(
+      return yield* installCI(pack, repository, settings, poll, why).pipe(
         Effect.provide(tree.pipe(Layer.provide(Sqlite.layer(db)))),
       );
     }),
