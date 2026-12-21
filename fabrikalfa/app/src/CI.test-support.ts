@@ -138,7 +138,7 @@ export const prepare = Effect.fnUntraced(function* (
     }),
   );
   const { program, version } = selected;
-  const open = Effect.fnUntraced(function* (different = false) {
+  const open = Effect.fnUntraced(function* (different = false, hold = false) {
     let trusted: Node.ProjectHost | undefined;
     const runner = yield* Node.openWith(
       {
@@ -151,7 +151,19 @@ export const prepare = Effect.fnUntraced(function* (
       (host) => {
         trusted = host;
         return Effect.gen(function* () {
-          const services = yield* selected.services(host);
+          const services = yield* selected.services(
+            hold
+              ? {
+                  ...host,
+                  bind: (...args) =>
+                    host
+                      .bind(...args)
+                      .pipe(
+                        Effect.map((original) => ({ ...original, answer: () => Effect.never })),
+                      ),
+                }
+              : host,
+          );
           const agents = yield* Effect.serviceOption(Agents);
           return Option.isSome(agents) ? Context.add(services, Agents, agents.value) : services;
         });

@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 
 import { NodeServices } from "@effect/platform-node";
@@ -21,6 +21,7 @@ import { TestClock } from "effect/testing";
 const load = createRequire(import.meta.url);
 const { database, jobs, prepare, start }: typeof import("./CI.test-support.ts") =
   load("./CI.test-support.ts");
+const { buildProgram }: typeof import("@kalfa/os/build") = load("@kalfa/os/build");
 const { buildPacks }: typeof import("./Packs.ts") = load("./Packs.ts");
 let pack: Effect.Success<ReturnType<typeof buildPacks>>;
 beforeAll(async () => {
@@ -65,6 +66,15 @@ it.live(
         );
       const read = (name: string) => readFileSync(root + "/" + name, "utf8");
       const installed = yield* prepare(root + "/project.db", pack, true, Duration.millis(25));
+      // Persist the actual native wrapper. Its relative import points back to
+      // the same reviewed checkout, so Node shares the provider identities.
+      const entry = load.resolve("@kalfa/fabrika/ci");
+      const artifact = yield* buildProgram({ entry, target: "es2022" }).pipe(
+        Effect.provide(Digest.layerWebCrypto),
+      );
+      expect(artifact.version).toBe(installed.version);
+      writeFileSync(root + "/ci.mjs", artifact.source);
+      symlinkSync(entry, root + "/ci.fab.ts");
       writeFileSync(root + "/version", installed.version);
       const host = yield* child("host");
       expect(yield* (yield* child("lost")).exitCode).toBe(71);
@@ -135,12 +145,12 @@ const scene = Effect.fnUntraced(function* (commit: CommitId) {
   const db = fromNodeSqlite(yield* database(":memory:"));
   const host = Trial.client(db, new Set([commit]));
   const starts: Build.BuildId[] = [];
-  const open = Effect.fnUntraced(function* (different = false, optional = false) {
+  const open = Effect.fnUntraced(function* (different = false, optional = false, hold = false) {
     const install = optional ? yield* prepare(file, pack, false, Trial.poll, true) : installation;
     const ctx = yield* Layer.build(host);
     const local = Context.get(ctx, BuildHost.BuildHost);
     const builds = Context.get(ctx, Local.Builds);
-    const app = yield* install.open(different).pipe(
+    const app = yield* install.open(different, hold).pipe(
       Effect.provideContext(
         ctx.pipe(
           Context.add(BuildHost.BuildHost, {
@@ -164,10 +174,10 @@ const until = Effect.fnUntraced(function* <A, E>(
   read: Effect.Effect<readonly A[], E>,
   count: number,
 ) {
-  for (let i = 0; i < 50; i++) {
+  for (let i = 0; i < 8; i++) {
     const rows = yield* read;
     if (rows.length >= count) return rows;
-    yield* Effect.promise(() => new Promise<void>((resolve) => setImmediate(resolve)));
+    yield* TestClock.adjust("250 millis");
   }
   expect(yield* read).toHaveLength(count);
   return yield* read;
@@ -255,6 +265,53 @@ it.effect.prop(
           outcome: { _tag: "passed", commit },
         });
       expect(machine.calls).toHaveLength(6);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  depth,
+);
+
+it.effect.prop(
+  "L2 a saved result survives interruption before publication and two empty wakes",
+  inputs,
+  ({ commit }) =>
+    Effect.gen(function* () {
+      const f = yield* scene(commit);
+      const machine = Trial.platform({ job: () => ({ status: Effect.succeed(Trial.exited(0)) }) });
+      const { target, send, receipt } = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const app = yield* f.openProject(false, false, true);
+          const after = yield* app.begin();
+          const receipt = yield* after.send("check", commit, "saved");
+          if (receipt._tag !== "accepted") return yield* Effect.die(receipt);
+          yield* until(
+            Effect.sync(() => f.starts),
+            1,
+          );
+          yield* machine.serve(f.db, jobs);
+          yield* tick;
+          expect(yield* until(app.results, 1)).toHaveLength(1);
+          expect(yield* app.events(after.target)).toEqual([]);
+          const rows = yield* app.runner.find().pipe(Effect.provideService(SendDoor, f.door));
+          const send = rows.find((row) => row.send.local === receipt.entry)!.send;
+          return { target: after.target, send, receipt };
+        }),
+      );
+      for (const different of [true, false])
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const app = yield* f.openProject(different);
+            const events = yield* until(app.events(target), 1);
+            expect(events).toHaveLength(1);
+            expect(events[0]?.event).toMatchObject({ name: "passed", data: { commit } });
+            expect(events[0]?.metadata.identity).toMatchObject({ senders: [f.caller] });
+            expect(yield* app.results).toHaveLength(1);
+            if (!different)
+              expect(
+                yield* app.runner.lookup(send).pipe(Effect.provideService(SendDoor, f.door)),
+              ).toEqual(receipt);
+          }),
+        );
+      expect(f.starts).toHaveLength(1);
+      expect(machine.calls).toHaveLength(2);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   depth,
 );

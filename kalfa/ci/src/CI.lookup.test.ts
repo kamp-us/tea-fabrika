@@ -27,6 +27,7 @@ it.effect.prop(
         for (const cut of [
           "requested",
           "absent",
+          "held",
           "running",
           "ended",
           "lost",
@@ -39,6 +40,7 @@ it.effect.prop(
           const build = Build.buildFor(request);
           const other = Build.RequestId.make("healthy" + id);
           const ready = Build.buildFor(other);
+          const waiting = Build.RequestId.make("waiting" + id);
           const save = (fact: Fact.Fact) => {
             const { id, entry } = Fact.toEntry(fact);
             return ledger.append(STREAM, id, entry);
@@ -52,6 +54,7 @@ it.effect.prop(
           }
           yield* ask(other);
           yield* seat(ready);
+          if (cut === "held") yield* ask(waiting);
           const calls: string[] = [];
           let repaired = false;
           const ending = (build: Build.BuildId) =>
@@ -70,7 +73,7 @@ it.effect.prop(
               if (cut === "wrong") return Option.some(ending(ready));
               if (cut === "running")
                 return Option.some(new BuildHost.HostRunning({ build, at: yield* DateTime.now }));
-              if (cut === "absent" || cut === "requested") return Option.none();
+              if (cut === "held" || cut === "absent" || cut === "requested") return Option.none();
             }
             return Option.some(ending(build));
           });
@@ -86,6 +89,7 @@ it.effect.prop(
             start: (id) =>
               Effect.gen(function* () {
                 calls.push("start:" + id);
+                if (cut === "held" && id === build) return yield* Effect.never;
                 if (cut === "lost") return yield* new Errors.HostError();
               }),
           });
@@ -112,7 +116,11 @@ it.effect.prop(
               expect((yield* ci.get(Read.Read.build(ready)))._tag, cut).toBe("Passed");
               const starts = calls.filter((x) => x.startsWith("start:"));
               expect(starts, cut).toEqual(
-                ["requested", "absent", "lost"].includes(cut) ? ["start:" + build] : [],
+                cut === "held"
+                  ? ["start:" + build, "start:" + Build.buildFor(waiting)]
+                  : ["requested", "absent", "lost"].includes(cut)
+                    ? ["start:" + build]
+                    : [],
               );
               if (cut === "absent") expect(calls[0]).toBe("read");
               const pending = ["fault", "wrong", "live"].includes(cut);

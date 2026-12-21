@@ -2,12 +2,12 @@
 import assert from "node:assert/strict";
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { setTimeout } from "node:timers/promises";
+import { pathToFileURL } from "node:url";
 
 import { NodeServices } from "@effect/platform-node";
 import { Agents, SessionId } from "@kalfa/agents";
 import { Build, BuildHost } from "@kalfa/ci";
 import * as Local from "@kalfa/ci/local";
-import * as ci from "@kalfa/fabrika/ci";
 import * as Git from "@kalfa/git/process";
 import { fromNodeSqlite } from "@kalfa/ledger/sqlite";
 import { SendDoor } from "@kalfa/os";
@@ -90,7 +90,11 @@ const project = Effect.gen(function* () {
   // gets no journal, cached executable, live registration or provider from its predecessor.
   const version = ProgramVersion.make(readFileSync(file("version"), "utf8"));
   const pack = yield* assemble("fabrika", [
-    { path: "ci.fab.ts", version, load: Effect.succeed({ ...ci, version }) },
+    {
+      path: "ci.fab.ts",
+      version,
+      load: Effect.promise(() => import(pathToFileURL(file("ci.mjs")).href)),
+    },
   ]);
   const installed = yield* prepare(file("project.db"), pack, false, poll);
   const calls = () => db.prepare("SELECT id FROM builds").all().length;

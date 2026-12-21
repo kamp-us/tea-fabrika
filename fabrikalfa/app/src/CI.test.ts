@@ -47,6 +47,22 @@ it.prop(
           ? { _tag: "failed", why: required.map((i) => names[i] + " exit " + code).join(", ") }
           : { _tag: "passed", commit },
       );
+      if (failures.length === 0) {
+        const optional = names[2];
+        // A different optional exit changes neither verdict. Both reports
+        // are complete and internally valid, but describe different runs.
+        expect(
+          read({
+            ...good,
+            outcomes: { ...outcomes, [optional]: { _tag: "Exited", code } },
+            state: new BuildHost.HostEnded({
+              build,
+              at: state.at,
+              jobs: { ...jobs, [optional]: "failed" },
+            }),
+          }),
+        ).toBeUndefined();
+      }
       if (required.length === 2) {
         const size = Buffer.byteLength(JSON.stringify(read(good)));
         for (const bytes of [size - 1, size, size + 1]) {
