@@ -30,6 +30,7 @@ import {
   trapper,
   UnlinkFrom,
 } from "./Links.test-support.ts";
+import { downOf, drain, downsOf, startPid, watcher } from "./Monitor.test-support.ts";
 import {
   between,
   bossSupervised,
@@ -1324,4 +1325,65 @@ it.effect.prop(
     }).pipe(Effect.provide(servicesOf(lab)));
   },
   check(20),
+);
+
+it.effect.prop(
+  "N6 property: a finish respects an admitted stop, and a retired pid ignores later signals",
+  { drawn: goodNames },
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      for (const how of ["trapped", "terminate", "shutdown", "kill"] as const) {
+        const lab = makeLab();
+        yield* Effect.gen(function* () {
+          const process = yield* Process;
+          const name = nameOf(drawn);
+          const watch = nameOf("watch/" + drawn);
+          const observer = yield* startPid(
+            { name: watch, program: watcher, args: { label: "w" } },
+            "observer",
+          );
+          const held = Effect.gen(function* () {
+            yield* Process.finish;
+            const l = yield* Lab;
+            yield* l.note("held", true);
+            yield* l.gate("go");
+          });
+          const program =
+            how === "trapped"
+              ? Program.make("trap").pipe(
+                  Program.inputs(Schema.Union([Schema.Int, Process.Exit]), () => held),
+                )
+              : Program.make("plain").pipe(Program.inputs(Schema.Int, () => held));
+          const pid = yield* startPid({ name, program }, "start");
+          const ref = yield* process.monitor(name, {
+            id: "m",
+            caller: { name: watch, pid: observer },
+          });
+          yield* send(name, 1);
+          yield* until(() => notesOf(lab.bench, "held").length === 1, "finish requested");
+          if (how === "terminate") {
+            const stop = yield* Effect.forkChild(process.terminateChild(name, { id: "end" }));
+            let probe = 0;
+            yield* untilEffect(
+              Effect.suspend(() => Effect.exit(process.send(name, 2, { id: "probe-" + ++probe }))),
+              Exit.isFailure,
+              "input closed",
+            );
+            yield* open(lab.bench, "go");
+            yield* Fiber.join(stop);
+          } else {
+            yield* process.exit(pid, how === "kill" ? "kill" : "shutdown", { id: "end" });
+            yield* open(lab.bench, "go");
+          }
+          yield* until(() => downsOf(lab.bench, "w").length > 0, "down");
+          yield* process.exit(pid, "kill", { id: "late" });
+          yield* drain(lab.bench, watch, "w", "mark");
+          const reason = how === "trapped" ? "normal" : how === "kill" ? "killed" : "shutdown";
+          expect(downsOf(lab.bench, "w"), how).toEqual([
+            downOf(ref, name, { pid, reason: { _tag: reason } }),
+          ]);
+        }).pipe(Effect.provide(servicesOf(lab)));
+      }
+    }),
+  check(6),
 );

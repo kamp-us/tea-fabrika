@@ -86,7 +86,7 @@ it fails. A confirmed step never runs twice.
 _Avoid_: Tick, update, reduce, turn
 
 **Confirmed step**:
-A step whose end the journal holds: its writes kept, or its typed error. A confirmed step never runs
+A step whose end the journal holds: its writes and any request to finish, or its typed error. A confirmed step never runs
 again. A step cut off, or one that ended on a defect, is not confirmed, and the next life runs it
 again.
 _Avoid_: Committed, acked, done, settled
@@ -233,7 +233,8 @@ one life under it, and a fresh start under an old process name is a new id.
 _Avoid_: Process id (heard as a pid), lifetime; process name, which is a label
 
 **Exit reason**:
-Why a process ended: `normal`, `shutdown`, `killed`, `defect` or `taken_over`. A defect's reason
+Why a process ended: `normal`, `shutdown`, `killed`, `defect` or `taken_over`. A process that finishes its own
+last step successfully without being asked to stop ends with `normal`. A defect's reason
 names the error's class, never its message. A monitor or a link on a name with no live process is
 answered with `noproc`, an answer and never a way a process ended. A takeover keeps the pid, so
 `taken_over` reaches no link and no monitor.

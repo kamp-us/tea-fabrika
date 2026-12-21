@@ -5,9 +5,20 @@
 // these laws read what the runner wrote without the code that names it (O8 holds that).
 import { expect, it } from "@effect/vitest";
 import { child, type Entry, EntryId, EntryName } from "@kalfa/ledger";
-import { Arbitrary, Cause, Clock, DateTime, Effect, Option, Predicate, Result } from "effect";
+import {
+  Arbitrary,
+  Cause,
+  Clock,
+  DateTime,
+  Effect,
+  Option,
+  Predicate,
+  Result,
+  Schema,
+} from "effect";
 import { TestClock } from "effect/testing";
 
+import { Process, Program, State } from "../index.ts";
 import { DeliveryId } from "../Step.ts";
 import { decodeEntry, define, heard, page, type Page, sent } from "../view.ts";
 import {
@@ -16,6 +27,7 @@ import {
   between,
   check,
   counterCall,
+  finishing,
   Fail,
   type OutputTrouble,
   Pad,
@@ -888,4 +900,116 @@ it.effect.prop(
       }),
     ),
   check(10),
+);
+
+it.effect.prop(
+  "N10 property: the runner keeps the final output before normal exit across cuts and lost replies",
+  { n: between(1, 999), before: between(0, 3), suffix: between(0, 2) },
+  ({ n, before, suffix }) =>
+    Effect.gen(function* () {
+      for (const source of ["press", "local", "timer"] as const) {
+        for (const how of ["silent", "plain", "lose", "hold", "refused"] as const) {
+          if (how === "refused" && source !== "press") continue;
+          const name = "p:0";
+          const w = yield* world({
+            settings: SETTINGS,
+            programs: [finishing(source, how !== "silent")],
+            refuseOutputs: how === "refused",
+          });
+          const started = yield* w.start(PLACE, { ...counterCall(name), program: "finishing" });
+          const prefix = how === "refused" ? 0 : before;
+          const last = prefix + (source === "press" ? 0 : 1);
+          if (how === "lose" || how === "hold")
+            yield* w.arm(PLACE, { _tag: "Outputs", at: last, how });
+          for (let i = 0; i < prefix; i++) yield* w.append(name, Add.make({ n: 0 }), "prefix-" + i);
+          yield* w.append(name, Add.make({ n }), "press");
+          if (source !== "timer") {
+            for (let i = 0; i < (how === "plain" ? 2 : suffix); i++)
+              yield* w.append(name, Add.make({ n: 0 }), "suffix-" + i);
+          }
+          yield* w.guarded(PLACE, w.deliver());
+          if (source === "timer") {
+            yield* TestClock.adjust(100);
+            yield* w.guarded(PLACE, w.alarm(PLACE));
+          }
+          if (how === "lose" || how === "hold") {
+            expect((yield* w.facts(name)).map((f) => f._tag)).toEqual(["started"]);
+            yield* w.reset(PLACE);
+          }
+          yield* w.ring(PLACE);
+          expect(w.lab.runs).toHaveLength(last + 1);
+          const id = w.lab.runs[last];
+          if (!id) return yield* Effect.die("no final step");
+          const entries = yield* w.entries(streamOf(name));
+          if (how === "silent" || how === "refused") expect(entries).toEqual([]);
+          else {
+            expect(entries).toHaveLength(last + 1);
+            expect(entries.at(-1)).toMatchObject({
+              id: idOf(id),
+              body: { _tag: "shown", answers: [id], value: n + 1 },
+            });
+            const facts = yield* w.entries("processes/" + name);
+            expect(entries.at(-1)?.position).toBeLessThan(facts.at(-1)?.position ?? 0);
+          }
+          expect((yield* w.facts(name)).filter((f) => f._tag === "exited")).toEqual([
+            {
+              _tag: "exited",
+              pid: started._tag === "started" ? started.pid : "",
+              reason:
+                how === "refused"
+                  ? { _tag: "defect", class: "AdmissionRefused" }
+                  : { _tag: "normal" },
+            },
+          ]);
+          expect(yield* w.rows(PLACE)).toEqual([]);
+          expect((yield* w.at(PLACE)).alarm).toBeUndefined();
+        }
+      }
+    }).pipe(Effect.scoped),
+  check(5),
+);
+
+it.effect.prop(
+  "N10 property: a typed replay failure keeps the final shown entry and normal exit",
+  { n: between(1, 999), extra: between(1, 999) },
+  ({ n, extra }) =>
+    Effect.gen(function* () {
+      const steps: string[] = [];
+      const total = State.make("total", { schema: Schema.Int, defaultValue: () => 0 });
+      const program = Program.make("finishing").pipe(
+        Program.inputs(Add, function* (message) {
+          steps.push((yield* Program.Step).id);
+          yield* total.set(message.n);
+          if (steps.length > 1) return yield* Effect.fail("retry failed");
+          yield* Process.finish;
+        }),
+        Program.outputs(Schema.Int, function* () {
+          return yield* total;
+        }),
+      );
+      const w = yield* world({ settings: SETTINGS, programs: [program] });
+      const name = "p:0";
+      const started = yield* w.start(PLACE, { ...counterCall(name), program: "finishing" });
+      yield* w.arm(PLACE, { _tag: "LoseConfirmation" });
+      yield* w.append(name, Add.make({ n }), "final");
+      yield* w.append(name, Add.make({ n: extra }), "suffix");
+      yield* w.deliver();
+      expect(steps).toEqual(["final"]);
+      expect(yield* w.entries(streamOf(name))).toEqual([]);
+      yield* w.reset(PLACE);
+      yield* w.ring(PLACE);
+      expect(steps).toEqual(["final", "final"]);
+      const entries = yield* w.entries(streamOf(name));
+      expect(entries.map((e) => e.body)).toEqual([{ _tag: "shown", answers: ["final"], value: n }]);
+      expect(entries[0]?.id).toBe(idOf("final"));
+      expect((yield* w.facts(name)).filter((f) => f._tag === "exited")).toEqual([
+        {
+          _tag: "exited",
+          pid: started._tag === "started" ? started.pid : "",
+          reason: { _tag: "normal" },
+        },
+      ]);
+      expect(yield* w.rows(PLACE)).toEqual([]);
+    }).pipe(Effect.scoped),
+  check(5),
 );

@@ -55,10 +55,11 @@ No program reads its place.
 | `Process.exit(pid, signal)`    | `Effect<void, never, Process>`                                        | tool                  |
 | `Process.monitor(name)`        | `Effect<Ref, never, Process>`                                         | tool                  |
 | `Process.demonitor(ref)`       | `Effect<void, never, Process>`                                        | tool                  |
+| `Process.finish`               | `Effect<void, never, Program.Step>`                                   | step only             |
 | `Process.startTimer(when)`     | `Effect<Ref, never, Listed<Timeout>>`                                 | see [Timers](#timers) |
 | `Process.cancelTimer(ref)`     | `Effect<void, never, Listed<Timeout>>`                                | see [Timers](#timers) |
 
-A process call other than a timer's, used outside a step, is the defect `a process call was used outside a step`. A
+A service call through its static helper outside a step is the defect `a process call was used outside a step`. A
 tool's key and saved answer follow [`Tool`](./Tool.md). `link` and `unlink` are plain calls on the step's own pid, run
 again with the step: a step run again on a new pid links that pid, which is the true link.
 
@@ -111,6 +112,17 @@ to stop, last first, and answers `Option.none` after cleanup. Leave borrowed ser
 
 When the flow ends permanently, its children end in reverse order, even after a kill. Each gets its
 own shutdown time starting when asked. A flow restart leaves healthy children alone.
+
+## `finish`
+
+Use `yield* Process.finish` in an input handler to make this the process's last step. The handler keeps
+running. Calling it twice has the same effect. The journal keeps the request with the successful step's
+writes. A typed error drops both. A step that dies before saving its answer can try again.
+
+After the last output, the process ends without handling more mail, deferred answers or timers.
+A child that finishes on its own exits with `normal`. Its supervisor leaves it ended. If the owner already
+asked it to stop, a successful end gives `shutdown`. An ending signal already accepted keeps its reason.
+A trapped `shutdown` alone is a message and the handler can still finish normally.
 
 ## `terminateChild`
 

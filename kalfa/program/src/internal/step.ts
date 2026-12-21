@@ -63,7 +63,8 @@ export class StepBuffer {
   readonly program: string;
   readonly names: Names;
   readonly model: Readonly<Record<string, unknown>>;
-  readonly writable: boolean;
+  readonly body: "init" | "step" | "outputs";
+  finish = false;
   // biome-ignore lint/suspicious/noExplicitAny: each entry holds the value type of its own state, and a map cannot say so
   readonly writes = new Map<string, { readonly state: State.Any; readonly value: any }>();
   /** The timers this body started and did not cancel, in start order. */
@@ -73,11 +74,11 @@ export class StepBuffer {
   /** The body's own span, read once when it begins: the link each timer it starts keeps. */
   span: Link | undefined;
 
-  constructor(names: Names, model: Readonly<Record<string, unknown>>, writable: boolean) {
+  constructor(names: Names, model: Readonly<Record<string, unknown>>, body: StepBuffer["body"]) {
     this.program = names.program;
     this.names = names;
     this.model = model;
-    this.writable = writable;
+    this.body = body;
   }
 
   /**
@@ -106,7 +107,7 @@ export class StepBuffer {
 
   /** Keeps a write for the end of the step. Outputs have no right to write: that is a defect past the types. */
   write<N extends string, A>(state: State.State<N, A>, value: A): Effect.Effect<void> {
-    if (!this.writable) {
+    if (this.body === "outputs") {
       return Effect.die(new Error(`program ${this.program}: outputs cannot write ${state.name}`));
     }
 
@@ -170,8 +171,19 @@ const bufferIn = (context: Context.Context<never>): StepBuffer => {
 export const timerBufferIn = (context: Context.Context<never>): StepBuffer | undefined => {
   const found: unknown = Context.getOrUndefined(context, BufferKey);
 
-  return found instanceof StepBuffer && found.writable ? found : undefined;
+  return found instanceof StepBuffer && found.body !== "outputs" ? found : undefined;
 };
+
+/** A supplied Step alone never makes an init or a projection an input handler. */
+export const finish: Effect.Effect<void, never, Step> = Effect.contextWith(
+  (context: Context.Context<Step>) => {
+    const buffer: unknown = Context.getOrUndefined(context, BufferKey);
+    if (!(buffer instanceof StepBuffer) || buffer.body !== "step")
+      return Effect.die(new Error("only a step can finish a process"));
+    buffer.finish = true;
+    return Effect.void;
+  },
+);
 
 /** One state call as a span of its own, in the span of the step or the outputs run it ran in. */
 const call = <A>(
@@ -273,6 +285,7 @@ interface StepInput {
 interface Ended {
   readonly writes: Record<string, Schema.Json>;
   readonly timers?: Changes;
+  readonly finish?: true;
 }
 
 /** What a step ended with, or the `Cause` it failed with, untouched. */
@@ -301,7 +314,11 @@ export const runStep = (
   read: (message: Schema.Json) => Effect.Effect<Message, unknown, unknown>,
   run: Run,
 ): Effect.Effect<Stepped, never, unknown> => {
-  const buffer = new StepBuffer(names, input.states, true);
+  const buffer = new StepBuffer(
+    names,
+    input.states,
+    input.delivery === undefined ? "init" : "step",
+  );
   const attributes = {
     "kalfa.program.name": names.program,
     ...(input.delivery === undefined ? {} : { "kalfa.program.delivery": input.delivery.id }),
@@ -326,7 +343,11 @@ export const runStep = (
     Effect.map((writes): Ended => {
       const timers = buffer.timers();
 
-      return timers === undefined ? { writes } : { writes, timers };
+      return {
+        writes,
+        ...(timers === undefined ? {} : { timers }),
+        ...(buffer.finish ? { finish: true } : {}),
+      };
     }),
     Effect.withSpan(run.span, { attributes, links }),
     Effect.exit,

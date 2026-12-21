@@ -5,6 +5,7 @@ import { expect, it } from "@effect/vitest";
 import { BadRow, EntryId, RemoteLedger, StorageFailed, Unreachable } from "@kalfa/ledger";
 import {
   Cause,
+  Deferred,
   Effect,
   ErrorReporter,
   Exit,
@@ -16,12 +17,14 @@ import {
 } from "effect";
 
 import { keptRecords, runEnd, SUPERVISED_ENDS } from "./Facts.test-support.ts";
-import { Journal, Program } from "./index.ts";
+import { Journal, Process, Program } from "./index.ts";
 import { memoryLedger, standIn } from "./JournalLedger.test-support.ts";
 import { JournalLedger, ProcessLedger } from "./ledger.ts";
 import {
   between,
   calm,
+  until,
+  untilEffect,
   goodNames,
   kid,
   makeLab,
@@ -499,4 +502,56 @@ it.effect(
       ).toEqual(["a:0"]);
       expect(answer._tag, "the live one started").toBe("started");
     }).pipe(Effect.scoped),
+);
+
+it.effect.prop(
+  "N5 property: a finishing flow records one normal exit and waits for owned children before release",
+  { drawn: goodNames, count: between(1, 3) },
+  ({ drawn, count }) =>
+    Effect.gen(function* () {
+      const ledger = yield* memoryLedger();
+      const p = yield* serviceOf(placeOn(ledger, "host"));
+      const name = nameOf(drawn);
+      const other = nameOf(drawn + "/service");
+      const hold = yield* Deferred.make<void>();
+      let asked = 0;
+      const worker = Program.make("worker").pipe(
+        Program.inputs(Process.Exit, function* () {
+          asked++;
+          yield* Deferred.await(hold);
+        }),
+      );
+      const flow = Program.make("flow").pipe(Program.inputs(Schema.Int, () => Process.finish));
+      const spec = { name, program: flow, role: "flow" } as const;
+      const first = yield* p.startChild(spec, { id: "first" });
+      const service = yield* p.startChild({ name: other, program: worker }, { id: "service" });
+      if (first._tag !== "started" || service._tag !== "started") return yield* Effect.die("start");
+      const caller = { name, pid: first.pid };
+      for (let i = 0; i <= count; i++) {
+        const child = i === count ? other : nameOf(drawn + "/" + i);
+        const start = yield* p.startChild(
+          { name: child, program: worker },
+          { id: "member-" + i, caller },
+        );
+        expect(start._tag).toBe(i === count ? "already_started" : "started");
+      }
+      yield* p.send(name, count, { id: "last" });
+      yield* until(() => asked === 1, "child stopping");
+      expect((yield* p.startChild(spec, { id: "early" }))._tag).toBe("already_present");
+      yield* Deferred.succeed(hold, undefined);
+      const history = entriesOf(ledger, ProcessLedger.streamOf(name));
+      yield* untilEffect(
+        history,
+        (entries) => entries.some((e) => e.type === "released"),
+        "flow released",
+      );
+      const facts = yield* history;
+      expect(
+        facts.filter((e) => e.type === "exited" || e.type === "owed").map((e) => e.body),
+      ).toEqual([{ _tag: "exited", pid: first.pid, reason: { _tag: "normal" } }]);
+      expect(asked).toBe(count);
+      expect(Option.getOrThrow(yield* p.whereis(other)).pid).toBe(service.pid);
+      expect((yield* p.startChild(spec, { id: "again" }))._tag).toBe("started");
+    }).pipe(Effect.provide(Journal.layerMemory), Effect.scoped),
+  check(6),
 );

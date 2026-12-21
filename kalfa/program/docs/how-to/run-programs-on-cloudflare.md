@@ -113,13 +113,18 @@ export class Runner extends RunnerObject({
 Each setting you leave out keeps its default: `recheck` 5 minutes, `retry` 10 seconds, `batch` 100, `answer` 10
 seconds, `conflicts` 5. See the [reference](../reference/cloudflare.md#settings) for what each one does.
 
+## Finish a hosted process
+
+Use [`yield* Process.finish`](../reference/Process.md#finish) in the last input handler. After a
+successful step the runner keeps its output, if any, and records a normal exit. It skips the rest
+of the batch. See [how a process ends](../reference/cloudflare.md#how-a-process-ends) for failures.
+
 ## Know what does not run here yet
 
 - Supervised programs: the class refuses them
   ([#3343](https://github.com/kamp-us/tea-fabrika/issues/3343)).
-- Inside a step, only `Process.send`, `Process.whereis` and the timer calls work. `Process.terminateChild` dies naming
+- Inside a step, `Process.finish`, `Process.send`, `Process.whereis` and the timer calls work. `Process.terminateChild` dies naming
   [#3344](https://github.com/kamp-us/tea-fabrika/issues/3344); `startChild`, links, monitors and `exit` die naming
   [#3345](https://github.com/kamp-us/tea-fabrika/issues/3345).
-- There is no stop call. A process ends when its program dies on a defect.
 - Each wake replays the journal from its start; a checkpoint comes with
   [#3346](https://github.com/kamp-us/tea-fabrika/issues/3346).

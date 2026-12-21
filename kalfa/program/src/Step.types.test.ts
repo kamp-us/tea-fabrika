@@ -4,10 +4,10 @@
 // never calls, with its `@ts-expect-error` above it, so a refusal that stops being a compile error fails `tsc` as an unused directive. The programs
 // are made up.
 import { expectTypeOf, it } from "@effect/vitest";
-import { Context, Effect, Layer, Schema, Stream } from "effect";
+import { Context, Effect, Layer, Result, Schema, Stream } from "effect";
 import { HttpClient } from "effect/http";
 
-import { Journal, Program, State } from "./index.ts";
+import { Journal, Process, Program, State } from "./index.ts";
 
 const Refresh = Schema.TaggedStruct("refresh", {});
 
@@ -202,4 +202,50 @@ it("DT5 type: deliveries are typed: a plain string id, a metadata slot holding a
 
 it("DT6 type: the root adds no type name beyond the plan's: Program.InitError does not compile", () => {
   expectTypeOf(rootTypes).toBeFunction();
+});
+
+it("N1 type: only input handlers discharge the Step needed by finish", () => {
+  expectTypeOf(Process.finish).toEqualTypeOf<Effect.Effect<void, never, Program.Step>>();
+  const direct = Program.make("direct").pipe(Program.inputs(Refresh, () => Process.finish));
+  const generator = Program.make("generator").pipe(
+    Program.inputs(Refresh, function* () {
+      yield* Process.finish;
+    }),
+  );
+  const init = Program.make("init").pipe(Program.init(() => Process.finish));
+  const declaration = Program.make("bound", {
+    args: {},
+    inputs: { refresh: Schema.Struct({}).annotate({ actions: [] }) },
+    outputs: {},
+    events: {},
+    startup: { actions: [] },
+    needs: [],
+  });
+  const bound = Result.getOrThrow(
+    Program.bind({
+      declaration,
+      implementation: Program.implement(declaration, { inputs: { refresh: () => Process.finish } }),
+    }),
+  );
+  const a = Stream.make(Refresh.make({})).pipe(direct());
+  const b = Stream.make(Refresh.make({})).pipe(generator());
+  const c = Stream.empty.pipe(bound());
+  const d = Stream.empty.pipe(init());
+  expectTypeOf<Stream.Services<typeof a>>().toEqualTypeOf<Journal>();
+  expectTypeOf<Stream.Services<typeof b>>().toEqualTypeOf<Journal>();
+  expectTypeOf<Stream.Services<typeof c>>().toEqualTypeOf<Journal>();
+  expectTypeOf<Stream.Services<typeof d>>().toEqualTypeOf<Journal | Program.Step>();
+  const output = function* () {
+    yield* Process.finish;
+    return 1;
+  };
+  const invalid = () => {
+    // @ts-expect-error Output projections have no step.
+    // @effect-diagnostics-next-line missingEffectContext:off -- the compiler refusal is the law
+    Program.make("projection").pipe(Program.outputs(Schema.Int, output));
+    // @ts-expect-error A standalone Effect cannot supply the step.
+    // @effect-diagnostics-next-line missingEffectContext:off -- the compiler refusal is the law
+    Effect.runPromise(Process.finish);
+  };
+  expectTypeOf(invalid).toBeFunction();
 });

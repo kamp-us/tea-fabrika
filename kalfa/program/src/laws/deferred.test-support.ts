@@ -34,7 +34,7 @@ export const book = () => ({
 type Book = ReturnType<typeof book>;
 interface Options {
   readonly start?: (call: Call) => Effect.Effect<void, unknown>;
-  readonly after?: Effect.Effect<void, string>;
+  readonly after?: Effect.Effect<void, string, Program.Step>;
   readonly answer?: Effect.Effect<void, string>;
   readonly parallel?: boolean;
   readonly changed?: number;
@@ -190,7 +190,7 @@ const Frame = Schema.fromJsonString(
 );
 
 /** Lose the process at a journal boundary. A write can fail before or just after reaching storage. */
-const stopped = (opened: Opened, tag: string, after: boolean) => {
+export const stopped = (opened: Opened, tag: string, after: boolean) => {
   const log = logOf(opened);
   const journal = log.journal;
   return log.over({

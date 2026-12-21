@@ -7,8 +7,9 @@ before and after it runs. Most of the package follows from those two choices.
 
 `counter()` is not an object you start and stop. It is a function that takes an Effect `Stream` of messages and gives a
 `Stream` of outputs. So everything Effect already does to a stream works on a process: `Stream.take`, `Effect.timeout`
-around the run, interrupting the fiber, merging inputs from two places. The package adds no stop call, no input queue
-type and no scheduler of its own. A process ends the way a stream ends: its input ends, or its fiber is interrupted.
+around the run, interrupting the fiber, merging inputs from two places. The caller can end the input or interrupt
+the fiber. A handler that knows its work is complete can [finish its own process](../reference/Process.md#finish).
+The stream then ends after the last successful step, even if the caller still has messages to send.
 
 This is also why a program's requirements are plain Effect requirements. A step that calls `HttpClient` makes the run
 need `HttpClient`, and the type says so. A state is its own requirement too, as a `Context.Service` key is, and the run
@@ -61,7 +62,7 @@ per save.
 
 ## What it chose not to do
 
-- **No stop call, no input queue.** A process is a stream, and Effect already knows how to end one.
+- **No separate stop call for the stream caller.** The caller controls the input stream and the fiber. Only a step can use `Process.finish`.
 - **No reset or delete of a state.** A state is what the steps left; a program that needs a fresh value writes one.
 - **No list of states on the program.** A clash of two states with one name is found by the types when their value
   types differ, and at run time when they do not.

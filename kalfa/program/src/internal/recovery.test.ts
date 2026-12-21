@@ -5,12 +5,14 @@ import type { FencedJournal } from "@demlik/tea/persistence";
 // of it. J9: a typed error is reported at least once, even when the life stops right after the engine confirmed its step. U14: a step whose
 // answer was kept and whose confirmation was lost gets its tools' saved answers when it runs again.
 import { expect, it } from "@effect/vitest";
-import { Deferred, Effect, Option, Schema } from "effect";
+import { Arbitrary, Deferred, Effect, Exit, Option, Schema, Stream } from "effect";
 
-import { Program } from "../index.ts";
+import { Process, Program } from "../index.ts";
+import { Ask, Add, book, desk, stopped } from "../laws/deferred.test-support.ts";
 import {
   after,
   before,
+  between,
   counting,
   cut,
   draws,
@@ -37,6 +39,8 @@ import {
   toolDraws,
 } from "../laws/tools.test-support.ts";
 import { memoryText } from "./journal.ts";
+import { labelled } from "./Labelled.test-support.ts";
+import { logged } from "./machine.ts";
 
 /** The part of a line of the log this law reads: whether it confirms a delivery. */
 const Line = Schema.fromJsonString(
@@ -212,4 +216,103 @@ it.effect.prop(
       ).toEqual([]);
     }),
   { arbitrary: { runs: 100, seed: SEED } },
+);
+
+it.effect.prop(
+  "N8 property: only a kept finish stops replay, retries and new mail",
+  { n: between(1, 999) },
+  ({ n }) =>
+    Effect.gen(function* () {
+      for (const stage of ["before", "between", "betweenUnfinished", "after"]) {
+        for (const retryFinishes of [false, true]) {
+          const record = book();
+          const opened = yield* placeIn(
+            stage.startsWith("between") ? losing(1) : memoryText(),
+            "journal/end",
+          );
+          const first = desk(record, {
+            after: stage === "betweenUnfinished" ? Effect.void : Process.finish,
+          });
+          const one = yield* live(
+            first.run,
+            stage === "before" ? stopped(opened, "step_ok", false) : opened,
+            [Ask.make({ n })],
+          );
+          expect(Exit.isSuccess(one.exit), stage).toBe(stage === "after");
+          expect(one.outputs).toEqual(stage === "after" ? [n] : []);
+          const final = stage === "before" ? retryFinishes : stage !== "betweenUnfinished";
+          const second = desk(record, { after: retryFinishes ? Process.finish : Effect.void });
+          const mail = [Add.make({ n })];
+          const two = yield* live(second.run, opened, mail);
+          expect(Exit.isSuccess(two.exit)).toBe(true);
+          expect(two.outputs, stage).toEqual(stage === "after" ? [] : final ? [n] : [n, 2 * n]);
+          expect(record.quick).toHaveLength(2);
+          expect(record.attempts).toHaveLength(final ? 1 : 2);
+          if (final) {
+            const missing = Program.make("desk").pipe(
+              Program.inputs(Add, () => Effect.die("unexpected input")),
+            );
+            expect(Exit.isSuccess((yield* live(missing(), opened, mail)).exit)).toBe(true);
+            const again = yield* live(second.run, opened, mail);
+            expect(again.outputs).toEqual([]);
+            expect(record.attempts).toHaveLength(1);
+            expect(record.steps).toHaveLength(stage === "after" ? 1 : 2);
+          }
+          const fresh = yield* placeIn(memoryText(), "journal/new");
+          expect((yield* live(second.run, fresh, mail)).outputs).toEqual([n]);
+        }
+      }
+    }),
+  { arbitrary: { runs: 8, seed: SEED } },
+);
+
+it.prop(
+  "N9 property: saved answers and Models admit only a true finish and a checked delivery id",
+  { id: Arbitrary.schema(Program.DeliveryId), n: between(1, 999) },
+  ({ id, n }) => {
+    const answer = (extra: object) =>
+      logged.message.safeParse({
+        _tag: "step_ok",
+        at: n,
+        cmd: { _tag: "step", message: { n }, states: {}, id, metadata: {} },
+        value: { writes: { count: n }, ...extra },
+      }).success;
+    const model = (extra: object) =>
+      logged.state.safeParse({ states: { count: n }, answers: {}, ...extra }).success;
+    expect(answer({})).toBe(true);
+    expect(answer({ finish: true })).toBe(true);
+    expect(model({})).toBe(true);
+    expect(model({ finished: id })).toBe(true);
+    for (const finish of [false, 1, "true", null]) expect(answer({ finish })).toBe(false);
+    for (const finished of ["", "a".repeat(256), id.slice(0, 150) + "/", n, null])
+      expect(model({ finished })).toBe(false);
+  },
+);
+
+it.effect.prop(
+  "N8 property: a typed replay failure still shows the saved finishing answer",
+  { n: between(1, 999), extra: between(1, 999) },
+  ({ n, extra }) =>
+    Effect.gen(function* () {
+      const record = book();
+      const opened = yield* placeIn(losing(1), "journal/replay");
+      const id = Program.DeliveryId.make("final");
+      const first = desk(record, { after: Process.finish });
+      const cut = yield* live(first.run, opened, [Program.deliver(Ask.make({ n }), { id })]);
+      expect(Exit.isFailure(cut.exit)).toBe(true);
+      expect(cut.outputs).toEqual([]);
+      const retry = desk(record, { after: Effect.fail("retry failed") });
+      const two = yield* live(
+        (mail: Stream.Stream<typeof Add.Type>) =>
+          mail.pipe(labelled(retry.program), Stream.provideService(retry.Receiver, retry.service)),
+        opened,
+        [Add.make({ n: extra })],
+      );
+      expect(Exit.isSuccess(two.exit)).toBe(true);
+      expect(two.outputs).toEqual([{ _tag: "shown", answers: id, value: n }]);
+      expect(record.steps.map((step) => step.id)).toEqual([id, id]);
+      expect(record.attempts).toHaveLength(1);
+      expect((yield* live(retry.run, opened, [Add.make({ n: extra })])).outputs).toEqual([]);
+    }),
+  { arbitrary: { runs: 8, seed: SEED } },
 );

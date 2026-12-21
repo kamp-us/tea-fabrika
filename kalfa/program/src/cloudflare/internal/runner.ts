@@ -13,7 +13,8 @@
  * Each step's end goes to the process's output stream, `outputs/<name>`, as it ends (`outputs.ts`), and a life catches up at boot the ends
  * of steps a cut or failed wake kept on the journal but never wrote there.
  *
- * A life ends three ways: taken over (another place opened its journal) writes one `taken_over` fact and leaves the row; a defect, `BadRow` from the Ledger
+ * A step that finishes the process keeps its output first, then leaves a row that owes only the normal exit.
+ * A life can also be taken over (another place opened its journal), which writes one `taken_over` fact and leaves the row; a defect, `BadRow` from the Ledger
  * among them, and an output append the Ledger refuses, writes one `exited` fact and leaves the row; any other Ledger failure is reported and
  * kept, and a later wake tries again.
  */
@@ -63,6 +64,7 @@ import { Process } from "../../Process.ts";
 import {
   type Alarm,
   type Ending,
+  type Finished,
   type Kv,
   type Live,
   type Row,
@@ -165,11 +167,14 @@ const faultOf = (cause: Cause.Cause<unknown>): Fault => {
 };
 
 /** What one life's run in a wake did: how many inbox entries it took, the inbox revision its Model reached, and its earliest timer. */
-interface Ran {
-  readonly taken: number;
-  readonly cursor: number;
-  readonly earliest: number | undefined;
-}
+type Ran =
+  | { readonly _tag: "finished"; readonly taken: number }
+  | {
+      readonly _tag: "live";
+      readonly taken: number;
+      readonly cursor: number;
+      readonly earliest: number | undefined;
+    };
 
 /** An empty context, typed as one that holds what an erased run needs: merged onto the caller's, it says so. */
 const erased: Context.Context<unknown> = Context.makeUnsafe<unknown>(new Map());
@@ -264,16 +269,27 @@ export const makeRunner = (
             }),
           );
 
+          const answered = new Set(recovered.map((end) => end.answers));
           yield* outputs.write(recovered);
-          yield* outputs.catchUp(
-            Math.max(row.cursor, floor),
-            life,
-            new Set(recovered.map((end) => end.answers)),
-          );
-          yield* Stream.runForEach(life.pending, outputs.write);
-          yield* written;
-
+          // A cut after confirmation leaves no recovered step. A timer or local answer also
+          // leaves no inbox entry for catchUp. Retry its end under the original delivery id.
+          const final = life.finished();
+          if (final !== undefined && !answered.has(final)) {
+            const shown = yield* life.present;
+            if (Option.isSome(shown))
+              yield* outputs.write([{ _tag: "shown", answers: final, value: shown.value }]);
+            answered.add(final);
+          }
+          yield* outputs.catchUp(Math.max(row.cursor, floor), life, answered);
           let taken = 0;
+          const drain = Effect.gen(function* () {
+            yield* Stream.runForEach(life.pending, outputs.write);
+            // Leave the previous live hints until cleanup is durable. Otherwise the next wake could park.
+            if (life.finished() !== undefined) return true;
+            yield* written;
+            return false;
+          });
+          if (yield* drain) return { _tag: "finished", taken } satisfies Ran;
 
           while (taken < budget) {
             const after = Revision.make(Math.max(life.cursor(), floor));
@@ -287,13 +303,13 @@ export const makeRunner = (
 
             for (const entry of entries) {
               yield* outputs.write(yield* life.handle(deliveryOf(entry, { inbox: true })));
-              yield* Stream.runForEach(life.pending, outputs.write);
-              yield* written;
               taken += 1;
+              if (yield* drain) return { _tag: "finished", taken } satisfies Ran;
             }
           }
 
           return {
+            _tag: "live",
             taken,
             cursor: life.cursor(),
             earliest: Option.getOrUndefined(life.earliest()),
@@ -307,7 +323,10 @@ export const makeRunner = (
     row.earliest === null ? [] : [row.earliest];
 
   /** An unreadable reply may follow a saved start. Look only for this pid, never claim the name again. */
-  const keepLast = Effect.fnUntraced(function* (row: Live | Ending, fact: Exited | TakenOverFact) {
+  const keepLast = Effect.fnUntraced(function* (
+    row: Live | Ending | Finished,
+    fact: Exited | TakenOverFact,
+  ) {
     if ("check" in row && row.check) {
       const found = yield* unavailableOf(
         ledger.read(processesOf(row.process), Revision.make(0), { types: ["started"] }).pipe(
@@ -321,7 +340,10 @@ export const makeRunner = (
   });
 
   /** A temporary failure keeps the row for retry. A permanent one ends it, even if the last fact could not be kept. */
-  const ended = (row: Live | Ending, fault: Fault): Erased<ReadonlyArray<number>> =>
+  const ended = (
+    row: Live | Ending | Finished,
+    fault: Fault | { readonly _tag: "normal" },
+  ): Erased<ReadonlyArray<number>> =>
     Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis;
 
@@ -344,6 +366,8 @@ export const makeRunner = (
         });
 
       switch (fault._tag) {
+        case "normal":
+          return yield* endWith({ _tag: "exited", pid: row.pid, reason: fault });
         case "cut":
           return yield* Effect.interrupt;
         case "taken_over":
@@ -391,6 +415,11 @@ export const makeRunner = (
         const ran = yield* lifeOnce(row, budget);
 
         counts.taken += ran.taken;
+        if (ran._tag === "finished") {
+          const finished: Finished = { ...row, _tag: "finished" };
+          yield* rows.put(finished);
+          return yield* ended(finished, { _tag: "normal" });
+        }
         budget -= ran.taken;
         row = { ...row, cursor: Math.max(ran.cursor, row.floor), earliest: ran.earliest ?? null };
         yield* rows.put(row);
@@ -533,6 +562,7 @@ export const makeRunner = (
     Match.valueTags(row, {
       live: (live) => serveLive(live, counts),
       ending: endStart,
+      finished: (finished) => ended(finished, { _tag: "normal" }),
       starting: (starting) =>
         finish(starting, "recovered").pipe(
           Effect.flatMap((done) => {
