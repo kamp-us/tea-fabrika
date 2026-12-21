@@ -43,6 +43,9 @@ const Request = Schema.Struct({
   range: Schema.Struct({ start: Schema.Int, end: Schema.Int }),
   room: Read,
   selections: Schema.Array(Evidence),
+  endpoints: Schema.Array(
+    Schema.Struct({ to: To, registration: Schema.NonEmptyString, version: Schema.NonEmptyString }),
+  ),
   actor: Schema.optionalKey(
     Schema.Struct({ registration: Schema.NonEmptyString, version: Schema.NonEmptyString }),
   ),
@@ -75,26 +78,37 @@ const start = Effect.fnUntraced(function* (
   return { ...value, args };
 });
 type Edge = Extract<Parameters<LineHost["Service"]["prepare"]>[1], { _tag: "edge" }>;
-const from = (source: Edge["from"]) => ({ actor: source.actor.text, event: source.event.text });
-function target(value: Edge["to"]): Schema.Json {
+type Endpoints = ReadonlyMap<string, Binding>;
+const from = (source: Edge["from"], actors: Endpoints) => ({
+  actor: source.actor.text,
+  id: actors.get(source.actor.text)!.to.id,
+  event: source.event.text,
+});
+function target(value: Edge["to"], actors: Endpoints): Schema.Json {
   const map =
     "map" in value && value.map
       ? { map: value.map.map(({ field, value }) => ({ field: field.text, value: value.text })) }
       : {};
   return "actor" in value
-    ? { _tag: value._tag, actor: value.actor.text, input: value.input.text, ...map }
+    ? {
+        _tag: value._tag,
+        actor: value.actor.text,
+        id: actors.get(value.actor.text)!.to.id,
+        input: value.input.text,
+        ...map,
+      }
     : { _tag: value._tag, event: value.event.text, ...map };
 }
-const edge = ({ to, from: source, cap }: Edge): Schema.Json => ({
+const edge = ({ to, from: source, cap }: Edge, actors: Endpoints): Schema.Json => ({
   _tag: "edge",
-  from: from(source),
-  to: target(to),
+  from: from(source, actors),
+  to: target(to, actors),
   ...(cap
     ? {
         cap: {
           count: cap.count.text,
-          otherwise: target(cap.otherwise),
-          ...(cap.refill ? { refill: from(cap.refill) } : {}),
+          otherwise: target(cap.otherwise, actors),
+          ...(cap.refill ? { refill: from(cap.refill, actors) } : {}),
         },
       }
     : {}),
@@ -111,12 +125,19 @@ interface Admission {
 export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admission) {
   const open = Effect.fnUntraced(function* (path: string, entry: "prompt" | "exec") {
     const proof = yield* Effect.context<SendDoor>();
-    const opened = yield* Effect.result(admission.open.pipe(Effect.andThen(tree.open(path))));
+    const enter = Effect.result(
+      admission.open.pipe(Effect.andThen(tree.open(path)), Effect.provideContext(proof)),
+    );
+    let opened = yield* enter;
     const prepare: LineHost["Service"]["prepare"] = (line, node) =>
       Effect.gen(function* () {
-        if (opened._tag === "Failure") return trouble(opened.failure, node.range);
+        if (opened._tag === "Failure" && opened.failure.reason === "unavailable")
+          opened = yield* enter;
+        if (opened._tag === "Failure")
+          return trouble(opened.failure, node?.range ?? { start: 0, end: line.source.length });
         const { read } = opened.success;
         yield* tree.resume(read);
+        if (!node) return { _tag: "local" } as const;
         const { select, checked, programs } = selection(options, tree, path, line);
         if (node._tag === "imports") {
           for (const name of node.names) yield* select(name.text, name.range);
@@ -128,11 +149,10 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
             return { _tag: "confirmationRequired" } as const;
           return refuse("unsupported", node.range);
         }
+        const lookup = (name: string) => options.local?.(read.room, name) ?? options.top?.(name);
+        const endpoints = new Map<string, Binding>();
         const alias = node._tag === "input" ? node.actor.text : undefined;
-        const actor =
-          alias === undefined
-            ? undefined
-            : (options.local?.(read.room, alias) ?? options.top?.(alias));
+        const actor = alias === undefined ? undefined : lookup(alias);
         const call = yield* checked(new Map(actor && alias ? [[alias, actor]] : []));
         const selections = Array.from(programs.values(), ({ source, read }) => ({ source, read }));
         let message: Schema.Json;
@@ -141,7 +161,11 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
           if (actor.registration.split("/").at(-1) !== actor.declaration.name)
             return refuse("declaration", node.range);
           to = actor.to;
-          const data = yield* encode(actor.declaration.inputs[call.input]!, call.payload);
+          const payload = { ...call.payload };
+          for (const [key, value] of Object.entries(payload)) {
+            if (Schema.is(Step)(value)) payload[key] = yield* start(value, programs);
+          }
+          const data = yield* encode(actor.declaration.inputs[call.input]!, payload);
           message = { _tag: call.input, data };
         } else {
           if (call._tag === "start" || call._tag === "summon") {
@@ -151,8 +175,15 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
               selections: selections.map((s) => s.source),
             };
           } else if (node._tag === "post") message = { _tag: "post", text: node.text };
-          else if (node._tag === "edge") message = edge(node);
-          else return refuse("unsupported", node.range);
+          else if (node._tag === "edge") {
+            for (const part of [node.from, node.to, node.cap?.refill, node.cap?.otherwise]) {
+              if (!part || !("actor" in part) || endpoints.has(part.actor.text)) continue;
+              const binding = lookup(part.actor.text);
+              if (!binding) return refuse("unknown-actor", part.actor.range);
+              endpoints.set(part.actor.text, binding);
+            }
+            message = edge(node, endpoints);
+          } else return refuse("unsupported", node.range);
           if (options.route)
             to = yield* options.route(
               read.room,
@@ -169,6 +200,11 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
           message,
           room: read,
           selections,
+          endpoints: Array.from(endpoints.values(), ({ to, registration, version }) => ({
+            to,
+            registration,
+            version,
+          })),
           ...(actor ? { actor: { registration: actor.registration, version: actor.version } } : {}),
         });
         if (options.confirm && (yield* options.confirm({ ...to })) === "required")
@@ -180,8 +216,8 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
             "code" in cause
               ? { _tag: "refused" as const, fault: cause }
               : cause._tag === "SchemaError"
-                ? refuse("invalid", node.range)
-                : trouble(cause, node.range),
+                ? refuse("invalid", node?.range ?? { start: 0, end: line.source.length })
+                : trouble(cause, node?.range ?? { start: 0, end: line.source.length }),
           ),
         ),
       );

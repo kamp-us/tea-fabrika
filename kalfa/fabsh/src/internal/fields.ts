@@ -6,7 +6,13 @@ import { fault } from "./location.ts";
 export type Field = Schema.Codec<unknown, unknown>;
 
 const Name = Schema.Struct({ name: Schema.NonEmptyString });
-const Selection = Schema.Struct({ ...Name.fields, version: Schema.NonEmptyString });
+const Selection = Schema.Struct({
+  ...Name.fields,
+  version: Schema.NonEmptyString,
+  source: Schema.optionalKey(
+    Schema.Struct({ room: Schema.NonEmptyString, registration: Schema.NonEmptyString }),
+  ),
+});
 const StepData = Schema.Struct({
   program: Selection,
   args: Schema.Record(Schema.String, Schema.Unknown),

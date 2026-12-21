@@ -174,6 +174,23 @@ const resolve = (tx: Transaction, name: typeof Process.Name.Type, id?: typeof Pr
   return read.success;
 };
 
+function current(tx: Transaction, to: Destination) {
+  const { holder, life, first } = resolve(tx, to.name);
+  if (
+    !Schema.is(To)(to) ||
+    !holder ||
+    holder.id !== to.id ||
+    holder.room !== to.room ||
+    holder.place !== to.computer ||
+    !first ||
+    life.started?.id !== to.id ||
+    life.closing ||
+    life.fate._tag === "gone"
+  )
+    return undefined;
+  return { holder, life, to };
+}
+
 function decide(
   tx: Transaction,
   claim: Claim,
@@ -183,7 +200,7 @@ function decide(
   replay: boolean,
   check?: (tx: Transaction, program: string, version?: string) => boolean,
 ) {
-  const { send, to, senders } = claim;
+  const { send, senders } = claim;
   const key = keyOf(send);
   const previous = Option.getOrUndefined(tx.get(stream, key));
   if (previous) return Result.succeed(evidence(tx, previous));
@@ -200,19 +217,9 @@ function decide(
   };
   const refuse = (reason: typeof Decision.cases.refused.Type.reason) =>
     save({ _tag: "refused", reason });
-  const { holder, life, first } = resolve(tx, to.name);
-  if (
-    !Schema.is(To)(to) ||
-    !holder ||
-    holder.id !== to.id ||
-    holder.room !== to.room ||
-    holder.place !== to.computer ||
-    !first ||
-    life.started?.id !== to.id ||
-    life.closing ||
-    life.fate._tag === "gone"
-  )
-    return refuse("NoProcess");
+  const recipient = current(tx, claim.to);
+  if (!recipient) return refuse("NoProcess");
+  const { holder, life, to } = recipient;
   if (life.fate._tag === "down") {
     if (!original) append(tx, waiting, key, "pending", claim);
     return Result.succeed({ ...pending, after: tx.head(ProcessLedger.streamOf(to.name)).revision });
@@ -331,6 +338,15 @@ export function commands(
                 onSuccess: (value) => Equal.equals(value, read),
               });
             if (!same(checked.room)) return false;
+            for (const { to, registration, version } of checked.endpoints) {
+              const actor = current(tx, to);
+              if (
+                !actor ||
+                actor.holder.program !== registration ||
+                actor.holder.version !== version
+              )
+                return false;
+            }
             return checked.selections.every(({ source, read }) => {
               const entry = state.view.rooms.get(read.room)?.entries.get(source.name);
               if (

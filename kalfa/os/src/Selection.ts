@@ -148,9 +148,10 @@ export function selection(options: Fabsh, tree: Tree["Service"], base: string, l
       }),
   );
   const checked = Effect.fnUntraced(function* (actors: ReadonlyMap<string, Selected>) {
+    const imports = new Set([...line.choices, ...(options.profile ?? [])].map((c) => c.name));
     // Ask only for names reached by the checker. An ordinary word may look like a program.
     for (;;) {
-      const result = check(line.source, line.entry, { actors, programs });
+      const result = check(line.source, line.entry, { actors, programs, imports });
       if (Result.isSuccess(result)) return result.success;
       const problem = result.failure;
       const name = line.source.slice(problem.range.start, problem.range.end);

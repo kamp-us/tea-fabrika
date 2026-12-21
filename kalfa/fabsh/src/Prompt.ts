@@ -34,7 +34,10 @@ const Plan = Schema.Union([Reply, Schema.TaggedStruct("dispatch", { request: Sch
 export class LineHost extends Context.Service<
   LineHost,
   {
-    readonly prepare: (line: typeof Request.Type, node: Line) => Effect.Effect<typeof Plan.Type>;
+    readonly prepare: (
+      line: typeof Request.Type,
+      node: Line | undefined,
+    ) => Effect.Effect<typeof Plan.Type>;
     readonly admit: (local: Program.DeliveryId, request: Schema.Json) => Effect.Effect<Reply>;
   }
 >()("@kalfa/fabsh/LineHost") {}
@@ -49,8 +52,8 @@ const prepare = Tool.make("select", {
     const node = nodes[0];
     let choices = line.choices;
     if (faults[0]) return { choices, plan: refused(faults[0]) };
-    if (!node) return { choices, plan: local };
-    if (Line.guards.imports(node)) {
+
+    if (node && Line.guards.imports(node)) {
       const names = new Map<string, Range>();
       for (const { text, range } of node.names) {
         const earlier = names.get(text);
@@ -83,15 +86,19 @@ const admit = Tool.make("admit", {
   execute: ({ id, request }) => LineHost.use((host) => host.admit(id, request)),
 });
 
+const Retry = Schema.TaggedUnion({
+  prepare: { choices: Choices },
+  dispatch: { request: Schema.Json },
+});
 const Message = Schema.Struct({
   ...Ref.fields,
   entry: Request.fields.entry,
-  retry: Schema.optionalKey(Schema.Json),
+  retry: Schema.optionalKey(Retry),
 });
 const Answer = Schema.Struct({
   id: Program.DeliveryId,
   reply: Reply,
-  captured: Schema.optionalKey(Schema.Json),
+  retry: Schema.optionalKey(Retry),
 });
 const selections = State.make("imports", { schema: Choices, defaultValue: () => [] });
 const last = State.make("reply", {
@@ -100,17 +107,25 @@ const last = State.make("reply", {
 });
 const fabsh = Program.make("fabsh").pipe(
   Program.inputs(Message, function* ({ retry, ...line }) {
+    // A pending check retains its own choices. Resuming it cannot replace a newer import.
+    const before = retry?._tag === "prepare" ? retry.choices : yield* selections;
     const { choices, plan } =
-      retry === undefined
-        ? yield* prepare({ ...line, choices: yield* selections })
-        : { choices: yield* selections, plan: { _tag: "dispatch" as const, request: retry } };
-    yield* selections.set(choices);
+      retry?._tag === "dispatch"
+        ? { choices: before, plan: retry }
+        : yield* prepare({ ...line, choices: before });
+    if (!retry) yield* selections.set(choices);
     const reply =
       plan._tag === "dispatch" ? yield* admit({ id: line.id, request: plan.request }) : plan;
+    const resume =
+      plan._tag === "dispatch"
+        ? plan
+        : plan._tag === "pending"
+          ? Retry.cases.prepare.make({ choices: before })
+          : undefined;
     yield* last.set({
       id: (yield* Program.Step).id,
       reply,
-      ...(plan._tag === "dispatch" ? { captured: plan.request } : {}),
+      ...(resume ? { retry: resume } : {}),
     });
   }),
   Program.outputs(Answer, function* () {
@@ -163,7 +178,7 @@ export const openPrompt = Effect.fn("fabsh.openPrompt")(function* (
         Effect.raceFirst(Fiber.join(worker).pipe(Effect.andThen(Effect.interrupt))),
       );
     const saved = prior ? yield* wait(prior.answer) : undefined;
-    if (saved && saved.captured === undefined) return saved.reply;
+    if (saved && !saved.retry) return saved.reply;
     const answer = yield* Deferred.make<typeof Answer.Type>();
     const id = prior?.id ?? fresh();
     const delivery = fresh();
@@ -172,7 +187,12 @@ export const openPrompt = Effect.fn("fabsh.openPrompt")(function* (
     yield* Queue.offer(
       queue,
       Program.deliver(
-        { source, entry, id, ...(saved ? { retry: saved.captured } : {}) },
+        {
+          source,
+          entry,
+          id,
+          ...(saved?.retry ? { retry: saved.retry } : {}),
+        },
         { id: delivery },
       ),
     );
