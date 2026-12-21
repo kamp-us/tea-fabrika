@@ -152,3 +152,27 @@ it.effect.prop(
     }),
   depth,
 );
+
+it.effect.prop(
+  "T10 changing just the room cannot retarget a read even at a shared position",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const { browser, add, room, name, path, change } = yield* fixture(draw);
+      const tree = yield* browser();
+      const bin = yield* tree.open("/bin");
+      const packs = yield* tree.open("/packs");
+      expect(bin.read.since).toBe(packs.read.since);
+      yield* add("public", room, name);
+      const old = yield* tree.open(path);
+      yield* change({ _tag: "renamed", parent: "public", room, name: "renamed" });
+      const again = yield* browser();
+      expect(yield* again.resume(old.read)).toEqual(old);
+      for (const [first, second] of [
+        [bin, packs],
+        [packs, bin],
+      ] as const)
+        yield* refused(again.resume({ ...first.read, room: second.read.room }), "ended");
+    }),
+  depth,
+);

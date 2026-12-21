@@ -1,7 +1,8 @@
 import { expect, it } from "@effect/vitest";
 import { AgentId, AgentName, HumanId, ProjectId, Sender } from "@kalfa/identity";
-import { Process, Program } from "@kalfa/program";
-import { Effect, Result } from "effect";
+import { Door, start } from "@kalfa/kernel";
+import { Journal, Process, Program } from "@kalfa/program";
+import { Effect, Equal, Result } from "effect";
 
 import { depth, draws, fixture, refused } from "./Tree.test-support.ts";
 
@@ -126,14 +127,14 @@ it.effect.prop(
       const helper = yield* browser([agent]);
       yield* grant(room, "reader", "human:" + owner);
       yield* refused(both.open(path), "denied");
-      yield* grant(room, "reader", "agent:" + encodeURIComponent(agent.id));
+      yield* grant(room, "agentReader", "agent:" + encodeURIComponent(agent.id));
       yield* refused(helper.open(path), "denied");
       yield* grant(room, "reader");
       expect((yield* helper.open(path)).read.readers).toEqual([
         { _tag: "agent", id: agent.id, owner: guest.actsFor },
       ]);
       expect((yield* both.open(path)).read.readers).toHaveLength(2);
-      yield* grant(room, "reader", "agent:" + encodeURIComponent(agent.id), "Delete");
+      yield* grant(room, "agentReader", "agent:" + encodeURIComponent(agent.id), "Delete");
       yield* refused(helper.open(path), "denied");
       yield* leave(agent.id);
       yield* refused(helper.open("/"), "unauthenticated");
@@ -141,6 +142,37 @@ it.effect.prop(
       yield* refused(tree.resume(valid.read), "unauthenticated");
       yield* refused(both.open("/"), "unauthenticated");
       expect((yield* (yield* browser([second])).resume(valid.read)).read).toEqual(valid.read);
+    }),
+  depth,
+);
+
+it.effect.prop(
+  "T11 the kernel delivers every checked contributor in order",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const { bind, guest, host, project } = yield* fixture(draw);
+      const senders = draw.order ? [host, guest] : [guest, host];
+      const { door } = yield* bind(senders);
+      const target = {
+        name: Process.Name.make("call"),
+        room: "public",
+        id: Program.DeliveryId.make("start"),
+      };
+      const seen: Program.Metadata[] = [];
+      const program = Program.make("probe").pipe(
+        Program.inputs(Process.Name, function* () {
+          seen.push((yield* Program.Step).metadata);
+        }),
+        Program.outputs(Process.Name, function* () {
+          return yield* Effect.succeed(target.name);
+        }),
+      );
+      yield* start(target, program).pipe(
+        Effect.provideService(Door, door),
+        Effect.provide(Journal.layerMemory),
+      );
+      expect(Equal.equals(seen, [{ project, sender: senders[0], senders }])).toBe(true);
     }),
   depth,
 );
