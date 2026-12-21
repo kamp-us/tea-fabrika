@@ -5,7 +5,7 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
-import { delivery, waitFor } from "./node.test-support.ts";
+import { delivery } from "./node.test-support.ts";
 import { mailOf } from "./RoomFlow.test-support.ts";
 import { review, saves, send, setup, stream, success } from "./ScriptOrder.test-support.ts";
 import { read } from "./Send.test-support.ts";
@@ -45,7 +45,7 @@ it.effect.prop(
       yield* f.reopen;
       for (const key of ["second-wake", "first-wake", "first-wake"]) yield* f.submit(key);
       yield* f.ready("first-wake");
-      yield* waitFor(() => f.ordinary.length >= 4);
+      yield* f.received(4);
       expect(f.ordinary).toEqual([value, value, value + "x", value]);
       const result = choices(yield* f.rows);
       expect(result.map((c) => c.trigger)).toMatchObject(
@@ -180,7 +180,7 @@ it.effect.prop(
       }
       yield* f.submit("named", { _tag: "timeout", data: { commit: "real" } });
       yield* f.ready("named");
-      yield* waitFor(() => f.ordinary.length > 0);
+      yield* f.received(1);
       expect(f.ordinary).toEqual(["real"]);
       expect(saves(yield* f.rows).at(-1)?.state.timer).toBe(timer);
       yield* f.submit("route");
@@ -322,7 +322,7 @@ for (const mode of ["before", "after", "notice", "forward", "early"] as const)
         expect(choice.applied).toBeGreaterThan(canceled.position);
         expect(choice.position < canceled.position).toBe(mode === "after");
         if (mode === "notice") {
-          yield* waitFor(() => f.reviews.length === 2);
+          yield* f.received(0, 2);
           expect(f.reviews).toEqual([value, value]);
           return;
         }
@@ -351,7 +351,7 @@ it.effect.prop(
       yield* f.publish(0, "left", "c" + draw.id);
       yield* g.publish(0, "other", "c" + draw.word);
       yield* tick;
-      yield* waitFor(() => f.ordinary.length === 1);
+      yield* f.received(1);
       expect(f.ordinary).toEqual(["c" + draw.word]);
       expect(yield* f.inbox(2)).toHaveLength(0);
       expect(saves(yield* f.rows).at(-1)?.state.waiting).toMatchObject({
@@ -360,7 +360,7 @@ it.effect.prop(
       f.controls.missing = "";
       yield* f.reopen;
       yield* tick;
-      yield* waitFor(() => f.ordinary.length === 2);
+      yield* f.received(2);
       expect(f.ordinary).toEqual(["c" + draw.word, "c" + draw.id]);
     }).pipe(Effect.scoped),
   depth,

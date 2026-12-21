@@ -2,10 +2,21 @@ import { expect } from "@effect/vitest";
 import { Ledger, RemoteLedger, type Entry } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
-import { Context, Deferred, Effect, Exit, Layer, Option, Result, Schema, Scope } from "effect";
+import {
+  Context,
+  Deferred,
+  Effect,
+  Exit,
+  Layer,
+  Option,
+  Queue,
+  Result,
+  Schema,
+  Scope,
+} from "effect";
 
 import { Script, Tree } from "./index.ts";
-import { delivery, started, waitFor } from "./node.test-support.ts";
+import { delivery, started } from "./node.test-support.ts";
 import { build, native, root, script, version } from "./Pack.test-support.ts";
 import { lab, read, wrap } from "./Send.test-support.ts";
 import { commands, ScriptHost } from "./Send.ts";
@@ -36,6 +47,16 @@ export const wake = { _tag: "@wake" };
 export const packOf = Effect.fnUntraced(function* (routes: readonly string[], cancel = "stopped!") {
   const ordinary: string[] = [];
   const reviews: string[] = [];
+  const delivered = yield* Queue.unbounded<void>();
+  const record = (calls: string[], value: string) =>
+    Effect.gen(function* () {
+      calls.push(value);
+      yield* Queue.offer(delivered, undefined);
+    });
+  const received = (checks: number, inspections = 0) =>
+    Effect.gen(function* () {
+      while (ordinary.length < checks || reviews.length < inspections) yield* Queue.take(delivered);
+    });
   const pack = yield* build([
     native("source", {
       declaration: source,
@@ -56,14 +77,8 @@ export const packOf = Effect.fnUntraced(function* (routes: readonly string[], ca
         declaration: target,
         implementation: Program.implement(target, {
           inputs: {
-            check: ({ commit }) =>
-              Effect.sync(() => {
-                ordinary.push(commit);
-              }),
-            inspect: ({ commit }) =>
-              Effect.sync(() => {
-                reviews.push(commit);
-              }),
+            check: ({ commit }) => record(ordinary, commit),
+            inspect: ({ commit }) => record(reviews, commit),
           },
         }),
       },
@@ -92,7 +107,7 @@ export const packOf = Effect.fnUntraced(function* (routes: readonly string[], ca
       ].join("\n"),
     ),
   ]);
-  return { pack, ordinary, reviews };
+  return { pack, ordinary, reviews, received };
 });
 
 export const success = Schema.Struct({
@@ -204,10 +219,7 @@ export const setup = Effect.fnUntraced(function* (
         controls.awaitReview &&
         Schema.is(Schema.Struct({ _tag: Schema.Literal("examine") }))(action.message)
       )
-        return Effect.andThen(
-          next,
-          waitFor(() => sample.reviews.length > 0),
-        );
+        return Effect.andThen(next, sample.received(0, 1));
       return controls.dispatch-- === 0 ? Effect.andThen(pause, next) : next;
     },
   });

@@ -7,7 +7,7 @@ import { TestClock } from "effect/testing";
 
 import { status } from "./Fabsh.test-support.ts";
 import { Script, SendDoor, Tree } from "./index.ts";
-import { delivery, fileOf, seed, waitFor } from "./node.test-support.ts";
+import { delivery, fileOf, seed } from "./node.test-support.ts";
 import { openWith } from "./node.ts";
 import { root } from "./Pack.test-support.ts";
 import { mailOf, setup } from "./RoomFlow.test-support.ts";
@@ -21,7 +21,7 @@ it.effect.prop(
   (draw) =>
     Effect.gen(function* () {
       const f = yield* setup(draw);
-      const { pack, ordinary, reviews } = yield* packOf([send, review, send]);
+      const { pack, ordinary, reviews, received } = yield* packOf([send, review, send]);
       for (const change of pack.changes) yield* f.change(change);
       const { tree, sendDoor } = yield* f.bind(f.chain);
       const plan = yield* Script.prepare(pack, root, "task").pipe(
@@ -82,7 +82,9 @@ it.effect.prop(
           });
           yield* publish(0, "first", first, 1);
           yield* tick;
-          yield* waitFor(() => reviews.length === 1 && ordinary.length === 2);
+          yield* received(2, 1);
+          expect(ordinary).toEqual([first, first]);
+          expect(reviews).toEqual([first]);
           yield* publish(0, "next", next, 2);
           yield* publish(1, "cancel", next, 1);
           return { to, children };
