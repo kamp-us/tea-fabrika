@@ -41,12 +41,27 @@ One fact the **service** keeps on its ledger about something asked of it: a perm
 _Avoid_: audit event, log line, event, entry (the Ledger's word for any kept item)
 
 **Ask id**:
-The id one ask's records share: each record is kept under a child of it.
-_Avoid_: request id, correlation id, trace id
+The id one ask's records share: each record is kept under a child of it. The service draws a new one for each call, a
+**retry** too.
+_Avoid_: request id (the asker's own, below), correlation id, trace id
+
+**Request id**:
+The id an **asker** makes for one bot write before its first send, and sends again with every **retry**. Each asker has
+its own. It is kept in the open, so it holds nothing private, and its first run spends it, whatever the answer.
+_Avoid_: idempotency key, send id, ask id
+
+**Request digest**:
+The keyed hash of a request's contents that the service keeps in place of them, to tell a **retry** from a changed
+request.
+_Avoid_: fingerprint (Secrets' word for a public key's version), checksum, signature
+
+**Retry**:
+The same request sent again under its **request id**. It gets the first answer and sends nothing.
+_Avoid_: resend, replay, attempt (one bot write as the ledger keeps it)
 
 **Grant route**:
 `POST /grants` on the fabrikalfa Worker: an asker asks for an access grant, a CI_CONFIG write, an issue comment, a change request write, or a host commit.
-A change request ask opens a draft from a branch in the same repository or closes a change request, then posts its note as a second **bot write**. A host commit ask only moves an existing fabrikalfa throwaway branch. The answer is the ask's records; a **held** or otherwise refused write start answers 409 with why.
+A change request ask opens a draft from a branch in the same repository or closes a change request, then posts its note as a second **bot write**. A host commit ask only moves an existing fabrikalfa throwaway branch. The answer is the ask's records; a **held** or otherwise refused write start answers 409 with why. Every ask for a **bot write** carries a **request id**: a **retry** gets the first answer, and a changed request under a used id answers 409.
 _Avoid_: token endpoint, login route
 
 **Variable write record**:
@@ -70,7 +85,7 @@ One **bot write** as the ledger keeps it: its **write start**, then its result, 
 _Avoid_: try, retry, job
 
 **Write start**:
-The **record** (`WriteStarted`) kept before a **bot write** leaves, naming the asker, the ask, the operation and the **target**. Nothing is sent unless it is kept. The writer's build is the entry's own stamp.
+The **record** (`WriteStarted`) kept before a **bot write** leaves, naming the asker, the ask, the operation, the **target**, and the request by its **request id** and **request digest**. Nothing is sent unless it is kept. The writer's build is the entry's own stamp.
 _Avoid_: intent, claim, reservation (a flow's word here), lock
 
 **Target**:
@@ -78,7 +93,7 @@ The GitHub object a **bot write** changes: a numbered pull request or issue, a b
 _Avoid_: object (Permissions' word), resource
 
 **Bot write gate**:
-The check the Ledger runs inside each append to a **target**'s stream. It keeps a **write start** only when the ask's grant allows it: same asker, the grant's repository id is the target's, the grant opens what the operation needs, the same build kept the grant, and the start's time is before the grant expires. It refuses a **held** start. A result is kept only on its own write start. A refused start is never kept, so its write is never sent.
+The check the Ledger runs inside each append to a **target**'s stream. It keeps a **write start** only when its request was kept first, by the same asker and ask with the same **request digest**, and the ask's grant allows it: same asker, the grant's repository id is the target's, the grant opens what the operation needs, the same build kept the grant, and the start's time is before the grant expires. It refuses a **held** start. A result is kept only on its own write start. A refused start is never kept, so its write is never sent.
 _Avoid_: guard, middleware, firewall, lock
 
 **Held**:
