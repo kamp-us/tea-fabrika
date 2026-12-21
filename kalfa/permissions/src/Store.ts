@@ -18,7 +18,7 @@ import type { Holds, Relation } from "./Relation.ts";
 type Subjects<X> = X extends Relation<infer S, Holds, string> ? S : never;
 
 /**
- * One kept relationship of a model: a subject holds a relation on an object.
+ * A subject holds a relation on an object. The store can keep the fact or the app can supply it for one check.
  *
  * @category models
  */

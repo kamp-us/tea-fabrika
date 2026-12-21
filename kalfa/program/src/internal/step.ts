@@ -284,6 +284,7 @@ interface Run {
   readonly recovered: boolean;
   /** The span of the step or init that started the timer this step handles, when it is a timeout's. */
   readonly link?: Link | undefined;
+  readonly request?: Link | undefined;
 }
 
 /**
@@ -311,9 +312,11 @@ export const runStep = (
     buffer.span = Option.getOrUndefined(
       Option.map(span, ({ traceId, spanId }) => ({ traceId, spanId })),
     );
+    if (input.uses !== undefined) input.uses.span = buffer.span;
   });
-  const links =
-    run.link === undefined ? [] : [{ span: Tracer.externalSpan(run.link), attributes: {} }];
+  const links = [run.link, run.request].flatMap((link) =>
+    link === undefined ? [] : [{ span: Tracer.externalSpan(link), attributes: {} }],
+  );
 
   // Suspended, so a body that throws before it gives its Effect is a defect of the step, in its span, with the rest.
   return Effect.andThen(spanOf, Effect.orDie(read(input.message))).pipe(

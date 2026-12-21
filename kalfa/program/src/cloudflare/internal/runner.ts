@@ -255,7 +255,7 @@ export const makeRunner = (
             life,
             new Set(recovered.map((end) => end.answers)),
           );
-          yield* outputs.write(yield* life.fireDue);
+          yield* Stream.runForEach(life.pending, outputs.write);
           yield* written;
 
           let taken = 0;
@@ -272,7 +272,7 @@ export const makeRunner = (
 
             for (const entry of entries) {
               yield* outputs.write(yield* life.handle(deliveryOf(entry, { inbox: true })));
-              yield* outputs.write(yield* life.fireDue);
+              yield* Stream.runForEach(life.pending, outputs.write);
               yield* written;
               taken += 1;
             }

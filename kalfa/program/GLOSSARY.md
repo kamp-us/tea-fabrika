@@ -201,6 +201,11 @@ error is the answer; any other failure is tried again. The work may be done anyw
 _Avoid_: Ask, owed tool, callback; task, `Task`, `Tasks`, `Executor` (fabrika/'s today's names for one call and its
 record)
 
+**Token** (a deferred tool's):
+What a deferred tool gives its doer to send back with one use's answer. It stays the same across
+resends and proves nothing about the sender.
+_Avoid_: Key, delivery id, permission, credential
+
 **Open**:
 One opening of a process's journal, counted on the journal itself: 1, 2, and so on, each with a
 random id. The newest open owns the journal. A restart on the same open is no new open.
