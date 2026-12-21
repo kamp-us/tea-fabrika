@@ -19,6 +19,7 @@ import { Context, type Duration, Effect, Layer, Option, Schema } from "effect";
 import { runnableOf } from "./internal/parts.ts";
 import {
   type CallOptions,
+  type StartOptions,
   type Termination,
   type MonitorOptions,
   makeRegistry,
@@ -161,7 +162,7 @@ export class Process extends Context.Service<
     /** Starts a child under its process name, and answers once it is ready, or why it did not start. */
     readonly startChild: <P extends Startable>(
       child: ChildSpec<P>,
-      options: CallOptions,
+      options: StartOptions,
     ) => Effect.Effect<StartAnswer, never, RequirementsOf<P> | Journal>;
     /**
      * Queues one shutdown Exit for a live child that traps exits, then closes the child's input in all cases.
