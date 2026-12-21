@@ -3,7 +3,7 @@ import { inspect } from "node:util";
 import { expect, it } from "@effect/vitest";
 import { Effect, Fiber, Match, Option, Queue, Stream, Tracer } from "effect";
 
-import { Agents } from "./index.ts";
+import { Agents, type TurnId } from "./index.ts";
 import {
   draw,
   handshake,
@@ -161,7 +161,7 @@ it.effect.prop(
           },
         });
         const named = (name: string) => spans.filter((s) => s.name === name);
-        const turns = [hold(), hold(), hold(), hold(), hold()];
+        const turns = [hold(), hold(), hold(), hold(), hold(), hold()];
         const p = peer(n, [...handshake(n), ...turns.map((held) => held.receive)]);
         yield* Effect.gen(function* () {
           const agents = yield* Agents;
@@ -170,8 +170,12 @@ it.effect.prop(
           for (const [i, held] of turns.entries()) {
             const direct = i % 2 === 0;
             const input = { text: `prompt-${n}${text}` };
+            const ids = yield* Queue.unbounded<TurnId>();
             const run = direct
-              ? Stream.runDrain(agents.turn(id, input))
+              ? agents.turn(id, input).pipe(
+                  Stream.tap((item) => Queue.offer(ids, item.turn)),
+                  Stream.runDrain,
+                )
               : Effect.asVoid(agents.prompt(id, input));
             const reader = yield* Effect.forkChild(run);
             const wire = yield* held.wire;
@@ -228,18 +232,26 @@ it.effect.prop(
                 "Ended",
                 "Started",
               ]);
-            if (i === 4) {
+            if (i >= 4) {
               yield* Fiber.interrupt(reader);
+              wire.respond({ stopReason: "cancelled" });
             } else {
-              wire.respond(i < 2 ? { stopReason: "end_turn" } : "reject");
+              const requested = direct ? yield* Queue.take(ids) : undefined;
+              if (requested) yield* agents.cancel(id, requested);
+              wire.respond(i < 2 ? { stopReason: "cancelled" } : "reject");
               if (i < 2) yield* Fiber.join(reader);
               else yield* Effect.flip(Fiber.join(reader));
+              if (requested) yield* agents.cancel(id, requested);
+              expect(p.notifications).toHaveLength(i < 2 ? 1 : 2);
             }
             if (!enabled) continue;
             const turn = named("agents.turn")[i];
             if (!turn) return expect.fail("missing turn");
             expect(parent(turn)).toBe(
               (direct ? named("caller")[0] : named("agents.prompt")[Math.floor(i / 2)])?.spanId,
+            );
+            expect(turn.attributes.get("gen_ai.response.finish_reasons")).toStrictEqual(
+              i < 2 ? ["cancelled"] : undefined,
             );
             expect(exit(turn)).toBe(i < 2 ? "Success" : "Failure");
             expect(tools.map((tool) => Object.fromEntries(tool.attributes))).toStrictEqual(
@@ -264,7 +276,12 @@ it.effect.prop(
           expect(named("agents.session")).toHaveLength(1);
           expect(named("agents.turn")).toHaveLength(turns.length);
           expect(named("agents.tool")).toHaveLength(4 * turns.length);
-          expect(named("agents.prompt")).toHaveLength(2);
+          expect(named("agents.prompt")).toHaveLength(3);
+          expect(
+            spans
+              .filter((span) => span.attributes.has("kalfa.agents.cancel_requested"))
+              .map((span) => [span.spanId, span.attributes.get("kalfa.agents.cancel_requested")]),
+          ).toStrictEqual([0, 2, 4, 5].map((i) => [named("agents.turn")[i]?.spanId, true]));
           for (const span of [...named("agents.prompt"), ...named("agents.session")])
             expect(parent(span)).toBe(named("caller")[0]?.spanId);
           const rendered = inspect(

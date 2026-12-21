@@ -93,6 +93,9 @@ const contract = (service: Agents["Service"]) => {
       turn: { readonly text: string },
     ) => Effect.Effect<Ended, NoSession | HarnessFailed>
   >();
+  expectTypeOf(service.cancel).toEqualTypeOf<
+    (id: SessionId, turn: TurnId) => Effect.Effect<void, never, never>
+  >();
   expectTypeOf(service.close).toEqualTypeOf<(id: SessionId) => Effect.Effect<void>>();
   // @ts-expect-error opening a session requires an explicit permission rule
   return service.open({ harness: "one", folder: "/folder", servers: [] });
