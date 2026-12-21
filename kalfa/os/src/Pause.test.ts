@@ -1,7 +1,8 @@
 import { expect, it } from "@effect/vitest";
-import { BadEntry, EntryId, Ledger, Position, Revision } from "@kalfa/ledger";
+import { BadEntry, EntryId, Ledger, Position, RemoteLedger, Revision } from "@kalfa/ledger";
 import { Process, Program, State, Tool } from "@kalfa/program";
-import { Deferred, Effect, Exit, Option, Queue, Result, Schema, Scope } from "effect";
+import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
+import { Deferred, Effect, Exit, Layer, Option, Queue, Result, Schema, Scope } from "effect";
 import { TestClock } from "effect/testing";
 
 import { denied, signals } from "./Control.test-support.ts";
@@ -678,7 +679,8 @@ it.effect.prop(
         Program.inputs(Schema.Int, () => Queue.offer(observed, "peer").pipe(Effect.asVoid)),
       );
       const f = yield* lab(draw, [worker, peer]);
-      const registry = yield* f.open;
+      const scope = yield* Scope.fork(yield* Effect.scope);
+      const registry = yield* f.open.pipe(Scope.provide(scope));
       const to = yield* f.start(registry, nameOf("worker"), worker);
       const sibling = yield* f.start(registry, nameOf("peer"), peer);
       yield* f.send(to, "start", -1);
@@ -693,10 +695,74 @@ it.effect.prop(
       yield* f.send(to, "duplicate", reply);
       yield* TestClock.adjust(1);
       yield* f.send(sibling, "probe", 1);
-      const before = yield* Queue.take(observed);
+      const before: string[] = [];
+      do before.push(yield* Queue.take(observed));
+      while (before.at(-1) !== "peer");
+      expect(before).toEqual(["answer", "peer"]);
+      yield* Scope.close(scope, Exit.void);
+      yield* f.open;
       yield* f.control(to, "resume");
-      const after = [yield* Queue.take(observed), yield* Queue.take(observed)];
-      expect([before, ...after]).toEqual(["answer", "peer", draw.order ? "timer" : "ordinary"]);
+      expect(yield* Queue.take(observed)).toBe(draw.order ? "timer" : "ordinary");
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "P6 a timer saved without a stamp recovers the initiating step or init",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const seen: string[] = [];
+      const probe = yield* Deferred.make<void>();
+      const armed = yield* Deferred.make<void>();
+      const start = () => Effect.asVoid(Process.startTimer(50));
+      const worker = Program.make("older").pipe(
+        Program.init(() => (draw.order ? start() : Effect.void)),
+        Program.inputs(Schema.Union([Schema.Int, Process.Timeout]), function* (value) {
+          if (value === -1) {
+            yield* start();
+            return;
+          }
+          if (value === -2) {
+            yield* Deferred.succeed(armed, undefined);
+            return;
+          }
+          if (typeof value !== "number") {
+            seen.push("timeout");
+            expect((yield* Program.Step).metadata).toEqual({});
+            return;
+          }
+          seen.push("probe");
+          yield* Deferred.succeed(probe, undefined);
+        }),
+      );
+      const f = yield* lab(draw, [worker]);
+      const host = yield* f.connect([f.host]);
+      const to = yield* Effect.scoped(
+        Effect.gen(function* () {
+          // A driver without the installation guard writes the earlier timer format.
+          const registry = yield* ProcessLedger.recover({
+            programs: [worker],
+            place: f.computer,
+            root: f.root,
+          }).pipe(
+            Effect.provide(Layer.merge(JournalLedger.layer(), SupervisorLedger.layer)),
+            Effect.provideService(RemoteLedger, host.runner),
+          );
+          const target = yield* f.start(registry, nameOf("older"), worker);
+          if (!draw.order) yield* f.send(target, "arm", -1);
+          yield* host.send(target, "armed", -2);
+          yield* Deferred.await(armed);
+          return target;
+        }),
+      );
+      const revoked = draw.id % 2 === 1;
+      if (revoked) yield* f.revoke;
+      yield* host.open;
+      yield* TestClock.adjust(51);
+      yield* host.send(to, "proof", draw.word);
+      yield* Deferred.await(probe);
+      expect(seen).toEqual(revoked && !draw.order ? ["probe"] : ["timeout", "probe"]);
     }).pipe(Effect.scoped),
   depth,
 );
