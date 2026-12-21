@@ -667,7 +667,9 @@ const failStart = (w: World, fault: ReturnType<typeof startTrouble>, later: bool
   Effect.gen(function* () {
     yield* w.arm(PLACE, fault);
     if (later) {
-      yield* w.ring(PLACE, 1);
+      // Run just the retry alarm. A queued sibling wake would make another cleanup attempt.
+      yield* TestClock.adjust(RETRY);
+      yield* w.alarm(PLACE);
       expect(reported(w, fault.failures[0])).toBe(true);
     } else {
       expect(yield* w.start(PLACE, counterCall(fault.process))).toEqual(failedStart);
