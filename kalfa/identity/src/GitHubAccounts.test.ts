@@ -1,4 +1,4 @@
-// G1 to G7: the GitHub site, `@kalfa/identity/github`, over a scripted GitHub on `@kalfa/github/test`'s fake. G1 and G2 run the laws every `Accounts`
+// G1 to G7 and G9: the GitHub site, `@kalfa/identity/github`, over a scripted GitHub on `@kalfa/github/test`'s fake. G1 and G2 run the laws every `Accounts`
 // adapter passes and the link laws on it; G3 to G6 run the classes (a) to (n) of the plan in every run; G7 reads the one route it declares. Nothing calls the
 // real GitHub, and the flow's polls go out on a clock that skips ahead, so no law waits in real time.
 import { describe, expect, it } from "@effect/vitest";

@@ -39,11 +39,15 @@
   },
   "peerDependencies": {
     "@effect/vitest": "catalog:",
+    "@kalfa/github": "workspace:*",
     "effect": "catalog:",
     "vitest": "catalog:"
   },
   "peerDependenciesMeta": {
     "@effect/vitest": {
+      "optional": true
+    },
+    "@kalfa/github": {
       "optional": true
     },
     "vitest": {

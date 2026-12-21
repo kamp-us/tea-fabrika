@@ -40,10 +40,10 @@ export interface Plan {
 }
 
 /** The address GitHub names for the person to type the code at. */
-export const ADDRESS = "https://github.com/login/device";
+const ADDRESS = "https://github.com/login/device";
 
 /** The client id every law's layer is built with: made up. */
-export const CLIENT_ID = "Iv1.0123456789abcdef";
+const CLIENT_ID = "Iv1.0123456789abcdef";
 
 /** The code answer: a device code, a user code, and how long they last, 5 seconds between polls. */
 export const codeAnswer = (deviceCode: string, userCode: string, expiresIn: number): Reply =>
@@ -94,7 +94,7 @@ const BAD_CREDENTIALS = said({ message: "Bad credentials" }, 401);
 // ---- the scripted GitHub
 
 /** What a scripted GitHub saw: the auth of each `GET /user`, in order. */
-export interface Seen {
+interface Seen {
   readonly users: ReadonlyArray<GitHub.Auth>;
 }
 
@@ -122,7 +122,7 @@ const USER_ROUTE = "GET /user";
 /**
  * A new scripted GitHub for each build: the `GitHub` service, over `@kalfa/github/test`'s fake so its real reading runs, and its control.
  */
-export const scripted: Layer.Layer<GitHub.GitHub | ScriptedGitHub> = Layer.effectContext(
+const scripted: Layer.Layer<GitHub.GitHub | ScriptedGitHub> = Layer.effectContext(
   Effect.gen(function* () {
     const queue: Array<Plan> = [];
     const users: Array<GitHub.Auth> = [];
@@ -242,7 +242,7 @@ export const scripted: Layer.Layer<GitHub.GitHub | ScriptedGitHub> = Layer.effec
 /**
  * The `TestClock`, with each sleep moving it forward by the same length at once: the flow's polls go out with no real wait, and time still moves.
  */
-export const skipAhead: Layer.Layer<never> = Layer.effect(
+const skipAhead: Layer.Layer<never> = Layer.effect(
   Clock.Clock,
   TestClock.testClockWith((clock) =>
     Effect.succeed<Clock.Clock>({ ...clock, sleep: (duration) => clock.adjust(duration) }),
@@ -255,7 +255,7 @@ export const skipAhead: Layer.Layer<never> = Layer.effect(
 const LONG = 900;
 
 /** The plan for a shared law's scripted answer. Each plan's device code and user code are made from its number. */
-export const planOf = (answer: Scripted, number: number): Plan => {
+const planOf = (answer: Scripted, number: number): Plan => {
   const code = codeAnswer(`dc${number}x${"d".repeat(20)}`, `WDJB-${1000 + number}`, LONG);
   const refused = (polls: ReadonlyArray<Reply>): Plan => ({
     code,
@@ -285,7 +285,7 @@ export const planOf = (answer: Scripted, number: number): Plan => {
 /**
  * The GitHub site over a scripted GitHub, with the clock that skips ahead: a new GitHub for each build.
  */
-export const accounts = GitHubAccounts.layer({ clientId: CLIENT_ID }).pipe(
+const accounts = GitHubAccounts.layer({ clientId: CLIENT_ID }).pipe(
   Layer.provideMerge(scripted),
   Layer.provideMerge(skipAhead),
 );

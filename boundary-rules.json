@@ -94,7 +94,7 @@
       "pure": false
     },
     "kalfa-identity": {
-      "imports": ["kalfa-ledger", "kalfa-program", "kalfa-diagnostics"],
+      "imports": ["kalfa-ledger", "kalfa-program", "kalfa-diagnostics", "kalfa-github"],
       "pure": false
     },
     "fabrika-pack": { "imports": ["kalfa-program", "kalfa-quality"], "pure": true },
