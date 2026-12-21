@@ -1557,6 +1557,9 @@ importers:
       '@kalfa/cli':
         specifier: workspace:*
         version: link:../cli
+      '@kalfa/diagnostics':
+        specifier: workspace:*
+        version: link:../diagnostics
       '@kalfa/identity':
         specifier: workspace:*
         version: link:../identity
@@ -1572,6 +1575,9 @@ importers:
       '@kalfa/program':
         specifier: workspace:*
         version: link:../program
+      esbuild:
+        specifier: 'catalog:'
+        version: 0.28.2
     devDependencies:
       '@cloudflare/workers-types':
         specifier: 'catalog:'
