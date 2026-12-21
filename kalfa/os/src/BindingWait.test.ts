@@ -237,6 +237,57 @@ it.effect.prop(
   times,
 );
 
+// O17. Plant: after the held input goes on, keep the script's old timer, which fired during the wait, and this is red.
+it.effect.prop(
+  "O17 property: a script whose own timer fired while it waited reads its steps as often as before once it resumes",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw, {
+        // Long enough that the deadline's own timer cannot hide a script timer that is gone.
+        wait: Duration.minutes(2),
+        recheck,
+        scripts: {
+          root: "top",
+          files: {
+            top: [
+              "use @x",
+              "from . use push, listener",
+              "inputs one p.go",
+              "       quit near.probe",
+              "outputs gone { reason }",
+              "listener as near",
+              "push with { changes: @x } as p",
+              "@near: ended -> gone!",
+            ].join("\n"),
+          },
+          actors: { x: "project" },
+        },
+      });
+      const svc = yield* f.start("svc");
+      const job = yield* f.launch([{ _tag: "process", role: "x", to: svc }]);
+      yield* f.child(job.step(1));
+      yield* f.stop(svc.name);
+      yield* job.submit({ _tag: "one", data: { n: 1 } });
+      yield* f.blocked(job.to);
+      // The script reads its steps every 10 seconds. That timer fires here.
+      yield* TestClock.adjust(Duration.seconds(12));
+      yield* f.handled(job.to, 1);
+      yield* f.start("svc");
+      yield* TestClock.adjust(recheck);
+      expect(yield* answered(f, 1)).toBe("answered");
+      yield* job.submit({ _tag: "quit", data: "quit" });
+      yield* f.released(job.step(0));
+      yield* TestClock.adjust(Duration.seconds(12));
+      const heard = yield* Effect.raceFirst(
+        Effect.as(f.released(job.to.name), "ended by its edge"),
+        Effect.as(pause, "never read its step"),
+      );
+      expect(heard).toBe("ended by its edge");
+    }).pipe(Effect.scoped),
+  times,
+);
+
 /** What refuses a launch's provider for good: a role whose saved process is another program, an id that never held its name, or a room its sender may not use. */
 const causes = ["program", "unknown", "access"] as const;
 

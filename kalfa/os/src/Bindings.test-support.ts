@@ -151,7 +151,10 @@ export const world = Effect.fnUntraced(function* (
     ...Object.entries(files).map(([name, text]) => script(name, text)),
     native("listener", {
       declaration: listener,
-      implementation: Program.implement(listener, { inputs: { probe: () => Effect.void } }),
+      // A probe that says so ends its process.
+      implementation: Program.implement(listener, {
+        inputs: { probe: (text) => (text === "quit" ? Process.finish : Effect.void) },
+      }),
     }),
     native("push", {
       declaration: push,
