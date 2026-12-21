@@ -1,5 +1,6 @@
 import { expect, it } from "@effect/vitest";
-import { Effect } from "effect";
+import { Program } from "@kalfa/program";
+import { Effect, Schema } from "effect";
 
 import { room, status } from "./Fabsh.test-support.ts";
 import { type Fabsh } from "./Fabsh.ts";
@@ -37,6 +38,7 @@ it.effect.prop(
       for (const changes of [
         "from . use helper\nfrom ~/bin use",
         "from . use helper,",
+        "from . use helper\nfrom ~/bin use   ",
         "from . use helper\nfrom ~/bin use helper",
         "from . use helper // bad",
       ]) {
@@ -173,6 +175,18 @@ it.effect.prop(
       });
       expect(first.children.get("nested")?.script.source).toBe(leaf);
       yield* run(first.fresh);
+      const saved = f.direct.get("/bin/child")!;
+      const declaration = Program.make("child", {
+        args: { ticket: Schema.String },
+        inputs: {},
+        outputs: {},
+        events: {},
+        startup: { actions: [] },
+        needs: [],
+      });
+      f.direct.set("/bin/child", { ...saved, declaration });
+      expect(yield* Effect.result(run(first.fresh))).toMatchObject({ _tag: "Failure" });
+      f.direct.set("/bin/child", saved);
       status(yield* p.line(f.name + " --ticket nonsense"), "refused");
       status(yield* p.line("from /users/" + f.member + "/bin use " + f.name), "local");
       const empty = yield* open({ receive: undefined });
@@ -221,6 +235,17 @@ it.effect.prop(
       expect(sent).toHaveLength(2);
       status(yield* (yield* prompt(session, { remote })).line(f.name), "local");
       expect(sent).toHaveLength(3);
+      const laptop = yield* open({ tree: undefined });
+      const local = yield* prompt(laptop, { remote });
+      status(yield* local.line("from /bin use child"), "local");
+      status(yield* local.line("child --ticket " + draw.word), "local");
+      expect(sent).toHaveLength(5);
+      status(yield* local.line("from ~/bin use helper"), "refused");
+      status(yield* local.line("helper"), "refused");
+      yield* save(create(bin("helper"), "bad // broken"));
+      status(yield* local.line("from ~/bin use helper"), "refused");
+      status(yield* local.line("helper"), "refused");
+      expect(sent).toHaveLength(5);
     }).pipe(Effect.scoped),
   depth,
 );
