@@ -1,6 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import * as GitHub from "@kalfa/github";
-import { DateTime, Duration, Effect, Redacted, Result, Option } from "effect";
+import * as GitHubTest from "@kalfa/github/test";
+import { DateTime, Duration, Effect, Fiber, Layer, Redacted, Result, Option } from "effect";
 import { TestClock } from "effect/testing";
 
 import { scene } from "../CodeHost.test-support.ts";
@@ -171,6 +172,48 @@ it.effect.prop(
           String(status),
         ).toBe(tag);
         expect(sent).toEqual(["GET", "DELETE"]);
+      }
+    }),
+  depth,
+);
+
+it.effect.prop(
+  "D5 a rate limit ends either request even when the GitHub client can wait past grant expiry",
+  { scene },
+  ({ scene }) =>
+    Effect.gen(function* () {
+      const t = target(scene);
+      for (const limited of ["GET", "DELETE"]) {
+        yield* TestClock.setTime(0);
+        const grant = yield* grantOf(t.repository, ["push"], DateTime.makeUnsafe(1000));
+        const sent: string[] = [];
+        const answer = (request: GitHub.Request) => {
+          sent.push(request.method);
+          if (
+            request.method === limited &&
+            sent.filter((method) => method === limited).length === 1
+          )
+            return { status: 429, headers: { "retry-after": "2" }, body: "" };
+          return request.method === "GET" ? reader(t.branch, t.expected) : reply(204);
+        };
+        const fake = GitHubTest.layer(
+          [
+            { route: "GET /repos/{owner}/{repo}/git/ref/{ref}", reply: answer },
+            { route: "DELETE /repos/{owner}/{repo}/git/refs/{ref}", reply: answer },
+          ],
+          { longestWait: "1 minute" },
+        );
+        const call = CodeHost.DeleteBranchWriter.use((writer) => writer.write(t.write)).pipe(
+          Effect.provide(branchDeletion(grant).pipe(Layer.provide(fake))),
+          Effect.result,
+        );
+        const pending = yield* Effect.forkChild(call);
+        yield* TestClock.adjust("10 seconds");
+        const result = yield* Fiber.join(pending);
+        expect(sent).toEqual(limited === "GET" ? ["GET"] : ["GET", "DELETE"]);
+        expect(Option.getOrUndefined(Result.getFailure(result))).toMatchObject({
+          _tag: "HostUnavailable",
+        });
       }
     }),
   depth,

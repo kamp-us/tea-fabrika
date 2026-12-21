@@ -1,15 +1,14 @@
 import { expect, it } from "@effect/vitest";
 import { CommitId } from "@kalfa/git/CommitId";
 import * as Ref from "@kalfa/git/Ref";
-import { runsFor } from "@kalfa/quality/vitest";
 import { Effect, Option, Result, type Scope } from "effect";
 
-import { scene, worldFrom, type World } from "./CodeHost.test-support.ts";
+import { scene, worldFrom, SEED, type World } from "./CodeHost.test-support.ts";
 import type * as CodeHost from "./CodeHost.ts";
 import type { RepositoryPath } from "./RepositoryPath.ts";
 import { Write } from "./Write.ts";
 
-export const depth = { arbitrary: { runs: runsFor({ fast: 5, full: 20 }) } };
+export const depth = { arbitrary: { runs: 20, seed: SEED } };
 export const target = (draw: World["scene"]) => {
   const { repository, shared: branch, other, settings } = worldFrom(draw);
   const expected = CommitId.make("a" + draw.hexes[0]);
@@ -20,7 +19,7 @@ export const target = (draw: World["scene"]) => {
 };
 
 type Held = readonly [RepositoryPath, Ref.BranchName, CommitId];
-export type Trouble = "none" | "refused" | "lost" | "applied";
+type Trouble = "none" | "refused" | "lost" | "applied";
 interface Host {
   readonly writer: CodeHost.DeleteBranchWriter["Service"];
   readonly refs: Effect.Effect<readonly Held[]>;

@@ -451,3 +451,35 @@ it.effect.prop(
     }),
   depth,
 );
+
+it.effect.prop(
+  "D7 interruption before dispatch records refusal and after dispatch leaves the attempt unresolved",
+  cases,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw);
+      yield* f.restore;
+      for (const stage of ["read", "send"] as const) {
+        const b = f.binding();
+        const started = yield* Deferred.make<void>();
+        f.control[stage] = Deferred.succeed(started, undefined).pipe(Effect.andThen(Effect.never));
+        const run = f.run(f.ask, b);
+        const pending = yield* Effect.forkChild(run);
+        yield* Deferred.await(started);
+        yield* Fiber.interrupt(pending);
+        f.control[stage] = Effect.void;
+        expect(yield* Effect.flip(run)).toMatchObject({ reason: "duplicate" });
+        expect(f.calls.splice(0)).toEqual(stage === "read" ? ["change"] : sent);
+        expect((yield* f.rows).at(-1)?.id).toBe(b.attempt);
+        expect((yield* read(f.runner, dispatches)).some((row) => row.id === b.attempt)).toBe(
+          stage === "send",
+        );
+        expect((yield* f.results).find((row) => row.id === b.attempt)?.body).toEqual(
+          stage === "read" ? { _tag: "Refused", reason: "interrupted" } : undefined,
+        );
+      }
+      expect((yield* Effect.result(f.run()))._tag).toBe("Failure");
+      expect(f.calls).not.toContain("acquire");
+    }),
+  depth,
+);
