@@ -1,8 +1,8 @@
 import { expect, expectTypeOf, it } from "@effect/vitest";
 import { Change, ProjectId } from "@kalfa/identity";
-import { EntryId, type Ledger, Revision } from "@kalfa/ledger";
+import { EntryId, Ledger, Revision } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
-import { Duration, Effect, Fiber, Schema, type Scope, Stream } from "effect";
+import { Deferred, Duration, Effect, Fiber, Schema, type Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
 import { connect } from "./Connection.ts";
@@ -17,6 +17,7 @@ import { issue, network, place, wire } from "./Routing.test-support.ts";
 import { routing } from "./Routing.ts";
 import { fingerprint } from "./RoutingLedger.ts";
 import { id, read, wrap } from "./Send.test-support.ts";
+import { failure } from "./Send.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 import { run } from "./Up.ts";
 
@@ -43,6 +44,7 @@ it.effect.prop(
         two,
         third,
         project,
+        host,
         open,
         send,
         accepted,
@@ -68,7 +70,16 @@ it.effect.prop(
       expect(yield* mail(f.ledger)).toHaveLength(0);
       yield* send(B, first, one.to);
       yield* send(A, project, third.to, local);
-      yield* send(P, last, two.to);
+      // The project can stop after dispatch commits, before the first forward.
+      const interrupted = routing({
+        ledger: f.ledger,
+        computer: { project: f.project, place: f.computer },
+        root: f.root,
+        programs: f.programs,
+        host: { ...host, forward: () => Effect.fail(failure("unavailable")) },
+        senders: [f.host],
+      });
+      expect(yield* outcome(send(interrupted, last, two.to))).toBe("unavailable");
       const y = yield* open(b);
       for (const action of [A.sync(x), B.sync(y), A.sync(x), B.sync(y)]) yield* action;
       expect(links).toEqual([left, right]);
@@ -99,13 +110,37 @@ it.effect.prop(
       const shadow = yield* setup(draw);
       const { rooms } = yield* f.memory();
       const local = yield* shadow.memory();
-      const host = yield* projectHost(
-        f.ledger,
-        f.installed.computer,
-        f.root,
-        f.installed.programs,
-        { rooms, options: f.options },
-      );
+      const both = yield* Deferred.make<void>();
+      let racing = false;
+      let readers = 0;
+      const ledger = Ledger.of({
+        ...f.ledger,
+        transaction: (step) =>
+          Effect.suspend(() => {
+            let readPrompt = false;
+            return wrap(f.ledger, (tx) => ({
+              ...tx,
+              read: (stream, revision, options) => {
+                if (racing && stream === "os/prepared") readPrompt = true;
+                return tx.read(stream, revision, options);
+              },
+            }))
+              .transaction(step)
+              .pipe(
+                Effect.tap(() => {
+                  if (!readPrompt) return Effect.void;
+                  // Hold the first snapshot until both connections have taken one.
+                  return ++readers === 1
+                    ? Deferred.await(both)
+                    : Deferred.succeed(both, undefined).pipe(Effect.asVoid);
+                }),
+              );
+          }),
+      });
+      const host = yield* projectHost(ledger, f.installed.computer, f.root, f.installed.programs, {
+        rooms,
+        options: f.options,
+      });
       const a = yield* laptop(f.owner);
       const prepared = yield* a.home.prepare(f.project, f.owner, f.device);
       const binding = yield* host.register(prepared);
@@ -167,6 +202,35 @@ it.effect.prop(
         return expect.fail("two checked preparations");
       expect(selected.call.send.local).toEqual(parallel.call.send.local);
       expect(selected.call.send.issuer).not.toEqual(parallel.call.send.issuer);
+      const other = yield* connect(yield* wire(host), prepared, yield* a.home.signer(prepared));
+      const repeated = { _tag: "prepare", prompt: id(), path: f.path, line } as const;
+      racing = true;
+      const twin = yield* Effect.all([link.exchange(repeated), other.exchange(repeated)], {
+        concurrency: 2,
+      });
+      racing = false;
+      expect(twin[0]).toEqual(twin[1]);
+      if (twin[0]._tag !== "prepared") return expect.fail("expected one prepared call");
+      const commit = {
+        _tag: "commit",
+        send: twin[0].call.send,
+        fingerprint: fingerprint(twin[0].call),
+      } as const;
+      const receipts = yield* Effect.all([link.exchange(commit), other.exchange(commit)], {
+        concurrency: 2,
+      });
+      expect(receipts[0]).toEqual(receipts[1]);
+      expect(receipts[0]._tag).toBe("accepted");
+      expect(yield* read(f.ledger)).toHaveLength(3);
+      const changedLine = {
+        ...repeated,
+        line: { ...line, source: f.line(draw.id + 1, "changed") },
+      };
+      const attempts = yield* Effect.all([link.exchange(repeated), other.exchange(changedLine)], {
+        concurrency: 2,
+      });
+      expect(attempts).toMatchObject([twin[0], { _tag: "failed", reason: "conflict" }]);
+      expect(yield* read(f.ledger)).toHaveLength(3);
       const changed = { ...selected.call, checked: { ...selected.call.checked!, selections: [] } };
       expect(
         yield* link.exchange({
@@ -252,6 +316,8 @@ it.effect.prop(
       expect(yield* outcome(B.sync(broken))).toBe("temporary");
       const original = yield* mail(b.ledger);
       expect(original).toHaveLength(1);
+      // A retired input can still replay its original decision.
+      yield* make(b.ledger, right, []).sync(yield* open(b));
       yield* fact(b.ledger, {
         _tag: "exited",
         pid: two.pid,
@@ -378,6 +444,8 @@ it.effect.prop(
       const substitute = make(replacement.ledger, other, [two.to]);
       const agent = yield* f.summon;
       const delegated = make(a.ledger, left, [one.to], agent);
+      const retired = delivery("retired");
+      yield* send(delegated, last, { ...two.to, id: id() }, retired);
       yield* send(delegated, last, two.to);
       for (const change of [
         { project: ProjectId.make("other") },
@@ -398,7 +466,7 @@ it.effect.prop(
       expect((yield* Effect.flip(B.sync(z))).reason).toBe("trust");
       const response = yield* y.exchange({ _tag: "receive" });
       if (response._tag !== "deliver") return expect.fail("expected saved call");
-      const call = response.calls[0]!;
+      const call = response.calls[1]!;
       const completion = {
         _tag: "complete",
         call,
@@ -410,11 +478,14 @@ it.effect.prop(
         y.exchange({ ...completion, call: { ...call, message: "changed" } }),
       ])
         expect(yield* attempt).toMatchObject({ _tag: "failed" });
-      expect((yield* Effect.flip(make(b.ledger, right, []).sync(y))).reason).toBe("access");
+
       expect(yield* mail(b.ledger)).toHaveLength(0);
       yield* B.sync(y);
       yield* delegated.sync(x);
       yield* accepted(delegated);
+      expect(yield* issue(delegated, delegated.status(retired))).toMatchObject({
+        decision: { _tag: "refused", reason: "denied" },
+      });
       expect((yield* mail(b.ledger))[0]?.metadata.identity).toEqual({
         _tag: "stamped",
         senders: [agent, left.sender],
