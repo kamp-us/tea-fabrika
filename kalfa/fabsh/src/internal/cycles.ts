@@ -37,6 +37,8 @@ export interface Hop {
   readonly allowance?: Allowance;
   readonly opaque?: boolean;
   readonly question?: boolean;
+  readonly answer?: boolean;
+  readonly finite?: boolean;
   readonly terminal?: boolean;
   readonly ending?: { readonly producer: string; readonly final: boolean; readonly fixed: boolean };
 }
@@ -115,7 +117,7 @@ function repeatable(edges: readonly Hop[], graph: ReturnType<typeof graphOf>) {
 export function limits(hops: readonly Hop[], caps: readonly Allowance[]) {
   const automatic = hops.filter((h) => !h.question && !h.terminal);
   const totals = finiteAllowances(caps, automatic);
-  let edges = automatic.filter((h) => !h.allowance || !totals.has(h.allowance));
+  let edges = automatic.filter((h) => !h.finite && (!h.allowance || !totals.has(h.allowance)));
   for (;;) {
     const graph = graphOf(edges);
     const cycle = Graph.findCycle(graph.graph);
