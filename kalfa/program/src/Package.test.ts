@@ -79,9 +79,12 @@ it("P2 scenario: the package shows none of the engine under it: the root exports
   ]);
   expect(
     Object.keys(Program.Program).toSorted(),
-    "Program has its declaration, callable and delivery names",
+    "Program has its declaration, callable, delivery and time names",
   ).toEqual([
+    "Clock",
+    "DateTime",
     "DeliveryId",
+    "Duration",
     "InvalidProgram",
     "Metadata",
     "Schema",
