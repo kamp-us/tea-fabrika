@@ -40,7 +40,13 @@ import { SecureRandom } from "effect/crypto";
 import { forReader } from "../../internal/addressed.ts";
 import { type InvalidProgram, invalid } from "../../internal/declaration.ts";
 import { isTakenOver } from "../../internal/exit.ts";
-import { type Exited, fateOf, type Started, type TakenOverFact } from "../../internal/facts.ts";
+import {
+  type Decision,
+  type Exited,
+  fateOf,
+  type Started,
+  type TakenOverFact,
+} from "../../internal/facts.ts";
 import { openLedgerJournal } from "../../internal/ledger.ts";
 import {
   appendFact,
@@ -64,6 +70,7 @@ import {
 import { Recipient } from "../../internal/self.ts";
 import { ProgramUnavailable } from "../../JournalLedger.ts";
 import { Process } from "../../Process.ts";
+import type { DeliveryId } from "../../Step.ts";
 import {
   type Alarm,
   type Ending,
@@ -78,6 +85,7 @@ import { outputsOn } from "./outputs.ts";
 import { processOn } from "./process.ts";
 import { registeredOn, type Installation, type Reference } from "./registered.ts";
 import type { Settings } from "./settings.ts";
+import { propose } from "./supervision.ts";
 
 /** Why a wake ran: a start, a wake from the Ledger, or the platform's alarm. */
 export type Cause = "start" | "ledger" | "alarm";
@@ -195,6 +203,7 @@ type Erased<A, E = never> = Effect.Effect<A, E, unknown>;
 interface Counts {
   hosted: number;
   taken: number;
+  dormant?: boolean;
 }
 
 /** The runner over its ports, with its programs by name and its decoded settings. */
@@ -252,7 +261,12 @@ export const makeRunner = (
    * cursor marks how far the stream holds every end. At boot, the steps the journal kept past it, whose ends a cut or failed wake did not
    * write, get one `shown` of the Model (`catchUp`).
    */
-  const lifeOnce = (row: Live, budget: number) =>
+  const lifeOnce = (
+    row: Live,
+    budget: number,
+    died: (id: DeliveryId, cause: Cause.Cause<unknown>) => void,
+    progress: (live: Live) => void,
+  ) =>
     Effect.flatMap(partsFor(row.program), (parts) =>
       Effect.scoped(
         Effect.gen(function* () {
@@ -268,17 +282,21 @@ export const makeRunner = (
           const life = yield* bootLife(parts, { args, hasArgs: hasArgs(parts) }, opened, {
             self: { name: row.process, pid: row.pid },
             ready: Effect.void,
+            died,
           });
           const outputs = outputsOn(ledger, row.process, parts, row.registration?.id);
           const recovered = yield* life.recovered;
           /** The row, put with what the life reached once every end so far is on the stream. */
-          const written = Effect.suspend(() =>
-            rows.put({
-              ...row,
+          const written = Effect.suspend(() => {
+            const { recover: _, ...rest } = row;
+            const next = {
+              ...rest,
               cursor: Math.max(life.cursor(), floor),
               earliest: Option.getOrNull(life.earliest()),
-            }),
-          );
+            };
+            progress(next);
+            return rows.put(next);
+          });
 
           const answered = new Set(recovered.map((end) => end.answers));
           yield* outputs.write(recovered);
@@ -376,7 +394,9 @@ export const makeRunner = (
               Effect.catchCause((cause) =>
                 faultOf(cause)._tag === "cut"
                   ? Effect.interrupt
-                  : Effect.as(ErrorReporter.report(cause), [now + retry]),
+                  : faultOf(cause)._tag === "unavailable"
+                    ? Effect.as(ErrorReporter.report(cause), [now + retry])
+                    : Effect.orDie(Effect.failCause(cause)),
               ),
             );
           }
@@ -406,7 +426,12 @@ export const makeRunner = (
         case "unavailable":
           yield* ErrorReporter.report(Cause.fail(fault.error));
 
-          return [now + retry];
+          return [
+            now + retry,
+            ...(row._tag === "live" && row.earliest !== null && row.earliest > now
+              ? [row.earliest]
+              : []),
+          ];
         case "defect":
           return yield* endWith({
             _tag: "exited",
@@ -421,9 +446,14 @@ export const makeRunner = (
    * wake cut inside a step left that step's entry past the row's cursor, so the next wake finds it as work. It asks again until the Ledger says `Parked`; when it says `Ready` with the batch used up, work is
    * left, and it asks for a wake now.
    */
-  const serveLive = (start: Live, counts: Counts): Erased<ReadonlyArray<number>> =>
-    Effect.gen(function* () {
-      let row = start;
+  const serveLive = (
+    start: Live,
+    counts: Counts,
+    previous?: Decision,
+  ): Erased<ReadonlyArray<number>> => {
+    let failed: { id: DeliveryId; cause: Cause.Cause<unknown> } | undefined;
+    let row = start;
+    return Effect.gen(function* () {
       let budget = settings.batch;
 
       for (;;) {
@@ -435,7 +465,7 @@ export const makeRunner = (
         const now = yield* Clock.currentTimeMillis;
         const due = row.earliest !== null && row.earliest <= now;
 
-        if (waited._tag === "Parked" && !due) {
+        if (waited._tag === "Parked" && !due && !row.recover) {
           return pointsOf(row);
         }
 
@@ -443,7 +473,16 @@ export const makeRunner = (
           return [now];
         }
 
-        const ran = yield* lifeOnce(row, budget);
+        const ran = yield* lifeOnce(
+          row,
+          budget,
+          (id, cause) => {
+            failed = { id, cause };
+          },
+          (next) => {
+            row = next;
+          },
+        );
 
         counts.taken += ran.taken;
         if (ran._tag === "finished") {
@@ -460,7 +499,37 @@ export const makeRunner = (
           return pointsOf(row);
         }
       }
-    }).pipe(Effect.catchCause((cause) => ended(start, faultOf(cause))));
+    }).pipe(
+      Effect.catchCause((cause) => {
+        const fault = faultOf(cause);
+        if (!registered || !row.registration?.restart || fault._tag !== "defect")
+          return ended(row, fault);
+        const step = failed;
+        const original = step && faultOf(step.cause);
+        if (
+          !step ||
+          !original ||
+          original._tag !== "defect" ||
+          step.cause.reasons.some(
+            (r) => Cause.isDieReason(r) && unavailableIn(r.defect) !== undefined,
+          )
+        )
+          return Effect.orDie(Effect.failCause(cause));
+        return Effect.gen(function* () {
+          const staged = yield* propose(row, previous, step.id, original.class);
+          yield* rows.put(staged);
+          const result = yield* registered.inspect(
+            staged,
+            (yield* partsFor(row.program)).name,
+            true,
+          );
+          if (result && "deadline" in result) return [result.deadline];
+          counts.dormant = true;
+          return [];
+        }).pipe(Effect.orDie);
+      }),
+    );
+  };
 
   /** The pid's `started` fact, from its row. */
   const startedOf = (row: Row): Started => ({
@@ -620,17 +689,22 @@ export const makeRunner = (
    * lost replies, including the gap between publishing a new pid and writing the live row. */
   const resume = Effect.fnUntraced(function* (saved: Row, counts: Counts) {
     if (!registered) return saved.registration ? [] : yield* serve(saved, counts);
-    const checked = yield* registered.inspect(saved);
-    if (!checked) return [];
+    const checked = yield* registered.inspect(saved, (yield* partsFor(saved.program)).name);
+    if (!checked) {
+      counts.dormant = true;
+      return [];
+    }
+    if ("deadline" in checked) return [checked.deadline];
     const { row, ref } = checked;
-    if (row._tag === "live") return yield* serveLive(row, counts);
+    if (row._tag === "live")
+      return yield* serveLive(row, counts, "previous" in checked ? checked.previous : undefined);
     if (row._tag === "ending") return yield* Effect.die(new Error("unexpected registered ending"));
-    const booted = yield* boot(row);
+    const booted = row.previous ? Exit.succeed(null) : yield* boot(row);
     if (Exit.isFailure(booted)) {
       const fault = faultOf(booted.cause);
       if (fault._tag === "cut") return yield* Effect.interrupt;
       if (fault._tag === "unavailable") return yield* fault.error;
-      if (row.previous) return yield* Effect.failCause(booted.cause);
+
       const failed = notStarted(booted);
       const cleanup: Finished = { ...row, _tag: "finished", failed };
       yield* rows.put(cleanup);
@@ -639,15 +713,17 @@ export const makeRunner = (
     }
     const first = yield* registered.publish(row, ref);
     const floor = yield* floorOf(row.process, first);
+    const { previous, ...common } = row;
     const live: Live = {
-      ...row,
+      ...common,
       _tag: "live",
       floor,
-      cursor: Math.max(floor, row.previous?.cursor ?? 0),
+      cursor: Math.max(floor, previous?.cursor ?? 0),
       earliest: booted.value,
+      ...(previous ? { recover: true } : {}),
     };
     yield* rows.put(live);
-    return yield* serveLive(live, counts);
+    return yield* serveLive(live, counts, previous?.decision);
   });
 
   /**
@@ -663,24 +739,27 @@ export const makeRunner = (
           yield* ports.alarm.set(now + retry);
 
           const done = yield* Effect.exit(first);
-          if (registered && Exit.isFailure(done)) return yield* done;
+
           const counts: Counts = { hosted: 0, taken: 0 };
           const points: Array<number> = [];
-          const worked = yield* Effect.exit(
-            Effect.gen(function* () {
-              const all = yield* rows.all;
+          const worked: Exit.Exit<void, E | ProgramUnavailable | BadRow> =
+            registered && Exit.isFailure(done)
+              ? Exit.failCause(done.cause)
+              : yield* Effect.exit(
+                  Effect.gen(function* () {
+                    const all = yield* rows.all;
 
-              counts.hosted = all.length;
+                    counts.hosted = all.length;
 
-              for (const row of all) {
-                points.push(
-                  ...(yield* resume(row, counts).pipe(
-                    Effect.provideService(Recipient, row.registration?.id),
-                  )),
+                    for (const row of all) {
+                      points.push(
+                        ...(yield* resume(row, counts).pipe(
+                          Effect.provideService(Recipient, row.registration?.id),
+                        )),
+                      );
+                    }
+                  }),
                 );
-              }
-            }),
-          );
 
           if (Exit.isFailure(worked)) {
             if (faultOf(worked.cause)._tag === "cut") {
@@ -688,15 +767,30 @@ export const makeRunner = (
             }
 
             yield* ErrorReporter.report(worked.cause);
-            points.push(now + retry);
+            if (registered && faultOf(worked.cause)._tag !== "unavailable") counts.dormant = true;
+            else points.push(now + retry);
           }
 
-          const left = yield* Effect.orDie(rows.all);
+          const left = yield* Effect.exit(rows.all);
           const after = yield* Clock.currentTimeMillis;
-
-          yield* left.length === 0
-            ? ports.alarm.clear
-            : ports.alarm.set(Math.min(after + recheck, ...points));
+          if (Exit.isFailure(left)) {
+            if (Cause.hasInterruptsOnly(left.cause)) return yield* Effect.interrupt;
+            yield* ErrorReporter.report(left.cause);
+            yield* ports.alarm.clear;
+          } else if (!left.value.length || counts.dormant) {
+            yield* ports.alarm.clear;
+          } else {
+            if (registered && Exit.isFailure(worked)) {
+              for (const row of left.value) {
+                if (row._tag !== "live") continue;
+                const decision = row.crash?.decision;
+                if (decision?._tag === "restart" && decision.due > after) points.push(decision.due);
+                if (!row.crash && row.earliest !== null && row.earliest > after)
+                  points.push(row.earliest);
+              }
+            }
+            yield* ports.alarm.set(Math.min(after + recheck, ...points));
+          }
           yield* Effect.annotateCurrentSpan({
             "kalfa.program.cloudflare.hosted": counts.hosted,
             "kalfa.program.cloudflare.taken": counts.taken,

@@ -165,7 +165,14 @@ export class History {
           this.watches.delete(ref);
           notices.push({
             _tag: "down",
-            message: { _tag: "down", ref, pid, reason, process },
+            message: {
+              _tag: "down",
+              ref,
+              pid,
+              reason,
+              process,
+              ...(fact.decision ? { owed: fact.decision._tag === "restart" } : {}),
+            },
             source,
           });
         }

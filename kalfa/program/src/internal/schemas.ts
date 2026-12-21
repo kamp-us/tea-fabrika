@@ -163,7 +163,13 @@ export type Ended = typeof Ended.Type;
  * once, with `noproc` and no pid, when the name had no live process.
  */
 export const Down = Schema.Union([
-  Schema.TaggedStruct("down", { ref: Ref, process: Name, pid: Pid, reason: Ended }),
+  Schema.TaggedStruct("down", {
+    ref: Ref,
+    process: Name,
+    pid: Pid,
+    reason: Ended,
+    owed: Schema.optionalKey(Schema.Boolean),
+  }),
   Schema.TaggedStruct("down", { ref: Ref, process: Name, reason: NoProc }),
 ]);
 

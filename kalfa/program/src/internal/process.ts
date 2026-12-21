@@ -92,6 +92,7 @@ export const mintPid: Effect.Effect<Pid> = Effect.sync(() => Pid.make(SecureRand
 interface LifeOf {
   readonly self: Self;
   readonly ready: Effect.Effect<void>;
+  readonly died?: (delivery: DeliveryId, cause: Cause.Cause<unknown>) => void;
   readonly resume?: ((revision: number) => void) | undefined;
   readonly link: Tracer.AnySpan | undefined;
 }
@@ -374,6 +375,7 @@ export const bootLife = (
             );
           }
 
+          lived.died?.(delivery.id, exit.cause);
           return Effect.die(new StepFailed({ cause: exit.cause }));
         }),
       );

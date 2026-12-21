@@ -8,7 +8,7 @@
  * its processes' steps in wakes: after a start, when the Ledger wakes it for a new inbox entry, and at its one alarm, set to the earliest of
  * its processes' timers and its recheck. A wake loads what is due from each journal and inbox on the Ledger, runs it, writes what the next wake
  * needs and ends: nothing is kept in memory, so the object sleeps. `start` starts a process in one, typed by its program. Inside a step on the
- * runner, `Process.send` and `Process.whereis` work; the other `Process` calls, and supervised programs, do not run here yet.
+ * runner, `Process.send` and `Process.whereis` work; registered runners also supervise programs with bounded waits.
  */
 export {
   type Calls,
@@ -25,3 +25,4 @@ export {
   type StartSpec,
 } from "./RunnerObject.ts";
 export { startHosted } from "./internal/registered.ts";
+export { supervise } from "./internal/supervision.ts";

@@ -2,9 +2,10 @@
  * What a runner object keeps of its own: one row per hosted process in the object's sync KV storage, under `hosted/<process name>`, and the one
  * platform alarm. The journal on the Ledger stays the truth; a row holds what a wake needs to find the journal again, and two hints.
  */
-import { Effect, Option, Schema } from "effect";
+import { StorageFailed } from "@kalfa/ledger";
+import { Effect, Option, Redacted, Schema } from "effect";
 
-import { Starting as Registration, Exited, TakenOverFact } from "../../internal/facts.ts";
+import { Starting as Registration, Decision, Exited, TakenOverFact } from "../../internal/facts.ts";
 import { Name, Pid, NotStarted } from "../../internal/schemas.ts";
 
 /** An inbox revision a row counts from: 0 before the first entry. */
@@ -35,7 +36,9 @@ const Common = {
 export const Row = Schema.Union([
   Schema.TaggedStruct("starting", {
     ...Common,
-    previous: Schema.optionalKey(Schema.Struct({ pid: Pid, cursor: Cursor })),
+    previous: Schema.optionalKey(
+      Schema.Struct({ pid: Pid, cursor: Cursor, decision: Schema.optionalKey(Decision) }),
+    ),
   }),
   // BadRow stopped the start. Only its exit remains. Check for our started fact first if the append may not have landed.
   Schema.TaggedStruct("ending", { ...Common, check: Schema.Boolean }),
@@ -47,6 +50,8 @@ export const Row = Schema.Union([
   }),
   Schema.TaggedStruct("live", {
     ...Common,
+    crash: Schema.optionalKey(Exited),
+    recover: Schema.optionalKey(Schema.Literal(true)),
     floor: Cursor,
     cursor: Cursor,
     earliest: Schema.NullOr(Schema.Finite),
@@ -114,7 +119,13 @@ export const rowsOn = (kv: Kv) => ({
       return value === undefined ? Effect.succeedNone : Effect.asSome(read(key, value));
     }),
   put: (row: Row): Effect.Effect<void> =>
-    Effect.sync(() => kv.put(keyOf(row.process), encodeRow(row))),
+    Effect.suspend(() => {
+      const encoded = encodeRow(row);
+      return Effect.try({
+        try: () => kv.put(keyOf(row.process), encoded),
+        catch: (cause) => new StorageFailed({ cause: Redacted.make(cause) }),
+      }).pipe(Effect.orDie);
+    }),
   delete: (name: Name): Effect.Effect<void> =>
     Effect.asVoid(Effect.sync(() => kv.delete(keyOf(name)))),
 });
