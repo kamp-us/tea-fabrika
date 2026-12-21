@@ -57,17 +57,28 @@ const Bound = Schema.Struct({ delivery: Program.DeliveryId });
 const decode = <S extends Schema.ConstraintDecoder<unknown>>(schema: S, value: unknown) =>
   Schema.decodeUnknownEffect(schema)(value, strict).pipe(Effect.mapError(bad));
 
+export const prepareIssue = Effect.fnUntraced(function* (origin: Origin, request: PrivateRequest) {
+  const reference = SecureRandom.uuidV4Unsafe();
+  const body = yield* decode(Issued, { ...origin, request });
+  if (
+    body.request._tag === "config" &&
+    body.request.model === undefined &&
+    body.request.effort === undefined
+  )
+    return yield* new NoSession();
+  return {
+    reference,
+    stream: requests,
+    id: EntryId.make(reference),
+    entry: { type: "issued", body },
+  };
+}, Effect.withTracerEnabled(false));
+export type PreparedIssue = Effect.Success<ReturnType<typeof prepareIssue>>;
+
 export const store = (book: Ledger["Service"]) => {
   const issue = Effect.fnUntraced(function* (origin: Origin, request: PrivateRequest) {
-    const reference = SecureRandom.uuidV4Unsafe();
-    const body = yield* decode(Issued, { ...origin, request });
-    if (
-      body.request._tag === "config" &&
-      body.request.model === undefined &&
-      body.request.effort === undefined
-    )
-      return yield* new NoSession();
-    yield* write(book.append(requests, EntryId.make(reference), { type: "issued", body }));
+    const { reference, stream, id, entry } = yield* prepareIssue(origin, request);
+    yield* write(book.append(stream, id, entry));
     return { reference };
   }, Effect.withTracerEnabled(false));
 
@@ -164,6 +175,12 @@ export const store = (book: Ledger["Service"]) => {
       return yield* new NoSession();
     return saved.binding;
   });
+  const admitted = Effect.fnUntraced(function* (origin: Origin, reference: string) {
+    const current = yield* decode(Origin, origin);
+    const saved = yield* issued(reference);
+    if (!Schema.toEquivalence(Origin)(current, saved)) return yield* new NoSession();
+    return yield* binding(current.start, reference);
+  });
   const dispatched = Effect.fnUntraced(function* (reference: string) {
     const row = yield* get("agents/dispatch", EntryId.make(reference), "dispatch", dispatch);
     if (row && row.reference !== reference) return yield* bad(row);
@@ -216,6 +233,7 @@ export const store = (book: Ledger["Service"]) => {
   return {
     issue,
     issued,
+    admitted,
     admissions,
     admit,
     bindControl,
