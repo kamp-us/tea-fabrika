@@ -2,7 +2,7 @@
 // hash of the order. No part of the browser response comes from Identity's verifier.
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
 
-import { Arbitrary, Result, Schema } from "effect";
+import { Result, Schema } from "effect";
 
 import {
   contextFor,
