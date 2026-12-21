@@ -111,7 +111,9 @@ GitHub's OAuth answers read the same with a 200, as GitHub sends them, and with 
 poll is waited out only when the poll would go again before the code's expiry; when it would go at or after it, the flow
 waits for the expiry and ends `Expired`. Nothing is sent again after a connection fails. The stream runs in the span `github.deviceFlow`, with `kalfa.github.polls`,
 `kalfa.github.slow_downs`, and `kalfa.github.ended` (`expired` or `denied`) when it ended that way. Each request is a
-child `github.call`. No code, token, client id, scope or address goes on a span or into an error. See
+child `github.call`. No code, token, client id, scope or address goes on a span or into an error. GitHub's words for a
+refusal are in the `ClientError` and on no span: these spans keep no value and no cause. The flow's span fails when the
+flow does, and is a success when your code stops early or fails after it. See
 [How to link a person's GitHub account](../how-to/link-a-user-with-the-device-flow.md).
 
 | Value             | Fields                                                                             |
