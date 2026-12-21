@@ -249,6 +249,7 @@ Each call runs in one span, `github.call`. No path, query, header or value is pu
 | `kalfa.github.waits`, `kalfa.github.waited`                         | A request that waited out a rate limit: how many times, and the ms from its first limit to its last resend.                         |
 
 `pages` runs in the span `github.pages`, with `http.request.method` and `kalfa.github.operation`. Each page sent is a
-child span `github.call` with the attributes of a call and `kalfa.github.page`, its place in the list from 1.
+child span `github.call` with the attributes of a call and `kalfa.github.page`, its place in the list from 1. Neither span
+keeps a value or the failure cause; a failed one ends failed.
 
 The package never logs and never prints.
