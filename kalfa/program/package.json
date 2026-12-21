@@ -21,6 +21,7 @@
     ".": "./src/index.ts",
     "./cloudflare": "./src/cloudflare/index.ts",
     "./ledger": "./src/ledger.ts",
+    "./mcp": "./src/mcp/index.ts",
     "./memory": "./src/SupervisorMemory.ts",
     "./view": "./src/view.ts",
     "./package.json": "./package.json"
@@ -30,6 +31,7 @@
       ".": "./dist/index.js",
       "./cloudflare": "./dist/cloudflare.js",
       "./ledger": "./dist/ledger.js",
+      "./mcp": "./dist/mcp.js",
       "./memory": "./dist/memory.js",
       "./view": "./dist/view.js",
       "./package.json": "./package.json"
