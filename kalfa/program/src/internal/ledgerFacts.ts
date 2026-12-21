@@ -30,14 +30,17 @@ const idOf = (fact: facts.Fact): EntryId =>
 const encodeFact = Schema.encodeSync(Schema.toCodecJson(facts.Fact));
 
 /** Fold the process stream once for ownership and the first answer to each start. */
-const factsIn = (
-  entries: Iterable<Pick<Entry, "body" | "revision" | "type">>,
+export const factsIn = (
+  entries: Iterable<Pick<Entry, "body" | "revision" | "type" | "position">>,
   process: Name,
   stream: string,
 ) => {
   const read: Array<facts.Fact> = [];
   const answers = new Map<string, StartAnswer>();
   let life = facts.empty;
+  let first: number | undefined;
+  let claimed = 0;
+  let exhausted = false;
   for (const entry of entries) {
     const fact = Option.getOrUndefined(facts.decode(entry.body));
     if (
@@ -51,15 +54,27 @@ const factsIn = (
     life = facts.advance(life, fact);
     switch (fact._tag) {
       case "starting":
+        first = undefined;
+        claimed = entry.position;
+        exhausted = false;
+        break;
+      case "ended":
+        if (fact.pid === life.started?.pid) exhausted = true;
+        read.push(fact);
         break;
       case "answered":
         answers.set(fact.request, fact.answer);
         break;
       case "closing":
       case "released":
-        if (holder?.id === fact.id) read.length = 0;
+        if (holder?.id === fact.id) {
+          read.length = 0;
+          if (fact._tag === "released") first = undefined;
+        }
         break;
       case "started":
+        first ??= entry.position;
+        exhausted = false;
         if (holder !== undefined && !answers.has(holder.request))
           answers.set(holder.request, { _tag: "started", id: holder.id, pid: fact.pid });
         read.push(fact);
@@ -68,7 +83,15 @@ const factsIn = (
         read.push(fact);
     }
   }
-  return Result.succeed({ facts: life.closing ? [] : read, holder: life.holder, answers });
+  return Result.succeed({
+    facts: life.closing ? [] : read,
+    holder: life.holder,
+    answers,
+    life,
+    first,
+    claimed,
+    exhausted,
+  });
 };
 
 const isFailure = Schema.is(Failure);

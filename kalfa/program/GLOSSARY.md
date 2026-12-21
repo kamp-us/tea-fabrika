@@ -501,8 +501,7 @@ still be recovered.
 _Avoid_: Recovery budget, headroom; `RecoveryReserveExhausted` (fabrika/'s today's name for running out of it)
 
 **Runner**:
-The part of kalfa that runs one **computer**'s **processes** on its **platform**. The Cloudflare runner
-exists today, and the Node.js runner for a person's own computer is planned.
+The part of kalfa that runs one **computer**'s **processes** on its **platform**. The Node.js runner runs a project or personal computer. The Cloudflare runner runs a hosted computer.
 _Avoid_: Worker (the platform's word for the script), host, server
 
 **Wake**:

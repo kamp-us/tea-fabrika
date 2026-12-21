@@ -105,6 +105,7 @@ export const runSupervised = (
             return runLife(watch.parts, current, opened, feed, {
               self: { name: hooks.name, pid },
               ready: hooks.ready(pid),
+              resume: hooks.resume,
               link: hooks.link,
             }).pipe(
               Stream.catchCause((cause) => {
