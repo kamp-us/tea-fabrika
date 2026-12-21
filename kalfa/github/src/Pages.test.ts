@@ -1,13 +1,14 @@
-// G1 to G12: `GitHub.pages`, a long list read as pages (ticket 1946). Everything runs in memory over the recording stand-in for
+// G1 to G13: `GitHub.pages`, a long list read as pages (ticket 1946). Everything runs in memory over the recording stand-in for
 // `send` or over the fake `GitHubTest.pages`, as the laws of `call` do. The fake's own law is in TestGitHub.test.ts, the live Layer's
 // in GitHubLive.test.ts, and the types in GitHub.types.test.ts. The generators and the headers each law reads are in
 // Pages.test-support.ts.
 import { assert, describe, expect, it } from "@effect/vitest";
 import type { Tracer } from "effect";
-import { Cause, Effect, Exit, Option, Predicate, Stream } from "effect";
+import { Cause, Deferred, Effect, Exit, Fiber, Option, Predicate, Stream } from "effect";
 
 import {
   answerBody,
+  between,
   failure,
   json,
   ListCheckRuns,
@@ -17,6 +18,8 @@ import {
   refusedInput,
   SEED,
   spanText,
+  endsInterrupted,
+  interruptions,
   untyped,
 } from "./GitHub.test-support.ts";
 import * as GitHub from "./GitHub.ts";
@@ -26,6 +29,8 @@ import {
   drained,
   emptyCases,
   failings,
+  cutAt,
+  cutDraws,
   failsAt,
   failureDraws,
   fakeList,
@@ -51,6 +56,7 @@ import {
   failureShape,
   SIZE,
   takeDraws,
+  ticking,
   viaFake,
   writes,
 } from "./Pages.test-support.ts";
@@ -505,6 +511,54 @@ const endsLikeACall = (label: string, span: Tracer.NativeSpan | undefined, faile
   }
 };
 
+/** When a span ended, or `undefined` while it runs. */
+const endTime = (span: Tracer.NativeSpan | undefined): bigint | undefined =>
+  span?.status._tag === "Ended" ? span.status.endTime : undefined;
+
+/**
+ * The spans of a read cut at page `k`: the stream's span and k pages, pages before k a success, and page k and the stream's span
+ * ending as `ends` says, the stream's span no earlier than page k.
+ */
+const checkCut = (
+  label: string,
+  spans: ReadonlyArray<Tracer.NativeSpan>,
+  k: number,
+  ends: "interrupted" | "failed",
+  marker: string,
+) => {
+  expect(
+    spans.map((span) => span.name),
+    label,
+  ).toEqual(["github.pages", ...Array.from({ length: k }, () => "github.call")]);
+
+  const [root, ...children] = spans;
+  const cut = children.at(-1);
+
+  for (const [index, child] of children.slice(0, -1).entries()) {
+    endsLikeACall(`${label}: page ${index + 1}`, child, false);
+  }
+
+  for (const [which, span] of [
+    [`page ${k}`, cut],
+    ["the stream's span", root],
+  ] as const) {
+    if (ends === "interrupted") {
+      endsInterrupted(`${label}: ${which}`, span, marker);
+    } else {
+      endsLikeACall(`${label}: ${which}`, span, true);
+    }
+  }
+
+  for (const span of spans) {
+    expect(spanText(span), `${label}: a span holds the marker`).not.toContain(marker);
+  }
+
+  expect(
+    endTime(root),
+    `${label}: the stream's span ends no earlier than page ${k}`,
+  ).toBeGreaterThanOrEqual(endTime(cut) ?? 0n);
+};
+
 /** The spans a stream made, read as the law of the spans needs them. */
 const checkSpans = (
   label: string,
@@ -564,17 +618,19 @@ const checkSpans = (
 // in `kalfa.github.page` from 0; end a page's span with the page's own exit ((j)'s refused page keeps its GitHubError, (a)'s pages
 // keep their value); end the stream's span with the stream's own exit ((j)'s and (n)'s root keeps the cause); end the stream's span
 // with success when the stream fails (the stream's span succeeds); end the stream's span with the exit its scope closes with ((o)'s
-// early stop keeps the pages taken, its downstream failure keeps the caller's error).
+// early stop keeps the pages taken, its downstream failure keeps the caller's error); end the stream's span at time 0, or at its
+// start time ((w)'s list ends the root before its last page); end the stream's span interrupted for any failed scope exit ((o)'s
+// downstream failure ends interrupted).
 describe("G9, the spans", () => {
   it.effect.prop(
-    "a stream ends one github.pages span and each page sent ends one github.call child with its place in the list; a failure at page k leaves k children, the k-th failed, and a failed stream span; refused input leaves no child; every span ends the way call's does, with no value and no failure cause; an early stop or a failure downstream ends the stream's span as a success with no value; a marker is in no span",
-    { lists: pageLists, fails: failureDraws, odd: oddDraws, stop: takeDraws },
-    ({ lists, fails, odd, stop }) =>
+    "a stream ends one github.pages span and each page sent ends one github.call child with its place in the list; a failure at page k leaves k children, the k-th failed, and a failed stream span; refused input leaves no child; every span ends the way call's does, with no value and no failure cause; the stream's span ends no earlier than its last page; an early stop or a failure downstream ends the stream's span as a success with no value; a marker is in no span",
+    { lists: pageLists, fails: failureDraws, odd: oddDraws, stop: takeDraws, step: between(1, 5) },
+    ({ lists, fails, odd, stop, step }) =>
       Effect.gen(function* () {
-        // The pages of a list over the fake.
+        // The pages of a list over the fake, each answered `step` seconds later.
         const listed = yield* observedWith(
           Stream.runCollect(GitHub.pages(ListCheckRuns, runsInput(lists))),
-          viaFake(fakeList(lists.list)),
+          ticking(step, viaFake(fakeList(lists.list))),
         );
 
         expect(Exit.isSuccess(listed.exit)).toBe(true);
@@ -584,6 +640,14 @@ describe("G9, the spans", () => {
           failed: false,
           statuses: lists.list.map(() => 200),
         });
+
+        const last = endTime(listed.spans.at(-1));
+
+        expect(last, "the last page ends after 0").toBeGreaterThan(0n);
+        expect(
+          endTime(listed.spans[0]),
+          "the list ends no earlier than its last page",
+        ).toBeGreaterThanOrEqual(last ?? 0n);
 
         // A failure at page k.
         for (const each of failings(fails)) {
@@ -697,6 +761,62 @@ describe("G9, the spans", () => {
           for (const span of spans) {
             expect(spanText(span), `${each.name}: a span holds the marker`).not.toContain(tag);
           }
+        }
+      }),
+    { arbitrary: { seed: SEED, runs: 100 } },
+  );
+});
+
+// G13. Plant: end the stream's span from its own failure only, as before (an (s) read cut short ends the root a success); end the
+// stream's span with the exit its scope closes with, as it is ((s)'s root keeps the fiber id); end the stream's span with an empty
+// failure for every failure it caught ((t)'s root ends failed, not interrupted); take a cause with any interruption in it as an
+// interruption ((u)'s page and root end interrupted).
+describe("G13, an interrupted read", () => {
+  it.effect.prop(
+    "a read interrupted while page k waits, or whose page k reports only interruptions, gives the caller an interruption, and ends pages 1 to k-1 a success and page k and the stream's span interrupted, with no fiber id and no annotation, the stream's span no earlier than page k; a page k that reports an interruption with a defect ends both spans with an empty cause; a marker is in no span",
+    { drawn: cutDraws },
+    ({ drawn }) =>
+      Effect.gen(function* () {
+        const { k, step } = drawn;
+        const { marker, only, mixed } = interruptions(drawn.interruption);
+
+        // (s) The caller interrupts the read while page k's send waits.
+        const asked = yield* Deferred.make<void>();
+        const cut = yield* observedWith(
+          Effect.gen(function* () {
+            const reader = yield* Effect.forkChild(Stream.runDrain(scriptedPages()));
+
+            yield* Deferred.await(asked);
+            yield* Fiber.interrupt(reader);
+
+            return yield* Fiber.await(reader);
+          }),
+          cutAt(k, step, asked),
+        );
+
+        assert(Exit.isSuccess(cut.exit), "s: the test ran");
+        assert(Exit.isFailure(cut.exit.value), "s: the read did not finish");
+        expect(Cause.hasInterruptsOnly(cut.exit.value.cause), "s: the caller's cause").toBe(true);
+        checkCut("s", cut.spans, k, "interrupted", marker);
+
+        // (t) Page k reports only interruptions; (u) it reports one with a defect.
+        for (const [name, cause, ends] of [
+          ["t: only interruptions", only, "interrupted"],
+          ["u: an interruption and a defect", mixed, "failed"],
+        ] as const) {
+          const { exit, spans } = yield* observedWith(
+            Stream.runDrain(scriptedPages()),
+            cutAt(k, step, asked, cause),
+          );
+
+          assert(Exit.isFailure(exit), `${name}: the read failed`);
+          expect(Cause.hasInterruptsOnly(exit.cause), `${name}: the caller's cause`).toBe(
+            Cause.hasInterruptsOnly(cause),
+          );
+          expect(Cause.interruptors(exit.cause), `${name}: the caller's fiber ids`).toEqual(
+            Cause.interruptors(cause),
+          );
+          checkCut(name, spans, k, ends, marker);
         }
       }),
     { arbitrary: { seed: SEED, runs: 100 } },
