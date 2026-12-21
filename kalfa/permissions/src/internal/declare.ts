@@ -33,16 +33,15 @@ type Pair<L extends object> = {
   [K in keyof L & string]: [relation: K, name: L[K] & string];
 }[keyof L & string];
 
+// Distribute over the pairs so a startup choice keeps each relation with its own target.
+type Arrow<A> = A extends [infer Relation, infer Name]
+  ? { readonly _tag: "arrow"; readonly relation: Relation; readonly name: Name }
+  : never;
+
 /** Even a rule returned directly must pair the relation with one of its targets. */
 export type Expression<N extends string, L extends object> =
   | { readonly _tag: "union" | "intersection"; readonly parts: Parts<N, L> }
-  | {
-      [K in keyof L & string]: {
-        readonly _tag: "arrow";
-        readonly relation: K;
-        readonly name: L[K] & string;
-      };
-    }[keyof L & string];
+  | Arrow<Pair<L>>;
 
 export interface Rules<N extends string, L extends object> {
   readonly union: <const A extends Parts<N, L>>(
@@ -51,9 +50,7 @@ export interface Rules<N extends string, L extends object> {
   readonly intersection: <const A extends Parts<N, L>>(
     ...parts: A
   ) => { readonly _tag: "intersection"; readonly parts: A };
-  readonly arrow: <A extends Pair<L>>(
-    ...pair: A
-  ) => { readonly _tag: "arrow"; readonly relation: A[0]; readonly name: A[1] };
+  readonly arrow: <A extends Pair<L>>(...pair: A) => Arrow<A>;
 }
 
 const node = <S extends Schema.Constraint>(part: S) =>
@@ -89,12 +86,17 @@ interface TypeData {
 /** Every declared type of a model, by name. */
 export type Declared = ReadonlyMap<string, TypeData>;
 
+function arrow<A extends [string, string]>(...pair: A): Arrow<A>;
+function arrow(relation: string, name: string): Arrow<[string, string]> {
+  return { _tag: "arrow", relation, name };
+}
+
 /** The same builders for every type. The declaration checks their output before keeping it. */
 function builders<N extends string, L extends object>(): Rules<N, L> {
   return {
     union: (...parts) => ({ _tag: "union", parts }),
     intersection: (...parts) => ({ _tag: "intersection", parts }),
-    arrow: (relation, name) => ({ _tag: "arrow", relation, name }),
+    arrow,
   };
 }
 
