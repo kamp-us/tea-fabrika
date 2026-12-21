@@ -1,24 +1,22 @@
 // M2 and M3: a declaration that got past the types is refused when the model is declared, and a model is plain data. They run in memory on every pull
-// request. The declarations are made through `Permissions.test-support.ts`, which hands a value the types refuse to the code with no cast.
+// request. The declarations are made through `Model.test-support.ts`, which hands a value the types refuse to the code with no cast.
 import { expect, it } from "@effect/vitest";
 
+import { MISTAKE_IDS, mistakes } from "./Declaration.test-support.ts";
+import { MESSAGES, refusal } from "./Errors.test-support.ts";
+import { SEED } from "./Generators.test-support.ts";
 import {
   declare,
   declareAll,
   declareKeeping,
-  memory,
-  MESSAGES,
-  MISTAKE_IDS,
-  mistakes,
   modelFrom,
   NAME_CLASSES,
   nameClasses,
-  refusal,
-  SEED,
   spare,
   start,
   textures,
-} from "./Permissions.test-support.ts";
+} from "./Model.test-support.ts";
+import { memory } from "./Store.test-support.ts";
 
 const check = (runs: number) => ({ arbitrary: { runs, seed: SEED } });
 

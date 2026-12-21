@@ -1,25 +1,16 @@
 // T1: the spans of a check and a guard. It runs in memory on every pull request. The spans are read from a tracer held in memory, which keeps every span
-// whatever its name. A draw's model, seed and checks are plain data (`Permissions.test-support.ts`).
+// whatever its name. A draw's model, seed and checks are plain data (`Check.test-support.ts`).
 import { expect, it } from "@effect/vitest";
 import { Effect, Exit } from "effect";
 
+import { checkCase, checkTextures } from "./Check.test-support.ts";
+import { denial, someFailure, unavailability } from "./Errors.test-support.ts";
+import { SEED } from "./Generators.test-support.ts";
 import { RelationshipStore } from "./index.ts";
-import {
-  checkCase,
-  checkTextures,
-  classFor,
-  denial,
-  endedAs,
-  failingStore,
-  memory,
-  oracle,
-  parentId,
-  SEED,
-  someFailure,
-  traced,
-  unavailability,
-} from "./Permissions.test-support.ts";
+import { classFor, oracle } from "./Permission.test-support.ts";
 import { fact, graphs, secrets } from "./Rules.test-support.ts";
+import { endedAs, parentId, traced } from "./Spans.test-support.ts";
+import { failingStore, memory } from "./Store.test-support.ts";
 
 const check = (runs: number) => ({ arbitrary: { runs, seed: SEED } });
 

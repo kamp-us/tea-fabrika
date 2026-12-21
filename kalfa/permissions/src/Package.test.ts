@@ -82,11 +82,12 @@ it("P1 scenario: the manifest is a private package with the Ledger its one depen
   }
 });
 
-/** The package's source files that are not tests or test support, as paths from the source folder. */
+/** The package's source files, including the model shipped through /test. */
 const sources = (): ReadonlyArray<string> =>
   readdirSync(join(root, "src"), { recursive: true, encoding: "utf8" }).filter(
     (file) =>
-      file.endsWith(".ts") && !file.endsWith(".test.ts") && !file.endsWith(".test-support.ts"),
+      file === "Relationships.test-support.ts" ||
+      (file.endsWith(".ts") && !file.endsWith(".test.ts") && !file.endsWith(".test-support.ts")),
   );
 
 const APP_WORDS = [
@@ -225,7 +226,7 @@ const isNode = (from: string): boolean => from.startsWith("node:") || builtinMod
 it("L1 scenario: the core imports only named errors and Failure from the Ledger, by name, no other package of this repository, no telemetry and no Node module, and neither /memory nor /test imports a package of this repository", () => {
   // scenario: the package's source files at head; no generated input says what a file imports.
   const LEDGER = part("@kal", "fa/ledger");
-  const files = [...sources(), "Relationships.test-support.ts"];
+  const files = sources();
 
   expect(files, "the files the law reads").toEqual(
     expect.arrayContaining([

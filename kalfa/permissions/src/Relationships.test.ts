@@ -2,6 +2,7 @@ import { expect, it } from "@effect/vitest";
 import { AdmissionRefused, IdReused, TooBig } from "@kalfa/ledger";
 import { Arbitrary, Effect, Exit, Schema } from "effect";
 
+import { causeTexts, defectMessage, failureFrom, failures } from "./Errors.test-support.ts";
 import {
   type Denied,
   type NotFirst,
@@ -12,15 +13,8 @@ import {
   RelationshipStore,
 } from "./index.ts";
 import * as Memory from "./MemoryStore.ts";
-import {
-  causeTexts,
-  defectMessage,
-  endedAs,
-  failureFrom,
-  failures,
-  traced,
-} from "./Permissions.test-support.ts";
 import { Appoint, books, library, model, options, Retitle } from "./Relationships.test-support.ts";
+import { endedAs, traced } from "./Spans.test-support.ts";
 import { suite } from "./StoreTest.ts";
 
 suite("memory", { empty: (library) => Memory.layer(library, []), actingAs: (_, change) => change });

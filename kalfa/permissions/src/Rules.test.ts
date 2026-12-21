@@ -1,8 +1,8 @@
 import { expect, it } from "@effect/vitest";
 import { Effect } from "effect";
 
+import { refusal } from "./Errors.test-support.ts";
 import { Model, Relation } from "./index.ts";
-import { refusal } from "./Permissions.test-support.ts";
 import { answers, check, fact, graphs, linked, nested, secrets } from "./Rules.test-support.ts";
 
 it.effect.prop(
