@@ -81,6 +81,11 @@ export interface Options {
   readonly recheck?: Duration.Duration;
   /** Runs before a runner sends an action, with the target's name. */
   readonly beforeDispatch?: (name: string) => Effect.Effect<void>;
+  /** More programs to install, and the services they need. */
+  readonly extra?: {
+    readonly programs: ReadonlyArray<Program.Any>;
+    readonly services: Context.Context<never>;
+  };
 }
 
 export interface Call {
@@ -138,11 +143,13 @@ export const world = Effect.fnUntraced(function* (
     ["svc-listener", [serving, version(7)]],
     ["svc-other", [idle, version(8)]],
   ]);
-  const programs = [...plan.programs, servingProgram, idleProgram];
+  const extra = options.extra?.programs ?? [];
+  const programs = [...plan.programs, servingProgram, idleProgram, ...extra];
   const versions = new Map([
     ...plan.versions,
     [servingProgram, version(7)],
     [idleProgram, version(8)],
+    ...extra.map((program, i) => [program, version(9 + i)] as const),
   ]);
   const f = yield* lab(draw, programs);
   for (const change of pack.changes) yield* f.change(change);
@@ -200,7 +207,7 @@ export const world = Effect.fnUntraced(function* (
     Effect.provideService(BindingWait, options.wait ?? Duration.minutes(10)),
     Effect.provideService(BindingRecheck, options.recheck ?? Duration.minutes(4)),
     Effect.provideService(KnownPrograms, declarations),
-    Effect.provideContext(services),
+    Effect.provideContext(Context.merge(services, options.extra?.services ?? Context.empty())),
     Effect.provideService(Tree, yield* f.browser()),
     Effect.provide(Layer.merge(JournalLedger.layer(), SupervisorLedger.layer)),
     Effect.provideService(RemoteLedger, runner),
@@ -223,6 +230,24 @@ export const world = Effect.fnUntraced(function* (
     };
     const answer = started(yield* registry.start(child, { id: name + "-" + count++ }));
     return { name: child.name, room, id: answer.id!, computer };
+  });
+  /** Start an extra program under a name with its args. */
+  const run = Effect.fnUntraced(function* (name: string, program: Program.Any, args: unknown) {
+    const child = {
+      name: Process.Name.make(name),
+      room,
+      program,
+      version: versions.get(program)!,
+      args,
+    };
+    const answer = started(
+      yield* registry.start(child as Parameters<typeof registry.start>[0], {
+        id: name + "-" + count++,
+      }),
+    );
+    const to = { name: child.name, room, id: answer.id!, computer };
+    yield* f.run(p.submit(to, delivery("ask-" + count++), wake));
+    return to;
   });
   const observe = <A, E>(stream: string, check: Effect.Effect<A, E>, ready: (a: A) => boolean) =>
     Effect.gen(function* () {
@@ -301,6 +326,8 @@ export const world = Effect.fnUntraced(function* (
     /** Takes one refused permission check by a provider call. */
     denied: Queue.take(denied),
     start,
+    run,
+    versions,
     stop,
     child,
     released,

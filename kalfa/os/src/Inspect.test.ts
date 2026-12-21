@@ -1,0 +1,152 @@
+import { expect, it } from "@effect/vitest";
+import { rowOf } from "@kalfa/fabsh";
+import { Program } from "@kalfa/program";
+import { ProcessLedger } from "@kalfa/program/ledger";
+import { Arbitrary, Context, Effect, Option, Schema } from "effect";
+
+import { room, world } from "./Bindings.test-support.ts";
+import { answers, inspector, type InspectHost, type Selection } from "./Inspect.ts";
+import { deps, help, Inspector } from "./programs/Inspect.ts";
+import { depth, draws } from "./Tree.test-support.ts";
+
+const metadata: Program.Metadata = {};
+
+/** A world with `deps` and `help` installed and an inspector that records what it reads. */
+const lab = Effect.fnUntraced(function* (
+  draw: { id: number; word: number; order: boolean },
+  readable = () => true,
+) {
+  const asked: string[] = [];
+  const checked: string[] = [];
+  let host: InspectHost | undefined;
+  const bound = Inspector.of({
+    deps: (target, m) => Effect.suspend(() => inspector(host!).deps(target, m)),
+    help: (target, m) => Effect.suspend(() => inspector(host!).help(target, m)),
+  });
+  const f = yield* world(draw, {
+    extra: { programs: [deps, help], services: Context.make(Inspector, bound) },
+  });
+  const selections = new Map<string, Selection>([
+    [
+      "outer",
+      {
+        registration: f.plan.registration,
+        version: f.plan.version,
+        room,
+        declaration: f.plan.declaration,
+        uses: f.plan.uses,
+      },
+    ],
+  ]);
+  host = {
+    select: (name) =>
+      Effect.sync(() => {
+        asked.push(name);
+        return Option.fromUndefinedOr(selections.get(name));
+      }),
+    canRead: (_, at) =>
+      Effect.sync(() => {
+        checked.push(at);
+        return readable();
+      }),
+    ledger: f.ledger,
+  };
+  /** Run one of the installed programs and answer its output. */
+  const answer = Effect.fnUntraced(function* (program: typeof deps | typeof help, args: object) {
+    const to = yield* f.run(program === deps ? "deps" : "help", program, args);
+    const version = f.versions.get(program)!;
+    return yield* f.observe(
+      "journal/" + to.name + "#" + to.id,
+      f.ledger
+        .transaction((tx) => ({
+          read: ProcessLedger.publications(tx, { ...to, program, version }),
+        }))
+        .pipe(
+          Effect.flatMap((s) => s.read),
+          Effect.map((view) => Option.getOrUndefined(view)?.outputs ?? null),
+        ),
+      (outputs) => outputs !== null,
+    );
+  });
+  return { ...f, host: host!, asked, checked, answer };
+});
+
+// I1. Plant: answer a script's needs from its declaration alone (drop its uses), and this is red.
+it.effect.prop(
+  "I1 property: deps --program answers the selected version's uses, one row per path, and starts nothing and runs no handler",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* lab(draw);
+      const before = (yield* f.registry().whereis(f.job)).pipe(Option.isSome);
+      const answer = yield* f.answer(deps, { program: "outer" });
+      expect(answer).toEqual({ _tag: "listed", uses: f.plan.uses.map(rowOf) });
+      // Two leaves bound to the job's own steps, and one open role each nested script leaves to its caller.
+      expect(f.plan.uses.map((u) => [u.path.map((s) => s.step), u.choice._tag, u.role])).toEqual([
+        [["p1"], "step", "changes"],
+        [["p2"], "step", "changes"],
+        [["i1", "p"], "outstanding", "changes"],
+        [["i2", "p"], "outstanding", "changes"],
+      ]);
+      expect(f.asked).toEqual(["outer"]);
+      expect(f.checked).toEqual([room]);
+      expect(before).toBe(false);
+      expect(Option.isSome(yield* f.registry().whereis(f.job))).toBe(false);
+      expect(f.calls).toEqual([]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// I2. Plant: skip the read check, and the denied half is red.
+it.effect.prop(
+  "I2 property: a caller without read gets refused denied and no uses; an unknown target and both or neither args refuse",
+  {
+    ...draws,
+    form: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 3 }))),
+  },
+  ({ form, ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* lab(draw, () => false);
+      const job = yield* f.launch([
+        { _tag: "process", role: "changes", to: yield* f.start("svc") },
+      ]);
+      const inspect = answers(f.host);
+      const [target, reason] = [
+        [{ program: "outer" }, "denied"],
+        [{ process: job.to.name }, "denied"],
+        [{ program: "nothing" }, "unknown"],
+        [form % 2 ? {} : { program: "outer", process: job.to.name }, "invalid"],
+      ][form]! as [object, string];
+      const refused = { _tag: "refused", reason };
+      expect(yield* inspect.help(target, metadata)).toEqual(refused);
+      if (!("process" in target && !("program" in target)))
+        expect(yield* inspect.deps(target, metadata)).toEqual(refused);
+      expect(yield* inspect.deps({ process: job.to.name }, metadata)).toEqual({
+        _tag: "refused",
+        reason: "invalid",
+      });
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// I3. Plant: answer each role with the current holder of its name, and this is red.
+it.effect.prop(
+  "I3 property: help --process answers the ids its launch saved, even after a role's name has a new holder",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* lab(draw);
+      const svc = yield* f.start("svc");
+      const job = yield* f.launch([{ _tag: "process", role: "changes", to: svc }]);
+      yield* f.stop(svc.name);
+      const next = yield* f.start("svc");
+      expect(next.id).not.toBe(svc.id);
+      const answer = yield* f.answer(help, { process: job.to.name });
+      expect(answer).toMatchObject({
+        _tag: "described",
+        name: job.to.name,
+        roles: [{ role: "changes", chosen: { _tag: "process", role: "changes", to: svc } }],
+      });
+    }).pipe(Effect.scoped),
+  depth,
+);
