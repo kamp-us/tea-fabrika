@@ -1,5 +1,5 @@
 import { expect } from "@effect/vitest";
-import { Ledger, RemoteLedger, type Entry } from "@kalfa/ledger";
+import { Ledger, RemoteLedger, StorageFailed, Unreachable, type Entry } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
 import {
@@ -10,6 +10,7 @@ import {
   Layer,
   Option,
   Queue,
+  Redacted,
   Result,
   Schema,
   Scope,
@@ -195,8 +196,27 @@ export const setup = Effect.fnUntraced(function* (
   const f = yield* lab(draw, plan.programs);
   for (const change of sample.pack.changes) yield* f.change(change);
   const { runner, ledger, computer, project, guest } = f;
+  const outage = { owner: "", read: "", skip: 0 };
+  const intermittent = (ledger: Ledger["Service"], read: string) =>
+    Ledger.of({
+      ...ledger,
+      transaction: (step) =>
+        Effect.gen(function* () {
+          if (
+            outage.read === read &&
+            (yield* ProcessLedger.Recipient) === outage.owner &&
+            outage.skip-- === 0
+          ) {
+            const cause = Redacted.make("offline");
+            return yield* Effect.fail(
+              draw.order ? new StorageFailed({ cause }) : new Unreachable({ cause }),
+            );
+          }
+          return yield* ledger.transaction(step);
+        }),
+    });
   const p = commands(
-    runner,
+    intermittent(runner, "authority"),
     { place: computer, project },
     [guest],
     plan.programs,
@@ -204,6 +224,7 @@ export const setup = Effect.fnUntraced(function* (
     Context.make(Ledger, ledger),
   );
   const controls = {
+    outage,
     missing: "",
     hold: "",
     dispatch: -1,
@@ -228,7 +249,7 @@ export const setup = Effect.fnUntraced(function* (
   });
   const scripts = ScriptHost.of({
     ...p.scripts,
-    ledger: wrap(runner, (tx) => ({
+    ledger: wrap(intermittent(runner, "owner"), (tx) => ({
       ...tx,
       read: (name, after) =>
         name === controls.missing

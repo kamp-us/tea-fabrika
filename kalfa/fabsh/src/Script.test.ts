@@ -253,7 +253,10 @@ it.prop(
             "from . use job",
             "outputs done {}",
             "job as work",
+            "job as peer",
             "@work: again -> fresh",
+            "@peer: pass -> fresh",
+            "@peer: again -> done!",
             ...lines.map((line) => "@work: pass -> " + line),
           ].join("\n"),
           [job],
@@ -262,14 +265,24 @@ it.prop(
     const last = " max " + count + " per @work: again then -> ";
     const primary = "done!" + last + "notice";
     const fallback = "notice" + last + "done!";
+    const always = primary.replace("again", "pass");
+    const never = fallback.replace("again", "pass");
     for (const pair of [
       [primary, fallback],
       [fallback, primary],
+      [never, never],
+      [never, "done!"],
+      ["done!", never],
+      [never, fallback],
+      [fallback, never],
     ])
       success(check(...pair));
     success(check("done!" + last + "done!"));
     for (const [a, b] of [
       [fallback, fallback],
+      [always, fallback],
+      [fallback, never.replace("@work", "@peer")],
+      [always, always],
       [primary, primary],
       [primary, "done!"],
       [fallback, "done!"],

@@ -340,6 +340,32 @@ for (const mode of ["before", "after", "notice", "forward", "early"] as const)
     depth,
   );
 
+for (const read of ["owner", "activation", "source"])
+  it.effect.prop(
+    "O7 a failed " + read + " read saves a wait and retries without a wake",
+    draws,
+    (draw) =>
+      Effect.gen(function* () {
+        const f = yield* setup(draw, [send]);
+        const value = "c" + draw.word;
+        yield* f.publish(0, "left", value);
+        f.controls.outage.owner = f.to.id;
+        f.controls.outage.read = read === "owner" ? "owner" : "authority";
+        f.controls.outage.skip = read === "source" ? 1 : 0;
+        yield* tick;
+        expect(f.controls.outage.skip).toBe(-1);
+        const latest = saves(yield* f.rows).at(-1)!.state;
+        expect(latest.waiting).toMatchObject({ reason: "unavailable" });
+        expect(latest.timer).toBeDefined();
+        expect(yield* f.inbox(2)).toHaveLength(0);
+        yield* tick;
+        yield* f.received(1);
+        expect(f.ordinary).toEqual([value]);
+        expect(choices(yield* f.rows)).toHaveLength(1);
+      }).pipe(Effect.scoped),
+    depth,
+  );
+
 it.effect.prop(
   "O7 one unavailable flow waits while another catches up without a wake",
   draws,
