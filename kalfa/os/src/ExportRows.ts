@@ -94,7 +94,7 @@ export const jobRows = Effect.fnUntraced(function* (
   const details = yield* observations(source, { project: read.project, place: read.computer });
   if (!details) return rows;
   const events = Program.binding(source.program).declaration?.events;
-  const asking = new Set<string>();
+  const questions = new Map<string, number | "answered">();
   const job = source.start.id;
   for (const { turn, index, position, event, metadata } of details.view.events) {
     if (ProcessLedger.Event.guards.ended(event) || events?.[event.name] !== RoomPublication)
@@ -131,20 +131,27 @@ export const jobRows = Effect.fnUntraced(function* (
       continue;
     }
     if (RoomPublication.guards.question(publication)) {
-      if (asking.has(publication.question)) return yield* unavailable();
-      asking.add(publication.question);
+      if (questions.has(publication.question)) return yield* unavailable();
+      questions.set(publication.question, position);
     }
     if (RoomPublication.guards.answer(publication)) {
-      const taken = Array.from(details.taken.values()).find((t) => t.input.id === turn);
+      const asked = questions.get(publication.question);
+      const delivery = Array.from(details.taken).find(([, t]) => t.input.id === turn);
+      if (typeof asked !== "number" || !delivery) return yield* unavailable();
+      const [key, taken] = delivery;
+      // A queued input can arrive before the question. Receipts already bind its
+      // inbox entry to a later taken input, whose turn must emit this answer.
+      const entry = source.inbox.get(key);
       const chain = Option.getOrUndefined(stamp(metadata.identity));
       if (
-        !asking.delete(publication.question) ||
-        !taken ||
+        !entry ||
+        entry.row.position <= asked ||
         !chain ||
         taken.position >= position ||
         !Equal.equals(taken.input.metadata, metadata)
       )
         return yield* unavailable();
+      questions.set(publication.question, "answered");
       base.author = author(chain.senders[0]);
     }
     rows.push({ position, index, row: { ...base, ...publication } });
