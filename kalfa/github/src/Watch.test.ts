@@ -2,7 +2,6 @@
 // laws run on the fake (`GitHubTest.layer`), the recording stand-in for `send` and services made by hand, on `TestClock`. The
 // types are in Watch.types.test.ts; the live Layer's conditional repeats in GitHubLive.watch.test.ts.
 import { beforeEach, expect, it } from "@effect/vitest";
-import { runsFor } from "@kalfa/quality/vitest";
 import { Cause, Clock, Duration, Effect, Exit, Fiber, Option, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
@@ -41,7 +40,8 @@ import {
 
 beforeEach(resetBounded);
 
-const runs = { arbitrary: { seed: SEED, runs: runsFor({ fast: 12, full: 100 }) } };
+// A fixed count, as the package's other laws use: the package may not import `@kalfa/quality` (boundary B12).
+const runs = { arbitrary: { seed: SEED, runs: 50 } };
 const every = "1 second";
 const immediate = { startImmediately: true };
 const runOne = <A, E, R>(watch: Stream.Stream<A, E, R>) =>

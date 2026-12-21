@@ -2,17 +2,21 @@
 // driven on `TestClock`. Each repeat is an ordinary read, so it goes with the last tag the Layer stored and a `304` gives the
 // remembered answer (ticket 1947). Nothing reaches GitHub. The fake's laws are in Watch.test.ts.
 import { beforeEach, expect, it } from "@effect/vitest";
-import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, Deferred, Effect, Exit, Fiber, Stream } from "effect";
 
-import { between, GetRepo, SEED } from "./GitHub.test-support.ts";
+import { between, GetRepo } from "./GitHub.test-support.ts";
 import * as GitHub from "./GitHub.ts";
-import { MARKER, reason, saved, STATUS, unchanged } from "./GitHubLive.remembered.test-support.ts";
+import {
+  MARKER,
+  reason,
+  rememberedRuns,
+  saved,
+  STATUS,
+  unchanged,
+} from "./GitHubLive.remembered.test-support.ts";
 import { resetBounded, type Seen, validators, waitedLive } from "./GitHubLive.wire.test-support.ts";
 
 beforeEach(resetBounded);
-
-const runs = { arbitrary: { seed: SEED, runs: runsFor({ fast: 12, full: 60 }) } };
 
 /** (f), (g) The number the answers are made from, the interval in seconds, and which of the four tags is weak. */
 const draws = Arbitrary.all({
@@ -101,7 +105,7 @@ it.effect.prop(
         undefined,
       ]);
     }),
-  runs,
+  rememberedRuns,
 );
 
 // W8. Depends on ticket 3982, not on this branch: red until it is merged in. Plant (in 3982's code): pair a `304` against the
@@ -155,5 +159,5 @@ it.effect.prop(
       expect(validators(seenOf(run.sent)).slice(0, 2)).toEqual([undefined, e1]);
       expect(run.sent).toHaveLength(4);
     }),
-  runs,
+  rememberedRuns,
 );
