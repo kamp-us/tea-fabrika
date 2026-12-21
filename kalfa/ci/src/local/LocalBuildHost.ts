@@ -25,12 +25,18 @@ import { type Evidence, failure, open } from "./Store.ts";
 export interface ClientOptions {
   readonly database: Database;
   readonly poll: Duration.Duration;
+  /** The host account this connection cancels as. Without one, its cancels name nobody. */
+  readonly account?: string;
 }
 
 /** Only the host process gets the absolute Git directory and trusted argument vectors. */
 export interface HostOptions extends ClientOptions {
   readonly gitDirectory: string;
   readonly commands: ReadonlyMap<JobName, Arr.NonEmptyReadonlyArray<string>>;
+  /** The most bytes of its output kept for each job. */
+  readonly logBytes: number;
+  /** The longest wait, once a job exited, for the rest of its output. */
+  readonly logWait: Duration.Duration;
 }
 
 /** Read a build by id, even if the host clock is behind the project clock. */
@@ -61,7 +67,7 @@ export const layer = (
           );
         }),
         start: (build, commit, jobs) => store.start({ build, commit, jobs }),
-        cancel: ({ build }) => store.cancel(build),
+        cancel: ({ build }) => store.cancel(build, options.account),
         lookup: Effect.fn("ci.local.lookup")(function* ({ build, commit, jobs }) {
           const found = yield* store.read(build);
           if (Option.isNone(found)) return Option.none();
@@ -98,6 +104,9 @@ export const serve = (
   ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem
 > =>
   Effect.gen(function* () {
+    if (!Number.isSafeInteger(options.logBytes) || options.logBytes < 1)
+      return yield* failure("InvalidLogBytes");
+    if (!Duration.isFinite(options.logWait)) return yield* failure("InvalidLogWait");
     const store = yield* connect(options);
     const path = yield* Config.String("PATH").pipe(Effect.catch(() => failure("MissingPath")));
     while (true) {

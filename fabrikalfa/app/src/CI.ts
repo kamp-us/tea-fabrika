@@ -1,6 +1,7 @@
-import { Build, BuildHost, CI, Fact, Read, type Settings, Slots } from "@kalfa/ci";
+import { Build, CI, Fact, Read, type Settings, Slots } from "@kalfa/ci";
 import * as Local from "@kalfa/ci/local";
 import { BuildRequests, layer, RequestBuild } from "@kalfa/ci/program";
+import { Setting } from "@kalfa/config";
 import * as ci from "@kalfa/fabrika/ci";
 import { CommitId } from "@kalfa/git/CommitId";
 import { Sender } from "@kalfa/identity";
@@ -23,9 +24,9 @@ import {
 } from "effect";
 
 import type { buildPacks } from "./Packs.ts";
+import { Judged, judge, select, size } from "./Verdict.ts";
 
 const normal = Build.PriorityClass.make("normal");
-const size = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
 const strict = { onExcessProperty: "error" } as const;
 const Selection = Schema.Struct({
   recipient: Process.Id,
@@ -44,62 +45,36 @@ const ResultRecord = Schema.Struct({
   actual: Schema.optionalKey(CommitId),
   outcome: ci.observed.success,
 });
-type Outcome = typeof ci.checked.success.Type;
 
-/** Join both accounts. A partial, inconsistent or unverified report stays pending. */
-export function verdict(
-  ending: Build.Ending,
-  jobs: readonly Fact.Job[],
-  raw: unknown,
-  bytes: number,
-): Outcome | undefined {
-  if (!Schema.is(Local.Evidence)(raw)) return;
-  const { request, actual, state, outcomes } = raw;
-  if (
-    request.commit !== ending.commit ||
-    request.build !== ending.build ||
-    !Equal.equals(
-      request.jobs,
-      jobs.map((j) => j.name),
-    )
-  )
-    return;
-  if (Schema.is(Build.Canceled)(ending))
-    return BuildHost.HostBuild.guards.HostCanceled(state)
-      ? { _tag: "canceled", account: "unknown" }
-      : undefined;
-  if (
-    !BuildHost.HostBuild.guards.HostEnded(state) ||
-    actual !== ending.commit ||
-    !Equal.equals(state.jobs, ending.jobs)
-  )
-    return;
-  const failed = jobs.filter((job) => job.counts && state.jobs[job.name] !== "passed");
-  if (!failed.length)
-    return Schema.is(Build.Passed)(ending) ? { _tag: "passed", commit: actual } : undefined;
-  if (!Schema.is(Build.Failed)(ending)) return;
-  let why = "";
-  let room = bytes - size({ _tag: "failed", why });
-  for (const { name } of failed) {
-    const exit = outcomes[name];
-    if (!exit || !("code" in exit)) return;
-    const note = (why ? ", " : "") + name + " exit " + exit.code;
-    // JobName and decimal codes contain only unescaped ASCII.
-    if (note.length > room) break;
-    why += note;
-    room -= note.length;
-  }
-  return why ? { _tag: "failed", why } : undefined;
-}
+/** How much of a failure the Ledger and the room carry. The least still holds any one job's name and exit. */
+export const whyBytes = Setting.make(
+  "ci.why-bytes",
+  Schema.Int.check(Schema.isGreaterThanOrEqualTo(256)),
+).pipe(
+  Setting.withDefault(8192),
+  Setting.withDescription(
+    "The most bytes a failed build's why may take: its failed jobs, then the end of their logs.",
+  ),
+);
 
 type Input = typeof ci.check.input.Type | typeof ci.observe.input.Type;
-type Accepted = Parameters<Parameters<typeof layer>[0]>[0];
+
+/** One input this process is answering. */
+interface Waiting {
+  readonly operation: "check" | "observe";
+  readonly commit: string;
+  /** Its choice is on the Ledger, where every reader can find it. */
+  saved: boolean;
+  /** What its build's evidence last showed. */
+  seen: Judged | undefined;
+}
 
 export const installCI = Effect.fn("fabrikalfa.ci.install")(function* (
   pack: Effect.Success<ReturnType<typeof buildPacks>>,
   repository: Build.Repository,
   values: Settings.Values,
   poll: Duration.Duration,
+  why: number,
 ) {
   const selected = yield* pack.inspect("/packs/fabrika", "ci");
   const loaded = yield* pack.resolve(selected);
@@ -112,8 +87,35 @@ export const installCI = Effect.fn("fabrikalfa.ci.install")(function* (
       CI.layer(values, repository).pipe(Layer.provide(Layer.succeed(RemoteLedger, ledger))),
     );
     const service = Context.get(context, CI.CI);
-    const waiting = new Set<string>();
-    const run = Effect.fnUntraced(function* (input: Input, operation: "check" | "observe") {
+    const waiting = new Map<string, Waiting>();
+    const choices = "ci-inputs/" + repository;
+    const results = "ci-results/" + repository;
+    const facts = "ci/" + repository;
+    /** The build that answers an observe, none once absence is confirmed, or undefined while a check may still bring one. */
+    const find = Effect.fnUntraced(function* (commit: CommitId) {
+      // A check sent before this look has a place in `waiting`, then a saved choice, then a build in
+      // `slots`. Reading them in that order never misses one on its way from one to the next.
+      for (const other of waiting.values())
+        if (other.operation === "check" && other.commit === commit && !other.saved) return;
+      const slots = yield* service.get(Read.Read.slots);
+      const found = select(slots, commit, values.jobs);
+      if (Option.isSome(found)) return found;
+      const coming = yield* ledger.read(choices, Revision.make(0)).pipe(
+        Stream.mapEffect((row) => Schema.decodeUnknownEffect(Selection, strict)(row.body)),
+        Stream.filter(
+          ({ operation, commit: head, rule }) =>
+            operation === "check" &&
+            head === commit &&
+            // A check saved under other jobs is dropped, so it brings no build. One whose build is
+            // already in `slots` ran today's jobs, so `select` has found it above.
+            Equal.equals(rule.jobs, values.jobs),
+        ),
+        Stream.runHead,
+      );
+      return Option.isNone(coming) ? Option.none() : undefined;
+    });
+    const run = Effect.fnUntraced(function* (input: Input, self: Waiting) {
+      const { operation } = self;
       const { commit, id, token } = input;
       if (!Schema.is(CommitId)(commit)) return;
       const original = yield* bind(name, version, id, { _tag: operation, data: { commit } });
@@ -122,46 +124,37 @@ export const installCI = Effect.fn("fabrikalfa.ci.install")(function* (
       const origin = { recipient, input: id, commit, version, senders, operation, token: token.id };
       const read = (stream: string) =>
         ledger.transaction((tx) => Option.getOrUndefined(tx.get(stream, entry)));
-      const choices = "ci-inputs/" + repository;
-      const results = "ci-results/" + repository;
-      const facts = "ci/" + repository;
       const saved = yield* read(choices);
       let choice: typeof Selection.Type;
       if (saved) {
         choice = yield* Schema.decodeUnknownEffect(Selection, strict)(saved.body);
         if (!Equal.equals(choice, { ...choice, ...origin })) return;
       } else {
-        const slots = yield* service.get(Read.Read.slots);
         let request: Build.RequestId | null = entry;
         let jobs = values.jobs;
         if (operation === "observe") {
-          const match = slots.builds.findLast(
-            ({ asked }) =>
-              asked.commit === commit &&
-              Equal.equals(
-                asked.jobs.filter((job) => job.counts),
-                values.jobs.filter((job) => job.counts),
-              ),
-          );
+          const found = yield* find(commit);
+          if (!found) return false;
           request = null;
-          if (match) {
+          if (Option.isSome(found)) {
+            const { build } = found.value;
             const fact = yield* ledger.read(facts, Revision.make(0)).pipe(
               Stream.filter((row) => row.type === "Requested"),
               Stream.mapEffect((row) => Effect.fromResult(Fact.fromEntry(row))),
               Stream.filter(
-                (f) =>
-                  Schema.is(Fact.Requested)(f) && Build.buildFor(f.request) === match.asked.build,
+                (f) => Schema.is(Fact.Requested)(f) && Build.buildFor(f.request) === build,
               ),
               Stream.runHead,
             );
             if (Option.isNone(fact) || !Schema.is(Fact.Requested)(fact.value)) return;
             request = fact.value.request;
-            jobs = fact.value.jobs;
+            jobs = found.value.jobs;
           }
         }
         choice = { ...origin, request, rule: { name: "allRequired", jobs } };
         yield* ledger.append(choices, entry, { type: "selected", body: choice });
       }
+      self.saved = true;
       const send = Effect.fnUntraced(function* (record: typeof ResultRecord.Type) {
         if (!Equal.equals(record, { ...record, ...choice })) return;
         const { outcome } = record;
@@ -189,14 +182,19 @@ export const installCI = Effect.fn("fabrikalfa.ci.install")(function* (
       const savedRequest = yield* ledger.transaction((tx) =>
         Option.getOrUndefined(tx.get(facts, request)),
       );
-      let registered: Accepted | undefined;
       if (savedRequest) {
         const fact = yield* Effect.fromResult(Fact.fromEntry(savedRequest));
         if (
           !Schema.is(Fact.Requested)(fact) ||
           fact.commit !== commit ||
-          !Equal.equals(fact.jobs, rule.jobs) ||
-          (operation === "check" && (request !== entry || fact.class !== normal))
+          // An observe judges the same jobs, in the same order, by the rule of its own day. `judge`
+          // refuses other jobs too, as `Unreadable`, but that is looked at again. This stops at once.
+          !Equal.equals(
+            fact.jobs.map((job) => job.name),
+            rule.jobs.map((job) => job.name),
+          ) ||
+          (operation === "check" &&
+            (request !== entry || fact.class !== normal || !Equal.equals(fact.jobs, rule.jobs)))
         )
           return;
       } else {
@@ -214,46 +212,33 @@ export const installCI = Effect.fn("fabrikalfa.ci.install")(function* (
             token: use,
           }),
         ).pipe(
-          Effect.provide(
-            layer((accepted) =>
-              Effect.sync(() => {
-                registered = accepted;
-              }),
-            ),
-          ),
+          // The loop below reads the build itself, on this wake and on every later one.
+          Effect.provide(layer(() => Effect.void)),
           Effect.provideContext(context),
         );
         if (Result.isFailure(reply) || reply.success !== build) return false;
       }
-      const registration = () => registered;
-      const check = Effect.gen(function* () {
-        const accepted = registration();
-        if (!accepted) return yield* service.get(Read.Read.build(build));
-        const answer = yield* accepted.read;
-        if (Option.isSome(answer) && answer.value.result._tag === "success")
-          return answer.value.result.value;
-      });
       for (;;) {
-        const current = yield* check;
-        if (current && Slots.isEnding(current)) {
-          const evidence = yield* builds.read(build);
-          if (Option.isNone(evidence)) return false;
-          const record = {
-            ...choice,
-            build,
-            ...(evidence.value.actual ? { actual: evidence.value.actual } : {}),
-          };
-          const budget =
-            defaults.limits.bytes -
-            size(record) -
-            size(results) -
-            size(entry) -
-            size("result") -
-            size({ outcome: null });
-          const outcome = verdict(current, rule.jobs, evidence.value, budget);
-          if (!outcome) return false;
-          return yield* send({ ...record, outcome });
+        const current = yield* service.get(Read.Read.build(build));
+        const evidence = yield* Effect.result(builds.read(build));
+        const held = Option.getOrUndefined(Option.flatten(Result.getSuccess(evidence)));
+        const record = { ...choice, build, ...(held?.actual ? { actual: held.actual } : {}) };
+        // The `ci` program's own rows must fit the Ledger, and one of them holds the why twice. A
+        // script that forwards the answer saves a bigger row, which this does not cover.
+        const room = Math.floor(defaults.limits.bytes / 3) - size(record);
+        const judged = judge({
+          build: current,
+          evidence,
+          jobs: rule.jobs,
+          bytes: Math.min(why, room),
+        });
+        if (Judged.$is("Settled")(judged))
+          return yield* send({ ...record, outcome: judged.outcome });
+        if (!Equal.equals(judged, self.seen)) {
+          self.seen = judged;
+          yield* Effect.logInfo("CI answer waits", { commit, build, state: judged });
         }
+        if (Slots.isEnding(current)) return false;
         yield* service
           .watch(Read.Read.build(build))
           .pipe(Stream.filter(Slots.isEnding), Stream.runHead, Effect.timeoutOption(poll));
@@ -263,8 +248,9 @@ export const installCI = Effect.fn("fabrikalfa.ci.install")(function* (
       Effect.gen(function* () {
         const key = input.token.id;
         if (waiting.has(key)) return;
-        waiting.add(key);
-        yield* run(input, operation).pipe(
+        const self: Waiting = { operation, commit: input.commit, saved: false, seen: undefined };
+        waiting.set(key, self);
+        yield* run(input, self).pipe(
           Effect.catch((error) =>
             Effect.logWarning("CI reply pending", error._tag).pipe(Effect.as(false)),
           ),

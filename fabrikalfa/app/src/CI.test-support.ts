@@ -117,6 +117,7 @@ export const prepare = Effect.fnUntraced(function* (
   initial: boolean,
   poll: Duration.Duration,
   optional = false,
+  why = 8192,
 ) {
   const { caller, alternate } = yield* mounted(file, pack, initial);
   const senders = [caller] as const;
@@ -132,13 +133,17 @@ export const prepare = Effect.fnUntraced(function* (
   const selected = yield* Effect.scoped(
     Effect.gen(function* () {
       const db = Sqlite.fromNodeSqlite(yield* database(file));
-      return yield* installCI(pack, repository, settings, poll).pipe(
+      return yield* installCI(pack, repository, settings, poll, why).pipe(
         Effect.provide(tree.pipe(Layer.provide(Sqlite.layer(db)))),
       );
     }),
   );
   const { program, version } = selected;
-  const open = Effect.fnUntraced(function* (different = false, hold = false) {
+  const open = Effect.fnUntraced(function* (
+    different = false,
+    hold = false,
+    wrap: (host: Node.ProjectHost) => Node.ProjectHost = (host) => host,
+  ) {
     let trusted: Node.ProjectHost | undefined;
     const runner = yield* Node.openWith(
       {
@@ -152,17 +157,19 @@ export const prepare = Effect.fnUntraced(function* (
         trusted = host;
         return Effect.gen(function* () {
           const services = yield* selected.services(
-            hold
-              ? {
-                  ...host,
-                  bind: (...args) =>
-                    host
-                      .bind(...args)
-                      .pipe(
-                        Effect.map((original) => ({ ...original, answer: () => Effect.never })),
-                      ),
-                }
-              : host,
+            wrap(
+              hold
+                ? {
+                    ...host,
+                    bind: (...args) =>
+                      host
+                        .bind(...args)
+                        .pipe(
+                          Effect.map((original) => ({ ...original, answer: () => Effect.never })),
+                        ),
+                  }
+                : host,
+            ),
           );
           const agents = yield* Effect.serviceOption(Agents);
           return Option.isSome(agents) ? Context.add(services, Agents, agents.value) : services;

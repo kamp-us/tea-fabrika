@@ -1,6 +1,6 @@
-// The three processes in L5. Node runs this file directly, outside Vitest.
-import { execFileSync } from "node:child_process";
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+// The processes in L5 and O8. Node runs this file directly, outside Vitest.
+import { execFileSync, spawn } from "node:child_process";
+import { appendFileSync, existsSync, readFileSync, writeFileSync, writeSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout } from "node:timers/promises";
 
@@ -19,7 +19,17 @@ if (import.meta.main) {
   const wait = async (name: string) => {
     while (!existsSync(`${root}/${name}`)) await setTimeout(10);
   };
-  if (role === "first" || role === "second") {
+  if (role === "loud") {
+    // More than a pipe holds, so the job waits here once nobody reads.
+    const text = ("x".repeat(1023) + "\n").repeat(1024);
+    process.stdout.write(text);
+    process.stderr.write(text);
+    process.exitCode = 5;
+  } else if (role === "leave") {
+    writeSync(1, "the end\n");
+    // This child outlives the job and holds both of its pipes open.
+    spawn("sleep", ["60"], { stdio: ["ignore", "inherit", "inherit"] }).unref();
+  } else if (role === "first" || role === "second") {
     if (role === "first") {
       writeFileSync(`${root}/ready`, "");
       await wait("release");
@@ -45,6 +55,8 @@ if (import.meta.main) {
             yield* Effect.raceFirst(
               Local.serve({
                 ...options,
+                logBytes: 1024,
+                logWait: Duration.seconds(1),
                 gitDirectory: `${root}/repo/.git`,
                 commands: new Map(
                   jobs.map((job) => [

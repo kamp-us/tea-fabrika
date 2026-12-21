@@ -435,6 +435,6 @@ export function postClient<R>(
     const result = yield* exchange({ _tag: "removePost", room, send });
     if (result._tag !== "removed") return yield* unavailable();
   });
-  return { open, submit, read, lookup, remove, sync };
+  return { issuer, open, submit, read, lookup, remove, sync };
 }
 export type PostClient<R> = ReturnType<typeof postClient<R>>;

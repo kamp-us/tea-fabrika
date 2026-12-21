@@ -92,7 +92,7 @@ function permanent(entries: readonly Entry[], id: Id): Occurrence | undefined {
 
 // Let tea validate its own sequence, answer ids and saved transitions. Keep the Ledger
 // positions alongside tea's sequence numbers, which do not count ownership records.
-function journal(stream: string, entries: readonly Entry[]) {
+export function journal(stream: string, entries: readonly Entry[]) {
   const read = entries.map((entry, i) => ({ seq: i + 1, record: JSON.stringify(entry.body) }));
   const { entries: lines } = viewOf(stream, { _tag: "read", head: read.length, entries: read });
   const key = JSON.stringify([stream, "log"]);
