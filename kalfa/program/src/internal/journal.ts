@@ -1,4 +1,4 @@
-import { type Store, StoreConflictError } from "@demlik/tea";
+import { isLoggedStore, logLedger, type Store, StoreConflictError } from "@demlik/tea";
 import { memoryJournal } from "@demlik/tea/mem";
 import { eventSourcedStore, type FencedJournal } from "@demlik/tea/persistence";
 import { Effect, type Schema } from "effect";
@@ -88,6 +88,17 @@ export const logOf = (opened: Opened): Log => {
  * runs, and the step's answer and its confirmation after.
  */
 export const storeFor = (opened: Opened): Store<Model> => lifeOn(opened).store;
+
+/** Reconcile a staged failure against the actual unconfirmed step without running it. */
+export const unfinished = (opened: Opened) =>
+  Effect.promise(async () => {
+    const store = storeFor(opened);
+    if (!isLoggedStore(store)) return;
+    for (const { effect } of logLedger(await store.readLog()).surviving()) {
+      const work = logged.command.safeParse(effect);
+      if (work.success && work.data._tag === "step") return work.data.id;
+    }
+  });
 
 const fencedStore = (journal: FencedJournal, key: string) =>
   eventSourcedStore(journal, { ...logged, key, fenced: true });
