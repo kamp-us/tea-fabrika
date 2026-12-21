@@ -42,8 +42,9 @@ import { SupervisorMemory } from "./SupervisorMemory.ts";
 
 const depth = check(24);
 const ready = (answer: typeof Process.StartAnswer.Type) => {
-  if (answer._tag !== "started") throw new Error("expected a ready process");
-  return answer;
+  if (answer._tag !== "started" || answer.id === undefined)
+    throw new Error("expected a ready process");
+  return { ...answer, id: answer.id };
 };
 const rows = (ledger: Parameters<typeof entriesOf>[0], name: typeof Process.Name.Type) =>
   entriesOf(ledger, ProcessLedger.streamOf(name));
@@ -205,6 +206,7 @@ it.effect.prop(
         "answered",
         "started",
         "answered",
+        "closing",
         "exited",
         "released",
       ]);
@@ -244,7 +246,7 @@ it.effect.prop(
         const broken = standIn(memory, {
           _tag: "Fails",
           kind: "append",
-          at: 3,
+          at: 4,
           failure: "Unreachable",
           kept,
         });
@@ -726,7 +728,7 @@ it.effect.prop(
         Exit.isFailure(yield* Effect.exit(p.terminateChild({ name, id }, { id: "stop" }))),
       ).toBe(true);
       yield* p.terminateChild({ name, id }, { id: "retry" });
-      yield* p.terminateChild({ name, id }, { id: "again" });
+      yield* p.terminateChild({ name, id }, { id: "stop" });
       expect(stops).toBe(1);
       expect((yield* tags(ledger, name)).filter((t) => t === "released")).toHaveLength(1);
       expect(ready(yield* p.startChild({ name, program: worker }, { id: "fresh" })).id).not.toBe(

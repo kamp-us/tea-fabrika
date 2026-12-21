@@ -271,7 +271,7 @@ it.effect.prop(
       const ledger = standIn(memory, {
         _tag: "Fails",
         kind,
-        at: where === "exited" ? 2 : where === "list" ? -1 : 1,
+        at: where === "exited" ? 3 : where === "list" ? -1 : 1,
         failure,
         kept: kept && kind === "append",
       });

@@ -521,7 +521,8 @@ class Model {
         ? real.answer.pid
         : Process.Pid.make("a-start-was-due");
 
-    if (real.kind !== "start" || real.answer._tag !== "started") throw new Error("missing child");
+    if (real.kind !== "start" || real.answer._tag !== "started" || real.answer.id === undefined)
+      throw new Error("missing child");
     const id = Process.Id.make(real.answer.id);
     this.launched += 1;
     this.table.set(call.name, { program: call.program, parent: call.caller, id, pid });

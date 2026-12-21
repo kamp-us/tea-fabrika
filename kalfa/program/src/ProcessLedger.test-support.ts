@@ -188,7 +188,7 @@ class Model {
       } else if (live !== undefined) {
         said = { kind: "start", answer: { _tag: "already_started", pid: live.pid, id: live.id! } };
       } else {
-        if (real.kind !== "start" || real.answer._tag !== "started")
+        if (real.kind !== "start" || real.answer._tag !== "started" || real.answer.id === undefined)
           throw new Error("expected a new process");
         const { pid, id } = real.answer;
         table.set(name, { program: call.program, parent: call.caller, pid });

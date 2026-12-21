@@ -311,7 +311,7 @@ it.effect.prop(
               );
               yield* append(`owed:${pid}`, { _tag: "owed", pid }, "owed");
 
-              if (answer._tag !== "started")
+              if (answer._tag !== "started" || answer.id === undefined)
                 return yield* Effect.die("a restart needs a ready child");
               return yield* append(
                 "started:p-new",
