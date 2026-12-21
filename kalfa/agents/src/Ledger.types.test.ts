@@ -46,7 +46,7 @@ it("type: H9 only the local adapter requires a transaction and no call leaks Led
     Effect.Effect<Session, Setup | AgentsRefused | UnknownHarness>
   >();
   expectTypeOf<ReturnType<History["reopen"]>>().toEqualTypeOf<
-    Effect.Effect<Session, Setup | UnknownTurn | CannotReopen | ServersDiffer>
+    Effect.Effect<Session, Setup | AgentsRefused | UnknownTurn | CannotReopen | ServersDiffer>
   >();
   expectTypeOf<ReturnType<History["session"]>>().toEqualTypeOf<
     Effect.Effect<Session, NoSession | AgentsUnavailable>

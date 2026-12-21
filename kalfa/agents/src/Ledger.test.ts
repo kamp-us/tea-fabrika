@@ -149,6 +149,61 @@ it.effect.prop(
           currentValue: "effort-" + n,
         };
         const offer = { configOptions: [model, effort] };
+        // No typed selection. The next load can change either offer or withdraw both.
+        const original = peer(n, [{ protocolVersion: 1 }, { sessionId: "remote-" + n, ...offer }]);
+        const seed = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const originalHistory = yield* service(book, original.row);
+            return yield* originalHistory.open(options(n));
+          }),
+        );
+        for (const [i, configOptions] of [
+          [
+            { ...model, currentValue: "new-" + n },
+            { ...effort, currentValue: "new-effort-" + n },
+          ],
+          [model],
+          [],
+        ].entries()) {
+          const loader = peer(n, [
+            { protocolVersion: 1, agentCapabilities: { loadSession: true } },
+            { configOptions },
+          ]);
+          const expected = {
+            ...seed,
+            model: { typed: null, resolved: configOptions[0]?.currentValue ?? null },
+            effort: { typed: null, resolved: configOptions[1]?.currentValue ?? null },
+          };
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              const resumed = yield* service(book, loader.row);
+              expect(yield* resumed.reopen(seed.id, options(n))).toStrictEqual(expected);
+              expect(yield* resumed.session(seed.id)).toStrictEqual(expected);
+            }),
+          );
+          const recovered = yield* service(book, refused);
+          expect(yield* recovered.session(seed.id)).toStrictEqual(expected);
+          const records = yield* read(book, seed.id);
+          expect(records.filter((e) => e.type === "opened")).toHaveLength(1);
+          expect(records.at(-1)).toMatchObject({
+            type: "reopened",
+            id: "reopened:" + (i + 1),
+            body: { model: expected.model.resolved, effort: expected.effort.resolved },
+          });
+        }
+        const rejecting = peer(n, [
+          { protocolVersion: 1, agentCapabilities: { loadSession: true } },
+          offer,
+        ]);
+        const denied = yield* service(
+          Ledger.of({ ...book, transaction: () => Effect.fail(new IdReused()) }),
+          rejecting.row,
+        );
+        expect(yield* Effect.flip(denied.reopen(seed.id, options(n)))).toMatchObject({
+          _tag: "AgentsRefused",
+          reason: { _tag: "IdReused" },
+        });
+        expect(rejecting.released).toStrictEqual([seed.folder]);
         const held = hold();
         const p = peer(n, [
           { protocolVersion: 1 },
@@ -209,7 +264,7 @@ it.effect.prop(
         expect(yield* h.session(opened.id)).toStrictEqual(
           items.reduce<Session>(applyUpdate, opened),
         );
-        expect(yield* Stream.runCollect(book.streams(""))).toHaveLength(2);
+        expect(yield* Stream.runCollect(book.streams(""))).toHaveLength(3);
       }),
     ),
 );
@@ -272,7 +327,7 @@ it.effect.prop(
           ]);
           expect(rows[0]?.body).toStrictEqual({
             _tag: "opened",
-            caller: identity.caller,
+            ...identity,
             session: Schema.encodeSync(Session)(session),
           });
           for (const entry of rows) {
@@ -371,6 +426,18 @@ it.effect.prop(
         let job = identity.job;
         const connected = yield* service(book, p.row, () => Effect.succeed({ ...identity, job }));
         const live = yield* connected.open(options(n));
+        job = different.job;
+        expect(yield* Effect.flip(connected.session(live.id))).toMatchObject({ _tag: "NoSession" });
+        expect(yield* Effect.flip(wrong.reopen(live.id, options(n)))).toMatchObject({
+          _tag: "NoSession",
+        });
+        expect(yield* Effect.flip(connected.close(live.id))).toMatchObject({ _tag: "NoSession" });
+        expect(yield* Effect.flip(connected.prompt(live.id, input))).toMatchObject({
+          _tag: "NoSession",
+        });
+        expect(yield* continued.session(live.id)).toStrictEqual(live);
+        expect(yield* read(book, live.id)).toHaveLength(1);
+        job = identity.job;
         yield* connected.prompt(live.id, input);
         job = different.job;
         expect(
@@ -468,6 +535,36 @@ it.effect.prop(
         ]);
         expect(row.prompts).toBe(1);
         expect(yield* read(book, opened.id)).toHaveLength(3);
+
+        // Distinct ids pass the claim-id check. Only comparing the head stops the second writer.
+        const holdFirst = hold();
+        const firstPeer = peer(n, [...handshake(n), holdFirst.receive]);
+        const firstHost = yield* service(book, firstPeer.row);
+        const idle = yield* firstHost.open(options(n));
+        const idleRows = yield* read(book, idle.id);
+        const otherPeer = peer(n, [
+          { protocolVersion: 1, agentCapabilities: { loadSession: true } },
+          {},
+          normal,
+        ]);
+        const stale = yield* service(
+          Ledger.of({ ...book, read: () => Stream.fromIterable(idleRows) }),
+          otherPeer.row,
+        );
+        yield* stale.reopen(idle.id, options(n));
+        const running = yield* Effect.forkChild(firstHost.prompt(idle.id, input), now);
+        const pending = yield* holdFirst.wire;
+        const second = yield* Effect.result(stale.prompt(idle.id, { id: after, text }));
+        expect(
+          [...firstPeer.calls, ...otherPeer.calls].filter((c) => c.method === "session/prompt"),
+        ).toHaveLength(1);
+        expect(second).toMatchObject({ _tag: "Failure", failure: { _tag: "UnknownTurn" } });
+        expect((yield* read(book, idle.id)).map((e) => e.type)).toStrictEqual([
+          "opened",
+          "claimed",
+        ]);
+        pending.respond(normal);
+        yield* Fiber.join(running);
 
         // A grant lost at commit blocks the wire even though the claim survived.
         const blockedPeer = peer(n, [...handshake(n), normal]);
@@ -656,14 +753,30 @@ it.effect.prop(
           },
         };
         const extra = Revision.make(5);
+        const resolution = {
+          ...end,
+          type: "reopened",
+          body: { _tag: "reopened", model: null, effort: null },
+        };
         const bad: Entry[][] = [
+          [opened, claim, changed, { ...resolution, id: EntryId.make("reopened:3") }],
+          [...rows, { ...resolution, id: EntryId.make("reopened:1"), revision: extra }],
+          [
+            ...rows,
+            {
+              ...resolution,
+              id: EntryId.make("reopened:4"),
+              revision: extra,
+              body: { ...resolution.body, model: n },
+            },
+          ],
           [{ ...opened, stream: "other" }, claim, changed, end],
           [
             {
               ...opened,
               body: {
                 _tag: "opened",
-                caller: identity.caller,
+                ...identity,
                 session: Schema.encodeSync(Session)({ ...session, id: missing }),
               },
             },
@@ -676,7 +789,7 @@ it.effect.prop(
               ...opened,
               body: {
                 _tag: "opened",
-                caller: identity.caller,
+                ...identity,
                 session: Schema.encodeSync(Session)({ ...session, last }),
               },
             },
@@ -858,7 +971,91 @@ it.effect.prop(
           },
         });
         const input = { id: TurnId.make("turn-" + n + id), text: "prompt-" + n + text };
+        const names = [
+          "typed-model",
+          "typed-effort",
+          "resolved-model",
+          "resolved-effort",
+          "new-model",
+          "new-effort",
+          "permission-tool",
+          "option",
+          "label",
+        ].map((key) => key + "-" + n);
+        const model = {
+          id: "config-model-" + n,
+          name: "model",
+          type: "select",
+          category: "model",
+          currentValue: "resolved-model-" + n,
+          options: [{ name: "model", value: "typed-model-" + n }],
+        };
+        const effort = {
+          ...model,
+          id: "config-effort-" + n,
+          name: "effort",
+          category: "thought_level",
+          currentValue: "resolved-effort-" + n,
+          options: [{ name: "effort", value: "typed-effort-" + n }],
+        };
+        const offer = { configOptions: [model, effort] };
+        const changedOffer = {
+          configOptions: [
+            { ...model, currentValue: "new-model-" + n },
+            { ...effort, currentValue: "new-effort-" + n },
+          ],
+        };
+        const first = peer(n, [
+          { protocolVersion: 1 },
+          { sessionId: "remote-" + n, ...offer },
+          offer,
+          offer,
+        ]);
+        const pause = hold();
+        const loaded = peer(n, [
+          { protocolVersion: 1, agentCapabilities: { loadSession: true } },
+          changedOffer,
+          changedOffer,
+          changedOffer,
+          pause.receive,
+        ]);
         const { session, errors, seen } = yield* Effect.gen(function* () {
+          const opening = yield* service(book, first.row);
+          const selected = yield* opening.open({
+            ...options(n),
+            model: "typed-model-" + n,
+            effort: "typed-effort-" + n,
+          });
+          yield* opening.close(selected.id);
+          const delegated = yield* service(book, loaded.row);
+          const confirmed = yield* delegated.reopen(selected.id, options(n));
+          expect(confirmed.model.resolved).toBe("new-model-" + n);
+          expect(confirmed.effort.resolved).toBe("new-effort-" + n);
+          expect(yield* delegated.session(selected.id)).toStrictEqual(confirmed);
+          names.push(selected.id, model.id, effort.id);
+          const task = yield* delegated.turn(selected.id, input).pipe(
+            Stream.tap((item) => {
+              if (!("toolCall" in item)) return Effect.void;
+              names.push(item.request);
+              return delegated.answer(selected.id, item.request, "allow");
+            }),
+            Stream.runDrain,
+            Effect.forkChild,
+          );
+          const wire = yield* pause.wire;
+          wire.request(n, {
+            toolCall: { toolCallId: "permission-tool-" + n },
+            options: [{ optionId: "option-" + n, name: "label-" + n, kind: "allow_once" }],
+          });
+          expect(yield* Queue.take(wire.responses)).toMatchObject({
+            result: { outcome: { optionId: "option-" + n } },
+          });
+          yield* delegated.cancel(selected.id, input.id);
+          expect(loaded.notifications.map((note) => note.method)).toStrictEqual(["session/cancel"]);
+          wire.respond({ stopReason: "cancelled" });
+          yield* Fiber.join(task);
+          yield* delegated.close(selected.id);
+          expect(loaded.released).toStrictEqual([selected.folder]);
           const session = yield* Effect.scoped(
             Effect.gen(function* () {
               const h = yield* service(book, p.row);
@@ -921,11 +1118,18 @@ it.effect.prop(
           session.folder,
           identity.job,
           identity.caller,
+          ...names,
+          input.id,
+          input.text,
+          "answer-" + n + text,
           ...["arg", "http", "env", "sse", "turn", "tool", "title", "answer", "prompt"].map(
             (k) => k + "-" + n,
           ),
-        ])
+        ]) {
           expect(rendered).not.toContain(marker);
+          for (const encoding of ["hex", "base64", "base64url"] as const)
+            expect(rendered).not.toContain(Buffer.from(marker).toString(encoding));
+        }
         yield* project.append("agents", EntryId.make("invalid"), {
           type: "session",
           body: { ...facts[0], unexpected: input.text },
