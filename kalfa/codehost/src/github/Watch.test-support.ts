@@ -35,7 +35,7 @@ class Interval extends Context.Service<Interval, Duration.Duration>()(
 ) {}
 
 /** What a watch subject's host holds, past `CodeHost`: the cells the fake answers from, its interval and the requests it was sent. */
-export type Watched = Pulls | ReviewChecks | Interval | Sent;
+type Watched = Pulls | ReviewChecks | Interval | Sent;
 
 const PULL_ROUTES: ReadonlySet<string> = new Set([OnePull.route, ManyPulls.route]);
 
@@ -105,7 +105,7 @@ const intervalOf = (seed: ReviewCheckSeed): Duration.Duration =>
   );
 
 /** Lets the host answer: the test clock moves one interval. */
-export const settle: Effect.Effect<void, never, Interval> = Interval.use(TestClock.adjust);
+const settle: Effect.Effect<void, never, Interval> = Interval.use(TestClock.adjust);
 
 export const subject: WatchSubject<Watched> = {
   host: (seed, settings) => hostEvery(intervalOf(seed))(seed, settings),

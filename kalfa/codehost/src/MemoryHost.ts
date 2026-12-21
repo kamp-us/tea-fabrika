@@ -60,7 +60,13 @@ import {
   readComments,
 } from "./internal/memoryComments.ts";
 import { changed, filed, readIssue, readIssues } from "./internal/memoryIssues.ts";
-import { type HeldHost, readSettings, traceSettings, watchRead } from "./internal/memoryRead.ts";
+import {
+  type HeldHost,
+  memoryChanges,
+  readSettings,
+  traceSettings,
+} from "./internal/memoryRead.ts";
+import { watched } from "./internal/watch.ts";
 import { type Ask as WriteAsk, writerOf } from "./internal/write.ts";
 import type * as Issue from "./Issue.ts";
 import type * as Read from "./Read.ts";
@@ -839,7 +845,7 @@ const readsFrom = (host: Effect.Effect<Host>): Read.Reads => {
 
 /** Watches a read on the test host. Each consumption starts with the current answer, then gives distinct changes until it closes or the read fails. */
 export const watch = <A>(read: Read.Read<A>): Stream.Stream<A, ReadError, MemoryHost> =>
-  watchRead(read, Effect.map(MemoryHost, open), readsFrom);
+  watched(read, memoryChanges(read, Effect.map(MemoryHost, open), readsFrom));
 
 const denied = ({ cause }: HostUnreadable): HostRefused =>
   new HostRefused({ reason: "denied", cause });
@@ -959,9 +965,15 @@ export const layer = (
         ).pipe(Effect.flatMap(Effect.fromResult)),
       );
 
+      const held = Effect.succeed({ cell, most: settings.most });
       return Context.make(
         CodeHost.CodeHost,
-        CodeHost.make(readsFrom(SubscriptionRef.get(cell)), settings),
+        CodeHost.make(
+          readsFrom(SubscriptionRef.get(cell)),
+          settings,
+          // Each write and control reaches a watcher at once.
+          CodeHost.Watching.Pushed((read) => memoryChanges(read, held, readsFrom)),
+        ),
       ).pipe(
         Context.add(CodeHost.CommitWriter, commits),
         Context.add(CodeHost.DeleteBranchWriter, deletions),

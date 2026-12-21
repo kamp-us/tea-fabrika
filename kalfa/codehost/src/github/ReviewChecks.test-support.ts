@@ -97,7 +97,7 @@ const commitKey = (repository: string, commit: string) => `${repository}@${commi
 type ReviewRow = Omit<ReturnType<typeof reviewRow>, "state"> & { readonly state: string };
 type ReadName = "reviews" | "checks";
 
-export interface Held {
+interface Held {
   readonly reviews: Map<string, ReadonlyArray<ReviewRow>>;
   readonly checks: Map<string, ReadonlyMap<string, Schema.Json>>;
   readonly failing: Map<ReadName, Errors.ReadError>;

@@ -58,6 +58,12 @@ A question to the host, as a value, whose answer has its own type: a change requ
 issues change requests close.
 _Avoid_: query, request, fetch
 
+**Watch**:
+A read kept open: the answer now, then each answer that differs from the last one given, until the caller stops or a
+read fails. The memory host gives each change; another host reads again after each interval, so a change that comes
+and goes between two reads is never given.
+_Avoid_: subscribe, subscription, listen, observe, poll (polling is how a host watches, not the word for it)
+
 **Source branch**:
 The branch whose commits a change request wants to bring in. It may sit in another repository than the target
 branch does. Its repository may be gone; the host still names the branch.
