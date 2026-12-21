@@ -16,6 +16,7 @@ import { HttpClient, type HttpClientRequest, HttpClientResponse } from "effect/h
 
 import * as GitHub from "./GitHub.ts";
 import type * as Check from "./internal/Check.ts";
+import * as device from "./internal/device.ts";
 import type { Operation } from "./internal/graphql.ts";
 import * as limit from "./internal/limit.ts";
 import * as wire from "./internal/wire.ts";
@@ -132,6 +133,41 @@ export interface GraphQLAnswer {
 }
 
 /**
+ * The fake's answer for the device flow's two requests.
+ *
+ * @category models
+ */
+export interface DeviceFlowAnswer {
+  readonly deviceFlow: (request: GitHub.DeviceFlowRequest) => GitHub.Reply;
+}
+
+/**
+ * A fake answer for the device flow: `f` is called once per request, the code request and each poll, and its `body` goes back as
+ * JSON with its `status`, 200 unless given.
+ *
+ * **When to use**
+ *
+ * Use to test a caller of `GitHub.Login.deviceFlow`, in the list `layer` takes: script GitHub's answers in its own JSON, such as
+ * `{ error: "authorization_pending" }` and then `{ access_token: "..." }`, and the flow's real reading runs.
+ *
+ * **Details**
+ *
+ * The flow waits between polls on the Clock, so a test on `TestClock` moves it. A 429 is a rate limit, waited out as `layer`'s
+ * other answers are.
+ *
+ * @category constructors
+ */
+export const answerDeviceFlow = (
+  f: (asked: GitHub.DeviceFlowRequest) => { readonly status?: number; readonly body: Schema.Json },
+): DeviceFlowAnswer => ({
+  deviceFlow: (request) => {
+    const { status, body } = f(request);
+
+    return { status: status ?? 200, headers: HEADERS, body: JSON.stringify(body) };
+  },
+});
+
+/**
  * A fake answer for a route: `f`'s value written as JSON text, with status 200 or the status given.
  *
  * **When to use**
@@ -231,7 +267,8 @@ export const refuse = (
  *
  * **Details**
  *
- * The answer is found in the list, in order, never by a record lookup. A request no answer covers dies, naming the route.
+ * The answer is found in the list, in order, never by a record lookup. A request no answer covers dies, naming the route; a
+ * device flow request with no `answerDeviceFlow` in the list dies naming the device flow.
  * A limited reply follows the live client's {@link GitHub.RateLimited} `wait` contract, including the best-effort fallback.
  * The fake asks again only if the delay fits the remaining `longestWait` budget (15 minutes by default, like
  * `github.longest-wait`; `"0 seconds"` fails at once). A test whose answer limits waits on `TestClock`, so it moves the
@@ -240,7 +277,7 @@ export const refuse = (
  * @category layers
  */
 export const layer = (
-  answers: ReadonlyArray<Answer | GraphQLAnswer>,
+  answers: ReadonlyArray<Answer | GraphQLAnswer | DeviceFlowAnswer>,
   options?: { readonly poll?: Duration.Input; readonly longestWait?: Duration.Input },
 ): Layer.Layer<GitHub.GitHub> => {
   const longest = Duration.fromInputUnsafe(options?.longestWait ?? LONGEST_WAIT);
@@ -277,6 +314,21 @@ export const layer = (
         : limit.sending(
             Effect.sync(() => found.reply(request)).pipe(
               Effect.flatMap((reply) => limit.pass(request.name, reply)),
+            ),
+            longest,
+          );
+    },
+    sendDeviceFlow: (request) => {
+      const found = answers.find((each): each is DeviceFlowAnswer => "deviceFlow" in each);
+      const operation = device.routeOf(request);
+
+      return found === undefined
+        ? Effect.die(
+            "no fake answer covers the device flow: declare one with GitHubTest.answerDeviceFlow",
+          )
+        : limit.sending(
+            Effect.sync(() => found.deviceFlow(request)).pipe(
+              Effect.flatMap((reply) => limit.pass(operation, reply)),
             ),
             longest,
           );
