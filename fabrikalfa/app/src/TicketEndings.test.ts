@@ -4,12 +4,11 @@ import * as file from "@kalfa/fabrika/tickets/file_ticket";
 import * as read from "@kalfa/fabrika/tickets/read_ticket";
 import * as meet from "@kalfa/fabrika/tickets/record_evidence";
 import * as reopen from "@kalfa/fabrika/tickets/reopen_criterion";
-import { RemoteLedger, Revision } from "@kalfa/ledger";
-import * as Memory from "@kalfa/ledger/memory";
 import { Program } from "@kalfa/program";
-import { JournalLedger } from "@kalfa/program/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
-import { Effect, Layer, Result, Schema, Stream } from "effect";
+import { Effect, Result, Schema, Stream } from "effect";
+
+import { runWithJournal } from "./Tracker.test-support.ts";
 
 const startFile = Result.getOrThrow(
   Program.bind({ declaration: file.declaration, implementation: file.implementation }),
@@ -17,31 +16,6 @@ const startFile = Result.getOrThrow(
 const startRead = Result.getOrThrow(
   Program.bind({ declaration: read.declaration, implementation: read.implementation }),
 );
-const step = Schema.decodeUnknownResult(
-  Schema.Struct({
-    record: Schema.Struct({
-      msg: Schema.Struct({
-        _tag: Schema.Literal("step_ok"),
-        value: Schema.Struct({ events: Schema.optionalKey(Schema.Array(Schema.JsonObject)) }),
-      }),
-    }),
-  }),
-);
-const runWithJournal = Effect.fnUntraced(function* <A, E, R>(
-  program: string,
-  run: Effect.Effect<A, E, R>,
-) {
-  const ledger = yield* RemoteLedger.pipe(Effect.provide(Memory.layer()));
-  const journal = JournalLedger.layer().pipe(Layer.provide(Layer.succeed(RemoteLedger, ledger)));
-  const outputs = yield* run.pipe(Effect.provide(journal));
-  const rows = yield* Stream.runCollect(ledger.read("journal/" + program, Revision.make(0)));
-  const events = rows.flatMap(({ body }) => {
-    const saved = step(body);
-    return Result.isSuccess(saved) ? (saved.success.record.msg.value.events ?? []) : [];
-  });
-  return { outputs, events };
-});
-
 it.effect.prop(
   "T2 an admitted wake publishes the exact public answer once",
   { id: Program.DeliveryId, text: Schema.String, brief: read.brief },

@@ -102,6 +102,7 @@ export const check = (
   challenge: Challenge,
 ): Result.Result<Sender, UnknownKey | SignInRefused> => {
   if (
+    !Schema.is(KeyId)(proof.key) ||
     !verifies(proof.signature, encoder.encode(text(project.id, challenge)), publicKey(proof.key))
   ) {
     return Result.fail(new SignInRefused({}));
