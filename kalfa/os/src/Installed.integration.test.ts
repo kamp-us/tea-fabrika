@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { expect, it } from "@effect/vitest";
 import { buildProgram } from "@kalfa/os/build";
 import { Effect, Result } from "effect";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import { externalInputs, matches } from "./build-external.ts";
 import { snapshot } from "./build-snapshot.ts";
@@ -195,4 +196,48 @@ it.effect("scenario: a dependency can load its own nearer copy of Program", () =
     yield* write("node_modules/kernel/src/" + program, "export const x=2;");
     expect(matches(file(), proof)).toBe(false);
   }).pipe(Effect.provide(services), Effect.scoped),
+);
+
+it.effect(
+  "scenario: restoring a directory keeps its child timestamps but changes the loaded code",
+  () =>
+    Effect.gen(function* () {
+      const { file, write } = yield* checkout("renamed");
+      yield* write("package.json", packageJson("host", "1", { dependencies: { dep: "1" } }));
+      yield* write(
+        "node_modules/dep/package.json",
+        packageJson("dep", "1", { exports: "./src/index.js" }),
+      );
+      yield* write("node_modules/dep/src/index.js", "export const version=1;");
+      yield* write("replacement/index.js", "export const version=2;");
+      yield* write(
+        "probe.cjs",
+        `
+      const { matches, externalInputs } = require(process.argv[2]);
+      const { linkSync, renameSync } = require("node:fs");
+      const assert = require("node:assert/strict");
+      const path = "node_modules/dep/src";
+      const proof = externalInputs(__dirname, [__dirname + "/" + path + "/index.js"]);
+      const valid = () => matches(__dirname, proof, __filename, "loaded");
+      assert.equal(valid(), true);
+      linkSync(path + "/index.js", "another-worktree.js");
+      assert.equal(valid(), true);
+      renameSync(path, "original");
+      renameSync("replacement", path);
+      assert.equal(require("dep").version, 2);
+      renameSync(path, "replacement");
+      renameSync("original", path);
+      assert.equal(require("dep").version, 2);
+      assert.equal(valid(), false);
+    `,
+      );
+      const child = yield* (yield* ChildProcessSpawner.ChildProcessSpawner).spawn(
+        ChildProcess.make(
+          process.execPath,
+          [file("probe.cjs"), join(import.meta.dirname, "build-external.ts")],
+          { cwd: file() },
+        ),
+      );
+      expect(yield* child.exitCode).toBe(0);
+    }).pipe(Effect.provide(services), Effect.scoped),
 );
