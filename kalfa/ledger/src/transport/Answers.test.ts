@@ -388,7 +388,7 @@ it.effect.prop(
 );
 
 it.effect.prop(
-  "F5 a read gives only the matching entries before the first line for another stream, then fails BadRow; a later append on the connection still answers",
+  "F15 a read gives only the matching entries before the first line for another stream, then fails BadRow; a later append on the connection still answers",
   { texture: answerTexture },
   ({ texture }) =>
     Effect.scoped(
