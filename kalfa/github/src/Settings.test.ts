@@ -230,7 +230,8 @@ const drawn2 = Arbitrary.all({
 });
 
 // S2. Plant: declare `apiUrl` with a plain `Schema.String` (the `http:` file starts); let the file win over the environment; drop the default;
-// leave `longestWait` out of `all` (the defaults hold no longest wait).
+// leave `longestWait` out of `all` (the defaults hold no longest wait); (ticket 1958) leave `webUrl` out of `all` (the defaults
+// hold no web address).
 describe("S2, the start", () => {
   it.effect.prop(
     "a group of the settings starts with their defaults; a value in the repo file is read, the environment variable wins over it, and a file value the check refuses stops the start naming that file and line",
@@ -247,6 +248,7 @@ describe("S2, the start", () => {
 
         if (Exit.isSuccess(defaults)) {
           expect(defaults.value.apiUrl).toBe("https://api.github.com");
+          expect(defaults.value.webUrl).toBe("https://github.com");
           expect(defaults.value.pollInterval).toBe("30 seconds");
           expect(defaults.value.redirects).toBe(20);
           expect(defaults.value.longestWait).toBe("15 minutes");
@@ -682,6 +684,61 @@ it.effect.prop(
       }
     }),
   { arbitrary: { seed: SEED, runs: 20 } },
+);
+
+// ---- W1 (ticket 1958): web-url, where GitHub's web pages answer, for the device flow
+
+// W1, S1's web-url half. Plant: `Schema.URLFromString` as the check (a user, a query and the odd spellings are taken); allow
+// `http:` (m's http case is taken); put the text into the message (the marker shows); leave the description out; default to
+// another text; leave the JSON Schema form out (the editor takes a bad address).
+it.effect.prop(
+  "W1 property: web-url is github.web-url, defaults to https://github.com, has a description, takes exactly the texts api-url takes over the good, more, bad and odd addresses and over api-url's own drawn texts, refuses with a message that holds no part of the text, and has a JSON Schema form the editor reads back exactly",
+  { drawn: drawnAddress },
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      const { webUrl } = GitHubSettings;
+      const holdsWebAddress = Schema.is(webUrl.schema);
+      const marker = `qz9${drawn.marker.replace(/[^A-Za-z0-9]/gu, "")}`;
+      const host = drawn.address.host;
+      const texts = [
+        ...goodAddresses(host, drawn.address.port),
+        ...moreAddresses(host, drawn.ip),
+        ...badAddresses(host, drawn.marker),
+        ...oddAddresses(host, drawn.marker),
+        { name: "the web default", value: "https://github.com" },
+      ];
+      const sampled = yield* Arbitrary.sampleEffect(Arbitrary.schema(GitHubSettings.ApiUrl), {
+        count: 20,
+        seed: SEED,
+        size: 100,
+      });
+
+      expect(webUrl.name).toBe("github.web-url");
+      expect(Option.getOrUndefined(webUrl.default)).toBe("https://github.com");
+      expect(webUrl.description?.length ?? 0, "a description").toBeGreaterThan(0);
+
+      for (const each of [...texts, ...sampled.map((value) => ({ name: "drawn", value }))]) {
+        const label = `${each.name}: ${JSON.stringify(each.value)}`;
+        const exit = yield* decode(webUrl.schema, each.value);
+
+        expect(Exit.isSuccess(exit), label).toBe(holdsAddress(each.value));
+        expect(
+          showsAny([refusal(exit)], [marker, each.value]),
+          `${label}: the message holds no part of the text`,
+        ).toEqual([]);
+      }
+
+      const group = SettingGroup.make("demo", ...GitHubSettings.all);
+      const editor = editorFor(SettingGroup.jsonSchema(group, "repo"));
+
+      for (const each of texts) {
+        expect(
+          editorAccepts(editor, { github: { "web-url": each.value } }),
+          `the editor: ${each.name}: ${JSON.stringify(each.value)}`,
+        ).toBe(holdsWebAddress(each.value));
+      }
+    }),
+  { arbitrary: { seed: SEED, runs: 100 } },
 );
 
 // R11 (ticket 1947). Plants: leave remembered-answers out of `all` (every row reads undefined); drop the check, `Schema.Number`

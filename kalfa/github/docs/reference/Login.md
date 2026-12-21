@@ -1,6 +1,6 @@
 # `Login`
 
-What the live Layer sends requests as. `Login` is a namespace of `@kalfa/github`: `GitHub.Login.Token` and so on.
+What the live Layer sends requests as, and the device flow that links a person's GitHub account. `Login` is a namespace of `@kalfa/github`: `GitHub.Login.Token` and so on.
 
 ```ts
 type Login = Token | Injected | App | Installation;
@@ -82,3 +82,45 @@ description gives it (`app-permissions` in `@octokit/openapi-types`). Most take 
 
 How the App and installation logins sign, keep and renew their tokens is in
 [the live Layer's reference](./live.md#app-and-installation-logins).
+
+## `Login.deviceFlow`
+
+```ts
+deviceFlow({ clientId, scope? }): Stream<ShowCode | LoggedIn, GitHubError | RateLimited | DeviceFlowEnded, GitHub>
+```
+
+GitHub's device flow ([RFC 8628](https://www.rfc-editor.org/rfc/rfc8628)) for your App's client id. The stream gives
+`ShowCode` once, then `LoggedIn` once, and ends.
+
+1. It sends `POST /login/device/code` to `github.web-url`, with `scope` only when given, and gives `ShowCode`. No poll
+   goes before you pull the next item.
+2. It waits GitHub's `interval` (5 seconds when GitHub names none), then sends `POST /login/oauth/access_token`.
+3. `authorization_pending`: wait and ask again. `slow_down`: the interval becomes the larger of itself plus 5 seconds and
+   the interval GitHub's answer names, for every later poll.
+4. A token: it gives `LoggedIn` and ends.
+
+| How it ends                                           | Failure                                                                                 |
+| ----------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| The code ran out, or GitHub says `expired_token`      | `DeviceFlowEnded { reason: "Expired" }`, at the expiry. No request goes at or after it. |
+| GitHub says `access_denied`                           | `DeviceFlowEnded { reason: "Denied" }`                                                  |
+| Any other OAuth code, such as `device_flow_disabled`  | `GitHubError` with a `ClientError`: `errors` is the code, `status` GitHub's (often 200) |
+| A 4xx, a 5xx, no answer, an answer that does not read | `GitHubError`, as `call` gives it, named by the route text                              |
+| A rate limit past `github.longest-wait`               | `RateLimited`                                                                           |
+
+GitHub's OAuth answers read the same with a 200, as GitHub sends them, and with a 400, as the RFC does. A rate limit on a
+poll is waited out only when the poll would go again before the code's expiry; when it would go at or after it, the flow
+waits for the expiry and ends `Expired`. Nothing is sent again after a connection fails. The stream runs in the span `github.deviceFlow`, with `kalfa.github.polls`,
+`kalfa.github.slow_downs`, and `kalfa.github.ended` (`expired` or `denied`) when it ended that way. Each request is a
+child `github.call`. No code, token, client id, scope or address goes on a span or into an error. See
+[How to link a person's GitHub account](../how-to/link-a-user-with-the-device-flow.md).
+
+| Value             | Fields                                                                             |
+| ----------------- | ---------------------------------------------------------------------------------- |
+| `ShowCode`        | `userCode`, `address` (GitHub's https `verification_uri`), `expiresAt`             |
+| `LoggedIn`        | `tokens`: a `UserTokens`                                                           |
+| `Lasting`         | `accessToken`, a `Redacted`                                                        |
+| `Expiring`        | `accessToken`, `expiresAt`, `refreshToken` (always there), `refreshTokenExpiresAt` |
+| `UserTokens`      | `Lasting` or `Expiring`, matched with `UserTokens.match`                           |
+| `DeviceFlowEnded` | `reason`: `Expired` or `Denied`. No message and no cause.                          |
+
+Each expiry is the Clock when GitHub's answer came, plus its `expires_in`.

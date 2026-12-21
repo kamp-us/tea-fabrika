@@ -164,6 +164,44 @@ yield *
   authorize of an account and its token, or `deny`, `expire`, `unreachable`, `rateLimited`. `@kalfa/identity/test` gives
   `accounts(name, subject, options)`, the laws every adapter passes, beside `suite`.
 
+## Link an outside account
+
+`link` is the flow that links the device's human to their account on a site. It needs three ports and builds none: `Accounts` (the
+site), `Membership` (the project) and `Device` (the device's key of kind `human`, and signing with it). It gives `show` (the site's
+code and address, passed on as the site gave them), then `linked` (the account and the revision it was kept at).
+
+1. It reads the project and asks `project.checkLink(key, site)`, a pure read: the key is known, in, of kind `human`, and its human has
+   no link here on this site. A refusal ends the run there, so the person is never sent to the site only to be refused after.
+2. It runs `Accounts.authorize` and passes the `show` on.
+3. On `authorized`, it signs the `linked` with the device's key and submits it with no sender. The project decides: a second link of
+   the account is `AccountKnown`, and a key revoked meanwhile is `KeyOut`.
+
+Nothing is retried, and no limit lives here: the code's expiry is the site's. An interrupt stops the site's wait, and nothing is signed.
+One `identity.link` span per run holds the site, the answer and, when linked, the account's number and the revision. It fails with
+`NotAuthorized`, `AccountsUnavailable`, `ChangeRefused`, `IdentityUnavailable` or `DeviceUnavailable`, the device could not sign.
+`@kalfa/identity/test` gives `linkLaws(name, subject, options)`, the flow's laws over an adapter, with the subject `accounts` takes.
+
+### The command
+
+`@kalfa/identity/cli` gives `command({ sites })`, the `identity` command with one verb, `identity link <site>`, and `codes`, the
+codes it reports. `sites` maps each site's name to the layer of its `Accounts` adapter. It needs `Membership`, `Device` and
+`Diagnostics` and nothing else, so it writes no file. It prints three lines:
+
+```text
+To link your github account, open https://github.com/login/device and enter the code ABCD-1234.
+Waiting for you to say yes on github.
+Linked github account 583231 to you.
+```
+
+Each failure is one error report: `identity/unknown-site`, `identity/not-authorized`, `identity/site-unavailable`,
+`identity/link-refused`, `identity/device-unavailable` or `identity/unavailable`. A Ctrl-C is no failure and reports nothing.
+
+**Not in the `kalfa` command yet.** The command needs live layers that do not exist: a `Device` over the device's human key in
+Secrets (tickets 2124 and 2838), a `Membership` that reaches the running app (decision 1853), and a site's adapter, such as GitHub's
+(ticket 2121). Each plugs in as one more layer, and `Subcommand.make(command({ sites }), { layer, diagnostics: codes })` with
+`"kalfa": { "cli": "./cli" }` puts it in the bin. Once wired, it takes `--direct` as one more `Membership` layer over a remote Ledger
+(decision 1885).
+
 ## Invites
 
 An invite is a one-time key pair. The project knows its public key as the invite's id; the link the app makes holds its private half,

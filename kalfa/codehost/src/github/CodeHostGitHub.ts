@@ -406,7 +406,11 @@ const hosting = (
         });
         const ask: Ask = (effect) => Effect.provideService(effect, GitHub.GitHub, github);
 
-        return Context.make(CodeHost.CodeHost, CodeHost.make(reads(ask, guard), settings)).pipe(
+        return Context.make(
+          CodeHost.CodeHost,
+          // A watch asks again after each `GitHub.poll`; each read passes the grant's check.
+          CodeHost.make(reads(ask, guard), settings, CodeHost.Watching.Polled(github.poll)),
+        ).pipe(
           Context.add(
             CodeHost.CommitWriter,
             writerOf("commit", (asked) =>

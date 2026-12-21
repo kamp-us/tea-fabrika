@@ -55,6 +55,9 @@ const live = GitHubLive.layer({
 - **A request that got no answer** fails as `Unavailable`, whose cause is what `fetch` raised and never the HTTP
   client's error, which holds the request's headers.
 - **Rate limits** are waited out within `github.longest-wait`, as [`RateLimited`](./errors.md#ratelimited) says.
+- **The device flow's two requests** go to `github.web-url` plus `/login/device/code` or `/login/oauth/access_token`,
+  as a `POST` with `accept: application/json`, `User-Agent` and a JSON body. They never carry the login's token or the
+  API version, follow no redirect (a 3xx is an `Undecodable` answer), and wait out a rate limit as any call does.
 
 ## Remembered answers
 

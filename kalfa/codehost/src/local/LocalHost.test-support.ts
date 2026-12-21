@@ -314,8 +314,14 @@ export type Host =
   | Local.PatchSets
   | Local.Reviews;
 
+/** The settings a local host takes: the core's, and how long a watch waits, one second unless given. */
+export const localSettings = (
+  settings: Settings.Values,
+  pollInterval = "1 second",
+): Local.Options["settings"] => ({ ...settings, pollInterval });
+
 /** A local host over the world in context: build it again over the same world to reopen it. */
-export const host = (settings: Settings.Values): Layer.Layer<Host, never, World> =>
+export const host = (settings: Local.Options["settings"]): Layer.Layer<Host, never, World> =>
   Layer.unwrap(
     World.use((held) =>
       Effect.succeed(
@@ -332,8 +338,10 @@ export const host = (settings: Settings.Values): Layer.Layer<Host, never, World>
   ).pipe(Layer.orDie);
 
 /** A host and its world, for a law that never reopens. */
-export const hostAndWorld = (seed: Seed, settings: Settings.Values): Layer.Layer<Host | World> =>
-  host(settings).pipe(Layer.provideMerge(world(seed)));
+export const hostAndWorld = (
+  seed: Seed,
+  settings: Local.Options["settings"],
+): Layer.Layer<Host | World> => host(settings).pipe(Layer.provideMerge(world(seed)));
 
 // ---------------------------------------------------------------------------------------------------------
 // Reading the files as a test does

@@ -571,7 +571,7 @@ const grantTypes = (
   expectTypeOf(given).toEqualTypeOf<Effect.Effect<AccessGrant.AccessGrant, Errors.GrantError>>();
 
   // The grant is its own service: neither the reading one nor a writing one can ask for it.
-  expectTypeOf<keyof CodeHost.CodeHost["Service"]>().toEqualTypeOf<"get">();
+  expectTypeOf<keyof CodeHost.CodeHost["Service"]>().toEqualTypeOf<"get" | "watch">();
   expectTypeOf<keyof CodeHost.CommitWriter["Service"]>().toEqualTypeOf<"write">();
   expectTypeOf<keyof CodeHost.CommentWriter["Service"]>().toEqualTypeOf<"write">();
   expectTypeOf<keyof AccessGrant.AccessGrants["Service"]>().toEqualTypeOf<"gives" | "grant">();
