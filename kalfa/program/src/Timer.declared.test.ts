@@ -184,7 +184,7 @@ const whenAt = (drawn: Drawn, now: number): When =>
 
 // DT1. Plant: leave `Process.Timeout` out of `input` in `partsFrom`, and the fired timer dies: every line is red.
 it.effect.prop(
-  "DT1 property: a declared program with a `timeout` handler starts a timer from `init` and from an input handler; each fires once into `timeout`, with its ref, its point as `at` and the delivery id `timer:<ref>`; one that fell due while the process was down fires once, as a first step of the next life on the same memory journal, before its first new message",
+  "DT1 property: a declared program with a `timeout` handler starts a timer from `init` and from an input handler; each fires once into `timeout`, with its ref, its point as `at` and the delivery id `timer:<ref>`; one that fell due while the process was down fires once, as a first step of the next life on the same memory journal, before its first new message; a declared program with no inputs and only a `timeout` handler fires its init's timer once too",
   {
     first: whens,
     second: whens,
@@ -255,6 +255,46 @@ it.effect.prop(
         points.map(([label, point]) => [label, point, `timer:${lab.refs.get(label)}`]).toSorted(),
       );
       expect(lab.log.filter((entry) => entry === "set").length, "the step ran once").toBe(1);
+
+      // (no inputs at all: the timer is the program's only step)
+      const lone: Array<{ readonly ref: Ref; readonly at: number }> = [];
+      const loneDeclaration = Program.make("lone-alarm", {
+        args: { first: When },
+        inputs: {},
+        events: {},
+        outputs: {},
+        startup: { actions: [] },
+        needs: [],
+      });
+      const loneBound = Program.bind({
+        declaration: loneDeclaration,
+        implementation: Program.implement(loneDeclaration, {
+          init: ({ args }) => Effect.asVoid(Process.startTimer(whenOf(args.first))),
+          inputs: {},
+          timeout: (timeout) =>
+            Effect.sync(() => {
+              lone.push({ ref: timeout.ref, at: DateTime.toEpochMillis(timeout.at) });
+            }),
+        }),
+      });
+      if (Result.isFailure(loneBound)) throw loneBound.failure;
+      const loneStart = yield* now;
+      const loneWhen = whenAt(first, loneStart);
+      const loneFiber = yield* Stream.never.pipe(
+        loneBound.success({ first: loneWhen }),
+        Stream.runDrain,
+        Effect.provide(Journal.layerMemory),
+        Effect.forkScoped,
+      );
+      yield* adjust(pointOf(loneWhen, loneStart) - loneStart);
+      yield* until(() => lone.length > 0, "the lone program's init timer fired");
+      yield* adjust(DAY);
+      yield* Effect.yieldNow;
+      expect(loneFiber.pollUnsafe(), "the lone program still runs").toBeUndefined();
+      expect(
+        lone.map((fired) => fired.at),
+        "the lone program's timer fired once, at its point",
+      ).toEqual([pointOf(loneWhen, loneStart)]);
     }).pipe(Effect.scoped),
   check(60),
 );
