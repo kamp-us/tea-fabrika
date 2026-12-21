@@ -4,6 +4,7 @@ import { Effect, Option, Result, Schema } from "effect";
 
 import type { Check } from "../ledger.ts";
 import { NoSession, Session } from "../values.ts";
+import { inputs, handlers, last, Turns, operation } from "./turn.ts";
 
 /** Only public choices may cross the program boundary. */
 export const Request = Schema.Struct({
@@ -31,13 +32,16 @@ export class SummonRefused extends Schema.TaggedError<SummonRefused>()("SummonRe
 
 const declaration = Program.make("agent", {
   args: Args.fields,
-  inputs: {},
+  inputs,
   events: {},
-  outputs: {},
+  outputs: { last: last.schema },
   startup: { actions: [] },
-  needs: [],
+  needs: [{ service: Turns, contract: operation }],
 });
-const implementation = Program.implement(declaration, { inputs: {} });
+const implementation = Program.implement(declaration, {
+  inputs: handlers,
+  outputs: () => Effect.map(last, (last) => ({ last })),
+});
 const bound = Result.getOrThrow(Program.bind({ declaration, implementation }));
 
 /** Make once and install the same supervised child for every summon. */
