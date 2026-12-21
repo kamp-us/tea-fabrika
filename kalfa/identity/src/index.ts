@@ -58,6 +58,13 @@ export {
    */
   AccountsUnavailable,
   /**
+   * The site said no to our app itself: device flow is off there (`switchedOff`), it does not know our client id (`unknownApp`), or it answered in a way
+   * this kalfa does not read (`unexpected`). Only whoever runs the app can fix it.
+   *
+   * @category refusals
+   */
+  AppRefused,
+  /**
    * A change a project does not take, and why.
    *
    * @category refusals

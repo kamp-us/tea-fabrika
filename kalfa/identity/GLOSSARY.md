@@ -250,6 +250,10 @@ _Avoid_: log in, sign in (Identity's own), connect, OAuth
 The port the core declares, which runs an authorize on one site and answers the account, and never a token.
 _Avoid_: login service, OAuth client, connector
 
+**App refused**:
+The site saying no to our app itself, not to the person: device flow is off in the app's settings there (`switchedOff`), it does not know our app's client id (`unknownApp`), or it answered in a way we do not read (`unexpected`). Only whoever runs the app can end it; running the link again does not. In code, `AppRefused`.
+_Avoid_: misconfigured, crash, OAuth error, invalid client, not authorized (the person's no)
+
 **Passkey proof**:
 Proof that a human was there and approved one message, given with a passkey. An app asks for it only on the acts
 its own rules name.
