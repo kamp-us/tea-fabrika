@@ -1,15 +1,15 @@
 import { expect } from "@effect/vitest";
 import { ProjectId } from "@kalfa/identity";
 import { RoomId } from "@kalfa/kernel";
-import { EntryId, Ledger } from "@kalfa/ledger";
+import { EntryId, Ledger, RemoteLedger } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
-import { ProcessLedger } from "@kalfa/program/ledger";
-import { Context, Effect, Result, Schema } from "effect";
+import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
+import { Context, Effect, Layer, Result, Schema } from "effect";
 
 import { commands } from "./Fabsh.test-support.ts";
-import { registerTarget } from "./MentionAccess.ts";
+import { registerTarget, type MentionTarget } from "./MentionAccess.ts";
 import { recovery } from "./Mentions.ts";
-import { delivery } from "./node.test-support.ts";
+import { delivery, started } from "./node.test-support.ts";
 import { version } from "./Pack.test-support.ts";
 import { memoryContent } from "./PostContent.ts";
 import { transaction } from "./PostLedger.ts";
@@ -54,11 +54,20 @@ export const setup = Effect.fnUntraced(function* (draw: Parameters<typeof lab>[0
   const computer = { project: f.project, place: f.computer };
   const release = version(draw.word);
   const content = memoryContent();
+  const mentionTargets: MentionTarget[] = [];
   const rooms = roomHost(
-    { computer, programs, versions: new Map(programs.map((p) => [p, release])) },
+    { computer, programs, mentionTargets, versions: new Map(programs.map((p) => [p, release])) },
     f.runner,
     f.root,
     Context.make(Ledger, f.ledger),
+  );
+  const registry = yield* Effect.cached(
+    rooms
+      .recover(f.p.sendFrom, f.p.scripts)
+      .pipe(
+        Effect.provide(Layer.merge(JournalLedger.layer(), SupervisorLedger.layer)),
+        Effect.provideService(RemoteLedger, f.runner),
+      ),
   );
   const owner = { _tag: "project", project: f.project, root: f.root } as const;
   const targets = new Map<
@@ -76,15 +85,36 @@ export const setup = Effect.fnUntraced(function* (draw: Parameters<typeof lab>[0
     room = "public",
     registration = good.registration,
     flow = false,
+    scope?: MentionTarget["scope"],
   ) {
     const name = Process.Name.make(alias);
-    const pid = Process.Pid.make(crypto.randomUUID());
+    const launch = Effect.gen(function* () {
+      mentionTargets.push({ name, room, program: good.program, scope: scope! });
+      return started(
+        yield* (yield* registry).start(
+          {
+            name,
+            room,
+            program: good.program,
+            version: release,
+            ...(flow ? { role: "flow" as const } : {}),
+          },
+          {
+            root: f.root,
+            caller: { name: "root", pid: Process.Pid.make(crypto.randomUUID()) },
+            id: crypto.randomUUID(),
+          },
+        ),
+      );
+    });
+    const claim = scope ? yield* launch : undefined;
+    const pid = claim?.pid ?? Process.Pid.make(crypto.randomUUID());
     const emit = (body: Schema.Json & { readonly _tag: string }) =>
       f.runner.append(ProcessLedger.streamOf(name), EntryId.make(crypto.randomUUID()), {
         type: body._tag,
         body,
       });
-    const registrationId = id();
+    const registrationId = claim?.id ?? id();
     const life = {
       id: registrationId,
       process: name,
@@ -92,16 +122,18 @@ export const setup = Effect.fnUntraced(function* (draw: Parameters<typeof lab>[0
       program: registration,
       journal: name + "#" + registrationId,
     };
-    yield* emit({
-      ...life,
-      _tag: "starting",
-      version: release,
-      request: JSON.stringify(["app", life.id]),
-      room,
-      shutdown: 5,
-      ...(flow ? { role: "flow" } : {}),
-    });
-    yield* emit({ ...life, _tag: "started", pid });
+    if (!claim) {
+      yield* emit({
+        ...life,
+        _tag: "starting",
+        version: release,
+        request: JSON.stringify(["app", life.id]),
+        room,
+        shutdown: 5,
+        ...(flow ? { role: "flow" } : {}),
+      });
+      yield* emit({ ...life, _tag: "started", pid });
+    }
     const to = { name, id: life.id, computer: f.computer, room };
     const binding = { to, registration, version: release, declaration: good.declaration };
     targets.set(alias, binding);

@@ -184,15 +184,21 @@ it.effect.prop(
   (draw) =>
     Effect.gen(function* () {
       const f = yield* setup(draw);
-      const own = yield* f.start("mine", "public", f.good.registration, true);
-      const foreign = yield* f.start("other");
       const scope = { _tag: "personal", human: f.member, requires: [] } as const;
+      const own = yield* f.start("mine", "public", f.good.registration, true, scope);
+      const agent = yield* f.summon;
+      yield* f.start("agent", "public", f.good.registration, false, {
+        _tag: "agent",
+        agent,
+        room: "public",
+        requires: [],
+      });
+      const foreign = yield* f.start("other");
+      const ordinary = yield* f.start("ordinary", "public", f.good.registration, true);
+      expect((yield* Effect.result(ordinary.register(scope)))._tag).toBe("Failure");
       yield* Effect.flip(foreign.register(scope));
       yield* Effect.flip(own.register({ ...scope, human: f.owner }));
-      yield* own.register(scope);
-      const agent = yield* f.summon;
-      const robot = yield* f.start("agent");
-      yield* robot.register({ _tag: "agent", agent, room: "public", requires: [] });
+      expect(yield* read(f.ledger, "os/post-targets")).toHaveLength(2);
       const reader = yield* f.session([f.host]);
       const pretend = { ...foreign.binding, addressee: f.member };
       f.targets.set("lookalike", pretend);
@@ -203,7 +209,7 @@ it.effect.prop(
         { to: { ...own.to, computer: Process.Place.make("else") } },
       ]) {
         f.targets.set("wrong", { ...own.binding, ...patch });
-        yield* reader.post("@lookalike @agent @wrong @absent");
+        yield* reader.post("@lookalike @agent @wrong @absent @ordinary");
         expect((yield* f.view()).at(-1)).not.toHaveProperty("mentioned");
       }
       yield* own.down;
@@ -289,8 +295,7 @@ for (const room of resources)
             yield* f.grant(room, via, via === "user" ? f.them : role);
         }
         yield* f.add("source", "child", "child");
-        const receiver = yield* f.start("bot", "target");
-        yield* receiver.register(scope);
+        const receiver = yield* f.start("bot", "target", f.good.registration, false, scope);
         const author = yield* f.session([f.host, f.guest, agent]);
         const post = () =>
           Effect.map(author.post("@bot" + draw.text, "/public/source/child"), (p) => p.request);
@@ -536,3 +541,223 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   depth,
 );
+
+it.effect.prop(
+  "M7 each occurrence has exactly the inbox history its answer requires",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw);
+      const actor = yield* f.start("receiver");
+      const { request } = yield* f.post("@receiver" + draw.text);
+      expect(yield* f.settle(request)).toMatchObject([received]);
+      const [saved] = yield* read(f.ledger, actor.inbox);
+      const body = Schema.decodeUnknownSync(Schema.JsonObject)(saved!.body);
+      const rejectMail = Effect.fnUntraced(function* (post: typeof request, ledger = f.ledger) {
+        expect((yield* Effect.result(f.settle(post, ledger)))._tag).toBe("Failure");
+        const reader = yield* f.session([f.guest], ledger);
+        expect((yield* Effect.result(reader.view()))._tag).toBe("Failure");
+      });
+      for (const replacement of [[], [{ ...saved!, body: { ...body, message: {} } }]]) {
+        const bad = wrap(f.ledger, (tx) => ({
+          ...tx,
+          read: (s, r, o) =>
+            s === actor.inbox ? { ...tx.read(s, r, o), entries: replacement } : tx.read(s, r, o),
+        }));
+        yield* rejectMail(request, bad);
+      }
+
+      const removed = yield* f.post("@receiver");
+      yield* removed.remove;
+      expect(yield* f.settle(removed.request)).toEqual([refused("removed")]);
+      const pending = yield* f.post("@receiver");
+      for (const post of [pending.request, removed.request, request]) {
+        const extra = {
+          ...saved!,
+          id: EntryId.make(crypto.randomUUID()),
+          revision: Revision.make(saved!.revision + 1),
+          position: Position.make(saved!.position + 1),
+          body: { ...body, send: post.mentions[0]!.send },
+        };
+        const damaged = wrap(f.ledger, (tx) => ({
+          ...tx,
+          head: (s) =>
+            s === actor.inbox
+              ? { ...tx.head(s), revision: extra.revision, position: extra.position }
+              : tx.head(s),
+          get: (s, k) => (s === actor.inbox && k === extra.id ? Option.some(extra) : tx.get(s, k)),
+          read: (s, r, o) => {
+            const page = tx.read(s, r, o);
+            return s === actor.inbox ? { ...page, entries: [...page.entries, extra] } : page;
+          },
+        }));
+        yield* rejectMail(post, damaged);
+      }
+      expect(yield* read(f.ledger, actor.inbox)).toHaveLength(1);
+      expect(yield* read(f.ledger, "os/post-mentions")).toHaveLength(2);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "M7 saved refusals depend on evidence at the decision, even after later deletion",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw);
+      yield* f.start("receiver");
+      yield* f.start("wrong", "public", f.wrong.registration);
+      const denied = yield* f.post("@receiver @absent" + draw.text);
+      const earlier = yield* f.post("@receiver @wrong @absent");
+      const removed = yield* f.post("@receiver");
+      const revoked = yield* f.post("@receiver");
+      yield* removed.remove;
+      yield* revoked.remove;
+      expect(yield* f.settle(removed.request)).toEqual([refused("removed")]);
+      yield* f.add("public", f.room, f.room, "own");
+      yield* f.setup(f.room);
+      yield* f.start("private", f.room);
+      const limited = yield* f.post("@private");
+      expect(yield* f.settle(limited.request)).toEqual([refused("denied")]);
+      expect(yield* f.settle(earlier.request)).toMatchObject([
+        received,
+        refused("invalid"),
+        refused("NoProcess"),
+      ]);
+      const neighbor = yield* f.neighbor;
+      const other = yield* f.session([neighbor]);
+      yield* f.revoke;
+      expect(yield* f.settle(revoked.request)).toEqual([refused("removed")]);
+      expect(yield* f.settle(denied.request)).toEqual([refused("denied"), refused("NoProcess")]);
+      const stream = "os/post-mentions";
+      const entries = yield* read(f.ledger, stream);
+      for (const later of [false, true]) {
+        if (later)
+          for (const { request } of [earlier, limited, denied])
+            yield* other.run(other.client.remove("public", request.send));
+        for (const { request } of [denied, revoked, earlier, limited, removed]) {
+          for (const mention of request.mentions) {
+            const saved = entries.find((e) => e.id === keyOf(mention.send))!;
+            const body = Schema.decodeUnknownSync(Schema.JsonObject)(saved.body);
+            const edit = {
+              ...saved,
+              body: { ...body, reason: body.reason === "removed" ? "denied" : "removed" },
+            };
+            const bad = wrap(f.ledger, (tx) => ({
+              ...tx,
+              get: (s, k) => (s === stream && k === saved.id ? Option.some(edit) : tx.get(s, k)),
+              read: (s, r, o) => {
+                const page = tx.read(s, r, o);
+                return s === stream
+                  ? { ...page, entries: page.entries.map((e) => (e.id === saved.id ? edit : e)) }
+                  : page;
+              },
+            }));
+            expect((yield* Effect.result(f.settle(request, bad)))._tag).toBe("Failure");
+            const reader = yield* f.session([neighbor], bad);
+            expect((yield* Effect.result(reader.view()))._tag).toBe("Failure");
+          }
+        }
+        expect(yield* f.settle(denied.request)).toEqual([refused("denied"), refused("NoProcess")]);
+        expect(yield* f.settle(earlier.request)).toMatchObject([
+          received,
+          refused("invalid"),
+          refused("NoProcess"),
+        ]);
+        expect(yield* f.settle(limited.request)).toEqual([refused("denied")]);
+        expect(yield* f.settle(revoked.request)).toEqual([refused("removed")]);
+        expect(yield* f.settle(removed.request)).toEqual([refused("removed")]);
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+for (const path of ["local", "connected"])
+  it.effect.prop(
+    "M8 a " + path + " handoff is stable through retry and only the project resolves targets",
+    inputs,
+    (draw) =>
+      Effect.gen(function* () {
+        const f = yield* setup(draw);
+        yield* f.add("public", f.room, f.room, "own");
+        yield* f.setup(f.room);
+        const target = yield* f.start("mine", f.room, f.good.registration, true, {
+          _tag: "personal",
+          human: f.member,
+          requires: [],
+        });
+        const local = yield* f.session([f.host]);
+        yield* f.grant(f.room, "reader", f.me, "Delete");
+        const remote = Effect.gen(function* () {
+          const host = yield* projectHost(
+            f.ledger,
+            f.computer,
+            f.root,
+            f.programs,
+            { rooms: f.rooms, options: f.options },
+            f.content,
+          );
+          const { home } = yield* laptop(f.owner);
+          const prepared = yield* home.prepare(f.project, f.owner, f.device);
+          const binding = yield* host.register(prepared);
+          const link = yield* connect(yield* wire(host), prepared, yield* home.signer(prepared));
+          return { issuer: binding.issuer, exchange: link.exchange };
+        });
+        const { issuer, exchange } =
+          path === "connected"
+            ? yield* remote
+            : {
+                issuer: f.root,
+                exchange: (op: Parameters<typeof local.exchange>[0]) =>
+                  local.run(local.exchange(op)),
+              };
+        const opened = yield* exchange({ _tag: "openRoom", path: "/public" });
+        if (opened._tag !== "openedRoom") return expect.fail("open");
+        const send = { local: f.local, issuer };
+        const words = "@mine @missing" + draw.text;
+        const op = {
+          _tag: "preparePost",
+          read: opened.read,
+          send,
+          names: ["mine", "missing"],
+          content: fingerprint([send, words]),
+        } as const;
+        const ready = yield* exchange(op);
+        if (ready._tag !== "preparedPost") return expect.fail("prepare");
+        const { request } = ready;
+        expect(request.mentions.map((m) => m.target)).toEqual([
+          { _tag: "private" },
+          { _tag: "private" },
+        ]);
+        yield* target.exit;
+        yield* f.start("mine");
+        const post = { _tag: "post", request, words } as const;
+        const answer = yield* exchange(post);
+        expect(answer).toMatchObject({ decision: { _tag: "posted" } });
+        const current = { _tag: "readPosts", room: "public" } as const;
+        const hidden = yield* exchange(current);
+        if (hidden._tag !== "roomPosts" || hidden.rows[0]?._tag !== "posted")
+          return expect.fail("read");
+        expect(hidden.rows[0]?.mentions?.[0]).toEqual({
+          send: request.mentions[0]!.send,
+          state: "waiting",
+        });
+        yield* f.grant(f.room, "reader", f.me);
+        expect(yield* exchange(op)).toEqual(ready);
+        expect(yield* exchange(post)).toEqual(answer);
+        expect(yield* exchange({ _tag: "settle", request })).toEqual(answer);
+        expect(yield* exchange(current)).toMatchObject({
+          rows: [
+            {
+              mentions: [
+                { target: { to: target.to, addressee: f.member } },
+                { target: { _tag: "missing" } },
+              ],
+            },
+          ],
+        });
+        expect(yield* f.settle(request)).toEqual([refused("NoProcess"), refused("NoProcess")]);
+        expect(yield* read(f.ledger, "os/rooms/public")).toHaveLength(1);
+      }).pipe(Effect.scoped),
+    depth,
+  );
