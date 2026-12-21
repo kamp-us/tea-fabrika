@@ -293,12 +293,16 @@ export const openStartup = Effect.fnUntraced(function* (build: {
   const catalog = installed(programs, versions);
   const host = { ...input, computer, ledger, replacements };
   const run = <A>(step: (tx: Transaction) => A) => transaction(ledger, step);
-  yield* run((tx) => {
+  const confirmed = yield* run((tx) => {
     const saved = recover(tx, host);
     for (const { choice } of saved.pending.values())
       if (!allowed(tx, host, choice)) throw fail("invalid")();
+    return new Set(saved.actual.keys());
   });
-  yield* catalog.load(ledger).pipe(Effect.mapError(history));
+  // The startup history checks every selection on each confirmed name. A lost
+  // startup stream must not let recovery accept an otherwise orphaned selection.
+  const changed = yield* catalog.load(ledger).pipe(Effect.mapError(history));
+  for (const name of changed) if (!confirmed.has(name)) return yield* history();
   const registry = yield* host
     .registry({
       runner: ledger,

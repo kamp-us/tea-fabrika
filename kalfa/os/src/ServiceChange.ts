@@ -3,7 +3,7 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Equal, Result, Schema } from "effect";
 
 import { Change, ChangeResult, fail, type Start, type StartupHost } from "./Start.ts";
-import { book, history, registration, transaction } from "./StartLedger.ts";
+import { book, history, refusalOf, registration, transaction } from "./StartLedger.ts";
 import { rows, strict } from "./TreeLedger.ts";
 
 type Host = StartupHost["Service"];
@@ -19,10 +19,9 @@ const prior = (saved: Book, change: Change) => {
 };
 const refuse = (tx: Transaction, saved: Book, change: Change, reason: string) => {
   const answer = ChangeResult.cases.refused.make({ ...change, reason });
-  const { request, name: process, id, registration, to: version } = change;
-  const row = tx.append("os/code", child(EntryName.make("refused"), request), {
+  const row = tx.append("os/code", child(EntryName.make("refused"), change.request), {
     type: "code.refused",
-    body: { _tag: "code.refused", registration, version, process, id, path: [], reason },
+    body: refusalOf(answer),
   });
   if (Result.isFailure(row)) throw history(row.failure);
   saved.write({ _tag: "changed", answer });

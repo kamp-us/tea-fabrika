@@ -56,6 +56,10 @@ const Body = Schema.Struct({
 });
 const decode = Schema.decodeUnknownResult(Body, strict);
 const key = (tag: string, id: EntryId) => child(EntryName.make(tag), id);
+export const refusalOf = (answer: typeof ChangeResult.cases.refused.Type) => {
+  const { registration, name: process, id, to: version, reason } = answer;
+  return { _tag: "code.refused", registration, version, process, id, path: [], reason };
+};
 const keyOf = (r: typeof Record.Type) =>
   key(
     r._tag,
@@ -180,7 +184,18 @@ export function book(tx: Transaction, host: Host) {
         const { request, name, id, registration: program, from, to } = answer;
         if (changes.has(request)) throw history();
         changes.set(request, answer);
-        if (ChangeResult.guards.refused(answer)) return;
+        if (ChangeResult.guards.refused(answer)) {
+          const row = Option.getOrUndefined(tx.get("os/code", key("refused", request)));
+          if (
+            !row ||
+            row.type !== "code.refused" ||
+            row.position + 1 !== entry.position ||
+            !Equal.equals(row.metadata, entry.metadata) ||
+            !Equal.equals(row.body, refusalOf(answer))
+          )
+            throw history();
+          return;
+        }
         const prior = actual.get(name);
         const registered = registration(tx, name, id);
         const selected = registered.selections.get(request);

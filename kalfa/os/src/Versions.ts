@@ -134,7 +134,9 @@ export function installation(
       const missing: Required[] = [];
       const blocked = new Set<typeof Process.Id.Type>();
       const owners = new Map<typeof Process.Id.Type, Start>();
-      for (const { holder: start } of histories) {
+      const changed = new Set<typeof Process.Name.Type>();
+      for (const { holder: start, selections } of histories) {
+        for (const { fact } of selections.values()) changed.add(fact.process);
         if (!start) continue;
         const { process, id, program, version, parent } = start;
         owners.set(id, start);
@@ -293,7 +295,7 @@ export function installation(
               required,
               missing: [missing[0]!, ...missing.slice(1)],
             });
-      return { report, blocked };
+      return { report, blocked, changed };
     },
     Effect.mapError(failed("storage")),
     Effect.catchDefect((cause) => Effect.fail(failed("history")(cause))),
@@ -338,11 +340,12 @@ export function installation(
   });
   const load = Effect.fnUntraced(function* (ledger: Ledger["Service"]) {
     yield* announce(ledger);
-    const { report, blocked } = yield* inspect(ledger);
+    const { report, blocked, changed } = yield* inspect(ledger);
     for (const id of blocked) waiting.add(id);
     if (Availability.guards.waiting(report))
       for (const item of report.missing)
         yield* record(ledger, { _tag: "code.refused", ...item, reason: "not installed" });
+    return changed;
   });
   return {
     resolve,
