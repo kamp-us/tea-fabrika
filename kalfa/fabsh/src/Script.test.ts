@@ -262,6 +262,7 @@ it.prop(
           [job],
         ),
       );
+    success(check("@work.fix max " + count + " then -> done!"));
     const last = " max " + count + " per @work: again then -> ";
     const primary = "done!" + last + "notice";
     const fallback = "notice" + last + "done!";

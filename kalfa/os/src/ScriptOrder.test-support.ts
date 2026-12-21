@@ -45,7 +45,11 @@ const target = Program.make("target", {
 export const send = "@sink.check { commit: head }";
 export const review = "@audit.examine { commit: head }";
 const wake = { _tag: "@wake" };
-export const packOf = Effect.fnUntraced(function* (routes: readonly string[], cancel = "stopped!") {
+export const packOf = Effect.fnUntraced(function* (
+  routes: readonly string[],
+  cancel = "stopped!",
+  audit = true,
+) {
   const ordinary: string[] = [];
   const reviews: string[] = [];
   const delivered = yield* Queue.unbounded<void>();
@@ -89,16 +93,18 @@ export const packOf = Effect.fnUntraced(function* (routes: readonly string[], ca
     script(
       "task",
       [
-        "from . use source, target, alias",
+        audit ? "from . use source, target, alias" : "from . use source, target",
         "inputs report left.report",
         "       cancel right.cancel",
-        "       request audit.examine",
+        ...(audit ? ["       request audit.examine"] : []),
         "       timeout sink.check",
+        "       refill right.reset",
+        "       unrelated left.reset",
         "outputs stopped {}",
         "source as left",
         "source as right",
         "target as sink",
-        "alias as audit",
+        ...(audit ? ["alias as audit"] : []),
         ...routes.map((target) => "@left: passed -> " + target),
         "@left: fresh -> fresh",
         "@left: canceled -> stopped!",
@@ -126,6 +132,8 @@ export const success = Schema.Struct({
 });
 const applied = Schema.Struct({ record: Schema.Struct({ sourceId: Schema.String }) });
 const written = Schema.Struct({
+  counts: Schema.Array(Schema.JsonObject),
+  questions: Schema.optionalKey(Schema.Array(Schema.JsonObject)),
   choice: Schema.optionalKey(
     Schema.Struct({
       trigger: Schema.JsonObject,
@@ -186,8 +194,9 @@ export const setup = Effect.fnUntraced(function* (
   draw: { id: number; word: number; order: boolean },
   routes: readonly string[],
   cancel?: string,
+  audit = true,
 ) {
-  const sample = yield* packOf(routes, cancel);
+  const sample = yield* packOf(routes, cancel, audit);
   const view = yield* lab(draw);
   for (const change of sample.pack.changes) yield* view.change(change);
   const plan = yield* Script.prepare(sample.pack, root, "task").pipe(
@@ -312,7 +321,7 @@ export const setup = Effect.fnUntraced(function* (
         return { ...to, name, id: (yield* child(name)).id! };
       }),
     );
-    yield* child(Script.childName(children[3]!.id, 0));
+    if (audit) yield* child(Script.childName(children[3]!.id, 0));
     const rows = read(ledger, stream(to));
     const ready = (key: string) => appliedAnswer(stream(to), key);
     yield* ready("start" + key);
