@@ -16,14 +16,29 @@ It needs `@kalfa/github`, an optional peer. No route, Schema or error of the cli
 | `layer(settings)`                 | `Layer<CodeHost \| CommitWriter \| CommentWriter \| OpenWriter \| CloseWriter \| CloseNoteWriter \| PostCheckWriter, never, GitHub>`, sent with the `GitHub` service's own login. |
 | `grants(grantSettings, options?)` | `Layer<AccessGrants, never, GitHub>`, over a `GitHub` service logged in as the App.                                                                                               |
 | `granted(grant, settings)`        | The same services as `layer`, sent with one grant's secret.                                                                                                                       |
+| `branchDeletion(grant)`           | `Layer<DeleteBranchWriter, never, GitHub>` with a push grant for the repository.                                                                                                  |
 | `repositoryVariables(grant)`      | `Layer<RepositoryVariables, never, GitHub>`, sent with one grant's secret.                                                                                                        |
 
 `layer` works with any login: a person's token, an App's installation, or `@kalfa/github/test`'s fake.
 
+## Branch deletion
+
+Only `branchDeletion(grant)` provides the delete branch writer. Both requests check that the grant still opens
+`push` on the exact repository and use its login. Each request goes out once. A rate limit returns
+`HostUnavailable` even when the client has time to wait. Neither request follows redirects.
+
+1. `GET /repos/{owner}/{repo}/git/ref/heads/{branch}` checks the exact ref. A 404 or a different commit returns
+   `RefMoved` without sending a DELETE.
+2. `DELETE /repos/{owner}/{repo}/git/refs/heads/{branch}` takes no expected commit. **Another writer can move the
+   branch after the GET and lose that move.** An empty 204 confirms deletion but cannot prove which commit was removed.
+
+A lost reply after send, a server error that may have applied, another success status or a nonempty 204 gives
+`WriteMayHaveApplied`. The writer never retries. A later missing ref cannot tell who deleted it.
+
 ## Change requests
 
 - **One read** is `GET /repos/{owner}/{repo}/pulls/{pull_number}`. GitHub's 404 is none, so an issue's number reads as
-  none too.
+  none too. A base repository other than the one asked for, ignoring letter case, gives `HostUnreadable`.
 - **A list** pages through `GET /repos/{owner}/{repo}/pulls`, 100 a page. GitHub's `state` query is `open` when the
   filter names only `Draft` and `Open`, `closed` when it names only `Merged` and `Closed`, and `all` otherwise. The
   rest of the filter is checked on this side. Paging stops once one change request past `codehost.list.most` passes

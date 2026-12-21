@@ -855,6 +855,7 @@ export const layer = (
 ): Layer.Layer<
   | CodeHost.CodeHost
   | CodeHost.CommitWriter
+  | CodeHost.DeleteBranchWriter
   | CodeHost.CommentWriter
   | CodeHost.OpenWriter
   | CodeHost.CloseWriter
@@ -872,6 +873,27 @@ export const layer = (
           step(
             "commit",
             (now) => commit(now, ask),
+            (error) => error,
+          ),
+        ).pipe(Effect.flatMap(Effect.fromResult)),
+      );
+
+      const deletions = writerOf("deleteBranch", ({ repository, branch, expected }) =>
+        SubscriptionRef.modify(
+          cell,
+          step(
+            "deleteBranch",
+            (now) => {
+              const store = storeOf(now, repository);
+              const at = HashMap.get(store.branches, branch);
+              if (!Option.contains(at, expected))
+                return Result.fail(new RefMoved({ ref: toRef(branch), at }));
+              const branches = HashMap.remove(store.branches, branch);
+              return Result.succeed([
+                withStore(now, repository, { ...store, branches }),
+                undefined,
+              ] as const);
+            },
             (error) => error,
           ),
         ).pipe(Effect.flatMap(Effect.fromResult)),
@@ -942,6 +964,7 @@ export const layer = (
         CodeHost.make(readsFrom(SubscriptionRef.get(cell)), settings),
       ).pipe(
         Context.add(CodeHost.CommitWriter, commits),
+        Context.add(CodeHost.DeleteBranchWriter, deletions),
         Context.add(CodeHost.CommentWriter, comments),
         Context.add(CodeHost.OpenWriter, opens),
         Context.add(CodeHost.CloseWriter, closes),

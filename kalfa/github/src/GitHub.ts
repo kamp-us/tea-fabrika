@@ -224,6 +224,8 @@ export interface Request {
   readonly body?: Schema.Json;
   readonly auth: Auth;
   readonly accept?: string;
+  /** Skip rate-limit retries and redirect following. Use a token for a single exchange without login. */
+  readonly singleAttempt?: boolean;
 }
 
 /** The encoded GraphQL POST and the static metadata needed by the sender. */

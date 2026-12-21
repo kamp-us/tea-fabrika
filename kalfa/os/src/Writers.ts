@@ -40,6 +40,8 @@ export const writer = (
     stream !== "os/steps" &&
     stream !== "os/controls" &&
     stream !== "os/branch-writes" &&
+    stream !== "os/branch-dispatches" &&
+    stream !== "os/branch-outcomes" &&
     stream !== "os/pending" &&
     !stream.startsWith("processes/") &&
     !stream.startsWith("outputs/") &&
