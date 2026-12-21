@@ -77,7 +77,35 @@ it("D1 type: author callbacks, service layers and the stream agree with the decl
       : never
   >();
 
+  const entry = { declaration, implementation };
+  const conditional = (options: { readonly name: "/packs/test/counter" } | undefined) =>
+    Program.bind(entry, options);
+  expectTypeOf<Result.Result.Success<ReturnType<typeof conditional>>>().toEqualTypeOf<
+    typeof program extends Program.Program<
+      "counter",
+      infer A,
+      infer M,
+      infer O,
+      infer E,
+      infer R,
+      infer I
+    >
+      ? Program.Program<"counter" | "/packs/test/counter", A, M, O, E, R, I>
+      : never
+  >();
+  expectTypeOf(Program.bind(entry, undefined)).toEqualTypeOf<ReturnType<typeof omitted>>();
+  function omitted() {
+    return Program.bind(entry);
+  }
+
   const negative = () => {
+    type S =
+      typeof implementation extends Program.Implementation<typeof declaration, infer Setup>
+        ? Setup
+        : never;
+    // @ts-expect-error A qualified registration must supply its name at runtime.
+    Program.bind<typeof declaration, S, "/packs/test/counter">(entry);
+
     const { events: _events, ...missingMap } = spec;
     // @ts-expect-error The event map is required.
     Program.make("missing", missingMap);

@@ -233,11 +233,20 @@ it.effect.prop(
       const b = source(name, nested, calls);
       const left = native(name, a, version(draw.id));
       const right = native(nested + "/" + name, b, version(draw.order ? draw.id : draw.id + 1));
-      const { tree, pack } = yield* install(draw, draw.order ? [left, right] : [right, left]);
+      const files = draw.order ? [left, right] : [right, left];
+      const { tree, pack: installed } = yield* install(draw, files);
+      const pack = yield* build(files.toReversed());
       const inspect = (path: string) =>
         pack.inspect(path, name).pipe(Effect.provideService(Tree, tree));
       const first = yield* inspect(root);
       const second = yield* inspect(root + "/" + nested);
+      for (const [path, choice] of [
+        [root, first],
+        [root + "/" + nested, second],
+      ] as const) {
+        const before = yield* installed.inspect(path, name).pipe(Effect.provideService(Tree, tree));
+        expect(choice).toEqual(before);
+      }
       const resolve = (choice: unknown) =>
         pack.resolve(choice).pipe(Effect.provideService(Tree, tree));
       for (const bad of [
@@ -351,8 +360,14 @@ it.effect.prop(
       const { fs, root: base } = yield* testDisk(name, draw.id);
       const id = version(draw.id);
       const original = source(name, "host", []);
+      const file = base.href + name + id;
+      const helper = file + "/helper";
       const compile = (path: string) =>
         Effect.succeed({
+          inputs: new Map([
+            [file, id],
+            [helper, id],
+          ]),
           version: id,
           load: Effect.succeed({
             ...original,
@@ -372,6 +387,21 @@ it.effect.prop(
       });
       expect(another.changes.at(-1)!.entry.id).not.toBe(script.id);
       expect((yield* walk(fs)).changes.at(-1)!.entry.id).toBe(script.id);
+      for (const changed of [file, helper]) {
+        const next = version(draw.id + 1);
+        const stale = readPack(base, (path) =>
+          compile(path).pipe(
+            Effect.map(({ inputs }) => ({
+              inputs: inputs.set(changed, next),
+              version: next,
+              load: Effect.succeed({ ...original, version: next }),
+            })),
+          ),
+        );
+        expect(
+          (yield* Effect.flip(stale.pipe(Effect.provideService(FileSystem.FileSystem, fs)))).reason,
+        ).toBe("input");
+      }
       const unavailable = FileSystem.makeNoop({});
       for (const bad of [
         { ...fs, readFile: unavailable.readFile },
@@ -398,6 +428,10 @@ it.effect.prop(
       yield* Effect.flip(
         readPack(base, () =>
           Effect.succeed({
+            inputs: new Map([
+              [file, id],
+              [helper, id],
+            ]),
             version: id,
             load: Effect.succeed({ ...original, version: version(draw.id + 1) }),
           }),
