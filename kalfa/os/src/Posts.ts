@@ -4,7 +4,7 @@ import { type Ledger, type Transaction } from "@kalfa/ledger";
 import { Program, type Process } from "@kalfa/program";
 import { Clock, Effect, Equal, Result, Schema } from "effect";
 
-import { readersOf } from "./Access.ts";
+import { door, readersOf } from "./Access.ts";
 import type { Fabsh } from "./Fabsh.ts";
 import type { Content } from "./PostContent.ts";
 import {
@@ -235,23 +235,21 @@ export function projectPosts(
           const item = items.get(key);
           if (!item || item.request.room !== room || item.decision?._tag !== "posted")
             return yield* denied();
-          const actor = readersOf(senders)[0];
+          const actors = readersOf(senders);
           const author = readersOf(item.request.senders)[0];
           const state = yield* Result.mapError(access(tx, project, senders), treeError);
           // Ownership is for this room alone. It lets the owner erase a known
           // post by id without returning its words or granting a room read.
           const authorize = (id: string) => {
-            if (
-              actor._tag === "human" &&
-              state.grants.index
-                .get("room:" + id)
-                ?.get("owner")
-                ?.has("human:" + actor.id)
-            )
-              return Result.void;
-            if (!Equal.equals(actor, author))
-              return Result.fail(new TreeRefused({ reason: "denied" }));
-            return Result.flatMap(gate.check(id, "read"), () => state.gate.check(id, "read"));
+            const owners = state.grants.index.get("room:" + id)?.get("owner");
+            for (const actor of actors) {
+              if (actor._tag === "human" && owners?.has("human:" + actor.id)) continue;
+              if (!Equal.equals(actor, author))
+                return Result.fail(new TreeRefused({ reason: "denied" }));
+              const read = door(state.view, state.grants, [actor]).check(id, "read");
+              if (Result.isFailure(read)) return read;
+            }
+            return Result.void;
           };
           yield* Result.mapError(
             target.remove(authorize, (stream) => {
