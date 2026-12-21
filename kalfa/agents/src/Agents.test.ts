@@ -35,6 +35,8 @@ it.effect.prop(
         id: session.id,
         harness: input.harness,
         folder: input.folder,
+        usage: null,
+        last: null,
       });
       expect(session.id).not.toBe(p.remote);
       const encoded = Schema.fromJsonString(Session);

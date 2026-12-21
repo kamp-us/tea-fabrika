@@ -1,10 +1,19 @@
 import { inspect } from "node:util";
 
 import { expect, it } from "@effect/vitest";
-import { Effect, Match, Option, Tracer } from "effect";
+import { Effect, Fiber, Match, Option, Queue, Stream, Tracer } from "effect";
 
 import { Agents } from "./index.ts";
-import { draw, handshake, layer, options, peer, reasons, reports } from "./Peer.test-support.ts";
+import {
+  draw,
+  handshake,
+  hold,
+  layer,
+  options,
+  peer,
+  reasons,
+  reports,
+} from "./Peer.test-support.ts";
 
 const parent = (span: Tracer.NativeSpan) => Option.getOrThrow(span.parent).spanId;
 const exit = (span: Tracer.NativeSpan) =>
@@ -130,6 +139,156 @@ it.effect.prop(
           "sse",
         ]) {
           expect(rendered).not.toContain(`${marker}-${n}`);
+        }
+      }
+    }),
+);
+
+it.effect.prop(
+  "S2 each tool call has one private child span until terminal status or turn exit",
+  draw,
+  ({ n, text }) =>
+    Effect.gen(function* () {
+      for (const enabled of [true, false]) {
+        const spans: Tracer.NativeSpan[] = [];
+        const started = yield* Queue.unbounded<Tracer.NativeSpan>();
+        const tracer = Tracer.make({
+          span: (options) => {
+            const span = new Tracer.NativeSpan(options);
+            if (span.name === "agents.tool") Queue.offerUnsafe(started, span);
+            spans.push(span);
+            return span;
+          },
+        });
+        const named = (name: string) => spans.filter((s) => s.name === name);
+        const turns = [hold(), hold(), hold(), hold(), hold()];
+        const p = peer(n, [...handshake(n), ...turns.map((held) => held.receive)]);
+        yield* Effect.gen(function* () {
+          const agents = yield* Agents;
+          const { id } = yield* agents.open(options(n));
+          yield* agents.session(id);
+          for (const [i, held] of turns.entries()) {
+            const direct = i % 2 === 0;
+            const input = { text: `prompt-${n}${text}` };
+            const run = direct
+              ? Stream.runDrain(agents.turn(id, input))
+              : Effect.asVoid(agents.prompt(id, input));
+            const reader = yield* Effect.forkChild(run);
+            const wire = yield* held.wire;
+            const call = (
+              toolCallId: string,
+              status: "in_progress" | "completed" = "in_progress",
+            ) =>
+              wire.notify({
+                sessionUpdate: "tool_call",
+                toolCallId,
+                status,
+                title: `title-${n}`,
+                rawInput: { text: `input-${n}` },
+                _meta: { extra: `meta-${n}` },
+              });
+            const progress = (toolCallId: string, status: "in_progress" | "completed" | "failed") =>
+              wire.notify({
+                sessionUpdate: "tool_call_update",
+                toolCallId,
+                status,
+                rawOutput: [`output-${n}`],
+              });
+            wire.notify({
+              sessionUpdate: "agent_message_chunk",
+              content: { type: "text", text: `message-${n}` },
+            });
+            wire.notify({
+              sessionUpdate: "plan",
+              entries: [{ content: `plan-${n}`, priority: "high", status: "pending" }],
+            });
+            progress("orphan", "completed");
+            call("a");
+            call("b");
+            progress("a", "in_progress");
+            progress("a", "in_progress");
+            call("c", "completed");
+            if (enabled) {
+              const a = yield* Queue.take(started);
+              const b = yield* Queue.take(started);
+              yield* Queue.take(started);
+              expect([a.status._tag, b.status._tag]).toStrictEqual(["Started", "Started"]);
+            }
+            progress("a", "completed");
+            progress("b", "failed");
+            progress("a", "completed");
+            call("a", "completed");
+            call("d");
+            if (enabled) yield* Queue.take(started);
+            const tools = named("agents.tool").slice(i * 4);
+            if (enabled)
+              expect(tools.map((s) => s.status._tag)).toStrictEqual([
+                "Ended",
+                "Ended",
+                "Ended",
+                "Started",
+              ]);
+            if (i === 4) {
+              yield* Fiber.interrupt(reader);
+            } else {
+              wire.respond(i < 2 ? { stopReason: "end_turn" } : "reject");
+              if (i < 2) yield* Fiber.join(reader);
+              else yield* Effect.flip(Fiber.join(reader));
+            }
+            if (!enabled) continue;
+            const turn = named("agents.turn")[i];
+            if (!turn) return expect.fail("missing turn");
+            expect(parent(turn)).toBe(
+              (direct ? named("caller")[0] : named("agents.prompt")[Math.floor(i / 2)])?.spanId,
+            );
+            expect(exit(turn)).toBe(i < 2 ? "Success" : "Failure");
+            expect(tools.map((s) => s.attributes.get("gen_ai.tool.call.id"))).toStrictEqual([
+              "a",
+              "b",
+              "c",
+              "d",
+            ]);
+            for (const tool of tools) {
+              expect(parent(tool)).toBe(turn.spanId);
+              expect(tool.attributes.get("gen_ai.operation.name")).toBe("execute_tool");
+              expect(tool.status._tag).toBe("Ended");
+            }
+          }
+        }).pipe(
+          Effect.withSpan("caller"),
+          Effect.withTracerEnabled(enabled),
+          Effect.provideService(Tracer.Tracer, tracer),
+          Effect.provide(layer({ first: p.row })),
+        );
+        if (!enabled) expect(spans).toStrictEqual([]);
+        else {
+          expect(named("agents.session")).toHaveLength(1);
+          expect(named("agents.turn")).toHaveLength(turns.length);
+          expect(named("agents.tool")).toHaveLength(4 * turns.length);
+          expect(named("agents.prompt")).toHaveLength(2);
+          for (const span of [...named("agents.prompt"), ...named("agents.session")])
+            expect(parent(span)).toBe(named("caller")[0]?.spanId);
+          const rendered = inspect(
+            spans.map(({ name, status, attributes, events, links }) => ({
+              name,
+              status,
+              attributes,
+              events,
+              links,
+            })),
+            { depth: null, customInspect: false, showHidden: true, maxArrayLength: null },
+          );
+          for (const marker of [
+            "prompt",
+            "title",
+            "input",
+            "output",
+            "meta",
+            "message",
+            "plan",
+            "failure",
+          ])
+            expect(rendered).not.toContain(`${marker}-${n}`);
         }
       }
     }),
