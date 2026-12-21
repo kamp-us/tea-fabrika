@@ -174,9 +174,13 @@ const sendTypes = Effect.gen(function* () {
   const inStep = Process.send(name, Tick.make({}));
 
   expectTypeOf<Effect.Success<typeof plainSend>>().toEqualTypeOf<void>();
-  expectTypeOf<Effect.Error<typeof plainSend>>().toEqualTypeOf<typeof Process.NoProcess.Type>();
+  expectTypeOf<Effect.Error<typeof plainSend>>().toEqualTypeOf<
+    typeof Process.NoProcess.Type | typeof Process.SendConflict.Type
+  >();
   expectTypeOf<Effect.Services<typeof plainSend>>().toEqualTypeOf<never>();
-  expectTypeOf(inStep).toEqualTypeOf<Effect.Effect<void, typeof Process.NoProcess.Type, Process>>();
+  expectTypeOf(inStep).toEqualTypeOf<
+    Effect.Effect<void, typeof Process.NoProcess.Type | typeof Process.SendConflict.Type, Process>
+  >();
   expectTypeOf(Process.NoProcess).toExtend<Schema.Top>();
 
   // @ts-expect-error outside a step, a send needs an id
@@ -194,13 +198,13 @@ const sendGuardTypes = () => {
   const guarded = guard(Process.send(name, Tick.make({})));
 
   expectTypeOf<Effect.Error<typeof guarded>>().toEqualTypeOf<
-    Refused | typeof Process.NoProcess.Type
+    Refused | typeof Process.NoProcess.Type | typeof Process.SendConflict.Type
   >();
 
   return guarded;
 };
 
-it("T4 type: `Process.send` is `Effect<void, NoProcess, Process>`; the plain service's send needs an id and fails only `NoProcess`; `Process.NoProcess` is a schema", () => {
+it("T4 type: `Process.send` is `Effect<void, NoProcess | SendConflict, Process>`; the plain service's send needs an id and fails with `NoProcess` or `SendConflict`; `Process.NoProcess` is a schema", () => {
   expectTypeOf(sendTypes).not.toBeAny();
 });
 

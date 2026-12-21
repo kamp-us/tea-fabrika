@@ -1013,3 +1013,65 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   check(5),
 );
+
+it.effect.prop(
+  "S8 a sleeping reader skips addressed mail, including during output catch-up",
+  { count: between(1, 8) },
+  ({ count }) =>
+    Effect.gen(function* () {
+      const w = yield* world({ settings: SETTINGS });
+      const name = "p:0";
+      const stream = "inbox/" + name;
+      const start = yield* w.start(PLACE, showerCall(name));
+      if (start._tag !== "started") return yield* Effect.die("missing start");
+      const id = crypto.randomUUID();
+      const registration = {
+        id,
+        process: name,
+        journal: name + "#" + id,
+        program: "shower",
+        place: PLACE,
+      };
+      for (const body of [
+        { _tag: "exited", pid: start.pid, reason: { _tag: "normal" } },
+        {
+          ...registration,
+          _tag: "starting",
+          room: "room",
+          shutdown: 1,
+          request: JSON.stringify(["app", "other"]),
+        },
+        { ...registration, _tag: "started", pid: crypto.randomUUID() },
+      ])
+        yield* w.raw.append("processes/" + name, EntryId.make(body._tag), {
+          type: body._tag,
+          body,
+        });
+      const foreign = (n: number) =>
+        w.raw.append(stream, EntryId.make("foreign" + n), {
+          type: "addressed",
+          body: {
+            to: { name, id, room: "room", computer: PLACE },
+            send: { issuer: crypto.randomUUID(), local: "a" },
+            senders: [{}],
+            message: Add.make({ n }),
+          },
+        });
+      for (let i = 0; i < count; i++) yield* foreign(i);
+      yield* w.woken(PLACE, stream);
+      expect(yield* w.rows(PLACE)).toMatchObject([{ cursor: count }]);
+      expect(yield* w.entries(streamOf(name))).toEqual([]);
+      yield* w.reset(PLACE);
+      yield* foreign(count);
+      yield* w.arm(PLACE, { _tag: "Outputs", at: 0, how: "Unreachable" });
+      yield* w.append(name, Add.make({ n: count }), "tail");
+      yield* w.woken(PLACE, stream);
+      yield* w.reset(PLACE);
+      yield* drain(w);
+      expect((yield* w.entries(streamOf(name))).map((e) => e.body)).toMatchObject([
+        { answers: ["tail"] },
+      ]);
+      expect(yield* w.rows(PLACE)).toMatchObject([{ cursor: count + 2 }]);
+    }).pipe(Effect.scoped),
+  check(5),
+);
