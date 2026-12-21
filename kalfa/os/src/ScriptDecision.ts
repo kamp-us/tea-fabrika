@@ -4,7 +4,12 @@ import { Process, Program, State } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, type Option, Result, Schema } from "effect";
 
-import { ScriptAction } from "./Send.ts";
+export const ScriptAction = Schema.Struct({
+  to: ProcessLedger.Addressed.fields.to,
+  local: Program.DeliveryId,
+  message: Schema.Json,
+  metadata: Program.Metadata,
+});
 
 export type Inspected = Result.Result.Success<ReturnType<typeof inspectScript>>;
 type View = Option.Option.Value<Effect.Success<ReturnType<typeof ProcessLedger.publications>>>;
@@ -29,7 +34,7 @@ const Branch = Schema.Struct({
   before: Schema.optionalKey(Schema.Natural),
   after: Schema.optionalKey(Schema.Natural),
 });
-const Saved = Schema.Struct({
+export const Saved = Schema.Struct({
   children: Schema.Array(ProcessLedger.Addressed.fields.to),
   activation: Program.Metadata,
   progress: Schema.Array(progress),

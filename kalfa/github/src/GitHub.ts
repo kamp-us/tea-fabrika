@@ -14,7 +14,7 @@ import { GraphQL } from "effect/graphql";
 
 import type * as Check from "./internal/Check.ts";
 import * as graphql from "./internal/graphql.ts";
-import { inCallSpan } from "./internal/span.ts";
+import { inCallSpan, inOutcomeStreamSpan } from "./internal/span.ts";
 import * as wire from "./internal/wire.ts";
 
 /**
@@ -841,15 +841,18 @@ export type Pageable<Op extends AnyRoute> = (
   : never;
 
 // One page: its own `github.call` span, with its place in the list.
-const page = Effect.fn("github.call")(function* (op: AnyRoute, request: Request, number: number) {
-  yield* Effect.annotateCurrentSpan({
-    "http.request.method": op.method,
-    "kalfa.github.operation": op.route,
-    "kalfa.github.page": number,
-  });
+const page = (op: AnyRoute, request: Request, number: number) =>
+  inCallSpan(
+    Effect.gen(function* () {
+      yield* Effect.annotateCurrentSpan({
+        "http.request.method": op.method,
+        "kalfa.github.operation": op.route,
+        "kalfa.github.page": number,
+      });
 
-  return yield* read(op, request);
-});
+      return yield* read(op, request);
+    }),
+  );
 
 interface Step {
   readonly request: Request;
@@ -916,7 +919,7 @@ const paged = (op: AnyRoute, given: CallInput) =>
         ),
       )
   ).pipe(
-    Stream.withSpan("github.pages", {
+    inOutcomeStreamSpan("github.pages", {
       attributes: { "http.request.method": op.method, "kalfa.github.operation": op.route },
     }),
   );
@@ -938,7 +941,7 @@ const paged = (op: AnyRoute, given: CallInput) =>
  * header, or none with a next link, ends the stream. A page that fails fails the stream with the error `call` gives, and so does a
  * header that cannot be read, two next links, and a next link back to a query already sent. The page size is the caller's own
  * `per_page`. The stream runs in the span `github.pages`, and each page sent is a child span `github.call` with
- * `kalfa.github.page`, its place in the list from 1.
+ * `kalfa.github.page`, its place in the list from 1. Neither span keeps a value or the failure cause; a failed one ends failed.
  *
  * **Example** (Reading the branches of a repository, one per page)
  *
