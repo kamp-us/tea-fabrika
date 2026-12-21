@@ -18,6 +18,7 @@ import {
   permission,
 } from "./BranchWrites.ts";
 import { ChangeHosts } from "./ChangeHosts.ts";
+import { waiting } from "./Pause.ts";
 import {
   Answer,
   append,
@@ -412,6 +413,9 @@ const open = Effect.fnUntraced(function* (run: Run, ask: Propose, head: CommitId
     Result.gen(function* () {
       if (Option.isNone(yield* admit(tx, run))) return yield* Result.fail(refuse("denied", head));
       // A fresh open is decided here and nowhere else: any reason to hold it back goes on this line.
+      const paused = yield* Result.try({ try: () => waiting(tx, b, b), catch: wait });
+      if (paused === false) return yield* Result.fail(refuse("denied", head));
+      if (paused !== undefined) return yield* Result.fail(new Pending({}));
       yield* append(tx, keyOf("opening", owner, count), {
         _tag: "opening",
         ...rowOf(run),
