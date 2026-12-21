@@ -2,13 +2,14 @@ import { expect, it } from "@effect/vitest";
 import { ChangeRequest } from "@kalfa/codehost";
 import type { CommitId } from "@kalfa/git/CommitId";
 import * as Ref from "@kalfa/git/Ref";
-import { Effect, Exit, Option } from "effect";
+import { Deferred, Effect, Exit, Fiber, Option } from "effect";
 
 import {
   depth,
   draws,
   type Failing,
   type NewCommit,
+  outcomes,
   pending,
   remove,
   world,
@@ -463,6 +464,140 @@ it.effect.prop(
           expect(Option.fromUndefinedOr(yield* w.headOf(at.branch))).toEqual(
             Option.fromUndefinedOr(found),
           );
+        }
+    }),
+  depth,
+);
+
+/** The tries to open a change that this request saved. */
+const openings = (w: World, b: { readonly request: string }) =>
+  Effect.map(w.rowsOf(outcomes), (rows) =>
+    rows.filter(
+      ({ type, body }) =>
+        type === "opening" && JSON.stringify(body).includes(JSON.stringify(b.request)),
+    ),
+  );
+
+it.effect.prop(
+  "P14 a paused job sends no commit and opens no change, and goes on to one change after a resume",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      const chain = w.chain();
+      const { commits } = chain;
+      const count = commits.length;
+      for (const whose of ["its own", "its parent's"] as const)
+        for (let landed = 0; landed <= count; landed++) {
+          const parent = yield* w.site();
+          const at = yield* w.site(parent);
+          const holder = whose === "its own" ? at : parent;
+          const b = w.bindingOf(at, w.request());
+          const asked = w.propose(commits);
+          const parked = yield* Deferred.make<void>();
+          w.meet({
+            // The pause comes while the request is accepted, or right after a commit.
+            after: (name, nth) =>
+              (landed ? name === "write" && nth === landed : name === "trees")
+                ? w.hold("pause", holder)
+                : Effect.void,
+            parked: Deferred.succeed(parked, undefined),
+          });
+          if (landed < count) {
+            // A commit waits inside the call, and the call goes on by itself.
+            const task = yield* Effect.forkChild(w.publish(b, asked));
+            yield* Deferred.await(parked).pipe(Effect.raceFirst(Fiber.join(task)));
+            expect(yield* Deferred.isDone(parked)).toBe(true);
+            yield* Effect.repeat(Effect.yieldNow, { times: 10 });
+            expect(w.sends()).toBe(landed);
+            expect(w.movesOf(at.branch)).toHaveLength(landed);
+            yield* w.hold("resume", holder);
+            yield* whole(w, at, chain, yield* Fiber.join(task));
+          } else {
+            // The open does not wait inside: every call says "later" until the resume.
+            const first = yield* Effect.exit(w.publish(b, asked));
+            expect(pending(first)).toBe(true);
+            expect(w.sends()).toBe(count);
+            w.meet({});
+            for (let again = 0; again < 2; again++)
+              expect(pending(yield* Effect.exit(w.publish(b, asked)))).toBe(true);
+            expect(w.sends()).toBe(0);
+            expect(w.calls()).not.toContain("opener");
+            expect(yield* openings(w, b)).toEqual([]);
+            yield* w.hold("resume", holder);
+            yield* whole(w, at, chain, yield* w.settle(b, asked));
+          }
+          expect(yield* openings(w, b)).toHaveLength(1);
+        }
+      // An open that never landed is a fresh one again: it waits too, and saves no second try.
+      const at = yield* w.site();
+      const b = w.bindingOf(at, w.request());
+      const asked = w.propose(commits);
+      w.meet({ lose: { at: count, how: "never" } });
+      expect(pending(yield* Effect.exit(w.publish(b, asked)))).toBe(true);
+      yield* w.hold("pause", at);
+      w.meet({});
+      expect(pending(yield* Effect.exit(w.publish(b, asked)))).toBe(true);
+      expect(w.sends()).toBe(0);
+      expect(yield* openings(w, b)).toHaveLength(1);
+      yield* w.hold("resume", at);
+      yield* whole(w, at, chain, yield* w.settle(b, asked));
+      // A job that is shutting down, itself or with its parent, is refused, as its commits are.
+      for (let step = 0; step < 2 * count; step++) {
+        const landed = (step % count) + 1;
+        const parent = yield* w.site();
+        const closing = yield* w.site(parent);
+        const { stop } = (step < count ? closing : parent).process;
+        const last = w.bindingOf(closing, w.request());
+        w.meet({
+          after: (name, nth) =>
+            name === "write" && nth === landed ? Effect.orDie(Effect.asVoid(stop)) : Effect.void,
+        });
+        const answer = yield* w.publish(last, w.propose(commits));
+        expect(answer).toEqual(refused("denied", yield* w.headOf(closing.branch)));
+        expect(w.sends()).toBe(landed);
+        expect(yield* openings(w, last)).toEqual([]);
+        expect(yield* w.changesOf(closing.branch)).toEqual([]);
+      }
+    }),
+  depth,
+);
+
+it.effect.prop(
+  "P15 a paused job still learns the result of an open it already sent",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      const chain = w.chain();
+      const count = chain.commits.length;
+      for (const whose of ["its own", "its parent's"] as const)
+        for (const kind of ["saved", "landed", "late", "answered"] as const) {
+          const parent = yield* w.site();
+          const at = yield* w.site(parent);
+          const b = w.bindingOf(at, w.request());
+          const asked = w.propose(chain.commits);
+          w.meet(
+            kind === "landed" || kind === "late"
+              ? { lose: { at: count, how: kind } }
+              : {
+                  before: (name) =>
+                    kind === "saved" && name === "change" ? Effect.die("killed") : Effect.void,
+                },
+          );
+          const first = yield* Effect.exit(w.publish(b, asked));
+          expect(pending(first)).toBe(kind !== "answered");
+          yield* w.hold("pause", whose === "its own" ? at : parent);
+          w.meet({});
+          if (kind === "late") {
+            expect(pending(yield* Effect.exit(w.publish(b, asked)))).toBe(true);
+            yield* w.arrive;
+          }
+          const answer = yield* w.publish(b, asked);
+          yield* whole(w, at, chain, answer);
+          expect(w.sends()).toBe(0);
+          expect(yield* openings(w, b)).toHaveLength(1);
+          if (Exit.isSuccess(first)) expect(answer).toEqual(first.value);
         }
     }),
   depth,

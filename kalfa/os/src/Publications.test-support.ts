@@ -41,7 +41,9 @@ import { Base64 } from "effect/encoding";
 import { TestClock } from "effect/testing";
 
 import { branch, cases, lab } from "./BranchWrites.test-support.ts";
+import { controls } from "./Control.ts";
 import { BranchHosts, ChangeHosts, Publications } from "./index.ts";
+import { command, request as control } from "./Pause.test-support.ts";
 import { read, wrap } from "./Send.test-support.ts";
 
 export const depth = { arbitrary: { seed: 3828, runs: runsFor({ fast: 3, full: 6 }) } };
@@ -137,6 +139,8 @@ interface Plan {
   readonly refuse?: { readonly at: number };
   /** The type of a row the Ledger will not take. */
   readonly deny?: string;
+  /** Runs when a commit starts to wait for a pause to end. */
+  readonly parked?: Effect.Effect<unknown>;
   readonly before?: (name: Name, count: number) => Effect.Effect<void>;
   readonly after?: (name: Name, count: number) => Effect.Effect<void>;
   /** What a read of one change shows instead. `count` numbers those reads from 1. */
@@ -297,6 +301,11 @@ export const world = Effect.fnUntraced(function* (draw: Draw) {
   const log = Ledger.of({
     ...strict,
     transaction: (step) => around("ledger", strict.transaction(step)),
+    wait: (stream, after) =>
+      Effect.andThen(
+        Effect.suspend(() => plan.parked ?? Effect.void),
+        strict.wait(stream, after),
+      ),
   });
   const provided = <A, E>(effect: Effect.Effect<A, E, Ledger | BranchHosts | ChangeHosts>) =>
     effect.pipe(
@@ -323,12 +332,24 @@ export const world = Effect.fnUntraced(function* (draw: Draw) {
       }),
     );
 
+  const submit = (yield* controls({ project: f.project, place: f.computer }, [f.host])).forRunner(
+    f.runner,
+    f.issuer,
+  );
+  type Job = Effect.Success<ReturnType<typeof f.start>>;
   let serial = 0;
+  /** Pauses or resumes one job, as a person does. */
+  const hold = (action: "pause" | "resume", { name, id }: Pick<Job, "name" | "id">) =>
+    Effect.gen(function* () {
+      const to = { name, id, room: f.room, computer: f.computer };
+      const ask = control(to, action, "hold-" + ++serial);
+      expect((yield* submit(command(ask), "exec", ask))._tag).toBe("accepted");
+    }).pipe(Effect.orDie);
   const request = () => EntryId.make("d" + draw.id + "-" + ++serial);
-  /** One fresh branch and the process that will own it. */
-  const site = Effect.fnUntraced(function* () {
+  /** One fresh branch and the process that will own it, started by `parent` or by the root. */
+  const site = Effect.fnUntraced(function* (parent?: Pick<Job, "name" | "id">) {
     const n = ++serial;
-    const process = yield* f.start(Process.Name.make("change" + n));
+    const process = yield* f.start(Process.Name.make("change" + n), undefined, parent);
     return { branch: branch(f.prefix + "/s" + n), name: process.name, id: process.id, process };
   });
   type Site = Effect.Success<ReturnType<typeof site>>;
@@ -553,6 +574,7 @@ export const world = Effect.fnUntraced(function* (draw: Draw) {
     /** The points of the last publish that were reads of the host. */
     readsAt: () => calls.flatMap((name, at) => (reads.includes(name) ? [at] : [])),
     request,
+    hold,
     site,
     bindingOf,
     publish,
