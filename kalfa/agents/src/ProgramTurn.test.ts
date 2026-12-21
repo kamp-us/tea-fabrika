@@ -362,3 +362,49 @@ it.effect.prop(
     }).pipe(Effect.provide(services)),
   runs,
 );
+
+it.effect.prop(
+  "T5 an admitted new job waits in opening until its own session opens",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const first = hold();
+      let opens = 0;
+      const p = peer(draw.n, [
+        ...handshake(draw.n),
+        (wire) => (opens++ === 0 ? first.receive(wire) : wire.respond(normal)),
+      ]);
+      const f = yield* fixture(draw, p);
+      const original = yield* f.send();
+      const wire = yield* first.wire;
+      const next = yield* f.send(f.prompt, { ...f.work, job: "other-" + draw.n });
+      yield* until(() => f.calls.length === 2);
+      yield* settle;
+      expect((yield* all(f.local)).filter((row) => row.type === "admitted")).toHaveLength(2);
+      expect(yield* f.state(original)).toBe("turn");
+      expect(yield* f.state(next)).toBe("opening");
+      expect(p.started).toHaveLength(1);
+      wire.respond(normal);
+      yield* until(() => f.replies.length === 2);
+      expect(yield* f.state(next)).toBe("idle");
+      expect(p.started).toHaveLength(2);
+    }).pipe(Effect.provide(services)),
+  runs,
+);
+
+it.effect.prop(
+  "T6 denied first config opens neither transport nor harness",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const p = peer(draw.n, handshake(draw.n));
+      const f = yield* fixture(draw, p);
+      f.grants.config = false;
+      const reference = yield* f.send({ _tag: "config", effort: "effort-" + draw.n });
+      yield* until(() => f.replies.length > 0);
+      expect(f.replies).toMatchObject([{ reference, outcome: "refused" }]);
+      expect(f.clients).toHaveLength(0);
+      expect(p.started).toHaveLength(0);
+    }).pipe(Effect.provide(services)),
+  runs,
+);

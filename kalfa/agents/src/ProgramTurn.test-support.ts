@@ -1,12 +1,13 @@
 import { expect } from "@effect/vitest";
-import type { Ledger } from "@kalfa/ledger";
-import { Program } from "@kalfa/program";
+import { Ledger, StorageFailed } from "@kalfa/ledger";
+import { type Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Cause, Effect, Layer, Option, Schema, Stream } from "effect";
+import { Cause, Effect, Layer, Option, Redacted, Schema, Stream } from "effect";
 import { McpProtocol, McpTest } from "effect/ai";
 
 import { Agents, NoSession, SessionId, type Permissions } from "./index.ts";
 import { memory, read, zero } from "./Ledger.test-support.ts";
+import { AgentsUnavailable } from "./ledger.ts";
 import { layer, options, type peer } from "./Peer.test-support.ts";
 import { type inputs, program, rows, setup } from "./Program.test-support.ts";
 import {
@@ -77,14 +78,32 @@ export const fixture = Effect.fnUntraced(function* (
   const errors: Cause.Cause<unknown>[] = [];
   const access: { work?: Key; caller?: string; rule: Permissions } = { rule: permissions };
   const identity = new Map<string, Key>();
-  const connect = (privateBook = local) =>
+  const starts = new Map<string, typeof Process.Id.Type>();
+  const cut = { consume: false, lookup: false, admitted: false, reply: false };
+  const outage = new StorageFailed({ cause: Redacted.make("private-" + draw.n) });
+  const injected = Ledger.of({
+    ...local,
+    append: (name, id, row, options) => {
+      if ((row.type === "admitted" || row.type === "reply") && cut[row.type]) {
+        cut[row.type] = false;
+        return Effect.fail(outage);
+      }
+      return local.append(name, id, row, options);
+    },
+  });
+  const connect = (privateBook = injected) =>
     makeTurns(privateBook, {
       lookup: (input) =>
         Effect.gen(function* () {
           const work = identity.get(input.reference);
-          const current = yield* process.whereis(address);
-          if (!work || Option.isNone(current) || !current.value.id) return yield* new NoSession();
-          return { ...input, start: current.value.id, caller: access.caller ?? caller, work };
+          // The original inbox remains available before the new pid is ready.
+          const start = starts.get(input.reference);
+          if (cut.lookup) {
+            cut.lookup = false;
+            return yield* new AgentsUnavailable({ reason: outage });
+          }
+          if (!work || !start) return yield* new NoSession();
+          return { ...input, start, caller: access.caller ?? caller, work };
         }),
       authorize: (origin, action) =>
         Effect.suspend(() => {
@@ -144,6 +163,10 @@ export const fixture = Effect.fnUntraced(function* (
       call: (input) =>
         Effect.suspend(() => {
           calls.push(input);
+          if (input._tag === "consume" && cut.consume) {
+            cut.consume = false;
+            cut.lookup = true;
+          }
           return provider.call(input);
         }),
     });
@@ -155,6 +178,7 @@ export const fixture = Effect.fnUntraced(function* (
   const issue = Effect.fnUntraced(function* (request: PrivateRequest, key = work, id = start) {
     const data = yield* host.issue({ ...origin, work: key, start: id }, request);
     identity.set(data.reference, key);
+    starts.set(data.reference, id);
     return { _tag: request._tag, data };
   });
   const prompt = { _tag: "prompt", text } as const;
@@ -186,6 +210,7 @@ export const fixture = Effect.fnUntraced(function* (
   const end = (kind: "stop" | "kill") =>
     (kind === "stop" ? stop : kill)(agent).pipe(Effect.provideService(Turns, provider));
   return {
+    cut,
     close: agents.close,
     host,
     work,

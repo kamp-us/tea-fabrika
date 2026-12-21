@@ -2,8 +2,9 @@ import { expect, it } from "@effect/vitest";
 import { AgentId } from "@kalfa/identity";
 import { child, EntryId, EntryName, Ledger, StorageFailed } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
-import { Cause, Effect, Option, Redacted, Stream } from "effect";
+import { Cause, Effect, Fiber, Option, Redacted, Stream } from "effect";
 import { SecureRandom } from "effect/crypto";
+import { TestClock } from "effect/testing";
 
 import { TurnId } from "./index.ts";
 import { normal } from "./Ledger.test-support.ts";
@@ -32,8 +33,10 @@ it.effect.prop(
           read: () => Stream.fail(outage),
         }),
       );
-      yield* f.wake(broken.provider, send);
+      const interrupted = yield* Effect.forkChild(f.wake(broken.provider, send));
+      yield* until(() => f.errors.length > 0);
       yield* settle;
+      yield* Fiber.interrupt(interrupted);
       expect(f.errors.some((c) => Object(Cause.squash(c)).reason === outage)).toBe(true);
       expect(p.started).toHaveLength(0);
       const later = Program.deliver(
@@ -212,6 +215,104 @@ it.effect.prop(
       ]);
       expect(f.prompts()).toHaveLength(1);
       expect(p.started).toHaveLength(1);
+    }).pipe(Effect.provide(services)),
+  runs,
+);
+
+it.effect.prop(
+  "T4 a transient read after admission replays the answer step exactly once",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const p = peer(draw.n, [...handshake(draw.n), normal]);
+      const f = yield* fixture(draw, p);
+      f.cut.consume = true;
+      const reference = yield* f.send();
+      yield* until(() => f.errors.length > 0);
+      yield* settle;
+      yield* TestClock.adjust("1 second");
+      yield* settle;
+      const attempts = f.calls.filter((c) => c._tag === "consume");
+      expect(attempts).toHaveLength(2);
+      expect(attempts[1]).toEqual(attempts[0]);
+      yield* f.host.deliver(f.replies[0]!);
+      yield* settle;
+      expect(f.calls.filter((c) => c._tag === "consume")).toHaveLength(2);
+      expect(f.prompts()).toHaveLength(1);
+      expect(JSON.stringify(yield* f.history)).toContain(
+        JSON.stringify({ last: { reference, outcome: "ended" } }).slice(1, -1),
+      );
+    }).pipe(Effect.provide(services)),
+  runs,
+);
+
+for (const cut of ["admitted", "lookup"] as const) {
+  it.effect.prop(
+    "T1 the first prompt keeps its place through a failed " +
+      (cut === "admitted" ? "queue write" : "lookup"),
+    inputs,
+    (draw) =>
+      Effect.gen(function* () {
+        const p = peer(draw.n, [...handshake(draw.n), normal, normal]);
+        const f = yield* fixture(draw, p);
+        f.cut[cut] = true;
+        const first = yield* f.send();
+        yield* until(() => f.errors.length > 0);
+        const next = { ...f.prompt, text: "second-" + draw.text };
+        const second = yield* f.send(next);
+        yield* settle;
+        yield* TestClock.adjust("1 second");
+        yield* until(() => f.prompts().length > 0);
+        expect(f.prompts()[0]?.params).toMatchObject({ prompt: [{ text: f.prompt.text }] });
+        yield* until(() => f.replies.length >= 2);
+        expect(f.replies.map((r) => r.reference)).toEqual([first, second]);
+        expect(f.prompts().map((c) => c.params)).toMatchObject(
+          [f.prompt, next].map(({ text }) => ({ prompt: [{ text }] })),
+        );
+        expect(f.calls.filter((c) => c._tag === "prompt" && c.reference === first)).toEqual([
+          f.calls[0],
+          f.calls[0],
+        ]);
+      }).pipe(Effect.provide(services)),
+    runs,
+  );
+}
+
+it.effect.prop(
+  "T3 a confirmed config with a lost receipt releases the queue without a second set",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const model = "model-" + draw.n;
+      const configOptions = [
+        {
+          type: "select",
+          id: model,
+          name: model,
+          category: "model",
+          currentValue: model,
+          options: [{ value: model, name: model }],
+        },
+      ];
+      const p = peer(draw.n, [
+        { protocolVersion: 1 },
+        { sessionId: "remote-" + draw.n, configOptions },
+        { configOptions },
+        normal,
+      ]);
+      const f = yield* fixture(draw, p);
+      f.cut.reply = true;
+      const change = yield* f.send({ _tag: "config", model });
+      yield* until(() => f.errors.length > 0);
+      expect((yield* f.session).rows.at(-1)?.type).toBe("configured");
+      const next = yield* f.send();
+      yield* until(() => f.errors.length > 1 || f.replies.length >= 2);
+      expect(f.replies.map((r) => [r.reference, r.outcome])).toEqual([
+        [change, "set"],
+        [next, "ended"],
+      ]);
+      expect(p.calls.filter((c) => c.method === "session/set_config_option")).toHaveLength(1);
+      expect(f.prompts()).toHaveLength(1);
     }).pipe(Effect.provide(services)),
   runs,
 );
