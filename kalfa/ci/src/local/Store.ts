@@ -4,7 +4,7 @@ import type { Database } from "@kalfa/ledger/sqlite";
 import { DateTime, Effect, Option, Predicate, Schema } from "effect";
 
 import { BuildId, JobName, type JobVerdict, type Report } from "../Build.ts";
-import { HostBuild, HostCanceled, HostEnded, HostRunning } from "../BuildHost.ts";
+import { HostCanceled, HostEnded, HostRunning } from "../BuildHost.ts";
 import { HostError } from "../Errors.ts";
 
 const Request = Schema.Struct({
@@ -34,7 +34,7 @@ export const Evidence = Schema.Struct({
   request: Request,
   actual: Schema.optionalKey(CommitId),
   outcomes: Outcomes,
-  state: HostBuild,
+  state: Schema.Union([HostRunning, HostEnded, HostCanceled]),
 }).check(
   Schema.makeFilter(({ request, actual, outcomes, state }) => {
     if (request.build !== state.build || (actual !== undefined && actual !== request.commit))

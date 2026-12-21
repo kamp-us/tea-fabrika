@@ -6,7 +6,8 @@
  *
  * The host takes any `GitHub` service and names no login: a push made with a workflow's own `GITHUB_TOKEN` starts no run, so the app gives it a person's
  * or an installation's login. `start` finds the run already on CI's branch, else makes the branch, so a repeat starts nothing. `changes` asks for one page
- * of the workflow's runs every `GitHub.poll` and reports each run on CI's branches whose state changed after the reader joined. It reads the join on
+ * of the workflow's runs every `GitHub.poll` or when a verified delivery wakes the reader. It reports each run on CI's branches
+ * whose state changed after the reader joined. It reads the join on
  * GitHub's clock, the first answer's `date` less the time since the join, so a host whose clock is off misses nothing. GitHub writes its times to the
  * whole second, so a run that changed in the join's own second is reported too. It deletes a build's branch at the poll after it reported the ending. Every GitHub failure is `HostError`, and the span of the step names why. `cancel` fails `HostError` and sends nothing until ticket 2165.
  */
@@ -21,17 +22,19 @@ import {
   Layer,
   Option,
   Predicate,
+  PubSub,
   Ref,
   Result,
-  Schedule,
   Schema,
   Stream,
+  type Tracer,
 } from "effect";
 
 import { type BuildId, JobName } from "../Build.ts";
-import { BuildHost, type HostBuild } from "../BuildHost.ts";
+import { BuildHost, HostBuild } from "../BuildHost.ts";
 import { HostError } from "../Errors.ts";
 import * as Branch from "./Branch.ts";
+import * as Deliveries from "./Deliveries.ts";
 import * as Routes from "./Routes.ts";
 import type * as Settings from "./Settings.ts";
 import * as Translate from "./Translate.ts";
@@ -122,15 +125,29 @@ const inWords = (build: HostBuild): string =>
       : []),
   ].join(" ");
 
-/**
- * The GitHub host for a repository, under checked settings, over any `GitHub` service.
- *
- * @category layers
- */
-export const layer = (options: {
+type Options = {
   readonly repository: Repository;
   readonly settings: Settings.Values;
-}): Layer.Layer<BuildHost, never, GitHub.GitHub> =>
+};
+
+/** The polling host for a repository. */
+export const layer = (options: Options): Layer.Layer<BuildHost, never, GitHub.GitHub> =>
+  host(options);
+
+/** The same host with a channel for the repository listener to wake every active reader. */
+export const layerWithDeliveries = (
+  options: Options,
+): Layer.Layer<BuildHost | Deliveries.Deliveries, never, GitHub.GitHub> =>
+  Layer.unwrap(
+    Effect.map(PubSub.unbounded<Tracer.SpanLink>(), (wakes) =>
+      Layer.merge(
+        host(options, wakes),
+        Layer.succeed(Deliveries.Deliveries, Deliveries.make(options.repository, wakes)),
+      ),
+    ),
+  );
+
+const host = (options: Options, wakes?: PubSub.PubSub<Tracer.SpanLink>) =>
   Layer.effect(
     BuildHost,
     Effect.gen(function* () {
@@ -333,8 +350,12 @@ export const layer = (options: {
 
       const changes: Stream.Stream<HostBuild, HostError> = Stream.unwrap(
         Effect.map(
-          Effect.all([DateTime.now, Clock.monotonicTimeNanos]),
-          ([joinedAt, joinedTick]) => {
+          Effect.all([
+            DateTime.now,
+            Clock.monotonicTimeNanos,
+            wakes ? PubSub.subscribe(wakes) : Effect.succeed(undefined),
+          ]),
+          ([joinedAt, joinedTick, subscription]) => {
             // One reader's own poll: this state lives in the one fiber that pulls its stream, so it is plain locals. The reader joined at `joinedAt`, when
             // its stream started, whatever its first poll answers: a run that changed in its second or after is a change the reader must see.
             // `updated_at` is GitHub's clock, so the join is read on it too: the first answer's `date` less how long the host waited since it joined, on
@@ -347,7 +368,9 @@ export const layer = (options: {
             let reported: ReadonlyMap<BuildId, HostBuild> = new Map();
             let deletes: ReadonlyArray<BuildId> = [];
 
-            const poll = Effect.fn("ci.github.list")(
+            let recovering = false;
+            const isEnding = HostBuild.isAnyOf(["HostEnded", "HostCanceled"]);
+            const poll = Effect.fnUntraced(
               function* () {
                 const pending = deletes;
                 const kept: Array<BuildId> = [];
@@ -362,6 +385,7 @@ export const layer = (options: {
                   }
 
                   if (!result.success) {
+                    recovering = true;
                     kept.push(build);
                   }
                 }
@@ -491,9 +515,7 @@ export const layer = (options: {
 
                 deletes = [
                   ...deletes,
-                  ...given.flatMap((each) =>
-                    Predicate.isTagged(each, "HostRunning") ? [] : [each.build],
-                  ),
+                  ...given.flatMap((each) => (isEnding(each) ? [each.build] : [])),
                 ];
                 yield* Effect.annotateCurrentSpan({
                   "kalfa.ci.github.runs": workflow_runs.length,
@@ -504,6 +526,11 @@ export const layer = (options: {
               },
               // An outage keeps the poll spacing. For a limit the client gave up on, wait once before that spacing.
               // Legacy errors without timing use the diagnostic timestamp as a best-effort fallback.
+              Effect.tapError(() =>
+                Effect.sync(() => {
+                  recovering = true;
+                }),
+              ),
               Effect.catch((error) =>
                 isPassing(error)
                   ? Effect.andThen(
@@ -523,9 +550,28 @@ export const layer = (options: {
               Effect.provideService(GitHub.GitHub, github),
             );
 
-            return Stream.fromEffectSchedule(poll(), Schedule.spaced(github.poll)).pipe(
-              Stream.flattenIterable,
-            );
+            // Only the wait between successful reads can end early. During a recovery
+            // keep every link for the next allowed read, including those from the limit wait.
+            const wait = Effect.gen(function* () {
+              if (!subscription || recovering) {
+                yield* Effect.sleep(github.poll);
+                return subscription ? yield* PubSub.takeUpTo(subscription, Infinity) : [];
+              }
+              const pending = yield* PubSub.takeAll(subscription).pipe(
+                Effect.timeoutOption(github.poll),
+              );
+              return Option.getOrElse(pending, () => []);
+            });
+
+            let first = true;
+            return Stream.fromEffectRepeat(
+              Effect.gen(function* () {
+                const links = first ? [] : yield* wait;
+                first = false;
+                recovering = false;
+                return yield* poll().pipe(Effect.withSpan("ci.github.list", { links }));
+              }),
+            ).pipe(Stream.flattenIterable);
           },
         ),
       );
