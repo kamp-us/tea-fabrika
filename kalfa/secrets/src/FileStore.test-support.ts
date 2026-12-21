@@ -62,6 +62,9 @@ export const model = (stand = standIn(), system: NodeJS.Platform = "linux") => {
     beforeOpen: (_path: string) => {},
     created: (_path: string) => {},
     staged: (_path: string) => {},
+    beforeReadOpen: Effect.void,
+    afterReadOpen: Effect.void,
+    beforeRead: Effect.void,
     duringWrite: Effect.void,
     beforeRename: Effect.void,
     afterLink: Effect.void,
@@ -90,11 +93,13 @@ export const model = (stand = standIn(), system: NodeJS.Platform = "linux") => {
     open: (path, create) =>
       Effect.gen(function* () {
         yield* step("open");
+        if (!create) yield* hooks.beforeReadOpen;
         hooks.beforeOpen(path);
         if (create && entries.has(path)) return undefined;
         const entry = create ? put(path) : entries.get(path);
         if (!entry) return undefined;
         if (create) hooks.created(path);
+        else yield* hooks.afterReadOpen;
         return {
           identity: Effect.sync(() => entry.info),
           stat: Effect.suspend(() =>
@@ -102,7 +107,10 @@ export const model = (stand = standIn(), system: NodeJS.Platform = "linux") => {
               ? Effect.fail(new StoreFailed({ cause: Redacted.make(hooks.quote) }))
               : Effect.succeed(entry.info),
           ),
-          read: step("read").pipe(Effect.map(() => Redacted.make(entry.text))),
+          read: Effect.suspend(() => hooks.beforeRead).pipe(
+            Effect.andThen(step("read")),
+            Effect.map(() => Redacted.make(entry.text)),
+          ),
           write: (text: Redacted.Redacted<string>) =>
             Effect.gen(function* () {
               yield* step("write");
@@ -119,6 +127,8 @@ export const model = (stand = standIn(), system: NodeJS.Platform = "linux") => {
         Effect.map(() => {
           const entry = entries.get(source);
           if (!entry || (!replace && entries.has(target))) return false;
+          // A reader may still hold the descriptor for the unlinked inode.
+          if (replace && entries.has(target)) change(target, { nlink: 0n });
           entries.set(target, entry);
           if (replace) entries.delete(source);
           else change(target, { nlink: 2n });

@@ -276,3 +276,56 @@ it.effect.prop(
     }),
   run,
 );
+
+for (const timing of ["beforeReadOpen", "afterReadOpen", "beforeRead"] as const) {
+  it.effect.prop(
+    `F6 generate validates a replacement during the initial empty-file read (${timing})`,
+    { text: marker },
+    ({ text }) =>
+      Effect.gen(function* () {
+        const path = yield* pathOf(name);
+        for (const replacement of ["winner", "unsafe", "unreadable", "missing", "empty"]) {
+          const fs = model();
+          fs.put(path);
+          const entered = yield* Deferred.make<void>();
+          const release = yield* Deferred.make<void>();
+          fs.hooks[timing] = Deferred.succeed(entered, undefined).pipe(
+            Effect.andThen(Deferred.await(release)),
+          );
+          const make = ports()
+            .generate(name, name, ed25519)
+            .pipe(
+              Effect.provide(fs.layer()),
+              Effect.result,
+              Effect.map((answer) =>
+                Result.isSuccess(answer) ? answer.success._tag : answer.failure._tag,
+              ),
+            );
+          const first = yield* Effect.forkChild(make);
+          yield* Deferred.await(entered);
+          fs.hooks[timing] = Effect.void;
+          const winner = yield* make;
+          if (replacement === "unsafe") fs.change(path, { mode: 0o640n });
+          if (replacement === "unreadable") {
+            fs.hooks.quote = text;
+            fs.hooks.failure = "read";
+          }
+          if (replacement === "missing") fs.entries.delete(path);
+          if (replacement === "empty") fs.put(path);
+          const installed = fs.entries.get(path);
+          fs.events.length = 0;
+          yield* Deferred.succeed(release, undefined);
+          const loser = yield* Fiber.join(first);
+          expect([winner, loser], replacement).toEqual([
+            "Found",
+            replacement === "winner" ? "Taken" : "StoreFailed",
+          ]);
+          expect(fs.entries.get(path) === installed).toBe(true);
+          expect(fs.events).not.toContain("write");
+          if (replacement === "unsafe" && timing !== "beforeRead")
+            expect(fs.events).not.toContain("read");
+        }
+      }),
+    run,
+  );
+}
