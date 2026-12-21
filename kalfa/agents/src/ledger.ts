@@ -74,9 +74,7 @@ export const makeHistory = Effect.fnUntraced(function* (book: Ledger["Service"],
     if (saved.caller !== caller || again.caller !== caller || again.job !== job)
       return yield* new NoSession();
     if (saved.pending && saved.pending.job !== job) return yield* new NoSession();
-    const last = saved.session.last;
-    const prior = last && saved.turns.get(last.turn)?.claim.job;
-    const continued = prior && prior !== job ? prior : undefined;
+    const continued = saved.previous !== job ? saved.previous : undefined;
     if (continued && again.continueFrom !== continued) return yield* new NoSession();
     // A continuation can use the conversation. Only the original job can read its end.
     const session = continued ? { ...saved.session, last: null } : saved.session;
@@ -92,7 +90,7 @@ export const makeHistory = Effect.fnUntraced(function* (book: Ledger["Service"],
     const { caller, job } = yield* check(request);
     const session = yield* agents.open(input);
     return yield* Effect.gen(function* () {
-      yield* History.open(book, session, caller);
+      yield* History.open(book, session, caller, job);
       const again = yield* check(request);
       if (again.caller !== caller || again.job !== job) return yield* new NoSession();
       return session;
@@ -111,6 +109,7 @@ export const makeHistory = Effect.fnUntraced(function* (book: Ledger["Service"],
     if (saved.pending) return yield* new History.UnknownTurn();
     const session = yield* agents.reopen(seed, request.input);
     return yield* Effect.gen(function* () {
+      yield* History.reopen(book, saved.revision, seed, session);
       const again = yield* check(request);
       if (
         again.caller !== saved.caller ||

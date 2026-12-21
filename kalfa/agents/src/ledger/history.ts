@@ -7,6 +7,7 @@ import {
   Failure,
   IdReused,
   type Ledger,
+  type NewEntry,
   type Refusal,
   type RemoteLedger,
   Revision,
@@ -51,7 +52,15 @@ const write = <A>(effect: Effect.Effect<A, Refusal | Failure>) =>
     ),
   );
 
-const Opened = Schema.TaggedStruct("opened", { caller: Schema.NonEmptyString, session: Session });
+const Opened = Schema.TaggedStruct("opened", {
+  caller: Schema.NonEmptyString,
+  job: Schema.NonEmptyString,
+  session: Session,
+});
+const Reopened = Schema.TaggedStruct("reopened", {
+  model: Schema.NullOr(Schema.String),
+  effort: Schema.NullOr(Schema.String),
+});
 const Claim = Schema.TaggedStruct("claimed", {
   job: Schema.NonEmptyString,
   caller: Schema.NonEmptyString,
@@ -64,7 +73,7 @@ const Changed = Schema.TaggedStruct("updated", {
   index: Schema.Natural,
   item: Schema.Json,
 });
-const Record = Schema.Union([Opened, Claim, Changed, Ended]);
+const Record = Schema.Union([Opened, Reopened, Claim, Changed, Ended]);
 
 // Only the envelope and the two ACP payloads read by applyUpdate have meaning to
 // recovery. Keep the original JSON, including opaque extension data, in the log.
@@ -108,6 +117,9 @@ const stream = (id: SessionId) => "session/" + id;
 // The empty stream itself supplies the opening id. Each sender's turn supplies
 // one parent, even for long ids, punctuation or unpaired UTF-16 surrogates.
 const opened = EntryId.make("opened");
+// A change on explicit reopen follows one exact head of this session stream.
+const reopened = (revision: Revision) =>
+  child(EntryName.make("reopened"), EntryId.make(String(revision)));
 const parentOf = Effect.fnUntraced(function* (turn: TurnId) {
   const digest = yield* Digest.Digest;
   return EntryId.make(
@@ -120,13 +132,47 @@ const updated = (parent: EntryId, index: number) =>
   child(EntryName.make("updated-" + index), parent);
 const ended = (parent: EntryId) => child(EntryName.make("ended"), parent);
 
-export const open = (book: Ledger["Service"], session: Session, caller: string) =>
+export const open = (book: Ledger["Service"], session: Session, caller: string, job: string) =>
   write(
     book.append(stream(session.id), opened, {
       type: "opened",
-      body: Schema.encodeSync(Opened)({ _tag: "opened", caller, session }),
+      body: Schema.encodeSync(Opened)({ _tag: "opened", caller, job, session }),
     }),
   );
+
+const insert = Effect.fnUntraced(function* (
+  book: Ledger["Service"],
+  session: SessionId,
+  revision: Revision,
+  key: EntryId,
+  entry: NewEntry,
+) {
+  const name = stream(session);
+  const placed = yield* write(
+    book.transaction((tx) => {
+      // A successful append may be an exact resend. Only the insert owns dispatch.
+      if (tx.head(name).revision !== revision || Option.isSome(tx.get(name, key))) return undefined;
+      return tx.append(name, key, entry);
+    }),
+  );
+  if (!placed) return yield* new UnknownTurn();
+  if (Result.isFailure(placed)) return yield* write(Effect.fail(placed.failure));
+});
+
+export const reopen = (
+  book: Ledger["Service"],
+  revision: Revision,
+  before: Session,
+  after: Session,
+) => {
+  const model = after.model.resolved;
+  const effort = after.effort.resolved;
+  if (model === before.model.resolved && effort === before.effort.resolved) return Effect.void;
+  return insert(book, before.id, revision, reopened(revision), {
+    type: "reopened",
+    body: Reopened.make({ model, effort }),
+  });
+};
 
 export const claim = Effect.fnUntraced(function* (
   book: Ledger["Service"],
@@ -134,18 +180,8 @@ export const claim = Effect.fnUntraced(function* (
   revision: Revision,
   body: Claim,
 ) {
-  const name = stream(session);
   const parent = yield* parentOf(body.turn);
-  const key = claimed(parent);
-  const placed = yield* write(
-    book.transaction((tx) => {
-      // A successful append may be an exact resend. Only the insert owns dispatch.
-      if (tx.head(name).revision !== revision || Option.isSome(tx.get(name, key))) return undefined;
-      return tx.append(name, key, { type: "claimed", body });
-    }),
-  );
-  if (!placed) return yield* new UnknownTurn();
-  if (Result.isFailure(placed)) return yield* write(Effect.fail(placed.failure));
+  yield* insert(book, session, revision, claimed(parent), { type: "claimed", body });
   return parent;
 });
 
@@ -189,6 +225,7 @@ export const read = Effect.fnUntraced(function* (book: RemoteLedger["Service"], 
     }).pipe(Effect.mapError(bad));
     if (row.stream !== name || row.revision !== revision + 1 || row.type !== body._tag)
       return yield* bad(row);
+    const before = revision;
     revision = row.revision;
     if (Schema.is(Opened)(body)) {
       if (
@@ -204,6 +241,15 @@ export const read = Effect.fnUntraced(function* (book: RemoteLedger["Service"], 
       continue;
     }
     if (!initial || !session) return yield* bad(row);
+    if (Schema.is(Reopened)(body)) {
+      if (active || row.id !== reopened(before)) return yield* bad(row);
+      session = {
+        ...session,
+        model: { ...session.model, resolved: body.model },
+        effort: { ...session.effort, resolved: body.effort },
+      };
+      continue;
+    }
     if (Schema.is(Claim)(body)) {
       const parent = yield* parentOf(body.turn);
       if (
@@ -232,5 +278,16 @@ export const read = Effect.fnUntraced(function* (book: RemoteLedger["Service"], 
     }
   }
   if (!initial || !session) return yield* new NoSession();
-  return { caller: initial.caller, session, turns, revision, pending: active?.turn.claim };
+  // The opening job owns an empty session. A claim transfers this only on its confirmed end.
+  const previous = session.last
+    ? (turns.get(session.last.turn)?.claim.job ?? initial.job)
+    : initial.job;
+  return {
+    caller: initial.caller,
+    previous,
+    session,
+    turns,
+    revision,
+    pending: active?.turn.claim,
+  };
 });

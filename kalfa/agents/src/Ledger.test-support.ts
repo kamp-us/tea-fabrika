@@ -17,7 +17,7 @@ export const memory = (provider: Layer.Layer<Ledger> = Memory.layer()) =>
   Effect.map(Layer.build(provider), Context.get(Ledger));
 
 export const identity = { caller: "private-caller", job: "private-job" };
-export const permit: Check = () => Effect.succeed(identity);
+const permit: Check = () => Effect.succeed(identity);
 export const lookup: Check = (request) =>
   request.operation === "start" ? new NoSession() : Effect.succeed(identity);
 

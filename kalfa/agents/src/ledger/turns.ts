@@ -67,8 +67,7 @@ export const make = Effect.fnUntraced(function* (
       if (saved.pending.job !== claim.job) return yield* new NoSession();
       return yield* new History.UnknownTurn();
     }
-    const last = saved.session.last;
-    const previous = last ? saved.turns.get(last.turn)?.claim.job : undefined;
+    const { previous } = saved;
     yield* confirm("start", previous);
     yield* agents.session(id);
     if (!readers.size) return;

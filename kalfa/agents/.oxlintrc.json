@@ -9,6 +9,7 @@
         "src/index.ts",
         "src/values.ts",
         "src/memory.ts",
+        "src/Test.ts",
         "src/internal/**/*.ts"
       ],
       "rules": {
