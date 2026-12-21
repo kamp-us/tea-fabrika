@@ -333,7 +333,7 @@ it.effect.prop(
   inputs,
   (draw) =>
     Effect.gen(function* () {
-      const { f, a, b, A, B, left } = yield* network(draw);
+      const { f, a, b, A, B, left, right } = yield* network(draw);
       const content = memoryContent();
       const host = yield* projectHost(
         f.ledger,
@@ -342,7 +342,6 @@ it.effect.prop(
         [],
         undefined,
         content,
-        (_, senders) => senders[0].key === left.sender.key,
       );
       const echoes: string[] = [];
       const open = Effect.fnUntraced(function* (which: typeof a) {
@@ -378,7 +377,7 @@ it.effect.prop(
         content,
       );
       expect(
-        yield* unconfigured.exchange(left, { _tag: "removePost", room: "public", send }),
+        yield* unconfigured.exchange(right, { _tag: "removePost", room: "public", send }),
       ).toMatchObject({ _tag: "failed" });
       yield* remote.posts.remove("public", send);
       yield* remote.posts.remove("public", send);
@@ -404,15 +403,7 @@ it.effect.prop(
       const store = memoryContent();
       const project = { project: f.project, place: f.computer };
       const build = (ledger = f.ledger, content = store) =>
-        projectHost(
-          ledger,
-          project,
-          f.root,
-          [],
-          undefined,
-          content,
-          (_, senders) => senders[0].key === left.sender.key,
-        );
+        projectHost(ledger, project, f.root, [], undefined, content);
       const host = yield* build();
       const send = { issuer: left.issuer, local: f.local };
       const room = "public";
@@ -495,6 +486,96 @@ it.effect.prop(
         expect(yield* server.exchange(left, post)).toEqual(unavailable);
         expect(yield* server.exchange(left, { _tag: "readPosts", room })).toEqual(unavailable);
       }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "P11 an offline draft needs a fresh Enter and a lost room grant cannot stall other settlements",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, A, a, open } = yield* network(draw);
+      yield* f.add("public", f.room, f.path.slice(8), "own");
+      yield* f.setup(f.room);
+      for (const relation of ["reader", "writer"]) yield* f.grant(f.room, relation);
+      const link = yield* open(a);
+      const offline = interrupt(link, "openRoom", false);
+      const unknown = interrupt(link, "post", false);
+      let current = offline.link;
+      const remote = A.remote({ ...link, exchange: (op) => current.exchange(op) });
+      const shell = f.p.fabsh({ remote });
+      const line = "#" + draw.text;
+      const prompt = yield* f.run(shell.prompt("/public"));
+      expect(yield* prompt.line(line)).toMatchObject({
+        _tag: "refused",
+        fault: { code: "offline" },
+      });
+      current = unknown.link;
+      yield* A.sync(link);
+      expect(yield* remote.posts.read("public")).toEqual([]);
+      expect(yield* f.run(shell.exec(f.path, line))).toEqual({ _tag: "pending" });
+      expect(yield* prompt.line(line)).toEqual({ _tag: "pending" });
+      yield* f.grant(f.room, "reader", f.them, "Delete");
+      yield* A.sync(link);
+      expect(yield* remote.posts.read("public")).toMatchObject([{ _tag: "notPosted" }]);
+      yield* Effect.flip(remote.posts.read(f.room));
+      yield* f.grant(f.room, "reader");
+      yield* A.sync(link);
+      expect(yield* remote.posts.read(f.room)).toMatchObject([{ _tag: "notPosted" }]);
+      expect(unknown.sent.filter((c) => c._tag === "post")).toHaveLength(2);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "P12 only this room's owner or the author who can still read can remove by id",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, A, a, B, b, open } = yield* network(draw);
+      const author = A.remote(yield* open(a)).posts;
+      const owner = B.remote(yield* open(b)).posts;
+      const write = Effect.fnUntraced(function* (room: string, local: string) {
+        const path = "/public/" + room;
+        const target = yield* author.open(path);
+        const send = { issuer: (yield* a.home.saved).issuer, local: delivery(local) };
+        expect(yield* author.submit(target, send.local, draw.text)).toMatchObject({
+          _tag: "posted",
+        });
+        return send;
+      });
+      const first = f.room;
+      yield* f.add("public", first, first, "own");
+      yield* f.setup(first);
+      for (const relation of ["reader", "writer"]) yield* f.grant(first, relation);
+      const one = yield* write(first, "one");
+      const two = yield* write(first, "two");
+      yield* f.grant(first, "writer", f.them, "Delete");
+      yield* author.remove(first, one);
+      yield* f.grant(first, "reader", f.them, "Delete");
+      yield* Effect.flip(author.remove(first, two));
+      expect((yield* owner.read(first)).map((row) => row.words)).toEqual([undefined, draw.text]);
+      yield* owner.remove(first, two);
+      const hidden = "hidden" + draw.word;
+      yield* f.add("public", hidden, hidden, "own");
+      for (const relation of ["reader", "writer"]) yield* f.grant(hidden, relation);
+      const three = yield* write(hidden, "three");
+      // The installer owns the project and a different room. Neither grants removal.
+      yield* Effect.flip(owner.remove(hidden, three));
+      yield* f.seal(hidden);
+      yield* Effect.flip(owner.read(hidden));
+      yield* owner.remove(hidden, three);
+      yield* Effect.flip(owner.read(hidden));
+      expect((yield* author.read(hidden))[0]?.removed).toBeGreaterThan(0);
+      const other = "other" + draw.word;
+      yield* f.add("public", other, other, "own");
+      for (const subject of [f.me, f.them])
+        for (const relation of ["reader", "writer"]) yield* f.grant(other, relation, subject);
+      yield* f.seal(other, f.them);
+      const four = yield* write(other, "four");
+      yield* Effect.flip(owner.remove(other, four));
+      expect((yield* owner.read(other))[0]?.words).toBe(draw.text);
     }).pipe(Effect.scoped),
   depth,
 );

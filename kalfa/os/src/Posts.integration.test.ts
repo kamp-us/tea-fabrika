@@ -51,15 +51,7 @@ it.live("P10 scenario: both SQLite hosts reopen either winner and roll deletion 
       const db = yield* acquire(file);
       const ledger = yield* Ledger.pipe(Effect.provide(Sqlite.layer(Sqlite.fromNodeSqlite(db))));
       const root = yield* owner(ledger, computer);
-      const host = yield* projectHost(
-        ledger,
-        computer,
-        root,
-        [],
-        undefined,
-        sqliteContent(db),
-        () => true,
-      );
+      const host = yield* projectHost(ledger, computer, root, [], undefined, sqliteContent(db));
       const local = yield* client;
       const link = yield* connect(yield* wire(host), prepared, yield* local.signer(prepared));
       const calls = routing({
