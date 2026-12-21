@@ -2133,6 +2133,56 @@ ${(reverse ? edges.toReversed() : edges).join("\n")}`;
   expect(disagreements.length, JSON.stringify(disagreements[0])).toBe(0);
 });
 
+it("scenario: F6 a forwarded refill cannot revive its own ordinary producer", () => {
+  const child = success(
+    inspect(
+      `from . use editor
+inputs start first.edit
+       finish second.edit
+outputs closed { commit }
+editor as first
+editor as second
+@first: edited -> progress
+@second: edited -> closed!`,
+      [selection(editor)],
+      "child",
+    ),
+  );
+  const wrapped = through({ ...selection(child.declaration), paths: child.paths });
+  for (const choice of [wrapped, through(wrapped, "relay")]) {
+    const script = {
+      ...file(
+        `from . use sink
+use @left
+use @right
+sink as worker
+${sendsToWorker([sendLine("left: progress", 2, "right: closed")], (event) => event)}
+@right: progress -> seen
+@left: closed -> seen`,
+        [selection(sink)],
+      ),
+      actors: new Map([
+        ["left", choice],
+        ["right", choice],
+      ]),
+    };
+    const checked = success(checkScript(script, {}));
+    expect(success(inspectScript(script)).worstCase).toEqual(known(4));
+    expect(checked.worstCase).toEqual(known(4));
+    for (const shared of either)
+      for (const remaining of [0, 1, 2]) {
+        const bindings = new Map([
+          ["left", actor(1)],
+          ["right", actor(shared ? 1 : 2)],
+        ]);
+        const counts = savedCounts([remaining]);
+        expect
+          .soft(success(checkPaths(checked.paths, { bindings, counts })).worstCase)
+          .toEqual(known(remaining + (shared ? 0 : 2)));
+      }
+  }
+});
+
 it("scenario: F6 a listener can end without sending on a shared final event", () => {
   const native = Program.make("reply", { ...blank, events: finalChild().declaration.events });
   const listener = (send: string, end: string | undefined, reverse: boolean) => {
@@ -3020,19 +3070,20 @@ const waitForNotice = (wait: number) =>
     `@child: notice -> waiting max ${wait} then -> @child.finish`,
   );
 
-const through = (choice: Choice) => {
+const through = (choice: Choice, name = "wrapper") => {
   const inner = choice.declaration.name;
   const wrapper = success(
     inspect(
       `from . use ${inner}
-inputs start inner.start
-       finish inner.finish
+${Object.keys(choice.declaration.inputs)
+  .map((name) => `inputs ${name} inner.${name}`)
+  .join("\n")}
 ${inner} as inner
 ${Object.keys(choice.declaration.events)
   .map((event) => `@inner: ${event} -> ${event}`)
   .join("\n")}`,
       [choice],
-      "wrapper",
+      name,
     ),
   );
   return { ...selection(wrapper.declaration), paths: wrapper.paths };
@@ -3466,24 +3517,50 @@ sink as worker
   checks,
 );
 
-it("scenario: F6 separately named notices still compete for one child's winning answer", () => {
-  for (const layout of ["same", "separate", "rival"] as const) {
-    const child = finalChild();
-    const wrapper = success(
-      inspect(
-        `from . use child
+function bridge(
+  layout: "same" | "separate" | "rival",
+  { reverse = false, merged = false, borrowed = false } = {},
+) {
+  const child = finalChild();
+  const second = layout === "separate" || borrowed ? "right" : "left";
+  const notices = [
+    "@left: sent -> first",
+    `@${second}: ${layout === "same" || (merged && reverse) ? "sent" : "closed"} -> second`,
+  ];
+  const wrapper = success(
+    inspectScript({
+      ...file(
+        `${
+          borrowed
+            ? "use @left\nuse @right"
+            : `from . use child
 inputs start left.start
        finish ${layout === "separate" ? "right" : "left"}.finish
 child as left
-${layout === "separate" ? "child as right\n@right: sent -> seen" : ""}
-@left: sent -> first
-@${layout === "same" ? "left: sent" : layout === "separate" ? "right: closed" : "left: closed"} -> second
+${layout === "separate" ? "child as right\n@right: sent -> seen" : ""}`
+        }
+${(reverse ? notices.toReversed() : notices).join("\n")}
+${merged ? "@left: closed -> first" : ""}
 @left: closed -> seen`,
-        [child],
+        borrowed ? [] : [child],
         "bridge",
       ),
-    );
-    const inner = { ...selection(wrapper.declaration), paths: wrapper.paths };
+      actors: new Map(
+        borrowed
+          ? [
+              ["left", child],
+              ["right", child],
+            ]
+          : [],
+      ),
+    }),
+  );
+  return { ...selection(wrapper.declaration), paths: wrapper.paths };
+}
+
+it("scenario: F6 separately named notices still compete for one child's winning answer", () => {
+  for (const layout of ["same", "separate", "rival"] as const) {
+    const inner = bridge(layout);
     for (const choice of [inner, through(inner)]) {
       const name = choice.declaration.name;
       const caller = success(
@@ -3509,4 +3586,214 @@ sink as worker
         }
     }
   }
+});
+
+const remainingPairs = [
+  [0, 0],
+  [0, 1],
+  [1, 0],
+  [1, 1],
+] as const;
+const unknown = { _tag: "unknown" };
+
+function refillCaller(
+  choice: Choice,
+  clocks: readonly string[],
+  { split = false, reverse = false, start = true } = {},
+) {
+  const name = choice.declaration.name;
+  const lines = clocks.map((clock, i) =>
+    sendLine(split && i ? "two: edited" : "one: edited", 1, "work: " + clock),
+  );
+  return file(
+    `from . use ${name}, editor, sink
+inputs edit one.edit
+${start ? "       start work.start\n       finish work.finish" : ""}
+${split ? "       change two.edit" : ""}
+${name} as work
+editor as one
+${split ? "editor as two" : ""}
+sink as worker
+${sendsToWorker(reverse ? lines.toReversed() : lines, (event) => event)}
+${Object.keys(choice.declaration.events)
+  .map((event) => `@work: ${event} -> seen`)
+  .join("\n")}`,
+    [choice, selection(editor), selection(sink)],
+    "caller",
+  );
+}
+
+function refillCounts(
+  script: ScriptFile,
+  reset: number,
+  reverse: boolean,
+  bindings?: ReadonlyMap<string, ReturnType<typeof actor>>,
+) {
+  const inspected = success(inspectScript(script));
+  const checked = success(checkScript(script, {}));
+  const saved = remainingPairs.map((saved) => {
+    const counts = savedCounts(reverse ? saved.toReversed() : saved);
+    return success(checkPaths(checked.paths, { counts, ...(bindings ? { bindings } : {}) }))
+      .worstCase;
+  });
+  const fresh = known(2 + (bindings ? 2 : reset));
+  expect.soft(inspected.worstCase).toEqual(fresh);
+  expect.soft(checked.worstCase).toEqual(fresh);
+  expect.soft(saved).toEqual(remainingPairs.map(([a, b]) => known(a + b + reset)));
+}
+
+it("scenario: F6 only one winning answer refills rival notices", () => {
+  const wrapped = bridge("rival");
+  for (const [choice, clocks] of [
+    [finalChild(), ["sent", "closed"]],
+    [wrapped, ["first", "second"]],
+    [through(wrapped), ["first", "second"]],
+  ] as const)
+    for (const split of either)
+      for (const reverse of either)
+        refillCounts(refillCaller(choice, clocks, { split, reverse }), 1, reverse);
+});
+
+it("scenario: F5 F6 refill notices keep their bound producer and every matching line", () => {
+  for (const layout of ["same", "separate"] as const) {
+    const wrapped = bridge(layout);
+    for (const choice of [wrapped, through(wrapped)])
+      for (const split of either)
+        for (const reverse of either)
+          refillCounts(refillCaller(choice, ["first", "second"], { split, reverse }), 2, reverse);
+  }
+  for (const layout of ["same", "rival"] as const) {
+    const wrapped = bridge(layout, { borrowed: true });
+    for (const choice of [wrapped, through(wrapped)])
+      for (const shared of either)
+        for (const reverse of either) {
+          const bindings = new Map([
+            ["left", actor(1)],
+            ["right", actor(shared ? 1 : 2)],
+          ]);
+          const script = refillCaller(choice, ["first", "second"], { start: false, reverse });
+          refillCounts(script, shared && layout === "rival" ? 1 : 2, reverse, bindings);
+        }
+  }
+});
+
+it("scenario: F6 a spent forwarded send needs a compatible refill occurrence", () => {
+  for (const layout of ["same", "separate", "rival", "self"] as const)
+    for (const reverse of either) {
+      const wrapped = bridge(layout === "self" ? "rival" : layout, { reverse });
+      for (const choice of [wrapped, through(wrapped)]) {
+        const script = file(
+          `from . use ${choice.declaration.name}, sink
+inputs start work.start
+       finish work.finish
+${choice.declaration.name} as work
+sink as worker
+${sendsToWorker([sendLine("work: first", 1, `work: ${layout === "self" ? "first" : "second"}`)], (event) => event)}
+@work: second -> seen
+@work: seen -> seen`,
+          [choice, selection(sink)],
+          "caller",
+        );
+        const checked = success(checkScript(script, {}));
+        expect(success(inspectScript(script)).worstCase).toEqual(known(1));
+        expect(checked.worstCase).toEqual(known(1));
+        for (const saved of [0, 1]) {
+          const actual = success(
+            checkPaths(checked.paths, { counts: savedCounts([saved]) }),
+          ).worstCase;
+          if (!saved && layout === "same")
+            expect.soft([unknown, known(Number(reverse))]).toContainEqual(actual);
+          else expect.soft(actual).toEqual(known(saved || Number(layout !== "rival")));
+        }
+      }
+    }
+});
+
+it("scenario: F6 a merged refill can use either turn and a required refill must survive listener order", () => {
+  for (const reverse of either) {
+    const wrapped = bridge("rival", { merged: true, reverse });
+    for (const choice of [wrapped, through(wrapped)]) {
+      const clocks = ["first", "second"];
+      refillCounts(refillCaller(choice, clocks, { reverse }), 2, reverse);
+    }
+  }
+  const wrapped = bridge("rival");
+  const listener = (source: string, clock: string, finish: string, choice = wrapped) =>
+    success(
+      inspectScript({
+        ...file(
+          `from . use sink
+use @left
+use @right
+use @other
+outputs done {}
+sink as worker
+${sendsToWorker([sendLine(source, 1, clock)], (event) => event)}
+@${finish} -> done!`,
+          [selection(sink)],
+        ),
+        actors: new Map([
+          ["left", choice],
+          ["right", choice],
+          ["other", choice],
+        ]),
+      }),
+    ).paths;
+  const paths = listener("left: first", "other: first", "right: first");
+  const peer = listener("right: first", "right: first", "other: first");
+  for (const shared of either) {
+    const bindings = new Map([
+      ["left", actor(1)],
+      ["right", actor(2)],
+      ["other", actor(3)],
+    ]);
+    const other = shared
+      ? bindings
+      : new Map([
+          ["left", actor(4)],
+          ["right", actor(5)],
+          ["other", actor(6)],
+        ]);
+    const counts = savedCounts([0]);
+    const next = (name: string) => (shared ? name : "peer-" + name);
+    const turns = [
+      { event: "left", producer: "left", ends: ["left"] },
+      { event: "other", producer: "other", ends: ["other"] },
+      { event: "right", producer: "right", ends: ["right", "parent"] },
+    ];
+    if (shared) turns[1]!.ends.push("peer");
+    else
+      turns.push(
+        { event: next("right"), producer: next("right"), ends: [next("right")] },
+        { event: next("other"), producer: next("other"), ends: [next("other"), "peer"] },
+      );
+    const trace = roundsInTrace(
+      turns,
+      [
+        { ...sendLine("left", 1, "other"), owner: "parent" },
+        { ...sendLine(next("right"), 1, next("right")), owner: "peer" },
+      ],
+      [0, 0],
+    );
+    expect
+      .soft(
+        success(
+          checkPaths(paths, {
+            bindings,
+            counts,
+            existing: [{ paths: peer, bindings: other, counts }],
+          }),
+        ).worstCase,
+      )
+      .toEqual(shared ? unknown : known(trace));
+  }
+  const endsOnSiblingNotice = listener(
+    "left: first",
+    "other: first",
+    "other: second",
+    bridge("same"),
+  );
+  expect(success(checkPaths(endsOnSiblingNotice, { counts: savedCounts([0]) })).worstCase).toEqual(
+    unknown,
+  );
 });
