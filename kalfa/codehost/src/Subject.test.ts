@@ -213,6 +213,127 @@ it("SJ1 format: a subject is the listener's plain subject, and a key it does not
   }
 });
 
+/** The listener's own subject, copied from `.kalfa/packs/fabrika/listener.fab.ts:13-21`: codehost cannot import the pack. */
+const listenerSubject = Schema.TaggedUnion({
+  changeRequest: {
+    repository: Schema.NonEmptyString,
+    number: Schema.Int.check(Schema.isGreaterThan(0)),
+  },
+  reviews: { repository: Schema.NonEmptyString, number: Schema.Int.check(Schema.isGreaterThan(0)) },
+  checks: { repository: Schema.NonEmptyString, commit: Schema.NonEmptyString },
+});
+
+const letters = Arbitrary.array(Arbitrary.schema(Schema.Literals([..."abcxyz"])), {
+  minLength: 1,
+  maxLength: 6,
+}).pipe(Arbitrary.map((each) => each.join("")));
+const hex = (minLength: number, maxLength: number) =>
+  Arbitrary.array(Arbitrary.schema(Schema.Literals([..."0123456789abcdef"])), {
+    minLength,
+    maxLength,
+  }).pipe(Arbitrary.map((each) => each.join("")));
+
+/** Repository paths the listener takes and codehost does not: one part, an empty, `.` or `..` part, a space, `#` or `:` in a part. */
+const loosePath = Arbitrary.all({
+  word: letters,
+  shape: Arbitrary.schema(
+    Schema.Literals([
+      "one part",
+      "empty part",
+      "dot",
+      "dot dot",
+      "space",
+      "hash",
+      "colon",
+      "lead",
+      "trail",
+    ]),
+  ),
+}).pipe(
+  Arbitrary.map(({ word, shape }) => {
+    const shapes = {
+      "one part": word,
+      "empty part": `${word}//${word}`,
+      dot: `${word}/./${word}`,
+      "dot dot": `${word}/../${word}`,
+      space: `${word} ${word}/${word}`,
+      hash: `${word}#/${word}`,
+      colon: `${word}:/${word}`,
+      lead: `/${word}`,
+      trail: `${word}/`,
+    };
+    return shapes[shape];
+  }),
+);
+
+/** Commit ids the listener takes and codehost does not: too short, too long, upper case, or not hex. */
+const looseCommit = Arbitrary.all({
+  short: hex(1, 39),
+  long: hex(41, 45),
+  upper: hex(39, 39),
+  word: letters,
+  shape: Arbitrary.schema(Schema.Literals(["short", "long", "upper", "word"])),
+}).pipe(
+  Arbitrary.map(({ short, long, upper, word, shape }) =>
+    shape === "short"
+      ? short
+      : shape === "long"
+        ? long
+        : shape === "upper"
+          ? `A${upper.toUpperCase()}`
+          : `${word}g`.padEnd(40, "z"),
+  ),
+);
+
+/** Change request numbers neither takes: zero, below zero, or not whole. */
+const badNumber = Arbitrary.all({
+  n: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1_000_000 }))),
+  shape: Arbitrary.schema(Schema.Literals(["zero", "negative", "fraction"])),
+}).pipe(
+  Arbitrary.map(({ n, shape }) => (shape === "zero" ? 0 : shape === "negative" ? -n : n + 0.5)),
+);
+
+// SJ1. Plant: loosen one field of `Subject` to the listener's (the repository path, the change number or the commit id to a plain string or
+// number): a subject with a bad field decodes.
+it.effect.prop(
+  "SJ1 format: a repository path or a commit id the listener's looser subject takes, and a change number neither takes, is refused by codehost's subject",
+  {
+    path: loosePath,
+    commit: looseCommit,
+    number: badNumber,
+    kind: Arbitrary.schema(Schema.Literals(KINDS)),
+  },
+  ({ path, commit, number, kind }) =>
+    Effect.sync(() => {
+      const strict = { onExcessProperty: "error" } as const;
+      const good = {
+        repository: "kamp-us/tea-fabrika",
+        number: 41,
+        commit: "0123456789abcdef0123456789abcdef01234567",
+      };
+      const shaped = (fields: typeof good | { [K in keyof typeof good]: unknown }) =>
+        kind === "checks"
+          ? { _tag: kind, repository: fields.repository, commit: fields.commit }
+          : { _tag: kind, repository: fields.repository, number: fields.number };
+      const decodes = (schema: Schema.Codec<unknown, unknown>, value: unknown) =>
+        Result.isSuccess(Schema.decodeUnknownResult(schema, strict)(value));
+      expect(decodes(Subject.Subject, shaped(good)), "a good subject decodes").toBe(true);
+      const broken: ReadonlyArray<readonly [string, unknown, boolean]> = [
+        ["repository path", shaped({ ...good, repository: path }), true],
+        ...(kind === "checks"
+          ? [["commit id", shaped({ ...good, commit }), true] as const]
+          : [["change number", shaped({ ...good, number }), false] as const]),
+      ];
+      for (const [field, value, listenerTakes] of broken) {
+        expect(decodes(listenerSubject, value), `${field}: the listener's subject`).toBe(
+          listenerTakes,
+        );
+        expect(decodes(Subject.Subject, value), `${field}: codehost refuses it`).toBe(false);
+      }
+    }),
+  run,
+);
+
 const commitOf = (ask: HostCommit.HostCommit) =>
   Effect.map(
     Effect.result(CodeHost.CommitWriter.use((writer) => writer.write(Write.commit(ask)))),
