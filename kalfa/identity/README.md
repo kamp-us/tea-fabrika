@@ -406,7 +406,9 @@ shape fits the Ledger's `SignIn` as it is; Identity's product files import nothi
 | `Unreachable`, `StorageFailed`, `BadRow`    | `IdentityUnavailable` holding that very failure; a body that is no `Kept` is `BadRow`                       |
 
 **The admission.** On every new write, Identity reads the membership stream through the append's transaction. It sees changes earlier in the same
-step. It reuses a cached project only while the last change still has the same id, revision and body. After a rollback it reads the stream again.
+step. Each Ledger provider has its own cached project. Identity reuses the next change only after the provider confirms that it committed
+with the same id, revision and body. It reads any later changes through this transaction. Without a
+[provider prefix](../ledger/docs/reference/LedgerAdmission.md#prefix), it reads from the start.
 A broken membership row stops writes on every stream with `StreamBroken`.
 
 On `identity/membership`, the project must take the signed change and its type and id must match. A refusal gives the project's reason,

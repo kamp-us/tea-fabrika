@@ -12,8 +12,8 @@
  * comes out as `IdentityUnavailable` holding it; an admission's no is `ChangeRefused` `NotAdmitted`; an entry the Ledger finds too big or bad, and an id
  * met while the head has not moved, are Identity's own bugs and die.
  *
- * The admission runs inside the Ledger's synchronous transaction, on the log as it is without the entry. It holds the project at the stream's head and
- * trusts it only while the stream still holds the entry it last let in, at that revision; otherwise it reads the stream again from the start. It checks every
+ * The admission runs inside the Ledger's synchronous transaction, on the log as it is without the entry. Each provider keeps its own committed project.
+ * Changes made earlier in the transaction count for this decision only. Without a provider prefix it reads from the start. It checks every
  * sender against that project, including the old key on a rotation, and verifies a direct signature over the whole entry. An app puts it in its Ledger's list (decision 1881).
  *
  * `signIn` is the sign-in an app gives the Ledger object's class (`@kalfa/ledger/cloudflare`'s `LedgerObject`), so each connection to the Ledger signs in
@@ -21,7 +21,6 @@
  */
 import {
   child,
-  type Entry,
   EntryId,
   EntryName,
   type LedgerAdmission,
@@ -320,61 +319,55 @@ const Refusal = Schema.Literals(["NotKept", "WrongType", "WrongId", "StreamBroke
 
 type Refusal = typeof Refusal.Type;
 
-/** What the admission holds: the project at a revision, and the entry it was last let in at, if any. */
-interface Memo {
+/** Only a single change directly after the committed prefix can be confirmed by checking one entry. */
+interface Candidate {
   readonly held: Held;
-  readonly last: Option.Option<{ readonly id: EntryId; readonly text: string }>;
+  readonly id: EntryId;
+  readonly text: string;
 }
 
-const EMPTY: Memo = { held: Held.empty, last: Option.none() };
+interface Memo {
+  readonly committed: Held;
+  readonly candidate?: Candidate;
+}
 
-/** Whether the stream still holds the memo's last entry, at the memo's revision, with the same text. */
-const trusted = (memo: Memo, tx: Transaction): boolean =>
-  Option.match(memo.last, {
-    onNone: () => memo.held.revision === 0,
-    onSome: (last) =>
-      Option.match(tx.get(STREAM, last.id), {
-        onNone: () => false,
-        onSome: (entry) =>
-          entry.revision === LedgerRevision.make(memo.held.revision) &&
-          Result.match(decodeBody(entry.body), {
-            onFailure: () => false,
-            onSuccess: (kept) => textOf(kept) === last.text,
-          }),
+const trusted = (candidate: Candidate, tx: Transaction): boolean =>
+  Option.exists(
+    tx.get(STREAM, candidate.id),
+    (entry) =>
+      entry.revision === LedgerRevision.make(candidate.held.revision) &&
+      Result.match(decodeBody(entry.body), {
+        onFailure: () => false,
+        onSuccess: (kept) => textOf(kept) === candidate.text,
       }),
-  });
+  );
 
-/** The memo moved on by each kept entry after it, oldest first: none if a row is no kept change or the project refuses it. */
-const catchUp = (memo: Memo, entries: ReadonlyArray<Entry>): Option.Option<Memo> => {
-  let caught = memo;
-
-  for (const entry of entries) {
-    const kept = Result.getSuccess(decodeBody(entry.body));
-    const next = Option.flatMap(kept, (each) => Result.getSuccess(caught.held.take(each)));
-
-    if (Option.isNone(next) || Option.isNone(kept)) {
-      return Option.none();
-    }
-
-    caught = { held: next.value, last: Option.some({ id: entry.id, text: textOf(kept.value) }) };
+/** Fold the transaction's whole stream, retaining only its committed prefix across calls. */
+const caughtUp = (
+  cache: WeakMap<object, Memo>,
+  tx: Transaction,
+  prefix: ReturnType<LedgerAdmission.Prefix> | undefined,
+): Option.Option<Held> => {
+  const memo = prefix && cache.get(prefix.ledger);
+  const committed = prefix?.committed ?? 0;
+  let held = memo && memo.committed.revision <= committed ? memo.committed : Held.empty;
+  if (memo?.candidate && memo.candidate.held.revision <= committed && trusted(memo.candidate, tx)) {
+    held = memo.candidate.held;
+    if (prefix) cache.set(prefix.ledger, { committed: held });
   }
-
-  return Option.some(caught);
-};
-
-/** The memo moved on by every kept entry after it, read a page at a time from its revision: none once a page holds a row it cannot take. */
-const caughtUp = (base: Memo, tx: Transaction): Option.Option<Memo> => {
-  let caught = Option.some(base);
-  let from = Option.some(LedgerRevision.make(base.held.revision));
-
-  while (Option.isSome(caught) && Option.isSome(from)) {
+  let from = Option.some(LedgerRevision.make(held.revision));
+  while (Option.isSome(from)) {
     const page = tx.read(STREAM, from.value);
-
-    caught = catchUp(caught.value, page.entries);
+    for (const entry of page.entries) {
+      const kept = Result.getSuccess(decodeBody(entry.body));
+      const next = Option.flatMap(kept, (each) => Result.getSuccess(held.take(each)));
+      if (Option.isNone(next)) return Option.none();
+      held = next.value;
+      if (prefix && entry.revision === committed) cache.set(prefix.ledger, { committed: held });
+    }
     from = page.next;
   }
-
-  return caught;
+  return Option.some(held);
 };
 
 /** The same sender a key would get at sign-in, or a summoned agent still here under that name. */
@@ -430,25 +423,20 @@ export class Admission extends Context.Service<Admission, LedgerAdmission.Ledger
 ) {}
 
 /**
- * The admission's layer: one cached project per build.
+ * The admission's layer: one cached project per Ledger provider.
  *
  * @category layers
  */
 export const admission: Layer.Layer<Admission> = Layer.sync(Admission, () => {
-  let memo = EMPTY;
+  const cache = new WeakMap<object, Memo>();
 
-  const admit: LedgerAdmission.Admit = (entry, tx) => {
-    const caught = caughtUp(trusted(memo, tx) ? memo : EMPTY, tx);
-
-    if (Option.isNone(caught)) {
-      memo = EMPTY;
-
-      return Result.fail<Refusal>("StreamBroken");
-    }
-
-    memo = caught.value;
+  const admit: LedgerAdmission.Admit = (entry, tx, prefix) => {
+    const base = prefix?.(STREAM);
+    const caught = caughtUp(cache, tx, base);
+    if (Option.isNone(caught)) return Result.fail<Refusal>("StreamBroken");
+    const held = caught.value;
     if (entry.stream !== STREAM) {
-      return checkSenders(entry, memo.held);
+      return checkSenders(entry, held);
     }
 
     const kept = Result.getSuccess(decodeBody(entry.body));
@@ -457,7 +445,7 @@ export const admission: Layer.Layer<Admission> = Layer.sync(Admission, () => {
       return Result.fail<Refusal>("NotKept");
     }
 
-    const next = memo.held.take(kept.value);
+    const next = held.take(kept.value);
 
     if (Result.isFailure(next)) {
       return Result.fail(next.failure.reason);
@@ -473,12 +461,17 @@ export const admission: Layer.Layer<Admission> = Layer.sync(Admission, () => {
       return Result.fail<Refusal>("WrongId");
     }
 
-    const checked = checkSenders(entry, memo.held);
+    const checked = checkSenders(entry, held);
     if (Result.isFailure(checked)) {
       return checked;
     }
 
-    memo = { held: next.success, last: Option.some({ id: entry.id, text: textOf(kept.value) }) };
+    if (base && LedgerRevision.make(held.revision) === base.committed) {
+      cache.set(base.ledger, {
+        committed: held,
+        candidate: { held: next.success, id: entry.id, text: textOf(kept.value) },
+      });
+    }
 
     return Result.void;
   };
