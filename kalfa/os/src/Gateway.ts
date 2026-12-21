@@ -9,7 +9,7 @@ import { Context, Effect, Equal, Option, Result, Schema, Stream } from "effect";
 
 import { Request, type Fabsh } from "./Fabsh.ts";
 import { memoryContent } from "./PostContent.ts";
-import { projectPosts, type Removal } from "./Posts.ts";
+import { projectPosts } from "./Posts.ts";
 import { grantOf, Prepared } from "./Preparation.ts";
 import { access, storage, strict } from "./ProjectFile.ts";
 import { access as permissions } from "./Read.ts";
@@ -39,7 +39,6 @@ export const projectHost = Effect.fnUntraced(function* (
   programs: readonly Program.Any[],
   installed?: { readonly rooms: Rooms; readonly options: Fabsh; readonly host?: Schema.Json },
   content = memoryContent(),
-  mayRemove?: Removal,
 ) {
   const members = yield* Membership.make.pipe(
     Effect.provide(Identity.layer),
@@ -271,7 +270,6 @@ export const projectHost = Effect.fnUntraced(function* (
           content,
           installed?.options,
           installed?.rooms,
-          mayRemove,
         )
           .exchange(op)
           .pipe(Effect.provideService(SendDoor, door));

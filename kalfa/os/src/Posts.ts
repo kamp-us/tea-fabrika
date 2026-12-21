@@ -1,5 +1,5 @@
 import { isName, mentions } from "@kalfa/fabsh";
-import { roomAt, type RoomDoor } from "@kalfa/kernel";
+import { roomAt, type RoomDoor, TreeRefused } from "@kalfa/kernel";
 import { type Ledger, type Transaction } from "@kalfa/ledger";
 import { Program, type Process } from "@kalfa/program";
 import { Clock, Effect, Equal, Result, Schema } from "effect";
@@ -34,7 +34,6 @@ import { SendDoor } from "./Tree.ts";
 import { strict } from "./TreeLedger.ts";
 
 type Chain = PostAttempt["senders"];
-export type Removal = (request: PostAttempt, senders: Chain) => boolean;
 type Send = PostAttempt["send"];
 type Arrival = Extract<RoomOperation, { _tag: "post" | "settle" }>;
 const conflict = () => Result.fail(failure("conflict"));
@@ -62,7 +61,6 @@ export function projectPosts(
   content: Content,
   options: Fabsh = {},
   rooms?: Rooms,
-  mayRemove?: Removal,
 ) {
   const { project, root: owner } = origin;
   const computer = { project, place };
@@ -232,6 +230,46 @@ export function projectPosts(
         const { room } = op;
         const target = roomAt(room, gate);
         const items = records(tx, origin);
+        if (op._tag === "removePost") {
+          const key = keyOf(op.send);
+          const item = items.get(key);
+          if (!item || item.request.room !== room || item.decision?._tag !== "posted")
+            return yield* denied();
+          const actor = readersOf(senders)[0];
+          const author = readersOf(item.request.senders)[0];
+          const state = yield* Result.mapError(access(tx, project, senders), treeError);
+          // Ownership is for this room alone. It lets the owner erase a known
+          // post by id without returning its words or granting a room read.
+          const authorize = (id: string) => {
+            if (
+              actor._tag === "human" &&
+              state.grants.index
+                .get("room:" + id)
+                ?.get("owner")
+                ?.has("human:" + actor.id)
+            )
+              return Result.void;
+            if (!Equal.equals(actor, author))
+              return Result.fail(new TreeRefused({ reason: "denied" }));
+            return Result.flatMap(gate.check(id, "read"), () => state.gate.check(id, "read"));
+          };
+          yield* Result.mapError(
+            target.remove(authorize, (stream) => {
+              const post = projectRoom(tx, stream, items, content).get(key);
+              if (!post) throw new Error("missing post");
+              if (post.removed !== undefined) return;
+              Result.getOrThrow(
+                tx.append(stream, removalId(item.request), {
+                  type: "removed",
+                  body: { send: op.send, senders },
+                }),
+              );
+              content.remove(item.request.content);
+            }),
+            treeError,
+          );
+          return { _tag: "removed" as const };
+        }
         const visible = yield* Result.mapError(
           target.read((stream) => projectRoom(tx, stream, items, content)),
           treeError,
@@ -258,28 +296,10 @@ export function projectPosts(
         const key = keyOf(op.send);
         const item = items.get(key);
         if (!item || item.request.room !== room) return yield* denied();
-        if (op._tag === "lookupPost" && !mine(item.request, senders)) return yield* denied();
-        if (op._tag === "lookupPost")
-          return item.decision
-            ? { _tag: "postResult" as const, decision: item.decision }
-            : { _tag: "pending" as const };
-        const post = visible.get(key);
-        // A host without a removal policy grants no one that power.
-        if (!post || !mayRemove?.(item.request, senders)) return yield* denied();
-        yield* Result.mapError(
-          target.write((stream) => {
-            if (post.removed !== undefined) return;
-            Result.getOrThrow(
-              tx.append(stream, removalId(item.request), {
-                type: "removed",
-                body: { send: op.send, senders },
-              }),
-            );
-            content.remove(item.request.content);
-          }),
-          treeError,
-        );
-        return { _tag: "removed" as const };
+        if (!mine(item.request, senders)) return yield* denied();
+        return item.decision
+          ? { _tag: "postResult" as const, decision: item.decision }
+          : { _tag: "pending" as const };
       }),
     );
   });
@@ -381,7 +401,13 @@ export function postClient<R>(
   });
   const sync = Effect.gen(function* () {
     for (const { request, decision } of (yield* load).values()) {
-      if (!decision && own(request, origin, senders)) yield* arrive({ _tag: "settle", request });
+      if (!decision && own(request, origin, senders))
+        yield* arrive({ _tag: "settle", request }).pipe(
+          // Lost read access hides this outcome. Other rooms can still recover.
+          Effect.catchTag("SendFailed", (cause) =>
+            cause.reason === "denied" ? Effect.void : Effect.fail(cause),
+          ),
+        );
     }
   });
   const read = Effect.fnUntraced(function* (room: string) {

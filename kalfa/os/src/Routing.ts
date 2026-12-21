@@ -8,7 +8,7 @@ import type { Link } from "./Connection.ts";
 import type { Fabsh } from "./Fabsh.ts";
 import type { ProjectHost } from "./Gateway.ts";
 import { postClient } from "./Posts.ts";
-import { access, ConnectionFailed, storage, trust } from "./ProjectFile.ts";
+import { access, ConnectionFailed, failed, storage, trust } from "./ProjectFile.ts";
 import type { Rooms } from "./RoomFlow.ts";
 import {
   RoomOutcome,
@@ -211,7 +211,7 @@ export function routing(settings: Settings) {
             .exchange({ ...op, ...agent })
             .pipe(
               Effect.mapError((cause) =>
-                failure(cause.reason === "temporary" ? "unavailable" : "denied", cause),
+                failure(cause.reason === "temporary" ? "unavailable" : "unauthenticated", cause),
               ),
             );
           if (result._tag === "failed") return yield* failure(result.reason);
@@ -226,9 +226,7 @@ export function routing(settings: Settings) {
       stopped = undefined;
       yield* posts(link).sync.pipe(
         Effect.mapError((cause) =>
-          cause.reason === "unavailable"
-            ? new ConnectionFailed({ reason: "temporary" })
-            : reason(cause),
+          cause.reason === "unavailable" ? failed("temporary")(cause) : reason(cause),
         ),
       );
       const outgoing = yield* saved.pending("outgoing");

@@ -159,10 +159,12 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
       Effect.result(
         admission.open.pipe(Effect.andThen(posts.open(path)), Effect.provideContext(proof)),
       );
-    const pinned = pin ? yield* pin : undefined;
+    let pinned = pin ? yield* pin : undefined;
     const post: NonNullable<LineHost["Service"]["post"]> = (id, words) =>
       Effect.gen(function* (): Effect.fn.Return<Reply, SendFailed, SendDoor> {
         const range = { start: 0, end: 0 };
+        if (pin && pinned?._tag === "Failure" && pinned.failure.reason === "unavailable")
+          pinned = yield* pin;
         if (!posts || !pinned) return refuse("unsupported", range);
         if (pinned._tag === "Failure") return yield* pinned.failure;
         yield* admission.open;
