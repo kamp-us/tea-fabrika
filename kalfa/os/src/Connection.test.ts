@@ -13,9 +13,9 @@ import { room } from "./Project.test-support.ts";
 import { read } from "./Send.test-support.ts";
 import { draws, depth } from "./Tree.test-support.ts";
 const ping = Duration.seconds(10);
-const pair = Effect.fnUntraced(function* (host: ProjectHost) {
+const pair = Effect.fnUntraced(function* (host: ProjectHost, interval = ping) {
   const [client, server] = yield* Memory.pair;
-  yield* Effect.forkScoped(Effect.scoped(gateway(host, server, ping)).pipe(Effect.ignore));
+  yield* Effect.forkScoped(Effect.scoped(gateway(host, server, interval)).pipe(Effect.ignore));
   return client;
 });
 it.effect.prop(
@@ -176,7 +176,7 @@ it.effect.prop(
         const { host, a, f, prepared } = yield* room(draw);
         yield* host.register(prepared);
         const signer = yield* a.home.signer(prepared);
-        const link = yield* connect(yield* pair(host), prepared, signer);
+        const link = yield* connect(yield* pair(host, Duration.seconds(2)), prepared, signer);
         yield* f.add("public", f.room, f.name, "own");
         yield* f.setup(f.room);
         const { to, pid } = yield* f.start(f.room);
@@ -198,6 +198,9 @@ it.effect.prop(
         const pending = { ...input, local: delivery("pending") };
         const waiting = yield* Effect.forkChild(link.submit(pending));
         yield* Stream.runHead(f.ledger.follow("os/pending", Revision.make(0)));
+        // The target stays down past two pings. The submission is still pending.
+        yield* TestClock.adjust("5 seconds");
+        expect(waiting.pollUnsafe()).toBeUndefined();
         const project = f.project;
         const device = yield* f.key("fresh");
         const sheet = (yield* f.key("new-sheet")).key;

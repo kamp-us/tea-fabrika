@@ -1,15 +1,21 @@
+import dns from "node:dns";
 import { lstat, readdir, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { connect } from "node:tls";
 
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
-import { Effect, FileSystem, Stream, Option } from "effect";
+import { Effect, FileSystem, Stream, Option, Schedule } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { TestClock } from "effect/testing";
+import { vi } from "vitest";
 
 import { fileOf, seed } from "./node.test-support.ts";
-import { Computer, open, prepare } from "./node.ts";
-import { authority } from "./Project.test-support.ts";
+import { Computer, open, prepare, connectProject, confirmTrust } from "./node.ts";
+import { authority, room } from "./Project.test-support.ts";
+import { projectService } from "./ProjectTLS.ts";
+import { read } from "./Send.test-support.ts";
 import { fixture } from "./Tree.test-support.ts";
 
 // The child sees only the loopback mapping, and never uses the machine's DNS.
@@ -111,4 +117,84 @@ it.live(
       yield* fs.writeFileString(path, JSON.stringify(renewed));
       expect(yield* start(b, true)).toBe(`Connected to sample as ${f.owner}.`);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+const temporary = Effect.flatMap(FileSystem.FileSystem, (fs) =>
+  Effect.flatMap(fs.makeTempDirectoryScoped(), (path) => Effect.promise(() => realpath(path))),
+);
+it.effect("N2 a running listener renews its leaf without changing the authority or port", () =>
+  Effect.gen(function* () {
+    const { f, host } = yield* room({ id: 27, word: 9, order: false });
+    const service = projectService(host, f.runner, yield* temporary);
+    const data = yield* service.setup(options);
+    const leaf = Effect.callback<string, Error>((resume) => {
+      const client = connect({
+        host: options.bind,
+        port: Number(new URL(data.address).port),
+        servername: options.hostname,
+        ca: data.ca,
+        rejectUnauthorized: true,
+      });
+      client.once("secureConnect", () => {
+        const fingerprint = client.getPeerCertificate().fingerprint256;
+        client.destroy();
+        resume(Effect.succeed(fingerprint));
+      });
+      client.once("error", (error) => resume(Effect.fail(error)));
+      return Effect.sync(() => {
+        client.destroy();
+      });
+    });
+    const first = yield* leaf;
+    yield* TestClock.adjust("11 weeks");
+    // The clock starts renewal. Let the real certificate issuer finish.
+    const renewed = yield* TestClock.withLive(
+      Effect.repeat(leaf, {
+        while: (seen) => seen === first,
+        times: 25,
+        schedule: Schedule.spaced("20 millis"),
+      }),
+    );
+    expect(renewed === first).toBe(false);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live("N3 failed replacements leave one predecessor for confirmation and reconnect", () =>
+  Effect.gen(function* () {
+    const { f, host } = yield* room({ id: 28, word: 10, order: true });
+    const home = yield* temporary;
+    const service = projectService(host, f.runner, yield* temporary);
+    const prepared = yield* prepare(f.project, f.member, f.other, home);
+    const binding = yield* service.register(prepared);
+    const original = dns.lookup;
+    yield* Effect.acquireRelease(
+      Effect.sync(() =>
+        vi.spyOn(dns, "lookup").mockImplementation((name, ...args) => {
+          if (name !== options.hostname && name !== options.bind)
+            throw new Error("unexpected hostname");
+          Reflect.apply(original, dns, [options.bind, ...args]);
+        }),
+      ),
+      (spy) => Effect.sync(() => spy.mockRestore()),
+    );
+    const initial = yield* service.setup(options);
+    yield* Effect.scoped(connectProject(JSON.stringify(initial), home));
+    const occupied = Number(new URL(initial.address).port);
+    for (const port of [-1, occupied]) {
+      yield* Effect.scoped(Effect.flip(service.replace({ ...options, port }, initial.ca)));
+      expect((yield* read(f.ledger, "os/authority")).length).toBe(1);
+    }
+    const issued = yield* Effect.scoped(service.replace(options, initial.ca));
+    const next = yield* service.replace(options, initial.ca);
+    expect(next.ca === issued.ca).toBe(true);
+    expect((yield* read(f.ledger, "os/authority")).length).toBe(2);
+    expect(next.ca === initial.ca).toBe(false);
+    const evidence = yield* service.confirm(prepared.key);
+    expect(evidence.previous === initial.ca).toBe(true);
+    expect(evidence.ca === next.ca).toBe(true);
+    expect(
+      (yield* Effect.scoped(confirmTrust(JSON.stringify(next), evidence, home))).binding,
+    ).toEqual(binding);
+    expect((yield* Effect.scoped(connectProject(undefined, home))).binding).toEqual(binding);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

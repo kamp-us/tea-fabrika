@@ -1,6 +1,8 @@
 import { expect, it } from "@effect/vitest";
+import { Format, Transport } from "@kalfa/transport";
 import * as Memory from "@kalfa/transport/memory";
-import { Effect, Duration, Fiber, Result, Tracer, Deferred } from "effect";
+import { Effect, Duration, Fiber, Result, Tracer, Deferred, Queue } from "effect";
+import { Socket } from "effect/socket";
 import { TestClock } from "effect/testing";
 
 import { gateway } from "./Connection.ts";
@@ -176,6 +178,118 @@ it.effect.prop(
         secret,
       );
       expect(JSON.stringify(lines)).not.toContain(file.ca);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Let the real Transport pinger observe one lost pong after a successful hello.
+const silent = (host: ProjectHost) =>
+  Effect.gen(function* () {
+    const [client, server] = yield* Memory.pair;
+    const { pong } = yield* Transport.pingFrames.pipe(Effect.provide(Format.layerJsonRpc));
+    const socket = Socket.make({
+      reader: server.reader,
+      writer: Effect.map(server.writer, (w) => ({
+        writeAll: w.writeAll,
+        write: (frame) => (frame === pong ? Effect.void : w.write(frame)),
+      })),
+    });
+    yield* Effect.forkScoped(
+      Effect.scoped(gateway(host, socket, Duration.millis(10))).pipe(Effect.ignore),
+    );
+    return client;
+  });
+it.effect.prop(
+  "R2 a missed pong on an established connection restarts sign-in",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, a, prepared, host } = yield* room(draw);
+      yield* host.register(prepared);
+      const input = JSON.stringify({
+        version: 1,
+        name: "sample",
+        address: "wss://mini.local:4000/",
+        project: f.project,
+        ca: yield* authority(),
+      });
+      const lines: string[] = [];
+      let attempts = 0;
+      const shown = yield* Queue.unbounded<void>();
+      const running = yield* Effect.forkChild(
+        run(
+          a.home,
+          input,
+          () => (++attempts === 1 ? silent(host) : wire(host)),
+          (line) =>
+            Effect.sync(() => {
+              lines.push(line);
+            }),
+          { initial: Duration.millis(10), maximum: Duration.millis(20) },
+          () => Queue.offer(shown, undefined).pipe(Effect.asVoid),
+        ),
+      );
+      const connected = Effect.raceFirst(Queue.take(shown), Fiber.join(running));
+      yield* connected;
+      yield* TestClock.adjust("40 millis");
+      yield* connected;
+      const ready = `Connected to sample as ${f.member}.`;
+      expect(lines).toEqual([ready, "Waiting for sample.", ready]);
+      expect(attempts).toBe(2);
+      yield* Fiber.interrupt(running);
+    }).pipe(Effect.scoped),
+  depth,
+);
+it.effect.prop(
+  "R3 prolonged outages give one network hint each even for short retry caps",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, a, prepared, host } = yield* room(draw);
+      yield* host.register(prepared);
+      const input = JSON.stringify({
+        version: 1,
+        name: "sample",
+        address: "wss://mini.local:4000/",
+        project: f.project,
+        ca: yield* authority(),
+      });
+      for (const cap of [10, 15, 20, 40]) {
+        const lines: string[] = [];
+        let attempts = 0;
+        const next = yield* Queue.unbounded<void>();
+        const tick = Queue.offer(next, undefined).pipe(Effect.asVoid);
+        const running = yield* Effect.forkChild(
+          run(
+            a.home,
+            input,
+            () => {
+              attempts++;
+              if (attempts === 6) return silent(host);
+              if (attempts === 11) return wire(host);
+              return Effect.andThen(tick, Effect.fail(failed("temporary")()));
+            },
+            (line) =>
+              Effect.sync(() => {
+                lines.push(line);
+              }),
+            { initial: Duration.millis(10), maximum: Duration.millis(cap) },
+            () => tick,
+          ),
+        );
+        for (let i = 0; i < 11; i++) {
+          yield* Effect.raceFirst(Queue.take(next), Fiber.join(running));
+          if (i === 5) expect(lines).toHaveLength(3);
+          yield* TestClock.adjust("80 millis");
+        }
+        const outage = [
+          "Waiting for sample.",
+          "Check the local network and the mini’s local name.",
+          `Connected to sample as ${f.member}.`,
+        ];
+        expect(lines).toEqual([...outage, ...outage]);
+        yield* Fiber.interrupt(running);
+      }
     }).pipe(Effect.scoped),
   depth,
 );
