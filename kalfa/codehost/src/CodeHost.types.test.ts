@@ -268,6 +268,15 @@ const serviceTypes = (layer: ReturnType<typeof MemoryHost.layer>) => {
   }>();
   expectTypeOf(writerOf<"open">).returns.toEqualTypeOf<CodeHost.OpenWriter["Service"]>();
   expectTypeOf(writerOf<"close">).returns.toEqualTypeOf<CodeHost.CloseWriter["Service"]>();
+  expectTypeOf<CodeHost.CloseNoteWriter["Service"]>().toEqualTypeOf<{
+    readonly write: (
+      write: Write.Write<"closeNote">,
+    ) => Effect.Effect<
+      Comment.Posted,
+      Errors.WriteError | Errors.NoSuchChangeRequest | Errors.HostUnreadable
+    >;
+  }>();
+  expectTypeOf(writerOf<"closeNote">).returns.toEqualTypeOf<CodeHost.CloseNoteWriter["Service"]>();
   expectTypeOf(layer).toEqualTypeOf<
     Layer.Layer<
       | CodeHost.CodeHost
@@ -275,6 +284,7 @@ const serviceTypes = (layer: ReturnType<typeof MemoryHost.layer>) => {
       | CodeHost.CommentWriter
       | CodeHost.OpenWriter
       | CodeHost.CloseWriter
+      | CodeHost.CloseNoteWriter
       | CodeHost.PostCheckWriter
       | MemoryHost.MemoryHost
     >
@@ -427,6 +437,7 @@ const forgeTypes = ({ layer, on, text }: ForgeParts) => {
     | "CommentWriter"
     | "OpenWriter"
     | "CloseWriter"
+    | "CloseNoteWriter"
     | "PostCheckWriter"
     | "RepositoryVariables"
     | "make"

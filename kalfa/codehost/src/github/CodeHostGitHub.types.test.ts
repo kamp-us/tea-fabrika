@@ -57,6 +57,7 @@ const layerTypes = (
       | CodeHost.CommentWriter
       | CodeHost.OpenWriter
       | CodeHost.CloseWriter
+      | CodeHost.CloseNoteWriter
       | CodeHost.PostCheckWriter,
       never,
       GitHub.GitHub
@@ -75,6 +76,7 @@ const layerTypes = (
       | CodeHost.CommentWriter
       | CodeHost.OpenWriter
       | CodeHost.CloseWriter
+      | CodeHost.CloseNoteWriter
       | CodeHost.PostCheckWriter,
       never,
       GitHub.GitHub

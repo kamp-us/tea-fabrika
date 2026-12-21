@@ -7,9 +7,12 @@
 import { expect, it } from "@effect/vitest";
 import { Effect, HashMap, Option, Schema } from "effect";
 
+import * as ChangeRequest from "./ChangeRequest.ts";
 import { SEED } from "./CodeHost.test-support.ts";
 import * as CodeHost from "./CodeHost.ts";
 import {
+  blanks,
+  blankTexts,
   COMMENT_REACHED,
   type CommentCalls,
   commentScene,
@@ -319,6 +322,79 @@ it.effect.prop(
               ).toEqual([{ on: targetKey(target.on), text: commentWorlds.line }]);
             }),
           );
+        }
+      }
+    }),
+  RUNS,
+);
+
+// ---------------------------------------------------------------------------------------------------------
+// L14: a close note, as a value
+// ---------------------------------------------------------------------------------------------------------
+
+// L14. Plant: add the note, or its length, to the close note's `attributes`; keep the note in a public field; let the constructor keep the
+// caller's id object, so a later change to it re-points the write.
+it.effect.prop(
+  "L14 a close note's attributes name its repository and number only, never the note, its writer is handed the note byte for byte and the id as it was when made, what answered keeps is the comment's id and link, and a blank note is refused when made",
+  { comments: commentScene, blank: blanks },
+  ({ comments, blank }) =>
+    Effect.gen(function* () {
+      const world = commentWorld(comments);
+      const posted = new Comment.Posted({
+        id: Schema.decodeSync(Comment.CommentId)(comments.id),
+        link: Schema.decodeSync(Comment.Link)(
+          `https://host.invalid/${world.here}/pull/1#c-${comments.id}`,
+        ),
+      });
+
+      for (const target of world.targets.a) {
+        if (target.on._tag !== "OnChangeRequest") throw new Error("(a) holds change requests");
+        const asked = target.on.id;
+
+        for (const text of world.texts) {
+          const label = `${target.label}, ${text.label}`;
+          const id = new ChangeRequest.ChangeRequestId(asked);
+          const write = Write.Write.closeNote(id, text.text);
+          Reflect.set(id, "repository", world.there);
+          const handed: Array<{ readonly id: unknown; readonly note: string }> = [];
+          const writer = writerOf("closeNote", (ask) => {
+            handed.push({ id: ask.id, note: ask.note });
+            return Effect.succeed(posted);
+          });
+
+          expect(write.name, label).toBe("closeNote");
+          expect(write.attributes, `${label}: the repository and number only`).toEqual({
+            "kalfa.codehost.repository": asked.repository,
+            "vcs.change.id": String(asked.number),
+          });
+          expect(Reflect.ownKeys(write).toSorted(), label).toEqual([
+            "answered",
+            "attributes",
+            "name",
+          ]);
+          for (const object of [write, write.attributes]) {
+            expect(Object.isFrozen(object), label).toBe(true);
+          }
+          expect(write.answered(posted), `${label}: the comment's id and link`).toEqual({
+            "kalfa.codehost.comment.id": posted.id,
+            "kalfa.codehost.comment.link": posted.link,
+          });
+          expect(yield* writer.write(write), label).toBe(posted);
+          expect(handed, `${label}: the writer gets the id as made and the note as given`).toEqual([
+            { id: asked, note: text.text },
+          ]);
+
+          const kept = JSON.stringify([write, write.attributes, write.answered(posted)]);
+          for (const secret of [world.mark, text.text]) {
+            expect(kept, `${label}: no part of the note`).not.toContain(secret);
+          }
+        }
+
+        for (const [label, text] of blankTexts(blank)) {
+          expect(
+            () => Reflect.apply(Write.Write.closeNote, undefined, [asked, text]),
+            `${target.label}, ${label}`,
+          ).toThrow();
         }
       }
     }),

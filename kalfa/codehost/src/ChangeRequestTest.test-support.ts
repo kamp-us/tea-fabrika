@@ -3,7 +3,7 @@ import { Effect, type Layer, Option, Redacted, Result } from "effect";
 
 import { changeScene, type ChangeWorld, changeWorld } from "./ChangeRequest.test-support.ts";
 import * as ChangeRequest from "./ChangeRequest.ts";
-import { plain, SEED, shown, traced, withMost } from "./CodeHost.test-support.ts";
+import { changeId, plain, SEED, shown, traced, withMost } from "./CodeHost.test-support.ts";
 import * as CodeHost from "./CodeHost.ts";
 import { type HeldComment, onChangeRequest, plainComment } from "./Comment.test-support.ts";
 import * as Errors from "./Errors.ts";
@@ -23,7 +23,9 @@ export interface ChangeRequestSubject<R> {
   readonly host: (
     seed: ChangeRequestSeed,
     settings: Settings.Values,
-  ) => Layer.Layer<CodeHost.CodeHost | CodeHost.OpenWriter | CodeHost.CloseWriter | R>;
+  ) => Layer.Layer<
+    CodeHost.CodeHost | CodeHost.OpenWriter | CodeHost.CloseWriter | CodeHost.CloseNoteWriter | R
+  >;
   readonly branch: (
     repository: ChangeWorld["repository"],
     name: ChangeWorld["branches"][number]["name"],
@@ -35,7 +37,14 @@ export interface ChangeRequestSubject<R> {
   ) => Effect.Effect<void, never, R>;
 }
 
-export const CHANGE_REQUEST_LAWS = ["CR1", "CR2", "CR3-repeat", "CR5", "CR7-adapter"] as const;
+export const CHANGE_REQUEST_LAWS = [
+  "CR1",
+  "CR2",
+  "CR3-repeat",
+  "CR5",
+  "CR7-adapter",
+  "L13",
+] as const;
 
 export const readChange = (id: ChangeRequest.ChangeRequestId) =>
   CodeHost.CodeHost.use((host) => host.get(Read.Read.changeRequest(id)));
@@ -421,6 +430,74 @@ export const changeRequestSuite = <R>(
             ),
           );
           yield* done("CR7-adapter");
+        }),
+      run,
+    );
+
+    // L13. Plant: send the note through the combined close, so a Draft or Open request reads Closed after its note; post it twice; post it on
+    // an absent request.
+    it.effect.prop(
+      "L13 a close note posts exactly its note, once, on that request whatever its state, and changes no request; a request held nowhere is NoSuchChangeRequest and posts nothing; the writer is frozen and its one span keeps the repository, the number and the posted comment, never the note",
+      { drawn: changeScene },
+      ({ drawn }) =>
+        Effect.gen(function* () {
+          const world = changeWorld(drawn);
+          const held = [
+            world.draft,
+            world.open,
+            world.closed,
+            world.merged,
+            world.remote,
+            world.remoteMissing,
+          ];
+          const targets = [world.draft, world.open, world.closed, world.merged];
+          // Held nowhere: `world.missing`'s number is an issue here and a change request in the other repository.
+          const absent = changeId(world.repository, world.missing.number + 1);
+          yield* Effect.gen(function* () {
+            const writer = yield* CodeHost.CloseNoteWriter;
+            expect(Object.isFrozen(writer)).toBe(true);
+            expect(Reflect.ownKeys(writer)).toEqual(["write"]);
+            expect(Reflect.set(writer, "write", undefined)).toBe(false);
+            const before = yield* Effect.forEach(held, (each) => readChange(each.id));
+            expect(before).toEqual(held.map(Option.some));
+
+            for (const [index, change] of targets.entries()) {
+              const { answer, spans } = yield* traced(
+                ChangeRequests.noteClose(change.id, world.note),
+              );
+              const comments = yield* subject.comments;
+              expect(comments, `${change._tag}: one comment more`).toHaveLength(index + 1);
+              const last = comments[index];
+              expect(last?.id).toBe(answer.id);
+              expect(last?.on).toEqual(onChangeRequest(change.id.repository, change.id.number));
+              expect(last?.text).toBe(world.note);
+              expect(
+                yield* Effect.forEach(held, (each) => readChange(each.id)),
+                `${change._tag}: no request changes`,
+              ).toEqual(before);
+              const named = spans.filter((span) => span.name.startsWith("codehost."));
+              expect(named.map((span) => span.name)).toEqual(["codehost.closeNote"]);
+              expect(Object.fromEntries(named[0]?.attributes ?? [])).toEqual({
+                "kalfa.codehost.repository": change.id.repository,
+                "vcs.change.id": String(change.id.number),
+                "kalfa.codehost.comment.id": answer.id,
+                "kalfa.codehost.comment.link": answer.link,
+              });
+              for (const span of spans) {
+                const visible = shown(span).join(" ");
+                expect(visible).not.toContain(world.marker);
+                expect(visible).not.toContain(encodeURIComponent(world.marker));
+              }
+            }
+
+            const posted = yield* subject.comments;
+            const result = yield* Effect.result(ChangeRequests.noteClose(absent, world.note));
+            expect(outcome(result)).toBe("NoSuchChangeRequest");
+            expect(Result.getFailure(result)).toMatchObject({ value: { id: absent } });
+            expect(yield* subject.comments).toEqual(posted);
+            expect(yield* Effect.forEach(held, (each) => readChange(each.id))).toEqual(before);
+          }).pipe(Effect.provide(layer(world, held)));
+          yield* done("L13");
         }),
       run,
     );

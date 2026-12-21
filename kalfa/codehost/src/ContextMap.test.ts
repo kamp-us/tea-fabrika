@@ -63,6 +63,7 @@ type Needs =
   | CodeHost.CommentWriter
   | CodeHost.OpenWriter
   | CodeHost.CloseWriter
+  | CodeHost.CloseNoteWriter
   | CodeHost.PostCheckWriter
   | AccessGrant.AccessGrants;
 
@@ -113,6 +114,7 @@ const existingKeys: ReadonlyArray<Swapped> = [
   used(CodeHost.CommentWriter, () => ({ write: () => Effect.die("forged") })),
   used(CodeHost.OpenWriter, () => ({ write: () => Effect.die("forged") })),
   used(CodeHost.CloseWriter, () => ({ write: () => Effect.die("forged") })),
+  used(CodeHost.CloseNoteWriter, () => ({ write: () => Effect.die("forged") })),
   // The action never names `MemoryHost`, so it runs through the context as it is: a service that looks the host up at call time meets the
   // forged value. That value is a real `Controls` over the forger's own cell, made through the constructor the value reaches.
   {
