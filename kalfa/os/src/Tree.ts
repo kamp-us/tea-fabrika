@@ -59,7 +59,7 @@ export class Tree extends Context.Service<
                   }),
               ),
             );
-            return { project, sender: { ...command } };
+            return { project, sender: { ...command }, senders: structuredClone(senders) };
           }),
         });
         return Context.make(Tree, tree).pipe(Context.add(Door, door));

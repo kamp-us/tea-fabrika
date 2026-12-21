@@ -5,8 +5,8 @@ import * as Permissions from "@kalfa/permissions/ledger";
 import { Array, Option, Result, Schema } from "effect";
 
 const change = { change: "manage" } as const;
-const member = Relation.many(["human", "agent"]);
-const grant = Relation.many(["human", "agent"], change);
+const grant = Relation.many(["human"], change);
+const agentGrant = Relation.many(["agent"], change);
 const management = {
   owner: Relation.one(["human"], change),
   installer: Relation.one(["human"]),
@@ -14,11 +14,14 @@ const management = {
 const role = Relation.many(["role"], change);
 
 export const model = Model.make("os")
-  .type("human", {})
   .type("agent", {})
+  .type("human", { relations: { agent: Relation.many(["agent"]) } })
   .type("role", {
-    relations: { ...management, member: grant },
-    permissions: { manage: (r) => r.union("owner", "installer") },
+    relations: { ...management, member: grant, agentMember: agentGrant },
+    permissions: {
+      manage: (r) => r.union("owner", "installer"),
+      agents: (r) => r.arrow("member", "agent"),
+    },
   })
   .type("room", {
     relations: {
@@ -26,26 +29,56 @@ export const model = Model.make("os")
       reader: grant,
       writer: grant,
       user: grant,
+      agentReader: agentGrant,
+      agentWriter: agentGrant,
+      agentUser: agentGrant,
       readRole: role,
       writeRole: role,
       useRole: role,
       parent: Relation.one(["room"]),
-      viewer: member,
-      participant: member,
+      viewer: Relation.many(["human"]),
+      participant: Relation.many(["human"]),
     },
     permissions: {
       manage: (r) => r.union("owner", "installer"),
+      // A project default includes each member's agents. An explicit grant needs both
+      // the agent and the human, through any combination of direct and role grants.
       read: (r) =>
-        r.union("reader", "viewer", r.arrow("readRole", "member"), r.arrow("parent", "read")),
+        r.union(
+          "reader",
+          "viewer",
+          r.arrow("viewer", "agent"),
+          r.arrow("parent", "read"),
+          r.arrow("readRole", "member"),
+          r.intersection(
+            r.union("agentReader", r.arrow("readRole", "agentMember")),
+            r.union(r.arrow("reader", "agent"), r.arrow("readRole", "agents")),
+          ),
+        ),
       write: (r) =>
         r.union(
           "writer",
           "participant",
-          r.arrow("writeRole", "member"),
+          r.arrow("participant", "agent"),
           r.arrow("parent", "write"),
+          r.arrow("writeRole", "member"),
+          r.intersection(
+            r.union("agentWriter", r.arrow("writeRole", "agentMember")),
+            r.union(r.arrow("writer", "agent"), r.arrow("writeRole", "agents")),
+          ),
         ),
       use: (r) =>
-        r.union("user", "participant", r.arrow("useRole", "member"), r.arrow("parent", "use")),
+        r.union(
+          "user",
+          "participant",
+          r.arrow("participant", "agent"),
+          r.arrow("parent", "use"),
+          r.arrow("useRole", "member"),
+          r.intersection(
+            r.union("agentUser", r.arrow("useRole", "agentMember")),
+            r.union(r.arrow("user", "agent"), r.arrow("useRole", "agents")),
+          ),
+        ),
     },
   });
 
@@ -86,38 +119,37 @@ export function current(project: Project, s: Sender) {
   return Sender.guards.agent(s) && Option.contains(project.agent(s.actsFor, s.name), s);
 }
 
-const subjects = (reader: Reader) =>
-  Reader.match(reader, {
-    human: ({ id }) => [`human:${id}`] as const,
-    agent: ({ id, owner }) => [`human:${owner}`, `agent:${encodeURIComponent(id)}`] as const,
-  });
-
 type Contextual = NonNullable<Parameters<typeof MayRead.checkIn>[3]>["contextual"][number];
-type Subject = `human:${string}` | `agent:${string}`;
+type Human = `human:${string}`;
 
 /** Context belongs to this walk only. No stored relation can change the link or claim membership. */
 export function allows(
   view: Directory,
   grants: Grants,
-  subject: Subject,
+  human: Human,
   room: string,
   action: Access,
+  agent?: `agent:${string}`,
 ) {
   const contextual: Contextual[] = [];
+  if (agent) contextual.push({ object: human, relation: "agent", subject: agent });
   let id = room;
   while (true) {
     const node = view.rooms.get(id);
     if (!node) return false;
     const object = `room:${id}` as const;
     if (node.parent === undefined || node.parent === "root") {
-      contextual.push({ object, subject, relation: "viewer" });
-      if (id === "public") contextual.push({ object, subject, relation: "participant" });
+      contextual.push({ object, subject: human, relation: "viewer" });
+      if (id === "public") contextual.push({ object, subject: human, relation: "participant" });
     }
     if (node.detail.access === "own" || !node.parent) break;
     contextual.push({ object, relation: "parent", subject: `room:${node.parent}` });
     id = node.parent;
   }
-  return checks[action].checkIn(grants, subject, `room:${room}`, { contextual })._tag === "Success";
+  return (
+    checks[action].checkIn(grants, agent ?? human, `room:${room}`, { contextual })._tag ===
+    "Success"
+  );
 }
 
 export const present = (project: Project, readers: readonly Reader[]) =>
@@ -134,10 +166,15 @@ export function door(
   grants: Grants,
   readers: Array.NonEmptyReadonlyArray<Reader>,
 ): RoomDoor["Service"] {
-  const all = readers.flatMap((reader) => [...subjects(reader)]);
   return {
     check: (room, action) =>
-      all.every((subject) => allows(view, grants, subject, room, action))
+      readers.every((reader) =>
+        Reader.match(reader, {
+          human: ({ id }) => allows(view, grants, `human:${id}`, room, action),
+          agent: ({ id, owner }) =>
+            allows(view, grants, `human:${owner}`, room, action, `agent:${encodeURIComponent(id)}`),
+        }),
+      )
         ? Result.void
         : Result.fail(new TreeRefused({ reason: "denied" })),
   };

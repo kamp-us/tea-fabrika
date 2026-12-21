@@ -13,6 +13,9 @@ class Admission extends Context.Service<Admission, LedgerAdmission.LedgerAdmissi
 ) {}
 
 const access = new Map<string, Access>([
+  ["agentReader", "read"],
+  ["agentWriter", "write"],
+  ["agentUser", "use"],
   ["reader", "read"],
   ["writer", "write"],
   ["user", "use"],
@@ -23,7 +26,7 @@ const access = new Map<string, Access>([
 const decode = Schema.decodeUnknownOption(Permissions.Change, strict);
 type Human = `human:${string}`;
 
-/** A role belongs to one room. Adding a member must pass every grant the role would convey. */
+/** A project role can grant rights in many rooms. Recheck each of them at membership change. */
 function allowed(
   view: Directory,
   grants: Grants,
@@ -35,10 +38,28 @@ function allowed(
     body: { object, relation, subject },
     type,
   } = change;
-  const role = object.startsWith("role:");
-  const [room, name, ...more] = object.slice(5).split("/");
-  if (!room || more.length || role !== Boolean(name) || (!role && object !== "room:" + room))
-    return false;
+  if (object.startsWith("role:")) {
+    if (relation === "owner") return type === "First" && installer;
+    if (
+      (relation !== "member" && relation !== "agentMember") ||
+      !grants.index.get(object)?.get("owner")?.has(caller)
+    )
+      return false;
+    for (const [room, links] of grants.index) {
+      if (!room.startsWith("room:")) continue;
+      for (const [link, action] of access) {
+        if (!links.get(link)?.has(object)) continue;
+        if (
+          !links.get("owner")?.has(caller) ||
+          !allows(view, grants, caller, room.slice(5), action)
+        )
+          return false;
+      }
+    }
+    return true;
+  }
+  if (!object.startsWith("room:")) return false;
+  const room = object.slice(5);
   const node = view.rooms.get(room);
   if (
     !node ||
@@ -49,25 +70,10 @@ function allowed(
     return false;
   const rules = grants.index.get("room:" + room);
   const owner = rules?.get("owner");
-  if (relation === "owner")
-    return type === "First" && installer && (!role || owner?.has(subject) === true);
-  if (role) {
-    return (
-      relation === "member" &&
-      owner?.has(caller) === true &&
-      [...access].every(
-        ([link, action]) =>
-          !rules?.get(link)?.has(object) || allows(view, grants, caller, room, action),
-      )
-    );
-  }
+  if (relation === "owner") return type === "First" && installer;
   const action = access.get(relation);
   if (!action) return false;
-  if (
-    subject.startsWith("role:") &&
-    (!subject.startsWith("role:" + room + "/") || !grants.index.get(subject)?.has("owner"))
-  )
-    return false;
+  if (subject.startsWith("role:") && !grants.index.get(subject)?.has("owner")) return false;
   // The installer may seed an explicit policy only until the First owner closes setup.
   return owner === undefined
     ? installer
@@ -78,7 +84,7 @@ function allowed(
  * Install all three rules on the same private Ledger. Only the host stamps Identity.
  * Tree.stream takes type "changed" with a TreeChange body. It and Permissions.STREAM
  * both take metadata.tree = { project, sentAt } beside the stamp.
- * Seed each own room's grants before First names its owner. Roles use role:<room>/<name>.
+ * Seed each own room's grants before First names its owner. Roles are project-wide and use role:<id>.
  */
 export function treeAdmissions(project: ProjectId, key: KeyId) {
   const identify = (entry: LedgerAdmission.Incoming) => author(entry, project);

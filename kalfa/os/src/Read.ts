@@ -3,7 +3,7 @@ import * as Identity from "@kalfa/identity/ledger";
 import { Access, browse, Detail, Entry, RoomDoor, RoomId, TreeRefused } from "@kalfa/kernel";
 import { type Ledger, Position, type Transaction } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
-import { type Array, Effect, Equal, Result, Schema } from "effect";
+import { Array, Effect, Equal, Result, Schema } from "effect";
 
 import { current, door, present, Reader, readersOf } from "./Access.ts";
 import { changes, layout, rows, strict, take, unavailable } from "./TreeLedger.ts";
@@ -12,6 +12,7 @@ export const Read = Schema.Struct({
   project: ProjectId,
   computer: Process.Place,
   room: RoomId,
+  route: Schema.NonEmptyArray(RoomId),
   readers: Schema.NonEmptyArray(Reader),
   since: Position,
 });
@@ -80,6 +81,7 @@ export function reader(
     );
     const { room, entries, rooms } = shown;
     const path = view.route(room);
+    if (!Array.isArrayNonEmpty(path)) return yield* unavailable();
     const prefix = layout();
     let since: Position | undefined = prefix.view.rooms.has(room) ? joined : undefined;
     // The route is stable by id. Replay only the tree and grants, retaining one prefix.
@@ -94,6 +96,7 @@ export function reader(
       project,
       computer,
       room,
+      route: path,
       readers: structuredClone(readers),
       since: since > joined ? since : joined,
     };

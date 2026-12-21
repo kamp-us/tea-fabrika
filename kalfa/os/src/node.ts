@@ -84,8 +84,12 @@ const install = Effect.fnUntraced(function* <P extends Programs>(options: Instal
   );
   const caller = { name: "root", pid: Process.Pid.make(SecureRandom.uuidV4Unsafe()) };
   const check = Effect.fnUntraced(function* (target: typeof Target.Type) {
-    const { project, sender } = yield* (yield* Door).check(Object.freeze(target));
-    if (computer.project !== project || !Equal.equals(sender, senders[0]))
+    const { project, sender, senders: checked } = yield* (yield* Door).check(Object.freeze(target));
+    if (
+      computer.project !== project ||
+      !Equal.equals(sender, senders[0]) ||
+      !Equal.equals(checked === undefined ? [sender] : checked, senders)
+    )
       return yield* new StartRefused({ reason: "unauthenticated" });
   });
   const start: Runner<P>["start"] = Effect.fn("os.node.start")(function* (target, child) {
@@ -104,7 +108,7 @@ const install = Effect.fnUntraced(function* <P extends Programs>(options: Instal
     yield* check(request);
     const id = JSON.stringify([
       computer.project,
-      senders[0],
+      senders.length === 1 ? senders[0] : senders,
       request.room,
       request.name,
       request.id,
