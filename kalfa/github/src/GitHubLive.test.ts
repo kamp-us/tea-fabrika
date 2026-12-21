@@ -2734,3 +2734,42 @@ describe("W8, an installation's call waits above its login", () => {
     { arbitrary: { seed: SEED, runs: 5 } },
   );
 });
+
+it.effect.prop(
+  "a single REST attempt neither repeats a limited request nor follows a redirect",
+  { delay: between(1, 30) },
+  ({ delay }) =>
+    Effect.gen(function* () {
+      for (const method of ["GET", "DELETE"] as const) {
+        const request = {
+          ...makeRequest({
+            method,
+            path: "/repos/o/r/git/refs/heads/topic",
+            auth: GitHub.Auth.Token({ token: Redacted.make("stand-in") }),
+            route:
+              method === "GET"
+                ? "GET /repos/{owner}/{repo}/git/ref/{ref}"
+                : "DELETE /repos/{owner}/{repo}/git/refs/{ref}",
+          }),
+          singleAttempt: true,
+        };
+        for (const status of [429, 307]) {
+          const result = yield* waitedLive(
+            send(request),
+            { login: "stand-in", longestWait: "1 minute", redirects: 3 },
+            (_, index) =>
+              index
+                ? reply(null, 204)
+                : reply(null, status, {
+                    "retry-after": String(delay),
+                    location: "https://api.github.com/again",
+                  }),
+          );
+          expect(result.sent).toHaveLength(1);
+          expect(result.slept).toEqual([]);
+          if (status === 429) expect(Exit.isFailure(result.exit)).toBe(true);
+        }
+      }
+    }),
+  { arbitrary: { runs: 20, seed: SEED } },
+);

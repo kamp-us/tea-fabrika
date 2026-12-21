@@ -398,10 +398,27 @@ it.effect.prop(
 );
 
 // K4. Plant: export `writerOf` from `/github`; export `Permissions.needs` from it.
-it("K4 scenario: the /github entry point exports four layers", () => {
+it("K4 scenario: the /github entry point exports five layers", () => {
   // scenario: a module's export list is one fixed value; no generated input says what a module exports.
   expect(
     Object.keys(CodeHostGitHub).toSorted(),
-    "/github: the four layers, and no writerOf",
-  ).toEqual(["granted", "grants", "layer", "repositoryVariables"]);
+    "/github: the five layers, and no writerOf",
+  ).toEqual(["branchDeletion", "granted", "grants", "layer", "repositoryVariables"]);
 });
+
+it.effect.prop(
+  "D3 a pull from another base repository cannot prove a close",
+  { world: worlds },
+  ({ world }) =>
+    Effect.gen(function* () {
+      const { pull, expected } = casesOf(world, world.scene.number).find(
+        ({ expected }) => expected._tag === "Closed",
+      )!;
+      const base = { ...pull.base, repo: { ...pull.base.repo, full_name: world.other } };
+      const answer = yield* ask(Read.Read.changeRequest(expected.id)).pipe(
+        Effect.provide(over(GitHubTest.layer([onePull({ ...pull, base })]))),
+      );
+      expect(outcome(answer)).toBe("HostUnreadable");
+    }),
+  RUNS,
+);

@@ -7,6 +7,8 @@ import { ProgramVersion } from "@kalfa/os/version";
 import { Process } from "@kalfa/program";
 import { Equal, Redacted, Result, Schema } from "effect";
 
+import { applyCriterion, changes, open, outcomes } from "./Criteria.ts";
+
 export const strict = { onExcessProperty: "error" } as const;
 export class TicketFailure extends Schema.TaggedError<TicketFailure>()("TicketFailure", {
   reason: Schema.Literals(["unavailable", "invalid", "denied"]),
@@ -33,6 +35,7 @@ export const stream = (project: ProjectId) => "tracker/" + project;
 export const idOf = ({ issuer, local }: Checked["request"]) => child(EntryName.make(issuer), local);
 const Positive = Schema.Int.check(Schema.isGreaterThan(0));
 export const Mutation = Schema.TaggedUnion({
+  ...changes,
   file: { expected: Schema.Literal(0), contents: Schema.toType(contents) },
   recordPlan: { ticket: Positive, expected: Positive, plan },
 });
@@ -43,7 +46,7 @@ const Saved = Schema.Struct({
   ...Checked.fields,
   ...numbers,
   mutation: Mutation,
-  result: Schema.TaggedUnion({ filed: numbers, recorded: numbers }),
+  result: Schema.TaggedUnion({ filed: numbers, recorded: numbers, ...outcomes }),
   pending: Schema.TaggedUnion({ create: effect, update: effect }),
 });
 type Saved = typeof Saved.Type;
@@ -69,51 +72,47 @@ function initial(ticket: number, value: typeof contents.Type): Brief {
     status: "triage",
     assignmentVersion: 1,
     links: [],
-    criteria: value.criteria.map((words, index) => ({
-      id: index + 1,
-      version: 1,
-      words,
-      opening: 1,
-      state: "open",
-      evidence: [],
-    })),
+    criteria: value.criteria.map((words, index) => open(index + 1, words)),
   };
 }
 
 /** The obligation references these immutable contents by request, even after a later plan. */
 export function decide(history: History, checked: Checked, mutation: Mutation) {
-  const ticket = Mutation.match(mutation, {
-    file: () => history.tickets.size + 1,
-    recordPlan: ({ ticket }) => ticket,
-  });
+  const ticket = Mutation.guards.file(mutation) ? history.tickets.size + 1 : mutation.ticket;
   const current = history.tickets.get(ticket);
-  if ((current?.brief.revision ?? 0) !== mutation.expected) return;
-  const revision = mutation.expected + 1;
+  const previous = current?.brief.revision ?? 0;
+  if ("expected" in mutation && previous !== mutation.expected) return;
+  const revision = previous + 1;
   const numbers = { ticket, revision };
   const effect = { ...numbers, request: idOf(checked.request) };
   const { project, request } = checked;
-  const next = Mutation.match(mutation, {
-    file: ({ contents }) => ({
-      brief: initial(ticket, contents),
-      result: Saved.fields.result.cases.filed.make(numbers),
-      pending: Saved.fields.pending.cases.create.make(effect),
-    }),
-    recordPlan: ({ plan, expected }) => ({
-      brief: {
-        ...current!.brief,
-        revision,
-        plan: { ...plan, project, ticket, accepted: expected, request },
-      },
-      result: Saved.fields.result.cases.recorded.make(numbers),
-      pending: Saved.fields.pending.cases.update.make(effect),
-    }),
-  });
+  const next = Mutation.matchOrElse(
+    mutation,
+    {
+      file: ({ contents }) => ({
+        brief: initial(ticket, contents),
+        result: Saved.fields.result.cases.filed.make(numbers),
+      }),
+      recordPlan: ({ plan, expected }) => ({
+        brief: {
+          ...current!.brief,
+          revision,
+          plan: { ...plan, project, ticket, accepted: expected, request },
+        },
+        result: Saved.fields.result.cases.recorded.make(numbers),
+      }),
+    },
+    (change) => current && applyCriterion(current.brief, checked, change),
+  );
+  if (!next) return;
   const saved: Saved = {
     ...checked,
     mutation,
     ...numbers,
     result: next.result,
-    pending: next.pending,
+    pending: Mutation.guards.file(mutation)
+      ? Saved.fields.pending.cases.create.make(effect)
+      : Saved.fields.pending.cases.update.make(effect),
   };
   return { saved, ticket: { room: current?.room ?? checked.room, brief: next.brief } };
 }

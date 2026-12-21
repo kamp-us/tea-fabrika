@@ -13,7 +13,7 @@
  * resends through the login only within `github.longest-wait`. A query list goes out as its
  * key with `[]` after it, once per item (`exclude[]=a&exclude[]=b`), as GitHub's description writes it; an empty list sends nothing.
  */
-import { Effect, Layer, Predicate, Schema } from "effect";
+import { Duration, Effect, Layer, Predicate, Schema } from "effect";
 import {
   FetchHttpClient,
   type HttpClientError,
@@ -74,10 +74,10 @@ export const layer = <L extends Login.Login>(options: {
     GitHub.GitHub,
     Effect.gen(function* () {
       const http = yield* HttpClient.HttpClient;
-      const client = http.pipe(
+      const direct = http.pipe(
         HttpClient.mapRequest(HttpClientRequest.prependUrl(options.settings.apiUrl)),
-        HttpClient.followRedirects(options.settings.redirects),
       );
+      const client = direct.pipe(HttpClient.followRedirects(options.settings.redirects));
 
       const address = URL.parse(options.settings.apiUrl);
       const graphqlUrl =
@@ -144,7 +144,8 @@ export const layer = <L extends Login.Login>(options: {
         };
 
         // Do not forward a GraphQL POST's body to a redirect, even with its auth stripped.
-        const response = yield* exchange((rest ? client : http).execute(built)).pipe(
+        const transport = !rest ? http : request.singleAttempt ? direct : client;
+        const response = yield* exchange(transport.execute(built)).pipe(
           Effect.mapError(unavailable),
         );
         const body = yield* response.text.pipe(Effect.mapError(unavailable));
@@ -168,7 +169,8 @@ export const layer = <L extends Login.Login>(options: {
       const { sendGraphQL } = service;
       return {
         ...service,
-        send: (request) => limit.sending(service.send(request), longest),
+        send: (request) =>
+          limit.sending(service.send(request), request.singleAttempt ? Duration.zero : longest),
         ...(sendGraphQL === undefined
           ? {}
           : {

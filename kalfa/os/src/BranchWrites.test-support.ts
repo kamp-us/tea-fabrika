@@ -249,6 +249,8 @@ export const lab = Effect.fnUntraced(function* (
     senders,
     binding,
     runner,
+    context,
+    local,
     client,
     rows,
     calls,
