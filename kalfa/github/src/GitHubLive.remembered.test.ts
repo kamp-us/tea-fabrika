@@ -205,7 +205,7 @@ it.effect.prop(
 
 // R2. Plants: give back the earlier decoded value (the counted decode runs once, and the refusing Schema succeeds); decode the
 // 304's empty body (every JSON read fails); report the stored status as 200 when it was 204 (the 204 route refuses it); drop the
-// stored `link` (the second traversal stops at page 1); ignore a `link` the 304 sent (the fourth traversal never reaches the new
+// stored `link` (the second traversal stops at page 1); give a remembered 204 as a 200 (the body-less route decodes ""); ignore a `link` the 304 sent (the fourth traversal never reaches the new
 // tail); take the 304's `content-length` (the reply's header is 0).
 it.effect.prop(
   "R2 a paired 304 reads exactly as a fresh 2xx with the remembered body would: same value or refusal, same status checks, same link paging",
@@ -304,6 +304,27 @@ it.effect.prop(
         side: "answer",
         message: "unexpected GitHub success status",
       });
+
+      // (d) A route whose 204 carries no body beside a 200 that does: a remembered 204 reads as none, a remembered 200 as some.
+      const punchCard = GitHub.route("GET /repos/{owner}/{repo}/stats/punch_card", {
+        success: Schema.Array(Schema.Tuple([Schema.Number, Schema.Number, Schema.Number])),
+        bodiless: [204],
+      });
+      const counts = [[0, draw.size, draw.pages]];
+
+      for (const first of [
+        () => saved(JSON.stringify(counts), tag),
+        () => reply(null, 204, { etag: tag }),
+      ]) {
+        const fresh = yield* remembering(GitHub.call(punchCard, input), first);
+        const again = yield* remembering(
+          Effect.all([GitHub.call(punchCard, input), GitHub.call(punchCard, input)]),
+          scriptedReplies(first(), unchanged()),
+        );
+
+        expect(validators(again.seen)).toEqual([undefined, tag]);
+        expect(readValues(again)).toEqual([readValues(fresh), readValues(fresh)]);
+      }
 
       // (k) The reply the service gives for a paired 304: the stored status and body, the headers freshened by the 304's,
       // except the ones that describe the stored body.
