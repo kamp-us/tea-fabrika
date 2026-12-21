@@ -58,7 +58,7 @@ import {
   type Verdict,
   Waiting,
 } from "./Build.ts";
-import { BuildHost, type HostBuild, type HostCanceled, type HostEnded } from "./BuildHost.ts";
+import { BuildHost, HostBuild, type HostCanceled, type HostEnded } from "./BuildHost.ts";
 import {
   BuildCanceled,
   CiRefused,
@@ -544,6 +544,8 @@ export const layer = (
         );
       };
 
+      const isHostEnding = HostBuild.isAnyOf(["HostEnded", "HostCanceled"]);
+
       // Keeps an ending or a cancel of a build CI holds as running and answers whether the write was acknowledged.
       // A host's cancel is a person's: CI sends no cancel of its own yet.
       const keep = (change: HostEnded | HostCanceled, write: EndingWriter) =>
@@ -595,7 +597,7 @@ export const layer = (
             let facts = 0;
 
             for (const change of listed) {
-              if (!Predicate.isTagged(change, "HostRunning") && (yield* keep(change, keepEnding))) {
+              if (isHostEnding(change) && (yield* keep(change, keepEnding))) {
                 facts += 1;
               }
             }
@@ -612,7 +614,7 @@ export const layer = (
 
       // Acknowledging an ending or cancel runs the seating rounds. A failed keep or round is a warning, and the reader goes on (C10).
       const onChange = (change: HostBuild): Effect.Effect<void> =>
-        Predicate.isTagged(change, "HostRunning")
+        !isHostEnding(change)
           ? Effect.void
           : keep(change, keepLiveEnding).pipe(
               Effect.flatMap((kept) => (kept ? rounds() : Effect.void)),

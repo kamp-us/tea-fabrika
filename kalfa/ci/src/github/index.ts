@@ -36,6 +36,9 @@ export * as Settings from "./Settings.ts";
  */
 export * as Translate from "./Translate.ts";
 
+/** The repository listener calls this service to verify deliveries and wake CI readers. */
+export { Deliveries } from "./Deliveries.ts";
+
 export {
   /**
    * The GitHub host for a repository, under checked settings, over any `GitHub` service.
@@ -43,6 +46,12 @@ export {
    * @category layers
    */
   layer,
+  /**
+   * The GitHub host and its delivery service for the same repository.
+   *
+   * @category layers
+   */
+  layerWithDeliveries,
   /**
    * The repository the host runs builds in: its owner and its name.
    *

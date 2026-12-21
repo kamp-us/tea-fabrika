@@ -1,17 +1,17 @@
 /**
- * The translation from what GitHub says of a workflow run and its jobs to what the host says of a build: running, ended with each job's verdict, canceled,
+ * The translation from what GitHub says of a workflow run and its jobs to what the host says of a build: waiting, running, ended with each job's verdict, canceled,
  * or nothing yet. Pure.
  *
  * **Details**
  *
  * A run `cancelled` is a build that ended, not a cancel, when the build was red before anything canceled it: a job failed before the first job was
- * canceled, a canceled job's own step failed before that job's own cancel (the red job that canceled its own run), or a canceled job hit its time limit. A run that is queued, waiting,
- * requested or pending says nothing yet: CI already holds the build as running from its own admit.
+ * canceled, a canceled job's own step failed before that job's own cancel (the red job that canceled its own run), or a canceled job hit its time limit. A run waiting at a gate is visible.
+ * A queued, requested or pending run says nothing yet.
  */
 import { Array as Arr, DateTime, Option } from "effect";
 
 import type { BuildId, JobName, JobVerdict } from "../Build.ts";
-import { type HostBuild, HostCanceled, HostEnded, HostRunning } from "../BuildHost.ts";
+import { type HostBuild, HostCanceled, HostEnded, HostRunning, HostWaiting } from "../BuildHost.ts";
 import type { Annotation, Job, Run } from "./Routes.ts";
 
 /** GitHub's words on a job that ran past its `timeout-minutes`, as run 46212474889 holds them (`vectors/run-time-limit.json`). */
@@ -93,7 +93,7 @@ const endedRed = (jobs: ReadonlyArray<Job>, late: ReadonlySet<number>): boolean 
 
 /**
  * What the host says of a build from its run and the jobs of the run's latest attempt: `timedOut` holds the ids of the canceled jobs whose notes say they
- * hit their time limit, and `asked` the jobs the build asked for. None while the run has not started.
+ * hit their time limit, and `asked` the jobs the build asked for. A gate reports waiting from the last update.
  *
  * A running build is running from GitHub's start of the run's latest attempt, or from the run's creation when GitHub sends no start: on a first attempt
  * GitHub's start is its creation. Neither moves while the run runs, so every read of one running build gives one time. An ending or a cancel is at the
@@ -110,6 +110,10 @@ export const hostBuild = (input: {
 }): Option.Option<HostBuild> => {
   const { build, run, jobs, asked } = input;
   const at = run.updated_at;
+
+  if (run.status === "waiting") {
+    return Option.some(new HostWaiting({ build, at }));
+  }
 
   if (run.status === "in_progress") {
     return Option.some(new HostRunning({ build, at: run.run_started_at ?? run.created_at }));
