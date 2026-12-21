@@ -11,14 +11,12 @@ import { version } from "./Pack.test-support.ts";
 import { shared, roomHost } from "./RoomFlow.ts";
 import { id, read } from "./Send.test-support.ts";
 import { commands } from "./Send.ts";
-import { fixture } from "./Tree.test-support.ts";
+import { fixture, ownerFixture } from "./Tree.test-support.ts";
 import { stamped } from "./Writers.ts";
 
-export const setup = Effect.fnUntraced(function* (
-  draw: Parameters<typeof fixture>[0],
-  init: Effect.Effect<void> = Effect.void,
-  flow = shared,
-) {
+type Draw = Parameters<typeof fixture>[0];
+
+const programFor = Effect.fnUntraced(function* (init: Effect.Effect<void>) {
   const starts: number[] = [];
   const inputs: unknown[] = [];
   const delivered = yield* Queue.unbounded<void>();
@@ -69,14 +67,23 @@ export const setup = Effect.fnUntraced(function* (
   const program = Result.getOrThrow(
     Program.bind({ declaration, implementation }, { name: registration }),
   );
+  return { program, declaration, implementation, registration, starts, received, inputs };
+});
+
+const install = Effect.fnUntraced(function* <
+  const Chain extends Array.NonEmptyReadonlyArray<Sender>,
+>(
+  draw: Draw,
+  f: Effect.Success<ReturnType<typeof ownerFixture>>,
+  chain: Chain,
+  testProgram: Effect.Success<ReturnType<typeof programFor>>,
+  flow: typeof shared,
+) {
+  const { program, declaration, registration } = testProgram;
   const release = version(draw.word + 1);
   const programs = [program] as const;
-  const f = yield* fixture(draw, [program, flow.program]);
   const selected = { room: "bin", version: release, declaration };
   const options: Fabsh = { direct: new Map([[registration, selected]]) };
-  const agent = yield* f.summon;
-  const chain = [f.guest, agent, f.host, f.guest] as const;
-  const other = [f.host] as const;
   const room = "İşA" + draw.id;
   const place = { project: f.project, place: f.computer };
   const computer = { _tag: "project", ...place } as const;
@@ -127,21 +134,13 @@ export const setup = Effect.fnUntraced(function* (
     return { ...caller, registry, runner, client, connect, rooms };
   });
   return {
-    ...f,
+    ...testProgram,
     room,
     chain,
-    other,
-    program,
-    declaration,
-    implementation,
-    registration,
     release,
     selected,
     installed,
     options,
-    starts,
-    received,
-    inputs,
     memory,
     line,
     first,
@@ -149,6 +148,25 @@ export const setup = Effect.fnUntraced(function* (
     key,
     root,
   };
+});
+
+export const setup = Effect.fnUntraced(function* (
+  draw: Draw,
+  init: Effect.Effect<void> = Effect.void,
+  flow = shared,
+) {
+  const testProgram = yield* programFor(init);
+  const f = yield* fixture(draw, [testProgram.program, flow.program]);
+  const agent = yield* f.summon;
+  const installed = yield* install(draw, f, [f.guest, agent, f.host, f.guest], testProgram, flow);
+  return { ...f, ...installed, other: [f.host] as const };
+});
+
+export const setupOwner = Effect.fnUntraced(function* (draw: Draw) {
+  const testProgram = yield* programFor(Effect.void);
+  const f = yield* ownerFixture(draw, [testProgram.program, shared.program]);
+  const installed = yield* install(draw, f, [f.host], testProgram, shared);
+  return { ...f, ...installed };
 });
 
 export const facts = Effect.fnUntraced(function* (ledger: Ledger["Service"]) {
