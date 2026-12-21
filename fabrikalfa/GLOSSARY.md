@@ -74,8 +74,12 @@ The **record** (`WriteStarted`) kept before a **bot write** leaves, naming the a
 _Avoid_: intent, claim, reservation (a flow's word here), lock
 
 **Target**:
-The GitHub object a **bot write** changes: a numbered pull request or issue, a branch pair for an open, or a branch. Its repository is named by GitHub's own number, which a rename keeps, and by its path, for reading.
+The GitHub object a **bot write** changes: a numbered pull request or issue, a branch pair for an open, or a branch. Its repository is named by its repository id (GitHub's own), which a rename keeps, and by its path, for reading.
 _Avoid_: object (Permissions' word), resource
+
+**Bot write gate**:
+The check the Ledger runs inside each append to a **target**'s stream. It keeps a **write start** only when the ask's grant allows it: same asker, the grant's repository id is the target's, the grant opens what the operation needs, the same build kept the grant, and the start's time is before the grant expires. It refuses a **held** start. A result is kept only on its own write start. A refused start is never kept, so its write is never sent.
+_Avoid_: guard, middleware, firewall, lock
 
 **Held**:
 A **write start** the ledger refuses because an earlier **attempt** on the same **target**, of an operation that holds it, is still pending or unknown. An unresolved close holds the next close, a close note the next close note, a host commit the next commit on its branch.

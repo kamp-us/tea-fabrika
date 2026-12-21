@@ -11,7 +11,8 @@
  * 2. The entry carries a build stamp (`no_build`).
  * 3. The ask's `Granted` is kept on the records stream (`no_grant`).
  * 4. Same asker (`other_asker`).
- * 5. Same repository, by GitHub's number: a renamed repository is the same one, a path held by another number is not (`other_repository`).
+ * 5. The grant kept GitHub's repository id (`no_repository_id`), and it is the target's: a renamed repository is the same one, a path held by
+ *    another id is not (`other_repository`).
  * 6. The grant opens the operation's need (`not_granted`).
  * 7. The `Granted` was kept by the same build (`other_build`).
  * 8. The start's own time is before the grant expires (`grant_expired`). An admission sees no arrival time, so the start's `at` is what it
@@ -77,8 +78,8 @@ const admitStart = (
   const { given } = grant.value;
 
   if (grant.value.asker !== start.asker) return refuse("other_asker");
-  if (given.repositoryId === undefined || given.repositoryId !== start.target.repository.id)
-    return refuse("other_repository");
+  if (given.repositoryId === undefined) return refuse("no_repository_id");
+  if (given.repositoryId !== start.target.repository.id) return refuse("other_repository");
   if (!given.actions.includes(Target.needs[start.operation])) return refuse("not_granted");
 
   const grantBuild = buildOf(kept.value.metadata);

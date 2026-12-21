@@ -179,7 +179,7 @@ export const worldOf = (drawn: Scene) => {
   };
   const started = at(drawn.start);
   const expires = DateTime.add(started, { minutes: 30 });
-  /** A `Granted` of `ask` for `operation`'s need, on the repository numbered `id`, unless a class changes a field. */
+  /** A `Granted` of `ask` for `operation`'s need, on the repository with GitHub id `id`, unless a class changes a field. */
   const granted = (
     ask: AskId,
     operation: Target.Operation,

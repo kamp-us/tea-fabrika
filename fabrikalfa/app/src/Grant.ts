@@ -477,14 +477,14 @@ const run = (
       }
 
       const fields = { asker, ask: asking.id };
-      // A bot write names its repository by GitHub's number; a grant that kept none starts no write.
+      // A bot write names its repository by GitHub's repository id; a grant that kept none starts no write (409 no_repository_id).
       const repository = BotWrite.repositoryOf(given.success.given);
       const writeChangeRequest = (changeRequest: ChangeRequest.Wanted) =>
         Option.match(repository, {
           onNone: () =>
             Effect.succeed(
               Outcome.ChangeRequest({
-                reply: { code: 409, records, refused: "other_repository" },
+                reply: { code: 409, records, refused: "no_repository_id" },
               }),
             ),
           onSome: (named) =>
@@ -507,7 +507,7 @@ const run = (
           Option.match(repository, {
             onNone: () =>
               Effect.succeed(
-                Outcome.Comment({ reply: { code: 409, records, refused: "other_repository" } }),
+                Outcome.Comment({ reply: { code: 409, records, refused: "no_repository_id" } }),
               ),
             onSome: (named) =>
               Comment.post(
@@ -521,7 +521,7 @@ const run = (
           Option.match(repository, {
             onNone: () =>
               Effect.succeed(
-                Outcome.Commit({ reply: { code: 409, records, refused: "other_repository" } }),
+                Outcome.Commit({ reply: { code: 409, records, refused: "no_repository_id" } }),
               ),
             onSome: (named) =>
               CommitWrite.run(

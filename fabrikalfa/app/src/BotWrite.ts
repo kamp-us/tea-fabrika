@@ -27,7 +27,7 @@ import type { AskerName } from "./Settings.ts";
 import * as Target from "./Target.ts";
 
 /**
- * Who a bot write is for: the asker, the ask (and so its `Granted`), and the repository the grant opened, as GitHub numbers it.
+ * Who a bot write is for: the asker, the ask (and so its `Granted`), and the repository the grant opened, by its GitHub repository id.
  *
  * @category models
  */
@@ -47,6 +47,7 @@ export const Refusal = Schema.Literals([
   "no_build",
   "no_grant",
   "other_asker",
+  "no_repository_id",
   "other_repository",
   "not_granted",
   "other_build",
@@ -235,7 +236,7 @@ export const run = <A, W, R>(options: {
   );
 };
 
-/** The `Granted` of a grant's repository, as a bot write names it: none when the grant kept no GitHub number for it. */
+/** A grant's repository, as a bot write names it: none when the grant kept no GitHub repository id for it. */
 export const repositoryOf = (given: {
   readonly repository: Target.Repository["path"];
   readonly repositoryId?: Target.Repository["id"];
