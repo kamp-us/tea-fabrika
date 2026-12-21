@@ -1,6 +1,6 @@
 import { expect, it } from "@effect/vitest";
 import { EntryId, RemoteLedger } from "@kalfa/ledger";
-import { Deferred, Effect, Exit, Fiber, Layer, Option } from "effect";
+import { Deferred, Effect, Exit, Fiber, Layer, Option, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
 import { admittingLedger, check, inboxOf } from "./InboxLedger.test-support.ts";
@@ -440,5 +440,53 @@ it.effect.prop(
       expect(parent.heard).toEqual([]);
     }).pipe(Effect.provide(Layer.merge(services, lab.layer)), Effect.scoped);
   },
+  depth,
+);
+
+it.effect.prop(
+  "S2 deaths on different streams during a scan still arrive in ledger order",
+  { base: goodNames },
+  ({ base }) =>
+    Effect.gen(function* () {
+      const ledger = yield* admittingLedger;
+      const { watch, target, peer } = names(base);
+      const held = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      let armed = false;
+      const a = yield* at(
+        RemoteLedger.of({
+          ...ledger,
+          read: (stream, after, options) => {
+            const read = ledger.read(stream, after, options);
+            if (!armed || stream !== "processes/" + peer) return read;
+            armed = false;
+            return Stream.unwrap(
+              Deferred.succeed(held, undefined).pipe(
+                Effect.andThen(Deferred.await(release)),
+                Effect.as(read),
+              ),
+            );
+          },
+        }),
+      );
+      const b = yield* at(ledger, "b");
+      const w = yield* listen(a, watch);
+      const start = (name: typeof target) =>
+        b.startChild({ name, program: plain }, { id: name }).pipe(Effect.map(ready));
+      const t = yield* start(target);
+      const p = yield* start(peer);
+      const monitor = (name: typeof target) => a.monitor(name, { id: name, caller: w.caller });
+      const first = yield* monitor(target);
+      yield* settle();
+      armed = true;
+      const second = yield* monitor(peer);
+      yield* settle();
+      expect(yield* Deferred.isDone(held)).toBe(true);
+      yield* b.terminateChild(target, { id: "first" });
+      yield* b.terminateChild(peer, { id: "second" });
+      yield* Deferred.succeed(release, undefined);
+      yield* settle();
+      expect(w.heard).toEqual([down(first, target, t.pid), down(second, peer, p.pid)]);
+    }).pipe(Effect.provide(services), Effect.scoped),
   depth,
 );
