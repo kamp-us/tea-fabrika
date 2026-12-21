@@ -385,15 +385,27 @@ it.effect.prop(
 it.effect.prop(
   "T7 a gap or forged last row makes the entire history unavailable",
   draws,
-  ({ many, text }) =>
+  ({ id, many, text }) =>
     Effect.gen(function* () {
       const { connect } = yield* world(many);
       const store = yield* memory;
       const api = connect(store);
-      for (const id of ["1", "2", "3"]) yield* api.fileTicket(request(id), { ...help, body: text });
+      const first = request("first-" + id.slice(0, 249));
+      for (const send of [first, request("2"), request("3")])
+        yield* api.fileTicket(send, { ...help, body: text });
       const rows = yield* api.rows;
       const last = rows[2]!;
+      const firstId = rows[0]!.id;
       const body = Schema.decodeUnknownSync(Schema.JsonObject)(last.body);
+      const duplicate = {
+        ...last,
+        id: firstId,
+        body: {
+          ...body,
+          request: first,
+          pending: { _tag: "create", ticket: 3, revision: 1, request: firstId },
+        },
+      };
       const bad: Partial<Entry>[] = [
         { revision: Revision.make(4) },
         { position: rows[1]!.position },
@@ -426,6 +438,7 @@ it.effect.prop(
         }));
       for (const ledger of [
         ...bad.map((change) => broken({ ...last, ...change })),
+        broken(duplicate),
         broken({ ...rows[0]!, revision: Revision.make(0) }, 0),
         broken({ ...rows[1]!, revision: Revision.make(1) }, 1),
         broken({ ...rows[1]!, position: rows[0]!.position }, 1),
@@ -466,10 +479,11 @@ it.effect.prop(
         ),
       ]) {
         const damaged = connect({ ...store, ledger });
+        expect(yield* damaged.runRead(1)).toEqual([]);
         expect(yield* damaged.fileTicket(request("new"))).toMatchObject(unavailable);
         expect(yield* damaged.runRead(4)).toEqual([]);
+        expect(yield* api.rows).toEqual(rows);
       }
-      expect(yield* api.rows).toEqual(rows);
     }),
   depth,
 );

@@ -1,7 +1,10 @@
 import { expect, expectTypeOf, it } from "@effect/vitest";
+import { RemoteLedger, Revision } from "@kalfa/ledger";
+import * as Memory from "@kalfa/ledger/memory";
 import { Journal, Program } from "@kalfa/program";
+import { JournalLedger } from "@kalfa/program/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
-import { Context, Effect, Result, Schema, Stream } from "effect";
+import { Context, Effect, Layer, Result, Schema, Stream } from "effect";
 
 import * as file from "./file_ticket.fab.ts";
 import * as read from "./read_ticket.fab.ts";
@@ -13,6 +16,31 @@ const startFile = Result.getOrThrow(
 const startRead = Result.getOrThrow(
   Program.bind({ declaration: read.declaration, implementation: read.implementation }),
 );
+
+const step = Schema.decodeUnknownResult(
+  Schema.Struct({
+    record: Schema.Struct({
+      msg: Schema.Struct({
+        _tag: Schema.Literal("step_ok"),
+        value: Schema.Struct({ events: Schema.optionalKey(Schema.Array(Schema.JsonObject)) }),
+      }),
+    }),
+  }),
+);
+const runWithJournal = Effect.fnUntraced(function* <A, E, R>(
+  program: string,
+  run: Effect.Effect<A, E, R>,
+) {
+  const ledger = yield* RemoteLedger.pipe(Effect.provide(Memory.layer()));
+  const journal = JournalLedger.layer().pipe(Layer.provide(Layer.succeed(RemoteLedger, ledger)));
+  const outputs = yield* run.pipe(Effect.provide(journal));
+  const rows = yield* Stream.runCollect(ledger.read("journal/" + program, Revision.make(0)));
+  const events = rows.flatMap(({ body }) => {
+    const saved = step(body);
+    return Result.isSuccess(saved) ? (saved.success.record.msg.value.events ?? []) : [];
+  });
+  return { outputs, events };
+});
 
 it("T1 type: the host supplies the matching service for each operation", () => {
   const run = Stream.make(wake);
@@ -38,17 +66,43 @@ it.effect.prop(
       const calls: unknown[] = [];
       const delivery = { id, metadata: { stamp: text } };
       const input = Program.deliver(wake, delivery);
+      const activation = Stream.make(input);
       const pair = Stream.make(input, input);
       const filing = { title: "☀" + text, body: text, criteria: ["x" + text, "x" + text] };
       const reading = { ticket: number };
       const filed = { _tag: "filed", ticket: number, revision: 1 } as const;
+      const rejected = { _tag: "rejected", why: "rejected " + text } as const;
       const missing = { _tag: "missing", why: "absent" } as const;
+      const found = {
+        _tag: "found",
+        brief: {
+          ticket: number,
+          revision: 1,
+          title: filing.title,
+          titleVersion: 1,
+          body: filing.body,
+          bodyVersion: 1,
+          criteria: filing.criteria.map((words, index) => ({
+            id: index + 1,
+            words,
+            version: 1,
+            opening: 1,
+            state: "open",
+            evidence: [],
+          })),
+          status: "triage",
+          assignmentVersion: 1,
+          links: [],
+        },
+      } satisfies typeof read.read.answer.Type;
+      let fileAnswer: typeof file.file.answer.Type = filed;
+      let readAnswer: typeof read.read.answer.Type = missing;
       const fileService = file.FileTicket.of({
         contract: file.file,
         call: (request) =>
           Effect.sync(() => {
             calls.push(request);
-            return filed;
+            return fileAnswer;
           }),
       });
       const readService = read.ReadTicket.of({
@@ -56,13 +110,13 @@ it.effect.prop(
         call: (request) =>
           Effect.sync(() => {
             calls.push(request);
-            return missing;
+            return readAnswer;
           }),
       });
       const runFile = (args: Parameters<typeof startFile>[0], stream = pair) =>
-        stream.pipe(startFile(args), Stream.runCollect, Effect.provide(Journal.layerMemory));
+        stream.pipe(startFile(args), Stream.runCollect);
       const runRead = (args: typeof reading, stream = pair) =>
-        stream.pipe(startRead(args), Stream.runCollect, Effect.provide(Journal.layerMemory));
+        stream.pipe(startRead(args), Stream.runCollect);
       for (const [entry, operation, events] of [
         [file.declaration, "file_ticket", ["filed", "rejected"]],
         [read.declaration, "read_ticket", ["found", "missing"]],
@@ -101,8 +155,13 @@ it.effect.prop(
       }
       const provideFile = Effect.provideService(file.FileTicket, fileService);
       const provideRead = Effect.provideService(read.ReadTicket, readService);
-      expect(yield* provideFile(runFile(filing, Stream.empty))).toEqual([]);
-      expect(yield* provideRead(runRead(reading, Stream.empty))).toEqual([]);
+      const empty = { outputs: [], events: [] };
+      expect(
+        yield* runWithJournal("file_ticket", provideFile(runFile(filing, Stream.empty))),
+      ).toEqual(empty);
+      expect(
+        yield* runWithJournal("read_ticket", provideRead(runRead(reading, Stream.empty))),
+      ).toEqual(empty);
       for (const bad of [
         { title: " \t" },
         { criteria: ["good", " "] },
@@ -127,11 +186,40 @@ it.effect.prop(
       expect(calls).toEqual([]);
       for (const criteria of [filing.criteria, [], JSON.stringify(filing.criteria)]) {
         const args = { ...filing, criteria };
-        expect(yield* provideFile(runFile(args))).toEqual([{ answer: filed }]);
+        expect(yield* runWithJournal("file_ticket", provideFile(runFile(args)))).toEqual({
+          outputs: [{ answer: filed }],
+          events: [{ _tag: "ending", name: "filed", data: { ticket: number, revision: 1 } }],
+        });
         expect(calls.splice(0)).toEqual([{ ...delivery, args }]);
       }
-      expect(yield* provideRead(runRead(reading))).toEqual([{ answer: missing }]);
-      expect(calls).toEqual([{ ...delivery, args: reading }]);
-    }),
+      fileAnswer = rejected;
+      expect(yield* runWithJournal("file_ticket", provideFile(runFile(filing)))).toEqual({
+        outputs: [{ answer: rejected }],
+        events: [{ _tag: "ending", name: "rejected", data: { why: rejected.why } }],
+      });
+      expect(calls.splice(0)).toEqual([{ ...delivery, args: filing }]);
+      for (const answer of [missing, found]) {
+        readAnswer = answer;
+        const { _tag: name, ...data } = answer;
+        expect(yield* runWithJournal("read_ticket", provideRead(runRead(reading)))).toEqual({
+          outputs: [{ answer }],
+          events: [{ _tag: "ending", name, data }],
+        });
+        expect(calls.splice(0)).toEqual([{ ...delivery, args: reading }]);
+      }
+      for (const reason of ["denied", "invalid", "unavailable"] as const) {
+        fileAnswer = readAnswer = { _tag: "failed", reason };
+        expect(
+          yield* runWithJournal("file_ticket", provideFile(runFile(filing, activation))),
+        ).toEqual(empty);
+        expect(
+          yield* runWithJournal("read_ticket", provideRead(runRead(reading, activation))),
+        ).toEqual(empty);
+        expect(calls.splice(0)).toEqual([
+          { ...delivery, args: filing },
+          { ...delivery, args: reading },
+        ]);
+      }
+    }).pipe(Effect.provide(Journal.layerMemory)),
   { arbitrary: { runs: runsFor({ fast: 3, full: 15 }) } },
 );
