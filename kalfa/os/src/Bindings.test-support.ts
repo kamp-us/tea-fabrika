@@ -2,6 +2,7 @@ import { Ledger, RemoteLedger } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
 import {
+  Cause,
   Context,
   Duration,
   Effect,
@@ -10,6 +11,7 @@ import {
   Option,
   Queue,
   Result,
+  Schedule,
   Schema,
   Scope,
 } from "effect";
@@ -77,10 +79,13 @@ export const slots = { a: 0, b: 1, p1: 2, p2: 3, i1: 4, i2: 5 } as const;
 export const inputs = { p1: "one", p2: "two", i1: "three", i2: "four" } as const;
 
 interface Options {
+  /** The wait to provide. Absent, the runners read `BindingWait` from the caller's context. */
   readonly wait?: Duration.Duration;
   readonly recheck?: Duration.Duration;
   /** Runs before a runner sends an action, with the target's name. */
   readonly beforeDispatch?: (name: string) => Effect.Effect<void>;
+  /** When set, a leaf tries its call again this often while it fails with `BindingUnavailable`. */
+  readonly retry?: Duration.Duration;
   /** More programs to install, and the services they need. */
   readonly extra?: {
     readonly programs: ReadonlyArray<Program.Any>;
@@ -103,6 +108,8 @@ export const world = Effect.fnUntraced(function* (
   const arrivals = yield* Queue.unbounded<Call>();
   const access = { allowed: true };
   const denied = yield* Queue.unbounded<true>();
+  /** How each failed provider call ended for its leaf: the failure's tag, or `defect`. */
+  const failures = yield* Queue.unbounded<string>();
   const listener = Program.make("listener", { ...blank, inputs: probe, provides: [watch] });
   const push = Program.make("push", {
     ...blank,
@@ -119,7 +126,32 @@ export const world = Effect.fnUntraced(function* (
     native("push", {
       declaration: push,
       implementation: Program.implement(push, {
-        inputs: { go: ({ n }) => Effect.asVoid(Effect.flatMap(Watch, (w) => w.call(n))) },
+        inputs: {
+          go: ({ n }) =>
+            Effect.asVoid(
+              Effect.flatMap(Watch, (w) => {
+                const call = w
+                  .call(n)
+                  .pipe(
+                    Effect.tapCause((cause) =>
+                      Queue.offer(
+                        failures,
+                        Cause.hasDies(cause)
+                          ? "defect"
+                          : String((Cause.squash(cause) as { _tag?: unknown })._tag),
+                      ),
+                    ),
+                  );
+                const every = options.retry;
+                return every === undefined
+                  ? call
+                  : Effect.retry(call, {
+                      while: (e) => e._tag === "BindingUnavailable",
+                      schedule: Schedule.spaced(every),
+                    });
+              }),
+            ),
+        },
       }),
     }),
   ]);
@@ -204,7 +236,7 @@ export const world = Effect.fnUntraced(function* (
           p.scripts.dispatch(issuer, action),
         ),
     }),
-    Effect.provideService(BindingWait, options.wait ?? Duration.minutes(10)),
+    Effect.provideService(BindingWait, options.wait ?? (yield* BindingWait)),
     Effect.provideService(BindingRecheck, options.recheck ?? Duration.minutes(4)),
     Effect.provideService(KnownPrograms, declarations),
     Effect.provideContext(Context.merge(services, options.extra?.services ?? Context.empty())),
@@ -323,6 +355,8 @@ export const world = Effect.fnUntraced(function* (
     calls,
     called,
     access,
+    /** Takes how one failed provider call ended for its leaf. */
+    failure: Queue.take(failures),
     /** Takes one refused permission check by a provider call. */
     denied: Queue.take(denied),
     start,

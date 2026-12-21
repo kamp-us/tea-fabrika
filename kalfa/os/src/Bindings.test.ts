@@ -1,13 +1,26 @@
 import { expect, it } from "@effect/vitest";
+import { SettingGroup } from "@kalfa/config";
 import type { Step, Traced } from "@kalfa/fabsh";
 import { Process } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
-import { Arbitrary, Clock, Duration, Effect, Option, Result, Schema } from "effect";
+import {
+  Arbitrary,
+  Clock,
+  ConfigProvider,
+  Duration,
+  Effect,
+  FileSystem,
+  Layer,
+  Option,
+  Path,
+  Result,
+  Schema,
+} from "effect";
 import { TestClock } from "effect/testing";
 
 import { inputs, slots, world } from "./Bindings.test-support.ts";
-import { type Borrowed, childName, resolve, sliceFor } from "./Bindings.ts";
+import { BindingSettings, type Borrowed, childName, resolve, sliceFor } from "./Bindings.ts";
 import { Script } from "./Script.ts";
 import { read } from "./Send.test-support.ts";
 import { depth, draws } from "./Tree.test-support.ts";
@@ -210,25 +223,59 @@ it.effect.prop(
   depth,
 );
 
-// O5. Plant: on recovery, rebuild a saved launch's `borrowed` from the current holder, and this is red.
+/** Wait until both nested runners started their own step, so neither reads a message the test does not send. */
+const settled = (
+  f: Effect.Success<ReturnType<typeof world>>,
+  job: { readonly step: (slot: number) => typeof Process.Name.Type },
+) =>
+  Effect.forEach([slots.i1, slots.i2], (slot) =>
+    Effect.gen(function* () {
+      const inner = yield* f.child(job.step(slot));
+      yield* f.child(Script.childName(inner.id!, 0));
+      return { name: job.step(slot), id: inner.id! };
+    }),
+  );
+
+// O5. Plants: on recovery and on every read, rebuild a saved `process` entry's `to` from the name's current holder, and the
+// non-serving replacement gets a call; keep the saved id for new calls, and the job blocks where the serving replacement should get it.
 it.effect.prop(
-  "O5 property: a saved launch keeps its provider's id across a replacement and a restart, and a new call goes to the serving replacement",
-  draws,
-  (draw) =>
+  "O5 property: a saved launch keeps its provider's id across a replacement and a restart; a new call goes only to a replacement that serves it",
+  { ...draws, idle: Arbitrary.schema(Schema.Boolean) },
+  ({ idle, ...draw }) =>
     Effect.gen(function* () {
       const f = yield* world(draw);
       const svc = yield* f.start("svc");
       const job = yield* f.launch([{ _tag: "process", role: "changes", to: svc }]);
       const leaf = draw.order ? ("i1" as const) : ("i2" as const);
+      yield* settled(f, job);
       yield* job.submit({ _tag: inputs[leaf], data: { n: 1 } });
       expect((yield* f.called(1))[0]).toMatchObject({ to: "svc", id: svc.id });
       yield* f.stop(svc.name);
-      const next = yield* f.start("svc");
-      yield* job.submit({ _tag: inputs[leaf], data: { n: 2 } });
-      expect((yield* f.called(2))[1]).toMatchObject({ to: "svc", id: next.id });
+      /** The next call's recipient, or `blocked` when the job waits for a serving provider first. */
+      const next = (total: number) =>
+        Effect.raceFirst(
+          Effect.map(f.called(total), (calls) => calls[total - 1]),
+          Effect.as(f.blocked(job.to), "blocked" as const),
+        );
+      if (idle) {
+        // A replacement that serves nothing holds the name: the job waits, and the call reaches no one.
+        const other = yield* f.start("svc", false);
+        yield* job.submit({ _tag: inputs[leaf], data: { n: 2 } });
+        expect(yield* next(2), "recipient").toBe("blocked");
+        expect(f.calls.map((c) => c.id)).not.toContain(other.id);
+        yield* f.stop(other.name);
+        const serving = yield* f.start("svc");
+        yield* TestClock.adjust(Duration.minutes(4));
+        expect((yield* f.called(2))[1], "recipient").toMatchObject({ to: "svc", id: serving.id });
+      } else {
+        const serving = yield* f.start("svc");
+        yield* job.submit({ _tag: inputs[leaf], data: { n: 2 } });
+        expect(yield* next(2), "recipient").toMatchObject({ to: "svc", id: serving.id });
+      }
+      const current = f.calls[1]!.id;
       yield* f.restart;
       yield* job.submit({ _tag: inputs[leaf], data: { n: 3 } });
-      expect((yield* f.called(3))[2]).toMatchObject({ to: "svc", id: next.id });
+      expect(yield* next(3), "recipient").toMatchObject({ to: "svc", id: current });
       const read = yield* f.ledger.transaction((tx) =>
         ProcessLedger.registration(tx, job.step(slots[leaf])),
       );
@@ -251,18 +298,6 @@ const ended = (
     JSON.stringify(rows).includes('"class":"BindingExpired"'),
   );
 
-/** Wait until both nested runners started their own step, so neither reads a message the test does not send. */
-const settled = (
-  f: Effect.Success<ReturnType<typeof world>>,
-  job: { readonly step: (slot: number) => typeof Process.Name.Type },
-) =>
-  Effect.forEach([slots.i1, slots.i2], (slot) =>
-    Effect.gen(function* () {
-      const inner = yield* f.child(job.step(slot));
-      yield* f.child(Script.childName(inner.id!, 0));
-      return { name: job.step(slot), id: inner.id! };
-    }),
-  );
 const saved = (f: Effect.Success<ReturnType<typeof world>>) =>
   Effect.map(read(f.ledger, "os/binding-deadlines"), (rows) => rows.map((r) => r.body));
 
@@ -354,6 +389,84 @@ it.effect.prop(
       yield* f.released(job.to.name);
       expect(yield* ended(f, job.to)).toBe(true);
       expect(yield* saved(f)).toEqual([{ deadline }]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+/** The `scripts.binding-wait` setting as a repo file sets it, or no file when `text` is empty. */
+const configured = (text: string) =>
+  BindingSettings.layer.pipe(
+    Layer.provide(SettingGroup.layer(BindingSettings.group, { repo: "/work", version: "0.0.0" })),
+    Layer.provide(Layer.merge(Path.layer, ConfigProvider.layer(ConfigProvider.fromUnknown({})))),
+    Layer.provide(
+      Layer.succeed(
+        FileSystem.FileSystem,
+        FileSystem.makeNoop({ readFileString: () => Effect.succeed(text) }),
+      ),
+    ),
+  );
+
+// O8. Plant: provide `BindingWait`'s default from `BindingSettings.layer` instead of the setting's value, and a set value is red.
+it.effect.prop(
+  "O8 property: the scripts.binding-wait setting sets how far the saved deadline is from the first block, and with no value it is 15 minutes",
+  { ...draws, minutes: pick(120) },
+  ({ minutes, ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw);
+      const length = minutes === 0 ? 15 : minutes;
+      const at = (yield* Clock.currentTimeMillis) + Duration.toMillis(Duration.minutes(length));
+      const svc = yield* f.start("svc");
+      const job = yield* f.launch([{ _tag: "process", role: "changes", to: svc }]);
+      yield* settled(f, job);
+      yield* f.stop(svc.name);
+      yield* job.submit({ _tag: inputs[draw.order ? "i1" : "i2"], data: { n: 1 } });
+      expect(yield* f.blocked(job.to)).toBe(at);
+      expect(yield* saved(f)).toEqual([{ deadline: at }]);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        configured(minutes === 0 ? "" : `[scripts]\nbinding-wait = "${minutes} minutes"\n`),
+      ),
+    ),
+  depth,
+);
+
+// O9. Plant: make a call with no provider now die instead of failing with `BindingUnavailable`, and the leaf sees a defect.
+it.effect.prop(
+  "O9 property: a leaf whose provider left after its runner checked sees BindingUnavailable in its call's error channel, keeps failing while only a non-serving process holds the name, and its retry reaches the serving replacement",
+  { ...draws, idle: pick(2) },
+  ({ idle, ...draw }) =>
+    Effect.gen(function* () {
+      const every = Duration.minutes(1);
+      let cut: (name: string) => Effect.Effect<void> = () => Effect.void;
+      const f = yield* world(draw, { retry: every, beforeDispatch: (name) => cut(name) });
+      const svc = yield* f.start("svc");
+      const job = yield* f.launch([{ _tag: "process", role: "changes", to: svc }]);
+      const leaf = draw.order ? ("i1" as const) : ("i2" as const);
+      const runners = yield* settled(f, job);
+      const target = Script.childName(runners[leaf === "i1" ? 0 : 1]!.id, 0);
+      // Every check passes; the provider leaves just before the nested runner sends the leaf its input.
+      cut = (name) => {
+        if (name !== target) return Effect.void;
+        cut = () => Effect.void;
+        return Effect.orDie(f.stop(svc.name));
+      };
+      yield* job.submit({ _tag: inputs[leaf], data: { n: 1 } });
+      expect(yield* f.failure).toBe("BindingUnavailable");
+      /** Move the clock a retry at a time until `until` answers. */
+      const tick = <A, E, R>(until: Effect.Effect<A, E, R>) =>
+        Effect.raceFirst(
+          until,
+          Effect.forever(Effect.andThen(TestClock.adjust(every), Effect.yieldNow)),
+        );
+      for (let i = 0; i < idle; i++) {
+        const other = yield* f.start("svc", false);
+        expect(yield* tick(f.failure)).toBe("BindingUnavailable");
+        yield* f.stop(other.name);
+      }
+      expect(f.calls).toEqual([]);
+      const serving = yield* f.start("svc");
+      expect((yield* tick(f.called(1)))[0]).toEqual({ to: "svc", id: serving.id, n: 1 });
     }).pipe(Effect.scoped),
   depth,
 );
