@@ -589,3 +589,46 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   depth,
 );
+
+it.effect.prop(
+  "F15 Tab fills the offered line and only a visible Enter submits its reference",
+  { color: from("color", "plain") },
+  ({ color }) =>
+    Effect.gen(function* () {
+      const calls: (string | undefined)[] = [];
+      const question = {
+        id: "offer",
+        line: "kill @job --yes",
+        details: ["Cannot resume."],
+      } as const;
+      const s = yield* open(
+        (source, _id, reference) =>
+          Effect.sync(() => {
+            calls.push(reference);
+            return source === question.line
+              ? ({ _tag: "local" } as const)
+              : ({ _tag: "confirmationRequired", question } as const);
+          }),
+        { canColor: color === "color" },
+      );
+      yield* s.send(type("kill @job"), enter);
+      yield* s.next;
+      yield* s.next;
+      expect(strip(yield* s.next)).toContain("Cannot resume.");
+      yield* s.send(key("tab"));
+      expect(strip(yield* s.next)).toContain("> " + question.line);
+      expect(calls).toEqual([undefined]);
+      yield* s.resize({ columns: 30, rows: 1 });
+      yield* s.next;
+      yield* s.send(enter);
+      yield* s.next;
+      yield* s.resize(large);
+      expect(strip(yield* s.next)).toContain("> " + question.line);
+      expect(calls).toEqual([undefined]);
+      yield* s.send(enter);
+      yield* s.end;
+      yield* Fiber.join(s.fiber);
+      expect(calls).toEqual([undefined, question.id]);
+    }).pipe(Effect.scoped),
+  depth,
+);

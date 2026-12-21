@@ -62,12 +62,16 @@ it.effect.prop(
           );
         }),
       );
-      const saved = yield* disk(file);
-      expect(yield* read(saved, signals)).toHaveLength(1);
-      expect(yield* read(saved, "os/endings")).toHaveLength(1);
-      expect(
-        (yield* read(saved, "processes/" + name)).filter((r) => r.type === "released"),
-      ).toHaveLength(1);
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const saved = yield* disk(file);
+          expect(yield* read(saved, signals)).toHaveLength(1);
+          expect(yield* read(saved, "os/endings")).toHaveLength(1);
+          expect(
+            (yield* read(saved, "processes/" + name)).filter((r) => r.type === "released"),
+          ).toHaveLength(1);
+        }),
+      );
       const r = yield* open(options);
       expect(yield* r.control(line(yes), "prompt", yes)).toEqual({ ...answer, _tag: "ended" });
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
