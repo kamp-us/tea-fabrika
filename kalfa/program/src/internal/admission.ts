@@ -18,7 +18,6 @@ export class LiveNameAdmission extends Context.Service<
 >()("@kalfa/program/ledger/InboxLedger.LiveNameAdmission") {}
 
 const zero = Brand.nominal<Revision>()(0);
-const decode = Schema.decodeUnknownOption(Schema.toCodecJson(facts.Fact));
 
 interface Summary {
   readonly life: facts.Life;
@@ -51,10 +50,11 @@ export const history = (mode: "view" | "live") => {
     // Only the committed part survives a refusal or throw. A later admission can still see the draft.
     let durable = summary;
     for (const entry of walk(after, (at) => tx.read(stream, at, { types }))) {
-      const fact = Option.getOrUndefined(decode(entry.body));
+      const fact = Option.getOrUndefined(facts.decode(entry.body));
       if (
         fact === undefined ||
-        (mode === "live" && fact._tag === "started" && fact.process !== name)
+        fact._tag !== entry.type ||
+        (mode === "live" && !facts.accepts(summary.life, fact, name))
       ) {
         summary = { ...summary, unreadable: true };
       } else {

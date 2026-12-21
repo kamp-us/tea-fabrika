@@ -1,17 +1,63 @@
 import { Effect, Option, Schema } from "effect";
 
-import { Ended, Name, Pid, Place, type Where } from "./schemas.ts";
+import { Ended, Id, Name, Pid, Place, StartAnswer, type Where } from "./schemas.ts";
 
 /** How a pid ended, the down message's reason too: no pid ends taken over (decision 1811). */
 export { Ended };
 
-/** A life is ready: its pid, its process name, its program's name, its parent when a process started it, its place and its journal key. */
+/** The parent at launch. Hosted starts and unregistered callers can lack an id. */
+const Parent = Schema.Struct({ process: Schema.String, id: Schema.optionalKey(Id), pid: Pid });
+
+export const Starting = Schema.TaggedStruct("starting", {
+  process: Name,
+  id: Id,
+  request: Schema.String,
+  program: Schema.String,
+  place: Place,
+  journal: Schema.String,
+  parent: Schema.optionalKey(Parent),
+  shutdown: Schema.Finite,
+  args: Schema.optionalKey(Schema.Json),
+  role: Schema.optionalKey(Schema.Literals(["flow", "root"])),
+  room: Schema.optionalKey(Schema.String),
+  version: Schema.optionalKey(Schema.String),
+});
+export type Starting = typeof Starting.Type;
+
+/** The first ready fact answers a successful start. Other requests need their own answer. */
+export const Answered = Schema.TaggedStruct("answered", {
+  process: Name,
+  request: Schema.String,
+  id: Id,
+  answer: StartAnswer,
+});
+export type Answered = typeof Answered.Type;
+export const Closing = Schema.TaggedStruct("closing", { process: Name, id: Id });
+export const Released = Schema.TaggedStruct("released", { process: Name, id: Id });
+export const Registration = Schema.Union([Starting, Answered, Closing, Released]);
+export type Registration = typeof Registration.Type;
+
+/** Only the registry whose proposed id was committed can launch. A pending retry elsewhere can check back. */
+export interface Registrations {
+  readonly claim: (
+    name: Name,
+    request: string,
+    prepare: Effect.Effect<Starting | Answered>,
+  ) => Effect.Effect<StartAnswer | Starting, unknown>;
+  readonly close: (start: Starting) => Effect.Effect<void, unknown>;
+  readonly finish: (
+    start: Starting,
+    failed: StartAnswer | undefined,
+  ) => Effect.Effect<StartAnswer | undefined, unknown>;
+}
+
 export const Started = Schema.TaggedStruct("started", {
+  id: Schema.optionalKey(Id),
   pid: Pid,
   process: Name,
   program: Schema.String,
   /** The process that started it, by name and by its pid at the start. Left out: the app started it. */
-  parent: Schema.optionalKey(Schema.Struct({ process: Schema.String, pid: Pid })),
+  parent: Schema.optionalKey(Parent),
   place: Place,
   /** The key its journal is opened under: the same for every life of one start, new for each start of the name. */
   journal: Schema.String,
@@ -56,8 +102,8 @@ export type Fact = typeof Fact.Type;
 
 /** What the registry tells about each life. The memory layer's keeps nothing. */
 export interface Facts {
-  /** A life is ready. Answers the fact's position in the whole log once kept, or none where no log keeps it. A failure ends the life. */
-  readonly started: (fact: Started) => Effect.Effect<Option.Option<number>>;
+  /** A life is ready. Answers the fact's position in the whole log once kept, or none where no log keeps it. A typed failure means the write is still uncertain. */
+  readonly started: (fact: Started) => Effect.Effect<Option.Option<number>, unknown>;
   /** A life of the process `process` ended. A failure is reported and changes nothing. */
   readonly exited: (process: Name, fact: Exited) => Effect.Effect<void, unknown>;
   /**
@@ -79,14 +125,57 @@ export const noFacts: Facts = {
 
 /** What a send may do with a name, folded from its facts: send to its live pid, wait for a down one's answer, keep for an owed restart, or not. */
 export type Fate =
-  | { readonly _tag: "live"; readonly pid: Pid; readonly place: Place; readonly program: string }
+  | {
+      readonly _tag: "live";
+      readonly id?: Id;
+      readonly pid: Pid;
+      readonly place: Place;
+      readonly program: string;
+    }
   | { readonly _tag: "down"; readonly last: Pid }
   | { readonly _tag: "owed"; readonly last: Pid }
   | { readonly _tag: "gone" };
 
 const GONE: Fate = { _tag: "gone" };
 
+/** The entry types of the facts, the ones a read of a facts stream keeps. */
+export const TYPES = [
+  "starting",
+  "answered",
+  "closing",
+  "released",
+  "started",
+  "exited",
+  "owed",
+  "ended",
+  "taken_over",
+] as const satisfies ReadonlyArray<(Fact | Registration)["_tag"]>;
+
+const decodeRequest = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Tuple([Schema.String, Schema.String])),
+);
+
+/** The saved operation must belong to the same issuer as the launch. */
+const fromIssuer = (start: Starting) => {
+  const request = Option.getOrUndefined(decodeRequest(start.request));
+  if (request === undefined) return false;
+  const parent = start.parent;
+  if (parent === undefined) return request[0] === "app";
+  if (parent.id === undefined)
+    return request[0] === JSON.stringify(["raw", parent.process, parent.pid]);
+  return (
+    request[0] === parent.id ||
+    (parent.process === "root" && request[0] === JSON.stringify(["root", parent.id]))
+  );
+};
+
+export const decode = Schema.decodeUnknownOption(
+  Schema.toCodecJson(Schema.Union([Fact, Registration])),
+);
+
 export interface Life {
+  readonly holder?: Starting;
+  readonly closing?: boolean;
   readonly started: Started | undefined;
   readonly fate: Fate;
 }
@@ -94,11 +183,24 @@ export interface Life {
 export const empty: Life = { started: undefined, fate: GONE };
 
 /** Only the newest start owns the name. Keep its pid even after an exit, for later restart decisions. */
-export const advance = (life: Life, fact: Fact): Life => {
+export const advance = (life: Life, fact: Fact | Registration): Life => {
+  if (fact._tag === "starting") return { ...life, holder: fact };
+  if (fact._tag === "answered") return life;
+  if (fact._tag === "released") return life.holder?.id === fact.id ? empty : life;
+  if (fact._tag === "closing")
+    return life.holder?.id === fact.id ? { ...life, closing: true, fate: GONE } : life;
+  if (life.closing) return life;
   if (fact._tag === "started")
     return {
+      ...life,
       started: fact,
-      fate: { _tag: "live", pid: fact.pid, place: fact.place, program: fact.program },
+      fate: {
+        _tag: "live",
+        ...(fact.id === undefined ? {} : { id: fact.id }),
+        pid: fact.pid,
+        place: fact.place,
+        program: fact.program,
+      },
     };
   if (fact.pid !== life.started?.pid) return life;
   const fate: Fate =
@@ -107,7 +209,7 @@ export const advance = (life: Life, fact: Fact): Life => {
       : fact._tag === "exited" && fact.down === true
         ? { _tag: "down", last: fact.pid }
         : GONE;
-  return { started: life.started, fate };
+  return fact._tag === "taken_over" ? empty : { ...life, fate };
 };
 
 export const fateOf = (facts: Iterable<Fact>): Fate => {
@@ -116,20 +218,45 @@ export const fateOf = (facts: Iterable<Fact>): Fate => {
   return life.fate;
 };
 
+/** The live admission and the registry check the same binding, including after a cached prefix. */
+export const accepts = ({ holder }: Life, fact: Fact | Registration, name: string): boolean => {
+  if ("process" in fact && fact.process !== name) return false;
+  switch (fact._tag) {
+    case "starting":
+      return fromIssuer(fact) && holder === undefined && fact.journal === name + "#" + fact.id;
+    case "answered":
+      return (
+        Option.isSome(decodeRequest(fact.request)) &&
+        fact.answer._tag !== "started" &&
+        (holder?.request !== fact.request ||
+          (fact.answer._tag === "not_started" && holder.id === fact.id))
+      );
+    case "started":
+      return (
+        holder === undefined ||
+        (fact.id === holder.id &&
+          fact.journal === holder.journal &&
+          fact.program === holder.program &&
+          fact.place === holder.place &&
+          fact.parent?.id === holder.parent?.id &&
+          fact.parent?.pid === holder.parent?.pid &&
+          fact.parent?.process === holder.parent?.process)
+      );
+    default:
+      return true;
+  }
+};
+
 /** The live process of one name, from its facts in stream order: its fate's pid, place and program when it is live, else none. */
 export const whereisFrom = (facts: Iterable<Fact>): Option.Option<Where> => {
   const fate = fateOf(facts);
 
   return fate._tag === "live"
-    ? Option.some({ pid: fate.pid, place: fate.place, program: fate.program })
+    ? Option.some({
+        ...(fate.id === undefined ? {} : { id: fate.id }),
+        pid: fate.pid,
+        place: fate.place,
+        program: fate.program,
+      })
     : Option.none();
 };
-
-/** The entry types of the facts, the ones a read of a facts stream keeps. */
-export const TYPES = [
-  "started",
-  "exited",
-  "owed",
-  "ended",
-  "taken_over",
-] as const satisfies ReadonlyArray<Fact["_tag"]>;

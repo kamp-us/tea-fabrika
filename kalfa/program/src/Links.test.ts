@@ -32,7 +32,8 @@ import {
 } from "./Links.test-support.ts";
 import {
   between,
-  boss,
+  bossSupervised,
+  Spawn,
   End,
   calm,
   goodNames,
@@ -662,7 +663,7 @@ it.effect.prop(
 
 // K11. Plant: fire links only on a defect, and the linked case is red: the child outlives its parent's shutdown.
 it.effect.prop(
-  "K11 property: the reused name: a parent that linked its child and is ended by the app takes the child with it, as `shutdown`, and a new parent under the reused name finds no child and starts it again, `started` on a new pid; an unlinked child lives on, and the new parent owns it",
+  "K11 property: the reused name: a parent that linked its child and is ended by the app takes the child with it, as `shutdown`, and a new parent under the reused name finds no child and starts it again, `started` on a new pid; an unlinked child lives on, and the new parent cannot adopt it",
   { linked: pick([true, false]), drawn: goodNames },
   ({ linked, drawn }) => {
     const lab = makeLab();
@@ -730,11 +731,18 @@ it.effect.prop(
           { id: "c", caller: after },
         ),
         "the new parent finds it",
-      ).toEqual({ _tag: "already_started", pid: first });
+      ).toEqual({
+        _tag: "already_started",
+        id: "id" in started ? started.id : undefined,
+        pid: first,
+      });
 
-      yield* process.terminateChild(child, { id: "tc", caller: after });
-
-      expect(yield* pidOf(child), "and owns it").toEqual(Option.none());
+      for (const caller of [before, after]) {
+        expect(yield* Effect.flip(process.terminateChild(child, { id: "tc", caller }))).toEqual(
+          new Process.NotChild({ process: child }),
+        );
+      }
+      expect(yield* pidOf(child), "neither pid can stop it").toEqual(Option.some(first));
     }).pipe(Effect.provide(servicesOf(lab)));
   },
   check(20),
@@ -1075,6 +1083,21 @@ it.effect(
 
 const owners = pick(["app", "parent", "new life"] as const);
 
+const parentLife = Effect.fnUntraced(function* (before?: Pid) {
+  const name = nameOf("parent");
+  if (before === undefined) {
+    yield* (yield* Process).startChild({ name, program: bossSupervised }, { id: "parent" });
+  } else {
+    yield* send(name, Spawn.make({ cut: "before", child: "helper" }));
+    yield* untilEffect(
+      pidOf(name),
+      (now) => Option.isSome(now) && now.value !== before,
+      "parent restarted",
+    );
+  }
+  return as(name, Option.getOrThrow(yield* pidOf(name)));
+});
+
 const recordExit = Effect.fnUntraced(function* (message: typeof Process.Exit.Type) {
   yield* (yield* Lab).note("worker/exits", message);
 });
@@ -1088,11 +1111,7 @@ it.effect.prop(
     return Effect.gen(function* () {
       const process = yield* Process;
       const name = nameOf("worker");
-      const startParent = Effect.fnUntraced(function* (id: string) {
-        yield* process.startChild({ name: nameOf("parent"), program: boss }, { id });
-        return as("parent", Option.getOrThrow(yield* pidOf(nameOf("parent"))));
-      });
-      const starter = owner === "app" ? undefined : yield* startParent("first");
+      const starter = owner === "app" ? undefined : yield* parentLife();
       const input = union ? Schema.Union([Go, Process.Exit]) : Process.Exit;
       const worker = Program.make("worker").pipe(
         Program.inputs(input, function* (message) {
@@ -1114,8 +1133,7 @@ it.effect.prop(
       let caller = starter;
 
       if (owner === "new life") {
-        yield* process.terminateChild(nameOf("parent"), { id: "replace" });
-        caller = yield* startParent("second");
+        caller = yield* parentLife(starter?.pid);
         expect(caller.pid).not.toBe(starter?.pid);
       }
 
@@ -1164,14 +1182,14 @@ it.effect.prop(
       const process = yield* Process;
       const name = nameOf("draining");
       const program = supervised ? Program.supervise(draining, { restart: policyOf(1) }) : draining;
-      const starter = owner === "app" ? undefined : as("parent", Process.Pid.make("first"));
-      const caller = owner === "new life" ? as("parent", Process.Pid.make("second")) : starter;
+      const starter = owner === "app" ? undefined : yield* parentLife();
 
       yield* process.startChild(
         { name, program, shutdown: `${seconds} seconds` },
         { id: "start", caller: starter },
       );
       const pid = Option.getOrThrow(yield* pidOf(name));
+      const caller = owner === "new life" ? yield* parentLife(starter?.pid) : starter;
       const go = Go.make({});
       const exit = Process.Exit.make(
         caller === undefined ? { reason: SHUTDOWN } : { pid: caller.pid, reason: SHUTDOWN },
@@ -1265,7 +1283,8 @@ it.effect.prop(
       const ending = yield* Effect.forkChild(process.terminateChild(name, { id: "stop" }));
 
       yield* settle();
-      expect(ending.pollUnsafe()).toBeUndefined();
+      if (phase === "starting") expect(ending.pollUnsafe()).toBeUndefined();
+      else expect(ending.pollUnsafe()).toEqual(Exit.void);
       yield* open(lab.bench, phase === "starting" ? "init" : "policy");
       yield* TestClock.adjust("1 second");
       yield* until(() => ending.pollUnsafe() !== undefined, "the child drained");
@@ -1273,10 +1292,12 @@ it.effect.prop(
       if (starting !== undefined) {
         expect((yield* Fiber.join(starting))._tag).toBe("started");
       } else {
-        expect(runsOf(lab.bench, "worker/die:once")).toBe(2);
+        expect(runsOf(lab.bench, "worker/die:once")).toBe(1);
       }
       yield* process.terminateChild(name, { id: "ended" });
-      expect(Option.map(yield* exitOf(name), (exit) => exit.reason)).toEqual(Option.some(SHUTDOWN));
+      expect(Option.map(yield* exitOf(name), (exit) => exit.reason)).toEqual(
+        Option.some(phase === "starting" ? SHUTDOWN : CRASH),
+      );
       expect(notesOf(lab.bench, "worker/exits")).toEqual([]);
     }).pipe(Effect.provide(servicesOf(lab)));
   },
@@ -1284,7 +1305,7 @@ it.effect.prop(
 );
 
 it.effect.prop(
-  "K23 property: the first shutdown step dies and runs again from the journal, while a copy of the exit schema traps nothing",
+  "K23 property: a dying shutdown step stays down, while a copy of the exit schema traps nothing",
   { kind: pick(SCHEMA_KINDS) },
   ({ kind }) => {
     const lab = makeLab();
@@ -1296,11 +1317,9 @@ it.effect.prop(
 
       yield* process.startChild({ name, program: listing(kind, "listener") }, { id: "start" });
       yield* process.terminateChild(name, { id: "stop" });
-      expect(notesOf(lab.bench, "listener/exits")).toStrictEqual(
-        listsExit(kind) ? [exit, exit] : [],
-      );
+      expect(notesOf(lab.bench, "listener/exits")).toStrictEqual(listsExit(kind) ? [exit] : []);
       expect(Option.map(yield* exitOf(name), (ended) => ended.reason)).toEqual(
-        Option.some(SHUTDOWN),
+        Option.some(listsExit(kind) ? CRASH : SHUTDOWN),
       );
     }).pipe(Effect.provide(servicesOf(lab)));
   },

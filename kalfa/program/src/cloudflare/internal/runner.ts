@@ -50,7 +50,12 @@ import { deliveryOf } from "../../internal/ledgerInbox.ts";
 import { hasArgs, type Parts } from "../../internal/parts.ts";
 import { bootLife, mintPid } from "../../internal/process.ts";
 import { notStarted } from "../../internal/registry.ts";
-import { classOf, type Name, type Place, type StartAnswer } from "../../internal/schemas.ts";
+import {
+  classOf,
+  type Name,
+  type Place,
+  type HostedAnswer as StartAnswer,
+} from "../../internal/schemas.ts";
 import { ProgramUnavailable } from "../../JournalLedger.ts";
 import { Process } from "../../Process.ts";
 import { type Alarm, type Kv, type Live, type Row, rowsOn } from "./hosted.ts";

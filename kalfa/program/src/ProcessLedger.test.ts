@@ -71,6 +71,7 @@ it.effect.prop(
       yield* runEnd(end, drawn, seconds, services);
 
       const started = (yield* entriesOf(ledger, ProcessLedger.streamOf(nameOf(drawn))))
+        .filter((entry) => entry.type === "started")
         .map((entry) => Schema.decodeUnknownSync(ProcessLedger.Fact)(entry.body))
         .flatMap((fact) => (fact._tag === "started" ? [fact.journal] : []));
       const journals = yield* streamsOf(ledger, "journal/");
@@ -89,7 +90,7 @@ it.effect.prop(
 // F7. Plant: name the stream `<name>/processes`, and the streams line is red; build the id from the name and the revision, and the id line is
 // red; give every fact the id `started`, and a second life dies on `IdReused`, so the answers differ from the model.
 it.effect.prop(
-  "F7 property: one stream per name, kind first, ids from the pid: for every drawn run of calls over two places on one ledger, the streams under `processes/` are exactly `processes/<name>` for each name whose `started` was sent; every entry's id is `started:<pid>` or `exited:<pid>` and its type its tag; each id is on its stream once; every `exited` whose pid's `started` is on the stream follows it, and one whose `started` was not kept stands alone, which the fold ignores",
+  "F7 property: one stream per name, kind first, ids from the pid: for every drawn run of calls over two places on one ledger, the streams under `processes/` are exactly `processes/<name>` for each name whose `started` was sent; every pid entry's id is `started:<pid>` or `exited:<pid>` and its type its tag; each id is on its stream once; every `exited` whose pid's `started` is on the stream follows it, and one whose `started` was not kept stands alone, which the fold ignores",
   { calls: callRuns, pool: pools },
   ({ calls, pool }) =>
     Effect.gen(function* () {
@@ -108,7 +109,9 @@ it.effect.prop(
       expect(yield* streamsOf(ledger, ""), "no other stream").toEqual(named);
 
       for (const stream of named) {
-        const entries = yield* entriesOf(ledger, stream);
+        const all = yield* entriesOf(ledger, stream);
+        expect(new Set(all.map((e) => e.id)).size).toBe(all.length);
+        const entries = all.filter((e) => e.type === "started" || e.type === "exited");
         const ids = entries.map((entry) => entry.id);
 
         expect(ids, `${stream}: each id is its tag and pid`).toEqual(
@@ -246,7 +249,7 @@ const defectOf = (exit: Exit.Exit<unknown, unknown>): unknown =>
 // F10. Plant: leave the Ledger's failure unwrapped, and the reason lines are red; retry a `BadRow`, and the sent-once line is red, a second call;
 // make an `exited` failure a defect, and `terminateChild` never answers.
 it.effect.prop(
-  "F10 property: a failed Ledger is `ProgramUnavailable` with that failure as `reason`: on a plain child's `started`, the start answers `not_started` with the defect `ProgramUnavailable`, and no place lists it even when the Ledger kept the fact; on a supervised child's, the life restarts and the next life's `started` lands; on a `whereis` read, the call dies with it; on `readRegistry`'s list or read, it fails typed with it; on an `exited`, the reporter hears it once, the name still ends and `terminateChild` answers; no failed call is sent again",
+  "F10 property: a failed Ledger is `ProgramUnavailable` with that failure as `reason`: on a plain child's `started`, the start answers `not_started` with the defect `ProgramUnavailable`, and no place lists it if the Ledger lost the write. A kept start recovers its pid. On a supervised child's, the life restarts and the next life's `started` lands; on a `whereis` read, the call dies with it; on `readRegistry`'s list or read, it fails typed with it; on an `exited`, the reporter hears it once, the name still ends and `terminateChild` answers; no failed call is sent again",
   {
     where: pick(WHERE),
     failure: pick(["Unreachable", "StorageFailed", "BadRow"] as const),
@@ -268,7 +271,7 @@ it.effect.prop(
       const ledger = standIn(memory, {
         _tag: "Fails",
         kind,
-        at: where === "exited" ? 1 : 0,
+        at: where === "exited" ? 3 : where === "list" ? -1 : 1,
         failure,
         kept: kept && kind === "append",
       });
@@ -285,7 +288,15 @@ it.effect.prop(
 
       switch (where) {
         case "startedPlain": {
-          expect(yield* start("s"), "not started, on ProgramUnavailable").toEqual({
+          const result = yield* start("s");
+          if (kept) {
+            expect(result._tag).toBe("started");
+            expect(
+              (yield* entriesOf(memory, ProcessLedger.streamOf(name))).map((e) => e.type),
+            ).toEqual(["starting", "started"]);
+            break;
+          }
+          expect(result, "not started, on ProgramUnavailable").toEqual({
             _tag: "not_started",
             reason: { _tag: "defect", class: "ProgramUnavailable" },
           });
@@ -364,6 +375,10 @@ it.effect.prop(
       }
 
       for (const call of ledger.calls.filter((one) => one.answer === failure)) {
+        if (call.kind === "read") {
+          expect(ledger.calls.filter((c) => c.answer === failure)).toHaveLength(1);
+          continue;
+        }
         expect(
           ledger.calls.filter(
             (other) =>

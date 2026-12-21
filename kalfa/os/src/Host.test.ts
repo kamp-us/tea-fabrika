@@ -83,8 +83,8 @@ it.effect.prop(
             true,
           );
         }
-        const before = yield* Recorder.calls(RemoteLedger);
         const live = yield* host.whereis(request.name);
+        const before = yield* Recorder.calls(RemoteLedger);
         yield* revoke;
         for (const id of [request.id, request.id + "-again"]) {
           expect((yield* Effect.flip(host.start({ ...request, id }))).reason).toBe(
@@ -209,8 +209,8 @@ it.effect.prop(
           const host = yield* Host;
           expect((yield* Effect.flip(host.start(input))).reason).toBe("invalid");
           expect((yield* Effect.flip(host.show(input))).reason).toBe("invalid");
-          expect(yield* host.whereis(request.name)).toEqual(Option.none());
           yield* untouched;
+          expect(yield* host.whereis(request.name)).toEqual(Option.none());
         }).pipe(
           Effect.provide(
             Host.layer({ ...installed, room }).pipe(
@@ -264,6 +264,7 @@ it.effect.prop(
         const pid = yield* start(request.name);
         expect(yield* host.start({ ...request, id: request.id + "-again" })).toEqual({
           _tag: "already_started",
+          id: Option.getOrThrow(yield* real.whereis(request.name)).id,
           pid,
         });
         expect(yield* start(Process.Name.make(request.name + "-other"))).not.toBe(pid);
@@ -326,7 +327,7 @@ it.effect.prop(
       const first = yield* start(installed);
       if (first._tag !== "started") return yield* Effect.die(new Error("no child started"));
       expect(yield* start(installed)).toEqual(first);
-      const live = { _tag: "already_started", pid: first.pid };
+      const live = { _tag: "already_started", id: first.id, pid: first.pid };
       const caller = yield* anotherCaller;
       expect(caller.key === installed.caller.key).toBe(false);
       expect(yield* start({ ...installed, caller })).toEqual(live);
@@ -334,5 +335,56 @@ it.effect.prop(
       const other = yield* anotherProject;
       expect(yield* start(other.installed, other.membership)).toEqual(live);
     }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "I9 only a checked start registers an id, and the child opens that exact journal",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const { installed, request, services } = yield* fixture(draw);
+      yield* Effect.gen(function* () {
+        const host = yield* Host;
+        expect((yield* Effect.flip(host.start({ ...request, name: "root" }))).reason).toBe(
+          "invalid",
+        );
+        yield* untouched;
+        const answer = yield* host.start(request);
+        if (!("pid" in answer)) return yield* Effect.die("child never started");
+        expect(yield* host.start(request)).toEqual(answer);
+        expect(Option.getOrThrow(yield* host.whereis(request.name))).toMatchObject({
+          id: answer.id,
+          pid: answer.pid,
+        });
+        const writes = yield* Recorder.calls(RemoteLedger, "append");
+        const key = request.name + "#" + answer.id;
+        expect(
+          writes
+            .filter(
+              ([stream, , entry]) =>
+                stream === "processes/" + request.name && entry.type === "starting",
+            )
+            .map(([, , entry]) => entry.body),
+        ).toEqual([
+          expect.objectContaining({
+            process: request.name,
+            id: answer.id,
+            journal: key,
+            room: installed.room,
+            parent: expect.objectContaining({ process: "root", id: expect.any(String) }),
+          }),
+        ]);
+        expect(
+          writes.filter(
+            ([stream, , entry]) => stream === "journal/" + key && entry.type === "opened",
+          ),
+        ).toHaveLength(1);
+      }).pipe(
+        Effect.provide(
+          Host.layer(installed).pipe(Layer.provideMerge(journal), Layer.provide(services)),
+        ),
+      );
+    }),
   depth,
 );

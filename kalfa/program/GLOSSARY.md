@@ -91,9 +91,8 @@ again.
 _Avoid_: Committed, acked, done, settled
 
 **Restart**:
-A supervised **process** starting again after a **defect** with the same **process name** and **journal** but a
-new **pid**, running the failed **step** first. In the design, it keeps its **id** and **args**, and the
-**program** decides how to catch up.
+A supervised **process** starting again after a **defect** with a new **pid**. It keeps its **id**,
+**args**, **journal**, name and healthy children. It runs the interrupted **step** first.
 _Avoid_: Retry, respawn, reboot
 
 **Manual restart**:
@@ -218,9 +217,8 @@ or an exit signal.
 _Avoid_: Kicked, evicted
 
 **Process name**:
-The name a process is started under, picked by whoever starts it: one or more parts joined by `/`,
-such as `tracker:1` or `ada/scout`. It says who, not where and not which program, and it stays the
-same across restarts and a takeover.
+A label chosen at start, with one or more parts joined by `/`, such as `tracker:1` or `ada/scout`.
+It stays with the process through restarts. A local flow releases its name after its last owned step ends.
 _Avoid_: Address, handle, key; registered name (OTP's: an OTP name is registered later, and lost when its pid dies)
 
 **Pid**:
@@ -229,7 +227,7 @@ is a new pid.
 _Avoid_: Process id, instance id, run id; `ProcessId`, life, process generation (fabrika/'s today's names)
 
 **Id**:
-What a process is: made once at a fresh start, kept across its restarts and never used again. A pid is
+The UUID assigned before init at a fresh start, kept across restarts and never used again. A pid is
 one life under it, and a fresh start under an old process name is a new id.
 _Avoid_: Process id (heard as a pid), lifetime; process name, which is a label
 
@@ -252,8 +250,8 @@ _Avoid_: Monitor (reports when one pid ends), feed (a process's own queue)
 
 **Monitor**:
 One process's watch on another's pid. When that pid ends, the watcher gets one message with the
-exit reason. The watched process is not told. It belongs to the watcher's process name, so it lasts
-across the watcher's restarts and ends when that name ends.
+exit reason. An exact watch on an old pid returns `noproc` in a down message. The monitor belongs
+to the watcher's id, so it lasts across the watcher's restarts and ends with that process.
 _Avoid_: Watch, subscription, listener
 
 **Down message**:
@@ -294,9 +292,9 @@ started, not a step in this glossary's sense.
 _Avoid_: Pipeline, workflow, graph, state machine, pipe; run as a noun (the verb stays: a script runs)
 
 **Child**:
-A **process** another process or the app started. Today the memory runner knows the parent by **process name**.
-In the design, ownership follows the parent's **id** across **restarts**, so reusing its name gives no claim
-on its children.
+A **process** another process or the app started. Ownership follows the parent's **id** across
+**restarts**, so reusing its name gives no claim on its children. A **flow** ends its own children
+in reverse start order. A service it borrows stays with its own parent.
 _Avoid_: Subprocess, worker
 
 **Starter**:
@@ -369,8 +367,8 @@ permissions the receiving **computer** checks again at admission.
 _Avoid_: Pending send, retry, waiting press
 
 **Registry**:
-The list of live processes: each process name with its pid, its computer and its program, folded from
-the facts streams.
+The list of live processes, each name with its id, pid, computer and program. On the Ledger every
+computer reads the same facts streams. Older hosted entries can lack an id.
 _Avoid_: Directory, process table, lookup; `ProcessManager` (fabrika/'s today's name)
 
 **Computer**:
@@ -380,16 +378,17 @@ _Avoid_: Node, host, machine, location; place (today's name in the code, `Proces
 or place for a process's part of a journal (say its journal)
 
 **Process fact**:
-One of the entries written about one pid on its facts stream: `started` when the life is ready (its
-pid, process name, program name, parent, place and journal key); `exited` when it ends (its pid, exit
+One entry about one pid on its facts stream. A `started` entry records readiness (id, pid, process
+name, program name, parent, place and journal key). Other facts include `exited` when it ends (its pid, exit
 reason, and whether its name is awaiting restart); `owed` when the policy said yes; and
 `ended` when the name ended with no live pid after it. Time and sender come from the entry, never
 from a field.
 _Avoid_: Lifecycle event, history entry, record (the restart log's)
 
 **Facts stream**:
-The Ledger stream that holds one process name's facts, `processes/<process name>`. The registry is
-folded from these streams, so every computer reads the same list.
+The Ledger stream that holds one name's facts, `processes/<process name>`. It also holds the local
+registration before launch, the first answer for a refused or failed start and `released` at the
+permanent end. Only a `started` fact makes a pid live.
 _Avoid_: Registry stream, process stream, history
 
 **Journal key**:
