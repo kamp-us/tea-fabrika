@@ -58,16 +58,18 @@ export const modes = [constants.R_OK, constants.X_OK, constants.W_OK];
 export const diskFor = (place: Mac.Place) => {
   const { folder, objects, home, uid } = place;
   const stats = new Map(
-    [folder, objects, home, { ...folder, path: folder.path + "/.git", inode: "777" }].map((f) => [
-      f.path,
-      {
-        dev: BigInt(f.device),
-        ino: BigInt(f.inode),
-        mode: 0o700n,
-        uid: BigInt(uid),
-        isDirectory: (): boolean => true,
-      },
-    ]),
+    [folder, objects, home, { ...folder, path: folder.path + "/.git", inode: "777777" }].map(
+      (f) => [
+        f.path,
+        {
+          dev: BigInt(f.device),
+          ino: BigInt(f.inode),
+          mode: 0o700n,
+          uid: BigInt(uid),
+          isDirectory: (): boolean => true,
+        },
+      ],
+    ),
   );
   const probes: [string, number][] = [];
   const disk: Disk = {

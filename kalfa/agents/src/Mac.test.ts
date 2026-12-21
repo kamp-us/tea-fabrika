@@ -183,6 +183,26 @@ it.effect.prop(
         yield* Effect.flip(f.host.issue(origin, prompt));
         expect(f.refusals.slice(before)).toEqual(["separation"]);
       });
+      for (const patch of [
+        { uid: place.uid },
+        { setup: place.setup },
+        { home: { ...other.place.home, inode: place.home.inode } },
+        { folder: { ...other.place.folder, path: place.folder.path } },
+      ]) {
+        const sibling = { ...other.place, ...patch };
+        const rows = [
+          job.row,
+          {
+            ...other.row,
+            place: sibling,
+            inspect: () => Effect.succeed({ place: sibling, clean: true }),
+          },
+        ];
+        const changed = yield* f.connect(f.local, { ...f.workers, rows });
+        expect(yield* Effect.flip(changed.issue(origin, prompt))).toMatchObject({
+          _tag: "NoSession",
+        });
+      }
       const { disk, config } = job;
       const good = { ...disk };
       for (const patch of [
