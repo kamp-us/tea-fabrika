@@ -95,6 +95,14 @@ function result(brief: Brief, project: string, changed: Line): typeof Outcome.Ty
   };
 }
 
+export function statusOf(
+  criteria: Brief["criteria"],
+  assignee: Brief["assignee"],
+): Brief["status"] {
+  if (criteria.length && criteria.every((line) => line.state !== "open")) return "done";
+  return assignee ? "in_progress" : "triage";
+}
+
 /** Replay uses the saved evidence. Only new offers consult a source, at the write. */
 export function applyCriterion(current: Brief, checked: Checked, change: Change) {
   const changed = revise(current, checked, change);
@@ -106,7 +114,7 @@ export function applyCriterion(current: Brief, checked: Checked, change: Change)
     ...current,
     criteria,
     revision: current.revision + 1,
-    status: criteria.length && criteria.every((line) => line.state !== "open") ? "done" : "triage",
+    status: statusOf(criteria, current.assignee),
   };
   const answer = result(brief, checked.project, changed);
   return answer && { brief, result: answer };

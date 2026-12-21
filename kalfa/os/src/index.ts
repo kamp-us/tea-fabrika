@@ -148,6 +148,7 @@ export { treeAdmissions } from "./TreeAdmission.ts";
 export { TreeChange } from "./TreeLedger.ts";
 export { Pack, PackRefused, type Inspection } from "./Pack.ts";
 
+export { roomStarter } from "./RoomFlow.ts";
 export { SendFailed } from "./Send.ts";
 export type { Fabsh } from "./Fabsh.ts";
 export type { ControlRules } from "./Access.ts";
