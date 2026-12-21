@@ -20,7 +20,14 @@ import { SecureRandom } from "effect/crypto";
 
 import { deliver as wrapped } from "../Step.ts";
 import { classifyExit } from "./exit.ts";
-import { type Answered, type Facts, noFacts, type Registrations, type Starting } from "./facts.ts";
+import {
+  type Answered,
+  type Facts,
+  keepOnExhaustion,
+  noFacts,
+  type Registrations,
+  type Starting,
+} from "./facts.ts";
 import { Monitors, noproc } from "./monitors.ts";
 import { hasArgs, runnableOf, snapshot } from "./parts.ts";
 import { runProcess } from "./process.ts";
@@ -343,6 +350,7 @@ export const makeRegistry = (
   registrations?: Registrations,
   adapter?: Signals,
   installed?: ReadonlyMap<object, string | undefined>,
+  holdOnExhaustion?: (name: Name) => boolean,
 ) =>
   Effect.gen(function* () {
     const exclusive = installed !== undefined;
@@ -808,7 +816,11 @@ export const makeRegistry = (
                 starts.set(registration.request, Effect.succeed(outcome));
               }
             });
-            if (registration.role === "root" && entry.exhausted && !entry.asked) {
+            if (
+              keepOnExhaustion(registration, holdOnExhaustion) &&
+              entry.exhausted &&
+              !entry.asked
+            ) {
               entry.resume = cleanup;
               yield* Deferred.succeed(entry.ended, undefined);
             } else {
@@ -1036,7 +1048,7 @@ export const makeRegistry = (
           yield* Effect.forkIn(complete(entry, cleanup), scope);
           return;
         }
-        if (entry.start.role === "root" && entry.exhausted) entry.asked = true;
+        if (keepOnExhaustion(entry.start, holdOnExhaustion) && entry.exhausted) entry.asked = true;
         if (entry.closed || isOver(entry.life)) return;
         if (registrations !== undefined) yield* Effect.orDie(registrations.close(entry.start));
         entry.closed = true;
