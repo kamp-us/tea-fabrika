@@ -6,9 +6,7 @@ import {
   type Entry,
   EntryId,
   EntryName,
-  type Failure,
   type Ledger,
-  type Refusal,
   Position,
   Revision,
   type Transaction,
@@ -29,9 +27,11 @@ import { Digest } from "effect/crypto";
 
 import { Reader, readersOf } from "./Access.ts";
 import { fabsh, type Fabsh, type Request, type Work } from "./Fabsh.ts";
+import { followOn } from "./Follow.ts";
 import { access, proof, reader } from "./Read.ts";
 import type { Rooms } from "./RoomFlow.ts";
-import type { Child } from "./ScriptRunner.ts";
+import { ScriptHost } from "./ScriptRunner.ts";
+export { ScriptHost };
 import { SendDoor } from "./Tree.ts";
 import { rows, strict } from "./TreeLedger.ts";
 import { stamped } from "./Writers.ts";
@@ -77,7 +77,7 @@ type Visible = Pick<Saved, "send" | "to" | "decision">;
 const readSaved = Schema.decodeUnknownSync(Saved, strict);
 const readClaim = Schema.decodeUnknownSync(Claim, strict);
 const readAddress = Schema.decodeUnknownSync(ProcessLedger.Addressed, strict);
-const stamp = Schema.decodeUnknownOption(
+export const stamp = Schema.decodeUnknownOption(
   Schema.TaggedStruct("stamped", { senders: Schema.NonEmptyArray(Sender) }),
   strict,
 );
@@ -94,7 +94,7 @@ export const failure = (reason: SendFailed["reason"], cause?: unknown) =>
   new SendFailed({ reason, cause: Redacted.make(cause) });
 const unavailable = (cause: unknown) => failure("unavailable", cause);
 const invalid = (cause: unknown) => failure("invalid", cause);
-const authenticate = (
+export const authenticate = (
   tx: Transaction,
   door: SendDoor["Service"],
   computer: Computer,
@@ -114,7 +114,7 @@ const authenticate = (
   });
 
 const encode = new TextEncoder();
-const digest = (value: Schema.Json) => {
+export const digest = (value: Schema.Json) => {
   const text = JSON.stringify(value, (_key, v: unknown) =>
     v !== null && typeof v === "object" && !Array.isArray(v)
       ? Object.fromEntries(Object.entries(v).toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
@@ -125,7 +125,7 @@ const digest = (value: Schema.Json) => {
   );
 };
 
-function evidence(tx: Transaction, row: Entry) {
+export function evidence(tx: Pick<Transaction, "get">, row: Entry) {
   const saved = readSaved(row.body);
   const { send, to, senders, decision } = saved;
   if (
@@ -158,7 +158,7 @@ function evidence(tx: Transaction, row: Entry) {
 type Evidence = ReturnType<typeof evidence>;
 
 // Read both entries together. WebCrypto can then check that snapshot outside the synchronous Ledger step.
-const verify = Effect.fnUntraced(function* ({ saved, message }: Evidence) {
+export const verify = Effect.fnUntraced(function* ({ saved, message }: Evidence) {
   if (message !== undefined) {
     const { decision: _decision, fingerprint, ...request } = saved;
     if ((yield* digest({ ...request, message })) !== fingerprint)
@@ -282,28 +282,6 @@ const readRequest = Schema.decodeUnknownSync(
   strict,
 );
 
-export const ScriptAction = Schema.Struct({
-  to: To,
-  local: Program.DeliveryId,
-  message: Schema.Json,
-  metadata: Program.Metadata,
-});
-export class ScriptHost extends Context.Service<
-  ScriptHost,
-  {
-    readonly ledger: Ledger["Service"];
-    readonly place: typeof Process.Place.Type;
-    readonly resolveChild?: (child: Child) => Child;
-    readonly verify: (
-      input: Program.Metadata,
-      room: string,
-    ) => Effect.Effect<boolean, Failure | Refusal>;
-    readonly dispatch: (
-      issuer: typeof Process.Id.Type,
-      action: typeof ScriptAction.Type,
-    ) => Effect.Effect<void>;
-  }
->()("@kalfa/os/ScriptHost") {}
 /** Both the command and a registered step enter here. The caller receives only the command methods. */
 export function commands(
   ledger: Ledger["Service"],
@@ -313,6 +291,7 @@ export function commands(
   root: typeof Process.Id.Type,
   raw?: Context.Context<Ledger>,
   rooms?: Rooms,
+  executable = rooms?.executable,
 ) {
   const { place: home, project } = computer;
   const validWork = (tx: Transaction, source: Chain, checked: Work) => {
@@ -742,7 +721,56 @@ export function commands(
     },
     Effect.catchDefect((cause) => Effect.fail(unavailable(cause))),
   );
-  return { submit, send, sendFrom, find, lookup, step, scripts, bind, fabsh: shell };
+  const follow = followOn(ledger, computer, senders, root, executable);
+  const observer = Program.Follow.of({
+    contract: Program.Follow.contract,
+    call: Effect.fnUntraced(function* (request) {
+      const recipient = yield* ProcessLedger.Recipient;
+      const delivery = yield* ProcessLedger.currentDelivery;
+      if (!recipient || !delivery) return yield* Effect.die(failure("unauthenticated"));
+      const mail = yield* ledger
+        .transaction((tx) => {
+          const inbox = InboxLedger.streamOf(delivery.name);
+          const row = Option.getOrThrow(tx.get(inbox, EntryId.make(delivery.id)));
+          const address = readAddress(row.body);
+          if (
+            address.to.id !== recipient ||
+            address.to.name !== delivery.name ||
+            !current(tx, address.to)
+          )
+            throw failure("unauthenticated");
+          return address;
+        })
+        .pipe(Effect.orDie);
+      const chain = yield* deliveryOf(ledger, mail, delivery, mail.message, computer).pipe(
+        Effect.orDie,
+      );
+      const writer = raw ? (yield* Effect.scoped(stamped(raw, chain))).runner : ledger;
+      return yield* followOn(
+        writer,
+        computer,
+        chain,
+        recipient,
+        executable,
+      )(request).pipe(
+        Effect.provideService(SendDoor, SendDoor.bound(project, home, chain)),
+        Effect.orDie,
+      );
+    }),
+  });
+  return {
+    submit,
+    send,
+    sendFrom,
+    find,
+    lookup,
+    step,
+    follow,
+    observer,
+    scripts,
+    bind,
+    fabsh: shell,
+  };
 }
 
 /** Verify the exact delivery, including its original sender stamp, before a step can start. */
