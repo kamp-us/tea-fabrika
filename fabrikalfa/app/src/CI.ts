@@ -188,7 +188,7 @@ export const installCI = Effect.fn("fabrikalfa.ci.install")(function* (
           !Schema.is(Fact.Requested)(fact) ||
           fact.commit !== commit ||
           // An observe judges the same jobs, in the same order, by the rule of its own day. `judge`
-          // refuses other jobs too, but only once the build ends, and it would look again forever.
+          // refuses other jobs too, as `Unreadable`, but that is looked at again. This stops at once.
           !Equal.equals(
             fact.jobs.map((job) => job.name),
             rule.jobs.map((job) => job.name),
@@ -223,7 +223,8 @@ export const installCI = Effect.fn("fabrikalfa.ci.install")(function* (
         const evidence = yield* Effect.result(builds.read(build));
         const held = Option.getOrUndefined(Option.flatten(Result.getSuccess(evidence)));
         const record = { ...choice, build, ...(held?.actual ? { actual: held.actual } : {}) };
-        // Every row the answer becomes must fit the Ledger: the program saves its why twice in one.
+        // The `ci` program's own rows must fit the Ledger, and one of them holds the why twice. A
+        // script that forwards the answer saves a bigger row, which this does not cover.
         const room = Math.floor(defaults.limits.bytes / 3) - size(record);
         const judged = judge({
           build: current,
