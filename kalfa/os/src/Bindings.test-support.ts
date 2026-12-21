@@ -403,12 +403,15 @@ export const world = Effect.fnUntraced(function* (
   const wait = (record: Record<string, unknown>) =>
     (record["state"] as { states?: Record<string, unknown> } | undefined)?.states?.[
       "binding-wait"
-    ] as { readonly waiting?: boolean; readonly deadline?: number } | undefined;
-  /** Wait until a runner has saved its wait, and answer its deadline. */
-  const blocked = (to: { readonly name: string; readonly id: string }) =>
-    observe(journal(to), records(to), (all) => wait(all.at(-1) ?? {})?.waiting === true).pipe(
-      Effect.map((all) => wait(all.at(-1)!)!.deadline!),
-    );
+    ] as
+      | { readonly waiting?: boolean; readonly deadline?: number; readonly held?: unknown[] }
+      | undefined;
+  /** Wait until a runner has saved its wait with this many inputs held or more, and answer its deadline. */
+  const blocked = (to: { readonly name: string; readonly id: string }, held = 0) =>
+    observe(journal(to), records(to), (all) => {
+      const now = wait(all.at(-1) ?? {});
+      return now?.waiting === true && now.held!.length >= held;
+    }).pipe(Effect.map((all) => wait(all.at(-1)!)!.deadline!));
   /** Wait until a runner has handled `count` timeouts. */
   const handled = (to: { readonly name: string; readonly id: string }, count: number) =>
     observe(journal(to), records(to), (all) => {

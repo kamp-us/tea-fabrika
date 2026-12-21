@@ -46,7 +46,7 @@ const waiting = Effect.fnUntraced(function* (
     yield* f.stop(svc.name);
   }
   yield* job.submit({ _tag: inputs[leaf], data: { n: 1 } }, by);
-  const at = yield* f.blocked(job.to);
+  const at = yield* f.blocked(job.to, 1);
   return { job, at };
 });
 /** Real time, for a job that should have moved and did not. A passing run never waits for it. */
@@ -111,7 +111,9 @@ it.effect.prop(
             allowed = false;
             yield* f.start("svc");
             yield* TestClock.adjust(recheck);
-            while (refused === 0) yield* Effect.yieldNow;
+            // The recheck was refused and its step is saved, so the next one is set.
+            yield* f.handled(job.to, 1);
+            expect(refused).toBeGreaterThan(0);
             if (kind === "back") {
               allowed = true;
               yield* TestClock.adjust(recheck);
@@ -284,6 +286,30 @@ it.effect.prop(
         Effect.as(pause, "never read its step"),
       );
       expect(heard).toBe("ended by its edge");
+    }).pipe(Effect.scoped),
+  times,
+);
+
+// O18. Plant: let a failed read end the step of an input that arrives during a wait, and this is red.
+it.effect.prop(
+  "O18 property: an input that arrives during a wait is kept when a read fails for it, and the job answers it in order once it resumes",
+  { ...draws, active: bit, after: Arbitrary.schema(Schema.Literals([0, 1])) },
+  ({ active, after, ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw, { wait, recheck });
+      const leaf = draw.order ? ("i1" as const) : ("i2" as const);
+      const { job } = yield* waiting(f, leaf, active);
+      yield* f.fail(job.to.id, after);
+      yield* job.submit({ _tag: inputs[leaf], data: { n: 2 } });
+      const kept = yield* Effect.raceFirst(
+        Effect.as(f.blocked(job.to, 2), "kept"),
+        Effect.raceFirst(Effect.as(f.released(f.job), "ended"), Effect.as(pause, "lost")),
+      );
+      expect(kept).toBe("kept");
+      yield* f.start("svc");
+      yield* TestClock.adjust(recheck);
+      expect(yield* answered(f, 2)).toBe("answered");
+      yield* alive(f, job.submit, leaf, [1, 2]);
     }).pipe(Effect.scoped),
   times,
 );
