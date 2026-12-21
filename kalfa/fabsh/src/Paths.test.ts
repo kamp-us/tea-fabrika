@@ -1407,3 +1407,315 @@ editor as right
   },
   checks,
 );
+
+const sent = "left: sent";
+const closed = "right: closed";
+const answers = [sent, closed];
+const clocks = ["clock: sent", "timer: sent"];
+const retries = ["first: edited", "second: edited"];
+const finalChild = () => {
+  const child = success(
+    inspect(
+      `from . use editor
+inputs start first.edit
+       finish second.edit
+outputs sent { commit }
+        closed { commit }
+editor as first
+editor as second
+@first: edited -> sent!
+@second: edited -> closed!`,
+      [selection(editor)],
+      "child",
+    ),
+  );
+  return { ...selection(child.declaration), paths: child.paths };
+};
+
+type SendLine = { readonly source: string; readonly cap: number; readonly refill?: string };
+const sendLine = (source: string, cap: number, refill?: string): SendLine => ({
+  source,
+  cap,
+  ...(refill ? { refill } : {}),
+});
+const sendsToWorker = (lines: readonly SendLine[], actual: (source: string) => string) =>
+  lines
+    .map(
+      ({ source, cap, refill }) =>
+        `@${actual(source)} -> @worker.edit${passNotes} max ${cap}${refill ? ` per @${actual(refill)}` : ""} then -> ordinary`,
+    )
+    .join("\n");
+const answerScript = (
+  child: ReturnType<typeof finalChild>,
+  shared: boolean,
+  endings: readonly string[],
+  lines: readonly SendLine[],
+) => {
+  const actual = (source: string) => (shared ? source.replace(/^right:/, "left:") : source);
+  const steps = ["left", ...(shared ? [] : ["right"]), "clock", "timer"];
+  const events = [...answers, ...clocks, ...retries];
+  const source = `from . use child, editor, sink
+inputs start left.start
+       finish ${shared ? "left" : "right"}.finish
+       tick clock.start
+       tock timer.start
+       retry first.edit
+       repeat second.edit
+${endings.length ? "outputs finished {}" : ""}
+${steps.map((name) => "child as " + name).join("\n")}
+editor as first
+editor as second
+sink as worker
+${sendsToWorker(lines, actual)}
+${events.map((event) => `@${actual(event)} -> ${endings.includes(event) ? "finished!" : "ordinary"}`).join("\n")}
+${steps
+  .flatMap((name) => {
+    const unused = shared && name === "left" ? [] : name === "right" ? ["sent"] : ["closed"];
+    return unused.map((event) => `@${name}: ${event} -> ordinary`);
+  })
+  .join("\n")}`;
+  return {
+    source,
+    checked: success(inspect(source, [child, selection(editor), selection(sink)], "parent")),
+  };
+};
+
+// Public inputs can deliver either result from each live child. Unscored
+// endings are enabled too. Ordinary events can recur while the parent lives.
+function answerTrace(
+  shared: boolean,
+  endings: readonly string[],
+  lines: readonly SendLine[],
+  saved: readonly number[],
+) {
+  const finals = [
+    [sent, ...(shared ? [closed] : ["left: closed"])],
+    ...(shared ? [] : [[closed, "right: sent"]]),
+    [clocks[0]!, "clock: closed"],
+    [clocks[1]!, "timer: closed"],
+  ];
+  const events = [...finals.flat(), ...retries];
+  const pending = [{ remaining: saved, dead: 0, score: 0 }];
+  const best = new Map<string, number>();
+  let rounds = 0;
+  for (const { remaining, dead, score } of pending) {
+    const key = [dead, ...remaining].join("/");
+    if ((best.get(key) ?? -1) >= score) continue;
+    best.set(key, score);
+    for (const event of events) {
+      const owner = finals.findIndex((events) => events.includes(event));
+      const bit = owner < 0 ? 0 : 1 << owner;
+      if (dead & bit) continue;
+      let next = score;
+      const counts = lines.map(({ source, cap, refill }, i) => {
+        const count = refill === event ? cap : remaining[i]!;
+        if (source !== event || count === 0) return count;
+        next++;
+        return count - 1;
+      });
+      rounds = Math.max(rounds, next);
+      if (!endings.includes(event))
+        pending.push({ remaining: counts, dead: dead | bit, score: next });
+    }
+  }
+  return { _tag: "known", rounds };
+}
+
+const known = (rounds: number) => ({ _tag: "known", rounds });
+const savedCounts = (saved: readonly number[]) =>
+  saved.map((remaining, line) => ({ path: [], line, remaining }));
+const either = [false, true];
+const possibleEndings = [[], [sent], [closed], answers];
+
+it("pinned: F6 one saved final answer per selected child in either line order", () => {
+  const child = finalChild();
+  for (const shared of either)
+    for (const reverse of either) {
+      const lines = (reverse ? answers.toReversed() : answers).map((event) =>
+        sendLine(event, 3, event),
+      );
+      const { checked } = answerScript(child, shared, [closed], lines);
+      expect(checked.worstCase).toEqual(known(shared ? 1 : 2));
+      for (let a = 0; a <= 3; a++)
+        for (let b = 0; b <= 3; b++)
+          expect(
+            success(checkPaths(checked.paths, { counts: savedCounts([a, b]) })).worstCase,
+          ).toEqual(known(shared ? 1 : 2));
+    }
+});
+
+it("scenario: F6 final sends and their caps agree with every bounded occurrence trace", () => {
+  const child = finalChild();
+  const disagreements: unknown[] = [];
+  let cases = 0;
+  let freshCases = 0;
+  for (const shared of either)
+    for (const endings of possibleEndings)
+      for (const reverse of either)
+        for (const first of [undefined, sent, ...clocks])
+          for (const second of [undefined, closed, ...clocks]) {
+            const pair = [sendLine(sent, 2, first), sendLine(closed, 2, second)];
+            const lines = reverse ? pair.toReversed() : pair;
+            const { source, checked } = answerScript(child, shared, endings, lines);
+            for (let a = 0; a <= 2; a++)
+              for (let b = 0; b <= 2; b++) {
+                const saved = [a, b];
+                const expected = answerTrace(shared, endings, lines, saved);
+                const actual = success(
+                  checkPaths(checked.paths, { counts: savedCounts(saved) }),
+                ).worstCase;
+                if (JSON.stringify(actual) !== JSON.stringify(expected))
+                  disagreements.push({ source, saved, actual, expected });
+                if (a === 2 && b === 2) {
+                  freshCases++;
+                  expect(checked.worstCase, source).toEqual(actual);
+                }
+                cases++;
+              }
+          }
+  expect([cases, freshCases]).toEqual([2304, 256]);
+  expect(disagreements.length, JSON.stringify(disagreements[0], null, 2)).toBe(0);
+});
+
+it("scenario: F6 one final refill helps every matching line while its owner lives", () => {
+  const child = finalChild();
+  const disagreements: unknown[] = [];
+  let cases = 0;
+  let freshCases = 0;
+  for (const shared of either)
+    for (const endings of possibleEndings)
+      for (const reverse of either)
+        for (const first of answers)
+          for (const second of answers) {
+            const group = [
+              sendLine(sent, 1, sent),
+              sendLine(closed, 1, closed),
+              sendLine(retries[0]!, 1, first),
+              sendLine(retries[1]!, 1, second),
+            ];
+            const lines = reverse ? group.toReversed() : group;
+            const { source, checked } = answerScript(child, shared, endings, lines);
+            for (const a of [0, 1])
+              for (const b of [0, 1]) {
+                const saved = reverse ? [b, a, 1, 1] : [1, 1, a, b];
+                const expected = answerTrace(shared, endings, lines, saved);
+                const actual = success(
+                  checkPaths(checked.paths, { counts: savedCounts(saved) }),
+                ).worstCase;
+                if (JSON.stringify(actual) !== JSON.stringify(expected))
+                  disagreements.push({ source, saved, actual, expected });
+                if (a === 1 && b === 1) {
+                  freshCases++;
+                  expect(checked.worstCase, source).toEqual(actual);
+                }
+                cases++;
+              }
+          }
+  expect([cases, freshCases]).toEqual([256, 64]);
+  expect(disagreements.length, JSON.stringify(disagreements[0], null, 2)).toBe(0);
+});
+
+it("pinned: F6 a spent final send needs a live refill from a different child", () => {
+  const child = finalChild();
+  for (const shared of either)
+    for (const reverse of either) {
+      const group = [sendLine(sent, 1, sent), sendLine(closed, 1, sent), sendLine(closed, 1, sent)];
+      const lines = reverse ? group.toReversed() : group;
+      const saved = reverse ? [0, 0, 1] : [1, 0, 0];
+      for (const endings of [[closed], [sent], []]) {
+        const { checked } = answerScript(child, shared, endings, lines);
+        const expected = known(shared || endings.includes(sent) ? 1 : 3);
+        expect(answerTrace(shared, endings, lines, saved)).toEqual(expected);
+        expect(
+          success(checkPaths(checked.paths, { counts: savedCounts(saved) })).worstCase,
+        ).toEqual(expected);
+      }
+    }
+});
+
+it.prop(
+  "F6 the best last turn replaces only that child's live sends",
+  { name: identifier, n: count, m: count, reverse: Schema.Boolean },
+  ({ name, n, m, reverse }) => {
+    const child = finalChild();
+    const native = Program.make("child", { ...blank, events: child.declaration.events });
+    const firstEnd = "left: closed";
+    const otherEnd = "right: sent";
+    const lines = [
+      ...Array.from({ length: n + 1 }, () => sendLine(sent, 1, sent)),
+      ...Array.from({ length: n + 2 }, () => sendLine(firstEnd, 1, firstEnd)),
+      ...Array.from({ length: m + 1 }, () => sendLine(otherEnd, 1, otherEnd)),
+      sendLine(retries[0]!, n),
+    ];
+    if (reverse) lines.reverse();
+    const nested = `from . use child, editor, sink
+outputs finished {}
+child as left
+child as right
+editor as first
+sink as worker
+${sendsToWorker(lines, (source) => source)}
+@left: sent -> ordinary
+@left: closed -> finished!
+@right: sent -> finished!
+@right: closed -> ordinary
+@first: edited -> ordinary`;
+    const leftLive = n + 1;
+    const leftLast = n + 2;
+    const rightLast = m + 1;
+    const separate = n + Math.max(leftLast, leftLive + rightLast);
+    expect(
+      success(inspect(nested, [child, selection(editor), selection(sink)], "parent")).worstCase,
+    ).toEqual(known(separate));
+    const outer = `from . use editor, sink
+use @left
+use @${name}
+outputs finished {}
+editor as first
+sink as worker
+${sendsToWorker(lines, (source) => source.replace(/^right:/, name + ":"))}
+@left: closed -> finished!
+@first: edited -> ordinary`;
+    for (const role of [child, selection(native)]) {
+      const { paths } = success(
+        inspectScript({
+          ...file(outer, [selection(editor), selection(sink)], "parent"),
+          actors: new Map([
+            ["left", role],
+            [name, role],
+          ]),
+        }),
+      );
+      for (const shared of either) {
+        const bindings = new Map([
+          ["left", actor(1)],
+          [name, actor(shared ? 1 : 2)],
+        ]);
+        const final = shared ? Math.max(leftLive + rightLast, leftLast) : leftLast + rightLast;
+        expect(success(checkPaths(paths, { bindings })).worstCase).toEqual(known(n + final));
+      }
+    }
+  },
+  checks,
+);
+
+it.prop(
+  "F6 opposing final refills can supply only the sends that go second",
+  { first: count, second: count, reverse: Schema.Boolean },
+  ({ first, second, reverse }) => {
+    const group = [
+      ...Array.from({ length: first }, () => sendLine(sent, 1, closed)),
+      ...Array.from({ length: second }, () => sendLine(closed, 1, sent)),
+    ];
+    const lines = reverse ? group.toReversed() : group;
+    const { checked } = answerScript(finalChild(), false, [], lines);
+    expect(checked.worstCase).toEqual(known(first + second));
+    const saved = lines.map(() => 0);
+    const expected = known(Math.max(first, second));
+    expect(answerTrace(false, [], lines, saved)).toEqual(expected);
+    expect(success(checkPaths(checked.paths, { counts: savedCounts(saved) })).worstCase).toEqual(
+      expected,
+    );
+  },
+  checks,
+);
