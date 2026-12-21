@@ -9,18 +9,7 @@ import {
   type NewEntry,
 } from "@kalfa/ledger";
 import * as Memory from "@kalfa/ledger/memory";
-import {
-  Arbitrary,
-  Cause,
-  Context,
-  Effect,
-  Exit,
-  Layer,
-  Option,
-  Result,
-  Schema,
-  Stream,
-} from "effect";
+import { Arbitrary, Context, Effect, Exit, Layer, Option, Result, Schema, Stream } from "effect";
 import { Base64Url } from "effect/encoding";
 
 import { byteForms, secretForms, showsAny, spanText, tokenText } from "./Accounts.test-support.ts";
@@ -145,8 +134,15 @@ class Store extends Context.Service<Store, Refused>()("test/Store") {}
 
 it.effect.prop(
   "ST6 rejects mismatches before signing and propagates signer failures before append",
-  { ...draw, other: pairs, short: between(0, 63), long: between(65, 160) },
-  ({ pair, other, word, short, long }) =>
+  {
+    keys: Arbitrary.all({ pair: pairs, other: pairs }).pipe(
+      Arbitrary.filter(({ pair, other }) => pair.key !== other.key),
+    ),
+    word: draw.word,
+    short: between(0, 63),
+    long: between(65, 160),
+  },
+  ({ keys: { pair, other }, word, short, long }) =>
     Effect.gen(function* () {
       const project = ProjectId.make(word);
       const id = EntryId.make(word);
@@ -171,11 +167,12 @@ it.effect.prop(
           Effect.flatMap((entry) => remote.append(word, id, entry)),
           Effect.exit,
         );
-      const dies = (exit: Exit.Exit<unknown, unknown>) =>
-        expect(Exit.isFailure(exit) && Cause.hasDies(exit.cause)).toBe(true);
-      dies(yield* append(command, other));
+      const defect = (exit: Exit.Exit<unknown, unknown>) =>
+        Result.getOrThrow(Exit.findDefect(exit));
+      const invalid = new Error("invalid direct entry or command key");
+      expect(defect(yield* append(command, other))).toStrictEqual(invalid);
       // @ts-expect-error a caller past the types can present a window with the matching key
-      dies(yield* append({ ...command, _tag: "window" }, pair));
+      expect(defect(yield* append({ ...command, _tag: "window" }, pair))).toStrictEqual(invalid);
       expect(calls).toBe(0);
       const refused = new Refused({ reason: "locked" });
       const failure = yield* append(command, {
@@ -183,13 +180,13 @@ it.effect.prop(
         sign: () => Effect.flatMap(Effect.service(Store), Effect.fail),
       }).pipe(Effect.provideService(Store, refused));
       expect(Option.getOrThrow(Exit.findErrorOption(failure))).toBe(refused);
-      for (const length of [short, long])
-        dies(
-          yield* append(command, {
-            key: pair.key,
-            sign: () => Effect.succeed(new Uint8Array(length)),
-          }),
-        );
+      for (const length of [short, long]) {
+        const malformed = yield* append(command, {
+          key: pair.key,
+          sign: () => Effect.succeed(new Uint8Array(length)),
+        });
+        expect(defect(malformed)).toStrictEqual(new Error("invalid direct signature"));
+      }
       expect(calls).toBe(3);
       expect(yield* Stream.runCount(remote.read(word, start))).toBe(0);
       expect(Exit.isSuccess(yield* append(command, pair))).toBe(true);

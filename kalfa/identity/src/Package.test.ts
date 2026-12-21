@@ -30,6 +30,7 @@ import * as MemoryAccounts from "./MemoryAccounts.ts";
 import * as MemoryLog from "./MemoryLog.ts";
 import * as Project from "./Project.ts";
 import * as SenderFile from "./Sender.ts";
+import * as Sent from "./Sent.ts";
 import * as SheetFile from "./Sheet.ts";
 import * as Signed from "./Signed.ts";
 import * as SignIn from "./SignIn.ts";
@@ -230,6 +231,7 @@ it("P2 scenario: the root entry point exports exactly AccountId, Accounts, Accou
   expect(Root.AgentId, "the agent id").toBe(Ids.AgentId);
   expect(Root.AgentName, "the agent name").toBe(Ids.AgentName);
   expect(Root.Sender, "the sender").toBe(SenderFile.Sender);
+  expect(Root.readOrigin, "the slot reader").toBe(Sent.readOrigin);
   expect(Root.SignInRefused, "the sign-in refusal").toBe(Errors.SignInRefused);
   expect(Root.UnknownKey, "the unknown key").toBe(Errors.UnknownKey);
   expect(Root.SignIn.check, "SignIn.check").toBe(SignIn.check);

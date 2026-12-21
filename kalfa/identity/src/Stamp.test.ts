@@ -12,7 +12,6 @@ import * as Memory from "@kalfa/ledger/memory";
 import {
   Arbitrary,
   type Array as Arr,
-  Cause,
   Context,
   Effect,
   Exit,
@@ -24,7 +23,7 @@ import {
 } from "effect";
 import { Base64Url } from "effect/encoding";
 
-import { AgentId, AgentName, HumanId, readOrigin, type Sender } from "./index.ts";
+import { AgentId, AgentName, HumanId, KeyId, readOrigin, type Sender } from "./index.ts";
 import { bytes, idText, pairs, SEED } from "./Keys.test-support.ts";
 import { Senders, Stamp, stamp } from "./MembershipLedger.ts";
 
@@ -242,10 +241,18 @@ it.effect.prop(
       // A JavaScript caller can give an empty list despite the service's type.
       const empty: [Sender] = [sender];
       empty.pop();
-      const attempt = yield* ledger
-        .append(word, id(1), { type: word, body: null })
-        .pipe(Effect.provideService(Senders, Effect.succeed(empty)), Effect.exit);
-      expect(Exit.isFailure(attempt) && Cause.hasDies(attempt.cause)).toBe(true);
+      const malformed: [Sender, Sender] = [
+        sender,
+        { ...sender, key: KeyId.make(word, { disableChecks: true }) },
+      ];
+      for (const list of [empty, malformed]) {
+        const attempt = yield* ledger
+          .append(word, id(1), { type: word, body: null })
+          .pipe(Effect.provideService(Senders, Effect.succeed(list)), Effect.exit);
+        expect(Result.getOrThrow(Exit.findDefect(attempt))).toStrictEqual(
+          new Error("invalid Identity senders"),
+        );
+      }
       expect(yield* Stream.runCount(ledger.read(word, start))).toBe(0);
     }).pipe(Effect.scoped),
   options,
