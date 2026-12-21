@@ -5,7 +5,6 @@ import { Effect, Option, type Stream } from "effect";
 import type * as ChangeRequest from "./ChangeRequest.ts";
 import type { CheckSet } from "./Check.ts";
 import type { ReadError } from "./Errors.ts";
-import type * as Root from "./index.ts";
 import { type MemoryHost, watch } from "./MemoryHost.ts";
 import { Read, type Reads } from "./Read.ts";
 import type { RepositoryPath } from "./RepositoryPath.ts";
@@ -44,10 +43,4 @@ const watchTypes = (
 
 it("CW1 type: memory watch preserves the exact answer and error of each nominal read", () => {
   expectTypeOf(watchTypes).toBeFunction();
-});
-
-it("CW7 type: the root CodeHost service remains get-only", () => {
-  expectTypeOf<keyof Root.CodeHost.CodeHost["Service"]>().toEqualTypeOf<"get">();
-  expectTypeOf<typeof Root>().not.toHaveProperty("watch");
-  expectTypeOf<typeof Root.CodeHost>().not.toHaveProperty("watch");
 });

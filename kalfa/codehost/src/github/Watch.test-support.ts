@@ -1,0 +1,129 @@
+// The GitHub subject of the shared watch laws: one fake GitHub that answers pull routes from a cell of held change requests and review
+// and check routes from a held set of reviews and checks, as the change request and review fakes do, with a poll interval of its own.
+// A watch on GitHub asks again after each `GitHub.poll`, so the subject settles by moving the test clock one interval.
+import * as GitHub from "@kalfa/github";
+import * as GitHubTest from "@kalfa/github/test";
+import { Context, Duration, Effect, Hash, Layer, Ref } from "effect";
+import { TestClock } from "effect/testing";
+
+import type * as AccessGrant from "../AccessGrant.ts";
+import type * as ChangeRequest from "../ChangeRequest.ts";
+import type { ReviewCheckSeed, WatchSubject } from "../CodeHostTest.test-support.ts";
+import type * as Settings from "../Settings.ts";
+import {
+  answersFor,
+  ManyPulls,
+  OnePull,
+  type Held as PullsHeld,
+  Hosted as Pulls,
+  recorded,
+  subject as pullSubject,
+  type Sent,
+} from "./CodeHostGitHub.test-support.ts";
+import * as CodeHostGitHub from "./CodeHostGitHub.ts";
+import {
+  answer,
+  changeKey,
+  hold,
+  Hosted as ReviewChecks,
+  subject as reviewCheckSubject,
+} from "./ReviewChecks.test-support.ts";
+
+/** How long the subject's GitHub says a watch waits. */
+class Interval extends Context.Service<Interval, Duration.Duration>()(
+  "@kalfa/codehost/github/test/Interval",
+) {}
+
+/** What a watch subject's host holds, past `CodeHost`: the cells the fake answers from, its interval and the requests it was sent. */
+export type Watched = Pulls | ReviewChecks | Interval | Sent;
+
+const PULL_ROUTES: ReadonlySet<string> = new Set([OnePull.route, ManyPulls.route]);
+
+/** A fake GitHub whose `poll` is `every`, answering each request from what the two cells hold when it is sent. */
+const fromCells = (
+  every: Duration.Duration,
+): Layer.Layer<GitHub.GitHub, never, Pulls | ReviewChecks> =>
+  Layer.effect(
+    GitHub.GitHub,
+    Effect.gen(function* () {
+      const pulls = yield* Pulls;
+      const reviewChecks = yield* ReviewChecks;
+
+      return GitHub.GitHub.of({
+        send: (request) =>
+          Effect.flatMap(Ref.get(pulls), (now) =>
+            GitHub.GitHub.use((fake) => fake.send(request)).pipe(
+              Effect.provide(
+                GitHubTest.layer(
+                  PULL_ROUTES.has(request.route)
+                    ? answersFor(now, request)
+                    : [answer(reviewChecks, request)],
+                ),
+              ),
+            ),
+          ),
+        poll: every,
+      });
+    }),
+  );
+
+/** A host's layer over a recorded fake GitHub that answers from the cells of a seed and asks again every `every`. */
+const over = <A>(
+  seed: ReviewCheckSeed,
+  every: Duration.Duration,
+  layer: Layer.Layer<A, never, GitHub.GitHub>,
+) =>
+  layer.pipe(
+    Layer.provideMerge(recorded(fromCells(every))),
+    Layer.provideMerge(
+      Layer.mergeAll(
+        Layer.effect(Pulls, Ref.make<PullsHeld>({ held: seed.changeRequests, failing: new Map() })),
+        Layer.effect(
+          ReviewChecks,
+          Effect.sync(() => hold(seed)),
+        ),
+        Layer.succeed(Interval, every),
+      ),
+    ),
+  );
+
+/** A host over GitHub's layer with these settings, asking again every `every`. */
+export const hostEvery =
+  (every: Duration.Duration) => (seed: ReviewCheckSeed, settings: Settings.Values) =>
+    over(seed, every, CodeHostGitHub.layer(settings));
+
+/** The same, over a grant's layer: each read is checked against the grant first. */
+export const grantedEvery =
+  (every: Duration.Duration, grant: AccessGrant.AccessGrant) =>
+  (seed: ReviewCheckSeed, settings: Settings.Values) =>
+    over(seed, every, CodeHostGitHub.granted(grant, settings));
+
+/** An interval of 1 to 3600 whole seconds read off the seed, so each drawn world watches at its own pace. */
+const intervalOf = (seed: ReviewCheckSeed): Duration.Duration =>
+  Duration.seconds(
+    1 + (Math.abs(Hash.string(seed.commits.map(({ commit }) => commit).join(" "))) % 3600),
+  );
+
+/** Lets the host answer: the test clock moves one interval. */
+export const settle: Effect.Effect<void, never, Interval> = Interval.use(TestClock.adjust);
+
+export const subject: WatchSubject<Watched> = {
+  host: (seed, settings) => hostEvery(intervalOf(seed))(seed, settings),
+  settle,
+  add: (row: ChangeRequest.ChangeRequest) =>
+    Effect.gen(function* () {
+      const cell = yield* Pulls;
+      yield* Ref.update(cell, (now) => ({ ...now, held: [...now.held, row] }));
+      const reviewChecks = yield* ReviewChecks;
+      const key = changeKey(row.id.repository, row.id.number);
+      if (!reviewChecks.reviews.has(key)) reviewChecks.reviews.set(key, []);
+    }),
+  change: pullSubject.change,
+  addReview: reviewCheckSubject.addReview,
+  dismissReview: reviewCheckSubject.dismissReview,
+  setCheck: reviewCheckSubject.setCheck,
+  fail: (name, error) =>
+    name === "reviews" || name === "checks"
+      ? reviewCheckSubject.fail(name, error)
+      : pullSubject.fail(name, error),
+};

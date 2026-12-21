@@ -6,8 +6,8 @@ import { vi } from "vitest";
 import { changeScene, changeWorld } from "./ChangeRequest.test-support.ts";
 import { path, SEED, withMost } from "./CodeHost.test-support.ts";
 import { lawsRun, WATCH_LAWS, watches, type WatchSubject } from "./CodeHostTest.test-support.ts";
-import { HostRefused, WriteMayHaveApplied } from "./Errors.ts";
-import { ChangeRequest, ChangeRequests, Check } from "./index.ts";
+import { HostRefused, type ReadError, WriteMayHaveApplied } from "./Errors.ts";
+import { ChangeRequest, ChangeRequests, Check, CodeHost } from "./index.ts";
 import { changeHost } from "./MemoryChangeRequests.test-support.ts";
 import * as MemoryHost from "./MemoryHost.ts";
 import { holdReviewCheckSeed } from "./MemoryReviewCheck.test-support.ts";
@@ -20,7 +20,8 @@ const update = (step: Parameters<typeof MemoryHost.update>[0]) =>
   Effect.orDie(MemoryHost.update(step));
 const subject: WatchSubject<MemoryHost.MemoryHost> = {
   host: (seed, settings) => MemoryHost.layer(holdReviewCheckSeed(seed), settings),
-  watch: (read) => MemoryHost.watch(read),
+  // The memory host pushes each change, so a watcher has it at once.
+  settle: Effect.void,
   add: (row) => update((host) => MemoryHost.add(host, row)),
   change: (row) => update((host) => MemoryHost.change(host, row)),
   addReview: (id, row) => update((host) => MemoryHost.addReview(host, id, row)),
@@ -38,6 +39,20 @@ const subject: WatchSubject<MemoryHost.MemoryHost> = {
     ),
 };
 
+/** A watch through the root service, as a program over any host makes it. */
+const rootWatch = <A>(read: Read<A>): Stream.Stream<A, ReadError, CodeHost.CodeHost> =>
+  Stream.unwrap(CodeHost.CodeHost.useSync((host) => host.watch(read)));
+/** The two ways to watch the memory host: its own entry point's, and the root service's. */
+const watchers: ReadonlyArray<
+  readonly [
+    string,
+    <A>(read: Read<A>) => Stream.Stream<A, ReadError, MemoryHost.MemoryHost | CodeHost.CodeHost>,
+  ]
+> = [
+  ["memory entry point", MemoryHost.watch],
+  ["root service", rootWatch],
+];
+
 const suite = "memory watches";
 watches(suite, subject, { runs: 100, timeout: 5000 });
 
@@ -48,33 +63,35 @@ it("scenario: the memory watch suite ran every shared law", () => {
 it.effect("CW5 scenario: take, failure and interruption release the memory subscription", () =>
   Effect.gen(function* () {
     const ask = Read.changeRequests(path("Ab/c"), new ChangeRequest.Filter({}));
-    const watch = subject.watch(ask);
-    // The pinned source subscribes in scope. Only a live subscriber retains subsequent writes, not replay.
-    const changes = vi.mocked(SubscriptionRef.changes);
-    const error = new HostRefused({ reason: "denied" });
-    for (const mode of ["take", "failure", "interrupt"]) {
-      changes.mockClear();
-      if (mode === "take") {
-        expect(yield* Stream.runCollect(watch.pipe(Stream.take(1)))).toEqual([[]]);
-      } else {
-        const ready = yield* Deferred.make<void>();
-        const fiber = yield* watch.pipe(
-          Stream.tap(() => Deferred.succeed(ready, undefined)),
-          Stream.runDrain,
-          Effect.forkChild({ startImmediately: true }),
-        );
-        yield* Deferred.await(ready);
-        if (mode === "failure") {
-          yield* subject.fail(ask.name, Option.some(error));
-          expect(yield* Effect.flip(Fiber.join(fiber))).toBe(error);
+    for (const [label, watching] of watchers) {
+      const watch = watching(ask);
+      // The pinned source subscribes in scope. Only a live subscriber retains subsequent writes, not replay.
+      const changes = vi.mocked(SubscriptionRef.changes);
+      const error = new HostRefused({ reason: "denied" });
+      for (const mode of ["take", "failure", "interrupt"]) {
+        changes.mockClear();
+        if (mode === "take") {
+          expect(yield* Stream.runCollect(watch.pipe(Stream.take(1)))).toEqual([[]]);
         } else {
-          yield* Fiber.interrupt(fiber);
+          const ready = yield* Deferred.make<void>();
+          const fiber = yield* watch.pipe(
+            Stream.tap(() => Deferred.succeed(ready, undefined)),
+            Stream.runDrain,
+            Effect.forkChild({ startImmediately: true }),
+          );
+          yield* Deferred.await(ready);
+          if (mode === "failure") {
+            yield* subject.fail(ask.name, Option.some(error));
+            expect(yield* Effect.flip(Fiber.join(fiber))).toBe(error);
+          } else {
+            yield* Fiber.interrupt(fiber);
+          }
         }
+        const cell = changes.mock.calls[0]?.[0];
+        if (cell === undefined) return yield* Effect.die("the watch did not use the memory source");
+        yield* subject.fail(ask.name, Option.none());
+        expect(yield* PubSub.size(cell.pubsub), `${label} ${mode}`).toBe(0);
       }
-      const cell = changes.mock.calls[0]?.[0];
-      if (cell === undefined) return yield* Effect.die("the watch did not use the memory source");
-      yield* subject.fail(ask.name, Option.none());
-      expect(yield* PubSub.size(cell.pubsub), mode).toBe(0);
     }
   }).pipe(Effect.provide(MemoryHost.layer(MemoryHost.empty, withMost(10)))),
 );
@@ -84,21 +101,66 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const ask = Read.changeRequests(path("Ab/c"), new ChangeRequest.Filter({}));
-      const changes = vi.mocked(SubscriptionRef.changes);
-      changes.mockClear();
-      const pull = yield* Stream.toPull(subject.watch(ask));
-      expect(yield* pull).toEqual([[]]);
-      const cell = changes.mock.calls[0]?.[0];
-      if (cell === undefined) return yield* Effect.die("the watch did not use the memory source");
+      for (const [label, watching] of watchers) {
+        const changes = vi.mocked(SubscriptionRef.changes);
+        changes.mockClear();
+        const pull = yield* Stream.toPull(watching(ask));
+        expect(yield* pull).toEqual([[]]);
+        const cell = changes.mock.calls[0]?.[0];
+        if (cell === undefined) return yield* Effect.die("the watch did not use the memory source");
 
-      const error = new HostRefused({ reason: "denied" });
-      yield* subject.fail(ask.name, Option.some(error));
-      yield* subject.fail(ask.name, Option.none());
-      expect(yield* PubSub.size(cell.pubsub)).toBeGreaterThan(0);
-      expect(yield* Effect.flip(pull)).toBe(error);
-      yield* subject.fail(ask.name, Option.some(error));
-      expect(yield* PubSub.size(cell.pubsub)).toBe(0);
+        const error = new HostRefused({ reason: "denied" });
+        yield* subject.fail(ask.name, Option.some(error));
+        yield* subject.fail(ask.name, Option.none());
+        expect(yield* PubSub.size(cell.pubsub), label).toBeGreaterThan(0);
+        expect(yield* Effect.flip(pull)).toBe(error);
+        yield* subject.fail(ask.name, Option.some(error));
+        expect(yield* PubSub.size(cell.pubsub), label).toBe(0);
+        yield* subject.fail(ask.name, Option.none());
+      }
     }).pipe(Effect.provide(MemoryHost.layer(MemoryHost.empty, withMost(10)))),
+);
+
+// CW8. Plant: make the memory host `Polled`, so the idle consumer gets only the last change.
+it.effect.prop(
+  "CW8 a memory watcher that has not pulled still gets each change in order when it pulls",
+  { drawn: changeScene },
+  ({ drawn }) => {
+    const world = changeWorld(drawn);
+    const { repository, newest, marker } = world;
+    const host = changeHost({
+      branches: world.branches,
+      author: world.author.account,
+      changeRequests: [],
+      issues: [],
+    });
+    return Effect.gen(function* () {
+      const states = [
+        check(marker, "Pending"),
+        check(marker, "Passed"),
+        check(marker, "Failed"),
+        check(marker, "None"),
+      ];
+      for (const [label, watching] of watchers) {
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const pull = yield* Stream.toPull(
+              watching(Read.checks(repository, newest)).pipe(Stream.rechunk(1)),
+            );
+            yield* pull;
+            for (const row of states) yield* subject.setCheck(repository, newest, row);
+            for (const row of states) {
+              expect(
+                (yield* pull).map((set) => plainChecks(set.checks)),
+                label,
+              ).toEqual([plainChecks([row])]);
+            }
+          }),
+        );
+      }
+    }).pipe(Effect.provide(MemoryHost.layer(host, withMost(10))));
+  },
+  { arbitrary: { runs: 100, seed: SEED } },
 );
 
 it.effect("CW2 scenario: open, close and post-check writers publish only applied changes", () =>
@@ -123,7 +185,7 @@ it.effect("CW2 scenario: open, close and post-check writers publish only applied
       issues: [],
     });
     yield* Effect.gen(function* () {
-      const pull = yield* Stream.toPull(subject.watch(reads).pipe(Stream.rechunk(1)));
+      const pull = yield* Stream.toPull(rootWatch(reads).pipe(Stream.rechunk(1)));
       expect(yield* pull).toEqual([[]]);
       yield* trouble("open", false);
       expect(yield* Effect.flip(ChangeRequests.open(repository, world.asks[1]))).toEqual(
@@ -184,7 +246,7 @@ it.effect("CW2 scenario: open, close and post-check writers publish only applied
       }
       expect(yield* Effect.flip(pull)).toBe(stop);
 
-      const pullChecks = yield* Stream.toPull(subject.watch(checks).pipe(Stream.rechunk(1)));
+      const pullChecks = yield* Stream.toPull(rootWatch(checks).pipe(Stream.rechunk(1)));
       expect((yield* pullChecks).map((set) => set.checks)).toEqual([[]]);
       const pending = check(world.marker, "Pending");
       const passed = check(world.marker, "Passed");

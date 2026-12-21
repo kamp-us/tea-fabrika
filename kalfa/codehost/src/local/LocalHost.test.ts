@@ -1,14 +1,30 @@
-// The local host's laws, L1 to L8, on stand-ins: memory repositories for Git and `node:sqlite` in memory for the store. L9, with real Git
+// The local host's laws, L1 to L8, L10 and L11, on stand-ins: memory repositories for Git and `node:sqlite` in memory for the store. L9, with real Git
 // and a real file in separate processes, is `LocalHost.integration.test.ts`.
 import { describe, expect, it } from "@effect/vitest";
+import { Setting, SettingGroup } from "@kalfa/config";
 import type { CommitId } from "@kalfa/git/CommitId";
 import * as Ref from "@kalfa/git/Ref";
-import { Deferred, Effect, Fiber, Layer, Option, Predicate, Result } from "effect";
+import {
+  ConfigProvider,
+  Deferred,
+  Duration,
+  Effect,
+  Exit,
+  Fiber,
+  FileSystem,
+  Layer,
+  Option,
+  Path,
+  Predicate,
+  Result,
+  Stream,
+} from "effect";
+import { TestClock } from "effect/testing";
 
 import * as ChangeRequest from "../ChangeRequest.ts";
 import * as ChangeRequests from "../ChangeRequests.ts";
 import * as Check from "../Check.ts";
-import { SEED, withMost } from "../CodeHost.test-support.ts";
+import { between, failureWord, SEED, turns, withMost } from "../CodeHost.test-support.ts";
 import * as CodeHost from "../CodeHost.ts";
 import {
   COMMIT_LAWS,
@@ -18,6 +34,7 @@ import {
   postChecks,
 } from "../CodeHostTest.test-support.ts";
 import type * as Errors from "../Errors.ts";
+import { HostUnavailable } from "../Errors.ts";
 import type { Seed } from "../HostCommit.test-support.ts";
 import * as HostCommit from "../HostCommit.ts";
 import { Read } from "../Read.ts";
@@ -40,6 +57,7 @@ import {
   changeRow,
   commitIn,
   host,
+  localSettings,
   hostAndWorld,
   pointBranch,
   setRawRef,
@@ -54,7 +72,7 @@ import {
 // As many drawn scenes as every other suite of this package: its tests read no depth setting.
 const runs = 100;
 const run = { arbitrary: { runs, seed: SEED }, timeout: 120_000 };
-const settings = withMost(1000);
+const settings = localSettings(withMost(1000));
 
 // ---------------------------------------------------------------------------------------------------------
 // L1 and L2: the shared laws every host passes
@@ -99,7 +117,7 @@ const postSeed = (
 postChecks(
   "local post checks",
   {
-    host: (seed, values) => hostAndWorld(postSeed(seed), values),
+    host: (seed, values) => hostAndWorld(postSeed(seed), localSettings(values)),
     stored: storedChecks,
     trouble: (trouble) => World.use((held) => held.hook({ storeFailing: Option.isSome(trouble) })),
     childSpans: (path) => [
@@ -1014,3 +1032,147 @@ describe("local host: change requests", () => {
     run,
   );
 });
+
+// ---------------------------------------------------------------------------------------------------------
+// L10 and L11: a watch over the local host
+// ---------------------------------------------------------------------------------------------------------
+
+/** A group joined with the setting, started on an environment held in memory and no file at all. */
+const started = (env: Readonly<Record<string, string>>) => {
+  const pollGroup = SettingGroup.make("demo", Local.pollInterval);
+  return pollGroup.pipe(
+    Effect.provide(
+      SettingGroup.layer(pollGroup, { version: "1.0.0", repo: "/work" }).pipe(
+        Layer.provideMerge(
+          Layer.merge(
+            Layer.succeed(FileSystem.FileSystem)(
+              FileSystem.makeNoop({ exists: () => Effect.succeed(false) }),
+            ),
+            Path.layer,
+          ),
+        ),
+        Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { ...env } }))),
+      ),
+    ),
+    Effect.exit,
+  );
+};
+
+// (p) Poll intervals: whole seconds from 1 to 3600.
+const seconds = between(1, 3600);
+
+// L10. Plant: default to "30 seconds"; give it a schema of its own; leave it off `/local`.
+it.effect.prop(
+  "L10 the setting: codehost.local.poll-interval is on /local, defaults to 1 second, has a description, is duration text by Setting.DurationText itself, and a group joined with it gives it as pollInterval",
+  { seconds },
+  ({ seconds }) =>
+    Effect.gen(function* () {
+      const { pollInterval } = Local;
+      expect(pollInterval.name).toBe("codehost.local.poll-interval");
+      expect(Option.getOrUndefined(pollInterval.default), "1 second at first").toBe("1 second");
+      expect(pollInterval.description?.length ?? 0, "a description").toBeGreaterThan(0);
+      expect(pollInterval.schema, "duration text, by the one rule").toBe(Setting.DurationText);
+      const defaults = yield* started({});
+      expect(Exit.isSuccess(defaults) ? defaults.value.pollInterval : undefined).toBe("1 second");
+      const text = `${seconds} seconds`;
+      const set = yield* started({ DEMO_CODEHOST_LOCAL_POLL_INTERVAL: text });
+      expect(Exit.isSuccess(set) ? set.value.pollInterval : undefined).toBe(text);
+    }),
+  run,
+);
+
+/** The fiber's answer, once it has one: a law never waits on a pull the clock did not finish. */
+const finished = <A, E>(fiber: Fiber.Fiber<A, E>, label: string) =>
+  Effect.suspend(() => {
+    expect(fiber.pollUnsafe(), `${label}: it has its answer`).not.toBe(undefined);
+    return Fiber.join(fiber);
+  });
+
+// L11. Plant: ignore `options.settings.pollInterval` (decode a constant); hand `make` a `Pushed` watch that never gives.
+it.effect.prop(
+  "L11 a watch over the local host: a check posted, a review added and a source branch moved with plain Git each reach a watcher one interval after the pull and not before, and a repository that cannot be read fails the watch with the error get gives",
+  { drawn: changeScene, seconds },
+  ({ drawn, seconds }) => {
+    const world = changeWorld(drawn);
+    const every = Duration.seconds(seconds);
+    const watch = <A>(question: Read<A>) =>
+      Stream.toPull(
+        Stream.unwrap(CodeHost.CodeHost.useSync((codehost) => codehost.watch(question))).pipe(
+          Stream.rechunk(1),
+        ),
+      );
+    /** The first answer at once, then the write's answer one interval after the pull, and not a moment before. */
+    const arrives = <A, B>(
+      question: Read<A>,
+      show: (answer: A) => B,
+      write: Effect.Effect<unknown, unknown, Local.Reviews | CodeHost.PostCheckWriter | World>,
+      label: string,
+    ) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const pull = yield* watch(question);
+          const first = yield* Effect.forkChild(pull, { startImmediately: true });
+          yield* turns;
+          const before = (yield* finished(first, `${label}: the first answer`)).map(show);
+          expect(before).toEqual([show(yield* read(question))]);
+          const next = yield* Effect.forkChild(pull, { startImmediately: true });
+          yield* write;
+          const after = show(yield* read(question));
+          expect(after, `${label}: the write changed the answer`).not.toEqual(before[0]);
+          yield* TestClock.adjust(Duration.subtract(every, Duration.millis(1)));
+          expect(next.pollUnsafe(), `${label}: nothing before the interval`).toBe(undefined);
+          yield* TestClock.adjust(Duration.millis(1));
+          expect((yield* finished(next, label)).map(show)).toEqual([after]);
+        }),
+      );
+    return Effect.gen(function* () {
+      yield* commitsOn(world, world.source, ["new file"]);
+      const opened = Result.getOrThrow(yield* open(world, world.source));
+      const { id, newest } = opened;
+      yield* arrives(
+        Read.checks(world.repository, newest),
+        (set) => set.checks.map((each) => `${each.name} ${each.state}`),
+        Check.postCheck(world.repository, newest, {
+          name: Check.CheckName.make("ci"),
+          state: "Passed",
+        }),
+        "a posted check",
+      );
+      yield* arrives(
+        Read.reviews(id),
+        (list) => list.reviews.length,
+        Local.Reviews.use((reviews) =>
+          reviews.add(id, new Review.Approve({ reviewer: world.reviewer, commit: newest })),
+        ),
+        "an added review",
+      );
+      yield* arrives(
+        Read.changeRequest(id),
+        (row) => Option.map(row, (each) => each.newest),
+        pointBranch(world.repository, world.source, Option.some(world.base)),
+        "a branch moved with plain Git",
+      );
+
+      // A failed read: the repository cannot be read, so the next read of the checks fails.
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const held = yield* World;
+          const question = Read.checks(world.repository, newest);
+          const pull = yield* watch(question);
+          yield* pull;
+          const failing = yield* Effect.forkChild(Effect.flip(pull), { startImmediately: true });
+          yield* held.hook({ trouble: Option.some(new HostUnavailable({})) });
+          yield* TestClock.adjust(every);
+          const error = yield* finished(failing, "a failed read");
+          const failed = yield* Effect.flip(read(question));
+          expect(failureWord(error)).toBe("HostUnavailable");
+          expect(error).toEqual(failed);
+          yield* held.hook({ trouble: Option.none() });
+        }),
+      );
+    }).pipe(
+      Effect.provide(hostAndWorld(world.seed, localSettings(withMost(1000), `${seconds} seconds`))),
+    );
+  },
+  run,
+);

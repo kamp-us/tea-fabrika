@@ -91,21 +91,23 @@ export const tripwire: GitHubTest.Answer["reply"] = () => {
   throw new Error("A page after the overflow witness was requested");
 };
 
-const changeKey = (repository: string, number: string | number) => `${repository}#${number}`;
+export const changeKey = (repository: string, number: string | number) => `${repository}#${number}`;
 const commitKey = (repository: string, commit: string) => `${repository}@${commit}`;
 
 type ReviewRow = Omit<ReturnType<typeof reviewRow>, "state"> & { readonly state: string };
 type ReadName = "reviews" | "checks";
 
-interface Held {
+export interface Held {
   readonly reviews: Map<string, ReadonlyArray<ReviewRow>>;
   readonly checks: Map<string, ReadonlyMap<string, Schema.Json>>;
   readonly failing: Map<ReadName, Errors.ReadError>;
 }
 
-class Hosted extends Context.Service<Hosted, Held>()("@kalfa/codehost/github/test/ReviewChecks") {}
+export class Hosted extends Context.Service<Hosted, Held>()(
+  "@kalfa/codehost/github/test/ReviewChecks",
+) {}
 
-const hold = (seed: ReviewCheckSeed): Held => ({
+export const hold = (seed: ReviewCheckSeed): Held => ({
   reviews: new Map(seed.changeRequests.map(({ id }) => [changeKey(id.repository, id.number), []])),
   checks: new Map(
     seed.commits.map(({ repository, commit }) => [commitKey(repository, commit), new Map()]),
@@ -121,7 +123,7 @@ const fault = (route: GitHub.RouteName, failure: Errors.ReadError): GitHubTest.A
     TooMany: () => ({ route, reply: tripwire }),
   });
 
-const answer = (held: Held, request: GitHub.Request): GitHubTest.Answer => {
+export const answer = (held: Held, request: GitHub.Request): GitHubTest.Answer => {
   const route = request.route;
   const repository = asked(request);
   const failing = held.failing.get(route === REVIEWS ? "reviews" : "checks");
