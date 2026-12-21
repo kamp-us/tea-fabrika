@@ -79,7 +79,7 @@ export const model = (stand = standIn(), system: NodeJS.Platform = "linux") => {
         : Effect.void;
     }).pipe(Effect.tap(() => hooks.observe));
   const disk: Disk = {
-    ...{ wait: () => hooks.waiting },
+    wait: () => hooks.waiting,
     uid: 7n,
     system,
     stat: (path) => step("stat").pipe(Effect.map(() => entries.get(path)?.info)),

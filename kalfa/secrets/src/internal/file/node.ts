@@ -3,7 +3,8 @@ import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { constants, type BigIntStats } from "node:fs";
 import { link, lstat, mkdir, open, rename, unlink } from "node:fs/promises";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, normalize, resolve, sep } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 
 import { Effect, Predicate, Redacted } from "effect";
@@ -125,6 +126,7 @@ const disk: Disk = {
       });
       if (!handle) return undefined;
       return {
+        identity: io(() => handle.stat({ bigint: true })),
         stat: io(async () => info(path, await handle.stat({ bigint: true }))),
         read: io(async () => {
           const bytes = await handle.readFile();
@@ -163,6 +165,10 @@ const disk: Disk = {
         });
     }),
   unlink: (path) => io(() => unlink(path)),
+  // Exponential backoff lets the OS complete another process's link cleanup or
+  // rename. Stop after about four seconds of waiting, without breaking a lock.
+  wait: (attempt) =>
+    attempt < 10 ? Effect.promise(() => delay(4 * 2 ** attempt, true)) : Effect.succeed(false),
   temporary: (path) => path + "." + randomUUID() + ".tmp",
 };
 
@@ -176,10 +182,11 @@ export const local = (home: string, dir: string): Files["Service"] => {
     (!/^[A-Za-z]:[\\/]/u.test(home) || (isAbsolute(dir) && !/^[A-Za-z]:[\\/]/u.test(dir)))
   )
     return invalid;
+  // Check the relative path before joining. Walking above home and then back
+  // into a directory with its name also crosses the boundary.
+  if (!isAbsolute(dir) && normalize(dir).split(sep)[0] === "..") return invalid;
   const directory = resolve(isAbsolute(dir) ? dir : join(home, dir));
   if (system === "win32" && directory.slice(2).includes(":")) return invalid;
-  const below = relative(home, directory);
-  if (!isAbsolute(dir) && (below.split(sep)[0] === ".." || isAbsolute(below))) return invalid;
   const parents: string[] = [];
   let current = directory;
   while (dirname(current) !== current) {

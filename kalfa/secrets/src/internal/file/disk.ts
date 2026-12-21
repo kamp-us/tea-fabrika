@@ -19,6 +19,8 @@ export interface Info {
 type IO<A> = Effect.Effect<A, StoreFailed>;
 type Text = Redacted.Redacted<string>;
 interface Handle {
+  /** Identity from this descriptor alone, even if collecting the full metadata (e.g. ACLs) fails. */
+  readonly identity: IO<Pick<Info, "dev" | "ino">>;
   readonly stat: IO<Info>;
   readonly read: IO<Text>;
   readonly write: (text: Text) => IO<void>;
@@ -34,6 +36,8 @@ export interface Disk {
   readonly open: (path: string, create: boolean) => IO<Handle | undefined>;
   readonly publish: (source: string, target: string, replace: boolean) => IO<boolean>;
   readonly unlink: (path: string) => IO<void>;
+  /** Back off while a competing publisher finishes. A false result stops at a stranded name. */
+  readonly wait: (attempt: number) => Effect.Effect<boolean>;
   readonly temporary: (target: string) => string;
 }
 

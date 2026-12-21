@@ -1,4 +1,4 @@
-import { Effect, Redacted } from "effect";
+import { Effect, Redacted, Result } from "effect";
 
 import { StoreFailed } from "../../Errors.ts";
 import * as Name from "../../Name.ts";
@@ -17,7 +17,8 @@ export const refused = (system: NodeJS.Platform, cause: unknown) =>
           : "Owner-only access could not be verified on this system.",
   });
 
-const same = (a: Info | undefined, b: Info) => a?.dev === b.dev && a.ino === b.ino;
+const same = (a: Info | undefined, b: Pick<Info, "dev" | "ino">) =>
+  a?.dev === b.dev && a.ino === b.ino;
 
 const privateObject = (
   { disk }: Files["Service"],
@@ -84,8 +85,9 @@ const target = Effect.fnUntraced(function* (files: Folder, path: string, generat
   let info = yield* files.disk.stat(path);
   // A competing generate links its complete file, then drops its staging name. Never
   // read a two-link file, but give the winner time to finish that scoped cleanup.
-  for (let remaining = 8; generating && info?.nlink === 2n && remaining > 0; remaining--) {
-    yield* Effect.yieldNow;
+  for (let attempt = 0; generating && info?.nlink === 2n; attempt++) {
+    if (!privateObject(files, { ...info, nlink: 1n }, "file") || !(yield* files.disk.wait(attempt)))
+      break;
     yield* check(files);
     info = yield* files.disk.stat(path);
   }
@@ -105,67 +107,84 @@ export const load = Effect.fnUntraced(function* (leaf: string, create = false) {
   const { disk } = files;
   const path = files.directory + "/" + leaf;
   const before = yield* target(files, path, create);
-  if (!before) return { files, path };
-  const file = yield* Effect.acquireRelease(disk.open(path, false), (handle) =>
-    handle ? handle.close.pipe(Effect.orDie) : Effect.void,
+  if (!before) return { files, path, version: undefined, text: undefined };
+  return yield* Effect.acquireUseRelease(
+    disk.open(path, false),
+    (file) =>
+      Effect.gen(function* () {
+        const changed = () => refused(disk.system, "file changed");
+        if (!file) return yield* changed();
+        const opened = yield* file.stat;
+        if (
+          !same(opened, before) ||
+          !privateObject(files, opened, "file") ||
+          !same(yield* target(files, path), opened)
+        )
+          return yield* changed();
+        const text = yield* file.read;
+        const after = yield* file.stat;
+        if (version(after) !== version(opened) || !privateObject(files, after, "file"))
+          return yield* changed();
+        return { files, path, text, version: version(opened) };
+      }),
+    (file) => (file ? file.close : Effect.void),
   );
-  const changed = () => refused(disk.system, "file changed");
-  if (!file) return yield* changed();
-  const opened = yield* file.stat;
-  if (
-    !same(opened, before) ||
-    !privateObject(files, opened, "file") ||
-    !same(yield* target(files, path), opened)
-  )
-    return yield* changed();
-  const text = yield* file.read;
-  const after = yield* file.stat;
-  if (version(after) !== version(opened) || !privateObject(files, after, "file"))
-    return yield* changed();
-  return { files, path, text, version: version(opened) };
-}, Effect.scoped);
+});
 
 type Snapshot = NonNullable<Effect.Success<ReturnType<typeof load>>>;
 
+// Only a competing writer may already hold the lock. No caller takes over a stranded
+// lock. A private, random temporary name must be unused on the first attempt.
+const reserve = Effect.fnUntraced(function* (files: Folder, path: string, lock: boolean) {
+  const { disk } = files;
+  for (let attempt = 0; ; attempt++) {
+    yield* check(files);
+    const file = yield* disk.open(path, true);
+    if (file) return file;
+    if (!lock) return yield* refused(disk.system, "cannot reserve private file");
+    yield* target(files, path);
+    if (!(yield* disk.wait(attempt))) return yield* refused(disk.system, "writer lock is busy");
+  }
+});
+
 // A private sibling stays ours only as long as that name still points at the file we created.
+// Keep the name in the publication scope. The descriptor closes before publication and
+// its close failure, just like a failed write, remains a typed StoreFailed.
 const stage = Effect.fnUntraced(function* (
   files: Folder,
   path: string,
   text?: Redacted.Redacted<string>,
 ) {
   const { disk } = files;
-  yield* check(files);
-  const fail = () => refused(disk.system, "cannot reserve private file");
-  let closed = false;
-  // Register cleanup before interruption can strand a writer lock. The body
-  // that writes and syncs remains interruptible.
-  const { handle, created } = yield* Effect.uninterruptible(
-    Effect.gen(function* () {
-      const handle = yield* Effect.acquireRelease(disk.open(path, true), (file) =>
-        file && !closed ? file.close.pipe(Effect.orDie) : Effect.void,
-      );
-      if (!handle) return yield* fail();
-      const created = yield* handle.stat;
-      const cleanup = Effect.gen(function* () {
-        yield* check(files);
-        if (same(yield* disk.stat(path), created)) yield* disk.unlink(path);
-      }).pipe(
-        Effect.ignore({ log: "Warn", message: "Could not remove a private temporary file." }),
-      );
-      yield* Effect.addFinalizer(() => cleanup);
-      return { handle, created };
-    }),
+  return yield* Effect.uninterruptibleMask((restore) =>
+    Effect.acquireUseRelease(
+      reserve(files, path, text === undefined),
+      (handle) =>
+        Effect.gen(function* () {
+          // A failed metadata call still leaves an exclusively created file. Recover
+          // just its identity from the open descriptor, never from the path alone.
+          const metadata = yield* Effect.result(handle.stat);
+          const created = Result.isSuccess(metadata) ? metadata.success : yield* handle.identity;
+          yield* Effect.addFinalizer(() =>
+            Effect.gen(function* () {
+              yield* check(files);
+              if (same(yield* disk.stat(path), created)) yield* disk.unlink(path);
+            }).pipe(
+              Effect.ignore({ log: "Warn", message: "Could not remove a private temporary file." }),
+            ),
+          );
+          if (Result.isFailure(metadata)) return yield* metadata.failure;
+          if (
+            !privateObject(files, metadata.success, "file") ||
+            !same(yield* target(files, path), created)
+          )
+            return yield* refused(disk.system, "cannot reserve private file");
+          if (text) yield* restore(handle.write(text).pipe(Effect.andThen(handle.sync)));
+          return yield* handle.stat;
+        }),
+      (handle) => handle.close,
+    ),
   );
-  if (!privateObject(files, created, "file") || !same(yield* target(files, path), created))
-    return yield* fail();
-  if (text) {
-    yield* handle.write(text);
-    yield* handle.sync;
-  }
-  const final = yield* handle.stat;
-  yield* handle.close;
-  closed = true;
-  return final;
 });
 
 export const publish = Effect.fnUntraced(function* (
