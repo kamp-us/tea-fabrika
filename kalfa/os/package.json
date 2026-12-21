@@ -6,6 +6,9 @@
   "bin": {
     "kalfa": "./src/bin.ts"
   },
+  "files": [
+    "dist"
+  ],
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
@@ -15,10 +18,25 @@
     "./version": "./src/version.ts",
     "./package.json": "./package.json"
   },
+  "publishConfig": {
+    "bin": {
+      "kalfa": "./dist/bin.js"
+    },
+    "exports": {
+      ".": "./dist/index.js",
+      "./build": "./dist/build.js",
+      "./startup": "./dist/startup.js",
+      "./node": "./dist/node.js",
+      "./version": "./dist/version.js",
+      "./package.json": "./package.json"
+    }
+  },
   "scripts": {
-    "test": "vitest run --exclude '**/*.visual.test.*'",
+    "build": "node src/build-host.ts",
+    "prepack": "node src/build-host.ts",
+    "test": "node src/build-host.ts && vitest run --exclude '**/*.visual.test.*'",
     "typecheck": "tsc --noEmit -p .",
-    "test:integration": "vitest run --config vitest.integration.config.ts"
+    "test:integration": "node src/build-host.ts && vitest run --config vitest.integration.config.ts"
   },
   "dependencies": {
     "@jridgewell/trace-mapping": "catalog:",
