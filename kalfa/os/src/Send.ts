@@ -37,7 +37,7 @@ import { ScriptHost } from "./ScriptRunner.ts";
 export { ScriptHost };
 import { SendDoor } from "./Tree.ts";
 import { rows, strict } from "./TreeLedger.ts";
-import { stamped } from "./Writers.ts";
+import { isMention, stamped } from "./Writers.ts";
 
 const stream = "os/sends";
 const waiting = "os/pending";
@@ -51,13 +51,14 @@ const Destination = Schema.Struct({
   room: Schema.optionalKey(Schema.NonEmptyString),
 });
 type Destination = typeof Destination.Type;
+export const receipt = {
+  stream: Schema.NonEmptyString,
+  entry: EntryId,
+  revision: Revision,
+  position: Position,
+};
 export const Decision = Schema.TaggedUnion({
-  accepted: {
-    stream: Schema.NonEmptyString,
-    entry: EntryId,
-    revision: Revision,
-    position: Position,
-  },
+  accepted: receipt,
   refused: { reason: Schema.Literals(["NoProcess", "denied", "invalid"]) },
 });
 type Decision = typeof Decision.Type;
@@ -71,6 +72,7 @@ const Claim = Schema.Struct({
   requester: Reader,
   senders: Schema.NonEmptyArray(Reader),
   to: Destination,
+  post: Schema.optionalKey(Schema.String),
   fingerprint: Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u)),
 });
 type Claim = typeof Claim.Type;
@@ -222,8 +224,14 @@ function decide(
   mode: Mode,
   check?: (tx: Transaction, program: string, version?: string) => boolean,
 ) {
-  const { send, senders } = claim;
+  const { send } = claim;
   const key = keyOf(send);
+  if (
+    isMention(message) ||
+    Option.isSome(tx.get("os/post-intents", key)) ||
+    Option.isSome(tx.get("os/post-mentions", key))
+  )
+    return Result.fail(failure("invalid"));
   const previous = Option.getOrUndefined(tx.get(stream, key));
   if (previous) return Result.succeed(evidence(tx, previous));
   if (replay) return Result.fail(failure("unavailable"));
@@ -274,6 +282,16 @@ function decide(
     )
   )
     return refuse("invalid");
+  return save(placeMail(tx, claim, to, message, shared ? { flow: { send, to } } : {}));
+}
+
+export function placeMail(
+  tx: Transaction,
+  { send, senders }: Claim,
+  to: typeof To.Type,
+  message: Schema.Json,
+  metadata: Program.Metadata,
+) {
   const inbox = InboxLedger.streamOf(to.name);
   let entry = EntryId.make(send.local);
   while (Option.isSome(tx.get(inbox, entry))) entry = child(EntryName.make("message"), entry);
@@ -283,9 +301,9 @@ function decide(
     entry,
     "addressed",
     { send, to, senders, message },
-    shared ? { flow: { send, to } } : {},
+    metadata,
   );
-  return save({ _tag: "accepted", stream: inbox, entry, position, revision });
+  return Decision.cases.accepted.make({ stream: inbox, entry, position, revision });
 }
 
 const settings = Schema.decodeUnknownSync(ProcessLedger.Settings)(ProcessLedger.defaults);
@@ -578,6 +596,9 @@ export function commands(
               // Never borrow the read permission of a later registration.
               const original = saved.to.room;
               if (
+                saved.post !== undefined ||
+                isMention(record.message) ||
+                Option.isSome(tx.get("os/post-mentions", row.id)) ||
                 saved.project !== project ||
                 !mine ||
                 (original !== undefined && Result.isFailure(gate.check(original, "read")))

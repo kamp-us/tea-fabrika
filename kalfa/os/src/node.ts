@@ -15,6 +15,8 @@ import { controls } from "./Control.ts";
 import type { ControlAuthority } from "./ControlAdmission.ts";
 import type { Fabsh } from "./Fabsh.ts";
 import { projectHost } from "./Gateway.ts";
+import type { MentionTarget } from "./MentionAccess.ts";
+import { recovery } from "./Mentions.ts";
 import { failed, OpenFailed } from "./OpenFailed.ts";
 import { attachPersonal, directory } from "./Personal.ts";
 import { sqliteContent } from "./PostContent.ts";
@@ -42,6 +44,7 @@ type Required<P extends Programs> = Exclude<
 >;
 type Needs<P extends Programs> = Exclude<Exclude<Required<P>, ScriptHost>, Program.Follow>;
 interface Installation<P extends Programs> {
+  readonly mentionTargets?: readonly MentionTarget[];
   readonly rootAvailable?: Effect.Effect<boolean>;
   readonly flow?: typeof shared;
   readonly file: string;
@@ -168,6 +171,10 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
     Effect.provideContext(services),
     Effect.catchTag("ProgramUnavailable", (cause) => Effect.fail(failed("history")(cause))),
   );
+  if (content)
+    yield* Effect.forkScoped(
+      recovery(Context.get(raw, Ledger), computer, root, content, rooms, senders, build).watch,
+    );
   const caller = { name: "root", pid: Process.Pid.make(SecureRandom.uuidV4Unsafe()) };
   const check = Effect.fnUntraced(function* (target: typeof Target.Type) {
     const { project, sender, senders: checked } = yield* (yield* Door).check(Object.freeze(target));

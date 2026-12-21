@@ -6,6 +6,8 @@ import { Clock, Effect, Equal, Result, Schema } from "effect";
 
 import { door, readersOf } from "./Access.ts";
 import type { Fabsh } from "./Fabsh.ts";
+import { address, scopeOf } from "./MentionAccess.ts";
+import { projectMentions } from "./Mentions.ts";
 import type { Content } from "./PostContent.ts";
 import {
   bodyOf,
@@ -85,7 +87,7 @@ export function projectPosts(
   const resolve = Effect.fnUntraced(function* (room: string, name: string) {
     if (rooms) {
       const local = yield* rooms.local(room, name);
-      if (local) return local.to;
+      if (local) return yield* check((tx) => Result.succeed(address(tx, project, local.to)));
     }
     const binding = options.local?.(room, name);
     if (binding && binding.to.room !== room) return;
@@ -96,7 +98,7 @@ export function projectPosts(
       const actor = current(tx, to);
       return Result.succeed(
         actor && actor.holder.program === registration && actor.holder.version === version
-          ? to
+          ? address(tx, project, to)
           : undefined,
       );
     });
@@ -134,7 +136,7 @@ export function projectPosts(
         const target = Result.isFailure(result)
           ? { _tag: "unavailable" as const }
           : result.success
-            ? { _tag: "found" as const, to: result.success }
+            ? result.success
             : { _tag: "missing" as const };
         return {
           name,
@@ -156,11 +158,19 @@ export function projectPosts(
       version: 1,
       content,
       mentions: intents,
+      reserved: true,
     };
     return yield* check((tx, gate) =>
       Result.map(inspect(tx, gate), (prior) => {
         if (prior) return prior;
         save(tx, "post-prepared", request);
+        for (const m of request.mentions)
+          Result.getOrThrow(
+            tx.append("os/post-intents", keyOf(m.send), {
+              type: "mention",
+              body: { operation: fingerprint([request, m]) },
+            }),
+          );
         return request;
       }),
     );
@@ -194,6 +204,9 @@ export function projectPosts(
         };
         if (op._tag === "settle") return finish({ _tag: "notPosted" });
         yield* verify(tx, request.read);
+        for (const m of request.mentions) {
+          if (m.target._tag === "found") scopeOf(tx, project, m.target, saved.position);
+        }
         const result = target.write((stream) => {
           const { revision, position } = Result.getOrThrow(
             tx.append(stream, key, { type: "posted", body: bodyOf(request) }),
@@ -288,7 +301,12 @@ export function projectPosts(
               sentAt: request.sentAt,
             });
           }
-          return { _tag: "roomPosts" as const, rows: [...visible.values()] };
+          const rows = [...visible.values()].map((row) => {
+            if (row._tag !== "posted") return row;
+            const { request, position } = items.get(keyOf(row.send))!;
+            return projectMentions(tx, gate, senders, row, request, position);
+          });
+          return { _tag: "roomPosts" as const, rows };
         }
         const key = keyOf(op.send);
         const item = items.get(key);
