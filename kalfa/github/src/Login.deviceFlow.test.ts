@@ -22,13 +22,17 @@ import {
 import { TestClock } from "effect/testing";
 
 import {
+  badCodes,
+  badTokens,
   CODE_ROUTE,
   codeAnswer,
   deviceCodeOf,
   endsOf,
   expected,
+  expiryCases,
   failureOf,
   isGitHubError,
+  nearExpiry,
   pollReply,
   pollTimes,
   type Run,
@@ -228,6 +232,45 @@ describe("D5, the code runs out", () => {
           "nothing at or past the expiry",
         ).toEqual([]);
         expect(failureOf(run)).toMatchObject({ _tag: "DeviceFlowEnded", reason: "Expired" });
+        expect(run.end, "it ends at the expiry").toBe(drawn.expiresIn * 1000);
+      }),
+    { arbitrary: { seed: SEED, runs: RUNS } },
+  );
+
+  // Plant: let a rate-limit wait run past the deadline (the request goes again and the run fails RateLimited, not Expired).
+  it.effect.prop(
+    "D5 property, on the fake: a 429 whose wait ends at or past the code's expiry sends nothing again and the stream fails with DeviceFlowEnded Expired at the expiry; a 429 whose wait ends inside it is sent again once the wait is over",
+    { drawn: nearExpiry },
+    ({ drawn }) =>
+      Effect.gen(function* () {
+        for (const each of expiryCases(drawn)) {
+          let requests = 0;
+          const device = GitHubTest.answerDeviceFlow(() => {
+            const reply = each.answer(requests++);
+
+            return { status: reply.status, body: JSON.parse(reply.body) as Schema.Json };
+          });
+          const run = yield* runUnder(
+            Login.deviceFlow(drawn.options),
+            GitHubTest.layer([device]),
+            [],
+            { count: 0 },
+          );
+
+          expect(requests, `${each.name}: requests`).toBe(each.requests);
+          expect(run.end, `${each.name}: when it ends`).toBe(each.endsAt);
+          if (each.ends === "Expired") {
+            expect(failureOf(run), each.name).toMatchObject({
+              _tag: "DeviceFlowEnded",
+              reason: "Expired",
+            });
+          } else {
+            expect(
+              run.items.map(({ item }) => item._tag),
+              each.name,
+            ).toEqual(["ShowCode", "LoggedIn"]);
+          }
+        }
       }),
     { arbitrary: { seed: SEED, runs: RUNS } },
   );
@@ -314,90 +357,6 @@ describe("D6, other failures", () => {
   );
 });
 
-/** (j) Code answers that read as JSON but fail a later check, each made from a draw's secrets. */
-const badCodes = (
-  secrets: ReturnType<typeof secretsOf>,
-): ReadonlyArray<{ readonly name: string; readonly reply: GitHub.Reply }> => {
-  const good = {
-    device_code: secrets.deviceCode,
-    user_code: secrets.userCode,
-    verification_uri: `https://${secrets.verificationHost}/login/device`,
-    expires_in: 900,
-    interval: 5,
-  };
-  const { device_code: _device, ...noDevice } = good;
-  const { user_code: _user, ...noUser } = good;
-  const { verification_uri: _address, ...noAddress } = good;
-  const { expires_in: _expires, ...noExpiry } = good;
-
-  return [
-    {
-      name: "j: an http address",
-      reply: json({ ...good, verification_uri: `http://${secrets.verificationHost}/login/device` }),
-    },
-    {
-      name: "j: a javascript: address",
-      reply: json({ ...good, verification_uri: `javascript:alert('${secrets.userCode}')` }),
-    },
-    {
-      name: "j: an address that is no URL",
-      reply: json({ ...good, verification_uri: `${secrets.verificationHost} login` }),
-    },
-    { name: "j: no address", reply: json(noAddress) },
-    { name: "j: interval 0", reply: json({ ...good, interval: 0 }) },
-    { name: "j: a negative interval", reply: json({ ...good, interval: -5 }) },
-    { name: "j: a part interval", reply: json({ ...good, interval: 2.5 }) },
-    { name: "j: expires_in 0", reply: json({ ...good, expires_in: 0 }) },
-    { name: "j: expires_in as text", reply: json({ ...good, expires_in: "900" }) },
-    { name: "j: no expires_in", reply: json(noExpiry) },
-    { name: "j: no device code", reply: json(noDevice) },
-    { name: "j: an empty device code", reply: json({ ...good, device_code: "" }) },
-    { name: "j: no user code", reply: json(noUser) },
-    {
-      name: "j: not JSON",
-      reply: { status: 200, headers: {}, body: `<p>${secrets.userCode}</p>` },
-    },
-    {
-      name: "j: a redirect",
-      reply: { status: 302, headers: { location: "https://x.test" }, body: "" },
-    },
-  ];
-};
-
-/** (g) Token answers whose access token reads but another field does not, and the other half-built answers. */
-const badTokens = (
-  secrets: ReturnType<typeof secretsOf>,
-): ReadonlyArray<{ readonly name: string; readonly reply: GitHub.Reply }> => {
-  const full = {
-    access_token: secrets.accessToken,
-    expires_in: 28_800,
-    refresh_token: secrets.refreshToken,
-    refresh_token_expires_in: 15_897_600,
-    token_type: "bearer",
-    scope: "",
-  };
-  const { refresh_token: _refresh, ...noRefresh } = full;
-  const { expires_in: _expires, ...noExpiry } = full;
-  const { refresh_token_expires_in: _refreshExpiry, ...noRefreshExpiry } = full;
-
-  return [
-    { name: "g: expires_in without a refresh token", reply: json(noRefresh) },
-    { name: "g: a refresh token without expires_in", reply: json(noExpiry) },
-    { name: "g: no refresh token expiry", reply: json(noRefreshExpiry) },
-    { name: "g: expires_in as text", reply: json({ ...full, expires_in: "28800" }) },
-    { name: "g: a negative expires_in", reply: json({ ...full, expires_in: -1 }) },
-    { name: "g: a refresh token as a number", reply: json({ ...full, refresh_token: 7 }) },
-    {
-      name: "g: an empty access token",
-      reply: json({ access_token: "", token_type: "bearer", scope: secrets.refreshToken }),
-    },
-    {
-      name: "g: no access token",
-      reply: json({ token_type: "bearer", scope: secrets.accessToken }),
-    },
-  ];
-};
-
 /** Runs the flow with a code answer and one poll answer, every later poll pending. */
 const runOne = (
   given: { readonly clientId: string; readonly scope?: string },
@@ -433,7 +392,8 @@ const failureTexts = (run: Run): ReadonlyArray<string> => {
     : [];
 };
 
-// D7. Plant: accept interval 0; skip the https check on the address; keep the SchemaError as the cause.
+// D7. Plant: accept interval 0; skip the https check on the address; keep the SchemaError as the cause; drop the check that
+// the status is 2xx or 4xx (a 302 carrying a good code answer gives the code).
 describe("D7, a code answer that does not read", () => {
   it.effect.prop(
     "D7 property: a code answer that is not JSON, a redirect, or JSON with an address that is not https, an interval or expiry that is not a whole number above 0, or no device or user code, fails as GitHubError with an Undecodable answer named by the code request, before anything is given or any poll goes, and holds no part of the answer",
@@ -464,7 +424,8 @@ describe("D7, a code answer that does not read", () => {
 });
 
 // D8. Plant: keep the SchemaError as the cause (its issue reaches the answer, and so the token); build Expiring with no refresh token (the half answer gives a
-// token); measure expiry from the code request (the time is off by the polls' waits).
+// token); measure expiry from the code request (the time is off by the polls' waits); drop the check that the status is 2xx or
+// 4xx (a 302 carrying a good token answer logs in).
 describe("D8, the token answer", () => {
   it.effect.prop(
     "D8 property: a complete token answer gives Lasting or Expiring as GitHub sent it, the expiries the Clock at the answer plus each expires_in; a half-built or ill-typed one fails as an Undecodable answer named by the token request whose message, printed cause and every text it reaches hold no part of any token",
@@ -530,7 +491,10 @@ const statusText = (span: Tracer.NativeSpan): string =>
     ? Cause.pretty(span.status.exit.cause)
     : "";
 
-// D9. Plant: annotate the flow's span with the user code; let LoggedIn hold the token as a plain string; log the device code.
+// D9. The markers are the token, the refresh token, the device code, the user code and the verification host GitHub names.
+// web-url's host is left out on purpose: it is a setting, not a secret, as api-url is. The live Layer's half is in
+// GitHubLive.deviceFlow.test.ts. Plant: annotate the flow's span with the user code; let LoggedIn hold the token as a plain
+// string; log the device code.
 describe("D9, nothing secret shows", () => {
   it.effect.prop(
     "D9 property: across every end, every bad code answer and every bad token answer, no token, refresh token, device code, user code or verification host shows in any span's name, attributes, events or status, in any log line, in the failure as JSON or printed, or in LoggedIn as JSON or as a text",

@@ -310,6 +310,8 @@ export interface Run {
   /** The Clock's time when the run began, in milliseconds: `TestClock` keeps its time from one run to the next. */
   readonly start: number;
   readonly exit: Exit.Exit<void, Failure>;
+  /** When the flow ended, in milliseconds from the run's start: none when it was still running an hour in. */
+  readonly end: number | undefined;
   readonly sent: ReadonlyArray<Sent>;
   readonly items: ReadonlyArray<{
     readonly item: Login.ShowCode | Login.LoggedIn;
@@ -363,22 +365,33 @@ export const runUnder = (
       Effect.sync(() => {
         items.push({ item, sentBefore: sent.length });
       }),
-    ).pipe(Effect.provide(layer), Effect.exit, Effect.forkChild);
+    ).pipe(
+      Effect.provide(layer),
+      Effect.exit,
+      Effect.flatMap((exit) =>
+        Effect.map(Clock.currentTimeMillis, (end) => ({ exit, end: end - start })),
+      ),
+      Effect.forkChild,
+    );
 
     // Longer than any code lives (900 seconds), so every script reaches its end.
     yield* TestClock.adjust(Duration.hours(1));
 
     // A flow still running then never ends on its own: stop it, and say so in place of its exit.
-    const exit =
+    const { exit, end } =
       fiber.pollUnsafe() === undefined
         ? yield* Fiber.interrupt(fiber).pipe(
-            Effect.as(Exit.die("the flow was still running an hour after it began")),
+            Effect.as({
+              exit: Exit.die("the flow was still running an hour after it began"),
+              end: undefined,
+            }),
           )
         : yield* Fiber.join(fiber);
 
     return {
       start,
       exit,
+      end,
       sent: sent.map((each) => ({ ...each, at: each.at - start })),
       items,
       rest: rest.count,
@@ -403,6 +416,176 @@ export const runScript = (
   );
 
   return runUnder(Login.deviceFlow(given), layer, sent, rest);
+};
+
+/** (j) Code answers that read as JSON but fail a later check, and a good answer under a status the flow does not read,
+ * each made from a draw's secrets. */
+export const badCodes = (
+  secrets: Secrets,
+): ReadonlyArray<{ readonly name: string; readonly reply: GitHub.Reply }> => {
+  const good = {
+    device_code: secrets.deviceCode,
+    user_code: secrets.userCode,
+    verification_uri: `https://${secrets.verificationHost}/login/device`,
+    expires_in: 900,
+    interval: 5,
+  };
+  const { device_code: _device, ...noDevice } = good;
+  const { user_code: _user, ...noUser } = good;
+  const { verification_uri: _address, ...noAddress } = good;
+  const { expires_in: _expires, ...noExpiry } = good;
+
+  return [
+    {
+      name: "j: an http address",
+      reply: json({ ...good, verification_uri: `http://${secrets.verificationHost}/login/device` }),
+    },
+    {
+      name: "j: a javascript: address",
+      reply: json({ ...good, verification_uri: `javascript:alert('${secrets.userCode}')` }),
+    },
+    {
+      name: "j: an address that is no URL",
+      reply: json({ ...good, verification_uri: `${secrets.verificationHost} login` }),
+    },
+    { name: "j: no address", reply: json(noAddress) },
+    { name: "j: interval 0", reply: json({ ...good, interval: 0 }) },
+    { name: "j: a negative interval", reply: json({ ...good, interval: -5 }) },
+    { name: "j: a part interval", reply: json({ ...good, interval: 2.5 }) },
+    { name: "j: expires_in 0", reply: json({ ...good, expires_in: 0 }) },
+    { name: "j: expires_in as text", reply: json({ ...good, expires_in: "900" }) },
+    { name: "j: no expires_in", reply: json(noExpiry) },
+    { name: "j: no device code", reply: json(noDevice) },
+    { name: "j: an empty device code", reply: json({ ...good, device_code: "" }) },
+    { name: "j: no user code", reply: json(noUser) },
+    {
+      name: "j: not JSON",
+      reply: { status: 200, headers: {}, body: `<p>${secrets.userCode}</p>` },
+    },
+    {
+      name: "j: a redirect",
+      reply: { status: 302, headers: { location: "https://x.test" }, body: "" },
+    },
+    // A status the flow does not read, carrying an answer it would: only the status check refuses it.
+    { name: "j: a 302 carrying a good code answer", reply: json(good, 302) },
+    { name: "j: a 304 carrying a good code answer", reply: json(good, 304) },
+    { name: "j: a 1xx-range status carrying a good code answer", reply: json(good, 101) },
+  ];
+};
+
+/** (g) Token answers whose access token reads but another field does not, the other half-built answers, and a good answer
+ * under a status the flow does not read. */
+export const badTokens = (
+  secrets: Secrets,
+): ReadonlyArray<{ readonly name: string; readonly reply: GitHub.Reply }> => {
+  const full = {
+    access_token: secrets.accessToken,
+    expires_in: 28_800,
+    refresh_token: secrets.refreshToken,
+    refresh_token_expires_in: 15_897_600,
+    token_type: "bearer",
+    scope: "",
+  };
+  const { refresh_token: _refresh, ...noRefresh } = full;
+  const { expires_in: _expires, ...noExpiry } = full;
+  const { refresh_token_expires_in: _refreshExpiry, ...noRefreshExpiry } = full;
+
+  return [
+    { name: "g: expires_in without a refresh token", reply: json(noRefresh) },
+    { name: "g: a refresh token without expires_in", reply: json(noExpiry) },
+    { name: "g: no refresh token expiry", reply: json(noRefreshExpiry) },
+    { name: "g: expires_in as text", reply: json({ ...full, expires_in: "28800" }) },
+    { name: "g: a negative expires_in", reply: json({ ...full, expires_in: -1 }) },
+    { name: "g: a refresh token as a number", reply: json({ ...full, refresh_token: 7 }) },
+    {
+      name: "g: an empty access token",
+      reply: json({ access_token: "", token_type: "bearer", scope: secrets.refreshToken }),
+    },
+    {
+      name: "g: no access token",
+      reply: json({ token_type: "bearer", scope: secrets.accessToken }),
+    },
+    // A status the flow does not read, carrying a token it would: only the status check refuses it.
+    { name: "g: a 302 carrying a good token answer", reply: json(full, 302) },
+    { name: "g: a 1xx-range status carrying a good token answer", reply: json(full, 101) },
+  ];
+};
+
+// ---- (l): a rate limit near the code's expiry
+
+/** (l) A draw for a 429 near the code's expiry: some pendings at a whole-second interval, then a 429 with no headers. */
+export const nearExpiry = Arbitrary.all({
+  marker: word,
+  host,
+  options,
+  pendings: between(0, 3),
+  interval: between(1, 10),
+  // How far past the limited poll the code runs out: 61 seconds at most, so the 429's wait ends at or past it.
+  straddle: between(1, 61),
+  // How far past the limited poll the code runs out: past the 429's wait.
+  inside: between(62, 300),
+});
+
+/** How long a 429 with no headers is waited out, in seconds: GitHub's one minute, plus the one second margin. */
+export const LIMIT_WAIT = 61;
+
+/** A 429 with no rate limit headers, as the reviewer's case sent it. */
+const LIMITED: GitHub.Reply = json({ message: "API rate limit exceeded." }, 429);
+
+/** One case of (l): its code times, the answer to request k, and what the flow must do. */
+export interface ExpiryCase {
+  readonly name: string;
+  readonly times: { readonly expiresIn: number; readonly interval: number };
+  readonly answer: (index: number) => GitHub.Reply;
+  /** How many requests go, the code request counted, rate-limit resends included. */
+  readonly requests: number;
+  readonly ends: "Expired" | "LoggedIn";
+  /** When the flow ends, in milliseconds from its start. */
+  readonly endsAt: number;
+}
+
+/**
+ * The two cases of a draw of (l). In the first, the 429's wait ends at or past the code's expiry (on it, when `straddle` is 61):
+ * no request goes again, and the flow ends Expired at the expiry. In the second, the wait ends inside it: the request goes again
+ * once the wait is over and gets a token.
+ */
+export const expiryCases = (
+  drawn: typeof nearExpiry extends Arbitrary.Arbitrary<infer A> ? A : never,
+): ReadonlyArray<ExpiryCase> => {
+  const secrets = secretsOf(drawn.marker, drawn.host);
+  // When the poll that meets the 429 goes, in seconds from the start.
+  const limited = (drawn.pendings + 1) * drawn.interval;
+  const script =
+    (expiresIn: number, after: GitHub.Reply) =>
+    (index: number): GitHub.Reply =>
+      index === 0
+        ? codeAnswer(secrets, { expiresIn, interval: drawn.interval })
+        : index <= drawn.pendings
+          ? pollReply(secrets, { kind: "pending" })
+          : index === drawn.pendings + 1
+            ? LIMITED
+            : after;
+  const straddling = limited + drawn.straddle;
+  const inside = limited + drawn.inside;
+
+  return [
+    {
+      name: "l: the 429's wait ends at or past the expiry",
+      times: { expiresIn: straddling, interval: drawn.interval },
+      answer: script(straddling, LIMITED),
+      requests: drawn.pendings + 2,
+      ends: "Expired",
+      endsAt: straddling * 1000,
+    },
+    {
+      name: "l: the 429's wait ends inside the expiry",
+      times: { expiresIn: inside, interval: drawn.interval },
+      answer: script(inside, pollReply(secrets, { kind: "lasting" })),
+      requests: drawn.pendings + 3,
+      ends: "LoggedIn",
+      endsAt: (limited + LIMIT_WAIT) * 1000,
+    },
+  ];
 };
 
 // ---- reading a run

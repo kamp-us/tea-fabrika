@@ -5,6 +5,7 @@ import { describe, expect, it } from "@effect/vitest";
 import {
   Arbitrary,
   Cause,
+  Clock,
   Duration,
   Effect,
   Exit,
@@ -14,20 +15,40 @@ import {
   Redacted,
   Schema,
   Stream,
+  Tracer,
 } from "effect";
 import { HttpClient, HttpClientError, HttpClientResponse } from "effect/http";
 import { TestClock } from "effect/testing";
 
 import {
+  badCodes,
+  badTokens,
   CODE_ROUTE,
+  codeAnswer,
+  endsOf,
+  expiryCases,
   type Failure,
+  nearExpiry,
   options,
+  pollReply,
+  scripts,
   secretsOf,
+  secretTexts,
+  timesOf,
   TOKEN_ROUTE,
 } from "./DeviceFlow.test-support.ts";
-import { between, SEED, word } from "./GitHub.test-support.ts";
+import {
+  between,
+  json,
+  reachable,
+  recordedRun,
+  SEED,
+  spanText,
+  tokenForms,
+  word,
+} from "./GitHub.test-support.ts";
 import * as GitHub from "./GitHub.ts";
-import { goodAddresses, host, liveSettings, pick } from "./GitHubLive.test-support.ts";
+import { goodAddresses, host, liveSettings, pick, showsAny } from "./GitHubLive.test-support.ts";
 import * as GitHubLive from "./GitHubLive.ts";
 import * as Login from "./Login.ts";
 import * as Settings from "./Settings.ts";
@@ -40,20 +61,26 @@ interface Seen {
   readonly body: string;
 }
 
-/** What the stand-in answers: a reply, or no answer at all (the connection failed). */
+/** What the stand-in answers: a reply with a body to send as JSON or as it is, or no answer at all (the connection failed). */
 type Answer =
   | {
       readonly status: number;
       readonly headers?: Readonly<Record<string, string>>;
       readonly body: unknown;
     }
+  | {
+      readonly status: number;
+      readonly headers?: Readonly<Record<string, string>>;
+      readonly text: string;
+    }
   | "no answer";
 
 const JSON_TYPE = { "content-type": "application/json; charset=utf-8" } as const;
 
-/** A stand-in HTTP client that answers request k with `answer(k, seen)` and keeps each request. */
+/** A stand-in HTTP client that answers request k with `answer(k, seen)` and keeps each request, with the Clock's time then. */
 const standIn = (answer: (index: number, seen: Seen) => Answer) => {
   const seen: Array<Seen> = [];
+  const times: Array<number> = [];
   const layer = Layer.succeed(
     HttpClient.HttpClient,
     HttpClient.make((request, url) =>
@@ -67,6 +94,7 @@ const standIn = (answer: (index: number, seen: Seen) => Answer) => {
         const one: Seen = { method: request.method, url: url.href, headers: request.headers, body };
 
         seen.push(one);
+        times.push(yield* Clock.currentTimeMillis);
 
         const given = answer(seen.length - 1, one);
 
@@ -81,16 +109,23 @@ const standIn = (answer: (index: number, seen: Seen) => Answer) => {
 
         return HttpClientResponse.fromWeb(
           request,
-          new Response(given.body === undefined ? null : JSON.stringify(given.body), {
-            status: given.status,
-            headers: { ...JSON_TYPE, ...given.headers },
-          }),
+          new Response(
+            "text" in given
+              ? given.text
+              : given.body === undefined
+                ? null
+                : JSON.stringify(given.body),
+            {
+              status: given.status,
+              headers: { ...JSON_TYPE, ...given.headers },
+            },
+          ),
         );
       }),
     ),
   );
 
-  return { layer, seen: () => [...seen] };
+  return { layer, seen: () => [...seen], times: () => [...times] };
 };
 
 /** The live settings with `github.web-url` set to `web` and `github.api-url` to `api`. */
@@ -331,6 +366,232 @@ describe("L3, a rate limit on a poll", () => {
           _tag: "RateLimited",
           operation: TOKEN_ROUTE,
         });
+      }),
+    { arbitrary: { seed: SEED, runs: 20 } },
+  );
+});
+
+/** A reply in GitHub's own form, as the stand-in sends it: its status, headers and body text. */
+const asAnswer = (reply: GitHub.Reply): Answer => ({
+  status: reply.status,
+  headers: reply.headers,
+  text: reply.body,
+});
+
+/** Whether a reply can go through the stand-in: `Response` takes no status under 200, and no body with 204, 205 or 304. */
+const sendable = (reply: GitHub.Reply): boolean =>
+  reply.status >= 200 && ![204, 205, 304].includes(reply.status);
+
+/** Runs the flow over the live Layer and reads the Clock when it ends: its exit, and that time from `start`. */
+const timedFlow = (given: { readonly clientId: string; readonly scope?: string }, start: number) =>
+  Effect.exit(flowItems(given)).pipe(
+    Effect.flatMap((flow) =>
+      Effect.map(Clock.currentTimeMillis, (end) => ({ flow, end: end - start })),
+    ),
+  );
+
+// D5 through the live Layer. Plant: let a rate-limit wait run past the deadline (a resend at or past the expiry is seen, and
+// the run fails RateLimited, not Expired).
+describe("D5, the code runs out, through the live Layer", () => {
+  it.effect.prop(
+    "D5 property, live: a 429 whose wait ends at or past the code's expiry sends no request at or after it and the stream fails with DeviceFlowEnded Expired at the expiry; a 429 whose wait ends inside it is sent again once the wait is over, and the token comes",
+    { drawn: nearExpiry },
+    ({ drawn }) =>
+      Effect.gen(function* () {
+        for (const each of expiryCases(drawn)) {
+          const client = standIn((index) => asAnswer(each.answer(index)));
+          const start = yield* Clock.currentTimeMillis;
+          const exit = yield* live(
+            timedFlow(drawn.options, start),
+            new GitHub.Login.Injected(),
+            settingsFor(`https://${drawn.host}`, "https://api.github.com", "15 minutes"),
+            client.layer,
+          );
+          const sentAt = client.times().map((at) => at - start);
+          const ran = Exit.isSuccess(exit) ? exit.value : undefined;
+
+          expect(sentAt.length, `${each.name}: requests`).toBe(each.requests);
+          expect(
+            sentAt.filter((at) => at >= each.times.expiresIn * 1000),
+            `${each.name}: nothing at or past the expiry`,
+          ).toEqual([]);
+          expect(ran?.end, `${each.name}: when it ends`).toBe(each.endsAt);
+          if (each.ends === "Expired") {
+            expect(ran === undefined ? undefined : failureOf(ran.flow), each.name).toMatchObject({
+              _tag: "DeviceFlowEnded",
+              reason: "Expired",
+            });
+          } else {
+            expect(
+              ran !== undefined && Exit.isSuccess(ran.flow)
+                ? ran.flow.value.map((item) => item._tag)
+                : undefined,
+              each.name,
+            ).toEqual(["ShowCode", "LoggedIn"]);
+          }
+        }
+      }),
+    { arbitrary: { seed: SEED, runs: 20 } },
+  );
+});
+
+/** The code answer the token-answer cases start from: GitHub's own, with a one second interval. */
+const goodCode = (secrets: ReturnType<typeof secretsOf>): GitHub.Reply =>
+  json(codeBody(secrets), 200);
+
+/**
+ * (j) and (g) through the live Layer: each bad code answer, and each bad token answer after a good code, that the stand-in can
+ * send. Every other poll is pending.
+ */
+const badAnswers = (secrets: ReturnType<typeof secretsOf>) => [
+  ...badCodes(secrets)
+    .filter(({ reply }) => sendable(reply))
+    .map(({ name, reply }) => ({
+      name,
+      at: 0,
+      operation: CODE_ROUTE,
+      code: reply,
+      poll: undefined,
+    })),
+  ...badTokens(secrets)
+    .filter(({ reply }) => sendable(reply))
+    .map(({ name, reply }) => ({
+      name,
+      at: 1,
+      operation: TOKEN_ROUTE,
+      code: goodCode(secrets),
+      poll: reply,
+    })),
+];
+
+/** The stand-in's answers for one bad answer: the code answer, then the bad poll answer, then pending. */
+const badScript =
+  (
+    secrets: ReturnType<typeof secretsOf>,
+    bad: { readonly code: GitHub.Reply; readonly poll?: GitHub.Reply | undefined },
+  ) =>
+  (index: number): Answer =>
+    asAnswer(
+      index === 0
+        ? bad.code
+        : index === 1 && bad.poll !== undefined
+          ? bad.poll
+          : pollReply(secrets, { kind: "pending" }),
+    );
+
+// D7 and D8 through the live Layer. Plant: drop the check that the status is 2xx or 4xx (a 302 carrying a good answer reads
+// as one).
+describe("D7 and D8, a bad answer through the live Layer", () => {
+  it.effect.prop(
+    "D7 and D8 property, live: each bad code answer, and each bad token answer, a 3xx carrying a good answer among them, fails as an Undecodable answer named by its request, and no request goes after it",
+    { drawn: scripts },
+    ({ drawn }) =>
+      Effect.gen(function* () {
+        const secrets = secretsOf(drawn.marker, drawn.host);
+
+        for (const bad of badAnswers(secrets)) {
+          const client = standIn(badScript(secrets, bad));
+          const exit = yield* live(
+            flowItems(drawn.options),
+            new GitHub.Login.Injected(),
+            settingsFor(`https://${drawn.host}`, "https://api.github.com"),
+            client.layer,
+          );
+
+          expect(failureOf(exit), bad.name).toMatchObject({
+            _tag: "GitHubError",
+            operation: bad.operation,
+            reason: { _tag: "Undecodable", side: "answer" },
+          });
+          expect(client.seen().length, `${bad.name}: no request after it`).toBe(bad.at + 1);
+        }
+      }),
+    { arbitrary: { seed: SEED, runs: 20 } },
+  );
+});
+
+/** The text a span's status holds: its exit's printed cause when it failed. */
+const statusText = (span: Tracer.NativeSpan): string =>
+  span.status._tag === "Ended" && Exit.isFailure(span.status.exit)
+    ? Cause.pretty(span.status.exit.cause)
+    : "";
+
+/** The texts a run shows: its failure as JSON, printed, and every text it reaches; each LoggedIn as JSON and as a text. */
+const shownBy = (exit: Exit.Exit<ReadonlyArray<Login.ShowCode | Login.LoggedIn>, Failure>) => {
+  if (Exit.isSuccess(exit)) {
+    return exit.value
+      .filter((item) => item._tag === "LoggedIn")
+      .flatMap((item) => [JSON.stringify(item), String(item)]);
+  }
+
+  const failed = failureOf(exit);
+
+  return [
+    Cause.pretty(exit.cause),
+    JSON.stringify(failed ?? null),
+    ...(typeof failed === "object" && failed !== null ? reachable(failed) : []),
+  ];
+};
+
+// D9 through the live Layer. The markers are the token, the refresh token, the device code, the user code and the verification
+// host GitHub names. web-url's host is left out on purpose: it is a setting, not a secret, as api-url is, and a failed request
+// names it the way `send` names api-url's. Plant: log the device request's body (the device code shows); keep the transport's
+// cause, request and all, in Unavailable (the device code shows).
+describe("D9, nothing secret shows, through the live Layer", () => {
+  it.effect.prop(
+    "D9 property, live: across every end, every bad code or token answer and a connection failure on each request, no token, refresh token, device code, user code or verification host shows in any span's name, attributes, events or status, in any log line, in the failure as JSON, printed or in any text it reaches, or in LoggedIn as JSON or as a text",
+    { drawn: scripts },
+    ({ drawn }) =>
+      Effect.gen(function* () {
+        const secrets = secretsOf(drawn.marker, drawn.host);
+        const times = timesOf(drawn);
+        const forms = secretTexts(secrets).flatMap(tokenForms);
+        const code = codeAnswer(secrets, times);
+        const cases: ReadonlyArray<{
+          readonly name: string;
+          readonly answer: (index: number) => Answer;
+        }> = [
+          ...endsOf(drawn).map(({ name, end }) => ({
+            name,
+            answer: (index: number) =>
+              asAnswer(index === 0 ? code : pollReply(secrets, drawn.steps[index - 1] ?? end)),
+          })),
+          ...badAnswers(secrets).map((bad) => ({
+            name: bad.name,
+            answer: badScript(secrets, bad),
+          })),
+          { name: "no answer to the code request", answer: () => "no answer" as const },
+          {
+            name: "no answer to a poll",
+            answer: (index: number) => (index === 0 ? asAnswer(code) : ("no answer" as const)),
+          },
+        ];
+
+        for (const { name, answer } of cases) {
+          const client = standIn(answer);
+          const recorded = yield* recordedRun(
+            live(
+              flowItems(drawn.options),
+              new GitHub.Login.Injected(),
+              settingsFor("https://github.com", "https://api.github.com"),
+              client.layer,
+            ),
+          );
+          const exit = Exit.isSuccess(recorded.exit) ? recorded.exit.value : undefined;
+
+          expect(exit, `${name}: the run ended`).toBeDefined();
+          expect(
+            showsAny(
+              [
+                ...recorded.spans.flatMap((span) => [spanText(span), statusText(span)]),
+                ...recorded.logs,
+                ...(exit === undefined ? [] : shownBy(exit)),
+              ],
+              forms,
+            ),
+            name,
+          ).toEqual([]);
+        }
       }),
     { arbitrary: { seed: SEED, runs: 20 } },
   );
