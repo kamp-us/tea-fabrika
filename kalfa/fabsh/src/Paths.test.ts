@@ -1456,9 +1456,11 @@ const answerScript = (
   const events = [...answers, ...clocks, ...retries];
   const source = `from . use child, editor, sink
 inputs start left.start
-       finish ${shared ? "left" : "right"}.finish
+       finish ${shared ? "left" : "right"}.finish${shared ? "" : "\n       closeleft left.finish\n       openright right.start"}
        tick clock.start
+       closeclock clock.finish
        tock timer.start
+       closetimer timer.finish
        retry first.edit
        repeat second.edit
 ${endings.length ? "outputs finished {}" : ""}
@@ -1719,3 +1721,28 @@ it.prop(
   },
   checks,
 );
+it("scenario: F6 a native exit and a saved answer compete for the same child", () => {
+  const child = finalChild();
+  const archive = Program.make("archive", {
+    ...blank,
+    inputs: { record: Schema.Struct({ reason: Process.ExitReason }).annotate({ actions: [] }) },
+  });
+  for (const shared of either) {
+    const checked = success(
+      inspect(
+        `from . use child, archive, sink
+child as left
+${shared ? "" : "child as right"}
+archive as history
+sink as worker
+@left: sent -> @worker.edit { notes: commit } max 2 then -> ordinary
+@left: closed -> ordinary
+${shared ? "" : "@right: sent -> ordinary\n@right: closed -> ordinary"}
+@${shared ? "left" : "right"}: ended -> @history.record max 2 then -> ordinary`,
+        [child, selection(archive), selection(sink)],
+        "parent",
+      ),
+    );
+    expect(checked.worstCase).toEqual(known(shared ? 1 : 2));
+  }
+});
