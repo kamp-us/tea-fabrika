@@ -2305,3 +2305,168 @@ sink as worker
   );
   expect(result.worstCase).toEqual({ _tag: "unknown" });
 });
+
+it("scenario: F6 sibling refills can only be spent while their producers live", () => {
+  const child = success(
+    inspect(
+      `from . use editor
+inputs start first.edit
+       finish second.edit
+outputs closed { commit }
+editor as first
+editor as second
+@first: edited -> progress
+@second: edited -> closed!`,
+      [selection(editor)],
+      "child",
+    ),
+  );
+  const choice = { ...selection(child.declaration), paths: child.paths };
+  const disagreements: unknown[] = [];
+  let unknown = 0;
+  let cases = 0;
+  for (const cap of [1, 2])
+    for (const leftEvent of ["progress", "closed"])
+      for (const rightEvent of ["progress", "closed"])
+        for (const leftClock of [undefined, "left", "right"])
+          for (const rightClock of [undefined, "right", "left"])
+            for (const endings of [[], ["left"], ["right"], ["left", "right"]])
+              for (const reverse of either) {
+                const pair = [
+                  sendLine(`left: ${leftEvent}`, cap, leftClock && `${leftClock}: closed`),
+                  sendLine(`right: ${rightEvent}`, cap, rightClock && `${rightClock}: closed`),
+                ];
+                const lines = reverse ? pair.toReversed() : pair;
+                const source = `from . use child, sink
+inputs leftstart left.start
+       leftfinish left.finish
+       rightstart right.start
+       rightfinish right.finish
+${endings.length ? "outputs done {}" : ""}
+child as left
+child as right
+sink as worker
+${sendsToWorker(lines, (event) => event)}
+@left: progress -> ordinary
+@left: closed -> ${endings.includes("left") ? "done!" : "ordinary"}
+@right: progress -> ordinary
+@right: closed -> ${endings.includes("right") ? "done!" : "ordinary"}`;
+                const checked = success(inspect(source, [choice, selection(sink)], "parent"));
+                const turns = ["left", "right"].flatMap((producer) => [
+                  { event: `${producer}: progress`, producer, ends: [] },
+                  {
+                    event: `${producer}: closed`,
+                    producer,
+                    ends: [producer, ...(endings.includes(producer) ? ["parent"] : [])],
+                  },
+                ]);
+                const sends = lines.map((line) => ({ ...line, owner: "parent" }));
+                const independent = leftClock !== "right" || rightClock !== "left";
+                const bothFinal = leftEvent === "closed" && rightEvent === "closed";
+                for (const a of [0, cap])
+                  for (const b of [0, cap]) {
+                    const saved = reverse ? [b, a] : [a, b];
+                    const trace = roundsInTrace(turns, sends, saved);
+                    const actual = success(
+                      checkPaths(checked.paths, { counts: savedCounts(saved) }),
+                    ).worstCase;
+                    if (a && b) expect(checked.worstCase).toEqual(actual);
+                    if (actual._tag === "unknown") unknown++;
+                    const control =
+                      independent ||
+                      bothFinal ||
+                      endings.length > 0 ||
+                      (leftEvent === "closed" && a > 0) ||
+                      (rightEvent === "closed" && b > 0);
+                    if (actual._tag === "known" ? actual.rounds !== trace : control)
+                      disagreements.push({
+                        cap,
+                        leftEvent,
+                        rightEvent,
+                        leftClock,
+                        rightClock,
+                        endings,
+                        reverse,
+                        saved,
+                        actual,
+                        trace,
+                      });
+                    cases++;
+                  }
+              }
+  expect(cases).toBe(2304);
+  expect(disagreements.length, JSON.stringify({ first: disagreements[0], unknown })).toBe(0);
+});
+
+it("scenario: F6 an ending may be required only to refill a different listener", () => {
+  const native = Program.make("reply", { ...blank, events: finalChild().declaration.events });
+  const roles = ["first", "second", "clock"];
+  const listener = (send: SendLine, ending: string | undefined, reverse: boolean) => {
+    const lines = [sendsToWorker([send], (event) => event)];
+    if (ending) lines.push(`@${ending}: sent -> done!`);
+    return success(
+      inspectScript({
+        ...file(
+          `from . use sink
+${roles.map((role) => "use @" + role).join("\n")}
+${ending ? "outputs done {}" : ""}
+sink as worker
+${(reverse ? lines.toReversed() : lines).join("\n")}`,
+          [selection(sink)],
+        ),
+        actors: new Map(roles.map((role) => [role, selection(native)])),
+      }),
+    ).paths;
+  };
+  const disagreements: unknown[] = [];
+  let cases = 0;
+  for (const shared of either)
+    for (const firstEnds of either)
+      for (const secondEnds of either)
+        for (const reverse of either) {
+          const send = { ...sendLine("first: sent", 1, "clock: sent"), owner: "parent" };
+          const peer = sendLine("second: sent", 1);
+          const paths = listener(send, firstEnds ? "second" : undefined, reverse);
+          const peerPaths = listener(peer, secondEnds ? "clock" : undefined, reverse);
+          const bindings = new Map(roles.map((role, i) => [role, actor(i + 1)]));
+          const other = shared ? bindings : new Map(roles.map((role, i) => [role, actor(i + 4)]));
+          const peerRole = (role: string) => (shared ? role : `peer-${role}`);
+          const names = shared ? roles : [...roles, ...roles.map(peerRole)];
+          const turns = names.flatMap((producer) =>
+            ["sent", "closed"].map((event) => ({
+              event: `${producer}: ${event}`,
+              producer,
+              ends: [
+                producer,
+                ...(event === "sent" && firstEnds && producer === "second" ? ["parent"] : []),
+                ...(event === "sent" && secondEnds && producer === peerRole("clock")
+                  ? ["peer"]
+                  : []),
+              ],
+            })),
+          );
+          for (const a of [0, 1])
+            for (const b of [0, 1]) {
+              const trace = roundsInTrace(
+                turns,
+                [send, { ...peer, source: `${peerRole("second")}: sent`, owner: "peer" }],
+                [a, b],
+              );
+              const counts = [{ path: [], line: reverse && firstEnds ? 1 : 0, remaining: a }];
+              const peerCounts = [{ path: [], line: reverse && secondEnds ? 1 : 0, remaining: b }];
+              const actual = success(
+                checkPaths(paths, {
+                  bindings,
+                  counts,
+                  existing: [{ paths: peerPaths, bindings: other, counts: peerCounts }],
+                }),
+              ).worstCase;
+              const conflict = shared && firstEnds && secondEnds && !a && !!b;
+              if (actual._tag === "known" ? actual.rounds !== trace : !conflict)
+                disagreements.push({ shared, firstEnds, secondEnds, reverse, a, b, trace, actual });
+              cases++;
+            }
+        }
+  expect(cases).toBe(64);
+  expect(disagreements.length, JSON.stringify(disagreements[0])).toBe(0);
+});
