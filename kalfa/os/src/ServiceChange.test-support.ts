@@ -24,6 +24,7 @@ export const service = Effect.fnUntraced(function* (
     | "filter"
     | "transform"
     | "noRestart" = "service",
+  sharedRestarts?: number,
 ) {
   const base = yield* lab(n, 1);
   const room = mode === "system" ? "bin" : "etc";
@@ -55,6 +56,7 @@ export const service = Effect.fnUntraced(function* (
     crash: false,
     timer: false,
   };
+  const shared = sharedRestarts === undefined ? undefined : Schedule.recurs(sharedRestarts);
   const positive = Schema.Int.check(Schema.makeFilter((value) => value > 0));
   const install = Effect.fnUntraced(function* (kind: string, index: number) {
     const digest = version(n + index);
@@ -197,7 +199,7 @@ export const service = Effect.fnUntraced(function* (
           : []),
       ],
       packs: [],
-      restart: Schedule.recurs(mode === "noRestart" && kind === "b" ? 0 : 1),
+      restart: shared ?? Schedule.recurs(mode === "noRestart" && kind === "b" ? 0 : 1),
       direct: [
         {
           room,
