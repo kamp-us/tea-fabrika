@@ -1,7 +1,7 @@
 /** A single project or personal computer, for the lifetime of the caller's scope. */
 import { Sender } from "@kalfa/identity";
 import { Door, StartRefused, Target } from "@kalfa/kernel";
-import { defaults, EntryId, RemoteLedger } from "@kalfa/ledger";
+import { defaults, EntryId, Ledger, RemoteLedger } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
 import { type Journal, Process, type Program, type Supervisor } from "@kalfa/program";
 import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
@@ -11,7 +11,9 @@ import { SecureRandom } from "effect/crypto";
 import { acquire, Computer, owner } from "./Computer.ts";
 import { controls } from "./Control.ts";
 import type { ControlAuthority } from "./ControlAdmission.ts";
+import { projectHost } from "./Gateway.ts";
 import { failed, OpenFailed } from "./OpenFailed.ts";
+import { projectService } from "./ProjectTLS.ts";
 import { shared } from "./RoomFlow.ts";
 import { declaration as roomHost, implementation as commands } from "./RunnerBuild.ts";
 import { scriptStart } from "./Script.ts";
@@ -19,6 +21,8 @@ import { ScriptHost } from "./Send.ts";
 import { stamped, rules } from "./Writers.ts";
 
 export { Computer, OpenFailed };
+export { prepare } from "./Personal.ts";
+export { connectProject, confirmTrust } from "./ProjectConnection.ts";
 
 type Programs = readonly Program.Any[];
 type Required<P extends Programs> = Exclude<
@@ -44,6 +48,7 @@ export interface Runner<P extends Programs> extends Omit<
 > {
   readonly availability: ReturnType<typeof roomHost>["availability"];
   readonly control: ReturnType<Effect.Success<ReturnType<typeof controls>>["forRunner"]>;
+  readonly gateway: ReturnType<typeof projectService> | undefined;
   readonly whereis: Process["Service"]["whereis"];
   readonly start: <A extends P[number]>(
     target: typeof Target.Type,
@@ -165,6 +170,12 @@ const install = Effect.fnUntraced(function* <P extends Programs>(options: Instal
     step,
     fabsh,
     availability: rooms.availability,
+    gateway: Computer.guards.project(computer)
+      ? projectService(
+          yield* projectHost(Context.get(raw, Ledger), computer, root, programs),
+          runner,
+        )
+      : undefined,
     control: bound.forRunner(runner, root),
     whereis: processes.whereis,
   };

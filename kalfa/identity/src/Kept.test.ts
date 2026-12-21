@@ -2,11 +2,22 @@
 // refused, by the constructor and by the text. K2, the stamp kept: the sender the gateway stamped round-trips, and a kept change with none writes the text it
 // wrote before. They run in memory on every pull request.
 import { expect, it } from "@effect/vitest";
-import { Effect, Result, Schema } from "effect";
+import { Effect, Result, Schema, Option } from "effect";
 
-import { contextFor, createdSigned, type Ctx, sceneTexture } from "./History.test-support.ts";
+import * as Change from "./Change.ts";
+import {
+  fixedScene,
+  signText,
+  contextFor,
+  createdSigned,
+  type Ctx,
+  sceneTexture,
+} from "./History.test-support.ts";
 import * as Kept from "./Kept.ts";
 import { between, SEED } from "./Keys.test-support.ts";
+import { Membership } from "./Membership.ts";
+import * as MemoryLog from "./MemoryLog.ts";
+import { Project } from "./Project.ts";
 import { Sender } from "./Sender.ts";
 import * as Signed from "./Signed.ts";
 
@@ -73,7 +84,7 @@ const stampsFor = (ctx: Ctx): ReadonlyArray<Sender> => {
 
   return [
     Sender.cases.window.make({ key, actsFor }),
-    Sender.cases.hands.make({ key, actsFor }),
+    Sender.cases.computer.make({ key, actsFor }),
     Sender.cases.command.make({ key, actsFor }),
     Sender.cases.agent.make({ id, name, actsFor, key }),
     Sender.cases.agent.make({ id, name, actsFor }),
@@ -139,4 +150,42 @@ it.effect.prop(
       }
     }),
   { arbitrary: { runs: 20, seed: SEED } },
+);
+
+it.effect("I2 pinned: historical hands signatures and rotation replay without a new sign-in", () =>
+  Effect.gen(function* () {
+    const ctx = contextFor(fixedScene(25));
+    const { human: actsFor, project } = ctx;
+    const key = ctx.world(2).key;
+    const next = ctx.world(3).key;
+    const grant = signText(
+      JSON.stringify({ _tag: "granted", project, key, kind: "hands" }) + "\n",
+      ctx.world(0),
+    );
+    const rotation = signText(
+      JSON.stringify({ _tag: "rotated", project, key, next }) + "\n",
+      ctx.world(3),
+    );
+    const original = Result.getOrThrow(Project.created(createdSigned(ctx)));
+    const row = (signed: Signed.Signed, stamp = false) =>
+      JSON.stringify({
+        signed: Schema.encodeSync(Signed.Signed)(signed),
+        keptAt: 0,
+        ...(stamp ? { sentBy: { _tag: "hands", key, actsFor } } : {}),
+      });
+    const read = (raw: string) => {
+      const value = Result.getOrThrow(decode(raw));
+      expect(encode(value) === raw).toBe(true);
+      return value;
+    };
+    const granted = Result.getOrThrow(original.apply(read(row(grant))));
+    const rotated = Result.getOrThrow(granted.apply(read(row(rotation, true))));
+    expect(rotated.revision).toBe(3);
+    expect(Option.isNone(granted.sender(key))).toBe(true);
+    expect(Option.isNone(rotated.sender(next))).toBe(true);
+    expect(Result.isFailure(Change.read(grant.body))).toBe(true);
+    const membership = yield* Membership.make.pipe(Effect.provide(MemoryLog.layer));
+    yield* membership.submit(createdSigned(ctx));
+    expect((yield* Effect.flip(membership.submit(grant)))._tag).toBe("ChangeRefused");
+  }),
 );

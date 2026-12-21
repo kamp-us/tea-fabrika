@@ -291,14 +291,14 @@ export const R = {
   /** h1's device that created the project, and its sheet. */
   D: 0,
   S: 1,
-  /** h1's second device, granted by D; a window, a keyed agent (granted by L1), a hands and a command key; and a window key already out by a revoke. */
+  /** h1's second device, granted by D; a window, a keyed agent (granted by L1), a computer and a command key; and a window key already out by a revoke. */
   L1: 2,
   W1: 3,
   A1: 4,
   H1: 5,
   C1: 6,
   G1: 7,
-  /** The invite that brought h2, h2's device and sheet; then h2's second device, a window, a keyed agent, hands, command, and a window already out. */
+  /** The invite that brought h2, h2's device and sheet; then h2's second device, a window, a keyed agent, computer, command, and a window already out. */
   I: 10,
   L2: 11,
   S2: 12,
@@ -336,7 +336,7 @@ const SCENE: ReadonlyArray<RMove> = [
   grant(R.D, R.L1, "human"),
   grant(R.D, R.W1, "window"),
   grant(R.L1, R.A1, "agent"),
-  grant(R.D, R.H1, "hands"),
+  grant(R.D, R.H1, "computer"),
   grant(R.D, R.C1, "command"),
   grant(R.D, R.G1, "window"),
   revoke(R.D, R.G1),
@@ -346,7 +346,7 @@ const SCENE: ReadonlyArray<RMove> = [
   grant(R.L2, R.M2, "human"),
   grant(R.L2, R.W2, "window"),
   grant(R.L2, R.A2, "agent"),
-  grant(R.M2, R.H2, "hands"),
+  grant(R.M2, R.H2, "computer"),
   grant(R.L2, R.C2, "command"),
   grant(R.L2, R.G2, "window"),
   revoke(R.L2, R.G2),

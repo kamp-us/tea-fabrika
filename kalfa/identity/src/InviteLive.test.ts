@@ -17,7 +17,7 @@ import { InviteState, type Kind, Origin, State } from "./Key.ts";
 import { SEED } from "./Keys.test-support.ts";
 import type { Project } from "./Project.ts";
 
-const CLIENT_KINDS: ReadonlyArray<Kind> = ["window", "agent", "hands", "command"];
+const CLIENT_KINDS: ReadonlyArray<Kind> = ["window", "agent", "computer", "command"];
 
 /** What does not hold in a project: one line per broken rule, none when all hold. */
 const broken = (project: Project): ReadonlyArray<string> => {
@@ -26,7 +26,11 @@ const broken = (project: Project): ReadonlyArray<string> => {
   for (const key of project.keys) {
     const isIn = State.guards.in(key.state);
 
-    if (isIn && CLIENT_KINDS.includes(key.kind) && Origin.guards.granted(key.origin)) {
+    if (
+      isIn &&
+      CLIENT_KINDS.some((kind) => kind === key.kind) &&
+      Origin.guards.granted(key.origin)
+    ) {
       const granter = project.key(key.origin.grantedBy);
 
       if (!Option.exists(granter, (each) => State.guards.in(each.state))) {

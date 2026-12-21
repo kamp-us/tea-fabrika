@@ -45,7 +45,7 @@ const Destination = Schema.Struct({
   room: Schema.optionalKey(Schema.NonEmptyString),
 });
 type Destination = typeof Destination.Type;
-const Decision = Schema.TaggedUnion({
+export const Decision = Schema.TaggedUnion({
   accepted: {
     stream: Schema.NonEmptyString,
     entry: EntryId,

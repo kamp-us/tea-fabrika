@@ -10,6 +10,7 @@
  */
 import { Schema } from "effect";
 
+import { KeyId, HumanId } from "./Ids.ts";
 import { Sender } from "./Sender.ts";
 import { Signed } from "./Signed.ts";
 
@@ -25,7 +26,9 @@ export class Kept extends Schema.Class<Kept, { readonly brand: unique symbol }>(
   /** The membership log's time when the change was decided and kept, in whole milliseconds since 1970. */
   keptAt: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   /** The sender the gateway stamped on the input that carried this change, when one was handed over. Never a sender the input claimed. */
-  sentBy: Schema.optionalKey(Sender),
+  sentBy: Schema.optionalKey(
+    Schema.Union([Sender, Schema.TaggedStruct("hands", { key: KeyId, actsFor: HumanId })]),
+  ),
 }) {}
 
 /**

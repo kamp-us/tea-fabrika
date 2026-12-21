@@ -152,6 +152,8 @@
         "kalfa-codehost",
         "kalfa-config",
         "kalfa-git",
+        "kalfa-secrets",
+        "kalfa-transport",
         "kalfa-fabsh",
         "kalfa-program",
         "kalfa-kernel",

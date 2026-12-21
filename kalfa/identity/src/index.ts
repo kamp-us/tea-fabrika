@@ -221,7 +221,7 @@ export {
 
 export {
   /**
-   * Who an input came from: a window, hands, command or agent sender, each with the human it acts for.
+   * Who an input came from: a window, computer, command or agent sender, each with the human it acts for.
    *
    * @category models
    */

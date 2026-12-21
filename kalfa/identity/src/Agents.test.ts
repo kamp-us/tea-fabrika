@@ -178,7 +178,7 @@ it.effect.prop(
 // AG3. Plant: handle `joined` and `left` right after `read`, before the kind check (the NotHuman lines land); let a `recovery` signer through as for `added`
 // (its line lands).
 it.effect.prop(
-  "AG3 the gates: a joined and a left signed by a key of kind window, agent, hands, command or recovery are NotHuman, by a key that is out KeyOut, by a key never had UnknownKey, for the other project OtherProject, and signed over other bytes BadSignature, and the project is as it was",
+  "AG3 the gates: a joined and a left signed by a key of kind window, agent, computer, command or recovery are NotHuman, by a key that is out KeyOut, by a key never had UnknownKey, for the other project OtherProject, and signed over other bytes BadSignature, and the project is as it was",
   { scene: sceneTexture, time: inviteTexture },
   ({ scene, time }) =>
     Effect.sync(() => {
