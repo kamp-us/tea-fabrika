@@ -13,3 +13,14 @@ it("P1 type: decisions require the door and only arrival carries words", () => {
     "words" extends keyof Extract<Operation, { _tag: "settle" }> ? true : false
   >().toEqualTypeOf<false>();
 });
+
+it("R1 type: project changes and pages require the door and take no member or draft", () => {
+  type Client = ReturnType<typeof projectPosts>["client"];
+  expectTypeOf<Effect.Services<ReturnType<Client["change"]>>>().toEqualTypeOf<SendDoor>();
+  expectTypeOf<Effect.Services<ReturnType<Client["page"]>>>().toEqualTypeOf<SendDoor>();
+  type Change = Extract<Operation, { _tag: "changeMembership" }>["change"];
+  expectTypeOf<keyof Change>().toEqualTypeOf<"_tag" | "read" | "expected" | "send" | "sentAt">();
+  expectTypeOf<keyof Parameters<Client["change"]>[0]>().toEqualTypeOf<
+    "_tag" | "read" | "expected" | "local" | "sentAt"
+  >();
+});
