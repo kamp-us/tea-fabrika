@@ -78,6 +78,7 @@ export {
   type Provider,
 } from "./internal/declaration.ts";
 export { Schema };
+export { Clock, DateTime, Duration } from "effect";
 export { emit } from "./internal/step.ts";
 export { Service } from "effect/Context";
 export { type Effect, gen } from "effect/Effect";

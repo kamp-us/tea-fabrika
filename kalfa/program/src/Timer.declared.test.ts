@@ -20,10 +20,10 @@ import {
 import { TestClock } from "effect/testing";
 
 import { Process, Program, State } from "./index.ts";
+import { acceptsInput } from "./internal/addressed.ts";
 import { Journal, type Opened } from "./Journal.ts";
 import { between, pick } from "./laws/support.test-support.ts";
 import { DAY, until } from "./laws/timers.test-support.ts";
-import { ProcessLedger } from "./ledger.ts";
 import { memoryPlace, oneOf, SEED } from "./Timer.test-support.ts";
 
 const check = (runs: number) => ({ arbitrary: { runs, seed: SEED } });
@@ -363,9 +363,9 @@ it("DT4 scenario: `inspect` of a bound declaration is the same with and without 
   const raw = Schema.encodeSync(Schema.toCodecJson(Process.Timeout))(
     Process.Timeout.make({ ref: Process.Ref.make("a-ref"), at: DateTime.makeUnsafe(0) }),
   );
-  expect(ProcessLedger.acceptsInput([withTimeout], "alarm", raw), "a raw timeout").toBe(false);
+  expect(acceptsInput([withTimeout], "alarm", raw), "a raw timeout").toBe(false);
   expect(
-    ProcessLedger.acceptsInput([withTimeout], "alarm", { _tag: "probe", data: { n: 1 } }),
+    acceptsInput([withTimeout], "alarm", { _tag: "probe", data: { n: 1 } }),
     "its own input",
   ).toBe(true);
   expect(lab.log, "no handler ran").toEqual([]);
