@@ -318,3 +318,43 @@ it.effect.prop(
     }).pipe(Effect.provide(services)),
   runs,
 );
+
+it.effect.prop(
+  "T2 a cold host can still open after a settings denial but never reopens a lost session",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      for (const cause of ["failed open", "unsupported", "denied"] as const) {
+        yield* Effect.gen(function* () {
+          const p = peer(
+            draw.n,
+            cause === "failed open" ? ["reject"] : [...handshake(draw.n), normal],
+          );
+          const f = yield* fixture(draw, p);
+          f.grants.config = cause !== "denied";
+          const reference = yield* f.send({ _tag: "config", effort: "unknown-" + draw.n });
+          yield* until(() => f.replies.length > 0);
+          expect(f.replies).toMatchObject([{ reference, outcome: "refused" }]);
+          expect(p.started).toHaveLength(cause === "denied" ? 0 : 1);
+          if (cause === "unsupported") yield* f.close((yield* f.session).id);
+
+          const cold = yield* f.connect();
+          const next = yield* f.issue(f.prompt);
+          const id = Program.DeliveryId.make("next-" + draw.n);
+          yield* f.wake(
+            cold.provider,
+            Program.deliver({ _tag: "prompt", data: next.data }, { id }),
+          );
+          const reply = () => f.replies.find((r) => r.reference === next.data.reference);
+          yield* until(() => reply() !== undefined);
+          expect(reply()?.outcome).toBe(cause === "denied" ? "ended" : "refused");
+          expect(p.started).toHaveLength(1);
+          expect(f.prompts()).toHaveLength(cause === "denied" ? 1 : 0);
+          expect((yield* cold.state(next.data.reference))._tag).toBe(
+            cause === "denied" ? "idle" : "closed",
+          );
+        }).pipe(Effect.provide(services));
+      }
+    }),
+  runs,
+);
