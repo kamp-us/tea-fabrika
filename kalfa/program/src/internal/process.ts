@@ -143,23 +143,32 @@ const storeDefect = (failure: StoreFailed): Effect.Effect<never> => {
   );
 };
 
+export interface Start {
+  readonly args: Args;
+  readonly hasArgs: boolean;
+  /** For a callable start, the actual arity, including an explicitly passed undefined. */
+  readonly argumentCount?: number;
+}
+
 /**
  * One process of a program, as a stream: it opens its own place in the journal under its process name, pumps its input into its feed, mints
  * its one life's pid, and lives that life on the place (`runLife`). A raw run call's name is its program's.
  */
 export const runProcess = (
   parts: Parts,
-  options: { readonly args: Args; readonly hasArgs: boolean },
+  options: Start,
   input: Stream.Stream<unknown, unknown, unknown>,
   hooks: Hooks = rawHooks(parts.name),
 ): Stream.Stream<Labelled, unknown, unknown> =>
   Stream.unwrap(
     Effect.gen(function* () {
+      yield* parts.prepare?.(options) ?? Effect.void;
       const opened = yield* Effect.flatMap(Journal, (journal) => journal.open(hooks.journal));
       const feed = yield* feedOf(input);
       const pid = yield* Effect.tap(mintPid, hooks.begin);
 
-      return runLife(parts, options, opened, feed, {
+      const prepared = parts.prepare === undefined ? parts : { ...parts, prepare: undefined };
+      return runLife(prepared, options, opened, feed, {
         self: { name: hooks.name, pid },
         ready: hooks.ready(pid),
         link: hooks.link,
@@ -201,11 +210,12 @@ export interface Life {
  */
 export const bootLife = (
   parts: Parts,
-  options: { readonly args: Args; readonly hasArgs: boolean },
+  options: Start,
   opened: Opened,
   lived: Omit<LifeOf, "link">,
 ): Effect.Effect<Life, unknown, unknown> =>
   Effect.gen(function* () {
+    yield* parts.prepare?.(options) ?? Effect.void;
     const names = new Names(parts.name);
     const life = lifeOn(opened);
     const extras = given(options.args, options.hasArgs);
@@ -570,7 +580,7 @@ export const bootLife = (
  */
 export const runLife = (
   parts: Parts,
-  options: { readonly args: Args; readonly hasArgs: boolean },
+  options: Start,
   opened: Opened,
   feed: Feed,
   lived: LifeOf,

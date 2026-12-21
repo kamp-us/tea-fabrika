@@ -9,7 +9,7 @@
  * stop. A step's tools keep their answers on the journal, so a step run again gets them back. The journal on the Ledger is the `./ledger` entry point.
  */
 /**
- * A program: `make`, `init`, `inputs`, `outputs` and `supervise`, and a step's delivery: `Step`, `DeliveryId`, `Metadata` and `deliver`.
+ * A callable program, or a declaration checked with `inspect`, `implement` and `bind`. A step reads its delivery with `Step`.
  *
  * @category programs
  */

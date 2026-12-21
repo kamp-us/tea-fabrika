@@ -79,14 +79,18 @@ it("P2 scenario: the package shows none of the engine under it: the root exports
   ]);
   expect(
     Object.keys(Program.Program).toSorted(),
-    "Program has init, make, inputs, outputs and supervise, and a step's delivery: DeliveryId, Metadata, Step and deliver",
+    "Program has its declaration, callable and delivery names",
   ).toEqual([
     "DeliveryId",
+    "InvalidProgram",
     "Metadata",
     "Step",
+    "bind",
     "deliver",
+    "implement",
     "init",
     "inputs",
+    "inspect",
     "make",
     "outputs",
     "supervise",
