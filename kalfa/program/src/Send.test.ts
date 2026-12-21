@@ -1,7 +1,7 @@
 // D1 to D13: one process sends another a message by name. Every law runs in memory on every pull request: the memory journal, the memory
 // records, `Process.layerMemory`, and Effect's TestClock for a restart policy's wait. A guard and a restart policy are stand-ins.
 import { expect, it } from "@effect/vitest";
-import { Cause, Deferred, Effect, Exit, Fiber, Layer, Option, Schema, Scope } from "effect";
+import { Cause, Deferred, Effect, Exit, Fiber, Layer, Option, Result, Schema, Scope } from "effect";
 import { TestClock } from "effect/testing";
 
 import { Journal, Process, Program, Supervisor } from "./index.ts";
@@ -60,7 +60,9 @@ const sendExit = (name: Name, message: unknown, id: string) =>
   Effect.exit(Effect.flatMap(Process, (process) => process.send(name, message, { id })));
 
 /** The error of a failed send, as a law compares it: its tag and the name it carries. */
-const failure = (exit: Exit.Exit<void, typeof Process.NoProcess.Type>) =>
+const failure = (
+  exit: Exit.Exit<void, typeof Process.NoProcess.Type | typeof Process.SendConflict.Type>,
+) =>
   Exit.isFailure(exit)
     ? Option.map(Cause.findErrorOption(exit.cause), (error) => ({
         _tag: error._tag,
@@ -85,7 +87,7 @@ const records = Effect.flatMap(SupervisorMemory, (memory) => memory.records);
 // D1. Plant: key the id table by id alone, so two senders' equal ids meet, and a message is missing; drop the id check, and a repeat arrives
 // twice.
 it.effect.prop(
-  "D1 property: a sent message arrives, in order, once: for every drawn run of sends from the app and two processes to two live targets, each with an id from a small pool, every send answers, each target hears exactly the model's messages, each sender and id once, a repeat adding nothing, and each sender's messages in the order sent",
+  "D1 property: a sent message arrives, in order, once: for every drawn run of sends from the app and two processes to two live targets, each with an id from a small pool, a changed request conflicts, each target hears exactly the model's messages, each sender and id once, a repeat adding nothing, and each sender's messages in the order sent",
   { sends: sendRuns },
   ({ sends }) => {
     const lab = makeLab();
@@ -100,12 +102,23 @@ it.effect.prop(
         );
       }
 
+      const first = new Map<string, string>();
       for (const sent of sends) {
-        yield* process.send(
-          nameOf(sent.target),
-          Ping.make({ to: sent.target, from: sent.sender, id: sent.id }),
-          optionsOf(sent),
+        const key = sent.sender + "/" + sent.id;
+        const target = first.get(key) ?? sent.target;
+        first.set(key, target);
+        const answer = yield* Effect.result(
+          process.send(
+            nameOf(sent.target),
+            Ping.make({ to: sent.target, from: sent.sender, id: sent.id }),
+            optionsOf(sent),
+          ),
         );
+        if (target !== sent.target)
+          expect(answer).toEqual(
+            Result.fail(new Process.SendConflict({ process: nameOf(sent.target) })),
+          );
+        else expect(answer).toEqual(Result.void);
       }
 
       const want = heardBy(sends);
@@ -867,4 +880,20 @@ it.effect.prop(
     );
   },
   check(30),
+);
+
+it.effect.prop(
+  "S3 memory compares a repeated send with its original body, even after refusal",
+  { drawn: goodNames },
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      const name = nameOf(drawn);
+      const body = { label: drawn };
+      const run = () => sendExit(name, body, "same");
+      expect(failure(yield* run())).toEqual(noProcess(name));
+      body.label += "changed";
+      expect(failure(yield* run())).toEqual(Option.some({ _tag: "SendConflict", process: name }));
+      expect(failure(yield* sendExit(name, { label: drawn }, "same"))).toEqual(noProcess(name));
+    }).pipe(Effect.provide(servicesOf(makeLab()))),
+  check(10),
 );

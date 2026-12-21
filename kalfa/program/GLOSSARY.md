@@ -189,8 +189,8 @@ _Avoid_: Result, response, reply, outcome
 
 **Key** (a tool's):
 The id a **tool use** hands its outside work, built from the **step**'s **delivery id** and the use's number,
-so it stays the same each time that use runs. A key is unique only within one **process**, so today a step's
-**send** on the Ledger uses both the caller's **process name** and the key for its inbox entry id.
+so it stays the same each time that use runs. A key is unique only within one **process**, so the installed runner pairs
+the key with the caller's **id** for one **send**. The inbox entry has its own **delivery id**.
 _Avoid_: Idempotency key, request id, token (a deferred tool's), delivery id
 
 **Deferred tool**:
@@ -329,19 +329,19 @@ reads it.
 _Avoid_: Pending restart, backoff
 
 **Send**:
-Handing one **message** to one **process**, in order from the same caller, as in OTP's `send`. Today a send goes by
-**process name**. In the design, it keeps the target **id** from the first lookup even if the name changes hands.
+Handing one **message** to one **process**, in order from the same caller, as in OTP's `send`. The installed runner
+keeps the target **id** from the first lookup even if the **process name** changes hands.
 A send refused for lack of permission stays refused, so using newly granted access takes a fresh send.
 _Avoid_: Tell (Agents' today's name), post, cast, mail; `ProgramMail`, letter (fabrika/'s today's names)
 
 **Send id**:
-In the design, the local id the issuing **process** pairs with its own stable **id** to identify one **send**
+The local id the issuing **process** pairs with its own stable **id** to identify one **send**
 across **restarts**. A fresh line gets a fresh send id, and two processes acting for the same **sender** can
 each use `42`.
 _Avoid_: Key (a tool's), delivery id (the recipient's), pid (one life of a process), sender id
 
 **Receipt**:
-Confirmation only that the inbox accepted a **send**. In the design, an exact authenticated retry gets only the first
+Confirmation only that the inbox accepted a **send**. On the installed runner an exact authenticated retry gets the first
 receipt even after the target ends. A retry that changes the **sender**, target **id** or **message** gets no
 receipt and sends no work. Looking up the receipt from a replacement device never resends the message.
 _Avoid_: Delivery confirmation, reply, refusal, result
@@ -458,10 +458,9 @@ The keys a view suggests for one of its inputs that carry no data: the first bin
 _Avoid_: Shortcut, binding (Keys'), hotkey
 
 **Inbox stream**:
-The Ledger stream that holds the messages sent to one process name, `inbox/<process name>`. Anyone
-may append; an entry is kept only while the name has a live process or is owed a restart. The
-process reads it in order as its input, and a new process under the name starts after the entries
-sent before it.
+The Ledger stream that holds the messages sent to one process name, `inbox/<process name>`. The installed
+runner admits an addressed message only for the exact **id** while it is live or owed a restart. A process reads
+its own messages in order. It skips mail for another id and anything before its first ready entry.
 _Avoid_: Mailbox (OTP's is in memory and dies with its pid; this one is kept, per name), queue, topic; inbox alone for
 a process's feed; `Mailbox`, inbox (fabrika/'s today's names)
 

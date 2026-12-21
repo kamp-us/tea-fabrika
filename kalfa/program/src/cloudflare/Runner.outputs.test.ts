@@ -19,6 +19,7 @@ import {
 import { TestClock } from "effect/testing";
 
 import { Process, Program, State } from "../index.ts";
+import { tracing } from "../laws/support.test-support.ts";
 import { DeliveryId } from "../Step.ts";
 import { decodeEntry, define, heard, page, type Page, sent } from "../view.ts";
 import {
@@ -1010,6 +1011,90 @@ it.effect.prop(
         },
       ]);
       expect(yield* w.rows(PLACE)).toEqual([]);
+    }).pipe(Effect.scoped),
+  check(5),
+);
+
+it.effect.prop(
+  "S8 a sleeping reader skips addressed mail, including during output catch-up",
+  { count: between(1, 8) },
+  ({ count }) =>
+    Effect.gen(function* () {
+      const w = yield* world({ settings: { ...SETTINGS, batch: 2 } });
+      const name = "p:0";
+      const stream = "inbox/" + name;
+      const start = yield* w.start(PLACE, showerCall(name));
+      if (start._tag !== "started") return yield* Effect.die("missing start");
+      const id = crypto.randomUUID();
+      const registration = {
+        id,
+        process: name,
+        journal: name + "#" + id,
+        program: "shower",
+        place: PLACE,
+      };
+      for (const body of [
+        { _tag: "exited", pid: start.pid, reason: { _tag: "normal" } },
+        {
+          ...registration,
+          _tag: "starting",
+          room: "room",
+          shutdown: 1,
+          request: JSON.stringify(["app", "other"]),
+        },
+        { ...registration, _tag: "started", pid: crypto.randomUUID() },
+      ])
+        yield* w.raw.append("processes/" + name, EntryId.make(body._tag), {
+          type: body._tag,
+          body,
+        });
+      const foreign = (n: number) =>
+        w.raw.append(stream, EntryId.make("foreign" + n), {
+          type: "addressed",
+          body: {
+            to: { name, id, room: "room", computer: PLACE },
+            send: { issuer: crypto.randomUUID(), local: "a" },
+            senders: [{}],
+            message: Add.make({ n }),
+          },
+        });
+      for (let i = 0; i < count; i++) yield* foreign(i);
+      yield* w.woken(PLACE, stream);
+      for (let i = 2; i < count; i += 2) yield* w.alarm(PLACE);
+      expect(yield* w.rows(PLACE)).toMatchObject([{ cursor: count }]);
+      expect(yield* w.entries(streamOf(name))).toEqual([]);
+      yield* w.reset(PLACE);
+      yield* foreign(count);
+      yield* w.arm(PLACE, { _tag: "Outputs", at: 0, how: "Unreachable" });
+      yield* w.append(name, Add.make({ n: count }), "tail");
+      yield* w.woken(PLACE, stream);
+      yield* w.reset(PLACE);
+      yield* drain(w);
+      expect((yield* w.entries(streamOf(name))).map((e) => e.body)).toMatchObject([
+        { answers: ["tail"] },
+      ]);
+      expect(yield* w.rows(PLACE)).toMatchObject([{ cursor: count + 2 }]);
+      const trace = tracing();
+      for (let i = 1; i <= 5; i++) yield* foreign(count + i);
+      yield* w.append(name, Add.make({ n: count }), "next");
+      for (const cursor of [2, 4, 6]) {
+        yield* w.reset(PLACE);
+        yield* (cursor === 2 ? w.woken(PLACE, stream) : w.alarm(PLACE)).pipe(
+          Effect.withTracer(trace.tracer),
+        );
+        expect(yield* w.rows(PLACE)).toMatchObject([{ cursor: count + 2 + cursor }]);
+        if (cursor < 6) expect((yield* w.at(PLACE)).alarm).toBe(yield* Clock.currentTimeMillis);
+      }
+      expect(
+        trace
+          .spans()
+          .filter((span) => span.name === "program.cloudflare.wake")
+          .map((span) => span.attributes.get("kalfa.program.cloudflare.taken")),
+      ).toEqual([0, 0, 1]);
+      expect((yield* w.entries(streamOf(name))).map((e) => e.id)).toEqual([
+        idOf("tail"),
+        idOf("next"),
+      ]);
     }).pipe(Effect.scoped),
   check(5),
 );

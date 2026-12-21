@@ -249,7 +249,12 @@ const stepContext = (
   const withUses =
     uses === undefined ? withDelivery : Context.merge(withDelivery, usesContext(uses));
 
-  return self === undefined ? withUses : Context.add(withUses, SelfKey, self);
+  return self === undefined
+    ? withUses
+    : Context.add(withUses, SelfKey, {
+        ...self,
+        ...(delivery ? { source: structuredClone(delivery.metadata) } : {}),
+      });
 };
 
 /**

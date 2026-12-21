@@ -5,6 +5,7 @@ import { Process } from "@kalfa/program";
 import { Context, Effect, Layer, Redacted, Result, Schema } from "effect";
 
 import { type Listing, reader } from "./Read.ts";
+import { SendDoor } from "./Send.ts";
 import { stream, strict } from "./TreeLedger.ts";
 
 const binding = Schema.decodeUnknownResult(
@@ -62,7 +63,12 @@ export class Tree extends Context.Service<
             return { project, sender: { ...command }, senders: structuredClone(senders) };
           }),
         });
-        return Context.make(Tree, tree).pipe(Context.add(Door, door));
+        const sends = Result.match(bound, {
+          onFailure: () =>
+            SendDoor.of(() => Result.fail(new TreeRefused({ reason: "unauthenticated" }))),
+          onSuccess: ({ project, computer, senders }) => SendDoor.bound(project, computer, senders),
+        });
+        return Context.make(Tree, tree).pipe(Context.add(Door, door), Context.add(SendDoor, sends));
       }),
     );
   };

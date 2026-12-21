@@ -33,7 +33,7 @@ No program reads its place.
 | `startChild(child, { id, caller? })`    | `Effect<StartAnswer, never, RequirementsOf<P> \| Journal>` |
 | `terminateChild(name, { id, caller? })` | `Effect<void, NotChild>`                                   |
 | `whereis(name)`                         | `Effect<Option<Where>>`                                    |
-| `send(name, message, { id, caller? })`  | `Effect<void, NoProcess>`                                  |
+| `send(name, message, { id, caller? })`  | `Effect<void, NoProcess \| SendConflict>`                  |
 | `link(name, caller)`                    | `Effect<LinkAnswer>`                                       |
 | `unlink(pid, caller)`                   | `Effect<void>`                                             |
 | `exit(pid, signal, { id, caller? })`    | `Effect<void>`                                             |
@@ -49,7 +49,7 @@ No program reads its place.
 | `Process.startChild(child)`    | `Effect<StartAnswer, never, Process \| RequirementsOf<P> \| Journal>` | tool                  |
 | `Process.terminateChild(name)` | `Effect<void, NotChild, Process>`                                     | tool                  |
 | `Process.whereis(name)`        | `Effect<Option<Where>, never, Process>`                               | tool                  |
-| `Process.send(name, message)`  | `Effect<void, NoProcess, Process>`                                    | tool                  |
+| `Process.send(name, message)`  | `Effect<void, NoProcess \| SendConflict, Process>`                    | tool                  |
 | `Process.link(name)`           | `Effect<LinkAnswer, never, Process>`                                  | plain call            |
 | `Process.unlink(pid)`          | `Effect<void, never, Process>`                                        | plain call            |
 | `Process.exit(pid, signal)`    | `Effect<void, never, Process>`                                        | tool                  |
@@ -150,7 +150,10 @@ down or owed a restart, it answers none.
   waits for its policy's answer.
 - Any other name fails `Process.NoProcess { process }`: never started, still starting, ended, or out of restarts.
 - A new process under an ended name reads none of the old one's messages.
-- The message is not checked at the call. The target saves it with its inputs schema when it arrives, and a message that
+- In memory, repeating an id with a different name or message fails `Process.SendConflict`. The installed
+  runner compares the original registration, message and authenticated senders before returning a saved answer,
+  including on a replay of the step.
+- In standalone memory the sender does not check the message. The target saves it with its inputs schema when it arrives, and a message that
   does not fit is a defect there.
 - The receiver gives each message a new delivery id, so a sender cannot pick it.
 - In a step it is a tool that keeps the name, never the message. In an init it dies, as every tool there does.
@@ -258,12 +261,13 @@ A process sets a timer on itself, from a step or its init, and gets one `Process
 
 ## Other types
 
-| Name                  | What it is                               |
-| --------------------- | ---------------------------------------- |
-| `Process.Where`       | Schema: `{ pid, place, program }`.       |
-| `Process.StartAnswer` | Schema: see [`startChild`](#startchild). |
-| `Process.NotChild`    | Tagged error `NotChild { process }`.     |
-| `Process.NoProcess`   | Tagged error `NoProcess { process }`.    |
+| Name                   | What it is                                                     |
+| ---------------------- | -------------------------------------------------------------- |
+| `Process.Where`        | Schema: `{ pid, place, program }`.                             |
+| `Process.StartAnswer`  | Schema: see [`startChild`](#startchild).                       |
+| `Process.NotChild`     | Tagged error `NotChild { process }`.                           |
+| `Process.SendConflict` | Tagged error `SendConflict { process }` for a changed request. |
+| `Process.NoProcess`    | Tagged error `NoProcess { process }`.                          |
 
 The signatures above also name `ChildSpec<P>`, `Caller` and `RequirementsOf<P>`. They are types of the module, not
 exports of any entry point.

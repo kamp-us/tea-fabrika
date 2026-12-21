@@ -4,7 +4,8 @@ import { Door } from "@kalfa/kernel";
 import { Process, Program } from "@kalfa/program";
 import { Effect, Option, Schema } from "effect";
 
-import { delivery, fileOf, started, waitFor } from "./node.test-support.ts";
+import { SendDoor } from "./index.ts";
+import { delivery, fileOf, seed, started, waitFor } from "./node.test-support.ts";
 import { Computer, open } from "./node.ts";
 import { depth, draws, fixture } from "./Tree.test-support.ts";
 
@@ -13,7 +14,7 @@ it.effect.prop(
   draws,
   (draw) =>
     Effect.gen(function* () {
-      const { project, computer, host, guest, bind, neighbor } = yield* fixture(draw);
+      const { project, computer, host, guest, bind, neighbor, ledger } = yield* fixture(draw);
       const other = yield* neighbor;
       const senders = [host, guest] as const;
       const seen: Program.Step["Service"][] = [];
@@ -28,6 +29,8 @@ it.effect.prop(
         programs: [program],
         senders,
       } as const;
+      yield* Effect.scoped(open(options));
+      yield* seed(options.file, ledger);
       const hostRunner = yield* open(options);
       const target = {
         name: Process.Name.make("worker" + draw.id),
@@ -44,15 +47,15 @@ it.effect.prop(
           "unauthenticated",
         );
       expect(yield* hostRunner.whereis(target.name)).toEqual(Option.none());
-      const { door } = yield* bind(senders);
+      const { door, sendDoor } = yield* bind(senders);
       const first = started(yield* start.pipe(Effect.provideService(Door, door)));
       const to = { name: target.name, id: first.id };
       const send = hostRunner.send(to, delivery("go"), draw.word);
       for (const wrong of stale)
         expect(
-          (yield* send.pipe(Effect.provideService(Door, wrong.door), Effect.flip)).reason,
+          (yield* send.pipe(Effect.provideService(SendDoor, wrong.sendDoor), Effect.flip)).reason,
         ).toBe("unauthenticated");
-      yield* send.pipe(Effect.provideService(Door, door));
+      yield* send.pipe(Effect.provideService(SendDoor, sendDoor));
       yield* waitFor(() => seen.length === 1);
       expect(seen[0]?.metadata.identity).toEqual({ _tag: "stamped", senders });
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

@@ -7,8 +7,8 @@
  * and parent, runs each child with the services of the call that started it, and answers a start once the child is ready. Inside a step,
  * `Process.startChild`, `Process.terminateChild`, `Process.whereis` and `Process.send` are tools the core declares, so a step run again gets
  * the answers its first run got and starts or sends nothing new. Outside a program the plain service takes an id from the caller, and a
- * repeat with the same id gets the first answer. A send hands one message to the live process under a name, or keeps it while a restart is
- * owed; any other name fails `NoProcess`. The message is not checked against the target's inputs at the call: the target saves it when it
+ * repeat gets the first answer. Changing a send under the same id fails with SendConflict. A live process receives mail or, if restart is
+ * owed, keeps it. Other names fail with NoProcess. In memory, the target checks a message against its inputs when the message
  * arrives. `Process.link` and `Process.unlink` tie and untie the step's own pid to another, and `Process.exit` sends an exit signal; a
  * program traps exits by listing `Process.Exit` among its inputs. A process watches another with `Process.monitor`: when the watched pid
  * ends, the watcher gets one down message, a `Process.Down` it lists among its inputs, with the pid's exit reason. Nothing here checks who
@@ -23,11 +23,13 @@ import {
   makeRegistry,
   type Registry,
   remember,
+  registries,
 } from "./internal/registry.ts";
 import * as schemas from "./internal/schemas.ts";
 import { InTool, selfIn } from "./internal/self.ts";
 import { finish } from "./internal/step.ts";
 import * as timers from "./internal/timers.ts";
+import { verifySend } from "./internal/tool.ts";
 import type { Journal } from "./Journal.ts";
 import type * as Program from "./Program.ts";
 import type * as State from "./State.ts";
@@ -50,7 +52,7 @@ type ExitSignal = schemas.ExitSignal;
 
 type LinkAnswer = schemas.LinkAnswer;
 
-type NoProcess = schemas.NoProcess;
+type SendError = schemas.SendError;
 
 type Ref = schemas.Ref;
 
@@ -185,13 +187,13 @@ export class Process extends Context.Service<
     readonly exit: (pid: Pid, signal: ExitSignal, options: CallOptions) => Effect.Effect<void>;
     /**
      * Hands one message to the process under `name`, after every earlier message from the same caller, or keeps it while a restart is owed.
-     * Any other name fails `NoProcess`; a name whose restart policy has not answered yet waits for the answer.
+     * A send waits for a pending restart decision. Any other name fails with NoProcess. Reusing the id for another request fails with SendConflict.
      */
     readonly send: (
       name: Name,
       message: unknown,
       options: CallOptions,
-    ) => Effect.Effect<void, NoProcess>;
+    ) => Effect.Effect<void, SendError>;
     /**
      * Watches the live pid of a name for the caller, a process that lists `Process.Down`: when that pid ends, the caller gets one down message
      * with the answered ref; with no live pid, it gets `noproc` at once. A caller that cannot read a down message dies here.
@@ -239,6 +241,8 @@ export class Process extends Context.Service<
   static readonly NoProc = schemas.NoProc;
   /** The error of a send to a name with no live process and no restart owed: never started, not started yet, ended, or out of restarts. */
   static readonly NoProcess = schemas.NoProcess;
+  /** A retry changed its message or destination. */
+  static readonly SendConflict = schemas.SendConflict;
   /** Schema for a monitor's or a timer's ref: the id a monitor or a start answers with, carried by its down or timeout message. */
   static readonly Ref = schemas.Ref;
   /**
@@ -331,10 +335,20 @@ export class Process extends Context.Service<
    * Inside a step: sends a message to the process under `name`, as a tool, so a step run again sends nothing twice. The tool keeps the name,
    * never the message, whose JSON form is the target's to make.
    */
-  static readonly send = (name: Name, message: unknown): Effect.Effect<void, NoProcess, Process> =>
+  static readonly send = (name: Name, message: unknown): Effect.Effect<void, SendError, Process> =>
     Tool.make("program.send", {
       parameters: schemas.Name,
-      error: schemas.NoProcess,
+      error: schemas.SendError,
+      [verifySend]: (key) =>
+        Effect.gen(function* () {
+          const registry = registries.get(yield* Process);
+          if (!registry?.verify) return;
+          const caller = yield* callerOf;
+          // Even a recorded refusal must match the original request. A missing receipt cannot start work.
+          yield* registry
+            .verify(name, message, { id: key, caller })
+            .pipe(Effect.catchTag("NoProcess", () => Effect.void));
+        }),
       execute: (_name, key) =>
         Effect.flatMap(callerOf, (caller) =>
           Effect.flatMap(Process, (process) => process.send(name, message, { id: key, caller })),

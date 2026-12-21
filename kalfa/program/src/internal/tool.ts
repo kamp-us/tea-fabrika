@@ -18,7 +18,9 @@ export type Key = typeof Key.Type;
 type Erased = Schema.Codec<unknown, unknown, never, never>;
 
 /** A tool as a use reads it, with its types erased. */
+export const verifySend = Symbol("verifySend");
 export interface Declared {
+  readonly [verifySend]?: ((key: Key) => Effect.Effect<void, unknown, unknown>) | undefined;
   readonly name: string;
   readonly parameters: Erased;
   readonly success: Erased;
@@ -172,6 +174,7 @@ const runUse = (
     yield* Effect.annotateCurrentSpan("kalfa.program.key", key);
 
     if (saved !== undefined) {
+      if (tool[verifySend]) yield* tool[verifySend](key);
       yield* uses.keep(saved, part);
 
       return yield* fromSaved(tool, saved.answer);

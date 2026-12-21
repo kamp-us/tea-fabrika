@@ -28,6 +28,45 @@ const unauthenticated = () => new TreeRefused({ reason: "unauthenticated" });
 const read = Schema.decodeUnknownResult(Read, strict);
 const check = Schema.decodeUnknownResult(Schema.Tuple([RoomId, Access]), strict);
 
+/** The transaction owns the point at which membership and room access are checked. */
+export function access(
+  tx: Pick<Transaction, "read" | "head">,
+  project: ProjectId,
+  senders: Array.NonEmptyReadonlyArray<Sender>,
+) {
+  const readers = readersOf(senders);
+  return Result.gen(function* () {
+    const members = yield* rows(tx, Identity.STREAM);
+    const data = yield* changes(tx);
+    const all = [...members, ...data].sort((a, b) => a.position - b.position);
+    let at = 0;
+    const state = layout();
+    let now: Project | undefined;
+    let joined: Position | undefined;
+    for (const row of all) {
+      if (row.position <= at) return yield* Result.fail(unavailable());
+      at = row.position;
+      if (row.stream === Identity.STREAM) {
+        now = yield* take(now, row);
+        // Stable members can change devices without interrupting a read.
+        joined = present(now, readers) ? (joined ?? row.position) : undefined;
+      } else {
+        if (!now) return yield* Result.fail(unavailable());
+        yield* state.advance(row, now.id);
+      }
+    }
+    const live = now;
+    if (!live || live.id !== project || !joined || !senders.every((s) => current(live, s)))
+      return yield* Result.fail(unauthenticated());
+    return {
+      view: state.view,
+      gate: door(state.view, state.grants, readers),
+      data,
+      joined,
+    };
+  });
+}
+
 export function reader(
   ledger: Ledger["Service"],
   project: ProjectId,
@@ -35,37 +74,7 @@ export function reader(
   senders: Array.NonEmptyReadonlyArray<Sender>,
 ) {
   const readers = readersOf(senders);
-  const snapshot = (tx: Transaction) =>
-    Result.gen(function* () {
-      const members = yield* rows(tx, Identity.STREAM);
-      const data = yield* changes(tx);
-      const all = [...members, ...data].sort((a, b) => a.position - b.position);
-      let at = 0;
-      const state = layout();
-      let now: Project | undefined;
-      let joined: Position | undefined;
-      for (const row of all) {
-        if (row.position <= at) return yield* Result.fail(unavailable());
-        at = row.position;
-        if (row.stream === Identity.STREAM) {
-          now = yield* take(now, row);
-          // Stable members can change devices without interrupting a read.
-          joined = present(now, readers) ? (joined ?? row.position) : undefined;
-        } else {
-          if (!now) return yield* Result.fail(unavailable());
-          yield* state.advance(row, now.id);
-        }
-      }
-      const live = now;
-      if (!live || live.id !== project || !joined || !senders.every((s) => current(live, s)))
-        return yield* Result.fail(unauthenticated());
-      return {
-        view: state.view,
-        gate: door(state.view, state.grants, readers),
-        data,
-        joined,
-      };
-    });
+  const snapshot = (tx: Transaction) => access(tx, project, senders);
   const load = ledger
     .transaction((tx) => Result.try({ try: () => snapshot(tx), catch: unavailable }))
     .pipe(
