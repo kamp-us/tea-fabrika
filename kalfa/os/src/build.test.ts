@@ -35,7 +35,7 @@ it("V7 type: the build needs the host's three services and returns a branded ver
       readonly entry: string;
       readonly target: string;
     }) => Effect.Effect<
-      { readonly version: ProgramVersion; readonly source: string },
+      { readonly version: ProgramVersion; readonly source: string; readonly hostSource: string },
       BuildError,
       FileSystem.FileSystem | Path.Path | Digest.Digest
     >

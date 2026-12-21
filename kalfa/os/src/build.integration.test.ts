@@ -260,6 +260,49 @@ it.effect(
     }).pipe(Effect.provide(services), Effect.scoped),
 );
 
+it.effect("V2 scenario: an emitted star barrel keeps every route of one binding", () =>
+  Effect.gen(function* () {
+    const tree = yield* checkout("emitting-barrel");
+    const forward = 'export { value, declaration, implementation } from "./common.ts";';
+    const fromBarrel = 'import { value } from "./barrel.ts";' + entry("1", "() => value()");
+    const barrels = [
+      'globalThis.trace = 1; export * from "./left.ts"; export * from "./right.ts"; export * from "./third.ts";',
+      'export * from "./nested.ts"; export * from "./right.ts"; export * from "./third.ts";',
+    ] as const;
+    for (const [file, source] of Object.entries({
+      "review.ts": entry("2", "() => 0"),
+      "common.ts": "export const value = () => 1;" + entry("1", "value"),
+      "left.ts": forward,
+      "right.ts": forward,
+      "third.ts": forward,
+      "nested.ts": 'globalThis.trace = 1; export * from "./left.ts";',
+    }))
+      yield* tree.write(file, source);
+    const names = ["ci", "review"];
+    const versions = Effect.forEach(names, (name) =>
+      Effect.map(build(tree.file(`${name}.ts`)), ({ version }) => version),
+    );
+    for (const [selected, barrel] of [
+      ["barrel.ts", barrels[0]],
+      ["barrel.ts", barrels[1]],
+      ["ci.ts", barrels[0]],
+    ] as const) {
+      yield* tree.write("ci.ts", fromBarrel);
+      yield* tree.write(selected, barrel);
+      const before = yield* versions;
+      for (const file of ["left.ts", "right.ts", "third.ts"]) {
+        yield* tree.write(file, forward + "// revised");
+        const after = yield* versions;
+        expect(
+          names.filter((_, index) => before[index] !== after[index]),
+          file,
+        ).toEqual(["ci"]);
+        yield* tree.write(file, forward);
+      }
+    }
+  }).pipe(Effect.provide(services), Effect.scoped),
+);
+
 it.effect.prop(
   "V3 versions follow installed dependency bytes, identities and each importer's resolution",
   properties,
@@ -382,6 +425,64 @@ it.effect.prop(
 );
 
 it.effect.prop(
+  "V3 the enclosing package type changes default-import interop for an ESM wrapper",
+  properties,
+  ({ sample, label }) =>
+    Effect.gen(function* () {
+      const tree = yield* checkout(label);
+      yield* tree.write("ci.ts", 'import run from "pkg";' + entry("1", "run"));
+      const library = "node_modules/pkg";
+      yield* tree.write(
+        `${library}/transpiled.cjs`,
+        `Object.defineProperty(exports, "__esModule", { value: true }); exports.default = ${sample};`,
+      );
+      const wrapper = 'import obj from "./transpiled.cjs"; export default () => obj;';
+      yield* tree.write(`${library}/wrapper.js`, wrapper);
+      yield* tree.write(`${library}/wrapper.mjs`, wrapper);
+      const version = Effect.map(build(tree.file("ci.ts")), (built) => built.version);
+      const observed = Effect.fnUntraced(function* () {
+        const output = yield* Effect.promise(() =>
+          bundle({
+            entryPoints: [tree.file("ci.ts")],
+            bundle: true,
+            write: false,
+            format: "esm",
+            platform: "neutral",
+          }),
+        );
+        const url = `data:text/javascript,${encodeURIComponent(output.outputFiles[0]?.text ?? "")}`;
+        const bundled = yield* Effect.promise(() => import(/* @vite-ignore */ url));
+        return bundled.implementation();
+      });
+      const manifest = (type: "module" | "commonjs", file: string, description: string) =>
+        tree.write(
+          `${library}/package.json`,
+          packageJson("pkg", "1.0.0", {
+            type,
+            description,
+            exports: `./${file}`,
+          }),
+        );
+      const results = [];
+      for (const file of ["wrapper.js", "wrapper.mjs"]) {
+        yield* manifest("module", file, "before");
+        const before = yield* version;
+        expect(yield* observed()).toEqual({ default: sample });
+        yield* manifest("module", file, label);
+        expect(yield* version).toBe(before);
+        yield* manifest("commonjs", file, label);
+        const changes = file === "wrapper.js";
+        expect(yield* observed()).toEqual(changes ? sample : { default: sample });
+        results.push({ file, versionChanged: (yield* version) !== before, changes });
+      }
+      expect(results.map(({ file, versionChanged }) => ({ file, versionChanged }))).toEqual(
+        results.map(({ file, changes }) => ({ file, versionChanged: changes })),
+      );
+    }).pipe(Effect.provide(services), Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
   "V4 the full version hashes the fixed tuple and changes with the target",
   { target: Schema.Literals(["es2020", "es2021", "es2023", "es2024", "esnext"]), label: word },
   ({ target, label }) =>
@@ -394,7 +495,7 @@ it.effect.prop(
           "kalfa/os/program-version/1",
           ["esbuild", compilerVersion],
           ["neutral", "esm", true, true, "es2022", "{}", ["module", "main"], []],
-          [[["own", "ci.ts"], "esm", sha256(source), []]],
+          [[["own", "ci.ts"], "esm", true, sha256(source), []]],
         ]),
       );
       expect((yield* build(tree.file("ci.ts"))).version).toBe(expected);
@@ -417,6 +518,7 @@ it.effect("V5 scenario: the generated module exposes the same pair without start
     );
     const filename = 'ci "quoted".ts';
     yield* tree.write(filename, bindingSource);
+    yield* tree.write(encodeURIComponent(filename), bindingSource.replace('"ci"', '"different"'));
     const built = yield* build(tree.file(filename));
     yield* tree.write("generated.mjs", built.source);
     const load = createRequire(import.meta.url);
@@ -436,6 +538,49 @@ it.effect("V5 scenario: the generated module exposes the same pair without start
       _tag: "Failure",
     });
     expect(original.calls).toBe(0);
+
+    yield* tree.write("generated-host.mjs", built.hostSource);
+    const output = yield* Effect.promise(() =>
+      bundle({
+        absWorkingDir: tree.file(),
+        stdin: {
+          resolveDir: tree.file(),
+          contents: `
+          import { Program } from "@kalfa/program";
+          import * as original from ${JSON.stringify(`./${filename}`)};
+          import { declaration, implementation, version } from "./generated-host.mjs";
+          export const evidence = {
+            declaration: declaration === original.declaration,
+            implementation: implementation === original.implementation,
+            name: Program.inspect(declaration).success?.name,
+            bound: Program.bind({ declaration, implementation })._tag,
+            mismatched: Program.bind({ declaration, implementation: original.other })._tag,
+            calls: original.calls,
+            version,
+          };
+        `,
+        },
+        bundle: true,
+        write: false,
+        format: "esm",
+        platform: "neutral",
+        treeShaking: true,
+        target: "es2022",
+        tsconfigRaw: "{}",
+        mainFields: ["module", "main"],
+        conditions: [],
+      }),
+    );
+    yield* tree.write("bundled-host.mjs", output.outputFiles[0]?.text ?? "");
+    expect(load(tree.file("bundled-host.mjs")).evidence).toEqual({
+      declaration: true,
+      implementation: true,
+      name: "ci",
+      bound: "Success",
+      mismatched: "Failure",
+      calls: 0,
+      version: built.version,
+    });
   }).pipe(Effect.provide(services), Effect.scoped),
 );
 
@@ -457,6 +602,49 @@ it.effect.prop(
         expect(loaded.version).toBe(built.version);
         expect(loaded.declaration).toBe(selected.declaration);
         expect(loaded.implementation).toBe(selected.implementation);
+      }
+    }).pipe(Effect.provide(services), Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "V5 Node and the host bundle select the actual entry despite filename collisions",
+  { sample: number, label: word },
+  ({ sample, label }) =>
+    Effect.gen(function* () {
+      const tree = yield* checkout(label);
+      const load = createRequire(import.meta.url);
+      for (const [index, punctuation] of [" ", "#", "?", "%"].entries()) {
+        const filename = `ci${punctuation}${sample}.ts`;
+        const encoded = encodeURIComponent(filename);
+        yield* tree.write(filename, entry(`{ name: "${label}" }`, `() => ${sample}`));
+        yield* tree.write(encoded, entry('{ name: "different" }', "() => -1"));
+        for (const [caseIndex, selectedFile] of [filename, encoded].entries()) {
+          const built = yield* build(tree.file(selectedFile));
+          const generated = `native-${index}-${caseIndex}.mjs`;
+          yield* tree.write(generated, built.source);
+          const selected = load(tree.file(selectedFile));
+          const native = load(tree.file(generated));
+          expect(native.declaration).toBe(selected.declaration);
+          expect(native.implementation).toBe(selected.implementation);
+          expect(native.version).toBe(built.version);
+          const output = yield* Effect.promise(() =>
+            bundle({
+              absWorkingDir: tree.file(),
+              stdin: { contents: built.hostSource, resolveDir: tree.file() },
+              bundle: true,
+              write: false,
+              format: "esm",
+              platform: "neutral",
+            }),
+          );
+          const bundled = `bundle-${index}-${caseIndex}.mjs`;
+          yield* tree.write(bundled, output.outputFiles[0]?.text ?? "");
+          const hosted = load(tree.file(bundled));
+          expect(hosted.version).toBe(built.version);
+          expect(hosted.declaration).toEqual(selected.declaration);
+          expect(hosted.implementation()).toBe(selected.implementation());
+        }
       }
     }).pipe(Effect.provide(services), Effect.scoped),
   depth,
