@@ -1,17 +1,18 @@
 import { inspect } from "node:util";
 
 import { expect, it } from "@effect/vitest";
-import { AgentId, ProjectId } from "@kalfa/identity";
-import { Ledger } from "@kalfa/ledger";
+import { AgentId, ProjectId, IdentityUnavailable, Membership } from "@kalfa/identity";
+import { IdReused, Ledger, StorageFailed } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
-import { Effect, Option, Result, Tracer } from "effect";
+import { Effect, Option, Result, Tracer, Exit, Redacted } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { SessionId, TurnId } from "./index.ts";
 import { normal } from "./Ledger.test-support.ts";
 import { makeHistory } from "./ledger.ts";
-import { fixture, modes, roots } from "./Mac.test-support.ts";
+import { diskFor, fixture, modes, roots } from "./Mac.test-support.ts";
 import { guard } from "./mac/guard.ts";
+import { inspectWith } from "./mac/worker.ts";
 import { handshake, hold, layer, options, peer, reports } from "./Peer.test-support.ts";
 import { inputs, runs, second, services } from "./Program.test-support.ts";
 import { checkWork, Turns } from "./program.ts";
@@ -519,7 +520,193 @@ it.effect.prop(
         "failure-" + draw.n,
         "env-" + draw.n,
       ])
-        expect(shared).not.toContain(value);
+        for (const encoding of [
+          value,
+          encodeURIComponent(value.toWellFormed()),
+          ...(["base64", "base64url", "hex"] as const).map((format) =>
+            Buffer.from(value).toString(format),
+          ),
+        ])
+          expect(shared).not.toContain(encoding);
     }),
+  runs,
+);
+
+it.effect.prop(
+  "M3 each authenticated asker alone receives a private refusal",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const open = hold();
+      const f = yield* fixture(draw, [{ protocolVersion: 1 }, open.receive], 5);
+      yield* f.send();
+      const wire = yield* open.wire;
+      const second = f.jobs[4]!;
+      const other = { ...f.origin, work: second.work };
+      yield* f.host.issue(other, f.prompt);
+      wire.reject(-32000);
+      yield* until(() => f.errors.length > 0 || f.replies.length > 0);
+      expect(f.inbox.get(f.other)).toEqual(["access"]);
+      expect(f.inbox.get(f.human)).toEqual([]);
+      second.disk.access = () => Promise.resolve();
+      yield* Effect.flip(f.host.issue(other, f.prompt));
+      expect(f.inbox.get(f.human)).toEqual(["separation"]);
+      expect(f.inbox.get(f.other)).toEqual(["access"]);
+    }).pipe(Effect.provide(services)),
+  runs,
+);
+
+it.effect.prop(
+  "M4 a linked worktree uses one private bare object store",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* fixture(draw);
+      const bare = "/bare-" + draw.n;
+      const place = { ...f.place, objects: { ...f.place.objects, path: bare + "/objects" } };
+      const { disk, stats, config, files, entries } = diskFor(place);
+      const checkout = place.folder.path + "/.git";
+      const admin = bare + "/worktrees/draft";
+      const root = stats.get(checkout)!;
+      entries.push("draft");
+      files.set(checkout, "gitdir: " + admin + "\n");
+      files.set(admin + "/commondir", "../..\n");
+      files.set(admin + "/gitdir", checkout + "\n");
+      files.set(bare + "/config", "[core]\n\tbare = true\n");
+      let inode = 1000000n;
+      for (const path of [bare, bare + "/worktrees", admin])
+        stats.set(path, { ...root, ino: inode++ });
+      for (const path of files.keys())
+        stats.set(path, { ...root, ino: inode++, isFile: () => true, isDirectory: () => false });
+      f.change.current = (o) => ({ ...f.current(o), place });
+      const host = yield* f.connect(f.local, {
+        ...f.workers,
+        rows: [
+          { ...f.job.row, place, inspect: (excluded) => inspectWith(disk, config, excluded) },
+          f.jobs[1]!.row,
+        ],
+      });
+      const issue = host.issue(f.origin, f.prompt);
+      expect(yield* Effect.isSuccess(issue)).toBe(true);
+      entries.push("other");
+      yield* Effect.flip(issue);
+      entries.pop();
+      for (const [path, value] of [
+        [checkout, "gitdir: /elsewhere"],
+        [admin + "/commondir", "../../../other"],
+        [admin + "/gitdir", "/other/.git"],
+        [bare + "/config", "[core]\nbare = false"],
+      ] as const) {
+        const good = files.get(path)!;
+        files.set(path, value);
+        yield* Effect.flip(issue);
+        files.set(path, good);
+      }
+      for (const path of [bare, admin, checkout, place.objects.path]) {
+        const saved = stats.get(path)!;
+        stats.set(path, { ...saved, uid: 0n });
+        yield* Effect.flip(issue);
+        stats.set(path, saved);
+      }
+      stats.set(place.objects.path + "/info/alternates", root);
+      yield* Effect.flip(issue);
+      stats.delete(place.objects.path + "/info/alternates");
+      yield* issue;
+    }).pipe(Effect.provide(services)),
+  runs,
+);
+
+it.effect.prop(
+  "M5 a rejected first request leaves no allocation after restart",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* fixture(draw);
+      const { origin, prompt, local } = f;
+      yield* Effect.flip(f.host.issue(origin, { _tag: "config" }));
+      expect(yield* all(local)).toEqual([]);
+      f.job.after.inspect = () => {
+        f.change.current = (o) => ({ ...f.current(o), payer: f.other });
+      };
+      yield* Effect.flip(f.host.issue(origin, prompt));
+      expect(yield* all(local)).toEqual([]);
+      f.job.after.inspect = () => {};
+      f.change.current = f.current;
+      const broken = yield* f.connect(
+        Ledger.of({
+          ...local,
+          transaction: (step) =>
+            local.transaction((tx) =>
+              step({
+                ...tx,
+                append: (stream, id, entry) =>
+                  entry.type === "issued"
+                    ? Result.fail(new IdReused())
+                    : tx.append(stream, id, entry),
+              }),
+            ),
+        }),
+      );
+      yield* Effect.flip(broken.issue(origin, prompt));
+      expect(yield* all(local)).toEqual([]);
+      const cold = yield* f.connect();
+      const other = { ...origin, work: { ...f.work, job: "new-" + draw.n } };
+      yield* cold.issue(other, prompt);
+      yield* Effect.flip(f.host.issue(origin, prompt));
+      expect((yield* all(local)).map((row) => row.type).sort()).toEqual(["allocated", "issued"]);
+    }).pipe(Effect.provide(services)),
+  runs,
+);
+
+it.effect.prop(
+  "M5 a temporary outage leaves the same delivery unconfirmed",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* fixture(draw);
+      f.grants.answer = false;
+      const original = yield* f.finish();
+      expect(original?.outcome).toBe("ended");
+      const outage = new StorageFailed({ cause: Redacted.make(new Error("offline")) });
+      let cut = "allocation";
+      let ready = false;
+      let calls = 0;
+      const offline = (part: string) => !ready && cut === part && ++calls === 2;
+      const book = (base: Ledger["Service"], part: string) =>
+        Ledger.of({
+          ...base,
+          transaction: (step) =>
+            Effect.suspend(() => (offline(part) ? Effect.fail(outage) : base.transaction(step))),
+        });
+      const cold = yield* f
+        .connect(book(f.local, "allocation"))
+        .pipe(
+          Effect.provideService(Ledger, book(f.book, "receipt")),
+          Effect.provideService(
+            Membership,
+            Membership.of({
+              ...f.members,
+              view: Effect.suspend(() =>
+                !ready && cut === "membership"
+                  ? Effect.fail(new IdentityUnavailable({ reason: outage }))
+                  : f.members.view,
+              ),
+            }),
+          ),
+        );
+      const replay = cold.provider.call(f.calls[0]!);
+      for (cut of ["allocation", "receipt", "membership"]) {
+        calls = 0;
+        expect(Exit.isFailure(yield* Effect.exit(replay)), cut).toBe(true);
+        expect(f.replies).toEqual([original]);
+        expect(f.refusals).toEqual([]);
+      }
+      ready = true;
+      f.grants.answer = true;
+      expect(yield* replay).toBe(true);
+      yield* until(() => f.calls.some((op) => op._tag === "consume"));
+      expect(f.replies).toEqual([original, original]);
+      expect(f.p.calls).toHaveLength(3);
+    }).pipe(Effect.provide(services)),
   runs,
 );

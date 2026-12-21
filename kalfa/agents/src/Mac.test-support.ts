@@ -55,7 +55,7 @@ const folder = (path: string, inode: number) => ({
 });
 export const roots = { service: folder("/service", 1), book: folder("/book", 2) };
 export const modes = [constants.R_OK, constants.X_OK, constants.W_OK];
-const diskFor = (place: Mac.Place) => {
+export const diskFor = (place: Mac.Place) => {
   const { folder, objects, home, uid } = place;
   const stats = new Map(
     [folder, objects, home, { ...folder, path: folder.path + "/.git", inode: "777777" }].map(
@@ -67,10 +67,13 @@ const diskFor = (place: Mac.Place) => {
           mode: 0o700n,
           uid: BigInt(uid),
           isDirectory: (): boolean => true,
+          isFile: (): boolean => false,
         },
       ],
     ),
   );
+  const files = new Map<string, string>();
+  const entries: string[] = [];
   const probes: [string, number][] = [];
   const disk: Disk = {
     uid: () => uid,
@@ -78,13 +81,16 @@ const diskFor = (place: Mac.Place) => {
     realpath: (path) => Promise.resolve(path),
     stat: (path) =>
       stats.has(path) ? Promise.resolve(stats.get(path)!) : Promise.reject({ code: "ENOENT" }),
+    read: (path: string) =>
+      files.has(path) ? Promise.resolve(files.get(path)!) : Promise.reject({ code: "ENOENT" }),
+    list: () => Promise.resolve(entries),
     access: (path, mode) => {
       probes.push([path, mode]);
       return Promise.reject({ code: "EACCES" });
     },
   };
   const config: Mac.Configuration = { place, login: place.owner, clean: true, inherited: [] };
-  return { disk, stats, probes, config };
+  return { disk, stats, probes, config, files, entries };
 };
 
 export const fixture = Effect.fnUntraced(function* (
@@ -200,7 +206,16 @@ export const fixture = Effect.fnUntraced(function* (
         errors.push(cause);
       }),
   };
+  const inbox = new Map([
+    [other, [] as string[]],
+    [human, [] as string[]],
+  ]);
   const current = (o: Origin) => ({
+    refuse: (r: { readonly _tag: "access" | "separation" }) =>
+      Effect.sync(() => {
+        inbox.get(o.work.starter)!.push(r._tag);
+        refusals.push(r._tag);
+      }),
     origin: o,
     senders: [...contributors, senders[o.work.starter === other ? 1 : 0]!],
     owner: human,
@@ -271,6 +286,7 @@ export const fixture = Effect.fnUntraced(function* (
     finish,
     replies,
     errors,
+    inbox,
     refusals,
     calls,
     clients,
