@@ -1,0 +1,71 @@
+import { expect, it } from "@effect/vitest";
+import { Program } from "@kalfa/program";
+import { Effect } from "effect";
+import { expectTypeOf } from "vitest";
+
+import { LineHost, openPrompt } from "./index.ts";
+import { identifier, checks } from "./Line.test-support.ts";
+
+it("L10 type: the program requires its installed line host", () => {
+  expectTypeOf<Effect.Services<ReturnType<typeof openPrompt>>>().toEqualTypeOf<
+    LineHost | import("effect/Scope").Scope
+  >();
+});
+
+it.effect.prop(
+  "L10 a submission cannot supply identity or authority",
+  { name: identifier },
+  ({ name }) =>
+    Effect.gen(function* () {
+      const prompt = yield* openPrompt("prompt");
+      for (const extra of [
+        { identity: name },
+        { sender: name },
+        { senders: [name] },
+        { authorized: true },
+      ]) {
+        const input = { source: name, ...extra };
+        expect(yield* prompt.submit(input)).toMatchObject({ _tag: "refused" });
+      }
+    }).pipe(
+      Effect.provideService(
+        LineHost,
+        LineHost.of({
+          prepare: () => Effect.die("unexpected selection"),
+          admit: () => Effect.die("unexpected authority"),
+        }),
+      ),
+      Effect.scoped,
+    ),
+  checks,
+);
+
+it.effect.prop(
+  "L9 a pending preparation resumes under the same request id",
+  { name: identifier },
+  ({ name }) =>
+    Effect.gen(function* () {
+      const seen: string[] = [];
+      const p = yield* openPrompt("prompt").pipe(
+        Effect.provideService(LineHost, {
+          prepare: ({ id }) =>
+            Effect.sync(() => {
+              seen.push(id);
+              return seen.length === 1
+                ? { _tag: "pending" as const }
+                : { _tag: "dispatch" as const, request: name };
+            }),
+          admit: (id) =>
+            Effect.sync(() => {
+              seen.push(id);
+              return { _tag: "local" as const };
+            }),
+        }),
+      );
+      const submit = p.line(name, Program.DeliveryId.make(name));
+      expect(yield* submit).toEqual({ _tag: "pending" });
+      expect(yield* submit).toEqual({ _tag: "local" });
+      expect(seen).toEqual([seen[0], seen[0], seen[0]]);
+    }).pipe(Effect.scoped),
+  checks,
+);

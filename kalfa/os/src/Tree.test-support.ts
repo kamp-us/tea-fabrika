@@ -24,12 +24,12 @@ import {
 import * as Memory from "@kalfa/ledger/memory";
 import * as Permissions from "@kalfa/permissions/ledger";
 import { Process, type Program } from "@kalfa/program";
-import { admissions } from "@kalfa/program/view";
+import type { ProcessLedger } from "@kalfa/program/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, Effect, Layer, Option, Result, Schema } from "effect";
 
 import { Tree, SendDoor, treeAdmissions, type TreeRefused } from "./index.ts";
-import { writer } from "./Writers.ts";
+import { rules } from "./Writers.ts";
 
 const number = Arbitrary.schema(
   Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 999999 })),
@@ -61,6 +61,7 @@ export const fixture = Effect.fnUntraced(function* (
     order: boolean;
   },
   programs: readonly Program.Any[] = [],
+  mayStop?: ProcessLedger.MayStop,
 ) {
   const project = ProjectId.make("p" + draw.id);
   const computer = Process.Place.make("place:" + draw.word);
@@ -70,7 +71,7 @@ export const fixture = Effect.fnUntraced(function* (
   const install = yield* key("install");
   const other = yield* key("other");
   const admitted = treeAdmissions(project, install.key);
-  const inputs = admissions(programs, { writer });
+  const inputs = rules(programs, mayStop);
   const ledger = yield* Ledger.pipe(
     Effect.provide(
       Memory.layer(defaults, [...admitted.list, ...inputs.list]).pipe(

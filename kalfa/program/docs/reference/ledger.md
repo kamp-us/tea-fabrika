@@ -133,12 +133,32 @@ journal; an older open's next save is refused.
   [`InboxLedger`](#inboxledger) and [How to feed a process from its inbox](../how-to/feed-a-process-from-its-inbox.md).
 - Settings that do not decode die when the layer is built, naming the setting.
 
+### Exit admission
+
+Add `ProcessLedger.ExitAdmission` to the Ledger's admission list and provide
+`ProcessLedger.exitAdmission(mayStop)`. Independent hosts choose their list. The OS installs this rule
+on both Memory and SQLite. Without a verified actor and current confirmation it refuses new exits.
+
+For a new `exit` on `ProcessLedger.SIGNALS` (`signals/program`), the rule decodes `ProcessLedger.Exit` and
+`metadata.signal`. It folds every page of `processes/<name>` on that draft. The live pid and registration
+must both match. Only an older life with no registration can take an exit without an id. A closing,
+down or owed process cannot take one. Any other stream or entry type passes this rule untouched.
+
+The app supplies a synchronous `ProcessLedger.MayStop` function. It receives the incoming entry, the
+exit with the target's place and optional room, and the transaction's `get`, `read` and `head` calls.
+It returns `Result.void` or `Result.fail(reason)`. Check the authenticated actor and the requested
+action here, even for a write that skipped the sending guard. A refusal rolls back the whole transaction.
+
+An inbox receipt confirms a message entered the inbox. A control's admission receipt records the
+signal's placement. A process can trap a shutdown and keep running. Only `exited` records its end.
+
 ### Signals between running places
 
 Install `InboxLedger.LiveNameAdmission` on the shared Ledger. Each life reads
 [`signals/program`](./streams.md) and the facts of its peers, even while its current step is blocked.
 `ProcessLedger.recover` starts the same reader for each life it restores on an exclusively owned Ledger.
-A step that links during replay can still be interrupted by the linked pid's death. The reader waits
+Use `ProcessLedger.recoverOn(ledger, options)` to keep a host’s private Ledger out of the services that
+a restored or newly started process inherits. A step that links during replay can still be interrupted by the linked pid's death. The reader waits
 for the local pid to be ready before writing inbox messages. It stops when the life ends, loses its
 journal or leaves scope.
 

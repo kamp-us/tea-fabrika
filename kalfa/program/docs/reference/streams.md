@@ -14,6 +14,10 @@ followed by the whole process name or journal key, so every stream of one kind i
 
 The journal key of a raw run call is its program's name. A started child's is its process name, `#` and its start.
 
+The [exit admission](./ledger.md#exit-admission) checks new entries of type `exit` on `signals/program`.
+It ignores `noproc`, `exited` and trapped inbox deliveries. The OS keeps its control decision on
+`os/controls` in the same transaction as the accepted signal.
+
 An exit operation carries the target name, pid, registration id when known, and signal. The original
 entry's `metadata.signal` identifies the sender as `{ _tag: "app" }` or
 `{ _tag: "process", name, pid, id? }`. Only this slot supplies a direct Exit's sender pid.

@@ -1,0 +1,264 @@
+import { LineHost, openPrompt, type Range, type Reply, Step } from "@kalfa/fabsh";
+import { type TreeRefused } from "@kalfa/kernel";
+import { type Program } from "@kalfa/program";
+import { ProcessLedger } from "@kalfa/program/ledger";
+import { Effect, Schema } from "effect";
+import { Argument, Command, Flag } from "effect/cli";
+
+import type { Inspection, mount, PackRefused } from "./Pack.ts";
+import { Read } from "./Read.ts";
+import { Evidence, selection } from "./Selection.ts";
+import type { SendFailed } from "./Send.ts";
+import type { SendDoor, Tree } from "./Tree.ts";
+import { strict } from "./TreeLedger.ts";
+
+const To = ProcessLedger.Addressed.fields.to;
+type To = typeof To.Type;
+type Contract = { readonly version: string; readonly declaration: Program.Declaration };
+type Binding = Contract & { readonly to: To; readonly registration: string };
+type Submission = Parameters<LineHost["Service"]["prepare"]>[0];
+
+/** These bindings are installed by the signed-in host. Only public actors have a binding. */
+export interface Fabsh {
+  readonly home?: string;
+  readonly profile?: readonly {
+    readonly base: string;
+    readonly room: string;
+    readonly name: string;
+    readonly origin?: Range;
+  }[];
+  readonly direct?: ReadonlyMap<string, Contract & { readonly room: string }>;
+  readonly packs?: ReadonlyMap<string, ReturnType<typeof mount>>;
+  readonly script?: (inspection: Inspection) => Effect.Effect<Program.Declaration, PackRefused>;
+  readonly local?: (room: string, name: string) => Binding | undefined;
+  readonly top?: (name: string) => Binding | undefined;
+  readonly route?: (room: string, kind: "root" | "flow" | "room") => Effect.Effect<To | undefined>;
+  readonly control?: (line: Submission, room: string) => Effect.Effect<Reply>;
+  readonly confirm?: (to: To) => Effect.Effect<"ready" | "required">;
+}
+
+const Request = Schema.Struct({
+  to: To,
+  message: Schema.Json,
+  range: Schema.Struct({ start: Schema.Int, end: Schema.Int }),
+  room: Read,
+  selections: Schema.Array(Evidence),
+  endpoints: Schema.Array(
+    Schema.Struct({ to: To, registration: Schema.NonEmptyString, version: Schema.NonEmptyString }),
+  ),
+  actor: Schema.optionalKey(
+    Schema.Struct({ registration: Schema.NonEmptyString, version: Schema.NonEmptyString }),
+  ),
+});
+export type Request = typeof Request.Type;
+const refuse = (code: string, range: Range): Reply => ({
+  _tag: "refused",
+  fault: { code, range, related: [], explanation: "The computer cannot accept this line." },
+});
+const trouble = (cause: TreeRefused | SendFailed | PackRefused, range: Range): Reply =>
+  cause.reason === "unavailable" ? { _tag: "pending" } : refuse(cause.reason, range);
+const encode = Effect.fnUntraced(function* (
+  schema: Schema.Codec<unknown, unknown>,
+  value: unknown,
+) {
+  return yield* Schema.encodeUnknownEffect(Schema.toCodecJson(schema), strict)(value);
+});
+type Programs = ReturnType<typeof selection>["programs"];
+const start = Effect.fnUntraced(function* (
+  value: Step,
+  programs: Programs,
+): Effect.fn.Return<Schema.Json, Schema.SchemaError> {
+  const fields = programs.get(value.program.name)!.declaration.args;
+  const args: Record<string, Schema.Json> = {};
+  for (const [name, item] of Object.entries(value.args)) {
+    args[name] = Schema.is(Step)(item)
+      ? yield* start(item, programs)
+      : yield* encode(fields[name]!, item);
+  }
+  return { ...value, args };
+});
+type Edge = Extract<Parameters<LineHost["Service"]["prepare"]>[1], { _tag: "edge" }>;
+type Endpoints = ReadonlyMap<string, Binding>;
+const from = (source: Edge["from"], actors: Endpoints) => ({
+  actor: source.actor.text,
+  id: actors.get(source.actor.text)!.to.id,
+  event: source.event.text,
+});
+function target(value: Edge["to"], actors: Endpoints): Schema.Json {
+  const map =
+    "map" in value && value.map
+      ? { map: value.map.map(({ field, value }) => ({ field: field.text, value: value.text })) }
+      : {};
+  return "actor" in value
+    ? {
+        _tag: value._tag,
+        actor: value.actor.text,
+        id: actors.get(value.actor.text)!.to.id,
+        input: value.input.text,
+        ...map,
+      }
+    : { _tag: value._tag, event: value.event.text, ...map };
+}
+const edge = ({ to, from: source, cap }: Edge, actors: Endpoints): Schema.Json => ({
+  _tag: "edge",
+  from: from(source, actors),
+  to: target(to, actors),
+  ...(cap
+    ? {
+        cap: {
+          count: cap.count.text,
+          otherwise: target(cap.otherwise, actors),
+          ...(cap.refill ? { refill: from(cap.refill, actors) } : {}),
+        },
+      }
+    : {}),
+});
+
+interface Admission {
+  readonly open: Effect.Effect<void, SendFailed, SendDoor>;
+  readonly send: (
+    id: Program.DeliveryId,
+    request: Request,
+  ) => Effect.Effect<Reply, SendFailed, SendDoor>;
+}
+
+export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admission) {
+  const open = Effect.fnUntraced(function* (path: string, entry: "prompt" | "exec") {
+    const proof = yield* Effect.context<SendDoor>();
+    const enter = Effect.result(
+      admission.open.pipe(Effect.andThen(tree.open(path)), Effect.provideContext(proof)),
+    );
+    let opened = yield* enter;
+    const prepare: LineHost["Service"]["prepare"] = (line, node) =>
+      Effect.gen(function* () {
+        if (opened._tag === "Failure" && opened.failure.reason === "unavailable")
+          opened = yield* enter;
+        if (opened._tag === "Failure")
+          return trouble(opened.failure, node?.range ?? { start: 0, end: line.source.length });
+        const { read } = opened.success;
+        yield* tree.resume(read);
+        if (!node) return { _tag: "local" } as const;
+        const { select, checked, programs } = selection(options, tree, path, line);
+        if (node._tag === "imports") {
+          for (const name of node.names) yield* select(name.text, name.range);
+          return { _tag: "local" } as const;
+        }
+        if (node._tag === "word" || node._tag === "control" || node._tag === "cancel") {
+          if (options.control) return yield* options.control(line, read.room);
+          if (node._tag === "control" && (node.action === "kill" || node.action === "stop"))
+            return { _tag: "confirmationRequired" } as const;
+          return refuse("unsupported", node.range);
+        }
+        const lookup = (name: string) => options.local?.(read.room, name) ?? options.top?.(name);
+        const endpoints = new Map<string, Binding>();
+        const alias = node._tag === "input" ? node.actor.text : undefined;
+        const actor = alias === undefined ? undefined : lookup(alias);
+        const call = yield* checked(new Map(actor && alias ? [[alias, actor]] : []));
+        const selections = Array.from(programs.values(), ({ source, read }) => ({ source, read }));
+        let message: Schema.Json;
+        let to: To | undefined;
+        if (call._tag === "input" && actor) {
+          if (actor.registration.split("/").at(-1) !== actor.declaration.name)
+            return refuse("declaration", node.range);
+          to = actor.to;
+          const payload = { ...call.payload };
+          for (const [key, value] of Object.entries(payload)) {
+            if (Schema.is(Step)(value)) payload[key] = yield* start(value, programs);
+          }
+          const data = yield* encode(actor.declaration.inputs[call.input]!, payload);
+          message = { _tag: call.input, data };
+        } else {
+          if (call._tag === "start" || call._tag === "summon") {
+            message = {
+              ...call,
+              start: yield* start(call.start, programs),
+              selections: selections.map((s) => s.source),
+            };
+          } else if (node._tag === "post") message = { _tag: "post", text: node.text };
+          else if (node._tag === "edge") {
+            for (const part of [node.from, node.to, node.cap?.refill, node.cap?.otherwise]) {
+              if (!part || !("actor" in part) || endpoints.has(part.actor.text)) continue;
+              const binding = lookup(part.actor.text);
+              if (!binding) return refuse("unknown-actor", part.actor.range);
+              endpoints.set(part.actor.text, binding);
+            }
+            message = edge(node, endpoints);
+          } else return refuse("unsupported", node.range);
+          if (options.route)
+            to = yield* options.route(
+              read.room,
+              node._tag === "post" ? "room" : node._tag === "summon" ? "root" : "flow",
+            );
+        }
+        if (!to) return refuse("no-receiver", node.range);
+        const request = yield* Schema.decodeUnknownEffect(
+          Request,
+          strict,
+        )({
+          to,
+          range: node.range,
+          message,
+          room: read,
+          selections,
+          endpoints: Array.from(endpoints.values(), ({ to, registration, version }) => ({
+            to,
+            registration,
+            version,
+          })),
+          ...(actor ? { actor: { registration: actor.registration, version: actor.version } } : {}),
+        });
+        if (options.confirm && (yield* options.confirm({ ...to })) === "required")
+          return { _tag: "confirmationRequired" } as const;
+        return { _tag: "dispatch", request } as const;
+      }).pipe(
+        Effect.catch((cause) =>
+          Effect.succeed(
+            "code" in cause
+              ? { _tag: "refused" as const, fault: cause }
+              : cause._tag === "SchemaError"
+                ? refuse("invalid", node?.range ?? { start: 0, end: line.source.length })
+                : trouble(cause, node?.range ?? { start: 0, end: line.source.length }),
+          ),
+        ),
+      );
+    return yield* openPrompt(entry).pipe(
+      Effect.provideService(LineHost, {
+        prepare,
+        admit: (id, raw) =>
+          Schema.decodeUnknownEffect(
+            Request,
+            strict,
+          )(raw).pipe(
+            Effect.orDie,
+            Effect.flatMap((request) =>
+              admission
+                .send(id, request)
+                .pipe(
+                  Effect.catchTag("SendFailed", (cause) =>
+                    Effect.succeed(trouble(cause, request.range)),
+                  ),
+                ),
+            ),
+            Effect.provideContext(proof),
+          ),
+      }),
+    );
+  });
+  const prompt = (room: string) => open(room, "prompt");
+  const exec = (room: string, source: string) =>
+    Effect.scoped(Effect.flatMap(open(room, "exec"), (p) => p.line(source)));
+  const run = Command.make(
+    "exec",
+    { room: Flag.String("room"), line: Argument.String("line") },
+    ({ room, line }) =>
+      exec(room, line).pipe(
+        Effect.flatMap((reply) =>
+          reply._tag === "accepted" || reply._tag === "local" ? Effect.void : Effect.fail(reply),
+        ),
+      ),
+  );
+  const command = Command.make("program").pipe(
+    Command.withSubcommands([Command.make("fabsh").pipe(Command.withSubcommands([run]))]),
+  );
+  return { prompt, exec, command };
+}

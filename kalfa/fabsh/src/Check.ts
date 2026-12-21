@@ -31,6 +31,7 @@ import {
 export interface Selected {
   readonly declaration: Program.Declaration;
   readonly version: string;
+  readonly source?: NonNullable<ProgramSelection["source"]>;
   /** A permitted location to include in refusals about this selection. */
   readonly origin?: Range;
 }
@@ -38,6 +39,8 @@ export interface Selected {
 export interface Choices {
   readonly programs: ReadonlyMap<string, Selected>;
   readonly actors: ReadonlyMap<string, Selected>;
+  /** Explicit names the host still needs to resolve, including program-or-text fields. */
+  readonly imports?: ReadonlySet<string>;
 }
 
 const isReference = ProgramWord.isAnyOf(["reference"]);
@@ -89,9 +92,10 @@ function select(
   return Result.succeed(selected);
 }
 
-const identity = ({ declaration, version }: Selected): ProgramSelection => ({
+const identity = ({ declaration, version, source }: Selected): ProgramSelection => ({
   name: declaration.name,
   version,
+  ...(source ? { source: { room: source.room, registration: source.registration } } : {}),
 });
 
 function repeated(name: Text, first: Range): Fault {
@@ -257,7 +261,8 @@ function argumentsFor(root: Call, choices: Choices): Answer<Payload> {
     if (isWord(value) && shapes.has("program")) {
       const selected = select(value, choices.programs, true);
       if (Result.isSuccess(selected)) candidates = [identity(selected.success), ...candidates];
-      else if (candidates.length === 0) return Result.fail(selected.failure);
+      else if (candidates.length === 0 || choices.imports?.has(value.text))
+        return Result.fail(selected.failure);
     }
     const decoded = decode(field, value, candidates);
     if (Result.isFailure(decoded)) return Result.fail(withOrigin(decoded.failure, call.selected));

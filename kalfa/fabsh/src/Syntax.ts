@@ -8,7 +8,7 @@ const SourceHandle = Schema.Struct({
 });
 export type SourceHandle = typeof SourceHandle.Type;
 
-const Range = Schema.Struct({
+export const Range = Schema.Struct({
   start: Schema.Natural,
   end: Schema.Natural,
   source: Schema.optionalKey(SourceHandle),
@@ -21,7 +21,7 @@ const Expectation = {
   room: Schema.optionalKey(Schema.String),
 };
 
-const Fault = Schema.Struct({
+export const Fault = Schema.Struct({
   code: Schema.String,
   explanation: Schema.String,
   range: Range,
