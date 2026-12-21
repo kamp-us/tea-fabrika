@@ -95,12 +95,15 @@ export const fixture = Effect.fnUntraced(function* (
   } = { rule: permissions, folder, servers };
   const identity = new Map<string, Key>();
   const starts = new Map<string, typeof Process.Id.Type>();
-  const cut = { consume: false, lookup: false, admitted: false, reply: false };
+  const cut = { attached: false, consume: false, lookup: false, admitted: false, reply: false };
   const outage = new StorageFailed({ cause: Redacted.make("private-" + draw.n) });
   const injected = Ledger.of({
     ...local,
     append: (name, id, row, options) => {
-      if ((row.type === "admitted" || row.type === "reply") && cut[row.type]) {
+      if (
+        (row.type === "attached" || row.type === "admitted" || row.type === "reply") &&
+        cut[row.type]
+      ) {
         cut[row.type] = false;
         return Effect.fail(outage);
       }

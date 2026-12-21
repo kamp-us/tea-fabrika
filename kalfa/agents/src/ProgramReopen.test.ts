@@ -26,6 +26,7 @@ const script = (n: number, agentCapabilities: object = resume) => {
       else next.restore(wire);
     },
     (wire) => (fresh ? held.receive(wire) : wire.respond(normal)),
+    normal,
   ]);
   const finish = Effect.fnUntraced(function* (result: object = normal) {
     const wire = yield* held.wire;
@@ -104,6 +105,67 @@ it.effect.prop(
 );
 
 it.effect.prop(
+  "R2 only a matching accepted configuration can restore its session",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const model = "model-" + draw.n;
+      const configOptions = [
+        {
+          type: "select",
+          id: model,
+          name: model,
+          category: "model",
+          currentValue: model,
+          options: [{ value: model, name: model }],
+        },
+      ];
+      const p = peer(draw.n, [
+        { protocolVersion: 1, agentCapabilities: resume },
+        { sessionId: "remote-" + draw.n, configOptions },
+        { configOptions },
+      ]);
+      const f = yield* fixture(draw, p);
+      const ref = yield* f.send({ _tag: "config", model });
+      yield* until(() => f.replies.length === 1);
+      expect(f.replies[0]?.outcome).toBe("set");
+      const before = yield* f.session;
+      yield* f.close(before.id);
+      for (const missing of [true, false]) {
+        const host = yield* f.connect(
+          Ledger.of({
+            ...f.local,
+            read: (...args) =>
+              f.local.read(...args).pipe(
+                Stream.filter((row) => !missing || row.type !== "configured"),
+                Stream.map((row) =>
+                  row.type === "configured"
+                    ? {
+                        ...row,
+                        body: { ...Object(row.body), model: { typed: "other", resolved: model } },
+                      }
+                    : row,
+                ),
+              ),
+          }),
+        );
+        expect(yield* Effect.isSuccess(host.reopen(f.origin, ref))).toBe(false);
+      }
+      expect(f.clients).toHaveLength(1);
+      expect(p.started).toHaveLength(1);
+      yield* f.host.reopen(f.origin, ref);
+      expect(yield* f.state(ref)).toBe("idle");
+      expect(yield* f.session).toEqual(before);
+      expect(p.calls.slice(-2)).toMatchObject([
+        { method: "session/resume", params: { sessionId: p.remote } },
+        { method: "session/set_config_option", params: { value: model } },
+      ]);
+      expect(f.prompts()).toHaveLength(0);
+    }).pipe(Effect.provide(services)),
+  runs,
+);
+
+it.effect.prop(
   "R3 the caller, original delivery, attachment and registered process must all agree",
   inputs,
   (draw) =>
@@ -156,6 +218,7 @@ it.effect.prop(
       for (const [type, body] of [
         ["admitted", undefined],
         ["admitted", null],
+        ["dispatch", undefined],
         ["attached", undefined],
         ["attached", null],
         ["attached", { session: before.id, work: { ...work, job: "other" } }],
@@ -192,7 +255,7 @@ it.effect.prop(
               ),
           }),
         );
-        yield* Effect.flip(host.reopen(origin, ref));
+        expect(yield* Effect.isSuccess(host.reopen(origin, ref)), type).toBe(false);
       }
       expect(f.clients).toHaveLength(1);
       expect(p.started).toHaveLength(1);
@@ -407,6 +470,50 @@ it.effect.prop(
 );
 
 it.effect.prop(
+  "R6 an older reference cannot bypass a later unresolved dispatch for the same work",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      for (const cut of ["attached", "reply"] as const) {
+        yield* Effect.gen(function* () {
+          const { p, finish } = script(draw.n);
+          const f = yield* fixture(draw, p);
+          const first = yield* f.send();
+          yield* finish();
+          yield* until(() => f.replies.length === 1);
+          const before = yield* f.session;
+          f.cut[cut] = true;
+          const second = yield* f.send({ ...f.prompt, text: "later-" + draw.text });
+          yield* until(() => f.errors.length > 0);
+          const saved = yield* all(f.local);
+          expect(saved.filter((row) => row.type === "dispatch")).toHaveLength(2);
+          expect(saved.filter((row) => row.type === "reply")).toHaveLength(1);
+          const known = cut === "reply";
+          expect(saved.filter((row) => row.type === "ended")).toHaveLength(known ? 2 : 1);
+          yield* f.close(before.id);
+          for (const host of [f.host, yield* f.connect()]) {
+            if (!known) yield* Effect.flip(host.reopen(f.origin, second));
+            const result = host.reopen(f.origin, first);
+            if (known) {
+              yield* result;
+              expect((yield* host.state(first))._tag).toBe("idle");
+              yield* f.close(before.id);
+            } else {
+              expect(yield* Effect.isSuccess(result)).toBe(false);
+              expect((yield* host.state(first))._tag).toBe("closed");
+              expect(f.clients).toHaveLength(1);
+            }
+          }
+          expect(yield* all(f.local)).toEqual(saved);
+          expect(f.prompts()).toHaveLength(known ? 2 : 1);
+          expect(p.started).toHaveLength(known ? 3 : 1);
+        }).pipe(Effect.provide(services));
+      }
+    }),
+  runs,
+);
+
+it.effect.prop(
   "R6 two restores preserve one end, its usage and one late consumption",
   inputs,
   (draw) =>
@@ -508,26 +615,37 @@ it.effect.prop(
       const attempt = f.host
         .reopen(f.origin, ref)
         .pipe(Effect.provideService(Tracer.Tracer, tracer));
-      next.restore = (wire) => wire.respond("reject");
-      yield* Effect.flip(attempt);
-      next.restore = (wire) => wire.respond({});
-      yield* attempt;
-      const shared = inspect([spans, yield* all(f.book)], {
-        depth: null,
-        maxArrayLength: null,
-        maxStringLength: null,
-      });
-      for (const value of [
-        "prompt-" + draw.n,
-        f.origin.caller,
-        f.work.job,
-        options(draw.n).folder,
-        "env-" + draw.n,
-        p.remote,
-        id,
-        "failure-" + draw.n,
-      ])
-        expect(shared).not.toContain(value);
+      for (const reply of ["reject", {}] as const) {
+        next.restore = (wire) => wire.respond(reply);
+        expect(yield* Effect.isSuccess(attempt)).toBe(reply !== "reject");
+        const shared = inspect([spans, yield* all(f.book)], {
+          depth: null,
+          customInspect: false,
+          showHidden: true,
+          maxArrayLength: null,
+          maxStringLength: null,
+        });
+        for (const value of [
+          "prompt-" + draw.n,
+          f.prompt.text,
+          f.origin.caller,
+          f.work.job,
+          options(draw.n).folder,
+          "env-" + draw.n,
+          p.remote,
+          id,
+          "failure-" + draw.n,
+        ]) {
+          const bytes = Buffer.from(value);
+          for (const form of [
+            value,
+            bytes.toString("base64"),
+            bytes.toString("base64url"),
+            bytes.toString("hex"),
+          ])
+            expect(shared).not.toContain(form);
+        }
+      }
     }).pipe(Effect.provide(services)),
   runs,
 );
