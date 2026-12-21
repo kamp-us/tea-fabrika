@@ -15,7 +15,7 @@ import { Redacted, Schema } from "effect";
 import { KeyId, Site } from "./Ids.ts";
 
 /**
- * The thirty-six reasons a change is refused: the project's thirty-five, and `NotAdmitted`, an admission of a log on the Ledger said no.
+ * The thirty-seven reasons a change is refused: the project's thirty-six, and `NotAdmitted`, an admission of a log on the Ledger said no.
  *
  * @category models
  */
@@ -55,10 +55,17 @@ export const Reason = Schema.Literals([
   "KeysChanged",
   "NoSender",
   "OtherSender",
+  "PasskeyRequired",
   "NotAdmitted",
 ]);
 
 export type Reason = typeof Reason.Type;
+
+/** A failed passkey proof. The refusal carries no assertion, reason or credential. */
+export class PresenceRefused extends Schema.TaggedError<
+  PresenceRefused,
+  { readonly brand: unique symbol }
+>()("PresenceRefused", {}) {}
 
 /**
  * A change the project does not take, and why.

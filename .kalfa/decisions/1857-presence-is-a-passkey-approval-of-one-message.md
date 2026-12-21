@@ -20,10 +20,10 @@ How it works:
 
 - Each guarded act costs a hop to a browser. Where the command runs does not matter: over SSH or in a box, the human opens the link on their own device, and a phone can approve.
 - A direct entry (1853) never carries a passkey proof. An act whose rule asks for one cannot be done while the app is down.
-- The second mark, verified, is the passkey holder's word. The system's own passkeys and hardware keys ask each time; a password manager may not. Which holders count is a setting, open by default, and the advice is the system's own or a hardware key.
+- The second mark, verified, is the passkey holder's word. The signed mark alone cannot show whether the holder asked for a fresh touch. Which holders count is a setting, open by default, and the advice is the system's own or a hardware key.
 - No prompt from a browser or a system shows the message, only the app's name. The page showing the message and the matching code is what ties the touch to the act; a touch shows the human was there, not that they read it.
 - Adding a human's first passkey is the moment that needs the most care. Decision 1911 says who may add it, and what every later one needs.
 - An everyday write that an agent runs for its human still reads as the human's. Only the acts a rule guards are safe from that.
-- Not tried yet: whether a system reuses one unlock for two requests in a row. The first build ticket tries it before anything else.
+- In the [Mac trial](https://github.com/kamp-us/tea-fabrika/issues/2122#issuecomment-7920307778), one backed-up platform passkey in Chrome on macOS prompted separately for two consecutive requests. Both verified. This leaves other holders, browsers, device-only keys and Windows untested.
 
 The word: this decision first said "presence" for a passkey proof. Identity renamed it in https://github.com/kamp-us/tea-fabrika/pull/3156, and presence now means who is online, read at Transport's gateway (https://github.com/kamp-us/tea-fabrika/issues/3162).
