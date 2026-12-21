@@ -6,7 +6,17 @@ import {
   type SessionNotification,
   type SessionUpdate,
 } from "@agentclientprotocol/sdk";
-import { type Cause, Deferred, Effect, Fiber, Queue, Schema, Semaphore, Stream } from "effect";
+import {
+  type Cause,
+  Deferred,
+  Effect,
+  Fiber,
+  Option,
+  Queue,
+  Schema,
+  Semaphore,
+  Stream,
+} from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import {
@@ -99,6 +109,7 @@ const tools = () => {
 export const connect = Effect.fnUntraced(function* (row: Harness, value: Open, id: SessionId) {
   const { input, output } = yield* row.start(value.folder);
   let receive: ((params: SessionNotification) => void) | undefined;
+  let active: { readonly turn: TurnId; readonly notify: () => Promise<void> } | undefined;
   let closed = false;
   const { agent } = yield* Effect.acquireRelease(
     Effect.try({
@@ -111,6 +122,7 @@ export const connect = Effect.fnUntraced(function* (row: Harness, value: Open, i
     (connection) =>
       Effect.sync(() => {
         closed = true;
+        active = undefined;
         connection.close();
       }),
   );
@@ -128,6 +140,16 @@ export const connect = Effect.fnUntraced(function* (row: Harness, value: Open, i
   const gate = yield* Semaphore.make(1);
   let pending = Promise.resolve();
 
+  // Claim and enqueue together. A late cancel must never reach a successor.
+  const takeCancel = (turn: TurnId) => {
+    if (closed || active?.turn !== turn) return;
+    const current = active;
+    active = undefined;
+    // A failed write shuts down the SDK connection and rejects the pending prompt.
+    return current.notify().catch(() => undefined);
+  };
+  const cancel = (turn: TurnId) => Effect.promise(() => takeCancel(turn) ?? Promise.resolve());
+
   const run = Effect.fn("agents.turn")(function* (
     text: string,
     publish: (item: Update | Ended) => void,
@@ -141,26 +163,45 @@ export const connect = Effect.fnUntraced(function* (row: Harness, value: Open, i
     const inbox = yield* Queue.unbounded<SessionUpdate, Cause.Done>();
     const result = yield* Deferred.make<unknown, HarnessFailed>();
     const calls = tools();
-    receive = (params) => {
-      if (params.sessionId === sessionId) Queue.offerUnsafe(inbox, params.update);
-    };
+    const span = yield* Effect.option(Effect.currentSpan);
     const settle = (reply: Effect.Effect<unknown, HarnessFailed>) => {
+      active = undefined;
       receive = undefined;
       Deferred.doneUnsafe(result, reply);
       Queue.endUnsafe(inbox);
     };
-    pending = agent
-      .request(methods.agent.session.prompt, {
-        sessionId,
-        prompt: [{ type: "text", text }],
-      })
-      .then(
-        (value) => settle(Effect.succeed(value)),
-        () => settle(Effect.fail(new HarnessFailed({ operation: "prompt" }))),
+    // Install cleanup before dispatch, even if the reader leaves before the first update.
+    yield* Effect.suspend(() => {
+      if (closed) return new NoSession();
+      receive = (params) => {
+        if (params.sessionId === sessionId) Queue.offerUnsafe(inbox, params.update);
+      };
+      active = {
+        turn,
+        notify: () => {
+          if (Option.isSome(span)) span.value.attribute("kalfa.agents.cancel_requested", true);
+          return agent.notify(methods.agent.session.cancel, { sessionId });
+        },
+      };
+      pending = agent
+        .request(methods.agent.session.prompt, {
+          sessionId,
+          prompt: [{ type: "text", text }],
+        })
+        .then(
+          (value) => settle(Effect.succeed(value)),
+          () => settle(Effect.fail(new HarnessFailed({ operation: "prompt" }))),
+        );
+      return Stream.fromQueue(inbox).pipe(
+        Stream.runForEach((update) =>
+          Effect.map(calls.observe(update), () => publish({ _tag: "update", turn, update })),
+        ),
       );
-    yield* Stream.fromQueue(inbox).pipe(
-      Stream.runForEach((update) =>
-        Effect.map(calls.observe(update), () => publish({ _tag: "update", turn, update })),
+    }).pipe(
+      Effect.onInterrupt(() =>
+        Effect.sync(() => {
+          void takeCancel(turn);
+        }),
       ),
       Effect.ensuring(
         Effect.sync(() => {
@@ -187,7 +228,7 @@ export const connect = Effect.fnUntraced(function* (row: Harness, value: Open, i
     publish(end);
   });
 
-  return (text: string, fold: (item: Update | Ended) => void) =>
+  const send = (text: string, fold: (item: Update | Ended) => void) =>
     Stream.callback<Update | Ended, HarnessFailed | NoSession>((output) =>
       Effect.gen(function* () {
         yield* Effect.promise(() => pending);
@@ -199,4 +240,5 @@ export const connect = Effect.fnUntraced(function* (row: Harness, value: Open, i
         yield* Queue.end(output);
       }).pipe(gate.withPermit),
     );
+  return { send, cancel };
 });

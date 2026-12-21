@@ -13,6 +13,7 @@ import {
   type Permissions,
   type Session,
   startSession,
+  type TurnId,
   type Update,
   SessionId,
   UnknownHarness,
@@ -26,6 +27,7 @@ interface Live {
   readonly scope: Scope.Closeable;
   readonly permissions: Permissions;
   value: Session;
+  readonly cancel: (turn: TurnId) => Effect.Effect<void>;
   readonly send: (
     text: string,
     publish: (item: Update | Ended) => void,
@@ -45,14 +47,14 @@ const make = Effect.fnUntraced(function* (rows: Readonly<Record<string, Harness>
     return yield* Effect.uninterruptibleMask((restore) =>
       Effect.gen(function* () {
         const scope = yield* Scope.fork(parent);
-        const send = yield* restore(
+        const connection = yield* restore(
           Client.connect(row, value, id).pipe(
             Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
             Scope.provide(scope),
           ),
         ).pipe(Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause))));
         const initial = startSession({ id, harness, folder });
-        sessions.set(id, { scope, permissions, send, value: initial });
+        sessions.set(id, { scope, permissions, ...connection, value: initial });
         yield* Scope.addFinalizer(
           scope,
           Effect.sync(() => sessions.delete(id)),
@@ -87,13 +89,16 @@ const make = Effect.fnUntraced(function* (rows: Readonly<Record<string, Harness>
     return yield* Match.valueTags(last.value, { ended: Effect.succeed, update: missing });
   });
 
+  const cancel = (id: SessionId, turn: TurnId) =>
+    Effect.suspend(() => sessions.get(id)?.cancel(turn) ?? Effect.void);
+
   const close = Effect.fn("agents.close")(function* (id: SessionId) {
     const live = sessions.get(id);
     if (!live) return;
     yield* Scope.close(live.scope, Exit.void);
   }, Effect.uninterruptible);
 
-  return { open, session, turn, prompt, close };
+  return { open, session, turn, prompt, cancel, close };
 });
 
 export class Agents extends Context.Service<
@@ -109,6 +114,7 @@ export class Agents extends Context.Service<
       id: SessionId,
       turn: Input,
     ) => Effect.Effect<Ended, NoSession | HarnessFailed>;
+    readonly cancel: (id: SessionId, turn: TurnId) => Effect.Effect<void>;
     readonly close: (id: SessionId) => Effect.Effect<void>;
   }
 >()("@kalfa/agents/Agents") {
