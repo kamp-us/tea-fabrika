@@ -30,6 +30,7 @@ it.effect.prop(
       const fields = { ticket: before.ticket, expected: empty };
       const calls: string[] = [];
       const handoffs: string[] = [];
+      const retries: string[] = [];
       const resume = yield* Deferred.make<void>();
       const retry = yield* Deferred.make<void>();
       const guard: ProcessLedger.InstallationGuard = {
@@ -39,10 +40,16 @@ it.effect.prop(
           parked,
           timer: () => Effect.die("unexpected timer"),
           input: () => Effect.succeed(true),
-          handoff: ({ id, use }) =>
+          retry: () =>
+            Effect.gen(function* () {
+              retries.push(owner.name);
+              yield* Deferred.await(retry);
+              return true;
+            }),
+          handoff: ({ id }) =>
             Effect.gen(function* () {
               handoffs.push(id);
-              yield* Deferred.await(use === 1 ? resume : retry);
+              yield* Deferred.await(resume);
               return true;
             }),
         }),
@@ -100,10 +107,10 @@ it.effect.prop(
       yield* Deferred.succeed(resume, undefined);
       yield* TestClock.adjust("1 second");
       expect(calls.toSorted()).toEqual(handoffs.slice(0, 3).toSorted());
-      expect(handoffs).toHaveLength(6);
+      expect(retries.toSorted()).toEqual(["clear", "give", "take"]);
       yield* Deferred.succeed(retry, undefined);
       yield* TestClock.adjust("1 second");
-      expect(calls.toSorted()).toEqual(handoffs.toSorted());
+      expect(calls.toSorted()).toEqual([...handoffs, ...handoffs].toSorted());
       expect(calls.slice(0, 3).toSorted()).toEqual(calls.slice(3).toSorted());
     }).pipe(Effect.scoped),
   { arbitrary: { runs: runsFor({ fast: 3, full: 6 }) } },

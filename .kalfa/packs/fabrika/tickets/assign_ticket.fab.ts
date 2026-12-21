@@ -108,6 +108,18 @@ export const assign = {
 export class AssignTicket extends Program.Service<AssignTicket, Program.Provider<typeof assign>>()(
   "@kalfa/fabrika/tickets/AssignTicket",
 ) {}
+const call = Tool.make(assign.operation, {
+  parameters: assign.input,
+  success: Schema.TaggedUnion({ ...results, landing: { answer: landing } }),
+  execute: (input) =>
+    Program.gen(function* () {
+      const provider = yield* AssignTicket;
+      return yield* Program.retryWhile(
+        () => provider.call(input),
+        assign.answer.guards.unavailable,
+      );
+    }),
+});
 const answer = Schema.NullOr(Schema.Union([Schema.TaggedUnion(results), landing]));
 const latest = State.make("latest", { schema: answer, defaultValue: () => null });
 const actions = ["assign_ticket"];
@@ -125,17 +137,8 @@ export const declaration = Program.make("assign_ticket", {
 const submit = (change: typeof assign.input.fields.change.Type) =>
   Program.gen(function* () {
     const { id, metadata } = yield* Program.Step;
-    const provider = yield* AssignTicket;
-    const attempt = Tool.make(assign.operation, {
-      parameters: assign.input,
-      success: assign.answer,
-      execute: (input) => provider.call(input),
-    });
     const request = { change, id, metadata };
-    const result = yield* Program.retryWhile(
-      () => attempt(request),
-      assign.answer.guards.unavailable,
-    );
+    const result = yield* call(request);
     if (!assign.answer.guards.landing(result)) return yield* latest.set(result);
     yield* latest.set(result.answer);
     yield* landing.match(result.answer, {

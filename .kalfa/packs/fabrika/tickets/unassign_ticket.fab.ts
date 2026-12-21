@@ -30,6 +30,18 @@ export class UnassignTicket extends Program.Service<
   UnassignTicket,
   Program.Provider<typeof unassign>
 >()("@kalfa/fabrika/tickets/UnassignTicket") {}
+const call = Tool.make(unassign.operation, {
+  parameters: unassign.input,
+  success: Result,
+  execute: (input) =>
+    Program.gen(function* () {
+      const provider = yield* UnassignTicket;
+      return yield* Program.retryWhile(
+        () => provider.call(input),
+        unassign.answer.guards.unavailable,
+      );
+    }),
+});
 const answer = Schema.NullOr(Result);
 const latest = State.make("latest", { schema: answer, defaultValue: () => null });
 export const declaration = Program.make("unassign_ticket", {
@@ -45,17 +57,8 @@ export const implementation = Program.implement(declaration, {
     unassign: (data) =>
       Program.gen(function* () {
         const { id, metadata } = yield* Program.Step;
-        const provider = yield* UnassignTicket;
-        const attempt = Tool.make(unassign.operation, {
-          parameters: unassign.input,
-          success: unassign.answer,
-          execute: (input) => provider.call(input),
-        });
         const request = { change: { _tag: "unassign" as const, ...data }, id, metadata };
-        const result = yield* Program.retryWhile(
-          () => attempt(request),
-          unassign.answer.guards.unavailable,
-        );
+        const result = yield* call(request);
         yield* latest.set(result);
         yield* Result.match(result, {
           unassigned: ({ ticket, revision }) =>

@@ -11,6 +11,15 @@ import type { Link } from "./timers.ts";
 
 class HandoffDenied extends Schema.TaggedError<HandoffDenied>()("HandoffDenied", {}) {}
 
+/** An inconclusive reply keeps the same tool use open. Recheck before polling again. */
+export const beforeRetry = Effect.gen(function* () {
+  const guard = yield* Guard;
+  if (!guard) return;
+  const self = yield* Effect.serviceOption(SelfKey);
+  const metadata = Option.getOrUndefined(self)?.source;
+  if (!metadata || !(yield* guard.retry(metadata))) return yield* Effect.die(new HandoffDenied({}));
+});
+
 /** A tool's key: 1 to 255 letters, digits, `-`, `_`, `.` and `:`, a Ledger entry id as it is. `Tool.Key` is this schema. */
 export const Key = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_.:-]{1,255}$/u)).pipe(
   Schema.brand("@kalfa/program/ToolKey"),

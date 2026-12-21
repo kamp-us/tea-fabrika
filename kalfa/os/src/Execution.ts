@@ -241,7 +241,9 @@ export function guardFor(
         Result.getOrThrow(tx.append(handoffs, key, { type: "admitted", body }));
         return true;
       });
-    return { owner: job, timer, input, handoff, parked };
+    const retry: Guard["retry"] = (metadata) =>
+      loop((tx) => waiting(tx, job, scope, root) ?? allowed(tx, job, scope, metadata));
+    return { owner: job, timer, input, handoff, retry, parked };
   };
   const claim: ProcessLedger.InstallationGuard["claim"] = (
     job,

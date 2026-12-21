@@ -34,6 +34,7 @@ export interface Guard {
       readonly matches: (message: Schema.Json) => boolean;
     },
   ) => Effect.Effect<boolean | { id: DeliveryId; metadata: Metadata; message: Schema.Json }>;
+  readonly retry: (metadata: Metadata) => Effect.Effect<boolean>;
   readonly handoff: (work: Handoff, metadata?: Metadata) => Effect.Effect<boolean>;
   readonly owner: { name: Name; id: Id };
 }
