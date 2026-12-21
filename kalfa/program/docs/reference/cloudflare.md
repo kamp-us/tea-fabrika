@@ -48,12 +48,18 @@ start(runner, { name, program, args }): Effect<StartAnswer, Unreachable | BadRow
 Encodes `args` with the program's own schema, calls the object's `start` and reads its answer. `args` is there only and
 exactly when the program declares args.
 
-| Answer                         | When                                                                                                                                            |
-| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `started` with the pid         | The init ended well, and one `started` fact names this place and the journal key.                                                               |
-| `already_started` with the pid | The name is live, here or at another place. Two places that start one name at once keep one `started` fact; the other answers the winner's pid. |
-| `already_present`              | The name is held with no live pid: a start still running here, or a supervised name owed a restart.                                             |
-| `not_started` with the class   | The init failed. No fact and no row are kept.                                                                                                   |
+| Answer                         | When                                                                                                                                  |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `started` with the pid         | The init ended well, and one `started` fact names this place and the journal key.                                                     |
+| `already_started` with the pid | The runner finds a live pid and has no local start or cleanup pending. Two places racing to start one name get the same pid.          |
+| `already_present`              | A local start or its cleanup is pending, or a supervised name is owed a restart. During cleanup the Ledger may still show a live pid. |
+| `not_started` with the class   | The init failed, or the Ledger returned `BadRow` while the runner claimed the name or read the inbox floor.                           |
+
+If the init fails, the runner keeps no fact or row. A `BadRow` while finishing the start gives a `not_started` defect
+of class `ProgramUnavailable`. A later wake with no caller reports it to Effect's `ErrorReporter`. If the Ledger may
+have saved the start, the runner checks for that pid's `started` fact. It writes a matching `exited` fact only for a
+saved start. A temporary failure during cleanup holds the name here (`already_present`) and retries only cleanup.
+A `BadRow` during cleanup is reported and stops retries, even if the Ledger still shows the pid as live.
 
 A start of a program the runner does not host, args for a program with none, or args that do not fit, dies naming it.
 
@@ -102,7 +108,7 @@ Nothing a later wake reads is kept in memory.
 
 | What happened                                                                                     | The runner                                                                                                                                                            |
 | ------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A step died, or the Ledger answered `BadRow`                                                      | Writes one `exited` fact with the defect's class, then drops the row. A later send to the name fails `NoProcess`.                                                     |
+| A step died, or the Ledger answered `BadRow` for a live process                                   | Writes one `exited` fact with the defect's class, then drops the row. A later send to the name fails `NoProcess`.                                                     |
 | The Ledger refused an output entry (`AdmissionRefused`, `TooBig`, `BadEntry`, `RevisionConflict`) | Writes one `exited` fact naming the refusal, then drops the row: it never heals, so the runner does not retry it. `IdReused` counts as written.                       |
 | The init died or failed                                                                           | Writes no fact and drops the row: the start answers `not_started` with why. When a later wake finished the start, it reports the failure to Effect's `ErrorReporter`. |
 | A newer open took the journal over                                                                | Writes one `taken_over` fact, then drops the row. The name no longer reads live here, so a later send fails `NoProcess`.                                              |

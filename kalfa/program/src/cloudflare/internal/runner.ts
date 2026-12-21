@@ -27,6 +27,7 @@ import {
   Effect,
   ErrorReporter,
   Exit,
+  Match,
   Option,
   Result,
   Schema,
@@ -42,6 +43,7 @@ import { openLedgerJournal } from "../../internal/ledger.ts";
 import {
   appendFact,
   inboxOf,
+  processesOf,
   readFacts,
   startOnce,
   unavailable as unavailableOf,
@@ -58,7 +60,15 @@ import {
 } from "../../internal/schemas.ts";
 import { ProgramUnavailable } from "../../JournalLedger.ts";
 import { Process } from "../../Process.ts";
-import { type Alarm, type Kv, type Live, type Row, rowsOn } from "./hosted.ts";
+import {
+  type Alarm,
+  type Ending,
+  type Kv,
+  type Live,
+  type Row,
+  rowsOn,
+  type Starting,
+} from "./hosted.ts";
 import { outputsOn } from "./outputs.ts";
 import { processOn } from "./process.ts";
 import type { Settings } from "./settings.ts";
@@ -87,7 +97,7 @@ export interface Ports {
 
 /** The three doors of a runner object. Each runs one wake. */
 export interface Runner {
-  /** Starts a process here, and answers once its init ended, or why it did not start. A Ledger failure fails it, the row kept. */
+  /** Starts a process here, and answers once its init ended, or why it did not start. A temporary Ledger failure keeps the row for retry. */
   readonly start: (call: StartCall) => Effect.Effect<StartAnswer, ProgramUnavailable>;
   /** The Ledger's wake: the call goes to the reader first, with no lock, then a wake runs. It never fails. */
   readonly woken: (call: unknown) => Effect.Effect<void>;
@@ -296,29 +306,40 @@ export const makeRunner = (
   const pointsOf = (row: Live): ReadonlyArray<number> =>
     row.earliest === null ? [] : [row.earliest];
 
-  /**
-   * A life that ended badly, by its fault: cut goes on being cut; taken over writes the pid's `taken_over` fact, then leaves the row; a Ledger failure is reported
-   * and the row kept, for a wake `retry` from now; a defect writes the pid's `exited` fact, then leaves the row. A fact that could not be
-   * kept is reported, and the row stays for a later wake to end it again.
-   */
-  const ended = (row: Row, cause: Cause.Cause<unknown>): Erased<ReadonlyArray<number>> =>
+  /** An unreadable reply may follow a saved start. Look only for this pid, never claim the name again. */
+  const keepLast = Effect.fnUntraced(function* (row: Live | Ending, fact: Exited | TakenOverFact) {
+    if ("check" in row && row.check) {
+      const found = yield* unavailableOf(
+        ledger.read(processesOf(row.process), Revision.make(0), { types: ["started"] }).pipe(
+          Stream.filter((entry) => entry.id === `started:${row.pid}`),
+          Stream.runHead,
+        ),
+      );
+      if (Option.isNone(found)) return;
+    }
+    yield* appendFact(ledger, row.process, fact);
+  });
+
+  /** A temporary failure keeps the row for retry. A permanent one ends it, even if the last fact could not be kept. */
+  const ended = (row: Live | Ending, fault: Fault): Erased<ReadonlyArray<number>> =>
     Effect.gen(function* () {
-      const fault = faultOf(cause);
       const now = yield* Clock.currentTimeMillis;
 
-      /** Keeps the pid's last fact, then drops the row; a fact the Ledger could not keep is reported, and the row waits `retry`. */
       const endWith = (fact: Exited | TakenOverFact) =>
         Effect.gen(function* () {
-          const kept = yield* Effect.exit(appendFact(ledger, row.process, fact));
+          const kept = yield* Effect.exit(keepLast(row, fact));
 
-          if (Exit.isFailure(kept) && faultOf(kept.cause)._tag === "unavailable") {
-            yield* ErrorReporter.report(kept.cause);
-
-            return [now + retry];
+          if (Exit.isFailure(kept)) {
+            const failure = faultOf(kept.cause);
+            if (failure._tag === "cut") return yield* Effect.interrupt;
+            if (failure._tag === "unavailable") {
+              yield* ErrorReporter.report(kept.cause);
+              return [now + retry];
+            }
+            if ("check" in row) yield* ErrorReporter.report(kept.cause);
           }
 
           yield* rows.delete(row.process);
-
           return [];
         });
 
@@ -379,7 +400,7 @@ export const makeRunner = (
           return pointsOf(row);
         }
       }
-    }).pipe(Effect.catchCause((cause) => ended(start, cause)));
+    }).pipe(Effect.catchCause((cause) => ended(start, faultOf(cause))));
 
   /** The pid's `started` fact, from its row. */
   const startedOf = (row: Row): Started => ({
@@ -406,9 +427,9 @@ export const makeRunner = (
   /**
    * Finishes a start: boots the life on the row's journal, which runs the init once, then keeps the `started` fact once and puts the live row
    * with its floor. A failed init leaves the row and answers `not_started`; a name another pid took leaves the row and answers what it holds;
-   * a Ledger failure keeps the row `starting` for a later wake, and fails.
+   * a temporary Ledger failure keeps it `starting`. BadRow during the claim or floor read stops the start for good.
    */
-  const finish = (row: Row) =>
+  const finish = (row: Starting, attempt: "fresh" | "recovered") =>
     Effect.gen(function* () {
       const booted = yield* Effect.exit(
         Effect.flatMap(partsFor(row.program), (parts) =>
@@ -454,9 +475,30 @@ export const makeRunner = (
         } as const;
       }
 
-      const claimed = yield* startOnce(ledger, startedOf(row), settings.conflicts);
+      // Save cleanup before doing it. A cut or a lost exit reply can then repeat only cleanup.
+      const stop = Effect.fnUntraced(function* (
+        error: ProgramUnavailable,
+        claim: "none" | "check" | "kept",
+      ) {
+        const ending: Ending | undefined =
+          claim === "none" ? undefined : { ...row, _tag: "ending", check: claim === "check" };
+        yield* ending === undefined ? rows.delete(row.process) : rows.put(ending);
+        return {
+          answer: { _tag: "not_started", reason: { _tag: "defect", class: classOf(error) } },
+          failed: Cause.fail(error),
+          next: ending,
+        } as const;
+      });
 
-      if (claimed._tag === "taken") {
+      const claimed = yield* startOnce(ledger, startedOf(row), settings.conflicts).pipe(
+        Effect.catchReason("ProgramUnavailable", "BadRow", (_, error) =>
+          stop(error, attempt === "fresh" ? "none" : "check"),
+        ),
+      );
+      if ("answer" in claimed) return claimed;
+      if ("error" in claimed) return yield* stop(claimed.error, "check");
+
+      if ("fate" in claimed) {
         yield* rows.delete(row.process);
 
         return {
@@ -467,7 +509,10 @@ export const makeRunner = (
         };
       }
 
-      const floor = yield* floorOf(row.process, claimed.position);
+      const floor = yield* floorOf(row.process, claimed.position).pipe(
+        Effect.catchReason("ProgramUnavailable", "BadRow", (_, error) => stop(error, "kept")),
+      );
+      if (typeof floor !== "number") return floor;
       const live: Live = {
         ...row,
         _tag: "live",
@@ -478,23 +523,25 @@ export const makeRunner = (
 
       yield* rows.put(live);
 
-      return { answer: { _tag: "started", pid: row.pid } as const, live };
+      return { answer: { _tag: "started", pid: row.pid } as const, next: live };
     });
 
-  /** One row: a start under way is finished first, then a live row is served. */
+  const endStart = (row: Ending) => ended(row, { _tag: "defect", class: "ProgramUnavailable" });
+
+  /** Every direct start has a row pass in the same wake. A recovered start is already in that pass. */
   const serve = (row: Row, counts: Counts): Erased<ReadonlyArray<number>> =>
-    row._tag === "live"
-      ? serveLive(row, counts)
-      : finish(row).pipe(
-          Effect.flatMap((done) =>
-            done.live !== undefined
-              ? serveLive(done.live, counts)
-              : // No caller waits on a start finished by a later wake, so a failed init is reported here.
-                Effect.as(
-                  done.failed === undefined ? Effect.void : ErrorReporter.report(done.failed),
-                  [],
-                ),
-          ),
+    Match.valueTags(row, {
+      live: (live) => serveLive(live, counts),
+      ending: endStart,
+      starting: (starting) =>
+        finish(starting, "recovered").pipe(
+          Effect.flatMap((done) => {
+            // A later wake has no caller to hear the failure.
+            return Effect.andThen(
+              done.failed === undefined ? Effect.void : ErrorReporter.report(done.failed),
+              done.next === undefined ? Effect.succeed([]) : serve(done.next, counts),
+            );
+          }),
           Effect.catchCause((cause) =>
             Effect.flatMap(Clock.currentTimeMillis, (now) =>
               faultOf(cause)._tag === "cut"
@@ -502,7 +549,8 @@ export const makeRunner = (
                 : Effect.as(ErrorReporter.report(cause), [now + retry]),
             ),
           ),
-        );
+        ),
+    });
 
   /**
    * One wake of `cause`, under the lock: the guard alarm first, then `first` (a start's own work), then every row, then the one alarm. A
@@ -619,7 +667,7 @@ export const makeRunner = (
 
       yield* rows.put(row);
 
-      return (yield* finish(row)).answer;
+      return (yield* finish(row, "fresh")).answer;
     });
 
   return {
