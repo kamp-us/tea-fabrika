@@ -90,7 +90,9 @@ export function bind<D extends Maps, S>(
       expected.map((name) => [
         name,
         (data: unknown, inputId: string) => {
-          const decoded = Schema.decodeUnknownSync(declaration.inputs[name])(data);
+          const decoded = Schema.decodeUnknownSync(declaration.inputs[name], {
+            onExcessProperty: "error",
+          })(data);
           const result = handlers[name](decoded, inputId);
           if (!("error" in result)) {
             const schema = declaration.events[String(result.event)];

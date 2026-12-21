@@ -1,5 +1,10 @@
 import { isDeepStrictEqual } from "node:util";
 
+import * as editEntry from "../../../../.kalfa/packs/fabrika/work/edit.fab.ts";
+import * as pushEntry from "../../../../.kalfa/packs/fabrika/work/push.fab.ts";
+import * as verifyEntry from "../../../../.kalfa/packs/fabrika/work/verify.fab.ts";
+import { bind } from "./native/program.ts";
+
 const same = isDeepStrictEqual;
 const copy = (value) => structuredClone(value);
 const event = (name, data) => ({ event: name, data });
@@ -365,8 +370,7 @@ function pushWork(context, call) {
   return finish(context, call, event("pushed", { commit }), "builder-published");
 }
 
-export function work(context, call) {
-  if (call.input === "start") return null;
+function completeWork(context, call) {
   const result = savedResult(context, call);
   if (result) {
     if (result.event === "edited") checkedEdit(context.db, result.data.worktree);
@@ -408,3 +412,42 @@ export function work(context, call) {
       throw new Error(`Unknown work program: ${call.name}`);
   }
 }
+
+// Install all three entries before allowing any work to run. The services keep
+// the original invocation identity and use the existing durable evidence checks.
+export function installWorkEntries(
+  entries = {
+    edit: editEntry.implementation,
+    verify: verifyEntry.implementation,
+    push: pushEntry.implementation,
+  },
+) {
+  const edit = bind(editEntry.declaration, entries.edit);
+  const verify = bind(verifyEntry.declaration, entries.verify);
+  const push = bind(pushEntry.declaration, entries.push);
+  return (context, call) => {
+    if (call.input === "start") return null;
+    const service = (input) => (data, id) => completeWork(context, { ...call, input, data, id });
+    let handlers;
+    switch (call.name) {
+      case "/packs/fabrika/work/edit":
+        handlers = edit({ editor: { write: service("write"), fix: service("fix") } });
+        break;
+      case "/packs/fabrika/work/verify":
+        handlers = verify({ verifier: { check: service("check") } });
+        break;
+      case "/packs/fabrika/work/push":
+        handlers = push({ writer: { submit: service("submit") } });
+        break;
+      default:
+        return completeWork(context, call);
+    }
+    const handler = Object.hasOwn(handlers, call.input) && handlers[call.input];
+    if (!handler) throw new Error(`Unexpected work input: ${call.input}`);
+    const result = handler(call.data, call.id);
+    if (result.error) throw new Error(result.error.why);
+    return result;
+  };
+}
+
+export const work = installWorkEntries();

@@ -1,6 +1,9 @@
 // Only native fixtures need signatures here. Every script's contract comes from its source.
 // Names stand for schema identities in this trial. They carry no permission.
 import { declaration as ci } from "../../../../.kalfa/packs/fabrika/ci.fab.ts";
+import { declaration as edit } from "../../../../.kalfa/packs/fabrika/work/edit.fab.ts";
+import { declaration as push } from "../../../../.kalfa/packs/fabrika/work/push.fab.ts";
+import { declaration as verify } from "../../../../.kalfa/packs/fabrika/work/verify.fab.ts";
 import { describe } from "./native/program.ts";
 
 function program(spec) {
@@ -71,21 +74,10 @@ const factory = {
     outputs: { ready, blocked: reason },
     powers: ["check plan evidence"],
   }),
-  "work/edit": program({
-    args: { ...ticket, ...by },
-    inputs: { write: ready, fix: { notes: "text" } },
-    events: { edited: { worktree: "worktree" }, stuck: reason },
-    powers: ["pay a builder"],
-  }),
-  "work/verify": program({
-    inputs: { check: { worktree: "worktree" } },
-    events: { verified: { checked: "verified worktree" }, failed: reason },
-    powers: ["verify a worktree"],
-  }),
+  "work/edit": program({ ...describe(edit), powers: ["pay a builder"] }),
+  "work/verify": program({ ...describe(verify), powers: ["verify a worktree"] }),
   "work/push": program({
-    args: age,
-    inputs: { submit: { checked: "verified worktree" } },
-    events: { pushed: commit, stuck: reason },
+    ...describe(push),
     roles: { changes },
     powers: ["request a verified push"],
   }),
