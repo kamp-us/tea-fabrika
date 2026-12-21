@@ -30,7 +30,7 @@ export interface Turn {
     parts: Parts,
     opened: Opened,
     model: Model,
-    requiredPolicy: Policy | undefined,
+    spentRetry: boolean,
   ) => Effect.Effect<Replacement | undefined, never, unknown>;
 }
 interface InboxEntry {
@@ -151,7 +151,7 @@ const fits = Effect.fnUntraced(function* (
 export const turn = Effect.fnUntraced(function* (
   change: Change,
   start: Starting,
-  requiredPolicy: Policy | undefined,
+  spentRetry: boolean,
   build: Schema.Json,
   providers: Context.Context<never>,
   current: () => boolean,
@@ -167,7 +167,7 @@ export const turn = Effect.fnUntraced(function* (
   const check = Effect.fnUntraced(function* (entries: readonly InboxEntry[], first: number) {
     const checked = yield* Effect.exit(
       Effect.gen(function* () {
-        if (!policy || (requiredPolicy && requiredPolicy !== policy)) return;
+        if (!policy || spentRetry) return;
         const args = yield* restore;
         if (!(yield* fits(parts, next, opened, model, entries, first, start.id))) return;
         return { args, parts: { ...next, init: undefined }, policy, build, restore, providers };

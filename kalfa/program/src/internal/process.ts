@@ -93,7 +93,7 @@ export const mintPid: Effect.Effect<Pid> = Effect.sync(() => Pid.make(SecureRand
 /** What one life is told: the process it is, what to do once it is ready for its first message, and the span its run span links to. */
 interface LifeOf {
   readonly replace?: (next: Replacement) => void;
-  readonly requiredPolicy?: () => Replacement["policy"] | undefined;
+  readonly spentRetry?: () => boolean;
   readonly self: Self;
   readonly ready: Effect.Effect<void>;
   /** Only a hosted replacement needs to reconstruct this step's output after confirmation. */
@@ -760,7 +760,7 @@ export const runLife = (
                 parts,
                 opened,
                 yield* life.idle,
-                lived.requiredPolicy?.(),
+                lived.spentRetry?.() ?? false,
               );
               if (next && lived.replace) {
                 replaced = true;
