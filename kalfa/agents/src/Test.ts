@@ -127,6 +127,8 @@ export const suite = Effect.fnUntraced(function* (
       b = TurnId.make(id + "b"),
       c = TurnId.make(id + "c");
     const sequence = [a, b, c];
+    // The next turn may speak after the previous end, while its reader is still closing.
+    let observedEnds = 0;
     const queue: Fiber.Fiber<void, LawFailed>[] = [];
     let question: Question | undefined;
     let answer: Answer | undefined;
@@ -138,11 +140,12 @@ export const suite = Effect.fnUntraced(function* (
           Stream.runForEach((item) =>
             Effect.gen(function* () {
               if (end || item.turn !== turn) return yield* failed(stream);
-              if (reason === "cancel" && sequence[ends.length] !== turn)
+              if (reason === "cancel" && sequence[observedEnds] !== turn)
                 return yield* failed(order);
               if ("usage" in item) {
                 if (!Schema.is(Ended)(item)) return yield* failed(usage);
                 end = item;
+                observedEnds++;
                 return;
               }
               if ("update" in item) return;
