@@ -1,0 +1,170 @@
+import { expect } from "@effect/vitest";
+import { ProjectId } from "@kalfa/identity";
+import { RoomId } from "@kalfa/kernel";
+import { EntryId, Ledger } from "@kalfa/ledger";
+import { Process, Program } from "@kalfa/program";
+import { ProcessLedger } from "@kalfa/program/ledger";
+import { Context, Effect, Result, Schema } from "effect";
+
+import { commands } from "./Fabsh.test-support.ts";
+import { registerTarget } from "./MentionAccess.ts";
+import { recovery } from "./Mentions.ts";
+import { delivery } from "./node.test-support.ts";
+import { version } from "./Pack.test-support.ts";
+import { memoryContent } from "./PostContent.ts";
+import { projectPosts } from "./Posts.ts";
+import { roomHost } from "./RoomFlow.ts";
+import { PostAttempt } from "./RoutingLedger.ts";
+import { id, lab, read } from "./Send.test-support.ts";
+
+const payload = Schema.Struct({
+  project: ProjectId,
+  room: RoomId,
+  post: ProcessLedger.Addressed.fields.send,
+  content: Schema.String,
+});
+export const receiver = (wrong = false) => {
+  const declaration = Program.make(wrong ? "other" : "receiver", {
+    args: {},
+    inputs: {
+      mention: (wrong ? Schema.Struct({ required: Schema.Number }) : payload).annotate({
+        actions: [],
+      }),
+    },
+    outputs: {},
+    events: {},
+    startup: { actions: [] },
+    needs: [],
+  });
+  const registration = "/bin/" + declaration.name;
+  const implementation = Program.implement(declaration, { inputs: { mention: () => Effect.void } });
+  const program = Result.getOrThrow(
+    Program.bind({ declaration, implementation }, { name: registration }),
+  );
+  return { program, registration, declaration };
+};
+export const setup = Effect.fnUntraced(function* (draw: Parameters<typeof lab>[0]) {
+  const good = receiver();
+  const other = receiver(true);
+  const check = commands("check");
+  const generic = Program.make("json").pipe(Program.inputs(Schema.Json, () => Effect.void));
+  const programs = [good.program, other.program, check.program, generic];
+  const f = yield* lab(draw, programs);
+  const computer = { project: f.project, place: f.computer };
+  const release = version(draw.word);
+  const content = memoryContent();
+  const rooms = roomHost(
+    { computer, programs, versions: new Map(programs.map((p) => [p, release])) },
+    f.runner,
+    f.root,
+    Context.make(Ledger, f.ledger),
+  );
+  const owner = { _tag: "project", project: f.project, root: f.root } as const;
+  const targets = new Map<
+    string,
+    {
+      to: typeof ProcessLedger.Addressed.fields.to.Type;
+      registration: string;
+      version: string;
+      declaration: Program.Declaration;
+    }
+  >();
+  const options = { top: (name: string) => targets.get(name) };
+  const start = Effect.fnUntraced(function* (
+    alias: string,
+    room = "public",
+    registration = good.registration,
+    flow = false,
+  ) {
+    const name = Process.Name.make(alias);
+    const pid = Process.Pid.make(crypto.randomUUID());
+    const emit = (body: Schema.Json & { readonly _tag: string }) =>
+      f.runner.append(ProcessLedger.streamOf(name), EntryId.make(crypto.randomUUID()), {
+        type: body._tag,
+        body,
+      });
+    const life = {
+      id: id(),
+      process: name,
+      place: f.computer,
+      program: registration,
+      journal: name + "#" + crypto.randomUUID(),
+    };
+    yield* emit({
+      ...life,
+      _tag: "starting",
+      version: release,
+      request: JSON.stringify(["app", life.id]),
+      room,
+      shutdown: 5,
+      ...(flow ? { role: "flow" } : {}),
+    });
+    yield* emit({ ...life, _tag: "started", pid });
+    const to = { name, id: life.id, computer: f.computer, room };
+    const binding = { to, registration, version: release, declaration: good.declaration };
+    targets.set(alias, binding);
+    return {
+      to,
+      binding,
+      inbox: "inbox/" + name,
+      down: emit({ _tag: "exited", pid, down: true, reason: { _tag: "defect", class: "Stop" } }),
+      resume: emit({ _tag: "owed", pid }),
+      end: emit({ _tag: "ended", pid }),
+      exit: emit({ _tag: "released", process: name, id: to.id }),
+      register: (scope: Parameters<typeof registerTarget>[4]) =>
+        registerTarget(f.runner, computer, rooms, to, scope),
+    };
+  });
+  const session = Effect.fnUntraced(function* (
+    chain: PostAttempt["senders"] = [f.guest],
+    ledger = f.ledger,
+  ) {
+    const { run, runner } = yield* f.install(chain, ledger);
+    const { client, exchange } = projectPosts(
+      runner,
+      f.computer,
+      owner,
+      chain,
+      content,
+      options,
+      rooms,
+    );
+    const view = (room = "public") => run(client.read(room));
+    const post = Effect.fnUntraced(function* (
+      words: string,
+      path = "/public",
+      local = delivery(crypto.randomUUID()),
+    ) {
+      const opened = yield* run(client.open(path));
+      const submit = run(client.submit(opened, local, words));
+      expect(yield* submit).toMatchObject({ _tag: "posted" });
+      const request = Schema.decodeUnknownSync(Schema.Struct({ request: PostAttempt }))(
+        (yield* read(f.ledger, "os/post-decisions")).at(-1)?.body,
+      ).request;
+      return { request, submit, remove: run(client.remove(opened.room, request.send)) };
+    });
+    return { post, view, run, client, exchange };
+  });
+  const worker = (ledger = f.ledger, installed = rooms) =>
+    recovery(ledger, computer, f.root, content, installed);
+  const settle = (request: PostAttempt, ledger = f.ledger, installed = rooms) =>
+    Effect.forEach(request.mentions, (m) =>
+      worker(ledger, installed).recover(request.send, m.send),
+    );
+  return {
+    ...f,
+    ...(yield* session()),
+    computer,
+    rooms,
+    content,
+    session,
+    worker,
+    settle,
+    targets,
+    options,
+    start,
+    check,
+    good,
+    wrong: other,
+  };
+});
