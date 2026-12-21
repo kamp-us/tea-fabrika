@@ -5,7 +5,7 @@
 ```ts
 import * as ProgramMcp from "@kalfa/program/mcp";
 
-const server = yield * ProgramMcp.server(review, { sender, check, send, read });
+const build = ProgramMcp.server(review, { sender, check, send, read });
 ```
 
 Use the declaration from [`Program.make`](./Program.md), or `Program.binding(program).declaration` for a bound program.
@@ -22,7 +22,7 @@ Programs with outputs also offer `read` with empty arguments. Without outputs, a
 
 ## What the host supplies
 
-Bind all four operations to one trusted sender and the same target process for the connection's life.
+Bind the callbacks to one trusted sender and the same target process for the connection's life.
 
 | Field                          | Contract                                                                                                                                                                                                               |
 | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -31,20 +31,24 @@ Bind all four operations to one trusted sender and the same target process for t
 | `send(sender, message, trace)` | Check final admission and hand over the decoded message. Complete the Effect at admission. Each repeat is a fresh send. Only string values of `callId` and `claudecode/toolUseId` from request metadata reach `trace`. |
 | `read(sender)`                 | Required for programs with outputs. Return an Effect of the latest projection. Only declared fields are encoded.                                                                                                       |
 
+Check final admission in both `send` and `read`. If the permission changed, fail the Effect with
+`Effect.fail<"not_allowed">("not_allowed")` before delivering anything or fetching output.
+
 Listing grants no access. Every call checks permission before reading arguments or touching the process.
 Success is `{ _tag: "taken" }`, with `output` in JSON form for a read. A refusal is `{ _tag: "refused", reason }`.
 Both the structured response and the text response carry this answer.
 
 | Reason        | When                                                                     |
 | ------------- | ------------------------------------------------------------------------ |
-| `not_allowed` | The check denied the action.                                             |
+| `not_allowed` | The first check or final admission denied the action.                    |
 | `bad_input`   | Arguments fail decoding, including extra struct fields.                  |
 | `no_process`  | The host's send or read failed with [`Process.NoProcess`](./Process.md). |
 
 ## Build failures
 
 [Inspection](./Program.md) can fail with `Program.InvalidProgram`. A tool that cannot be listed fails the entire build with
-`ProgramMcp.NotListable`, which names the `tag` and one `reason`.
+`ProgramMcp.NotListable`, which names the `tag` and one `reason`. A bad program name identifies the first tool.
+If the program has no tools, the tag is the empty string.
 
 | Reason           | When                                                                                                                                                                                       |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

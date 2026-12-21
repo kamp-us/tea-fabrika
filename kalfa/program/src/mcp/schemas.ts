@@ -62,9 +62,63 @@ const exactObjects = (body: Schema.Codec<unknown, unknown>) => {
   return Schema.make<Schema.Codec<unknown, unknown>>(visit(body.ast));
 };
 
-const isType = Schema.is(
-  Schema.Literals(["string", "number", "integer", "boolean", "object", "array", "null"]),
-);
+// ToolJson checks the root. Effect permits author-supplied JSON Schema in filters, so check
+// the draft 2020-12 keyword values at every level, including constraints inside allOf.
+const count = Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)));
+const bound = Schema.optionalKey(Schema.Finite);
+const names = Schema.Array(Schema.String).check(Schema.isUnique());
+const nested: Schema.Schema<unknown> = Schema.suspend(() => node);
+const single = Schema.optionalKey(nested);
+const choices = Schema.optionalKey(Schema.NonEmptyArray(nested));
+const group = Schema.optionalKey(Schema.Record(Schema.String, nested));
+const node = Schema.Union([
+  Schema.Boolean,
+  Schema.Struct({
+    type: Schema.optionalKey(
+      Schema.Literals(["string", "number", "integer", "boolean", "object", "array", "null"]),
+    ),
+    $ref: Schema.optionalKey(Schema.String),
+    $defs: group,
+    properties: group,
+    patternProperties: group,
+    dependentSchemas: group,
+    additionalProperties: single,
+    propertyNames: single,
+    items: single,
+    contains: single,
+    unevaluatedItems: single,
+    unevaluatedProperties: single,
+    contentSchema: single,
+    allOf: choices,
+    oneOf: choices,
+    anyOf: choices,
+    prefixItems: choices,
+    not: single,
+    if: single,
+    then: single,
+    else: single,
+    minimum: bound,
+    maximum: bound,
+    exclusiveMinimum: bound,
+    exclusiveMaximum: bound,
+    multipleOf: Schema.optionalKey(Schema.Finite.check(Schema.isGreaterThan(0))),
+    minLength: count,
+    maxLength: count,
+    minItems: count,
+    maxItems: count,
+    minProperties: count,
+    maxProperties: count,
+    minContains: count,
+    maxContains: count,
+    pattern: Schema.optionalKey(Schema.String),
+    format: Schema.optionalKey(Schema.String),
+    uniqueItems: Schema.optionalKey(Schema.Boolean),
+    required: Schema.optionalKey(names),
+    dependentRequired: Schema.optionalKey(Schema.Record(Schema.String, names)),
+    enum: Schema.optionalKey(Schema.NonEmptyArray(Schema.Json)),
+  }),
+]);
+const validKeywords = Schema.is(node);
 
 /** Walk schema positions only. A reference points into the definitions we visit once, even for recursive types. */
 const check = (
@@ -75,13 +129,15 @@ const check = (
   if (schema === true) return "open_schema";
   if (!Predicate.isReadonlyObject(schema)) return "no_json_schema";
   const children: Array<unknown> = [];
-  if (schema.type !== undefined && !isType(schema.type)) return "no_json_schema";
+  let closedRest = false;
   // A check in allOf can narrow a typed value without repeating the enclosing type.
   if (schema.allOf !== undefined) {
-    if (!Array.isArray(schema.allOf) || !schema.allOf.length) return "no_json_schema";
+    if (!Array.isArray(schema.allOf)) return "no_json_schema";
     for (const part of schema.allOf) {
       const reason = check(part, definitions);
       if (reason === "no_json_schema") return reason;
+      // StructWithRest can put its index signature in a separate object constraint.
+      if (!reason && Predicate.isReadonlyObject(part) && part.type === "object") closedRest = true;
     }
   }
   if (schema.$ref !== undefined) {
@@ -106,8 +162,8 @@ const check = (
       if (!Predicate.isReadonlyObject(map)) return "no_json_schema";
       children.push(...Object.values(map));
     }
-    if (schema.additionalProperties === undefined) return "open_schema";
-    children.push(schema.additionalProperties);
+    if (schema.additionalProperties !== undefined) children.push(schema.additionalProperties);
+    else if (!closedRest) return "open_schema";
   } else if (schema.type === "array") {
     if (schema.items !== undefined) children.push(schema.items);
     else if (
@@ -147,13 +203,14 @@ export const parameters = Effect.fnUntraced(function* (
     },
     catch: () => failure("no_json_schema"),
   });
+  const raw = { ...document.schema, $defs: document.definitions };
+  if (!validKeywords(raw)) return yield* failure("no_json_schema");
   for (const schema of [document.schema, ...Object.values(document.definitions)]) {
     const reason = check(schema, document.definitions);
     if (reason) return yield* failure(reason);
   }
-  const json = yield* Schema.decodeUnknownEffect(McpSchema.ToolJson)({
-    ...document.schema,
-    $defs: document.definitions,
-  }).pipe(Effect.mapError(() => failure("no_json_schema")));
+  const json = yield* Schema.decodeUnknownEffect(McpSchema.ToolJson)(raw).pipe(
+    Effect.mapError(() => failure("no_json_schema")),
+  );
   return { json, decode };
 });

@@ -22,15 +22,23 @@ type Output<D extends Program.Declaration> = {
 };
 type Action = { readonly _tag: "send"; readonly tag: string } | { readonly _tag: "read" };
 type Trace = Readonly<Partial<Record<"callId" | "claudecode/toolUseId", string>>>;
-type Missing = typeof Process.NoProcess.Type;
+type AdmissionFailure = typeof Process.NoProcess.Type | "not_allowed";
+const refused = (failure: AdmissionFailure): Answer => ({
+  _tag: "refused",
+  reason: failure === "not_allowed" ? "not_allowed" : "no_process",
+});
 type Caller<D extends Program.Declaration, S> = {
   readonly sender: S;
   readonly check: (sender: S, action: Action) => Effect.Effect<boolean>;
-  readonly send: (sender: S, message: Message<D>, trace: Trace) => Effect.Effect<void, Missing>;
+  readonly send: (
+    sender: S,
+    message: Message<D>,
+    trace: Trace,
+  ) => Effect.Effect<void, AdmissionFailure>;
 } & (keyof D["outputs"] extends never
   ? {}
   : {
-      readonly read: (sender: S) => Effect.Effect<Output<D>, Missing>;
+      readonly read: (sender: S) => Effect.Effect<Output<D>, AdmissionFailure>;
     });
 
 /** Pass both fields to the Effect MCP transport for this program. */
@@ -48,6 +56,8 @@ const trace = McpSchema.McpRequestContext.useSync(({ requestMetadata }) => {
   };
 });
 
+const valid = /^[a-zA-Z0-9_-]+$/u;
+
 const entry = Effect.fnUntraced(function* <S>(
   name: string,
   tag: string,
@@ -56,8 +66,7 @@ const entry = Effect.fnUntraced(function* <S>(
   outputs: Program.Declaration["outputs"],
 ) {
   // The model sees the server prefix too. Never shorten a tag into the name of a different input.
-  const valid = /^[a-zA-Z0-9_-]+$/u;
-  if (!valid.test(name) || !valid.test(tag) || `mcp__${name}__${tag}`.length > 64)
+  if (!valid.test(tag) || `mcp__${name}__${tag}`.length > 64)
     return yield* new NotListable({ tag, reason: "bad_name" });
   const description =
     body === undefined ? "Read the latest output." : Schema.resolveAnnotations(body)?.description;
@@ -81,16 +90,14 @@ const entry = Effect.fnUntraced(function* <S>(
     if (Result.isFailure(args)) return { _tag: "refused", reason: "bad_input" };
     if (encode) {
       const latest = yield* Effect.result(read(sender));
-      if (Result.isFailure(latest)) return { _tag: "refused", reason: "no_process" };
+      if (Result.isFailure(latest)) return refused(latest.failure);
       const output = yield* encode(latest.success).pipe(Effect.orDie);
       return { _tag: "taken", output };
     }
     const accepted = yield* Effect.result(
       send(sender, { _tag: tag, data: args.success }, yield* trace),
     );
-    return Result.isSuccess(accepted)
-      ? { _tag: "taken" }
-      : { _tag: "refused", reason: "no_process" };
+    return Result.isSuccess(accepted) ? { _tag: "taken" } : refused(accepted.failure);
   });
   return { tool, handler };
 });
@@ -108,11 +115,16 @@ export function server<S>(
     const checked = Program.inspect(declaration);
     if (Result.isFailure(checked)) return yield* checked.failure;
     const { name, inputs, outputs } = declaration;
+    const hasOutputs = Object.keys(outputs).length > 0;
+    if (!valid.test(name)) {
+      const tag = Object.keys(inputs)[0] ?? (hasOutputs ? "read" : "");
+      return yield* new NotListable({ tag, reason: "bad_name" });
+    }
     const entries = [];
     for (const [tag, body] of Object.entries(inputs)) {
       entries.push(yield* entry(name, tag, body, caller, outputs));
     }
-    if (Object.keys(outputs).length > 0) {
+    if (hasOutputs) {
       if (Object.hasOwn(inputs, "read"))
         return yield* new NotListable({ tag: "read", reason: "name_clash" });
       entries.push(yield* entry(name, "read", undefined, caller, outputs));
