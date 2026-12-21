@@ -64,6 +64,14 @@ const start = Effect.fnUntraced(function* (
   return { wire, reader, next, question, seen };
 });
 
+const deadlines = (...remaining: number[]) =>
+  TestClock.testClockWith((clock) =>
+    Effect.sync(() => {
+      const { timestamp, sleeps } = clock.stateUnsafe();
+      expect(sleeps.map(([at]) => at - timestamp)).toStrictEqual(remaining);
+    }),
+  );
+
 const missing = Effect.fnUntraced(function* (answer: ReturnType<Agents["Service"]["answer"]>) {
   expect(yield* Effect.result(answer)).toMatchObject({
     _tag: "Failure",
@@ -304,9 +312,12 @@ it.effect.prop(
       const c = yield* question;
       yield* TestClock.adjust(n - 1);
       expect(yield* Queue.size(wire.responses)).toBe(0);
+      // Two sleeps at the first deadline include the competing sender.
+      yield* deadlines(1, 1, delay + 1, delay + 1);
       yield* agents.answer(id, c.request, "allow");
       yield* response(wire, n + 2, `private-yes-${n}`);
       expect(yield* next).toMatchObject({ request: c.request, reply: "allow" });
+      yield* deadlines(1, 1, delay + 1);
       yield* TestClock.adjust(1);
       yield* Fiber.join(onTime);
       yield* missing(agents.answer(id, a.request, "allow"));
@@ -390,6 +401,7 @@ it.effect.prop(
             const a = yield* run.question;
             const b = yield* run.question;
             yield* agents.cancel(id, TurnId.make(String(n)));
+            yield* deadlines(n, n);
             wire.withdraw(n);
             yield* response(wire, n);
             expect(yield* run.next).toMatchObject({
@@ -399,10 +411,12 @@ it.effect.prop(
               reply: "cancelled",
               optionId: null,
             });
+            yield* deadlines(n);
             yield* missing(agents.answer(id, a.request, "allow"));
             yield* agents.answer(id, b.request, "reject");
             yield* response(wire, n + 1, `private-no-${n}`);
             expect(yield* run.next).toMatchObject({ request: b.request, reason: "reply" });
+            yield* deadlines();
             expect(p.notifications).toStrictEqual([]);
           }
           wire.request(n + 2, params);
@@ -430,6 +444,7 @@ it.effect.prop(
             }
           }
           for (const i of mode === "cancel" ? [2, 3] : [0, 1, 2, 3]) yield* response(wire, n + i);
+          yield* deadlines();
           wire.request(n + 4, params);
           yield* response(wire, n + 4);
           expect(p.notifications).toStrictEqual([
@@ -454,13 +469,28 @@ it.effect.prop(
   draw,
   ({ n, text }) =>
     Effect.gen(function* () {
-      for (const reply of [
-        done,
-        { stopReason: `failure-${n}` },
-        "reject",
-        "eof",
-        "close",
-      ] as const) {
+      const input = `private-input-${n}`;
+      const params = offer(n, input);
+      for (const [index, option] of params.options.entries())
+        option.name = `private-name-${index}-${n}`;
+      const invalid = { stopReason: `private-stop-${n}` };
+      const markers = [
+        `private-title-${n}`,
+        input,
+        JSON.stringify(params.toolCall.rawInput),
+        ...params.options.flatMap((option) => [
+          option.name,
+          option.optionId,
+          JSON.stringify(option),
+        ]),
+        JSON.stringify(params.toolCall),
+        JSON.stringify(params.options),
+        JSON.stringify(params),
+        invalid.stopReason,
+        JSON.stringify(invalid),
+        `failure-${n}`,
+      ];
+      for (const reply of [done, invalid, "reject", "eof", "close"] as const) {
         const held = hold();
         const p = peer(n, [...handshake(n), held.receive, done]);
         const spans: Tracer.NativeSpan[] = [];
@@ -475,16 +505,18 @@ it.effect.prop(
           const agents = yield* Agents;
           const { id } = yield* agents.open(options(n));
           const { wire, reader, question, next, seen } = yield* start(id, text, held);
-          wire.request(n, offer(n, text));
+          wire.request(n, params);
           const a = yield* question;
           yield* agents.answer(id, a.request, "allow");
           yield* response(wire, n, `private-yes-${n}`);
           yield* next;
-          wire.request(n + 1, offer(n, text));
+          wire.request(n + 1, params);
           const b = yield* question;
+          yield* deadlines(n);
           if (reply === "close") yield* agents.close(id);
           else wire.respond(reply);
           const result = yield* Effect.result(Fiber.join(reader));
+          yield* deadlines();
           if (reply === done)
             expect(Result.getOrThrow(result).at(-1)).toMatchObject({ reason: "end_turn" });
           else
@@ -541,8 +573,16 @@ it.effect.prop(
             maxArrayLength: null,
           },
         );
-        for (const marker of ["private-title", "private-yes", "private-no", "failure"])
-          expect(rendered).not.toContain(`${marker}-${n}`);
+        for (const marker of markers) {
+          const bytes = Buffer.from(marker);
+          for (const form of [
+            marker,
+            bytes.toString("base64"),
+            bytes.toString("base64url"),
+            bytes.toString("hex"),
+          ])
+            expect(rendered).not.toContain(form);
+        }
       }
     }),
 );
