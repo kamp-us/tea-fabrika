@@ -7,7 +7,7 @@ import { SecureRandom } from "effect/crypto";
 import { failed } from "./OpenFailed.ts";
 import { Input } from "./programs/Flow.ts";
 import { scriptStart } from "./Script.ts";
-import { childName, Choice, Launch, type Owned, Selection } from "./ScriptRunner.ts";
+import { childName, type Child, Choice, Launch, Selection } from "./ScriptRunner.ts";
 import { keyOf } from "./Send.ts";
 import { strict } from "./TreeLedger.ts";
 import { ProgramVersion } from "./version.ts";
@@ -96,15 +96,27 @@ export function installation(
       )?.program
     );
   };
+  const selectedChild = (child: Child) => select(child.registration, child.version, child.choice);
+  const resolveChild = (child: Child): Child => {
+    const installed = selectedChild(child);
+    if (!installed?.declaration) throw new Error("unavailable script child");
+    const { program, declaration, script } = installed;
+    return {
+      registration: child.registration,
+      version: child.version,
+      program,
+      declaration,
+      ...(script ? { choice: script.choice, nested: script.spec, validate: script.validate } : {}),
+    };
+  };
   const complete = (program: Program.Any): boolean => {
     const script = scriptStart(program);
     return (
       !script ||
-      script.children.every(
-        (child) =>
-          select(child.registration, child.version, child.choice)?.program === child.program &&
-          complete(child.program),
-      )
+      script.children.every((child) => {
+        const installed = selectedChild(child);
+        return !!installed?.declaration && complete(installed.program);
+      })
     );
   };
   const accepts = (start: Start, program: object) => {
@@ -195,10 +207,45 @@ export function installation(
             missing.push(item);
           }
         };
-        const picks: (typeof Owned.Type)[] = [
-          { ...root, path: [], ...(launch ? { interpreter: launch.interpreter } : {}) },
-          ...(launch?.owned ?? []),
-        ];
+        const requireChoice = (selection: typeof Selection.Type, choice?: typeof Choice.Type) => {
+          const check = (
+            item: typeof Selection.Type,
+            path: readonly number[],
+            variant?: typeof Choice.Type,
+          ) => {
+            need(item, path, !!select(item.registration, item.version, variant));
+            if (variant)
+              need(
+                variant.interpreter,
+                path,
+                entries.some((entry) =>
+                  Equal.equals(entry.script?.choice.interpreter, variant.interpreter),
+                ),
+              );
+          };
+          check(selection, [], choice);
+          for (const item of choice?.owned ?? []) {
+            if (!item.interpreter || item.source === undefined) {
+              check(item, item.path);
+              continue;
+            }
+            const owned = choice!.owned
+              .filter(
+                (other) =>
+                  other.path.length > item.path.length &&
+                  item.path.every((slot, index) => other.path[index] === slot),
+              )
+              .map((other) => ({ ...other, path: other.path.slice(item.path.length) }));
+            check(item, item.path, {
+              registration: item.registration,
+              version: item.version,
+              source: item.source,
+              interpreter: item.interpreter,
+              owned,
+            });
+          }
+        };
+        requireChoice(root, launch && choiceOf(launch));
         // Between an accepted line and its step decision, the room owns the checked
         // choice. The child might not have a registration of its own yet.
         if (process.startsWith("rooms/") && start.role === "flow") {
@@ -223,27 +270,14 @@ export function installation(
               (item) => item.registration === registration,
             )?.choice;
             const version = ProgramVersion.make(program.version);
-            if (selected === undefined) picks.push({ registration, version, path: [] });
+            if (selected === undefined) requireChoice({ registration, version });
             else {
               const choice = Schema.decodeUnknownSync(Choice, strict)(selected);
               if (choice.registration !== registration || choice.version !== version)
                 return yield* Effect.die("invalid pending choice");
-              picks.push(
-                { registration, version, interpreter: choice.interpreter, path: [] },
-                ...choice.owned,
-              );
+              requireChoice({ registration, version }, choice);
             }
           }
-        }
-        for (const selection of picks) {
-          const { registration, version, interpreter, path } = selection;
-          need(selection, path, candidates(registration, version).length > 0);
-          if (interpreter)
-            need(
-              interpreter,
-              path,
-              entries.some((entry) => Equal.equals(entry.script?.choice.interpreter, interpreter)),
-            );
         }
         if (!blocked.has(id)) {
           const match = resolve(start);
@@ -266,7 +300,7 @@ export function installation(
     ledger
       .append("os/code", EntryId.make(SecureRandom.uuidV4Unsafe()), { type: body._tag, body })
       .pipe(Effect.mapError(failed("storage")));
-  const load = Effect.fnUntraced(function* (ledger: Ledger["Service"]) {
+  const announce = Effect.fnUntraced(function* (ledger: Ledger["Service"]) {
     const loaded = new Set<string>();
     for (const { program, name, version, script } of entries) {
       const actual = build(program);
@@ -299,6 +333,9 @@ export function installation(
         yield* record(ledger, { _tag: "code.loaded", ...choice });
       }
     }
+  });
+  const load = Effect.fnUntraced(function* (ledger: Ledger["Service"]) {
+    yield* announce(ledger);
     const { report, blocked } = yield* inspect(ledger);
     for (const id of blocked) waiting.add(id);
     if (Availability.guards.waiting(report))
@@ -308,12 +345,14 @@ export function installation(
   return {
     resolve,
     executable,
+    resolveChild,
     build,
     waiting,
     accepts,
     select,
     candidates,
     complete,
+    announce,
     load,
     inspect,
   };

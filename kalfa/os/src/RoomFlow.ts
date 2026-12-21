@@ -390,10 +390,18 @@ export function roomHost<P extends readonly Program.Any[]>(
     recover,
     availability,
     executable: installed.executable,
+    resolveChild: installed.resolveChild,
   };
 }
 
 export type Rooms = Pick<
   ReturnType<typeof roomHost>,
-  "executable" | "current" | "resolve" | "local" | "publicActor" | "matches" | "step"
+  | "resolveChild"
+  | "executable"
+  | "current"
+  | "resolve"
+  | "local"
+  | "publicActor"
+  | "matches"
+  | "step"
 >;

@@ -5,7 +5,7 @@ import type { Any } from "../Program.ts";
 import { keepOnExhaustion, type Registrations, type Starting } from "./facts.ts";
 import { factsIn, unavailable } from "./ledgerFacts.ts";
 import { runnableOf } from "./parts.ts";
-import { notStarted, type Saved, type Installation } from "./registry.ts";
+import { buildOf, notStarted, type Saved, type Installation } from "./registry.ts";
 import { type Id, Name, type Place } from "./schemas.ts";
 import { Writer } from "./self.ts";
 import { withoutStep } from "./step.ts";
@@ -153,7 +153,18 @@ export const recoverable = Effect.fnUntraced(function* (
           pending ? { _tag: "not_started", reason: notStarted(Exit.interrupt()) } : undefined,
         ),
       );
-    }).pipe(Effect.provideService(Writer, installation?.build(installation.resolve(start))));
+    }).pipe(
+      Effect.provideService(
+        Writer,
+        buildOf(
+          installation
+            ? installation.resolve(start)
+            : catalog.get(key(start.program, start.version)),
+          installed,
+          installation,
+        ),
+      ),
+    );
   for (const stop of release.toReversed()) yield* finish(stop);
   return { saved, installed };
 });

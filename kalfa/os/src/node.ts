@@ -86,7 +86,7 @@ const install = Effect.fnUntraced(function* <P extends Programs>(options: Instal
   // buildProgram({ entry: "kalfa/os/src/RunnerBuild.ts", target: "es2022" }).
   const host = {
     registration: "/bin/runner",
-    version: "94a2a3db258f64e2e74a786aa09e19aa8ec903a1814762dead5ccb86c0a49660",
+    version: "f3a5333264a0f044edaca736f81683231438a15817aa7cc1f6fc446df307dbba",
     ...(options.deployment ? { deployment: options.deployment } : {}),
   };
   const bootstrap = yield* stamped(raw, senders);
@@ -149,7 +149,7 @@ const install = Effect.fnUntraced(function* <P extends Programs>(options: Instal
       return yield* invalid();
     yield* check(request);
     const selected = scriptStart(child.program);
-    if (selected) yield* selected.fresh.pipe(Effect.mapError(invalid));
+
     const id = JSON.stringify([
       computer.project,
       senders.length === 1 ? senders[0] : senders,
@@ -158,8 +158,19 @@ const install = Effect.fnUntraced(function* <P extends Programs>(options: Instal
       request.id,
     ]);
     return yield* processes
-      .start(spec, { id, root, caller })
-      .pipe(Effect.catchDefect((cause) => Effect.fail(unavailable(cause))));
+      .start(spec, {
+        id,
+        root,
+        caller,
+        ...(selected
+          ? { beforeClaim: selected.fresh.pipe(Effect.mapError(invalid), Effect.orDie) }
+          : {}),
+      })
+      .pipe(
+        Effect.catchDefect((cause) =>
+          Effect.fail(Schema.is(StartRefused)(cause) ? cause : unavailable(cause)),
+        ),
+      );
   });
   return {
     start,

@@ -310,7 +310,8 @@ export function runner(
       const validated = yield* Effect.result(validate(args, metadata));
       if (Result.isFailure(validated)) return yield* Process.finish;
       if (!state) {
-        const initial = yield* activate(id, args, validated.success, steps, metadata);
+        const selected = host.resolveChild ? steps.map(host.resolveChild) : steps;
+        const initial = yield* activate(id, args, validated.success, selected, metadata);
         if (!initial || message._tag === wake._tag) return;
         state = initial;
       }

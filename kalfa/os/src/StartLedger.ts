@@ -7,6 +7,7 @@ import { Effect, Equal, Option, Result, Schema } from "effect";
 import { Choice, Decision, fail, Start, StartupFailed, type StartupHost } from "./Start.ts";
 import { File, Line } from "./StartFile.ts";
 import { rows, strict } from "./TreeLedger.ts";
+import { ProgramVersion } from "./version.ts";
 import { startup } from "./Writers.ts";
 
 type Host = StartupHost["Service"];
@@ -132,6 +133,10 @@ export function evidence(tx: Transaction, host: Host, c: Choice, position: numbe
   return { start: { ...c, id, pid: answer.pid, at: ready.arrivedAt }, position: ready.position };
 }
 
+const runnerBuild = Schema.decodeUnknownSync(
+  Schema.Struct({ registration: Schema.Literal("/bin/runner"), version: ProgramVersion }),
+  strict,
+);
 export function book(tx: Transaction, host: Host) {
   const { project, place } = host.computer;
   const files = new Map<EntryId, File>();
@@ -153,6 +158,7 @@ export function book(tx: Transaction, host: Host) {
       body.root !== host.root ||
       body.place !== place ||
       !Equal.equals(entry.metadata, {
+        ...(entry.metadata.build === undefined ? {} : { build: runnerBuild(entry.metadata.build) }),
         writer: { _tag: "runner" },
         identity: { _tag: "project", project, program: "root" },
       })

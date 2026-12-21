@@ -71,6 +71,8 @@ export interface CallOptions {
   readonly caller?: Caller | undefined;
   /** A trusted host's stable owner for calls from its short, checked root inputs. */
   readonly root?: Id;
+  /** Admission for a fresh start only. A repeat returns its first answer. */
+  readonly beforeClaim?: Effect.Effect<void>;
 }
 
 /** What a start takes, with its types erased: the public `ChildSpec` carries them. */
@@ -344,6 +346,20 @@ export interface Installation {
   readonly build: (program: object | undefined) => Schema.Json | undefined;
 }
 
+/** A host with one version per program can use the trusted installation directly. */
+export const buildOf = (
+  program: object | undefined,
+  installed?: ReadonlyMap<object, string | undefined>,
+  installation?: Installation,
+) => {
+  if (installation) return installation.build(program);
+  if (!program) return;
+  const version = installed?.get(program);
+  return version === undefined
+    ? undefined
+    : { registration: runnableOf(program).parts.name, version };
+};
+
 /**
  * The memory place: one table of names, changed under one lock, so a check and the start it leads to are one move. Each child runs in the
  * layer's scope, with the services of the call that started it but none of its step's, and reads its mailbox. A start answers once the child
@@ -509,7 +525,7 @@ export const makeRegistry = (
         const mailbox = yield* Queue.make<unknown, Cause.Done>();
         const entry: Entry = {
           start: registration,
-          build: installation?.build(child.program),
+          build: buildOf(child.program, installed, installation),
           owner,
           children: [],
           closed: false,
@@ -943,6 +959,7 @@ export const makeRegistry = (
             const prepare = Effect.gen(function* () {
               const previous = pending.get(request);
               if (previous !== undefined) return previous.proposal;
+              if (options.beforeClaim) yield* options.beforeClaim;
               const parts = runnableOf(child.program).parts;
               const saved = yield* Effect.exit(
                 snapshot(parts, child).pipe(
@@ -1016,7 +1033,7 @@ export const makeRegistry = (
                 : yield* Effect.orDie(registrations.claim(name, request, prepare)).pipe(
                     Effect.provideService(
                       Writer,
-                      installation?.build(original?.child.program ?? child.program),
+                      buildOf(original?.child.program ?? child.program, installed, installation),
                     ),
                   );
             const launchable = pending.get(request);

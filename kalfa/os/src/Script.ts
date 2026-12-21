@@ -7,12 +7,13 @@ import { Effect, Equal, Match, Result, Schema } from "effect";
 import { declaration as Launch, implementation as runner } from "./InterpreterBuild.ts";
 import { type Inspection, type mount, mismatch, type PackRefused } from "./Pack.ts";
 import { borrowedMatch, childName, type Child, type Choice, type Owned } from "./ScriptRunner.ts";
+import { ScriptHost } from "./Send.ts";
 import { Tree } from "./Tree.ts";
 import { ProgramVersion } from "./version.ts";
 
 // buildProgram({ entry: "kalfa/os/src/InterpreterBuild.ts", target: "es2022" }).
 const interpreterVersion = ProgramVersion.make(
-  "c572755296538aeb2447531644f6f7890b842ae14aa2dacd7265e73e2420a4ce",
+  "e113f15e7f7fe2fe597a6e2fa324bd9a90cc61744d6a3ba7f86bf2800e9af387",
 );
 
 type Mount = ReturnType<typeof mount>;
@@ -53,6 +54,7 @@ const launches = new WeakMap<
     readonly selections: (typeof Launch.Type)["selections"];
     readonly fresh: Effect.Effect<void, Failure>;
     readonly children: readonly Child[];
+    readonly validate: NonNullable<Child["validate"]>;
   }
 >();
 export const scriptStart = (program: Program.Any) => launches.get(program);
@@ -68,12 +70,16 @@ const ownedOf = (children: readonly Child[]) =>
       : [own];
   });
 
+interface Interpreter {
+  readonly version: ProgramVersion;
+  readonly implementation: typeof runner;
+}
 const prepare = Effect.fn("os.script.prepare")(function* (
+  { version: runtime, implementation }: Interpreter,
   pack: Mount,
   path: string,
   name: string,
   actors: ScriptFile["actors"] = new Map(),
-  runtime: ProgramVersion = interpreterVersion,
 ): Effect.fn.Return<Plan, Failure, Tree> {
   const preparedTree = yield* Tree;
   const versions = new Map<Program.Any, string>();
@@ -218,10 +224,13 @@ const prepare = Effect.fn("os.script.prepare")(function* (
             borrowed: structuredClone(borrowed),
           },
         }));
-      const check: NonNullable<Child["validate"]> = (...args) => validate(children, ...args);
-      const program = runner(registration, contract, children, check);
+      const check: NonNullable<Child["validate"]> = (launch, metadata) =>
+        Effect.flatMap(ScriptHost, ({ resolveChild }) =>
+          validate(resolveChild ? children.map(resolveChild) : children, launch, metadata),
+        );
+      const program = implementation(registration, contract, children, check);
       catalogVersions.set(program, version);
-      launches.set(program, { spec, choice, selections, fresh, children });
+      launches.set(program, { spec, choice, selections, fresh, children, validate: check });
       return {
         actors: contract.actors,
         source: file.source,
@@ -248,4 +257,13 @@ const prepare = Effect.fn("os.script.prepare")(function* (
   return yield* load(path, name);
 });
 
-export const Script = { prepare, childName };
+/** Capture the trusted interpreter and its version before a caller selects a pack. */
+export const prepareWithInterpreter =
+  ({ version, implementation }: Interpreter) =>
+  (pack: Mount, path: string, name: string, actors: ScriptFile["actors"] = new Map()) =>
+    prepare({ version, implementation }, pack, path, name, actors);
+
+export const Script = {
+  prepare: prepareWithInterpreter({ version: interpreterVersion, implementation: runner }),
+  childName,
+};

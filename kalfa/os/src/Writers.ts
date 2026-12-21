@@ -27,6 +27,7 @@ export const writer = (
     Option.isSome(isProject(metadata.identity)) &&
     Option.exists(readWriter(metadata.writer), Writer.guards.runner) &&
     (internal ||
+      stream === "os/code" ||
       stream.startsWith("processes/") ||
       stream.startsWith("outputs/") ||
       stream.startsWith("supervisor/"))
@@ -126,11 +127,16 @@ export const stamped = Effect.fnUntraced(function* (
 export const projectWriter = Effect.fnUntraced(function* (
   raw: Ledger["Service"],
   project: ProjectId,
+  host: Schema.Json,
 ) {
   const identity = ProjectStamp.make({ project, program: "root" });
-  const path = LedgerMiddleware.wrap(Stamp, MembershipLedger.Stamp).pipe(
+  const path = LedgerMiddleware.wrap(Stamp, MembershipLedger.Stamp, Build).pipe(
     Layer.provide(
-      Layer.merge(
+      Layer.mergeAll(
+        LedgerMiddleware.layer(
+          Build,
+          Effect.map(ProcessLedger.writerBuild, (value) => () => Option.some(value ?? host)),
+        ),
         LedgerMiddleware.layer(
           Stamp,
           Effect.succeed(() => Option.some(Writer.cases.runner.make({}))),

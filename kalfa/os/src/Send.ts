@@ -29,6 +29,7 @@ import { Reader, readersOf } from "./Access.ts";
 import { fabsh, type Fabsh, type Request, type Work } from "./Fabsh.ts";
 import { access, proof, reader } from "./Read.ts";
 import type { Rooms } from "./RoomFlow.ts";
+import type { Child } from "./ScriptRunner.ts";
 import { SendDoor } from "./Tree.ts";
 import { rows, strict } from "./TreeLedger.ts";
 import { stamped } from "./Writers.ts";
@@ -289,6 +290,7 @@ export class ScriptHost extends Context.Service<
   {
     readonly ledger: Ledger["Service"];
     readonly place: typeof Process.Place.Type;
+    readonly resolveChild?: (child: Child) => Child;
     readonly verify: (input: Program.Metadata, room: string) => Effect.Effect<boolean>;
     readonly dispatch: (
       issuer: typeof Process.Id.Type,
@@ -587,6 +589,7 @@ export function commands(
   const chainOf = (metadata: Program.Metadata) =>
     Option.getOrUndefined(stamp(metadata.identity))?.senders;
   const scripts = ScriptHost.of({
+    ...(rooms ? { resolveChild: rooms.resolveChild } : {}),
     ledger,
     place: home,
     verify: (metadata, room) => {
