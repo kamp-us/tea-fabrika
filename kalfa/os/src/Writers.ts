@@ -1,0 +1,65 @@
+import { readOrigin, type Sender } from "@kalfa/identity";
+import * as MembershipLedger from "@kalfa/identity/ledger";
+import { defaults, Ledger, type LedgerAdmission, LedgerMiddleware } from "@kalfa/ledger";
+import * as Memory from "@kalfa/ledger/memory";
+import { Process, type Program } from "@kalfa/program";
+import { admissions } from "@kalfa/program/view";
+import { type Array, Context, Effect, Layer, Option, Result, Schema } from "effect";
+
+const Writer = Schema.TaggedUnion({ runner: {}, client: {} });
+const isDown = Schema.is(Process.Down);
+const readWriter = Schema.decodeUnknownOption(Writer, { onExcessProperty: "error" });
+
+export const writer = (
+  { stream, body, metadata }: LedgerAdmission.Incoming,
+  down: boolean,
+): Result.Result<void, string> => {
+  const inbox = stream.startsWith("inbox/");
+  if (
+    !inbox &&
+    !stream.startsWith("processes/") &&
+    !stream.startsWith("outputs/") &&
+    !stream.startsWith("supervisor/")
+  )
+    return Result.void;
+  if (Option.getOrUndefined(readOrigin(metadata.identity)) !== "stamped")
+    return Result.fail("a stamped sender is required");
+  const role = Option.getOrUndefined(readWriter(metadata.writer));
+  if (!role) return Result.fail("a writer is required");
+  return (inbox && !down && !isDown(body)) || role._tag === "runner"
+    ? Result.void
+    : Result.fail("only the runner may write here");
+};
+
+class Stamp extends LedgerMiddleware.Service<Stamp>()("@kalfa/os/Writer", { slot: "writer" }) {}
+
+/** Both paths use the same private provider. Only the host holds the stamped ledgers. */
+export const provider = Effect.fnUntraced(function* (
+  programs: ReadonlyArray<Program.Any>,
+  senders: Array.NonEmptyReadonlyArray<Sender>,
+) {
+  const admitted = admissions(programs, { writer });
+  const raw = yield* Layer.build(
+    Memory.layer(defaults, admitted.list).pipe(Layer.provide(admitted.layer)),
+  );
+  // Bind the chain before either path is available. A caller's Effect context cannot supply Senders.
+  const fill = yield* MembershipLedger.Stamp.use((stamp) => stamp.fill).pipe(
+    Effect.provide(MembershipLedger.stamp),
+    Effect.provideService(MembershipLedger.Senders, Effect.succeed(senders)),
+  );
+  const identity = Layer.succeed(MembershipLedger.Stamp, { fill: Effect.succeed(fill) });
+  const bind = Effect.fnUntraced(function* (role: typeof Writer.Type) {
+    const stamp = LedgerMiddleware.layer(
+      Stamp,
+      Effect.succeed(() => Option.some(role)),
+    );
+    const path = LedgerMiddleware.wrap(Stamp, MembershipLedger.Stamp).pipe(
+      Layer.provide(Layer.merge(stamp, identity)),
+    );
+    return Context.get(yield* Layer.build(path).pipe(Effect.provideContext(raw)), Ledger);
+  });
+  return {
+    runner: yield* bind(Writer.cases.runner.make({})),
+    client: yield* bind(Writer.cases.client.make({})),
+  };
+});

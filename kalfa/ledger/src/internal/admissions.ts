@@ -12,7 +12,7 @@ import { Array as Arr, Context, Data, Effect, Predicate, Result } from "effect";
 
 import { AdmissionRefused } from "../Errors.ts";
 import type { Transaction } from "../Ledger.ts";
-import type { AnyAdmission, Incoming, LedgerAdmission } from "../LedgerAdmission.ts";
+import type { AnyAdmission, Incoming, LedgerAdmission, Prefix } from "../LedgerAdmission.ts";
 import * as Checks from "./checks.ts";
 
 /** One admission as a provider keeps it: its name, the key of its tag, and the service its layer gave, whose `admit` is called on it, so a method keeps its `this`. */
@@ -79,6 +79,7 @@ export class Broke extends Data.TaggedClass("Broke")<{ readonly defect: Error }>
 /** A handle a provider made over its draft, how it ends that handle, and whether its own ledger was called while the handle was open. */
 export interface Opened {
   readonly tx: Transaction;
+  readonly prefix: Prefix;
   readonly close: () => void;
   readonly called: () => boolean;
 }
@@ -164,7 +165,12 @@ const guarded = (opened: Opened, admitted: string) => {
     opened.close();
   };
 
-  return { tx, close, misused: () => state.misused, called: opened.called };
+  const prefix: Prefix = (stream) => {
+    guard("prefix");
+    return opened.prefix(stream);
+  };
+
+  return { tx, prefix, close, misused: () => state.misused, called: opened.called };
 };
 
 /** The defect of an admission that broke, naming it. */
@@ -185,7 +191,9 @@ export const run = (
 ): Result.Result<void, AdmissionRefused | Broke> => {
   for (const each of rules) {
     const handle = guarded(open(), checked.stream);
-    const answered = Result.try(() => each.service.admit(incoming(checked), handle.tx));
+    const answered = Result.try(() =>
+      each.service.admit(incoming(checked), handle.tx, handle.prefix),
+    );
 
     handle.close();
 

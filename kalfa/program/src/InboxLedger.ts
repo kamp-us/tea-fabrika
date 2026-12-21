@@ -11,15 +11,12 @@
  * other stamps: on each entry a step writes, the slot `program` holds the reply link (the process and the delivery id of the step) and the
  * writer's clock. Nothing in Program reads that slot back, and the admission never reads an entry's metadata.
  */
-import { type LedgerAdmission, LedgerMiddleware, Revision } from "@kalfa/ledger";
-import { Clock, Context, Effect, Layer, Option, Result, Schema } from "effect";
+import { LedgerMiddleware } from "@kalfa/ledger";
+import { Clock, Context, Effect, Layer, Option, Schema } from "effect";
 
-import { fateOf } from "./internal/facts.ts";
-import { factsIn, inboxOf, processesOf, TYPES } from "./internal/ledgerFacts.ts";
-import { Name } from "./internal/schemas.ts";
+import { history, liveName, LiveNameAdmission } from "./internal/admission.ts";
+import { inboxOf } from "./internal/ledgerFacts.ts";
 import { SelfKey } from "./internal/self.ts";
-import { INBOX } from "./internal/streams.ts";
-import { walk } from "./internal/walk.ts";
 import { DeliveryId, Step } from "./Step.ts";
 
 /**
@@ -29,66 +26,12 @@ import { DeliveryId, Step } from "./Step.ts";
  */
 export const streamOf = inboxOf;
 
-const decodeName = Schema.decodeUnknownOption(Name);
+export { LiveNameAdmission };
 
-/** What lets an entry in. */
-const PASS: Result.Result<void, string> = Result.succeed(undefined);
-
-/**
- * Program's live-name admission: an entry on `inbox/<name>` is let in only while the name is live or owed a restart, folded from
- * `processes/<name>` inside the append. A down name refuses with `down`, any other with `no process`. Any stream not under `inbox/` passes.
- *
- * @category services
- */
-export class LiveNameAdmission extends Context.Service<
-  LiveNameAdmission,
-  LedgerAdmission.LedgerAdmission
->()("@kalfa/program/ledger/InboxLedger.LiveNameAdmission") {}
-
-/**
- * The admission's Layer, for the list an app hands its Ledger's layer.
- *
+/** The standalone live-name check, with a fresh cache for each layer build.
  * @category layers
  */
-export const admission: Layer.Layer<LiveNameAdmission> = Layer.succeed(
-  LiveNameAdmission,
-  LiveNameAdmission.of({
-    admit: (entry, tx) => {
-      if (!entry.stream.startsWith(INBOX)) {
-        return PASS;
-      }
-
-      const name = Option.getOrUndefined(decodeName(entry.stream.slice(INBOX.length)));
-
-      if (name === undefined) {
-        return Result.fail("no process");
-      }
-
-      const stream = processesOf(name);
-      const read = factsIn(
-        walk(Revision.make(0), (after) => tx.read(stream, after, { types: TYPES })),
-        name,
-        stream,
-      );
-
-      if (Result.isFailure(read)) {
-        return Result.fail(`the facts of ${name} do not read`);
-      }
-
-      const fate = fateOf(read.success);
-
-      switch (fate._tag) {
-        case "live":
-        case "owed":
-          return PASS;
-        case "down":
-          return Result.fail("down");
-        case "gone":
-          return Result.fail("no process");
-      }
-    },
-  }),
-);
+export const admission = Layer.sync(LiveNameAdmission, () => liveName(history("live")));
 
 /**
  * Program's slot on an entry a step writes: the reply link, the process that wrote it and the delivery id of its step, and the writer's

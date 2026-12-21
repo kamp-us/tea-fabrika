@@ -86,30 +86,34 @@ export type Fate =
 
 const GONE: Fate = { _tag: "gone" };
 
-/**
- * The fate of one name, from its facts in stream order: the newest `started` owns the name, since a newer start hides an older one with no
- * `exited`; then the last fact about its pid after it moves it on: `exited` with `down` is down, `owed` is owed, any other end, `taken_over`
- * among them, is gone.
- */
+export interface Life {
+  readonly started: Started | undefined;
+  readonly fate: Fate;
+}
+
+export const empty: Life = { started: undefined, fate: GONE };
+
+/** Only the newest start owns the name. Keep its pid even after an exit, for later restart decisions. */
+export const advance = (life: Life, fact: Fact): Life => {
+  if (fact._tag === "started")
+    return {
+      started: fact,
+      fate: { _tag: "live", pid: fact.pid, place: fact.place, program: fact.program },
+    };
+  if (fact.pid !== life.started?.pid) return life;
+  const fate: Fate =
+    fact._tag === "owed"
+      ? { _tag: "owed", last: fact.pid }
+      : fact._tag === "exited" && fact.down === true
+        ? { _tag: "down", last: fact.pid }
+        : GONE;
+  return { started: life.started, fate };
+};
+
 export const fateOf = (facts: Iterable<Fact>): Fate => {
-  let fate: Fate = GONE;
-  let newest: Pid | undefined;
-
-  for (const fact of facts) {
-    if (fact._tag === "started") {
-      newest = fact.pid;
-      fate = { _tag: "live", pid: fact.pid, place: fact.place, program: fact.program };
-    } else if (fact.pid === newest) {
-      fate =
-        fact._tag === "owed"
-          ? { _tag: "owed", last: fact.pid }
-          : fact._tag === "exited" && fact.down === true
-            ? { _tag: "down", last: fact.pid }
-            : GONE;
-    }
-  }
-
-  return fate;
+  let life = empty;
+  for (const fact of facts) life = advance(life, fact);
+  return life.fate;
 };
 
 /** The live process of one name, from its facts in stream order: its fate's pid, place and program when it is live, else none. */
@@ -120,3 +124,12 @@ export const whereisFrom = (facts: Iterable<Fact>): Option.Option<Where> => {
     ? Option.some({ pid: fate.pid, place: fate.place, program: fate.program })
     : Option.none();
 };
+
+/** The entry types of the facts, the ones a read of a facts stream keeps. */
+export const TYPES = [
+  "started",
+  "exited",
+  "owed",
+  "ended",
+  "taken_over",
+] as const satisfies ReadonlyArray<Fact["_tag"]>;

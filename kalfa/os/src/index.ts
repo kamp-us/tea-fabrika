@@ -1,12 +1,14 @@
 /** One host for a signed-in command caller and the installed room's id. */
 import type { ProjectId, Sender } from "@kalfa/identity";
 import { Door, start, StartRefused, Target } from "@kalfa/kernel";
+import { RemoteLedger } from "@kalfa/ledger";
 import { Journal, Process } from "@kalfa/program";
-import { JournalLedger } from "@kalfa/program/ledger";
+import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
 import { Context, Effect, Layer, Redacted, Schema } from "effect";
 
 import * as Access from "./Door.ts";
 import { remember, root } from "./programs/Root.ts";
+import { provider } from "./Writers.ts";
 
 export { model } from "./Door.ts";
 
@@ -31,6 +33,24 @@ export class Host extends Context.Service<
     readonly whereis: Process["Service"]["whereis"];
   }
 >()("@kalfa/os/Host") {
+  /** Install one private Ledger for the signed-in command and its children. */
+  static readonly installed = (installation: Installation & { readonly caller: Sender }) => {
+    const caller = { ...installation.caller };
+    const installed = { ...installation, caller };
+    return Layer.unwrap(
+      Effect.gen(function* () {
+        const { runner } = yield* provider([root, remember], [caller]);
+        const ledger = Layer.succeed(RemoteLedger, runner);
+        const registry = Layer.merge(
+          ProcessLedger.layer({ place: Process.Place.make("os") }),
+          SupervisorLedger.layer,
+        ).pipe(Layer.provide(ledger));
+        return Host.layer(installed, registry).pipe(Layer.provide(ledger));
+      }),
+    );
+  };
+
+  /** Supply a registry and journal backing directly for tests. */
   static readonly layer = (
     { project, room, caller }: Installation,
     processes: Layer.Layer<Process> = Process.layerMemory(),
