@@ -198,6 +198,8 @@ export const prepare = Effect.fnUntraced(function* (
         yield* ledger.wait(stream, revision);
       }
     });
+    const at = (stream: string) => (count: number) =>
+      ledger.wait(stream, Revision.make(count - 1)).pipe(Effect.andThen(read(ledger, stream)));
     return {
       runner,
       prompt,
@@ -207,7 +209,8 @@ export const prepare = Effect.fnUntraced(function* (
       version,
       facts: read(ledger, "ci/" + repository),
       results: read(ledger, "ci-results/" + repository),
-      inputs: read(ledger, "ci-inputs/" + repository),
+      inputsAt: at("ci-inputs/" + repository),
+      resultsAt: at("ci-results/" + repository),
     };
   });
   return { open, caller, door: SendDoor.bound(project, place, senders), version };

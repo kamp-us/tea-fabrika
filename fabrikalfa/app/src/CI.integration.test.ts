@@ -181,25 +181,6 @@ const scene = Effect.fnUntraced(function* (commit: CommitId) {
   return { db, starts, nextStart: Queue.take(accepted), ...installation, openProject: open };
 });
 const tick = TestClock.adjust("2 seconds");
-const until = Effect.fnUntraced(function* <A, E>(
-  read: Effect.Effect<readonly A[], E>,
-  count: number,
-) {
-  // Drive the virtual host poll while the native receipt digest runs on
-  // the real event loop. Only the observed ledger row completes the wait.
-  return yield* TestClock.testClockWith((clock) =>
-    clock.withLive(
-      Effect.gen(function* () {
-        for (;;) {
-          const rows = yield* read;
-          if (rows.length >= count) return rows;
-          yield* Effect.promise(() => new Promise<void>((resolve) => setImmediate(resolve)));
-          yield* clock.adjust("250 millis");
-        }
-      }).pipe(Effect.timeout("2 seconds")),
-    ),
-  );
-});
 const depth = { arbitrary: { runs: runsFor({ fast: 3, full: 4 }) } };
 const inputs = {
   commit: CommitId,
@@ -228,7 +209,7 @@ it.effect.prop(
       expect(app.runner).not.toHaveProperty("ledger");
       expect(app.runner).not.toHaveProperty("bind");
       expect((yield* a.send("observe", commit, "none"))._tag).toBe("accepted");
-      expect((yield* until(app.events(a.target), 1))[0]?.event).toMatchObject({
+      expect((yield* app.published(a.target, 1))[0]?.event).toMatchObject({
         name: "unchecked",
         data: { commit },
       });
@@ -245,7 +226,7 @@ it.effect.prop(
       const next = yield* a.send("check", commit, "next");
       if (next._tag !== "accepted") return yield* Effect.die("second check refused");
       expect((yield* submit(b.to, next.entry, message))._tag).toBe("accepted");
-      const checks = (yield* until(app.inputs, 4)).slice(1).map((row) => result(row.body));
+      const checks = (yield* app.inputsAt(4)).slice(1).map((row) => result(row.body));
       expect(new Set(checks.map((r) => r.request)).size).toBe(3);
       expect(checks.filter((row) => row.input === next.entry)).toHaveLength(2);
       const token = checks[0]!.token;
@@ -265,14 +246,12 @@ it.effect.prop(
       }
       expect((yield* submit({ ...a.to, id: b.to.id }, "stale", message))._tag).toBe("refused");
       for (let i = 0; i < 3; i++) yield* f.nextStart;
-      yield* tick;
       expect(f.starts).toHaveLength(3);
       expect(yield* app.events(a.target)).toHaveLength(1);
       const machine = Trial.platform({ job: () => ({ status: Effect.succeed(Trial.exited(0)) }) });
       yield* machine.serve(f.db, jobs);
-      yield* tick;
-      expect(yield* until(app.events(a.target), 3)).toHaveLength(3);
-      expect(yield* until(app.events(b.target), 1)).toHaveLength(1);
+      expect(yield* app.published(a.target, 3)).toHaveLength(3);
+      expect(yield* app.published(b.target, 1)).toHaveLength(1);
       expect(yield* submit(a.to, id, message)).toEqual(receipt);
       const outcomes = (yield* app.results).slice(1);
       expect(outcomes).toHaveLength(3);
@@ -284,7 +263,7 @@ it.effect.prop(
           outcome: { _tag: "passed", commit },
         });
       expect(machine.calls).toHaveLength(6);
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), TestClock.withLive),
   depth,
 );
 
@@ -303,8 +282,7 @@ it.effect.prop(
           if (receipt._tag !== "accepted") return yield* Effect.die(receipt);
           yield* f.nextStart;
           yield* machine.serve(f.db, jobs);
-          yield* tick;
-          expect(yield* until(app.results, 1)).toHaveLength(1);
+          expect(yield* app.resultsAt(1)).toHaveLength(1);
           expect(yield* app.events(after.target)).toEqual([]);
           const rows = yield* app.runner.find().pipe(Effect.provideService(SendDoor, f.door));
           const send = rows.find((row) => row.send.local === receipt.entry)!.send;
@@ -315,7 +293,7 @@ it.effect.prop(
         yield* Effect.scoped(
           Effect.gen(function* () {
             const app = yield* f.openProject(different);
-            const events = yield* until(app.events(target), 1);
+            const events = yield* app.published(target, 1);
             expect(events).toHaveLength(1);
             expect(events[0]?.event).toMatchObject({ name: "passed", data: { commit } });
             expect(events[0]?.metadata.identity).toMatchObject({ senders: [f.caller] });
@@ -328,7 +306,7 @@ it.effect.prop(
         );
       expect(f.starts).toHaveLength(1);
       expect(machine.calls).toHaveLength(2);
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), TestClock.withLive),
   depth,
 );
 
@@ -470,7 +448,7 @@ for (const mode of ["before", "stop", "prefix", "pass", "fail", "signal"])
             const saved = app.builds.read(f.starts[0]!).pipe(Effect.map(Option.getOrThrow));
             const cancel = app.local.cancel((yield* saved).state);
             expect((yield* a.send("observe", commit, "watch"))._tag).toBe("accepted");
-            yield* until(app.inputs, 2);
+            yield* app.inputsAt(2);
             yield* tick;
             expect(yield* app.events(a.target)).toEqual([]);
             if (mode === "before") yield* cancel;
@@ -486,7 +464,7 @@ for (const mode of ["before", "stop", "prefix", "pass", "fail", "signal"])
               expect(yield* app.events(a.target)).toEqual([]);
               return;
             }
-            const events = yield* until(app.events(a.target), 2);
+            const events = yield* app.published(a.target, 2);
             expect(events).toHaveLength(2);
             const expected =
               mode === "fail"
