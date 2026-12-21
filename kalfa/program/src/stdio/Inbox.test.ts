@@ -23,6 +23,7 @@ const setup = Effect.fnUntraced(function* (
   name: string,
   line: number,
   crypto: Crypto = globalThis.crypto,
+  prior: { mcp?: Schema.Json } = {},
 ) {
   const program = yield* Effect.fromResult(Program.bind({ declaration, implementation }));
   const policy = { allow: true };
@@ -50,7 +51,7 @@ const setup = Effect.fnUntraced(function* (
       expect(from).toBe(sender);
       return (entry) => ({
         ...entry,
-        metadata: { ...metadata, identity: { ...identity, senders: from } },
+        metadata: { ...metadata, ...prior, identity: { ...identity, senders: from } },
       });
     });
   const destination = { ledger, to, issuer, stamp };
@@ -235,11 +236,13 @@ it.effect.prop(
       const key = "claudecode/toolUseId";
       const a = { callId: draw.text },
         b = { [key]: draw.text };
+      const distinct = { callId: draw.text, [key]: draw.text + "-tool" };
       const cases: Array<[Record<string, Schema.Json>, Record<string, string> | undefined]> = [
         [{}, undefined],
         [a, a],
         [a, a],
         [b, b],
+        [distinct, distinct],
         [
           { ...a, ...b },
           { ...a, ...b },
@@ -254,19 +257,23 @@ it.effect.prop(
         [{ sender: "bad", to: "bad", extra: draw.text }, undefined],
       ];
       const draws = cases.map((_, i) => [i, ...chunks[i % chunks.length]!.slice(1)]);
-      const w = yield* setup(draw.name, draw.line, knownCrypto(draws));
-      for (const [meta] of cases) answer(yield* w.call(meta), taken);
-      const entries = yield* w.entries;
-      expect(entries.map((e) => e.id)).toEqual(draws.map(uuidFrom));
-      for (const [i, e] of entries.entries()) {
-        const slot = cases[i]![1];
-        expect(e.metadata).toEqual(slot === undefined ? w.metadata : { ...w.metadata, mcp: slot });
-        expect(e.body).toEqual({
-          to: w.to,
-          send: { issuer: w.issuer, local: e.id },
-          senders: w.sender,
-          message: { _tag: "note", data: { line: String(draw.line) } },
-        });
+      for (const prior of [{}, { mcp: { callId: draw.tag, [key]: draw.name, old: true } }]) {
+        const w = yield* setup(draw.name, draw.line, knownCrypto(draws), prior);
+        for (const [meta] of cases) answer(yield* w.call(meta), taken);
+        const entries = yield* w.entries;
+        expect(entries.map((e) => e.id)).toEqual(draws.map(uuidFrom));
+        for (const [i, e] of entries.entries()) {
+          const slot = cases[i]![1];
+          expect(e.metadata).toEqual(
+            slot === undefined ? w.metadata : { ...w.metadata, mcp: slot },
+          );
+          expect(e.body).toEqual({
+            to: w.to,
+            send: { issuer: w.issuer, local: e.id },
+            senders: w.sender,
+            message: { _tag: "note", data: { line: String(draw.line) } },
+          });
+        }
       }
     }).pipe(Effect.scoped),
   { arbitrary: { runs: 5 } },
