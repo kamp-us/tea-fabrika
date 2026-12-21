@@ -48,20 +48,20 @@ finish_change --by $reviewer --reviewMaxAge $reviewMaxAge as checks
 @checks: stopped   -> stopped!
 ```
 
-The [adopted program list](https://github.com/kamp-us/tea-fabrika/blob/808096917be71605f3d3d4f40073fbfc65ce84f1/kalfa/fabsh/prototype/fabrika/PROGRAMS.md)
+The [adopted program list](https://github.com/kamp-us/tea-fabrika/blob/647853a2c8ffb0b7613acae70e4682cee899877a/kalfa/fabsh/prototype/fabrika/PROGRAMS.md)
 gives each program's inputs, results, access and cost. Landing has three direct steps:
 
-- [`prepare_change`](https://github.com/kamp-us/tea-fabrika/blob/808096917be71605f3d3d4f40073fbfc65ce84f1/.kalfa/packs/fabrika/work/prepare_change.fab) reserves
+- [`prepare_change`](https://github.com/kamp-us/tea-fabrika/blob/647853a2c8ffb0b7613acae70e4682cee899877a/.kalfa/packs/fabrika/work/prepare_change.fab) reserves
   the ticket, keeps any assignee, reads the linked change and checks for a fitting plan if there is no change.
   It may ask its planner to prepare one. It forwards planning questions through `answer`. An open change goes
   to observation, and a queued or merged change goes to delivery. A closed change without a merge stops.
-- [`build_change`](https://github.com/kamp-us/tea-fabrika/blob/808096917be71605f3d3d4f40073fbfc65ce84f1/.kalfa/packs/fabrika/work/build_change.fab) waits
+- [`build_change`](https://github.com/kamp-us/tea-fabrika/blob/647853a2c8ffb0b7613acae70e4682cee899877a/.kalfa/packs/fabrika/work/build_change.fab) waits
   for a checked `write` or a valid `fix`. Its line `from . use edit, verify, push` imports the three TypeScript
-  programs beside it in `work/`: [`edit.fab.ts`](https://github.com/kamp-us/tea-fabrika/blob/808096917be71605f3d3d4f40073fbfc65ce84f1/.kalfa/packs/fabrika/work/edit.fab.ts)
-  edits the files, [`verify.fab.ts`](https://github.com/kamp-us/tea-fabrika/blob/808096917be71605f3d3d4f40073fbfc65ce84f1/.kalfa/packs/fabrika/work/verify.fab.ts)
-  checks the result, and [`push.fab.ts`](https://github.com/kamp-us/tea-fabrika/blob/808096917be71605f3d3d4f40073fbfc65ce84f1/.kalfa/packs/fabrika/work/push.fab.ts)
+  programs beside it in `work/`: [`edit.fab.ts`](https://github.com/kamp-us/tea-fabrika/blob/647853a2c8ffb0b7613acae70e4682cee899877a/.kalfa/packs/fabrika/work/edit.fab.ts)
+  edits the files, [`verify.fab.ts`](https://github.com/kamp-us/tea-fabrika/blob/647853a2c8ffb0b7613acae70e4682cee899877a/.kalfa/packs/fabrika/work/verify.fab.ts)
+  checks the result, and [`push.fab.ts`](https://github.com/kamp-us/tea-fabrika/blob/647853a2c8ffb0b7613acae70e4682cee899877a/.kalfa/packs/fabrika/work/push.fab.ts)
   requests a verified push. A fix goes through all three too, so every requested push has checked contents.
-- [`finish_change`](https://github.com/kamp-us/tea-fabrika/blob/808096917be71605f3d3d4f40073fbfc65ce84f1/.kalfa/packs/fabrika/work/finish_change.fab) checks a
+- [`finish_change`](https://github.com/kamp-us/tea-fabrika/blob/647853a2c8ffb0b7613acae70e4682cee899877a/.kalfa/packs/fabrika/work/finish_change.fab) checks a
   new push by requesting CI directly. For an open change it observes existing checks and requests a new check
   only if observation confirms `unchecked`. For a queued or merged change it follows existing delivery.
   It reviews passing changes and uses `deliver` to queue an approved change or observe one already queued. Missing replies remain pending. It observes replacements before deciding whether a check is needed.
@@ -328,7 +328,7 @@ job. Order activations by project history, so a later approved setting affects f
 their saved value. An explicit `--reviewMaxAge 30sec` skips the read. The declared role must still be compatible
 and the actual listener's minimum interval must fit before any paid work.
 The age measures time since the last successful observation. It does not expire review verdicts every five minutes.
-See the [adopted setting design](https://github.com/kamp-us/tea-fabrika/blob/808096917be71605f3d3d4f40073fbfc65ce84f1/kalfa/fabsh/prototype/fabrika/PLAN.md#3-the-project-supplies-review-freshness).
+See the [adopted setting design](https://github.com/kamp-us/tea-fabrika/blob/647853a2c8ffb0b7613acae70e4682cee899877a/kalfa/fabsh/prototype/fabrika/PLAN.md#3-the-project-supplies-review-freshness).
 
 ### Inspecting a program
 
@@ -461,7 +461,7 @@ read_ticket --ticket $ticket as lookup
 
 The program's name is `read_ticket`, and `@lookup` is the actor that this step started. Two flows may each name
 one of their steps `lookup` and read the same ticket on the project's Ledger. Each receives its own step's answer.
-The project can run [`sync_tickets`](https://github.com/kamp-us/tea-fabrika/blob/808096917be71605f3d3d4f40073fbfc65ce84f1/.kalfa/packs/fabrika/sync_tickets.fab)
+The project can run [`sync_tickets`](https://github.com/kamp-us/tea-fabrika/blob/647853a2c8ffb0b7613acae70e4682cee899877a/.kalfa/packs/fabrika/sync_tickets.fab)
 to sync changes with GitHub, including changes saved before a caller ended. A read needs no
 [`use @tracker`](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7863361030).
 
