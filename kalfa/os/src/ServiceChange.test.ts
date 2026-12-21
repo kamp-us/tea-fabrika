@@ -1,0 +1,275 @@
+import { expect, it } from "@effect/vitest";
+import { ProcessLedger } from "@kalfa/program/ledger";
+import { Deferred, Effect, Fiber, Option, Result } from "effect";
+
+import { waitFor } from "./node.test-support.ts";
+import { version } from "./Pack.test-support.ts";
+import { id as fresh, read } from "./Send.test-support.ts";
+import { service } from "./ServiceChange.test-support.ts";
+import { file, key, name, stop } from "./Startup.test-support.ts";
+import { depth, draws } from "./Tree.test-support.ts";
+
+it.effect.prop(
+  "U1 only the exact live service can change",
+  draws,
+  ({ id, order }) =>
+    Effect.gen(function* () {
+      const f = yield* service(id, order);
+      const p = yield* f.open();
+      const { change } = yield* f.start(p);
+      expect(p.changeService).toBeTypeOf("function");
+      const bad = [
+        { id: fresh() },
+        { name: name("other" + id) },
+        { registration: "/etc/other" },
+        { from: version(id + 2) },
+        { to: version(id + 20) },
+        { to: change.from },
+      ];
+      for (const [i, fields] of bad.entries()) {
+        const attempt = { ...change, ...fields, request: key("bad" + i) };
+        expect((yield* p.changeService(attempt))._tag).toBe("refused");
+      }
+      f.denied.add(change.registration);
+      const refusal = yield* p.changeService(change);
+      expect(refusal._tag).toBe("refused");
+      f.denied.clear();
+      expect(yield* p.changeService(change)).toEqual(refusal);
+      expect((yield* read(f.ledger, "os/code")).some((e) => e.type === "code.refused")).toBe(true);
+      yield* stop(p, f.root, change);
+      expect((yield* p.changeService({ ...change, request: key("ended") }))._tag).toBe("refused");
+      expect(f.events).toEqual([["init", "a", id]]);
+      expect(yield* Effect.flip(f.open(f.a, [...f.revisions, ...f.revisions]))).toBeDefined();
+    }),
+  depth,
+);
+
+it.effect.prop(
+  "U2 every saved key must round trip without invoking a default or callback",
+  draws,
+  ({ id, order }) =>
+    Effect.gen(function* () {
+      const invalid = ["lazy", "missing", "wrong", "lossy"];
+      const f = yield* service(id, order, invalid);
+      const p = yield* f.open();
+      const { change, journal } = yield* f.start(p);
+      const before = yield* read(f.ledger, journal);
+      for (const [i, kind] of invalid.entries()) {
+        const attempt = { ...change, request: key(kind), to: version(id + 3 + i) };
+        expect(yield* p.changeService(attempt)).toMatchObject({ ...attempt, _tag: "refused" });
+      }
+      expect(yield* read(f.ledger, journal)).toEqual(before);
+      expect(f.events).toEqual([["init", "a", id]]);
+      expect((yield* p.changeService(change))._tag).toBe("selected");
+    }),
+  depth,
+);
+
+it.effect.prop(
+  "U3 A finishes its output before B writes the next delivery",
+  draws,
+  ({ id, word, order }) =>
+    Effect.gen(function* () {
+      const f = yield* service(id, order);
+      const p = yield* f.open();
+      const { change, journal, facts } = yield* f.start(p);
+      const before = yield* read(f.ledger, journal);
+      const entered = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const hold = Deferred.succeed(entered, undefined).pipe(
+        Effect.andThen(Deferred.await(release)),
+      );
+      if (order) f.hooks.before = hold;
+      else f.hooks.output = hold;
+      yield* f.send(word, "first");
+      yield* Deferred.await(entered);
+      const result = yield* Effect.forkChild(p.changeService(change), { startImmediately: true });
+      yield* Effect.yieldNow;
+      expect((yield* read(f.ledger, facts)).some((e) => e.type === "selected")).toBe(false);
+      yield* f.send(2, "second");
+      yield* Deferred.succeed(release, undefined);
+      expect((yield* Fiber.join(result))._tag).toBe("selected");
+      yield* waitFor(() => f.events.length === 5);
+      expect(f.events).toEqual([
+        ["init", "a", id],
+        ["a", word, id, id, "first", change.id],
+        ["out", "a", id + word],
+        ["b", 2, id + word, id, "second", change.id],
+        ["out", "b", id + word + 2],
+      ]);
+      const history = yield* read(f.ledger, facts);
+      const selected = history.find((e) => e.type === "selected")!;
+      expect(history.filter((e) => e.type === "started")).toHaveLength(1);
+      const entries = yield* read(f.ledger, journal);
+      expect(entries.slice(0, before.length)).toEqual(before);
+      expect(entries.filter((e) => e.type === "opened")).toHaveLength(2);
+      for (const e of entries)
+        expect(e.metadata.build).toEqual({
+          registration: change.registration,
+          version: e.position < selected.position ? change.from : change.to,
+        });
+    }),
+  depth,
+);
+
+it.effect.prop(
+  "U4 a pending incompatible delivery stays on A and a later one is denied by B",
+  draws,
+  ({ id, word, order }) =>
+    Effect.gen(function* () {
+      const f = yield* service(id, order, ["narrow"]);
+      const p = yield* f.open();
+      const { change } = yield* f.start(p);
+      const entered = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      f.hooks.before = Deferred.succeed(entered, undefined).pipe(
+        Effect.andThen(Deferred.await(release)),
+      );
+      yield* f.send(1);
+      yield* Deferred.await(entered);
+      const to = version(id + 3);
+      const next = yield* Effect.forkChild(p.changeService({ ...change, to }), {
+        startImmediately: true,
+      });
+      const count = word % 4;
+      for (let i = 0; i < count; i++) yield* f.send(i + 2);
+      yield* f.send(-1);
+      yield* Deferred.succeed(release, undefined);
+      expect((yield* Fiber.join(next))._tag).toBe("refused");
+      yield* waitFor(() => f.events.length === 1 + 2 * (count + 2));
+      expect(f.events.at(-2)).toMatchObject(["a", -1, expect.any(Number), id, "m-1", change.id]);
+      expect((yield* p.changeService({ ...change, to, request: key("again") }))._tag).toBe(
+        "selected",
+      );
+      yield* Effect.flip(f.send(-3));
+      yield* f.send(50);
+      yield* waitFor(() => f.events.length === 1 + 2 * (count + 3));
+      expect(f.events.at(-2)).toMatchObject([
+        "narrow",
+        50,
+        expect.any(Number),
+        id,
+        "m50",
+        change.id,
+      ]);
+    }),
+  depth,
+);
+
+it.effect.prop(
+  "U5 a lost reply and a stale retry never repeat a committed selection",
+  draws,
+  ({ id, order }) =>
+    Effect.gen(function* () {
+      const f = yield* service(id, order);
+      const p = yield* f.open();
+      const { change, facts } = yield* f.start(p);
+      let lost = false;
+      f.state.change = (tx) => ({
+        ...tx,
+        append: (stream, k, row, ...rest) => {
+          if (stream === facts && row.type === "selected" && !lost) {
+            lost = true;
+            f.state.ack = Effect.suspend(() => {
+              f.state.ack = Effect.void;
+              return Effect.die("reply lost");
+            });
+          }
+          return tx.append(stream, k, row, ...rest);
+        },
+      });
+      const first = yield* p.changeService(change);
+      expect(first).toEqual({ ...change, _tag: "selected" });
+      expect(lost).toBe(true);
+      expect((yield* Effect.flip(p.changeService({ ...change, id: fresh() }))).reason).toBe(
+        "conflict",
+      );
+      const c = version(id + 2);
+      for (const [request, from, to] of [
+        ["next", change.to, c],
+        ["back", c, change.from],
+      ] as const) {
+        expect((yield* p.changeService({ ...change, from, to, request: key(request) }))._tag).toBe(
+          "selected",
+        );
+        expect(yield* p.changeService(change)).toEqual(first);
+      }
+      const selected = (yield* read(f.ledger, facts)).filter((e) => e.type === "selected");
+      expect(selected.map((e) => e.body)).toMatchObject([
+        { version: change.to },
+        { version: c },
+        { version: change.from },
+      ]);
+      const found = yield* f.ledger.transaction((tx) =>
+        Result.getOrThrow(ProcessLedger.registration(tx, change.name, change.id)),
+      );
+      expect(found.holder?.version).toBe(change.from);
+      expect(found.original?.version).toBe(change.from);
+    }),
+  depth,
+);
+
+it.effect.prop(
+  "U6 a restart and cold recovery run B alone and hold the id without B",
+  draws,
+  ({ id, word, order }) =>
+    Effect.gen(function* () {
+      const f = yield* service(id, order);
+      const change = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const p = yield* f.open();
+          const { change } = yield* f.start(p);
+          expect((yield* p.changeService(change))._tag).toBe("selected");
+          f.hooks.crash = true;
+          yield* f.send(word, "crash");
+          yield* waitFor(() => f.events.length === 4);
+          expect(f.events.slice(1)).toEqual([
+            ["b", word, id, id, "crash", change.id],
+            ["b", word, id, id, "crash", change.id],
+            ["out", "b", id + word],
+          ]);
+          return change;
+        }),
+      );
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const p = yield* f.open(f.a, []);
+          expect(yield* p.availability()).toMatchObject({
+            _tag: "waiting",
+            missing: [{ id: change.id, version: change.to }],
+          });
+          yield* f.send(5, "cold");
+        }),
+      );
+      const p = yield* f.open(f.b, []);
+      yield* waitFor(() => f.events.length === 6);
+      expect(f.events.at(-2)).toEqual(["b", 5, id + word, id, "cold", change.id]);
+      expect(Option.getOrThrow(yield* p.registry.whereis(change.name)).id).toBe(change.id);
+      expect((yield* p.changeService(change))._tag).toBe("selected");
+    }),
+  depth,
+);
+
+it.effect.prop(
+  "U7 fresh reports use the effective choice while old proofs never change",
+  draws,
+  ({ id, order }) =>
+    Effect.gen(function* () {
+      const f = yield* service(id, order);
+      const p = yield* f.open();
+      const { change, report } = yield* f.start(p);
+      const use = p.use(key("old"), [change.name]);
+      const before = yield* use;
+      expect((yield* p.deploy(file("edited", f.summon(id + 1))))[0]?.actual).toEqual(report.actual);
+      expect((yield* p.changeService(change))._tag).toBe("selected");
+      expect(yield* p.deploy(f.original)).toEqual([report]);
+      expect(yield* use).toEqual(before);
+      const current = { ...report.actual, version: change.to };
+      expect((yield* p.deploy(file("still", f.original.source)))[0]?.actual).toEqual(current);
+      expect(yield* p.use(key("fresh"), [change.name])).toMatchObject({ starts: [current] });
+      expect((yield* p.deploy(file("removed", "")))[0]?.actual).toEqual(current);
+      expect((yield* p.use(key("absent"), [change.name]))._tag).toBe("refused");
+      expect(f.events).toEqual([["init", "a", id]]);
+    }),
+  depth,
+);

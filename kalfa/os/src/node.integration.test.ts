@@ -4,12 +4,15 @@ import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import { HumanId, ProjectId } from "@kalfa/identity";
 import { Door, StartRefused } from "@kalfa/kernel";
+import { defaults, Ledger } from "@kalfa/ledger";
+import * as Sqlite from "@kalfa/ledger/sqlite";
 import { Process, Program, Tool } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { DateTime, Effect, Layer, Option, Path, Result, Schema, Stream } from "effect";
+import { Context, DateTime, Effect, Layer, Option, Path, Result, Schema, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { TestClock } from "effect/testing";
 
+import { acquire } from "./Computer.ts";
 import * as Access from "./Door.ts";
 import { depth, draws, fixture } from "./Host.test-support.ts";
 import { SendDoor } from "./index.ts";
@@ -25,6 +28,7 @@ import {
   waitFor,
 } from "./node.test-support.ts";
 import { Computer, open } from "./node.ts";
+import { service } from "./ServiceChange.test-support.ts";
 
 const read = (file: string) =>
   Effect.acquireRelease(
@@ -404,5 +408,52 @@ it.effect.prop(
       Effect.provideService(SendDoor, isolated),
       Effect.provide(NodeServices.layer),
     ),
+  depth,
+);
+
+it.effect.prop(
+  "U6 SQLite reopens the selected service only with its saved executable",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const file = yield* fileOf;
+      const f = yield* service(draw.id, draw.name % 2 === 0);
+      const connect = Effect.gen(function* () {
+        const db = yield* acquire(file);
+        return Context.get(
+          yield* Layer.build(
+            Sqlite.layer(Sqlite.fromNodeSqlite(db), defaults, f.admission.list).pipe(
+              Layer.provide(f.admission.layer),
+            ),
+          ),
+          Ledger,
+        );
+      });
+      const change = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const p = yield* f.open(f.a, f.revisions, yield* connect);
+          const { change } = yield* f.start(p);
+          expect((yield* p.changeService(change))._tag).toBe("selected");
+          expect((yield* Effect.flip(acquire(file))).reason).toBe("busy");
+          return change;
+        }),
+      );
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const p = yield* f.open(f.a, [], yield* connect);
+          expect(yield* p.availability()).toMatchObject({
+            _tag: "waiting",
+            missing: [{ id: change.id, version: change.to }],
+          });
+        }),
+      );
+      const p = yield* f.open(f.b, [], yield* connect);
+      expect(yield* p.availability()).toMatchObject({
+        _tag: "ready",
+        required: [{ id: change.id, version: change.to }],
+      });
+      expect((yield* p.changeService(change))._tag).toBe("selected");
+      expect(f.events).toEqual([["init", "a", draw.id]]);
+    }).pipe(Effect.provide(NodeServices.layer)),
   depth,
 );

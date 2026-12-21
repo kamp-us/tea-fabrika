@@ -1,0 +1,187 @@
+import { HumanId, Sender, Sheet } from "@kalfa/identity";
+import { defaults, Ledger } from "@kalfa/ledger";
+import * as Memory from "@kalfa/ledger/memory";
+import { Process, Program, State } from "@kalfa/program";
+import { ProcessLedger } from "@kalfa/program/ledger";
+import { Context, Effect, Layer, Schedule, Schema } from "effect";
+
+import { version } from "./Pack.test-support.ts";
+import { file, flow, key, lab, name } from "./Startup.test-support.ts";
+import { openStartup, prepareStartup, StartupHost } from "./startup.ts";
+import { installation } from "./Versions.ts";
+import { rules, stamped } from "./Writers.ts";
+
+export const service = Effect.fnUntraced(function* (
+  n: number,
+  order: boolean,
+  variations: string[] = [],
+) {
+  const base = yield* lab(n, 1);
+  const events: unknown[] = [];
+  const hooks = {
+    before: Effect.void,
+    output: Effect.void,
+    crash: false,
+    timer: false,
+  };
+  const install = Effect.fnUntraced(function* (kind: string, index: number) {
+    const digest = version(n + index);
+    const count = State.make("count", { schema: Schema.Int, defaultValue: () => 0 });
+    const extra = State.make("extra", {
+      schema: Schema.Struct({ nested: Schema.Int, more: Schema.Int }),
+      defaultValue: () => {
+        throw new Error("no default");
+      },
+    });
+    const wrong = State.make("extra", {
+      schema: kind === "wrong" ? Schema.String : Schema.Struct({ nested: Schema.Int }),
+      defaultValue: () => {
+        throw new Error("no default");
+      },
+    });
+    const declaration = Program.make("counter", {
+      args: { seed: Schema.Int },
+      inputs: { add: (kind === "narrow" ? Schema.Natural : Schema.Int).annotate({ actions: [] }) },
+      outputs: { value: Schema.Int },
+      events: {},
+      startup: { actions: [] },
+      needs: [],
+    });
+    const implementation = Program.implement(declaration, {
+      ...(kind === "lazy"
+        ? {}
+        : {
+            states:
+              kind === "missing"
+                ? [count]
+                : [count, kind === "wrong" || kind === "lossy" ? wrong : extra],
+          }),
+      init: ({ args }) =>
+        Effect.gen(function* () {
+          events.push(["init", kind, args.seed]);
+          yield* count.set(args.seed);
+          yield* extra.set({ nested: n, more: args.seed });
+        }),
+      inputs: {
+        add: (value, { args }) =>
+          Effect.gen(function* () {
+            events.push([
+              kind,
+              value,
+              yield* count,
+              args.seed,
+              (yield* Program.Step).id,
+              yield* ProcessLedger.Recipient,
+            ]);
+            yield* hooks.before;
+            if (hooks.crash) {
+              hooks.crash = false;
+              return yield* Effect.die("restart");
+            }
+            if (value === -2) return yield* Effect.fail("refused");
+            yield* count.update((v) => v + value);
+          }),
+      },
+      outputs: () =>
+        Effect.gen(function* () {
+          const value = yield* count;
+          yield* hooks.output;
+          events.push(["out", kind, value]);
+          return { value };
+        }),
+    });
+    return yield* prepareStartup({
+      changes: [
+        { _tag: "added", parent: "etc", entry: { kind: "program", name: "counter", id: digest } },
+      ],
+      packs: [],
+      restart: Schedule.recurs(1),
+      direct: [
+        {
+          room: "etc",
+          path: "/etc/counter",
+          version: digest,
+          load: Effect.succeed({ version: digest, declaration, implementation }),
+        },
+      ],
+    });
+  });
+  const [a, b, c, ...others] = yield* Effect.forEach(["a", "b", "c", ...variations], install);
+  const revisions = [b!, c!, ...others].map((i) => i.entries.get("/etc/counter")!);
+  if (order) revisions.reverse();
+  const versions = new Map([
+    ...a!.versions,
+    ...revisions.map((r) => [r.program, r.version] as const),
+  ]);
+  const programs = [...versions.keys(), flow];
+  const admission = rules(programs, undefined, installation(programs, versions).resolve);
+  const raw = yield* Layer.build(
+    Memory.layer(defaults, admission.list).pipe(Layer.provide(admission.layer)),
+  );
+  const ledger = Context.get(raw, Ledger);
+  const sender = Sender.cases.command.make({
+    actsFor: HumanId.make("member"),
+    key: (yield* Sheet.make(Sheet.Label.make("command"))).key,
+  });
+  const human = yield* stamped(raw, [sender]);
+  const open = (current = a!, replacements = revisions, source = ledger) =>
+    openStartup.pipe(
+      Effect.provideService(StartupHost, {
+        ...base.host,
+        installation: current,
+        replacements,
+        ledger: {
+          ...source,
+          transaction: (step) =>
+            source
+              .transaction((tx) => step(base.state.change(tx)))
+              .pipe(Effect.tap(() => base.state.ack)),
+        },
+      }),
+    );
+  const alias = name("counter" + n);
+  const summon = (seed: number) =>
+    "from . use counter\nsummon counter --seed " + seed + " as " + alias;
+  const original = file("initial", summon(n));
+  const start = Effect.fnUntraced(function* (p: Effect.Success<typeof openStartup>) {
+    const [report] = yield* p.deploy(original);
+    if (!report?.actual) return yield* Effect.die(new Error(JSON.stringify(report)));
+    const { id } = report.actual;
+    const change = {
+      request: key("select" + n),
+      name: alias,
+      id,
+      registration: "/etc/counter",
+      from: version(n),
+      to: version(n + 1),
+    };
+    return {
+      change,
+      report,
+      journal: "journal/" + alias + "#" + id,
+      facts: ProcessLedger.streamOf(alias),
+    };
+  });
+  const send = (value: number, k = "m" + value) =>
+    human.runner.append("inbox/" + alias, key(k), {
+      type: "message",
+      body: { _tag: "add", data: value },
+    });
+  return {
+    ...base,
+    ledger,
+    events,
+    open,
+    a: a!,
+    b: b!,
+    alias,
+    original,
+    summon,
+    start,
+    send,
+    hooks,
+    revisions,
+    admission,
+    human,
+  };
+});
