@@ -1,16 +1,23 @@
+import { setImmediate } from "node:timers/promises";
+
 import type { SessionConfigOption } from "@agentclientprotocol/sdk";
 import { expect, expectTypeOf, it } from "@effect/vitest";
 import * as Claude from "@kalfa/agents/claude";
 import * as Test from "@kalfa/agents/test";
-import { Duration, Effect, Layer, PlatformError, Sink, Stream } from "effect";
+import { Deferred, Duration, Effect, Fiber, Layer, PlatformError, Sink, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import { Agents, type Harness } from "./index.ts";
 import * as Memory from "./memory.ts";
 import { draw, handshake, options, peer, reports, type Wire } from "./Peer.test-support.ts";
 
+type Stdin = ChildProcessSpawner.ChildProcessHandle["stdin"];
+
 // Each spawn starts a fresh scripted peer in the scope the child would receive.
-const scripted = (next: (index: number) => Harness | undefined) => {
+const scripted = (
+  next: (index: number) => Harness | undefined,
+  wrap: (sink: Stdin) => Stdin = (sink) => sink,
+) => {
   const commands: ChildProcess.Command[] = [];
   const spawner = ChildProcessSpawner.make(
     Effect.fnUntraced(function* (command) {
@@ -34,12 +41,14 @@ const scripted = (next: (index: number) => Harness | undefined) => {
         exitStatus: Effect.never,
         isRunning: Effect.succeed(true),
         kill: () => Effect.void,
-        stdin: Sink.fromWritableStream({
-          evaluate: () => output,
-          onError: failure,
-          closeOnDone:
-            typeof stdin !== "object" || !("endOnDone" in stdin) || stdin.endOnDone !== false,
-        }),
+        stdin: wrap(
+          Sink.fromWritableStream({
+            evaluate: () => output,
+            onError: failure,
+            closeOnDone:
+              typeof stdin !== "object" || !("endOnDone" in stdin) || stdin.endOnDone !== false,
+          }),
+        ),
         stdout,
         stderr: Stream.empty,
         all: stdout,
@@ -137,6 +146,77 @@ it.effect.prop("C2 Failures end promptly, safely and with the right tag", draw, 
     expect(broken.calls.at(-1)?.method).toBe("session/prompt");
   }).pipe(Effect.provide(layer));
 });
+
+it.effect.prop(
+  "C2 A buffered stdin error fails a pending prompt even while stdout stays open",
+  draw,
+  ({ n, text }) => {
+    const p = peer(n, [...handshake(n), "wait"]);
+    const broken = Deferred.makeUnsafe<never, PlatformError.PlatformError>();
+    // Like Node's drain loop, observe pipe errors even between accepted writes.
+    const { layer } = scripted(
+      () => p.row,
+      (sink) => Sink.make<Uint8Array>()(Stream.run(sink), Effect.raceFirst(Deferred.await(broken))),
+    );
+    return Effect.gen(function* () {
+      const agents = yield* Agents;
+      const { id } = yield* agents.open(options(n, "claude"));
+      const prompt = yield* agents.prompt(id, { text }).pipe(Effect.flip, Effect.forkChild);
+      yield* p.waiting;
+      yield* Effect.promise(() => setImmediate());
+      yield* Deferred.fail(
+        broken,
+        PlatformError.systemError({
+          _tag: "Unknown",
+          module: "child",
+          method: "stdin",
+          cause: new Error("EPIPE"),
+        }),
+      );
+      expect({ ...(yield* Fiber.join(prompt)) }).toStrictEqual(failed("prompt"));
+    }).pipe(Effect.provide(layer));
+  },
+);
+
+it.effect.prop(
+  "C1 Closing a session interrupts its blocked write and releases the child",
+  draw,
+  ({ n, text }) => {
+    const p = peer(n, handshake(n));
+    const writing = Deferred.makeUnsafe<void>();
+    let block = false;
+    let interrupted = false;
+    const { layer } = scripted(
+      () => p.row,
+      (sink) =>
+        Sink.mapInputEffect(sink, (bytes: Uint8Array) =>
+          block
+            ? Deferred.succeed(writing, undefined).pipe(
+                Effect.andThen(Effect.never),
+                Effect.onInterrupt(() =>
+                  Effect.sync(() => {
+                    interrupted = true;
+                  }),
+                ),
+              )
+            : Effect.succeed(bytes),
+        ),
+    );
+    return Effect.gen(function* () {
+      const agents = yield* Agents;
+      const input = options(n, "claude");
+      const { id } = yield* agents.open(input);
+      block = true;
+      const prompt = yield* agents.prompt(id, { text }).pipe(Effect.flip, Effect.forkChild);
+      yield* Deferred.await(writing);
+      expect(interrupted).toBe(false);
+      yield* agents.close(id);
+      expect(interrupted).toBe(true);
+      expect(p.released).toStrictEqual([input.folder]);
+      expect({ ...(yield* Fiber.join(prompt)) }).toStrictEqual(failed("prompt"));
+    }).pipe(Effect.provide(layer));
+  },
+);
 
 it.effect.prop("C3 Prompt response counts survive the process boundary", draw, ({ n, text }) => {
   const counts = { used: n + 3, size: n + 4 };
