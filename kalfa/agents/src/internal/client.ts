@@ -7,13 +7,16 @@ import {
   type SessionUpdate,
 } from "@agentclientprotocol/sdk";
 import {
-  type Cause,
+  Cause,
   Deferred,
   Effect,
+  Exit,
   Fiber,
   Option,
   Queue,
+  Result,
   Schema,
+  Scope,
   Semaphore,
   Stream,
 } from "effect";
@@ -29,6 +32,7 @@ import {
   type SessionId,
   StopReason,
   TurnId,
+  TurnIdReused,
 } from "../values.ts";
 
 const Initialized = Schema.Struct({ protocolVersion: Schema.Literal(PROTOCOL_VERSION) });
@@ -106,10 +110,32 @@ const tools = () => {
   return { observe, finish };
 };
 
+type Failure = HarnessFailed | NoSession | TurnIdReused;
+type Reader = Queue.Enqueue<Update | Ended, Failure | Cause.Done>;
+type Outcome = Exit.Exit<Ended, HarnessFailed>;
+
+interface LiveTurn {
+  readonly text: string;
+  readonly readers: Set<Reader>;
+  stop: Effect.Effect<void>;
+  reply?: Promise<Outcome>;
+  abandoned: boolean;
+}
+
+const failed = () => new HarnessFailed({ operation: "prompt" });
+const deliver = (reader: Reader, outcome: Outcome) => {
+  if (Exit.isFailure(outcome)) return Queue.failCauseUnsafe(reader, outcome.cause);
+  Queue.offerUnsafe(reader, outcome.value);
+  return Queue.endUnsafe(reader);
+};
+
 export const connect = Effect.fnUntraced(function* (row: Harness, value: Open, id: SessionId) {
   const { input, output } = yield* row.start(value.folder);
   let receive: ((params: SessionNotification) => void) | undefined;
   let active: { readonly turn: TurnId; readonly notify: () => Promise<void> } | undefined;
+  const turns = new Map<TurnId, LiveTurn | { readonly text: string; readonly outcome: Outcome }>();
+  // Close the connection and wake its readers before interrupting the producers.
+  const producers = yield* Scope.fork(yield* Scope.Scope);
   let closed = false;
   const { agent } = yield* Effect.acquireRelease(
     Effect.try({
@@ -123,6 +149,13 @@ export const connect = Effect.fnUntraced(function* (row: Harness, value: Open, i
       Effect.sync(() => {
         closed = true;
         active = undefined;
+        receive = undefined;
+        for (const entry of turns.values()) {
+          if ("outcome" in entry) continue;
+          const cause = Cause.fail(entry.reply ? failed() : new NoSession());
+          for (const reader of entry.readers) Queue.failCauseUnsafe(reader, cause);
+        }
+        turns.clear();
         connection.close();
       }),
   );
@@ -138,7 +171,7 @@ export const connect = Effect.fnUntraced(function* (row: Harness, value: Open, i
 
   // ACP routes by session alone. A reader can leave while its request is still on the wire.
   const gate = yield* Semaphore.make(1);
-  let pending = Promise.resolve();
+  let pending: Promise<void | Outcome> = Promise.resolve();
 
   // Claim and enqueue together. A late cancel must never reach a successor.
   const takeCancel = (turn: TurnId) => {
@@ -151,70 +184,62 @@ export const connect = Effect.fnUntraced(function* (row: Harness, value: Open, i
   const cancel = (turn: TurnId) => Effect.promise(() => takeCancel(turn) ?? Promise.resolve());
 
   const run = Effect.fn("agents.turn")(function* (
-    text: string,
-    publish: (item: Update | Ended) => void,
+    turn: TurnId,
+    entry: LiveTurn,
+    publish: (item: Update) => void,
   ) {
-    const turn = TurnId.make(SecureRandom.uuidV4Unsafe());
     yield* Effect.annotateCurrentSpan({
       "gen_ai.operation.name": "invoke_agent",
       "gen_ai.conversation.id": id,
       "kalfa.agents.turn.id": turn,
     });
     const inbox = yield* Queue.unbounded<SessionUpdate, Cause.Done>();
-    const result = yield* Deferred.make<unknown, HarnessFailed>();
+
     const calls = tools();
     const span = yield* Effect.option(Effect.currentSpan);
-    const settle = (reply: Effect.Effect<unknown, HarnessFailed>) => {
+    if (closed || !entry.readers.size) return yield* Effect.interrupt;
+    receive = (params) => {
+      if (params.sessionId === sessionId) Queue.offerUnsafe(inbox, params.update);
+    };
+    active = {
+      turn,
+      notify: () => {
+        if (Option.isSome(span)) span.value.attribute("kalfa.agents.cancel_requested", true);
+        return agent.notify(methods.agent.session.cancel, { sessionId });
+      },
+    };
+    // Keep the validated outcome even if every reader leaves before the SDK settles.
+    const settle = (outcome: Outcome) => {
       active = undefined;
       receive = undefined;
-      Deferred.doneUnsafe(result, reply);
       Queue.endUnsafe(inbox);
+      return outcome;
     };
-    // Install cleanup before dispatch, even if the reader leaves before the first update.
-    yield* Effect.suspend(() => {
-      if (closed) return new NoSession();
-      receive = (params) => {
-        if (params.sessionId === sessionId) Queue.offerUnsafe(inbox, params.update);
-      };
-      active = {
-        turn,
-        notify: () => {
-          if (Option.isSome(span)) span.value.attribute("kalfa.agents.cancel_requested", true);
-          return agent.notify(methods.agent.session.cancel, { sessionId });
-        },
-      };
-      pending = agent
-        .request(methods.agent.session.prompt, {
-          sessionId,
-          prompt: [{ type: "text", text }],
-        })
-        .then(
-          (value) => settle(Effect.succeed(value)),
-          () => settle(Effect.fail(new HarnessFailed({ operation: "prompt" }))),
-        );
-      return Stream.fromQueue(inbox).pipe(
-        Stream.runForEach((update) =>
-          Effect.map(calls.observe(update), () => publish({ _tag: "update", turn, update })),
-        ),
+    const reply = agent
+      .request(methods.agent.session.prompt, {
+        sessionId,
+        prompt: [{ type: "text", text: entry.text }],
+      })
+      .then(
+        (value) =>
+          settle(
+            Result.match(Schema.decodeUnknownResult(Reply)(value), {
+              onSuccess: (response) => Exit.succeed(ended(turn, response)),
+              onFailure: () => Exit.fail(failed()),
+            }),
+          ),
+        () => settle(Exit.fail(failed())),
       );
-    }).pipe(
-      Effect.onInterrupt(() =>
-        Effect.sync(() => {
-          void takeCancel(turn);
-        }),
-      ),
-      Effect.ensuring(
-        Effect.sync(() => {
-          receive = undefined;
-        }),
+    entry.reply = reply;
+    pending = reply;
+    yield* Stream.fromQueue(inbox).pipe(
+      Stream.runForEach((update) =>
+        Effect.map(calls.observe(update), () => publish({ _tag: "update", turn, update })),
       ),
       Effect.ensuring(calls.finish),
     );
-    const reply = yield* Deferred.await(result).pipe(
-      Effect.flatMap(Schema.decodeUnknownEffect(Reply)),
-      Effect.mapError(() => new HarnessFailed({ operation: "prompt" })),
-    );
-    const end = ended(turn, reply);
+    const outcome = yield* Effect.promise(() => reply);
+    const end = yield* outcome;
     const { tokens } = end.usage;
     yield* Effect.annotateCurrentSpan("gen_ai.response.finish_reasons", [end.reason]);
     if (tokens) {
@@ -225,20 +250,84 @@ export const connect = Effect.fnUntraced(function* (row: Harness, value: Open, i
       if (tokens.cached !== null)
         yield* Effect.annotateCurrentSpan("gen_ai.usage.cache_read.input_tokens", tokens.cached);
     }
-    publish(end);
+    return end;
   });
 
-  const send = (text: string, fold: (item: Update | Ended) => void) =>
-    Stream.callback<Update | Ended, HarnessFailed | NoSession>((output) =>
-      Effect.gen(function* () {
-        yield* Effect.promise(() => pending);
-        if (closed) return yield* new NoSession();
-        yield* run(text, (item) => {
-          fold(item);
-          Queue.offerUnsafe(output, item);
-        });
-        yield* Queue.end(output);
-      }).pipe(gate.withPermit),
+  const finish = (turn: TurnId, entry: LiveTurn, outcome: Outcome) => {
+    if (turns.get(turn) !== entry) return;
+    turns.set(turn, { text: entry.text, outcome });
+    for (const reader of entry.readers) deliver(reader, outcome);
+    entry.readers.clear();
+  };
+
+  const detach = (turn: TurnId, entry: LiveTurn, reader: Reader) =>
+    Effect.suspend(() => {
+      if (!entry.readers.delete(reader) || turns.get(turn) !== entry) return Effect.void;
+      void takeCancel(turn);
+      if (entry.readers.size || entry.abandoned) return Effect.void;
+      // An unsent turn can leave the queue. Once sent, only the SDK reply can free its readers.
+      if (!entry.reply) turns.delete(turn);
+      else {
+        entry.abandoned = true;
+        receive = undefined;
+        void entry.reply.then((outcome) => finish(turn, entry, outcome));
+      }
+      return entry.stop;
+    });
+
+  const start = Effect.fnUntraced(function* (
+    turn: TurnId,
+    entry: LiveTurn,
+    fold: (item: Update | Ended) => void,
+  ) {
+    yield* Effect.promise(() => pending);
+    if (closed || !entry.readers.size) return;
+    const outcome = yield* Effect.exit(
+      run(turn, entry, (item) => {
+        if (entry.abandoned || closed) return;
+        fold(item);
+        for (const output of entry.readers) Queue.offerUnsafe(output, item);
+      }),
+    );
+    if (entry.abandoned || closed) return;
+    if (Exit.isSuccess(outcome)) fold(outcome.value);
+    finish(turn, entry, outcome);
+  }, gate.withPermit);
+
+  const send = (
+    { id: supplied, text }: { readonly id?: TurnId; readonly text: string },
+    fold: (item: Update | Ended) => void,
+  ) =>
+    Stream.callback<Update | Ended, Failure>((reader) =>
+      Effect.acquireRelease(
+        Effect.gen(function* () {
+          if (closed) return yield* new NoSession();
+          const turn = supplied ?? TurnId.make(SecureRandom.uuidV4Unsafe());
+          const old = turns.get(turn);
+          if (old) {
+            if (old.text !== text) return yield* new TurnIdReused();
+            if ("outcome" in old) {
+              deliver(reader, old.outcome);
+              return Effect.void;
+            }
+            old.readers.add(reader);
+            return detach(turn, old, reader);
+          }
+          const entry: LiveTurn = {
+            text,
+            readers: new Set([reader]),
+            stop: Effect.void,
+            abandoned: false,
+          };
+          turns.set(turn, entry);
+          const producer = yield* Effect.forkIn(start(turn, entry, fold), producers, {
+            startImmediately: true,
+          });
+          entry.stop = Fiber.interrupt(producer);
+          return detach(turn, entry, reader);
+        }),
+        (release) => release,
+      ),
     );
   return { send, cancel };
 });
