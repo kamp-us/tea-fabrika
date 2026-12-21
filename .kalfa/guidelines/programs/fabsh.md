@@ -13,61 +13,59 @@ flow code is on main.
 
 ## The land script
 
-Use this version of `land.fab` in examples. Ada and Noor are people. `@forge` and `@scout` are Ada's agents.
-The room is `/public/land-7`.
+Use this version of `land.fab` in examples. Ada and Noor are people. `@scribe`, `@forge` and `@scout` are
+Ada's planner, builder and reviewer. The room is `/public/land-7`.
 
 ```text
-// land.fab: one ticket to a merged pull request
-from /packs/fabrika use build, ci, review, deliver
+from ./work use prepare_change, build_change, finish_change
+use @config
 
-args   --ticket build.ticket
-       --builder build.by
-       --reviewer review.by
-inputs fix builder.fix
-outputs done    { head }
+args    --ticket --planner --builder --reviewer
+        --reviewMaxAge = @config.reviewMaxAge
+inputs  answer start.answer
+        fix builder.fix
+outputs done { commit }
         stopped {}
 
-build --ticket $ticket --by $builder as builder
-ci as ci
-review --by $reviewer as reviewer
-deliver as merger
+prepare_change --ticket $ticket --by $planner as start
+build_change --ticket $ticket --by $builder --reviewMaxAge $reviewMaxAge as builder
+finish_change --by $reviewer --reviewMaxAge $reviewMaxAge as checks
 
-@builder: pushed    -> @ci.check
-@builder: stuck     -> @builder.fix { notes: why } max 1
-                       then -> stopped!
-@ci: passed         -> @reviewer.check
-@ci: failed         -> @builder.fix { notes: why } max 3 per @reviewer: changes
-                       then -> stopped!
-@ci: canceled       -> stopped!
-@reviewer: changes  -> @builder.fix max 2
-                       then -> ? -> @builder.fix
-@reviewer: approved -> @merger.ready
-@reviewer: stuck    -> stopped!
-@merger: landed     -> done!
-@merger: failed     -> @builder.fix { notes: why } max 1
-                       then -> stopped!
-@merger: replaced   -> @ci.check max 3
-                       then -> stopped!
-@merger: withdrawn  -> stopped!
+@start: ready      -> @builder.write
+@start: open       -> @checks.observe
+@start: delivering -> @checks.follow
+@start: stopped    -> stopped!
+
+@builder: pushed   -> @checks.check
+@builder: stuck    -> @builder.fix { notes: why } max 1 then -> stopped!
+@checks: failed    -> @builder.fix { notes: why } max 3 per @checks: changes
+                      then -> stopped!
+@checks: changes   -> @builder.fix max 2
+                      then -> ? -> @builder.fix
+@checks: merge_failed -> @builder.fix { notes: why } max 1 then -> stopped!
+
+@checks: landed    -> done!
+@checks: stopped   -> stopped!
 ```
 
-What each program takes and emits:
+The [adopted program list](https://github.com/kamp-us/tea-fabrika/blob/b3eba68dfab3e5669a9618326f38d67824edec40/kalfa/fabsh/prototype/fabrika/PROGRAMS.md)
+gives each program's inputs, results, access and cost. Landing has three direct steps:
 
-```text
-build    input  fix { notes }     events  pushed { head }, stuck { why }
-ci       input  check { head }    events  passed { head }, failed { why }, canceled { account }
-review   input  check { head }    events  approved { head }, changes { head, notes }, stuck { why }
-deliver  input  ready { head }    events  landed { head }, failed { why }, replaced { head }, withdrawn { account }
-```
+- [`prepare_change`](https://github.com/kamp-us/tea-fabrika/blob/b3eba68dfab3e5669a9618326f38d67824edec40/.kalfa/packs/fabrika/work/prepare_change.fab) reserves
+  the ticket, keeps any assignee, reads the linked change and checks for a fitting plan if there is no change.
+  It may ask its planner to prepare one. It forwards planning questions through `answer`. An open change goes
+  to observation, and a queued or merged change goes to delivery. A closed change without a merge stops.
+- [`build_change`](https://github.com/kamp-us/tea-fabrika/blob/b3eba68dfab3e5669a9618326f38d67824edec40/.kalfa/packs/fabrika/work/build_change.fab) waits
+  for a checked `write` or a valid `fix`. Its line `from . use edit, verify, push` imports the three TypeScript
+  programs beside it in `work/`. They edit the files, verify the result and request a push. A fix goes through
+  all three too, so every requested push has checked contents.
+- [`finish_change`](https://github.com/kamp-us/tea-fabrika/blob/b3eba68dfab3e5669a9618326f38d67824edec40/.kalfa/packs/fabrika/work/finish_change.fab) checks a
+  new push, observes existing checks or follows existing delivery. Only a confirmed `unchecked` from observation
+  can request a new check. It reviews passing changes and uses `deliver` to queue an approved change or observe one
+  already queued. Missing replies remain pending. It observes replacements before deciding whether a check is needed.
 
-That is 12 events and 12 edges, one each. Sources: [3589](https://github.com/kamp-us/tea-fabrika/issues/3494#issuecomment-7670136886), [3629](https://github.com/kamp-us/tea-fabrika/issues/3515#issuecomment-7730424536),
-[What is CI as a program over @kalfa/ci, and what does green mean for a run?](https://github.com/kamp-us/tea-fabrika/issues/3513#issuecomment-7725182435),
-[What is Delivery's interface as a program, with GitHub's merge queue as its first backend?](https://github.com/kamp-us/tea-fabrika/issues/3514#issuecomment-7726180681)
-and
-[What does an agent need to do one step of the run?](https://github.com/kamp-us/tea-fabrika/issues/3515#issuecomment-7730424536).
-The spelling of the `inputs` line is still a lean. The `outputs` line declares both endings. This script uses `done`
-for success, with the merged commit, and `stopped` for failure, with no fields. Only `landed` leads to `done!` here,
-so `head` has the type that `deliver` gives it. The steps need a listener for pushes, reviews and CI results.
+The `outputs` line declares both endings. Only `@checks: landed` leads to `done!`, so `done { commit }`
+carries the actual merged commit. `stopped {}` carries no fields.
 `land` exposes [what its steps need](#actor-requirements) without repeating their declarations.
 Its steps can read a ticket from the project's Ledger even when GitHub sync has stopped
 ([Tracker protocol](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7863361030)).
@@ -76,14 +74,15 @@ A sitting in that room, traced. What fabsh prints is not designed, so the right 
 words:
 
 ```text
-land-7> land --ticket 7 as t7
-          refused: a bare name never finds a file
-land-7> from . use land
+land-7> from /packs/fabrika use land
           land now works for ada, in this prompt
-land-7> land --ticket 7 --builder forge --reviewer @scout as t7
+land-7> land --ticket 7 --planner @scribe --builder forge --reviewer @scout as t7
           refused: a name carries @, with one guess: @forge
-land-7> land --ticket 7 --builder @forge --reviewer @scout as t7
-          the room's flow starts t7; its worst case is printed
+land-7> land --ticket 7 --planner @scribe --builder @forge --reviewer @scout as t7
+          the room's flow starts t7
+          the planner asks a question
+land-7> @t7 answer --choice "/support"
+          the answer goes to the planner
           ...
           review asks for changes a third time
           t7 waits for fresh fix notes
@@ -93,53 +92,85 @@ land-7> @t7 fix --notes "rename the flag"
           t7 sends the notes to its builder and the question closes
           review must still approve before delivery can land
 land-7> pause @t7
-          new work waits in t7 and its four steps
+          new work waits in t7 and its three steps and their children
 land-7> resume @t7
           the same t7 continues
 land-7> stop @t7
-          fabsh asks Ada whether to end this t7 and its four steps
+          fabsh asks Ada whether to end this t7 and its three steps and their children
 land-7> stop @t7 --yes
-          t7 is gone for good, its four steps end, the name t7 is free
-land-7> land --ticket 7 --builder @forge --reviewer @scout as t7
-          a new process with a new id: no saved state, full caps, and
+          t7 is gone for good, its three steps and their children end, the name t7 is free
+land-7> land --ticket 7 --planner @scribe --builder @forge --reviewer @scout as t7
+          a new process with a new id: fresh caps and its own state; it reads the ticket and existing change again.
           an edge someone typed onto the old t7 does not reach it
 ```
 
 ## A caller that uses the commit
 
-Suppose we want to check that commit again after landing. This second script starts `land` as `t7` and passes the
-commit to CI. It also forwards a person's fix to `t7` if review asks for help.
+Suppose we want to check that commit again after landing. This script forwards a person's planning answer and
+repair notes and then checks the actual merged commit.
 
 ```text
-// check_after_land.fab
-from . use land
-from /packs/fabrika use ci
+// A project can spend one more check on the commit delivery actually landed.
+from /packs/fabrika use land, ci
 
-inputs fix t7.fix
-outputs done    {}
+args    --ticket land.ticket
+        --planner land.planner
+        --builder land.builder
+        --reviewer land.reviewer
+inputs  answer job.answer
+        repair job.fix
+outputs done { commit }
         stopped {}
 
+land --ticket $ticket --planner $planner --builder $builder --reviewer $reviewer as job
 ci as after
-land --ticket 7 --builder @forge --reviewer @scout as t7
 
-@t7: done        -> @after.check
-@t7: stopped     -> stopped!
-@after: passed   -> done!
-@after: failed   -> stopped!
-@after: canceled -> stopped!
+@job: done        -> @after.check
+@job: stopped     -> stopped!
+@after: passed    -> done!
+@after: failed    -> stopped!
+@after: canceled  -> stopped!
+@after: unchecked -> stopped!
 ```
 
-1. In `land.fab`, `merger` emits `landed { head: c11 }`. The arrow to `done!` ends `t7` successfully.
-2. The caller hears `done { head: c11 }` once. Its first arrow sends `check { head: c11 }` to `after`.
-3. If `after` passes, the caller emits its own `done`. It declared `done {}`, so this event carries no fields.
+1. In `land.fab`, `checks` emits its final `landed { commit: c11 }`. The arrow to `done!` ends `job` successfully.
+2. The caller hears `done { commit: c11 }` once. Its first arrow sends `check { commit: c11 }` to `after`.
+3. If `after` passes, the caller emits its own `done { commit: c11 }`, as declared in its outputs.
 
-Change `outputs done { head }` in `land.fab` to `outputs done {}` and the caller fails its check. The input `check`
-needs `head`. Change the `withdrawn` arrow in `land.fab` to `done!` while keeping `outputs done { head }` and the
-script itself fails its check. `withdrawn` carries `account` and cannot supply `head`.
+Change `outputs done { commit }` in `land.fab` to `outputs done {}` and the caller fails its check. The input
+`check` needs `commit`. Change the arrow from `@checks: stopped` to `done!` and the script itself fails its
+check, since `stopped` supplies no commit.
 
-Now remove `inputs fix t7.fix` from the caller. The checker refuses the caller before it starts. If the reviewer
-asked for changes a third time, the person would have no way to send a fix. Changing the line to
-`inputs repair t7.fix` works. The person sends `repair` to the caller, which sends `fix` to `t7`.
+Remove `repair job.fix` from the caller's inputs and the checker refuses it before it starts. If review asks for
+help, the person must be able to submit a fix. The caller chooses the name `repair` and forwards it to `job.fix`.
+Removing `answer job.answer` would similarly leave no way to answer planning questions.
+
+## A caller that stops after one check
+
+```text
+// A project choice. Stop after one check. No planner, review or delivery.
+from /packs/fabrika use build, ci
+
+args    --ticket build.ticket
+        --builder build.by
+outputs checked { commit }
+        stopped {}
+
+build --ticket $ticket --by $builder as builder
+ci as ci
+
+@builder: pushed -> @ci.check
+@builder: stuck  -> stopped!
+@ci: passed      -> checked!
+@ci: failed      -> stopped!
+@ci: canceled    -> stopped!
+@ci: unchecked   -> stopped!
+```
+
+`try_once` uses the direct builder. It needs a fitting plan and cannot pay a planner. It stops on a failed check.
+A direct `build --ticket 7 --by @forge as patch` stays running after its `pushed { commit }` event so it can
+accept a later fix. It holds the ticket's reservation until it ends. Stop `@patch` before starting a fresh
+`land` on ticket 7. Both callers use the same programs with different rules about when to spend or retry.
 
 ## Principles
 
@@ -185,10 +216,10 @@ any other first word         a program to start    the room's flow    build --ti
   Types come from program declarations, and a field's named type tells what it means. A commit cannot fill a branch.
 - A `Duration` field takes a length of time. `5min` and `300sec` are equal. A typo such as `5mni` fails before
   work starts. The program declaring an argument can give it a default, used only when the caller leaves it out.
-- A step can be the value of an arg. Write a **step literal**, such as `--step (land --ticket 7)`. Inside the
+- A step can be the value of an arg. Write a **step literal**, such as `--step (land --ticket 7 --planner @scribe --builder @forge --reviewer @scout)`. Inside the
   parentheses is one unnamed start, using the same grammar as any start, including arguments and local actor
   bindings. The checker uses the original positions in the line when reporting a fault. The nested start takes
-  no `as`, command substitution or sequence of lines. Quotes mark text: `--step "land --ticket 7"` fails for
+  no `as`, command substitution or sequence of lines. Quotes mark text: `--step "land --ticket 7 --planner @scribe --builder @forge --reviewer @scout"` fails for
   a Step field, and a step literal cannot fill a text field. A parenthesis opens a step literal at a token boundary,
   so `from /public/v(2) use land` keeps its path.
 - fabsh checks the nested program and its arguments when the submitted line is read. The caller can inspect and
@@ -207,17 +238,25 @@ any other first word         a program to start    the room's flow    build --ti
 - An absolute path starts with `/`. A path ends at a space and takes no quotes. The root `/` is the project. Seven top rooms sit under it: `/bin`, `/users`, `/packs`, `/proc`, `/etc`, `/public` and
   `/private` ([3577](https://github.com/kamp-us/tea-fabrika/issues/3571#issuecomment-7827748529), [3578](https://github.com/kamp-us/tea-fabrika/issues/3571#issuecomment-7827748529)).
 - Every import starts with `from <room> use <names>`, whether typed at the prompt, passed through `exec`, written in
-  a profile or written in another script. `from . use land` chooses the room the line is in.
-  `from . use land, try_once` brings in several names, and `from ~/bin use land` chooses a different room.
+  a profile or written in another script. At the prompt `from . use try_once` chooses the room the line is in.
+  `from ~/bin use try_once` chooses a room in the person's home. In a script, `from . use edit, verify, push` chooses its own room.
+  `from ./work use prepare_change` chooses a child room and `from .. use ci` chooses the parent.
+  `from /packs/fabrika use land, ci` brings in several names from a known room.
   The line takes no `as` and has no alias. An explicit import still chooses its source if the chosen script fails
   its checks ([import ruling](https://github.com/kamp-us/tea-fabrika/issues/3774#issuecomment-7883588667)).
 - A script brings in every outside name, the programs in `/bin` included: `from /bin use join` ([3584](https://github.com/kamp-us/tea-fabrika/issues/3571#issuecomment-7827748529)).
 - At a prompt a bare first word means exactly one program, looked up in this order: a name this prompt brought in (the
   person's `profile.fab` included), then `/bin`, then every pack. Two matches among the packs are refused with both
-  paths. There is no search path to set ([3582](https://github.com/kamp-us/tea-fabrika/issues/3571#issuecomment-7691006706)).
-- A bare name never finds a file. A script is brought in with `from . use land`, and after that `land` works wherever a
+  paths. Child room entries require their own import. There is no search path to set ([3582](https://github.com/kamp-us/tea-fabrika/issues/3571#issuecomment-7691006706)).
+- A bare name never finds a file. A script is brought in with `from /packs/fabrika use land`, and after that `land` works wherever a
   program's name works ([3582](https://github.com/kamp-us/tea-fabrika/issues/3571#issuecomment-7691006706),
   [import ruling](https://github.com/kamp-us/tea-fabrika/issues/3774#issuecomment-7883588667)).
+- The reviewed project tree `.kalfa/packs/` is mounted at `/packs`. The first build supplies the known pack
+  `@kalfa/fabrika`. The pack has no manifest, export list or settings of its own. Each room lists its own direct
+  program names. Children inherit their parent's access until
+  given their own. A mount or import grants no access and starts no program.
+  [Room ruling](https://github.com/kamp-us/tea-fabrika/issues/3793#issuecomment-7898039518),
+  [mount ruling](https://github.com/kamp-us/tea-fabrika/issues/3793#issuecomment-7899244881).
 - A prompt's `from` line belongs to that prompt, so two people in one room can mean different things by one word.
 - At the start of a line, `use` declares an [actor requirement](#actor-requirements) in a script only, as in
   `use @github`. It takes no room path and is refused at the prompt or in `exec`. Bare `use github` and `use land`
@@ -272,18 +311,35 @@ watch_request --request 42 as normal
   again. A successful read that confirms the same answer renews that watch without another change event.
   Receiving an old message cannot renew it.
 
+### Project defaults
+
+Both `build` and `land` default the review age from the project:
+
+```text
+use @config
+args --reviewMaxAge = @config.reviewMaxAge
+```
+
+The project supplies `/etc/config` as `@config`. Its approved setting in `.kalfa/kalfa.toml` is
+`review-max-age = "5 minutes"` under `[delivery]`. Save the first permitted value and its source together for the
+job. Order activations by project history, so a later approved setting affects future jobs and running jobs keep
+their saved value. An explicit `--reviewMaxAge 30sec` skips the read. The declared role must still be compatible
+and the actual listener's minimum interval must fit before any paid work.
+The age measures time since the last successful observation. It does not expire review verdicts every five minutes.
+See the [adopted setting design](https://github.com/kamp-us/tea-fabrika/blob/b3eba68dfab3e5669a9618326f38d67824edec40/kalfa/fabsh/prototype/fabrika/PLAN.md#3-the-project-supplies-review-freshness).
+
 ### Inspecting a program
 
 [`help` and `deps`](https://github.com/kamp-us/tea-fabrika/issues/3764#issuecomment-7882160675) are ordinary programs
 in `/bin`. At the prompt each becomes a step in the room's flow. There is no automatic `--help` alias.
 
-These prompt examples assume `from . use land, try_once`. A script [brings in](#bringing-names-in) the programs it calls,
+These prompt examples assume `from /packs/fabrika use land` and `from /etc use try_once`. A script [brings in](#bringing-names-in) the programs it calls,
 including `help` and `deps`, as well as the scripts it inspects.
 
 - `help --program land` shows short help and lists each required role once. `help --process @land` assumes a
   process named `land` is running. To inspect the running process named `t7` above, use `help --process @t7`.
 - `deps --program land` shows who uses what and where each limit comes from. The path
-  `land → build → push → changerequest` traces those uses to the review watch. A new run on the same open pull
+  `land → work/build_change → work/push → changerequest` traces those uses to the review watch. A new run on the same open pull
   request uses [the same branch writer](https://github.com/kamp-us/tea-fabrika/issues/3512#issuecomment-7729177149).
   Each run keeps its own maximum age for review observations. `deps --program try_once` shows the same need
   through the same builder. An edge can pass the typed result to another step.
@@ -296,7 +352,7 @@ selected. Neither starts that program, reads live settings or checks whether a l
 For this launch, Ada supplies the project's `@github` listener for the `changes` role at the prompt.
 
 ```text
-land --ticket 7 --builder @forge --reviewer @scout with { changes: @github } as t7
+land --ticket 7 --planner @scribe --builder @forge --reviewer @scout with { changes: @github } as t7
 ```
 
 Ada gets her prompt back at once. [What she can do](https://github.com/kamp-us/tea-fabrika/issues/3751#issuecomment-7864058046)
@@ -378,18 +434,18 @@ depends on what each computer has saved. Closing the prompt leaves the request o
   The program declares events and final answers separately. Accepting a fix does not promise a push
   ([Tracker protocol](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7863361030),
   [3580](https://github.com/kamp-us/tea-fabrika/issues/3571#issuecomment-7691006706)).
-- A flow names two agents, one to build and one to review, and `review` refuses an agent that already builds in that
-  room for that person ([3629](https://github.com/kamp-us/tea-fabrika/issues/3515#issuecomment-7730424536)).
+- Landing names a planner, builder and reviewer. Review requires an independent reviewer identity and refuses
+  an agent that builds in that room for that person ([3629](https://github.com/kamp-us/tea-fabrika/issues/3515#issuecomment-7730424536)).
 
 <a name="named-calls"></a>
 
 ### Reading a ticket
 
-`read_ticket` is a program from `/packs/fabrika`. A caller starts it as an ordinary step. This short script passes
+`read_ticket` is a program from `/packs/fabrika/tickets`. A caller starts it as an ordinary step. This short script passes
 on the answer it gets.
 
 ```text
-from /packs/fabrika use read_ticket
+from /packs/fabrika/tickets use read_ticket
 
 args --ticket
 outputs found   { brief }
@@ -403,7 +459,7 @@ read_ticket --ticket $ticket as lookup
 
 The program's name is `read_ticket`, and `@lookup` is the actor that this step started. Two flows may each name
 one of their steps `lookup` and read the same ticket on the project's Ledger. Each receives its own step's answer.
-The project can run [`tracker.fab`](https://github.com/kamp-us/tea-fabrika/blob/8a6cd7c877adb1577a788a178e5874c2f0140ff5/kalfa/program/prototype/flow-run/calls/ordinary/binding/tracker.fab)
+The project can run [`sync_tickets`](https://github.com/kamp-us/tea-fabrika/blob/b3eba68dfab3e5669a9618326f38d67824edec40/.kalfa/packs/fabrika/sync_tickets.fab)
 to sync changes with GitHub, including changes saved before a caller ended. A read needs no
 [`use @tracker`](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7863361030).
 
@@ -414,33 +470,24 @@ has no evidence that the ticket is missing.
 
 ### Choosing a ticket provider
 
-The project chooses one provider for its ticket sync flow, `tracker`. The [two ways to supply it](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7863881473)
-differ in who starts and stops the provider. The [spelling](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7863821371)
-of `--provider` and `$provider as issues` is still experimental.
-
-One way to write the project's start file passes a step literal. `tracker` starts the provider and ends it when the
-flow ends.
+The project chooses one running provider for its ticket sync flow, `tracker`. This is an example of the project
+start file with the GitHub provider.
 
 ```text
-from /packs/fabrika use github_issues, tracker, listener
+from . use config
+from /packs/fabrika use listener, sync_tickets
+from /packs/fabrika/tickets/providers use github
 
-summon listener --repo kamp-us/tea-fabrika as github
-summon tracker --provider (github_issues --repo kamp-us/tea-fabrika) as tracker
+summon config as config
+summon listener --repo kamp-us/tea-fabrika --min-watch-interval 10sec --catch-up-every 5min as changes
+summon github --repo kamp-us/tea-fabrika as board
+summon sync_tickets with { provider: @board } as tracker
 ```
 
-The other way starts the provider first and passes its name. `tracker` uses the exact process named `@board`.
-Ending `tracker` leaves `@board` running.
-
-```text
-from /packs/fabrika use github_issues, tracker, listener
-
-summon listener --repo kamp-us/tea-fabrika as github
-summon github_issues --repo kamp-us/tea-fabrika as board
-summon tracker --provider @board as tracker
-```
-
-Inside `tracker.fab`, `args --provider` takes either form. The line `$provider as issues` gives the provider a
-local name. The script uses `@issues.apply` for each update. Only the start file needs to know the name `@board`.
+The [provider ruling](https://github.com/kamp-us/tea-fabrika/issues/3793#issuecomment-7900057243) uses an existing
+role binding. `sync_tickets.fab` declares `use @provider` and calls `@provider.apply` for each update.
+It uses the exact running process named `@board`. Ending `tracker` leaves `@board` running. A failed explicit
+choice has no fallback. The project may choose `local` during rehearsal.
 
 Before `tracker` starts, the checker verifies the actual program's inputs, events and endings. It resolves names
 to process ids and checks the connections and caps across all affected flows. Two flows that pass separately
@@ -464,7 +511,7 @@ a project ticket and need no provider argument. An outside issue is brought into
 - A caller sees the [same four parts](../../decisions/3654-a-programs-declaration-is-four-maps-from-a-name-to-a-plain-schema.md)
   for a script as for any other program. The [actor requirements](#actor-requirements) travel alongside the
   args, inputs, events and outputs.
-- A script declares every final answer and its fields on the `outputs` line. In `land.fab`, `done { head }` promises
+- A script declares every final answer and its fields on the `outputs` line. In `land.fab`, `done { commit }` promises
   one field and `stopped {}` promises none. In the reader, `found { brief }` and `missing { why }` promise different
   fields. The checker looks at every arrow to each ending, including a `then` after a cap. Every event that takes
   such an arrow must supply all the fields promised for that ending with compatible types. The checker refuses
@@ -505,10 +552,11 @@ a project ticket and need no provider argument. An outside issue is brought into
   `max 3` counts for the whole flow. `then ->` says where the event goes once the cap is used up, and a long
   line breaks before `then` ([3589](https://github.com/kamp-us/tea-fabrika/issues/3494#issuecomment-7670136886)).
 - A used-up cap stays used up. Answering a question does not refill it. Only `per` refills one.
-  `per @reviewer: changes` gives three fresh fixes each time the reviewer asks for changes.
+  In `land.fab`, `per @checks: changes` gives three fresh CI fixes each time review asks for changes.
+  The two automatic review fixes, single stuck retry and single merge repair have their own caps.
 - fabsh prints a flow's worst case in one line when the flow starts. It counts automatic rounds before the next
   question or ending, not dollars, and it is `unknown` unless whatever refills a cap must itself stop or ask.
-  For the script above a hand count gives 13 fixes and 3 more checks. No checker has counted it.
+  The count must include loops inside the called scripts.
 - A program must not emit the same event twice for one thing that happened. The flow never drops look-alike events,
   and the caps are the net under a program that repeats itself.
 - No step retries by itself. When the current turn ends without an answer, the step emits `stuck { why }` once.
@@ -524,7 +572,7 @@ a project ticket and need no provider argument. An outside issue is brought into
   Forge and Scout on ticket 7. Alongside the run named `t7`, she starts `ci as after` at the room prompt and posts
   `# @scout when this lands, check the merged commit too`. Scout proposes `@t7: done -> @after.check`.
   Ada can approve that exact edge in the room without retyping it. Her approval connects the two room steps.
-  It grants no review or merge approval. If `t7` then emits `done { head: c11 }`, `after` checks `c11` once.
+  It grants no review or merge approval. If `t7` then emits `done { commit: c11 }`, `after` checks `c11` once.
   If `t7` saved `done` before the edge took effect, checking that commit takes an explicit request.
 - In the [CI and reviewer example](https://github.com/kamp-us/tea-fabrika/issues/3751#issuecomment-7863459191),
   Ada can post `# @scout send future CI passes to review`. Scout proposes `@ci: passed -> @reviewer.check`.
@@ -570,7 +618,8 @@ a project ticket and need no provider argument. An outside issue is brought into
 - [Each question must have a way to answer it](../../decisions/3684-a-script-must-leave-a-way-to-answer-each-question.md).
   Before a script starts, the checker follows the inputs through every script it calls. The outer script must
   declare a public input that reaches the exact destination named by each question. In `land.fab` that input is
-  `fix`, and a caller may expose it as `repair`. Sending the same fields to an unrelated step does not count.
+  `fix` for review repairs and `answer` for planning questions. A caller may expose `fix` as `repair`. Sending
+  the same fields to an unrelated step does not count.
   The flow checks permission and the exact open question when the answer arrives.
 - A notice is an event that no edge in the room's flow took, shown as a plain line in the room. A notice blocks no
   one ([3606](https://github.com/kamp-us/tea-fabrika/issues/3573#issuecomment-7691007060)).
@@ -648,7 +697,7 @@ a project ticket and need no provider argument. An outside issue is brought into
 - A project's start file is `/etc/start.fab` in the tree and `.kalfa/etc/start.fab` in the repo. It is the one place
   where a project's names are made, with `summon` lines, and every `summon` there needs `as <name>`. At a deploy the root
   program starts each new name once ([3725](https://github.com/kamp-us/tea-fabrika/issues/3725#issuecomment-7833320642)).
-  See [the ticket provider examples](#choosing-a-ticket-provider) for two versions of the start file.
+  See [the ticket provider examples](#choosing-a-ticket-provider) for a start file with the GitHub provider.
 - `stop` and `kill` are final for every process. Only a crash is restarted ([3610](https://github.com/kamp-us/tea-fabrika/issues/3607#issuecomment-7695866684)).
 
 ### Manual restart
@@ -714,8 +763,8 @@ a project ticket and need no provider argument. An outside issue is brought into
   checked every final arrow in the experiment, including cap fallbacks, against sample declarations and projected
   the promised fields. It refused to send a `missing` answer to the builder and to use `replaced { head }` as
   `failed { why }`. Real actor execution, payload validation and delivery after a crash remain unverified.
-  Compatibility with `outputs head`, scripts with no declaration, whether an ordinary event can share an ending's
-  name, and how TypeScript declares the same promise remain open.
+  Compatibility with `outputs head`, scripts with no declaration, and whether an ordinary event can share an ending's
+  name remain open.
 - The [SQLite comparison](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7863433439) checked the first saved
   result in 33 cases with separate databases, repeated deliveries and reopening both databases. It recorded the
   same actions with an ordinary reader as in the earlier trial. It did not run a builder, read live ticket history
@@ -731,10 +780,11 @@ a project ticket and need no provider argument. An outside issue is brought into
   checked the parentheses form with example declarations, including quoted text and paths containing parentheses.
   Parser recovery limits and user comprehension remain untested. The production schedule still comes after the first run.
 - The provider binding experiment checked simulated actors and connections. Live providers, runtime identity checks
-  and saving the combined connections as one change remain unverified. The `--provider` argument name and
-  `$provider as issues` line remain open.
-- Three other spellings are leans, not rulings: the `inputs` line, a default on an `args` line (the screen page's
-  `land --ticket 8 as t8` needs one), and what `ps` prints for a process.
+  and saving the combined connections as one change remain unverified.
+- The [adopted rehearsal](https://github.com/kamp-us/tea-fabrika/issues/3793#issuecomment-7900979840) ran
+  the landing scripts against local stand-ins. Its checks cannot establish real permissions, paid turns or actual
+  delivery across computers. Both acceptance runs remain part of the build.
+- What `ps` prints for a process remains open.
 - The bar was that a person understands the language in 15 minutes and an agent from one prompt. Nobody outside the
   design has written a script from a cold start.
 - How fabsh presents an answer and the controls a person uses to give it belong to
