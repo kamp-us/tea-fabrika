@@ -119,7 +119,9 @@ journal; an older open's next save is refused.
   ignores it.
 - **A failed Ledger is `ProgramUnavailable`.** After a lost registration or ready reply, the registry
   checks what the Ledger kept. If that read fails, the original place keeps its proposed id and
-  arguments until the caller retries the operation. A missing `started` ends that life, so a plain child answers
+  arguments until the caller retries the operation. If a ready write cannot be confirmed, the
+  registry checks the saved answer before recording a refusal. Retrying a failed start resumes
+  any unfinished release and returns the first saved answer without running init again. A missing `started` ends that life, so a plain child answers
   `not_started` and a supervised one restarts. An `exited` that fails is reported to Effect's `ErrorReporter`,
   and the process ends or restarts as it would have. `readRegistry` fails with it; `whereis` dies with it.
 - **A broken entry is loud.** These end `readRegistry` and `whereis` with a defect naming the stream:

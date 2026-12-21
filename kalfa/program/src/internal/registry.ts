@@ -322,7 +322,7 @@ export const makeRegistry = (
       string,
       { proposal: Starting | Answered; child: Child; args: unknown }
     >();
-    const starts = new Answers<Deferred.Deferred<StartAnswer>>(requestOf);
+    const starts = new Map<string, Effect.Effect<StartAnswer>>();
     const ends = new Answers<NotChild | { name: Name; id: Id }>(requestOf);
     const sends = new Answers<Exit.Exit<void, NoProcess>>(requestOf);
     const signals = new Answers<true>(requestOf);
@@ -537,6 +537,11 @@ export const makeRegistry = (
                 journal,
               });
             }).pipe(
+              Effect.catch((error) => {
+                // No new pid may start while the first ready write remains unconfirmed.
+                entry.closed = true;
+                return Effect.die(error);
+              }),
               Effect.tap((position) => Deferred.succeed(since, position)),
               Effect.andThen(
                 locked(
@@ -637,9 +642,7 @@ export const makeRegistry = (
                 }
               }),
             );
-            const failure: StartAnswer | undefined = ready
-              ? undefined
-              : { _tag: "not_started", reason: notStarted(exit) };
+            let outcome: StartAnswer = { _tag: "not_started", reason: notStarted(exit) };
             const cleanup = Effect.gen(function* () {
               if (reason._tag === "taken_over") return;
               if (ready && pid === undefined && entry.life._tag === "ended" && !entry.exhausted) {
@@ -660,20 +663,43 @@ export const makeRegistry = (
                 );
                 if (wait) yield* Deferred.await(member.ended);
               }
-              if (registrations !== undefined)
-                yield* Effect.orDie(registrations.finish(registration, failure));
+              if (registrations !== undefined) {
+                const saved = yield* Effect.orDie(
+                  registrations.finish(registration, ready ? undefined : outcome),
+                );
+                if (saved !== undefined) outcome = saved;
+              }
               entry.released = true;
+              if (!ready) {
+                if (table.get(child.name) === entry) table.delete(child.name);
+                starts.set(registration.request, Effect.succeed(outcome));
+              }
             });
             if (registration.role === "root" && entry.exhausted && !entry.asked) {
               entry.resume = cleanup;
               yield* Deferred.succeed(entry.ended, undefined);
             } else {
-              yield* complete(entry, cleanup);
+              // A storage error ends only this wait. An exact retry joins the same cleanup,
+              // including a release that a subsequent stop may already have resumed.
+              const recover = Effect.gen(function* () {
+                const wait = yield* locked(
+                  Effect.gen(function* () {
+                    yield* ask(entry, pid);
+                    return Deferred.await(entry.ended);
+                  }),
+                );
+                yield* wait;
+                return outcome;
+              });
+              yield* complete(entry, cleanup).pipe(
+                Effect.onError(() =>
+                  Effect.sync(() => {
+                    if (!ready) starts.set(registration.request, recover);
+                  }),
+                ),
+              );
             }
-            if (failure !== undefined) {
-              if (table.get(child.name) === entry) table.delete(child.name);
-              yield* Deferred.succeed(answer, failure);
-            }
+            if (!ready) yield* Deferred.succeed(answer, outcome);
           }).pipe(Effect.onError((cause) => Deferred.failCause(answer, cause)));
 
         const given = { args, hasArgs: hasArgs(parts) };
@@ -717,10 +743,11 @@ export const makeRegistry = (
             ) {
               return yield* Effect.die(new Error("the issuing process has ended"));
             }
-            const first = starts.get(options);
+            const request = requestOf(options);
+            const first = starts.get(request);
             if (first !== undefined) return first;
             const answer = yield* Deferred.make<StartAnswer>();
-            const request = requestOf(options);
+            const wait = Deferred.await(answer);
             const owner = ownerOf(options);
             const original = pending.get(request);
             const name = original?.child.name ?? child.name;
@@ -790,8 +817,8 @@ export const makeRegistry = (
             if (decision._tag !== "starting") {
               const previous = decision._tag === "answered" ? decision.answer : decision;
               yield* Deferred.succeed(answer, previous);
-              if (previous._tag !== "already_present") starts.set(options, answer);
-              return answer;
+              if (previous._tag !== "already_present") starts.set(request, wait);
+              return wait;
             }
             if (
               registrations === undefined &&
@@ -805,17 +832,17 @@ export const makeRegistry = (
                   ? { _tag: "already_started", id: held.start.id, pid: held.life.pid }
                   : { _tag: "already_present", id: held.start.id },
               );
-              starts.set(options, answer);
-              return answer;
+              starts.set(request, wait);
+              return wait;
             }
             if (launchable === undefined) return yield* Effect.die(new Error("no launch proposal"));
             yield* launch(launchable.child, caller, owner, decision, launchable.args, answer, link);
-            starts.set(options, answer);
-            return answer;
+            starts.set(request, wait);
+            return wait;
           }),
         );
         const answer = yield* Fiber.join(yield* Effect.forkIn(decide, scope));
-        return yield* Deferred.await(answer);
+        return yield* answer;
       });
 
     /** Waits for the child's run to end, up to its shutdown time, then interrupts it and waits for that. */

@@ -48,7 +48,7 @@ export interface Registrations {
   readonly finish: (
     start: Starting,
     failed: StartAnswer | undefined,
-  ) => Effect.Effect<void, unknown>;
+  ) => Effect.Effect<StartAnswer | undefined, unknown>;
 }
 
 export const Started = Schema.TaggedStruct("started", {
@@ -102,8 +102,8 @@ export type Fact = typeof Fact.Type;
 
 /** What the registry tells about each life. The memory layer's keeps nothing. */
 export interface Facts {
-  /** A life is ready. Answers the fact's position in the whole log once kept, or none where no log keeps it. A failure ends the life. */
-  readonly started: (fact: Started) => Effect.Effect<Option.Option<number>>;
+  /** A life is ready. Answers the fact's position in the whole log once kept, or none where no log keeps it. A typed failure means the write is still uncertain. */
+  readonly started: (fact: Started) => Effect.Effect<Option.Option<number>, unknown>;
   /** A life of the process `process` ended. A failure is reported and changes nothing. */
   readonly exited: (process: Name, fact: Exited) => Effect.Effect<void, unknown>;
   /**

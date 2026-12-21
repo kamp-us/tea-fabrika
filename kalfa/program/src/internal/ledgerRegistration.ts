@@ -95,9 +95,22 @@ export const registrations = (
   close: ({ process, id }) => confirm(ledger, { _tag: "closing", process, id }).pipe(Effect.asVoid),
   finish: Effect.fnUntraced(function* (start, failed) {
     const { process, id, request } = start;
-    if (failed !== undefined)
-      yield* confirm(ledger, { _tag: "answered", process, id, request, answer: failed });
+    let outcome = failed;
+    if (failed !== undefined) {
+      // The ready append or an earlier attempt to save the refusal may already have committed.
+      // Never infer a refusal from an interrupted local wait.
+      const { answers, holder } = yield* readFacts(ledger, process);
+      const saved = answers.get(request);
+      if (saved !== undefined) {
+        if (holder?.id !== id) return saved;
+        outcome = saved;
+      } else {
+        if (holder?.id !== id) return yield* Effect.die(new Error("missing start registration"));
+        yield* confirm(ledger, { _tag: "answered", process, id, request, answer: failed });
+      }
+    }
     yield* confirm(ledger, { _tag: "released", process, id });
+    return outcome;
   }),
 });
 
@@ -107,13 +120,17 @@ export const publishReady = (ledger: RemoteLedger["Service"], fact: Started) =>
     Effect.map((placement) => Option.some<number>(placement.position)),
     Effect.catchTag("ProgramUnavailable", (error) =>
       Effect.gen(function* () {
-        const read = yield* readFacts(ledger, fact.process);
+        // A brief read outage need not end a ready life. Retry only the read, never the append.
+        const read = yield* readFacts(ledger, fact.process).pipe(
+          Effect.retry({ times: 1, while: (failure) => failure.reason._tag !== "BadRow" }),
+        );
         const found = read.entries.find(
           (e) => e.type === "started" && e.id === "started:" + fact.pid,
         );
-        if (found === undefined) return yield* error;
+        // A confirmed miss is a defect the supervisor can restart on. An unreadable result
+        // leaves the original pid in doubt and must be settled before any other life begins.
+        if (found === undefined) return yield* Effect.die(error);
         return Option.some<number>(found.position);
       }),
     ),
-    Effect.orDie,
   );
