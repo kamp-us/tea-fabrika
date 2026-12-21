@@ -133,6 +133,30 @@ journal; an older open's next save is refused.
   [`InboxLedger`](#inboxledger) and [How to feed a process from its inbox](../how-to/feed-a-process-from-its-inbox.md).
 - Settings that do not decode die when the layer is built, naming the setting.
 
+### Signals between running places
+
+Install `InboxLedger.LiveNameAdmission` on the shared Ledger. Each life reads
+[`signals/program`](./streams.md) and the facts of its peers, even while its current step is blocked.
+`ProcessLedger.recover` starts the same reader for each life it restores on an exclusively owned Ledger.
+A step that links during replay can still be interrupted by the linked pid's death. The reader waits
+for the local pid to be ready before writing inbox messages. It stops when the life ends, loses its
+journal or leaves scope.
+
+A monitor or link sees the live pid just before its operation in Ledger order. A stale observation or
+a name without a live pid gives `noproc`. A monitor keeps its ref across retries and watcher restarts.
+A new registration inherits no watches. A link joins two pids until either unlinks or ends. Only
+`exited` announces a death. A takeover, missing wake or storage failure announces none.
+
+Each Down or trapped Exit goes through the ordinary inbox. The append checks `down:<registration id>`
+against the watcher that owns the name, including an owed restart. It checks `exit:<pid>` against the
+live pid. A retry uses the same delivery id, so losing an append reply adds no second message.
+A direct kill can still interrupt a step while an earlier inbox write waits. An exit to a missing
+pid saves a `noproc` receipt. Reusing the same request cannot signal another pid.
+
+The reader reports temporary failures and retries after `recheck`. It reports a permanent `BadRow` and
+stops reading. A malformed operation is reported and skipped. A foreground Ledger failure that cannot
+be reconciled ends the call with a `ProgramUnavailable` defect. The app supplies its own guards.
+
 ## `InboxLedger`
 
 | Name                | Type                         | What it is                                                                                                  |
@@ -151,7 +175,10 @@ journal; an older open's next save is refused.
   `NoProcess` with nothing appended; a down one waits for its policy's answer, up to `answer`, counted from the first
   read that finds it down; any other gets one append. In a step the entry id is
   `send:<base64url of the sender's process name>:<key>`, a long name carried in parts; outside one it is the caller's
-  id, which must be a Ledger entry id. The admission's `down` makes the send wait again; its `no process` fails
+  id, which must be a Ledger entry id. If a signal already took that id, or a previous send moved
+  there, the send uses the next free Ledger child id and keeps the original key in its entry type
+  `message:<key>`. A signal that finds its id taken follows its own chain of child ids. Repeating
+  either call finds its original entry. The admission's `down` makes the send wait again; its `no process` fails
   `NoProcess`.
 - **A message that is not JSON** dies at the send with `a message sent on the ledger must be JSON`. The same id sent
   again with another message dies naming the id.

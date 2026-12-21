@@ -12,3 +12,6 @@ const OUTPUTS = "outputs/";
  * entry exports it, and this file imports nothing, so a page may import it.
  */
 export const outputStream = (name: string): string => `${OUTPUTS}${name}`;
+
+/** Monitor, link and exit operations in their shared order. */
+export const SIGNALS = "signals/program";

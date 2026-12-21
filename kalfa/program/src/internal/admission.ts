@@ -86,7 +86,15 @@ export const liveName = (read: ReturnType<typeof history>) =>
       if (!validName(name)) return Result.fail("no process");
       const summary = read(name, tx, prefix);
       if (summary.unreadable) return Result.fail(`the facts of ${name} do not read`);
-      switch (summary.life.fate._tag) {
+      const { holder, fate } = summary.life;
+      if (entry.type.startsWith("down:") && entry.type.slice(5) !== holder?.id)
+        return Result.fail("no process");
+      if (
+        entry.type.startsWith("exit:") &&
+        (fate._tag !== "live" || entry.type.slice(5) !== fate.pid)
+      )
+        return Result.fail("no process");
+      switch (fate._tag) {
         case "live":
         case "owed":
           return Result.void;

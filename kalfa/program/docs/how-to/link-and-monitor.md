@@ -28,7 +28,7 @@ const lander = Program.make("lander").pipe(
   reason.
 - A name with no live pid gets a down message with `noproc` and no pid, at once.
 - A restart is a new pid, so a monitor fires at a supervised death. Monitor again to watch the next life.
-- `Process.demonitor(ref)` stops it, so its down message never comes.
+- `Process.demonitor(ref)` cancels a live monitor. It cannot withdraw a down message already owed.
 - A watcher whose inputs do not take `Process.Down`, or a raw run call, dies at the `monitor` call. The watched process
   is never told.
 
@@ -99,6 +99,19 @@ Outside a program, the plain service takes the caller: `process.link(name, calle
 `process.monitor(name, { id, caller })` and `process.demonitor(ref, { caller })`. The caller must be a process this
 place runs. The plain `exit(pid, signal, { id })` takes any caller or none. The app has no input, so it cannot
 monitor.
+
+## Run in different places
+
+Give each running place its own [`ProcessLedger.layer({ place })`](../reference/ledger.md#processledger).
+Use the same ordered Ledger in both places and install
+[`InboxLedger.LiveNameAdmission`](../reference/ledger.md#inboxledger) on it. Keep the calls above.
+To watch just the life you found with `whereis`, pass `{ name, pid }` to `Process.monitor`.
+
+A watcher reads earlier sends before Down. If the watcher restarts, its monitors remain and its links
+end. A fresh start under the same name gets neither. A direct kill interrupts a blocked step even
+when the program lists `Process.Exit`. A linked death with reason `killed` can still be trapped.
+
+This works while the places run. A signal alone does not wake a sleeping hosted runner.
 
 ## See also
 
