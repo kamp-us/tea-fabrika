@@ -530,3 +530,44 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   depth,
 );
+
+it.effect.prop(
+  "P5 missing receipt evidence leaves the same inbox row available for retry",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const observed = yield* Queue.unbounded<number>();
+      const worker = Program.make("worker").pipe(
+        Program.inputs(Schema.Int, (n) => Queue.offer(observed, n).pipe(Effect.asVoid)),
+      );
+      const f = yield* lab(draw, [worker]);
+      const lost = yield* Deferred.make<void>();
+      let down = true;
+      const source = wrap(f.ledger, (tx) => ({
+        ...tx,
+        get: (stream, key) => {
+          if (down && stream === "os/sends" && key.endsWith(":held")) {
+            Deferred.doneUnsafe(lost, Effect.void);
+            return Option.none();
+          }
+          return tx.get(stream, key);
+        },
+      }));
+      const host = yield* f.connect([f.guest], source);
+      const registry = yield* host.open;
+      const to = yield* f.start(registry, nameOf("worker"), worker);
+      const peer = yield* f.start(registry, nameOf("peer"), worker);
+      yield* f.send(to, "held", draw.word);
+      yield* Deferred.await(lost);
+      yield* f.send(peer, "proof", -1);
+      expect(yield* Queue.take(observed)).toBe(-1);
+      expect((yield* read(f.ledger, "processes/worker")).map((e) => e.type)).not.toContain(
+        "released",
+      );
+      expect(yield* read(f.ledger, "os/refusals")).toEqual([]);
+      down = false;
+      yield* TestClock.adjust("1 minute");
+      expect(yield* Queue.take(observed)).toBe(draw.word);
+    }).pipe(Effect.scoped),
+  depth,
+);
