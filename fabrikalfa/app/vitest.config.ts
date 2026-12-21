@@ -10,5 +10,10 @@ export default mergeConfig(base, {
   resolve: {
     alias: { "cloudflare:workers": join(import.meta.dirname, "src/workers.test-support.ts") },
   },
-  test: { forceRerunTriggers: [join(import.meta.dirname, ".fabrikalfa/**")] },
+  test: {
+    forceRerunTriggers: [
+      join(import.meta.dirname, ".fabrikalfa/**"),
+      join(import.meta.dirname, "../../.kalfa/packs/**"),
+    ],
+  },
 });

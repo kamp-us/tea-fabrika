@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
+import { pathToFileURL } from "node:url";
 
 import { expect, it } from "@effect/vitest";
 import { BuildError, buildProgram } from "@kalfa/os/build";
@@ -831,3 +832,37 @@ it.effect.prop(
     }).pipe(Effect.provide(services), Effect.scoped),
   depth,
 );
+
+for (const changed of ["ci.fab.ts", "helper.ts"]) {
+  it.effect(`P8 scenario: the same host refuses a cached pair after editing ${changed}`, () =>
+    Effect.gen(function* () {
+      const tree = yield* checkout("rebuild");
+      yield* tree.fs.symlink(
+        tree.path.resolve(import.meta.dirname, "../node_modules"),
+        tree.file("node_modules"),
+      );
+      const files = new Map([
+        [
+          "ci.fab.ts",
+          'import { increment } from "./helper.ts";\n' +
+            bindingSource.replace("calls++", "calls += increment"),
+        ],
+        ["helper.ts", "export const increment = 1;"],
+      ]);
+      for (const [name, text] of files) yield* tree.write("sample/" + name, text);
+      // Use a single Node module graph so Program sees its own declaration and implementation.
+      const { buildPack }: typeof import("@kalfa/os/build") = createRequire(import.meta.url)(
+        "@kalfa/os/build",
+      );
+      const build = buildPack(pathToFileURL(tree.file("sample")), "es2022");
+      const first = yield* build;
+      expect((yield* build).changes).toEqual(first.changes);
+      const text = files.get(changed)!;
+      yield* tree.write(
+        "sample/" + changed,
+        text.replace("= 0;", "= 100;").replace("= 1;", "= 2;"),
+      );
+      expect((yield* Effect.flip(build)).reason).toBe("input");
+    }).pipe(Effect.provide(services), Effect.scoped),
+  );
+}

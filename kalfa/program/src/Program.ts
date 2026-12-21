@@ -25,7 +25,7 @@ import {
   Pipeable,
   Result,
   type Schedule,
-  type Schema,
+  Schema,
   Stream,
   type Types,
 } from "effect";
@@ -75,7 +75,10 @@ export {
   type Operation,
   type Provider,
 } from "./internal/declaration.ts";
-export { implement, type Implementation } from "./internal/implementation.ts";
+export { Schema };
+export { Service } from "effect/Context";
+export { gen } from "effect/Effect";
+export { implement, type Implementation, type Setup } from "./internal/implementation.ts";
 export { DeliveryId, type Delivery, deliver, Metadata, Step } from "./Step.ts";
 
 /**
@@ -253,19 +256,16 @@ export const make: {
         outputs: undefined,
       });
 
-/**
- * Checks the exported declaration and implementation, and registers them as a callable program.
- *
- * @category constructors
- */
-export const bind: <const D extends Declaration, const S extends Setup<D>>(entry: {
+type Pair<D extends Declaration, S extends Setup<D>> = {
   readonly declaration: D;
   readonly implementation: Implementation<NoInfer<D>, S>;
-}) => Result.Result<
+};
+
+type Bound<D extends Declaration, S extends Setup<D>, Name extends string> = Result.Result<
   ClashOr<
     SetupServices<S>,
     Program<
-      D["name"],
+      Name,
       ArgsOf<D>,
       InputsOf<D>,
       OutputsOf<D>,
@@ -275,7 +275,31 @@ export const bind: <const D extends Declaration, const S extends Setup<D>>(entry
     >
   >,
   InvalidProgram
-> = (entry: unknown): any => Result.map(partsFrom(entry), build);
+>;
+
+/**
+ * Checks the exported declaration and implementation, and registers them as a callable program.
+ * A host may supply a qualified registration name. The declaration keeps its local name.
+ *
+ * @category constructors
+ */
+export const bind: {
+  <const D extends Declaration, const S extends Setup<D>>(
+    entry: Pair<D, S>,
+    options?: undefined,
+  ): Bound<D, S, D["name"]>;
+  <const D extends Declaration, const S extends Setup<D>, const Name extends string>(
+    entry: Pair<D, S>,
+    options: { readonly name: Name },
+  ): Bound<D, S, Name>;
+  <const D extends Declaration, const S extends Setup<D>, const Name extends string>(
+    entry: Pair<D, S>,
+    options: { readonly name: Name } | undefined,
+  ): Bound<D, S, D["name"] | Name>;
+} = (entry: unknown, options?: { readonly name: string }): any =>
+  Result.map(partsFrom(entry), (parts) =>
+    build(options === undefined ? parts : { ...parts, name: options.name }),
+  );
 
 /**
  * Declares what a program reads: one schema for its messages, and the step that handles each, as a generator or as a function that gives

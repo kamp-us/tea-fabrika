@@ -14,6 +14,8 @@ import {
   failure,
 } from "./build-compiler.ts";
 import { selectInputs } from "./build-inputs.ts";
+import { readPack } from "./build-pack.ts";
+import { mismatch } from "./Pack.ts";
 import { ProgramVersion } from "./version.ts";
 
 export { BuildError };
@@ -58,6 +60,9 @@ const optionsFor = (directory: string, settings: ReturnType<typeof settingsFor>)
 
 const reexportFrom = (specifier: string) =>
   `export { declaration, implementation } from ${JSON.stringify(specifier)};\n`;
+
+const versionExport = (version: ProgramVersion) =>
+  `export const version = ${JSON.stringify(version)};\n`;
 
 type Edge = readonly [kind: Esbuild.ImportKind, target: number];
 type ModuleFormat = Esbuild.Metafile["inputs"][string]["format"];
@@ -240,19 +245,12 @@ const moduleRows = Effect.fnUntraced(function* (directory: string, modules: Read
   );
 });
 
-/**
- * Calculate an entry's version in a read-only checkout. Supply hostSource in the entry's directory
- * in the same esbuild graph with the same compiler settings. Use source for native Node imports.
- * Both forms re-export the original declaration and implementation.
- */
-export const buildProgram = Effect.fnUntraced(function* (options: {
+interface Options {
   readonly entry: string;
   readonly target: string;
-}): Effect.fn.Return<
-  { readonly version: ProgramVersion; readonly source: string; readonly hostSource: string },
-  BuildError,
-  FileSystem.FileSystem | Path.Path | Digest.Digest
-> {
+}
+
+const versioned = Effect.fnUntraced(function* (options: Options) {
   const path = yield* Path.Path;
   const digest = yield* Digest.Digest;
   const entry = path.resolve(options.entry);
@@ -283,10 +281,43 @@ export const buildProgram = Effect.fnUntraced(function* (options: {
   const tuple = [format, ["esbuild", Esbuild.version], settings, rows] as const;
   const hex = yield* digest.digestHex(Digest.sha256, encoder.encode(JSON.stringify(tuple)));
   const version = yield* Schema.decodeUnknownEffect(ProgramVersion)(hex).pipe(Effect.orDie);
-  const versionExport = `export const version = ${JSON.stringify(version)};\n`;
-  return {
+  const program = {
     version,
-    source: nodeEntry + versionExport,
-    hostSource: hostEntry + versionExport,
-  };
+    source: nodeEntry + versionExport(version),
+    hostSource: hostEntry + versionExport(version),
+  } as const;
+  // The graph version protects this entry. Check each file too, since another entry
+  // can share an import that Node already evaluated for this one.
+  const inputs = new Map<string, string>([["graph:" + entry, version]]);
+  for (const [index, [file]] of modules.entries()) {
+    inputs.set(path.resolve(directory, file), rows[index]![3]);
+  }
+  return { program, inputs };
 });
+
+/**
+ * Calculate an entry's version in a read-only checkout. Supply hostSource in the entry's directory
+ * in the same esbuild graph with the same compiler settings. Use source for native Node imports.
+ * Both forms re-export the original declaration and implementation.
+ */
+export const buildProgram = (options: Options) =>
+  Effect.map(versioned(options), ({ program }) => program);
+
+/** Use an absolute re-export because an in-memory ESM wrapper has no directory of its own. */
+export const buildPack = (source: URL, target: string) =>
+  readPack(
+    source,
+    Effect.fnUntraced(function* (entry) {
+      const {
+        program: { version },
+        inputs,
+      } = yield* versioned({ entry, target });
+      const wrapper = reexportFrom(pathToFileURL(entry).href) + versionExport(version);
+      const url = "data:text/javascript;charset=utf-8," + encodeURIComponent(wrapper);
+      return {
+        version,
+        inputs,
+        load: Effect.tryPromise({ try: () => import(url), catch: mismatch }),
+      };
+    }),
+  );
