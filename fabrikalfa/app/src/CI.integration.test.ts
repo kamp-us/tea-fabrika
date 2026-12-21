@@ -344,11 +344,12 @@ for (const damage of ["drop", "missing", "verified", "exit", "invalid", "id", "o
           Effect.gen(function* () {
             const f = yield* scene(commit);
             const { db } = f;
+            const reached = yield* Deferred.make<void>();
             const machine = Trial.platform({
               job: (name) => ({
                 status:
                   damage === "verified" || name === jobs[1]
-                    ? Effect.never
+                    ? Deferred.succeed(reached, undefined).pipe(Effect.andThen(Effect.never))
                     : Effect.succeed(Trial.exited(code)),
               }),
             });
@@ -358,17 +359,17 @@ for (const damage of ["drop", "missing", "verified", "exit", "invalid", "id", "o
                 const a = yield* app.begin();
                 expect((yield* a.send("check", commit, "first"))._tag).toBe("accepted");
                 yield* f.nextStart;
-                yield* tick;
                 const build = f.starts[0]!;
                 expect(Option.isSome(yield* app.builds.read(build))).toBe(true);
                 if (damage === "verified" || damage === "exit") {
-                  yield* Effect.scoped(machine.serve(db, jobs).pipe(Effect.andThen(tick)));
+                  yield* Effect.scoped(
+                    machine.serve(db, jobs).pipe(Effect.andThen(Deferred.await(reached))),
+                  );
                   expect(machine.calls).toHaveLength(damage === "verified" ? 1 : 2);
                 }
                 const queued = yield* app.begin("queued");
                 expect((yield* queued.send("check", commit, "queued"))._tag).toBe("accepted");
                 yield* f.nextStart;
-                yield* tick;
                 return { target: a.target, build, queued: queued.target };
               }),
             );
@@ -398,77 +399,41 @@ for (const damage of ["drop", "missing", "verified", "exit", "invalid", "id", "o
             const b = yield* next.begin("other");
             expect((yield* b.send("check", commit, "healthy"))._tag).toBe("accepted");
             yield* f.nextStart;
-            yield* tick;
             const clean = Trial.platform({
               job: (name) => ({
                 status: Effect.succeed(Trial.exited(name === jobs[0] ? 0 : code)),
               }),
             });
             yield* clean.serve(db, jobs);
-            yield* tick;
-            // Once both successes or failures are durable, the only remaining
-            // progress is receipt admission and publication by the recipient.
-            const results = (count: number) =>
-              until(next.results, count).pipe(
-                Effect.catchTag("TimeoutError", () => Effect.die("missing result " + count)),
-              );
-            const published = (target: typeof queued, count: number) =>
-              TestClock.testClockWith((clock) =>
-                clock.withLive(
-                  next.published(target, count).pipe(
-                    // A result is durable before the checked send finishes. The
-                    // inbox worker may still need a virtual retry or recheck.
-                    Effect.raceFirst(
-                      Effect.forever(
-                        Effect.promise(
-                          () => new Promise<void>((resolve) => setImmediate(resolve)),
-                        ).pipe(Effect.andThen(clock.adjust("250 millis"))),
-                      ),
-                    ),
-                    Effect.timeout("2 seconds"),
-                    Effect.catchTag("TimeoutError", () =>
-                      Effect.gen(function* () {
-                        const receipts = (yield* next.runner
-                          .find()
-                          .pipe(Effect.provideService(SendDoor, f.door)))
-                          .filter((row) => row.to.id === target.id)
-                          .map((row) => [row.send.issuer === target.id, row.decision._tag]);
-                        const saved = (yield* next.results).map((row) => row.id);
-                        return yield* Effect.die(
-                          new Error(
-                            JSON.stringify({
-                              target: target.id,
-                              count,
-                              receipts,
-                              saved,
-                              events: (yield* next.events(target)).length,
-                            }),
-                          ),
-                        );
-                      }),
-                    ),
-                  ),
-                ),
-              );
-            yield* results(2);
-            expect((yield* published(b.target, 1))[0]?.event).toMatchObject({
+            // Keep the workers on the same live clock as the native receipt
+            // digest. Observe the recipient journals only as they advance.
+            expect((yield* next.published(b.target, 1))[0]?.event).toMatchObject({
               name: "passed",
             });
-            expect((yield* b.send("check", commit, "later"))._tag).toBe("accepted");
-            yield* f.nextStart;
-            yield* tick;
-            yield* results(3);
-            expect(yield* published(b.target, 2)).toHaveLength(2);
-            expect(yield* next.events(target)).toEqual([]);
-            expect((yield* published(queued, 1))[0]?.event).toMatchObject({
+            expect((yield* next.published(queued, 1))[0]?.event).toMatchObject({
               name: "failed",
               data: { why: "tests exit " + code },
             });
+            expect(yield* next.results).toHaveLength(2);
+            expect((yield* b.send("check", commit, "later"))._tag).toBe("accepted");
+            yield* f.nextStart;
+            expect(yield* next.published(b.target, 2)).toHaveLength(2);
+            expect(yield* next.events(target)).toEqual([]);
+            expect(yield* next.results).toHaveLength(3);
+            const receipts = yield* next.runner
+              .find()
+              .pipe(Effect.provideService(SendDoor, f.door));
+            const answers = receipts.filter(
+              (row) => row.send.issuer === row.to.id && row.decision._tag === "accepted",
+            );
+            expect(answers.filter((row) => row.to.id === b.target.id)).toHaveLength(2);
+            expect(answers.filter((row) => row.to.id === queued.id)).toHaveLength(1);
+            expect(answers.filter((row) => row.to.id === target.id)).toEqual([]);
             expect(clean.calls).toHaveLength(6);
             expect(f.starts.filter((id) => id === build)).toHaveLength(1);
           }),
         );
-      }).pipe(Effect.provide(NodeServices.layer)),
+      }).pipe(Effect.provide(NodeServices.layer), TestClock.withLive),
     depth,
   );
 
