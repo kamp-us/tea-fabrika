@@ -340,10 +340,19 @@ function answerCount(answers: Answers) {
   return count;
 }
 
+function finalAnswer(id: string, name: string, final: boolean, emission?: Emission) {
+  if (final) return { producer: id, turns: new Map([[event(id, name), 1]]) };
+  // Keep a winning turn only when its producer accounts for the whole event.
+  if (emission?.answers.size === 1 && emission.total === answerCount(emission.answers)) {
+    for (const [producer, turns] of emission.answers) return { producer, turns };
+  }
+}
+
 interface Emission {
   readonly answers: Answers;
   readonly total: number;
   readonly before: ReadonlyMap<string, Prefix>;
+  readonly publishers: readonly string[] | undefined;
 }
 type Emissions = Map<string, Map<string, Emission>>;
 interface Contribution extends Emission {
@@ -351,6 +360,9 @@ interface Contribution extends Emission {
   readonly from: string;
   readonly range: Range;
 }
+
+const samePublishers = (a: readonly string[], b: readonly string[] | undefined) =>
+  a.length === b?.length && a.every((id, i) => id === b[i]);
 
 function summarize(owner: string, lines: readonly Contribution[]): Emission {
   const before = new Map<string, Prefix>();
@@ -374,7 +386,12 @@ function summarize(owner: string, lines: readonly Contribution[]): Emission {
     const live = total - Math.max(...answers.get(owner)!.values());
     before.set(owner, { count: live, range: terminal.range });
   }
-  return { total, before, answers };
+  const first = lines[0]?.publishers;
+  const publishers =
+    first && lines.every((line) => samePublishers(first, line.publishers))
+      ? [...first, owner]
+      : undefined;
+  return { total, before, answers, publishers };
 }
 
 const borrowed = (connection: Connection, index: number, role: string) => {
@@ -452,7 +469,8 @@ function activeRoutes(
     const maximum = status === "last" ? 1 : selected(occurrences.total);
     const live = status === "last" ? 0 : selected(occurrences.live);
     const before = new Map<string, Prefix>();
-    const sourceEvent = emissions.get(ids[route.source]!)?.get(route.event);
+    const producer = ids[route.source]!;
+    const sourceEvent = emissions.get(producer)?.get(route.event);
     for (const [owner, prefix] of sourceEvent?.before ?? []) {
       const count = selected(Math.min(prefix.count, occurrences.total));
       if (count < maximum) before.set(owner, { ...prefix, count });
@@ -471,11 +489,25 @@ function activeRoutes(
       // producers. That shared allowance is not owed to any one of them.
       if (answerCount(answers) > live) answers.clear();
     } else if (singleUse(route)) {
-      const producer = ids[route.source]!;
       addAnswer(answers, producer, event(producer, route.event), live);
     }
+    const finalSource = finalAnswer(producer, route.event, singleUse(route), sourceEvent);
+    const publishers = !sourceEvent || singleUse(route) ? [producer] : sourceEvent.publishers;
+    const refill = limit?.refill;
+    const clock = refill ? ids[refill.source]! : "";
+    const clockEvent = refill && emissions.get(clock)?.get(refill.event);
+    const finalClock = refill && finalAnswer(clock, refill.event, refill.final, clockEvent);
+    const clockIndex = finalClock && publishers ? publishers.indexOf(finalClock.producer) : -1;
+    // A child cannot publish a new ordinary event after its final one.
+    // Compare the relays too, since two routes can deliver in a different order.
+    const retiresSource =
+      clockIndex >= 0 &&
+      samePublishers(
+        publishers!.slice(clockIndex),
+        refill?.final ? [clock] : clockEvent?.publishers,
+      );
     const savedOccurrences =
-      !otherwise && refills && route.limit?.refill?.final && !singleUse(route)
+      !otherwise && refills && (finalClock || clockEvent?.answers.size) && !finalSource
         ? occurrencesOf(route, endings, surviving.interval(refillKey(route), false).counts, source)
         : undefined;
     return [
@@ -489,6 +521,14 @@ function activeRoutes(
         refills,
         occurrences,
         savedOccurrences,
+        finalSource,
+        finalClock,
+        mixedClock: !finalClock && !!clockEvent?.answers.size,
+        mixedSource:
+          !finalSource &&
+          (!!sourceEvent?.answers.size || !publishers || (clockIndex >= 0 && !retiresSource)),
+        retiresSource,
+        publishers,
       },
     ];
   });
@@ -573,6 +613,12 @@ function expand(
       refills,
       occurrences,
       savedOccurrences,
+      finalSource,
+      finalClock,
+      mixedClock,
+      mixedSource,
+      retiresSource,
+      publishers,
     } of active) {
       const earlier = conflict(seen, r);
       if (earlier) clash ??= invalid(r.target.range, [earlier.target.range]);
@@ -590,7 +636,7 @@ function expand(
             overlap(route, r),
         );
         const range = ending?.route.target.range ?? target.range;
-        lines.push({ from, live, total: maximum, range, before, answers });
+        lines.push({ from, live, total: maximum, range, before, answers, publishers });
         contributions.set(name, lines);
       }
       const to = r.send ?? answer;
@@ -602,16 +648,6 @@ function expand(
       let allowance: Allowance | undefined;
       if (limit && !otherwise) {
         const fallback = paths.routes.find((f) => f.line === line && f.otherwise)!;
-        // Different public names can still spend the same child's answer.
-        // Attach its winning turns only when they account for this whole event.
-        const emission = emissions.get(ids[source]!)?.get(r.event);
-        const forwarded =
-          !singleUse(r) &&
-          emission &&
-          emission.answers.size === 1 &&
-          emission.total === answerCount(emission.answers)
-            ? [...emission.answers][0]
-            : undefined;
         allowance = {
           source: from,
           path,
@@ -621,9 +657,13 @@ function expand(
           owner: key,
           ...(parent ? { parent } : {}),
           producer: ids[source]!,
-          ...(singleUse(r) ? { finalSource: ids[source]! } : {}),
-          ...(forwarded ? { finalSource: forwarded[0], forwarded: forwarded[1] } : {}),
-          ...(refill?.final ? { finalClock: ids[refill.source]! } : {}),
+          ...(finalSource ? { finalSource: finalSource.producer } : {}),
+          ...(finalSource && !singleUse(r) ? { forwarded: finalSource.turns } : {}),
+          ...(finalClock ? { finalClock: finalClock.producer } : {}),
+          ...(finalClock && !refill?.final ? { forwardedRefill: finalClock.turns } : {}),
+          ...(mixedClock ? { mixedClock } : {}),
+          ...(mixedSource ? { mixedSource } : {}),
+          ...(retiresSource ? { retiresSource } : {}),
           finalRefill: refill?.final ?? false,
           ...(Number.isFinite(occurrences.total) ? { occurrences: occurrences.total } : {}),
           ...(occurrences.total > occurrences.live ? { terminalOwner: key } : {}),
@@ -657,7 +697,13 @@ function expand(
             }))
           : [],
         ...(Target.guards.ending(target)
-          ? { ending: { producer: ids[source]!, final: singleUse(r), fixed: !limit } }
+          ? {
+              ending: {
+                final: singleUse(r),
+                fixed: !limit,
+                ...(finalSource ? { finalSource } : {}),
+              },
+            }
           : {}),
         ...(allowance ? { allowance } : {}),
       });

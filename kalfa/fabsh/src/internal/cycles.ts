@@ -8,6 +8,11 @@ interface Occurrences {
   readonly total: number;
 }
 
+interface Answer {
+  readonly producer: string;
+  readonly turns: ReadonlyMap<string, number>;
+}
+
 export interface Allowance {
   readonly path: readonly number[];
   readonly line: number;
@@ -20,6 +25,10 @@ export interface Allowance {
   readonly finalSource?: string;
   readonly forwarded?: ReadonlyMap<string, number>;
   readonly finalClock?: string;
+  readonly forwardedRefill?: ReadonlyMap<string, number>;
+  readonly mixedClock?: boolean;
+  readonly mixedSource?: boolean;
+  readonly retiresSource?: boolean;
   readonly survivingRefills?: number;
   readonly finalRefill: boolean;
   readonly occurrences?: number;
@@ -46,7 +55,11 @@ export interface Hop {
     readonly range: Range;
     readonly always: boolean;
   }[];
-  readonly ending?: { readonly producer: string; readonly final: boolean; readonly fixed: boolean };
+  readonly ending?: {
+    readonly final: boolean;
+    readonly fixed: boolean;
+    readonly finalSource?: Answer;
+  };
 }
 
 // Count primary sends up to the next question or ending. A refill resets
@@ -153,7 +166,11 @@ function getOrAdd<K, V>(map: Map<K, V>, key: K, make: () => V) {
 }
 
 const sendCount = () => ({ live: 0n, last: new Map<string, bigint>() });
-const finalCount = () => ({ ...sendCount(), endsOwner: false });
+const finalCount = () => ({
+  ...sendCount(),
+  endsOwner: false,
+  notices: new Map<string, { last: boolean; range: Range }>(),
+});
 const ownerCount = () => ({
   ...sendCount(),
   finals: new Map<string, Map<string, ReturnType<typeof finalCount>>>(),
@@ -208,7 +225,14 @@ const turnFor = (owner: ReturnType<typeof ownerCount>, source: string, event: st
     finalCount,
   );
 
-type Refill = Hop & { readonly clock: string };
+const noticeAt = (turn: string, notice: string) =>
+  turn === notice ? turn : turn + " via " + notice;
+
+type Refill = Hop & {
+  readonly clock: string;
+  readonly turn: string;
+  readonly notice: string;
+};
 type Spend = Pick<Allowance, "owner" | "source" | "producer" | "range"> & {
   readonly last: boolean;
   readonly after?: string;
@@ -234,8 +258,10 @@ function roundCount(
     for (const source of [cap.finalSource, cap.finalClock])
       if (source) getOrAdd(listeners, source, () => new Set()).add(cap.owner);
   }
-  for (const hop of ending)
-    if (hop.ending?.final) getOrAdd(listeners, hop.ending.producer, () => new Set()).add(hop.owner);
+  for (const hop of ending) {
+    const producer = hop.ending?.finalSource?.producer;
+    if (producer) getOrAdd(listeners, producer, () => new Set()).add(hop.owner);
+  }
   for (const cap of caps) {
     if (!cap.automatic) continue;
     const total = totals.get(cap) ?? Infinity;
@@ -276,39 +302,76 @@ function roundCount(
       spend(total - 1, 0);
       continue;
     }
-    if (cap.finalSource) {
-      if (!total) continue;
-      if (cap.finalClock && cap.refill && cap.refill !== cap.source && !cap.remaining) {
-        // A rival answer cannot restore this cap. For independent clocks,
-        // prove below that their chosen ticks can come before these sends.
-        if (cap.finalSource === cap.finalClock) continue;
-        final(cap.finalClock, cap.refill);
-        refills.push({
-          owner: cap.owner,
-          from: cap.refill,
-          to: cap.source,
+    const { finalSource, finalClock, refill, forwardedRefill } = cap;
+    if (finalSource) {
+      for (const [event, available] of cap.forwarded ?? [[cap.source, total] as const]) {
+        let sends = Math.min(total, available);
+        if (refill !== cap.source && sends > cap.remaining) {
+          if (cap.mixedClock) return Infinity;
+          if (finalClock && refill) {
+            if (finalClock === finalSource) {
+              // The same occurrence resets before selection. Distinct notices
+              // of this answer do not tell us which occurred first.
+              if (forwardedRefill?.has(event) ?? refill === event) return Infinity;
+              sends = cap.remaining;
+            } else {
+              if ((forwardedRefill && forwardedRefill.size !== 1) || available > 1) return Infinity;
+              const clockTurn = forwardedRefill?.keys().next().value ?? refill;
+              final(finalClock, clockTurn);
+              refills.push({
+                owner: cap.owner,
+                from: noticeAt(clockTurn, refill),
+                to: noticeAt(event, cap.source),
+                range: cap.range,
+                clock: finalClock,
+                turn: clockTurn,
+                notice: refill,
+              });
+            }
+          }
+        }
+        if (!sends) continue;
+        const turn = final(finalSource, event);
+        const ends = last === 1 && sends === total;
+        turn.live += BigInt(sends);
+        turn.endsOwner ||= ends;
+        turn.notices.set(cap.source, {
+          last: ends || !!turn.notices.get(cap.source)?.last,
           range: cap.range,
-          clock: cap.finalClock,
         });
       }
-      for (const [event, available] of cap.forwarded ?? [[cap.source, total] as const]) {
-        const turn = final(cap.finalSource, event);
-        turn.live += BigInt(Math.min(total, available));
-        turn.endsOwner ||= last === 1 && available >= total;
-      }
-    } else if (cap.finalClock && cap.refill && cap.savedOccurrences) {
-      const saved = Math.min(cap.remaining, cap.savedOccurrences.total);
+    } else if (refill && cap.savedOccurrences) {
+      const saved = Math.min(total, cap.remaining, cap.savedOccurrences.total);
       const savedLast = lastSend(saved, cap.savedOccurrences);
       addSends(owner, cap.source, saved - savedLast, savedLast);
       const moreLive = total - last - saved + savedLast;
       const moreLast = last - savedLast;
       // The saved prefix can be combined with a second interval only if
       // it is spent before the reset and its own producer survives it.
-      if (cap.finalClock !== cap.producer && (moreLive || moreLast)) {
-        spend(saved - savedLast, 0, { before: cap.refill });
+      if (moreLive || moreLast) {
+        if (cap.mixedClock || cap.mixedSource) return Infinity;
+        if (!finalClock) return Infinity;
+        if (cap.retiresSource) {
+          spend(saved - savedLast, savedLast);
+          continue;
+        }
+        for (const [event, available] of forwardedRefill ?? [[refill, 1] as const]) {
+          const supply = Math.min(available, cap.survivingRefills ?? Infinity);
+          if (!supply) continue;
+          // The summary does not prove an intervening spend between two
+          // notices from the same answer.
+          if (supply > 1 && moreLive + moreLast > cap.count) return Infinity;
+          const live = Math.min(moreLive, cap.count * supply);
+          const last = Math.min(moreLast, cap.count * supply - live);
+          const turn = final(finalClock, event);
+          if (!turn.notices.has(refill))
+            turn.notices.set(refill, { last: false, range: cap.range });
+          const reset = noticeAt(event, refill);
+          spend(saved - savedLast, 0, { before: reset });
+          addSends(turn, cap.source, live, last);
+          spend(live, last, { after: reset });
+        }
         spend(0, savedLast);
-        addSends(final(cap.finalClock, cap.refill), cap.source, moreLive, moreLast);
-        spend(moreLive, moreLast, { after: cap.refill });
       } else spend(saved - savedLast, savedLast);
     } else {
       addSends(owner, cap.source, total - last, last);
@@ -329,6 +392,7 @@ interface Use {
   readonly last: boolean;
   readonly producer?: string;
   readonly after?: string;
+  readonly turn?: string;
 }
 
 function incompatibleTurns(
@@ -338,6 +402,12 @@ function incompatibleTurns(
   spends: readonly Spend[],
 ) {
   const uses: Use[] = [];
+  const order: Order[] = [...refills];
+  const hear = (owner: string, turn: string, event: string, last: boolean, range: Range) => {
+    const node = noticeAt(turn, event);
+    uses.push({ event, node, owner, last, ...(node !== turn ? { turn } : {}) });
+    if (node !== turn) order.push({ owner, from: turn, to: node, range, required: true });
+  };
   const choices = new Map<string, { events: Set<string>; listeners: number; endsOwner: boolean }>();
   for (const [owner, { finals }] of owners) {
     for (const [source, turns] of finals) {
@@ -350,7 +420,10 @@ function incompatibleTurns(
       for (const [event, turn] of turns) {
         if (turn.live || turn.last.size) {
           choice.events.add(event);
-          uses.push({ event, node: event, owner, last: turn.endsOwner });
+          const last = turn.notices.size ? !!turn.notices.get(event)?.last : turn.endsOwner;
+          uses.push({ event, node: event, owner, last });
+          for (const [notice, use] of turn.notices)
+            if (notice !== event) hear(owner, event, notice, use.last, use.range);
         }
         choice.endsOwner ||= turn.endsOwner;
       }
@@ -359,11 +432,11 @@ function incompatibleTurns(
   }
   if (!choices.size) return 0;
   // Put every clock in the order even when it only refills a line.
-  for (const { owner, clock, from } of refills) {
-    choices.get(clock)!.events.add(from);
-    uses.push({ event: from, node: from, owner, last: false });
+  for (const { owner, clock, turn, notice, range } of refills) {
+    choices.get(clock)!.events.add(turn);
+    if (turn !== notice) uses.push({ event: turn, node: turn, owner, last: false });
+    hear(owner, turn, notice, false, range);
   }
-  const order: Order[] = [...refills];
   for (const { clock } of refills) if (choices.get(clock)!.events.size > 1) return Infinity;
   for (const [index, spend] of spends.entries()) {
     const { owner, source, producer, range, last, after, before } = spend;
@@ -385,10 +458,22 @@ function incompatibleTurns(
       getOrAdd(liveUnder, use.producer, () => []).push(use);
   }
   for (const ending of endings) {
+    const live = liveUnder.get(ending.owner) ?? [];
+    const ends = ending.ending!;
+    // An answer can emit both the closing notice and a different notice
+    // this listener needs. Its occurrence count cannot order the notices.
+    if (
+      ends.fixed &&
+      !ends.final &&
+      live.some(
+        (use) => use.turn && use.event !== ending.from && ends.finalSource?.turns.has(use.turn),
+      )
+    )
+      return Infinity;
     for (const trigger of occurrences.get(ending.from) ?? []) {
       const own = trigger.owner === ending.owner;
-      if (own && !ending.ending?.fixed && !trigger.last) continue;
-      for (const earlier of liveUnder.get(ending.owner) ?? []) {
+      if (own && !ends.fixed && !trigger.last) continue;
+      for (const earlier of live) {
         if (earlier.node === trigger.node) continue;
         const listening = earlier.owner === ending.owner;
         const producing = earlier.producer === ending.owner;
