@@ -488,7 +488,7 @@ describe("G8, a page is asked for only when it is pulled", () => {
  * A span ends the way `call`'s does: no events, a success with no value, a failure with an empty cause, so neither the decoded
  * page nor the failure, which can quote GitHub's answer, reaches tracing.
  */
-const endsLikeACall = (label: string, span: Tracer.Span | undefined, failed: boolean) => {
+const endsLikeACall = (label: string, span: Tracer.NativeSpan | undefined, failed: boolean) => {
   expect(span?.status._tag, `${label}: ended`).toBe("Ended");
   expect(span?.events, `${label}: no events`).toEqual([]);
 
@@ -508,7 +508,7 @@ const endsLikeACall = (label: string, span: Tracer.Span | undefined, failed: boo
 /** The spans a stream made, read as the law of the spans needs them. */
 const checkSpans = (
   label: string,
-  spans: ReadonlyArray<Tracer.Span>,
+  spans: ReadonlyArray<Tracer.NativeSpan>,
   expected: {
     readonly calls: number;
     readonly failed: boolean;
