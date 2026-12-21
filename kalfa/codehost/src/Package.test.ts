@@ -22,6 +22,7 @@ import * as HostSettings from "./HostSettings.ts";
 import * as Codehost from "./index.ts";
 import * as InternalWrite from "./internal/write.ts";
 import * as Issue from "./Issue.ts";
+import * as LocalEntry from "./local/index.ts";
 import * as MemoryHostEntry from "./MemoryHost.ts";
 import * as Read from "./Read.ts";
 import * as RepositoryPath from "./RepositoryPath.ts";
@@ -62,7 +63,7 @@ it("K2 scenario: the root entry point gives the modules of the core, the very on
 
 // K3. Plant: export a shared writer from `CodeHost.ts`; export `writerOf` at the top of the root entry point; export the reader of a write's ask from
 // `internal/write.ts`; export `writerOf` from `/memory`; export the memory host's `open` or its `Controls` class from `/memory`; add an
-// entry point to the manifest with no row here.
+// entry point to the manifest with no row here; export the local host's store or catch-up from `/local`.
 it("K3 scenario: every entry point of the manifest gives exactly its own names, the root's CodeHost the reading service, the writer tags, repository variables, and make, Write only the constructors, and the internal write file the write classes, Write and writerOf, and no reader", () => {
   // scenario: a module's export list is one fixed value; no generated input says what a module exports.
   const entries: Readonly<Record<string, readonly [module: object, names: ReadonlyArray<string>]>> =
@@ -131,6 +132,7 @@ it("K3 scenario: every entry point of the manifest gives exactly its own names, 
           "watch",
         ],
       ],
+      "./local": [LocalEntry, ["PatchSet", "PatchSetNumber", "PatchSets", "Reviews", "layer"]],
     };
 
   // `/github` is checked by K4 in `github/CodeHostGitHub.test.ts`: the core's tests do not import the GitHub adapter.

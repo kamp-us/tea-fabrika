@@ -473,7 +473,9 @@ export const GetRef = GitHub.route("GET /repos/{owner}/{repo}/git/ref/{ref}", {
  * @category routes
  */
 export const MatchingRefs = GitHub.route("GET /repos/{owner}/{repo}/git/matching-refs/{ref}", {
-  success: Schema.Array(Schema.Struct({ ref: Ref.RefName })),
+  success: Schema.Array(
+    Schema.Struct({ ref: Ref.RefName, object: Schema.Struct({ sha: Schema.String }) }),
+  ),
 });
 
 /**
