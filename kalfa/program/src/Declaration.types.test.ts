@@ -45,6 +45,8 @@ it("D1 type: author callbacks, service layers and the stream agree with the decl
     },
     outputs: () => Effect.map(Total, (total) => ({ total })),
   });
+  const named = Program.bind({ declaration, implementation }, { name: "/packs/test/counter" });
+  if (Result.isFailure(named)) throw named.failure;
   const result = Program.bind({ declaration, implementation });
   if (Result.isFailure(result)) throw result.failure;
   const program = result.success;
@@ -59,6 +61,21 @@ it("D1 type: author callbacks, service layers and the stream agree with the decl
     >
   >();
   expectTypeOf<RequirementsOf<typeof program>>().toEqualTypeOf<Reads | Watches>();
+
+  expectTypeOf<RequirementsOf<typeof named.success>>().toEqualTypeOf<Reads | Watches>();
+  expectTypeOf(named.success).toEqualTypeOf<
+    typeof program extends Program.Program<
+      "counter",
+      infer A,
+      infer M,
+      infer O,
+      infer E,
+      infer R,
+      infer I
+    >
+      ? Program.Program<"/packs/test/counter", A, M, O, E, R, I>
+      : never
+  >();
 
   const negative = () => {
     const { events: _events, ...missingMap } = spec;
