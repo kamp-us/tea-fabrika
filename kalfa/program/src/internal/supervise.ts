@@ -182,7 +182,9 @@ export const runSupervised = (
                 const reason: Defect = { _tag: "defect", class: defectClass(cause) };
                 return Stream.unwrap(
                   Effect.gen(function* () {
-                    if (yield* hooks.again?.(pid, cause) ?? Effect.succeed(false)) {
+                    if (
+                      yield* hooks.again?.(pid, cause, watch.started > 0) ?? Effect.succeed(false)
+                    ) {
                       same = pid;
                       return life();
                     }

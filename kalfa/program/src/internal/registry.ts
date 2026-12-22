@@ -640,6 +640,8 @@ export const makeRegistry = (
         let admitted: Deferred.Deferred<void> | undefined;
         // The last life whose ready fact is written.
         let live: Pid | undefined;
+        // How often the next life repeated a step whose result was not saved.
+        let repeats = 0;
         const stopReceiver = Effect.suspend(() => {
           const running = receiver;
           receiver = undefined;
@@ -762,11 +764,14 @@ export const makeRegistry = (
               ),
               Effect.andThen(Effect.uninterruptible(receive(pid))),
             ),
-          again: Effect.fnUntraced(function* (pid, cause) {
+          again: Effect.fnUntraced(function* (pid, cause, ran) {
             const guard = yield* Guard;
             if (!guard || live === pid || detaching || entry.closed || !patient()) return false;
-            const next = yield* guard.unsaved(cause, true);
+            // Storage that takes no write cannot save a crash or an end either, so the life goes on. A
+            // step that ran runs again then, so each repeat waits twice as long as the one before.
+            const next = yield* guard.unsaved(cause, true, ran ? repeats : 0);
             if (next === "failed") return false;
+            if (ran) repeats++;
             yield* stopReceiver;
             return next === "ended" ? yield* halt(pid) : true;
           }),
@@ -808,6 +813,7 @@ export const makeRegistry = (
                   Effect.suspend(() => {
                     ready = true;
                     live = pid;
+                    repeats = 0;
 
                     return Effect.andThen(
                       move(entry, { _tag: "live", pid }),

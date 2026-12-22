@@ -26,10 +26,12 @@ export interface Guard {
    * patient life waits for storage. Otherwise someone waits for this start, and a failure dies. */
   readonly begin: (pid: Pid, patient: boolean) => Effect.Effect<boolean>;
   /** What a failed write of a life's facts means. `ended`: the job's end is decided. `again`: a patient life has
-   * waited for storage and can write once more. `failed`: the failure stands. */
+   * waited for storage and can write once more. Each of the `repeats` so far doubles that wait.
+   * `failed`: the failure stands. */
   readonly unsaved: (
     cause: Cause.Cause<unknown>,
     patient: boolean,
+    repeats?: number,
   ) => Effect.Effect<"ended" | "again" | "failed">;
   readonly reply?: (message: Parameters<Guard["input"]>[0]) => Effect.Effect<boolean>;
   readonly input: (

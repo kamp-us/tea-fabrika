@@ -20,6 +20,7 @@ import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
 import {
   Cause,
   Deferred,
+  Duration,
   Effect,
   Equal,
   ErrorReporter,
@@ -391,7 +392,7 @@ export function guardFor(
         Effect.orDie,
       );
     };
-    const unsaved: Guard["unsaved"] = Effect.fnUntraced(function* (cause, patient) {
+    const unsaved: Guard["unsaved"] = Effect.fnUntraced(function* (cause, patient, repeats = 0) {
       const ended = yield* ledger
         .transaction((tx) => {
           const { holder, life } = registration(tx, job);
@@ -405,7 +406,7 @@ export function guardFor(
       const bad = reasons(cause).some(Schema.is(BadRow));
       if (!patient || !(bad || outage(cause))) return "failed";
       yield* bad ? unreadable(Cause.squash(cause)) : storageOut(cause);
-      yield* Effect.sleep(recheck);
+      yield* Effect.sleep(Duration.times(recheck, 2 ** repeats));
       return "again";
     });
     return { owner: job, begin, unsaved, timer, input, reply, handoff, retry, parked };
