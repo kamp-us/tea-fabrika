@@ -87,13 +87,18 @@ it.each([
   slow,
 );
 
-/** The same draw with one public input named `fix`. Its fault must agree with every order the runner allows. */
+/**
+ * The same draw with one public input named `fix`, checked against every order the runner allows. An input whose orders need
+ * more than `states` states is left out. The seeds are fixed, so every machine draws the same cases, and full depth only adds
+ * more after them. The check is not exact: drawing further does find dead fixes that it accepts, 1 in 11,042 accepted when last
+ * measured. No refused fix was reachable. See https://github.com/kamp-us/tea-fabrika/issues/4183.
+ */
 it.each([
   { levels: 1, count: 350, states: 4000 },
   { levels: 2, count: 400, states: 2500 },
   { levels: 3, count: 200, states: 1500 },
 ])(
-  "F1 a fix is accepted exactly when some order of events reaches its promise ($levels levels)",
+  "F1 no fix that some order reaches is refused, and on these fixed draws every accepted fix is reached ($levels levels)",
   ({ levels, count, states }) => {
     const wrong: unknown[] = [];
     let accepted = 0;
