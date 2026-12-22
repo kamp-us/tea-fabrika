@@ -23,7 +23,9 @@ export const May = Schema.TaggedUnion({
   no: { reason: Schema.Literals(["held", "notMember"]) },
 });
 export type May = typeof May.Type;
-const keys = Schema.Array(Schema.Struct({ added: Schema.Int, in: Schema.Boolean }));
+/** A time that a calendar can show. */
+const Added = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 8_640_000_000_000_000 }));
+const keys = Schema.Array(Schema.Struct({ added: Added, in: Schema.Boolean }));
 const page = { link: Schema.String, until: Schema.Int };
 export const Reply = Schema.TaggedUnion({
   /** The host was given no address, so it approves nothing. */
@@ -33,17 +35,17 @@ export const Reply = Schema.TaggedUnion({
   /** The code goes to the page alone: a prompt that knew it could sign for whoever opened the link first. */
   registered: { key: PasskeyId, passkey: Presence.Registration },
   wrongCode: {},
-  granted: { human: HumanId, added: Schema.Int },
+  granted: { human: HumanId, added: Added },
   cannotAdd: { name: Schema.String, may: May.cases.no, keys },
   checkPage: {
     ...page,
     name: Schema.String,
     code: Schema.String,
-    added: Schema.Array(Schema.Int),
+    added: Schema.Array(Added),
   },
   noPasskey: {},
   waiting: {},
-  over: { line: Schema.String, unknown: Schema.optionalKey(Schema.Literal(true)) },
+  over: { line: Schema.NonEmptyString, unknown: Schema.optionalKey(Schema.Literal(true)) },
   gone: {},
   busy: {},
 });

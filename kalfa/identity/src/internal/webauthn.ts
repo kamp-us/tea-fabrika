@@ -56,7 +56,8 @@ const UP = 1,
   UV = 4,
   BE = 8,
   BS = 16,
-  AT = 64;
+  AT = 64,
+  ED = 128;
 
 const equal = (a: Uint8Array, b: Uint8Array) =>
   a.length === b.length && a.every((byte, i) => byte === b[i]);
@@ -117,11 +118,14 @@ export const created = (
     const backup = flags & (BE | BS);
     // The mark and counter end at 37, then 16 bytes name the model, and two give the length of the id.
     const rest = new Uint8Array([id.length >> 8, id.length & 255, ...id, ...cose(point)]);
+    const end = 53 + rest.length;
+    // A security key may say more after the key, such as how it is protected, with a mark for it. Nothing here reads that.
+    const said = auth.length > end ? ED : 0;
     if (
       !equal(auth.subarray(0, 32), sha256(encoder.encode(rpId))) ||
-      flags !== (UP | UV | AT | backup) ||
+      flags !== (UP | UV | AT | backup | said) ||
       backup === BS ||
-      !equal(auth.subarray(53), rest)
+      !equal(auth.subarray(53, end), rest)
     )
       return undefined;
     return { key, backupEligible: (flags & BE) !== 0, backedUp: (flags & BS) !== 0 };

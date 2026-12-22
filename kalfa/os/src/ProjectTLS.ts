@@ -349,6 +349,10 @@ export function projectService(
   const start = Effect.fnUntraced(function* (action: Action, options: Endpoint) {
     yield* validate(options);
     const config = yield* settings;
+    const at = new URL(`https://${options.hostname}:${options.port}`).origin;
+    // A laptop opens only a page at the address that it connects to.
+    if (config.page && config.page.policy.origin !== at)
+      return yield* storage(new Error("a page's address has the name and port it listens on"));
     const { ca, publish } = yield* authority(action, config);
     const scope = yield* Scope.fork(yield* Effect.scope);
     return yield* listen(host, ca, config, options, publish).pipe(

@@ -110,6 +110,9 @@ export const terminal = {
   removed: "your passkey here was removed · you can't add another yet",
   wrongCode: "that is not the code · nothing was added",
   notMember: "nothing was added · this computer is no longer in the project",
+  /** The laptop was refused, so it can't know how a page or a grant ended. */
+  cannotAsk: "can't tell if it was saved · this computer is no longer in the project",
+  badLink: "this project sent a link that is not an approval page · nothing was opened",
   noDevice: "this computer can't add a passkey · use the one you set up first",
 
   nextTrust: "setup isn't finished · next: let this Mac trust the page with trust",

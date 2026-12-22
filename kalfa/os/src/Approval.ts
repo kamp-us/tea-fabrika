@@ -362,6 +362,12 @@ const makePages = Effect.fnUntraced(function* ({
   return { open, look, pages };
 }, Effect.provide(SecureRandom.layerWebCrypto));
 
+/** A caller's own words, as a page and a terminal may show them. */
+const shown = <T extends Words>({ title, lines, ...rest }: T) => ({
+  ...rest,
+  title: visible(title),
+  lines: lines.map(visible),
+});
 const decode = Schema.decodeUnknownOption(Presence.Assertion, { onExcessProperty: "error" });
 /** What a row keeps of its proof. A reader needs nothing else to check the row again. */
 const Kept = Schema.Struct({ policy: Presence.Policy, assertion: Presence.Assertion });
@@ -414,8 +420,7 @@ export const approvals = Effect.fnUntraced(function* (options: Options) {
           kind: "approve",
           name,
           rpId: policy.rpId,
-          title: visible(words.title),
-          lines: words.lines.map(visible),
+          ...shown(words),
           code,
           added,
           stream,
@@ -425,7 +430,10 @@ export const approvals = Effect.fnUntraced(function* (options: Options) {
         }),
         act: (payload) =>
           Option.map(decode(payload), (assertion) =>
-            Effect.map(ask.decide(proof(assertion)), ask.result),
+            Effect.map(ask.decide(proof(assertion)), (answer) => {
+              const { page, line } = ask.result(answer);
+              return { page: shown(page), line: visible(line) };
+            }),
           ),
       });
     }),

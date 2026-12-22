@@ -52,9 +52,9 @@ Some things need a yes from one person, made with their own passkey. The project
 export KALFA_APPROVAL_ADDRESS="https://$HOSTNAME_LOCAL:$PORT"
 ```
 
-- **The browser must trust the address.** The project makes its own certificate, and no command here makes a laptop trust it yet. A browser that shows a warning can't use a passkey, so leave the address empty until your laptops trust the page.
+- **The browser must trust the address.** The project makes its own certificate, and no command here makes a laptop trust it yet. A browser that shows a warning can't use a passkey, so leave the address empty until your laptops trust the page. The first pull request of [ticket 4199](https://github.com/kamp-us/tea-fabrika/issues/4199) brings a command for that trust, so there is none to look for now.
 - **A passkey belongs to the name in the address.** With another name, everyone's passkey here stops working, and nobody can add another yet.
-- **An address of numbers can't have a page.** Neither can plain http, or an address with a path. The project then refuses to start.
+- **Some addresses can't have a page:** one of numbers, plain http, one with a path, and one with another name or port than the project listens on. The project then refuses to start. A laptop opens only a page at the address it already connects to.
 
 These settings go in `~/.kalfa/kalfa.toml` or the environment, on the project computer:
 

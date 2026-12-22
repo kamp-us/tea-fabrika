@@ -17,7 +17,7 @@ import { attachPersonal } from "./Personal.ts";
 import type { Prepared } from "./Preparation.ts";
 import { access, failed, storage, strict, trust } from "./ProjectFile.ts";
 import { dial } from "./ProjectTLS.ts";
-import { once } from "./Up.ts";
+import { history, once } from "./Up.ts";
 
 /** This laptop's side of the passkey questions. Each has a connection of its own, so none waits for a running call. */
 const prompting = Effect.fnUntraced(function* (
@@ -45,6 +45,9 @@ const prompting = Effect.fnUntraced(function* (
     }).pipe(Effect.scoped, Effect.provide(ConnectWait.layer(connectWait)));
   return passkeyPrompt({
     ask,
+    address: Effect.flatMap(history(ledger), ({ saved }) =>
+      saved ? Effect.succeed(saved.file.address) : storage(),
+    ),
     say: (line) => Console.log(line),
     open: openLink,
     project,

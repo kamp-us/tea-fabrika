@@ -116,6 +116,7 @@ const screen = async (
   const plain = ({ title, lines }: Words) =>
     show(title, ...(lines.length ? [make("p", "quiet", lines.join(" "))] : []));
   let ended = false;
+  const pause = () => new Promise((resume) => setTimeout(resume, 1000));
   const over = ({ page: { code, ...said } }: Over) => {
     if (ended) return;
     ended = true;
@@ -184,18 +185,27 @@ const screen = async (
     const busy = (yes: boolean) => {
       for (const button of buttons) button.toggleAttribute("disabled", yes);
     };
-    const send = async (answer: () => Promise<Answer>) => {
+    const send = async (path: string, answer: () => Promise<unknown>) => {
       busy(true);
       note.remove();
-      const reply = await answer().catch((): Answer => ({ _tag: "invalid" }));
-      if (reply._tag === "over") return over(reply);
-      if (ended) return;
-      note.textContent = words.again;
-      main.append(note);
-      busy(false);
+      const again = () => {
+        if (ended) return;
+        note.textContent = words.again;
+        main.append(note);
+        busy(false);
+      };
+      const body = await answer().catch(() => undefined);
+      if (!body) return again();
+      // A post that was lost is sent again, quietly: the project gives a second one the first one's end.
+      while (!ended) {
+        const reply = await ask(path, body).catch(() => undefined);
+        if (reply?._tag === "invalid") return again();
+        if (reply) return receive(reply);
+        await pause();
+      }
     };
-    go.addEventListener("click", () => send(async () => ask("answer", await sign(view))));
-    no.addEventListener("click", () => send(() => ask("decline")));
+    go.addEventListener("click", () => send("answer", () => sign(view)));
+    no.addEventListener("click", () => send("decline", async () => ({})));
     const row = make("div", "row", ...buttons);
     if (view.kind === "add")
       return show(
@@ -225,6 +235,7 @@ const screen = async (
     );
   };
   const receive = (answer: Answer) => {
+    if (ended) return;
     if (answer._tag === "view") return open(answer.view);
     ended = true;
     if (answer._tag === "over") {
@@ -247,7 +258,7 @@ const screen = async (
       if (!stream.ok) receive(await ask("view"));
       else over(JSON.parse((await stream.text()).trim()) as Over);
     } catch {
-      await new Promise((resume) => setTimeout(resume, 1000));
+      await pause();
     }
   }
 };

@@ -115,7 +115,7 @@ export const withPage = Effect.fnUntraced(function* (
         name,
         rpId: policy.rpId,
         challenge,
-        user: { id: user, name: sender.actsFor },
+        user: { id: user, name: visible(sender.actsFor) },
       }),
       act: (payload, code) =>
         Option.map(Schema.decodeUnknownOption(Presence.RegistrationResponse)(payload), (answer) =>
@@ -124,7 +124,8 @@ export const withPage = Effect.fnUntraced(function* (
             if (Result.isFailure(made)) return unusable;
             const proposal = proposals.get(id);
             if (proposal) proposal.made = made.success;
-            return { page: { ...typeCode, code }, line: "" };
+            // No prompt hears this line, as `state` says.
+            return { page: { ...typeCode, code }, line: adding.closed.line };
           }),
         ),
     }).pipe(Effect.option);
@@ -141,11 +142,13 @@ export const withPage = Effect.fnUntraced(function* (
     return { _tag: "addPage", link, until };
   });
 
-  const state = Effect.fnUntraced(function* (human: HumanId, id: EntryId) {
+  const state = Effect.fnUntraced(function* (human: HumanId, id: EntryId): Effect.fn.Return<Reply> {
     const now = yield* look(human, id);
     if (now._tag === "waiting" || now._tag === "gone") return { _tag: now._tag } as const;
     // The page did its part, and the prompt still has to type the code.
     if (proposals.get(id)?.made) return { _tag: "waiting" } as const;
+    // Its grant was taken, or it was forgotten. The laptop knows whether it sent one, and asks about that.
+    if (now.told.page.code) return { _tag: "gone" } as const;
     return {
       _tag: "over",
       line: now.told.line,
