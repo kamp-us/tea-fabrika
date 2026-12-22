@@ -96,40 +96,41 @@ it.effect.prop(
 );
 
 // I3, I13. Plants: set the watch only after a turn and not when a host opens the job; or wait a recheck before the first look.
-it.effect.prop(
-  "I3 a host that stops at any gap between an event and its handling loses nothing and does nothing twice, and the next host needs no time to pass",
-  { ...draws, gap: Arbitrary.schema(Schema.Literals(["event", "before", "after", "send"])) },
-  ({ gap, ...draw }) =>
-    Effect.gen(function* () {
-      const f = yield* setup(draw, [send]);
-      const value = "c" + draw.word;
-      yield* settle;
-      // The event is saved, the wake-up is saved, the turn is saved, or its send is about to leave.
-      if (gap === "send") f.controls.dispatch = 0;
-      else if (gap !== "event") f.controls.hold = gap;
-      yield* f.publish(0, "event", value);
-      if (gap !== "event") {
-        yield* TestClock.adjust(recheck);
-        yield* f.paused;
-        expect((yield* wakeUps(f.ledger, f.to)).mail).toHaveLength(1);
-      }
-      f.controls.hold = "";
-      // The clock stands still, so only a look that comes at once can hear it.
-      yield* f.reopen;
-      yield* f.received(1);
-      yield* rounds(3);
-      expect(f.ordinary).toEqual([value]);
-      const events = saves(yield* f.rows).filter(
-        ({ state }) => state.choice?.trigger._tag === "event",
-      );
-      expect(events).toHaveLength(1);
-      yield* f.publish(1, "next", value + "x");
-      yield* rounds(2);
-      yield* f.received(2);
-      expect(f.ordinary).toEqual([value, value + "x"]);
-    }).pipe(Effect.scoped),
-  depth,
-);
+for (const gap of ["event", "before", "after", "send"] as const)
+  it.effect.prop(
+    `I3 a host that stops at any gap between an event and its handling loses nothing and does nothing twice, and the next host needs no time to pass (${gap})`,
+    draws,
+    (draw) =>
+      Effect.gen(function* () {
+        const f = yield* setup(draw, [send]);
+        const value = "c" + draw.word;
+        yield* settle;
+        // The event is saved, the wake-up is saved, the turn is saved, or its send is about to leave.
+        if (gap === "send") f.controls.dispatch = 0;
+        else if (gap !== "event") f.controls.hold = gap;
+        yield* f.publish(0, "event", value);
+        if (gap !== "event") {
+          yield* TestClock.adjust(recheck);
+          yield* f.paused;
+          expect((yield* wakeUps(f.ledger, f.to)).mail).toHaveLength(1);
+        }
+        f.controls.hold = "";
+        // The clock stands still, so only a look that comes at once can hear it.
+        yield* f.reopen;
+        yield* f.received(1);
+        yield* rounds(3);
+        expect(f.ordinary).toEqual([value]);
+        const events = saves(yield* f.rows).filter(
+          ({ state }) => state.choice?.trigger._tag === "event",
+        );
+        expect(events).toHaveLength(1);
+        yield* f.publish(1, "next", value + "x");
+        yield* rounds(2);
+        yield* f.received(2);
+        expect(f.ordinary).toEqual([value, value + "x"]);
+      }).pipe(Effect.scoped),
+    depth,
+  );
 
 // I5. Plant: make the id at random.
 it.effect.prop(
@@ -246,167 +247,184 @@ const talk = Effect.fnUntraced(function* (
 
 // I7. Plants: use the same id again after a refusal; send without reading the access first; or set no watch in a life whose first step was
 // refused, as the one is that a host left behind when access was lost.
-it.effect.prop(
-  "I7 a job whose starter loses access at any point between an event and its handling saves nothing while it is lost, and handles the event once when it is back",
-  {
-    ...draws,
-    at: Arbitrary.schema(Schema.Literals(["event", "taken", "turn", "aside", "down"])),
-    times: Arbitrary.schema(Schema.Literals([1, 2])),
-  },
-  ({ at, times, ...draw }) =>
-    Effect.gen(function* () {
-      let lose = Effect.void;
-      let hold = Effect.void;
-      let turn = false;
-      let job = "";
-      const strike = Effect.suspend(() => {
-        const now = lose;
-        lose = Effect.void;
-        return now;
-      });
-      const f = yield* talk(draw, {
-        // The guard is asked about the wake-up: it is saved, and not taken yet.
-        beforeInput: (name, id) =>
-          Effect.suspend(() => {
-            if (name !== job || !id.includes("news")) return Effect.void;
-            turn = true;
-            return at === "taken" ? strike : Effect.void;
-          }),
-        // The turn reads its sender's access for the last time.
-        afterVerify: () =>
-          Effect.suspend(() => {
-            if (!turn || at === "event" || at === "taken") return Effect.void;
-            return at === "down" ? hold : strike;
-          }),
-        afterAside: Effect.suspend(() => (at === "aside" ? hold : Effect.void)),
-      });
-      job = f.on.to.name;
-      const words: string[] = [];
-      for (let i = 0; i < times; i++) {
-        turn = false;
-        const reached = yield* Deferred.make<void>();
-        if (at === "aside" || at === "down")
-          hold = Effect.andThen(Deferred.succeed(reached, undefined), Effect.never);
-        lose = f.lose;
-        const word = "w" + i;
-        words.push(word);
-        yield* f.says(draw.order ? 0 : 1, word);
-        if (at === "event") yield* strike;
-        yield* round;
-        if (at === "aside" || at === "down") {
-          // The host stops after the message is set aside and before its turn ends, or in the turn, and access goes while it is down.
-          yield* Deferred.await(reached);
-          hold = Effect.void;
-          yield* f.down;
-          yield* strike;
-          yield* f.up;
+// Access goes when the event is saved, when the wake-up is, or after one of the two checks of the turn, which uses its tools after the last.
+// `aside` and `down` also stop the host: once the message is set aside, or inside the turn, which then runs again at the opening.
+for (const [at, check] of [
+  ["event", 0],
+  ["taken", 0],
+  ["turn", 1],
+  ["turn", 2],
+  ["aside", 1],
+  ["aside", 2],
+  ["down", 1],
+  ["down", 2],
+] as const)
+  it.effect.prop(
+    `I7 a job whose starter loses access between an event and its handling saves nothing while it is lost, and handles the event once when it is back (${at}${check || ""})`,
+    {
+      ...draws,
+      times: Arbitrary.schema(Schema.Literals([1, 2])),
+    },
+    ({ times, ...draw }) =>
+      Effect.gen(function* () {
+        let lose = Effect.void;
+        let hold = Effect.void;
+        let aside = Effect.void;
+        let turn = false;
+        let checks = 0;
+        let job = "";
+        const strike = Effect.suspend(() => {
+          const now = lose;
+          lose = Effect.void;
+          return now;
+        });
+        const f = yield* talk(draw, {
+          // The guard is asked about the wake-up: it is saved, and not taken yet.
+          beforeInput: (name, id) =>
+            Effect.suspend(() => {
+              if (name !== job || !id.includes("news")) return Effect.void;
+              turn = true;
+              return at === "taken" ? strike : Effect.void;
+            }),
+          afterVerify: () =>
+            Effect.suspend(() => {
+              if (!turn || at === "event" || at === "taken") return Effect.void;
+              return Effect.andThen(
+                hold,
+                Effect.suspend(() => (++checks === check ? strike : Effect.void)),
+              );
+            }),
+          afterAside: Effect.suspend(() => (at === "aside" ? aside : Effect.void)),
+        });
+        job = f.on.to.name;
+        const words: string[] = [];
+        for (let i = 0; i < times; i++) {
+          turn = false;
+          const reached = yield* Deferred.make<void>();
+          const stop = Effect.andThen(Deferred.succeed(reached, undefined), Effect.never);
+          if (at === "aside") aside = stop;
+          if (at === "down") hold = stop;
+          checks = 0;
+          lose = f.lose;
+          const word = "w" + i;
+          words.push(word);
+          yield* f.says(draw.order ? 0 : 1, word);
+          if (at === "event") yield* strike;
+          yield* round;
+          if (at === "aside" || at === "down") {
+            yield* Deferred.await(reached);
+            hold = Effect.void;
+            aside = Effect.void;
+            yield* f.restart;
+          }
+          yield* rounds(3);
+          const lost = yield* sizes(f.ledger);
+          yield* rounds(20);
+          expect(yield* sizes(f.ledger), at).toEqual(lost);
+          const told = [...f.kept];
+          yield* f.regain;
+          yield* rounds(3);
+          // Access can go after the turn's last use of it. Then the event was handled already.
+          expect(f.kept, at).toEqual(words);
+          if (at === "event" || at === "taken") expect(told, at).toEqual(words.slice(0, -1));
         }
-        yield* rounds(3);
-        const lost = yield* sizes(f.ledger);
-        yield* rounds(20);
-        expect(yield* sizes(f.ledger), at).toEqual(lost);
-        const told = [...f.kept];
-        yield* f.regain;
-        yield* rounds(3);
-        // Access can go after the turn's last use of it. Then the event was handled already.
-        expect(f.kept, at).toEqual(words);
-        if (at === "event" || at === "taken") expect(told, at).toEqual(words.slice(0, -1));
-      }
-    }).pipe(Effect.scoped),
-  depth,
-);
+      }).pipe(Effect.scoped),
+    depth,
+  );
 
 // I8. Plant: leave the last watch running while the job waits for a service, and each look asks for one more turn.
-it.effect.prop(
-  "I8 a job that waits for a service it borrows gets no wake-up and saves nothing between its own checks, and handles what came meanwhile once the service is back",
-  { ...draws, when: Arbitrary.schema(Schema.Literals(["before", "during"])) },
-  ({ when, ...draw }) =>
-    Effect.gen(function* () {
-      const check = Duration.minutes(5);
-      const f = yield* talk(draw, { wait: Duration.hours(1), recheck: check }, true);
-      yield* f.says(0, "first");
-      yield* rounds(3);
-      expect(f.kept).toEqual(["first"]);
-      yield* f.stop(Process.Name.make("svc"));
-      if (when === "before") yield* f.says(1, "late");
-      yield* round;
-      yield* f.blocked(f.on.to);
-      if (when === "during") yield* f.says(1, "late");
-      yield* settle;
-      const before = yield* sizes(f.ledger);
-      yield* rounds(15);
-      expect(yield* sizes(f.ledger)).toEqual(before);
-      yield* f.service();
-      yield* settle;
-      // Its own check finds the service, not a look of its host.
-      const back = yield* sizes(f.ledger);
-      yield* rounds(3);
-      expect(yield* sizes(f.ledger)).toEqual(back);
-      yield* TestClock.adjust(check);
-      yield* rounds(3);
-      expect(f.kept).toEqual(["first", "late"]);
-      const after = yield* sizes(f.ledger);
-      yield* rounds(15);
-      expect(yield* sizes(f.ledger)).toEqual(after);
-      yield* f.says(0, "next");
-      yield* rounds(2);
-      expect(f.kept).toEqual(["first", "late", "next"]);
-    }).pipe(Effect.scoped),
-  depth,
-);
+for (const when of ["before", "during"] as const)
+  it.effect.prop(
+    `I8 a job that waits for a service it borrows gets no wake-up and saves nothing between its own checks, and handles what came meanwhile once the service is back (${when})`,
+    draws,
+    (draw) =>
+      Effect.gen(function* () {
+        const check = Duration.minutes(5);
+        const f = yield* talk(draw, { wait: Duration.hours(1), recheck: check }, true);
+        yield* f.says(0, "first");
+        yield* rounds(3);
+        expect(f.kept).toEqual(["first"]);
+        yield* f.stop(Process.Name.make("svc"));
+        if (when === "before") yield* f.says(1, "late");
+        yield* round;
+        yield* f.blocked(f.on.to);
+        if (when === "during") yield* f.says(1, "late");
+        yield* settle;
+        const before = yield* sizes(f.ledger);
+        yield* rounds(15);
+        expect(yield* sizes(f.ledger)).toEqual(before);
+        yield* f.service();
+        yield* settle;
+        // Its own check finds the service, not a look of its host.
+        const back = yield* sizes(f.ledger);
+        yield* rounds(3);
+        expect(yield* sizes(f.ledger)).toEqual(back);
+        yield* TestClock.adjust(check);
+        yield* rounds(3);
+        expect(f.kept).toEqual(["first", "late"]);
+        const after = yield* sizes(f.ledger);
+        yield* rounds(15);
+        expect(yield* sizes(f.ledger)).toEqual(after);
+        yield* f.says(0, "next");
+        yield* rounds(2);
+        expect(f.kept).toEqual(["first", "late", "next"]);
+      }).pipe(Effect.scoped),
+    depth,
+  );
 
 const Earlier = Schema.Struct({
   writes: Schema.Struct({ script: Schema.JsonObject }),
   timers: Schema.Struct({ started: Schema.Array(Schema.JsonObject), canceled: Schema.Json }),
 });
 // I9. Plant: watch only a job whose last turn is saved with its id, and leave an older timer alone.
-it.effect.prop(
-  "I9 a job saved by the build before this one, which set a timer of ten seconds and no turn, goes on with a watch after its timer and loses nothing",
-  { ...draws, closed: Arbitrary.schema(Schema.Boolean) },
-  ({ closed, ...draw }) =>
-    Effect.gen(function* () {
-      const f = yield* setup(draw, [send]);
-      yield* settle;
-      f.controls.hold = "after";
-      f.controls.rewrite = (body) => {
-        const { writes, timers } = Schema.decodeUnknownSync(Earlier)(body.record.msg.value);
-        const { turn: _turn, ...script } = writes.script;
-        const started = timers.started.map((t) => ({ ...t, at: Number(t["at"]) + pace }));
-        const value = {
-          ...body.record.msg.value,
-          writes: { ...writes, script },
-          timers: { ...timers, started },
+for (const closed of [true, false] as const)
+  it.effect.prop(
+    `I9 a job saved by the build before this one, which set a timer of ten seconds and no turn, goes on with a watch after its timer and loses nothing (${closed ? "with" : "without"} an event while it was closed)`,
+    draws,
+    (draw) =>
+      Effect.gen(function* () {
+        const f = yield* setup(draw, [send]);
+        yield* settle;
+        f.controls.hold = "after";
+        f.controls.rewrite = (body) => {
+          const { writes, timers } = Schema.decodeUnknownSync(Earlier)(body.record.msg.value);
+          const { turn: _turn, ...script } = writes.script;
+          const started = timers.started.map((t) => ({ ...t, at: Number(t["at"]) + pace }));
+          const value = {
+            ...body.record.msg.value,
+            writes: { ...writes, script },
+            timers: { ...timers, started },
+          };
+          return {
+            ...body,
+            record: { ...body.record, msg: { ...body.record.msg, value } },
+          } as Schema.Json;
         };
-        return {
-          ...body,
-          record: { ...body.record, msg: { ...body.record.msg, value } },
-        } as Schema.Json;
-      };
-      yield* f.publish(0, "event", "c1");
-      yield* round;
-      yield* f.paused;
-      f.controls.hold = "";
-      f.controls.rewrite = (body) => body as Schema.Json;
-      const old = saves(yield* f.rows).at(-1)!.state;
-      expect(old).toHaveProperty("timer");
-      expect(old).not.toHaveProperty("turn");
-      if (closed) yield* f.publish(1, "closed", "c2");
-      yield* f.reopen;
-      if (!closed) yield* f.publish(1, "open", "c2");
-      yield* rounds(3);
-      yield* f.received(2);
-      expect(f.ordinary).toEqual(["c1", "c2"]);
-      expect(saves(yield* f.rows).at(-1)!.state).not.toHaveProperty("timer");
-      const before = yield* sizes(f.ledger);
-      yield* rounds(20);
-      expect(yield* sizes(f.ledger)).toEqual(before);
-      yield* f.publish(0, "next", "c3");
-      yield* rounds(2);
-      yield* f.received(3);
-      expect(f.ordinary).toEqual(["c1", "c2", "c3"]);
-    }).pipe(Effect.scoped),
-  depth,
-);
+        yield* f.publish(0, "event", "c1");
+        yield* round;
+        yield* f.paused;
+        f.controls.hold = "";
+        f.controls.rewrite = (body) => body as Schema.Json;
+        const old = saves(yield* f.rows).at(-1)!.state;
+        expect(old).toHaveProperty("timer");
+        expect(old).not.toHaveProperty("turn");
+        if (closed) yield* f.publish(1, "closed", "c2");
+        yield* f.reopen;
+        if (!closed) yield* f.publish(1, "open", "c2");
+        yield* rounds(3);
+        yield* f.received(2);
+        expect(f.ordinary).toEqual(["c1", "c2"]);
+        expect(saves(yield* f.rows).at(-1)!.state).not.toHaveProperty("timer");
+        const before = yield* sizes(f.ledger);
+        yield* rounds(20);
+        expect(yield* sizes(f.ledger)).toEqual(before);
+        yield* f.publish(0, "next", "c3");
+        yield* rounds(2);
+        yield* f.received(3);
+        expect(f.ordinary).toEqual(["c1", "c2", "c3"]);
+      }).pipe(Effect.scoped),
+    depth,
+  );
 
 // I11. Plant: put the wake-up in the inbox without the pause check.
 it.effect.prop(
@@ -437,44 +455,47 @@ it.effect.prop(
   depth,
 );
 
-// I12. Plant: leave out the read of the registration and that of the closing job beside the pause. Either alone holds this, and W5 the first.
-it.effect.prop(
-  "I12 a job that was stopped or killed gets no wake-up for an event it had not handled, and nothing is saved for it any more",
-  { ...draws, action: Arbitrary.schema(Schema.Literals(["stop", "kill"])) },
-  ({ action, ...draw }) =>
-    Effect.gen(function* () {
-      const f = yield* talk(draw);
-      yield* f.says(0, "late");
-      expect((yield* f.act(jobOf(f.on.to, action, "end")))._tag).toBe("ending");
-      const told = yield* wakeUps(f.ledger, f.on.to);
-      yield* Effect.raceFirst(f.released(f.on.to.name), Effect.forever(round));
-      yield* rounds(3);
-      const before = yield* sizes(f.ledger);
-      yield* rounds(30);
-      expect(yield* sizes(f.ledger)).toEqual(before);
-      // Not even a refused one.
-      expect(yield* wakeUps(f.ledger, f.on.to)).toEqual(told);
-      expect((yield* f.rows(f.on.to.name)).at(-1)?.type).toBe("released");
-    }).pipe(Effect.scoped),
-  depth,
-);
+// I12. Plant: leave out the read of the registration and that of the closing job beside the pause, and let the watch outlive the job's life. Any
+// one of the three holds this, and W5 the first.
+for (const action of ["stop", "kill"] as const)
+  it.effect.prop(
+    `I12 a job that was stopped or killed gets no wake-up for an event it had not handled, and nothing is saved for it any more (${action})`,
+    draws,
+    (draw) =>
+      Effect.gen(function* () {
+        const f = yield* talk(draw);
+        yield* f.says(0, "late");
+        expect((yield* f.act(jobOf(f.on.to, action, "end")))._tag).toBe("ending");
+        const told = yield* wakeUps(f.ledger, f.on.to);
+        yield* Effect.raceFirst(f.released(f.on.to.name), Effect.forever(round));
+        yield* rounds(3);
+        const before = yield* sizes(f.ledger);
+        yield* rounds(30);
+        expect(yield* sizes(f.ledger)).toEqual(before);
+        // Not even a refused one.
+        expect(yield* wakeUps(f.ledger, f.on.to)).toEqual(told);
+        expect((yield* f.rows(f.on.to.name)).at(-1)?.type).toBe("released");
+      }).pipe(Effect.scoped),
+    depth,
+  );
 
 // I17. Plant: say nothing when the scripts of a waiting job no longer hold, and it waits for ever.
-it.effect.prop(
-  "I17 a waiting job whose scripts can never be read again ends by its next look, as by its next message",
-  { ...draws, reason: Arbitrary.schema(Schema.Literals(["ended", "invalid"])) },
-  ({ reason, ...draw }) =>
-    Effect.gen(function* () {
-      let refuses: typeof reason | undefined;
-      const f = yield* talk(draw, { refuses: () => refuses });
-      yield* f.says(0, "one");
-      yield* rounds(3);
-      expect(f.kept).toEqual(["one"]);
-      refuses = reason;
-      yield* f.says(1, "two");
-      yield* rounds(3);
-      expect((yield* f.rows(f.on.to.name)).at(-1)?.type).toBe("released");
-      expect(f.kept).toEqual(["one"]);
-    }).pipe(Effect.scoped),
-  depth,
-);
+for (const reason of ["ended", "invalid"] as const)
+  it.effect.prop(
+    `I17 a waiting job whose scripts can never be read again ends by its next look, as by its next message (${reason})`,
+    draws,
+    (draw) =>
+      Effect.gen(function* () {
+        let refuses: typeof reason | undefined;
+        const f = yield* talk(draw, { refuses: () => refuses });
+        yield* f.says(0, "one");
+        yield* rounds(3);
+        expect(f.kept).toEqual(["one"]);
+        refuses = reason;
+        yield* f.says(1, "two");
+        yield* rounds(3);
+        expect((yield* f.rows(f.on.to.name)).at(-1)?.type).toBe("released");
+        expect(f.kept).toEqual(["one"]);
+      }).pipe(Effect.scoped),
+    depth,
+  );
