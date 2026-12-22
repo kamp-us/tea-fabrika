@@ -398,12 +398,12 @@ for (const when of ["before", "during"] as const)
         const before = yield* still(f.ledger);
         yield* rounds(15);
         expect(yield* sizes(f.ledger)).toEqual(before);
+        const told = yield* wakeUps(f.ledger, f.on.to);
         yield* f.service();
-        yield* settle;
         // Its own check finds the service, not a look of its host.
-        const back = yield* still(f.ledger);
         yield* rounds(3);
-        expect(yield* sizes(f.ledger)).toEqual(back);
+        yield* still(f.ledger);
+        expect(yield* wakeUps(f.ledger, f.on.to)).toEqual(told);
         yield* TestClock.adjust(check);
         yield* f.heard(["first", "late"].length);
         expect(f.kept).toEqual(["first", "late"]);
@@ -421,7 +421,7 @@ const Earlier = Schema.Struct({
   writes: Schema.Struct({ script: Schema.JsonObject }),
   timers: Schema.Struct({ started: Schema.Array(Schema.JsonObject), canceled: Schema.Json }),
 });
-// I9. Plant: watch only a job whose last turn is saved with its id, and leave an older timer alone.
+// I9. Plant: watch only a job whose last turn is saved with its id, and leave an older timer alone. Either brings the job on.
 for (const closed of [true, false] as const)
   it.effect.prop(
     `I9 a job saved by the build before this one, which set a timer of ten seconds and no turn, goes on with a watch after its timer and loses nothing (${closed ? "with" : "without"} an event while it was closed)`,
@@ -500,8 +500,8 @@ it.effect.prop(
   depth,
 );
 
-// I12. Plant: leave out the read of the registration and that of the closing job beside the pause, and let the watch outlive the job's life. Any
-// one of the three holds this, and W5 the first.
+// I12. No single fault turns this red: the read of the registration (W5), the end of the job's life (W6) and the read of the pause each stop
+// the watch of a job that ended.
 for (const action of ["stop", "kill"] as const)
   it.effect.prop(
     `I12 a job that was stopped or killed gets no wake-up for an event it had not handled, and nothing is saved for it any more (${action})`,
