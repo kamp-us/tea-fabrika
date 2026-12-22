@@ -18,6 +18,7 @@ import {
   Cause,
   Context,
   Effect,
+  Equal,
   Exit,
   Fiber,
   Match,
@@ -46,6 +47,14 @@ export const readTimeout = Setting.make("listener.read-timeout", Setting.Duratio
   ),
 );
 
+/** How long a joint read waits for the last of its watches: one slow watch holds the others back this long at most. */
+export const readWait = Setting.make("listener.read-wait", Setting.DurationText).pipe(
+  Setting.withDefault(Setting.DurationText.make("5 seconds")),
+  Setting.withDescription(
+    "How long the reads of several watches at once wait for the slowest one, before the others are answered and it is read again on its own.",
+  ),
+);
+
 /** How long the app waits before it offers an answer again. */
 export const answerRetry = Setting.make("listener.answer-retry", Setting.DurationText).pipe(
   Setting.withDefault(Setting.DurationText.make("5 seconds")),
@@ -68,6 +77,13 @@ export const answerBytes = Setting.make(
     "The largest answer a watch gets, in UTF-8 bytes of its JSON. A larger one is told as tooMany; it is never cut. At most 198000.",
   ),
 );
+
+/**
+ * The most bytes one joint reply may have, whatever a project's message limit allows. The largest entry of a full listener's journal holds the
+ * reply twice and an event for each change in it: 1,615,047 bytes of the 1,650,000 its law allows, so about 35,000 are left. With one single reply
+ * at `listener.answer-bytes` it holds a little more. A constant, since a larger one breaks that sum; make room in the sum before raising it.
+ */
+export const jointBytes = 160_000;
 
 /** How far back the first pass over GitHub's failed deliveries looks, once the app has started. */
 export const redeliverWindow = Setting.make("listener.redeliver-window", Setting.DurationText).pipe(
@@ -99,6 +115,7 @@ export const redeliverPause = Setting.make("listener.redeliver-pause", Setting.D
 /** The listener's settings, for an app to join into its own group. */
 export const settings = [
   readTimeout,
+  readWait,
   answerRetry,
   answerBytes,
   redeliverWindow,
@@ -121,6 +138,9 @@ const reasonOf = Match.typeTags<Errors.ReadError, listener.Reason>()({
   HostUnreadable: () => "unreadable",
   TooMany: () => "tooMany",
 });
+
+/** The UTF-8 bytes of a value's JSON, as the project host counts a message. */
+const bytesOf = (value: Schema.Json) => encoder.encode(JSON.stringify(value)).length;
 
 /** The SHA-256 of a text, in hex. */
 const sha256 = (text: string) =>
@@ -160,7 +180,7 @@ export const reply = Effect.fn("fabrikalfa.listener.reply")(function* (
   const exit = ended.value;
   if (Exit.isSuccess(exit)) {
     const answer = exit.value;
-    return encoder.encode(JSON.stringify(answer)).length > values.answerBytes
+    return bytesOf(answer) > values.answerBytes
       ? none("tooMany")
       : ({ _tag: "answer", answer, hash: yield* hashOf(answer) } satisfies Reply);
   }
@@ -211,6 +231,66 @@ export const messageOf = ({ read, token }: Asked, told: Reply) =>
         ? Tool.succeed(token, { read, answer: told.answer, hash: told.hash })
         : Tool.fail(token, { read, reason: told.reason }),
   });
+
+type JointAsked = typeof listener.readAll.input.Type;
+type One = JointAsked["watches"][number];
+/** A watch of a joint read, and what its read came to; nothing when it had not ended in time. */
+type Told = One & { readonly told: Reply | undefined };
+
+/**
+ * Reads these watches at once and waits at most `listener.read-wait` for the last. A read that has not ended by then is let go: the listener asks
+ * it again on its own, with the whole `listener.read-timeout`.
+ */
+export const jointRead = (
+  watches: ReadonlyArray<One>,
+  values: Pick<Values, "readTimeout" | "readWait" | "answerBytes">,
+) =>
+  Effect.forEach(
+    watches,
+    (one) =>
+      reply(one.request, values).pipe(
+        Effect.timeoutOption(span(values.readWait)),
+        Effect.map((told): Told => ({ ...one, told: Option.getOrUndefined(told) })),
+      ),
+    { concurrency: "unbounded" },
+  );
+
+/**
+ * The message that brings a joint read's replies to the listener, at most `limit` bytes with everything around the answers. It takes the changed
+ * answers from the smallest up while they fit. A watch it has no reply for, or no room for, is to be read alone. When there is no room for the ids
+ * of the watches either, it names none and says so of them all.
+ */
+export const jointMessage = (
+  { step, asker, watches, token }: JointAsked,
+  replies: ReadonlyArray<Told>,
+  limit = jointBytes,
+): Schema.Json => {
+  const same: Array<One["watch"]> = [];
+  const changed: Array<listener.Ends["changed"][number]> = [];
+  const failed: Array<listener.Ends["failed"][number]> = [];
+  for (const { watch, hash, told } of replies) {
+    if (told === undefined) continue;
+    if (told._tag === "none") failed.push({ watch, reason: told.reason });
+    else if (told.hash === hash) same.push(watch);
+    else changed.push({ watch, answer: told.answer, hash: told.hash });
+  }
+  const json = (data: unknown) => Schema.decodeUnknownSync(Schema.Json)({ _tag: "@reads", data });
+  const fitting = changed
+    .map((one) => ({ one, size: bytesOf(one.answer) }))
+    .toSorted((a, b) => a.size - b.size)
+    .map(({ one }) => one);
+  const messageWith = (count: number) => {
+    const inIt = fitting.slice(0, count);
+    const ended = new Set([...same, ...[...inIt, ...failed].map(({ watch }) => watch)]);
+    const rest = watches.flatMap(({ watch }) => (ended.has(watch) ? [] : [watch]));
+    return json(Tool.succeed(token, { step, same, changed: inIt, failed, rest }));
+  };
+  for (let count = fitting.length; count >= 0; count -= 1) {
+    const message = messageWith(count);
+    if (bytesOf(message) <= limit) return message;
+  }
+  return json(Tool.fail(token, { step, ...(asker === undefined ? {} : { asker }) }));
+};
 
 /** Before GitHub's delivery id in the id every message of the receiver carries, and no other message of the project host. */
 const RECEIVED = "github:";
@@ -405,7 +485,7 @@ export const installListener = Effect.fn("fabrikalfa.listener.install")(function
   const services = Effect.fnUntraced(function* (
     project: ProjectHost & Partial<Pick<RootedHost, "root">>,
   ) {
-    const { ledger, bind, root } = project;
+    const { ledger, bind, root, messageBytes = jointBytes } = project;
     const scope = yield* Effect.scope;
     const host = yield* CodeHost.CodeHost;
     /** The tokens of the reads in work here. The project host sends a waiting read again on each wake. */
@@ -423,9 +503,12 @@ export const installListener = Effect.fn("fabrikalfa.listener.install")(function
       return found;
     });
 
-    /** Offers an answer once: true ends the work, false asks for another try. */
-    const offer = Effect.fnUntraced(function* (asked: Asked, message: Schema.Json) {
-      const { read, request, token } = asked;
+    /** Offers an answer once, as the one who asked for the watch: true ends the work, false asks for another try. */
+    const offer = Effect.fnUntraced(function* (
+      token: string,
+      { watch, request }: One,
+      message: Schema.Json,
+    ) {
       const id = yield* ProcessLedger.Recipient;
       const name = id && (yield* nameOf(id));
       if (!name) return true;
@@ -440,7 +523,7 @@ export const installListener = Effect.fn("fabrikalfa.listener.install")(function
           (life.started !== undefined && life.fate._tag === "gone");
         return ended
           ? "ended"
-          : Option.getOrUndefined(tx.get(InboxLedger.streamOf(name), EntryId.make(read.watch)));
+          : Option.getOrUndefined(tx.get(InboxLedger.streamOf(name), EntryId.make(watch)));
       });
       // Nobody waits for an answer to a process that ended.
       if (entry === "ended") return true;
@@ -450,15 +533,13 @@ export const installListener = Effect.fn("fabrikalfa.listener.install")(function
         yield* Effect.logWarning("A listener's read does not match its watch request");
         return true;
       }
-      const original = yield* bind(registration, version, read.watch, stored);
-      return yield* original.answer(yield* keyOf(token.id, message), message);
+      const original = yield* bind(registration, version, watch, stored);
+      return yield* original.answer(yield* keyOf(token, message), message);
     });
 
-    const work = Effect.fnUntraced(function* (asked: Asked) {
-      const message = messageOf(asked, yield* reply(asked.request, values));
-      yield* offer(asked, message).pipe(
-        // The project may hold less than `listener.answer-bytes` lets through. Offered again, it would be refused again.
-        Effect.catchIf(isTooLarge, () => offer(asked, messageOf(asked, none("tooMany")))),
+    /** Tries until it is done: a failed or refused try is said, and tried again. */
+    const insist = <E>(tried: Effect.Effect<boolean, E>) =>
+      tried.pipe(
         Effect.tap((done) => (done ? Effect.void : Effect.logWarning("A listener's answer waits"))),
         Effect.catchCause((cause) =>
           Effect.logWarning("A listener's answer was not taken", cause).pipe(Effect.as(false)),
@@ -468,22 +549,81 @@ export const installListener = Effect.fn("fabrikalfa.listener.install")(function
           schedule: Schedule.spaced(span(values.answerRetry)),
         }),
       );
+
+    const work = Effect.fnUntraced(function* (asked: Asked) {
+      const { read, request, token } = asked;
+      const one = { watch: read.watch, request };
+      const message = messageOf(asked, yield* reply(request, values));
+      yield* insist(
+        offer(token.id, one, message).pipe(
+          // The project may hold less than `listener.answer-bytes` lets through. Offered again, it would be refused again.
+          Effect.catchIf(isTooLarge, () => offer(token.id, one, messageOf(asked, none("tooMany")))),
+        ),
+      );
     });
 
-    return Context.make(listener.Reader, {
-      contract: listener.read,
-      call: (asked) =>
+    /**
+     * The watches of a joint read that its first one's asker asked for. The reply goes to the listener under that asker's access, so a watch of
+     * another's, or one this process holds no request of, is not read here.
+     */
+    const ofOneAsker = Effect.fnUntraced(function* (watches: ReadonlyArray<One>) {
+      const id = yield* ProcessLedger.Recipient;
+      const name = id && (yield* nameOf(id));
+      if (!name) return [];
+      const entries = yield* ledger.transaction((tx) =>
+        watches.map(({ watch }) =>
+          Option.getOrUndefined(tx.get(InboxLedger.streamOf(name), EntryId.make(watch))),
+        ),
+      );
+      const known = watches.flatMap((one, n) => {
+        const entry = entries[n];
+        return entry && opened(entry, id, one.request)
+          ? [{ one, identity: entry.metadata["identity"] }]
+          : [];
+      });
+      return known.flatMap(({ one, identity }) =>
+        Equal.equals(identity, known[0]?.identity) ? [one] : [],
+      );
+    });
+
+    const workJoint = Effect.fnUntraced(function* (asked: JointAsked) {
+      let own: ReadonlyArray<One> = [];
+      yield* insist(
+        Effect.map(ofOneAsker(asked.watches), (found) => {
+          own = found;
+          return true;
+        }),
+      );
+      const [first] = own;
+      if (first === undefined)
+        return yield* Effect.logWarning("A listener's joint read matches no watch request");
+      const limit = Math.min(jointBytes, messageBytes);
+      const message = jointMessage(asked, yield* jointRead(own, values), limit);
+      yield* insist(offer(asked.token.id, first, message));
+    });
+
+    /** Does the work of a read here, once for each token, and does not wait for it. */
+    const once =
+      <A extends { readonly token: { readonly id: string } }, R>(
+        run: (asked: A) => Effect.Effect<void, never, R | CodeHost.CodeHost>,
+      ) =>
+      (asked: A) =>
         Effect.suspend(() => {
           const key = asked.token.id;
           if (working.has(key)) return Effect.void;
           working.add(key);
-          return work(asked).pipe(
+          return run(asked).pipe(
             Effect.provideService(CodeHost.CodeHost, host),
             Effect.ensuring(Effect.sync(() => working.delete(key))),
             Effect.forkIn(scope),
             Effect.asVoid,
           );
-        }),
+        });
+
+    return Context.make(listener.Reader, {
+      contract: listener.read,
+      call: once(work),
+      readAll: { contract: listener.readAll, call: once(workJoint) },
       origin: root === undefined ? noReceiver : fromReceiver({ root, ledger }),
       ...(redeliver === undefined ? {} : { redeliver }),
     });

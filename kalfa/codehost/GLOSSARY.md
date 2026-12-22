@@ -96,6 +96,11 @@ _Avoid_: cached answer, digest, summary
 What a listener's watch reads, saved as data: a change request, its reviews, or one commit's checks.
 _Avoid_: target, topic, query, resource
 
+**Joint read**:
+One request for the reads of several watches of one asker, with one reply that says how each ended. A watch the reply
+has no room or no answer for is read again on its own.
+_Avoid_: batch, bulk read, shared read (a shared watch is one with no interval of its own)
+
 **Last successful check**:
 When the newest read of a watch that answered was asked, whether the answer changed or not. A read that failed or is
 still in flight does not move it.
