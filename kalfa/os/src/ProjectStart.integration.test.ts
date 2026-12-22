@@ -95,3 +95,79 @@ it.live.prop(
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   depth,
 );
+
+// A guarded act of each kind: a timer set in `init` and set again by each timer, and a send in the timer's own step.
+it.live.prop(
+  "L14 property: a start file's process works on its timers after its start and after a reopen, and a room's copy beside it keeps its person's rules",
+  { ...draws, copies: Arbitrary.schema(Schema.Literals([1, 2])) },
+  ({ copies, ...draw }) =>
+    Effect.gen(function* () {
+      const own = {
+        what: "send",
+        by: "timer",
+        repeats: true,
+        peer: Process.Name.make("peer"),
+        child: Process.Name.make("leaf-child"),
+      } as const;
+      const f = yield* lab(draw, { names: ["ci", "board"], own });
+      const file = yield* fileOf;
+      const { sendDoor } = yield* f.bind([f.guest]);
+      const open = openWith(
+        {
+          file,
+          computer: { _tag: "project", project: f.project, place: f.computer },
+          senders: [f.guest],
+          programs: [],
+          startup: { installation: f.installation, grants: () => true },
+        },
+        () => Effect.succeed(Context.empty()),
+      );
+      yield* Effect.scoped(open);
+      yield* seed(file, f.ledger);
+      const lines = [
+        "summon board as peer",
+        ...["one", "two"].slice(0, copies).map((name) => "summon ci as " + name),
+      ];
+      /** What this process answered its own timers since the last look. */
+      const answers = (id: typeof Process.Id.Type, from: number) =>
+        f.seen.own.filter((_, i) => i >= from && f.seen.by[i] === id);
+      const acted = (id: typeof Process.Id.Type, from: number, what: string) =>
+        Effect.gen(function* () {
+          for (let left = 400; left > 0 && answers(id, from).length < 2; left--)
+            yield* Effect.sleep(5);
+          expect(answers(id, from).slice(0, 2), what).toEqual([what, what]);
+        });
+      let room: typeof Process.Id.Type | undefined;
+      const ids: Array<typeof Process.Id.Type> = [];
+      for (const n of [0, 1])
+        yield* Effect.gen(function* () {
+          const from = f.seen.own.length;
+          const p = yield* open;
+          const deploy = p.startup!.deploySource(f.file("open", lines).source);
+          const reports = yield* deploy.pipe(
+            Effect.timeoutOption("5 seconds"),
+            Effect.map(Option.getOrUndefined),
+          );
+          expect(
+            reports?.map((r) => r.status),
+            "the start answered",
+          ).toEqual(lines.map(() => (n === 0 ? "started" : "running")));
+          const started = reports!.slice(1).map((r) => r.actual!.id);
+          if (n === 0) {
+            ids.push(...started);
+            const prompt = yield* p.fabsh({ packs: f.packs }).prompt("/public");
+            status(yield* prompt.line("from /packs/sample use ci"), "local");
+            status(yield* prompt.line("ci as job", delivery("job")), "accepted");
+            const sent = (yield* p.find()).at(-1)!;
+            const step = yield* Effect.repeat(p.step(sent.send), { until: (value) => !!value });
+            if (step?.result._tag !== "started") return yield* Effect.die(step);
+            room = step.result.to.id;
+          }
+          expect(started).toEqual(ids);
+          // Nobody stands behind the start file's process, so its send is refused; the person's copy may send.
+          for (const id of ids) yield* acted(id, from, "failed");
+          yield* acted(room!, from, "null");
+        }).pipe(Effect.scoped, Effect.provideService(SendDoor, sendDoor));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  depth,
+);

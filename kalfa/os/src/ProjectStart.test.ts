@@ -155,21 +155,10 @@ it.effect.prop(
                 Effect.flatMap(f.open([f.host], f.ledger, true), (p) => p.deploy(file)),
               );
             const p = yield* f.open([access ? f.host : f.guest]);
-            const deploy = yield* p.deploy(file).pipe(Effect.forkScoped);
-            const reports =
-              by !== "timer"
-                ? yield* Fiber.join(deploy)
-                : yield* Effect.gen(function* () {
-                    // Main holds an init that asks for a timer. Give it many looks, and it is still held.
-                    yield* Effect.repeat(
-                      Effect.sync(() => f.seen.inits.length),
-                      { until: (n) => n === 2 },
-                    );
-                    for (let i = 0; i < 20; i++) yield* TestClock.adjust(recheck);
-                    expect(deploy.pollUnsafe()).toBeUndefined();
-                    return [];
-                  });
-            if (by === "saved timer") for (let i = 0; i < 20; i++) yield* TestClock.adjust(recheck);
+            const reports = yield* p.deploy(file);
+            // Its timer fires, by the saved start line alone. What the timer's step asks for is refused as before.
+            if (by !== "init")
+              for (let i = 0; i < 20 && !f.seen.own.length; i++) yield* TestClock.adjust(recheck);
             const peer = Option.getOrThrow(yield* p.registry.whereis(nameOf("peer"))).id!;
             const own = [...f.seen.own];
             // A person with access is still served, under that person's own stamp, whoever opened the project.
@@ -201,7 +190,7 @@ it.effect.prop(
         );
         expect(seen[0]).toEqual(seen[1]);
         const kept = { send: "failed", child: '"not_started"', follow: "failed", output: "null" };
-        expect(seen[0]!.own).toEqual(by === "init" ? [kept[what]] : []);
+        expect(seen[0]!.own).toEqual([kept[what]]);
       }
   }),
   depth,
