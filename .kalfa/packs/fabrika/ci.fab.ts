@@ -8,12 +8,44 @@ const Commit = Schema.String.check(Schema.isPattern(/^[0-9a-f]{40}$/u)).annotate
 // Null means the host could not say who canceled.
 const Account = Schema.NullOr(Schema.NonEmptyString).annotate({ identifier: "account" });
 const CommitBody = Schema.Struct({ commit: Commit });
-const events = {
-  passed: CommitBody,
-  failed: Schema.Struct({ why: Schema.NonEmptyString }),
-  canceled: Schema.Struct({ account: Account }),
+/** The first seven characters of a commit: all of it that a room shows. */
+const short = (commit: string) => commit.slice(0, 7);
+const exits = /^[A-Za-z0-9][\w.-]* exit -?\d+(?:, [A-Za-z0-9][\w.-]* exit -?\d+)*$/u;
+/**
+ * The names of the failed jobs. A `why` opens with each job's name and exit, then an empty line, then the ends of their logs. Only that first
+ * part is read, and only when all of it is names and exits, so no log text can reach a room.
+ */
+const failedJobs = (why: string) => {
+  const head = why.split("\n\n", 1)[0]!;
+  return exits.test(head) ? head.replaceAll(/ exit -?\d+/gu, "") : "required checks";
 };
-const observations = { ...events, unchecked: CommitBody };
+const events = {
+  passed: Program.say(CommitBody, ({ commit }) => ({
+    _tag: "step",
+    result: "passed",
+    text: "passed " + short(commit),
+  })),
+  failed: Program.say(Schema.Struct({ why: Schema.NonEmptyString }), ({ why }) => ({
+    _tag: "step",
+    result: "failed",
+    text: "failed " + failedJobs(why),
+  })),
+  canceled: Program.say(Schema.Struct({ account: Account }), ({ account }) => ({
+    _tag: "step",
+    result: "canceled",
+    text:
+      account === null
+        ? "canceled. The code host does not say who did it."
+        : "canceled by " + account,
+  })),
+};
+const observations = {
+  ...events,
+  unchecked: Program.say(CommitBody, ({ commit }) => ({
+    _tag: "notice",
+    text: "no check found for " + short(commit),
+  })),
+};
 const Input = Schema.Struct({ commit: Commit, id: Program.DeliveryId });
 const outcomes = {
   passed: events.passed.fields,

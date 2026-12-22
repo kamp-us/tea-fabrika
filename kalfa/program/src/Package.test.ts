@@ -79,7 +79,7 @@ it("P2 scenario: the package shows none of the engine under it: the root exports
   ]);
   expect(
     Object.keys(Program.Program).toSorted(),
-    "Program has its declaration, callable, delivery and time names",
+    "Program has its declaration, callable, delivery, room words and time names",
   ).toEqual([
     "Clock",
     "DateTime",
@@ -92,6 +92,7 @@ it("P2 scenario: the package shows none of the engine under it: the root exports
     "Metadata",
     "NonBlankString",
     "PositiveInt",
+    "RoomWords",
     "Schema",
     "Service",
     "Step",
@@ -109,7 +110,9 @@ it("P2 scenario: the package shows none of the engine under it: the root exports
     "make",
     "outputs",
     "retryWhile",
+    "say",
     "supervise",
+    "wordsFrom",
   ]);
   expect(Object.keys(Program.State).toSorted(), "State has make").toEqual(["make"]);
   expect(
