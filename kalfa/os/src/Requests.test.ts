@@ -4,6 +4,7 @@ import { EntryId, Ledger, type Entry, type Transaction, Position, Revision } fro
 import { Process } from "@kalfa/program";
 import { Effect, Option, Schema } from "effect";
 
+import { at, ended, endings } from "./Follow.test-support.ts";
 import { setup as mentions } from "./Mentions.test-support.ts";
 import { history, inputs, interrupt } from "./Posts.test-support.ts";
 import { missingReply } from "./Requests.test-support.ts";
@@ -401,3 +402,54 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   depth,
 );
+
+for (const [mode, which] of [
+  ...endings.map((mode) => [mode, "the job"] as const),
+  ["ended alone", "an inner flow"] as const,
+])
+  it.effect.prop(
+    "Job detail never offers input to a flow that is ending its steps: " + which + " " + mode,
+    draws,
+    (draw) =>
+      Effect.gen(function* () {
+        const f = yield* script(draw, [send]);
+        const inner = which === "an inner flow";
+        const read = (yield* (yield* f.browser()).open("/public")).read;
+        const { lives, own, cuts } = yield* ended(f, mode, inner ? f.children[3] : f.to);
+        const chosen = installation(f.plan.programs, f.plan.versions);
+        for (const cut of cuts.filter(
+          (cut) => cut >= Math.min(own.closing, own.exited, own.told),
+        )) {
+          const caller = commands(
+            wrap(f.runner, at(cut)),
+            { project: f.project, place: f.computer },
+            [f.guest],
+            f.plan.programs,
+            f.root,
+            undefined,
+            undefined,
+            chosen.executable,
+          );
+          const { jobs } = yield* f.run(caller.inspect({ read }));
+          const job = jobs.find(({ id }) => id === f.to.id)!;
+          const activity = ({ exited, told }: (typeof lives)[number]) =>
+            told <= cut ? "ended" : exited <= cut ? "working" : "idle";
+          const [first, ...steps] = lives;
+          const state = activity(first!);
+          expect({
+            cut,
+            ...(inner ? {} : { state: job.state, next: job.next }),
+            children: job.children.map((child) => [child.id, child.state]),
+          }).toEqual({
+            cut,
+            ...(inner
+              ? {}
+              : state === "ended"
+                ? { state, next: "none" }
+                : { state: mode === "stopped" ? "stopping" : "working", next: "wait" }),
+            children: steps.map((step) => [step.id, activity(step)]),
+          });
+        }
+      }).pipe(Effect.scoped),
+    depth,
+  );

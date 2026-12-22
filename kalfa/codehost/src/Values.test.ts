@@ -1,4 +1,4 @@
-// The laws of the values (V1 to V8, V12, E1, E2): a repository path, the two numbers, a host account, a change request and its classes, a filter, the one name
+// The laws of the values (V1 to V8, V12, V14, E1, E2): a repository path, the two numbers, a host account, a change request and its classes, a filter, the one name
 // no field may have, the ask of a host commit, a comment's values, the hidden cause of an error, a refusal's reason, and that every drawn repository path is a Permissions reference (V12). They run in memory on every pull request. Every class a generator must reach is applied to each run's drawn value, and the law
 // names the classes it needs, so a class dropped from a generator fails here loudly.
 import { expect, it } from "@effect/vitest";
@@ -242,6 +242,36 @@ it.prop(
       a[Equal.symbol](new Lookalike({ id: a.id, name: a.name })),
       "a value of another class that holds the same id is no host account",
     ).toBe(false);
+  },
+  RUNS,
+);
+
+// V14. Plant: make `kind` required; give it a default of "person"; let `kind` into the account's equality.
+it.prop(
+  "V14 an account whose host said no kind: the text from before accounts had one decodes, has no kind and encodes to the same text, a said kind is kept, any other is refused, and the account is the same one either way",
+  { drawn: scene },
+  ({ drawn }) => {
+    const [{ id, name }] = worldFrom(drawn).accounts.sameId;
+    const codec = Schema.toCodecJson(HostAccount.HostAccount);
+    const decode = Schema.decodeUnknownResult(codec);
+    const encode = Schema.encodeSync(codec);
+    const unsaid = Result.getOrThrow(decode({ id, name }));
+
+    expect(Object.hasOwn(unsaid, "kind"), "no kind, and none guessed").toBe(false);
+    expect(encode(unsaid), "written as it was read").toEqual({ id, name });
+
+    for (const kind of ["person", "bot"] as const) {
+      const said = Result.getOrThrow(decode({ id, name, kind }));
+
+      expect(said.kind, `${kind} is kept`).toBe(kind);
+      expect(encode(said), `${kind} is written`).toEqual({ id, name, kind });
+      expect(Equal.equals(said, unsaid), "one id is one account").toBe(true);
+      expect(Hash.hash(said), "with one hash").toBe(Hash.hash(unsaid));
+    }
+
+    for (const kind of ["User", "", null]) {
+      expect(Result.isFailure(decode({ id, name, kind })), `kind ${String(kind)}`).toBe(true);
+    }
   },
   RUNS,
 );

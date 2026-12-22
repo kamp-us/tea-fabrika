@@ -30,6 +30,8 @@ interface Source {
   readonly owner?: Id;
   readonly version: string;
   readonly program: Any;
+  /** The host holds this flow, with its steps, when its restarts run out. */
+  readonly held?: boolean;
 }
 interface Occurrence {
   readonly source: Id;
@@ -55,7 +57,7 @@ function permanent(entries: readonly Entry[], id: Id): Occurrence | undefined {
   for (const row of entries) {
     const fact = Option.getOrThrow(facts.decode(row.body));
     if ("request" in fact && "journal" in fact) active = fact.id === id;
-    if (fact._tag === "released") active = false;
+    if (fact._tag === "released" && fact.id === id) active = false;
     if (!active) continue;
     if ("journal" in fact && "pid" in fact) {
       life = fact;
@@ -183,6 +185,24 @@ function valid(parts: Parts, event: typeof Event.Type) {
       ),
     )
   );
+}
+
+/** A flow is told as ended at its release, after everything it started. Any other process is told at its
+ * exit. So is a flow held after its last restart: no release is due, since it keeps its steps. */
+function toldAt(copy: Copy, start: facts.Starting, exit: Occurrence | undefined, held = false) {
+  if (!exit || start.role !== "flow") return exit;
+  const rows = copy(processesOf(start.process));
+  const find = (tag: "closing" | "released") =>
+    rows.find((e) =>
+      Option.exists(facts.decode(e.body), (f) => f._tag === tag && f.id === start.id),
+    );
+  const spent = rows.some((e) => e.position === exit.position && e.type === "ended");
+  // A stop can also write `ended`, for a flow that was between two lives. Its `closing` comes first.
+  const closing = find("closing");
+  const stopped = closing && closing.position < exit.position;
+  if (held && spent && !stopped) return exit;
+  const row = find("released");
+  return row && { ...exit, position: row.position, revision: row.revision };
 }
 
 type Saved = { answer: typeof Success.Type; position: Position; revision: number };
@@ -452,6 +472,7 @@ function project(
     start.parent?.id !== owner
   )
     return Effect.succeedNone;
+  const told = toldAt(copy, start, exit, source.held);
   return Effect.gen(function* () {
     const result = yield* read;
     if (Option.isNone(result)) return Option.none();
@@ -508,7 +529,7 @@ function project(
       if (!matches(saved.answer, model) || !collect(saved)) return Option.none();
       applied.push(saved);
     }
-    if (exit && !terminal && (before === undefined || exit.position < before)) events.push(exit);
+    if (told && !terminal && (before === undefined || told.position < before)) events.push(told);
     // Request history needs only saved events and turns. An output projection invokes user code.
     const outputs =
       follow === "history" ? {} : yield* projection(parts, start, model?.states ?? {});
