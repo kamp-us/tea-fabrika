@@ -139,8 +139,8 @@ export function installation(
       const missing: Required[] = [];
       const blocked = new Set<typeof Process.Id.Type>();
       const owners = new Map<typeof Process.Id.Type, Start>();
-      for (const { holder: start } of histories) {
-        if (!start) continue;
+      for (const { holder: start, life } of histories) {
+        if (!start || life.stopping) continue;
         const { process, id, program, version, parent } = start;
         owners.set(id, start);
         const owner = parent?.id && owners.get(parent.id);

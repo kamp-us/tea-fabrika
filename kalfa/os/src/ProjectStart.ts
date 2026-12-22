@@ -7,6 +7,7 @@ import { Context, Effect, Equal, Predicate, Result, Schema, Semaphore } from "ef
 import { SecureRandom } from "effect/crypto";
 
 import { type Declarations, KnownPrograms } from "./Bindings.ts";
+import { reopened } from "./Ending.ts";
 import { guardFor, type Starts } from "./Execution.ts";
 import { onlyStarts } from "./ScriptRunner.ts";
 import {
@@ -516,7 +517,14 @@ export const openStartup = Effect.fnUntraced(function* (build: {
       programs: installation.programs,
       versions: installation.versions,
       services: Context.add(capabilities(host), KnownPrograms, declarationsOf(host.installation)),
-      guard: guardFor(ledger, computer, root, undefined, undefined, starts),
+      // Run only by a host that uses it: a host with a guard of its own indexes the saved steps under its own stamp.
+      guard: reopened(ledger).pipe(
+        Effect.map((saved) =>
+          guardFor(ledger, computer, root, undefined, undefined, saved, starts),
+        ),
+        Effect.mapError(history),
+        Effect.catchDefect((cause) => Effect.fail(history(cause))),
+      ),
       starts,
     })
     .pipe(

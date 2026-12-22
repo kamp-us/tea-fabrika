@@ -14,6 +14,7 @@ import { Context, Effect, Equal, Exit, Option, Result, Schedule, Schema, Stream 
 import { SecureRandom } from "effect/crypto";
 
 import { KnownPrograms } from "./Bindings.ts";
+import { reopened } from "./Ending.ts";
 import { guardFor, standaloneDoors, type Starts } from "./Execution.ts";
 import type { Fabsh, Request } from "./Fabsh.ts";
 import type { mentionInstaller } from "./MentionAccess.ts";
@@ -419,6 +420,7 @@ export function roomHost<P extends readonly Program.Any[]>(
     scripts: ScriptHost["Service"],
     startup?: { readonly runner: Ledger["Service"]; readonly starts: Starts },
   ) {
+    const saved = yield* reopened(ledger).pipe(Effect.orDie);
     yield* installed.load(ledger);
     const guarded = (writer: Ledger["Service"]) =>
       protectedLedger(writer, options.mentions, options.computer, installed, root);
@@ -451,11 +453,12 @@ export function roomHost<P extends readonly Program.Any[]>(
           root,
           Option.getOrUndefined(yield* Effect.serviceOption(SendDoor)),
           doors,
+          saved,
           startup?.starts,
         ),
         sendFrom,
         installation: installed,
-        holdOnExhaustion: (name) => name.startsWith("rooms/"),
+        holdOnExhaustion: ProcessLedger.isShared,
       },
     ).pipe(
       Effect.provideService(FlowSteps, steps(scripts)),

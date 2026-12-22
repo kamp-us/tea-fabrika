@@ -65,7 +65,7 @@ export class StartupHost extends Context.Service<
       readonly versions: ReadonlyMap<Program.Any, string>;
       readonly services: Context.Context<never>;
       /** What each process may do. Only startup knows which processes the start file started. */
-      readonly guard: ProcessLedger.InstallationGuard;
+      readonly guard: Effect.Effect<ProcessLedger.InstallationGuard, StartupFailed>;
       /** The check inside `guard`, for a host whose one guard also covers other processes. */
       readonly starts: Starts;
     }) => Effect.Effect<Registry, unknown, Scope.Scope>;

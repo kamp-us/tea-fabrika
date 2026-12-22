@@ -5,14 +5,19 @@ import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/l
 import { Deferred, Effect, Exit, Layer, Option, Queue, Result, Schema, Scope } from "effect";
 import { TestClock } from "effect/testing";
 
+import { actions, job, line, released } from "./Confirmation.test-support.ts";
 import { denied, signals } from "./Control.test-support.ts";
+import { hashInPlace, settle } from "./EndingRestart.test-support.ts";
 import { guardFor } from "./Execution.ts";
 import { type ControlRules, Script, SendDoor } from "./index.ts";
+import { version } from "./Pack.test-support.ts";
 import { lab, nameOf, request } from "./Pause.test-support.ts";
 import { decisions, setup } from "./RoomFlow.test-support.ts";
 import { id, read, wrap } from "./Send.test-support.ts";
 import { acceptedOn, commands, Decision } from "./Send.ts";
 import { depth, draws } from "./Tree.test-support.ts";
+
+hashInPlace();
 
 it.effect.prop(
   "P2 prompt and exec bind the public room name and skip shell callbacks",
@@ -348,6 +353,95 @@ it.effect.prop(
         receipt: { _tag: "placed" },
         work: { _tag: "refused", reason: "denied" },
       });
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "F10 a take saved before a crash never gets a refusal beside it, and the sender keeps one outcome",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      for (const revoked of [false, true]) {
+        const replies = yield* Queue.unbounded<string>();
+        const worker = Program.make("worker").pipe(
+          Program.inputs(Schema.String, (value) => Queue.offer(replies, value).pipe(Effect.asVoid)),
+        );
+        const saved = version(1);
+        const versions = new Map<Program.Any, string>([[worker, saved]]);
+        const f = yield* lab(draw, [worker], versions);
+        yield* f.add("public", f.room, f.name, "own");
+        yield* f.setup(f.room);
+        for (const role of ["reader", "user"]) yield* f.grant(f.room, role);
+        const cut = yield* Deferred.make<void>();
+        // The take is saved and the host is lost before the journal has the input.
+        const source = Ledger.of({
+          ...f.ledger,
+          transaction: (step) =>
+            Effect.gen(function* () {
+              let took = false;
+              const value = yield* f.ledger.transaction((tx) =>
+                step({
+                  ...tx,
+                  append: (stream, key, row) => {
+                    if (stream === "os/takes") took = true;
+                    return tx.append(stream, key, row);
+                  },
+                }),
+              );
+              if (!took) return value;
+              yield* Deferred.succeed(cut, undefined);
+              return yield* Effect.never;
+            }),
+        });
+        const lost = yield* f.connect([f.host], source);
+        const to = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const registry = yield* lost.open;
+            const to = yield* f.start(registry, nameOf("worker"), worker, f.room, saved);
+            yield* f.send(to, "taken", "taken");
+            yield* Deferred.await(cut);
+            return to;
+          }),
+        );
+        const [take] = yield* read(f.ledger, "os/takes");
+        if (revoked) yield* f.grant(f.room, "user", f.them, "Delete");
+        const host = yield* f.connect([f.host]);
+        yield* host.open;
+        yield* host.send(to, "after", "after");
+        // Work that never ran asks for permission again. The saved take is not a run.
+        if (!revoked) expect(yield* Queue.take(replies)).toBe("taken");
+        expect(yield* Queue.take(replies)).toBe("after");
+        const takes = yield* read(f.ledger, "os/takes");
+        expect(takes).toHaveLength(2);
+        expect(takes[0]).toEqual(take);
+        expect(yield* read(f.ledger, "os/refusals")).toEqual([]);
+        const { tree, sendDoor } = yield* f.bind([f.guest]);
+        const sender = (yield* f.connect([f.guest])).commands;
+        // The runner has moved past every input, so none of them is still waiting.
+        yield* settle;
+        const pin = (yield* tree.open(f.path)).read;
+        const seen = yield* sender
+          .inspect({ read: pin })
+          .pipe(Effect.provideService(SendDoor, sendDoor));
+        expect(seen.jobs).toMatchObject([{ id: to.id, pending: 0 }]);
+        // Nobody may wait for a message that never runs, also once its sender has access back.
+        const coming = acceptedOn(f.ledger, { name: "worker", version: saved, program: worker });
+        const listed = Effect.map(
+          coming((message) => message === "taken"),
+          (found) => found.length,
+        );
+        expect(yield* listed).toBe(revoked ? 0 : 1);
+        if (revoked) yield* f.grant(f.room, "user");
+        yield* settle;
+        expect(yield* listed, "with access").toBe(revoked ? 0 : 1);
+        const ask = job(to, draw.order ? "stop" : "kill", id());
+        expect((yield* host.submit(line(ask), "prompt", ask))._tag).toBe("ending");
+        yield* released(f.ledger, to.name);
+        expect(yield* sender.find().pipe(Effect.provideService(SendDoor, sendDoor))).toMatchObject([
+          { outcome: { _tag: revoked ? "interrupted" : "answered" } },
+        ]);
+      }
     }).pipe(Effect.scoped),
   depth,
 );
@@ -950,3 +1044,31 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   depth,
 );
+
+// Plant: ask nothing about the job that holds the name, and the list cannot be read. A job that ended holds no name, so leaving out only the
+// question whether it is gone stays green here. AO4 in `SendBind.test.ts` holds that one.
+for (const action of actions)
+  it.effect.prop(
+    `AO6 a message a paused job never took is no longer listed once a person ends the job with ${action}, also after a reopen`,
+    draws,
+    (draw) =>
+      Effect.gen(function* () {
+        const f = yield* asking(draw);
+        yield* f.host.control(f.to, "pause");
+        const mine = yield* f.ask(f.wanted);
+        const ask = job(f.to, action, "end", { _tag: "ask" });
+        const asked = yield* f.host.submit(line(ask), "prompt", ask);
+        expect(asked._tag).toBe("confirmationRequired");
+        expect(yield* f.listed, "asking ends nothing").toEqual([mine]);
+        const yes = job(f.to, action, "yes");
+        expect((yield* f.host.submit(line(yes), "prompt", yes))._tag).toBe("ending");
+        yield* Effect.raceFirst(
+          released(f.ledger, f.to.name),
+          Effect.forever(Effect.andThen(TestClock.adjust("1 second"), Effect.yieldNow)),
+        );
+        expect(yield* f.listed).toEqual([]);
+        yield* f.host.open;
+        expect(yield* f.listed, "after a reopen").toEqual([]);
+      }).pipe(Effect.scoped),
+    depth,
+  );
