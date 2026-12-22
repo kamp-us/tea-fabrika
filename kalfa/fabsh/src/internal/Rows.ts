@@ -65,7 +65,7 @@ export function format(color: boolean) {
     family.actors.set(id, shade);
     return style(safe(name), family.colors[shade]);
   }
-  return (row: Printed) => {
+  const render = (row: Printed) => {
     const names = "senders" in row ? row.senders.map(actor).join(" + ") : "to you";
     const padding = " ".repeat(Math.max(2, 9 - CliOutput.displayWidth(names)));
     const text = safe(row.text);
@@ -88,4 +88,5 @@ export function format(color: boolean) {
         : "";
     return time.format(row.at) + "  " + names + padding + sign + "  " + result + text;
   };
+  return { render, actor };
 }

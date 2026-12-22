@@ -1,16 +1,19 @@
 import { NodeTerminal } from "@effect/platform-node";
-import { run, type Row } from "@kalfa/fabsh/terminal";
+import { read as readLine } from "@kalfa/fabsh";
+import { runWithCompletion, type Row, type Preferences } from "@kalfa/fabsh/terminal";
 import { Sender } from "@kalfa/identity";
 import type { Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Effect, Equal, Queue, Schema, Stream, Terminal } from "effect";
+import { Effect, Equal, Queue, Schema, type Scope, Stream, Terminal } from "effect";
 
 import { Reader, readersOf } from "./Access.ts";
 import type { fabsh } from "./Fabsh.ts";
+import { settings } from "./HostSettings.ts";
 import { mentionRows } from "./MentionRows.ts";
 import type { Read } from "./Read.ts";
 import { PostRow } from "./RoutingLedger.ts";
-import { keyOf } from "./Send.ts";
+import { keyOf, SendFailed } from "./Send.ts";
+import type { SendDoor } from "./Tree.ts";
 
 const { recheck } = Schema.decodeUnknownSync(ProcessLedger.Settings)(ProcessLedger.defaults);
 
@@ -23,12 +26,24 @@ type Description = Pick<Step, "senders" | "at" | "text"> &
     | { readonly kind?: "notice"; readonly result?: never }
     | { readonly kind?: "step"; readonly result: Step["result"] }
   );
-type Shell = Pick<ReturnType<typeof fabsh>, "prompt">;
+type Prompt = Effect.Success<ReturnType<ReturnType<typeof fabsh>["prompt"]>>;
+type Display = Effect.Success<Prompt["display"]>;
+// The runner supplies refresh. Existing bound prompts can still display and submit without it.
+type Bound = Omit<Prompt, "display"> & {
+  readonly display: Effect.Effect<
+    Omit<Display, "refresh"> & Partial<Pick<Display, "refresh">>,
+    SendFailed
+  >;
+};
+interface Shell {
+  readonly prompt: (path: string) => Effect.Effect<Bound, never, Scope.Scope | SendDoor>;
+}
 
 /** The authorized observer supplies attribution and meaning for each occurrence it can show. */
 export type Update = void | {
   readonly read: Read;
   readonly reply: Reply;
+  readonly actorNames?: readonly string[];
   readonly describe: (event: Event) => Description | undefined;
 };
 const human = (id: string) => ({ id, name: id, starter: id });
@@ -93,9 +108,10 @@ export const inTerminal = Effect.fnUntraced(function* (
   shell: Shell,
   path: string,
   updates: Stream.Stream<Update>,
+  preferences: Partial<typeof Preferences.Type> = {},
 ) {
   const prompt = yield* shell.prompt(path);
-  const { pin, read, answered, issuer } = yield* prompt.display;
+  const { pin, read, answered, issuer, refresh: project } = yield* prompt.display;
   const refresh = yield* Queue.unbounded<void>();
   // A contributor can see a later refusal without seeing a waiting row.
   // Keep checking the authorized view even if the last read failed.
@@ -114,17 +130,44 @@ export const inTerminal = Effect.fnUntraced(function* (
     const visible = yield* permitted;
     return [...visible, ...delayed.splice(0).flatMap((item) => occurrences(pin, item))];
   });
+  const actors = new Set<string>();
+  // A visible start gives us a name to recheck, never proof it is still bound.
+  const aliases = new Set<string>();
+  const observeStart = (source: string) => {
+    const { nodes, faults } = readLine(source, "prompt");
+    const node = nodes[0];
+    if (faults.length || !node) return;
+    const start = node._tag === "summon" ? node.start : node;
+    if ("alias" in start && start.alias) aliases.add(start.alias.text);
+  };
   const rows = wakes.pipe(
-    Stream.mapEffect((update) =>
-      refreshRows(update).pipe(
-        // A temporary outage leaves the local line available for a fresh Enter.
-        // Never show an event while the authority cannot check this reader.
-        Effect.catchTag("SendFailed", (cause) =>
-          cause.connection?.reason === "temporary" ? Effect.succeed([]) : Effect.fail(cause),
+    Stream.flatMap((update) =>
+      Stream.succeed({ invalidate: true } as const).pipe(
+        Stream.concat(
+          Stream.fromEffect(
+            refreshRows(update).pipe(
+              Effect.map((rows) => {
+                if (!project) return rows;
+                if (update && Equal.equals(update.read, pin) && update.actorNames) {
+                  actors.clear();
+                  for (const name of update.actorNames) actors.add(name);
+                }
+                for (const row of rows) {
+                  if (row._tag === "line") observeStart(row.text);
+                  if ("senders" in row) for (const sender of row.senders) actors.add(sender.name);
+                }
+                return [{ refresh: project([...actors, ...aliases]) }, ...rows];
+              }),
+              // A temporary outage leaves the local line available for a fresh Enter.
+              // Never show an event while the authority cannot check this reader.
+              Effect.catchTag("SendFailed", (cause) =>
+                cause.connection?.reason === "temporary" ? Effect.succeed([]) : Effect.fail(cause),
+              ),
+            ),
+          ).pipe(Stream.flattenIterable),
         ),
       ),
     ),
-    Stream.flattenIterable,
   );
   const senders = pin.readers.map((actor) =>
     Reader.match(actor, {
@@ -132,8 +175,9 @@ export const inTerminal = Effect.fnUntraced(function* (
       agent: ({ id, owner }) => ({ id, name: id, starter: owner }),
     }),
   );
-  yield* run(
+  yield* runWithCompletion(
     {
+      preferences,
       project: pin.project,
       room: pin.room,
       label: path.split("/").at(-1) || "/",
@@ -144,6 +188,7 @@ export const inTerminal = Effect.fnUntraced(function* (
         prompt.line(source, id).pipe(
           Effect.map((reply) => {
             const local = prompt.postId(id);
+            if (project && !local && reply._tag === "accepted") observeStart(source);
             return local ? { ...reply, occurrence: occurrence({ issuer, local }) } : reply;
           }),
           Effect.tap(() => Queue.offer(refresh, undefined)),
@@ -158,6 +203,11 @@ export const terminal = Effect.fnUntraced(function* (
   path: string,
   updates: Stream.Stream<Update>,
 ) {
+  const { preferences } = yield* settings.pipe(
+    Effect.mapError((connection) => new SendFailed({ reason: "unavailable", connection })),
+  );
   const service = yield* NodeTerminal.make(() => false);
-  yield* inTerminal(shell, path, updates).pipe(Effect.provideService(Terminal.Terminal, service));
+  yield* inTerminal(shell, path, updates, preferences).pipe(
+    Effect.provideService(Terminal.Terminal, service),
+  );
 }, Effect.scoped);
