@@ -53,6 +53,10 @@ export function admission(
     throw new Error("invalid take or refusal");
 }
 
+/** The take or refusal, unless the job was already over. The end settled the send by then. */
+export const inTime = (row: Entry | undefined, ending: number | undefined) =>
+  row && (!ending || row.position < ending) ? row : undefined;
+
 /** A saved result wins over the job's end. With neither, the send is not settled. */
 export function settle(
   {
@@ -77,7 +81,7 @@ export const outcomeOf = Effect.fnUntraced(function* (
   message: Schema.Json,
 ): Effect.fn.Return<SendResult | undefined, import("./Send.ts").SendFailed> {
   const key = keyOf(send);
-  const { read, taken, refused } = yield* ledger
+  const { read, take, refusal } = yield* ledger
     .transaction((tx) => {
       const row = Option.getOrThrow(tx.get("os/sends", key));
       const { saved } = evidence(tx, row);
@@ -88,14 +92,15 @@ export const outcomeOf = Effect.fnUntraced(function* (
       admission(row, saved, entry, take, refusal);
       return {
         read: ProcessLedger.deliveryResult(tx, job.name, job.id, entry, message),
-        taken: !!take,
-        refused: refusal?.id,
+        take,
+        refusal,
       };
     })
     .pipe(Effect.mapError((cause) => failure("unavailable", cause)));
-  if (refused) return { _tag: "refused", entry: refused };
   const result = Option.getOrUndefined(yield* read);
-  const settled = result && settle(result, taken);
+  const refused = inTime(refusal, result?.ending);
+  if (refused) return { _tag: "refused", entry: refused.id };
+  const settled = result && settle(result, !!inTime(take, result.ending));
   if (!settled) return;
   const { _tag } = settled;
   if (_tag === "answered") return settled;

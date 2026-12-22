@@ -9,7 +9,7 @@ import { frozen } from "./FollowLedger.ts";
 import { unavailable } from "./PostLedger.ts";
 import type { Read } from "./Read.ts";
 import { evidence, keyOf, permitted, readSaved, stamp, verify } from "./Send.ts";
-import { admission, sentence, settle } from "./SendResult.ts";
+import { admission, inTime, sentence, settle } from "./SendResult.ts";
 import { rows } from "./TreeLedger.ts";
 
 type Sent = {
@@ -128,12 +128,14 @@ export const sendRows = Effect.fnUntraced(function* ({ found }: Sends) {
     );
     // Without the whole journal nothing shows that a send was never taken.
     if (!delivery || (delivery.ending && delivery.ending <= accepted)) return yield* unavailable();
-    if (refusal) {
-      if (delivery.taken || delivery.answered || delivery.refused) return yield* unavailable();
-      output.push(sendRow(send, refusal, sentence(send, "refused"), accepted));
+    if (refusal && (delivery.taken || delivery.answered || delivery.refused))
+      return yield* unavailable();
+    const refused = inTime(refusal, delivery.ending);
+    if (refused) {
+      output.push(sendRow(send, refused, sentence(send, "refused"), accepted));
       continue;
     }
-    const result = settle(delivery, !!take);
+    const result = settle(delivery, !!inTime(take, delivery.ending));
     if (!result) continue;
     const saved = [...facts, ...journal].find((r) => r.position === result.position);
     if (!saved) return yield* unavailable();
