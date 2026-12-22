@@ -6,7 +6,7 @@ import * as ci from "@kalfa/fabrika/ci";
 import { CommitId } from "@kalfa/git/CommitId";
 import { Sender } from "@kalfa/identity";
 import { child, defaults, EntryId, EntryName, RemoteLedger, Revision } from "@kalfa/ledger";
-import { Pack, PackRefused } from "@kalfa/os";
+import { Pack, PackRefused, SendFailed, waitingOnPause } from "@kalfa/os";
 import type { ProjectHost } from "@kalfa/os/node";
 import { ProgramVersion } from "@kalfa/os/version";
 import { Process, Program, Tool } from "@kalfa/program";
@@ -20,6 +20,7 @@ import {
   Equal,
   Layer,
   Option,
+  Predicate,
   Result,
   Schedule,
   Schema,
@@ -69,7 +70,7 @@ const Sent = Schema.TaggedUnion({
   observe: { data: Schema.Struct({ commit: Schema.String }) },
 });
 
-/** Why an observe has no answer yet. */
+/** Why a check or an observe has no answer yet. Each is looked at again, since none of them is final. */
 type Wait = Data.TaggedEnum<{
   /** A check of this commit is at work and has not saved its choice. */
   Unsaved: {};
@@ -77,8 +78,27 @@ type Wait = Data.TaggedEnum<{
   Coming: { readonly recipients: ReadonlyArray<typeof Process.Id.Type> };
   /** The build host holds builds of this commit that CI's record lacks. */
   Unrecorded: { readonly builds: ReadonlyArray<Build.BuildId> };
+  /** The job that asked is paused, so its check starts no build. */
+  Paused: {};
+  /** An owner of the job that asked is closing. The job ends with it, so its check starts no build. */
+  Closing: {};
+  /** The check saved other jobs than CI runs now, so only a new check asks for today's. */
+  OtherJobs: { readonly next: string };
+  /** A saved record says something else than this request. */
+  Disagrees: { readonly record: "choice" | "request" | "result" | "host" };
+  /** The project did not take the answer. */
+  Refused: {};
+  /** A step failed. */
+  Failing: { readonly error: string };
 }>;
 const Wait = Data.taggedEnum<Wait>();
+
+/** An error by its tag and its reason's, with nothing of what it wraps. Another error's reason may be any text, so only a send's is shown. */
+const named = (error: { readonly _tag: string; readonly reason?: unknown }): string => {
+  const { _tag, reason } = error;
+  if (Schema.is(SendFailed)(error)) return _tag + ": " + error.reason;
+  return Predicate.hasProperty(reason, "_tag") ? _tag + ": " + String(reason._tag) : _tag;
+};
 
 /** One input this process is answering. */
 interface Waiting {
@@ -86,10 +106,8 @@ interface Waiting {
   readonly commit: string;
   /** Its choice is on the Ledger, where every reader can find it. */
   saved: boolean;
-  /** What its build's evidence last showed. */
-  seen: Judged | undefined;
   /** Why it last had no answer. */
-  why: Wait | undefined;
+  why: Wait | Judged | undefined;
 }
 
 export const installCI = Effect.fn("fabrikalfa.ci.install")(function* (
@@ -103,6 +121,7 @@ export const installCI = Effect.fn("fabrikalfa.ci.install")(function* (
   const loaded = yield* pack.resolve(selected);
   if (!Pack.matches(loaded, ci)) return yield* new PackRefused({ reason: "mismatch" });
   const { program, version, name } = loaded;
+  const { project, computer } = selected.read;
   const services = Effect.fnUntraced(function* ({ ledger, bind }: ProjectHost) {
     const scope = yield* Effect.scope;
     const builds = yield* Local.Builds;
@@ -173,9 +192,11 @@ export const installCI = Effect.fn("fabrikalfa.ci.install")(function* (
     const run = Effect.fnUntraced(function* (input: Input, self: Waiting) {
       const { operation } = self;
       const { commit, id, token } = input;
-      if (!Schema.is(CommitId)(commit)) return;
+      const stop = (why: string) =>
+        Effect.logWarning("CI request stops", { operation, commit, why });
+      if (!Schema.is(CommitId)(commit)) return yield* stop("not a full commit id");
       const stored = yield* storedMessage(id);
-      if (Stored.$is("Ended")(stored)) return;
+      if (Stored.$is("Ended")(stored)) return yield* stop("its process has ended");
       const sent = Stored.$is("Found")(stored)
         ? Option.getOrUndefined(Schema.decodeUnknownOption(Sent)(stored.message))
         : undefined;
@@ -197,19 +218,15 @@ export const installCI = Effect.fn("fabrikalfa.ci.install")(function* (
       let choice: typeof Selection.Type;
       if (saved) {
         choice = yield* Schema.decodeUnknownEffect(Selection, strict)(saved.body);
-        if (!Equal.equals(choice, { ...choice, ...origin })) return;
+        if (choice.token !== token.id) return yield* stop("another use has this input");
+        if (!Equal.equals(choice, { ...choice, ...origin }))
+          return Wait.Disagrees({ record: "choice" });
       } else {
         let request: Build.RequestId | null = entry;
         let jobs = values.jobs;
         if (operation === "observe") {
           const found = yield* find(commit);
-          if (!Option.isOption(found)) {
-            if (!Equal.equals(found, self.why)) {
-              self.why = found;
-              yield* Effect.logInfo("CI observe waits", { commit, why: found });
-            }
-            return false;
-          }
+          if (!Option.isOption(found)) return found;
           request = null;
           if (Option.isSome(found)) {
             const { build } = found.value;
@@ -221,7 +238,8 @@ export const installCI = Effect.fn("fabrikalfa.ci.install")(function* (
               ),
               Stream.runHead,
             );
-            if (Option.isNone(fact) || !Schema.is(Fact.Requested)(fact.value)) return;
+            if (Option.isNone(fact) || !Schema.is(Fact.Requested)(fact.value))
+              return Wait.Unrecorded({ builds: [build] });
             request = fact.value.request;
             jobs = found.value.jobs;
           }
@@ -231,7 +249,8 @@ export const installCI = Effect.fn("fabrikalfa.ci.install")(function* (
       }
       self.saved = true;
       const send = Effect.fnUntraced(function* (record: typeof ResultRecord.Type) {
-        if (!Equal.equals(record, { ...record, ...choice })) return;
+        if (!Equal.equals(record, { ...record, ...choice }))
+          return Wait.Disagrees({ record: "result" });
         const { outcome } = record;
         const message =
           token.tool === "ci.observe"
@@ -239,10 +258,10 @@ export const installCI = Effect.fn("fabrikalfa.ci.install")(function* (
             : ci.observed.success.isAnyOf(["canceled", "failed", "passed"])(outcome)
               ? { _tag: "@checked", data: Tool.succeed(token, outcome) }
               : undefined;
-        if (!message) return;
+        if (!message) return Wait.Disagrees({ record: "result" });
         const data = yield* Schema.decodeUnknownEffect(Schema.Json)(message);
         yield* ledger.append(results, entry, { type: "result", body: record });
-        return yield* original.answer(token.id, data);
+        return (yield* original.answer(token.id, data)) ? undefined : Wait.Refused();
       });
       const previous = yield* read(results);
       if (previous)
@@ -251,7 +270,7 @@ export const installCI = Effect.fn("fabrikalfa.ci.install")(function* (
       if (request === null) {
         if (operation === "observe")
           return yield* send({ ...choice, outcome: { _tag: "unchecked", commit } });
-        return;
+        return Wait.Disagrees({ record: "request" });
       }
       const build = Build.buildFor(request);
       const savedRequest = yield* ledger.transaction((tx) =>
@@ -271,11 +290,27 @@ export const installCI = Effect.fn("fabrikalfa.ci.install")(function* (
           (operation === "check" &&
             (request !== entry || fact.class !== normal || !Equal.equals(fact.jobs, rule.jobs)))
         )
-          return;
+          return Wait.Disagrees({ record: "request" });
       } else {
-        if (operation !== "check" || request !== entry || !Equal.equals(values.jobs, rule.jobs))
-          return;
-        if (Option.isSome(yield* builds.read(build))) return;
+        if (operation !== "check") return Wait.Unrecorded({ builds: [build] });
+        if (request !== entry) return Wait.Disagrees({ record: "request" });
+        if (!Equal.equals(values.jobs, rule.jobs))
+          return Wait.OtherJobs({ next: "send a new check" });
+        const held = yield* builds.read(build);
+        if (Option.isNone(held)) {
+          const paused = yield* ledger.transaction((tx) =>
+            waitingOnPause(tx, { id: recipient, name: stored.process }, { project, computer }),
+          );
+          if (paused === false) return Wait.Closing();
+          if (paused !== undefined) return Wait.Paused();
+        } else if (
+          !Equal.equals(held.value.request, {
+            build,
+            commit,
+            jobs: rule.jobs.map((job) => job.name),
+          })
+        )
+          return Wait.Disagrees({ record: "host" });
         const use = yield* Schema.decodeUnknownEffect(RequestBuild.token)({
           tool: RequestBuild.name,
           id: token.id,
@@ -291,7 +326,7 @@ export const installCI = Effect.fn("fabrikalfa.ci.install")(function* (
           Effect.provide(layer(() => Effect.void)),
           Effect.provideContext(context),
         );
-        if (Result.isFailure(reply) || reply.success !== build) return false;
+        if (Result.isFailure(reply)) return Wait.Failing({ error: named(reply.failure) });
       }
       for (;;) {
         const current = yield* service.get(Read.Read.build(build));
@@ -309,11 +344,11 @@ export const installCI = Effect.fn("fabrikalfa.ci.install")(function* (
         });
         if (Judged.$is("Settled")(judged))
           return yield* send({ ...record, outcome: judged.outcome });
-        if (!Equal.equals(judged, self.seen)) {
-          self.seen = judged;
+        if (!Equal.equals(judged, self.why)) {
+          self.why = judged;
           yield* Effect.logInfo("CI answer waits", { commit, build, state: judged });
         }
-        if (Slots.isEnding(current)) return false;
+        if (Slots.isEnding(current)) return judged;
         yield* service
           .watch(Read.Read.build(build))
           .pipe(Stream.filter(Slots.isEnding), Stream.runHead, Effect.timeoutOption(poll));
@@ -327,15 +362,18 @@ export const installCI = Effect.fn("fabrikalfa.ci.install")(function* (
           operation,
           commit: input.commit,
           saved: false,
-          seen: undefined,
           why: undefined,
         };
         waiting.set(key, self);
         yield* run(input, self).pipe(
-          Effect.catch((error) =>
-            Effect.logWarning("CI reply pending", error._tag).pipe(Effect.as(false)),
-          ),
-          Effect.repeat({ while: (done) => done === false, schedule: Schedule.spaced(poll) }),
+          Effect.catch((error) => Effect.succeed(Wait.Failing({ error: named(error) }))),
+          Effect.catchDefect(() => Effect.succeed(Wait.Failing({ error: "defect" }))),
+          Effect.tap((why) => {
+            if (why === undefined || Equal.equals(why, self.why)) return Effect.void;
+            self.why = why;
+            return Effect.logInfo("CI " + operation + " waits", { commit: input.commit, why });
+          }),
+          Effect.repeat({ while: (why) => why !== undefined, schedule: Schedule.spaced(poll) }),
           Effect.ensuring(
             Effect.sync(() => {
               waiting.delete(key);
