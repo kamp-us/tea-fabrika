@@ -377,7 +377,8 @@ including `help` and `deps`, as well as the scripts it inspects.
   Each row is one path: the slots and steps from the inspected program down to the step that needs the role, the
   role its caller sees, what that step requires and the step that serves it, or that the caller must supply it.
 
-Both programs check read access. For `--program`, they use the checker's declarations for the version the caller
+Both programs name only what the reader may read. The answer is an event in the room, so everyone who reads that room must
+be able to read each program and service it names. Otherwise it is `refused` with `denied`. For `--program`, they use the checker's declarations for the version the caller
 selected. Neither starts that program, reads live settings or checks whether a listener is ready.
 
 ### When a launch waits
