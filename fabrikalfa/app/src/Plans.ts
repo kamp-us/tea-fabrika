@@ -67,7 +67,8 @@ export class PlanSource extends Context.Service<
   ) => Result.Result<typeof Observation.Type, TicketFailure>
 >()("@kampus/fabrikalfa/PlanSource") {}
 
-export function differences(accepted: Brief, today: Brief, saved: Reads, current: Reads) {
+/** What changed in the words a person accepted: the title, the body and the criteria that count. */
+function wording(accepted: Brief, today: Brief) {
   const changes: Difference[] = [];
   for (const field of ["title", "titleVersion", "body", "bodyVersion"] as const)
     if (accepted[field] !== today[field]) changes.push({ _tag: "requirement", field });
@@ -86,6 +87,12 @@ export function differences(accepted: Brief, today: Brief, saved: Reads, current
       changes.push({ _tag: "criterion", id, field: "counts" });
   }
   for (const id of remaining.keys()) changes.push({ _tag: "criterion", id, field: "added" });
+  return changes;
+}
+export const sameBrief = (accepted: Brief, today: Brief) => wording(accepted, today).length === 0;
+
+export function differences(accepted: Brief, today: Brief, saved: Reads, current: Reads) {
+  const changes = wording(accepted, today);
   for (const field of Record.keys(fields))
     if (saved[field] !== current[field]) changes.push({ _tag: "read", field });
   const answers = new Map(current.answers.map(({ question, answer }) => [question, answer]));
