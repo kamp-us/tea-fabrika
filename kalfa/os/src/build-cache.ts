@@ -1,8 +1,8 @@
-import { createHash } from "node:crypto";
+import { Effect, FileSystem, Option, Path, Schema } from "effect";
+import type { Digest } from "effect/crypto";
 
-import { Effect, Option, Result, Schema } from "effect";
-
-import { type BuildError, failure } from "./BuildError.ts";
+import { checksum, input, services, synchronous } from "./build-proof.ts";
+import type { BuildError } from "./BuildError.ts";
 import { ProgramVersion } from "./version.ts";
 
 const Versions = Schema.Struct({
@@ -19,65 +19,95 @@ const Record = Schema.Struct({
 const decode = Schema.decodeUnknownOption(Schema.fromJsonString(Record), {
   onExcessProperty: "error",
 });
-const checksum = (value: unknown) =>
-  createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
+type Capture<A> = Effect.Effect<A, BuildError, Path.Path | Digest.Digest>;
+type Build<A> = Effect.Effect<A, BuildError, Path.Path | Digest.Digest | FileSystem.FileSystem>;
 interface Source {
-  readonly load: () => string | undefined;
-  readonly save: (text: string) => void;
-  readonly snapshot: (files?: readonly string[], required?: readonly string[]) => string;
-  readonly observed?: (files: readonly string[]) => void;
-  readonly derive: Effect.Effect<
-    {
-      entries: Readonly<Record<string, string>>;
-      versions: typeof Versions.Type;
-      files: readonly string[];
-    },
-    BuildError
-  >;
+  readonly load: Capture<string | undefined>;
+  readonly save: (text: string) => Build<void>;
+  readonly capture: (files?: readonly string[]) => Capture<string>;
+  readonly snapshot: (files?: readonly string[], required?: readonly string[]) => Build<string>;
+  readonly verify?: (files: readonly string[]) => Build<void>;
+  readonly derive: Build<{
+    entries: Readonly<Record<string, string>>;
+    versions: typeof Versions.Type;
+    files: readonly string[];
+  }>;
 }
 
-function current(source: Source) {
-  const record = Option.getOrUndefined(decode(source.load()));
-  if (!record) return;
-  const { checksum: saved, ...data } = record;
-  if (checksum(data) === saved && source.snapshot(data.files) === data.tree) return data;
-}
+const optional = (error: BuildError) =>
+  Effect.logDebug("Installed version cache unavailable", error);
 
-const invalid = (cause: unknown) => failure("input", cause);
+export const publish = Effect.fnUntraced(
+  function* (file: string, text: string) {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const directory = path.dirname(file);
+    yield* fs.makeDirectory(directory, { recursive: true });
+    // Use a private directory on the same volume. The default scoped release
+    // turns a cleanup failure into a defect, but this cache is optional.
+    const stage = yield* Effect.acquireRelease(
+      fs.makeTempDirectory({ directory, prefix: "installed-" }),
+      (dir) =>
+        fs
+          .remove(dir, { recursive: true, force: true })
+          .pipe(Effect.catchTag("PlatformError", (cause) => optional(input(cause)))),
+    );
+    const temporary = path.join(stage, path.basename(file));
+    yield* fs.writeFileString(temporary, text, { flag: "wx" });
+    yield* fs.rename(temporary, file);
+  },
+  Effect.scoped,
+  Effect.mapError(input),
+);
 
-// Capture the checkout when the implementation loads, even if the first call comes much later.
-// A missing inventory requires a wider snapshot until the compiler identifies its inputs.
+const current = Effect.fnUntraced(
+  function* (source: Source) {
+    const record = Option.getOrUndefined(decode(yield* source.load));
+    if (!record) return;
+    const { checksum: saved, ...data } = record;
+    if ((yield* checksum(data)) === saved && (yield* source.capture(data.files)) === data.tree)
+      return data;
+  },
+  Effect.catchTag("BuildError", (cause) => Effect.as(optional(cause), undefined)),
+);
+
+const observe = Effect.fnUntraced(function* (source: Source) {
+  const hit = yield* current(source);
+  const tree = hit?.tree ?? (yield* source.capture());
+  return { hit, tree };
+});
+
+const calculate = Effect.fnUntraced(function* (source: Source) {
+  const { entries, versions, files } = yield* source.derive;
+  if (
+    entries["InterpreterBuild.ts"] !== versions.interpreter ||
+    entries["RunnerBuild.ts"] !== versions.runner ||
+    entries["StartupBuild.ts"] !== versions.startup
+  )
+    return yield* input(new Error("Version assigned to the wrong installed program"));
+  return { versions, files };
+});
+
+// Node may load implementations long before the first call. Even an initial
+// failure must stay pinned. Only the checked result is shared by callers.
 export function reader(source: Source) {
-  const hit = Result.getOrUndefined(Result.try(() => current(source)));
-  const before = Result.try({ try: () => hit?.tree ?? source.snapshot(), catch: invalid });
+  const before = Effect.runSync(observe(source).pipe(Effect.provide(synchronous), Effect.result));
   const read = Effect.gen(function* () {
-    const initial = yield* Effect.fromResult(before);
-    const fresh = hit ? undefined : yield* source.derive;
-    if (
-      fresh &&
-      (fresh.entries["InterpreterBuild.ts"] !== fresh.versions.interpreter ||
-        fresh.entries["RunnerBuild.ts"] !== fresh.versions.runner ||
-        fresh.entries["StartupBuild.ts"] !== fresh.versions.startup)
-    )
-      return yield* invalid(new Error("Version assigned to the wrong installed program"));
-    const built = hit ?? fresh!;
-    const tree = yield* Effect.try({
-      try: () => {
-        const proof = source.snapshot(built.files);
-        if ((hit ? proof : source.snapshot(undefined, built.files)) !== initial)
-          throw new Error("The loaded host changed");
-        source.observed?.(built.files);
-        return proof;
-      },
-      catch: invalid,
-    });
+    const { hit, tree: initial } = yield* Effect.fromResult(before);
+    const { versions, files } = hit ?? (yield* calculate(source));
+    const tree = yield* source.snapshot(files);
+    if ((hit ? tree : yield* source.snapshot(undefined, files)) !== initial)
+      return yield* input(new Error("The loaded host changed"));
+    if (source.verify) yield* source.verify(files);
     if (!hit) {
-      const data = { versions: built.versions, files: built.files, tree };
-      // A read-only checkout still has the checked result in memory.
-      Result.try(() => source.save(JSON.stringify({ ...data, checksum: checksum(data) })));
+      const data = { versions, files, tree };
+      yield* checksum(data).pipe(
+        Effect.flatMap((checksum) => source.save(JSON.stringify({ ...data, checksum }))),
+        Effect.catchTag("BuildError", optional),
+      );
     }
-    return Object.freeze(built.versions);
+    return { versions: Object.freeze(versions), files };
   });
-  return Effect.runSync(Effect.cached(read));
+  return Effect.runSync(Effect.cached(read.pipe(Effect.provide(services))));
 }

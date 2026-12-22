@@ -127,6 +127,7 @@ it("P6 scenario: installed mini and receivers reopen after a lost completion and
       stdio: "inherit",
     });
     expect((await once(builder, "close"))[0]).toBe(0);
+    expect((await lstat(join(install, "kalfa"))).mode & 0o777).toBe(0o755);
     await writeFile(mapper, preload);
     listener.listen(0, "127.0.0.1");
     await once(listener, "listening");

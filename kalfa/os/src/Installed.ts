@@ -1,37 +1,29 @@
-import { randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { Effect, Path } from "effect";
 
-import { Effect } from "effect";
-
-import { reader } from "./build-cache.ts";
+import { publish, reader } from "./build-cache.ts";
 import { unchanged } from "./build-external.ts";
-import { snapshot } from "./build-snapshot.ts";
+import { input } from "./build-proof.ts";
+import { capture, snapshot } from "./build-snapshot.ts";
+import { immediate } from "./build-sync.ts";
 import { failure } from "./BuildError.ts";
 
-const directory = join(import.meta.dirname, "../.turbo");
-const file = join(directory, "installed.json");
-
-export const inventory: string[] = [];
-export const installed = reader({
-  observed: (files) => {
-    if (!unchanged(files)) throw new Error("Source changed during the host process");
-    inventory.push(...files);
-  },
-  load: () => readFileSync(file, "utf8"),
-  save: (text) => {
-    mkdirSync(directory, { recursive: true });
-    const temporary = file + "." + randomUUID();
-    try {
-      writeFileSync(temporary, text, { flag: "wx" });
-      renameSync(temporary, file);
-    } finally {
-      rmSync(temporary, { force: true });
-    }
-  },
+const cache = Path.Path.useSync((path) =>
+  path.join(import.meta.dirname, "../.turbo/installed.json"),
+);
+const checked = reader({
+  load: Effect.flatMap(cache, immediate.readFileString),
+  save: (text) => Effect.flatMap(cache, (file) => publish(file, text)),
+  capture,
   snapshot,
+  verify: Effect.fnUntraced(function* (files) {
+    if (!(yield* unchanged(files)))
+      return yield* input(new Error("Source changed during the host process"));
+  }),
   derive: Effect.tryPromise({
     try: () => import("./build-installed.ts"),
     catch: (cause) => failure("build", cause),
   }).pipe(Effect.flatMap(({ derive }) => derive)),
 });
+
+export const installed = Effect.map(checked, ({ versions }) => versions);
+export const inventory = Effect.map(checked, ({ files }) => files);

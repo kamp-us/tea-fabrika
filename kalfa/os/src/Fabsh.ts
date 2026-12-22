@@ -1,13 +1,13 @@
-import { LineHost, openPrompt, type Range, type Reply, Step } from "@kalfa/fabsh";
+import { isName, LineHost, openPrompt, type Range, type Reply, Step } from "@kalfa/fabsh";
 import {
   PauseRequest,
   type ControlOutcome,
   type ControlFailed,
   type TreeRefused,
 } from "@kalfa/kernel";
-import { Process, type Program } from "@kalfa/program";
+import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Effect, Equal, Match, Schema } from "effect";
+import { Effect, Equal, Match, Result, Schema } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { SecureRandom } from "effect/crypto";
 
@@ -15,7 +15,7 @@ import type { Inspection, mount, PackRefused } from "./Pack.ts";
 import type { PostClient } from "./Posts.ts";
 import { Read } from "./Read.ts";
 import type { Rooms } from "./RoomFlow.ts";
-import { Evidence, selection } from "./Selection.ts";
+import { descriptions, Evidence, selection } from "./Selection.ts";
 import { SendFailed } from "./Send.ts";
 import type { SendDoor, Tree } from "./Tree.ts";
 import { strict } from "./TreeLedger.ts";
@@ -47,6 +47,7 @@ export interface Fabsh {
   readonly direct?: ReadonlyMap<string, Contract & { readonly room: string }>;
   readonly packs?: ReadonlyMap<string, ReturnType<typeof mount>>;
   readonly script?: (inspection: Inspection) => Effect.Effect<Program.Declaration, PackRefused>;
+  readonly actorNames?: (room: string) => readonly string[];
   readonly local?: (room: string, name: string) => Binding | undefined;
   readonly top?: (name: string) => Binding | undefined;
   readonly route?: (room: string, kind: "root" | "flow" | "room") => Effect.Effect<To | undefined>;
@@ -185,6 +186,20 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
       );
     let pinned = pin ? yield* pin : undefined;
     const replies = new Set<Program.DeliveryId>();
+    const actorAt = Effect.fnUntraced(function* (read: Read, name: string) {
+      if (admission.rooms) {
+        const saved = yield* admission.rooms.local(read.room, name);
+        if (saved) return saved;
+      }
+      const local = options.local?.(read.room, name);
+      if (local && local.to.room !== read.room) return;
+      const binding = local ?? options.top?.(name);
+      if (admission.rooms && binding && !(yield* admission.rooms.publicActor(binding.to))) return;
+      return binding;
+    });
+
+    const imports = new Map<string, { id: Program.DeliveryId; room: string | undefined }>();
+    const attempted = new Set<Program.DeliveryId>();
     const display = Effect.gen(function* () {
       if (!posts || !pinned) return yield* new SendFailed({ reason: "unavailable" });
       if (pinned._tag === "Failure") return yield* pinned.failure;
@@ -193,6 +208,36 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
       return {
         pin,
         read,
+        refresh: (observed: readonly string[]) =>
+          Effect.gen(function* () {
+            const actors = new Map<string, Program.Description>();
+            const taken = new Set<string>();
+            if (Result.isFailure(opened) || !Equal.equals(opened.success.read, pin))
+              return { actors, taken, programs: new Map(), imports: new Map() };
+            yield* tree.resume(pin);
+            const choices = personal
+              ? yield* personal.sources
+              : new Map<string, string | undefined>();
+            for (const [name, choice] of imports) choices.set(name, choice.room);
+            const programs = yield* descriptions(options, tree, path, choices);
+            for (const name of new Set([...observed, ...(options.actorNames?.(pin.room) ?? [])])) {
+              if (!isName(name)) continue;
+              const binding = yield* actorAt(pin, name);
+              if (!binding || binding.registration.split("/").at(-1) !== binding.declaration.name)
+                continue;
+              taken.add(name);
+              const description = Program.inspect(binding.declaration);
+              if (Result.isSuccess(description)) actors.set(name, description.success);
+            }
+            yield* tree.resume(pin);
+            return { ...programs, actors, taken };
+          }).pipe(
+            Effect.provideContext(proof),
+            Effect.catchTags({
+              SendFailed: () => Effect.succeed(undefined),
+              TreeRefused: () => Effect.succeed(undefined),
+            }),
+          ),
         issuer: posts.issuer,
         answered: (issuer: string, id: Program.DeliveryId) =>
           issuer === posts.issuer && replies.has(id),
@@ -289,18 +334,7 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
           for (const name of node.names) yield* select(name.text, name.range);
           return { _tag: "local" } as const;
         }
-        const lookup = Effect.fnUntraced(function* (name: string) {
-          if (admission.rooms) {
-            const saved = yield* admission.rooms.local(read.room, name);
-            if (saved) return saved;
-          }
-          const local = options.local?.(read.room, name);
-          if (local && local.to.room !== read.room) return;
-          const binding = local ?? options.top?.(name);
-          if (admission.rooms && binding && !(yield* admission.rooms.publicActor(binding.to)))
-            return;
-          return binding;
-        });
+        const lookup = (name: string) => actorAt(read, name);
         if (node._tag === "control" && (node.action === "pause" || node.action === "resume")) {
           if (!admission.control) return refuse("unsupported", node.range);
           const binding = yield* lookup(node.actor.text);
@@ -421,6 +455,23 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
                 ? refuse("invalid", node?.range ?? { start: 0, end: line.source.length })
                 : trouble(cause, node?.range ?? { start: 0, end: line.source.length }),
           ),
+        ),
+        Effect.tap((answer) =>
+          Effect.sync(() => {
+            if (!node || !("names" in node)) return;
+            const retry = attempted.has(line.id);
+            attempted.add(line.id);
+            for (const { text } of node.names) {
+              if (retry && imports.get(text)?.id !== line.id) continue;
+              imports.set(text, {
+                id: line.id,
+                room: Match.value(answer).pipe(
+                  Match.tag("local", () => node.room.text),
+                  Match.orElse(() => undefined),
+                ),
+              });
+            }
+          }),
         ),
         Effect.tap((answer) =>
           Match.value(answer).pipe(
