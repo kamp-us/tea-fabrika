@@ -123,6 +123,8 @@ interface Options {
   readonly refuses?: () => TreeRefused["reason"] | undefined;
   /** Run the host as the project's owner, so the guest who uses it can lose access while it runs. */
   readonly owned?: boolean;
+  /** Keep everything on a project host's ledger, where the project's own runner writes too. */
+  readonly hosted?: boolean;
   /** Open an owned host's processes under pause's installed guard, as a real host does. */
   readonly guarded?: boolean;
   /** More programs to install, and the services they need. */
@@ -246,14 +248,14 @@ export const world = Effect.fnUntraced(function* (
     ),
   ];
   const extra = options.extra?.programs ?? [];
-  const programs = [...plan.programs, servingProgram, idleProgram, ...extra];
+  let programs = [...plan.programs, servingProgram, idleProgram, ...extra];
   const versions = new Map<Program.Any, string>([
     ...plan.versions,
     [servingProgram, version(7)],
     [idleProgram, version(8)],
     ...extra.map((program, i) => [program, version(9 + i)] as const),
   ]);
-  const f = yield* lab(draw, programs);
+  const f = yield* lab(draw, programs, undefined, options.hosted);
   for (const change of pack.changes) yield* f.change(change);
   const { ledger, computer, project } = f;
   // The project's owner, a second sender beside the guest who starts the job.
@@ -440,6 +442,19 @@ export const world = Effect.fnUntraced(function* (
     registry = yield* open(programs, versions).pipe(Scope.provide(scope));
   });
   const restart = Effect.andThen(down, up);
+  /** Take the host down, and open it with this program at a later version in place of the one with its name. */
+  const reinstall = (program: Program.Any, at: typeof plan.version) =>
+    Effect.andThen(
+      Effect.andThen(
+        down,
+        Effect.sync(() => {
+          const { name } = Program.binding(program);
+          programs = [...programs.filter((one) => Program.binding(one).name !== name), program];
+          versions.set(program, at);
+        }),
+      ),
+      up,
+    );
   let count = 0;
   /** Start a project process under a name: serving `changes`, not serving it, or an extra program. */
   const start = Effect.fnUntraced(function* (
@@ -685,6 +700,7 @@ export const world = Effect.fnUntraced(function* (
     quiet,
     hold,
     restart,
+    reinstall,
     down,
     up,
     steps,

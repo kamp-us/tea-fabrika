@@ -97,6 +97,7 @@ const bed = Effect.fnUntraced(function* (
     wait,
     recheck,
     owned: true,
+    hosted: true,
     natives: [
       native("build", {
         declaration: build,
@@ -107,7 +108,7 @@ const bed = Effect.fnUntraced(function* (
     ],
     scripts: { root, files, actors: { config: 0 } },
     extra: {
-      programs: configs,
+      programs: configs.slice(0, 1),
       declared: configs.map(
         (program) => [registration, Program.binding(program).declaration!] as const,
       ),
@@ -120,8 +121,14 @@ const bed = Effect.fnUntraced(function* (
   const grant = (type: "Write" | "Delete") =>
     Effect.orDie(Effect.asVoid(f.grant(f.room, "user", f.them, type)));
   yield* grant("Write");
-  /** Start `@config` at a version, in its room. */
-  const config = (at: typeof A = A) => f.start("config", configs[at === A ? 0 : 1], f.room);
+  let installed = A;
+  /** Start `@config` at a version, in its room. A computer has one version of a program, so another one opens it anew. */
+  const config = Effect.fnUntraced(function* (at: typeof A = A) {
+    const program = configs[at === A ? 0 : 1]!;
+    if (installed !== at) yield* f.reinstall(program, at);
+    installed = at;
+    return yield* f.start("config", program, f.room);
+  });
   const service = yield* config();
   const borrowed = [{ _tag: "process", role: "config", to: service }] as const;
   const project = { _tag: "project", project: f.project, place: f.computer } as const;

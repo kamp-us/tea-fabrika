@@ -221,8 +221,10 @@ it.prop(
 // The uses decide what a running script waits for. Plants: mark a role that an edge names; leave out what a called script asks.
 it("D9 scenario: a role is needed only until its defaults are read when nothing else uses it, through each script that hands it on", () => {
   const nested = (name: string, script: ScriptFile): readonly [string, Selection] => {
-    const { declaration, uses, paths } = success(inspectScript({ ...script, name }));
-    return [name, { ...select(declaration, "v-" + name), uses, paths }];
+    const { declaration, uses, paths } = success(
+      inspectScript({ ...script, name, handle: { path: folder + "/" + name, revision: "r1" } }),
+    );
+    return [name, { ...select(declaration, "r1"), uses, paths }];
   };
   const once = (script: ScriptFile) =>
     success(inspectScript(script)).uses.map((use) => [
@@ -270,9 +272,9 @@ it("D9 scenario: a role is needed only until its defaults are read when nothing 
 
 // D11, the binding of a called script's role. Plant: skip the check at a `with`.
 it("D11 scenario: a called script's default asks whom its caller chose, and a choice that cannot answer is refused at the `with`", () => {
-  const inspected = success(inspectScript({ ...file(task), name: "inner" }));
+  const inspected = success(inspectScript(file(task, undefined, undefined, "inner")));
   const inner = {
-    ...select(inspected.declaration, "v-inner"),
+    ...select(inspected.declaration, "r1"),
     uses: inspected.uses,
     paths: inspected.paths,
   };
