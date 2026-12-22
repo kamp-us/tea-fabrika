@@ -52,7 +52,8 @@ it("W1: on the real repo, split over `turbo run test --dry=json` covers every sc
 
 it("W2: check.yaml plans @kalfa/os's integration tests, in one test job, for a pull request alone, and only the fast-times label plans tasks the change does not reach", () => {
   // Plant: drop $INTEGRATION from either command; or give it to every event; or to `merge_group`; or drop `--affected`
-  // from the unlabeled command; or give it to the labeled one.
+  // from the unlabeled command; or give it to the labeled one; or add a third planning command, such as an `elif` that
+  // gives `merge_group` the task by name.
   const workflow = readFileSync(join(repo, ".github", "workflows", "check.yaml"), "utf8");
   const [, labeled = "", other = ""] =
     /"\$FORCED" = true \]; then\s+pnpm exec turbo run (.+) --dry=json[^]*?\selse\s+pnpm exec turbo run (.+) --dry=json/.exec(
@@ -64,6 +65,9 @@ it("W2: check.yaml plans @kalfa/os's integration tests, in one test job, for a p
   const plain = dry(["test"])
     .tasks.filter((each) => each.command !== NONE)
     .map((each) => each.taskId);
+
+  // These two are the only commands that plan, so the checks below miss none.
+  expect(workflow.match(/turbo run .*--dry=json/g), "the planning commands").toHaveLength(2);
 
   // The `fast-times` label lists every task; every other run, only those the change reaches.
   expect(labeled.split(" "), "the labeled command").not.toContain("--affected");
