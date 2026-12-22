@@ -7,11 +7,11 @@ import { Result, Schema } from "effect";
 import { Outside } from "./Job.ts";
 import { rows, strict } from "./TreeLedger.ts";
 
-export type Reads = Pick<Transaction, "read" | "head" | "get">;
+type Reads = Pick<Transaction, "read" | "head" | "get">;
 export const turns = "os/turns";
 export const budgets = "os/budgets";
 /** Every budget is in this currency. A cost in another one cannot be compared with it. */
-export const currency = "USD";
+const currency = "USD";
 
 const Uuid = Schema.String.check(Schema.isUUID(4));
 const TurnId = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_.:-]{1,255}$/u));

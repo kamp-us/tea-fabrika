@@ -12,7 +12,7 @@ import { handshake, type hold, peer } from "@kalfa/agents/test/peer";
 import * as ci from "@kalfa/fabrika/ci";
 import { AgentId, AgentName, Membership, Sender } from "@kalfa/identity";
 import * as Identity from "@kalfa/identity/ledger";
-import { EntryId, Ledger, RemoteLedger, StorageFailed } from "@kalfa/ledger";
+import { Ledger, RemoteLedger, StorageFailed } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
 import { type ControlAuthority, PaidTurns, Tree, type TurnHosts } from "@kalfa/os";
 import { assemble } from "@kalfa/os/build";
