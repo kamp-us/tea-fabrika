@@ -21,6 +21,11 @@ The Cloudflare Worker and its Durable Objects that run this repo's own work. It 
 since its saved history hangs off that name, until a planned move.
 _Avoid_: the app, the bot; fabrikalfa (it names the **GitHub bot**, and the Worker keeps it for now)
 
+**Queue process**:
+The program that copies each finished build of a local project to its local code host as checks, and merges that host's
+queue. It is apart from the project, so it goes on while the project is down, and it runs nothing of a change.
+_Avoid_: daemon, worker, merger (the name of a step in `land`)
+
 **Reservation**:
 The work one flow has to itself until it ends for good. Two flows can work on the same ticket when one reserves
 landing it and the other reserves translating it.

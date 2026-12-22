@@ -165,7 +165,7 @@ export const Script = {
     ),
   childName,
 };
-export { BranchSettings } from "./BranchSettings.ts";
+export { BranchSettings, ciPaths } from "./BranchSettings.ts";
 export { BranchHosts, CleanupHosts } from "./BranchHosts.ts";
 export { BranchWrites, BranchRefused } from "./BranchWrites.ts";
 export { ChangeHosts } from "./ChangeHosts.ts";
