@@ -99,9 +99,17 @@ const bootstrap = Effect.fnUntraced(function* (importing: boolean) {
 }, Effect.scoped);
 const serve = Effect.fnUntraced(function* (importing: boolean) {
   const { sender, computer, first, second, options } = yield* bootstrap(importing);
+  const { messageBytes } = yield* settings;
   let store: Ledger["Service"] | undefined;
   const { gateway } = yield* openWith(
-    { computer, file, authorityHome: join(folder, "authorities"), senders: [sender], programs: [] },
+    {
+      computer,
+      file,
+      messageBytes,
+      authorityHome: join(folder, "authorities"),
+      senders: [sender],
+      programs: [],
+    },
     (host) => {
       store = host.ledger;
       return Effect.succeed(Context.empty());

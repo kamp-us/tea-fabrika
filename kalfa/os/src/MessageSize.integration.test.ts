@@ -43,12 +43,14 @@ it.live.prop(
       );
       // JSON adds two quotes, so this limit is one byte short of the message.
       const lower = { ...options, messageBytes: size + 1 };
-      const count = Effect.scoped(Effect.map(Effect.flatMap(disk(file), history), (r) => r.length));
-      const opened = Effect.scoped(Effect.asVoid(open(lower)));
-      yield* opened;
-      const quiet = yield* count;
-      yield* opened;
-      const each = (yield* count) - quiet;
+      // An open writes rows of its own, so this reads only what a send can write.
+      const sent = Effect.scoped(
+        Effect.map(Effect.flatMap(disk(file), history), (rows) =>
+          rows.filter(({ stream }) => /^(?:inbox\/|os\/(?!code$))/u.test(stream)),
+        ),
+      );
+      const before = yield* sent;
+      expect(before).toHaveLength(2);
       yield* Effect.scoped(
         Effect.gen(function* () {
           const p = yield* open(lower);
@@ -60,7 +62,7 @@ it.live.prop(
           expect(answer).toBe("too-large");
         }),
       );
-      expect(yield* count, "only the open left rows").toBe(quiet + 2 * each);
+      expect(yield* sent).toEqual(before);
       yield* Effect.scoped(
         Effect.flatMap(open(lower), (p) => p.send(to, delivery("after"), large.slice(1))),
       );

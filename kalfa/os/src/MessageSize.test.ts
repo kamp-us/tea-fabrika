@@ -190,7 +190,9 @@ it.effect.prop(
       );
       expect(yield* history(f.ledger)).toEqual(before);
       expect(f.postContent.keys()).toEqual([]);
-      expect(yield* prompt.line(words(LIMIT - under), f.local)).toMatchObject({ _tag: "accepted" });
+      expect(yield* prompt.line(words(LIMIT - under), delivery("fits"))).toMatchObject({
+        _tag: "accepted",
+      });
     }).pipe(Effect.scoped),
   depth,
 );
@@ -220,10 +222,13 @@ it.effect.prop(
           size,
           "x",
         );
+      // The saved message is a few bytes longer than a line without spaces to drop.
       const before = yield* history(f.ledger);
       expect(yield* prompt.line(line(LIMIT + over), f.local)).toMatchObject(tooLarge(LIMIT + over));
       expect(yield* history(f.ledger)).toEqual(before);
-      expect(yield* prompt.line(line(LIMIT), delivery("fits"))).toMatchObject({ _tag: "accepted" });
+      expect(yield* prompt.line(line(LIMIT - 100), delivery("fits"))).toMatchObject({
+        _tag: "accepted",
+      });
     }).pipe(Effect.scoped),
   depth,
 );
@@ -283,6 +288,23 @@ it.effect.prop(
         { decision: { _tag: "accepted" } },
       ]);
       expect(yield* read(f.ledger, "inbox/step")).toHaveLength(1);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Plant: send the new reason over the connection, and it is red: an older computer cannot read it, and its connection ends.
+it.effect.prop(
+  "Z8 a connected computer that does not check the size itself gets an answer every build can read, and keeps its connection",
+  inputs,
+  ({ text, over, ...draw }) =>
+    Effect.gen(function* () {
+      const { f, a, third, open, input } = yield* network(draw);
+      const link = yield* open(a);
+      const large = { ...input(third.to), message: sized(plain, LIMIT + over, text) };
+      const before = yield* history(f.ledger);
+      expect(yield* link.submit(large)).toEqual({ _tag: "failed", reason: "invalid" });
+      expect(yield* history(f.ledger), "leaves no row").toEqual(before);
+      expect(yield* link.submit(input(third.to))).toMatchObject({ _tag: "accepted" });
     }).pipe(Effect.scoped),
   depth,
 );

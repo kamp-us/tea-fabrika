@@ -6,6 +6,7 @@ import { Context, Effect, Equal, Option, Redacted, Result, Schema } from "effect
 
 import { Computer } from "./Computer.ts";
 import { type Binding } from "./Gateway.ts";
+import { settings } from "./HostSettings.ts";
 import { pin, saved, Setup } from "./MiniMember.ts";
 import { openWith, type Runner } from "./node.ts";
 import { type Prepared } from "./Preparation.ts";
@@ -95,9 +96,10 @@ const mount = (binding: Binding) => ({
 });
 export const receiver = Effect.fnUntraced(function* (file: string, p: Prepared, binding: Binding) {
   let ledger: Ledger["Service"] | undefined;
+  const { messageBytes } = yield* settings;
   const computer = Computer.cases.personal.make({ project: p.project, place, owner: p.human });
   const runner = yield* openWith(
-    { computer, file, senders: [binding.sender], programs: [remember] },
+    { computer, file, messageBytes, senders: [binding.sender], programs: [remember] },
     (host) => {
       ledger = host.ledger;
       return Effect.succeed(Context.empty());

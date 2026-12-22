@@ -11,6 +11,7 @@ import { Effect, Equal, Match, Result, Schema } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { SecureRandom } from "effect/crypto";
 
+import { oversize } from "./MessageSize.ts";
 import type { Inspection, mount, PackRefused } from "./Pack.ts";
 import type { PostClient } from "./Posts.ts";
 import { Read } from "./Read.ts";
@@ -84,14 +85,18 @@ export const Request = Schema.Struct({
   shared: Schema.optionalKey(Schema.Literal(true)),
 });
 export type Request = typeof Request.Type;
-const refuse = (code: string, range: Range): Reply => ({
-  _tag: "refused",
-  fault: { code, range, related: [], explanation: "The computer cannot accept this line." },
-});
+const refuse = (
+  code: string,
+  range: Range,
+  explanation = "The computer cannot accept this line.",
+): Reply => ({ _tag: "refused", fault: { code, range, related: [], explanation } });
 const trouble = (
   cause: ControlFailed | TreeRefused | SendFailed | PackRefused,
   range: Range,
-): Reply => (cause.reason === "unavailable" ? { _tag: "pending" } : refuse(cause.reason, range));
+): Reply =>
+  cause.reason === "unavailable"
+    ? { _tag: "pending" }
+    : refuse(cause.reason, range, "explanation" in cause ? cause.explanation : undefined);
 const encode = Effect.fnUntraced(function* (
   schema: Schema.Codec<unknown, unknown>,
   value: unknown,
@@ -156,6 +161,7 @@ const Control = Schema.TaggedStruct("control", {
   range: Work.fields.range,
 });
 interface Admission {
+  readonly limit: number | undefined;
   readonly personal?:
     | ReturnType<typeof import("./PersonalScript.ts").personalScripts>["select"]
     | undefined;
@@ -316,7 +322,7 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
                     related: [],
                   },
                 }
-              : refuse(cause.reason, { start: 0, end: 0 }),
+              : refuse(cause.reason, { start: 0, end: 0 }, cause.explanation),
           ),
         ),
       );
@@ -326,6 +332,9 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
     const prepare: LineHost["Service"]["prepare"] = (line, node) =>
       Effect.gen(function* () {
         if (node?._tag === "post") return refuse("invalid", node.range);
+        const large = oversize(line.source, admission.limit);
+        if (large !== undefined)
+          return refuse("too-large", node?.range ?? { start: 0, end: 0 }, large);
         if (
           personal &&
           node &&
@@ -457,6 +466,8 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
           if (!shared && options.route)
             to = yield* options.route(read.room, node._tag === "summon" ? "root" : "flow");
         }
+        const heavy = oversize(message, admission.limit);
+        if (heavy !== undefined) return refuse("too-large", node.range, heavy);
         const work = yield* Schema.decodeUnknownEffect(
           Work,
           strict,

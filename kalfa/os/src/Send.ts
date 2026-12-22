@@ -33,6 +33,7 @@ import { controls } from "./Control.ts";
 import { fabsh, type Fabsh, type Request, type Work } from "./Fabsh.ts";
 import { followOn } from "./Follow.ts";
 import { Boundary } from "./FollowLedger.ts";
+import { oversize } from "./MessageSize.ts";
 import { waiting as held, pauses } from "./Pause.ts";
 import type { PostClient } from "./Posts.ts";
 import { access, proof, reader } from "./Read.ts";
@@ -108,16 +109,32 @@ export const stamp = Schema.decodeUnknownOption(
 );
 export const keyOf = ({ issuer, local }: Send) =>
   child(EntryName.make(issuer), EntryId.make(local));
-type Computer = { readonly project: ProjectId; readonly place: typeof Process.Place.Type };
+type Computer = {
+  readonly project: ProjectId;
+  readonly place: typeof Process.Place.Type;
+  /** The most bytes one message may hold as saved. */
+  readonly messageBytes?: number;
+};
 type Chain = ReadonlyArrays.NonEmptyReadonlyArray<Sender>;
 
 export class SendFailed extends Schema.TaggedError<SendFailed>()("SendFailed", {
-  reason: Schema.Literals(["unauthenticated", "invalid", "conflict", "unavailable", "denied"]),
+  reason: Schema.Literals([
+    "unauthenticated",
+    "invalid",
+    "conflict",
+    "unavailable",
+    "denied",
+    "too-large",
+  ]),
+  /** What the sender reads, when the reason alone does not say it. */
+  explanation: Schema.optional(Schema.String),
   connection: Schema.optional(ConnectionFailed),
   cause: Schema.optional(Hidden.Cause),
 }) {}
 export const failure = (reason: SendFailed["reason"], cause?: unknown) =>
   new SendFailed({ reason, cause: Redacted.make(cause) });
+export const tooLarge = (explanation: string) =>
+  new SendFailed({ reason: "too-large", explanation });
 const unavailable = (cause: unknown) => failure("unavailable", cause);
 const invalid = (cause: unknown) => failure("invalid", cause);
 export const authenticate = (
@@ -243,7 +260,8 @@ export const standingOf = (
   return life.fate._tag === "live" && life.fate.id === id ? "live" : "held";
 };
 
-type Mode = "normal" | "answer" | "route" | "private";
+// A `step`, `route` or `private` send is work its sender already saved, so a refusal is saved too: a failure would offer it again.
+type Mode = "normal" | "answer" | "step" | "route" | "private";
 
 function decide(
   tx: Transaction,
@@ -256,6 +274,7 @@ function decide(
   owned: boolean,
   rooms: Rooms | undefined,
   mode: Mode,
+  limit: number | undefined,
   check?: (tx: Transaction, program: string, version?: string) => boolean,
   source?: string,
 ) {
@@ -287,6 +306,11 @@ function decide(
   const refuse = (reason: typeof Decision.cases.refused.Type.reason) =>
     save({ _tag: "refused", reason });
   if (mode === "private") return refuse("denied");
+  const large = oversize(message, limit);
+  if (large !== undefined)
+    return mode === "normal" || mode === "answer"
+      ? Result.fail(tooLarge(large))
+      : refuse("invalid");
   const recipient = current(tx, claim.to);
   if (!recipient) {
     // A held process may come back for this one answer. A saved refusal would stand for good.
@@ -552,6 +576,7 @@ export function commands(
               owned,
               rooms,
               mode,
+              computer.messageBytes,
               guard,
               checked?.source,
             );
@@ -676,7 +701,7 @@ export function commands(
         replay,
         undefined,
         false,
-        "normal",
+        "step",
         origin,
       ),
     );
@@ -768,6 +793,7 @@ export function commands(
         false,
         undefined,
         true,
+        "step",
       ).pipe(Effect.orDie);
       if (reply._tag === "pending") return yield* Effect.die(failure("unavailable"));
     }),
@@ -775,6 +801,7 @@ export function commands(
   const inspect = inspection(ledger, computer, senders, executable);
   const shell = (options: Fabsh) =>
     fabsh(options, reader(ledger, project, home, senders), {
+      limit: computer.messageBytes,
       rooms,
       inspect,
       control: rooms
