@@ -25,8 +25,8 @@ notes and what to look hardest at.
 3. Check, sweeping every case, not sampling:
    - **The plan and its sources.** The change does what the plan and the notes' decided parts say, with nothing added.
      Compare the diff and each changed public call with the governing decision and the original caller yourself: a plan
-     can carry a departure. Check each open choice the plan or the builder settled against a real caller or source.
-     Search `.kalfa/decisions/` and the wayfinder tickets (**Search answers** in
+     can carry a departure. Judge each open choice the plan or the builder settled, with your own percentage. Search
+     `.kalfa/decisions/` and the wayfinder tickets (**Search answers** in
      [Wayfinding operations](../../../.kalfa/issue-tracker.md#wayfinding-operations)) for the words the diff touches and
      say whether it walks any back. A change that makes a decision file out of date edits or deletes that file in the
      same pull request.
@@ -62,8 +62,8 @@ each departure and its disposition, supported or what to restore, or write `Depa
 decision or `AGENTS.md` rule, an unsupported departure, lost data, a broken law, or an edited plan comment. Each blocker
 gives `file:line`, its source, the missed case and what a fix must do. Every other finding comes with proof: run it, or
 show the two lines that disagree. With no proof, write nothing, and give no style nits. Group findings by class, most
-serious first, each class with every case. When the brief says the owner decides, end with "For the owner": each
-decision only the owner can make, with your lean and how sure you are, or "none".
+serious first, each class with every case. When the brief says the owner decides, end with "For the owner": two or three
+things, each with your lean and percentage.
 
 The last line is exactly one of `answer: done <why>`, `answer: send build <why>` (a law fault too, since one agent
 writes both) or `answer: send plan <why>`.

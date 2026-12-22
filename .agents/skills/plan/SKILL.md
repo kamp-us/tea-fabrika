@@ -59,12 +59,11 @@ missing, ask whoever can give it: the chief for an agent's own call, the owner f
 
 ## Open questions
 
-A question that only picks how the code does what a note already says is yours: take the simplest way that passes a
-check on a real caller or source, and write it in one line with the note and the check. Before you ask, check: could the
-owner say no without contradicting a decision already made? If not, it is not a question. When the owner is away, take
-your best lean on an open choice and write it as a call with how sure you are; put a doubt no check settled at the top.
-A departure missing only the owner's authority, anything a person sees, a run on the owner's Mac, or a paid account
-still waits.
+A question that only picks how the code does what a note already says is yours: decide it in one line and name the note.
+Before you ask, check: could the owner say no without contradicting a decision already made? If not, it is not a
+question. When the owner is away, take your best lean on an open choice and write it as a call with how sure you are;
+under 80%, put the doubt at the top. A departure missing only the owner's authority, anything a person sees, a run on
+the owner's Mac, or a paid account still waits.
 
 ## Rules
 
