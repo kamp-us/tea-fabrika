@@ -84,6 +84,11 @@ Something that happened, which a program emits with `emit` for whoever listens. 
 Events go outward: a process's states are saved by the runner, never rebuilt from its events.
 _Avoid_: Output (what is true now), message (one value from the input stream), signal, notification; event sourcing
 
+**Room words**:
+What a program says in the room about one of its events: a step's result, a notice, a question or an answer. `say` puts
+them on the event, and a host reads them with `wordsFrom`. An event can also be **quiet**, which leaves no row.
+_Avoid_: Publication, output, row text
+
 **Error**:
 A typed failure of a step. What the step wrote is dropped, the failure is reported, and the process
 keeps going.

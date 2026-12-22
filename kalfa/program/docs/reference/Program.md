@@ -74,6 +74,37 @@ need. `inspect` describes each offer under `provides`. An absent list means the 
 can choose it. An offer with an empty name or version, a value that is not a schema, events that are not a plain map,
 or a repeated operation and version refuses the declaration at `["provides", index, ...]`.
 
+### `say`
+
+```ts
+const failed = Program.say(Schema.Struct({ why: Schema.NonEmptyString }), () => ({
+  _tag: "step",
+  result: "failed",
+  text: "failed to deliver",
+}));
+```
+
+`say(event, words)` puts a program's own words on one of its events, for whoever reads the room. The event's type, its
+saved data and what `inspect` tells stay the same, so nothing that listens to it changes.
+
+- `words` is handed the event's data and gives `RoomWords`, or `"quiet"` for an event that leaves no row.
+- Say only what a person in the room may read. The data itself is never shown.
+- A schema made anew from the event's fields has no words.
+
+| `RoomWords` | Fields                                                                                                                                        |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `step`      | `result` (`running`, `passed`, `failed` or `canceled`), `text` and an optional `head`. The text is the whole line and starts with the result. |
+| `notice`    | `text`                                                                                                                                        |
+| `question`  | `question` (its id), `text` and an optional `head`                                                                                            |
+| `answer`    | The same as `question`. The host adds who answered.                                                                                           |
+
+A host reads the words of a saved event with `wordsFrom(declaration, { name, data })`. It gives the words, or one of:
+
+- `"none"`: the event has no words.
+- `"quiet"`: the program said that the event leaves no row.
+- `"broken"`: the data does not fit the event, or its words function threw, gave a blank text or gave anything that is
+  not `RoomWords`. The error does not come out, since it could hold the event's data.
+
 ## The run call
 
 ```ts

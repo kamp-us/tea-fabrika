@@ -28,10 +28,32 @@ const Remaining = Schema.Struct({
   revision: Positive,
   criteria: Schema.NonEmptyArray(Open),
 });
-const rejected = Schema.Struct({ why: Words }).annotate({ final: true });
+/** The reasons the host gives, as a room shows them. Any other could hold private text, so it is not shown. */
+const reasons = new Map([
+  ["Request changed", "the request changed after it was sent"],
+  ["Ticket or criterion changed", "the ticket or its criterion changed"],
+  ["Evidence does not fit this criterion", "the evidence does not fit this criterion"],
+]);
+const failure = ({ why }: { readonly why: string }) =>
+  ({
+    _tag: "step",
+    result: "failed",
+    text: "failed to record the evidence: " + (reasons.get(why) ?? "the reason is not shown here"),
+  }) as const;
+const rejected = Program.say(Schema.Struct({ why: Words }).annotate({ final: true }), failure);
 const events = {
-  closed: Schema.Struct({ close: Close }).annotate({ final: true }),
-  remaining: Schema.Struct({ remaining: Remaining }).annotate({ final: true }),
+  closed: Program.say(Schema.Struct({ close: Close }).annotate({ final: true }), ({ close }) => ({
+    _tag: "notice",
+    text: "recorded the evidence. Ticket " + close.ticket + " has no open criterion left",
+  })),
+  remaining: Program.say(
+    Schema.Struct({ remaining: Remaining }).annotate({ final: true }),
+    ({ remaining: { ticket, criteria } }) => ({
+      _tag: "notice",
+      text:
+        "recorded the evidence. Open criteria left on ticket " + ticket + ": " + criteria.length,
+    }),
+  ),
   rejected,
 };
 const results = {

@@ -265,3 +265,13 @@ _Avoid_: timeout, lease, retry limit, freshness
 How long a step asks a service that is not reachable again before the step is refused: one minute. No host reads the
 `scripts.ask-wait` setting yet ([4009](https://github.com/kamp-us/tea-fabrika/issues/4009)). A restart starts it again.
 _Avoid_: timeout, recovery deadline (that one is the job's, and is saved)
+
+**Approval page**:
+The page where a person reads one request and answers it with a passkey. The project computer serves it, and a link to it
+works once, for one person.
+_Avoid_: consent screen, login page
+
+**Request code**:
+The short text that the prompt and the **approval page** both show for one request, so a person sees that the two belong
+together. When a person adds a passkey, only the page shows it and the person types it.
+_Avoid_: PIN, one-time password

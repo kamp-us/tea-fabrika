@@ -5,11 +5,25 @@ const Positive = Schema.Int.check(Schema.isGreaterThan(0));
 const Words = Schema.String.check(Schema.isPattern(/\S/u));
 const target = { ticket: Positive, criterion: Positive, opening: Positive };
 const decision = { ...target, reason: Words };
-const rejected = Schema.Struct({ why: Words }).annotate({ final: true });
+/** The reasons the host gives, as a room shows them. Any other could hold private text, so it is not shown. */
+const reasons = new Map([
+  ["Request changed", "the request changed after it was sent"],
+  ["Ticket or criterion changed", "the ticket or its criterion changed"],
+]);
+const failure = ({ why }: { readonly why: string }) =>
+  ({
+    _tag: "step",
+    result: "failed",
+    text: "failed to reopen the criterion: " + (reasons.get(why) ?? "the reason is not shown here"),
+  }) as const;
+const rejected = Program.say(Schema.Struct({ why: Words }).annotate({ final: true }), failure);
 const events = {
-  reopened: Schema.Struct({ ticket: Positive, revision: Positive, opening: Positive }).annotate({
-    final: true,
-  }),
+  reopened: Program.say(
+    Schema.Struct({ ticket: Positive, revision: Positive, opening: Positive }).annotate({
+      final: true,
+    }),
+    ({ ticket }) => ({ _tag: "notice", text: "reopened a criterion of ticket " + ticket }),
+  ),
   rejected,
 };
 const results = { reopened: events.reopened.fields, rejected: rejected.fields };

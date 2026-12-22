@@ -15,9 +15,23 @@ const args = {
 };
 export const contents = Schema.Struct({ ...args, criteria: Schema.Union([Criteria, json]) });
 const Positive = Schema.Int.check(Schema.isGreaterThan(0));
+/** The reasons the host gives, as a room shows them. Any other could hold private text, so it is not shown. */
+const reasons = new Map([["Request changed", "the request changed after it was sent"]]);
+const failure = ({ why }: { readonly why: string }) =>
+  ({
+    _tag: "step",
+    result: "failed",
+    text: "failed to file the ticket: " + (reasons.get(why) ?? "the reason is not shown here"),
+  }) as const;
 const events = {
-  filed: Schema.Struct({ ticket: Positive, revision: Positive }).annotate({ final: true }),
-  rejected: Schema.Struct({ why: Schema.NonEmptyString }).annotate({ final: true }),
+  filed: Program.say(
+    Schema.Struct({ ticket: Positive, revision: Positive }).annotate({ final: true }),
+    ({ ticket }) => ({ _tag: "notice", text: "filed ticket " + ticket }),
+  ),
+  rejected: Program.say(
+    Schema.Struct({ why: Schema.NonEmptyString }).annotate({ final: true }),
+    failure,
+  ),
 };
 const results = { filed: events.filed.fields, rejected: events.rejected.fields };
 const Result = Schema.TaggedUnion(results);
