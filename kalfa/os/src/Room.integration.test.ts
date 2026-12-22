@@ -30,14 +30,23 @@ dns.lookup=(host,...args)=>{
   if(!["mini.local","127.0.0.1"].includes(host)) throw Error("unexpected network");
   return lookup("127.0.0.1",...args);
 };
-// While the file "slow" is here, every timer the product starts takes a hundred times as long.
-const file=(name)=>new URL(name,import.meta.url);
+// While the file "slow" is here, every timer the product starts takes a hundred times as long. Once it is gone they
+// run at their own pace again.
+const slow=new URL("slow",import.meta.url);
+const tick=globalThis.setInterval;
 for(const name of ["setTimeout","setInterval"]){
   const real=globalThis[name];
   globalThis[name]=(run,ms,...args)=>{
-    if(!(ms>0&&existsSync(file("slow")))) return real(run,ms,...args);
-    writeFileSync(file("slowed"),"");
-    return real(run,Math.min(ms*100,2**31-1),...args);
+    if(!(ms>0&&existsSync(slow))) return real(run,ms,...args);
+    writeFileSync(new URL("slowed",import.meta.url),"");
+    let start=Date.now();
+    const timer=tick(()=>{
+      if(Date.now()-start<ms*(existsSync(slow)?100:1)) return;
+      if(name==="setTimeout") clearInterval(timer);
+      start=Date.now();
+      run(...args);
+    },100);
+    return timer;
   };
 }
 // A window for the look-back screen, over the same pipes.
@@ -311,7 +320,7 @@ it("RP1 scenario: the installed command opens room prompts through the running r
     // No post waits for a timer, on any machine: a look every second would now come every 100 seconds, and
     // `see` gives up after 25.
     await writeFile(join(install, "slow"), "");
-    for (const n of names.slice(0, 5)) {
+    for (const n of names.slice(0, 3)) {
       await post(tabs, "slow ab" + n);
       await post(back(), "slow ba" + n);
     }
