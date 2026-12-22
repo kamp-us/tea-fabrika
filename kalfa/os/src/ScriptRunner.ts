@@ -45,6 +45,7 @@ import type { Tree } from "./Tree.ts";
 import { ProgramVersion } from "./version.ts";
 
 type Id = typeof Process.Id.Type;
+type GuardedInput = Parameters<ReturnType<ProcessLedger.InstallationGuard["forJob"]>["input"]>[0];
 const To = ProcessLedger.Addressed.fields.to;
 type To = typeof To.Type;
 type Checked = Result.Result.Success<ReturnType<typeof checkScript>>;
@@ -107,6 +108,13 @@ const Wait = State.make("binding-wait", {
   schema: Schema.NullOr(Waiting),
   defaultValue: () => null,
 });
+const saved = Schema.decodeUnknownOption(Waiting);
+/** Whether the wait a runner has saved now is over at `now`, and this is its own deadline timer: not an earlier wait's, not a recheck. */
+export const endsWait = ({ ref, states }: NonNullable<GuardedInput["due"]>, now: number) =>
+  Option.exists(
+    saved(states[Wait.name]),
+    (wait) => wait.waiting && ref === wait.ends && now >= wait.deadline,
+  );
 /** The time a step decides by, kept on the journal so a step run again decides the same. */
 const clock = Tool.make("binding-clock", {
   parameters: Schema.Struct({}),
@@ -409,8 +417,10 @@ export function runner(
         const binding = own && (message.ref === blocked?.ends || message.ref === blocked?.recheck);
         if (timer && !binding && (!own || !prior || prior.timer !== message.ref)) return;
         const paused = blocked?.waiting ? blocked : undefined;
-        // The deadline ends a waiting job whatever its sender may read now and whatever storage answers.
-        if (paused && (yield* clock({})) >= paused.deadline)
+        // The deadline ends a waiting job whatever its sender may read now and whatever storage answers. The wait's own timer reads the
+        // clock without the tool: the installed guard admits that step for a sender who lost access, and no tool with it.
+        const now = message.ref === paused?.ends ? Clock.currentTimeMillis : clock({});
+        if (paused && (yield* now) >= paused.deadline)
           return yield* ProcessLedger.propagate(BindingExpired);
         const waking = timer || message._tag === wake._tag;
         let held = blocked?.held ?? [];

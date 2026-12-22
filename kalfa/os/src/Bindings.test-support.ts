@@ -512,10 +512,10 @@ export const world = Effect.fnUntraced(function* (
     guard,
     /** Every state a process has saved, as its journal keeps them now. */
     states: (to: { readonly name: string; readonly id: string }) =>
-      Effect.map(
-        records(to),
-        (all) => (all.at(-1)?.["state"] as { states: Record<string, Schema.Json> }).states,
-      ),
+      Effect.map(records(to), (all) => {
+        const { state } = all.at(-1) as { state: { states: Record<string, Schema.Json> } };
+        return state.states;
+      }),
     stop,
     child,
     released,

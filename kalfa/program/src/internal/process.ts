@@ -651,6 +651,7 @@ export const bootLife = (
           id,
           message: json,
           metadata: timer.metadata ?? source ?? {},
+          due: { ref: timer.ref, states: live.getState().states },
         });
         if (
           live.getState().finished !== undefined ||

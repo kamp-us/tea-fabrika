@@ -977,6 +977,7 @@ export const makeRegistry = (
             guardFor?.(
               { name: registration.process, id },
               saved ? Deferred.succeed(saved.parked, undefined).pipe(Effect.asVoid) : Effect.void,
+              child.program,
             ),
           ),
           Effect.onExit(settle),

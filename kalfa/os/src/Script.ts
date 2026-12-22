@@ -50,7 +50,7 @@ interface Plan extends Child {
 
 // Only the exact installed runner can turn a public call into its checked launch.
 const launches = new WeakMap<
-  Program.Any,
+  object,
   {
     readonly spec: Plan["spec"];
     readonly contract: Result.Result.Success<ReturnType<typeof inspectScript>>;
@@ -62,7 +62,7 @@ const launches = new WeakMap<
     readonly validate: NonNullable<Child["validate"]>;
   }
 >();
-export const scriptStart = (program: Program.Any) => launches.get(program);
+export const scriptStart = (program: object) => launches.get(program);
 
 const ownedOf = (children: readonly Child[]) =>
   children.flatMap(({ registration, version, choice }, index): (typeof Owned.Type)[] => {
