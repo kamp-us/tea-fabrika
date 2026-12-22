@@ -388,18 +388,18 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
       offers.set(id, offer);
     }
   });
-  const requests = yield* Queue.unbounded<{ version: number; direct: Map<string, Entry> }>();
+  // Interrupting a live exchange closes the shared connection. Let it finish
+  // and keep only the newest pending read while the keyboard stays active.
+  const requests = yield* Queue.sliding<{ version: number; direct: Map<string, Entry> }>(1);
   const recheck = Effect.fnUntraced(function* (invalidate = true) {
     if (!options.recovered && !sourceOf.size) return;
     if (invalidate) yield* apply(undefined);
     yield* Queue.offer(requests, { version: ++version, direct: new Map(sourceOf) });
   });
   const results = Stream.fromQueue(requests).pipe(
-    Stream.switchMap(({ version, direct }) => {
+    Stream.mapEffect(({ version, direct }) => {
       const before = writes;
-      return Stream.fromEffect(
-        Effect.map(inspect(direct), (current) => ({ version, current, before })),
-      );
+      return Effect.map(inspect(direct), (current) => ({ version, current, before }));
     }),
   );
   const arrivals = rows.pipe(Stream.map((row) => ({ row })));
