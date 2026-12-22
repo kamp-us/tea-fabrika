@@ -628,6 +628,24 @@ const copies = (output: readonly string[]) =>
     .slice(1)
     .map((frame) => Schema.decodeUnknownSync(Schema.StringFromBase64)(frame.split("\x07")[0]));
 
+// Plant: copy the text as the program gave it.
+it.effect.prop(
+  "W12 a step's line copied from look-back is the line that was printed: whose it is, its result once, then the rest",
+  { name: identifier, whole: Schema.Boolean },
+  ({ name, whole }) =>
+    Effect.gen(function* () {
+      const s = yield* open();
+      const row = { ...notice("a", (whole ? "failed " : "") + "tests"), _tag: "step" } as const;
+      yield* s.show({ ...row, result: "failed", step: name });
+      yield* s.until("tests");
+      const line = name + ": failed tests";
+      yield* s.send(back, ...Array.from(line, () => shift("right")), type("c"), escape, eof);
+      yield* Fiber.join(s.fiber);
+      expect(copies(s.output)).toEqual([line]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
 it.effect.prop(
   "Copy selects only original graphemes and reuse waits for Enter",
   {
