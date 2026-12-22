@@ -92,16 +92,8 @@ function misfit(host: Host, { service, contract, optional }: Need, provider: Pro
   }
   return undefined;
 }
-/** Why the project may not start a program, or go on with it. */
-function denial(host: Host, c: Choice) {
-  for (const need of host.installation.entries.get(c.program)?.declaration.needs ?? []) {
-    const provider = host.supply(c, need.contract);
-    const reason = provider && misfit(host, need, provider);
-    if (reason) return reason;
-  }
-  return "Startup denied.";
-}
-function allowed(tx: Transaction, host: Host, c: Choice) {
+/** Whether the project may start a program and go on with it, its providers' optional members aside. */
+function permits(tx: Transaction, host: Host, c: Choice) {
   const entry = granted(tx, host, c);
   return (
     entry &&
@@ -109,12 +101,22 @@ function allowed(tx: Transaction, host: Host, c: Choice) {
       const { holder, life } = registration(tx, b.name);
       return holder?.id === b.id && life.fate._tag === "live";
     }) &&
-    entry.declaration.needs.every((need) => {
-      const provider = host.supply(c, need.contract);
-      return serving(provider, need.contract) && misfit(host, need, provider) === undefined;
-    })
+    entry.declaration.needs.every(({ contract }) => serving(host.supply(c, contract), contract))
   );
 }
+/** The reason a person reads when a program's provider does not fit, or none. Any other refusal has a reason of its own. */
+function unfit(host: Host, c: Choice) {
+  for (const need of host.installation.entries.get(c.program)?.declaration.needs ?? []) {
+    const provider = host.supply(c, need.contract);
+    const reason = provider && misfit(host, need, provider);
+    if (reason) return reason;
+  }
+  return undefined;
+}
+const allowed = (tx: Transaction, host: Host, c: Choice) =>
+  permits(tx, host, c) && unfit(host, c) === undefined;
+const denial = (tx: Transaction, host: Host, c: Choice, otherwise = "Startup denied.") =>
+  (permits(tx, host, c) && unfit(host, c)) || otherwise;
 function status(tx: Transaction, start: Start) {
   const { life, holder } = registration(tx, start.name, start.id);
   if (holder?.id !== start.id || life.closing) return "stopped";
@@ -156,7 +158,8 @@ function gate(
     if (state === "stopped") return { _tag: "ended", id: s.id };
     if (!current?.has(s.name)) return missing(s.name);
     if (state === "waiting") waiting.push(s.id);
-    if (!allowed(tx, host, s)) return refused(s.name, "The program no longer has its grants.");
+    if (!allowed(tx, host, s))
+      return refused(s.name, denial(tx, host, s, "The program no longer has its grants."));
   }
   if (host.authorize(readOnly(tx), request) !== true)
     return refused(starts[0]?.name ?? Process.Name.make("root"), "Launch denied.");
@@ -261,7 +264,7 @@ function choose(
     if (known && (operation === "deploy" || status(tx, known) !== "stopped"))
       return operation === "deploy" || allowed(tx, host, known)
         ? known
-        : refused(name, denial(host, known));
+        : refused(name, denial(tx, host, known));
     if (onlyStarts(host.installation.entries.get(def.program)!.declaration))
       return refused(
         name,
@@ -273,7 +276,7 @@ function choose(
       const answer = evidence(tx, host, claim.choice, claim.position);
       if (answer === "starting" || host.available(readOnly(tx)) !== true)
         return { _tag: "pending", name };
-      if (!allowed(tx, host, claim.choice)) return refused(name, denial(host, claim.choice));
+      if (!allowed(tx, host, claim.choice)) return refused(name, denial(tx, host, claim.choice));
       return { dispatch: claim.choice };
     }
     const read = registration(tx, name);
@@ -364,7 +367,7 @@ function choose(
       request: local,
       bindings,
     };
-    if (!allowed(tx, host, choice)) return refused(name, denial(host, choice));
+    if (!allowed(tx, host, choice)) return refused(name, denial(tx, host, choice));
     if (host.available(readOnly(tx)) !== true) return { _tag: "pending", name };
     return { dispatch: choice };
   };
@@ -407,8 +410,9 @@ export const openStartup = Effect.fnUntraced(function* (build: {
   const run = <A>(step: (tx: Transaction) => A) => transaction(ledger, step);
   yield* run((tx) => {
     const saved = recover(tx, host);
+    // A provider that no longer fits stops only its own line, which says so when it is asked for again.
     for (const { choice } of saved.pending.values())
-      if (!allowed(tx, host, choice)) throw fail("invalid")();
+      if (!permits(tx, host, choice)) throw fail("invalid")();
   });
   const registry = yield* host
     .registry({

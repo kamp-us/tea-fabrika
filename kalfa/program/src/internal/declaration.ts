@@ -58,10 +58,11 @@ export interface Options {
   readonly provides?: ReadonlyArray<Offer>;
 }
 
-/** The members of a service that a host may leave out. */
+/** The members of a service that a host may leave out, absent or undefined. */
 type OptionalOf<S> = {
-  readonly [K in keyof S as Record<never, never> extends Pick<S, K> ? K : never]?: S[K];
+  readonly [K in keyof S as undefined extends S[K] ? K : never]?: Exclude<S[K], undefined>;
 };
+type KeysOfAny<S> = S extends unknown ? keyof S : never;
 /** Whether a need lists each optional member of its service, with that member's contract, and no other: an unlisted one would be lost in silence. */
 type Lists<N, S> = N extends { readonly optional: infer O extends Record<string, Operation> }
   ? [keyof OptionalOf<S>, keyof O] extends [keyof O, keyof OptionalOf<S>]
@@ -80,8 +81,9 @@ type Served<N> = N extends {
 }
   ? [I] extends [never]
     ? never
-    : S extends Provider<C>
-      ? Lists<N, S> extends true
+    : [S] extends [Provider<C>]
+      ? // (a member only some shapes of a service have cannot be listed)
+        [KeysOfAny<S>, Lists<N, S>] extends [keyof S, true]
         ? N
         : never
       : never
