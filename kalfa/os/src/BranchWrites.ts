@@ -35,6 +35,7 @@ import { wake } from "./Execution.ts";
 import type { Loaded } from "./Pack.ts";
 import { waiting } from "./Pause.ts";
 import { access } from "./Read.ts";
+import { standingOf } from "./Send.ts";
 import { rows, strict } from "./TreeLedger.ts";
 
 class MayPush extends Permission<MayPush>()("@kalfa/os/MayPush", {
@@ -65,30 +66,24 @@ export interface Binding {
   readonly relationships: readonly Row[];
 }
 
-function registered(tx: Transaction, { name, id, entry, room, computer }: Binding) {
-  return Result.gen(function* () {
+/** How the bound process stands: `gone` too when its name runs something else, or runs elsewhere. */
+export const standing = (tx: Transaction, { name, id, entry, room, computer }: Binding) =>
+  Result.gen(function* () {
     // Account for every revision, including a release at the very end of the stream.
     const entries = yield* Result.mapError(rows(tx, "processes/" + name), unavailable);
     const history = { read: () => ({ entries, next: Option.none() }) };
-    const { holder, life } = yield* Result.mapError(
+    const saved = yield* Result.mapError(
       ProcessLedger.registration(history, name, id),
       unavailable,
     );
-    return (
-      holder?.id === id &&
-      holder.program === entry.name &&
+    const { holder } = saved;
+    return holder?.program === entry.name &&
       holder.version === entry.version &&
       holder.place === computer &&
-      holder.room === room &&
-      Match.valueTags(life.fate, {
-        live: (live) => live.id === id,
-        gone: () => false,
-        down: () => false,
-        owed: () => false,
-      })
-    );
+      holder.room === room
+      ? standingOf(saved, id)
+      : "gone";
   });
-}
 
 type Denial =
   | { readonly sender: "unavailable"; readonly push: "skipped"; readonly reason: "unavailable" }
@@ -140,7 +135,7 @@ export function permission(
     if (branch !== b.branch || repository !== b.repository)
       return refuse({ sender: "allowed", push: "denied", reason: "target" });
     if (branch === "main") return refuse({ sender: "allowed", push: "denied", reason: "main" });
-    if (entry.name !== "/packs/fabrika/changerequest" || !(yield* registered(tx, b)))
+    if (entry.name !== "/packs/fabrika/changerequest" || (yield* standing(tx, b)) !== "live")
       return refuse({ sender: "allowed", push: "denied", reason: "program" });
     const subject = `program:${entry.name.slice("/packs/".length)}` as const;
     const relationship = b.relationships.find(
@@ -201,8 +196,10 @@ const reserve = Effect.fnUntraced(
     for (;;) {
       const result = yield* ledger
         .transaction((tx) => {
-          const current = registered(tx, b);
-          if (Result.isSuccess(current) && current.success) {
+          const life = Result.getOrUndefined(standing(tx, b));
+          // It may come back, so its try is not used up and no refusal is saved for it.
+          if (life === "held") return { answer: Result.fail(unavailable("held")) };
+          if (life === "live") {
             const after = waiting(tx, b, b);
             if (after === false) return { answer: Result.fail(denied()) };
             if (after !== undefined) return { after };

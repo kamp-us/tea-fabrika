@@ -147,7 +147,9 @@ export type Call =
   | { readonly _tag: "arm"; readonly at: number; readonly ref: Ref }
   | { readonly _tag: "disarm"; readonly ref: Ref }
   | { readonly _tag: "read"; readonly read: ReadId; readonly request: WatchRequest }
-  | { readonly _tag: "emit"; readonly event: Event };
+  | { readonly _tag: "emit"; readonly event: Event }
+  /** One ask to have the host send its failed deliveries again. */
+  | { readonly _tag: "redeliver" };
 
 /** Ports that note each call and hand out refs `r1`, `r2`, ... */
 export const recording = () => {
@@ -173,6 +175,9 @@ export const recording = () => {
       Effect.sync(() => {
         calls.push({ _tag: "emit", event });
       }),
+    redeliver: Effect.sync(() => {
+      calls.push({ _tag: "redeliver" });
+    }),
   };
   /** The calls since the last `take`, and forgets them. */
   const take = () => calls.splice(0);
@@ -254,6 +259,22 @@ export const deliver = (delivery: string, delivered: Delivered, now = 0): Heard 
 /** The `catch_up` input, asked at `now` in the step `step`. */
 export const catchUp = (step: string, now: number): Msg => ({
   _tag: "CatchUp",
+  step: Program.DeliveryId.make(step),
+  now: at(now),
+});
+
+/** The `catch_up` a new life is sent: the reads in flight may be too old, so every watch is read after them. */
+export const newLife = (step: string, now: number): Msg => ({
+  _tag: "CatchUp",
+  again: true,
+  step: Program.DeliveryId.make(step),
+  now: at(now),
+});
+
+/** A cancel, which arrives at `now` in the step `step`. */
+export const cancel = (watch: WatchId, step: string, now: number): Heard => ({
+  _tag: "Cancel",
+  id: watch,
   step: Program.DeliveryId.make(step),
   now: at(now),
 });
@@ -418,6 +439,9 @@ export const argsOf = (minimum: Duration.Duration, catchUp: Duration.Duration) =
 /** What a host may give of where a delivery came from. */
 export type Origin = NonNullable<listener.Reader["Service"]["origin"]>;
 
+/** What a host may give to have its failed deliveries sent again. */
+export type Redeliver = NonNullable<listener.Reader["Service"]["redeliver"]>;
+
 /** Says yes to every delivery: the laws about whom a delivery comes from give their own. */
 export const trusting: Origin = {
   contract: listener.origin,
@@ -426,11 +450,12 @@ export const trusting: Origin = {
 
 /**
  * One opened memory journal, a recording Reader, and lives of the program run on both: the next life is the restart. Each life's Reader has
- * the origin `originOf` gives then, or none.
+ * the origin `originOf` gives then, or none, and `redeliver` when there is one.
  */
 export const lab = (
   args: ReturnType<typeof argsOf>,
   originOf: () => Origin | undefined = () => trusting,
+  redeliver?: Redeliver,
 ) =>
   Effect.gen(function* () {
     const opened = yield* Journal.use((journal) => journal.open("listener")).pipe(
@@ -446,6 +471,7 @@ export const lab = (
             calls.push(input);
           }),
         ...(origin === undefined ? {} : { origin }),
+        ...(redeliver === undefined ? {} : { redeliver }),
       });
     /** One life: its outputs, after its late timers and its messages. */
     const life = (messages: ReadonlyArray<Input>) =>
@@ -462,6 +488,10 @@ export const lab = (
 /** A watch request, delivered under its own id. */
 export const watchOf = (id: string, data: WatchRequest) =>
   Program.deliver({ _tag: "watch", data } as const, { id: Program.DeliveryId.make(id) });
+
+/** The `catch_up` input, delivered under its own id. */
+export const catchUpOf = (id: string, data: { readonly again?: true } = {}) =>
+  Program.deliver({ _tag: "catch_up", data } as const, { id: Program.DeliveryId.make(id) });
 
 /** What the receiver sends the listener, delivered under its own id. */
 export const deliveredOf = (id: string, data: Delivered) =>

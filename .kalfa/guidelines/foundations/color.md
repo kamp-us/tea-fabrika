@@ -72,6 +72,10 @@ a seventh pipe        sky again, with its own letter G; the letter tells the two
 - **Designed.** A pipe pane's focus edge is its own color: a8 in the dark look; in the light look the lowest step from
   a8 up that reads 3:1 on the ground and on the focused wash (pink, violet and plum a9, teal a10, sky and lime a11).
   Pipes are the one exception to the one slate a9 focus; nothing else keeps its own focus steps (decided 2026-11-08).
+- **Designed.** Two more edges take the pipe's own color, at the same step in both looks: a7 on a folded pane while the
+  pointer is on it, and a11 on the focused pane when the system asks for more contrast ([the old window's
+  stylesheet](https://github.com/kamp-us/tea-fabrika/blob/996c7f9/frozen/apps/fabrika/src/window/window.css#L334-L384),
+  decided 2026-12-22).
 
 ## What this page cannot tell us
 

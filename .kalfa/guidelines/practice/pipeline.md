@@ -110,8 +110,9 @@ review ends                    done; the quest goes on to land
   the outside side can tell a repeat ([Program](../../../kalfa/program/GLOSSARY.md)); a cache key is built from what a
   pipeline step read, so the quest can skip a finished step.
 
-Today's frozen pipeline writes a hand-list key on each ended fact and skips nothing by it
-(`packages/pipeline/src/stages/pipeline/key.ts`). `fabrika/` has none yet.
+The [retired pipeline's cache key](https://github.com/kamp-us/tea-fabrika/blob/996c7f9449aeda07c080b0a077be8238ee0c3867/frozen/packages/pipeline/src/stages/pipeline/key.ts)
+was built from a hand list. The pipeline wrote the key on each ended fact. The rule for skipping finished steps is
+still designed.
 
 ### Retries
 

@@ -16,12 +16,10 @@ libfabrika.
 
 ## Rethink, do not port
 
-- Follow the decisions, not today's code. Read today's code and its tests to
-  learn which jobs exist and what was learned, then rethink. Never import it and never copy it
-  across, except `@kampus/fabrika-design`, whose copy `fabrika/packages/fabrika-design` stays until `@kalfa/design`
-  replaces it. The pull request that switches a job to `fabrika/` deletes the old part in `frozen/`
-  ([3519](../.kalfa/decisions/3519-one-top-folder-per-domain-frozen-in-its-own-workspace-kalfa-a-thin-host.md)).
-- The shell is `fabsh`. `tsh` stays in today's version.
+- Follow the decisions. Use the [retired app's code and tests](../README.md#retired-app-and-pipeline) to learn which
+  jobs it did and what we learned. Rethink each job here. Keep `fabrika/packages/fabrika-design` until
+  `@kalfa/design` replaces it.
+- The shell is `fabsh`. The retired app used `tsh`.
 - Hands, a window and an agent dial the brain, and `client` means any of them at the door.
 - In the planner step here, the lead's check of a plan's open questions becomes code.
 
@@ -65,5 +63,4 @@ has a row (a row's `imports`, and `roots`).
   `reason`, `total`). `rg` the word under `fabrika/` before you use it.
 - An entry's two clocks are `arrivedAt`, the referee's, and `sentAt`, the writer's own. A ledger
   entry keeps `sentAt` from day one, but leases and limits use only `arrivedAt`.
-- `kind` on ledger entries is `_tag` here too. Today's code keeps `kind` and `why`
-  until that code goes.
+- Use `_tag` on ledger entries. The retired app used `kind` and `why`.

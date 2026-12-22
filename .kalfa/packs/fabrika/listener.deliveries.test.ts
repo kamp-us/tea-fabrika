@@ -35,6 +35,7 @@ import {
   lab,
   limits,
   MINUTE,
+  newLife,
   only,
   type Origin,
   OTHER,
@@ -429,11 +430,19 @@ it.effect.prop(
 
 // LW16. Plant: leave `credit` out of what a watch saves, and a stop loses the name.
 it.effect.prop(
-  "LW16 property: with the listener written to JSON and read back after any drawn moves, a run of watches, deliveries, answers, failures and catch-ups asks, tells and keeps just what the same run with no stop does, and a change after its delivery is named",
+  "LW16 property: with the listener written to JSON and read back after any drawn moves, a run of watches, deliveries, answers, failures, catch-ups and new lives asks, tells and keeps just what the same run with no stop does, and a change after its delivery is named",
   {
     moves: Arbitrary.array(
       Arbitrary.all({
-        what: pick(["delivered", "wide", "catch-up", "same", "changed", "failed"] as const),
+        what: pick([
+          "delivered",
+          "wide",
+          "catch-up",
+          "new life",
+          "same",
+          "changed",
+          "failed",
+        ] as const),
         name: pick(["lint", "tests"] as const),
         by: accounts,
         stop: flip,
@@ -489,6 +498,7 @@ it.effect.prop(
               );
             else if (what === "wide") yield* send(deliver(`github:${n}`, wide(REPO), now), stop);
             else if (what === "catch-up") yield* send(catchUp(`c${n}`, now), stop);
+            else if (what === "new life") yield* send(newLife(`life${n}`, now), stop);
             else if (what === "failed")
               yield* reply((open) => failure(open, now, "unavailable"), stop);
             else {
