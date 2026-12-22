@@ -25,10 +25,11 @@ import { strict } from "./TreeLedger.ts";
 
 const at = Schema.Int;
 const words = { at, text: Schema.String };
-const question = { ...words, question: Schema.NonEmptyString };
+const head = Schema.optionalKey(Schema.NonEmptyString);
+const question = { ...words, question: Schema.NonEmptyString, head };
 const step = {
   ...words,
-  head: Schema.optionalKey(Schema.NonEmptyString),
+  head,
   result: Schema.Literals(["running", "passed", "failed", "canceled"]),
 };
 // Only a declaration in the selected executable can opt an event into room history.
@@ -156,7 +157,7 @@ export const jobRows = Effect.fnUntraced(function* (
   const details = yield* observations(source, { project: read.project, place: read.computer });
   if (!details) return rows;
   const events = Program.binding(source.program).declaration?.events;
-  const questions = new Map<string, number | "answered">();
+  const questions = new Map<string, { position: number; head: string | undefined } | "answered">();
   const job = source.start.id;
   for (const { turn, index, position, event, metadata } of details.view.events) {
     if (ProcessLedger.Event.guards.ended(event) || events?.[event.name] !== RoomPublication)
@@ -194,12 +195,13 @@ export const jobRows = Effect.fnUntraced(function* (
     }
     if (RoomPublication.guards.question(publication)) {
       if (questions.has(publication.question)) return yield* unavailable();
-      questions.set(publication.question, position);
+      questions.set(publication.question, { position, head: publication.head });
     }
     if (RoomPublication.guards.answer(publication)) {
       const asked = questions.get(publication.question);
       const delivery = Array.from(details.taken).find(([, t]) => t.input.id === turn);
-      if (typeof asked !== "number" || !delivery) return yield* unavailable();
+      if (!asked || asked === "answered" || asked.head !== publication.head || !delivery)
+        return yield* unavailable();
       const [key, taken] = delivery;
       // A queued input can arrive before the question. Receipts already bind its
       // inbox entry to a later taken input, whose turn must emit this answer.
@@ -207,7 +209,7 @@ export const jobRows = Effect.fnUntraced(function* (
       const chain = Option.getOrUndefined(stamp(metadata.identity));
       if (
         !entry ||
-        entry.row.position <= asked ||
+        entry.row.position <= asked.position ||
         !chain ||
         taken.position >= position ||
         !Equal.equals(taken.input.metadata, metadata)
@@ -233,7 +235,8 @@ function plain(row: Row) {
   if ("author" in row) fields.push(row.author);
   if ("job" in row) fields.push(row.job, "started by " + row.starter);
   if ("question" in row) fields.push(row.question);
-  if (Row.guards.step(row)) fields.push(row.result, ...(row.head ? [row.head] : []));
+  if (Row.guards.step(row)) fields.push(row.result);
+  if ("head" in row && row.head) fields.push(row.head);
   return fields.map(safe).join(" · ") + ": " + safe(row.text);
 }
 

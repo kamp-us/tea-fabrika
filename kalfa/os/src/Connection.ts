@@ -170,7 +170,8 @@ export const connect = Effect.fnUntraced(
     );
     const running = yield* Effect.forkScoped(pump);
     const permit = yield* Semaphore.make(1);
-    const exchange = Effect.fnUntraced(
+    const scope = yield* Effect.scope;
+    const request = Effect.fnUntraced(
       function* (value: Operation) {
         const op = yield* Schema.decodeUnknownEffect(
           Operation,
@@ -193,8 +194,23 @@ export const connect = Effect.fnUntraced(
         return reply.outcome;
       },
       Effect.onInterrupt(() => writer.write(new Socket.CloseEvent(1000)).pipe(Effect.ignore)),
-      permit.withPermit,
     );
+    const exchange = Effect.fnUntraced(function* (value: Operation) {
+      if (value._tag !== "exportRoom") return yield* permit.withPermit(request(value));
+      // A canceled export can leave the prompt open. Skip it if still queued.
+      // Once sent, drain its matching reply under the connection's permit.
+      let abandoned = false;
+      return yield* Effect.suspend(() => (abandoned ? Effect.interrupt : request(value))).pipe(
+        permit.withPermit,
+        Effect.forkIn(scope),
+        Effect.flatMap(Fiber.join),
+        Effect.onInterrupt(() =>
+          Effect.sync(() => {
+            abandoned = true;
+          }),
+        ),
+      );
+    });
     const submit = Effect.fnUntraced(function* (request: Submission) {
       const outcome = yield* exchange({ _tag: "submit", request });
       return yield* Schema.decodeUnknownEffect(Reply, strict)(outcome).pipe(Effect.mapError(trust));

@@ -8,6 +8,7 @@ export type Save = (
   path: string,
   format: Format,
   includeMine: boolean,
+  published: (point: string) => void,
 ) => Effect.Effect<string, unknown>;
 export type ExportControls = { dialogue?: readonly string[]; message?: string };
 type Choice = { format?: Format; includeMine: boolean; path: string };
@@ -18,9 +19,11 @@ export const exportMenu = Effect.fnUntraced(function* (save?: Save) {
   const replies = yield* Queue.unbounded<{ saved: string; attempt: number }>();
   let choice: Choice | undefined;
   let pending: Fiber.Fiber<void> | undefined;
+  let committed: string | undefined;
   let attempt = 0;
   let message = "";
   const finish = (notice: string) => {
+    committed = undefined;
     pending = undefined;
     choice = undefined;
     message = notice;
@@ -55,7 +58,7 @@ export const exportMenu = Effect.fnUntraced(function* (save?: Save) {
     const closing = Change.isAnyOf(["close", "eof"])(event);
     if (closing || Change.isAnyOf(["escape", "clear"])(event)) {
       if (pending) yield* Fiber.interrupt(pending);
-      finish("Canceled");
+      finish(committed ?? "Canceled");
       return !closing;
     }
     if (pending) return true;
@@ -67,10 +70,15 @@ export const exportMenu = Effect.fnUntraced(function* (save?: Save) {
       choice.path = graphemes(choice.path).slice(0, -1).join("");
     else if (Change.guards.enter(event) && choice.path) {
       const stamp = ++attempt;
-      pending = yield* save(choice.path, choice.format, choice.includeMine).pipe(
+      const published = (point: string) => {
+        const notice = "Saved through " + safe(point);
+        if (attempt === stamp) committed = notice;
+        return notice;
+      };
+      pending = yield* save(choice.path, choice.format, choice.includeMine, published).pipe(
         Effect.match({
           onFailure: () => "Could not save history",
-          onSuccess: (point) => "Saved through " + safe(point),
+          onSuccess: published,
         }),
         Effect.flatMap((saved) => Queue.offer(replies, { saved, attempt: stamp })),
         Effect.asVoid,

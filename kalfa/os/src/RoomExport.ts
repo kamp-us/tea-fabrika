@@ -227,7 +227,11 @@ export const exportRoom = Effect.fnUntraced(
 // Reserve a private directory on the destination volume before asking for the
 // file. A hard link publishes a complete inode and cannot replace another file.
 export const saveHistory = Effect.fnUntraced(
-  function* (path: string, release: Effect.Effect<typeof ExportFile.Type, SendFailed>) {
+  function* (
+    path: string,
+    release: Effect.Effect<typeof ExportFile.Type, SendFailed>,
+    published?: (point: string) => void,
+  ) {
     const fs = yield* FileSystem.FileSystem;
     const paths = yield* Path.Path;
     const directory = yield* fs
@@ -241,7 +245,12 @@ export const saveHistory = Effect.fnUntraced(
     yield* fs
       .writeFileString(stage, file.body, { mode: 0o600, flag: "wx" })
       .pipe(Effect.mapError(unavailable));
-    yield* fs.link(stage, path).pipe(Effect.mapError(unavailable), Effect.uninterruptible);
+    // Once linked, even Escape during staging cleanup must report the saved point.
+    yield* fs.link(stage, path).pipe(
+      Effect.mapError(unavailable),
+      Effect.tap(() => Effect.sync(() => published?.(file.through))),
+      Effect.uninterruptible,
+    );
     return file.through;
   },
   Effect.scoped,

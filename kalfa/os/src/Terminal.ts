@@ -195,7 +195,8 @@ export const inTerminal = Effect.fnUntraced(function* (
   const { exportHistory } = prompt;
   const save: Parameters<typeof runWithCompletion>[0]["saveHistory"] =
     prompt.canExport && exportHistory
-      ? (path, format, includeMine) => saveHistory(path, exportHistory(format, includeMine))
+      ? (path, format, includeMine, published) =>
+          saveHistory(path, exportHistory(format, includeMine), published)
       : undefined;
   const options = {
     ...(save ? { saveHistory: save } : {}),
