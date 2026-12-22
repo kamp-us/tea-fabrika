@@ -1,7 +1,17 @@
 import { expect, it } from "@effect/vitest";
 import { Process, type Program } from "@kalfa/program";
 import { runsFor } from "@kalfa/quality/vitest";
-import { Arbitrary, Duration, Effect, Schema } from "effect";
+import {
+  Arbitrary,
+  Context,
+  Deferred,
+  Duration,
+  Effect,
+  Fiber,
+  Queue,
+  Result,
+  Schema,
+} from "effect";
 import { TestClock } from "effect/testing";
 
 import { endedAs, inputs, room, slots, world } from "./Bindings.test-support.ts";
@@ -361,6 +371,65 @@ it.effect.prop(
             expect(yield* f.rows(job.step(0))).toEqual([]);
           }),
         ),
+      { discard: true },
+    ),
+  times,
+);
+
+const Senders = Arbitrary.schema(
+  Schema.Array(Schema.Literals(["guest", "owner"])).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(5),
+  ),
+);
+
+// O43. Plants: end a running job for an input whose sender may not use the service's room; when the script's own timer meets that,
+// end the job or drop its turn.
+it.effect.prop(
+  "O43 property: in a running job an input whose sender may use the job's room but not the service's is dropped alone, held behind a wait or not, and every other sender's is answered in order",
+  { ...draws, senders: Senders },
+  ({ senders, ...draw }) =>
+    Effect.forEach(
+      [false, true],
+      (held) =>
+        Effect.gen(function* () {
+          const far = "elsewhere";
+          let shut = false;
+          const f: World = yield* world(draw, {
+            wait,
+            recheck,
+            owned: true,
+            verify: (metadata, at) => (at === far ? !shut || byOwner(metadata, f) : undefined),
+          });
+          const leaf = draw.order ? ("i1" as const) : ("i2" as const);
+          const svc = yield* f.start("svc", true, far);
+          // The guest starts the job, so its script's own timer acts for the guest.
+          const job = yield* f.launch([{ _tag: "process", role: "changes", to: svc }]);
+          for (const slot of [slots.i1, slots.i2]) {
+            const inner = yield* f.child(job.step(slot));
+            yield* f.child(Script.childName(inner.id!, 0));
+          }
+          shut = true;
+          const by = ["owner" as const, ...senders, "owner" as const];
+          if (held) yield* f.stop(svc.name);
+          for (const [n, sender] of by.entries()) {
+            yield* job.submit({ _tag: inputs[leaf], data: { n } }, sender);
+            if (held) yield* f.blocked(job.to, n + 1);
+          }
+          if (held) {
+            yield* f.start("svc", true, far);
+            yield* TestClock.adjust(recheck);
+          }
+          const kept = by.flatMap((sender, n) => (sender === "owner" ? [n] : []));
+          expect(yield* answered(f, kept.length), String(held)).toBe("answered");
+          // The job goes on: a later input is answered too, and the guest's are answered once the guest may use the service again.
+          yield* job.submit({ _tag: inputs[leaf], data: { n: 10 } }, "owner");
+          expect(yield* answered(f, kept.length + 1), String(held)).toBe("answered");
+          shut = false;
+          yield* job.submit({ _tag: inputs[leaf], data: { n: 11 } }, "guest");
+          expect(yield* answered(f, kept.length + 2), String(held)).toBe("answered");
+          expect(f.calls.map((c) => c.n)).toEqual([...kept, 10, 11]);
+        }).pipe(Effect.scoped),
       { discard: true },
     ),
   times,

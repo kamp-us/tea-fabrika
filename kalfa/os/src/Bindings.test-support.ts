@@ -371,11 +371,13 @@ export const world = Effect.fnUntraced(function* (
     );
   let scope = yield* Scope.fork(yield* Effect.scope);
   let registry = yield* open(programs, versions).pipe(Scope.provide(scope));
-  const restart = Effect.gen(function* () {
-    yield* Scope.close(scope, Exit.void);
+  /** Take the host down, and open it again on the same ledger. */
+  const down = Effect.suspend(() => Scope.close(scope, Exit.void));
+  const up = Effect.gen(function* () {
     scope = yield* Scope.fork(yield* Effect.scope);
     registry = yield* open(programs, versions).pipe(Scope.provide(scope));
   });
+  const restart = Effect.andThen(down, up);
   let count = 0;
   /** Start a project process under a name: serving `changes`, not serving it, or an extra program. */
   const start = Effect.fnUntraced(function* (
@@ -414,6 +416,9 @@ export const world = Effect.fnUntraced(function* (
     yield* opener.run(p.submit(to, delivery("ask-" + count++), { ...wake, data: {} }));
     return to;
   });
+  /** Send a process one input, as whoever opened the host. */
+  const tell = (to: Parameters<typeof p.submit>[0], message: Schema.Json) =>
+    opener.run(p.submit(to, delivery("tell-" + count++), message));
   const observe = <A, E>(stream: string, check: Effect.Effect<A, E>, ready: (a: A) => boolean) =>
     Effect.gen(function* () {
       for (;;) {
@@ -553,6 +558,7 @@ export const world = Effect.fnUntraced(function* (
     denied: Queue.take(denied),
     start,
     run,
+    tell,
     versions,
     /** The installed guard, to ask it about one input. */
     guard,
@@ -574,6 +580,8 @@ export const world = Effect.fnUntraced(function* (
     handled,
     hold,
     restart,
+    down,
+    up,
     launch,
     launchSaved,
     job,
