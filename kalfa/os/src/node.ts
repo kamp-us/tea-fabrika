@@ -83,6 +83,7 @@ interface Installation<P extends Programs> extends Local {
 
 export interface Runner<P extends Programs> extends Omit<
   ReturnType<typeof commands>,
+  | "named"
   | "notices"
   | "sendFrom"
   | "scripts"

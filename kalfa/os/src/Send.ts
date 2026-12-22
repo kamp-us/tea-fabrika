@@ -1190,6 +1190,14 @@ export function commands(
     prepare,
     notices,
     fabsh: client,
+    /** The process that holds this name in the room now, if these senders may see it. */
+    named: (options: Fabsh, read: Read, name: string) =>
+      shell(options)
+        .actorAt(read, name)
+        .pipe(
+          Effect.map((found) => found?.to),
+          Effect.mapError((cause) => (cause._tag === "SendFailed" ? cause : unavailable(cause))),
+        ),
   };
 }
 
