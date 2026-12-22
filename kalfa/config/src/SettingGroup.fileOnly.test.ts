@@ -19,7 +19,7 @@
 // own `fromEnv` over a record for the environment.
 import { expect, it } from "@effect/vitest";
 import * as Diagnostic from "@kalfa/diagnostics/Diagnostic";
-import { runsFor } from "@kampus/vitest";
+import { runsFor } from "@kalfa/quality/vitest";
 import {
   Cause,
   ConfigProvider,

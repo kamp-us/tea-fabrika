@@ -4,7 +4,7 @@
 // watched by wrapping `@kalfa/markdown`'s `parse`, which this file alone does.
 import { expect, it } from "@effect/vitest";
 import * as Markdown from "@kalfa/markdown/Markdown";
-import { runsFor } from "@kampus/vitest";
+import { runsFor } from "@kalfa/quality/vitest";
 import { Effect, Option } from "effect";
 import { vi } from "vitest";
 

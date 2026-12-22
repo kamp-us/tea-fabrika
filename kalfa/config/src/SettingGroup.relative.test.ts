@@ -13,7 +13,7 @@
 //
 // The files are in memory (MemoryFiles.test-support.ts). The oracle is written from what a draw wrote into each file.
 import { expect, it } from "@effect/vitest";
-import { runsFor } from "@kampus/vitest";
+import { runsFor } from "@kalfa/quality/vitest";
 import { Effect, Schema } from "effect";
 
 import {
