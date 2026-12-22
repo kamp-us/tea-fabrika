@@ -2,7 +2,8 @@ import { expect, it } from "@effect/vitest";
 import { mentions } from "@kalfa/fabsh";
 import { AgentId, Change, ProjectId } from "@kalfa/identity";
 import { EntryId, Revision } from "@kalfa/ledger";
-import { Effect } from "effect";
+import { Deferred, Effect, Fiber } from "effect";
+import { TestClock } from "effect/testing";
 
 import { connect } from "./Connection.ts";
 import { setup } from "./Fabsh.test-support.ts";
@@ -694,3 +695,60 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   depth,
 );
+
+// The client's limit is 10 seconds. The held request is one ahead of the
+// post, the post's preparation, or the post itself.
+for (const held of ["readPosts", "preparePost", "post"] as const)
+  it.effect.prop(
+    "L2 a post around a late " + held + " is never sent again as new work",
+    inputs,
+    (draw) =>
+      Effect.gen(function* () {
+        const { f, a, A, host } = yield* network(draw);
+        const release = yield* Deferred.make<void>();
+        const seen: string[] = [];
+        const slow: typeof host = {
+          ...host,
+          exchange: (binding, op) =>
+            Effect.suspend(() => {
+              const first = op._tag === held && !seen.includes(held);
+              seen.push(op._tag);
+              return first ? Deferred.await(release) : Effect.void;
+            }).pipe(Effect.andThen(host.exchange(binding, op))),
+        };
+        const p = yield* a.home.saved;
+        const link = yield* connect(yield* wire(slow), p, yield* a.home.signer(p));
+        const { posts } = A.remote(link);
+        const room = yield* posts.open("/public");
+        const words = " late" + draw.id;
+        const during = <X, E>(work: Effect.Effect<X, E>) =>
+          Effect.gen(function* () {
+            const fiber = yield* Effect.forkChild(Effect.result(work));
+            yield* Effect.repeat(Effect.yieldNow, { until: () => seen.includes(held) });
+            yield* TestClock.adjust("10 seconds");
+            return yield* Fiber.join(fiber);
+          });
+        const temporary = { failure: { connection: { reason: "temporary" } } };
+        const send = posts.submit(room, f.local, words);
+        if (held === "readPosts") {
+          expect(yield* during(posts.read("public"))).toMatchObject(temporary);
+          // The post waits behind the late reply, so nothing of it is sent.
+          const fiber = yield* Effect.forkChild(Effect.result(send));
+          yield* TestClock.adjust("10 seconds");
+          expect(yield* Fiber.join(fiber)).toMatchObject(temporary);
+          expect(seen).not.toContain("preparePost");
+        } else if (held === "preparePost") expect(yield* during(send)).toMatchObject(temporary);
+        else expect(yield* during(send)).toMatchObject({ success: { _tag: "pending" } });
+        yield* Deferred.succeed(release, undefined);
+        // The same id again. The project saw the post only when it was held itself.
+        const again = yield* send;
+        expect(again).toMatchObject({ _tag: "posted" });
+        expect(yield* send).toEqual(again);
+        yield* A.sync(link);
+        expect(seen.filter((tag) => tag === "post")).toHaveLength(1);
+        expect(seen.filter((tag) => tag === "settle").length).toBeGreaterThan(0);
+        const rows = yield* read(f.ledger, "os/rooms/public");
+        expect(rows.filter((row) => row.type === "posted")).toHaveLength(1);
+      }).pipe(Effect.scoped),
+    depth,
+  );
