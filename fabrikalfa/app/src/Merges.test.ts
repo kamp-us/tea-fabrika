@@ -14,6 +14,7 @@ import {
 } from "./Merges.test-support.ts";
 
 const c1 = commitOf(0xc1);
+const c2 = commitOf(0xc2);
 const m1 = commitOf(0xa1);
 const m2 = commitOf(0xa2);
 const change = 14;
@@ -42,9 +43,13 @@ const move = Arbitrary.schema(
 );
 // Plants: leave out the job, the asking process, the kind of work or the ticket, each in turn; take the oldest push; take the newest brief.
 it.effect.prop(
-  "V1 property: a merge is evidence exactly when the pushes of its change prove one ticket, and the last of them the wording and opening",
-  { moves: Arbitrary.array(move, { minLength: 1, maxLength: 7 }) },
-  ({ moves }) =>
+  "V1 property: a merge is evidence exactly when the pushes up to the landed commit prove one ticket, and the last of them the wording and opening",
+  {
+    moves: Arbitrary.array(move, { minLength: 1, maxLength: 7 }),
+    // Which push the host landed, counted from the newest, or none of them: a commit pushed by hand.
+    lands: Arbitrary.schema(Schema.Literals([0, 1, 2, "by hand"])),
+  },
+  ({ moves, lands }) =>
     Effect.gen(function* () {
       const s = yield* scene;
       const ticket = yield* s.file();
@@ -65,8 +70,7 @@ it.effect.prop(
       yield* s.take(jobs.both, yield* s.brief(others[2]));
       yield* s.take(jobs.translate, yield* s.brief(ticket));
       const proves = { own: [ticket], same: [ticket], other: [others[0]], both: others.slice(1) };
-      const tickets = new Set<number>();
-      let last: number | undefined;
+      const pushes: { commit: string; tickets: readonly number[]; read: number | undefined }[] = [];
       for (const next of moves) {
         if (next.does === "reword") {
           yield* s.edit("reword" + ++opening, {
@@ -81,13 +85,23 @@ it.effect.prop(
         } else {
           const job = jobs[next.who === "same" ? "own" : next.who];
           const issuer = { job: job.owner.id, deep: job.deep.id, prompt: jobs.none.owner.id };
-          yield* s.push(change, c1, { job: job.owner.id, issuer: issuer[next.from] });
-          if (next.from === "prompt" || next.who === "translate" || next.who === "none") continue;
-          for (const each of proves[next.who]) tickets.add(each);
-          if (next.who === "own" || next.who === "same") last = read;
+          const again = next.does === "push again" ? pushes.at(-1)?.commit : undefined;
+          const commit = again ?? commitOf(0xc100 + pushes.length);
+          yield* s.push(change, commit, { job: job.owner.id, issuer: issuer[next.from] });
+          const linked = next.from !== "prompt" && next.who !== "translate" && next.who !== "none";
+          const holds = linked ? proves[next.who] : [];
+          pushes.push({ commit, tickets: holds, read: holds.length === 1 ? read : undefined });
         }
       }
-      yield* s.deliver(change, c1, m1);
+      const named = lands === "by hand" ? undefined : pushes.at(-1 - lands)?.commit;
+      yield* s.deliver(change, named ?? commitOf(0xb1), m1);
+      // Only what was pushed up to the landed commit is in it. Nobody knows what a commit pushed by hand holds, so its oldest push counts.
+      const same = pushes.filter(({ commit }) => commit === named);
+      const first = same.find((push) => push.tickets.length) ?? same[0];
+      const counted = first ? pushes.slice(0, pushes.indexOf(first) + 1) : pushes;
+      const tickets = new Set(counted.flatMap((push) => push.tickets));
+      const reads = counted.flatMap((push) => push.read ?? []);
+      const last = named ? reads.at(-1) : reads[0];
       const target = code(ticket, opening);
       const evidence = s.evidence(target, m1, opening);
       const fits = tickets.size === 1 && tickets.has(ticket);
@@ -141,6 +155,15 @@ const wrong: Record<
         s.push(change, c1, own(job)),
         s.deliver(change, c1, m1),
         s.deliver(change + 1, c1, m1),
+      ]),
+  ],
+  "one merge that two commits claim": [
+    unverified,
+    (s, { job }) =>
+      Effect.all([
+        s.push(change, c1, own(job)),
+        s.deliver(change, c1, m1),
+        s.deliver(change, m2, m1),
       ]),
   ],
   "a push of another change": [
@@ -202,7 +225,7 @@ for (const [name, [answer, build]] of Object.entries(wrong))
       const evidence = s.evidence(code(ticket), m1);
       expect(yield* s.check(code(ticket), m1)).toEqual(answer);
       expect(yield* s.meet(code(ticket), evidence)).toMatchObject({ _tag: "rejected" });
-      if (name === "one merge that two changes claim") return;
+      if (name.startsWith("one merge that two")) return;
       yield* s.push(change, c1, own(job));
       yield* s.deliver(change, c1, m1);
       expect(yield* s.check(code(ticket), m1)).toEqual({ _tag: "checked", evidence });
@@ -277,6 +300,59 @@ it.effect.prop(
       expect(yield* s.meet(now, s.evidence(now, m2, version))).toMatchObject({ _tag: "remaining" });
     }),
   depth,
+);
+
+// Plants: take the brief behind the newest push of the change; behind the newest push of the commit; behind the oldest.
+for (const rewords of [true, false])
+  for (const second of [true, false])
+    it.effect(
+      `V3 of two pushes to one change, before and after the line was ${rewords ? "reworded" : "opened again"}, the ${second ? "second is" : "first is no"} evidence`,
+      () =>
+        Effect.gen(function* () {
+          const s = yield* scene;
+          const ticket = yield* s.file();
+          const job = yield* s.job();
+          yield* s.take(job, yield* s.brief(ticket));
+          yield* s.push(change, c1, own(job));
+          const old = code(ticket);
+          if (rewords)
+            yield* s.edit("reword", { _tag: "reword", ...old, version: 1, words: "other code" });
+          else {
+            yield* s.push(change + 1, c1, own(job));
+            yield* s.deliver(change + 1, c1, m2);
+            yield* s.meet(old, s.evidence(old, m2));
+            yield* s.reopen("reopen", old);
+          }
+          yield* s.take(job, yield* s.brief(ticket));
+          yield* s.push(change, c2, own(job));
+          // The branch is put back and the first commit is published once more, with nothing new in it.
+          yield* s.push(change, c1, own(job));
+          yield* s.push(change, c1, { job: job.owner.id, issuer: prompt });
+          const merged = commitOf(0xa3);
+          yield* s.deliver(change, second ? c2 : c1, merged);
+          const now = code(ticket, 2);
+          const evidence = s.evidence(now, merged, rewords ? 2 : 1);
+          expect(yield* s.check(now, merged)).toEqual(
+            second ? { _tag: "checked", evidence } : changed,
+          );
+          expect(yield* s.meet(now, evidence)).toMatchObject({
+            _tag: second ? "remaining" : "rejected",
+          });
+        }),
+    );
+
+// Plant: say of it what is said of another ticket's merge.
+it.effect("V3 a criterion added after the work was read needs new evidence", () =>
+  Effect.gen(function* () {
+    const s = yield* scene;
+    const { ticket } = yield* landed(s);
+    const { revision } = yield* s.brief(ticket);
+    yield* s.edit("add", { _tag: "add", ticket, expected: revision, words: "docs" });
+    const added = { ...code(ticket), criterion: 3 };
+    expect((yield* s.brief(ticket)).criteria).toHaveLength(3);
+    expect(yield* s.check(added, m1)).toEqual(changed);
+    expect(yield* s.meet(added, s.evidence(added, m1))).toMatchObject({ _tag: "rejected" });
+  }),
 );
 
 // Plant: take any landed merge as evidence.
@@ -388,5 +464,10 @@ it.effect(
       expect(yield* s.check(code(ticket), m1)).toEqual({ _tag: "checked", evidence });
       expect(evidence.source).toBe(repository);
       expect(yield* s.check(code(ticket), m2)).toEqual(unrelated);
+      // Nothing saved says whether a commit pushed by hand holds the work from before the rewording or after it.
+      yield* s.edit("reword", { _tag: "reword", ...code(ticket), version: 1, words: "other code" });
+      yield* s.take(job, yield* s.brief(ticket));
+      yield* s.push(change, c2, own(job));
+      expect(yield* s.check(code(ticket, 2), m1)).toEqual(changed);
     }),
 );

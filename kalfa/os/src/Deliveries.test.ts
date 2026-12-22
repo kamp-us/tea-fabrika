@@ -936,7 +936,7 @@ it.effect.prop(
 
 // Plants: answer from the `found` row alone; compare the asked commit instead of the merge.
 it.effect.prop(
-  "V7 the change of a merge is read back from what its delivery saved, and nothing is for a delivery that still waits",
+  "V7 the change of a merge and the commit that was asked for are read back from what its delivery saved, and nothing is for a delivery that still waits",
   draws,
   (draw) =>
     Effect.gen(function* () {
@@ -950,11 +950,11 @@ it.effect.prop(
       yield* w.look(w.bindingOf(waits));
       const end = yield* settle(w, w.bindingOf(at));
       if (end._tag !== "landed") return yield* Effect.die(end);
-      const { number } = at.change;
-      expect(yield* ask(end.commit)).toEqual(Option.some(number));
-      // A second delivery of the same merge names the same change.
+      const landed = Option.some({ change: at.change.number, commit: at.c1 });
+      expect(yield* ask(end.commit)).toEqual(landed);
+      // A second delivery of the same merge names the same.
       yield* settle(w, w.bindingOf(at, "observe", { request: EntryId.make("again") }));
-      expect(yield* ask(end.commit)).toEqual(Option.some(number));
+      expect(yield* ask(end.commit)).toEqual(landed);
       for (const other of [at.c1, waits.c1]) expect(yield* ask(other)).toEqual(Option.none());
       expect(yield* ask(end.commit, RepositoryPath.RepositoryPath.make("local/other"))).toEqual(
         Option.none(),
