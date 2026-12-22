@@ -386,7 +386,8 @@ it.effect(
 const LIVES = 4;
 
 // RC5. Plants: ask each open read again on every new life, and the queued messages add up; send on every fact about the process and not only a
-// new life, and there are more passes than lives; make the redeliverer anew for each pass, and a later pass walks the whole window.
+// new life, and there are more passes than lives; make the redeliverer anew for each pass, and a later pass walks the whole window; save the
+// end whoever is at fault, and the next open starts nothing.
 it.effect(
   "RC5 scenario: a listener that crashes in a loop, supervised with four restarts: the messages of three lives that wait together ask at most two reads of each watch and a pass per life at most, each short, and every watch is read after the last life began; once the policy gives up nothing more is read or asked while the host is open; the trouble was the host's, so the next open starts the listener once more, and it reads every watch again",
   () =>
@@ -472,6 +473,12 @@ it.effect(
           Death.call = 0;
           const passes = github.passes.length;
           const { app } = yield* opened(f, github, listener);
+          yield* when(
+            () =>
+              github.passes.length > passes &&
+              [w41, w42].every((watch) => readsOf(app, watch).length > 0),
+          );
+          // (and nothing more starts)
           yield* Effect.sleep("2 seconds");
           expect((yield* livesOf(app, listener)).length, "the reopen starts it once").toBe(
             LIVES + HELD.restarts + 1,

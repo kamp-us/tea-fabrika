@@ -3,7 +3,7 @@ import { expect, it } from "@effect/vitest";
 import { EntryId, RemoteLedger } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
-import { Effect, Layer, Option, Schema } from "effect";
+import { Context, Effect, Layer, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
 import { facts as flowFacts, setup } from "./RoomFlow.test-support.ts";
@@ -108,7 +108,7 @@ for (const reason of ["unavailable", "denied", "unauthenticated", "invalid"] as 
     depth,
   );
 
-// OF3. Plant: take the mark off what the flow records, and the room's flow is over for good.
+// OF3. Plants: take the mark off the flow's choice, or off what it records, and the room's flow is over for good.
 for (const where of ["chooses the program", "records the start"] as const)
   it.effect.prop(
     `OF3 trouble of the host while a room's flow ${where} saves no end, and the start goes on once it is gone`,
@@ -129,8 +129,12 @@ for (const where of ["chooses the program", "records the start"] as const)
               ? trouble
               : f.ledger.append(stream, ...rest),
           transaction: (step) =>
-            Effect.flatMap(Effect.serviceOption(ProcessLedger.Recipient), (recipient) =>
-              down && where === "chooses the program" && Option.getOrUndefined(recipient)
+            // (a process's own step has both; the host's guard reads with no `Step`)
+            Effect.contextWith((has: Context.Context<never>) =>
+              down &&
+              where === "chooses the program" &&
+              Option.isSome(Context.getOption(has, Program.Step)) &&
+              Context.get(has, ProcessLedger.Recipient)
                 ? trouble
                 : f.ledger.transaction(step),
             ),
@@ -149,15 +153,15 @@ for (const where of ["chooses the program", "records the start"] as const)
         expect(met).toBeGreaterThan(0);
         expect(yield* flow).not.toContain("ended");
         down = false;
-        const before = (yield* flow).length;
+        const recorded = read(f.ledger, "os/steps");
+        expect(yield* recorded).toHaveLength(0);
         yield* Effect.scoped(
           Effect.andThen(
             f.memory(),
-            reached(
-              Effect.map(flow, (types) => types.at(-1) === "started" && types.length > before),
-            ),
+            Effect.andThen(reached(Effect.map(recorded, (rows) => rows.length > 0)), passing(20)),
           ),
         );
+        expect(yield* recorded).toHaveLength(1);
         expect(yield* flow).not.toContain("ended");
         expect((yield* flow).at(-1)).toBe("started");
       }).pipe(Effect.scoped),
