@@ -88,23 +88,28 @@ export const saved = (tx: Transaction, owner: EntryId) =>
 
 const isTag = Schema.is(Schema.Literals(["found", "landed"]));
 
-/** The one change whose verified merge this commit is, or none. Two deliveries of one merge name the same change. */
+/** The one change whose verified merge this commit is, and the commit the host was asked to land, or none. Two deliveries of one merge name the same. */
 export const landedAs = (
   view: Pick<Transaction, "read" | "head">,
   at: Pick<Row, "project" | "repository"> & { readonly merged: CommitId },
 ) =>
   Result.gen(function* () {
     const followed = new Map<string, typeof change.Type>();
-    const merged = new Set<string>();
+    const landed = new Map<string, CommitId>();
     for (const entry of yield* rows(view, stream)) {
       if (!isTag(entry.type)) continue;
       const row = yield* Schema.decodeUnknownResult(Row, strict)(entry.body);
       if (row.project !== at.project || row.repository !== at.repository) continue;
       const owner = JSON.stringify([row.name, row.id, row.request]);
       if (Row.guards.found(row)) followed.set(owner, row.change);
-      if (Row.guards.landed(row) && row.merged === at.merged) merged.add(owner);
+      if (Row.guards.landed(row) && row.merged === at.merged) landed.set(owner, row.commit);
     }
-    const changes = new Set([...merged].map((owner) => followed.get(owner)));
-    const [only] = changes;
-    return changes.size === 1 ? Option.fromUndefinedOr(only) : Option.none();
+    let only: { readonly change: typeof change.Type; readonly commit: CommitId } | undefined;
+    for (const [owner, commit] of landed) {
+      const number = followed.get(owner);
+      if (number === undefined) return Option.none();
+      if (only && (only.change !== number || only.commit !== commit)) return Option.none();
+      only = { change: number, commit };
+    }
+    return Option.fromUndefinedOr(only);
   });

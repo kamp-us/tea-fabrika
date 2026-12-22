@@ -110,7 +110,7 @@ const readMail = Schema.decodeUnknownResult(ProcessLedger.Addressed, strict);
 
 /**
  * Each publish of a change that ended as pushed, oldest first: the job its request names, the process that sent that request, and where
- * it was accepted. `job` is only the sender's word. `issuer` is the project's own record.
+ * it was accepted, and the commit the change had then. `job` is only the sender's word. `issuer` is the project's own record.
  */
 export const pushedTo = (
   view: View,
@@ -121,7 +121,12 @@ export const pushedTo = (
   Result.gen(function* () {
     const entries = yield* rows(view, stream);
     const asked = new Map<string, { readonly row: Asked; readonly position: Position }>();
-    const pushed: { job: string; issuer: typeof Process.Id.Type; position: Position }[] = [];
+    const pushed: {
+      job: string;
+      issuer: typeof Process.Id.Type;
+      commit: CommitId;
+      position: Position;
+    }[] = [];
     for (const { type, body, position } of entries) {
       if (type !== "asked" && type !== "answered") continue;
       const row = yield* decode(body);
@@ -136,7 +141,8 @@ export const pushedTo = (
       if (!sent) continue;
       const mail = yield* readMail(sent.body);
       if (mail.to.id !== row.id) continue;
-      pushed.push({ job: from.row.job, issuer: mail.send.issuer, position: from.position });
+      const { commit } = row.answer;
+      pushed.push({ job: from.row.job, issuer: mail.send.issuer, commit, position: from.position });
     }
     return pushed.toSorted((a, b) => a.position - b.position);
   });
