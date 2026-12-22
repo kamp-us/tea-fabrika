@@ -1,8 +1,8 @@
 import { expect, it } from "@effect/vitest";
-import { Ledger, RemoteLedger } from "@kalfa/ledger";
+import { Ledger, RemoteLedger, Revision } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { InboxLedger, JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
-import { Context, Effect, Layer, Option, Result, Schema } from "effect";
+import { Context, Effect, Layer, Result, Schema } from "effect";
 
 import { status } from "./Fabsh.test-support.ts";
 import { Script, SendDoor, Tree } from "./index.ts";
@@ -12,7 +12,7 @@ import { Input } from "./programs/Flow.ts";
 import { decisions, facts, mailOf } from "./RoomFlow.test-support.ts";
 import { roomHost, shared } from "./RoomFlow.ts";
 import { id, read } from "./Send.test-support.ts";
-import { commands } from "./Send.ts";
+import { commands, ScriptHost } from "./Send.ts";
 import { depth, draws, fixture } from "./Tree.test-support.ts";
 import { stamped } from "./Writers.ts";
 
@@ -94,6 +94,7 @@ const lab = Effect.fnUntraced(function* (draw: { id: number; word: number; order
       Effect.provide(Layer.merge(JournalLedger.layer(), SupervisorLedger.layer)),
       Effect.provideService(RemoteLedger, runner),
       Effect.provideService(Tree, sources),
+      Effect.provideService(ScriptHost, p.scripts),
       Effect.provideService(Watch, { contract, call: Effect.succeed }),
     );
   let count = 0;
@@ -124,7 +125,12 @@ const lab = Effect.fnUntraced(function* (draw: { id: number; word: number; order
         .prompt("/public"),
     );
   const sends = read(f.ledger);
-  return { ...f, role, run, p, prompt, serve, registry, sends };
+  /** Wait for the first entry of a stream. */
+  const appended = Effect.fnUntraced(function* (stream: string) {
+    while ((yield* read(f.ledger, stream)).length === 0)
+      yield* f.ledger.wait(stream, Revision.make(0));
+  });
+  return { ...f, role, run, p, prompt, serve, sends, appended };
 });
 const line = (role: string, actor: string, program = "task") =>
   `${program} with { ${role}: @${actor} } as job`;
@@ -145,6 +151,7 @@ it.effect.prop(
       expect(mailOf(mail!).message).toMatchObject({
         start: { bindings: [{ role: f.role, to: svc.to }] },
       });
+      yield* f.appended("os/steps");
       const [decision] = (yield* decisions(f.ledger, 1)) as { result: { to: typeof svc.to } }[];
       const { to } = decision!.result;
       const [start] = yield* read(f.ledger, ProcessLedger.streamOf(to.name));
@@ -152,10 +159,7 @@ it.effect.prop(
         args: { borrowed: [{ ...svc.to, role: f.role }], chosen: [f.role] },
       });
       // A launch whose role is missing or never served ends before its first step.
-      const step = yield* Effect.repeat(f.registry.whereis(Script.childName(to.id, 0)), {
-        until: Option.isSome,
-      });
-      expect(Option.isSome(step)).toBe(true);
+      yield* f.appended(ProcessLedger.streamOf(Script.childName(to.id, 0)));
     }).pipe(Effect.scoped),
   depth,
 );
