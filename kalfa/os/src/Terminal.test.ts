@@ -1909,6 +1909,17 @@ it.effect.prop(
       yield* a.send(type("A"), type("A"), type("A"), type("A"), type("A"));
       yield* a.latest;
       expect(yield* check).toMatchObject({ mode: "all", unread: 4 });
+      // Two choices that waited for the project both land on the first answer.
+      disconnect(true);
+      yield* a.send(type("A"), type("A"));
+      expect(yield* a.latest).toContain("Waiting for the project");
+      expect(yield* check).toMatchObject({ mode: "all", unread: 4 });
+      disconnect(false);
+      yield* a.wake();
+      yield* a.latest;
+      expect(yield* check).toMatchObject({ mode: "mentions", unread: 4 });
+      yield* a.send(type("A"));
+      yield* a.latest;
       yield* a.send(key("escape"));
       const late = yield* screen(f, shell);
       expect(yield* late.latest).toContain("4 unread");
@@ -1923,6 +1934,66 @@ it.effect.prop(
         yield* t.end;
         yield* Fiber.join(t.fiber);
       }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "U6 a count that loses a race to another opening prompt still rings for the new post",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, A, a, B, b, open } = yield* network(draw);
+      const link = yield* open(a);
+      const posts = A.remote(yield* open(a)).posts;
+      const pin = yield* posts.open("/public");
+      yield* posts.change(join(pin, draw.id));
+      const peer = B.remote(yield* open(b)).posts;
+      const other = yield* peer.open("/public");
+      const words = "raced" + draw.word;
+      let counting = false;
+      let armed = false;
+      const remote = A.remote({
+        ...link,
+        exchange: (op) =>
+          Effect.tap(link.exchange(op), () =>
+            Effect.suspend(() => {
+              if (!counting || !armed || op._tag !== "membership") return Effect.void;
+              armed = false;
+              // The other prompt saves a newer count while this one still holds the older answer.
+              return Effect.andThen(
+                peer.submit(other, delivery("raced"), words),
+                posts.unread!(pin)(),
+              ).pipe(Effect.orDie, Effect.asVoid);
+            }),
+          ),
+      });
+      const unread: NonNullable<typeof remote.posts.unread> = (read) => {
+        const count = remote.posts.unread!(read);
+        return (...args) =>
+          Effect.suspend(() => {
+            counting = true;
+            return count(...args);
+          }).pipe(Effect.ensuring(Effect.sync(() => (counting = false))));
+      };
+      const shell = f.p.fabsh({ remote: { ...remote, posts: { ...remote.posts, unread } } });
+      const tab = yield* screen(f, shell);
+      yield* tab.send(back);
+      yield* tab.see("M Mark read");
+      yield* tab.send(type("A"));
+      yield* tab.see("A All");
+      yield* tab.latest;
+      yield* tab.send(key("escape"));
+      yield* tab.latest;
+      armed = true;
+      yield* tab.wake();
+      yield* tab.latest;
+      expect(armed).toBe(false);
+      yield* tab.wake();
+      expect(yield* tab.latest).toContain("1 unread");
+      expect(tab.output.filter((frame) => frame.includes("\x07"))).toHaveLength(1);
+      yield* tab.end;
+      yield* Fiber.join(tab.fiber);
     }).pipe(Effect.scoped),
   depth,
 );
