@@ -133,21 +133,17 @@ const serve = Effect.fnUntraced(function* (
       : Effect.fail(new ProjectRefused({ reason: lines.noPrograms })),
   };
   const { gateway, ledger, startup, unreadable } = yield* host(computer, sender, folder, start);
-  const told = new Set<string>();
   if (setup && startup)
-    for (const { actual, name, ...report } of yield* startup.deploySource(setup.source)) {
-      if (actual) told.add(actual.id);
+    for (const { actual, name, ...report } of yield* startup.deploySource(setup.source))
       yield* say("program", {
         ...(name ? { name } : {}),
         ...report,
         ...(actual ? { program: actual.program, version: actual.version, id: actual.id } : {}),
       });
-    }
-  for (const { process: name, program, version, id } of unreadable)
-    if (!told.has(id)) {
-      const about = { name, program, ...(version ? { version } : {}), id };
-      yield* say("program", { ...about, status: "waiting", reason: words.unreadable });
-    }
+  for (const { process: name, program, version, id } of unreadable) {
+    const about = { name, program, ...(version ? { version } : {}), id };
+    yield* say("program", { ...about, status: "waiting", reason: words.unreadable });
+  }
   const members = yield* membership(ledger);
   const old = yield* saved(ledger, "bindings");
   const earlier = Option.isSome(old)

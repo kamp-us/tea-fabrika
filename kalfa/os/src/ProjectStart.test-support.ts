@@ -279,8 +279,12 @@ export const lab = Effect.fnUntraced(function* (
     last?: number,
     by: ReturnType<typeof rules> = admitted,
     bodyOf?: Parameters<typeof copy>[3],
+    /** A history from before today's rules for a write. */
+    unchecked = false,
   ) {
-    const base = yield* Layer.build(Memory.layer(defaults, by.list).pipe(Layer.provide(by.layer)));
+    const base = yield* Layer.build(
+      Memory.layer(defaults, unchecked ? [] : by.list).pipe(Layer.provide(by.layer)),
+    );
     const ledger = Context.get(base, Ledger);
     by.install(ledger);
     yield* copy(source, ledger, last, bodyOf);
