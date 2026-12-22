@@ -31,18 +31,21 @@ interface Turn extends Stretch {
   /** The sends its refills throw away unspent, and the endings they make possible again. */
   readonly waste: number;
   readonly asked: boolean;
+  /** The step and the input of each automatic send. */
+  readonly sent: readonly (readonly [id: string, input: string])[];
 }
 
 const lineOf = (flow: Flow, { line }: Route) => flow.key + "#" + line;
 
+/** Hears each event of a turn as it is said, with whoever has ended by then. */
+type Said = (producer: string, event: string, ended: ReadonlySet<string>) => void;
+
 /**
- * Whether one possible run records exactly `rounds` automatic sends and none tried here records more. A run takes native
- * events one at a time, through the choices the runner makes: each line restores its counter, selects one branch and spends,
- * then the notices follow in line order and an ending last. A total that no such run attains is not proved, whatever
- * arithmetic produced it.
+ * The turns of a job. A run takes native events one at a time, through the choices the runner makes: each line restores its
+ * counter, selects one branch and spends, then the notices follow in line order and an ending last. With `stops`, a turn that
+ * opens a question is the last one. Without it the others go on while the question waits.
  */
-export function attains(flows: readonly Flow[], events: readonly Trigger[], rounds: number) {
-  if (!rounds) return true;
+function turnsOf(flows: readonly Flow[], events: readonly Trigger[], stops: boolean) {
   const listeners = new Map<string, Flow[]>();
   const heard = new Set<string>();
   for (const flow of flows) {
@@ -61,7 +64,7 @@ export function attains(flows: readonly Flow[], events: readonly Trigger[], roun
 
   // An event heard once spends once, so a refill of its line never loses a send.
   const once = new Set(triggers.flatMap((t) => (t.final ? [t.producer + "/" + t.event] : [])));
-  const take = (world: World, trigger: Trigger): Turn => {
+  const take = (world: World, trigger: Trigger, said?: Said): Turn => {
     const counts = new Map(world.counts);
     const ended = new Set(world.ended);
     const refilled = new Set<string>();
@@ -69,7 +72,9 @@ export function attains(flows: readonly Flow[], events: readonly Trigger[], roun
     let rearmed = 0;
     let waste = 0;
     let asked = false;
+    const sent: (readonly [string, string])[] = [];
     const publish = (producer: string, event: string) => {
+      said?.(producer, event, ended);
       for (const flow of listeners.get(producer) ?? []) {
         if (asked || ended.has(flow.key)) continue;
         const { ids, routes, key } = flow;
@@ -102,15 +107,20 @@ export function attains(flows: readonly Flow[], events: readonly Trigger[], roun
             if (exhausted) continue;
             counts.set(line, n - 1);
           }
-          if (route.answer && flow.asks(route)) asked = true;
-          else if (route.send ?? route.answer) rounds += limit && !otherwise ? 1 : 0;
-          else if ("event" in target)
+          const send = route.send ?? route.answer;
+          if (route.answer && flow.asks(route)) asked = stops;
+          else if (send) {
+            rounds += limit && !otherwise ? 1 : 0;
+            sent.push([ids[send.slot]!, send.input]);
+          } else if ("event" in target)
             if (Target.guards.ending(target)) answer = target.event.text;
             else names.push(target.event.text);
         }
         const over = answer ?? (event === "ended" && !heard ? event : undefined);
         if (over !== undefined) {
           ended.add(key);
+          // Nothing reads the counts of a script that has ended, so they must not tell two worlds apart.
+          for (const route of routes) counts.delete(lineOf(flow, route));
           names.push(over);
         }
         for (const name of names) publish(key, name);
@@ -118,13 +128,14 @@ export function attains(flows: readonly Flow[], events: readonly Trigger[], roun
     };
     if (trigger.final) ended.add(trigger.producer);
     publish(trigger.producer, trigger.event);
-    return { trigger, counts, ended, rounds, refilled, rearmed, waste, asked };
+    return { trigger, counts, ended, rounds, refilled, rearmed, waste, asked, sent };
   };
 
   const possible = (world: World) =>
     triggers.flatMap((t) => (world.ended.has(t.producer) ? [] : [take(world, t)]));
   const safe = (world: World, turn: Turn) => !turn.asked && turn.ended.size === world.ended.size;
-  const keyOf = ({ counts, ended }: World) => [...counts.values()].join() + "/" + [...ended].join();
+  const keyOf = ({ counts, ended }: World) =>
+    [...counts.values()].join() + "/" + [...ended].sort().join();
 
   // Take a stretch of turns again and again in one step, for as long as every line keeps choosing as it did. A line that
   // came back to the count it started from chooses the same way. One that only went down does so until it runs short.
@@ -145,12 +156,22 @@ export function attains(flows: readonly Flow[], events: readonly Trigger[], roun
     const rounds = last.rounds + times * (last.rounds - from.rounds);
     return { trigger: last.trigger, ended: last.ended, counts, rounds, refilled };
   };
+  const start: World = { counts, ended: new Set<string>(), rounds: 0 };
+  return { triggers, start, take, possible, safe, keyOf, repeat };
+}
 
+/**
+ * Whether one possible run records exactly `rounds` automatic sends and none tried here records more. A total that no such
+ * run attains is not proved, whatever arithmetic produced it.
+ */
+export function attains(flows: readonly Flow[], events: readonly Trigger[], rounds: number) {
+  if (!rounds) return true;
+  const { triggers, start, possible, safe, keyOf, repeat } = turnsOf(flows, events, true);
   // The time this takes follows the lines and steps, never their counts. Each ending retires a script or a native for good, so
   // there are at most as many endings as those. Between two endings a run may take this many stretches, however many turns
   // each one covers. A stretch reads a line once for each notice of the event that reaches it. A run that needs more stretches
   // proves nothing: a chain of eight or more caps, each refilled by the next, can be such a run.
-  const budget = triggers.length * (counts.size + 1) ** 2;
+  const budget = triggers.length * (start.counts.size + 1) ** 2;
   const run = (start: World, refillFirst: boolean, ahead: boolean): number => {
     let world = start;
     let past: Stretch[] = [];
@@ -227,7 +248,6 @@ export function attains(flows: readonly Flow[], events: readonly Trigger[], roun
     }
   };
   // First the ranked choice alone. If that falls short, try every choice at each such point, and finish each by rank.
-  const start = { counts, ended: new Set<string>(), rounds: 0 };
   const plans = [false, true].flatMap((ahead) => [
     { refillFirst: false, ahead },
     { refillFirst: true, ahead },
@@ -236,6 +256,75 @@ export function attains(flows: readonly Flow[], events: readonly Trigger[], roun
     const sent = run(start, refillFirst, ahead);
     if (sent === rounds) return true;
     if (sent === Infinity) return false;
+  }
+  return false;
+}
+
+/** What a public input owes: one of `events` of `owner`, said while every step in `alive` can still take an input. */
+export interface Owed {
+  readonly owner: string;
+  readonly events: readonly string[];
+  readonly alive: ReadonlySet<string>;
+}
+
+// The landing script takes 239 turns, the same one with three caps to spend on the way 128,000. All of `most` takes about a
+// second. It is not a setting: the same script must pass or fail on every computer.
+const most = { turns: 200_000, worlds: 50_000 };
+// How many replies one word of anyone else costs. At 1, the shortest runs go first and a landing script uses up all of `most`.
+const patience = 7;
+
+/**
+ * Whether one possible run leads from a public input to an event it owes. The input waits at one native, the last of
+ * `first`. Any native may speak before it answers. When it does answer, the reply is in everything that turn says and
+ * sends, and each send is a next place it can wait. `stepsTo` names every step an input passes, the native last.
+ *
+ * A turn that moves the reply on costs 1, any other turn costs `patience`, and the cheapest runs go first. Any other turn is
+ * also taken many times in one step, for as long as every line keeps choosing the same. A no means only that no run was found
+ * within `most`: this tries no run where one native speaks in the middle of another one's turn.
+ */
+export function reaches(
+  flows: readonly Flow[],
+  events: readonly Trigger[],
+  first: ReadonlySet<string>,
+  stepsTo: (id: string, input: string) => ReadonlySet<string>,
+  owed: Owed,
+) {
+  const { triggers, start, take, safe, keyOf, repeat } = turnsOf(flows, events, false);
+  const live = (ids: ReadonlySet<string>, ended: ReadonlySet<string>) =>
+    [...ids].every((id) => !ended.has(id));
+  const runs: { readonly world: World; readonly at: string }[][] = [];
+  const seen = new Set<string>();
+  const wait = (world: World, steps: ReadonlySet<string>, cost: number) => {
+    const at = [...steps].at(-1);
+    if (at === undefined || !live(steps, world.ended) || !live(owed.alive, world.ended)) return;
+    const key = at + "|" + keyOf(world);
+    if (seen.has(key)) return;
+    seen.add(key);
+    (runs[cost] ??= []).push({ world, at });
+  };
+  wait(start, first, 0);
+  let turns = 0;
+  for (let cost = 0; cost < runs.length; cost++) {
+    for (const { world, at } of runs[cost] ?? []) {
+      const here = new Set([at]);
+      for (const trigger of triggers) {
+        if (world.ended.has(trigger.producer)) continue;
+        if (++turns > most.turns || seen.size > most.worlds) return false;
+        let kept = false;
+        const turn = take(world, trigger, (id, event, ended) => {
+          kept ||= id === owed.owner && owed.events.includes(event) && live(owed.alive, ended);
+        });
+        // A crash answers nothing.
+        if (trigger.producer === at && trigger.event !== "ended") {
+          if (kept) return true;
+          for (const [id, input] of turn.sent) wait(turn, stepsTo(id, input), cost + 1);
+        }
+        wait(turn, here, cost + patience);
+        if (safe(world, turn)) wait(repeat(world, [turn]), here, cost + patience);
+      }
+    }
+    // Finished runs are not needed again.
+    delete runs[cost];
   }
   return false;
 }

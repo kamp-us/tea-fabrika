@@ -4,7 +4,7 @@ import { Result, Schema, SchemaAST } from "effect";
 import { Target, type Range, type SourceHandle, type Start, type Text } from "../Syntax.ts";
 import { type Answer, limits, samePublishers, type Allowance, type Hop } from "./cycles.ts";
 import { fault } from "./location.ts";
-import { attains, type Flow, type Trigger } from "./replay.ts";
+import { attains, reaches, type Flow, type Trigger } from "./replay.ts";
 import {
   conflict,
   fits,
@@ -1063,7 +1063,13 @@ function liveAnswers(hops: readonly Hop[], certain: Certain) {
   return Result.void;
 }
 
-function outcomesOf(paths: Paths, hops: readonly Hop[], certain: Certain) {
+function outcomesOf(
+  paths: Paths,
+  hops: readonly Hop[],
+  certain: Certain,
+  flows: readonly Flow[],
+  triggers: readonly Trigger[],
+) {
   return Result.gen(function* () {
     const outcomes = new Map<string, readonly Outcome[]>();
     const { events, outputs } = paths.declaration;
@@ -1083,18 +1089,39 @@ function outcomesOf(paths: Paths, hops: readonly Hop[], certain: Certain) {
       const builder = Object.hasOwn(events, "pushed") || !Object.keys(outputs).length;
       const results = Object.keys(outputs).filter((out) => carriesCommit(events[out]!));
       const required = recipients(first.at, hops);
-      const success = builder
-        ? fits(Schema.Struct({ notes: Schema.String }), send.schema) &&
-          !Object.hasOwn(outputs, "pushed") &&
-          reached
-            .get(event(root(0), "pushed"))
-            ?.some((t) => t.ended.every((id) => !required.has(id))) &&
-          carriesCommit(events.pushed!) &&
-          !Object.hasOwn(outputs, "stuck")
-        : possible.some((o) => o.final && results.includes(o.event));
-      if (!success)
+      const pushed = reached
+        .get(event(root(0), "pushed"))
+        ?.find((t) => t.ended.every((id) => !required.has(id)));
+      const keeps =
+        pushed &&
+        fits(Schema.Struct({ notes: Schema.String }), send.schema) &&
+        !Object.hasOwn(outputs, "pushed") &&
+        carriesCommit(events.pushed!) &&
+        !Object.hasOwn(outputs, "stuck");
+      const route = builder
+        ? keeps && pushed
+        : possible.find((o) => o.final && results.includes(o.event));
+      if (!route)
         return yield* Result.fail(
           fault("fix", "This fix cannot reach its promised result.", send.range, { related }),
+        );
+      // Each hop of this route can happen. Only one run that takes a whole route shows that the fix can.
+      const owed = {
+        owner: root(0),
+        events: builder ? ["pushed"] : results,
+        alive: builder ? required : new Set<string>(),
+      };
+      const stepsTo = (id: string, name: string) => recipients(input(id, name), hops);
+      if (!reaches(flows, triggers, required, stepsTo, owed))
+        return yield* Result.fail(
+          fault(
+            "fix",
+            "The check could not show that this fix reaches its promised result.",
+            send.range,
+            {
+              related: [...new Set(route.via)],
+            },
+          ),
         );
     }
     return outcomes;
@@ -1145,7 +1172,7 @@ export function checkPaths(paths: Paths, options: Options = {}) {
       rounds < Infinity && attains(flows, triggers, rounds)
         ? { _tag: "known" as const, rounds }
         : { _tag: "unknown" as const };
-    const outcomes = yield* outcomesOf(paths, hops, certain);
+    const outcomes = yield* outcomesOf(paths, hops, certain, flows, triggers);
     return { worstCase, outcomes, caps };
   });
 }
