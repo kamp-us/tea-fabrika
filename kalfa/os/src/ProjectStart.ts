@@ -134,7 +134,7 @@ function capabilities(host: Host) {
           return supplied;
         }).pipe(Effect.orDie);
         return yield* provider.call(input);
-      });
+      }, ProcessLedger.hostWork);
       context = Context.add(context, service, { contract, call });
     }
   }

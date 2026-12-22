@@ -254,6 +254,7 @@ export const readRegistry: Effect.Effect<
 
 export type { ChildSpec, RequirementsOf } from "./Process.ts";
 export { Recipient } from "./internal/self.ts";
+export { hostWork } from "./internal/hostWork.ts";
 
 /** Read a copy of the original delivery from the private step context. */
 export const currentDelivery = Effect.contextWith((context: Context.Context<never>) => {

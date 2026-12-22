@@ -102,6 +102,7 @@ interface LifeOf {
   };
   readonly refusal?: (cause: Cause.Cause<unknown>) => string;
   readonly died?: (delivery: DeliveryId, cause: Cause.Cause<unknown>) => void;
+  readonly broke?: Hooks["broke"] | undefined;
   readonly resume?: ((revision: number) => void) | undefined;
   readonly link: Tracer.AnySpan | undefined;
 }
@@ -195,6 +196,7 @@ export const runProcess = (
         self: { name: hooks.name, pid },
         ready: hooks.ready(pid),
         resume: hooks.resume,
+        broke: hooks.broke,
         link: hooks.link,
       });
     }),
@@ -397,6 +399,7 @@ export const bootLife = (
           }
 
           lived.died?.(delivery.id, exit.cause);
+          lived.broke?.(exit.cause);
           return Effect.die(new StepFailed({ cause: exit.cause }));
         }),
       );
@@ -427,6 +430,7 @@ export const bootLife = (
           }
 
           initFailure ??= exit.cause;
+          lived.broke?.(exit.cause);
 
           return Effect.die(new StepFailed({ cause: exit.cause }));
         }),

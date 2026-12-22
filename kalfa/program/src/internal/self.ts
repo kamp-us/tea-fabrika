@@ -1,4 +1,4 @@
-import { Context, Effect, type Schema, type Tracer } from "effect";
+import { type Cause, Context, Effect, type Schema, type Tracer } from "effect";
 
 import type { DeliveryId, Metadata } from "../Step.ts";
 import type { LocalDecision, Starting } from "./facts.ts";
@@ -57,6 +57,8 @@ export interface Hooks {
   readonly resume?: ((revision: number) => void) | undefined;
   readonly stopping?: () => boolean;
   readonly ready: (pid: Pid) => Effect.Effect<void>;
+  /** The program's own code died, on an input or in its init, with this `Cause`. A tool that cannot save its answer dies there too. */
+  readonly broke?: (cause: Cause.Cause<unknown>) => void;
   /**
    * A supervised life died on a defect, this one, and its restart policy is about to be asked: the pid has ended, and no pid is live until
    * the next life is ready. The pid's exit reason is known here, before the policy is asked, so a kill in the wait still leaves it on record.

@@ -19,7 +19,7 @@ import {
 import { SecureRandom } from "effect/crypto";
 
 import { deliver as wrapped } from "../Step.ts";
-import { classifyExit } from "./exit.ts";
+import { classifyExit, isOwnFault } from "./exit.ts";
 import {
   type Answered,
   type Facts,
@@ -678,7 +678,11 @@ export const makeRegistry = (
             : undefined;
         const owed = local?.remaining?.pending;
         if (owed) entry.life = { _tag: "restarting", last: owed.last, reason: owed.reason };
+        let broke: Cause.Cause<unknown> | undefined;
         const hooks: Hooks = {
+          broke: (cause) => {
+            broke = cause;
+          },
           ...(local ? { local } : {}),
           name: child.name,
           journal,
@@ -688,6 +692,7 @@ export const makeRegistry = (
               Effect.suspend(() => {
                 if (entry.closed) return Effect.interrupt;
                 entry.current = pid;
+                broke = undefined;
                 pids.set(pid, { entry, links: new Set() });
                 return Effect.void;
               }),
@@ -838,7 +843,8 @@ export const makeRegistry = (
                   !entry.stopping &&
                   !entry.exhausted &&
                   Exit.isFailure(exit) &&
-                  ((saved !== undefined && !ready) || Cause.hasDies(exit.cause))))
+                  ((saved !== undefined && !ready) || Cause.hasDies(exit.cause)) &&
+                  !isOwnFault(broke, exit.cause)))
             ) {
               entry.closed = true;
               yield* stopReceiver;

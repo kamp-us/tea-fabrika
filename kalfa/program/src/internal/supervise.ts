@@ -163,6 +163,7 @@ export const runSupervised = (
               self: { name: hooks.name, pid },
               ready: hooks.ready(pid),
               resume: hooks.resume,
+              broke: hooks.broke,
               checkOwner: local !== undefined,
               link: hooks.link,
             }).pipe(

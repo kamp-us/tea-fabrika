@@ -608,6 +608,7 @@ export function runner(
             }),
           ),
           Effect.orDie,
+          ProcessLedger.hostWork,
         );
       },
     ),

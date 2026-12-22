@@ -5,6 +5,7 @@ import { Base64Url } from "effect/encoding";
 import { type DeliveryId } from "../Step.ts";
 import { prepare, type Definition, type Definitions, TokenId } from "./deferred.ts";
 import { Guard } from "./guard.ts";
+import { hostWork } from "./hostWork.ts";
 import type { Answered, Part, Requested } from "./machine.ts";
 import { SelfKey } from "./self.ts";
 import type { Link } from "./timers.ts";
@@ -194,7 +195,7 @@ const runUse = (
         if (!Equal.equals(paramsNow, saved.params))
           return yield* Effect.die(new Error("quick use changed during replay: " + tool.name));
       }
-      if (tool[verifySend]) yield* tool[verifySend](key);
+      if (tool[verifySend]) yield* hostWork(tool[verifySend](key));
       yield* uses.keep(saved, part);
 
       return yield* fromSaved(tool, saved.answer);
@@ -213,7 +214,7 @@ const runUse = (
       ))
     )
       return yield* new HandoffDenied({});
-    const exit = yield* Effect.exit(Effect.suspend(() => tool.execute(params, key)));
+    const exit = yield* Effect.exit(hostWork(Effect.suspend(() => tool.execute(params, key))));
     const answer = yield* answerOf(tool, exit);
 
     if (Option.isSome(answer)) {

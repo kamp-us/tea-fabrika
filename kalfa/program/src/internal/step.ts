@@ -3,6 +3,7 @@ import { Cause, Context, Effect, type Exit, Option, Schema, Tracer } from "effec
 import type * as State from "../State.ts";
 import { Metadata, Step } from "../Step.ts";
 import { type Declaration, isFinal } from "./declaration.ts";
+import { hostWork } from "./hostWork.ts";
 import { Ended as Reason } from "./schemas.ts";
 import type { Ref } from "./schemas.ts";
 import { InTool, type Self, SelfKey } from "./self.ts";
@@ -107,6 +108,7 @@ export class StepBuffer {
 
         return Schema.decodeUnknownEffect(jsonOf(state.schema))(this.model[state.name]).pipe(
           Effect.orDie,
+          hostWork,
         );
       }),
     );
@@ -351,7 +353,7 @@ export const runStep = (
   );
 
   // Suspended, so a body that throws before it gives its Effect is a defect of the step, in its span, with the rest.
-  return Effect.andThen(spanOf, Effect.orDie(read(input.message))).pipe(
+  return Effect.andThen(spanOf, hostWork(Effect.orDie(read(input.message)))).pipe(
     Effect.flatMap((message) => Effect.suspend(() => body(message, given))),
     Effect.provideContext(stepContext(buffer, input.delivery, input.uses, input.self)),
     Effect.andThen(() => buffer.encoded()),
