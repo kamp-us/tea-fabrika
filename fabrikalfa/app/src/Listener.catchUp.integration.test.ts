@@ -433,6 +433,8 @@ it.effect(
               yield* app.told(listener, [w41], 2);
               yield* settle(f, app, listener, "settle");
               yield* settle(f, app, listener, "settle-again");
+              // (the last life's pass may still wait for its turn, and it is to be counted before the end)
+              yield* when(github.isQuiet);
               const last = (yield* livesOf(app, listener)).at(-1)!;
               const inbox = (yield* inboxOf(app, listener.to.name)).map(({ send }) => send.local);
               expect(inbox, "the last life sent its own").toContain("life:" + last);
@@ -532,7 +534,7 @@ it.effect(
           );
           expect(github.asked, "the missed delivery, once").toEqual(["d"]);
         }),
-      // (the list is held open longer than the laws' own time limit for one request)
+      // (the list is held open while the listener takes five more messages, so one request may take long)
       HELD,
     ),
 );

@@ -42,10 +42,43 @@ The trusted operator transfers only the named files into the recipient's test ho
 5. On A run `kalfa project finish answer.json`. Give `members.json` to the project computer.
 6. On the project computer run `kalfa project serve invitation.json answer.json members.json`. Wait for `ready`. Give the identical public `connection.json` to A and B. In a fourth empty private home with only that file, `kalfa up connection.json` must print `refused` and exit.
 7. On A and B run `kalfa up connection.json`. Each reports `ready`, its role, issuer and target. Record the two distinct issuers and targets. A second runner in either home must be refused.
+8. Only for a project with an [approval page](#give-the-project-an-approval-page): `kalfa up` then says what setup still needs. On each laptop type `passkey`. Your browser opens a page. Add the passkey there, then type the code that the page shows. Kalfa says when the passkey was added, then `setup finished`. Every later `kalfa up` asks the project again, and says `setup finished` or what is missing. You can stop here and go on later: everything but approving works without a passkey.
+
+## Give the project an approval page
+
+Some things need a yes from one person, made with their own passkey. The project computer shows such a request on a page, and that person's browser signs exactly what the page shows. There is no page by default. To get one, set its full address on the project computer before you start it, with the same name and port that it listens on:
+
+```sh
+export KALFA_APPROVAL_ADDRESS="https://$HOSTNAME_LOCAL:$PORT"
+```
+
+- **The browser must trust the address.** The project makes its own certificate, and no command here makes a laptop trust it yet. A browser that shows a warning can't use a passkey, so leave the address empty until your laptops trust the page. The first pull request of [ticket 4199](https://github.com/kamp-us/tea-fabrika/issues/4199) brings a command for that trust, so there is none to look for now.
+- **A passkey belongs to the name in the address.** With another name, everyone's passkey here stops working, and nobody can add another yet.
+- **Some addresses can't have a page:** one of numbers, plain http, one with a path, and one with another name or port than the project listens on. The project then refuses to start. A laptop opens only a page at the address it already connects to.
+
+These settings go in `~/.kalfa/kalfa.toml` or the environment, on the project computer:
+
+| Setting               | Default      | What it does                                                             |
+| --------------------- | ------------ | ------------------------------------------------------------------------ |
+| `approval.address`    | empty        | The page's address. Empty means no page, and nothing asks for a passkey. |
+| `approval.wait`       | `5 minutes`  | How long a page waits for an answer.                                     |
+| `approval.grace`      | `15 seconds` | How long a closed page may take to come back, so a reload is not a no.   |
+| `approval.body-bytes` | `65536`      | The most bytes a page may post.                                          |
+
+On a laptop, each command runs alone while `kalfa up` is stopped, and without `kalfa` as a line in the running `kalfa up`:
+
+| Command               | What it does                                                                                                    |
+| --------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `kalfa passkey`       | Adds your first passkey, or says when you added it. Only a laptop with your own key, from the steps above, can. |
+| `kalfa passkey check` | Asks you for one approval that changes nothing, so you know that your passkey works.                            |
+
+Kalfa opens the page itself and prints its link too. Over SSH it opens nothing: open the link on the computer you sit at. A link works once and for one person. For an approval, check that the page shows the same code as the terminal. These commands answer in plain sentences, not in JSON.
+
+If the project says it is too old for passkeys, update the project computer first.
 
 ## Use the running terminals
 
-Type one line at a time on the named computer. Each line gets a JSON reply. Wait for the result before the next line. A temporary outage leaves the local program running. After `online`, wait for `sync` to report `synced` before relying on the connection.
+Type one line at a time on the named computer. Each line but `passkey` and `passkey check` gets a JSON reply. Wait for the result before the next line. A temporary outage leaves the local program running. After `online`, wait for `sync` to report `synced` before relying on the connection.
 
 | Computer         | Input                                          | Expected result                                                                                                                           |
 | ---------------- | ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
@@ -63,6 +96,33 @@ A `send` with no working connection is saved and answers `waiting`. It goes out 
 
 An accepted receipt proves admission. Zero actions means the journal has yet to confirm one successful step. Continue inspecting while it catches up. B has two records for `r42`. On B use `inspect b r42` for B's edit and `inspect a r42` for A's call. Compare the two distinct receipts. The short form `inspect r42` is refused when both match.
 
+## Open a room
+
+Keep the receiver running in its own Terminal tab. On either laptop open a second tab and use the same installation and the same test home. Do not repeat the block in [Build once](#build-once): it makes a new, empty home. `echo "$HOME"` in the first tab, before `kalfa up`, prints the test home.
+
+```sh
+export PATH="/path/to/the/installation:$PATH"
+cd /path/to/the/test/home
+export HOME="$PWD"
+kalfa program fabsh --room /public
+```
+
+Type `# hello` and press Enter to post. `/public` is the only room a new project has. The other laptop shows earlier posts when it opens the room. To get new ones, press Page Up, then `j` to join. They appear within a second or so. At worst they take about ten seconds. A post that someone else made after you opened the room and before you joined does not appear. Open the room again to see it.
+
+A post is one line, so pasted lines become one. Ctrl-C clears the line. Ctrl-D closes the prompt when the line is empty. The receiver keeps running, and you can open several prompts in separate tabs. Each keeps its own line.
+
+| What you do                            | Expected result                                                                                          |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| Open a room with no receiver running   | A line that says so and names `kalfa up`. Exit status 1.                                                 |
+| Stop the receiver under an open prompt | The same line. The tab goes back to the shell.                                                           |
+| Open a room while the project is away  | `Waiting for project.` The prompt opens when the project returns.                                        |
+| Press Enter while the project is away  | `Offline · nothing sent`. The line stays. Press Enter again after the return, and the post appears once. |
+| Post after this laptop's access ended  | The prompt closes and says to check this laptop’s access. Nobody sees the post.                          |
+
+Page Up, then `e`, saves the history to a file. A bare file name lands in the folder you opened the prompt from. `~/` and full paths work too. Only your account can read the file, and it never replaces one that is there.
+
+The prompt reaches the receiver through `.kalfa-mini/room.sock`. Only your own account can open that folder and that socket. To check it, run `sudo -u nobody nc -U "$HOME/.kalfa-mini/room.sock"` while the receiver runs. It must be refused. A crash leaves the file behind, and the next `kalfa up` replaces it. Anything else at that path stops the start and is left alone.
+
 ## Restart and revoke
 
 1. Type `stop` on both laptops, then the project computer. Wait for each process to exit. EOF also stops it. Move the transferred `connection.json` out of the way on both laptops with `mv connection.json connection.saved`.
@@ -72,4 +132,24 @@ An accepted receipt proves admission. Zero actions means the journal has yet to 
 5. On A enter `revoke-self`. Give `remove.json` to the project computer. With both laptops still connected enter `apply remove.json` on the project computer. Expect `revoked`.
 6. On A enter `send r43 refused`. Expect `refused`. On the project computer `forward a r43` must report `absent`. On B `sync` still reports `synced` on its original connection. Stop the project computer and run `kalfa project serve` again. Expect `ready`. On B repeat `sync` until it reports `synced`. Stop A and try `kalfa up` again. Expect refusal. Stop B and the project computer. Revocation ends this disposable exercise.
 
-[The installed test](./src/Mini.integration.test.ts) uses loopback and a test preload to drop the first completion before restarting all three. It reads the names in B's saved journal and verifies that replay returns the first receipt without repeating the action. It also breaks, silences and slows A's link to check that `send` returns after a real reconnect and stays refused after removal. The test cannot verify real network discovery, device permissions or the full [hardware rehearsal](https://github.com/kamp-us/tea-fabrika/issues/3859).
+## Remove a lost laptop
+
+Do this from another laptop that is connected. The lost one can be off. Each reply is still one JSON line. Its `say` holds the lines for the person.
+
+| Input          | `state`     | What it does                                                                                           |
+| -------------- | ----------- | ------------------------------------------------------------------------------------------------------ |
+| `computers`    | `computers` | Lists every computer that ever joined, with its number, person and date. A number is never used again. |
+| `remove 2`     | `confirm`   | Says what would leave with computer 2. Nothing changes.                                                |
+| `remove 2 yes` | `removed`   | This laptop signs the removal. The project computer checks it, then saves it. It can't be undone.      |
+
+You remove your own computers from another of your own. The person who created the project may also remove a member's. Nobody else may, and nobody removes the owner's for them ([the owner's answer](https://github.com/kamp-us/tea-fabrika/issues/4218#issuecomment-7946398959)).
+
+- `refused` changed nothing, and its line says why. `already` means nothing of it is left to take out.
+- `waiting` means this laptop can't tell yet. Type the same line again.
+- A removal takes out whatever of that computer is still in the project, also when the computer ended its own access with `revoke-self`.
+- The agents that laptop's device key let in leave with it. If that key also let in another computer that is still in, or the project computer's own key, only the lost computer's key goes and the agents stay.
+- A call still waiting for that laptop ends as `refused`, and its sender goes on. If the laptop had already taken the call but its answer never reached the project computer, the sender still reads `refused`.
+- `connected now` is kept in memory. A laptop that fell asleep can still show it until its connection ends.
+- An owner whose only laptop is lost can't use this. See [4216](https://github.com/kamp-us/tea-fabrika/issues/4216).
+
+[The installed test](./src/Mini.integration.test.ts) uses loopback and a test preload to drop the first completion before restarting all three. It reads the names in B's saved journal and verifies that replay returns the first receipt without repeating the action. It also breaks, silences and slows A's link to check that `send` returns after a real reconnect and stays refused after removal. Then, in a second project, it removes a laptop that is off and restarts the project computer. The test cannot verify real network discovery, device permissions or the full [hardware rehearsal](https://github.com/kamp-us/tea-fabrika/issues/3859).

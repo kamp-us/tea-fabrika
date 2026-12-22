@@ -279,10 +279,12 @@ it("P2 scenario: the root entry point exports exactly AccountId, Accounts, Accou
     "Policy",
     "Present",
     "Registration",
+    "RegistrationResponse",
     "check",
     "fingerprint",
     "message",
     "read",
+    "registered",
   ]);
   expect(Root.KeyId, "the key id").toBe(Ids.KeyId);
   expect(Root.Kind, "the kind").toBe(Key.Kind);

@@ -1,7 +1,8 @@
 import { expect, it } from "@effect/vitest";
-import { ChangeRequest, Errors, HostCommit, Read, RefRule } from "@kalfa/codehost";
+import { ChangeRequest, Errors, HostCommit, Read, RefRule, RepositoryPath } from "@kalfa/codehost";
 import type { CommitId } from "@kalfa/git/CommitId";
 import * as Ref from "@kalfa/git/Ref";
+import { ProjectId } from "@kalfa/identity";
 import { EntryId } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
 import { Arbitrary, Effect, Exit, Option, Redacted, Result, Schema } from "effect";
@@ -26,7 +27,7 @@ import {
   waiting,
   world,
 } from "./Deliveries.test-support.ts";
-import type { Look } from "./index.ts";
+import { Deliveries, type Look, Publications } from "./index.ts";
 
 const other = (commit: CommitId, merged: boolean) => ({ _tag: "other", commit, merged });
 const permission = { _tag: "permission" };
@@ -505,6 +506,42 @@ it.effect.prop(
   depth,
 );
 
+// Plant: save the change that merged another commit as the one this delivery follows.
+it.effect.prop(
+  "D9 a merge of another commit is shown and not followed for good: a new change of the same commit is found later, and lands once",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      for (const kind of ["ready", "observe"] as const) {
+        const old = yield* w.site();
+        w.meet({});
+        // The host records c1 as a patch set, and then merges a later one that does not hold it.
+        yield* w.host.get(Read.Read.changeRequest(old.change)).pipe(Effect.orDie);
+        const c0 = yield* w.commit([(yield* w.headOf(w.main))!], { [`c0-${old.n}`]: "c0\n" });
+        yield* w.push(old.source, c0);
+        yield* w.check(c0);
+        yield* w.approve(old.change, c0);
+        yield* w.enqueue(old.change, c0);
+        expect(yield* w.merge).toBeDefined();
+        const b = w.bindingOf(old, kind);
+        for (const _again of [1, 2]) expect(yield* w.look(b)).toEqual(waiting(other(c0, true)));
+        const next = yield* w.site(undefined, old.c1);
+        yield* w.approve(next.change, old.c1);
+        if (kind === "observe") {
+          expect(yield* w.look(b)).toEqual(waiting());
+          yield* w.enqueue(next.change, old.c1);
+        }
+        expect(yield* w.look(b)).toEqual(queued(old.c1));
+        const m1 = yield* w.merge;
+        expect(yield* w.look(b)).toEqual(landed(m1));
+        expect(w.sends()).toBe(kind === "ready" ? 1 : 0);
+        expect([w.entries(old.change), w.entries(next.change)]).toEqual([1, 1]);
+      }
+    }),
+  depth,
+);
+
 const answers = (
   at: Site,
 ): Readonly<Record<string, readonly [Errors.QueueError, "all" | "one" | "none"]>> => ({
@@ -893,6 +930,42 @@ it.effect.prop(
         expect(first).toEqual(Exit.succeed(waiting(proof)));
         expect([sends, w.sends()]).toEqual([1, 1]);
       }
+    }),
+  depth,
+);
+
+// Plants: answer from the `found` row alone; compare the asked commit instead of the merge.
+it.effect.prop(
+  "V7 the change of a merge and the commit that was asked for are read back from what its delivery saved, and nothing is for a delivery that still waits",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      const waits = yield* w.site();
+      const at = yield* allowed(w);
+      const ask = (merged: CommitId, repository = w.repository, project = w.project) =>
+        w.ledger
+          .transaction((tx) => Deliveries.landed(tx, { project, repository, merged }))
+          .pipe(Effect.flatMap(Effect.fromResult));
+      yield* w.look(w.bindingOf(waits));
+      const end = yield* settle(w, w.bindingOf(at));
+      if (end._tag !== "landed") return yield* Effect.die(end);
+      const landed = Option.some({ change: at.change.number, commit: at.c1 });
+      expect(yield* ask(end.commit)).toEqual(landed);
+      const dates = Result.getOrThrow(yield* w.ledger.transaction((tx) => Publications.dates(tx)));
+      expect([at.c1, end.commit, waits.c1].map((each) => dates.has(each))).toEqual([
+        true,
+        true,
+        false,
+      ]);
+      // A second delivery of the same merge names the same.
+      yield* settle(w, w.bindingOf(at, "observe", { request: EntryId.make("again") }));
+      expect(yield* ask(end.commit)).toEqual(landed);
+      for (const other of [at.c1, waits.c1]) expect(yield* ask(other)).toEqual(Option.none());
+      expect(yield* ask(end.commit, RepositoryPath.RepositoryPath.make("local/other"))).toEqual(
+        Option.none(),
+      );
+      expect(yield* ask(end.commit, w.repository, ProjectId.make("other"))).toEqual(Option.none());
     }),
   depth,
 );

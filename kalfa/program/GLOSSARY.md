@@ -33,8 +33,9 @@ _Avoid_: Capability, export, implementation, grant
 The full hash of one **program**'s source, resolved dependencies and build settings. The host build supplies it
 beside the declaration and implementation. Deployment revisions and bundle hashes are separate.
 A job keeps the versions of its own steps until its **flow** ends. If a version is missing, the job
-waits. A borrowed service keeps its own version. In the design, a shared service can switch versions
-between **messages** if the new code can safely read its saved **state**.
+waits. A borrowed service keeps its own version. The project runner can switch a shared service between
+**messages** if the new code can read its saved **state**, timers and unread inputs. The **process**
+keeps its id and **journal**. Editing a start line alone leaves it on the same version.
 _Avoid_: Deploy commit, bundle hash
 
 **Process**:
@@ -83,6 +84,11 @@ _Avoid_: View, render, result
 Something that happened, which a program emits with `emit` for whoever listens. Each one is kept, in order.
 Events go outward: a process's states are saved by the runner, never rebuilt from its events.
 _Avoid_: Output (what is true now), message (one value from the input stream), signal, notification; event sourcing
+
+**Room words**:
+What a program says in the room about one of its events: a step's result, a notice, a question or an answer. `say` puts
+them on the event, and a host reads them with `wordsFrom`. An event can also be **quiet**, which leaves no row.
+_Avoid_: Publication, output, row text
 
 **Error**:
 A typed failure of a step. What the step wrote is dropped, the failure is reported, and the process

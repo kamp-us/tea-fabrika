@@ -21,6 +21,11 @@ The Cloudflare Worker and its Durable Objects that run this repo's own work. It 
 since its saved history hangs off that name, until a planned move.
 _Avoid_: the app, the bot; fabrikalfa (it names the **GitHub bot**, and the Worker keeps it for now)
 
+**Queue process**:
+The program that copies each finished build of a local project to its local code host as checks, and merges that host's
+queue. It is apart from the project, so it goes on while the project is down, and it runs nothing of a change.
+_Avoid_: daemon, worker, merger (the name of a step in `land`)
+
 **Reservation**:
 The work one flow has to itself until it ends for good. Two flows can work on the same ticket when one reserves
 landing it and the other reserves translating it.
@@ -118,3 +123,7 @@ _Avoid_: guard, middleware, firewall, lock
 **Held**:
 A **write start** the ledger refuses because an earlier **attempt** on the same **target**, of an operation that holds it, is still pending or unknown. An unresolved close holds the next close, a close note the next close note, a host commit the next commit on its branch.
 _Avoid_: blocked, locked, queued
+
+**Merge evidence**:
+Proof that a verified merge is one ticket's own work, for one opening of one of its criteria. It is read from the project's saved rows alone: the delivery, the jobs that published to the change, and what each job had read of its ticket. A change belongs to the opening its job had read before the change was first published, for good. After a criterion is reopened or reworded, the job reads it again and opens a new change: nothing pushed to the old one counts for it, new work included. One limit stays: a commit made by hand can be older than the new change it is on. It counts there when no publication, delivery or branch cleanup row named it before the reading.
+_Avoid_: attestation, approval, check result

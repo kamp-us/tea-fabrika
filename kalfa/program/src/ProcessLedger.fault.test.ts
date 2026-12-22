@@ -429,7 +429,12 @@ for (const at of ["a later try", "the first use"] as const)
           retry: () => Effect.succeed(refused.retry ?? true),
           handoff: () => Effect.succeed(refused.handoff ?? true),
         };
-        const forJob = (owner: Guard["owner"]) => ({ ...guard, owner });
+        const forJob = (owner: Guard["owner"]) => ({
+          ...guard,
+          begin: () => Effect.succeed(true),
+          unsaved: () => Effect.succeed("failed" as const),
+          owner,
+        });
         yield* on(
           ledger,
           Effect.gen(function* () {

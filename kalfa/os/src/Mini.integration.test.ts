@@ -78,10 +78,11 @@ const decode = Schema.decodeUnknownSync(
       target: Schema.optionalKey(Schema.String),
       actions: Schema.optionalKey(Schema.Int),
       admissions: Schema.optionalKey(Schema.Int),
+      say: Schema.optionalKey(Schema.Array(Schema.String)),
     }),
   ),
 );
-it("P6 scenario: installed mini and receivers reopen after a lost completion and enforce live removal", async () => {
+const scenario = (lostLaptop: boolean) => async () => {
   const temp = await realpath(await mkdtemp(join(tmpdir(), "mini-")));
   const install = join(temp, "install");
   const mapper = join(install, "lookup.mjs");
@@ -170,6 +171,71 @@ it("P6 scenario: installed mini and receivers reopen after a lost completion and
     const address = listener.address();
     if (!address || typeof address === "string") throw Error("Missing port");
     const port = address.port;
+    if (lostLaptop) {
+      await step(mini, init(port));
+      await Promise.all([a, b].map((home) => transfer(mini, home, "project")));
+      await step(b, "project candidate project.json");
+      await transfer(b, a, "candidate");
+      await step(a, "project invite project.json candidate.json");
+      for (const home of [b, mini]) await transfer(a, home, "invitation");
+      await step(b, "project accept invitation.json");
+      for (const home of [a, mini]) await transfer(b, home, "answer");
+      await step(a, "project finish answer.json");
+      await transfer(a, mini, "members");
+      listener.close();
+      await once(listener, "close");
+      let projectHost = run(mini, "project serve invitation.json answer.json members.json");
+      await projectHost.ask("", "ready");
+      for (const home of [a, b]) await transfer(mini, home, "connection");
+      const right = run(b, "up connection.json");
+      const left = run(a, "up connection.json");
+      await Promise.all([right.ask("", "ready"), left.ask("", "ready")]);
+      await right.ask("export", "saved");
+      await right.stop();
+      await left.ask("export", "saved");
+      await transfer(a, mini, "a");
+      await transfer(b, mini, "b");
+      await projectHost.ask("pair a.json b.json", "saved");
+      await transfer(mini, a, "for-a");
+      await left.ask("peer for-a.json", "saved");
+      // A call waits for the laptop that is off.
+      await left.ask("send r1 lost", "waiting");
+      await left.ask("sync", "synced");
+      await left.ask("status r1", "waiting");
+      const list = async () => {
+        const { say = [] } = await left.ask("computers", "computers");
+        return say.map((row) => row.replaceAll(/\d+ \p{L}+ \d{4}/gu, "DAY"));
+      };
+      const own = "1 · a · added DAY · connected now · this computer";
+      expect(await list()).toEqual([own, "2 · b · added DAY"]);
+      expect((await left.ask("remove 2", "confirm")).say).toEqual([
+        "Remove computer 2, b's? It can't connect again.",
+        "Type remove 2 yes to do it.",
+      ]);
+      expect(await list()).toEqual([own, "2 · b · added DAY"]);
+      expect((await left.ask("remove 2 yes", "removed")).say).toEqual(["Computer 2 is removed."]);
+      // That call ends, and so does a new one. A itself stays connected.
+      await left.ask("sync", "synced");
+      await left.ask("status r1", "refused");
+      await left.ask("send r2 lost", "waiting");
+      await left.ask("sync", "synced");
+      await left.ask("status r2", "refused");
+      await step(b, "up connection.json", false);
+      await projectHost.stop();
+      projectHost = run(mini, "project serve");
+      await projectHost.ask("", "ready");
+      await left.until("sync", "synced");
+      expect(await list()).toEqual([own, "2 · b · added DAY · removed DAY"]);
+      expect((await left.ask("remove 2 yes", "already")).say).toEqual([
+        "Computer 2 was already removed.",
+      ]);
+      await step(b, "up", false);
+      await left.ask("edit r3 mine", "accepted");
+      await left.ask("sync", "synced");
+      await left.stop();
+      await projectHost.stop();
+      return;
+    }
     await step(mini, init(port));
     const path = join(mini, "project.json");
     const project = await readFile(path, "utf8");
@@ -464,7 +530,15 @@ it("P6 scenario: installed mini and receivers reopen after a lost completion and
     await Promise.all([...children].map((child) => once(child, "close")));
     await rm(temp, { recursive: true, force: true });
   }
-});
+};
+it(
+  "P6 scenario: installed mini and receivers reopen after a lost completion and enforce live removal",
+  scenario(false),
+);
+it(
+  "P8 scenario: a laptop that is off is removed from another laptop, and stays out after the project restarts",
+  scenario(true),
+);
 
 it("scenario: a mini build refuses an input that changes after its bundle is written", async () => {
   const temp = await realpath(await mkdtemp(join(tmpdir(), "mini-change-")));

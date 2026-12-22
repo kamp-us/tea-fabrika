@@ -1,6 +1,6 @@
 import {
   Cause,
-  type Context,
+  Context,
   Equal,
   Deferred,
   Duration,
@@ -29,6 +29,7 @@ import {
   type Registrations,
   type Starting,
 } from "./facts.ts";
+import type { Feed } from "./feed.ts";
 import { Guard, type GuardFor } from "./guard.ts";
 import type { SaveErrors } from "./hostWork.ts";
 import { isNewest } from "./journal.ts";
@@ -60,6 +61,7 @@ import {
   type Where,
 } from "./schemas.ts";
 import { type Hooks, Recipient, Writer } from "./self.ts";
+import { type Change, turn } from "./serviceChange.ts";
 import { type Arrival, land, traps } from "./signal.ts";
 import { withoutStep } from "./step.ts";
 import { runSupervised, waitsOf } from "./supervise.ts";
@@ -137,10 +139,13 @@ type Life =
 
 /** One name in the table: its program's name, who started it, its life, its mailbox and how long ending it waits. */
 interface Entry {
-  readonly start: Starting;
-  readonly build: Schema.Json | undefined;
+  start: Starting;
+  feed?: Feed;
+  retired: Deferred.Deferred<void>;
+  build: Schema.Json | undefined;
   readonly owner: string;
   readonly children: Entry[];
+  final?: boolean;
   closed: boolean;
   released: boolean;
   exhausted: boolean;
@@ -153,6 +158,10 @@ interface Entry {
   ended: Deferred.Deferred<void>;
   /** Outstanding cleanup after a failed write, or a retained root awaiting an explicit stop. */
   resume?: Effect.Effect<void>;
+  /** The run ended on a fault and left its registration in place. Only a final decision may finish it here. */
+  lost?: Effect.Effect<void>;
+  /** The host refused this start another life. It runs nothing and waits for its end. */
+  halted?: boolean;
   fiber: Fiber.Fiber<unknown, unknown> | undefined;
   /** Whether its program lists the exit message among its inputs. */
   readonly traps: boolean;
@@ -200,6 +209,7 @@ export interface Saved {
   readonly first: number | undefined;
   readonly held: boolean;
   readonly remaining?: Remaining;
+  readonly selected?: boolean;
 }
 
 /** The memory place: the table of names, and what each call answers. */
@@ -356,6 +366,8 @@ export const notStarted = (exit: Exit.Exit<unknown, unknown>): NotStarted => {
 
 /** Hooks for a host that keeps several checked executables under a name. */
 export interface Installation {
+  /** A separately built executable can bind its own contracts under shared service keys. */
+  readonly providers?: ReadonlyMap<object, Context.Context<never>>;
   readonly resolve: (start: Starting) => object | undefined;
   readonly waiting: ReadonlySet<Id>;
   readonly accepts: (start: Starting, program: object) => boolean;
@@ -396,6 +408,10 @@ export const makeRegistry = (
   guardFor?: GuardFor,
   restarts?: LocalRestarts,
   saves: SaveErrors = { tooLarge: () => false, failed: () => false },
+  joinChildren?: (
+    owner: Starting,
+    join: (child: Starting) => Effect.Effect<void>,
+  ) => Effect.Effect<void>,
 ) =>
   Effect.gen(function* () {
     const exclusive = installed !== undefined;
@@ -544,10 +560,12 @@ export const makeRegistry = (
       },
     ) =>
       Effect.gen(function* () {
-        const { parts, policy } = runnableOf(child.program);
+        const { parts: original, policy } = runnableOf(child.program);
+        const parts = saved?.registration.selected ? { ...original, init: undefined } : original;
         const mailbox = yield* Queue.make<unknown, Cause.Done>();
         const entry: Entry = {
           start: registration,
+          retired: yield* Deferred.make<void>(),
           build: buildOf(child.program, installed, installation),
           owner,
           children: [],
@@ -633,6 +651,10 @@ export const makeRegistry = (
 
         let receiver: Fiber.Fiber<void> | undefined;
         let admitted: Deferred.Deferred<void> | undefined;
+        // The last life whose ready fact is written.
+        let live: Pid | undefined;
+        // How often the next life repeated a step whose result was not saved.
+        let repeats = 0;
         const stopReceiver = Effect.suspend(() => {
           const running = receiver;
           receiver = undefined;
@@ -661,23 +683,50 @@ export const makeRegistry = (
             );
           });
 
+        // Writes again after each outage the guard waits out. `ended` runs once the job's end is decided.
+        const lasting = <A>(
+          write: Effect.Effect<A, unknown>,
+          patient: () => boolean,
+          ended?: Effect.Effect<never>,
+        ): Effect.Effect<A, unknown> =>
+          Effect.catchCause(write, (cause) =>
+            Effect.gen(function* () {
+              const guard = yield* Guard;
+              const next = guard ? yield* guard.unsaved(cause, patient()) : "failed";
+              if (next === "again") return yield* lasting(write, patient, ended);
+              return yield* next === "ended" && ended ? ended : Effect.failCause(cause);
+            }),
+          );
         const waits = registration.waits ?? waitsOf(policy);
         const local =
           registration.role === "root" && registration.version && restarts && waits
             ? ({
-                start: registration,
-                version: registration.version,
-                waits,
+                get start() {
+                  return entry.start;
+                },
+                get version() {
+                  return entry.start.version!;
+                },
+                get waits() {
+                  return entry.start.waits ?? waits;
+                },
                 remaining: saved?.registration.remaining,
                 established: () => ready,
                 save: (pid, reason, decision) =>
-                  restarts
-                    .save(registration, pid, reason, decision)
-                    .pipe(Effect.onError(ErrorReporter.report), Effect.orDie),
+                  lasting(restarts.save(entry.start, pid, reason, decision), () => true).pipe(
+                    Effect.andThen(
+                      Effect.sync(() => {
+                        entry.sent = undefined;
+                      }),
+                    ),
+                    Effect.onError(ErrorReporter.report),
+                    Effect.orDie,
+                  ),
                 resume: (pending) =>
-                  restarts
-                    .resume(registration, pending)
-                    .pipe(Effect.onError(ErrorReporter.report), Effect.orDie),
+                  lasting(restarts.resume(entry.start, pending), () => true).pipe(
+                    Effect.onError(ErrorReporter.report),
+                    Effect.orDie,
+                  ),
               } satisfies NonNullable<Hooks["local"]>)
             : undefined;
         const owed = local?.remaining?.pending;
@@ -686,6 +735,31 @@ export const makeRegistry = (
         // Its restarts ran out, and one of its deaths was its own fault.
         let spent = false;
         let opened: Opened | undefined;
+        // The job's end is decided. End a life that was admitted but never became ready, then wait
+        // for the consumer of that decision to finish this start.
+        const halt = Effect.fnUntraced(function* (pid?: Pid) {
+          yield* stopReceiver;
+          yield* locked(
+            Effect.suspend(() => {
+              entry.halted = true;
+              return pid === undefined ? Effect.void : exited(entry, pid, { _tag: "killed" });
+            }),
+          );
+          yield* tellEnd(pid, { _tag: "killed" });
+          if (entry.closed) return yield* Effect.interrupt;
+          yield* (yield* Guard)?.parked ?? Effect.void;
+          return yield* Effect.never;
+        });
+        // Nobody waits for a restart, or for a reopened job once its open has returned. Dying there
+        // would leave a dead job that still takes sends, so such a life waits for storage.
+        const patient = () =>
+          ready ||
+          owed !== undefined ||
+          (saved !== undefined && Deferred.isDoneUnsafe(saved.parked));
+        const admits = Effect.fnUntraced(function* (pid: Pid) {
+          const guard = yield* Guard;
+          return guard ? yield* guard.begin(pid, patient()) : true;
+        });
         const hooks: Hooks = {
           opened: (place) => {
             opened = place;
@@ -701,18 +775,45 @@ export const makeRegistry = (
           },
           ...(local ? { local } : {}),
           name: child.name,
+          feed: (feed) => {
+            entry.feed = feed;
+          },
           journal,
           link,
+          // Every life starts here, the first and each restart. The saved admission decides.
           begin: (pid) =>
-            locked(
-              Effect.suspend(() => {
-                if (entry.closed) return Effect.interrupt;
-                entry.current = pid;
-                broke = undefined;
-                pids.set(pid, { entry, links: new Set() });
-                return Effect.void;
-              }),
-            ).pipe(Effect.andThen(Effect.uninterruptible(receive(pid)))),
+            admits(pid).pipe(
+              Effect.onError(() =>
+                Effect.sync(() => {
+                  // No other pid may try in its place. The start fails.
+                  entry.closed = true;
+                }),
+              ),
+              Effect.flatMap((admitted) => (admitted ? Effect.void : halt())),
+              Effect.andThen(
+                locked(
+                  Effect.suspend(() => {
+                    if (entry.closed) return Effect.interrupt;
+                    entry.current = pid;
+                    broke = undefined;
+                    pids.set(pid, { entry, links: new Set() });
+                    return Effect.void;
+                  }),
+                ),
+              ),
+              Effect.andThen(Effect.uninterruptible(receive(pid))),
+            ),
+          again: Effect.fnUntraced(function* (pid, cause, ran) {
+            const guard = yield* Guard;
+            if (!guard || live === pid || detaching || entry.closed || !patient()) return false;
+            // Storage that takes no write cannot save a crash or an end either, so the life goes on. A
+            // step that ran runs again then, so each repeat waits twice as long as the one before.
+            const next = yield* guard.unsaved(cause, true, ran ? repeats : 0);
+            if (next === "failed") return false;
+            if (ran) repeats++;
+            yield* stopReceiver;
+            return next === "ended" ? yield* halt(pid) : true;
+          }),
           stopping: (cause) =>
             detaching ||
             entry.closed ||
@@ -722,8 +823,8 @@ export const makeRegistry = (
                 cursor = revision;
               }
             : undefined,
-          ready: (pid) =>
-            Effect.suspend(() => {
+          ready: (pid) => {
+            const write = Effect.suspend(() => {
               // Marked before the append: a life ended while the append is out, or after one that failed but was kept, still owes its end.
               entry.sent = pid;
 
@@ -738,9 +839,11 @@ export const makeRegistry = (
                 journal,
               };
               return local && restarts && (first !== undefined || ready)
-                ? Effect.map(restarts.publish(registration, fact), Option.some)
+                ? Effect.map(restarts.publish(entry.start, fact), Option.some)
                 : facts.started(fact);
-            }).pipe(
+            });
+            // A decision after the admission refuses the ready fact. That is an end, not a crash.
+            return lasting(write, patient, halt(pid)).pipe(
               Effect.catch((error) => {
                 // No new pid may start while the first ready write remains unconfirmed.
                 entry.closed = true;
@@ -751,6 +854,8 @@ export const makeRegistry = (
                 locked(
                   Effect.suspend(() => {
                     ready = true;
+                    live = pid;
+                    repeats = 0;
 
                     return Effect.andThen(
                       move(entry, { _tag: "live", pid }),
@@ -765,12 +870,15 @@ export const makeRegistry = (
                 ),
               ),
               Effect.asVoid,
-            ),
+            );
+          },
           // The pid ended on a defect: its reason is written now, before the policy is asked, and its end is told. Before its first ready
           // life a name stays `starting`, whatever its init's deaths and its policy's answers.
           down: (pid, reason) =>
             locked(
               Effect.gen(function* () {
+                yield* Deferred.succeed(entry.retired, undefined);
+                entry.retired = yield* Deferred.make<void>();
                 if (ready) {
                   yield* move(entry, {
                     _tag: "down",
@@ -787,7 +895,7 @@ export const makeRegistry = (
               Effect.andThen(
                 Effect.suspend(() => {
                   if (!local || !ready) return tellEnd(pid, reason, ready);
-                  entry.sent = undefined;
+                  // `save` tells this end with its decision.
                   delete entry.linked;
                   return Effect.void;
                 }),
@@ -823,7 +931,8 @@ export const makeRegistry = (
 
         const endChildren = (pid: Pid | undefined) =>
           Effect.gen(function* () {
-            for (const member of entry.children.toReversed()) {
+            if (entry.start.role !== "flow" && !entry.final) return;
+            const join = Effect.fnUntraced(function* (member: Entry) {
               const wait = yield* locked(
                 Effect.gen(function* () {
                   if (
@@ -832,12 +941,19 @@ export const makeRegistry = (
                     member.released
                   )
                     return false;
+                  if (entry.final) member.final = true;
                   yield* ask(member, pid);
                   return true;
                 }),
               );
               if (wait) yield* Deferred.await(member.ended);
-            }
+            });
+            if (entry.final && joinChildren)
+              return yield* joinChildren(entry.start, (child) => {
+                const member = entry.children.find((candidate) => candidate.start.id === child.id);
+                return member ? join(member) : Effect.die(new Error("missing registered child"));
+              });
+            for (const member of entry.children.toReversed()) yield* join(member);
           });
 
         /** Why the run ended: the reason someone outside gave, or else the one its end says. */
@@ -853,8 +969,9 @@ export const makeRegistry = (
          */
         // This finalizer runs in the registry scope, also when a kill interrupts the parent.
         // Mark closing first. Join children without the lock so each can settle its own pid.
-        const settle = (exit: Exit.Exit<unknown, unknown>) =>
+        const settle = (exit: Exit.Exit<unknown, unknown>): Effect.Effect<void> =>
           Effect.gen(function* () {
+            yield* Deferred.succeed(entry.retired, undefined);
             // Losing the host or an uncertain write leaves the journal in charge of the step.
             if (
               exclusive &&
@@ -874,6 +991,11 @@ export const makeRegistry = (
               const failure = Exit.isFailure(exit) ? Cause.die(exit.cause) : Cause.interrupt();
               yield* Deferred.failCause(answer, failure);
               yield* Deferred.failCause(entry.ended, failure);
+              if (!detaching)
+                entry.lost = Effect.andThen(
+                  Exit.isFailure(exit) ? ErrorReporter.report(exit.cause) : Effect.void,
+                  settle(exit),
+                );
               return;
             }
             const reason = yield* locked(
@@ -884,7 +1006,17 @@ export const makeRegistry = (
             );
             yield* stopReceiver;
             const pid = entry.current;
+            const last = entry.life;
+            // A next life that never became ready leaves the name with its crashed pid.
+            const waited =
+              (last._tag === "down" || last._tag === "restarting") &&
+              (pid === undefined || entry.sent !== pid)
+                ? last
+                : undefined;
             if (reason._tag === "taken_over") yield* tellTakenOver(pid);
+            else if (waited && entry.sent === waited.last)
+              // The crash was not saved yet, so this end tells it.
+              yield* tellEnd(waited.last, waited.reason);
             else yield* tellEnd(pid, reason);
             yield* locked(
               Effect.gen(function* () {
@@ -908,6 +1040,8 @@ export const makeRegistry = (
               if (reason._tag === "taken_over") return;
               if (ready && pid === undefined && entry.life._tag === "ended" && !entry.exhausted) {
                 yield* tellDecided({ _tag: "ended", pid: entry.life.last });
+              } else if (entry.final && waited && !entry.exhausted) {
+                yield* tellDecided({ _tag: "ended", pid: waited.last });
               }
               yield* endChildren(pid);
               if (registrations !== undefined) {
@@ -985,7 +1119,7 @@ export const makeRegistry = (
               ? undefined
               : lookup(parent)
             : Array.from(table.values()).find((candidate) => candidate.start.id === owner);
-        if (issuer?.start.role === "flow") issuer.children.push(entry);
+        if (issuer && (guardFor || issuer.start.role === "flow")) issuer.children.push(entry);
         if (saved?.registration.held) {
           entry.resume = Effect.gen(function* () {
             if (registrations === undefined) return;
@@ -998,6 +1132,7 @@ export const makeRegistry = (
         }
         const begin = saved === undefined ? Effect.void : Deferred.await(saved.gate);
         entry.fiber = yield* Effect.andThen(begin, Stream.runDrain(run)).pipe(
+          Effect.provideContext(installation?.providers?.get(child.program) ?? Context.empty()),
           Effect.provideService(Recipient, id),
           Effect.provideService(
             Guard,
@@ -1007,7 +1142,7 @@ export const makeRegistry = (
               child.program,
             ),
           ),
-          Effect.onExit(settle),
+          Effect.onExit((exit) => settle(exit).pipe(Effect.provideService(Writer, entry.build))),
           Effect.provideService(Writer, entry.build),
           // The fork takes the caller's context, set whole without its step's keys and its span, not merged onto it, so none of them
           // reaches the child.
@@ -1184,6 +1319,15 @@ export const makeRegistry = (
     const ask = (entry: Entry, from: Pid | undefined, signal?: "kill") =>
       Effect.gen(function* () {
         if (entry.released) return;
+        if (entry.final && entry.lost !== undefined) {
+          if (registrations !== undefined) yield* Effect.orDie(registrations.close(entry.start));
+          const settle = entry.lost;
+          delete entry.lost;
+          entry.ended = yield* Deferred.make<void>();
+          entry.asked = true;
+          yield* Effect.forkIn(settle, scope);
+          return;
+        }
         if (entry.resume !== undefined) {
           const cleanup = entry.resume;
           delete entry.resume;
@@ -1207,7 +1351,8 @@ export const makeRegistry = (
           yield* deliver(entry, { _tag: "exit", signal: "shutdown" }, from);
         }
         yield* Queue.end(entry.mailbox);
-        const waiting = entry.life._tag === "down" || entry.life._tag === "restarting";
+        const waiting =
+          entry.halted || entry.life._tag === "down" || entry.life._tag === "restarting";
         yield* Effect.forkIn(
           waiting && entry.fiber !== undefined ? Fiber.interrupt(entry.fiber) : stop(entry),
           scope,
@@ -1517,13 +1662,130 @@ export const makeRegistry = (
       yield* Effect.all(waits, { concurrency: "unbounded", discard: true });
     });
 
+    // The host supplies a registration from the committed operation. Read it again
+    // while holding the registry lock. Join cleanup only after releasing the lock.
+    const finish = <E>(
+      start: Starting,
+      check: Effect.Effect<boolean, E>,
+      action: "stop" | "kill",
+    ) =>
+      Effect.gen(function* () {
+        const wait = yield* locked(
+          Effect.gen(function* () {
+            const entry = table.get(start.process);
+            if (
+              !entry ||
+              entry.released ||
+              entry.start.id !== start.id ||
+              entry.start.request !== start.request ||
+              entry.start.parent?.id !== start.parent?.id ||
+              !(yield* check)
+            )
+              return Effect.void;
+            entry.final = true;
+            if (!entry.asked || entry.resume || entry.lost)
+              yield* Effect.uninterruptible(
+                ask(entry, undefined, action === "kill" ? "kill" : undefined),
+              );
+            return Deferred.await(entry.ended);
+          }),
+        );
+        yield* wait;
+      });
+
     const registered = (caller: Caller) => {
       const entry = lookup(caller);
       return entry && !entry.closed && entry.current === caller.pid ? entry.start.id : undefined;
     };
-    if (adapter === undefined) return { ...registry, restore, registered };
+    const change = Effect.fnUntraced(function* (request: Change) {
+      const found = yield* locked(
+        Effect.sync(() => {
+          const entry = table.get(request.name);
+          if (
+            !entry?.feed ||
+            entry.closed ||
+            entry.life._tag !== "live" ||
+            entry.start.role !== "root" ||
+            entry.start.id !== request.id ||
+            entry.start.version !== request.from ||
+            installed?.get(request.program) !== request.to
+          )
+            return;
+          const { parts, policy } = runnableOf(request.program);
+          const build = buildOf(request.program, installed, installation);
+          const waits = waitsOf(policy);
+          if (
+            !waits ||
+            !build ||
+            parts.name !== entry.program ||
+            traps(parts.input) !== entry.traps ||
+            readsDown(parts.input) !== entry.readsDown ||
+            !installation?.accepts({ ...entry.start, version: request.to }, request.program)
+          )
+            return;
+          return {
+            entry,
+            waits,
+            pid: entry.life.pid,
+            build,
+            feed: entry.feed,
+            retired: entry.retired,
+          };
+        }),
+      );
+      if (!found) return false;
+      const { entry, waits, pid, build, feed, retired } = found;
+      const done = yield* Deferred.make<boolean>();
+      const current = () =>
+        !detaching &&
+        !entry.closed &&
+        entry.current === pid &&
+        entry.start.version === request.from;
+      // Never hold the table lock over a queued offer, a handler or a Ledger call.
+      const offered = feed.offer({
+        _tag: "change",
+        run: Effect.fnUntraced(function* (life, parts, opened, model, spentRetry) {
+          if (life !== pid || !current()) {
+            yield* Deferred.succeed(done, false);
+            return;
+          }
+          const next = yield* turn(
+            request,
+            entry.start,
+            waits,
+            spentRetry,
+            build,
+            installation?.providers?.get(request.program) ?? Context.empty(),
+            current,
+            pid,
+            parts,
+            opened,
+            model,
+          ).pipe(
+            Effect.onError(() =>
+              Effect.sync(() => {
+                entry.closed = true;
+              }),
+            ),
+          );
+          if (next) {
+            entry.start = { ...entry.start, version: request.to, waits };
+            entry.build = build;
+          }
+          yield* Deferred.succeed(done, true);
+          return next;
+        }),
+      });
+      return yield* Effect.raceFirst(
+        Effect.flatMap(offered, (ok) => (ok ? Deferred.await(done) : Effect.succeed(false))),
+        Effect.as(Deferred.await(retired), false),
+      );
+    });
+    if (adapter === undefined) return { ...registry, restore, registered, change, finish };
     return {
       ...registry,
+      change,
+      finish,
       restore,
       registered,
       ...adapter.controls({

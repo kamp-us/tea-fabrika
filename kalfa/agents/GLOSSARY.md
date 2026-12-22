@@ -30,6 +30,21 @@ The id the sender gives a turn. The same id is the same turn, so a prompt sent a
 and never starts a second one.
 _Avoid_: key, request id, idempotency key
 
+**Attempt**:
+One try to start one turn, with an id of its own. The Mac asks the project under that id, and at most one attempt of a
+turn starts it. An attempt that was never used started nothing.
+_Avoid_: retry, request id, ticket
+
+**Life**:
+One run of the worker service on a Mac, from its first turn request until it ends. The newest life is the one whose
+worker was made last, whichever began last. Only that one starts turns and reports them. An older one may still save
+how its own turn went.
+_Avoid_: generation, epoch, process (Program's), session
+
+**Malformed**:
+The end of a turn whose reply does not fit what was asked for. The harness did answer, so the turn is over.
+_Avoid_: invalid, failed turn, bad answer
+
 **Unknown turn**:
 A **turn** the **harness** cannot confirm as running or ended. In the design, the caller sees the uncertainty
 and waits for evidence or a person's choice without using a retry.
@@ -60,7 +75,8 @@ same as zero.
 _Avoid_: cost, spend, billing, metrics
 
 **Cancel**:
-Ending the turn that runs now. The session stays, and the turn ends with the stop reason `cancelled`.
+Ending one turn. A turn that runs ends with the stop reason `cancelled`. A turn that still waits is refused and never
+starts. The session stays.
 _Avoid_: stop, abort, kill, interrupt
 
 **Permission request**:

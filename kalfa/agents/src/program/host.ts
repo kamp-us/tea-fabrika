@@ -1,16 +1,20 @@
 import { type AgentId, Sender } from "@kalfa/identity";
-import { Ledger } from "@kalfa/ledger";
+import { Ledger, Revision } from "@kalfa/ledger";
 import { Program, Tool } from "@kalfa/program";
 import * as ProgramMcp from "@kalfa/program/mcp";
 import {
   Cause,
+  Clock,
+  Duration,
   Effect,
   Equal,
   Exit,
   Fiber,
   Option,
+  Queue,
   Result,
   Schema,
+  Schedule,
   Scope,
   Semaphore,
   Stream,
@@ -19,18 +23,29 @@ import {
 
 import { Agents } from "../Agents.ts";
 import { type Check, makeHistory } from "../ledger.ts";
-import { type AgentsUnavailable, bad, read, UnknownTurn } from "../ledger/history.ts";
+import {
+  AgentsRefused,
+  AgentsUnavailable,
+  bad,
+  read,
+  rowsOf,
+  UnknownTurn,
+} from "../ledger/history.ts";
 import {
   NoSession,
   type Open,
   Permissions,
   type RequestId,
   type SessionId,
+  type StopReason,
   type Tokens,
-  type TurnId,
+  TurnId,
 } from "../values.ts";
+import { account, type Spent } from "./account.ts";
 import { checkWork, whereis, Work } from "./agent.ts";
+import * as Attempts from "./attempts.ts";
 import { original } from "./receipts.ts";
+import * as Reports from "./reports.ts";
 import { operation, Prompt, Turns, type TurnOperation } from "./turn.ts";
 import { type Binding, key, type Origin, Reply, store } from "./work.ts";
 
@@ -43,14 +58,49 @@ type Delivery = {
 };
 type Required<A> = Effect.Effect<A, NoSession | AgentsUnavailable>;
 type Message = { readonly _tag: "ended"; readonly data: typeof Prompt.answer.Type };
+/** The project rows a wait was decided on, so no change after them is missed. */
+const After = Schema.Struct({ pauses: Revision, turns: Revision, budgets: Revision });
+type After = typeof After.Type;
+/** All a project is asked about one turn. It knows the rest from its own rows. */
+export interface Ask {
+  readonly reference: string;
+  readonly turn: TurnId;
+  readonly attempt: string;
+}
+const Decision = Schema.TaggedUnion({ yes: {}, no: {}, wait: { after: After } });
+export type Decision = typeof Decision.Type;
+/** How a prompt that never started is checked. A queued one asks only who may. A starting one gets
+ * the full check, and can be asked for again. */
+export type Unstarted = "queued" | "starting";
 interface Host<D extends Program.Declaration, S> {
   readonly contributors?: (origin: Origin) => Required<readonly Sender[]>;
   /** Authenticate the original delivery, including on an empty wake. */
   readonly lookup: (input: Delivery) => Required<Delivery & Origin>;
-  /** Recheck current authority for this action. Start also checks spend. */
+  /** The project decides which turns start, and hears how each one went. Every call can be
+   * repeated, and a lost answer is asked for again under the same attempt. */
+  readonly project: {
+    readonly admit: (ask: Ask) => Effect.Effect<Decision, AgentsUnavailable>;
+    /** Answer once something changed after these rows. */
+    readonly changed: (after: After) => Effect.Effect<void>;
+    readonly record: (report: Reports.Report) => Effect.Effect<void, AgentsUnavailable>;
+  };
+  /** True only when the worker that sent this session's last prompt, its harness and every process
+   * that harness started are gone. A dropped connection or a restart is no proof. */
+  readonly exited?: (session: SessionId) => Effect.Effect<boolean>;
+  /** Bounds for what goes on by itself after a stop. The stop never waits for either. */
+  readonly waits?: {
+    /** How long a canceled turn may take to end. 30 seconds if absent. */
+    readonly cancel?: Duration.Input;
+    /** How long to listen for a late cost after the last ending. One minute if absent. */
+    readonly cost?: Duration.Input;
+  };
+  /** Recheck current authority for this action. The project alone decides about money. NoSession
+   * refuses an unstarted prompt for good, so say it only when it may not run. Die for a check that
+   * can pass later: the prompt waits, and nothing starts. */
   readonly authorize: (
     origin: Origin,
     action: Action,
+    prompt?: Unstarted,
   ) => Effect.Effect<typeof Work.Type, NoSession>;
   readonly open: (origin: Origin) => Pick<Open, "folder" | "permissions"> & {
     readonly declaration: D;
@@ -72,16 +122,60 @@ interface Live {
   receiving?: TurnId;
   request?: string;
   closed: boolean;
+  /** The turn this connection runs or just ran, and what the harness said about it. */
+  run?: Run;
+}
+interface Run {
+  readonly turn: TurnId;
+  readonly binding: Binding;
+  readonly attempt: string;
+  /** Set once the claim is saved. It ends when the ending is saved, or the turn is lost. */
+  writer?: Fiber.Fiber<unknown, unknown>;
+  cancel: boolean;
+  how?: "malformed" | "interrupted";
+  spent?: Spent;
+  endedAt?: number;
+}
+/** Why a request did not go on. Older is for the newest life to finish. */
+type Hold = "unknown" | "retry" | "wait" | "older";
+type Finish = Reports.Fate | { readonly how: "set" | "denied" };
+interface Group {
+  readonly scope: Scope.Closeable;
+  readonly workers: Map<string, Live>;
+  readonly gate: Semaphore.Semaphore;
+  readonly admission: Semaphore.Semaphore;
+  readonly held: Map<string, Hold>;
+  /** Answers their step could not take yet. */
+  readonly owed: Set<string>;
+  sweep?: Set<Hold> | undefined;
 }
 const same = Schema.toEquivalence(Work);
-const message = ({ reference, token, outcome }: Reply): Message => ({
+const message = ({ reference, token, outcome, reason }: Reply): Message => ({
   _tag: "ended",
   data:
     outcome === "refused"
       ? Tool.fail(token, { _tag: "refused", reference })
-      : Tool.succeed(token, { reference, outcome }),
+      : Tool.succeed(
+          token,
+          outcome === "ended"
+            ? // An older row gets its reason when it is read.
+              { reference, outcome, reason: reason! }
+            : { reference, outcome },
+        ),
 });
 const hidden = Effect.withTracerEnabled(false);
+/** A failure that says nothing about the request, so the same request can be tried again. */
+const passing = Schema.is(Schema.Union([AgentsUnavailable, AgentsRefused, UnknownTurn]));
+/** How often the Mac tries again what nothing will wake it for. */
+const recheck = Duration.seconds(5);
+/** A paid turn's rows wait out a storage outage instead of being lost to it. */
+const persist = <A>(save: Effect.Effect<A, AgentsUnavailable | AgentsRefused>) =>
+  save.pipe(
+    Effect.retry({
+      while: (error) => error._tag === "AgentsUnavailable" && error.reason._tag !== "BadRow",
+      schedule: Schedule.spaced("1 second"),
+    }),
+  );
 
 /** Install one provider per owning host. Its scope outlives a Program step or
  * restart. Only the host can issue a private request or deliver its receipt.
@@ -95,41 +189,78 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
   if (shared === book) return yield* new NoSession();
   const agents = yield* Agents;
   const log = store(book);
+  const own = Attempts.store(book, yield* Clock.currentTimeMillis);
+  const waits = {
+    cancel: Duration.fromInputUnsafe(host.waits?.cancel ?? "30 seconds"),
+    cost: Duration.fromInputUnsafe(host.waits?.cost ?? "1 minute"),
+  };
+  const nudge = yield* Queue.sliding<void>(1);
+  const wake = Effect.sync(() => {
+    Queue.offerUnsafe(nudge, undefined);
+  });
+  const totals = yield* Queue.unbounded<{ session: SessionId; spent: Spent }>();
+  /** Turns this life is still writing down. */
+  const running = new Set<string>();
   const retired = new Set<string>();
   const create = Effect.fnUntraced(function* () {
-    const scope = yield* Scope.fork(owner);
     return {
-      scope,
-      workers: new Map<string, Live>(),
+      scope: yield* Scope.fork(owner),
+      workers: new Map(),
       gate: yield* Semaphore.make(1),
       admission: yield* Semaphore.make(1),
-    };
+      held: new Map(),
+      owed: new Set(),
+    } satisfies Group;
   });
-  const starts = new Map<string, Effect.Success<ReturnType<typeof create>>>();
+  const starts = new Map<Origin["start"], Group>();
   const gate = yield* Semaphore.make(1);
-  const group = Effect.fnUntraced(function* (id: string) {
+  const group = Effect.fnUntraced(function* (id: Origin["start"]) {
     if (retired.has(id)) return yield* new NoSession();
-    const state = starts.get(id) ?? (yield* create());
+    const state: Group = starts.get(id) ?? (yield* create());
     starts.set(id, state);
     return state;
   }, gate.withPermit);
+  /** A stopped job is over, but its harness may still answer the cancel or report a cost. */
+  const linger = Effect.fnUntraced(function* (live: Live) {
+    const { run, session } = live;
+    if (run?.writer && session) {
+      run.cancel = true;
+      yield* agents.cancel(session, run.turn).pipe(Effect.forkIn(owner));
+      const over = yield* Fiber.await(run.writer).pipe(Effect.timeoutOption(waits.cancel));
+      if (Option.isNone(over)) return;
+    }
+    if (live.closed || run?.endedAt === undefined) return;
+    const passed = (yield* Clock.currentTimeMillis) - run.endedAt;
+    yield* Effect.sleep(Duration.subtract(waits.cost, Duration.millis(passed)));
+  });
   const retire = Effect.fnUntraced(
-    function* (id: string) {
+    function* (id: Origin["start"], how: "stop" | "kill") {
       retired.add(id);
       const state = starts.get(id);
       starts.delete(id);
-      if (state) yield* Scope.close(state.scope, Exit.void);
+      // This life starts nothing more even if the row is late. The row holds a later life back too.
+      yield* own.stop(id).pipe(Effect.catchCause(host.failure));
+      if (state) {
+        yield* Scope.close(state.scope, Exit.void);
+        for (const live of state.workers.values()) {
+          const prompted = live.run?.writer !== undefined || live.run?.endedAt !== undefined;
+          const close = Scope.close(live.scope, Exit.void);
+          if (how === "kill" || !prompted || live.closed) yield* close;
+          else yield* linger(live).pipe(Effect.ensuring(close), Effect.forkIn(owner));
+        }
+      }
+      yield* wake;
     },
     gate.withPermit,
     hidden,
   );
-  const verify = Effect.fnUntraced(function* (origin: Origin, action: Action) {
+  const verify = Effect.fnUntraced(function* (origin: Origin, action: Action, as?: Unstarted) {
     if (retired.has(origin.start)) return yield* new NoSession();
-    const work = yield* host.authorize(origin, action);
+    const work = yield* host.authorize(origin, action, as);
     if (!Schema.is(Work)(work) || !same(work, origin.work)) return yield* new NoSession();
     return work;
   });
-  const resolve = Effect.fnUntraced(function* (input: Delivery) {
+  const resolve = Effect.fnUntraced(function* (input: Delivery, as?: Unstarted) {
     const { agent, delivery, reference, _tag } = input;
     const saved = yield* log.issued(reference);
     const caller = yield* host.lookup({ agent, delivery, reference, _tag });
@@ -148,11 +279,11 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
       return yield* new NoSession();
     const { started, request } = yield* original(agent).pipe(Effect.provideService(Ledger, shared));
     if (started.id !== saved.start) return yield* new NoSession();
-    yield* verify(saved, "accept");
+    yield* verify(saved, "accept", as);
     return { saved, request };
   });
-  const checked = Effect.fnUntraced(function* (b: Binding) {
-    const { saved, request } = yield* resolve(b);
+  const checked = Effect.fnUntraced(function* (b: Binding, as?: Unstarted) {
+    const { saved, request } = yield* resolve(b, as);
     if (
       saved.caller !== b.caller ||
       saved.start !== b.start ||
@@ -162,11 +293,11 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
       return yield* new NoSession();
     return request;
   });
-  const history = (origin: Origin, scope: Scope.Closeable, client = agents) =>
+  const history = (origin: Origin, scope: Scope.Closeable, as?: Unstarted) =>
     makeHistory(
       book,
-      checkWork((r) => verify(origin, r.operation)),
-    ).pipe(Scope.provide(scope), Effect.provideService(Agents, client));
+      checkWork((r) => verify(origin, r.operation, as)),
+    ).pipe(Scope.provide(scope), Effect.provideService(Agents, agents));
   const state = Effect.fnUntraced(function* (reference: string) {
     const origin = yield* log.issued(reference);
     yield* verify(origin, "state");
@@ -176,7 +307,11 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
       // A lost worker with an earlier dispatch must never look like a new open.
       for (const { binding } of yield* log.admissions(origin.start)) {
         if (key(binding) !== key(origin)) continue;
-        if (!(yield* log.dispatched(binding.reference))) return { _tag: "opening" } as const;
+        if (
+          !(yield* log.dispatched(binding.reference)) &&
+          !(yield* log.savedReply(binding.reference))
+        )
+          return { _tag: "opening" } as const;
         if (
           binding.request._tag !== "config" ||
           (yield* log.savedReply(binding.reference))?.outcome !== "denied"
@@ -288,6 +423,13 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
       return yield* new UnknownTurn();
     return turn.end;
   });
+  /** A saved answer. One from before endings had a reason gets it from the session. */
+  const receiptOf = Effect.fnUntraced(function* (reference: string) {
+    const receipt = yield* log.receipt(reference);
+    if (receipt?.outcome !== "ended" || receipt.reason !== undefined) return receipt;
+    const { reason } = yield* ended(yield* log.binding(receipt.start, reference));
+    return { ...receipt, reason };
+  });
   const configured = Effect.fnUntraced(function* (b: Binding) {
     const session = yield* log.session(b);
     if (!session || b.request._tag !== "config") return yield* new UnknownTurn();
@@ -308,10 +450,12 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
   });
   // Validate before admission, then check the same evidence independently in the answer step.
   const validated = Effect.fnUntraced(function* (reference: string) {
-    const receipt = yield* log.receipt(reference);
+    const receipt = yield* receiptOf(reference);
     if (!receipt || receipt.reference !== reference) return yield* new NoSession();
     const b = yield* log.binding(receipt.start, reference);
-    yield* checked(b);
+    // Malformed, stuck and refused carry no answer. The live step alone may hear them.
+    const bare = b.request._tag === "prompt" && receipt.outcome !== "ended";
+    if (!bare) yield* checked(b);
     if (
       (receipt.outcome === "set" && b.request._tag !== "config") ||
       b.delivery !== receipt.delivery ||
@@ -323,7 +467,7 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
       return yield* new NoSession();
     if (receipt.outcome === "ended") yield* ended(b);
     if (receipt.outcome === "set") yield* configured(b);
-    yield* verify(b, "deliver");
+    if (!bare) yield* verify(b, "deliver");
     return receipt;
   });
   const deliver = Effect.fnUntraced(function* (reply: unknown) {
@@ -336,7 +480,24 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
   }, hidden);
   const report = (cause: Cause.Cause<unknown>) =>
     Cause.hasInterruptsOnly(cause) ? Effect.interrupt : host.failure(cause);
-  const send = (receipt: Reply) => deliver(receipt).pipe(Effect.catchCause(report));
+  const send = Effect.fnUntraced(function* (state: Group, receipt: Reply, loud = true) {
+    const { reference } = receipt;
+    yield* deliver(receipt).pipe(
+      Effect.tap(() => Effect.sync(() => state.owed.delete(reference))),
+      Effect.catchCause((cause) =>
+        Effect.gen(function* () {
+          // Lost access or a failed read can come back. A step that is gone sends for it again.
+          const error = Cause.findErrorOption(cause);
+          if (Option.exists(error, (e) => e._tag !== "UnknownTurn")) {
+            state.owed.add(reference);
+            yield* wake;
+          }
+          if (loud) yield* report(cause);
+          else if (Cause.hasInterruptsOnly(cause)) return yield* Effect.interrupt;
+        }),
+      ),
+    );
+  });
 
   const failed =
     (live: Live) =>
@@ -358,10 +519,16 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
   // This server belongs to exactly one worker. A tool call never names a
   // file or a recipient. Each prompt supplies its own short-lived reference.
   const tools = Effect.fnUntraced(function* (
+    { start }: Binding,
     { declaration, caller }: ReturnType<typeof host.open>,
     live: Live,
   ) {
-    const server = yield* ProgramMcp.server(declaration, caller);
+    const server = yield* ProgramMcp.server(declaration, {
+      ...caller,
+      // A stopped job's harness can outlive the job for a moment. Its tools do not.
+      check: (sender, action) =>
+        retired.has(start) ? Effect.succeed(false) : caller.check(sender, action),
+    });
     const transport = (endpoint: ProgramMcp.Server) =>
       host.transport(endpoint).pipe(Scope.provide(live.scope));
     const ordinary = yield* transport(server);
@@ -388,7 +555,8 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
     });
     const reader = yield* ProgramMcp.server(inbox, {
       sender: live,
-      check: (worker, action) => Effect.succeed(worker === live && action._tag === "read"),
+      check: (worker, action) =>
+        Effect.succeed(worker === live && !retired.has(start) && action._tag === "read"),
       send: () => Effect.fail("not_allowed" as const),
       read: Effect.fnUntraced(function* (
         worker: Live,
@@ -400,16 +568,35 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
     const endpoint = yield* transport(reader);
     return [...ordinary, ...endpoint];
   });
+  /** Follow one connection in wire order: the prompt, how it was answered, and every total. */
+  const watch = (live: Live, session: SessionId, fresh: boolean) => {
+    const costs = account(fresh);
+    return agents.observe(session, {
+      prompted: (turn) => {
+        if (live.run?.turn !== turn) return false;
+        live.run.spent = costs.begin(turn);
+        return live.run.cancel;
+      },
+      answered: (turn, how) => {
+        if (live.run?.turn === turn && how !== "ended") live.run.how = how;
+      },
+      total: (cost) => {
+        const spent = costs.total(cost);
+        if (spent) Queue.offerUnsafe(totals, { session, spent });
+      },
+    });
+  };
   const open = Effect.fnUntraced(function* (
     b: Binding,
     live: Live,
     selection: Pick<Open, "model" | "effort">,
+    as?: Unstarted,
   ) {
-    const args = yield* checked(b);
+    const args = yield* checked(b, as);
     const options = host.open(b);
     const { folder, permissions } = options;
-    const servers = yield* tools(options, live);
-    const h = yield* history(b, live.scope);
+    const servers = yield* tools(b, options, live);
+    const h = yield* history(b, live.scope, as);
     const session = yield* Effect.acquireRelease(
       h.open({
         harness: args.harness,
@@ -423,12 +610,16 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
       (s) => agents.close(s.id),
       { interruptible: true },
     ).pipe(Scope.provide(live.scope));
+    yield* watch(live, session.id, true);
     live.session = session.id;
     return session.id;
   });
   const confirmed = Effect.fnUntraced(function* (b: Binding) {
-    if (b.request._tag === "prompt") yield* ended(b);
-    else yield* configured(b);
+    if (b.request._tag !== "prompt") return yield* configured(b);
+    const session = yield* log.session(b);
+    const fate = session && (yield* Reports.fateOf(book, session, b.turn));
+    // A turn that is over with no answer blocks nothing. An answer is checked as before.
+    if (!fate || fate.how === "ended") yield* ended(b);
   });
   // A dispatch can outlive a failed attachment write, before the session
   // shows a pending turn. A lost receipt is safe only with a saved result.
@@ -461,10 +652,7 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
     if (saved.pending) return yield* new UnknownTurn();
     return options;
   });
-  const restore = Effect.fnUntraced(function* (
-    state: Effect.Success<ReturnType<typeof create>>,
-    b: Binding,
-  ) {
+  const restore = Effect.fnUntraced(function* (state: Group, b: Binding) {
     const id = yield* log.session(b);
     if (!id || !(yield* log.dispatched(b.reference))) return yield* new NoSession();
     const name = key(b);
@@ -478,11 +666,11 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
     // Close the old handle before reusing its id. Its finalizer must never
     // run against the connection we are about to acquire.
     if (old) yield* Scope.close(old.scope, Exit.void);
-    const scope = yield* Scope.fork(state.scope);
+    const scope = yield* Scope.fork(owner);
     const live: Live = { scope, questions: new Set(), closed: false };
     state.workers.set(name, live);
     return yield* Effect.gen(function* () {
-      const servers = yield* tools(options, live);
+      const servers = yield* tools(b, options, live);
       const h = yield* history(b, scope);
       yield* Effect.acquireRelease(
         h.reopen(id, { servers }),
@@ -491,6 +679,7 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
       ).pipe(Scope.provide(scope));
       yield* eligible(b, id);
       if ((yield* agents.closed(id)) || retired.has(b.start)) return yield* new NoSession();
+      yield* watch(live, id, (yield* read(book, id)).turns.size === 0);
       live.session = id;
       return yield* Effect.void;
     }).pipe(Effect.onError(failed(live)));
@@ -509,44 +698,72 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
       (fiber) => Fiber.interrupt(fiber),
     );
   }, hidden);
-  const prompt = Effect.fnUntraced(function* (b: Binding, live: Live, id: SessionId, text: string) {
-    // History can still be authorizing a reader after recording the end.
-    // Withdraw the recipient at the source, before either of those waits.
+  /** Send a claimed prompt and save what comes back. Nothing here can refuse the turn, and it runs
+   * outside the job's group, so no lost grant or stop costs the ending or the cost. */
+  const prompt = Effect.fnUntraced(function* (
+    b: Binding,
+    live: Live,
+    run: Run,
+    id: SessionId,
+    text: string,
+    rows: Effect.Success<ReturnType<typeof rowsOf>>,
+  ) {
     const stop = () => {
       delete live.receiving;
       delete live.request;
     };
-    const h = yield* history(
-      b,
-      live.scope,
-      Agents.of({
-        ...agents,
-        turn: (session, input) =>
-          agents.turn(session, input).pipe(
-            Stream.tap((item) =>
-              Effect.sync(() => {
-                if (item._tag === "ended") stop();
-              }),
-            ),
-          ),
-      }),
-    );
-    live.turn = b.turn;
+    const finish = (body: Parameters<typeof own.end>[1], paid: boolean) =>
+      Effect.gen(function* () {
+        const now = () => Attempts.paidOf(run.spent ?? { cost: null });
+        yield* persist(own.end(id, body, paid ? now : undefined));
+        run.endedAt = yield* Clock.currentTimeMillis;
+      });
+    let index = 0;
+    let dropped = false;
+    /** Save one update. One that no row can hold is left out, and costs the turn nothing else. */
+    const keep = (item: Parameters<typeof own.update>[3]) =>
+      persist(own.update(id, rows, index, item)).pipe(
+        Effect.andThen(Effect.sync(() => index++)),
+        Effect.catchCause((cause) => {
+          if (Cause.hasInterruptsOnly(cause)) return Effect.interrupt;
+          if (dropped) return Effect.void;
+          dropped = true;
+          // Say it once, and never with the update in it.
+          const error = Option.filter(
+            Cause.findErrorOption(cause),
+            (e) => e._tag === "AgentsRefused",
+          );
+          return host.failure(
+            Cause.fail(Option.getOrElse(error, () => bad("no row can hold this update"))),
+          );
+        }),
+      );
+    let tokens: Tokens | null = null;
     live.receiving = b.turn;
     if (b.request._tag === "prompt" && b.request.script) live.request = b.reference;
-    yield* h.turn(id, { id: b.turn, text }).pipe(
+    const sent = yield* agents.turn(id, { id: b.turn, text }).pipe(
       Stream.runForEach((item) =>
-        Effect.sync(() => {
+        Effect.gen(function* () {
+          if (item._tag === "ended") {
+            stop();
+            tokens = item.usage.tokens;
+            return yield* finish(item, true);
+          }
+          yield* keep(item);
           if (item._tag === "permission_request") live.questions.add(item.request);
           if (item._tag === "permission_answered") live.questions.delete(item.request);
         }),
       ),
       Effect.ensuring(Effect.sync(stop)),
+      Effect.exit,
     );
-    const end = yield* ended(b);
-    delete live.turn;
     live.questions.clear();
-    return end.usage.tokens;
+    if (Exit.isSuccess(sent)) return tokens;
+    const { cause } = sent;
+    const unsent = Option.exists(Cause.findErrorOption(cause), (e) => e._tag === "NoSession");
+    const how = unsent ? "unsent" : run.how;
+    if (how) yield* finish({ _tag: "over", turn: b.turn, how }, !unsent);
+    return yield* Effect.failCause(cause);
   });
   // Native span exits retain the full return value. Only the counts cross this
   // boundary. The original failure stays in the private worker.
@@ -578,15 +795,265 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
     );
     if (failed) return yield* Effect.failCause(failed);
   });
-  // The first admission without a receipt owns the head. After a crash a
-  // dispatch marker allows recovery from history alone, never a second call.
-  const drain = Effect.fnUntraced(function* (origin: Binding) {
-    const { scope, workers } = yield* group(origin.start);
+  const names = (session: SessionId, turn: TurnId) => JSON.stringify([session, turn]);
+  /** Claim one attempt with a yes, then prompt at once. */
+  const begin = (
+    b: Binding,
+    live: Live,
+    attempt: string,
+    id: SessionId,
+    text: string,
+    saved: Effect.Success<ReturnType<typeof read>>,
+    link: Parameters<typeof log.admit>[1],
+  ) =>
+    Effect.uninterruptibleMask((restore) =>
+      Effect.gen(function* () {
+        const { job } = b.work;
+        const run: Run = { turn: b.turn, binding: b, attempt, cancel: false };
+        // Hashed up front, so nothing waits between the claim and the prompt.
+        const rows = yield* rowsOf(b.turn);
+        const name = names(id, b.turn);
+        const { caller } = saved;
+        const before = live.run;
+        live.run = run;
+        live.turn = b.turn;
+        running.add(name);
+        const forget = () => {
+          running.delete(name);
+          delete live.turn;
+        };
+        const claimed = yield* own
+          .claim(b, attempt, id, saved.revision, rows, {
+            _tag: "claimed",
+            job,
+            caller,
+            text,
+            turn: b.turn,
+          })
+          .pipe(Effect.onError(() => Effect.sync(forget)));
+        if (claimed !== "claimed") {
+          forget();
+          if (before) live.run = before;
+          return claimed;
+        }
+        run.writer = yield* restore(trace(prompt(b, live, run, id, text, rows), link)).pipe(
+          // A lost turn's connection is no use to the next one.
+          Effect.onError(failed(live)),
+          Effect.ensuring(Effect.andThen(Effect.sync(forget), wake)),
+          Effect.forkIn(owner, { startImmediately: true }),
+        );
+        const exit = yield* restore(Fiber.await(run.writer));
+        if (Exit.isFailure(exit)) yield* report(exit.cause);
+        return "claimed" as const;
+      }),
+    );
+  /** Take one prompt that has not started as far as it can go. */
+  const attempt = Effect.fnUntraced(function* (
+    state: Group,
+    b: Binding,
+    live: Live,
+    selection: Pick<Open, "model" | "effort">,
+    link: Parameters<typeof log.admit>[1],
+  ): Effect.fn.Return<
+    Hold | "refused" | "again",
+    NoSession | AgentsUnavailable | AgentsRefused | UnknownTurn | HarnessError
+  > {
+    if (b.request._tag !== "prompt") return yield* new NoSession();
+    if (live.closed) return "refused";
+    const id =
+      live.session ??
+      (yield* open(b, live, selection, "starting").pipe(
+        Effect.onError((cause) =>
+          Effect.gen(function* () {
+            yield* failed(live)(cause);
+            const error = Cause.findErrorOption(cause);
+            if (Cause.hasInterruptsOnly(cause) || (Option.isSome(error) && !passing(error.value)))
+              return;
+            // The next try opens again. A closed worker would refuse the turn.
+            const scope = yield* Scope.fork(owner);
+            state.workers.set(key(b), { scope, questions: new Set(), closed: false });
+          }),
+        ),
+      ));
+    if (yield* agents.closed(id)) return "refused";
+    yield* verify(b, "start", "starting");
+    const saved = yield* read(book, id);
+    const expected = yield* checkWork(() => verify(b, "turn", "starting"))({
+      operation: "session",
+      id,
+    });
+    if (saved.caller !== expected.caller || saved.previous !== expected.job)
+      return yield* new NoSession();
+    if (saved.pending) return yield* new UnknownTurn();
+    const ready = yield* own.save(b, id);
+    if (ready === "older") return "older";
+    if (ready === "closed") return "refused";
+    if (ready === "moved") return "again";
+    const { reference, turn } = b;
+    const answer = yield* host.project.admit({ reference, turn, attempt: ready.id });
+    const decision = yield* Schema.decodeUnknownEffect(Decision)(answer).pipe(Effect.mapError(bad));
+    if (decision._tag === "no") return "refused";
+    if (decision._tag === "wait") {
+      yield* host.project.changed(decision.after).pipe(
+        Effect.andThen(Effect.suspend(() => sweep(state, b.start, ["wait"]))),
+        Effect.catchCause((cause) =>
+          Effect.gen(function* () {
+            yield* report(cause);
+            state.held.set(b.reference, "retry");
+            yield* wake;
+          }),
+        ),
+        Effect.forkIn(state.scope),
+      );
+      return "wait";
+    }
+    const claimed = yield* begin(b, live, ready.id, id, b.request.text, saved, link);
+    return claimed === "closed" ? "refused" : "again";
+  });
+  /** A step hears how a turn went once the project has it. */
+  const conclude = Effect.fnUntraced(function* (state: Group, b: Binding, result: Finish) {
+    if (b.request._tag === "prompt") {
+      yield* reports;
+      const view = yield* own.view;
+      if (!view.newest) return "older" as const;
+      if (!view.knows(b.reference)) return "retry" as const;
+    }
+    const reason: StopReason | undefined = result.how === "ended" ? result.reason : undefined;
+    yield* send(state, yield* log.finish(b, result.how, reason));
+    return "done" as const;
+  });
+  const refuse = Effect.fnUntraced(function* (state: Group, b: Binding) {
+    // A newer life may have it already. Then only that one may answer.
+    if (!(yield* own.close(b))) return "older" as const;
+    return yield* conclude(state, b, { how: "refused" });
+  });
+  /** Settings are not paid for. A lost change is read back from the session, never sent twice. */
+  const configure = Effect.fnUntraced(function* (
+    b: Binding,
+    live: Live,
+    selection: Pick<Open, "model" | "effort">,
+  ) {
+    if (live.closed) return "refused" as const;
+    const check = yield* Effect.result(verify(b, "set"));
+    if (Result.isFailure(check)) {
+      yield* host.failure(Cause.fail(check.failure));
+      return live.session ? ("refused" as const) : ("denied" as const);
+    }
+    const id = live.session ?? (yield* open(b, live, selection).pipe(Effect.onError(failed(live))));
+    if (yield* agents.closed(id)) return "refused" as const;
+    yield* log.attach(b, id);
+    if (b.request._tag !== "config") return yield* new NoSession();
+    const { _tag, ...to } = b.request;
+    const h = yield* history(b, live.scope);
+    yield* h.set(id, to, b.reference);
+    return "set" as const;
+  });
+  /** What a claimed prompt came to. Nothing is known without a saved ending or proof. */
+  const outcome = Effect.fnUntraced(function* (b: Binding, attempt: string | undefined) {
+    const session = yield* log.session(b);
+    // An older row can stand alone. Then the turn stopped before its prompt.
+    if (!session) return { how: "refused" } satisfies Finish;
+    const fate = yield* Reports.fateOf(book, session, b.turn);
+    // The report loop looks for proof for every turn the project knows of.
+    if (fate || attempt || !host.exited || !(yield* host.exited(session))) return fate;
+    yield* persist(own.end(session, { _tag: "over", turn: b.turn, how: "interrupted" }, "saved"));
+    return yield* Reports.fateOf(book, session, b.turn);
+  });
+  const step = Effect.fnUntraced(function* (
+    state: Group,
+    b: Binding,
+    link: Parameters<typeof log.admit>[1],
+    selection: Pick<Open, "model" | "effort">,
+    known: boolean,
+  ) {
+    const { workers } = state;
+    const name = key(b);
+    const worker = Effect.gen(function* () {
+      const old = workers.get(name);
+      if (old) return old;
+      const live: Live = { scope: yield* Scope.fork(owner), questions: new Set(), closed: known };
+      workers.set(name, live);
+      return live;
+    });
+    if (b.request._tag === "config") {
+      yield* checked(b);
+      if (!(yield* log.claim(b))) {
+        yield* configured(b);
+        return yield* conclude(state, b, { how: "set" });
+      }
+      const live = yield* worker;
+      const result = yield* Effect.result(configure(b, live, selection));
+      if (Result.isSuccess(result)) return yield* conclude(state, b, { how: result.success });
+      yield* lost(live, result.failure);
+      return yield* conclude(state, b, { how: "refused" });
+    }
+    for (;;) {
+      const claim = yield* log.dispatched(b.reference);
+      if (claim) {
+        const fate = yield* outcome(b, claim.attempt);
+        if (!fate) return yield* new UnknownTurn();
+        return yield* conclude(state, b, fate);
+      }
+      if (yield* own.closed(b)) return yield* refuse(state, b);
+      const access = yield* Effect.result(checked(b, "starting"));
+      if (Result.isFailure(access)) {
+        // Lost access is final for a turn that never started. Anything else can pass.
+        if (access.failure._tag !== "NoSession") return yield* access.failure;
+        yield* host.failure(Cause.fail(access.failure));
+        return yield* refuse(state, b);
+      }
+      if (yield* owing(b.start)) return "retry";
+      const live = yield* worker;
+      const result = yield* Effect.result(attempt(state, b, live, selection, link));
+      if (Result.isFailure(result)) {
+        yield* lost(live, result.failure);
+        return yield* refuse(state, b);
+      }
+      if (result.success === "refused") return yield* refuse(state, b);
+      if (result.success !== "again") return result.success;
+    }
+  });
+  /** The project hears how the last turn went, and what it cost, before it is asked for another. */
+  const owing = Effect.fnUntraced(function* (start: Origin["start"]) {
+    if (!(yield* own.view).owes(start, unreadable)) return false;
+    yield* reports;
+    return (yield* own.view).owes(start, unreadable);
+  });
+  /** Whether a prompt that has to wait its turn can never start: it was canceled, or its access is
+   * gone. A failed read says neither. */
+  const hopeless = Effect.fnUntraced(function* (b: Binding) {
+    if (b.request._tag !== "prompt" || (yield* log.dispatched(b.reference))) return false;
+    if (yield* own.closed(b)) return true;
+    const access = yield* Effect.result(checked(b, "queued"));
+    return Result.isFailure(access) && access.failure._tag === "NoSession";
+  });
+  type HarnessError = Effect.Error<ReturnType<typeof open>>;
+  /** Tell a refusal from a failure that says nothing about the request. */
+  const lost = Effect.fnUntraced(function* (
+    live: Live,
+    error: NoSession | AgentsUnavailable | AgentsRefused | UnknownTurn | HarnessError,
+  ) {
+    if (error._tag === "HarnessFailed") yield* failed(live)(Cause.fail(error));
+    if (passing(error)) return yield* error;
+    yield* host.failure(Cause.fail(error));
+  });
+  // One turn at a time per start, in the order its requests came in. A request that waits, or whose
+  // turn is unknown, holds its own job and no other.
+  const drain = Effect.fnUntraced(function* (
+    state: Group,
+    start: Origin["start"],
+    asked?: string,
+    again?: ReadonlySet<Hold>,
+  ) {
+    yield* own.begin;
+    const { held, owed } = state;
     const prior = new Set<string>();
+    const blocked = new Set<string>();
     let selection: Pick<Open, "model" | "effort"> = {};
-    for (const { binding: b, link } of yield* log.admissions(origin.start)) {
+    for (const { binding: b, link } of yield* log.admissions(start)) {
       const name = key(b);
-      const receipt = yield* log.savedReply(b.reference);
+      const { reference } = b;
+      const receipt = yield* log.savedReply(reference);
       if (receipt) {
         if (receipt.outcome === "denied" && b.request._tag === "config") continue;
         if (receipt.outcome === "set" && b.request._tag === "config") {
@@ -594,70 +1061,150 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
           selection = { ...selection, ...to };
         }
         prior.add(name);
+        if (again?.has("retry") && owed.has(reference)) {
+          const saved = yield* receiptOf(reference).pipe(Effect.option);
+          if (Option.isSome(saved) && saved.value) yield* send(state, saved.value, false);
+        }
         continue;
       }
-      yield* checked(b);
-      if (!(yield* log.claim(b))) {
-        if (b.request._tag === "config") {
-          yield* configured(b);
-          const { _tag, ...to } = b.request;
-          selection = { ...selection, ...to };
-          yield* send(yield* log.finish(b, "set"));
-        } else {
-          yield* ended(b);
-          yield* send(yield* log.finish(b, "ended"));
-        }
-        prior.add(name);
-        continue;
+      const before = held.get(reference);
+      // A call tries everything again but a wait, which has news of its own.
+      const skip = again ? before && !again.has(before) : before === "wait";
+      const behind = blocked.has(name) || (skip && reference !== asked);
+      if (behind) {
+        blocked.add(name);
+        const over = yield* hopeless(b).pipe(
+          Effect.catchCause((cause) =>
+            Cause.hasInterruptsOnly(cause) ? Effect.interrupt : Effect.succeed(false),
+          ),
+        );
+        if (!over) continue;
       }
-      let live = workers.get(name);
-      if (!live) {
-        live = { scope: yield* Scope.fork(scope), questions: new Set(), closed: prior.has(name) };
-        workers.set(name, live);
-      }
-      prior.add(name);
-      const attempt = Effect.fnUntraced(function* (worker: Live) {
-        if (worker.closed) return "refused" as const;
-        if (b.request._tag === "config") {
-          const check = yield* Effect.result(verify(b, "set"));
-          if (Result.isFailure(check)) {
-            yield* host.failure(Cause.fail(check.failure));
-            return worker.session ? ("refused" as const) : ("denied" as const);
-          }
-        }
-        const id =
-          worker.session ??
-          (yield* open(b, worker, selection).pipe(Effect.onError(failed(worker))));
-        if (yield* agents.closed(id)) return "refused" as const;
-        yield* log.attach(b, id);
-        if (b.request._tag === "config") {
-          const { _tag, ...to } = b.request;
-          const h = yield* history(b, worker.scope);
-          yield* h.set(id, to, b.reference);
-          selection = { ...selection, ...to };
-          return "set" as const;
-        }
-        if (b.request._tag !== "prompt") return yield* new NoSession();
-        yield* verify(b, "start");
-        yield* trace(prompt(b, worker, id, b.request.text), link);
-        return "ended" as const;
+      const hold = Effect.fnUntraced(function* (why: Hold) {
+        blocked.add(name);
+        held.set(reference, why);
+        if (before !== why) yield* wake;
       });
-      const response = yield* Effect.result(attempt(live));
-      if (Result.isFailure(response)) {
-        const error = response.failure;
-        if (error._tag === "HarnessFailed") yield* failed(live)(Cause.fail(error));
-        if (
-          live.turn ||
-          error._tag === "AgentsUnavailable" ||
-          error._tag === "AgentsRefused" ||
-          error._tag === "UnknownTurn"
-        )
-          return yield* error;
-        yield* host.failure(Cause.fail(error));
+      const go = behind ? refuse(state, b) : step(state, b, link, selection, prior.has(name));
+      yield* go.pipe(
+        Effect.flatMap((result) => {
+          if (result !== "done") return hold(result);
+          held.delete(reference);
+          return Effect.void;
+        }),
+        Effect.catchCause((cause) =>
+          Effect.gen(function* () {
+            const error = Cause.findErrorOption(cause);
+            const why = Option.exists(error, (e) => e._tag === "UnknownTurn") ? "unknown" : "retry";
+            yield* hold(why);
+            // A quiet try says a failure once.
+            if (!again || before !== why) yield* report(cause);
+            else if (Cause.hasInterruptsOnly(cause)) return yield* Effect.interrupt;
+          }),
+        ),
+      );
+      const done = yield* log.savedReply(reference);
+      if (done?.outcome === "set" && b.request._tag === "config") {
+        const { _tag, ...to } = b.request;
+        selection = { ...selection, ...to };
       }
-      yield* send(yield* log.finish(b, Result.isSuccess(response) ? response.success : "refused"));
+      if (done?.outcome !== "denied") prior.add(name);
     }
   });
+  /** Look again at what was held for these reasons, once however often it is asked. */
+  const sweep = (
+    state: Group,
+    start: Origin["start"],
+    why: readonly Hold[],
+    asked?: string,
+  ): Effect.Effect<void> =>
+    Effect.suspend(() => {
+      if (state.sweep && asked === undefined) {
+        for (const hold of why) state.sweep.add(hold);
+        return Effect.void;
+      }
+      const next = new Set(why);
+      if (asked === undefined) state.sweep = next;
+      return Effect.suspend(() => {
+        if (state.sweep === next) state.sweep = undefined;
+        return drain(state, start, asked, next);
+      }).pipe(
+        state.gate.withPermit,
+        Effect.catchCause(report),
+        Effect.forkIn(state.scope),
+        Effect.asVoid,
+      );
+    });
+
+  const { pass: reports, unreadable } = yield* Reports.make(book, own, {
+    record: host.project.record,
+    exited: host.exited,
+    running: (session, turn) => running.has(names(session, turn)),
+    failure: host.failure,
+  });
+  /** One loop for the whole life, outside every job. */
+  const loop = Effect.gen(function* () {
+    let seen = first;
+    // A restarted worker takes over at its first request, or at the first tick.
+    let tick = false;
+    let open = true;
+    let failing = false;
+    for (;;) {
+      const news = Queue.take(nudge).pipe(
+        Effect.raceFirst(book.wait(Attempts.costs, seen).pipe(Effect.catch(() => Effect.never))),
+        Effect.as(false),
+      );
+      // After a failed pass only the clock wakes this. The news it missed is still there.
+      if (failing) tick = yield* Effect.as(Effect.sleep(recheck), true);
+      else
+        tick = yield* open ? Effect.raceFirst(news, Effect.as(Effect.sleep(recheck), true)) : news;
+      if (!tick && !own.begun()) continue;
+      const pass = yield* own.begin.pipe(Effect.andThen(reports), Effect.exit);
+      if (Exit.isFailure(pass) && Cause.hasInterruptsOnly(pass.cause)) return;
+      open = true;
+      if (Exit.isFailure(pass) && !failing) yield* host.failure(pass.cause);
+      failing = Exit.isFailure(pass);
+      if (Exit.isSuccess(pass)) {
+        ({ seen } = pass.value);
+        open = !pass.value.settled;
+        // Only the newest life starts and reports turns.
+        if (!pass.value.newest) return;
+      }
+      for (const [start, state] of starts) {
+        const why = Array.from(state.held.values()).filter(
+          (h) => h === "unknown" || (tick && h === "retry"),
+        );
+        // A waiting turn is not asked for again here, but it is refused once its access is gone.
+        if (tick && (state.owed.size || state.held.size)) why.push("retry");
+        if (why.length) yield* sweep(state, start, why);
+        open ||= state.held.size > 0 || state.owed.size > 0;
+      }
+    }
+  });
+  const costs = Effect.gen(function* () {
+    const { session, spent } = yield* Queue.take(totals);
+    const now = () => Attempts.paidOf(spent);
+    yield* persist(own.spend(session, spent.turn, now)).pipe(Effect.catchCause(report));
+  }).pipe(Effect.forever);
+  const first = yield* own.look.pipe(
+    Effect.catchCause((cause) => Effect.as(report(cause), Revision.make(0))),
+  );
+  yield* loop.pipe(hidden, Effect.catchCause(report), Effect.forkIn(owner));
+  yield* costs.pipe(hidden, Effect.forkIn(owner));
+  /** Program sends a step's request again after a restart. If access is gone by then, a turn that
+   * already has a place keeps it, and every check runs once more before anything is told. */
+  const remember = Effect.fnUntraced(
+    function* ({ reference, delivery }: TurnOperation) {
+      const { start } = yield* log.issued(reference);
+      const b = yield* log.binding(start, reference);
+      if (b.delivery !== delivery) return;
+      const state = yield* group(start);
+      if (yield* log.receipt(reference)) state.owed.add(reference);
+      else if (!state.held.has(reference)) state.held.set(reference, "retry");
+      yield* wake;
+    },
+    Effect.catch(() => Effect.void),
+  );
   const run = Effect.fnUntraced(function* (
     input: TurnOperation,
     link: Parameters<typeof log.admit>[1],
@@ -671,7 +1218,9 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
         Equal.equals(input.answer, message(receipt).data)
       );
     }
-    const { saved } = yield* resolve(input);
+    const { saved } = yield* resolve(input).pipe(
+      Effect.tapErrorTag("NoSession", () => remember(input)),
+    );
     const state = yield* group(saved.start);
     const request = saved.request;
     if (input._tag === "prompt" || input._tag === "config") {
@@ -679,14 +1228,37 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
       const retry = yield* state.admission.withPermit(
         Effect.gen(function* () {
           yield* log.admit(b, link);
-          return yield* log.receipt(reference);
+          return yield* receiptOf(reference);
         }),
       );
-      const action = state.gate.withPermit(retry ? send(retry) : drain(b));
+      const action = state.gate.withPermit(
+        retry ? send(state, retry) : drain(state, b.start, reference),
+      );
       yield* action.pipe(Effect.catchCause(report), Effect.forkIn(state.scope));
       return true;
     }
     yield* log.bindControl(reference, delivery);
+    if (request._tag === "cancel") {
+      // A claim either sees the saved cancel, or is already in this worker's hands.
+      const waiting = (yield* log.admissions(saved.start)).find(
+        ({ binding }) => binding.turn === request.turn && key(binding) === key(saved),
+      );
+      yield* own.cancel(saved, request.turn, waiting?.binding.reference);
+      // Read only now: a worker can open and claim the turn while the cancel is saved.
+      const { turn, run } = state.workers.get(key(saved)) ?? {};
+      const mine = turn === request.turn ? run : undefined;
+      if (mine) mine.cancel = true;
+      const binding = mine?.binding ?? waiting?.binding;
+      // Once the prompt is on the wire, the harness has to be told below.
+      if (binding && !mine?.spent) {
+        if (!mine) yield* sweep(state, saved.start, ["wait", "retry"], binding.reference);
+        const claim = yield* log.dispatched(binding.reference);
+        // With no claim by now there never is one. This worker's own claim sends the cancel right
+        // behind the prompt. Another worker's turn is out of reach, unless it is over.
+        if (!claim || (mine && claim.attempt === mine.attempt)) return true;
+        return (yield* outcome(binding, claim.attempt)) !== undefined;
+      }
+    }
     const live = state.workers.get(key(saved));
     if (!live?.session || live.closed || !("turn" in request) || request.turn !== live.turn)
       return false;

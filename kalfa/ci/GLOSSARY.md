@@ -68,6 +68,11 @@ _Avoid_: by, canceled by, source; actor, which is anything `@` reaches (fabsh)
 Following a read: its answer now, then each answer that differs from the last.
 _Avoid_: subscribe, poll, listen, stream (as the word)
 
+**Place**:
+Where a build stands among all the builds the host heard of. The host gives it when CI tells it of the ask, and it never
+changes. The build of a commit with the highest place is its newest, whatever started or ended first.
+_Avoid_: position (of a row in the host's file), rank (of a priority class), sequence
+
 **New build**:
 Running the same commit again makes a new build; it never adds an attempt to the old one. Both builds stay on record,
 each with its own ending.

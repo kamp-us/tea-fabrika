@@ -8,6 +8,7 @@
     ".": "./index.ts",
     "./changerequest": "./changerequest.fab.ts",
     "./ci": "./ci.fab.ts",
+    "./deliver": "./deliver.fab.ts",
     "./listener": "./listener.fab.ts",
     "./tickets/assign_ticket": "./tickets/assign_ticket.fab.ts",
     "./tickets/unassign_ticket": "./tickets/unassign_ticket.fab.ts",
@@ -16,6 +17,7 @@
     "./tickets/file_ticket": "./tickets/file_ticket.fab.ts",
     "./tickets/read_ticket": "./tickets/read_ticket.fab.ts",
     "./tickets/record_evidence": "./tickets/record_evidence.fab.ts",
+    "./tickets/verify_landing": "./tickets/verify_landing.fab.ts",
     "./tickets/drop_criterion": "./tickets/drop_criterion.fab.ts",
     "./tickets/reopen_criterion": "./tickets/reopen_criterion.fab.ts"
   },

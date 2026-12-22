@@ -17,6 +17,8 @@ import { Deliveries } from "./Deliveries.ts";
 import type { Fabsh } from "./Fabsh.ts";
 import { installFiles, type Local } from "./Files.ts";
 import { projectHost } from "./Gateway.ts";
+import { inspector } from "./Inspect.ts";
+import { bin, inspectHost } from "./InspectHost.ts";
 import { command } from "./InstalledBindings.ts";
 import { mentionInstaller, type MentionTarget } from "./MentionAccess.ts";
 import { recovery } from "./Mentions.ts";
@@ -37,6 +39,7 @@ import { requestOf, ScriptHost } from "./Send.ts";
 import { stamped, rules } from "./Writers.ts";
 
 export { Computer, OpenFailed };
+export { bin } from "./InspectHost.ts";
 export { terminal, type Update as TerminalUpdate } from "./Terminal.ts";
 export { Owner } from "./RoutingLedger.ts";
 export { RoomPublication } from "./ExportRows.ts";
@@ -70,7 +73,15 @@ interface Installation<P extends Programs> extends Local {
 
 export interface Runner<P extends Programs> extends Omit<
   ReturnType<typeof commands>,
-  "sendFrom" | "scripts" | "bind" | "admit" | "prepare" | "observer" | "inspect"
+  | "notices"
+  | "sendFrom"
+  | "scripts"
+  | "bind"
+  | "admit"
+  | "prepare"
+  | "observer"
+  | "inspect"
+  | "starts"
 > {
   readonly files: Effect.Success<ReturnType<typeof installFiles>>["files"] | undefined;
   readonly fileDoor: Effect.Success<ReturnType<typeof installFiles>>["door"] | undefined;
@@ -82,7 +93,11 @@ export interface Runner<P extends Programs> extends Omit<
   readonly control: ReturnType<Effect.Success<ReturnType<typeof controls>>["forRunner"]>;
   readonly gateway: ReturnType<typeof projectService> | undefined;
   readonly calls:
-    | Pick<ReturnType<typeof routing>, "send" | "status" | "mount" | "door">
+    | (Pick<ReturnType<typeof routing>, "send" | "status" | "mount" | "door"> & {
+        readonly result: (
+          local: Program.DeliveryId,
+        ) => ReturnType<ReturnType<typeof commands>["result"]>;
+      })
     | undefined;
   readonly attach: (
     binding: Binding,
@@ -203,11 +218,18 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
     strict,
   )(options.senders).pipe(Effect.mapError(failed("computer")));
   const programs: ReadonlyArray<P[number]> = options.programs.slice();
-  const versions = new Map(options.versions);
+  // A project has a `/bin`. A personal computer has no tree of its own.
+  const builtin = Computer.guards.project(computer) ? bin : undefined;
+  const installed = [...programs, ...(builtin?.programs ?? [])];
+  const versions = new Map([...(options.versions ?? []), ...(builtin?.versions ?? [])]);
+  const shell = (chosen: Fabsh = {}): Fabsh =>
+    builtin
+      ? { ...chosen, direct: new Map([...(chosen.direct ?? []), ...builtin.direct]) }
+      : chosen;
   const binding = yield* installedCommand;
   const db = yield* acquire(options.file);
   const bound = yield* controls(computer, senders, options.authority);
-  const admitted = rules([...programs, (options.flow ?? shared).program], bound.mayStop, (start) =>
+  const admitted = rules([...installed, (options.flow ?? shared).program], bound.mayStop, (start) =>
     rooms.executable(start),
   );
   const raw = yield* Layer.build(
@@ -215,6 +237,7 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
       Layer.provide(admitted.layer),
     ),
   ).pipe(Effect.mapError(failed("storage")));
+  admitted.install(Context.get(raw, Ledger));
   const build = {
     ...binding,
     ...(options.deployment ? { deployment: options.deployment } : {}),
@@ -270,7 +293,7 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
     {
       ...options,
       computer,
-      programs,
+      programs: installed,
       versions,
       mentions: mentionInstaller(options.mentionTargets ?? []),
     },
@@ -299,31 +322,44 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
           limited.messageBytes,
         ).client
     : undefined;
-  const { sendFrom, submit, send, find, lookup, step, follow, observer, fabsh, scripts, bind } =
-    commands(
-      runner,
-      limited,
-      senders,
-      rooms.programs,
-      root,
-      raw,
-      rooms,
-      rooms.executable,
-      posts,
-      bound,
-      personal?.select,
-    );
+  const {
+    sendFrom,
+    submit,
+    send,
+    find,
+    result,
+    lookup,
+    step,
+    follow,
+    observer,
+    fabsh,
+    scripts,
+    bind,
+  } = commands(
+    runner,
+    limited,
+    senders,
+    rooms.programs,
+    root,
+    raw,
+    rooms,
+    rooms.executable,
+    posts,
+    bound,
+    personal?.select,
+  );
   const ledger = Context.get(raw, Ledger);
   const host = Computer.guards.project(computer)
     ? yield* projectHost(
         ledger,
         limited,
         root,
-        programs,
+        installed,
         {
           rooms,
           host: build,
-          options: options.shell ?? {},
+          ...(options.authority ? { authority: options.authority } : {}),
+          options: shell(options.shell),
         },
         content,
       )
@@ -347,7 +383,12 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
         Effect.provideService(Program.Follow, observer),
       ),
     ).pipe(Context.add(ScriptHost, scripts), Context.add(Program.Follow, observer)),
-    provided,
+    Context.merge(
+      provided,
+      inspector(
+        inspectHost({ ledger: runner, project: computer.project, candidates: rooms.candidates }),
+      ),
+    ),
   );
   const processes = yield* rooms.recover(sendFrom, scripts).pipe(
     Effect.provideContext(services),
@@ -407,7 +448,7 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
         ),
       );
   });
-  const route = { ledger, computer: limited, root, senders, programs, rooms, build };
+  const route = { ledger, computer: limited, root, senders, programs: installed, rooms, build };
   const attach: Runner<P>["attach"] = Effect.fnUntraced(function* (binding, inputs, mounts = []) {
     if (
       !personal ||
@@ -444,18 +485,25 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
     attach,
     files: personal?.files,
     fileDoor: personal?.door,
-    posts: posts?.(options.shell ?? {}),
+    posts: posts?.(shell(options.shell)),
     calls: calls
-      ? { send: calls.send, status: calls.status, mount: calls.mount, door: calls.door }
+      ? {
+          send: calls.send,
+          status: calls.status,
+          mount: calls.mount,
+          door: calls.door,
+          result: (local: Program.DeliveryId) => result({ issuer: root, local }),
+        }
       : undefined,
     start,
     send,
     submit,
     find,
+    result,
     lookup,
     step,
     follow,
-    fabsh,
+    fabsh: (chosen: Fabsh) => fabsh(shell(chosen)),
     gateway: host ? projectService(host, runner, options.authorityHome) : undefined,
     availability: rooms.availability,
     inspect: (target: typeof import("@kalfa/kernel").PauseTarget.Type) =>
