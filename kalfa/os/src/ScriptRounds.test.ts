@@ -323,6 +323,37 @@ sink as s
     ];
   }),
   {
+    name: "a last send in one child, then an ending from another",
+    rounds: 2,
+    job: job(
+      [
+        "kid",
+        `from . use rival, sink
+inputs go a.go
+       later b.go
+outputs closed { commit }
+        other { commit }
+rival as a
+rival as b
+sink as s
+@a: sent -> ${record} max 2 per @a: sent then -> ${record}
+@a: closed -> closed!
+@b: sent -> ${record} max 3 then -> other!
+@b: closed -> other!`,
+      ],
+      [
+        "top",
+        parent(
+          "kid",
+          `@c: other -> ${record} max 2 per @c: other then -> other!
+@c: closed -> ${record} max 2 then -> closed!
+@c: other -> other!`,
+          "outputs closed { commit }\n        other { commit }\n",
+        ),
+      ],
+    ),
+  },
+  {
     name: "a refill taken before each spare send of a line that can end the job",
     rounds: 7,
     job: job([
@@ -536,6 +567,52 @@ sink as s
   const refused = told(3);
   expect(Result.isFailure(refused) && refused.failure.code).toBe("fix");
   expect(Result.isSuccess(told(4))).toBe(true);
+});
+
+it("F1 an ending only another child can bring in time is no way through for this input", () => {
+  // Both children can end the kid, but a turn of `a` first says the notice that ends the caller.
+  const kid = `from . use editor
+inputs go a.go
+       other b.go
+outputs closed { commit }
+editor as a
+editor as b
+@a: edited -> closed!
+@a: edited -> notice
+@b: edited -> closed!`;
+  const top = (input: string, to: string) => `from . use kid
+inputs ${input} c.${to}
+outputs done { commit }
+        stop { commit }
+kid as c
+@c: notice -> stop!
+@c: closed -> done!`;
+  for (const [to, reached] of [
+    ["go", false],
+    ["other", true],
+  ] as const) {
+    const step = Result.getOrThrow(job(["kid", kid], ["top", top("go", to)]));
+    expect(resultsOf(step, "go")!.reached.has("done"), to).toBe(reached);
+    const said = step.contract.outcomes.get("go")!.map(({ event }) => event);
+    expect(said.includes("done"), to).toBe(reached);
+  }
+});
+
+it("F1 the turn that ends a child can also say the notice a fix still needs", () => {
+  const kid = child(
+    "editor",
+    "closed",
+    `@a: edited -> ${record} max 2 then -> closed!\n@a: edited -> notice`,
+  );
+  const top = parent(
+    "kid",
+    `@c: closed -> seen\n@c: notice -> ${record} max 2 then -> done!`,
+    "outputs done { commit }\n",
+  );
+  const open = Result.getOrThrow(job(["kid", kid], ["top", top]));
+  expect(resultsOf(open, "go")!.reached.has("done")).toBe(true);
+  const fix = job(["kid", kid], ["top", top.replace("inputs go", "inputs fix")]);
+  expect(Result.isSuccess(fix)).toBe(true);
 });
 
 it("F5 a saved count is a whole number from zero to its cap", () => {
