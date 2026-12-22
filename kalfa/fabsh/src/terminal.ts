@@ -12,12 +12,14 @@ import {
   keyboard,
   openEditor,
 } from "./internal/Editor.ts";
+import { privateChoice, type Questions } from "./internal/Questions.ts";
 import { parse } from "./internal/read.ts";
 import { format, Row, type Spoken } from "./internal/Rows.ts";
 import { screen } from "./internal/Screen.ts";
 import type { Reply } from "./Prompt.ts";
 import { Line } from "./Syntax.ts";
 
+export type { Question, Questions } from "./internal/Questions.ts";
 export { Row, Preferences, type Visible };
 export type Action = typeof Action.Type;
 /** A post reply carries the occurrence id of its authorized echo. */
@@ -48,6 +50,7 @@ interface Options<E, R> extends Pick<Spoken, "project" | "room" | "senders"> {
   ) => Effect.Effect<void>;
   readonly reader: string;
   readonly submit: Submit;
+  readonly questions?: Questions | undefined;
   readonly preferences?: Partial<typeof Preferences.Type>;
   /** After input ends, read once more behind the last reply. */
   readonly finalRead?: Effect.Effect<readonly Row[], E, R>;
@@ -93,10 +96,19 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
       Stream.map(({ columns, rows }): Change => ({ _tag: "resize", columns, rows })),
     ),
   );
+  const questions = canPrompt ? options.questions : undefined;
+  const choice = privateChoice(canColor, options.preferences?.waiting);
+  const input = Stream.merge(changes, replies);
+  const updates =
+    questions &&
+    Stream.succeed(undefined).pipe(
+      Stream.concat(questions.changes),
+      Stream.mapEffect(() => questions.read.pipe(Effect.map((items) => ({ items })))),
+    );
   const snapshots = yield* Queue.unbounded<{ generation: number; visible: Visible | undefined }>();
   const arrivals = rows.pipe(Stream.map((row) => ({ row })));
   const events = Stream.merge(
-    Stream.merge(Stream.merge(changes, replies), Stream.fromQueue(snapshots)),
+    Stream.merge(updates ? Stream.merge(updates, input) : input, Stream.fromQueue(snapshots)),
     options.frames
       ? Stream.merge(
           arrivals,
@@ -253,11 +265,22 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
         menu,
         faint ? { suffix: faint.suffix, label } : undefined,
         membership?.joined,
+        choice.view(edit),
       ),
     );
   };
   let waiting = 0;
   let ended = false;
+  const obscured = () =>
+    ended ||
+    choice.reviewing() ||
+    "offset" in edit.focus ||
+    (canPrompt && (!edit.columns || !edit.rows));
+  const resume = () => {
+    if (!deferred || !membership || !options.roomAction || obscured()) return Effect.void;
+    deferred = false;
+    return options.roomAction("resume", membership.revision);
+  };
   yield* events.pipe(
     Stream.runForEachWhile((event) =>
       Effect.gen(function* () {
@@ -270,7 +293,7 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
             if (frame.peers.has(row.id)) {
               // Leave in a different tab can overtake any prior display.
               // Keep peer words out of the log until we can print them.
-              if (ended || "offset" in edit.focus || (canPrompt && (!edit.columns || !edit.rows))) {
+              if (obscured()) {
                 held = true;
                 deferred = true;
                 continue;
@@ -287,7 +310,11 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
           return true;
         }
         const refreshing = "generation" in event || ("row" in event && !("_tag" in event.row));
-        if ("generation" in event) {
+        if ("items" in event) {
+          if (ended) return true;
+          choice.refresh(event.items, yield* Clock.currentTimeMillis);
+          yield* resume();
+        } else if ("generation" in event) {
           if (event.generation !== generation || ended) return true;
           visible = event.visible;
         } else if ("row" in event) {
@@ -367,19 +394,14 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
           }
         } else {
           if (ended) return true;
-          if (
-            options.roomAction &&
-            membership &&
-            deferred &&
-            (Change.guards.escape(event) ||
-              (Change.guards.resize(event) &&
-                !("offset" in edit.focus) &&
-                event.columns &&
-                event.rows))
-          ) {
-            deferred = false;
-            yield* options.roomAction("resume", membership.revision);
+          if (questions && choice.key(event, edit)) {
+            const answer = choice.answer();
+            if (answer) choice.done(yield* questions.answer(answer.offer, answer.action));
+            yield* resume();
+            yield* paint(false);
+            return true;
           }
+          if (Change.guards.tab(event) && event.back) return true;
           if ("offset" in edit.focus && options.roomAction && membership) {
             if (Change.guards.insert(event) && !event.pasted) {
               const { joined, revision } = membership;
@@ -403,6 +425,7 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
           );
           edit = frame.edit;
           if (Action.guards.closed(frame.action)) ended = true;
+          if (Change.guards.escape(event) || Change.guards.resize(event)) yield* resume();
           if (Action.guards.entered(frame.action)) {
             const node = parse(frame.action.source, "prompt").reading.nodes[0];
             if (node && Line.guards.imports(node)) {

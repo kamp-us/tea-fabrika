@@ -42,8 +42,10 @@
     "@kalfa/quality": "workspace:*",
     "@kalfa/records": "workspace:*",
     "@types/node": "catalog:",
+    "@types/ws": "catalog:",
     "typescript": "catalog:",
-    "vitest": "catalog:"
+    "vitest": "catalog:",
+    "ws": "catalog:"
   },
   "engines": {
     "node": ">=26"

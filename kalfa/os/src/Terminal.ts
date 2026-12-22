@@ -152,6 +152,7 @@ export const inTerminal = Effect.fnUntraced(function* (
   const prompt = yield* shell.prompt(path);
   const {
     pin,
+    questions,
     membership,
     change,
     page,
@@ -162,7 +163,11 @@ export const inTerminal = Effect.fnUntraced(function* (
   } = yield* prompt.display;
   const refresh = yield* Queue.unbounded<void>();
   const retry = Stream.tick(recheck).pipe(Stream.drop(1));
-  const wakes = Stream.merge(updates, Stream.merge(Stream.fromQueue(refresh), retry));
+  const questionChanges = yield* Queue.sliding<void>(1);
+  const signals = Stream.merge(updates, Stream.merge(Stream.fromQueue(refresh), retry));
+  const wakes = questions
+    ? signals.pipe(Stream.tap(() => Queue.offer(questionChanges, undefined)))
+    : signals;
   const actors = new Set<string>();
   // A visible start gives us a name to recheck, never proof it is still bound.
   const aliases = new Set<string>();
@@ -191,6 +196,9 @@ export const inTerminal = Effect.fnUntraced(function* (
     }),
   );
   const options = {
+    ...(questions
+      ? { questions: { ...questions, changes: Stream.fromQueue(questionChanges) } }
+      : {}),
     preferences,
     project: pin.project,
     room: pin.room,
@@ -458,8 +466,9 @@ export const terminal = Effect.fnUntraced(function* (
   const { preferences } = yield* settings.pipe(
     Effect.mapError((connection) => new SendFailed({ reason: "unavailable", connection })),
   );
-  const service = yield* NodeTerminal.make(() => false);
+  const service = yield* Effect.serviceOption(Terminal.Terminal);
+  const current = service._tag === "Some" ? service.value : yield* NodeTerminal.make(() => false);
   yield* inTerminal(shell, path, updates, preferences).pipe(
-    Effect.provideService(Terminal.Terminal, service),
+    Effect.provideService(Terminal.Terminal, current),
   );
 }, Effect.scoped);

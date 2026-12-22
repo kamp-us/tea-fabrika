@@ -191,7 +191,7 @@ function prefix(tx: Transaction, stream: string) {
 // side still ends the send when the other history cannot be read.
 export function membership(
   tx: Transaction,
-  { senders, project }: PostAttempt,
+  { senders, project }: Pick<PostAttempt, "senders" | "project">,
   position: number,
   scope?: TargetScope,
   before = Infinity,
@@ -217,10 +217,11 @@ export function membership(
 }
 export function continuity(
   tx: Transaction,
-  request: PostAttempt,
+  request: Pick<PostAttempt, "senders" | "project" | "room">,
   position: number,
   to: To,
   scope?: TargetScope,
+  readPaths = false,
 ) {
   const { senders, project, room } = request;
   const members = membership(tx, request, position, scope);
@@ -235,7 +236,12 @@ export function continuity(
   const ids = [room, ...resources(to, scope)];
   const allowed = () => {
     const gate = door(state.view, state.grants, readers);
-    return ids.every((id) => Result.isSuccess(gate.check(id, "use")));
+    return ids.every(
+      (id) =>
+        Result.isSuccess(gate.check(id, "use")) &&
+        (!readPaths ||
+          state.view.route(id)?.every((part) => Result.isSuccess(gate.check(part, "read")))),
+    );
   };
   for (const row of data) {
     if (row.position > through) break;
