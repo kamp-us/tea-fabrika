@@ -269,7 +269,21 @@ export function projectPosts(
         Effect.flatMap(exchange({ _tag: "membership", read }), (now) =>
           now._tag === "membership" ? Effect.succeed(now) : unavailable(),
         );
-      return { _tag: "jobRows", reply: yield* followJobs(query, membership) };
+      const reply = yield* followJobs(query, {
+        membership,
+        proven: (read, step) =>
+          check((tx, gate) =>
+            Result.gen(function* () {
+              yield* Result.mapError(
+                roomAt(read.room, gate).read((name) => name),
+                treeError,
+              );
+              yield* verify(tx, read);
+              return yield* step(tx);
+            }),
+          ),
+      });
+      return { _tag: "jobRows", reply };
     }
     if (op._tag === "openRoom") {
       yield* check(() => Result.void);

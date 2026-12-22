@@ -1,6 +1,7 @@
 import {
   Cause,
   Clock,
+  Context,
   DateTime,
   Duration,
   Effect,
@@ -8,6 +9,7 @@ import {
   Pull,
   Schedule,
   Schema,
+  Scope,
   Stream,
   type Tracer,
 } from "effect";
@@ -20,7 +22,8 @@ import { feedOf } from "./feed.ts";
 import type { Parts } from "./parts.ts";
 import { type Labelled, mintPid, runLife, type Start } from "./process.ts";
 import { classOf, type Defect, type Pid } from "./schemas.ts";
-import { type Hooks, rawHooks } from "./self.ts";
+import { type Hooks, rawHooks, Writer } from "./self.ts";
+import type { Replacement } from "./serviceChange.ts";
 import type { Message } from "./step.ts";
 
 /**
@@ -102,9 +105,9 @@ export const runSupervised = (
   parts: Parts,
   options: Start,
   input: Stream.Stream<Message, unknown, unknown>,
-  policy: Policy,
+  initialPolicy: Policy,
   hooks: Hooks = rawHooks(parts.name),
-  restore?: Effect.Effect<unknown, never, unknown>,
+  initialRestore?: Effect.Effect<unknown, never, unknown>,
 ): Stream.Stream<Labelled, unknown, unknown> =>
   Stream.unwrap(
     Effect.gen(function* () {
@@ -112,11 +115,16 @@ export const runSupervised = (
       const supervisor = yield* Supervisor;
       const local = hooks.local;
       let pending = local?.remaining?.pending?.decision;
-      const opened = yield* Effect.flatMap(Journal, (journal) => journal.open(hooks.journal));
-      // Claim the journal before sleeping so a later opener fences this retry too.
+      const scope = yield* Effect.scope;
+      let writer = yield* Writer;
+      let providers = Context.empty();
+      let opened = yield* Effect.flatMap(Journal, (journal) => journal.open(hooks.journal));
       if (pending && local) yield* local.resume(pending);
       const feed = yield* feedOf(input);
-      const watch = new Watch(parts);
+      hooks.feed?.(feed);
+      let watch = new Watch(parts);
+      let restore = initialRestore;
+      let policy = initialPolicy;
       let restarts = local?.remaining?.used ?? 0;
       let unknown = local?.remaining?.unknown ?? false;
       let step = yield* Schedule.toStep(
@@ -158,27 +166,75 @@ export const runSupervised = (
             const pid = same ?? pending?.next ?? (yield* mintPid);
             same = undefined;
             pending = undefined;
-            yield* hooks.begin(pid);
-            // A life the host refused is no restart.
-            yield* restarted;
+            // The version that runs writes that this life began and why. One the host refused is no restart.
+            yield* Effect.andThen(hooks.begin(pid), restarted).pipe(
+              Effect.provideService(Writer, writer),
+            );
             watch.begin();
-            const current =
+            let current =
               first || restore === undefined ? options : { ...options, args: yield* restore };
             first = false;
 
-            return runLife(watch.parts, current, opened, feed, {
-              self: { name: hooks.name, pid },
-              ready: hooks.ready(pid),
-              resume: hooks.resume,
-              checkOwner: local !== undefined,
-              link: hooks.link,
-            }).pipe(
+            let reopening = false;
+            const drive = (
+              ready: Effect.Effect<void>,
+            ): Stream.Stream<Labelled, unknown, unknown> => {
+              let replacement: Replacement | undefined;
+              const segment = runLife(watch.parts, current, opened, feed, {
+                self: { name: hooks.name, pid },
+                ready,
+                resume: hooks.resume,
+                checkOwner: local !== undefined,
+                link: hooks.link,
+                // A version change cannot refill the allowance of an unsettled retry.
+                spentRetry: () => (restarts > 0 || unknown) && watch.started === 0,
+                replace: (next) => {
+                  replacement = next;
+                },
+              }).pipe(
+                Stream.provideService(Writer, writer),
+                Stream.provideContext(providers),
+                Stream.scoped,
+              );
+              // Close the old tea scope before opening the same journal under the next writer.
+              return Stream.concat(
+                segment,
+                Stream.unwrap(
+                  Effect.gen(function* () {
+                    if (!replacement) return Stream.empty;
+                    const next = replacement;
+                    reopening = true;
+                    writer = next.build;
+                    providers = next.providers;
+                    restore = next.restore;
+                    restarts = 0;
+                    unknown = false;
+                    legacy = false;
+                    policy = next.policy;
+                    step = yield* Schedule.toStep(policy);
+                    current = { args: next.args, hasArgs: next.parts.args !== undefined };
+                    watch = Object.assign(new Watch(next.parts), {
+                      started: watch.started,
+                      last: watch.last,
+                    });
+                    opened = yield* Effect.flatMap(Journal, (journal) =>
+                      journal.open(hooks.journal),
+                    ).pipe(Effect.provideService(Writer, writer), Scope.provide(scope));
+                    reopening = false;
+                    return drive(Effect.void);
+                  }),
+                ),
+              );
+            };
+            return drive(hooks.ready(pid)).pipe(
               Stream.catchCause((cause) => {
                 if (isTakenOver(cause)) {
-                  return takenOver(cause, pid);
+                  return takenOver(cause, pid).pipe(Stream.provideService(Writer, writer));
                 }
 
-                if (!Cause.hasDies(cause) || feed.failed()) return Stream.failCause(cause);
+                // The switch is saved, so no life of the version before it may follow.
+                if (reopening || !Cause.hasDies(cause) || feed.failed())
+                  return Stream.failCause(cause);
                 const reason: Defect = { _tag: "defect", class: defectClass(cause) };
                 return Stream.unwrap(
                   Effect.gen(function* () {
@@ -191,7 +247,7 @@ export const runSupervised = (
                     if (hooks.stopping?.()) return Stream.failCause(cause);
                     yield* hooks.down(pid, reason);
                     return yield* restartAfter(cause, pid, reason);
-                  }),
+                  }).pipe(Effect.provideService(Writer, writer)),
                 );
               }),
             );

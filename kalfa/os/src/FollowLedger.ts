@@ -210,7 +210,8 @@ export function capture(
       if (root) throw new Lost();
       throw failure("denied");
     }
-    for (const { start, position, revision } of starts) {
+    for (const { start: original, position, revision } of starts) {
+      const start = history.effective(original);
       const { id, room, version, parent } = start;
       if (!binding && parent?.id && name.startsWith("flow/" + parent.id + "/"))
         throw failure("denied");

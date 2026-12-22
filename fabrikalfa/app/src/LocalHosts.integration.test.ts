@@ -1,11 +1,11 @@
 // AC2, T2 and the mismatches of ticket 4192 over real processes: the build host and the queue process each run on their own, over one bare
 // Git repository and two SQLite files, and the project is this process, with only what `projectHosts` gives.
-import { writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 
 import { expect, it } from "@effect/vitest";
 import { Build, BuildHost, CI, Read as CiRead, Settings } from "@kalfa/ci";
-import { Builds, layer as localBuilds } from "@kalfa/ci/local";
+import { Builds, history, layer as localBuilds } from "@kalfa/ci/local";
 import { ChangeRequest, CodeHost, Read, Write } from "@kalfa/codehost";
 import * as Local from "@kalfa/codehost/local";
 import type { CommitId } from "@kalfa/git/CommitId";
@@ -13,9 +13,22 @@ import * as Ref from "@kalfa/git/Ref";
 import { Repository } from "@kalfa/git/Repository";
 import * as Sqlite from "@kalfa/ledger/sqlite";
 import { BranchHosts, ChangeHosts, QueueHosts } from "@kalfa/os";
-import { Context, Duration, Effect, Exit, Layer, Option, Schema, Stream } from "effect";
+import {
+  Context,
+  Duration,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Option,
+  Predicate,
+  Schema,
+  Stream,
+} from "effect";
+import type { ChildProcessSpawner } from "effect/process";
 
 import { FILE, jobs, law, main, repository, scene, until } from "./LocalHosts.test-support.ts";
+import type { Place } from "./LocalHosts.ts";
 import { select } from "./Verdict.ts";
 
 /** Builds a commit and answers its checks once none is pending, through the project's own hosts. */
@@ -367,6 +380,252 @@ it.live(
         yield* child("builds");
         yield* checked(base, "late").pipe(Effect.provideContext(hosts));
         expect(yield* tries).toBe(2);
+      }),
+    ),
+);
+
+const ANOTHER = "Another build host runs for this project. Stop it before you start this one.\n";
+
+/** The project's file with jobs that each write a word, their name and their commit to `log`, so a law sees which commands ran. */
+const saying = (word: string, log: string, then = "") => {
+  const run = (job: string) => () =>
+    JSON.stringify(["sh", "-c", `echo ${word} ${job} $(git rev-parse HEAD) >> ${log}${then}`]);
+  return FILE.replace('["git", "--version"]', run("lint")).replace(
+    '["git", "cat-file", "-e", "HEAD:good"]',
+    run("tests"),
+  );
+};
+const ran = (log: string) =>
+  existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").toSorted() : [];
+/** What `saying` writes when each of these commits is built once. */
+const once = (word: string, commits: ReadonlyArray<CommitId>) =>
+  commits.flatMap((commit) => [`${word} lint ${commit}`, `${word} tests ${commit}`]).toSorted();
+
+/** Asks a build host for builds over its file alone, with no queue process and no project. */
+const asking = Effect.fnUntraced(function* (place: Place) {
+  const database = Sqlite.fromNodeSqlite(
+    yield* Effect.acquireRelease(
+      Effect.sync(() => new DatabaseSync(place.builds, { timeout: 5_000 })),
+      (db) => Effect.sync(() => db.close()),
+    ),
+  );
+  const context = yield* Layer.build(
+    localBuilds({ database, poll: Duration.millis(20) }).pipe(
+      Layer.provide(Layer.mock(Repository, {})),
+    ),
+  );
+  const { after, commands } = yield* history({ database });
+  const buildOf = (commit: CommitId) => Build.buildFor(Build.RequestId.make(commit));
+  const ask = (commit: CommitId) =>
+    Context.get(context, BuildHost.BuildHost).start(buildOf(commit), commit, jobs);
+  /** The newest state that the host told of a commit's build. */
+  const state = (commit: CommitId) =>
+    Effect.map(after(0), (all) => all.findLast(({ request }) => request.commit === commit)?.state);
+  const ended = (commit: CommitId) =>
+    until("the end of a build", state(commit), Predicate.isTagged("HostEnded"));
+  /** The word of the commands the host saved at its start. */
+  const saved = Effect.map(commands, (all) =>
+    Option.getOrUndefined(all)?.get(jobs[0])?.[2]?.split(" ").at(1),
+  );
+  const saves = (word: string) => until("the commands", saved, (found) => found === word);
+  return { ask, state, ended, saved, saves };
+});
+
+/** What a process said as it stopped by itself, or nothing when it still runs after 20 seconds. */
+const stopped = Effect.fnUntraced(
+  function* (child: ChildProcessSpawner.ChildProcessHandle) {
+    const words = yield* Stream.mkString(Stream.decodeText(child.stderr));
+    return { words, code: Number(yield* child.exitCode) };
+  },
+  Effect.timeoutOption("20 seconds"),
+  Effect.map(Option.getOrUndefined),
+);
+
+// Plants: take no lock; take it once the host serves.
+it.live(
+  "one build host at a time for a project: a second one stops and says so, and each build runs once with the commands of the first",
+  () =>
+    law(
+      Effect.gen(function* () {
+        const { root, push, child, place, write } = yield* scene;
+        const log = root + "/ran";
+        write(saying("first", log));
+        const builds = yield* asking(place);
+        const first = yield* child("builds");
+        yield* builds.saves("first");
+        write(saying("second", log));
+        const second = yield* Effect.forkScoped(stopped(yield* child("builds")));
+        const commits: CommitId[] = [];
+        while (second.pollUnsafe() === undefined) {
+          const commit = push("work/" + commits.length, "file" + commits.length);
+          commits.push(commit);
+          yield* builds.ask(commit);
+          yield* Effect.sleep("500 millis");
+        }
+        expect(yield* Fiber.join(second)).toEqual({ words: ANOTHER, code: 3 });
+        expect(yield* builds.saved).toBe("first");
+        yield* Effect.forEach(commits, builds.ended);
+        expect(ran(log)).toEqual(once("first", commits));
+        expect(yield* first.isRunning).toBe(true);
+
+        yield* first.kill();
+        yield* child("builds");
+        yield* builds.saves("second");
+        const last = push("work/last", "last");
+        yield* builds.ask(last);
+        yield* builds.ended(last);
+        expect(ran(log)).toEqual([...once("first", commits), ...once("second", [last])]);
+      }),
+    ),
+);
+
+// Plant: a lock that is a file made at the start and removed at the end.
+it.live(
+  "one build host at a time for a project: one killed during a job lets the next start while that job still runs, and the cut build is not run again",
+  () =>
+    law(
+      Effect.gen(function* () {
+        const { root, push, child, place, write } = yield* scene;
+        const [log, long, pid] = [root + "/ran", root + "/long", root + "/pid"];
+        // While the file `long` is there, a job writes its process number and goes on for longer than this law.
+        write(
+          saying("only", log, `; if [ -e ${long} ]; then echo $$ > ${pid}; exec sleep 300; fi`),
+        );
+        writeFileSync(long, "");
+        const [cut, next] = [push("work/cut", "cut"), push("work/next", "next")];
+        const builds = yield* asking(place);
+        const first = yield* child("builds");
+        yield* builds.ask(cut);
+        const job = yield* Effect.acquireRelease(
+          until(
+            "the long job",
+            Effect.sync(() => (existsSync(pid) ? Number(readFileSync(pid, "utf8")) : 0)),
+            (found) => found > 0,
+          ),
+          (found) => Effect.sync(() => process.kill(found, "SIGKILL")),
+        );
+        rmSync(long);
+        yield* first.kill({ killSignal: "SIGKILL" });
+
+        const second = yield* child("builds");
+        yield* builds.ask(next);
+        yield* builds.ended(next);
+        // Signal 0 only asks whether the process is there, and throws when it is not.
+        expect(process.kill(job, 0)).toBe(true);
+        expect(yield* second.isRunning).toBe(true);
+        expect(ran(log)).toEqual([`only lint ${cut}`, ...once("only", [next])].toSorted());
+        expect((yield* builds.state(cut))?._tag).toBe("HostRunning");
+      }),
+    ),
+);
+
+// Plants: do not wait; read the project's file before the lock.
+it.live(
+  "one build host at a time for a project: one that waits for a killed one starts by itself, by the project's file as it is then",
+  () =>
+    law(
+      Effect.gen(function* () {
+        const { root, base, child, place, write } = yield* scene;
+        const log = root + "/ran";
+        write(saying("first", log));
+        const builds = yield* asking(place);
+        const first = yield* child("builds");
+        yield* builds.saves("first");
+        const second = yield* child("builds");
+        // Enough for the second to start and reach the lock, and less than the 5 seconds it waits there.
+        yield* Effect.sleep("2 seconds");
+        write(saying("second", log));
+        yield* first.kill({ killSignal: "SIGKILL" });
+        yield* builds.saves("second");
+        yield* builds.ask(base);
+        yield* builds.ended(base);
+        expect(ran(log)).toEqual(once("second", [base]));
+        expect(yield* second.isRunning).toBe(true);
+      }),
+    ),
+);
+
+// Plants: open the build host's file before the lock; let go of the lock once it was taken.
+it.live.each(["before", "after"] as const)(
+  "one build host at a time for a project: one that waits for its file, held %s it started, keeps a second one out",
+  (when) =>
+    law(
+      Effect.gen(function* () {
+        const { root, base, child, place, write } = yield* scene;
+        const log = root + "/ran";
+        write(saying("only", log));
+        const builds = yield* asking(place);
+        const hold = () => {
+          const db = new DatabaseSync(place.builds);
+          db.exec("BEGIN EXCLUSIVE");
+          return () => db.close();
+        };
+        const early = when === "before" ? hold() : undefined;
+        const first = yield* child("builds");
+        let said = "";
+        yield* Stream.runForEach(Stream.decodeText(first.stdout), (text) =>
+          Effect.sync(() => void (said += text)),
+        ).pipe(Effect.forkScoped);
+        if (!early) yield* builds.saves("only");
+        const free = early ?? hold();
+        yield* until(
+          "the wait",
+          Effect.sync(() => said),
+          (text) => text.includes("The build host waits: another process holds its file"),
+          20,
+        );
+        expect(yield* stopped(yield* child("builds"))).toEqual({ words: ANOTHER, code: 3 });
+        free();
+        yield* builds.ask(base);
+        yield* builds.ended(base);
+        expect(ran(log)).toEqual(once("only", [base]));
+        expect(yield* first.isRunning).toBe(true);
+      }),
+    ),
+);
+
+// Plant: one lock for the whole folder.
+it.live(
+  "one build host at a time for a project: two projects with their files in one folder each run their own",
+  () =>
+    law(
+      Effect.gen(function* () {
+        const { root, base, child, place, write, beside } = yield* scene;
+        const log = root + "/ran";
+        write(saying("one", log));
+        const other = beside(saying("two", log));
+        const hosts = [yield* child("builds"), yield* child("builds", "never", other)];
+        for (const at of [place, other]) {
+          const builds = yield* asking(at);
+          yield* builds.ask(base);
+          yield* builds.ended(base);
+        }
+        for (const host of hosts) expect(yield* host.isRunning).toBe(true);
+        expect(ran(log)).toEqual([...once("one", [base]), ...once("two", [base])]);
+      }),
+    ),
+);
+
+const LOCKS = [
+  { mode: "builds", ending: ".host", owner: "build host", all: "build host" },
+  { mode: "queue", ending: ".queue", owner: "queue", all: "queue process" },
+] as const;
+const FAULTS = ["is no SQLite file", "this account may not write"] as const;
+// Plants: say the line for a second process for every fault; do not ask whether the file may be written.
+it.live.each(LOCKS.flatMap((lock) => FAULTS.map((fault) => ({ ...lock, fault }))))(
+  "a lock file of the $all that $fault stops it and says what to do",
+  ({ mode, ending, owner, all, fault }) =>
+    law(
+      Effect.gen(function* () {
+        const { child, place, readOnly } = yield* scene;
+        const path = (mode === "builds" ? place.builds : place.changes) + ending;
+        let start: typeof child | ReturnType<typeof readOnly> = child;
+        if (fault === "this account may not write") start = readOnly(path);
+        else writeFileSync(path, "no SQLite file".repeat(100));
+        expect(yield* stopped(yield* start(mode))).toEqual({
+          words: `The ${owner}'s lock file cannot be used: ${path}. Stop every ${all}, check that this account may write it, then delete it.\n`,
+          code: 3,
+        });
       }),
     ),
 );
