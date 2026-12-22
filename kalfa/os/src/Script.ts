@@ -4,7 +4,7 @@ import { Process, type Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Equal, Match, Result, Schema } from "effect";
 
-import { type Borrowed, type Shape, sliceFor } from "./Bindings.ts";
+import { type Lent, lentAs, type Shape, sliceFor } from "./Bindings.ts";
 import type { declaration as Launch, implementation as runner } from "./InterpreterBuild.ts";
 import { type Inspection, type mount, mismatch, type PackRefused } from "./Pack.ts";
 import {
@@ -44,7 +44,7 @@ interface Plan extends Child {
     name: typeof Process.Name.Type,
     room: string,
     args: unknown,
-    borrowed: readonly Borrowed[],
+    borrowed: readonly Lent[],
     /** The roles whose program an explicit `with` chose over the project's. */
     chosen?: readonly string[],
   ) => Result.Result<Spec, Fault>;
@@ -243,7 +243,7 @@ const prepare = Effect.fn("os.script.prepare")(function* (
             ...structuredClone(choice),
             args: checked.encoded,
             selections: structuredClone(selections),
-            borrowed: structuredClone(borrowed),
+            borrowed: structuredClone(borrowed.map(lentAs)),
             ...(chosen.length ? { chosen } : {}),
           },
         }));

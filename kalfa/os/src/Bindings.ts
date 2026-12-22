@@ -34,23 +34,41 @@ export const ownerOf = (entry: Borrowed | undefined): Id | undefined => {
 
 /** One role a launch's caller supplied: a process by its saved id, or an owned step of the enclosing script. */
 export const Borrowed = Schema.TaggedUnion({
-  process: { role: Schema.NonEmptyString, to: To },
+  process: {
+    role: Schema.NonEmptyString,
+    to: To,
+    /** The entry was saved without a role: its name is the role, and it is saved again without one. */
+    unnamed: Schema.optionalKey(Schema.Literal(true)),
+  },
   sibling: { role: Schema.NonEmptyString, name: Process.Name, version: ProgramVersion },
 });
 export type Borrowed = typeof Borrowed.Type;
+type Lone = typeof Borrowed.cases.process.Type;
+/** What a caller may hand a script's plan: an entry, or a process alone, whose name is its role when it says none. */
+export type Lent = Borrowed | (To & { readonly role?: string });
+export const lentAs = (lent: Lent): Borrowed => {
+  if ("_tag" in lent) return lent;
+  const { role = lent.name, ...to } = lent;
+  return { _tag: "process", role, to };
+};
 
 /**
- * A launch's borrowed list. A process is saved flat, with its role, as launches saved it before a step of the enclosing script could
+ * A launch's borrowed list. A process is saved flat, with its role if it has one, as launches saved it before a step of the enclosing script could
  * be an entry, so a job started then opens again: recovery takes only args that are saved again exactly as they were.
  */
 export const BorrowedList = Schema.Array(
   Schema.Union([
-    Schema.Struct({ ...To.fields, role: Schema.NonEmptyString }).pipe(
+    Schema.Struct({ ...To.fields, role: Schema.optionalKey(Schema.NonEmptyString) }).pipe(
       Schema.decodeTo(
         Schema.toType(Borrowed.cases.process),
         SchemaTransformation.transform({
-          decode: ({ role, ...to }) => ({ _tag: "process" as const, role, to }),
-          encode: ({ role, to }) => ({ ...to, role }),
+          decode: ({ role, ...to }): Lone =>
+            role === undefined
+              ? { _tag: "process", role: to.name, to, unnamed: true }
+              : { _tag: "process", role, to },
+          // A slice may give the entry another role, which must then be saved.
+          encode: ({ role, to, unnamed }: Lone): To & { role?: string } =>
+            unnamed && role === to.name ? to : { ...to, role },
         }),
       ),
     ),
