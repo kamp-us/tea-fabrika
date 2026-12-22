@@ -601,10 +601,12 @@ it.effect.each(["finished, with no guard", "waits to start again"] as const)(
     ),
 );
 
-// PE11. Plants: name the life of the last opening in the exit though this one is saved, or this one though it is not.
+// PE11. Plants: name the life of the last opening in the exit though this one is saved, or this one though it is not; or let
+// a failed read of the facts stop the end.
 it.effect.each([
   "is ready",
   "saved that it is ready",
+  "saved that it is ready, though its end cannot read the facts",
   "could not save yet that it is ready",
 ] as const)(
   "PE11: a script that %s in a second opening ends as the life that its facts name",
@@ -612,6 +614,8 @@ it.effect.each([
     let second = false;
     const saves = Deferred.makeUnsafe<void>();
     let reached = false;
+    /** The registry's reads of the script's facts, once the step may ask: the first decides the end, and the second names the life. */
+    let reads: number | undefined;
     const wait = Effect.suspend(() => {
       reached = true;
       return Deferred.await(saves);
@@ -640,8 +644,10 @@ it.effect.each([
             (is) => is,
             "it saves",
           );
+        reads = 0;
         yield* Deferred.succeed(asks, undefined);
         yield* f.has(boss, "released");
+        if (state !== "is ready") expect(reads).toBeGreaterThan(1);
         const { close } = yield* Fiber.join(opening);
         const pids = (yield* f.facts(boss)).flatMap(({ type, body }) =>
           type === "started" || type === "exited"
@@ -658,6 +664,17 @@ it.effect.each([
       }),
       (ledger) => ({
         ...ledger,
+        read: (stream, after, how) =>
+          Stream.suspend(() => {
+            const named =
+              reads !== undefined &&
+              stream === ProcessLedger.streamOf(boss) &&
+              how?.types !== undefined &&
+              ++reads === 2;
+            return named && state.endsWith("cannot read the facts")
+              ? Stream.die(new Error("no facts"))
+              : ledger.read(stream, after, how);
+          }),
         append: (stream, key, entry, options) => {
           const save = ledger.append(stream, key, entry, options);
           if (!second || stream !== ProcessLedger.streamOf(boss) || entry.type !== "started")
