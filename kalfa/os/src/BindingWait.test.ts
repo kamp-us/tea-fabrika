@@ -904,3 +904,154 @@ it.effect.prop(
     ),
   times,
 );
+
+// O49. Plants: send the oldest held input on in the step of another sender's message; or drop it there with no check of its own sender.
+it.effect.prop(
+  "O49 property: when an input ends a wait, each held input goes out only for its own sender: one who lost the job's room or the service's meanwhile is dropped, every other one is answered once and in order, and the job goes on, also after a restart",
+  { ...draws, senders: Senders, turn: within(0, 2) },
+  ({ senders, turn, ...draw }) =>
+    Effect.forEach(
+      (["room", "service", "nothing"] as const)
+        .flatMap((lost) =>
+          [true, false].flatMap((guarded) =>
+            [true, false].map((active) => ({ lost, guarded, active })),
+          ),
+        )
+        .map((one, i) => ({
+          ...one,
+          restart: (["none", "before", "after"] as const)[(i + turn) % 3],
+        })),
+      ({ lost, guarded, active, restart }) =>
+        Effect.gen(function* () {
+          const why = JSON.stringify({ lost, guarded, active, restart, senders });
+          const far = "elsewhere";
+          let shut = false;
+          const f: World = yield* world(draw, {
+            wait,
+            recheck,
+            guarded,
+            owned: true,
+            verify: (metadata, at) => (at === far ? !shut || byOwner(metadata, f) : undefined),
+          });
+          const leaf = draw.order ? ("i1" as const) : ("i2" as const);
+          const [first, ...more] = senders;
+          const { job } = yield* waiting(f, leaf, active, first, far);
+          for (const [i, sender] of more.entries()) {
+            yield* job.submit({ _tag: inputs[leaf], data: { n: i + 2 } }, sender);
+            yield* f.blocked(job.to, i + 2);
+          }
+          if (lost === "room") yield* f.revoke;
+          shut = lost === "service";
+          yield* f.start("svc", true, far);
+          if (restart === "before") yield* f.down;
+          // No clock moves, so an input ends the wait, not a recheck. A second one comes right behind it.
+          const late = [10, 11];
+          for (const n of late) yield* job.submit({ _tag: inputs[leaf], data: { n } }, "owner");
+          if (restart === "before") yield* f.up;
+          const kept = senders.flatMap((sender, i) =>
+            sender === "owner" || lost === "nothing" ? [i + 1] : [],
+          );
+          const all = [...kept, ...late];
+          const answer = yield* answered(f, all.length);
+          expect({ answer, calls: f.calls.map((c) => c.n) }, why).toEqual({
+            answer: "answered",
+            calls: all,
+          });
+          if (restart === "after") yield* f.restart;
+          yield* job.submit({ _tag: inputs[leaf], data: { n: 12 } }, "owner");
+          expect(yield* answered(f, all.length + 1), why).toBe("answered");
+          expect(
+            f.calls.map((c) => c.n),
+            why,
+          ).toEqual([...all, 12]);
+        }).pipe(Effect.scoped),
+      { discard: true },
+    ),
+  { ...times, timeout: 600_000 },
+);
+
+// O50. Plant: forget the regular check still to come when an ordinary input arrives.
+it.effect.prop(
+  "O50 property: an input that arrives before the last look of a wait takes no regular check away: a provider that is ready only at the regular check behind it answers every held input",
+  { ...draws, every: within(300, 3000), rest: within(3, 95), part: within(0, 100) },
+  ({ every, rest, part, ...draw }) =>
+    Effect.gen(function* () {
+      const long = every + rest;
+      const { f, leaf, job, opens } = yield* blocked(draw, "back", {
+        wait: Duration.millis(long),
+        recheck: Duration.millis(every),
+      });
+      yield* f.blocked(job.to, 1);
+      const arrives = amid(0, long - last, part);
+      yield* TestClock.adjust(arrives);
+      yield* job.submit({ _tag: inputs[leaf], data: { n: 2 } });
+      yield* f.blocked(job.to, 2);
+      const ready = amid(long - last, every, part);
+      yield* TestClock.adjust(long - last - arrives);
+      yield* f.quiet(job.to);
+      yield* TestClock.adjust(ready - (long - last));
+      yield* opens;
+      yield* TestClock.adjust(every - ready);
+      expect(yield* answered(f, 2)).toBe("answered");
+      expect(f.calls.map((c) => c.n)).toEqual([1, 2]);
+    }).pipe(Effect.scoped),
+  times,
+);
+
+// O51. Plants: check the oldest held input's sender only when an input ended the wait, not when the wait's own recheck did; or only when
+// the wait has just ended, not when an input arrives while others are still held.
+it.effect.prop(
+  "O51 property: a held input whose sender lost the job is dropped alone, whoever the wait acted for: when a recheck for another sender ends the wait, and when another sender's input arrives while it is still held after the wait",
+  draws,
+  (draw) =>
+    Effect.forEach(
+      ["recheck", "held"] as const,
+      (kind) =>
+        Effect.gen(function* () {
+          const f = yield* world(draw, { wait, recheck, owned: true });
+          const leaf = draw.order ? ("i1" as const) : ("i2" as const);
+          // The owner's input ends the first wait and starts the script, so its own timer acts for the owner.
+          const { job } = yield* waiting(f, leaf, false, "owner");
+          const svc = yield* f.start("svc");
+          yield* job.submit({ _tag: inputs[leaf], data: { n: 2 } }, "owner");
+          expect(yield* answered(f, 2), kind).toBe("answered");
+          yield* f.quiet(job.to);
+          yield* f.stop(svc.name);
+          if (kind === "recheck") {
+            // The script's own timer finds the service gone, so this wait acts for the owner, with nothing held.
+            yield* TestClock.adjust("10 seconds");
+            yield* f.blocked(job.to);
+          }
+          yield* job.submit({ _tag: inputs[leaf], data: { n: 3 } }, "guest");
+          yield* f.blocked(job.to, 1);
+          yield* job.submit({ _tag: inputs[leaf], data: { n: 4 } }, "owner");
+          yield* f.blocked(job.to, 2);
+          if (kind === "recheck") yield* f.revoke;
+          yield* f.start("svc");
+          if (kind === "recheck") yield* TestClock.adjust(recheck);
+          else {
+            // The turn for the oldest one cannot read the ledger, so it is still held when the next input comes.
+            yield* f.fail(job.to.id, 2);
+            yield* job.submit({ _tag: inputs[leaf], data: { n: 5 } }, "owner");
+            yield* f.failed(job.to);
+            yield* f.quiet(job.to);
+            const { waiting: waits, held } = (yield* f.states(job.to))["binding-wait"] as {
+              readonly waiting: boolean;
+              readonly held: readonly unknown[];
+            };
+            expect({ waits, held: held.length }).toEqual({ waits: false, held: 3 });
+            yield* f.revoke;
+          }
+          yield* job.submit({ _tag: inputs[leaf], data: { n: 6 } }, "owner");
+          const all = kind === "recheck" ? [1, 2, 4, 6] : [1, 2, 4, 5, 6];
+          const answer = yield* answered(f, all.length);
+          expect({ kind, answer, calls: f.calls.map((c) => c.n) }).toEqual({
+            kind,
+            answer: "answered",
+            calls: all,
+          });
+        }).pipe(Effect.scoped),
+      { discard: true },
+    ),
+  times,
+);
