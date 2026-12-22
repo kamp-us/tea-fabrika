@@ -9,7 +9,7 @@ import type { Fabsh } from "./Fabsh.ts";
 import { deps, help, type InspectHost } from "./Inspect.ts";
 import { access } from "./Read.ts";
 import { landing, stamp } from "./Send.ts";
-import { changes, layout, TreeChange } from "./TreeLedger.ts";
+import { type layout, TreeChange } from "./TreeLedger.ts";
 import { ProgramVersion } from "./version.ts";
 import type { installation } from "./Versions.ts";
 
@@ -62,72 +62,63 @@ export const inspectHost = ({
   readonly ledger: Ledger["Service"];
   readonly project: ProjectId;
   readonly candidates: ReturnType<typeof installation>["candidates"];
-}): InspectHost => {
-  const read = <A, E>(step: (tx: Transaction) => Result.Result<A, E>) =>
-    ledger.transaction(step).pipe(Effect.flatMap(Effect.fromResult), Effect.orDie);
-  const listed = (tx: Transaction) =>
-    Result.gen(function* () {
-      const state = layout();
-      for (const row of yield* changes(tx)) yield* state.advance(row, project);
-      return state.view;
-    });
-  return {
-    ledger,
-    programRoom: (registration, version) =>
-      read((tx) =>
-        Result.map(listed(tx), (view) =>
-          Option.fromUndefinedOr(
+}): InspectHost => ({
+  read: Effect.fnUntraced(function* (metadata, step) {
+    const recipient = yield* ProcessLedger.Recipient;
+    const senders = Option.getOrUndefined(stamp(metadata.identity))?.senders;
+    return yield* ledger
+      .transaction((tx) => {
+        const at = recipient && landing(tx, recipient);
+        const seen = senders && access(tx, project, senders);
+        if (at === undefined || !seen || Result.isFailure(seen)) return step(undefined);
+        const { view, grants, gate, members } = seen.success;
+        // The answer becomes an event in the program's own room, so each person and agent who reads that room reads the answer.
+        const readers = members.humans.flatMap(({ id }) =>
+          [
+            undefined,
+            ...members.agentsFor(id).map((a) => `agent:${encodeURIComponent(a.id)}` as const),
+          ]
+            .map(
+              (agent) => (room: string) => allows(view, grants, `human:${id}`, room, "read", agent),
+            )
+            .filter((reads) => reads(at)),
+        );
+        return step({
+          tx,
+          programRoom: (registration, version) =>
             version === undefined ? undefined : roomOf(view, registration, version),
-          ),
-        ),
-      ),
-    select: ({ version, source }) =>
-      read((tx) =>
-        Result.gen(function* () {
-          const found = source && candidates(source.registration, version)[0];
-          if (!found?.declaration) return Option.none();
-          const { declaration, script, name: registration } = found;
-          const uses = script?.contract.uses;
-          const view = yield* listed(tx);
-          const room = roomOf(view, registration, version);
-          const named = (uses ?? []).flatMap(({ path, requirement }) => [
-            ...path.map((s) => roomOf(view, s.program, s.version)),
-            ...(requirement._tag === "actor" && requirement.program !== undefined
-              ? [roomOf(view, requirement.program, requirement.version ?? "")]
-              : []),
-          ]);
-          // The rooms come from the tree. A program it no longer lists there has no room to check.
-          if (room === undefined || !named.every((at) => at !== undefined)) return Option.none();
-          return Option.some({
-            registration,
-            version,
-            room,
-            declaration,
-            ...(uses ? { uses, named } : {}),
-          });
-        }),
-      ),
-    canRead: Effect.fnUntraced(function* (metadata, room) {
-      const recipient = yield* ProcessLedger.Recipient;
-      const senders = Option.getOrUndefined(stamp(metadata.identity))?.senders;
-      if (!recipient || !senders) return false;
-      return yield* read((tx) =>
-        Result.gen(function* () {
-          const at = landing(tx, recipient);
-          if (at === undefined) return false;
-          const { view, grants, gate, members } = yield* access(tx, project, senders);
-          if (Result.isFailure(gate.check(room, "read"))) return false;
-          // The answer becomes an event in the program's own room, so each person and agent who reads that room reads the answer.
-          return members.humans.every(({ id }) => {
-            const reads = (at: string, agent?: `agent:${string}`) =>
-              allows(view, grants, `human:${id}`, at, "read", agent);
-            const agents = members
-              .agentsFor(id)
-              .map((agent) => `agent:${encodeURIComponent(agent.id)}` as const);
-            return [undefined, ...agents].every((agent) => !reads(at, agent) || reads(room, agent));
-          });
-        }),
-      );
-    }),
-  };
-};
+          select: ({ version, source }) => {
+            const listed = source ? candidates(source.registration, version) : [];
+            for (const { declaration, script, name: registration } of listed) {
+              const uses = script?.contract.uses;
+              const room = roomOf(view, registration, version);
+              const named = (uses ?? []).flatMap(({ path, requirement }) => [
+                ...path.map((s) => roomOf(view, s.program, s.version)),
+                ...(requirement._tag === "actor" && requirement.program !== undefined
+                  ? [roomOf(view, requirement.program, requirement.version ?? "")]
+                  : []),
+              ]);
+              // The rooms come from the tree. A program it no longer lists there has no room to check, so another build answers.
+              if (!declaration || room === undefined || !named.every((at) => at !== undefined))
+                continue;
+              return Option.some({
+                registration,
+                version,
+                room,
+                declaration,
+                ...(uses ? { uses, named } : {}),
+              });
+            }
+            return Option.none();
+          },
+          // A path names every room above it, and a reader needs them all, as to open it.
+          canRead: (rooms) =>
+            [...new Set(rooms.flatMap((room) => view.route(room)))].every(
+              (room) =>
+                Result.isSuccess(gate.check(room, "read")) && readers.every((reads) => reads(room)),
+            ),
+        });
+      })
+      .pipe(Effect.orDie);
+  }),
+});

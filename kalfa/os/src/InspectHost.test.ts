@@ -35,16 +35,43 @@ const push = Program.make("push", {
   startup: { actions: [] },
   needs: [{ service: Watch, contract: need }],
 });
+const listener = Program.make("listener", {
+  args: {},
+  inputs: { go: Schema.Struct({}).annotate({ actions: [] }) },
+  outputs: {},
+  events: { told: Schema.Struct({}) },
+  startup: { actions: [] },
+  needs: [],
+  provides: [need],
+});
+const pushAt = (path: string, build = version(1)) =>
+  native(
+    path,
+    {
+      declaration: push,
+      implementation: Program.implement(push, { inputs: { go: () => Effect.void } }),
+    },
+    build,
+  );
+const listenerAt = (path: string) =>
+  native(path, {
+    declaration: listener,
+    implementation: Program.implement(listener, { inputs: { go: () => Effect.void } }),
+  });
+/** The project's program for the script's own `use @watcher`. */
+const watcherAt = (registration: string) =>
+  new Map([
+    ["watcher", { declaration: listener, registration, version: version(1), room: "public" }],
+  ]);
+const uses = "use @watcher\ninputs go p.go\npush with { changes: @watcher } as p";
 const files = [
-  script("task", "from ./child use push\ninputs go p.go\npush as p"),
-  native("child/push", {
-    declaration: push,
-    implementation: Program.implement(push, { inputs: { go: () => Effect.void } }),
-  }),
+  script("task", "from ./child use push\n" + uses),
+  pushAt("child/push"),
+  listenerAt("other/listener"),
 ];
 type Case = {
-  /** The one room somebody may not read: the inspected program's, or its step's. */
-  readonly hidden?: "task" | "push";
+  /** The one room somebody may not read: the inspected program's, its step's, or that of the program its `use` names. */
+  readonly hidden?: "task" | "push" | "listener";
   readonly reader?: "asker" | "other" | "both";
   /** Everyone reads `public`. Only the asker reads `closed`, and nobody reads `mute`, where the asker may still work. */
   readonly lands: "public" | "closed" | "mute";
@@ -62,23 +89,29 @@ const cases: readonly Case[] = [
   { hidden: "push", reader: "asker", lands: "public", shown: false },
   { hidden: "push", reader: "other", lands: "mute", shown: false },
   { hidden: "push", reader: "asker", lands: "mute", shown: true },
+  { hidden: "listener", reader: "both", lands: "public", shown: true },
+  { hidden: "listener", reader: "asker", lands: "public", shown: false },
+  { hidden: "listener", reader: "other", lands: "mute", shown: false },
 ];
 
-// I6. Plants: check only the person who asks, leave agents out, or check only the inspected program's own room, and this is red.
+// I6. Plants: check only the person who asks, leave agents out, or leave out the room of any one program it names, and this is red.
 it.effect.prop(
   "I6 property: deps and help answer only when the asker and everyone who reads the room the answer lands in may read every program it names",
   draws,
   (draw) =>
     Effect.gen(function* () {
       const source = yield* install(draw, files);
-      const plan = yield* Script.prepare(source.pack, root, "task").pipe(
-        Effect.provideService(Tree, source.tree),
-      );
+      const plan = yield* Script.prepare(
+        source.pack,
+        root,
+        "task",
+        watcherAt(root + "/other/listener"),
+      ).pipe(Effect.provideService(Tree, source.tree));
       for (const { hidden, reader, lands, agent, shown } of cases) {
         const f = yield* lab(draw);
         for (const change of (yield* build(files)).changes) yield* f.change(change);
         const tree = yield* f.browser();
-        const at = hidden === "push" ? root + "/child" : root;
+        const at = root + { task: "", push: "/child", listener: "/other" }[hidden ?? "task"];
         const secret = (yield* tree.open(at)).read.room;
         if (hidden) {
           yield* f.change({ _tag: "restricted", room: secret });
@@ -115,7 +148,7 @@ it.effect.prop(
           expect(help).toMatchObject({
             _tag: "described",
             name: "task",
-            roles: [{ role: "changes" }],
+            roles: [{ role: "watcher" }],
           });
         } else {
           expect(deps).toEqual({ _tag: "refused", reason: "denied" });
@@ -140,50 +173,191 @@ it.effect.prop(
   depth,
 );
 
-// I6. Plants: leave out the borrowed service's room, check only the person who asks, or leave agents out, and this is red.
+const denied = { _tag: "refused", reason: "denied" };
+/** Take a person's or an agent's access to one room away and give it back. Each change alone decides the answer. */
+const closing = Effect.fnUntraced(function* (
+  f: Pick<Effect.Success<ReturnType<typeof lab>>, "grant" | "me" | "them" | "summon">,
+  rooms: readonly string[],
+  hidden: string,
+  ask: Effect.Effect<unknown>,
+  shown: unknown,
+) {
+  for (const at of rooms) for (const who of [f.me, f.them]) yield* f.grant(at, "reader", who);
+  expect(yield* ask).toEqual(shown);
+  for (const who of [f.me, f.them]) {
+    yield* f.grant(hidden, "reader", who, "Delete");
+    expect(yield* ask, who).toEqual(denied);
+    yield* f.grant(hidden, "reader", who);
+    expect(yield* ask, who).toEqual(shown);
+  }
+  // An agent reads the public room, but its person's access to a closed one does not reach it.
+  const agent = `agent:${encodeURIComponent((yield* f.summon).id)}`;
+  for (const at of rooms) if (at !== hidden) yield* f.grant(at, "agentReader", agent);
+  expect(yield* ask).toEqual(denied);
+  yield* f.grant(hidden, "agentReader", agent);
+  expect(yield* ask).toEqual(shown);
+});
+
+// I6. Plants: leave out the borrowed service's room, check that room without the ones above it, check only the person who asks,
+// or leave agents out, and this is red.
 it.effect.prop(
-  "I6 property: help --process names a borrowed service only when the asker, every other reader of the answer and each of their agents may read its room",
+  "I6 property: help --process names a borrowed service only when the asker, every other reader of the answer and each of their agents may read its room and every room above it",
   draws,
   (draw) =>
     Effect.gen(function* () {
-      const f = yield* promptLab(draw);
-      const at = "closed" + draw.id;
-      yield* f.add("public", at, at, "own");
-      yield* f.grant(at, "user");
-      const svc = yield* f.serve("svc", "listener", at);
-      const p = yield* f.prompt({ chosen: svc });
-      status(yield* p.line(line(f.role, "chosen")), "accepted");
-      const [decision] = (yield* decisions(f.ledger, 1)) as { result: { to: typeof svc.to } }[];
-      const job = decision!.result.to;
-      // The room's flow stands for a `help` started there: its messages come from the same person and land in the same room.
-      const [saved] = yield* f.run(f.p.find());
-      const [mail] = yield* read(f.ledger, InboxLedger.streamOf(saved!.to.name));
-      const { help } = answers(
-        inspectHost({ ledger: f.ledger, project: f.project, candidates: () => [] }),
+      const rooms = ["outer", "inner"];
+      for (const hidden of rooms) {
+        const f = yield* promptLab(draw);
+        yield* f.add("public", "outer", "outer", "own");
+        yield* f.add("outer", "inner", "inner", "own");
+        for (const at of rooms) yield* f.grant(at, "user");
+        const svc = yield* f.serve("svc", "listener", "inner");
+        const p = yield* f.prompt({ chosen: svc });
+        status(yield* p.line(line(f.role, "chosen")), "accepted");
+        const [decision] = (yield* decisions(f.ledger, 1)) as { result: { to: typeof svc.to } }[];
+        const job = decision!.result.to;
+        // The room's flow stands for a `help` started there: its messages come from the same person and land in the same room.
+        const [saved] = yield* f.run(f.p.find());
+        const [mail] = yield* read(f.ledger, InboxLedger.streamOf(saved!.to.name));
+        const { help } = answers(
+          inspectHost({ ledger: f.ledger, project: f.project, candidates: () => [] }),
+        );
+        const ask = help({ process: job.name }, mail!.metadata).pipe(
+          Effect.provideService(ProcessLedger.Recipient, saved!.to.id!),
+        );
+        yield* closing(f, rooms, hidden, ask, {
+          _tag: "described",
+          name: job.name,
+          description: expect.objectContaining({ program: root + "/task" }),
+          roles: [{ role: f.role, chosen: { _tag: "process", role: f.role, to: svc.to } }],
+        });
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// I6. Plant: check a program's room without the ones above it, and this is red.
+it.effect.prop(
+  "I6 property: deps names a program only when every reader of the answer may read each room on the way to it",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const files = [
+        script("open/task", "from . use push\ninputs go p.go\npush as p"),
+        pushAt("open/push"),
+      ];
+      const source = yield* install(draw, files);
+      const plan = yield* Script.prepare(source.pack, root + "/open", "task").pipe(
+        Effect.provideService(Tree, source.tree),
       );
-      const ask = help({ process: job.name }, mail!.metadata).pipe(
-        Effect.provideService(ProcessLedger.Recipient, saved!.to.id!),
-      );
-      const shown = {
-        _tag: "described",
-        name: job.name,
-        roles: [{ role: f.role, chosen: { _tag: "process", to: svc.to } }],
+      const { candidates } = installation(plan.programs, plan.versions);
+      const f = yield* lab(draw);
+      for (const change of source.pack.changes) yield* f.change(change);
+      const tree = yield* f.browser();
+      const outer = (yield* tree.open(root)).read.room;
+      const inner = (yield* tree.open(root + "/open")).read.room;
+      for (const room of [outer, inner]) yield* f.change({ _tag: "restricted", room });
+      const { to } = yield* f.start();
+      yield* f.run(f.p.submit(to, f.local, "go"));
+      const [mail] = yield* read(f.ledger, f.inbox);
+      const { deps } = answers(inspectHost({ ledger: f.runner, project: f.project, candidates }));
+      const target = {
+        program: {
+          name: "task",
+          version: plan.version,
+          source: { room: "bin", registration: plan.registration },
+        },
       };
-      const denied = { _tag: "refused", reason: "denied" };
-      // The owner reads the service's room, and the person who asks may only use it.
-      yield* f.grant(at, "reader", f.me);
-      expect(yield* ask).toEqual(denied);
-      yield* f.grant(at, "reader");
-      expect(yield* ask).toMatchObject(shown);
-      yield* f.grant(at, "reader", f.me, "Delete");
-      expect(yield* ask).toEqual(denied);
-      yield* f.grant(at, "reader", f.me);
-      expect(yield* ask).toMatchObject(shown);
-      // An agent reads the public room, but its person's access to the closed one does not reach it.
-      const agent = yield* f.summon;
-      expect(yield* ask).toEqual(denied);
-      yield* f.grant(at, "agentReader", `agent:${encodeURIComponent(agent.id)}`);
-      expect(yield* ask).toMatchObject(shown);
+      const ask = deps(target, mail!.metadata).pipe(
+        Effect.provideService(ProcessLedger.Recipient, to.id),
+      );
+      yield* closing(f, [outer, inner], outer, ask, {
+        _tag: "listed",
+        uses: plan.uses.map(rowOf),
+      });
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// I6. Plants: read the access of each room in a transaction of its own, or answer from the first build whatever it names, and
+// this is red.
+it.effect.prop(
+  "I6 property: an answer is decided at one moment, for the build whose programs the project lists now",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const pack = (build: number) => [
+        script("task", "from ./child use push\ninputs go p.go\npush as p"),
+        pushAt("child/push", version(build)),
+      ];
+      const [old, now] = yield* Effect.forEach([1, 2], (build) =>
+        Effect.gen(function* () {
+          const source = yield* install(draw, pack(build));
+          return yield* Script.prepare(source.pack, root, "task").pipe(
+            Effect.provideService(Tree, source.tree),
+          );
+        }),
+      );
+      expect(old!.version).toBe(now!.version);
+      const f = yield* lab(draw);
+      for (const change of (yield* build(pack(2))).changes) yield* f.change(change);
+      const { to } = yield* f.start();
+      yield* f.run(f.p.submit(to, f.local, "go"));
+      const [mail] = yield* read(f.ledger, f.inbox);
+      const target = {
+        program: {
+          name: "task",
+          version: now!.version,
+          source: { room: "bin", registration: now!.registration },
+        },
+      };
+      const ask = (plans: readonly NonNullable<typeof now>[], ledger = f.runner) => {
+        const { candidates } = installation(
+          plans.flatMap((plan) => plan.programs),
+          new Map(plans.flatMap((plan) => [...plan.versions])),
+        );
+        return answers(inspectHost({ ledger, project: f.project, candidates }))
+          .deps(target, mail!.metadata)
+          .pipe(Effect.provideService(ProcessLedger.Recipient, to.id));
+      };
+      const listed = { _tag: "listed", uses: now!.uses.map(rowOf) };
+      expect(yield* ask([old!, now!])).toEqual(listed);
+      expect(yield* ask([now!, old!])).toEqual(listed);
+      expect(yield* ask([old!])).toEqual({ _tag: "refused", reason: "unknown" });
+      // The other reader has one of the two rooms at every moment, and never both.
+      const tree = yield* f.browser();
+      const rooms = [
+        (yield* tree.open(root)).read.room,
+        (yield* tree.open(root + "/child")).read.room,
+      ];
+      for (const room of rooms) {
+        yield* f.change({ _tag: "restricted", room });
+        yield* f.grant(room, "reader");
+      }
+      for (const [had, gets] of [rooms, rooms.toReversed()] as [string, string][]) {
+        yield* f.grant(had, "reader", f.me);
+        // The access moves before any read after the first `quiet` ones.
+        for (const quiet of [1, 2, 3]) {
+          let reads = 0;
+          const move = Effect.gen(function* () {
+            yield* f.grant(had, "reader", f.me, "Delete");
+            yield* f.grant(gets, "reader", f.me);
+          });
+          const moving = {
+            ...f.runner,
+            transaction: ((step) =>
+              Effect.suspend(() => (reads++ === quiet ? Effect.orDie(move) : Effect.void)).pipe(
+                Effect.andThen(f.runner.transaction(step)),
+              )) as typeof f.runner.transaction,
+          };
+          expect(yield* ask([now!], moving), `${quiet}`).toEqual(denied);
+          if (reads > quiet) {
+            yield* f.grant(gets, "reader", f.me, "Delete");
+            yield* f.grant(had, "reader", f.me);
+          }
+        }
+        yield* f.grant(had, "reader", f.me, "Delete");
+      }
     }).pipe(Effect.scoped),
   depth,
 );
@@ -194,26 +368,10 @@ it.effect.prop(
   draws,
   (draw) =>
     Effect.gen(function* () {
-      const listener = Program.make("listener", {
-        args: {},
-        inputs: { go: Schema.Struct({}).annotate({ actions: [] }) },
-        outputs: {},
-        events: { told: Schema.Struct({}) },
-        startup: { actions: [] },
-        needs: [],
-        provides: [need],
-      });
-      const text =
-        "from . use push\nuse @watcher\ninputs go p.go\npush with { changes: @watcher } as p";
+      const text = "from . use push\n" + uses;
       const files = [
-        native("push", {
-          declaration: push,
-          implementation: Program.implement(push, { inputs: { go: () => Effect.void } }),
-        }),
-        native("listener", {
-          declaration: listener,
-          implementation: Program.implement(listener, { inputs: { go: () => Effect.void } }),
-        }),
+        pushAt("push"),
+        listenerAt("listener"),
         script("plain", text),
         script("edge", text + "\n@watcher: told -> @p.go {}"),
       ];
@@ -224,9 +382,7 @@ it.effect.prop(
       yield* f.run(f.p.submit(to, f.local, "go"));
       const [mail] = yield* read(f.ledger, f.inbox);
       const registration = root + "/listener";
-      const actors = new Map([
-        ["watcher", { declaration: listener, registration, version: version(1), room: "public" }],
-      ]);
+      const actors = watcherAt(registration);
       const lent = { ...to, name: Process.Name.make("svc"), role: "watcher" };
       for (const name of ["plain", "edge"]) {
         const plan = yield* Script.prepare(source.pack, root, name, actors).pipe(

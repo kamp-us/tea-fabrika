@@ -5,6 +5,7 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { Arbitrary, Context, Effect, Option, Schema } from "effect";
 
 import { room, world } from "./Bindings.test-support.ts";
+import { childName } from "./Bindings.ts";
 import {
   answers,
   deps,
@@ -17,6 +18,7 @@ import {
   type InspectHost,
   type Selection,
 } from "./Inspect.ts";
+import { version } from "./Pack.test-support.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 
 const metadata: Program.Metadata = {};
@@ -57,19 +59,24 @@ const lab = Effect.fnUntraced(function* (
     ],
   ]);
   host = {
-    select: ({ name }) =>
-      Effect.sync(() => {
-        asked.push(name);
-        return Option.fromUndefinedOr(selections.get(name));
-      }),
-    canRead: (_, at) =>
-      Effect.sync(() => {
-        checked.push(at);
-        return readable(at);
-      }),
-    programRoom: (registration) =>
-      Effect.succeed(registration === f.plan.registration ? Option.some("home") : Option.none()),
-    ledger: f.ledger,
+    read: (_, step) =>
+      f.ledger
+        .transaction((tx) =>
+          step({
+            tx,
+            select: ({ name }) => {
+              asked.push(name);
+              return Option.fromUndefinedOr(selections.get(name));
+            },
+            canRead: (rooms) => {
+              checked.push(...rooms);
+              return rooms.every(readable);
+            },
+            programRoom: (registration) =>
+              registration === f.plan.registration ? "home" : undefined,
+          }),
+        )
+        .pipe(Effect.orDie),
   };
   /** Run one of the installed programs until it ends, and answer the final event it published. */
   const answer = Effect.fnUntraced(function* (program: typeof deps | typeof help, args: object) {
@@ -195,6 +202,32 @@ it.effect.prop(
       // Each room alone is enough to refuse.
       for (closed of [room, "home", "elsewhere"])
         expect(yield* ask, closed).toEqual({ _tag: "refused", reason: "denied" });
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// I6. Plant: answer each entry as its launch saved it, and this is red.
+it.effect.prop(
+  "I6 property: help --process gives the role alone for a step of the calling script, and only its address for a process",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* lab(draw);
+      const svc = yield* f.start("svc");
+      const step = {
+        _tag: "sibling",
+        role: "step",
+        name: childName(svc.id, draw.id % 9),
+        version: version(draw.word),
+      } as const;
+      const lent = { _tag: "process", role: "changes", to: svc } as const;
+      const { to } = yield* f.launch([step, lent]);
+      const answer = yield* answers(f.host).help({ process: to.name }, metadata);
+      expect(answer).toMatchObject({ _tag: "described" });
+      expect("roles" in answer && answer.roles).toEqual([
+        { role: "step" },
+        { role: "changes", chosen: lent },
+      ]);
     }).pipe(Effect.scoped),
   depth,
 );
