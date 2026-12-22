@@ -1125,7 +1125,8 @@ for (const action of actions)
         const { f, A } = n;
         const yes = source + " --yes";
         const remote = A.remote(link);
-        let successor: string | undefined;
+        const entered = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
         const answers: (string | undefined)[] = [];
         const shell = f.p.fabsh({
           remote: {
@@ -1135,14 +1136,8 @@ for (const action of actions)
                 const input = args[2];
                 if (input.source === yes) {
                   answers.push(input.question);
-                  if (input.question && !successor) {
-                    // The first prompt has already checked the offer at Enter.
-                    const admit = yield* prepareYes(job, link, delivery("other-prompt"));
-                    expect((yield* admit)._tag).toBe("ending");
-                    yield* f.fact({ _tag: "exited", pid, reason: { _tag: "shutdown" } });
-                    yield* f.fact({ _tag: "released", process: f.name, id: registration });
-                    successor = (yield* register(n)).registration;
-                  }
+                  yield* Deferred.succeed(entered, undefined);
+                  yield* Deferred.await(release);
                 }
                 return yield* remote.prepare(...args);
               }),
@@ -1155,9 +1150,16 @@ for (const action of actions)
         yield* tab.see("> " + yes);
         yield* tab.latest;
         yield* tab.send(enter);
-        yield* tab.see("No such job");
+        yield* Deferred.await(entered);
         expect(answers).toEqual([expect.any(String)]);
-        expect(successor).toBeDefined();
+        // The first prompt has already checked the offer at Enter.
+        const admit = yield* prepareYes(job, link, delivery("other-prompt"));
+        expect((yield* admit)._tag).toBe("ending");
+        yield* f.fact({ _tag: "exited", pid, reason: { _tag: "shutdown" } });
+        yield* f.fact({ _tag: "released", process: f.name, id: registration });
+        const successor = (yield* register(n)).registration;
+        yield* Deferred.succeed(release, undefined);
+        yield* tab.see("No such job");
         yield* tab.send(key("pageup"), key("up"), type("r"));
         yield* tab.latest;
         expect(yield* read(f.ledger, signals)).toHaveLength(1);
