@@ -442,114 +442,118 @@ it.effect.prop(
   depth,
 );
 
-it.effect.prop(
-  "L7 a send waits for its own step alone, arrives once when that step is back, and is dropped when it is gone",
-  draws,
-  (draw) =>
-    Effect.gen(function* () {
-      const f = yield* world(draw);
-      const t = track(f);
-      const cases = reach(
-        "alone",
-        "behind one that stays away",
-        "after two breaks",
-        "gone",
-        "stopping",
-      );
-      const a = [yield* f.step("box", "a"), "a"] as const;
-      const b = [yield* f.step("box", "b"), "b"] as const;
-      const c = [yield* f.step("box", "c"), "c"] as const;
-      const d = [yield* f.step("box", "d"), "d"] as const;
-      type Named = readonly [Step, string];
-      const got = (step: Step) =>
-        [...new Map(f.heard.map((one) => [one.child + one.id, one])).values()]
-          .filter(({ child }) => child === step.id)
-          .map(({ commit }) => commit);
-      const receives = (step: Step, commits: string[]) =>
-        f.until(
-          "the words at " + step.name,
-          Effect.sync(() => (got(step).length >= commits.length ? got(step) : undefined)),
+for (const [how, watchers] of [
+  ["asked by hand", 0],
+  ["through the watch", 1],
+] as const)
+  it.effect.prop(
+    `L7 a send waits for its own step alone, arrives once when that step is back, and is dropped when it is gone (${how})`,
+    draws,
+    (draw) =>
+      Effect.gen(function* () {
+        const f = yield* world(draw, undefined, watchers);
+        const t = track(f);
+        const cases = reach(
+          "alone",
+          "behind one that stays away",
+          "after two breaks",
+          "gone",
+          "stopping",
         );
-      // Words are numbered c0, c1 and so on. The room names its owed sends oldest first, so both orders are drawn.
-      const [first, second] = draw.order ? [b, c] : [c, b];
-      yield* t.wire("ada", a, first);
-      yield* f.away(first[0]);
-      yield* t.say("ada", a);
-      expect(yield* f.watched()).toBe("blocked");
-      expect(yield* f.peek()).toMatchObject({ blocked: "owed " + first[0].id });
-      expect(yield* f.sends).toEqual([]);
-      yield* f.back(first[0]);
-      if (draw.word % 2) yield* f.reopen;
-      // Nothing else happens. The watcher asks again, and the send goes out.
-      expect(yield* f.watched()).toBe("nothing");
-      expect(yield* receives(first[0], ["c0"])).toEqual(["c0"]);
-      cases.hit("alone");
-      // Three steps, two of them away. Each one waits for itself.
-      yield* t.wire("noor", a, second);
-      yield* t.wire("ada", a, d);
-      yield* f.away(first[0]);
-      yield* f.away(second[0]);
-      yield* t.say("noor", a);
-      expect(yield* f.watched()).toBe("blocked");
-      expect(yield* receives(d[0], ["c1"])).toEqual(["c1"]);
-      yield* f.back(second[0]);
-      expect(yield* f.watched()).toBe("blocked");
-      expect(yield* receives(second[0], ["c1"])).toEqual(["c1"]);
-      expect(got(first[0])).toEqual(["c0"]);
-      cases.hit("behind one that stays away");
-      // It breaks off once more before the room could look, and another word comes.
-      yield* f.back(first[0]);
-      const { news } = yield* f.peek();
-      expect(news).toBeDefined();
-      yield* f.away(first[0]);
-      yield* t.say("ada", a);
-      expect(yield* f.watched()).toBe("blocked");
-      yield* f.back(first[0]);
-      expect((yield* f.peek()).news).not.toBe(news);
-      expect(yield* f.watched()).toBe("nothing");
-      expect(yield* receives(first[0], ["c0", "c1", "c2"])).toEqual(["c0", "c1", "c2"]);
-      cases.hit("after two breaks");
-      // No life follows. The send is refused once, the room has nothing left to ask, and a line to that step is refused.
-      yield* f.away(second[0]);
-      yield* t.say("ada", a);
-      expect(yield* f.watched()).toBe("blocked");
-      yield* f.over(second[0]);
-      expect(yield* f.watched()).toBe("nothing");
-      const refused = (yield* f.sends).filter(({ decision }) => decision._tag === "refused");
-      expect(refused.map(({ to }) => to.id)).toEqual([second[0].id]);
-      expect(yield* receives(first[0], ["", "", "", ""])).toHaveLength(4);
-      const late = yield* f.type("noor", `@a: said -> @${second[1]}.note { why: commit }`);
-      expect(late._tag).toBe("refused");
-      const slip = Effect.fnUntraced(function* (from: Named, to: Named) {
-        const { send } = yield* f.post({
-          _tag: "edge",
-          from: { actor: from[1], id: from[0].id, event: "failed" },
-          to: { _tag: "send", actor: to[1], id: to[0].id, input: "check" },
+        const a = [yield* f.step("box", "a"), "a"] as const;
+        const b = [yield* f.step("box", "b"), "b"] as const;
+        const c = [yield* f.step("box", "c"), "c"] as const;
+        const d = [yield* f.step("box", "d"), "d"] as const;
+        type Named = readonly [Step, string];
+        const got = (step: Step) =>
+          [...new Map(f.heard.map((one) => [one.child + one.id, one])).values()]
+            .filter(({ child }) => child === step.id)
+            .map(({ commit }) => commit);
+        const receives = (step: Step, commits: string[]) =>
+          f.until(
+            "the words at " + step.name,
+            Effect.sync(() => (got(step).length >= commits.length ? got(step) : undefined)),
+          );
+        // Words are numbered c0, c1 and so on. The room names its owed sends oldest first, so both orders are drawn.
+        const [first, second] = draw.order ? [b, c] : [c, b];
+        yield* t.wire("ada", a, first);
+        yield* f.away(first[0]);
+        yield* t.say("ada", a);
+        expect(yield* f.watched()).toBe("blocked");
+        expect(yield* f.peek()).toMatchObject({ blocked: "owed " + first[0].id });
+        expect(yield* f.sends).toEqual([]);
+        yield* f.back(first[0]);
+        if (draw.word % 2) yield* f.reopen;
+        // Nothing else happens. The watcher asks again, and the send goes out.
+        expect(yield* f.watched()).toBe("nothing");
+        expect(yield* receives(first[0], ["c0"])).toEqual(["c0"]);
+        cases.hit("alone");
+        // Three steps, two of them away. Each one waits for itself.
+        yield* t.wire("noor", a, second);
+        yield* t.wire("ada", a, d);
+        yield* f.away(first[0]);
+        yield* f.away(second[0]);
+        yield* t.say("noor", a);
+        expect(yield* f.watched()).toBe("blocked");
+        expect(yield* receives(d[0], ["c1"])).toEqual(["c1"]);
+        yield* f.back(second[0]);
+        expect(yield* f.watched()).toBe("blocked");
+        expect(yield* receives(second[0], ["c1"])).toEqual(["c1"]);
+        expect(got(first[0])).toEqual(["c0"]);
+        cases.hit("behind one that stays away");
+        // It breaks off once more before the room could look, and another word comes.
+        yield* f.back(first[0]);
+        const { news } = yield* f.peek();
+        expect(news).toBeDefined();
+        yield* f.away(first[0]);
+        yield* t.say("ada", a);
+        expect(yield* f.watched()).toBe("blocked");
+        yield* f.back(first[0]);
+        expect((yield* f.peek()).news).not.toBe(news);
+        expect(yield* f.watched()).toBe("nothing");
+        expect(yield* receives(first[0], ["c0", "c1", "c2"])).toEqual(["c0", "c1", "c2"]);
+        cases.hit("after two breaks");
+        // No life follows. The send is refused once, the room has nothing left to ask, and a line to that step is refused.
+        yield* f.away(second[0]);
+        yield* t.say("ada", a);
+        expect(yield* f.watched()).toBe("blocked");
+        yield* f.over(second[0]);
+        expect(yield* f.watched()).toBe("nothing");
+        const refused = (yield* f.sends).filter(({ decision }) => decision._tag === "refused");
+        expect(refused.map(({ to }) => to.id)).toEqual([second[0].id]);
+        expect(yield* receives(first[0], ["", "", "", ""])).toHaveLength(4);
+        const late = yield* f.type("noor", `@a: said -> @${second[1]}.note { why: commit }`);
+        expect(late._tag).toBe("refused");
+        const slip = Effect.fnUntraced(function* (from: Named, to: Named) {
+          const { send } = yield* f.post({
+            _tag: "edge",
+            from: { actor: from[1], id: from[0].id, event: "failed" },
+            to: { _tag: "send", actor: to[1], id: to[0].id, input: "check" },
+          });
+          return (yield* f.answered(send)).result;
         });
-        return (yield* f.answered(send)).result;
-      });
-      expect(yield* slip(a, second)).toEqual({ _tag: "refused", reason: "NoProcess" });
-      expect(got(second[0])).toEqual(["c1", "c2"]);
-      cases.hit("gone");
-      // A step that somebody is stopping takes nothing more, and nothing new may start with it.
-      yield* f.away(d[0]);
-      yield* t.say("noor", a);
-      expect(yield* f.watched()).toBe("blocked");
-      yield* f.stopping(d[0]);
-      expect(yield* f.watched()).toBe("nothing");
-      const stopped = yield* f.type("noor", "@a: failed -> @d.check");
-      expect(stopped._tag).toBe("refused");
-      expect(yield* slip(a, d)).toEqual({ _tag: "refused", reason: "NoProcess" });
-      expect(yield* receives(first[0], ["", "", "", "", ""])).toHaveLength(5);
-      expect(got(d[0])).toEqual(["c1", "c2", "c3"]);
-      // What a source said before it is stopped still arrives.
-      yield* t.say("ada", a);
-      yield* f.stopping(a[0]);
-      expect(yield* slip(a, first)).toEqual({ _tag: "refused", reason: "ended" });
-      expect(yield* f.watched()).toBe("nothing");
-      expect(yield* receives(first[0], ["", "", "", "", "", ""])).toHaveLength(6);
-      cases.hit("stopping");
-      cases.all();
-    }).pipe(Effect.scoped),
-  depth,
-);
+        expect(yield* slip(a, second)).toEqual({ _tag: "refused", reason: "NoProcess" });
+        expect(got(second[0])).toEqual(["c1", "c2"]);
+        cases.hit("gone");
+        // A step that somebody is stopping takes nothing more, and nothing new may start with it.
+        yield* f.away(d[0]);
+        yield* t.say("noor", a);
+        expect(yield* f.watched()).toBe("blocked");
+        yield* f.stopping(d[0]);
+        expect(yield* f.watched()).toBe("nothing");
+        const stopped = yield* f.type("noor", "@a: failed -> @d.check");
+        expect(stopped._tag).toBe("refused");
+        expect(yield* slip(a, d)).toEqual({ _tag: "refused", reason: "NoProcess" });
+        expect(yield* receives(first[0], ["", "", "", "", ""])).toHaveLength(5);
+        expect(got(d[0])).toEqual(["c1", "c2", "c3"]);
+        // What a source said before it is stopped still arrives.
+        yield* t.say("ada", a);
+        yield* f.stopping(a[0]);
+        expect(yield* slip(a, first)).toEqual({ _tag: "refused", reason: "ended" });
+        expect(yield* f.watched()).toBe("nothing");
+        expect(yield* receives(first[0], ["", "", "", "", "", ""])).toHaveLength(6);
+        cases.hit("stopping");
+        cases.all();
+      }).pipe(Effect.scoped),
+    depth,
+  );

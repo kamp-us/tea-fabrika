@@ -1,0 +1,240 @@
+import { expect, it } from "@effect/vitest";
+import type { Ledger } from "@kalfa/ledger";
+import { Arbitrary, Effect, Schema, Stream } from "effect";
+
+import {
+  flowAnswers,
+  flowSaves,
+  reach,
+  type Step,
+  track,
+  type World,
+  world,
+} from "./Connections.test-support.ts";
+import { read } from "./Send.test-support.ts";
+import { depth, draws } from "./Tree.test-support.ts";
+
+type Named = readonly [Step, string];
+const named = Effect.fnUntraced(function* <const N extends string>(f: World, name: N) {
+  return [yield* f.step("box", name), name] as const;
+});
+/** How many rows each stream of the whole Ledger holds. */
+const sizes = Effect.fnUntraced(function* (ledger: Ledger["Service"]) {
+  const all: Record<string, number> = {};
+  for (const name of yield* Stream.runCollect(ledger.streams("")))
+    all[name] = (yield* read(ledger, name)).length;
+  return all;
+});
+/** What one step heard, in order, each message once. */
+const got = (f: World, [step]: Named) =>
+  [...new Map(f.heard.map((one) => [one.child + one.id, one])).values()]
+    .filter(({ child }) => child === step.id)
+    .map(({ commit }) => commit);
+const wait = (f: World, what: string, done: () => boolean) =>
+  f.until(
+    what,
+    Effect.sync(() => done() || undefined),
+  );
+
+it.effect(
+  "L18 a thousand rounds of two rooms in which nothing happens add no row to any stream",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* world({ id: 1, word: 1, order: true }, undefined, 1);
+      const rooms: { readonly a: Named; readonly b: Named }[] = [];
+      for (const first of [true, false]) {
+        if (!first) yield* f.second;
+        const [a, b] = [yield* named(f, "a"), yield* named(f, "b")];
+        yield* f.wire("ada", "@a: said -> @b.check");
+        yield* f.type("noor", "@a say --commit early");
+        yield* f.rest(3);
+        yield* wait(f, "the word before", () => got(f, b).includes("early"));
+        rooms.push({ a, b });
+      }
+      yield* f.rest(5);
+      const before = yield* sizes(f.ledger);
+      const reads = f.reads();
+      for (let part = 0; part < 10; part++) {
+        yield* f.rest(100);
+        expect(yield* sizes(f.ledger)).toEqual(before);
+      }
+      // Every round of every room looked where its streams end.
+      expect(f.reads() - reads).toBeGreaterThanOrEqual(2000);
+      // After all that the room still hears its source.
+      yield* f.type("noor", "@a say --commit late");
+      yield* f.rest(2);
+      yield* wait(f, "a word after it", () => got(f, rooms[1]!.b).includes("late"));
+    }).pipe(Effect.scoped),
+);
+
+const gaps = ["none", "line", "answer", "word", "ask", "choice", "send"] as const;
+for (const gap of gaps)
+  it.effect.prop(
+    `L19 a typed line hears the next word of its source once, with nobody asking for a look, wherever its host stops and however many hosts watch (${gap})`,
+    {
+      ...draws,
+      watchers: Arbitrary.schema(Schema.Literals([1, 2])),
+    },
+    ({ watchers, ...draw }) =>
+      Effect.gen(function* () {
+        const f = yield* world(draw, undefined, watchers);
+        const t = track(f);
+        const a = yield* named(f, "a");
+        const b = yield* named(f, "b");
+        // A person cannot ask a room for a look.
+        const forged = yield* Effect.result(f.submit({ _tag: "look" }));
+        expect(forged).toMatchObject({ _tag: "Success", success: { _tag: "refused" } });
+        yield* t.say("ada", a);
+        const early = (gap === "line" || gap === "answer") && {
+          line: yield* f.pause(gap === "line" ? flowSaves : flowAnswers),
+        };
+        const reply = yield* f.type("ada", "@a: said -> @b.check");
+        if (reply._tag !== "accepted") return yield* Effect.die(new Error(JSON.stringify(reply)));
+        if (early) {
+          yield* early.line.reached;
+          yield* f.reopen;
+        }
+        const { send } = yield* f.mail(reply.position);
+        expect((yield* f.answered(send)).result).toMatchObject({ _tag: "connected" });
+        yield* f.rest(2);
+        expect(yield* f.asked).toEqual([]);
+        // The typed word is the first send from here on, the question to the room the second, and what the room sends the third.
+        const place = {
+          ask: ["os/sends", 2],
+          choice: ["os/handoffs", 1],
+          send: ["os/sends", 3],
+        } as const;
+        let nth = 0;
+        const stop =
+          gap === "ask" || gap === "choice" || gap === "send"
+            ? yield* f.pause(
+                (stream, type) =>
+                  stream === place[gap][0] && type !== "read" && ++nth === place[gap][1],
+              )
+            : undefined;
+        yield* t.say("noor", a);
+        if (stop) {
+          yield* f.rest(1);
+          yield* stop.reached;
+        }
+        if (stop || gap === "word") yield* f.reopen;
+        yield* f.rest(3);
+        yield* wait(f, "the word", () => got(f, b).length > 0);
+        yield* f.rest(3);
+        expect(got(f, b)).toEqual(["c1"]);
+        expect(yield* f.watched()).toBe("nothing");
+        // One word is one question, whoever asked it. It is nobody's own send.
+        expect(yield* f.asked).toHaveLength(1);
+        for (const who of ["ada", "noor"] as const)
+          expect((yield* f.seen(who)).filter(({ send, to }) => send.issuer === to.id)).toEqual([]);
+        yield* t.say("ada", a);
+        yield* f.rest(2);
+        yield* wait(f, "the next word", () => got(f, b).length > 1);
+        expect(got(f, b)).toEqual(["c1", "c2"]);
+      }).pipe(Effect.scoped),
+    depth,
+  );
+
+it.effect.prop(
+  "L20 whoever loses use, the room asks in the name of somebody who has it, and with nobody left it stays quiet",
+  { ...draws, late: Arbitrary.schema(Schema.Boolean), others: Arbitrary.schema(Schema.Boolean) },
+  ({ late, others, ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw, undefined, 1);
+      const t = track(f);
+      const cases = reach("the word", "the refusal", others ? "somebody else" : "nobody");
+      const a = yield* named(f, "a");
+      const b = yield* named(f, "b");
+      const c = yield* named(f, "c");
+      const refused = Effect.map(f.sends, (rows) =>
+        rows.flatMap(({ to, decision }) => (decision._tag === "accepted" ? [] : [to.id])),
+      );
+      // Ada's line is the older one, so the room asks in her name first.
+      yield* t.wire("ada", a, b);
+      if (others) yield* t.wire("noor", a, c);
+      yield* f.rest(2);
+      const turn = late ? yield* f.pause(flowSaves) : undefined;
+      yield* t.say("noor", a);
+      if (turn) {
+        yield* f.rest(1);
+        yield* turn.reached;
+        expect(yield* f.asked).toHaveLength(1);
+      }
+      yield* f.lose;
+      if (turn) yield* turn.release;
+      yield* f.rest(4);
+      if (others) {
+        yield* wait(f, "the word of the other line", () => got(f, c).length > 0);
+        expect(got(f, c)).toEqual(["c0"]);
+      }
+      expect(yield* f.watched()).toBe("nothing");
+      expect(got(f, b)).toEqual([]);
+      cases.hit("the word");
+      // A send that waits for its step, for Ada alone, who loses use before the step is back.
+      yield* f.regain;
+      yield* t.wire("ada", a, b, "note");
+      yield* f.away(b[0]);
+      yield* t.say("ada", a);
+      expect(yield* f.watched()).toBe("blocked");
+      yield* f.lose;
+      yield* f.back(b[0]);
+      const asked = (yield* f.asked).length;
+      if (others) {
+        expect(yield* f.watched()).toBe("nothing");
+        expect(yield* refused).toEqual([b[0].id]);
+        const { metadata } = (yield* f.asked).at(-1)!;
+        expect(metadata.identity).toMatchObject({ senders: f.people.noor });
+        cases.hit("somebody else");
+      } else {
+        // Nobody is left who may ask. The room keeps the send, and saves nothing while it waits.
+        expect(yield* f.watched()).toBe("nothing");
+        const still = yield* sizes(f.ledger);
+        yield* f.rest(30);
+        expect(yield* sizes(f.ledger)).toEqual(still);
+        expect(yield* refused).toEqual([]);
+        yield* f.regain;
+        yield* f.rest(3);
+        expect(yield* f.watched()).toBe("nothing");
+        expect(yield* refused).toEqual([b[0].id]);
+        cases.hit("nobody");
+      }
+      expect((yield* f.asked).length).toBe(asked + 1);
+      expect(got(f, b)).toEqual([]);
+      cases.hit("the refusal");
+      cases.all();
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "L21 a paused room is asked nothing and saves nothing, and hears its news once it goes on",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw, undefined, 1);
+      const t = track(f);
+      const a = yield* named(f, "a");
+      const b = yield* named(f, "b");
+      yield* t.wire("ada", a, b);
+      yield* f.rest(2);
+      // A paused room holds its steps too, so what it has to hear was said before.
+      for (let i = 0; i <= draw.word % 3; i++) yield* t.say(draw.order ? "ada" : "noor", a);
+      yield* f.hold("pause");
+      expect((yield* f.peek()).said).toBe("work");
+      const paused = yield* sizes(f.ledger);
+      yield* f.rest(20);
+      expect(yield* sizes(f.ledger)).toEqual(paused);
+      if (draw.id % 2) {
+        yield* f.reopen;
+        yield* f.rest(5);
+      }
+      expect(yield* f.asked).toEqual([]);
+      yield* f.hold("resume");
+      yield* f.rest(5);
+      expect(yield* f.watched()).toBe("nothing");
+      const words = Array.from({ length: 1 + (draw.word % 3) }, (_, i) => "c" + i);
+      yield* wait(f, "the words of the pause", () => got(f, b).length >= words.length);
+      expect(got(f, b)).toEqual(words);
+    }).pipe(Effect.scoped),
+  depth,
+);

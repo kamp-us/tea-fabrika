@@ -20,6 +20,7 @@ import {
 import { TestClock } from "effect/testing";
 
 import { readersOf } from "./Access.ts";
+import { keyOf as controlKey } from "./ControlAdmission.ts";
 import { type Fabsh, Script, SendDoor, Tree } from "./index.ts";
 import { appendChecked } from "./JobAdmission.ts";
 import { delivery } from "./node.test-support.ts";
@@ -32,6 +33,7 @@ import { promptStarts, startRow } from "./ScriptStarts.ts";
 import { id, read } from "./Send.test-support.ts";
 import { commands, digest, keyOf, placeMail, ScriptHost } from "./Send.ts";
 import { fixture } from "./Tree.test-support.ts";
+import { rows } from "./TreeLedger.ts";
 import { stamped } from "./Writers.ts";
 
 type Draw = Parameters<typeof fixture>[0];
@@ -52,7 +54,7 @@ const Sent = Schema.Struct({
 });
 
 /** `box` says what it is told to say. `retry` passes one word on, and spends one of its rounds for each word that failed. */
-const programs = Effect.fnUntraced(function* (rounds: number) {
+export const programs = Effect.fnUntraced(function* (rounds: number) {
   const heard: { child: string; id: string; input: string; commit: string; senders: unknown }[] =
     [];
   const word = Schema.Struct({ commit: Schema.String });
@@ -151,7 +153,7 @@ const until = Effect.fnUntraced(function* <A, E, R>(
   return yield* Effect.die(new Error("never saw " + what));
 });
 
-/** One room with real steps, two people and an agent. Each look is asked for by hand, as the host's watcher will ask for it. */
+/** One room with real steps, two people and an agent. */
 export const world = Effect.fnUntraced(function* (
   draw: Draw,
   /** A ledger of its own for each host, on one file. Without it, every host shares the one in memory. */
@@ -159,6 +161,8 @@ export const world = Effect.fnUntraced(function* (
     seeded: Ledger["Service"],
     executable: (start: ProcessLedger.Starting) => Program.Any | undefined,
   ) => Effect.Effect<Ledger["Service"], never, Scope.Scope>,
+  /** How many hosts watch the room. With none, a law asks for each look by hand, so it can hold the flow at one point. */
+  watchers = 0,
 ) {
   const rounds = 1 + (draw.word % 3);
   const { pack, heard } = yield* programs(rounds);
@@ -219,6 +223,7 @@ export const world = Effect.fnUntraced(function* (
         return store
           .transaction((tx) => {
             passed.length = 0;
+            taken++;
             return step({
               ...tx,
               read: (stream, ...rest) => {
@@ -246,6 +251,8 @@ export const world = Effect.fnUntraced(function* (
     return { p, runner, sendDoor };
   });
   const seeded = f.ledger;
+  /** How many reads the watches of this world took. An idle round is one. */
+  let taken = 0;
   /** A program this host does not have. */
   let missing: string | undefined;
   const start = Effect.fnUntraced(function* () {
@@ -264,8 +271,15 @@ export const world = Effect.fnUntraced(function* (
     current = rooms;
     const { p } = yield* connect(rooms, people.noor);
     const tree = yield* f.browser(people.noor, source);
+    // Each watcher is another host's: its own memory, on the same rows.
+    const hosts = [p];
+    while (hosts.length < watchers) hosts.push((yield* connect(rooms, people.noor)).p);
+    const attend: typeof p.scripts.attend = (to, look) =>
+      Effect.forEach(hosts.slice(0, watchers), ({ scripts }) => scripts.attend(to, look), {
+        discard: true,
+      });
     yield* rooms
-      .recover(p.sendFrom, p.scripts)
+      .recover(p.sendFrom, { ...p.scripts, attend })
       .pipe(
         Effect.provideService(ScriptHost, p.scripts),
         Effect.provideService(Tree, tree),
@@ -501,6 +515,13 @@ export const world = Effect.fnUntraced(function* (
   });
   /** The host's watcher by hand: a message only when there is work, and one message for one id however often it is asked. */
   const watched = Effect.fnUntraced(function* () {
+    // With a real watch the law only lets time pass.
+    for (let round = 0; watchers && round < 80; round++) {
+      const { said, news } = yield* peek();
+      if (!news) return said;
+      yield* rest(1);
+    }
+    if (watchers) return yield* Effect.die(new Error("the watch is never done"));
     for (let round = 0; round < 40; round++) {
       const { said, news } = yield* peek();
       if (!news) return said;
@@ -511,6 +532,56 @@ export const world = Effect.fnUntraced(function* (
       yield* ended((yield* post({ _tag: "look" }, news)).step);
     }
     return yield* Effect.die(new Error("the room is never done"));
+  });
+  /** Let the clock run for so many rounds of a watch. The host signs in real time, so each one leaves it a moment. */
+  const rest = Effect.fnUntraced(function* (count: number) {
+    for (let i = 0; i < count; i++) {
+      yield* TestClock.adjust(recheck);
+      for (let n = 0; n < 100; n++) yield* Effect.yieldNow;
+      if (i % 10 === 0) yield* Effect.promise(() => new Promise((done) => setTimeout(done, 1)));
+    }
+  });
+  /** What the room's own host asked its flow. */
+  const asked = Effect.gen(function* () {
+    const to = yield* flow;
+    return (yield* read(store, InboxLedger.streamOf(to.name)))
+      .map((row) => ({ id: row.id, metadata: row.metadata, mail: mailOf(row) }))
+      .filter(({ mail }) => mail.send.issuer === to.id);
+  });
+  /** Pause a room's flow or let it go on. No command does that today, so the law writes the rows one would. */
+  const hold = Effect.fnUntraced(function* (action: "pause" | "resume") {
+    const to = yield* flow;
+    const local = delivery("hold" + serial++);
+    const request = { _tag: action, local, name: to.name, to };
+    const claim = {
+      project: f.project,
+      computer: f.computer,
+      senders: people.noor,
+      issuer: root,
+      request,
+    };
+    const policy = {
+      room: to.room,
+      project: "neutral",
+      everyone: "neutral",
+      roles: [],
+      individuals: [],
+    };
+    const { runner } = yield* stamped(Context.make(Ledger, store), people.noor);
+    const key = controlKey({ issuer: root, request });
+    yield* runner.transaction((tx) => {
+      const last = tx.head("os/pauses").revision
+        ? Result.getOrThrow(rows(tx, "os/pauses")).at(-1)!
+        : undefined;
+      const prior = action === "resume" ? last!.id : null;
+      const { position, revision } = Result.getOrThrow(
+        tx.append("os/pauses", key, { type: action, body: { claim, policy, prior } }),
+      );
+      const decision = { _tag: "accepted", entry: key, revision, position };
+      Result.getOrThrow(
+        tx.append("os/controls", key, { type: "pause", body: { claim, decision, policy } }),
+      );
+    });
   });
   /** Wait until the room is done with one message. */
   const ended = Effect.fnUntraced(function* (step: Program.DeliveryId) {
@@ -561,8 +632,22 @@ export const world = Effect.fnUntraced(function* (
     const rows = yield* read(store, "os/sends");
     return rows.flatMap((row) => {
       const sent = Schema.decodeUnknownSync(Sent)(row.body);
-      return sent.send.issuer === to.id ? [{ ...sent, position: row.position }] : [];
+      return sent.send.issuer === to.id && sent.to.id !== to.id
+        ? [{ ...sent, position: row.position }]
+        : [];
     });
+  });
+  /** The sends this person can see. */
+  const seen = Effect.fnUntraced(function* (who: Who) {
+    const { p, sendDoor } = yield* connect(rooms, people[who]);
+    return yield* p.find().pipe(Effect.provideService(SendDoor, sendDoor));
+  });
+  /** Send any message as Noor, as a client of the project can. */
+  const submit = Effect.fnUntraced(function* (message: Schema.Json) {
+    const { p, sendDoor } = yield* connect(rooms, people.noor);
+    return yield* p
+      .submit(yield* flow, delivery("client" + serial++), message)
+      .pipe(Effect.provideService(SendDoor, sendDoor));
   });
   /** What a step said, with the place of each word in the project's order. */
   const events = Effect.fnUntraced(function* (of: { name: string; id: string }, count: number) {
@@ -628,9 +713,15 @@ export const world = Effect.fnUntraced(function* (
     over,
     stopping,
     watched,
+    rest,
+    asked,
+    hold,
+    reads: () => taken,
     ended,
     told,
     sends,
+    seen,
+    submit,
     events,
     lose,
     regain,
