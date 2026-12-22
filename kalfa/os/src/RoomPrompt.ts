@@ -36,20 +36,29 @@ interface Host {
   readonly shell: (options: Fabsh) => Parameters<typeof terminal>[0];
 }
 
-/** Opens room prompts on the receiver's connection. None of them dials. */
-export const prompts = (host: Host): Prompt<Terminal.Terminal> => {
-  const { line, scope, name } = host;
-  // Interrupting an exchange closes its connection. Run each one in the receiver's
-  // scope, so a prompt that is killed while it waits cannot cut off the receiver.
-  const exchange: Link["exchange"] = (op) =>
+/**
+ * The receiver's connection for its prompts. Interrupting an exchange closes the connection.
+ * Run each one in the receiver's scope, so a prompt cut off while it waits cannot do that.
+ */
+export const share =
+  (line: Host["line"], scope: Scope.Scope): Link["exchange"] =>
+  (op) =>
     Effect.suspend(() =>
       Match.valueTags(line(), {
         away: () => Effect.fail(temporary()),
         ended: ({ error }) => Effect.fail(error),
         live: ({ link }) =>
-          link.exchange(op).pipe(Effect.forkIn(scope), Effect.flatMap(Fiber.join)),
+          // A canceled export must reach the connection, which gives up its turn and stays open.
+          op._tag === "exportRoom"
+            ? link.exchange(op)
+            : link.exchange(op).pipe(Effect.forkIn(scope), Effect.flatMap(Fiber.join)),
       }),
     );
+
+/** Opens room prompts on the receiver's connection. None of them dials. */
+export const prompts = (host: Host): Prompt<Terminal.Terminal> => {
+  const { line, name } = host;
+  const exchange = share(line, host.scope);
   return Effect.fnUntraced(function* (room, say, gone) {
     const screen = yield* Terminal.Terminal;
     let started = false;
