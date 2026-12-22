@@ -16,7 +16,7 @@ import type { installation } from "./Versions.ts";
 const room = "bin";
 /** Raise it when either program changes what it takes or answers. A saved run opens again only under the version it started with. */
 const version = ProgramVersion.make(
-  "cb6f1cac01908ee7bed043da89edc2c5a1c658f2926ff0edc858aaa7ecb025db",
+  "f21bef490e9166c9725125db3c864ac303094f23d629a36292e65eef529b2b96",
 );
 const programs = [deps, help];
 const entries = programs.map((program) => {
@@ -87,6 +87,9 @@ export const inspectHost = ({
           tx,
           programRoom: (registration, version) =>
             version === undefined ? undefined : roomOf(view, registration, version),
+          defaults: (registration, version) =>
+            candidates(registration, version).find(({ script }) => script)?.script?.contract
+              .defaults ?? [],
           select: ({ version, source }) => {
             const listed = source ? candidates(source.registration, version) : [];
             for (const { declaration, script, name: registration } of listed) {
@@ -107,6 +110,7 @@ export const inspectHost = ({
                 room,
                 declaration,
                 ...(uses ? { uses, named } : {}),
+                ...(script && { defaults: script.contract.defaults }),
               });
             }
             return Option.none();

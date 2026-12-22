@@ -879,6 +879,16 @@ export function commands(
   });
   const chainOf = (metadata: Program.Metadata) =>
     Option.getOrUndefined(stamp(metadata.identity))?.senders;
+  const permits: ScriptHost["Service"]["permits"] = (tx, metadata, room) => {
+    const chain = chainOf(metadata);
+    return (
+      !!chain &&
+      Result.match(access(tx, project, chain), {
+        onSuccess: ({ gate }) => Result.isSuccess(gate.check(room, "use")),
+        onFailure: () => false,
+      })
+    );
+  };
   const watches = watcher(ledger);
   /** Where the wake-up with this id stands. One refused or set aside, since its sender had lost access, leaves its place to the next id. */
   const standing = (tx: Transaction, job: typeof To.Type, first: Program.DeliveryId) => {
@@ -936,16 +946,8 @@ export function commands(
     ...(rooms ? { resolveChild: rooms.resolveChild } : {}),
     ledger,
     place: home,
-    verify: (metadata, room) => {
-      const chain = chainOf(metadata);
-      if (!chain) return Effect.succeed(false);
-      return ledger.transaction((tx) =>
-        Result.match(access(tx, project, chain), {
-          onSuccess: ({ gate }) => Result.isSuccess(gate.check(room, "use")),
-          onFailure: () => false,
-        }),
-      );
-    },
+    permits,
+    verify: (metadata, room) => ledger.transaction((tx) => permits(tx, metadata, room)),
     wasSetAside: (tx, job, id) => {
       const mail = addressed(tx, job, id);
       return !!mail && Option.isSome(tx.get(refusals, keyOf(mail.send)));
@@ -1017,6 +1019,12 @@ export function commands(
   });
   const inspect = inspection(ledger, computer, senders, executable);
   const starts = startReader(ledger, computer, senders, executable);
+  const mayDo = (tx: Transaction, door: SendDoor["Service"], work: Work) =>
+    Result.flatMap(authenticate(tx, door, computer, senders), (gate) =>
+      Result.isFailure(gate.check(work.room.room, "use")) || !validWork(tx, senders, work)
+        ? Result.fail(failure("denied"))
+        : Result.void,
+    );
   const shell = (options: Fabsh) =>
     fabsh(options, reader(ledger, project, home, senders), {
       notices,
@@ -1044,14 +1052,19 @@ export function commands(
         const door = yield* SendDoor;
         return yield* rooms!.resolve(
           work.room.room,
-          (tx) =>
-            Result.flatMap(authenticate(tx, door, computer, senders), (gate) =>
-              Result.isFailure(gate.check(work.room.room, "use")) || !validWork(tx, senders, work)
-                ? Result.fail(failure("denied"))
-                : Result.void,
-            ),
+          (tx) => mayDo(tx, door, work),
           options.confirm,
         );
+      }),
+      look: Effect.fnUntraced(function* (work, read) {
+        const door = yield* SendDoor;
+        return yield* ledger
+          .transaction((tx) => Result.map(mayDo(tx, door, work), () => read(tx)))
+          .pipe(
+            Effect.mapError(unavailable),
+            Effect.flatMap(Effect.fromResult),
+            Effect.catchDefect((cause) => Effect.fail(unavailable(cause))),
+          );
       }),
       open: Effect.gen(function* () {
         const door = yield* SendDoor;
